@@ -716,22 +716,23 @@ also refreshes the cached line; a failed one keeps the older number.
   heading or ROUTER LOAD, whose single-space prefixes once matched the looser rank;
   then VPN, HOST GUARD and sing-box LOG; then SPEED/UPLOAD; and DEVICE PING last,
   because an UNKNOWN silent device is the reading itself. Before that last cut, a DEVICE PING
-  line over 120 columns is shortened to one row at a whole clause boundary — as many
-  leading `;`-separated clauses (followed only at parenthesis depth 0, so never
-  mid-parenthesis) as fit the pane width and the age marker together — falling back to the
-  last `;` or `,` before column 118 only when no whole clause fits; the `; read N min ago`
-  tail is kept and marked `(trend cut)`, so a truncated line still shows how fresh the
-  silence is instead of reading like a current failure. The cut never lands inside a loss
-  clause (`0% loss burst,` alone reads as the whole loss while the wrapped `5% loss spaced
-  out` looks like other detail; live 2026-12-13 13:49Z at 120 columns), and the marker is
-  atomic: a pane too narrow for both loses head words, never `ago (trend cut)` onto a
-  second row.
-  The first depth-0 clause is kept whole in the generic shortening too: when
-  even that clause plus a bare `…` age marker would overflow, the comma
-  fallback still applies, but when it fits the head is kept and the
-  `(trend cut)` tail is dropped rather than cutting at column 118 and losing
-  the whole clause — which is where a silent device's verdict and duration
-  live (live 2026-12-13 14:28Z at 192 columns).
+  line over 120 columns is shortened to one row, by a different rule at each width. On a pane
+  at least 120 columns wide it is the generic cut: as many whole leading `;`-separated clauses
+  (followed only at parenthesis depth 0, so never mid-parenthesis) as fit the pane width and
+  the age marker together, falling back to the last `;` or `,` before column 118 only when no
+  whole clause fits; the `; read N min ago` tail is kept and marked `(trend cut)`, so a
+  truncated line still shows how fresh the silence is instead of reading like a current
+  failure. The cut never lands inside a loss clause (`0% loss burst,` alone reads as the whole
+  loss while the wrapped `5% loss spaced out` looks like other detail; live 2026-12-13 13:49Z
+  at 120 columns), and the marker is atomic: a pane too narrow for both loses head words,
+  never `ago (trend cut)` onto a second row. The first depth-0 clause is kept whole in that
+  generic shortening too: when even that clause plus a bare `…` age marker would overflow, the
+  comma fallback still applies, but when it fits the head is kept and the `(trend cut)` tail
+  is dropped rather than cutting at column 118 and losing the whole clause — which is where a
+  silent device's verdict and duration live (live 2026-12-13 14:28Z at 192 columns). Below 120
+  columns the row instead goes through `_device_ping_one_row` (see `EXIT NODE` above): whole
+  device heads if they fit, else compact heads, else `silent`, so every device is named and a
+  loss pair survives at 80 columns instead of one silent device's whole clause spending the row.
   What is cut is named in one pane line before the closing note. The WI-FI block (a band whose row was cut would look calm
   only because it was dropped), the DNS lookup row (the charter's name-resolution latency; live
   2026-12-14 13:30Z at 80x24 the note-making drop cut it while trend rows survived in a synthetic

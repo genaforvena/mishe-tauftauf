@@ -1055,7 +1055,9 @@ those rows — or, when the last hour shows a hole between polls (below), the ho
 `redmi10 stale 70.2h (60s bound): 0% last hour, 38% fresh, median 7 h;
 router-station current 255s (330s bound): 97% last hour, 92% fresh (143 no age), median 2 min`.
 
-The no-age suffix appears only for a vantage that has such rows. The latest age
+The suffix counts the polls that carried no usable value: a poll with
+no age, and an aged `UNKNOWN` one (below) alike — both are dead attempts, and
+the display still calls the bucket `no age`. The latest age
 advances the recorded age by the age of the history row, so an old `current` sample cannot stay
 current on a rerender. A latest poll without a numeric age reads `UNKNOWN`; its history
 share counts failed polls in the denominator: they lower the share, they do not vanish from
@@ -1065,7 +1067,7 @@ it. The named no-age count shows how much of the miss is failed polls rather tha
 The `fresh` share counts the age each row recorded when it was written, so it says how many polls
 came back fresh, not how much of the retained history is fresh now: every row ages while it sits
 in the file. The `last hour` share is time-weighted over the trailing hour: each
-numeric row contributes `[source, source+bound)`, where the source time is the row time
+usable row (one that carried a value) contributes `[source, source+bound)`, where the source time is the row time
 minus its recorded age, duplicate polls of one source collapse, and the union is clipped to
 the hour. On 2026-12-12 between 09:07Z and 09:24Z the router-station read
 `92% fresh (330s bound)` over 7 days while a read-time row count over the same window
