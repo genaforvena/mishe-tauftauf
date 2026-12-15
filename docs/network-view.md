@@ -408,6 +408,12 @@ A device that lost any echo on either pass also carries its router place, band a
 (iPad-Rozalia sat at -24 dBm, strong, while losing most echoes on 2026-12-15), but the band
 does: a device alone on 5 GHz and one sharing the crowded 2.4 GHz radio are different stories.
 A healthy device gets no band clause, so its head stays short enough for all four names.
+A device that lost echoes also carries its 24 h median spaced loss when the day holds at least
+20 answered spaced passes and the median is 5% or more (`60% median spaced loss over 24 h`):
+one pass says the device is lossy now, the median says whether that is a moment or a day-long
+condition (iPad-Rozalia, 2026-12-15: 75-85% in the latest passes, 60% over the day). A
+healthy-median device gets no such token; the compact 192-column tier keeps it as `med N%/24h`
+only beside the labelled loss pair.
 In the 192-column compact row the band survives as `2.4GHz-24dBm` while the wordier figures go.
 
 The line shows UNKNOWN when a device did not answer on either pass or its result is unreadable, and names

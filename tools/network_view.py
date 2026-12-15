@@ -1424,7 +1424,39 @@ DEVICE_DAY_TREND_S = 24 * 3600    # "was it worse than usual?" over the last 24 
 DEVICE_DAY_TREND_MIN_SAMPLES = 20  # minimum answered spaced passes for a meaningful day baseline
 DEVICE_DAY_TREND_RECENT = 6       # "now" is the median of the last six answered spaced readings
 DEVICE_DAY_TREND_EXCLUDE = 6      # keep recent samples out of the baseline so a spike cannot inflate it
+DEVICE_LOSS_HISTORY_MIN_SAMPLES = 20  # fewer answered spaced passes in the day: no honest median
+DEVICE_LOSS_HISTORY_NOTABLE_PCT = 5   # below this the device is healthy and gets no history token
 DEVICE_DAY_TREND_BUCKETS = 40     # width of the day trend sparkline
+def device_loss_history_text(rows, name, now):
+    """How lossy one device has been over the last day, as "median% over N h".
+
+    A single pass's loss says nothing about whether a device is having a moment or has
+    been like this for a day: live 2026-12-15 iPad-Rozalia lost 75-85% of echoes at -29 dBm
+    (strong, so not distance) while every other device lost nothing, and the window showed
+    only the latest figures. None when the day holds too few answered spaced passes to
+    take a median, or when the device is normally healthy (the median is below the notable
+    floor): a healthy device's clause must stay short.
+    """
+    now = time.time() if now is None else now
+    losses, stamps = [], []
+    for row in rows:
+        if not isinstance(row, dict) or not nb._nonnegative_number(row.get("ts")) \
+                or now - row["ts"] > DEVICE_DAY_TREND_S or row["ts"] > now:
+            continue
+        result = (row.get("devices") or {}).get(name)
+        if not isinstance(result, dict) or nb.device_ping_steady_problem(result) is not None:
+            continue
+        loss = result.get("steady_loss_pct")
+        if not nb._nonnegative_number(loss):
+            continue
+        losses.append(loss)
+        stamps.append(row["ts"])
+    if len(losses) < DEVICE_LOSS_HISTORY_MIN_SAMPLES:
+        return None
+    median = statistics.median(losses)
+    if median < DEVICE_LOSS_HISTORY_NOTABLE_PCT:
+        return None
+    return f"{median:.0f}% median spaced loss over {_sample_span(stamps)}"
 
 
 def devices_line(now=None):
@@ -1522,6 +1554,10 @@ def devices_line(now=None):
                 radio = result.get("radio")
                 plain += f" ({radio} from router)" if isinstance(radio, str) and radio != "UNKNOWN" \
                     else " (band UNKNOWN: no fresh router read)"
+            if result["loss_pct"] or result.get("steady_loss_pct"):
+                history = device_loss_history_text(rows, name, now)
+                if history:
+                    plain += f", {history}"
             # Trends ride after every device's head clause, not inside it: with four
             # named devices the pane cut keeps leading clauses, so one device's
             # hour/day trends must not push the next device's reading off the pane.
@@ -4235,8 +4271,13 @@ def _device_ping_one_row(row, max_cols):
             # columns the pair stays short so it cannot cost a device its name.
             band = re.search(r"\((\d(?:\.\d)?) GHz (-?\d+) dBm from router\)", rest)
             place = f" {band.group(1)}GHz{band.group(2)}dBm" if band else ""
+            # The 24 h median is what tells a moment from a condition; it rides only the
+            # labelled tier, whose figures are already words, so the 80-column tier keeps
+            # every device's name.
+            median = re.search(r"(\d+)% median spaced loss", rest)
+            hist = f" med {median.group(1)}%/24h" if median and label_loss else ""
             return ((f"{name} {m.group(1)}% burst/{m.group(2)}% spaced loss" if label_loss
-                     else f"{name} {m.group(1)}/{m.group(2)}% loss") + ("" if bare else place))
+                     else f"{name} {m.group(1)}/{m.group(2)}% loss") + ("" if bare else place) + hist)
         if "loss" in rest:
             m = re.search(r"(\d+)% loss", rest)
             head = re.match(r"(\d+ ms)", rest)

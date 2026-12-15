@@ -561,6 +561,30 @@ def test_lossy_device_names_its_band_and_signal_and_compact_keeps_band():
     assert "0% burst/42% spaced loss" in line, line
 
 
+
+def test_lossy_device_carries_its_day_median_and_healthy_ones_do_not(monkeypatch, tmp_path):
+    """Live 2026-12-15 18:41Z: iPad-Rozalia lost 75-85% of echoes at -29 dBm (strong signal, so
+    not distance) and the window showed only the latest passes, so a reader could not tell a
+    moment from a day-long condition. The head clause carries the 24 h median spaced loss; a
+    healthy device gets no such token, keeping its clause short."""
+    now = 1_000_000.0
+    rows = []
+    for i in range(24):
+        ts = now - (24 - i) * 900
+        rows.append({"ts": ts, "devices": {
+            "iPad-Rozalia": {"ok": True, "avg_ms": 60.0, "loss_pct": 80.0,
+                             "neigh": "REACHABLE", "wifi": "ASSOCIATED",
+                             "steady_loss_pct": 70.0, "steady_avg_ms": 50.0,
+                             "steady_max_ms": 90.0, "radio": "2.4 GHz -29 dBm"},
+            "iMac-Rozalia": {"ok": True, "avg_ms": 9.0, "loss_pct": 0.0,
+                             "neigh": "REACHABLE", "wifi": "ASSOCIATED",
+                             "steady_loss_pct": 0.0, "steady_avg_ms": 8.0,
+                             "steady_max_ms": 12.0}}})
+    point_at(monkeypatch, tmp_path, rows)
+    line = view.devices_line(now=now)
+    assert "iPad-Rozalia" in line and "70% median spaced loss" in line, line
+    assert "iMac-Rozalia" in line and "iMac-Rozalia 0% median" not in line, line
+
 def test_compacted_pane_row_says_left_wifi_not_just_not_answering():
     """Live 2026-12-15 16:28Z: Redmi-10 was off the Wi-Fi (the router did not list it) and the
     192-col compact row said only "not answering", which reads as a fault on our side; an
