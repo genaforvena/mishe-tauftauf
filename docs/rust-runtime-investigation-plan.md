@@ -4964,12 +4964,21 @@ pays for zero references, and the 12-10 cutover made `mishe-role-view` pay it
 in-process for both roles of every hourly row (`child_cpu_by_exe` in
 `artifacts/rust-plan-20261107/rust-measurement-history.jsonl`: `mishe-records`
 2.58-3.0 CPU-s/role through 12-09, `mishe-role-view` 1.25-1.55 from 12-12 on).
-Two roles = two scans = 0.16-0.22 CPU-s of the ~1.4 the child spends. A
-seam only if a bounded change removes it without weakening the per-reference
-identity check; the next step is to try the batch `IN (...)` lookup on a
-branch (same decisions on the full tape, one `EXPLAIN` line to show the plan
-changed) and keep it only if it wins by more than the run-to-run noise of
-`one.bin` runs (0.08-0.09 user, ~0.01 spread).
+Two roles = two scans = 0.16-0.22 CPU-s of the ~1.4 the child spends.
+
+That seam is refuted by arithmetic, not left open. A batch `IN (...)` lookup
+is a seek per key, and the live fold references 174,349 distinct digests --
+exactly the store's row count, so every key is wanted and no batch narrows the
+work. Per-key cost measured with the prepared-statement floor (Python
+`sqlite3`, read-only store): 174,349 no-op index probes 0.71 CPU-s, 174,349
+probes returning the index columns 2.60 CPU-s, against one covering scan of
+the same columns 0.13 CPU-s. The Rust scanner's 0.08-0.11 is that same scan
+with its map build; no per-key path reaches it while every key is referenced,
+and only a fold that referenced a small fraction of the store could, which the
+live tape does not. So the store read stays one scan per process, and the
+remaining per-role cost is the ~1-2 us per reference (`fstatat` plus map hit,
+10.203's floor) and the body scan, neither of which is a Rust-versus-Python
+seam.
 
 Method note for the next wake: a store fixture must be built with
 `sqlite3.backup` from a read-only connection (or `VACUUM INTO`), never a file
