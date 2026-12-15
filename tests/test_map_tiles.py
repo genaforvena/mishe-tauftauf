@@ -3016,7 +3016,8 @@ def test_vantage_freshness_names_latest_failed_poll_as_unknown(tmp_path):
     # The failed poll is one attempt of two: it must lower the share, not vanish from the denominator.
     assert ("router-station UNKNOWN (330s bound): 5% last hour, 50% fresh (1 no age), "
             "median 2 min") in line
-    assert "redmi10 current" in line
+    # The redmi10 newest poll is itself an aged UNKNOWN (age 30, no value): dead, not current.
+    assert "redmi10 UNKNOWN (60s bound)" in line
 
 
 def test_vantage_median_age_shows_typical_age_beside_the_share(tmp_path):
@@ -3062,6 +3063,46 @@ def test_vantage_freshness_names_the_gap_after_skipped_polls(tmp_path):
     rows = [_rssi_row(t - 60, 30, 100), _rssi_row(t - 30, 30, None)]
     _write_rssi_history(tmp_path, rows)
     assert "router-station UNKNOWN (330s bound)" in mt.vantage_freshness_clause(str(tmp_path), NOW)
+
+
+def test_vantage_freshness_aged_unknown_is_not_current(tmp_path):
+    # Live shape 2026-12-15: aged rows can be UNKNOWN with a fresh age ("device not in
+    # router client list", 360 rows/7d in runs to 287 min; phone lag/stale rows likewise).
+    # Freshness judged on age alone read "router-station current 45s" while Redmi-10 was
+    # absent from every poll. The newest poll being dead names the gap since the last
+    # usable poll past two poll intervals; one aged-UNKNOWN poll stays bare UNKNOWN, and
+    # a usable row after it restores current.
+    t = NOW.timestamp()
+    def station(at_s, age, value, reason=None):
+        at = datetime.datetime.fromtimestamp(at_s, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {"at": at, "vantages": [
+            {"vantage": "router-station", "rssi": value, "rssi_age_s": age, "reason": reason}]}
+    absent = "device not in router client list"
+    # Usable poll 30 min ago; absent polls since (fresh ages, every ~90 s to t-30).
+    rows = [station(t - 1800, 100, -30)]
+    rows += [station(t - 30 - 90 * i, 45, "UNKNOWN", absent) for i in range(18)]
+    _write_rssi_history(tmp_path, rows)
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "router-station UNKNOWN; no usable poll for 31 min (330s bound)" in line, line
+    assert "current" not in line.split("router-station")[1].split(";")[0], line
+    # One aged-UNKNOWN poll right after a usable one stays short (ordinary race).
+    rows = [station(t - 120, 60, -30), station(t - 30, 45, "UNKNOWN", absent)]
+    _write_rssi_history(tmp_path, rows)
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "router-station UNKNOWN (330s bound)" in line, line
+    assert "no usable poll for" not in line, line
+    # A usable row after the aged-UNKNOWN run restores the age verdict.
+    rows = [station(t - 1800, 100, -30), station(t - 900, 45, "UNKNOWN", absent),
+            station(t - 60, 100, -31)]
+    _write_rssi_history(tmp_path, rows)
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "router-station current 160s" in line, line
+    # Phone lag/stale aged UNKNOWNs (rssi UNKNOWN with an age) are dead sources too:
+    # a stale phone vantage already reads stale by age, but must not count fresh.
+    rows = [station(t - 60, 449500, "UNKNOWN", "newest RSSI row is 449473.2 s old")]
+    _write_rssi_history(tmp_path, rows)
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "0% fresh" not in line and "no vantage rows in 7d" in line, line
 
 
 def test_vantage_freshness_clause_fails_closed(tmp_path):

@@ -1091,6 +1091,15 @@ poll for <gap>` once the gap since the last usable source passes two poll interv
 14 min … 92% fresh` during a self-limit holdoff (last OK poll 00:09:58Z, skipped rows from
 00:16Z) — "no poll" read as a dead producer while attempts were landing every ~2 min; hence
 "usable". A single failed poll stays bare `UNKNOWN`.
+An aged `UNKNOWN` row is dead too, whatever its age: the router vantage writes one with a fresh
+age when Redmi-10 is absent from the client list (`device not in router client list`, 360 rows
+in seven days with runs to 287 min), and the phone vantage writes one for a clock-lag or stale
+row. Freshness judged on age alone read `router-station current 45s` throughout such a run while
+no poll carried the phone. The clause now counts only rows that carried a value (or a
+phone-reported `UNAVAILABLE`) as usable sources, so a newest aged `UNKNOWN` names the same
+`UNKNOWN; no usable poll for <gap>` past two poll intervals, and dead rows still count in the
+denominator — the fresh share, hourly coverage and median describe usable polls only.
+
 
 When that hour is under 90% covered and the
 polls are a regular stream (at least two gaps, the median gap at most two bounds), a long

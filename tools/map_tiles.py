@@ -535,6 +535,7 @@ def vantage_freshness_clause(site, now, window_s=None):
     sources = {}
     missing = {}
     latest = {}
+    latest_aged = {}
     for r in rows:
         t = r.get("at")
         if not isinstance(t, str):
@@ -550,29 +551,57 @@ def vantage_freshness_clause(site, now, window_s=None):
                 if v not in ("redmi10", "router-station"):
                     continue
                 if _num(age):
-                    per_vantage.setdefault(v, []).append(age)
-                    src = ts - age
-                    sources.setdefault(v, set()).add(src)
+                    # Only a row that carried a value (or a phone-reported unavailable) is
+                    # a usable source. An aged UNKNOWN names a known-old or absent device
+                    # (router "device not in client list", phone lag/stale): its poll still
+                    # counts in `missing` below, so the newest-poll verdict and the last
+                    # usable poll are judged on usable rows, not on the newest dead one.
+                    usable = vt.get("rssi") != "UNKNOWN"
+                    if usable:
+                        per_vantage.setdefault(v, []).append(age)
+                        src = ts - age
+                        sources.setdefault(v, set()).add(src)
+                    else:
+                        missing.setdefault(v, 0)
+                        missing[v] += 1
                 else:
                     # A failed poll still counts as an attempt: dropping it would
                     # inflate the fresh share against a smaller denominator.
                     missing.setdefault(v, 0)
                     missing[v] += 1
-                if v not in latest or ts >= latest[v][0]:
-                    latest[v] = (ts, age)
+                if _num(age) and vt.get("rssi") != "UNKNOWN":
+                    if v not in latest or ts >= latest[v][0]:
+                        latest[v] = (ts, age)
+                elif v not in latest_aged or ts >= latest_aged[v][0]:
+                    latest_aged[v] = (ts, age)
     if not per_vantage and not latest:
         return prefix + " UNKNOWN (no vantage rows in 7d)"
     parts = []
     for v in ("redmi10", "router-station"):
         ages = per_vantage.get(v)
-        if not ages and v not in latest:
+        aged = latest_aged.get(v)
+        if not ages and aged is None:
             parts.append("%s UNKNOWN (no rows)" % v)
         else:
             bound = RSSI_FRESH_S[v]
             newest = latest.get(v)
             if newest is not None and _num(newest[1]):
                 age = max(0, newest[1] + now_s - newest[0])
-                if age < bound:
+                if aged is not None and aged[0] > newest[0]:
+                    # The newest poll is an aged UNKNOWN (device absent from the router
+                    # list, or a clock-lag/stale phone row): polls land fresh, but the
+                    # device is not in them. Bare "current" would claim a live vantage;
+                    # name the gap since the last usable poll instead (live shape
+                    # 2026-12-15: 360 such rows/7d, runs to 287 min).
+                    # Gap since the last usable source, as the no-age branch below
+                    # measures it: newest usable source age + time since it was written.
+                    srcs = sources.get(v) or ()
+                    last = max(srcs) if srcs else None
+                    gap = now_s - last if last is not None else None
+                    absent = ("UNKNOWN; no usable poll for %s" % _age_text(gap)
+                              if gap is not None and gap >= 2 * RSSI_ROUTER_POLL_S else "UNKNOWN")
+                    current = absent
+                elif age < bound:
                     current = "current %.0fs" % age
                 elif age < 2 * bound:
                     # One bound past the latest age is the ordinary race before
@@ -587,12 +616,12 @@ def vantage_freshness_clause(site, now, window_s=None):
                 else:
                     current = "stale %.1fh" % (age / 3600)
             elif newest is not None:
-                # The newest poll is unusable (no age) and a bare UNKNOWN reads as a lull: 2026-12-12
-                # 18:40Z, the router skipped 18:30-18:39Z on its own read limit while the hour stayed
-                # 82% covered with a 2-min median. Past two poll intervals (the row gap is ~5.6 min)
-                # name how long ago the last usable poll was; a single failed poll stays short. The
-                # word is "usable": attempts keep landing (the router probe holds off 15 min over its
-                # self-limit, live 2026-12-15, so "no poll" read as a dead producer while polls ran).
+                # The newest usable-age poll is behind dead polls (no age, or aged
+                # UNKNOWN): a bare UNKNOWN reads as a lull (2026-12-12 18:40Z
+                # skipped polls; 2026-12-15 aged-UNKNOWN runs). Past two poll
+                # intervals name how long ago the last usable poll was; a single
+                # failed poll stays short. The word is "usable": attempts keep
+                # landing (router self-limit holdoff, live 2026-12-15).
                 srcs = sources.get(v) or ()
                 last = max(srcs) if srcs else None
                 gap = now_s - last if last is not None else None
