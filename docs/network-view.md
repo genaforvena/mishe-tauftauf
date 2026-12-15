@@ -377,8 +377,12 @@ also refreshes the cached line; a failed one keeps the older number.
   run's start instead of an end time, so an ongoing silence cannot read as one that already ended.
   The phrase is shown beside the verdict and does not change it: a device that answers again still reads
   as answering. The five-minute
-  `network-device-reach` duty logs the same problems and lets its last GREEN expire 15 minutes
-  after the last usable observation.
+  `network-device-reach` duty (`checks/network-care.py`, subcommand `devices`) logs the same problems
+  and lets its last GREEN expire 15 minutes after the last usable observation. Its reason carries the
+  history too, on both branches: GREEN appends `history: …` for every device with a silent run in the
+  last 24 h, and UNKNOWN appends it for each silent device after the last-answered phrase — since
+  2026-12-15, so one answered ping inside a two-hour silence (silent 22:41–00:42Z, one ok ping, silent
+  again) cannot read as just-answered from that tail alone. The phrase never changes the verdict.
 
   When a device has at least three answered spaced passes in the last hour, the line adds
   `spaced trend` beside the newest average: those averages as a sparkline, how many readings in
@@ -737,8 +741,10 @@ also refreshes the cached line; a failed one keeps the older number.
   is dropped rather than cutting at column 118 and losing the whole clause — which is where a
   silent device's verdict and duration live (live 2026-12-13 14:28Z at 192 columns). Below 120
   columns the row instead goes through `_device_ping_one_row` (see `EXIT NODE` above): whole
-  device heads if they fit, else compact heads, else `silent`, so every device is named and a
-  loss pair survives at 80 columns instead of one silent device's whole clause spending the row.
+  device heads if they fit, else compact heads, else `silent`, and with all four named devices present a
+  final bare tier drops the millisecond values (and the read age) and shortens long names (`android-…`,
+  first 8 chars plus `…` when longer than 11), keeping every device, the silent marker and any loss pair
+  at 80 columns instead of one silent device's whole clause spending the row (live 2026-12-15 00:45Z).
   What is cut is named in one pane line before the closing note. The WI-FI block (a band whose row was cut would look calm
   only because it was dropped), the DNS lookup row (the charter's name-resolution latency; live
   2026-12-14 13:30Z at 80x24 the note-making drop cut it while trend rows survived in a synthetic
