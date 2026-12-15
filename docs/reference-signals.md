@@ -392,4 +392,7 @@ On 2026-12-12 the parts disagreed across freshness (interval GREEN at
 service held the GPU, both GREEN five minutes later): that is the
 reassembly this signal removes. GREEN here is the gate, not the load's
 other preconditions (the trial's RAM cap and the loading wrapper's own
-refusal limits still apply). Operator resolves it.
+refusal limits still apply). Health resolves it (2026-12-15, was operator):
+health already resolves `host-load-interval` and owns this unit's site
+failure mapping; the gate is consulted at load time, not an alarm for the
+human's delegate.
