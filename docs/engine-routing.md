@@ -23,8 +23,9 @@ every candidate on those engines gets that same window. A provider 429 that
 ends a run after it already made tool calls is not refusal-class and is not
 retried inside the wake, but when it states a `retry-after-ms` the account is
 cooled for that interval (capped at 8 h) instead of the ordinary no-yield wait,
-because the provider is refusing the account, not one role; a 429 with no
-stated delay keeps the ordinary doubling wait. A
+because the provider is refusing the account, not one role; when it names a
+spent plan it cools the account for the quota window instead (below), and a
+plain rate-limit 429 with no stated delay keeps the ordinary doubling wait. A
 yield resets the repeat count. It also clears the candidate's cool-off, but only one written
 before that wake started: a wake that overlaps a peer's failure cannot erase the cool-off the
 failure wrote, so a silently failing candidate stays out of rotation for its window even if an
@@ -58,10 +59,15 @@ A candidate may carry `max_parallel`: the number of wakes that may use it at
 once. When the candidate is already at its cap the router skips it and the wake
 takes the next candidate, instead of sending another request to a provider that
 is rate-limiting. A provider that answers "429 rate limit" before any tool call
-is a refusal, not a quota exhaustion: the wake falls through at once. When the
+is a refusal, not a quota exhaustion: the wake falls through at once. A 429
+that names a spent plan instead (`entitlement exhausted`, `quota_exceeded_error`)
+is quota exhaustion: the wake still falls through at once (no tool call ran), but
+the account is cooled for its quota window, not the short role backoff. When the
 refusal carries a provider `retry-after-ms`, the candidate is cooled for every
-role sharing its key, because a stated delay refuses the key, not one role.
-When no interval is stated, the short doubling backoff applies and stays
+role sharing its key, because a stated delay refuses the key, not one role. A
+quota exhaustion cools that shared account key for the reset the provider stated
+(capped at one day), else `account_cool_off_s` (default 5400 s, 90 minutes).
+For a rate limit with no interval stated, the short doubling backoff applies and stays
 role-scoped (`rate_limit_cool_off_s`, five minutes by default, doubling on
 repeats within one window, ceiling `max_rate_limit_cool_off_s`), so a peer role may still select
 the route. A count also expires with the window it bought (the jittered wait actually
