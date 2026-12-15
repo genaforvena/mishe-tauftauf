@@ -366,7 +366,10 @@ def _ci_cause(reading: dict, *, superseded_by: dict | None = None) -> str:
 def ci(home, *, now: float, read=None, completed=None) -> "str | tuple[str, str] | None":
     """GitHub Actions for the current remote commit: pass GREEN, fail RED, pending falls back to the newest finished run, unknown fails.
 
-    A RED is returned with its cause (``(value, reason)``); GREEN carries none, like every other producer.
+    A RED is returned with its cause (``(value, reason)``). A direct pass GREEN carries none, like
+    every other producer; a fallback GREEN also carries its cause, because "GREEN" alone does not
+    say the pass belongs to an older commit whose successor is still running (2026-12-15: ci read
+    GREEN for 2031b14b3 while nine newer commits had no verdict, and nothing recorded that).
     """
     if read is None:
         from .ci_watch import read
@@ -381,7 +384,7 @@ def ci(home, *, now: float, read=None, completed=None) -> "str | tuple[str, str]
         # RED would otherwise outlive the green run that already superseded it.
         finished = completed(home)
         if finished["state"] == "pass":
-            return "GREEN"
+            return "GREEN", _ci_cause(finished, superseded_by=reading)
         if finished["state"] == "fail":
             return "RED", _ci_cause(finished, superseded_by=reading)
         # Nothing on the branch has finished (a young branch), or GitHub could not be read: keep the

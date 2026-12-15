@@ -408,6 +408,15 @@ def test_ci_green_carries_no_cause_and_a_pending_red_names_the_finished_run(tmp_
                              completed=lambda h: finished) == "RED"
     assert "run 2 fail" in store.read(tmp_path, "ci", now=NOW + 10).reason
 
+    # A fallback GREEN (HEAD pending, newest finished run passed) also names its run, because
+    # the word alone hides that the pass belongs to an older commit (2026-12-15: GREEN for
+    # 2031b14b3 while nine newer commits had no verdict).
+    newer = {"state": "pending", "sha": "d" * 40, "run": "44242178345", "url": "https://example/run/new"}
+    assert producers.produce(tmp_path, "ci", now=NOW + 20, read=lambda h: newer,
+                             completed=lambda h: passing) == "GREEN"
+    reason = store.read(tmp_path, "ci", now=NOW + 20).reason
+    assert "run 1 pass for " + "b" * 40 in reason
+    assert "newer run 44242178345 for " + "d" * 40 + " is still going" in reason
 
 def test_ci_red_for_the_last_finished_run_names_the_newer_run_still_going(tmp_path):
     # 2026-11-18: the RED that woke genome named 89f6b744 while d6603918 — the commit carrying the
