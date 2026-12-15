@@ -2640,11 +2640,17 @@ def test_lock_holder_info_reads_pid_and_argv_from_lsof_and_ps(tmp_path):
         if argv[0] == "ps": return Result(0, " 1111 mishe-wake --role health\n 2222 mishe-deliver promote\n")
         raise AssertionError(argv)
 
-    info = p._lock_holder_info(tmp_path, runner=runner)
+    proc = tmp_path / "proc"
+    (proc / "1111").mkdir(parents=True)
+    (proc / "stat").write_text("cpu 1 2 3\nbtime 1000\n")
+    # field 22 of /proc/<pid>/stat is starttime in clock ticks since boot
+    (proc / "1111" / "stat").write_text("1111 (mishe-wake) S 1 1111 1111 0 -1 0 0 0 0 0 100 100 0 0 20 0 1 0 200 0 0\n")
+    info = p._lock_holder_info(tmp_path, runner=runner, clock=lambda: 1060.0,
+                              proc=proc)
     assert info["available"] is True
     assert info["holders"] == [
-        dict(pid="1111", argv="mishe-wake --role health"),
-        dict(pid="2222", argv="mishe-deliver promote"),
+        dict(pid="1111", argv="mishe-wake --role health", elapsed_s=round(1060.0 - (1000 + 200 / os.sysconf("SC_CLK_TCK")), 1)),
+        dict(pid="2222", argv="mishe-deliver promote", elapsed_s=None),
     ]
     assert calls[0][:2] == ["lsof", "-t"]
     assert calls[1][0] == "ps"
@@ -2659,6 +2665,24 @@ def test_lock_holder_info_records_unavailable_without_raising(tmp_path):
         returncode = 1; stdout = ""; stderr = "no such file"
     info = p._lock_holder_info(tmp_path, runner=lambda *a, **k: Bad())
     assert info["available"] is False and "exit 1" in info["reason"]
+
+
+def test_lock_holder_info_keeps_other_ages_when_one_holder_is_gone(tmp_path):
+    """A holder that exits between lsof and the read is UNKNOWN for itself only."""
+    class Result:
+        def __init__(self, code, out):
+            self.returncode = code; self.stdout = out; self.stderr = ""
+
+    def runner(argv, **kw):
+        if argv[0] == "lsof": return Result(0, "1111\n2222\n")
+        return Result(0, " 1111 wake a\n 2222 wake b\n")
+
+    proc = tmp_path / "proc"
+    (proc / "1111").mkdir(parents=True)
+    (proc / "stat").write_text("btime 1000\n")
+    (proc / "1111" / "stat").write_text("1111 (wake) S 1 1111 1111 0 -1 0 0 0 0 0 10 10 0 0 20 0 1 0 0 0 0\n")
+    info = p._lock_holder_info(tmp_path, runner=runner, clock=lambda: 1060.0, proc=proc)
+    assert [(h["pid"], h["elapsed_s"]) for h in info["holders"]] == [("1111", 60.0), ("2222", None)]
 
 
 def test_held_lock_give_up_attaches_holder_info_to_delivery_busy(tmp_path):

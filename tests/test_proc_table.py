@@ -500,3 +500,15 @@ def test_release_refs_scoped_to_a_releases_root():
     assert proc_table.cwd_script_refs(
         "python tools/worker.py", f"/other/releases/{sha}/tools") == [
             (sha, "tools/worker.py")]
+
+
+def test_process_start_seconds_is_epoch_time_from_starttime_and_btime():
+    stat = "7 (tmux: server) S 1 7 7 0 -1 0 0 0 0 0 10 10 0 0 20 0 1 0 250 0 0\n"
+    assert proc_table.process_start_seconds(stat, "cpu 1 2 3\nbtime 1000\n", 100) == 1002.5
+
+
+def test_process_start_seconds_is_unknown_for_malformed_input():
+    # UNKNOWN, not 0 and not btime alone: a partial table must not read as "started at boot".
+    assert proc_table.process_start_seconds("7 (short) S 1", "btime 1000\n", 100) is None
+    assert proc_table.process_start_seconds("7 (x) S " + "0 " * 25, "cpu 1 2 3\n", 100) is None
+    assert proc_table.process_start_seconds("7 (x) S " + "0 " * 25, "btime notanumber\n", 100) is None

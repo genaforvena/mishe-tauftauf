@@ -780,6 +780,23 @@ def ps_argv_by_pid(raw: str) -> dict[str, str]:
             argv[fields[0]] = fields[1] if len(fields) > 1 else ""
     return argv
 
+def process_start_seconds(stat: str, btime: str, ticks_per_s: int) -> float | None:
+    """Epoch seconds a process started, from /proc/<pid>/stat and /proc/stat's btime line.
+
+    Field 22 (starttime) counts clock ticks since boot and is stable across exec, so a
+    caller can compare a lock holder's start with the wait instead of guessing which
+    pid is one long wake. Unreadable or malformed text is UNKNOWN (None), never a guess.
+    """
+    try:
+        fields = stat.rsplit(")", 1)[1].split()
+        start_ticks = int(fields[19])
+        boot = next(int(line.split()[1]) for line in btime.splitlines()
+                    if line.startswith("btime "))
+    except (IndexError, ValueError, StopIteration):
+        return None
+    return boot + start_ticks / ticks_per_s
+
+
 RELEASE_SCRIPT_REF = re.compile(r"releases/([0-9a-f]{40})/([A-Za-z0-9_.\-/]+)")
 """A release script path as a process cmdline names it: (release, relative path)."""
 RELEASE_ROOT = re.compile(r"/releases/([0-9a-f]{40})(?:/|$)")

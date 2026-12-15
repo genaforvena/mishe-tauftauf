@@ -219,6 +219,12 @@ five overlapping ones, so a promotion that gives up at 4320 s is still possible
 when several long wakes overlap; that is a wake-outcome question for the
 engine-route owner, not evidence that the pin path is slow.
 
+Each holder entry in `lock_wait.first_holders` and `holder_samples` carries
+`elapsed_s`: the holder process's age at the sample (from `/proc/<pid>/stat`
+start time and `btime`), so one long wake can be told from several sequential
+ones holding the lock over the same wait. `None` means procfs could not say,
+never zero.
+
 To attribute a wait, read the release record's `created_at` and
 `activation_started_at`, then find wakes whose `started_at`/`ended_at` cover
 that interval in `SITE_HOME/wakes/wake-*.work.json`, especially those with
