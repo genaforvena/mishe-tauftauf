@@ -1370,8 +1370,9 @@ age counts only buckets that carry a usable offset-aware `utc_iso` timestamp in
 the past, including a UTC `Z` suffix; a bucket with no valid date, or a
 future-dated one, is not aged. Buckets at the sensor floor (recorded
 `mean_luma` under 20, motion unmeasurable) never rank an hour: the medians,
-weekday/weekend peaks, day depth and the living-room contrast are all computed
-over above-dim buckets only, the same exclusion the night-prior pooled median
+weekday/weekend peaks, day depth, the 24-bucket gate, the newest-bucket age
+and the living-room contrast are all computed over above-dim buckets only, the
+same exclusion the night-prior pooled median
 applies (live 2026-12-15: bedroom 23Z crowned quietest at 0.0059 with 19 of 60
 buckets dim, above-dim median 0.0118; the above-dim quietest is 16Z). A bucket
 with no recorded `mean_luma` stays evidence, as in the pooled median, so
