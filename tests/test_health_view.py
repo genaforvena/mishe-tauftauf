@@ -137,6 +137,28 @@ def test_started_record_past_bound_is_stuck_only_while_its_process_lives(tmp_pat
     assert stuck_live is True
 
 
+def test_a_zombie_record_is_not_a_live_run(tmp_path):
+    # kill(pid, 0) succeeds for an unreaped zombie, so a wake killed at its bound read
+    # "STUCK" while it ran no work at all. Tend must use the same /proc state rule as
+    # process_alive (the dispatch RED), or one record reads live in one view and dead
+    # in the other.
+    pid = os.fork()
+    if pid == 0:
+        os._exit(0)
+    try:
+        time.sleep(0.2)  # let the child exit without being reaped: state Z
+        home = _site(tmp_path, ["senses"], dispatched=[])
+        record = tmp_path / "dispatch" / "senses.json"
+        old = time.time() - tend_wakes.STUCK_AFTER_S - 60
+        record.write_text(json.dumps({"state": "started", "pid": pid}))
+        os.utime(record, (old, old))
+        _, line, stuck = tend_wakes.wakes(home, time.time())[0]
+        assert stuck is False, line
+        assert "dead-run" in line, line
+    finally:
+        os.waitpid(pid, 0)
+
+
 # --- OBSERVER and signal visibility: an UNKNOWN observation must always show its reason ----------
 
 OBSERVED = """# Mishe tending pass 2026-11-11 10:00:00Z  (host up 1h)

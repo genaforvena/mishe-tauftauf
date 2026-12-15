@@ -22,18 +22,20 @@ def _alive(pid):
     killed at its bound (or vanished with a reboot) leaves the record behind, and
     the next wake of that role reconciles it: 2026-12-15 the senses record named
     pid 1371457, killed 19:36Z, and tend still read "STUCK > 40 min" at 21:33Z.
+    A zombie is not running work, so it does not count as alive: ``kill(pid, 0)``
+    succeeds for a zombie and its pid can be reused before the parent reaps it.
+    Read the state from ``/proc/<pid>/stat`` instead, the same rule as
+    ``core.dispatch_record.process_alive``, so the tending pass and the dispatch
+    RED cannot disagree about one record.
     """
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return None
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as handle:
+            fields = handle.read().rsplit(")", 1)[1].split()
+    except (OSError, UnicodeError, IndexError):
         return False
-    except PermissionError:
-        return True
-    except OSError:
-        return None
-    return True
+    return bool(fields) and fields[0] != "Z"
 
 
 def ago(seconds):
