@@ -2677,6 +2677,40 @@ def test_bedroom_quiet_line_contrast_tail_is_age_then_living_hour(tmp_path):
     assert "newest 0.8 h old" in line
     assert "living room quietest at 02Z" in line
 
+def test_bedroom_quiet_line_dim_buckets_do_not_crown_quietest_hour(tmp_path):
+    # Live 2026-12-15: bedroom 23Z median 0.0059 crowned quietest with 19/60
+    # buckets dim (mean_luma < 20, motion unmeasurable); above-dim median is
+    # 0.0118, so 16Z (0.0092) is quietest once dim buckets are excluded, as
+    # the night-prior pooled median already excludes them (_activity_by_hour).
+    buckets = []
+    for _ in range(30):
+        buckets.append({"utc": "23:00Z", "utc_iso": "2026-11-13T23:00:00+00:00",
+                        "activity": 0.001, "mean_luma": 10.0})
+    above_dim = ([{"utc": "23:00Z", "utc_iso": "2026-11-13T23:00:00+00:00",
+                   "activity": 0.012, "mean_luma": 80.0}] * 30
+                 + [{"utc": "16:00Z", "utc_iso": "2026-11-13T16:00:00+00:00",
+                     "activity": 0.009, "mean_luma": 80.0}] * 30)
+    line = mt.bedroom_quiet_line(_quiet_site(tmp_path, buckets + above_dim), NOW)
+    assert "bedroom quietest at 16Z" in line, line
+    assert "bedroom quietest at 23Z" not in line, line
+
+
+def test_bedroom_quiet_line_living_room_contrast_ignores_dim_buckets(tmp_path):
+    # Live 2026-12-15: living-room 04Z median 0.0014 with 101/150 buckets dim;
+    # above-dim quietest is 03Z. The contrast must not crown the dim hour.
+    bedroom = ([{"utc": "%02d:00Z" % h, "utc_iso": "2026-11-13T%02d:00:00+00:00" % h,
+                 "activity": 0.001 if h == 3 else (0.05 if h == 6 else 0.01)}
+                for h in range(24)] * 2)
+    living_dim = ([{"utc": "04:00Z", "utc_iso": "2026-11-13T04:00:00+00:00",
+                    "activity": 0.001, "mean_luma": 10.0}] * 30)
+    living_above = ([{"utc": "04:00Z", "utc_iso": "2026-11-13T04:00:00+00:00",
+                      "activity": 0.020, "mean_luma": 80.0}] * 30
+                    + [{"utc": "03:00Z", "utc_iso": "2026-11-13T03:00:00+00:00",
+                        "activity": 0.005, "mean_luma": 80.0}] * 30)
+    line = mt.bedroom_quiet_line(
+        _quiet_site_two_rooms(tmp_path, bedroom, living_dim + living_above), NOW)
+    assert "living room quietest" not in line, line  # 03Z agrees, no contrast drawn
+
 
 def _audio_site(tmp_path, rows):
     hh = tmp_path / "site" / "spatial" / "work" / "household"

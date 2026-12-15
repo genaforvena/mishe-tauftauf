@@ -2177,8 +2177,20 @@ def night_prior_line(site, state, now):
     return _night_prior_text(daylight, daylight_age, activity, activity_age, state, bedroom_unavail)
 
 
+def _dim_bucket(b):
+    """True when a bucket's activity sits at the sensor floor: recorded mean luma under DIM_LUMA.
+
+    Motion is unmeasurable there, so the bucket's activity number cannot rank an
+    hour's quiet (the same exclusion `_activity_by_hour` applies). A bucket with
+    no recorded mean luma is not dim evidence: it stays in, as in
+    `_activity_by_hour`, so pre-luma curves keep their readings.
+    """
+    luma = b.get("mean_luma")
+    return isinstance(luma, (int, float)) and luma < DIM_LUMA
+
+
 def _living_room_quietest_hour(site, now):
-    """The living room's quietest hour from its retained buckets, or None when UNKNOWN.
+    """The living room's quietest hour from its retained above-dim buckets, or None when UNKNOWN.
 
     Shares the fail-closed gates with bedroom_quiet_line: missing, stale or thin
     activity data stays UNKNOWN, so the contrast is never drawn from a guess.
@@ -2193,7 +2205,7 @@ def _living_room_quietest_hour(site, now):
         return None
     by_hour = {}
     for b in buckets:
-        if not isinstance(b, dict):
+        if not isinstance(b, dict) or _dim_bucket(b):
             continue
         utc, value = b.get("utc"), b.get("activity")
         if not isinstance(utc, str) or len(utc) < 2 or not isinstance(value, (int, float)):
@@ -2231,7 +2243,7 @@ def bedroom_quiet_line(site, now):
     by_hour_days = {}
     dated_usable = []
     for b in buckets:
-        if not isinstance(b, dict):
+        if not isinstance(b, dict) or _dim_bucket(b):
             continue
         utc, value = b.get("utc"), b.get("activity")
         if not isinstance(utc, str) or len(utc) < 2 or not isinstance(value, (int, float)):
