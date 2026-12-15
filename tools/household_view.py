@@ -1515,7 +1515,7 @@ def daylight_lines(now):
         hours = info.get("hours", {})
         vals = [hours.get("%02d" % h, {}).get("median_luma") for h in range(24)]
         known = [h for h, v in enumerate(vals) if v is not None]
-        latest = ("latest %02d:00Z luma %.1f" % (known[-1], vals[known[-1]])) if known else "no usable hour yet"
+        latest = ("last hour %02d:00Z luma %.1f" % (known[-1], vals[known[-1]])) if known else "no usable hour yet"
         span = _day_span(hours, known)
         out.append("  DAYLIGHT %-12s %s  %s  %s" % (room, hour_spark(vals, 255.0), latest, span))
     out.append("           hours 00Z..23Z, lamp steps removed, scale 0-255 luma; an hour is the median of all retained days, not today" + stale_note(mtime, now))

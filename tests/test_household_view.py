@@ -373,7 +373,7 @@ def test_daylight_row_shows_each_room_with_missing_hours_as_dots(tmp_path, monke
     monkeypatch.setattr(hv, "DAYLIGHT_FILE", daylight)
     lines = hv.daylight_lines(daylight.stat().st_mtime + 60)
     row = next(line for line in lines if "DAYLIGHT living room" in line)
-    assert row.count("·") == 22 and "latest 07:00Z luma 68.6" in row
+    assert row.count("·") == 22 and "last hour 07:00Z luma 68.6" in row and "latest 07:00Z" not in row
     assert not any("STALE" in line for line in lines)
 
 

@@ -556,6 +556,10 @@ rests on no recorded day and is left out of the range, which then ends with
 `(N hour uncounted)` so the gap stays visible instead of hiding inside `0-M`. A curve
 written before the count existed reads `day depth UNKNOWN (curve has no day count)`, never
 an assumed deep curve, and a room with no usable hour reads `days: none`.
+Each room line also ends its curve with `last hour HH:00Z luma L` — the numerically last
+UTC hour with a median (a pooled median over all retained days, not today's reading at that
+hour); `latest` is not used there, so the pooled hour cannot be read as the most recent
+measurement time.
 
 The silence of the Note3 body app is also a duty, not only a line in this pane. The
 `note3-body-app` duty ages the `light` and `wifi_link_rssi` consumer receipts of the `note3`
