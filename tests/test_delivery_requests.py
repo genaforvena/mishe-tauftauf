@@ -279,6 +279,13 @@ def test_delivery_monitor_expires_to_unknown(plant):
     assert signal_store.read(home, q.SIGNAL, now=0).value == "GREEN"
     assert signal_store.read(home, q.SIGNAL, now=10**12).state != "OK"
 
+def test_red_delivery_monitor_carries_its_cause(plant):
+    from mishe_tauftauf import signal_store
+    home, *_ = plant
+    q.heartbeat(home, problem="delivery admission closed: ledger wedged")
+    reading = signal_store.read(home, q.SIGNAL, now=time.time())
+    assert reading.value == "RED" and reading.reason == "delivery admission closed: ledger wedged"
+
 
 def test_foreign_check_cannot_replace_plan_after_consumer_validates(plant, monkeypatch):
     from mishe_tauftauf import wall_patch

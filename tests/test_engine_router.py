@@ -1484,6 +1484,15 @@ def test_observe_subscribes_steward_with_reoffer(tmp_path):
     assert entry["max_age"] == router.SIGNAL_MAX_AGE
     assert entry.get("reoffer") == router.SIGNAL_REOFFER_S
 
+def test_red_routing_reading_carries_its_cause(tmp_path):
+    # assess() computes the reason ("no working candidate for ..."); observe() dropped it on
+    # the RED branch, so the dashboard showed a RED engine-routing with no cause recorded.
+    home = tmp_path
+    result = {"state": "RED", "reason": "no working candidate for docs", "roles": {}, "cooled": []}
+    router.observe(home, result, now=time.time())
+    reading = signal_store.read(home, router.SIGNAL, now=time.time())
+    assert reading.value == "RED" and reading.reason == "no working candidate for docs"
+
 
 def test_measured_tally_reads_the_ledger_once_per_change(tmp_path, monkeypatch):
     """Admission runs per owed role; the ledger is re-decoded only when its stat changes."""

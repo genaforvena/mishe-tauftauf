@@ -256,7 +256,8 @@ def report(home, unit: str, *, now: float, notify=None, signature="unit-failed",
         gap = "work-accounting"
         if gap not in signal_store.registry(home):
             signal_store.register(home, gap, max_age=300, subscribers=["genome"])
-        edge = signal_store.observe(home, gap, "RED", now=now, source="failure-accounting")
+        edge = signal_store.observe(home, gap, "RED", now=now, source="failure-accounting",
+                                    reason=accounting_error)
         if edge:
             (notify or (lambda r, t: default_notify(home, r, t)))("genome", "Work accounting UNKNOWN; primary failure routing continues. Repair within six hours: " + accounting_error)
             owed.touch_inbox(home, "genome")
@@ -274,7 +275,8 @@ def report(home, unit: str, *, now: float, notify=None, signature="unit-failed",
     if name not in signal_store.registry(home):
         signal_store.register(home, name, max_age=SIGNAL_MAX_AGE, subscribers=[role],
                               reoffer=REOFFER_SECONDS)
-    signal_store.observe(home, name, "RED", now=now, source="mishe-failed")
+    signal_store.observe(home, name, "RED", now=now, source="mishe-failed",
+                         reason=f"{unit} failed ({signature})")
     intentions.add(home, role, f"reoffer-{name}", note=f"{unit} is still failing; investigate or clear signal {name}",
                    due=now + REOFFER_SECONDS)
     if not suppress_notice:

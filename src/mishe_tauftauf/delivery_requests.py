@@ -225,8 +225,10 @@ def heartbeat(home, problem=None):
     if SIGNAL not in signal_store.registry(home):
         signal_store.register(home, SIGNAL, max_age=300, subscribers=["genome"])
     problem = problem or admission_problem(home)
+    # The cause rides the reading: a RED with an empty reason reads as "no cause was recorded"
+    # on the dashboard while the problem text sat unused here (same defect as 54f8c32a1).
     signal_store.observe(home, SIGNAL, "RED" if problem else "GREEN", now=time.time(),
-                         source="delivery-consumer")
+                         source="delivery-consumer", reason=problem or "")
 
 
 def notify(home, row, text):

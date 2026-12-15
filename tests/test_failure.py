@@ -11,6 +11,14 @@ def test_failed_wake_goes_red_and_owes_the_resolver(tmp_path):
     assert owed.check(tmp_path, "health", now=NOW).reasons == ["inbox", "signal:failed-mishe-wake-docs-service"]
     assert sent and sent[0][0] == "health" and "mishe-wake@docs.service" in sent[0][1]
 
+def test_failed_wake_reading_carries_its_cause(tmp_path):
+    # The dashboard prints Signal.reason; an empty reason read as "no cause was recorded"
+    # while the failure text sat only in the notice and incident file (same defect as 54f8c32a1).
+    failure.report(tmp_path, "mishe-wake@docs.service", now=NOW, notify=lambda *a: None,
+                   signature="Result=exit-code")
+    sig = store.read(tmp_path, "failed-mishe-wake-docs-service", now=NOW)
+    assert sig.reason == "mishe-wake@docs.service failed (Result=exit-code)"
+
 
 def test_guard_tripped_failure_records_but_does_not_wake_the_resolver(tmp_path):
     # 2026-12-12: gpu-free was condition-killed while the host guard was tripped and DM'd

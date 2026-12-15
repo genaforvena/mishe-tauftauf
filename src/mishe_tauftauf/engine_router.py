@@ -781,7 +781,8 @@ def observe(home, result: dict, *, now: float) -> dict:
     if result["state"] == "UNKNOWN":
         signal_store.observe_unknown(home, SIGNAL, now=now, reason=result.get("reason", "unknown"), source="engine-router")
     else:
-        signal_store.observe(home, SIGNAL, result["state"], now=now, source="engine-router")
+        signal_store.observe(home, SIGNAL, result["state"], now=now, source="engine-router",
+                             reason=result.get("reason", ""))
     return result
 
 
