@@ -233,15 +233,20 @@ fence — adoption claims only the exact bytes that poll already saw).
   repository, the pin's own worktree's clone. The oldest commit not yet in
   the pinned release sets the colour: GREEN under 60 min, AMBER up to 3 h,
   RED beyond, UNKNOWN when there is no pin or the pin is not an ancestor of
-  HEAD. While a promotion is still running for this HEAD (a `work/releases`
+  HEAD. While a promotion is still running past the pin (a `work/releases`
   record in a non-terminal phase, no older than `--red-age`, and not known dead —
   canonical liveness says its process is gone, as with a superseded retry whose
   pin already moved to a delivered record, or when the record predates this boot
   (a reboot ended its process; only readable, in-range uptime may say so, so an
   untellable boot adds no deadness evidence); when liveness is untellable the age
   bound alone decides), a lag is progress and reads GREEN with the run's stage
-  named; a promotion that outlives `--red-age` still reads RED. A sibling plant's promotion running on
-  the shared user manager explains the lag the same way (the cadence skips
+  named; a promotion that outlives `--red-age` still reads RED. A run naming the
+  pin itself never explains the lag, even while activating: it is a duplicate
+  promotion of what is already delivered and moves nothing past the pin
+  (2026-12-15 10:17Z: a second promotion of the pin sat activating while HEAD
+  had moved five commits past it, and the lag read GREEN for a lag that run
+  could not explain).
+  A sibling plant's promotion running on the shared user manager explains the lag the same way (the cadence skips
   while any plant's delivery unit runs, and defers exactly one tick to a
   longer-waiting trailing sibling (its pin behind the HEAD its own cadence
   would promote — a served sibling's pin is its last-served commit, so

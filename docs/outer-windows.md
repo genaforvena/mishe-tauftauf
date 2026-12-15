@@ -374,11 +374,15 @@ two minutes of settling slack to that start plus the 4200 s site horizon plus th
 older trip is never borrowed; without a work-start record the outcome time is the fallback. A
 missing, unreadable or untimestamped archive leaves the cause unclassified rather than guessed.
 
-For each candidate the message also carries the router's latest recorded recovery state when the
-ledger has it: the cool-off scope (`role`, `all` roles or `account`), duration in seconds and repeat
-count. Read the scope rather than inferring it from the cause: a role-only cool leaves that candidate
-selectable by another role, while an all-role cool holds it for everyone. A first timeout of a wake
-whose engine stayed alive and produced output is recorded `role`; a first-output cut (no output at
+For each candidate the message also carries every distinct router cool-off recorded in the
+window when the ledger has them, in arrival order: the cool-off scope (`role`, `all` roles or
+`account`), duration in seconds and repeat count for each. Read the scopes rather than inferring
+one from the cause: a role-only cool leaves that candidate selectable by another role, while an
+all-role cool holds it for everyone — and a newest global cool does not hide earlier role-only
+cools in the same window (2026-12-15: on subq-savant two role-scoped hard caps were followed by
+one global no-yield cool, which read as "cooled all roles" alone until every distinct cool-off
+was named).
+A first timeout of a wake whose engine stayed alive and produced output is recorded `role`; a first-output cut (no output at
 the bound) or a silent stall is recorded `all` from the first occurrence, and a repeat, and an exit
 without a yield, also cool the candidate for every role, with the wait doubled on repeats up to
 four windows.
