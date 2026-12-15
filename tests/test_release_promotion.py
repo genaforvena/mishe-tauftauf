@@ -2432,7 +2432,9 @@ def test_a_quiet_gap_inside_the_patience_window_is_taken_without_ever_holding_wa
         if seen["sleeps"] == 3:
             handle.close()   # the running wake ends: a gap
 
-    with p.held_delivery_lock(tmp_path, 60, sleep=sleep, patience_s=600):
+    # An unavailable probe keeps the poll: with a known holder the skip rule fences at once.
+    with p.held_delivery_lock(tmp_path, 60, sleep=sleep, patience_s=600,
+                              holder_probe=lambda home: {"available": False, "holders": []}):
         assert not (tmp_path / "hold").exists()
     assert seen["sleeps"] == 3 and seen["hold_ever"] is False
     assert not (tmp_path / "hold").exists()
@@ -2457,7 +2459,8 @@ def test_with_no_gap_the_hold_starts_only_after_the_patience_window(tmp_path):
     mp.setattr(wake, "resume_owed", lambda *a, **k: None)
     mp.setattr("mishe_tauftauf.roles.declared", lambda home: [])
     try:
-        with p.held_delivery_lock(tmp_path, 3000, sleep=sleep, patience_s=300, clock=clock):
+        with p.held_delivery_lock(tmp_path, 3000, sleep=sleep, patience_s=300, clock=clock,
+                                  holder_probe=lambda home: {"available": False, "holders": []}):
             pass
     finally:
         mp.undo()
@@ -2485,7 +2488,8 @@ def test_default_quiet_poll_writes_the_hold_after_two_minutes_not_ten(tmp_path):
     mp.setattr(wake, "resume_owed", lambda *a, **k: None)
     mp.setattr("mishe_tauftauf.roles.declared", lambda home: [])
     try:
-        with p.held_delivery_lock(tmp_path, 3000, sleep=sleep, clock=clock):
+        with p.held_delivery_lock(tmp_path, 3000, sleep=sleep, clock=clock,
+                                  holder_probe=lambda home: {"available": False, "holders": []}):
             pass
     finally:
         mp.undo()
@@ -2529,8 +2533,10 @@ def test_quiet_poll_is_skipped_when_three_holders_hold_at_first_refusal(tmp_path
     assert not (tmp_path / "hold").exists()
 
 
-def test_quiet_poll_still_runs_below_the_skip_threshold(tmp_path):
-    """One holder may finish inside the poll: the gap is still looked for."""
+def test_quiet_poll_still_runs_when_the_holder_probe_is_unavailable(tmp_path):
+    """A busy lock with no readable holder count still gets the full poll: the
+    2026-12-15 skip rule fires only on a known holder (0/176 busy promotions
+    found a gap at any known count, but an unprobed refusal proves nothing)."""
     handle = _hold_dispatch_lock(tmp_path)
     now = {"t": 0.0}
     seen = {"hold_at": None}
@@ -2546,7 +2552,7 @@ def test_quiet_poll_still_runs_below_the_skip_threshold(tmp_path):
             handle.close()
 
     def probe(home):
-        return {"available": True, "holders": [{"pid": "1"}]}
+        return {"available": False, "holders": []}
 
     from mishe_tauftauf import wake
     mp = pytest.MonkeyPatch()

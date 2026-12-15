@@ -182,16 +182,20 @@ those fence-extending starts. The value is recorded on each promotion so the
 delivery view can classify old and new fences by the rule in force at the time.
 """
 
-QUIET_POLL_SKIP_HOLDERS = 3
-"""First-refusal holder count at or above which the quiet poll is skipped (2026-12-12).
+QUIET_POLL_SKIP_HOLDERS = 1
+"""First-refusal holder count at or above which the quiet poll is skipped (2026-12-12, narrowed 2026-12-15).
 
 Measured on the 132 busy promotions of 2026-12-09..12 (median 5 holders at first
 refusal, last 30 all >= 3): none found a gap in 120 s, so the poll is pure cost at
-current concurrency (~2 m per busy promotion). At this count the promotion fences
-at once instead, recording ``quiet_poll_skipped`` and the holder count in its
-lock_wait timings; below it, or when the holder probe is unavailable, the full
-poll still runs. ``quiet_poll_s`` on the record stays the patience in force, so
-the delivery view's regime split is unaffected.
+current concurrency (~2 m per busy promotion). The 2026-12-15 re-measurement over
+all 176 timed lock waits in the retained records extended that to every holder
+count (0 busy-then-gap acquisitions; at 1 holder the median wait was 27.1 min and
+at 2 holders 17.9 min, both far past the 120 s poll), so the threshold is now any
+known holder. The poll still runs when the holder probe is unavailable, since
+absence of evidence is not evidence of a holder. At this count the promotion
+fences at once instead, recording ``quiet_poll_skipped`` and the holder count in
+its lock_wait timings. ``quiet_poll_s`` on the record stays the patience in
+force, so the delivery view's regime split is unaffected.
 """
 
 
