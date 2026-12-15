@@ -52,12 +52,16 @@ role-scoped (`rate_limit_cool_off_s`, five minutes by default, doubling on
 repeats, ceiling `max_rate_limit_cool_off_s`), so a peer role may still select
 the route. The wait is jittered between half that value and the value itself by
 a hash of the wake key, so roles refused by one shared account do not retry
-together: on the routing ledger 24 of 68 post-cool-off bursts had several roles
-selecting within 2 minutes, and those retries were refused again 40-50% of the
-time against a 0.9% baseline. The spread is at most half the wait (150-300 s on
-a first refusal), and a hash is not an even spacing: many wakes still draw
-waits near the same value, so a burst is shortened rather than guaranteed
-separated. A provider `retry-after-ms` waits that interval instead, capped at 8 h.
+together. The herd that motivated the spread was measured on the routing
+ledger before the provider path took its current shape (2026-11-09..12-14:
+several roles selecting together after a shared expiry were refused again
+40-50% of the time against a 0.9% baseline); every rate-limit refusal in the
+ledger carries a provider `retry-after-ms`, so the jittered marker-less path
+has no live sample yet and the stated interval is honoured exactly (below).
+The spread is at most half the wait (150-300 s on a first refusal), and a hash
+is not an even spacing: many wakes still draw waits near the same value, so a
+burst is shortened rather than guaranteed separated.
+A provider `retry-after-ms` waits that interval instead, capped at 8 h.
 The cap is counted per candidate key (engine, model and account) across every
 role, not per role entry: when three wakes of other roles already hold a key whose
 cap is 3, a role whose entry for the same key says 1 waits even though its own
