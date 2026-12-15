@@ -71,6 +71,9 @@ SITE_HOME_VAR = "MISHE_SEED_HOME"
 #: its failure is meant to be reported and reset.
 TRANSIENT_MAX_AGE_SECONDS = 6 * 3600
 UNIT_SUFFIXES = (".service", ".socket", ".timer", ".path", ".mount")
+#: The ``systemctl show`` properties one unit read collects: failed-since, transient,
+#: last Result and MISHE_SEED_HOME attribution.
+PROPERTIES = ("InactiveEnterTimestampMonotonic", "Transient", "Result", "Environment")
 
 
 def read_uptime(path: str = "/proc/uptime") -> float | None:
@@ -95,44 +98,57 @@ def failed_units(run) -> list[str] | None:
     return names
 
 
-def failed_since_monotonic(run, unit: str) -> float | None:
-    """Seconds since boot at which the unit entered the failed state, or None when unknown."""
-    res = run(["systemctl", "--user", "show", unit, "-p", "InactiveEnterTimestampMonotonic", "--value"])
+def unit_facts(run, unit: str) -> dict[str, str]:
+    """systemd's Transient, Result, Environment and failed-since fields for one unit.
+
+    One ``systemctl show`` per unit, not four: under the CPU-bound plants slice each
+    invocation waits for its fork/exec (measured 2026-12-15: 16 failed units took
+    12.1 s of a producer's 30 s check budget in per-property calls), and every field
+    here is optional evidence, so a failed read yields an empty value rather than
+    a second attempt.
+    """
+    res = run(["systemctl", "--user", "show", unit,
+               "-p", "InactiveEnterTimestampMonotonic", "-p", "Transient",
+               "-p", "Result", "-p", "Environment"])
     if res.returncode != 0:
-        return None
-    raw = res.stdout.strip()
+        return {}
+    facts = {}
+    for line in res.stdout.splitlines():
+        name, sep, value = line.partition("=")
+        if sep and name in PROPERTIES:
+            facts[name] = value.strip()
+    return facts
+
+
+def failed_since_monotonic(facts: dict[str, str]) -> float | None:
+    """Seconds since boot at which the unit entered the failed state, or None when unknown."""
     try:
-        return int(raw) / 1_000_000
-    except ValueError:
+        return int(facts["InactiveEnterTimestampMonotonic"]) / 1_000_000
+    except (KeyError, ValueError):
         return None
 
 
-def is_transient(run, unit: str) -> bool:
+def is_transient(facts: dict[str, str]) -> bool:
     """Whether systemd reports the unit as transient (a one-shot run, not a durable unit).
 
     An unreadable answer counts as durable: the 60 min bound is the stricter one, so a failed
     read never hides a stuck unit behind the longer transient bound.
     """
-    res = run(["systemctl", "--user", "show", unit, "-p", "Transient", "--value"])
-    return res.returncode == 0 and res.stdout.strip() == "yes"
+    return facts.get("Transient") == "yes"
 
 
-def unit_result(run, unit: str) -> str:
+def unit_result(facts: dict[str, str]) -> str:
     """systemd's ``Result`` for the unit's last run (``start-limit-hit`` when starts were refused)."""
-    res = run(["systemctl", "--user", "show", unit, "-p", "Result", "--value"])
-    return res.stdout.strip() if res.returncode == 0 else ""
+    return facts.get("Result", "")
 
 
-def site_of(run, unit: str) -> str | None:
+def site_of(facts: dict[str, str]) -> str | None:
     """The MISHE_SEED_HOME the unit's environment names, or None when it carries none.
 
     A unit from another site sharing this user manager still fails here, but naming its
     site tells the reader whose failure it is instead of leaving it anonymous.
     """
-    res = run(["systemctl", "--user", "show", unit, "-p", "Environment", "--value"])
-    if res.returncode != 0:
-        return None
-    for token in res.stdout.split():
+    for token in facts.get("Environment", "").split():
         name, sep, value = token.partition("=")
         if sep and name == SITE_HOME_VAR and value:
             return value
@@ -265,8 +281,9 @@ def sample(run, uptime: float | None, max_age: float,
     names = failed_units(run)
     if names is None:
         return 3, "UNKNOWN: systemctl --user list-units --state=failed could not be read"
-    units = {name: failed_since_monotonic(run, name) for name in names}
-    transient = {name for name in names if is_transient(run, name)}
+    facts = {name: unit_facts(run, name) for name in names}
+    units = {name: failed_since_monotonic(props) for name, props in facts.items()}
+    transient = {name for name, props in facts.items() if is_transient(props)}
     # Only units the age test would call fresh need the journal: an old unit is RED anyway.
     fresh = [name for name, since in units.items()
              if since is not None and uptime - since <= (TRANSIENT_MAX_AGE_SECONDS if name in transient else max_age)]
@@ -274,8 +291,8 @@ def sample(run, uptime: float | None, max_age: float,
     if fresh:
         times = failure_repeats(run, fresh, repeat_window)
         repeats = {name: None for name in fresh} if times is None else times
-    results = {name: unit_result(run, name) for name in fresh}
-    sites = {name: site_of(run, name) for name in names} if site_home is not None else None
+    results = {name: unit_result(facts[name]) for name in fresh}
+    sites = {name: site_of(props) for name, props in facts.items()} if site_home is not None else None
     return classify(units, uptime, max_age, repeats, min_repeats, min_span, transient, sites,
                     results=results)
 

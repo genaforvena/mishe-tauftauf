@@ -18,14 +18,19 @@ def check():
     return module
 
 
+PROPERTIES = ("InactiveEnterTimestampMonotonic", "Transient", "Result", "Environment")
+
+
 def fake_run(listing: str, stamps: dict[str, str], returncode: int = 0, journal: str | None = "",
              transient: set[str] | None = None, sites: dict[str, str] | None = None,
-             results: dict[str, str] | None = None):
-    """A run stub: unit listing, per-unit timestamps, and the journal text (None = unreadable)."""
+             results: dict[str, str] | None = None, calls: list[list[str]] | None = None):
+    """A run stub: unit listing, per-unit properties, and the journal text (None = unreadable)."""
     transient = transient or set()
     sites = sites or {}
     results = results or {}
     def run(args):
+        if calls is not None:
+            calls.append(args)
         if "list-units" in args:
             return subprocess.CompletedProcess(args, returncode, stdout=listing, stderr="")
         if args[0] == "journalctl":
@@ -33,14 +38,19 @@ def fake_run(listing: str, stamps: dict[str, str], returncode: int = 0, journal:
                 return subprocess.CompletedProcess(args, 1, stdout="", stderr="denied")
             return subprocess.CompletedProcess(args, 0, stdout=journal, stderr="")
         unit = args[3]
-        if "Transient" in args:
-            return subprocess.CompletedProcess(args, 0, stdout="yes" if unit in transient else "no", stderr="")
-        if "Environment" in args:
-            site = sites.get(unit)
-            return subprocess.CompletedProcess(args, 0, stdout=f"MISHE_SEED_HOME={site}" if site else "", stderr="")
-        if "Result" in args:
-            return subprocess.CompletedProcess(args, 0, stdout=results.get(unit, "exit-code"), stderr="")
-        return subprocess.CompletedProcess(args, 0, stdout=stamps.get(unit, ""), stderr="")
+        lines = []
+        for prop in (arg for arg in args if arg in PROPERTIES):
+            if prop == "Transient":
+                value = "yes" if unit in transient else "no"
+            elif prop == "Environment":
+                site = sites.get(unit)
+                value = f"MISHE_SEED_HOME={site}" if site else ""
+            elif prop == "Result":
+                value = results.get(unit, "exit-code")
+            else:
+                value = stamps.get(unit, "")
+            lines.append(f"{prop}={value}")
+        return subprocess.CompletedProcess(args, 0, stdout="\n".join(lines) + "\n", stderr="")
     return run
 
 
@@ -281,3 +291,19 @@ def test_fresh_single_failure_adds_no_site_noise(check):
     code, line = check.sample(run, uptime=9000 + 60, max_age=3600, site_home="/home/me/site")
     assert code == 0
     assert line.startswith("GREEN")
+
+
+def test_one_show_per_unit_not_one_per_property(check):
+    """2026-12-15: 16 failed units took 12.1 s of a producer's 30 s budget in per-property
+    `systemctl show` calls (each waits for fork/exec on the CPU-bound plants slice), and the
+    producer was cut at its limit twice with no reading. The properties come from one call."""
+    listing = ("tgft-a.service loaded failed failed A\n"
+               "tgft-b.service loaded failed failed B\n")
+    calls: list[list[str]] = []
+    run = fake_run(listing, {name: str(9000 * 1_000_000) for name in ("tgft-a.service", "tgft-b.service")},
+                   sites={"tgft-a.service": "/home/me/site"}, calls=calls)
+    check.sample(run, uptime=9000 + 60, max_age=3600, site_home="/home/me/site")
+    shown = [args for args in calls if args[:3] == ["systemctl", "--user", "show"]]
+    assert len(shown) == 2
+    for args in shown:
+        assert all(prop in args for prop in PROPERTIES)
