@@ -445,6 +445,7 @@ def cmd_explain(args) -> int:
     from .state_files import read_json as _load_json
     live = status(args.home)
     allowlist = {}
+    shadow_source = 'registry fallback (no valid engine/policy.json)'
     policy_path = Path(args.home) / 'engine' / 'policy.json'
     if policy_path.is_file() and not policy_path.is_symlink():
         try:
@@ -464,6 +465,7 @@ def cmd_explain(args) -> int:
                                 })
                         if clean:
                             allowlist[role] = clean
+                            shadow_source = 'engine/policy.json'
         except Exception:
             pass
     if not allowlist:
@@ -479,11 +481,18 @@ def cmd_explain(args) -> int:
             allowlist = {args.role: default_routes, 'default': default_routes}
     target_role = args.role if args.role in allowlist else ('default' if 'default' in allowlist else next(iter(allowlist), args.role))
     effective_allowlist = {target_role: allowlist.get(target_role, allowlist.get('default', []))}
-    result = policy.decide(role=target_role, status=live, allowlist=effective_allowlist, current_route=None, now_ms=None, reservations=None)
+    # Shadow uses policy.decide defaults (reserve_pct=0.15); the live router passes each
+    # route candidate's reserve_pct from engine/routes.json. Name both so a shadow queue
+    # is never read as the router's route verdict.
+    shadow_reserve_pct = 0.15
+    result = policy.decide(role=target_role, status=live, allowlist=effective_allowlist, current_route=None, now_ms=None, reservations=None, reserve_pct=shadow_reserve_pct)
+    shadow_note = (f"shadow policy (not the live router): allowlist from {shadow_source}; "
+                   f"reserve_pct={shadow_reserve_pct:.0%} (policy default; live routes.json candidates carry their own reserve_pct)")
     if args.json:
-        print(json.dumps({'role': target_role, 'status_state': live.get('state'), 'decision': result, 'live': live}, indent=2, sort_keys=True))
+        print(json.dumps({'role': target_role, 'shadow': True, 'reserve_pct': shadow_reserve_pct, 'allowlist_source': shadow_source, 'status_state': live.get('state'), 'decision': result, 'live': live}, indent=2, sort_keys=True))
     else:
-        print(policy.explain(role=target_role, status=live, allowlist=effective_allowlist, current_route=None))
+        print(shadow_note)
+        print(policy.explain(role=target_role, status=live, allowlist=effective_allowlist, current_route=None, reserve_pct=shadow_reserve_pct))
         # Also show per-account shadow health for quick diagnosis
         print('\n-- live status --')
         print(render(live))

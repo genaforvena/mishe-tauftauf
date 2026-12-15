@@ -433,9 +433,10 @@ def test_shared_store_symlink_is_read_as_the_same_credential_store(tmp_path):
 
 def _fresh_shadow_status():
     """Minimal FRESH inventory for shadow explain: no quota windows to gate."""
-    accounts = {alias: {'alias': alias, 'provider': 'opencode-go', 'state': 'FRESH', 'windows': []}
+    accounts = {alias: {'alias': alias, 'provider': 'opencode-go', 'state': 'FRESH', 'windows': [],
+                        'auth': {'state': 'ok'}, 'store': RESIDENT}
                 for alias in ('go-a', 'go-b')}
-    return {'state': 'FRESH', 'accounts': accounts}
+    return {'state': 'FRESH', 'observed_at': '2026-12-15T00:00:00Z', 'accounts': accounts}
 
 
 def _explain_json(home, role, monkeypatch, capsys):
@@ -463,6 +464,25 @@ def test_missing_policy_file_falls_back_to_configured_accounts(tmp_path, monkeyp
                      [(8, 'opencode-go', None), (9, 'opencode-go', None)])
     _code, out = _explain_json(home, 'docs', monkeypatch, capsys)
     assert out['decision']['selected'] is not None and out['decision']['selected']['alias'] == 'go-a'
+
+
+def test_shadow_explain_names_its_allowlist_source_and_reserve(tmp_path, monkeypatch, capsys):
+    """A shadow queue must identify its own inputs, not read as the live router's verdict."""
+    home = make_site(tmp_path, {'go-a': go('a', 8)}, [(8, 'opencode-go', None)])
+    _code, out = _explain_json(home, 'docs', monkeypatch, capsys)
+    assert out['shadow'] is True
+    assert out['reserve_pct'] == 0.15
+    assert out['allowlist_source'] == 'registry fallback (no valid engine/policy.json)'
+    (home / 'engine' / 'policy.json').write_text(
+        json.dumps({'docs': [{'provider': 'opencode-go', 'alias': 'go-a'}]}))
+    _code, out = _explain_json(home, 'docs', monkeypatch, capsys)
+    assert out['allowlist_source'] == 'engine/policy.json'
+    import types
+    monkeypatch.setattr(usage, 'status', lambda *a, **k: _fresh_shadow_status())
+    usage.cmd_explain(types.SimpleNamespace(home=str(home), role='docs', json=False))
+    text = capsys.readouterr().out
+    assert 'shadow policy (not the live router)' in text
+    assert 'reserve_pct=15%' in text
 
 
 def _budget(produced_at, observed_at=None, reset_in=3600):
