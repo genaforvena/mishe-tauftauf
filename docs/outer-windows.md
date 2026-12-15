@@ -730,6 +730,15 @@ and their `(fresh)`/`(stale)` tag comes from the producer's own
 `current`/`historical` verdict (a bucket older than 30 minutes), so the map text
 and `map-state.json` cannot disagree; the bar uses that same 30-minute scale.
 
+When a room is historical for a producer-named cause, the pane activity line
+carries a short suffix for it: `; frame recent, no usable bucket` when the
+camera delivered frames inside the freshness window but produced no usable
+bucket, `; frame recent, bucket sparse` when the newest buckets have too few
+measurable pairs for a median, and `; camera unreachable/blind` for the
+unreachable-or-blind cause. Unknown producer cause text adds no suffix. A
+stale activity line beside a recent camera-frame line is then read as a
+bucket-sparsity lag, not a dead camera.
+
 A room whose newest usable bucket has a mean luma below 20 is at the sensor
 floor, where motion is unmeasurable by construction: the pane line gains
 `dim, motion unmeasurable` and the svg footer gains

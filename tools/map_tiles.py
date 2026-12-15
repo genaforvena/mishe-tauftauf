@@ -1443,8 +1443,21 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         # renderer did not record pair evidence (pre-fix state with no frame_pairs key).
         is_dim = a.get("dim") is True or ("frame_pairs" not in a and "dim_pairs" not in a and _num(a.get("mean_luma")) and a["mean_luma"] < DIM_LUMA)
         dim = " dim, motion unmeasurable" if is_dim else ""
-        act_lines.append("activity %-7s [%s] %s%s%s" % (
-            "living" if rid == "living_room" else "bedroom", _bar(frac), _age_text(age), verdict, dim))
+        # Producer cause (map_render.room_activity) names why a historical bucket
+        # is stale; the pane used to drop it, leaving "camera frame 5 min old"
+        # beside "activity 30 min (stale)" unexplained. Only the three producer
+        # shapes map to a suffix; any other cause text is omitted, never guessed.
+        cause = a.get("cause") if isinstance(a.get("cause"), str) else ""
+        if "measurable pair" in cause:
+            cause_suffix = "; frame recent, bucket sparse"
+        elif cause.startswith("camera frame recent"):
+            cause_suffix = "; frame recent, no usable bucket"
+        elif cause == "camera unreachable or blind":
+            cause_suffix = "; camera unreachable/blind"
+        else:
+            cause_suffix = ""
+        act_lines.append("activity %-7s [%s] %s%s%s%s" % (
+            "living" if rid == "living_room" else "bedroom", _bar(frac), _age_text(age), verdict, dim, cause_suffix))
     m["status"].extend(act_lines)
     frame_age = _frame_age(act, now)
     room_ages = _room_frame_age(act, now)

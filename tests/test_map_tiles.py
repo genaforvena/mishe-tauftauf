@@ -431,6 +431,33 @@ def test_activity_line_marks_floor_luma_dim_from_mean_luma_without_flag():
     assert "dim, motion unmeasurable" in living
     assert "dim, motion unmeasurable" not in bedroom
 
+def test_activity_line_names_historical_cause_from_producer():
+    # Live 2026-12-15 14:45Z: pane read "activity living 30 min (stale)" and
+    # "camera frame 5 min old" with no link; map-state cause said the frame was
+    # recent but had no usable bucket (living pairs=0) / too few pairs
+    # (bedroom pairs=2, need 3). The pane must carry that cause.
+    rooms = {"living_room": {"last_usable_utc": "2026-11-13T23:15:00+00:00",
+                             "activity": 0.01, "mean_luma": 114.0, "state": "historical",
+                             "cause": "camera frame recent, newest 5 min old, but no usable activity bucket"},
+             "bedroom": {"last_usable_utc": "2026-11-13T20:00:00+00:00",
+                         "activity": 0.02, "mean_luma": 82.9, "state": "historical",
+                         "cause": "camera frame recent, newest 20 min old, but no usable activity bucket (newest buckets have only 2 measurable pairs, need 3)"}}
+    status = _model(_state(FRESH_ILYA, rooms=rooms))["status"]
+    living = [s for s in status if s.startswith("activity living")][0]
+    bedroom = [s for s in status if s.startswith("activity bedroom")][0]
+    assert living.endswith("; frame recent, no usable bucket")
+    assert bedroom.endswith("; frame recent, bucket sparse")
+    # Unknown producer cause text is omitted, never echoed or guessed.
+    rooms2 = {"living_room": {"last_usable_utc": "2026-11-13T23:15:00+00:00",
+                              "activity": 0.01, "state": "historical", "cause": "some novel producer wording"},
+              "bedroom": {"last_usable_utc": "2026-11-13T20:00:00+00:00",
+                          "activity": 0.02, "state": "historical", "cause": "camera unreachable or blind"}}
+    status2 = _model(_state(FRESH_ILYA, rooms=rooms2))["status"]
+    living2 = [s for s in status2 if s.startswith("activity living")][0]
+    bedroom2 = [s for s in status2 if s.startswith("activity bedroom")][0]
+    assert "some novel" not in living2 and "frame recent" not in living2
+    assert bedroom2.endswith("; camera unreachable/blind")
+
 
 def test_camera_attempt_line_separates_latest_failure_from_last_usable_frame(tmp_path):
     import json
