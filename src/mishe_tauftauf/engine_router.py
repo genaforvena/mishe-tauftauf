@@ -29,11 +29,12 @@ timeout is role-scoped, except a silent stall (no live child before the deadline
 or a first-output cut (no output at the first-output bound), which cool the
 candidate globally on first occurrence. An exit without a yield
 also cools the candidate globally, and a repeat of either doubles the wait (up
-to four windows). A yield clears the repeat count, and a count whose cool-off
+A yield clears the repeat count, and a count whose cool-off
 expired starts over: the next cut after a full wait is a new attempt, not a repeat.
 A provider rate limit (HTTP 429) before any tool call is refusal-class: the wake
 falls through at once and the candidate cools off
-for that role only, for ``rate_limit_cool_off_s`` (doubling on repeats), because
+for that role only, for ``rate_limit_cool_off_s`` (doubling on repeats within one
+window; a count whose window expired starts over, as timeout counts do), because
 a rate limit is a transient provider condition and not a quota window. Every
 selection, fallback and outcome is appended to ``engine/routing-ledger.jsonl``.
 The ``engine-routing`` signal is GREEN when every role has a working candidate
@@ -244,30 +245,39 @@ def retired_keys(routes: dict | None) -> frozenset:
 
 
 def _load_state(home, now_ms: float | None = None) -> dict:
-    """Read the routing state; with ``now_ms``, a timeout count past its cool-off reads as zero.
+    """Read the routing state; with ``now_ms``, a repeat count past its cool-off reads as zero.
 
     The repeat count measures a candidate failing again after its cool-off, not a lifetime total:
     a cool-off that simply expires never cleared it, so one bad burst put a candidate at the 2 h cap
     on its next single cut (2026-12-15 03:31 and 04:31Z, 57 and 107 min with no dispatch while both
-    free routes were held out). ``timeout_expiry`` records the end of the window the count bought.
+    free routes were held out). ``timeout_expiry``/``rate_limit_expiry`` record the end of the
+    window each count bought; the rate-limit window is the jittered wait actually applied, so a
+    refusal after that wait is a new attempt, not a repeat.
     """
     path = _dir(home) / STATE
     if not path.is_file():
-        return {"cooling": {}, "cooled_at": {}, "rate_limits": {}, "timeouts": {}, "timeout_expiry": {}}
+        return {"cooling": {}, "cooled_at": {}, "rate_limits": {}, "rate_limit_expiry": {},
+                "timeouts": {}, "timeout_expiry": {}}
     value = load_json(path)
     cooling = value.get("cooling") if isinstance(value, dict) else None
     cooled_at = value.get("cooled_at") if isinstance(value, dict) else None
     rate_limits = value.get("rate_limits") if isinstance(value, dict) else None
+    rate_expiry = value.get("rate_limit_expiry") if isinstance(value, dict) else None
     timeouts = value.get("timeouts") if isinstance(value, dict) else None
     expiry = value.get("timeout_expiry") if isinstance(value, dict) else None
     timeouts = timeouts if isinstance(timeouts, dict) else {}
     expiry = expiry if isinstance(expiry, dict) else {}
+    rate_limits = rate_limits if isinstance(rate_limits, dict) else {}
+    rate_expiry = rate_expiry if isinstance(rate_expiry, dict) else {}
     if now_ms is not None:
         timeouts = {key: count for key, count in timeouts.items() if now_ms <= expiry.get(key, 0)}
         expiry = {key: until for key, until in expiry.items() if key in timeouts}
+        rate_limits = {key: count for key, count in rate_limits.items() if now_ms <= rate_expiry.get(key, 0)}
+        rate_expiry = {key: until for key, until in rate_expiry.items() if key in rate_limits}
     return {"cooling": cooling if isinstance(cooling, dict) else {},
             "cooled_at": cooled_at if isinstance(cooled_at, dict) else {},
-            "rate_limits": rate_limits if isinstance(rate_limits, dict) else {},
+            "rate_limits": rate_limits,
+            "rate_limit_expiry": rate_expiry,
             "timeouts": timeouts,
             "timeout_expiry": expiry}
 
@@ -972,6 +982,7 @@ class RoutedEngine:
                     state["cooled_at"].pop(k, None)
             # A candidate that worked resets both its timeout and the role's rate-limit backoff.
             count = state["rate_limits"].pop(role_key(self.role, key), None)
+            state["rate_limit_expiry"].pop(role_key(self.role, key), None)
             timeout_count = state["timeouts"].pop(key, None)
             state["timeout_expiry"].pop(key, None)
             if any(v is not None for v in hit) or count is not None or timeout_count is not None:
@@ -982,23 +993,29 @@ class RoutedEngine:
 
         The first rate limit waits a few minutes, the next waits twice as long: a provider that
         keeps answering 429 for the same role is backing off, and a role that waits longer than
-        the site-wide window would idle for half an hour over one refusal.
+        the site-wide window would idle for half an hour over one refusal. A count whose window
+        expired starts over (as timeout counts do): the refusal after a full wait is a new
+        attempt, not a repeat, so a Nov burst cannot leave the next single refusal at the cap.
 
         The wait is jittered between half the doubling value and the value itself, keyed by the
         wake: roles refused by one shared account leave cool-off together, and without a spread
         they retry together. Measured on the routing ledger (2026-11-09..12-14): 24 of 68
         post-cool-off bursts had more than one role selecting within 2 minutes, and those herd
         selects were refused again 40-50% of the time against a 0.9% baseline. The wake key makes
-        one wake's retry reproducible while two wakes spread apart.
+        one wake's retry reproducible while two wakes spread apart. The expiry stamped here is
+        the jittered wait actually returned, i.e. the window the caller writes to ``cooling``.
         """
+        now_ms = time.time() * 1000
         with _state_lock(self.home):
-            state = _load_state(self.home)
+            state = _load_state(self.home, now_ms)
             pair = role_key(role, key)
             past = state["rate_limits"].get(pair, 0)
             off = min(self.rate_limit_cool_off_ms_base * (2 ** past), self.rate_limit_cool_off_ms_max)
+            wait = _jittered_ms(off, wake)
             state["rate_limits"][pair] = past + 1
+            state["rate_limit_expiry"][pair] = now_ms + wait
             _save_state(self.home, state)
-        return _jittered_ms(off, wake)
+        return wait
 
     def _cool_after_failure(self, cand: dict, now_ms: float, *, timed_out: bool, silent: bool = False) -> tuple[float, int]:
         """Persist the repeat count and corresponding timeout/no-yield cool-off together.

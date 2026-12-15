@@ -954,6 +954,34 @@ def test_the_rate_limit_backoff_doubles_and_resets_after_a_success(routed):
     assert eng.rate_limit_cool_off_ms("health", key) == first
 
 
+def test_an_expired_rate_limit_count_starts_the_next_refusal_at_the_base_window(routed, monkeypatch):
+    # Mirror of the timeout rule (b72a3273f): a count whose window expired is a new
+    # attempt. Ledger 2026-12-15: counts survived weeks (16250s -> 24076s after 161h
+    # idle), leaving the next single refusal at the cap.
+    clock = {"now": NOW_MS}
+    monkeypatch.setattr(router.time, "time", lambda: clock["now"] / 1000)
+    eng = router.for_role(routed, "health")
+    key = router.candidate_key(GO)
+    first = eng.rate_limit_cool_off_ms("health", key)
+    assert eng.rate_limit_cool_off_ms("health", key) == 2 * first  # inside the window: still doubles
+    clock["now"] = NOW_MS + 2 * first + 1000  # past the second wait's window
+    assert eng.rate_limit_cool_off_ms("health", key) == first
+
+
+def test_a_legacy_rate_limit_count_without_expiry_reads_as_expired(routed):
+    # State written before rate_limit_expiry existed: no expiry means the window already
+    # passed, as with legacy timeout counts, never "at the cap forever".
+    eng = router.for_role(routed, "health")
+    key = router.candidate_key(GO)
+    pair = router.role_key("health", key)
+    state = routed / "engine" / router.STATE
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text(json.dumps({"cooling": {}, "cooled_at": {}, "timeouts": {}, "timeout_expiry": {},
+                                 "rate_limits": {pair: 9}}))
+    base = router.DEFAULT_RATE_LIMIT_COOL_OFF_S * 1000
+    assert eng.rate_limit_cool_off_ms("health", key) == base
+
+
 def test_two_wakes_leaving_one_cool_off_retry_at_different_times(routed):
     """The measured herd: shared cool-offs end together and every role retries together.
 
