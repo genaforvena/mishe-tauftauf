@@ -262,9 +262,10 @@ and fence times for the newest ten deliveries and the full reporting window.
 Read the current numbers there; this page does not keep a snapshot.
 
 The quiet poll gives delivery up to 120 seconds to find a gap between wakes.
-At three or more lock holders at the first refusal the poll is skipped and
-the hold is written at once (0 of 132 busy promotions at that count found a
-gap in 120 s, 2026-12-09..12); the record's `lock_wait.quiet_poll_skipped`
+At any known lock holder at the first refusal the poll is skipped and
+the hold is written at once (0 of 176 busy promotions at any known count found a
+gap in 120 s through 2026-12-15; at 1 holder the median wait was 27.1 min and
+at 2 holders 17.9 min); the record's `lock_wait.quiet_poll_skipped`
 names that case, and the delivery view reads it as a hold-wait however short
 the drain was. If there is still no gap, delivery holds new wakes and waits
 for running wakes to finish. Shortening the poll starts that hold sooner. Changing the rule that

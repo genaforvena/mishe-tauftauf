@@ -113,7 +113,7 @@ checker above. A release record with `phase: delivery-busy` and a
 `failure: dispatch lock still held after a Ns activation hold` means the
 check passed but no promotion could take the dispatch lock. N is the hold in
 force when the attempt ran: the site route table's `hard_timeout_s` plus the
-120 s quiet poll (4320 s here; at three or more lock holders the poll is
+120 s quiet poll (4320 s here; at any known lock holder the poll is
 skipped and the hold starts at once, which does not change that bound), or
 2400 s only when that table was unreadable.
 An older record may therefore say 2400 even though a later attempt waits

@@ -205,7 +205,7 @@ fence — adoption claims only the exact bytes that poll already saw).
   - the byte source is a fresh detached worktree of HEAD under `SITE_HOME/releases/<SHA>`;
   - the whole suite runs on it without holding wakes back;
   - activation then holds new wakes while it waits for the dispatch lock: up to the site route table's `hard_timeout_s` plus the 120 s quiet poll
-    (here `hard_timeout_s` 4200 s + 120 s = 4320 s; the poll is skipped at three or more lock holders, so the hold can start at once),
+    (here `hard_timeout_s` 4200 s + 120 s = 4320 s; the poll is skipped at any known lock holder, so the hold can start at once),
     so a wake running to its legal hard cap is waited out; 2400 s only when that table is unreadable;
   - the live consumers are observed; a failed observation rolls the pin back automatically.
   - Read the record `SITE_HOME/work/releases/<sha>-<ns>.json`. The delivery is done when `phase` is `delivered`. The failure phases are
