@@ -937,7 +937,7 @@ def tile_text(state, fp_doc, fp_error):
     phone, stability = map_tiles.phone_and_history(
         os.path.join(HH, "phones.jsonl"), NOW, os.path.join(SITE, "discovery", "latest.json"))
     model = map_tiles.build_model(fp_doc, fp_error, state, None, phone, NOW, stability)
-    model["status"].extend(map_tiles.derived_status_lines(SITE, state, NOW))
+    model["status"].extend(map_tiles.derived_status_lines(SITE, state, NOW, phone_history=model.get("phone_history")))
     return map_tiles.frame(model, NOW, color=False)
 
 

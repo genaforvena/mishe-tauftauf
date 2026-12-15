@@ -1386,6 +1386,14 @@ def _age_text(age_s):
     return "%d h" % (age_s // 3600)
 
 
+def phone_history_line(stability):
+    """7d reliability of the newest-row phone bar, as one derived line."""
+    if stability is None:
+        return "phone history UNKNOWN (no usable collector rows; bar is newest-row age only)"
+    drops, fresh, total = stability
+    drop_count = "%d time%s" % (drops, "" if drops == 1 else "s")
+    return ("phone history: Redmi10 current-to-unavailable %s in 7d; "
+            "current %d%% of %d samples" % (drop_count, 100 * fresh // total, total))
 def _status(m, floor, state, state_reason, phone, now, stability=None):
     gen = (state or {}).get("generated_utc")
     if state is None:
@@ -1468,14 +1476,13 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
             _bar(frac), _age_text(age), timing, phone_status,
             peer_delivery_clause(phone.get("peer_delivery")),
             spool_overflow_clause(phone.get("peer_delivery"))))
-    if stability is None:
-        m["status"].append("phone history UNKNOWN (no usable collector rows; bar is newest-row age only)")
-    else:
-        drops, fresh, total = stability
-        drop_count = "%d time%s" % (drops, "" if drops == 1 else "s")
-        m["status"].append("phone history: Redmi10 current-to-unavailable %s in 7d; "
-                           "current %d%% of %d samples"
-                           % (drop_count, 100 * fresh // total, total))
+
+    # The phone-history line (7d reliability of the newest-row bar above) is
+    # derived, not core (2026-12-15): it interprets no other line's verdict,
+    # and its core row funded the audio reserve in _fit_pane, the same
+    # demotion the activity-age explainer took (2026-12-13). It stays on the
+    # model for derived_status_lines to emit; the cut note names it.
+    m["phone_history"] = phone_history_line(stability)
     app = (phone or {}).get("note3_body_app") if phone else None
     if isinstance(app, dict) and app.get("status") in ("silent", "unknown"):
         reason = str(app.get("reason") or "no receipt")
@@ -1903,6 +1910,21 @@ def _fit_pane(out, logical):
         shown.extend(take)
         room -= len(take)
     j = 0
+    # Reserve the living-room audio verdict's first row after the night
+    # reserve (live 2026-12-15 11:03Z: the line sat 12th in derived order
+    # and the pane cut it whole -- "35 derived lines cut ... audio" -- so
+    # the senses window said nothing about the listener that woke the
+    # audio-hint signal that morning). Row 1 carries speech age + listener
+    # row age; the dropped-gate/hints clauses wrap to rows 2-3 and fall to
+    # the named cut, the same first-row reserve the night verdict takes.
+    # The phone-history demotion (core -> derived) funds this row.
+    audio_at = next((i for i, r in enumerate(rest)
+                     if r.startswith("audio livingroom")), None)
+    if audio_at is not None and room > 0:
+        block = _block_at(rest, audio_at)
+        shown.extend(block[:1])
+        room -= 1
+        rest = rest[:audio_at] + rest[audio_at + len(block):]
     # Reserve the night-prior verdict after vantages. Its first wrapped
     # row carries the verdict; when the pooled-exposure caveat is present
     # it wraps to the second row (live 2026-12-13: "(pooled median; 91% of
@@ -3205,7 +3227,7 @@ def hint_count_clause(path, now):
 
 
 
-def derived_status_lines(site, state, now):
+def derived_status_lines(site, state, now, phone_history=None):
     """The derived status lines both the saved map twin and the terminal view draw."""
     # Sensor validity first: which vantage is answering decides whether the
     # RSSI evidence above means anything, and whether the bedroom camera
@@ -3214,7 +3236,7 @@ def derived_status_lines(site, state, now):
     # cut hides exactly the evidence that would interpret the core lines
     # (2026-12-12: vantages sat 12th, attempt line 10th, both invisible while
     # their core UNKNOWNs showed).
-    return [
+    lines = [
         vantage_freshness_clause(site, now),
         camera_attempt_line(site, now),
         night_prior_line(site, state, now),
@@ -3228,8 +3250,10 @@ def derived_status_lines(site, state, now):
         camera_supply_recent_line(site, now),
         audio_room_line(site, now),
         phone_outage_line(site, now),
+        phone_history,
         phone_accel_line(site, now),
     ]
+    return [ln for ln in lines if ln]
 
 
 def model_from_site(site, now, phone_path=None):
@@ -3262,5 +3286,5 @@ def model_from_site(site, now, phone_path=None):
     peer_file = os.path.join(site, "discovery", "latest.json")
     phone, stability = phone_and_history(phone_file, now, peer_file)
     model = build_model(floor, floor_reason, state, state_reason, phone, now, stability)
-    model["status"].extend(derived_status_lines(site, state, now))
+    model["status"].extend(derived_status_lines(site, state, now, phone_history=model.get("phone_history")))
     return model

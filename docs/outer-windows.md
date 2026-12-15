@@ -1047,6 +1047,17 @@ core status to a derived line (named in the cut list above); only the
 window-mean scope tail can still fall to the named cut. It
 stays in the cut list above because that tail is still cuttable.
 
+The `audio livingroom` verdict's first wrapped row is reserved the same
+way, after the vantages and before the night prior: speech age and
+listener-row age show, while the dropped-gate and hint-count clauses on
+rows 2-3 fall to the named cut (live 2026-12-15: the line sat 12th in
+derived order and the pane cut it whole, so the senses window said
+nothing about the listener). Its row is funded by the `phone history`
+line, demoted from core status to a derived line the same way; it stays
+in the saved twin and fills when budget allows. At the live budget the
+night-prior reserve then keeps its first row only when the pooled
+exposure caveat would take the second.
+
 The living-room day-prior verdict is reserved the same way when it
 carries an unconfirmed clustered margin: after the attempt, vantages and
 night-prior rows, its first wrapped row (adopted + counts) plus every

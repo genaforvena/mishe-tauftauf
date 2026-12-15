@@ -15,7 +15,6 @@ activity living  [#########.] 2 min (fresh)
 activity bedroom [..........] 3 h (stale)
 camera frame UNKNOWN (no dated frame in either room in activity.json)
 phone Redmi10 [##########] newest row 15 s (status ok)
-phone history UNKNOWN (no usable collector rows; bar is newest-row age only)
 phone Note3 body app ok
 rssi UNKNOWN, no redmi10 rssi
 map confidence LOW
