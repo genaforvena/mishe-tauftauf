@@ -1200,10 +1200,14 @@ class RoutedEngine:
                 # The cut detail's memory/procs measurement belongs in the ledger too: the
                 # work record carries it (wake.py), but the ledger is what mining and the
                 # waste/ceiling checks read, and post-f98d0203f cuts (2026-12-15 11:36Z,
-                # 14:25Z) arrived there with none of it. Copy only the numeric fields the
-                # cut recorded; other detail (jobs, awaiting_*) stays in the work record.
+                # 14:25Z) arrived there with none of it. ``idle_s`` is copied for the same
+                # reason: it is the only field that tells a hard cap hit while the engine was
+                # still producing (idle_s 0) from one that had gone quiet (2026-12-15 17:41Z
+                # genome: idle_s 24.8, jobs {}; the same day's 12-12 rust-plan cut: idle_s 0
+                # with five jobs running). Copy only the numeric fields the cut recorded;
+                # other detail (jobs, awaiting_*) stays in the work record.
                 _detail = getattr(exc, "detail", None) or {}
-                for _field in ("mem_mib", "mem_peak_mib", "mem_max_mib", "procs"):
+                for _field in ("idle_s", "mem_mib", "mem_peak_mib", "mem_max_mib", "procs"):
                     if _field in _detail:
                         event[_field] = _detail[_field]
                 try:
