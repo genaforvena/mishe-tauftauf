@@ -1186,9 +1186,10 @@ code follows the requested vantage only. A bucket counts as active when a room's
 camera activity reaches that room's own 90th percentile, the score is AUC (0.5
 is chance), and the null is the same score with the RSSI shifted by whole days,
 so a shared daily rhythm cannot pass for a signal. A bucket at the sensor floor
-is never a camera label: the study drops pre-fix buckets with mean luma under 20
-and fixed-producer all-dim buckets (`dim_pairs` present, no measurable
-`frame_pairs`), while a mixed bucket and a bucket with no recorded luma stay. The verdict is `SIGNAL`,
+is never a camera label: post-fix the study drops a bucket whose pairs are all dim
+(`dim_pairs` present, no measurable `frame_pairs`), while a mixed bucket stays even
+when its mean luma is dragged under 20; pre-fix buckets (neither key) fall back to
+mean luma under 20, and a bucket with no recorded luma stays. The verdict is `SIGNAL`,
 `NO_SIGNAL` or `UNKNOWN` (missing, stale or too little data); it measures
 correlation with the camera, not presence or room. Beside that pooled verdict
 the study also writes `stratified_by_hour`: the mean over UTC hours of the
@@ -1374,14 +1375,17 @@ or older-than-30-minute activity curve, fewer than 24 usable bedroom buckets, or
 no dated bucket in the past reads `UNKNOWN` rather than guessing. The newest-bucket
 age counts only buckets that carry a usable offset-aware `utc_iso` timestamp in
 the past, including a UTC `Z` suffix; a bucket with no valid date, or a
-future-dated one, is not aged. Buckets at the sensor floor (recorded
-`mean_luma` under 20, motion unmeasurable) never rank an hour: the medians,
-weekday/weekend peaks, day depth, the 24-bucket gate, the newest-bucket age
-and the living-room contrast are all computed over above-dim buckets only, the
-same exclusion the night-prior pooled median
-applies (live 2026-12-15: bedroom 23Z crowned quietest at 0.0059 with 19 of 60
-buckets dim, above-dim median 0.0118; the above-dim quietest is 16Z). A bucket
-with no recorded `mean_luma` stays evidence, as in the pooled median, so
+future-dated one, is not aged. Buckets at the sensor floor never rank an hour:
+post-fix a bucket is dim only when its pairs are all dim (no measurable
+`frame_pairs`), so a mixed bucket whose mean luma is dragged under 20 by dim
+frames still counts — its activity rests on measurable pairs; pre-fix buckets
+(no `dim_pairs`/`frame_pairs` keys) fall back to recorded `mean_luma` under 20.
+The medians, weekday/weekend peaks, day depth, the 24-bucket gate, the
+newest-bucket age and the living-room contrast are all computed over above-dim
+buckets only, the same exclusion the night-prior pooled median applies
+(live 2026-12-15: bedroom 23Z crowned quietest at 0.0059 with 19 of 60
+buckets dim, above-dim median 0.0118; the above-dim quietest is 16Z). A pre-luma
+bucket with no recorded `mean_luma` stays evidence, as in the pooled median, so
 pre-luma curves keep their readings. These are camera-activity rhythms, not claims
 about a person's sleep or presence.
 
