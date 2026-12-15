@@ -36,6 +36,12 @@ def test_a_cut_records_the_wake_memory_state_and_tree_size(tmp_path: Path):
 
     A reader of the work record must be able to tell a squeezed wake (memory near its cap,
     many engine processes) from an idle one without a steward awake at the cut.
+
+    The real cgroup is read, but its ``memory.max`` may legitimately be ``max``: the
+    promotion cadence (``app.slice``) has no memory cap, and a test run inherits whatever
+    group it is started in. An uncapped group must still report ``mem_mib``, ``mem_peak_mib``
+    and ``procs``; only ``mem_max_mib`` is a cap and is absent when there is none. Pinning
+    the cap here instead would make this test depend on the launcher's cgroup.
     """
     # No output at all: the first-output bound fires deterministically within a second.
     with pytest.raises(EngineTimeout) as caught:
@@ -43,8 +49,9 @@ def test_a_cut_records_the_wake_memory_state_and_tree_size(tmp_path: Path):
                     timeout=10, first_output_s=1)
     assert caught.value.cut == "first_output"
     detail = caught.value.detail
-    assert detail["mem_mib"] > 0 and detail["mem_max_mib"] > 0
+    assert detail["mem_mib"] > 0
     assert detail["mem_peak_mib"] >= detail["mem_mib"]
+    assert "mem_max_mib" not in detail or detail["mem_max_mib"] >= detail["mem_mib"]
     assert detail["procs"] >= 1, "the engine tree is counted at the cut, not read as empty"
 
 
