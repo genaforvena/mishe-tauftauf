@@ -52,9 +52,16 @@ BURST_TIMEOUT_S = 25
 # seven clients with signal and band. iPad-Rozalia, Redmi-10 and android-c8555260fe2d8f99 answered
 # the spaced pass the same morning (smoke 2026-12-14, 20 echoes: ~49/~91/~46 ms avg, 0% loss), so
 # their ping numbers are a reading a person can act on. mesh-home is this host itself.
+#
+# The iPad's identity is not stable: iOS uses a private Wi-Fi address (2A:D9:79:… is locally
+# administered) and the DHCP lease can hand it another address. On 2026-12-15 it moved from
+# 192.168.8.201 / 6C:4A:85:D4:CA:1E to the entry below, so the old address answered nothing and the
+# window said the iPad had left the Wi-Fi while the router listed it associated at -31 dBm.
+# Re-read it with `ssh router 'cat /tmp/dhcp.leases; iwinfo ra0 assoclist'` when it reads ABSENT
+# for long: a rotated identity looks exactly like a device that left.
 DEVICES = (
     ("iMac-Rozalia", "192.168.8.214", "7C:C3:A1:A5:20:D7"),
-    ("iPad-Rozalia", "192.168.8.201", "6C:4A:85:D4:CA:1E"),
+    ("iPad-Rozalia", "192.168.8.235", "2A:D9:79:2A:70:D3"),
     ("Redmi-10", "192.168.8.203", "CA:DC:F3:77:04:53"),
     ("android-c8555260fe2d8f99", "192.168.8.184", "D0:22:BE:BB:98:DF"),
 )
