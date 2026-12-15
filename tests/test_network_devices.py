@@ -325,3 +325,36 @@ class WifiByMac(unittest.TestCase):
     def test_absent_device_is_absent(self):
         home = self._home([{"id": "00000000", "name": "stranger"}], NOW)
         self.assertEqual(devices.wifi_state(home, "iMac-Rozalia", self.MAC, now=NOW), "ABSENT")
+
+
+class RadioPlace(unittest.TestCase):
+    """The band and signal behind an association: named when the router read is fresh, UNKNOWN when not."""
+
+    MAC = "2A:D9:79:2A:70:D3"
+
+    def _home(self, clients, ts, ok=True):
+        import json
+        import tempfile
+        home = Path(tempfile.mkdtemp())
+        (home / "network").mkdir()
+        (home / "network" / "router.jsonl").write_text(
+            json.dumps({"ts": ts, "ok": ok, "clients": clients}) + "\n")
+        return home
+
+    def test_band_and_signal_by_mac(self):
+        home = self._home([{"id": devices.network_router.client_id(self.MAC), "name": "iPad",
+                            "band": "2.4", "dbm": -24}], NOW)
+        self.assertEqual(devices.radio_place(home, "iPad-Rozalia", self.MAC, now=NOW), "2.4 GHz -24 dBm")
+
+    def test_client_without_a_band_is_unknown_not_guessed(self):
+        home = self._home([{"name": "iPad-Rozalia"}], NOW)
+        self.assertEqual(devices.radio_place(home, "iPad-Rozalia", now=NOW), "UNKNOWN")
+
+    def test_stale_router_read_is_unknown(self):
+        home = self._home([{"name": "iPad-Rozalia", "band": "5", "dbm": -40}],
+                          NOW - devices.ROUTER_STALE_S - 1)
+        self.assertEqual(devices.radio_place(home, "iPad-Rozalia", now=NOW), "UNKNOWN")
+
+    def test_device_not_listed_is_absent(self):
+        home = self._home([{"name": "iPhone", "band": "5", "dbm": -40}], NOW)
+        self.assertEqual(devices.radio_place(home, "iPad-Rozalia", now=NOW), "ABSENT")

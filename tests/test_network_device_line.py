@@ -545,3 +545,46 @@ def test_day_trend_excludes_recent_from_baseline(monkeypatch, tmp_path):
     assert "recent 100 ms" in line
     # Should say "much slower than usual" (ratio 5:1 > 2)
     assert "much slower than usual" in line
+
+
+def test_lossy_device_names_its_band_and_signal_and_compact_keeps_band():
+    """Live 2026-12-15 11:00Z: iPad-Rozalia lost 85% of burst echoes at -24 dBm on 2.4 GHz while
+    the other devices lost nothing. A loss figure without the band cannot say whether the device's
+    own Wi-Fi or the shared 2.4 GHz radio is the story, so a lossy device carries its router place,
+    and the 192-col compact tier keeps the band when it drops the wordier figures."""
+    row = ("  DEVICE PING   iPad-Rozalia 42 ms burst avg, 59 ms spaced avg, "
+           "0% loss burst, 42% loss spaced out (2.4 GHz -24 dBm from router); "
+           "iMac-Rozalia 9 ms burst avg, 19 ms spaced avg, 0% loss; read 0 min ago")
+    fitted = view._fit_pane(["  HOME INTERNET: OK", row], max_rows=5, max_cols=192)
+    line = next(r for r in fitted if r.startswith("  DEVICE PING"))
+    assert "2.4GHz-24dBm" in line, line
+    assert "0% burst/42% spaced loss" in line, line
+
+
+def test_lossy_device_without_a_router_read_says_band_unknown(monkeypatch, tmp_path):
+    """A missing router read is not evidence of a good radio: the clause says UNKNOWN, never nothing."""
+    now = 10_000.0
+    point_at(monkeypatch, tmp_path, [
+        {"ts": now - 60, "devices": {"iMac-Rozalia": {
+            "ok": True, "avg_ms": 38.5, "loss_pct": 0.0,
+            "neigh": "REACHABLE", "wifi": "ASSOCIATED",
+            "steady_loss_pct": 6.98, "steady_avg_ms": 26.2, "steady_max_ms": 424.0,
+        }}},
+    ])
+    line = view.devices_line(now=now)
+    assert "band UNKNOWN: no fresh router read" in line, line
+
+
+def test_healthy_device_does_not_carry_a_band_clause(monkeypatch, tmp_path):
+    """The band rides only a lossy device: a healthy clause must stay short enough to keep all four names."""
+    now = 10_000.0
+    point_at(monkeypatch, tmp_path, [
+        {"ts": now - 60, "devices": {"iMac-Rozalia": {
+            "ok": True, "avg_ms": 38.5, "loss_pct": 0.0,
+            "neigh": "REACHABLE", "wifi": "ASSOCIATED",
+            "steady_loss_pct": 0.0, "steady_avg_ms": 26.2, "steady_max_ms": 424.0,
+            "radio": "2.4 GHz -24 dBm",
+        }}},
+    ])
+    line = view.devices_line(now=now)
+    assert "from router" not in line and "band UNKNOWN" not in line, line

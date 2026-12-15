@@ -384,6 +384,14 @@ feeds the silence runs and their durations, the history phrase, `last answered` 
 `network-device-reach` reason, and the `answers by UTC hour` strip. A burst failure with a
 usable spaced pass does not get the `associated but silent` / `not answering since` duration:
 the line says `still on Wi-Fi` when associated, and no silence is claimed.
+A device that lost any echo on either pass also carries its router place, band and signal
+(`(2.4 GHz -24 dBm from router)`): the same newest router read that decides association, and
+`(band UNKNOWN: no fresh router read)` when there is none. Signal alone does not explain loss
+(iPad-Rozalia sat at -24 dBm, strong, while losing most echoes on 2026-12-15), but the band
+does: a device alone on 5 GHz and one sharing the crowded 2.4 GHz radio are different stories.
+A healthy device gets no band clause, so its head stays short enough for all four names.
+In the 192-column compact row the band survives as `2.4GHz-24dBm` while the wordier figures go.
+
 The line shows UNKNOWN when a device did not answer on either pass or its result is unreadable, and names
 the affected device.
   When the reading's neighbour state is `FAILED` or `INCOMPLETE`, ARP itself got no answer, so

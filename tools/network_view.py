@@ -1504,6 +1504,15 @@ def devices_line(now=None):
                           f"{result['steady_loss_pct']:.0f}% loss spaced out")
             else:
                 plain += f", {result['loss_pct']:.0f}% loss"
+            # A lossy device also gets its router place (band and signal): strong signal plus loss
+            # is the device's own Wi-Fi, while a weak one is distance, and a device sharing 2.4 GHz
+            # is a different story from one alone on 5 GHz. Only when lossy: a healthy device's
+            # clause must stay short so all four survive the pane cut. UNKNOWN place is named, never
+            # dropped, because a missing router read is not evidence of a good link.
+            if result["loss_pct"] or result.get("steady_loss_pct"):
+                radio = result.get("radio")
+                plain += f" ({radio} from router)" if isinstance(radio, str) and radio != "UNKNOWN" \
+                    else " (band UNKNOWN: no fresh router read)"
             # Trends ride after every device's head clause, not inside it: with four
             # named devices the pane cut keeps leading clauses, so one device's
             # hour/day trends must not push the next device's reading off the pane.
@@ -4197,14 +4206,19 @@ def _device_ping_one_row(row, max_cols):
             # left the reader to guess, and the burst is the small-sample check while the
             # spaced pass is the link the device lives on (live 2026-12-15 10:34Z). At 80
             # columns the pair stays short so it cannot cost a device its name.
-            return (f"{name} {m.group(1)}% burst/{m.group(2)}% spaced loss" if label_loss
-                    else f"{name} {m.group(1)}/{m.group(2)}% loss")
+            band = re.search(r"\((\d(?:\.\d)?) GHz (-?\d+) dBm from router\)", rest)
+            place = f" {band.group(1)}GHz{band.group(2)}dBm" if band else ""
+            return ((f"{name} {m.group(1)}% burst/{m.group(2)}% spaced loss" if label_loss
+                     else f"{name} {m.group(1)}/{m.group(2)}% loss") + ("" if bare else place))
         if "loss" in rest:
             m = re.search(r"(\d+)% loss", rest)
             head = re.match(r"(\d+ ms)", rest)
+            band = re.search(r"\((\d(?:\.\d)?) GHz (-?\d+) dBm from router\)", rest)
             bits = [name] + ([] if bare else ([head.group(1)] if head else []))
             if m and int(m.group(1)):
                 bits.append(f"{m.group(1)}% loss")
+            if band and not bare:
+                bits.append(f"{band.group(1)}GHz{band.group(2)}dBm")
             return " ".join(bits)
         words = rest.split("(", 1)[0].split(",")[0].split()
         return name if bare else (f"{name} {' '.join(words[:3])}" if words else name)

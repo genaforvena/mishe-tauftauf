@@ -140,6 +140,36 @@ def wifi_state(home, name, mac=None, now=None):
     return "ABSENT"
 
 
+def radio_place(home, name, mac=None, now=None):
+    """The band and signal the router's newest successful read gives this device: "2.4 GHz -24 dBm", or UNKNOWN.
+
+    The same read wifi_state uses, so the two never disagree. Signal alone does not explain loss (the
+    iPad sat at -24 dBm while dropping most echoes), but band does: a device alone on 5 GHz and one
+    sharing 2.4 GHz with the house are different stories, and without the band the window cannot say
+    which. Derived numbers only, the router's own names.
+    """
+    now = time.time() if now is None else now
+    rows = nb.decode_router_rows(_read_text(home / "network" / "router.jsonl"))
+    if not rows:
+        return "UNKNOWN"
+    last = next((r for r in reversed(rows) if r.get("ok")), None)
+    if last is None or not 0 <= now - last["ts"] <= ROUTER_STALE_S:
+        return "UNKNOWN"
+    clients = last.get("clients")
+    if not isinstance(clients, list):
+        return "UNKNOWN"
+    want = network_router.client_id(mac) if mac else None
+    for c in clients:
+        if not isinstance(c, dict):
+            continue
+        if (want and c.get("id") == want) or (c.get("name") and _plain(c["name"]) == _plain(name)):
+            band, dbm = c.get("band"), c.get("dbm")
+            if band and isinstance(dbm, int):
+                return f"{band} GHz {dbm} dBm"
+            return "UNKNOWN"
+    return "ABSENT"
+
+
 def _read_text(path):
     try:
         return Path(path).read_text()
@@ -173,6 +203,9 @@ def _probe_device(home, name, address, mac, now):
     result.update(nb.device_ping_steady_fields(steady))
     result["neigh"] = neighbour_state(address)
     result["wifi"] = wifi_state(home, name, mac, now=now)
+    # The band and signal behind that association: the one fact that says whether a lossy device
+    # is alone on its radio or sharing the crowded 2.4 GHz one. Same router read, no extra SSH.
+    result["radio"] = radio_place(home, name, mac, now=now)
     return result
 
 
