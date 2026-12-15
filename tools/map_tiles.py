@@ -680,7 +680,15 @@ def vantage_freshness_clause(site, now, window_s=None):
                 ordered = sorted(srcs)
                 gaps = sorted(b - a for a, b in zip(ordered[:-1], ordered[1:]))
                 dense = len(gaps) >= 2 and statistics.median(gaps) <= 2 * bound
-                if (hole is not None and dense and (cov or 0.0) < 0.9
+                if "no usable poll for" in current:
+                    # Dead verdict: the last usable poll is the gap itself,
+                    # so a poll-time median or hole beside it ("median 30 s"
+                    # over the one age at the hour edge while the gap ran
+                    # 58 min, live 2026-12-15 16:00Z) reads as a healthy
+                    # stream. Coverage/fresh/no-value already carry the
+                    # hour; median/hole describe a live stream only.
+                    pass
+                elif (hole is not None and dense and (cov or 0.0) < 0.9
                         and hole[0] >= 1.5 * bound):
                     end = datetime.datetime.fromtimestamp(
                         hole[1], datetime.timezone.utc).strftime("%H:%MZ")
