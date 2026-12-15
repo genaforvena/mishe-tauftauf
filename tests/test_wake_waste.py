@@ -220,6 +220,27 @@ def test_a_job_finished_after_its_last_heartbeat_is_not_named(tmp_path):
     assert "bg_5" not in msg
 
 
+def test_a_job_finished_by_its_delivery_notice_is_not_named(tmp_path):
+    # rust-plan 2026-12-15 21:31Z, the same cap: bg_2's last wait snapshot was running,
+    # but the async-result notice delivering its output had already arrived. The notice
+    # names the job as ``jobId`` under details.jobs, not ``id``: read as a snapshot it
+    # left bg_2 forever running, and the cap's idle shape (2.2 s) was hidden by a
+    # "live job" claim. With no job left running the recorded idle_s names the shape.
+    (tmp_path / "wakes").mkdir()
+    heartbeat = {"type": "tool_execution_update", "toolCallId": "call-1", "toolName": "wait", "args": {},
+                 "partialResult": {"details": {"jobs": [{"id": "bg_2", "type": "bash", "status": "running"}]}}}
+    notice = {"type": "message_end", "message": {
+        "role": "custom", "customType": "async-result", "content": "<system-notice>\nBackground job bg_2 has completed.",
+        "details": {"meta": {"source": {"type": "report", "value": "background job delivery"}},
+                    "jobs": [{"jobId": "bg_2", "type": "bash", "durationMs": 219736}]}}}
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text(
+        json.dumps(heartbeat) + "\n" + json.dumps(notice) + "\n")
+    code, msg, _ = mod.evaluate([ev(cut="hard_cap", idle_s=2.2)], tmp_path, NOW)
+    assert code == 2
+    assert "bg_2" not in msg
+    assert "hard cap busy at cutoff (idle 2.2s)" in msg
+
+
 def test_first_role_scoped_cool_off_is_named(tmp_path):
     loss = ev(scope="role", role="docs", cool_off_s=1800, repeats=1)
     _, msg, _ = mod.evaluate([loss], tmp_path, NOW)

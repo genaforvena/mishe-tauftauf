@@ -323,6 +323,60 @@ def tool_call_as_text(stream):
     return None
 
 
+VALIDATION_FAILED_RE = re.compile(r"^Validation failed for tool \"[^\"]+\":")
+MIN_REJECTED_RUN = 3
+"""Consecutive schema-rejected calls that name a stuck loop rather than a slip.
+
+Measured 2026-12-15 over the 300 most recent retained streams: the longest run of
+consecutive calls the tool layer rejected for a schema error (its result starts
+"Validation failed for tool") was 6, in the novice wake
+wake-novice-1797375507209378586 that ended without a yield: it passed a heredoc as
+the bash ``i`` field and retried the same shape six times, then ended its turn. The
+only other stream with any such run had one, recovered from. Ordinary wakes have
+none, and the steward's four rejected edits (stale hash anchors, not schema) are a
+different class. A run of 3 leaves margin above a one-off slip.
+"""
+
+
+def rejected_call_run(stream):
+    """The longest trailing run of consecutive schema-rejected tool calls, or None.
+
+    Only calls whose result text starts with the tool layer's own validation
+    message count: a tool that ran and failed (a traceback, a stale edit anchor, a
+    nonzero exit) is ordinary work the model can correct from its output. A call is
+    matched to its ``toolCall`` by id, so a rejection of an earlier call cannot be
+    attributed to a later one. Returns None when the stream is unreadable.
+    """
+    pending = set()
+    run = longest = 0
+    try:
+        for event in stream_events(stream):
+            kind = event.get("type")
+            if kind == "message_end":
+                message = event.get("message")
+                if not isinstance(message, dict) or message.get("role") != "assistant":
+                    continue
+                for block in message.get("content") or []:
+                    if isinstance(block, dict) and block.get("type") == "toolCall" and block.get("id"):
+                        pending.add(block["id"])
+            elif kind == "tool_execution_end" and event.get("toolCallId") in pending:
+                pending.discard(event["toolCallId"])
+                result = event.get("result")
+                text = ""
+                if isinstance(result, dict) and isinstance(result.get("content"), list):
+                    first = result["content"][0] if result["content"] else None
+                    if isinstance(first, dict) and isinstance(first.get("text"), str):
+                        text = first["text"]
+                if event.get("isError") and VALIDATION_FAILED_RE.match(text):
+                    run += 1
+                    longest = max(longest, run)
+                else:
+                    run = 0
+    except OSError:
+        return None
+    return longest
+
+
 def has_yield_receipt(home, wake):
     """Whether a retained wake key has the receipt the runner uses to settle dispatch."""
     if not isinstance(wake, str) or not wake or Path(wake).name != wake:
@@ -341,10 +395,14 @@ def live_job_at_cut(stream):
     say which job held it. Only the newest status of a job counts: a job heartbeat
     several times while it runs and its completion arrives as one later entry, so
     remembering any earlier ``running`` line names a job that had already finished.
-    The 2026-12-15 21:31Z rust-plan cap read ``bg_5 still running`` although the
-    stream completes bg_5 121 s before the cut; bg_2 was the one whose last
-    snapshot was still ``running``. An unreadable stream is None, and a stream
-    with no job entry keeps the plain class.
+    A completion is also an entry: the ``async-result`` notice that delivers a
+    finished job's output carries it under ``details.jobs[].jobId`` (not ``id``), and
+    it may be the only one the stream ever records. On the 2026-12-15 21:31Z
+    rust-plan cap bg_2's last wait snapshot was ``running`` while its notice had
+    already arrived 172 s earlier (durationMs 219736 s after a snapshot taken
+    47 s in), so bg_2 was a finished job too and the cap's shape was the idle
+    one, not a live wait. An unreadable stream is None, and a stream with no
+    job entry keeps the plain class.
     """
     if stream is None:
         return None
@@ -357,6 +415,16 @@ def live_job_at_cut(stream):
                 details = (event.get("partialResult") or {}).get("details") or {}
             elif kind == "tool_execution_end":
                 details = (event.get("result") or {}).get("details") or {}
+            elif kind == "message_end":
+                message = event.get("message") or {}
+                if message.get("customType") != "async-result":
+                    continue
+                details = message.get("details") or {}
+                seen += 1
+                for job in details.get("jobs") or ():
+                    if isinstance(job, dict) and job.get("jobId"):
+                        status[str(job["jobId"])] = (seen, "completed")
+                continue
             else:
                 continue
             seen += 1
