@@ -455,10 +455,13 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   `.work-start.json`) older than an hour with no `.yield.json` of the same key is
   named `<plant>: N wake(s) started in the last 24h with no yield (a lost, b settled, c cut:<kind>)`
   (since 2026-12-15: 13 such starts in this plant, 13 in bssh, 16 in gk, 2 in
-  finest-tunes). The split is the wake's own work record: `lost` has no
-  `.work.json` (the harness never settled it, or it is still starting), `settled` ended
-  with no cut and no yield — past the one-hour grace below, so not one still running —
-  and `cut:<kind>` ended with an engine cut. Only `lost`
+  finest-tunes; the parts are whatever the split finds, so an `errored` part
+  appears the same way). The split is the wake's own work record: `lost` has no
+  `.work.json` (the harness never settled it, or it is still starting), `errored`
+  settled without a claimed result (the engine failed, e.g. a provider
+  `turn.failed`, and the mind never got to yield), `settled` ended with no cut,
+  a claimed result and no yield — past the one-hour grace below, so not one
+  still running — and `cut:<kind>` ended with an engine cut. Only `lost`
   is a vanished process; the rest already left their transcript (this plant, same day:
   21 unanswered starts split 3 lost, 5 `cut:first_output`, 3 `cut:hard_cap`, 5 settled).
   The hour is the grace past the engine's 35 min hard cap, not a verdict on why.
