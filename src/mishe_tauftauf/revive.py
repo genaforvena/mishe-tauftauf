@@ -4,12 +4,21 @@ Two stages, both safe to run repeatedly (a healthy plant is left alone):
 
 1. If the host guard is TRIPPED, clear the latch with the guard's own `rearm` (or `restore` while
    life support is configured), but only
-   when every gate holds: no emergency latch, the guard's readiness gate (120 s of healthy
+   when every gate holds: the guard's readiness gate (120 s of healthy
    readings) is satisfied, and fewer than 24 restores in 24 h. There is no trip-age
    cooldown: a crash-only plant revives as soon as the guard's own readiness gate passes,
    however young the trip is; a repeating fault is slowed by the readiness gate and the
    daily restore budget, never by leaving the fleet down for a fixed age. The guard refuses
    any caller inside /mishe.slice, so this must run outside it; that is checked, not assumed.
+   An emergency latch is the host-side residue of the guard's own failure handling — a
+   sentinel that starved past its watchdog, or a transition lock wedged during a stop.
+   Dispositioning it (archiving its bytes unchanged) is therefore machine work, not a human
+   judgment: when readiness, the io probe and the restore budget all hold, revive archives
+   the emergency record exactly as the manual procedure does and rearms in the same pass.
+   The budget is checked before the archive, so a repeating wedge still parks the plant for
+   a human with the latch preserved. An emergency whose cause the guard cannot recover
+   from itself — unavailable configuration, or an unavailable state directory — is never
+   archived by revive: those mean the boundary itself is broken, and stay human.
 2. Once the guard is NORMAL, restart what the trip stopped: failed or dead wake paths and
    timers, failed units, and the tmux views. A `hold` file is respected and never removed.
 
@@ -19,7 +28,7 @@ Exit status: 0 alive or revived, 2 refused by a gate (reported to the resolver),
 or an action did not take effect.
 """
 from __future__ import annotations
-
+import hashlib
 import os
 import subprocess
 import sys
@@ -47,6 +56,11 @@ HEALTHY_STATES = ('NORMAL', 'READY')   # READY is the armed state of a guard con
 INVENTORY = Path('/etc/mishe-containment.json')
 RUNNING = 'operator/running-units.json'      # under the site home; never committed
 MAX_OWED_ATTEMPTS = 12                        # 12 passes of the 5-minute timer = one hour; then UNKNOWN, not silent retry
+EMERGENCY = STATE / 'emergency'
+# Reasons the guard sets when the boundary itself is unavailable. Revive never archives
+# these: a rearm would run against a boundary that just said it cannot be read.
+# Every other emergency reason is a wedge the guard recovers from once it is running again.
+EMERGENCY_UNRECOVERABLE = ('configuration unavailable', 'state directory unavailable')
 
 
 class Host:
@@ -101,6 +115,18 @@ class Host:
                 times.append(int(stem) / 1e9)
         return times
 
+    def archive_emergency(self, source, dest) -> bool:
+        """Move the emergency latch to its archive name as root; true only when sudo reports success."""
+        code, _, _ = self.run(['sudo', '-n', 'mv', str(source), str(dest)], timeout=30)
+        return code == 0
+
+    def sha256(self, path):
+        """Digest of a file's bytes, or None when unreadable. Identity check only, never parsed."""
+        try:
+            return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        except OSError:
+            return None
+
     def inside_mishe(self) -> bool:
         pid = os.getpid()
         for _ in range(64):
@@ -122,7 +148,7 @@ class Host:
 class Probe:
     state: str | None = None
     latch: dict | None = None
-    emergency: bool = False
+    emergency: dict | None = None                       # decoded emergency record; unreadable reads as a marker dict
     life_support: dict | None = None
     hold: bool = False
     needs_start: list = field(default_factory=list)      # wake paths / timers that are not active
@@ -157,7 +183,9 @@ def probe(h: Host) -> Probe:
     p.latch = b.decode_json(h.read(STATE / 'tripped'))
     if p.latch is None and h.exists(STATE / 'tripped'):
         p.latch = {'at': None, 'reason': 'unreadable latch'}
-    p.emergency = h.exists(STATE / 'emergency')
+    p.emergency = b.decode_json(h.read(EMERGENCY))
+    if p.emergency is None and h.exists(EMERGENCY):
+        p.emergency = {'at': None, 'reason': 'unreadable emergency latch'}
     p.hold = h.exists(h.home / 'hold')
     _, listing, _ = h.run(['systemctl', '--user', 'list-units', '--all', '--plain', '--no-legend',
                            'mishe-*', 'run-*.scope'])
@@ -309,6 +337,8 @@ def describe(p: Probe) -> str:
             f'{len(p.needs_start)} wake path/timer not active', f'{len(p.failed)} failed unit(s)',
             'views up' if p.views else 'views DOWN' + (f' (missing: {", ".join(p.missing_views)})' if p.missing_views else ''),
             'HELD' if p.hold else 'not held']
+    if p.emergency is not None:
+        bits.append(f'emergency "{p.emergency.get("reason")}" ({emergency_disposition(p)})')
     return '; '.join(bits)
 
 
@@ -317,14 +347,73 @@ def _refuse(r: Result, why: str) -> Result:
     r.say(f'REFUSED: {why}')
     return r
 
+def emergency_disposition(p: Probe):
+    """What revive may do with the emergency latch: None, 'wedge', or 'human'.
+
+    Only an exact ``{'at': <number>, 'reason': <str>}`` record classifies at all; anything
+    else (absent stays None) is human. A reason the guard raises when its own boundary is
+    unavailable is human; every other reason is a wedge it recovers from by running again.
+    """
+    if p.emergency is None:
+        return None
+    record = p.emergency
+    if not isinstance(record, dict) or set(record) != {'at', 'reason'}:
+        return 'human'
+    if not isinstance(record['reason'], str) or isinstance(record['at'], bool) \
+            or not isinstance(record['at'], (int, float)):
+        return 'human'
+    if record['reason'] in EMERGENCY_UNRECOVERABLE:
+        return 'human'
+    return 'wedge'
+
+
+def archive_emergency(h: Host, p: Probe, r: Result, *, now: float, dry_run: bool):
+    """Archive the emergency latch unchanged, as the manual disposition does. Caller holds the gates.
+
+    Returns False (leaving the latch in place) on dry run, a failed move, or a failed
+    post-move identity check: a mismatch means the record changed under us, so the plant
+    stays latched parked for a human rather than rearming over unknown bytes.
+    """
+    record = p.emergency
+    dest = STATE / f"emergency-dispositioned-{int(now * 1e9)}.json"
+    if dry_run:
+        r.say(f'dry run: would archive the emergency latch "{record["reason"]}" to {dest.name} and rearm')
+        return False
+    before = h.sha256(EMERGENCY)
+    if before is None:
+        r.code = 3
+        r.say('UNDECIDABLE: the emergency latch cannot be read; not archiving it')
+        return False
+    if not h.archive_emergency(EMERGENCY, dest):
+        r.code = 3
+        r.say('UNDECIDABLE: archiving the emergency latch failed; it is left in place')
+        return False
+    if h.exists(EMERGENCY) or h.sha256(dest) != before:
+        r.code = 3
+        r.say(f'UNKNOWN: the archived emergency latch does not match the record read; kept at {dest}')
+        return False
+    r.actions.append(f'archive emergency latch to {dest.name}')
+    r.say(f'emergency latch "{record["reason"]}" archived unchanged to {dest.name}; rearming in this pass')
+    h.append(h.home / 'operator/guard-actions.jsonl', b.dumps(
+        {'at': now, 'action': 'revive-emergency-disposition', 'exit': 0, 'by': 'revive',
+         'reason': record['reason'], 'archived_to': str(dest)}) + '\n')
+    return True
+
 
 def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, diagnosis: str) -> bool:
-    """Clear the guard latch if every gate holds. True when the latch is gone afterwards."""
+    """Clear the guard latch if every gate holds. True when the latch is gone afterwards.
+
+    A recoverable emergency wedge is dispositioned here, after every gate has passed and
+    before the rearm: archiving it is what lets the guard's own `rearm` proceed. A human
+    emergency refuses before any archive, any readiness read, and any rearm.
+    """
     now = h.now()
     latch = p.latch or {}
     reason = latch.get('reason')
-    if p.emergency:
-        _refuse(r, 'an emergency latch is present: it needs explicit host-side disposition')
+    disposition = emergency_disposition(p)
+    if disposition == 'human':
+        _refuse(r, 'an emergency latch needs explicit host-side disposition '
+                   f'("{p.emergency.get("reason")}"); revive does not archive it')
         return False
     if h.inside_mishe():
         _refuse(r, 'this process runs inside /mishe.slice and the guard refuses such callers; run it from outside')
@@ -332,11 +421,14 @@ def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, di
     if p.life_support is not None and p.life_support.get('state') != 'PANES_LIVE':
         _refuse(r, f'the guard requires life support and it is {p.life_support.get("state")}')
         return False
-    at = latch.get('at')
-    if not isinstance(at, (int, float)):
-        r.code = 3
-        r.say('UNDECIDABLE: the latch has no readable trip time')
-        return False
+    if p.latch is not None:
+        at = latch.get('at')
+        if not isinstance(at, (int, float)):
+            r.code = 3
+            r.say('UNDECIDABLE: the latch has no readable trip time')
+            return False
+    else:
+        at = None
     restores = h.archived_restores()
     repeats = [t for t, why in restores if why == reason and now - t < 3 * 3600]
     if repeats:
@@ -358,8 +450,10 @@ def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, di
         return False
     stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(now))
     evidence = h.home / 'artifacts' / f'restore-verification-{stamp}-revive.json'
-    r.say(f'gates hold: trip "{reason}" {int(now - at)} s old, healthy {readiness.get("continuous_healthy_seconds")} s, '
+    r.say(f'gates hold: trip "{reason}" {int(now - at) if at is not None else "no-triage"} s old, healthy {readiness.get("continuous_healthy_seconds")} s, '
           f'{len(restores)} earlier restore(s) on record')
+    if disposition == 'wedge' and not archive_emergency(h, p, r, now=now, dry_run=dry_run):
+        return False
     if dry_run:
         r.say(f'dry run: would clear the latch with sudo guard '
               f'{"rearm" if p.life_support is None else "restore"} (evidence {evidence.name})')
@@ -377,9 +471,9 @@ def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, di
             check('latch identity', {'at': at, 'reason': reason}, {'at': at, 'reason': reason}, True),
             check('host filesystem probe passes now', 'rc=0', f'rc={icode}', icode == 0),
             check('restore-readiness stability >= 120 s', '>=120', readiness.get('continuous_healthy_seconds'), True),
-            check('no emergency latch', False, p.emergency, not p.emergency),
+            check('emergency latch dispositioned before rearm', 'archive or absent', disposition, disposition in (None, 'wedge')),
             check('caller outside /mishe.slice', True, True, True),
-            check('trip age recorded (no cooldown)', 'any', int(now - at), True)],
+            check('trip age recorded (no cooldown)', 'any', int(now - at) if at is not None else 'no tripped latch', True)],
     }
     h.write(evidence, b.dumps(document) + '\n')
     # The installed guard clears a latch by `restore --evidence` only while life support is configured;
@@ -544,8 +638,8 @@ def run(h: Host, *, auto=False, dry_run=False, diagnosis='') -> Result:
         return r
     before = {'state': p.state, 'failed': [name for name, _ in p.failed], 'not_active': list(p.needs_start),
               'views': p.views}
-    if p.latch is not None or p.state == 'TRIPPED':
-        if p.latch is None:
+    if p.latch is not None or p.state == 'TRIPPED' or p.emergency is not None:
+        if p.latch is None and p.state == 'TRIPPED':
             r.code = 3
             r.say('UNDECIDABLE: the guard reports TRIPPED but no latch file is readable')
             return r

@@ -18,7 +18,7 @@ UNITS = ('mishe-wake-health.path loaded inactive dead Mishe wake triggers\n'
 
 
 class Fake(revive.Host):
-    def __init__(self, tmp_path, *, latch=LATCH, emergency=False, ready=READY, inside=False, restores=(),
+    def __init__(self, tmp_path, *, latch=LATCH, emergency=False, ready=READY, inside=False, restores=(), mv_ok=True, corrupt_archive=False,
                  units=UNITS, views=False, io=0, restore_works=True, hold=False, life=None,
                  inventory=(), archives=(), start_fails=(), enabled=True, windows=None, shown=None, conditions=None,
                  active_timers=()):
@@ -34,8 +34,11 @@ class Fake(revive.Host):
         self.latched = latch is not None
         if latch is not None:
             self.files[str(STATE / 'tripped')] = json.dumps(latch)
+        self.mv_ok, self.corrupt_archive = mv_ok, corrupt_archive
+        if emergency is True:
+            emergency = {'at': NOW - 60, 'reason': 'external sentinel missing/stale/failed; transition lock wedged'}
         if emergency:
-            self.files[str(STATE / 'emergency')] = '{}'
+            self.files[str(revive.EMERGENCY)] = emergency if isinstance(emergency, str) else json.dumps(emergency)
         if hold:
             self.files[str(self.home / 'hold')] = 'maintenance'
         self.ready, self.units, self.views, self.io, self.restore_works, self.life = ready, units, views, io, restore_works, life
@@ -56,6 +59,11 @@ class Fake(revive.Host):
     def latch_archive_times(self): return list(self.archives)
     def inside_mishe(self): return self.inside
 
+    def sha256(self, path):
+        import hashlib
+        text = self.files.get(str(path))
+        return hashlib.sha256(text.encode()).hexdigest() if text is not None else None
+
     def run(self, argv, timeout=60, env=None):
         argv = list(argv)
         self.calls.append(argv)
@@ -66,6 +74,11 @@ class Fake(revive.Host):
             return self.io, '', ''
         if argv[-1] == '--json':
             return 0, json.dumps(self.ready) if self.ready is not None else 'garbage', ''
+        if argv[:3] == ['sudo', '-n', 'mv']:
+            if not self.mv_ok:
+                return 1, '', 'mv failed'
+            self.files[argv[4]] = ('corrupted' if self.corrupt_archive else self.files.pop(argv[3]))
+            return 0, '', ''
         if argv[:3] == ['sudo', '-n', 'python3']:
             self.verb = argv[-1]
             if self.restore_works:
@@ -131,7 +144,12 @@ def test_a_trip_is_restored_then_the_plant_is_revived(tmp_path):
 
 
 @pytest.mark.parametrize('kw, why', [
-    (dict(emergency=True), 'emergency latch'),
+    (dict(emergency={'at': NOW - 60, 'reason': 'configuration unavailable'}), 'emergency latch'),
+    (dict(emergency={'at': NOW - 60, 'reason': 'state directory unavailable'}), 'emergency latch'),
+    (dict(emergency={'reason': 'no timestamp'}), 'emergency latch'),
+    (dict(emergency='{}'), 'emergency latch'),
+    (dict(emergency='not json'), 'unreadable emergency latch'),
+    (dict(emergency={'at': True, 'reason': 'transition lock wedged'}), 'emergency latch'),
     (dict(inside=True), 'inside /mishe.slice'),
     (dict(ready=dict(READY, stability_satisfied=False, detail='only 30 s healthy')), 'readiness gate is not satisfied'),
     (dict(ready=None), 'readiness gate is not satisfied'),
@@ -144,6 +162,58 @@ def test_every_gate_refuses_and_changes_nothing(tmp_path, kw, why):
     assert r.code == 2 and why in ' '.join(r.lines)
     assert not any(c[:3] == ['sudo', '-n', 'python3'] for c in h.calls) and not acted(h)
     assert str(STATE / 'tripped') in h.files
+
+EMERGENCY_WEDGE = {'at': NOW - 60, 'reason': 'external sentinel missing/stale/failed; transition lock wedged'}
+
+
+def test_a_wedged_emergency_is_archived_unchanged_and_the_plant_revives(tmp_path):
+    h = Fake(tmp_path, emergency=EMERGENCY_WEDGE)
+    before = h.files[str(revive.EMERGENCY)]
+    r = revive.run(h, auto=True, diagnosis='sentinel starved under disk stall')
+    assert r.code == 0 and str(revive.EMERGENCY) not in h.files
+    archived = [v for k, v in h.files.items() if 'emergency-dispositioned-' in k]
+    assert archived == [before]  # bytes preserved exactly, as the manual disposition keeps them
+    assert any('archived unchanged' in line for line in r.lines)
+    assert 'revive-emergency-disposition' in h.files[str(h.home / 'operator/guard-actions.jsonl')]
+    assert h.verb == 'rearm'
+
+
+def test_a_wedged_emergency_without_a_trip_still_revives(tmp_path):
+    h = Fake(tmp_path, latch=None, emergency=EMERGENCY_WEDGE, units='mishe-wake-genome.path loaded active waiting x\n', views=True)
+    r = revive.run(h, auto=True)
+    assert r.code == 0 and str(revive.EMERGENCY) not in h.files and h.verb == 'rearm'
+
+
+def test_a_wedge_is_never_archived_before_the_budget_gate(tmp_path):
+    h = Fake(tmp_path, emergency=EMERGENCY_WEDGE, restores=[(NOW - 100 * i, 'r') for i in range(24)])
+    r = revive.run(h)
+    assert r.code == 2 and '24 restores in 24 h' in ' '.join(r.lines)
+    assert str(revive.EMERGENCY) in h.files and not any(c[:3] == ['sudo', '-n', 'mv'] for c in h.calls)
+
+
+def test_a_wedge_is_never_archived_before_the_readiness_gate(tmp_path):
+    h = Fake(tmp_path, emergency=EMERGENCY_WEDGE, ready=dict(READY, stability_satisfied=False, detail='only 30 s healthy'))
+    r = revive.run(h)
+    assert r.code == 2 and 'readiness gate is not satisfied' in ' '.join(r.lines)
+    assert str(revive.EMERGENCY) in h.files and not any(c[:3] == ['sudo', '-n', 'mv'] for c in h.calls)
+
+
+def test_a_failed_archive_or_a_changed_record_stays_latched_for_a_human(tmp_path):
+    failed = Fake(tmp_path, emergency=EMERGENCY_WEDGE, mv_ok=False)
+    r = revive.run(failed)
+    assert r.code == 3 and str(revive.EMERGENCY) in failed.files and str(STATE / 'tripped') in failed.files
+    assert not any(c[:3] == ['sudo', '-n', 'python3'] for c in failed.calls)
+    changed = Fake(tmp_path, emergency=EMERGENCY_WEDGE, corrupt_archive=True)
+    r = revive.run(changed)
+    assert r.code == 3 and 'does not match' in ' '.join(r.lines)
+    assert not any(c[:3] == ['sudo', '-n', 'python3'] for c in changed.calls)
+
+
+def test_a_dry_run_plans_the_archive_and_changes_nothing(tmp_path):
+    h = Fake(tmp_path, emergency=EMERGENCY_WEDGE)
+    r = revive.run(h, dry_run=True)
+    assert r.code == 0 and 'would archive the emergency latch' in ' '.join(r.lines)
+    assert str(revive.EMERGENCY) in h.files and not any(c[:3] == ['sudo'] for c in h.calls)
 
 
 def test_with_life_support_configured_the_evidence_restore_is_used(tmp_path):
