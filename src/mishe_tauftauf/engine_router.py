@@ -29,8 +29,10 @@ timeout is role-scoped, except a silent stall (no live child before the deadline
 or a first-output cut (no output at the first-output bound), which cool the
 candidate globally on first occurrence. An exit without a yield
 also cools the candidate globally, and a repeat of either doubles the wait (up
-to four windows). A yield clears the repeat count. A provider rate limit (HTTP 429) before any tool
-call is refusal-class: the wake falls through at once and the candidate cools off
+to four windows). A yield clears the repeat count, and a count whose cool-off
+expired starts over: the next cut after a full wait is a new attempt, not a repeat.
+A provider rate limit (HTTP 429) before any tool call is refusal-class: the wake
+falls through at once and the candidate cools off
 for that role only, for ``rate_limit_cool_off_s`` (doubling on repeats), because
 a rate limit is a transient provider condition and not a quota window. Every
 selection, fallback and outcome is appended to ``engine/routing-ledger.jsonl``.
@@ -241,19 +243,33 @@ def retired_keys(routes: dict | None) -> frozenset:
     return frozenset(candidate_key(c) for c in routes.get("retired", []))
 
 
-def _load_state(home) -> dict:
+def _load_state(home, now_ms: float | None = None) -> dict:
+    """Read the routing state; with ``now_ms``, a timeout count past its cool-off reads as zero.
+
+    The repeat count measures a candidate failing again after its cool-off, not a lifetime total:
+    a cool-off that simply expires never cleared it, so one bad burst put a candidate at the 2 h cap
+    on its next single cut (2026-12-15 03:31 and 04:31Z, 57 and 107 min with no dispatch while both
+    free routes were held out). ``timeout_expiry`` records the end of the window the count bought.
+    """
     path = _dir(home) / STATE
     if not path.is_file():
-        return {"cooling": {}, "cooled_at": {}, "rate_limits": {}, "timeouts": {}}
+        return {"cooling": {}, "cooled_at": {}, "rate_limits": {}, "timeouts": {}, "timeout_expiry": {}}
     value = load_json(path)
     cooling = value.get("cooling") if isinstance(value, dict) else None
     cooled_at = value.get("cooled_at") if isinstance(value, dict) else None
     rate_limits = value.get("rate_limits") if isinstance(value, dict) else None
     timeouts = value.get("timeouts") if isinstance(value, dict) else None
+    expiry = value.get("timeout_expiry") if isinstance(value, dict) else None
+    timeouts = timeouts if isinstance(timeouts, dict) else {}
+    expiry = expiry if isinstance(expiry, dict) else {}
+    if now_ms is not None:
+        timeouts = {key: count for key, count in timeouts.items() if now_ms <= expiry.get(key, 0)}
+        expiry = {key: until for key, until in expiry.items() if key in timeouts}
     return {"cooling": cooling if isinstance(cooling, dict) else {},
             "cooled_at": cooled_at if isinstance(cooled_at, dict) else {},
             "rate_limits": rate_limits if isinstance(rate_limits, dict) else {},
-            "timeouts": timeouts if isinstance(timeouts, dict) else {}}
+            "timeouts": timeouts,
+            "timeout_expiry": expiry}
 
 
 def _save_state(home, state: dict) -> None:
@@ -957,6 +973,7 @@ class RoutedEngine:
             # A candidate that worked resets both its timeout and the role's rate-limit backoff.
             count = state["rate_limits"].pop(role_key(self.role, key), None)
             timeout_count = state["timeouts"].pop(key, None)
+            state["timeout_expiry"].pop(key, None)
             if any(v is not None for v in hit) or count is not None or timeout_count is not None:
                 _save_state(self.home, state)
 
@@ -990,10 +1007,11 @@ class RoutedEngine:
         """
         key = candidate_key(cand)
         with _state_lock(self.home):
-            state = _load_state(self.home)
+            state = _load_state(self.home, now_ms)
             past = state["timeouts"].get(key, 0)
             off = self.cool_off_ms * (2 ** min(past, 2))
             state["timeouts"][key] = past + 1
+            state["timeout_expiry"][key] = now_ms + off
             written = 0.0
             if not _is_safety_net(cand):
                 cooling_key = role_key(self.role, key) if (timed_out and past == 0 and not silent) else key

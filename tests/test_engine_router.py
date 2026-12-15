@@ -555,8 +555,8 @@ def test_overlapping_timeouts_count_both_roles_and_cool_globally(routed, monkeyp
                 assert first_read.wait(5)
             return super().run(*args, **kwargs)
 
-    def ordered_load(home):
-        state = load_state(home)
+    def ordered_load(home, *args, **kwargs):
+        state = load_state(home, *args, **kwargs)
         if getattr(worker, "finishing", False):
             worker.finishing = False
             if worker.role == "health":
@@ -645,6 +645,18 @@ def test_timeout_cool_off_escalation_is_capped_at_four_windows(routed):
     eng = router.for_role(routed, "health")
     offs = [eng._cool_after_failure(GO, NOW_MS, timed_out=True)[0] for _ in range(6)]
     assert offs == [1_800_000, 3_600_000, 7_200_000, 7_200_000, 7_200_000, 7_200_000]
+
+
+def test_an_expired_timeout_count_starts_the_next_cut_at_the_base_window(routed):
+    eng = router.for_role(routed, "health")
+    first, _ = eng._cool_after_failure(GO, NOW_MS, timed_out=True)
+    assert eng._cool_after_failure(GO, NOW_MS + 2 * first, timed_out=True)[0] == first
+
+
+def test_two_cuts_inside_one_cool_off_still_double(routed):
+    eng = router.for_role(routed, "health")
+    first, _ = eng._cool_after_failure(GO, NOW_MS, timed_out=True)
+    assert eng._cool_after_failure(GO, NOW_MS + 1000, timed_out=True)[0] == 2 * first
 
 
 def test_candidate_timeout_s_caps_the_engine_timeout(routed):

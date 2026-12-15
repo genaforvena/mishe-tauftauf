@@ -23,7 +23,9 @@ every candidate on those engines gets that same window. A
 yield resets the repeat count. It also clears the candidate's cool-off, but only one written
 before that wake started: a wake that overlaps a peer's failure cannot erase the cool-off the
 failure wrote, so a silently failing candidate stays out of rotation for its window even if an
-older wake on it yields afterwards. Roles absent from that file keep using
+older wake on it yields afterwards. A count also expires with the window it bought: a candidate
+cooled for its full wait and then cut again is a new attempt, not a repeat, so one bad burst
+does not leave it at the cap for the rest of the day. Roles absent from that file keep using
 `SITE_HOME/engines/ROLE.json`.
 Within a tier, the router uses the previous seven days of outcomes to rank
 candidates: it favors candidates that yield, and hard-cap cuts without a yield
