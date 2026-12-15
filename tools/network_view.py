@@ -4083,7 +4083,10 @@ def _device_ping_one_row(row, max_cols):
     clauses = [body[cuts[i]:cuts[i + 1]].strip(" ;") for i in range(len(cuts) - 1)]
     heads = []
     for c in clauses:
-        if c.startswith(("spaced trend", "day trend")):
+        # Trends and per-device history ("silent in N runs", "answers by UTC
+        # hour") follow the readings; they describe past runs, not devices to
+        # name, and compacted as devices they read "iMac-Rozalia silent".
+        if c.startswith(("spaced trend", "day trend")) or " silent in " in c or ": answers by UTC hour" in c:
             break
         heads.append(c)
     if not heads:
@@ -4301,6 +4304,26 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                 while head and (head[-1] not in ";," or head.count("(") != head.count(")")):
                     head = head[:-1]
                 head = head.rstrip(";,")
+            # A wide pane is not an excuse to lose devices: live 2026-12-15
+            # 00:52Z at 192 columns the first-clause cut showed only iPad's
+            # silence while iMac's open 2 h run, Redmi and android's loss fit
+            # in one 130-char summary. When the clause cut drops a device,
+            # take the first all-device compact tier that fits instead.
+            names = []
+            for c in row.split("; "):
+                name = c.split(":", 1)[0].split(" ")[0]
+                if name and name not in names and not c.startswith(("spaced trend", "day trend")) \
+                        and " silent in " not in c and ": answers by UTC hour" not in c:
+                    names.append(name)
+            if len(names) > 1 and not all(n in head for n in names):
+                # The compact tiers name every device; the head cut does not.
+                # Take the summary whenever it is not worse than the cut (a
+                # tier may itself cut its last device to " …", so a strict
+                # fit test would keep the single-device head instead).
+                summary = _device_ping_one_row(row, max_cols - len(marker))
+                row = summary.rstrip() + (" (trend cut)" if "(trend cut)" in marker else "")
+                groups.append([row, [row]])
+                continue
             row = head + marker
         if len(row) <= max_cols:
             groups.append([row, [row]])

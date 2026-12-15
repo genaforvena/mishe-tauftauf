@@ -2752,6 +2752,30 @@ def test_fit_pane_narrow_device_ping_four_devices_keeps_loss_and_silent():
     assert "silent" in fitted2[0], fitted2
     assert "iMac-Roz" in fitted2[0] and "Redmi-10" in fitted2[0], fitted2
 
+def test_fit_pane_wide_device_ping_keeps_every_device():
+    # Live 2026-12-15 00:52Z at 192 cols: the clause cut kept only iPad's
+    # first clause, so iMac's open 2 h silence run, Redmi and android's loss
+    # never showed, though a compact all-device summary fits easily. The
+    # history clauses ("silent in N runs", "answers by UTC hour") describe
+    # past runs, not devices, and must not be compacted as devices.
+    row = ("  DEVICE PING   UNKNOWN: iMac-Rozalia not answering the LAN "
+           "(no ARP answer), still on Wi-Fi (associated since 00:45Z, "
+           "1 min; counters unchanged, sleep or dead link); "
+           "Redmi-10 1 ms burst avg, 2 ms spaced avg, 0% loss; "
+           "android-c8555260fe2d8f99 19 ms burst avg, 10 ms spaced avg, "
+           "0% loss; iPad-Rozalia 164 ms burst avg, 97 ms spaced avg, "
+           "40% loss burst, 69% loss spaced out; "
+           "Redmi-10 silent in 1 run over the last 24 h; "
+           "iPad-Rozalia: answers by UTC hour, last 24h (00 to 23): x; read 1 min ago")
+    fitted = view._fit_pane([row], max_rows=10, max_cols=192)
+    assert len(fitted) == 1 and len(fitted[0]) <= 192, fitted
+    r = fitted[0]
+    assert "40/69% loss" in r, r
+    for frag in ("iMac-Rozalia", "iPad-Rozalia", "Redmi-10", "android-"):
+        assert frag in r, r
+    assert "read 1 min ago" in r, r
+    assert r.count("iPad-Rozalia") == 1 and r.count("Redmi-10") == 1, r
+
 def test_fit_pane_cuts_speed_only_after_router_counters():
     # Live 2026-12-13 03:52Z: at 80x24 the pane cut SPEED/UPLOAD in the
     # second group, so the household window never showed how fast the
