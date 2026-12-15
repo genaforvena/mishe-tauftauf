@@ -190,7 +190,10 @@ also refreshes the cached line; a failed one keeps the older number.
   shortened to `silent`, and a final bare tier drops the millisecond values
   (the read age is kept when it still fits) and shortens long names
   (`android-…`, first 8 chars plus `…` when longer than 11), keeping every
-  device, the silent marker and any loss pair. The generic cut kept one
+  device, the silent marker and any loss pair. Its device heads stop at
+  per-device history clauses (`silent in N runs`, `answers by UTC hour`):
+  those describe past runs, and compacted as devices they would read
+  `iMac-Rozalia silent`. The generic cut kept one
   silent device's 100+ char clause and hid the other devices' losses (live
   2026-12-15 00:27Z and 00:45Z at 80 columns). A client that is not GREEN
   gets an indented line with that duty's own first reason, cut to one
@@ -746,8 +749,16 @@ also refreshes the cached line; a failed one keeps the older number.
   generic shortening too: when even that clause plus a bare `…` age marker would overflow, the
   comma fallback still applies, but when it fits the head is kept and the `(trend cut)` tail
   is dropped rather than cutting at column 118 and losing the whole clause — which is where a
-  silent device's verdict and duration live (live 2026-12-13 14:28Z at 192 columns). Below 120
-  columns the row instead goes through `_device_ping_one_row` (see `EXIT NODE` above): whole
+  silent device's verdict and duration live (live 2026-12-13 14:28Z at 192 columns).
+  But a wide pane is not an excuse to lose devices: when that cut would drop a
+  named device, the row takes `_device_ping_one_row`'s all-device summary
+  instead, with the read age and the `(trend cut)` marker when the marker
+  carried one (live 2026-12-15 00:52Z at 192 columns: the head cut kept only
+  iPad's first clause, while iMac's open 2 h silence run, Redmi and android's
+  loss fit in one 130-char summary). A tier may itself end in ` …`, so the
+  summary is taken whenever it is not worse than the cut, not only when it
+  fits strictly. Below 120 columns the row instead goes through
+  `_device_ping_one_row` (see `EXIT NODE` above): whole
   device heads if they fit, else compact heads, else `silent`, and a final bare tier drops the
   millisecond values (the read age is kept when it still fits) and shortens long names (`android-…`,
   first 8 chars plus `…` when longer than 11), keeping every device, the silent marker and any loss pair
