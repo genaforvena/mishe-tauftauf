@@ -58,6 +58,11 @@ NIGHT_UTC = (21, 5)  # same assumed window as tools/map_render.py
 # not exist (dark-flat frames are excluded producer-side). Only used to read
 # store rows written before the producer counted dark_flat.
 DARK_LUMA = 4.0
+# mirrors household_features.DIM_LUMA: below this mean luma motion is unmeasurable.
+# Only used to read store rows written before the producer excluded dim pairs
+# from "motion" (those rows carry no "dim_pairs" key and their motion may rest
+# entirely on sensor-floor pairs).
+DIM_LUMA = 20.0
 ROOM_KEYS = {"bedroom": "bedroom", "living room": "living_room"}  # camera room -> priors.json room key
 
 
@@ -134,10 +139,18 @@ def _room_series(rows, camera_room):
                 and cam["luma_max"] < DARK_LUMA:
             no_image = n_frames
         some_frame_ok = n_frames > 0 and no_image < n_frames
+        # Pre-fix rows carry no dim_pairs key: when every usable frame is under
+        # DIM_LUMA (luma_max below it) their motion rests entirely on sensor-floor
+        # pairs, so the hour is unusable evidence, not a still hour. Rows with the
+        # key were written by the fixed producer, whose motion already excludes
+        # dim pairs. Mixed pre-fix hours cannot be unmixed here and stay usable —
+        # the producer fix keeps new rows clean from here on.
+        dim_only = ("dim_pairs" not in cam and isinstance(cam.get("luma_max"), (int, float))
+                    and cam["luma_max"] < DIM_LUMA)
         # A motion number needs at least one ok frame, so zero frames is no evidence,
         # not a usable hour: the old ``or n_frames == 0`` let an hour with no frames
         # at all enter the series whenever the producer wrote a motion number.
-        usable = isinstance(cam.get("motion"), (int, float)) and no_image < n_frames
+        usable = isinstance(cam.get("motion"), (int, float)) and no_image < n_frames and not dim_only
         if in_night(t.hour):
             night_hours += 1
             night_unavailable += 0 if some_frame_ok else 1

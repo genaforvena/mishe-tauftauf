@@ -173,3 +173,24 @@ def test_camera_features_count_near_black_ok_below_dark_luma_as_dark_flat():
     assert feat["dark_flat"] == 1
     assert feat["luma_mean"] == 81.0 and feat["luma_min"] == 80.0
     assert feat["motion"] == round(2 / 255, 5)
+
+def test_camera_features_exclude_dim_pairs_from_motion_but_count_them():
+    # Pairs touching a frame under DIM_LUMA (20) sit at the sensor floor: their
+    # change number is not measured motion. They are counted under dim_pairs and
+    # left out of the motion mean; luma stats still cover every usable frame.
+    rows = [(0.0, sig(0, 80.0, [80, 80])),
+            (60.0, sig(60, 10.0, [200, 200])),
+            (120.0, sig(120, 82.0, [82, 82])),
+            (180.0, sig(180, 84.0, [84, 84]))]
+    feat = hf.camera_features(rows)["living room"]
+    assert feat["dim_pairs"] == 2
+    assert feat["pairs"] == 1
+    assert feat["motion"] == round(2 / 255, 5)
+    assert feat["luma_min"] == 10.0
+
+def test_camera_features_all_dim_hour_has_no_motion_but_counts_dim_pairs():
+    rows = [(0.0, sig(0, 12.0, [12, 12])),
+            (60.0, sig(60, 14.0, [14, 14]))]
+    feat = hf.camera_features(rows)["living room"]
+    assert "motion" not in feat and "pairs" not in feat
+    assert feat["dim_pairs"] == 1

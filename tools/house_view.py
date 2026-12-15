@@ -28,6 +28,7 @@ from pathlib import Path
 
 DEFAULT_HOME = Path(os.environ.get("MISHE_TAUFTAUF_HOME") or os.environ.get("MISHE_SEED_HOME") or ".mishe-tauftauf")
 HOUR = 3600
+DIM_LUMA = 20.0  # mirrors household_features.DIM_LUMA: below this mean luma motion is unmeasurable (sensor floor)
 SPARK = "▁▂▃▄▅▆▇█"
 STALE_S = 2700
 MAX_ROWS, MAX_COLS = 41, 170
@@ -92,6 +93,14 @@ def value(row, slug):
     feat = block.get(room) if isinstance(block, dict) else None
     if not isinstance(feat, dict):
         return None
+    if field == "motion":
+        # Pre-fix rows (no dim_pairs key) with every frame under DIM_LUMA rest on
+        # sensor-floor pairs: motion unmeasurable, so UNKNOWN, never a still reading.
+        # Fixed-producer rows carry dim_pairs and their motion already excludes them.
+        if finite(feat.get("motion")) and "dim_pairs" not in feat:
+            lmax = feat.get("luma_max")
+            if finite(lmax) and lmax < DIM_LUMA:
+                return None
     if field == "silent_frac":
         st, n = feat.get("status"), feat.get("n")
         return st.get("SILENT_OR_DROPPED", 0) / n if isinstance(st, dict) and finite(n) and n > 0 else None

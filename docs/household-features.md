@@ -9,7 +9,9 @@ Each row holds derived numbers per room and per device, taken from the camera, m
 phone samplers:
 
 - camera: mean light, its minimum and maximum, and a motion number (how much the picture changed
-  between consecutive frames); counts of blind and unavailable captures
+  between consecutive frames, counting only pairs where both frames are at or above the sensor
+  floor — pairs touching a frame under luma 20 are counted as `dim_pairs` and left out, because
+  motion is unmeasurable there); counts of blind and unavailable captures
 - audio: how many listening windows, the median and 90th-percentile loudness, and a count of
   each row status the listener wrote (`HINT`, `NO_HINT`, `NO_SPEECH`, `SPOT_UNCONFIRMED`, `SILENT_OR_DROPPED`, `UNKNOWN`)
 - phones: counts of good, stale and unknown readings per device, motion of the device, battery,
@@ -68,7 +70,10 @@ before the producer counted `dark_flat` carry no such key; when every usable fra
 the dark luma threshold (`luma_max` below 4.0) it counts as lost dark, not supply — the pre-key
 hours at ordinary luma still read as observed. One usable night hour per date satisfies the day
 count, so the date count alone hides a mostly unobserved night; the map's line names that share
-when the day gate is met.
+when the day gate is met. The same pre-key idea covers dim hours: a row written before the
+producer excluded dim pairs (no `dim_pairs` key) whose every frame is under luma 20 (`luma_max`
+below 20) rests entirely on sensor-floor pairs, so its motion is unusable evidence in the learner
+(and in the prediction targets), though the hour still counts as observed supply.
 
 **Reading it.** One JSON object per line; `t` is the hour's start in epoch seconds, `hour` the same
 as text. Series for a prediction net are columns across rows, e.g. `camera["living room"].motion`.

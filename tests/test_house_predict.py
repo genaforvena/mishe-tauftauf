@@ -14,6 +14,17 @@ D0 = 498_648 * 3600            # an exact hour boundary
 def cam_row(t, luma, motion=0.02):
     return {"v": 1, "t": t, "hour": "x", "camera": {"living room": {"n": 5, "luma_mean": luma, "motion": motion}}}
 
+def test_pre_fix_all_dim_motion_is_unobserved_not_still():
+    # A pre-fix row (no dim_pairs key) whose every frame is under luma 20 rests
+    # on sensor-floor pairs: motion unmeasurable, so the target has no value.
+    dim = {"camera": {"living room": {"n": 5, "luma_max": 16.0, "motion": 0.001}}}
+    assert hp.value_of(dim, "lr_motion") is None
+    assert hp.value_of(dim, "lr_light") is None  # no luma_mean either way
+    fixed = {"camera": {"living room": {"n": 5, "luma_max": 16.0, "dim_pairs": 4, "motion": 0.001}}}
+    assert hp.value_of(fixed, "lr_motion") == 0.001
+    lit = {"camera": {"living room": {"n": 5, "luma_max": 80.0, "motion": 0.02}}}
+    assert hp.value_of(lit, "lr_motion") == 0.02
+
 
 def make_site(tmp_path, hours, fn=None):
     fn = fn or (lambda t: 100 + 40 * math.sin((t % 86400) / 86400 * 2 * math.pi))

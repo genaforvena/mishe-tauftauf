@@ -142,6 +142,26 @@ def test_night_supply_reads_pre_dark_flat_key_hours_from_luma(tmp_path):
                                      "luma_max": 16.0, "motion": 0.00138}}}]
     cell = _build(tmp_path, rows)["room_hours"]["bedroom"]
     assert cell["night"] == 2 and cell["night_unavailable"] == 1
+    # The 22Z hour's every frame is under luma 20 and the row predates dim_pairs:
+    # its motion rests on sensor-floor pairs, so it is observed supply but not
+    # usable evidence. (Was 13 before the dim-motion exclusion.)
+    assert cell["camera_available"] == 12
+
+def test_pre_fix_all_dim_hour_is_not_usable_evidence(tmp_path):
+    # Rows written before the producer excluded dim pairs carry no dim_pairs
+    # key and their motion may rest entirely on sensor-floor pairs (every
+    # frame under luma 20). Such an hour is unusable evidence, not a still
+    # hour. A fixed-producer row carries dim_pairs and its motion is already
+    # clean, so it stays usable even when its frames are dim.
+    rows = [_row(0, h, 0.9) for h in range(6, 18)]
+    rows += [{"t": _row(0, 21, None)["t"], "v": 1,
+              "camera": {"bedroom": {"n": 13, "unavailable": 0, "blind": 0,
+                                     "luma_max": 16.0, "motion": 0.00138}}},
+             {"t": _row(0, 22, None)["t"], "v": 1,
+              "camera": {"bedroom": {"n": 13, "unavailable": 0, "blind": 0,
+                                     "luma_max": 16.0, "dim_pairs": 12,
+                                     "motion": 0.00138}}}]
+    cell = _build(tmp_path, rows)["room_hours"]["bedroom"]
     assert cell["camera_available"] == 13
 
 def test_partly_available_hour_keeps_its_motion_reading(tmp_path):

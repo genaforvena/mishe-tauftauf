@@ -5,7 +5,7 @@ Reads the append-only household samplers (spatial/work/household/{signatures,pho
 and appends one row per COMPLETE UTC hour to features/house-hourly.jsonl:
 
   {"v": 1, "hour": "2026-11-21T02:00Z", "t": 1795226400,
-   "camera": {ROOM: {"n", "luma_mean", "luma_min", "luma_max", "motion", "pairs", "blind", "unavailable"}},
+   "camera": {ROOM: {"n", "luma_mean", "luma_min", "luma_max", "motion", "pairs", "dim_pairs", "blind", "unavailable", "dark_flat"}},
    "audio":  {ROOM: {"n", "rms_p50", "rms_p90", "rms_max", "status": {STATUS: count}}},
    "phones": {DEVICE: {"n", "ok", "stale", "unknown", "accel_std", "battery_min", "battery_last", "lux_mean"}}}
 
@@ -39,6 +39,7 @@ HOUR = 3600
 SOURCES = ("signatures", "phones", "audio")
 STORE_NAME = "house-hourly.jsonl"
 DARK_LUMA = 4.0  # mirrors household_collector.BLIND_DARK_LUMA / map_tiles.DARK_LUMA: no usable ok frame under it
+DIM_LUMA = 20.0  # mirrors map_tiles.DIM_LUMA / household_activity.QUIET_MIN_LUMA: below this mean luma motion is unmeasurable (sensor floor), so those pairs never enter "motion"
 STATE_NAME = "house-hourly.state.json"
 
 
@@ -128,13 +129,23 @@ def camera_features(rows):
             lumas = [r["mean_luma"] for _, r in ok]
             feat.update(luma_mean=round(statistics.fmean(lumas), 2), luma_min=min(lumas), luma_max=max(lumas))
             diffs = []
+            dim_pairs = 0
             for (t0, a), (t1, b) in zip(ok, ok[1:]):
                 ga, gb = a.get("grid"), b.get("grid")
                 if t1 - t0 <= 300 and isinstance(ga, list) and isinstance(gb, list) and len(ga) == len(gb) and ga:
                     if all(finite(x) for x in ga) and all(finite(x) for x in gb):
-                        diffs.append(sum(abs(x - y) for x, y in zip(ga, gb)) / len(ga) / 255.0)
+                        # A pair touching a frame under DIM_LUMA sits at the sensor floor:
+                        # its change number is not measured motion, so it is counted
+                        # under dim_pairs and left out of the motion mean. A frame with
+                        # no usable luma cannot reach here (ok requires luma >= DARK_LUMA).
+                        if a["mean_luma"] < DIM_LUMA or b["mean_luma"] < DIM_LUMA:
+                            dim_pairs += 1
+                        else:
+                            diffs.append(sum(abs(x - y) for x, y in zip(ga, gb)) / len(ga) / 255.0)
             if diffs:
                 feat.update(motion=round(statistics.fmean(diffs), 5), pairs=len(diffs))
+            if dim_pairs:
+                feat["dim_pairs"] = dim_pairs
         out[room] = feat
     return out
 

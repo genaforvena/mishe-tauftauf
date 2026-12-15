@@ -18,6 +18,14 @@ house_predict, house_view = load("house_predict"), load("house_view")
 
 D0 = 498_648 * 3600
 
+def test_value_treats_pre_fix_all_dim_motion_as_unknown():
+    dim = {"camera": {"living room": {"n": 5, "luma_max": 16.0, "motion": 0.001}}}
+    assert house_view.value(dim, "lr_motion") is None
+    fixed = {"camera": {"living room": {"n": 5, "luma_max": 16.0, "dim_pairs": 4, "motion": 0.001}}}
+    assert house_view.value(fixed, "lr_motion") == 0.001
+    lit = {"camera": {"living room": {"n": 5, "luma_max": 80.0, "motion": 0.02}}}
+    assert house_view.value(lit, "lr_motion") == 0.02
+
 
 def build(tmp_path, hours=96):
     (tmp_path / "features").mkdir()

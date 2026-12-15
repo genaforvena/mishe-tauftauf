@@ -64,6 +64,7 @@ LABELS_NAME = Path("analysis") / "text-around-us-labels.jsonl"
 HOW_KEEP = 8
 RECENT = 48
 SURPRISE_Z = 3.0
+DIM_LUMA = 20.0  # mirrors household_features.DIM_LUMA: below this mean luma motion is unmeasurable (sensor floor)
 
 TARGETS = {   # slug -> (label, section, room, field)
     "lr_light": ("living-room light", "camera", "living room", "luma_mean"),
@@ -107,6 +108,20 @@ def load_labels(path: Path) -> list[dict]:
     return rows
 
 
+def _motion_usable(feat):
+    """A camera motion number the target series may learn from. Pre-fix store rows
+    (no ``dim_pairs`` key) whose every usable frame is under DIM_LUMA rest entirely
+    on sensor-floor pairs where motion is unmeasurable, so they are unobserved,
+    not still. Rows with the key were written by the fixed producer, whose motion
+    already excludes dim pairs. Mirrors map_priors._room_series."""
+    if not isinstance(feat, dict) or not finite(feat.get("motion")):
+        return False
+    if "dim_pairs" in feat:
+        return True
+    lmax = feat.get("luma_max")
+    return not (finite(lmax) and lmax < DIM_LUMA)
+
+
 def score_labels(labels: list[dict], rows: dict) -> dict:
     """Score each house label against the camera hour it was said in (held-out prediction).
 
@@ -120,10 +135,9 @@ def score_labels(labels: list[dict], rows: dict) -> dict:
     for t, r in rows.items():
         cam = r.get("camera") if isinstance(r.get("camera"), dict) else {}
         for room, feat in cam.items():
-            v = feat.get("motion") if isinstance(feat, dict) else None
-            if finite(v):
-                motion.setdefault(room, {})[t] = float(v)
-        allv = [float(f["motion"]) for f in cam.values() if isinstance(f, dict) and finite(f.get("motion"))]
+            if _motion_usable(feat):
+                motion.setdefault(room, {})[t] = float(feat["motion"])
+        allv = [float(f["motion"]) for f in cam.values() if _motion_usable(f)]
         if allv:
             motion.setdefault("house", {})[t] = statistics.median(allv)
     medians = {k: statistics.median(v.values()) for k, v in motion.items() if v}
@@ -175,6 +189,8 @@ def value_of(row: dict, slug: str):
     feat = block.get(room) if isinstance(block, dict) else None
     if not isinstance(feat, dict):
         return None
+    if field == "motion" and not _motion_usable(feat):
+        return None
     if field == "silent_frac":
         status, n = feat.get("status"), feat.get("n")
         if isinstance(status, dict) and finite(n) and n > 0 and finite(status.get("SILENT_OR_DROPPED", 0)):
@@ -182,7 +198,6 @@ def value_of(row: dict, slug: str):
         return None
     v = feat.get(field)
     return float(v) if finite(v) else None
-
 
 def load_store(path: Path):
     """Store rows by hour. Torn or malformed lines are skipped (the features tool counts them)."""
