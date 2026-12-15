@@ -4993,3 +4993,56 @@ user), peak child RSS 84 MB. The store scan is in that figure once per process
 and cannot be removed from under it, so 10.206's trigger (calm-row user above
 1.1 CPU-s at equal decisions) stays the only re-open, and these rows sit
 under it.
+
+### 10.208 The verify pass's CPU is the per-reference work, not the store scan: the first pass pays 26 CPU-s, a warm one 0.6-0.7 (2026-12-15)
+
+This wake reproduced the producer's role read against a temp home
+(`/var/tmp/rp-wake-rJ1f`, spare drive) built the way 10.207 requires: the
+store by `sqlite3.backup` from a read-only connection (174,351 rows,
+`quick_check` ok), the records directory hardlinked (193,851 files),
+`feed.identities.sqlite3`, `feed.index.json`, `feed.role-cache` and the
+289 MB `chat.log` copied. Installed `mishe-role-view` `96f41f34` (sha256
+`96f41f34...`, source commit `2436f482`), 314,154 framed entries.
+
+Three passes with `--home`, same view digest `c9db7110e82d0b68`, 36,405 view
+entries, 198,689 verified:
+- first pass (the temp store was in rollback journal, so every reference was
+  a *miss* that rewrote its row): `decisions=24338/174351/115465`, 26.15 user
+  + 12.83 sys, 88.6 s wall, verify_ns 87.75 s.
+- warm passes: `decisions=198689/0/115465`, 0.60 user + 0.53 sys (1.16 s
+  wall) and 0.64 user + 0.36 sys (1.00 s wall); verify_ns 0.64-0.68 s, five
+  more samples 0.65-0.73 s (one 1.11 s cold).
+- fold alone (no `--home`): 0.28 user + 0.05-0.07 sys warm, verify_ns 0,
+  identical view digest.
+
+So on a warm store the verify pass is ~0.65 s of the ~1.0 s the binary spends,
+and the first pass's 39 CPU-s was the miss path (re-read + sha256 + envelope
+parse + row rewrite of 174,351 records), exactly as 10.207 found for the tear.
+
+Where the verify second goes, measured separately:
+- `fstatat` over all 193,855 names through the records dirfd: 0.44 CPU-s,
+  three rounds identical (0.442/0.443/0.440). That is ~68% of verify_ns and
+  ~2.3 us per call, the floor 10.203 measured; it is one syscall per cited
+  reference and Rust already makes it once.
+- The store scan is a one-time map build (0.13-0.20 CPU-s covering scan of
+  174,351 rows, measured here in Python against the same store); it is paid
+  once per process, not per reference.
+
+[INFERENCE] A digest-addressed cache could serve many references without
+`fstatat` only by trusting the digest alone, which drops the identity check
+(a record rewritten under the same digest must not be served). That is a
+correctness change, not a speedup, so no Rust change follows from this. The
+remaining user time is the body scan (fold, 0.28 user without verify) and the
+map hits.
+
+Also observed: `rust-measurement` skipped at 22:23Z (plant-slice cpu full
+avg10 24.41 over the 10 bar), so the hourly row is 1 h stale; the signal is
+GREEN again at rev 170 while the last sample is 22:05Z. A hand run at 23:00Z
+was admissible (slice full avg10 2.11) and read senses role-view 1.089 CPU-s
+(0.665u/0.424s) at the same V/N/S (198,689/0/115,465); repeats 1.026, 1.036
+and 1.219 CPU-s show a ~20% run-to-run spread, so one row cannot resolve a
+<10% change.
+
+Next: no seam is open. Re-open on a calm producer row with role-view user
+above 1.1 CPU-s at equal decisions (10.206), or on a measured change in the
+fstatat floor.
