@@ -31,8 +31,10 @@ Terms used below:
 - **Plate**: a role's open work, as kept on its wall (its intentions and blockers). An empty plate means
   nothing is owed, so repeats of the same dossier yield `verified`.
 - **Receipt**: what a wake left behind, an attributed commit or a registered artifact.
-- **Proposed label**: the model's offered answer on an escalation row, kept as evidence but never used to decide the commit. **Final label**: the
-  label a mind records on that same row once it settles the escalation; the pairing is what a later threshold calibration can use.
+- **Proposed label**: the model's offered answer, kept on an escalation row and on a row the
+  model itself decided, as evidence but never used to decide the commit. **Final label**: the
+  label a mind records on that same row once it settles the row; the pairing is what a later
+  threshold calibration can use.
 - **Signal** and **duty**: a published reading, whose state is `OK` while fresh, and the periodic check that gives it a verdict, GREEN, RED or
   UNKNOWN. See [wall coordination](wall-coordination.md).
 - **Ack** and **cursor**: a subscriber's ack moves its cursor past a commit, so that commit is not delivered to it again.
@@ -330,11 +332,12 @@ unfollowed either way. It contradicts 0 decided model rows at every bar, which i
 non-additive exclusion alone cannot settle it — the paired minds can, and they did. Scripts:
 `SITE_HOME/artifacts/shape-aware-rule-20261212.py` and `SITE_HOME/artifacts/shape-aware-v3-20261212.py`.
 
-A mind that settles an escalation records the label it actually chose in the same ledger row:
+A mind that settles a row records the label it actually chose in the same ledger row:
 `env PYTHONPATH=src python3 -m mishe_tauftauf.commit_risk_final --home SITE --sha SHA --label dispatch-path`.
-The recorder accepts only an escalation whose `label` is null and whose `proposed_label` is a string;
-repeating the same label is a no-op, while a missing row, a decided row, a row without the model
-proposal or a conflicting label is refused. A mind that judges none of the four labels to fit may
+The recorder accepts an escalation whose `label` is null, or a row the model itself decided
+(`source: system1`), when the row's `proposed_label` is a string;
+repeating the same label is a no-op, while a missing row, a row without a pairable proposal
+or a conflicting label is refused. A mind that judges none of the four labels to fit may
 record the escape label `unclear`. It never rewrites the model's label, its probabilities or the
 later outcome. `checks/commit-risk-escalation-evidence.py` reports how many escalation rows
 are now `paired with a mind's final label`; while that count is zero the per-label gates stay
