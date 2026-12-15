@@ -37,20 +37,29 @@ def fake_run(listing: str, stamps: dict[str, str], returncode: int = 0, journal:
             if journal is None:
                 return subprocess.CompletedProcess(args, 1, stdout="", stderr="denied")
             return subprocess.CompletedProcess(args, 0, stdout=journal, stderr="")
-        unit = args[3]
-        lines = []
-        for prop in (arg for arg in args if arg in PROPERTIES):
-            if prop == "Transient":
-                value = "yes" if unit in transient else "no"
-            elif prop == "Environment":
-                site = sites.get(unit)
-                value = f"MISHE_SEED_HOME={site}" if site else ""
-            elif prop == "Result":
-                value = results.get(unit, "exit-code")
-            else:
-                value = stamps.get(unit, "")
-            lines.append(f"{prop}={value}")
-        return subprocess.CompletedProcess(args, 0, stdout="\n".join(lines) + "\n", stderr="")
+        # Batched `show` (and the one-unit form): operands are the args between
+        # "show" and the first "-p"; blocks are blank-line separated, operand order.
+        operands = []
+        for arg in args[3:]:
+            if arg == "-p":
+                break
+            operands.append(arg)
+        blocks = []
+        for unit in operands:
+            lines = []
+            for prop in (arg for arg in args if arg in PROPERTIES):
+                if prop == "Transient":
+                    value = "yes" if unit in transient else "no"
+                elif prop == "Environment":
+                    site = sites.get(unit)
+                    value = f"MISHE_SEED_HOME={site}" if site else ""
+                elif prop == "Result":
+                    value = results.get(unit, "exit-code")
+                else:
+                    value = stamps.get(unit, "")
+                lines.append(f"{prop}={value}")
+            blocks.append("\n".join(lines))
+        return subprocess.CompletedProcess(args, 0, stdout="\n\n".join(blocks) + "\n", stderr="")
     return run
 
 
@@ -293,10 +302,11 @@ def test_fresh_single_failure_adds_no_site_noise(check):
     assert line.startswith("GREEN")
 
 
-def test_one_show_per_unit_not_one_per_property(check):
-    """2026-12-15: 16 failed units took 12.1 s of a producer's 30 s budget in per-property
-    `systemctl show` calls (each waits for fork/exec on the CPU-bound plants slice), and the
-    producer was cut at its limit twice with no reading. The properties come from one call."""
+def test_one_batched_show_for_all_units(check):
+    """2026-12-15: 16 failed units took 12.1 s in per-unit `systemctl show` calls on
+    the CPU-bound slice, and at 15:48Z the producer hit EngineTimeout (31.4 s) after
+    running 2.4 s at 15:26Z. All units come from one batched show call, whose blocks
+    are blank-line separated in operand order."""
     listing = ("tgft-a.service loaded failed failed A\n"
                "tgft-b.service loaded failed failed B\n")
     calls: list[list[str]] = []
@@ -304,6 +314,20 @@ def test_one_show_per_unit_not_one_per_property(check):
                    sites={"tgft-a.service": "/home/me/site"}, calls=calls)
     check.sample(run, uptime=9000 + 60, max_age=3600, site_home="/home/me/site")
     shown = [args for args in calls if args[:3] == ["systemctl", "--user", "show"]]
-    assert len(shown) == 2
+    assert len(shown) == 1
+    assert shown[0][3:5] == ["tgft-a.service", "tgft-b.service"]
     for args in shown:
         assert all(prop in args for prop in PROPERTIES)
+
+
+def test_journal_search_is_filtered_by_journalctl(check):
+    """The full 15-min user journal (7,710 lines at 15:51Z) stays out of this process:
+    journalctl's --grep returns only the failure lines (122 then, byte-identical)."""
+    listing = "tgft-a.service loaded failed failed A\n"
+    calls: list[list[str]] = []
+    run = fake_run(listing, {"tgft-a.service": str(9000 * 1_000_000)}, calls=calls)
+    check.sample(run, uptime=9000 + 60, max_age=3600)
+    journals = [args for args in calls if args and args[0] == "journalctl"]
+    assert len(journals) == 1
+    assert "--grep" in journals[0]
+    assert check.FAILURE_MARK in journals[0]

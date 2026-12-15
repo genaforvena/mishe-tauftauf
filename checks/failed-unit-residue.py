@@ -107,16 +107,41 @@ def unit_facts(run, unit: str) -> dict[str, str]:
     here is optional evidence, so a failed read yields an empty value rather than
     a second attempt.
     """
-    res = run(["systemctl", "--user", "show", unit,
+    return all_unit_facts(run, [unit]).get(unit, {})
+
+
+def all_unit_facts(run, units: list[str]) -> dict[str, dict[str, str]]:
+    """Every unit's facts from one batched ``systemctl show``, or {} on failure.
+
+    A single call with all units on its command line replaces one fork/exec per
+    unit: under the 100% plant-cpu-throttle quota each fork waited seconds
+    (2026-12-15 15:48Z producer EngineTimeout at 31.4 s after 2.4 s at 15:26Z
+    with several units). ``systemctl show`` separates units with a blank line
+    and accepts several operands in one invocation (verified live: two units in
+    0.26 s). A wholly failed call yields {} so every field stays optional
+    evidence, never an exception downstream.
+    """
+    if not units:
+        return {}
+    res = run(["systemctl", "--user", "show", *units,
                "-p", "InactiveEnterTimestampMonotonic", "-p", "Transient",
                "-p", "Result", "-p", "Environment"])
     if res.returncode != 0:
         return {}
-    facts = {}
+    facts: dict[str, dict[str, str]] = {}
+    current: dict[str, str] | None = None
     for line in res.stdout.splitlines():
+        if not line.strip():
+            current = None
+            continue
         name, sep, value = line.partition("=")
-        if sep and name in PROPERTIES:
-            facts[name] = value.strip()
+        if not sep or name not in PROPERTIES:
+            continue
+        if current is None:
+            current = {}
+            # Blocks arrive in operand order; the nth block is the nth unit.
+            facts[units[len(facts)]] = current
+        current[name] = value.strip()
     return facts
 
 
@@ -162,8 +187,11 @@ def failure_repeats(run, units: list[str], window: float) -> dict[str, list[int]
     see it. The journal's per-unit ``Failed with result`` line is the record of each run ending badly;
     its timestamps are the only evidence on disk of how long the failure has been continuous.
     """
+    # journalctl's own --grep keeps the full 15-min user journal (7,710 lines at
+    # 15:51Z) out of this process; the filtered set was byte-identical then
+    # (122 lines). The mark has no regex metacharacters.
     res = run(["journalctl", "--user", "--since", f"-{int(window)}s", "--no-pager",
-               "-o", "short-unix"])
+               "-o", "short-unix", "--grep", FAILURE_MARK])
     if res.returncode != 0:
         return None
     times = {name: [] for name in units}
@@ -281,7 +309,8 @@ def sample(run, uptime: float | None, max_age: float,
     names = failed_units(run)
     if names is None:
         return 3, "UNKNOWN: systemctl --user list-units --state=failed could not be read"
-    facts = {name: unit_facts(run, name) for name in names}
+    batched = all_unit_facts(run, names)
+    facts = {name: batched.get(name, {}) for name in names}
     units = {name: failed_since_monotonic(props) for name, props in facts.items()}
     transient = {name for name, props in facts.items() if is_transient(props)}
     # Only units the age test would call fresh need the journal: an old unit is RED anyway.
