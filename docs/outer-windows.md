@@ -955,6 +955,16 @@ An unavailable attempt names the blind run before it the same way (`blind on
 camera for <age> before that`, with the same `>` lower-bound rule), so the
 unseen span is not shrunk to the failure that ended it.
 
+An unavailable attempt also names how long the failures have run when that
+run reaches half an hour: `no answer for <age>`, with `>` when the walk
+reaches the start of the read tail. It is the trailing run of failed bedroom
+attempts, walked back until an `ok` row or a gap longer than the room's own
+cadence bound (median step of the bedroom rows times two, floor 180 s), so
+last night's outage is not added to tonight's; a blind stretch inside the run
+is crossed without shrinking it. The attempt age says when the last try
+failed, and `last usable image` says when the camera last worked, so neither
+answers how long the room has been unseen.
+
 An attempt older than 900 seconds reads `UNKNOWN` with the last result named
 in parentheses, because an old success is not a current observation.
 

@@ -393,7 +393,12 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   the view prints it as a second line, `wake usage 1h: mishe 81,726,931 tok; bssh ...`,
   naming each plant that burned a shared subscription from its `wakes/*.prompt.out.jsonl`
   `message_end` records (decoded by `omp_usage_text`). A plant whose site cannot be read is
-  named UNKNOWN, never shown as zero; a stale scan is UNKNOWN. The budget view itself does
+  named UNKNOWN, never shown as zero; a stale scan is UNKNOWN. A turn the decoder cannot
+  read (a provider error with no response id, a missing counter) is counted as
+  `undecodable` rather than dropped, and a plant with no decoded tokens but such turns is
+  named `PLANT UNKNOWN (N undecodable turn(s))` instead of reading as idle; a plant with
+  decoded tokens keeps its token total (2026-12-15: `bssh` showed 0 tokens while 27
+  assistant turns ran). The budget view itself does
   not read it.
 - **Fleet signal rows**: each plant block in `tools/fleet_view.py` also carries the
   release it runs (`pin`, from `runtime/current` with `health/runtime-release.json` shown as
