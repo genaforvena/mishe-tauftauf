@@ -1653,6 +1653,20 @@ def test_coverage_line_counts_only_the_trailing_day():
                                           "; unseen 2 (2 unavailable)")
 
 
+def test_coverage_line_names_longest_no_row_gap_in_window():
+    # Live 2026-12-15 00:50Z: living room read 'seen 368 of 368 (100%) over
+    # 19 h' over a window containing a 2 h host-down hole (shutdown
+    # 10:16Z/reboot 12:09Z) with no rows at all. Row-counting alone claimed
+    # a day nobody saw; the hole must be named beside the share.
+    now = 1_800_000_000.0
+    cam = {"rows": [
+        {"status": "ok", "captured_at_epoch_s": now - 10800},
+        {"status": "ok", "captured_at_epoch_s": now - 3600},
+    ]}
+    assert hv.coverage_line(cam, now) == ("seen 2 of 2 (100%) over 2 h"
+                                          "; longest gap 2 h (no rows)")
+
+
 def test_coverage_line_is_none_without_rows_in_the_window():
     now = 1_800_000_000.0
     assert hv.coverage_line({"rows": []}, now) is None

@@ -1695,6 +1695,10 @@ def coverage_line(cam, now, window_s=24 * 3600):
             parts = ["%d dark" % dark] if dark else []
             parts += ["%d %s" % (n, k) for k, n in sorted(by_kind.items(), key=lambda kv: -kv[1])]
             line += "; unseen %d (%s)" % (len(unseen), ", ".join(parts))
+    stamps = sorted(r["captured_at_epoch_s"] for r in rows)
+    gaps = [b - a for a, b in zip(stamps, stamps[1:])]
+    if gaps and max(gaps) > 3600:
+        line += "; longest gap %s (no rows)" % _age_text(max(gaps))
     return line
 
 
