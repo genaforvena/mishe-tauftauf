@@ -154,6 +154,17 @@ def test_a_promotion_in_flight_past_red_age_still_reads_red(tmp_path):
     assert code == 2, detail
 
 
+def test_a_duplicate_promotion_of_the_pin_does_not_mask_the_lag(tmp_path):
+    # 2026-12-15 10:17Z: a second promotion of 922310a6 (already the pin) sat in
+    # activating while HEAD had moved 5 commits past it. The ancestor gate let it
+    # read GREEN "delivery in flight" for a lag it cannot explain; the lag AMBERs.
+    _, home, shas = make_repo(tmp_path, [NOW - 3000, NOW - 1800])
+    pin_to(home, shas[0])
+    write_live_record(home, 'activating', created_at=NOW - 60, sha=shas[0])
+    code, detail = lag.evaluate(home, NOW, green_age=600, red_age=10800)
+    assert code == 1, detail
+    assert any('delivery in flight' in ln for ln in detail) is False, detail
+
 def test_a_stale_live_record_does_not_mask_the_lag(tmp_path):
     _, home, shas = make_repo(tmp_path, [NOW - 3000, NOW - 1800])
     pin_to(home, shas[0])

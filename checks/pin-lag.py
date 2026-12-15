@@ -398,8 +398,11 @@ def evaluate(home: Path, now: float, green_age: float = GREEN_AGE_S, red_age: fl
     if flight is not None:
         fstage, fsha = flight
         # Only a run that is moving HEAD (or a commit on the way to it) explains this lag; a record
-        # naming anything else is not this pin's delivery.
-        if not fsha or git(repo, "cat-file", "-e", f"{fsha}^{{commit}}")[0] != 0 \
+        # naming anything else is not this pin's delivery. A run naming the pin itself is a
+        # duplicate promotion of what is already delivered (2026-12-15 10:17Z: a second
+        # promotion of 922310a6 activating while the pin already named it, masking 5 unreleased
+        # commits): it moves nothing past the pin, so it cannot explain HEAD lag either.
+        if not fsha or fsha == pin or git(repo, "cat-file", "-e", f"{fsha}^{{commit}}")[0] != 0 \
                 or git(repo, "merge-base", "--is-ancestor", fsha, head)[0] != 0:
             flight = None
         else:
