@@ -561,6 +561,20 @@ def test_lossy_device_names_its_band_and_signal_and_compact_keeps_band():
     assert "0% burst/42% spaced loss" in line, line
 
 
+def test_compacted_pane_row_says_left_wifi_not_just_not_answering():
+    """Live 2026-12-15 16:28Z: Redmi-10 was off the Wi-Fi (the router did not list it) and the
+    192-col compact row said only "not answering", which reads as a fault on our side; an
+    associated-but-silent device is a different story and must keep its own words."""
+    row = ("  DEVICE PING   UNKNOWN: Redmi-10 off the Wi-Fi (not listed by the router) and "
+           "not answering the LAN, not answering since 16:07Z (22 min); "
+           "iMac-Rozalia not answering the LAN (no ARP answer), still on Wi-Fi, "
+           "not answering since 15:02Z (1.4 h); read 1 min ago")
+    fitted = view._fit_pane(["  HOME INTERNET: OK", row], max_rows=5, max_cols=192)
+    line = next(r for r in fitted if r.startswith("  DEVICE PING"))
+    assert "Redmi-10 left Wi-Fi" in line, line
+    assert "iMac-Rozalia not answering" in line, line
+
+
 def test_lossy_device_without_a_router_read_says_band_unknown(monkeypatch, tmp_path):
     """A missing router read is not evidence of a good radio: the clause says UNKNOWN, never nothing."""
     now = 10_000.0

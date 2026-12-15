@@ -4203,9 +4203,20 @@ def _device_ping_one_row(row, max_cols):
                     if not short_problem else
                     f"{name} burst-dead spaced {(m.group(1) + '% loss') if m else 'answered'}")
         if "not answering" in rest or "no reply" in rest or rest.startswith("off") or "probing" in rest:
+            # A device the router no longer lists has left the Wi-Fi; one still associated
+            # is present and silent. The full line says which ("off the Wi-Fi" vs "still on
+            # Wi-Fi"), and the compact tiers must not flatten both to "not answering": at 192
+            # columns the pane showed "Redmi-10 not answering" while the device had left the
+            # Wi-Fi entirely (live 2026-12-15 16:28Z), which reads as a fault on our side.
+            gone = rest.startswith("off the Wi-Fi")
             if bare:
                 return f"{name} silent"
-            word = "silent" if short_problem else ("not answering" if "not answering" in rest else "no reply")
+            if short_problem:
+                word = "silent"
+            elif gone:
+                word = "left Wi-Fi"
+            else:
+                word = "not answering" if "not answering" in rest else "no reply"
             return f"{name} {word}"
         if "loss burst" in rest:
             m = re.search(r"(\d+)% loss burst, (\d+)% loss spaced out", rest)

@@ -209,7 +209,11 @@ also refreshes the cached line; a failed one keeps the older number.
   those describe past runs, and compacted as devices they would read
   `iMac-Rozalia silent`. The generic cut kept one
   silent device's 100+ char clause and hid the other devices' losses (live
-  2026-12-15 00:27Z and 00:45Z at 80 columns). A client that is not GREEN
+  2026-12-15 00:27Z and 00:45Z at 80 columns). A silent device keeps the distinction the full
+  line makes: one the router no longer lists reads `name left Wi-Fi`, one still associated
+  reads `name not answering` (live 2026-12-15 16:28Z the 192-column row said only
+  `Redmi-10 not answering` while the device had left the Wi-Fi, which reads as a fault on
+  our side). A client that is not GREEN
   gets an indented line with that duty's own first reason, cut to one
   line at a word boundary, for at most three clients, so an UNKNOWN or RED client says why it is
   not GREEN (for example "the client could not be reached: …"). When that client is still in the
