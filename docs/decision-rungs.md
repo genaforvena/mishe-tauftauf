@@ -656,7 +656,13 @@ Lowering the vote threshold does not help either. Re-measured 2026-12-15 on the
 4,264-row ledger, after two unanimous votes the third agreed 126 of 143 times
 (0.88; 493 of 535 over every unanimous prefix), but a shuffle null of labels
 within each path's sequence gives p 0.83, so that agreement is the paths' label
-mix, not evidence for a two-vote bar. The default stays three rows.
+mix, not evidence for a two-vote bar. The default stays three rows. The other
+stronger basis measured the same day also carries nothing: on paths with at least
+two votes and more than one label, same-path vote pairs whose hunks overlap agreed
+295 of 482 times (0.612) against 3,533 of 6,478 disjoint pairs (0.545), an effect
+of 0.067 that a within-path label shuffle reproduces with p 0.20, so hunk overlap
+does not predict agreement either; no basis replaces the three unanimous,
+additive, unconflicted votes.
 Re-run 2026-12-15 on the 4,241-row ledger: 569 decided model rows over 462 paths, 9 uncovered
 single-label candidates at three or more votes, and all 9 are excluded — every one has a
 non-additive diff vote, three also have below-threshold proposal conflicts (`.github/workflows/ci.yml`,
