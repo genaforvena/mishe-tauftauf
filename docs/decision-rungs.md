@@ -652,9 +652,11 @@ Its replay line reads 162 escalations now settled by today's rules (26 of 159 sc
 added: the eight commits classified in that pass were all decided by existing rules or the
 model at 0.74-0.85, with no new escalation (artifact
 `SITE_HOME/artifacts/commit-risk-score7-20261213.txt`).
-Lowering the vote threshold does not help either: of the 15 uncovered paths whose first two
-votes agreed, the third vote agreed only 9 times (0.60), the same rate as any two-vote
-prefix, so a two-vote shortcut buys no more confidence.
+Lowering the vote threshold does not help either. Re-measured 2026-12-15 on the
+4,264-row ledger, after two unanimous votes the third agreed 126 of 143 times
+(0.88; 493 of 535 over every unanimous prefix), but a shuffle null of labels
+within each path's sequence gives p 0.83, so that agreement is the paths' label
+mix, not evidence for a two-vote bar. The default stays three rows.
 Re-run 2026-12-15 on the 4,241-row ledger: 569 decided model rows over 462 paths, 9 uncovered
 single-label candidates at three or more votes, and all 9 are excluded — every one has a
 non-additive diff vote, three also have below-threshold proposal conflicts (`.github/workflows/ci.yml`,
