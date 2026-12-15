@@ -23,6 +23,7 @@ WORK = Path("spatial/work/household")
 MIN_HOURS_PER_DAY = 6
 MIN_PAIRS_PER_HOUR = 3
 MAX_GAP_S = 300
+DIM_LUMA = 20.0  # mirrors map_tiles.DIM_LUMA: below this mean luma motion is unmeasurable (sensor floor)
 
 
 def site_home(arg):
@@ -57,6 +58,12 @@ def frame_changes(rows):
     for a, b in zip(rows, rows[1:]):
         gap = b["captured_at_epoch_s"] - a["captured_at_epoch_s"]
         if gap <= 0 or gap > MAX_GAP_S:
+            continue
+        # A pair touching a frame below the dim floor carries no measurable
+        # motion, so it cannot crown a day's peak hour. A frame without a
+        # recorded mean_luma stays evidence (pre-luma signatures).
+        if any(isinstance(r.get("mean_luma"), (int, float)) and r["mean_luma"] < DIM_LUMA
+               for r in (a, b)):
             continue
         ga, gb = a["grid"], b["grid"]
         if len(ga) != len(gb):
