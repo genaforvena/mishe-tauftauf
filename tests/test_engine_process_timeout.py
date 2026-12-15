@@ -55,6 +55,29 @@ def test_a_cut_records_the_wake_memory_state_and_tree_size(tmp_path: Path):
     assert detail["procs"] >= 1, "the engine tree is counted at the cut, not read as empty"
 
 
+def test_a_stall_cut_records_the_wake_memory_state_too(tmp_path: Path):
+    """The stall cut is the most common silent cut, so it carries the same measurement.
+
+    The engine prints one line and then sleeps in-process with no child: the progress loop
+    is entered via ``first_output_s`` (a long bound that does not fire), sees growth, then
+    cuts at ``stall_gap`` of silence. Before this, only first-output/hard-cap/idle cuts
+    recorded memory, and the ledger's most frequent silent-cut reason was left unmeasured.
+    """
+    code = "import time; print('started', flush=True); time.sleep(600)"
+    import sys
+    with pytest.raises(EngineTimeout) as caught:
+        run_bounded([sys.executable, "-c", code], env=dict(os.environ), cwd=tmp_path,
+                    timeout=20, stall_gap=1, first_output_s=10,
+                    stdout_to=tmp_path / "out.log")
+    assert caught.value.cut == "stall"
+    detail = caught.value.detail
+    assert detail["idle_s"] >= 1
+    assert detail["mem_mib"] > 0
+    assert detail["mem_peak_mib"] >= detail["mem_mib"]
+    assert "mem_max_mib" not in detail or detail["mem_max_mib"] >= detail["mem_mib"]
+    assert "procs" in detail, "the engine tree is counted at the cut, not read as empty"
+
+
 class _Process:
     """Just the one attribute _memory_state reads from the engine process."""
     pid = 1000

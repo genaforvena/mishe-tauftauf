@@ -439,7 +439,8 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
                     code = process.poll()
                     if code is not None:
                         return code
-                    raise _cut("stall", f"silent {stall_gap:g}s before the {timeout:g}s deadline (no live child)")
+                    raise _cut("stall", f"silent {stall_gap:g}s before the {timeout:g}s deadline (no live child)",
+                               idle_s=round(now - last_growth, 1), **_memory_state(process))
                 boundary = now + POLL_S
             elif last_growth > start:
                 boundary = last_growth + stall_gap
