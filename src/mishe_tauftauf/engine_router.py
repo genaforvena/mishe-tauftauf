@@ -888,6 +888,24 @@ class RoutedEngine:
         return choose(self.role, ranked, status, _load_state(self.home)["cooling"], now_ms,
                       running=running, credential_ok=self._credential_ok, retired=retired_keys(routes))
 
+    def preview(self, *, cwd, spontaneous_only: bool = False) -> dict:
+        """The candidate admission would choose now and the argv it would launch, read-only.
+
+        Uses the same roster, cooling, capacity and credential inputs as ``run`` but opens
+        no ledger selection and starts nothing. Raises EngineUnavailable when no
+        candidate is admissible, with the same message the wake would wait on.
+        """
+        from .engine_errors import EngineUnavailable
+        now = time.time()
+        choice = self.admission(now=now, spontaneous_only=spontaneous_only)
+        if choice["candidate"] is None:
+            raise EngineUnavailable(f"no working engine candidate for {self.role}")
+        cand = choice["candidate"]
+        report = self._build(cand).preview(cwd=cwd)
+        report.update(routed=True, key=choice["key"], reason=choice.get("reason"),
+                      trail=choice["trail"])
+        return report
+
     def cooling_reset(self, *, now: float) -> float | None:
         """The latest cooling end among this role's candidates, or None.
 

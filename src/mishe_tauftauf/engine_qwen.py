@@ -30,6 +30,10 @@ class QwenEngine:
         refuse_banned_model(model)
         self.model, self.extra_env, self.tools = model, env or {}, tuple(tools)
 
+    def preview(self, *, cwd) -> dict:
+        """The engine, model and argv the next run would launch, built without starting it."""
+        return {"engine": self.name, "model": self.model, "argv": command(self.model, self.tools)}
+
     def run(self, prompt_file, *, env, cwd, timeout, on_start=None, hard_timeout=None) -> int:
         prompt_file = Path(prompt_file)
         # qwen writes advisory warnings (e.g. a blocked AGENTS.md @import) to stderr on every

@@ -134,6 +134,11 @@ class CodexEngine:
         self.first_output_s: float | None = None
         """Seconds from engine start to the first item event's detection (None if never seen)."""
 
+    def preview(self, *, cwd) -> dict:
+        """The engine, model and argv the next run would launch, built without starting it."""
+        return {"engine": self.name, "model": self.model,
+                "argv": command(self.model, Path(cwd), self.sandbox, self.thinking)}
+
     def spent_quota(self) -> str | None:
         return spent_quota_after_effect(self.stream) if self.stream else None
 

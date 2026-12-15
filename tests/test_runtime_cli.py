@@ -89,6 +89,59 @@ def test_wake_with_nothing_owed_does_not_start_the_engine(site):
     assert not (site / "engine-saw-prompt.txt").exists()
 
 
+def test_wake_dry_run_names_the_configured_engine_and_argv_without_starting(site, capsys):
+    """The question after writing engines/ROLE.json is 'which model would the next wake use?'
+
+    A dry run answers it with the argv built for that engine file, and changes nothing:
+    no prompt is written, no dispatch record and no cursor advance.
+    """
+    engines_dir = site / "engines"
+    engines_dir.mkdir()
+    (engines_dir / "genome.json").write_text(json.dumps({"engine": "omp", "model": "provider/model"}))
+    owed.touch_inbox(site, "genome")
+    capsys.readouterr()
+
+    assert cli("wake", "genome", "--dry-run") == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["would"] == "run" and plan["owed"] == ["inbox"]
+    assert plan["engine"]["engine"] == "omp" and plan["engine"]["model"] == "provider/model"
+    assert plan["engine"]["argv"][:2] == ["omp", "--print"]
+    assert plan["engine"]["argv"][plan["engine"]["argv"].index("--model") + 1] == "provider/model"
+    assert not (site / "engine-saw-prompt.txt").exists()
+    assert owed.check(site, "genome", now=__import__("time").time()).reasons == ["inbox"]
+
+
+def test_wake_dry_run_with_nothing_owed_says_skip(site, capsys):
+    capsys.readouterr()
+    assert cli("wake", "genome", "--dry-run") == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan == {"role": "genome", "home": str(site), "owed": [], "held": None, "engine": None,
+                    "would": "skip", "detail": "nothing owed"}
+
+
+
+def test_wake_dry_run_routed_role_names_the_candidate_admission_would_pick(site, capsys, monkeypatch):
+    """A routed role's dry run reports the candidate the live router would choose now, not a file.
+
+    The choice is the same read-only admission `engine router choose` prints, so the two
+    answers cannot disagree; a routed role has no engines/ROLE.json to fall back to.
+    """
+    from mishe_tauftauf import engine_router
+    (site / "engine").mkdir()
+    (site / "engine" / "routes.json").write_text(json.dumps({"version": 1, "roles": {
+        "genome": [{"engine": "omp", "model": "provider/model", "free": True}],
+    }}))
+    monkeypatch.setattr(engine_router, "credential_available", lambda _model, _env=None: True)
+    owed.touch_inbox(site, "genome")
+    capsys.readouterr()
+
+    assert cli("wake", "genome", "--dry-run") == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["would"] == "run" and plan["engine"]["routed"] is True
+    assert plan["engine"]["key"] == "omp:provider/model:-"
+    assert plan["engine"]["argv"][:2] == ["omp", "--print"]
+    assert plan["engine"]["trail"][-1]["verdict"] == "eligible"
+
 
 def test_wake_without_an_available_model_waits_without_starting_engine(site):
     (site / "engine").mkdir()

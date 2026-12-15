@@ -130,6 +130,11 @@ To inspect a role's choice, run `mishe view ROLE`. Its header shows the latest r
 reported model when available; otherwise it shows the configured engine and model. The
 view is read-only and does not start a wake.
 
+To see exactly what that role's next wake would launch without running it, use
+`mishe wake ROLE --dry-run`: it prints whether the wake would run, wait or skip, the reasons
+it is owed, and the engine, model and argv the next wake would use (for a routed role, the
+candidate admission would choose right now). It starts no engine and records nothing.
+
 `mishe view ROLE` (or `mishe pain read ROLE --launcher dashboard`) shows the current plant
 view, including the role's wall, signals, unread messages and next due work. If a task asks
 what a role such as `gardener` would be told if it woke now, inspect that current view with

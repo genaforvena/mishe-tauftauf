@@ -205,6 +205,12 @@ class OmpEngine:
         self.first_output_s: float | None = None
         """Seconds from engine start to the first provider event's detection (None if never seen)."""
 
+    def preview(self, *, cwd) -> dict:
+        """The engine, model and argv the next run would launch, built without starting it."""
+        prompt = Path(cwd) / "PROMPT.md"
+        return {"engine": self.name, "model": self.model,
+                "argv": command(self.model, Path(cwd), prompt, self.thinking)}
+
     def spent_quota(self) -> str | None:
         """After a run: the quota error that ended it after acting, for the router to cool the account."""
         return spent_quota_after_effect(self.stream) if self.stream else None

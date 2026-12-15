@@ -161,6 +161,41 @@ def _key(role: str, now_ns: int) -> str:
     return f"wake-{role}-{now_ns}"
 
 
+
+def preview(home, role: str, *, engine, now: float, repo: Path | None = None) -> dict:
+    """What the next wake of ``role`` would do, read without recording or starting anything.
+
+    Answers the one question a person or a program asks after writing
+    ``engines/ROLE.json``: which engine, model and argv would the next wake launch?
+    It reads what ``run_wake`` reads before dispatch (hold, owed snapshot, engine
+    selection) and never writes a ledger row, a dispatch record, an intention or a
+    prompt. ``owed`` is empty when the wake would skip ("nothing owed"); ``engine``
+    is the selection's own report, so a routed role shows the candidate chosen now
+    and a legacy role shows its configured engine file.
+    """
+    home = Path(home)
+    result = {"role": role, "home": str(home), "owed": [], "held": None, "engine": None,
+              "would": "skip", "detail": "nothing owed"}
+    if (home / "hold").exists():
+        result.update(held="hold file present", would="held", detail="the plant is held")
+        return result
+    snap = owed.check(home, role, now=now)
+    result["owed"] = list(snap.reasons)
+    if not snap.reasons:
+        return result
+    try:
+        # The same selection run_wake makes: a routed role's admission, or the legacy
+        # engine file's own argv. spontaneous_only follows the snapshot so a
+        # budget-free role is previewed against the roster it would actually get.
+        report = (engine.preview(cwd=Path(repo) if repo else home, spontaneous_only=snap.spontaneous_only)
+                  if getattr(engine, "routed", False) else engine.preview(cwd=Path(repo) if repo else home))
+    except EngineUnavailable as exc:
+        result.update(would="wait", detail=str(exc))
+        return result
+    result.update(would="run", detail=f"owed: {', '.join(snap.reasons)}", engine=report)
+    return result
+
+
 def wake_prefix(home=None) -> str:
     """The unit prefix of the site whose wake this is: its bound prefix, else the main plant's.
 

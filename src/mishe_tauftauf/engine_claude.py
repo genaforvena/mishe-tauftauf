@@ -29,6 +29,10 @@ class ClaudeEngine:
         self.document: dict | None = None
         self.reset_at: float | None = None
 
+    def preview(self, *, cwd) -> dict:
+        """The engine, model and argv the next run would launch, built without starting it."""
+        return {"engine": self.name, "model": self.model, "argv": command(self.model, self.tools)}
+
     def spent_quota(self) -> str | None:
         """After a run: the quota error that ended it after acting, for the router to cool the account.
 
