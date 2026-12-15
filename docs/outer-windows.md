@@ -1105,7 +1105,7 @@ each vantage's latest state and age (found over seven days), then its hourly fre
 fresh-row share over the last hour, judged against that reader's own staleness bound, and the median age of
 those rows — or, when the last hour shows a hole between polls (below), the hole instead:
 `redmi10 stale 70.2h (60s bound): 0% last hour, 38% fresh, median 7 h;
-router-station current 255s (330s bound): 97% last hour, 92% fresh (143 no value), median 2 min;
+router-station current 255s (330s bound): 97% last hour, 92% fresh (1 no value), median 2 min;
 note3 current 60s (180s bound): 98% last hour, 100% fresh, median 1 min`.
 
 Three vantages are written by `tools/rssi_table.py`: the Redmi10 body queue
@@ -1165,8 +1165,9 @@ in seven days with runs to 287 min), and the phone vantage writes one for a cloc
 row. Freshness judged on age alone read `router-station current 45s` throughout such a run while
 no poll carried the phone. The clause now counts only rows that carried a numeric dBm value
 as usable sources, so a newest aged `UNKNOWN` names the same
-`UNKNOWN; no usable poll for <gap>` past two poll intervals, and dead rows still count in the
-denominator — the fresh share, hourly coverage and median describe usable polls only.
+`UNKNOWN; no usable poll for <gap>` past two poll intervals. Dead rows still count as
+attempts in the hour's fresh-share denominator (above); the coverage percentage and the
+median age describe usable polls only.
 A phone-reported `UNAVAILABLE` row (fresh timestamp, no dBm: `phone reports disconnected`)
 is dead the same way, but keeps its word: live 2026-12-15 12:13-13:01Z, 26 such redmi10 polls
 counted as usable sources read `past 102s: 42% last hour` while the value coverage was ~1%
