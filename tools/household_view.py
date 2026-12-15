@@ -1490,6 +1490,14 @@ def _day_span(hours, known):
     about its own depth, never assumed deep. An hour counted as 0 rests on no
     recorded day, so it is not evidence of depth and must not widen the range:
     a mixed curve would otherwise read as `N-N` when only one end is backed.
+
+    When counted hours differ, the thinnest hour is named (`03Z thinnest: 6 days`):
+    a range alone does not say whether thin hours are one odd hour or a whole
+    night block, and the map's bedroom line already names it in this form. The
+    first hour at the minimum is named when several tie (the bedroom's 03Z and
+    04Z both rest on 6 days; 03Z is the start of the thin block, not a claim
+    that 04Z is deep). No thinnest hour is named when any shown hour is
+    uncounted, matching the map: an unrecorded hour could be thinner.
     """
     days = [_hour_days(hours, h) for h in known]
     if not days:
@@ -1502,6 +1510,9 @@ def _day_span(hours, known):
     uncounted = len(days) - len(counted)
     if uncounted:
         range_text += " (%d hour%s uncounted)" % (uncounted, "" if uncounted == 1 else "s")
+    elif lo != hi:
+        thinnest = min(h for h, d in zip(known, days) if d == lo)
+        range_text += " (%02dZ thinnest: %d day%s)" % (thinnest, lo, "" if lo == 1 else "s")
     return range_text
 
 

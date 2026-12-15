@@ -547,13 +547,19 @@ become an hour's median. The camera-freshness note above still covers the other 
 whose frames are usable but old.
 
 Each `DAYLIGHT` room line ends with the depth behind its medians: `days per hour N-M`
-(or a single `days per hour N`), the range of distinct UTC days behind the shown hours. An
+(or a single `days per hour N`), the range of distinct UTC days behind the shown hours.
+When hours differ it also names the thinnest hour (`HHZ thinnest: D day(s)`, the first
+hour at the minimum), because a range alone does not say whether thin hours are one odd
+hour or a whole night block: the bedroom's thin hours are 02-05Z (6-11 days at 01:55Z
+2026-12-15), not its daytime hours (31-33 days). An
 hour is the median of every retained usable `ok` sample for that UTC hour (the
 usable-image rule above), so one odd night barely moves it; the count lets a
 thin hour read as thin (a bedroom night hour resting on a handful of days is
 not as trustworthy as a daytime hour resting on dozens). An hour with no count
 rests on no recorded day and is left out of the range, which then ends with
-`(N hour uncounted)` so the gap stays visible instead of hiding inside `0-M`. A curve
+`(N hour uncounted)` instead of a thinnest hour, so the gap stays visible instead of
+hiding inside `0-M` and no hour is named thinnest while an unrecorded one could be
+thinner. A curve
 written before the count existed reads `day depth UNKNOWN (curve has no day count)`, never
 an assumed deep curve, and a room with no usable hour reads `days: none`.
 Each room line also ends its curve with `last hour HH:00Z luma L` — the numerically last

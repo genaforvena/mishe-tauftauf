@@ -388,6 +388,7 @@ def test_daylight_row_states_how_many_days_each_hour_rests_on(tmp_path, monkeypa
     lines = hv.daylight_lines(daylight.stat().st_mtime + 60)
     row = next(line for line in lines if "DAYLIGHT living room" in line)
     assert "days per hour 1-12" in row, lines
+    assert "07Z thinnest: 1 day" in row, lines
 
 
 def test_daylight_day_depth_is_unknown_when_the_curve_has_no_day_count(tmp_path, monkeypatch):
@@ -412,6 +413,7 @@ def test_daylight_depth_range_ignores_hours_without_a_day_count(tmp_path, monkey
     lines = hv.daylight_lines(daylight.stat().st_mtime + 60)
     row = next(line for line in lines if "DAYLIGHT living room" in line)
     assert "days per hour 12 (1 hour uncounted)" in row, lines
+    assert "thinnest" not in row, lines
 
 
 def test_old_daylight_file_says_stale_not_current(tmp_path, monkeypatch):
@@ -536,6 +538,7 @@ def test_rhythm_sound_row_states_days_per_hour(tmp_path, monkeypatch):
     monkeypatch.setattr(hv, "ACTIVITY_FILE", activity)
     lines = hv.rhythm_lines(activity.stat().st_mtime + 10)
     assert "days per hour 12-14" in lines[1], lines
+    assert "08Z thinnest: 12 days" in lines[1], lines
 
 
 def test_rhythm_line_shows_the_night_date_from_the_summary(tmp_path, monkeypatch):
