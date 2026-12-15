@@ -2271,10 +2271,13 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state, bed
         # and from the raw frames the darkest hour was 03Z on 16 of 37 days, 02Z on 11 and
         # 04Z on 10: the crown is the median's pick, not a per-night fact. Hours within
         # NIGHT_TIE_SHARE of the minimum are named beside it so the reader sees the tie.
-        return (prefix + " contains the darkest and quietest hour (living room luma only; "
-                "%02dZ luma %.0f%s; quietest %02dZ activity %.3f%s%s%s%s); window mean luma %.0f, activity %.3f%s%s"
-                % (dark_h, lumas[dark_h], _tie_hours(lumas, window, dark_h),
-                   quiet_h, acts[quiet_h], _tie_hours(acts, window, quiet_h, "%.3f"),
+        dark_ties = _tie_hours(lumas, window, dark_h)
+        quiet_ties = _tie_hours(acts, window, quiet_h, "%.3f")
+        near_ties = ("; darkest near-ties%s" % dark_ties if dark_ties else "")
+        near_ties += ("; quietest near-ties%s" % quiet_ties if quiet_ties else "")
+        return (prefix + " fits: darkest %02dZ luma %.0f (living-room); "
+                "quietest %02dZ activity %.3f%s%s%s%s; window mean luma %.0f, activity %.3f%s%s"
+                % (dark_h, lumas[dark_h], quiet_h, acts[quiet_h], near_ties,
                    quiet, exposure, bedroom_clause, mean_l, mean_a, window_scope, partial))
     return (prefix + " is unvalidated: darkest hour %02dZ (luma %.0f) and quietest %02dZ (activity %.3f) "
             "are outside it; window mean luma %.0f, activity %.3f%s"

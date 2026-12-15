@@ -1415,12 +1415,12 @@ def test_night_prior_line_counts_a_dark_hour_inside_the_window():
     # the window holds and must not be called unvalidated for its bright start.
     daylight, activity = _night_curves()
     line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
-    assert "night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16" in line
+    assert "night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.002" in line
     assert "window mean luma" in line
     # Only 21Z and 03Z are in both curves here; the line must say so rather than imply all 8.
     assert "(scored 2 of 8 window hours)" in line
     # Luma is the living-room camera's alone; the line must not read as the whole house.
-    assert "(living room luma only;" in line
+    assert "(living-room)" in line
 
 
 def test_night_prior_scope_survives_the_first_wrapped_row():
@@ -1429,7 +1429,7 @@ def test_night_prior_scope_survives_the_first_wrapped_row():
     daylight, activity = _night_curves()
     line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
     first = textwrap.wrap(line, mt.MAX_WIDTH, subsequent_indent="  ")[0]
-    assert "living room luma only" in first
+    assert "(living-room)" in first
 
 
 def test_night_prior_line_names_the_quietest_hour_apart_from_the_darkest():
@@ -1454,7 +1454,7 @@ def test_night_prior_line_names_the_hours_tied_with_the_crowned_minimum():
     activity["rooms"]["living room"]["buckets"].extend(
         [{"utc": "02:00Z", "activity": 0.004}, {"utc": "04:00Z", "activity": 0.004}])
     line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
-    assert "03Z luma 16, 02/04Z 18; quietest" in line
+    assert "; darkest near-ties, 02/04Z 18" in line
     # 22Z (60) is far above the minimum and must not be folded into the tie.
     assert "22Z" not in line.split("; quietest")[0].split("luma")[1]
 
@@ -1464,7 +1464,7 @@ def test_night_prior_line_says_nothing_extra_when_the_crown_is_clear():
     # appeared would be noise, and the fixture's 21Z (114) is far from 03Z (16).
     daylight, activity = _night_curves()
     line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
-    assert "03Z luma 16; quietest" in line
+    assert "03Z luma 16 (living-room); quietest" in line
 
 
 def test_tie_hours_lists_nearest_first_caps_at_three_and_shows_each_value_on_a_spread():
@@ -3672,12 +3672,12 @@ def test_frame_keeps_night_prior_verdict_above_the_cut():
     # 3 and eats the whole budget before the night reserve runs).
     model["status"].append("rssi vantages: redmi10 stale 76.5h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (330s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
     model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
-    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (03Z, luma 16, activity 0.002; window mean luma 37, activity 0.003) (luma from the living room camera only)")
+    model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16; quietest 03Z activity 0.002 (luma from the living room camera only); window mean luma 37, activity 0.003")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
     lines = mt.frame(model, NOW, color=False).splitlines()
     assert len(lines) <= mt.PANE_ROWS, lines
-    assert any(l.startswith("night prior 21-05Z contains the darkest and quietest hour (03Z") for l in lines), lines
+    assert any(l.startswith("night prior 21-05Z fits: darkest 03Z luma 16; quietest 03Z activity 0.002") for l in lines), lines
     assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
     assert any(l.startswith("rssi vantages:") for l in lines), lines
     assert any("96% last hour" in l for l in lines), lines

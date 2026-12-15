@@ -826,9 +826,9 @@ detail prints a `signal` line naming
 `(malformed detail)`), never ok.
 
 The `night prior 21-05Z` line checks the assumed local-night window against
-measured living-room daylight and activity: it says
-`contains the darkest and quietest hour` only when both of those hours fall
-inside the window (the living-room curve's darkest hour is usually 03Z, not
+measured living-room daylight and activity: it says `fits` only when both the
+darkest and quietest hours fall inside the window (the living-room curve's
+darkest hour is usually 03Z, not
 21Z, so judging the first hour alone would call a sound window wrong). It
 prints the window's mean luma and activity, and `unvalidated` with the hours
 that fall outside the window when they do not; it names
@@ -1379,14 +1379,15 @@ Levels above full scale cap at the top block rather than stretching the rest.
 
 The `night prior 21-05Z` line checks the assumed sleep window against measured
 hourly living-room light and camera movement over the whole window. It reads
-`contains the darkest and quietest hour` when both fall inside 21-05Z (the
+`fits` when both the darkest and quietest hours fall inside 21-05Z (the
 darkest living-room hour is usually 03Z, inside the window); otherwise it prints
 `unvalidated` with the measured hours, the window means, and which hours fall
-outside. Each hour is named before its own value (`03Z luma 16; quietest 04Z
-activity 0.002`): the two are separate minima and often different hours, so one
+outside. The reserved first row is a complete compact summary, such as
+`fits: darkest 03Z luma 16 (living-room); quietest 04Z activity 0.002`; the two are separate
+minima and often different hours, so one
 hour's luma beside the activity read as if that hour were both. The darkest hour
-comes first, and its hour before its luma, so the luma stays on the first wrapped
-row (`darkest 03Z, luma 16` pushed it to row 2 at the live width). A crowned
+comes first, and its hour before its luma, so both minima remain on the first
+wrapped row when space is tight. A crowned
 hour is a median's pick, not a per-night fact: hours within 15% of the minimum
 are named beside it, nearest first, at most three with `+N` for the rest
 (`03Z luma 16, 02/04Z 18`). They share one value only when every named hour
