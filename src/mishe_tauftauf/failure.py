@@ -60,6 +60,27 @@ def _retire_reoffers(home, name: str) -> None:
     for role_dir in (Path(home) / "intentions").glob("*"):
         intentions.remove(home, role_dir.name, f"reoffer-{name}")
 
+def _onboard(home, name: str, unit: str) -> str:
+    """A failure signal's registration always names its current resolver.
+
+    ``register`` replaced only at first failure (2026-12-15): re-pointing a duty in
+    ``duties.json``/``resolvers.json`` changed the path unit and the next failure's
+    notice, but the already-registered ``failed-…`` signal kept its old subscriber,
+    so ``owed.check`` never named it for the new resolver. Reconcile on every
+    report and on the recovery sweep (which also refreshes GREEN records), so a
+    GREEN record registered under the old resolver is not an hour-long mismatch
+    either. No extra subscribers ever exist on a failed signal (verified live
+    2026-12-15), so the resolver alone is the subscriber list.
+    """
+    role = resolver_role(home, unit)
+    existing = signal_store.registry(home).get(name)
+    if existing is None or existing.get("subscribers") != [role] \
+            or existing.get("max_age") != SIGNAL_MAX_AGE or existing.get("reoffer") != REOFFER_SECONDS:
+        signal_store.register(home, name, max_age=SIGNAL_MAX_AGE, subscribers=[role],
+                              reoffer=REOFFER_SECONDS,
+                              wake_on=(existing or {}).get("wake_on", "change"))
+    return role
+
 
 def _unit_for(name: str, incident) -> str | None:
     """The unit a failure signal records. An incident written before ``unit`` was recorded (2026-11-13: work-trial and
@@ -122,6 +143,7 @@ def clear_recovered(home, *, now, last_exit=None, active_since=None, unit_type=N
         unit = _unit_for(name, incident)
         if unit is None:
             continue
+        _onboard(home, name, unit)
         if already_green:
             # A recovered record is kept fresh by the unit's next clean run, and the sweep is the only thing that looks
             # at the unit while the record is GREEN: without it the record ages into a false UNKNOWN that wakes its
@@ -265,6 +287,7 @@ def report(home, unit: str, *, now: float, notify=None, signature="unit-failed",
     # A standing fault is announced once. While its signal is already RED and a re-offer is still pending, every
     # further failed run (a producer that fails each minute) adds nothing: the re-offer returns it to the resolver at
     # the bounded interval. Without this each failure appended a DM and woke the resolver every couple of minutes.
+    role = _onboard(home, name, unit)
     if name in signal_store.registry(home):
         current = signal_store.read(home, name, now=now)
         pending = [i for i in intentions.list_(home, role) if i.get("id") == f"reoffer-{name}" and i.get("due", 0) > now]
@@ -272,9 +295,6 @@ def report(home, unit: str, *, now: float, notify=None, signature="unit-failed",
         known = dispositions.active(home, name, now=now)
         if current.state == signal_store.OK and current.value == "RED" and not unseen and (pending or acknowledged or (known and known["kind"] == "known")):
             return role
-    if name not in signal_store.registry(home):
-        signal_store.register(home, name, max_age=SIGNAL_MAX_AGE, subscribers=[role],
-                              reoffer=REOFFER_SECONDS)
     signal_store.observe(home, name, "RED", now=now, source="mishe-failed",
                          reason=f"{unit} failed ({signature})")
     intentions.add(home, role, f"reoffer-{name}", note=f"{unit} is still failing; investigate or clear signal {name}",

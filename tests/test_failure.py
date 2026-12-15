@@ -147,6 +147,36 @@ def test_a_standing_failure_is_announced_once_not_on_every_run(tmp_path):
     assert len(reoffer) == 1 and reoffer[0]["due"] == NOW + failure.REOFFER_SECONDS       # not pushed back by each failure
 
 
+
+def test_a_resolver_change_repoints_the_existing_failed_signal(tmp_path):
+    # 2026-12-15: re-pointing gpu-free/hold-state/human-typed-relayed to operator in
+    # resolvers.json changed the path unit and the notice, but the already-registered
+    # failed-… signals kept health as subscriber, so owed.check(operator) never named
+    # them. The next failure under the new resolver must re-register the signal.
+    unit = "mishe-producer-devto.service"
+    name = "failed-mishe-producer-devto-service"
+    (tmp_path / "resolvers.json").write_text('{"mishe-producer-devto.service": "pub"}')
+    failure.report(tmp_path, unit, now=NOW, notify=lambda *a: None)
+    assert store.registry(tmp_path)[name]["subscribers"] == ["pub"]
+    (tmp_path / "resolvers.json").write_text('{"mishe-producer-devto.service": "docs"}')
+    failure.report(tmp_path, unit, now=NOW + 60, notify=lambda *a: None)
+    assert store.registry(tmp_path)[name]["subscribers"] == ["docs"]
+    assert f"signal:{name}" in owed.check(tmp_path, "docs", now=NOW + 60).reasons
+    assert f"signal:{name}" not in owed.check(tmp_path, "pub", now=NOW + 60).reasons
+
+
+def test_the_recovery_sweep_repoints_a_green_records_subscriber(tmp_path):
+    # A resolver change while the record is GREEN (unit recovered, never fails again)
+    # must still align before the record ages to UNKNOWN under the wrong subscriber.
+    unit = "mishe-producer-omp-db.service"
+    name = "failed-mishe-producer-omp-db-service"
+    (tmp_path / "resolvers.json").write_text('{"mishe-producer-omp-db.service": "pub"}')
+    failure.report(tmp_path, unit, now=NOW, notify=lambda *a: None)
+    store.observe(tmp_path, name, "GREEN", now=NOW + 10, source="t")
+    (tmp_path / "resolvers.json").write_text('{"mishe-producer-omp-db.service": "docs"}')
+    failure.clear_recovered(tmp_path, now=NOW + 100, last_exit=lambda u: (NOW + 50, True))
+    assert store.registry(tmp_path)[name]["subscribers"] == ["docs"]
+
 def test_the_failure_is_announced_again_when_the_reoffer_has_come_due(tmp_path):
     unit = "mishe-producer-host-capacity.service"
     assert len(_count(tmp_path, unit, [NOW])) == 1
