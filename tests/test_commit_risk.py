@@ -133,6 +133,7 @@ class CommitRiskTests(unittest.TestCase):
             ("src/mishe_tauftauf/memory_reading.py", "ordinary"),
             ("src/mishe_tauftauf/page_paths_text.py", "delivery-path"),
             ("src/mishe_tauftauf/fleet_budget.py", "ordinary"),
+            ("src/mishe_tauftauf/verdict_text.py", "ordinary"),
             ("rust/mishe-role-view/src/main.rs", "ordinary"),
             ("src/mishe_tauftauf/core/supervisor.py", "dispatch-path"),
         )

@@ -233,6 +233,13 @@ RULES = (
     # choices, 0 below-threshold conflicts, 0 non-additive diff votes. Exact file,
     # not the Cargo.toml family: sibling manifests stay with the model.
     ("ordinary", re.compile(r"^rust/mishe-role-view/Cargo\.toml\Z")),
+    # verdict_text.py is the signal/mirror verdict-word boundary adapter: it splits
+    # "RED: detail" / "ok; finding" text and writes nothing; its callers (owed.py,
+    # fleet_budget.py) keep the risk. Replayed 2026-12-15 (588 decided rows,
+    # --min-rows 2): 2 decided model answers, both `ordinary` (0.95/0.74, no escape),
+    # 0 System 0 flips, 0 escalations settled, 0 below-threshold conflicts and 0
+    # non-additive diff votes. Exact file, not a family: siblings stay with the model.
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/verdict_text\.py\Z")),
     ("delivery-path", re.compile(r"^src/mishe_tauftauf/page_paths_text\.py\Z")),
     # Two exact files from the 2026-12-12 replay (508 decided rows over 434 paths):
     #   src/mishe_tauftauf/retention_text.py: 3 unanimous `ordinary` model answers,
