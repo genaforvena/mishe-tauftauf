@@ -57,8 +57,9 @@ def cli(*argv):
 
 def test_signal_register_observe_and_inbox(site, capsys):
     assert cli("signal", "register", "ci", "--max-age", "60", "--subscribers", "genome") == 0
-    assert cli("signal", "observe", "ci", "RED", "--source", "t") == 0
+    assert cli("signal", "observe", "ci", "RED", "--source", "t", "--reason", "3 checks failed") == 0
     assert owed.check(site, "genome", now=__import__("time").time()).reasons == ["signal:ci"]
+    assert store.read(site, "ci", now=__import__("time").time()).reason == "3 checks failed"
 
 
 def test_signal_show_prints_words_not_the_dataclass(site, capsys):

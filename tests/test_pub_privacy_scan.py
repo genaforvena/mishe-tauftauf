@@ -118,6 +118,7 @@ def test_a_red_verdict_is_published_as_a_reading():
     assert scan.publish_verdict("RED", "controlled red") is True
     cmd = runner.calls[0]
     assert cmd[2] == "observe" and cmd[4] == "RED"
+    assert cmd[cmd.index("--reason") + 1] == "controlled red"
 
 
 def test_an_unknown_verdict_is_published_as_a_state_never_as_a_value():

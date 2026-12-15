@@ -853,7 +853,7 @@ def publish_verdict(verdict: str, detail: str, *, signal: str = SIGNAL_NAME, cli
                "--reason", detail[:200], "--source", "run:checks/pub-privacy-scan.py"]
     else:
         cmd = [str(cli), "signal", "observe", signal, verdict,
-               "--source", "run:checks/pub-privacy-scan.py"]
+               "--reason", detail[:200], "--source", "run:checks/pub-privacy-scan.py"]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120, env=dict(os.environ))
     except (OSError, subprocess.SubprocessError) as exc:

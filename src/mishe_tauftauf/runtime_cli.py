@@ -230,6 +230,7 @@ def register(sub) -> None:
     p.add_argument("--subscribers", default="")
     p = sig.add_parser("observe"); p.set_defaults(func=cmd_runtime); p.add_argument("name"); p.add_argument("value"); p.add_argument("--source", default="cli")
     p.add_argument("--event", default=None, help="the occurrence behind the reading (e.g. a pin id): a new event is an edge even for the same value")
+    p.add_argument("--reason", default="", help="the cause behind a not-OK reading, stored on the reading itself for subscribers")
     p = sig.add_parser("observe-unknown", help="record that NAME could not be read (state UNKNOWN); unlike observe, it does not refresh freshness")
     p.set_defaults(func=cmd_runtime); p.add_argument("name"); p.add_argument("--reason", default="no readable observation"); p.add_argument("--source", default="cli")
     p = sig.add_parser("retire", help="remove a closed experiment's signal (registration and files) with a recorded reason"); p.set_defaults(func=cmd_runtime)
@@ -393,7 +394,7 @@ def run(args) -> int:
                                  f"and run `mishe sync` to subscribe it\n")
             signal_store.register(home, args.name, max_age=args.max_age, subscribers=subscribers)
         elif args.signal_command == "observe":
-            edge = signal_store.observe(home, args.name, args.value, now=now, source=args.source, event=args.event)
+            edge = signal_store.observe(home, args.name, args.value, now=now, source=args.source, event=args.event, reason=args.reason)
             armmod.arm(home, scheduler=scheduler(home))
             print("edge" if edge else "refreshed")
         elif args.signal_command == "observe-unknown":
