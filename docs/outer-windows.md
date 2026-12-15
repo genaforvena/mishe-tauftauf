@@ -390,8 +390,9 @@ Beside that note each candidate also carries its losses over 24 h when there was
 `14 loss(es) in 24 h across 8 role(s), 8 at the first-output bound`. The router's repeat count is
 one candidate's consecutive failures and a successful yield clears it — and since
 2026-12-15 a count whose cool-off has expired also reads as zero (`timeout_expiry`
-in `routing-state.json`), so a next single cut after a full wait is a new attempt,
-not a repeat at the cap (see [engine routing](engine-routing.md)) — so on 2026-12-13 the
+for timeouts, `rate_limit_expiry` for rate limits, in `routing-state.json`; a legacy
+count with no expiry reads as expired), so a next single cut or refusal after a full
+wait is a new attempt, not a repeat at the cap (see [engine routing](engine-routing.md)) — so on 2026-12-13 the
 muse-ember free candidate showed `repeat 1` on every row while it had lost 8 first-output wakes
 across 7 roles in a day, each cooled for that role only then (since 2026-12-13 a first-output cut
 cools globally on the first occurrence). The longer count is read from the same
