@@ -4984,3 +4984,12 @@ Method note for the next wake: a store fixture must be built with
 `sqlite3.backup` from a read-only connection (or `VACUUM INTO`), never a file
 copy; `/tmp` and the site home are on different devices here, so
 `cp --reflink` fails outright and a plain copy is not atomic against WAL.
+
+The next independent sample confirms it. Two calm producer rows at 22:04-22:05Z
+(pin `eee7e078e`, guard load1 3.6-4.1, cpu `some avg10` 1.0-1.6) read
+198,689 V / 0 N / 115,456 S for both roles and put `mishe-role-view` at 1.11
+and 1.00 CPU-s (senses, 0.70/0.66 user) and 1.00 and 0.99 (genome, 0.65/0.61
+user), peak child RSS 84 MB. The store scan is in that figure once per process
+and cannot be removed from under it, so 10.206's trigger (calm-row user above
+1.1 CPU-s at equal decisions) stays the only re-open, and these rows sit
+under it.
