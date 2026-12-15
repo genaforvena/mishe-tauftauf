@@ -424,7 +424,7 @@ def host_uptime_clause(now, gaps, uptime_s=None):
     return ("host rebooted %s ago (%sZ): longer camera ages include downtime, not only camera loss"
             % (_gap_text(uptime_s), booted.strftime("%H:%M")))
 
-RSSI_FRESH_S = {"redmi10": 60, "router-station": 330}  # each vantage's own staleness bound, as its reader applies it
+RSSI_FRESH_S = {"redmi10": 60, "router-station": 330, "note3": 180}  # each vantage's own staleness bound, as its reader applies it (tools/rssi_table.py)
 RSSI_ROUTER_POLL_S = 336  # measured median row gap of the router's RSSI polls (5.6 min); a cadence, not a bound
 RSSI_COVERAGE_WINDOW_S = 3600  # trailing hour for the time-weighted fresh-coverage share
 
@@ -548,7 +548,7 @@ def vantage_freshness_clause(site, now, window_s=None):
             for vt in r.get("vantages") or []:
                 v = vt.get("vantage")
                 age = vt.get("rssi_age_s")
-                if v not in ("redmi10", "router-station"):
+                if v not in ("redmi10", "router-station", "note3"):
                     continue
                 if _num(age):
                     # Only a row that carried a value (or a phone-reported unavailable) is
@@ -577,7 +577,7 @@ def vantage_freshness_clause(site, now, window_s=None):
     if not per_vantage and not latest:
         return prefix + " UNKNOWN (no vantage rows in 7d)"
     parts = []
-    for v in ("redmi10", "router-station"):
+    for v in ("redmi10", "router-station", "note3"):
         ages = per_vantage.get(v)
         aged = latest_aged.get(v)
         if not ages and aged is None:

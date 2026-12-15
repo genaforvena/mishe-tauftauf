@@ -1,11 +1,72 @@
-"""Parsing boundary for tools/rssi_fingerprint.py: ISO time, JSON reads, command line.
+"""Parsing boundary for tools/rssi_fingerprint.py, tools/rssi_motion.py and
+tools/rssi_table.py: ISO time, JSON reads, command line, observation-log lines.
 
-Kept separate so the fingerprint arithmetic stays free of parsing sites; listed in
+Kept separate so the arithmetic consumers stay free of parsing sites; listed in
 parsing-policy.json as a named adapter (see tools/check_parsing.py).
 """
 import argparse
 import datetime
 import json
+import re
+
+
+_RSSI_OK = re.compile(r"^(\d+)\s+(\d+)\s+wifi_link_rssi_dbm=(-?\d+)\b")
+_RSSI_NA = re.compile(r"^(\d+)\s+(\d+)\s+wifi_link_rssi_dbm\s+unavailable\s+reason=(\S+)")
+_BLE_STATE = re.compile(r"^(\d+)\s+(\d+)\s+ble_scan_state\s+(.*)$")
+_ROW_EPOCH = re.compile(r"^\d+\s+(\d+)\s")
+
+
+def tail_lines(path, tail_bytes):
+    """Last `tail_bytes` of `path` as lines; a mid-record first line is dropped."""
+    import os
+    size = os.path.getsize(path)
+    with open(path, "rb") as fh:
+        fh.seek(max(0, size - tail_bytes))
+        data = fh.read()
+    lines = data.decode("utf-8", "replace").splitlines()
+    if size > tail_bytes and lines:
+        lines = lines[1:]
+    return lines
+
+
+def row_epoch(line):
+    """Second whitespace field of an observation line as int epoch, or None."""
+    m = _ROW_EPOCH.match(line)
+    return int(m.group(1)) if m else None
+
+
+def parse_rssi_line(line):
+    """(`value`, dbm, epoch) | (`unavailable`, reason, epoch) | None from one obs line."""
+    m = _RSSI_OK.match(line)
+    if m:
+        return ("value", int(m.group(3)), int(m.group(2)))
+    m = _RSSI_NA.match(line)
+    if m:
+        return ("unavailable", m.group(3), int(m.group(2)))
+    return None
+
+
+def parse_ble_line(line):
+    """(epoch, body) from a ble_scan_state line, or None."""
+    m = _BLE_STATE.match(line)
+    return (int(m.group(2)), m.group(3)) if m else None
+
+
+def parse_kv_fields(body):
+    """`k=v` tokens of a ble_scan_state body as a dict."""
+    return dict(f.split("=", 1) for f in body.split() if "=" in f)
+
+
+def nonblank_lines(lines):
+    return [ln for ln in lines if ln.strip()]
+
+
+def parse_note3_row(line):
+    """One Note3 sampler JSON row, or None when malformed."""
+    try:
+        return parse_json_line(line)
+    except ValueError:
+        return None
 
 
 def parse_iso(s):

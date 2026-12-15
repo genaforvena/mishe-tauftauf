@@ -3032,7 +3032,7 @@ def test_vantage_freshness_clause_names_each_vantage(tmp_path):
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert line == ("rssi vantages: redmi10 past 85s (60s bound): 3% last hour, 66% fresh, "
                     "median 30 s; router-station current 210s (330s bound): 19% last hour, "
-                    "100% fresh, median 2 min")
+                    "100% fresh, median 2 min; note3 UNKNOWN (no rows)")
 
 
 def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
@@ -3042,7 +3042,7 @@ def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert line == ("rssi vantages: redmi10 past 90s (60s bound): 2% last hour, 50% fresh, "
                     "median 45 s; router-station past 391s (330s bound): 10% last hour, "
-                    "50% fresh, median 4 min")
+                    "50% fresh, median 4 min; note3 UNKNOWN (no rows)")
 
 
 def test_vantage_stale_starts_at_two_bounds(tmp_path):
@@ -3181,6 +3181,20 @@ def test_vantage_freshness_clause_missing_vantage_is_unknown(tmp_path):
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert "redmi10 past 90s (60s bound): 1% last hour, 100% fresh" in line
     assert "router-station UNKNOWN (no rows)" in line
+
+def test_vantage_freshness_names_note3_with_its_own_bound(tmp_path):
+    t = NOW.timestamp()
+    def row(at_s, note3_age, note3_rssi=-15):
+        at = datetime.datetime.fromtimestamp(at_s, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {"at": at, "vantages": [
+            {"vantage": "note3", "rssi": note3_rssi, "rssi_age_s": note3_age, "reason": None}]}
+    _write_rssi_history(tmp_path, [row(t - 60, 40), row(t - 30, 30)])
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "note3 current 60s (180s bound)" in line, line
+    assert "100% fresh" in line, line
+    _write_rssi_history(tmp_path, [row(t - 60, 400)])
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "note3 stale 460s (180s bound)" in line, line
 
 
 def test_vantage_names_an_interior_hole_in_a_dense_poll_stream(tmp_path):
@@ -3413,8 +3427,8 @@ def test_vantages_line_fits_two_rows_at_live_numbers(tmp_path):
     _write_rssi_history(tmp_path, rows)
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     wrapped = textwrap.wrap(line, mt.MAX_WIDTH - 4, subsequent_indent="    ")
-    assert len(wrapped) == 2, wrapped
-    assert "last hour" in wrapped[-1], wrapped
+    assert len(wrapped) == 3, wrapped
+    assert "note3" in wrapped[-1], wrapped
 
 
 def test_derived_cut_note_names_every_section_without_clipping():

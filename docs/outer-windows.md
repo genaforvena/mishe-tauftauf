@@ -1105,7 +1105,16 @@ each vantage's latest state and age, then its hourly fresh coverage over the sam
 its fresh-row share, judged against that reader's own staleness bound, and the median age of
 those rows — or, when the last hour shows a hole between polls (below), the hole instead:
 `redmi10 stale 70.2h (60s bound): 0% last hour, 38% fresh, median 7 h;
-router-station current 255s (330s bound): 97% last hour, 92% fresh (143 no value), median 2 min`.
+router-station current 255s (330s bound): 97% last hour, 92% fresh (143 no value), median 2 min;
+note3 current 60s (180s bound): 98% last hour, 100% fresh, median 1 min`.
+
+Three vantages are written by `tools/rssi_table.py`: the Redmi10 body queue
+(60 s bound), the router's view of Redmi-10 (330 s), and the Note3 adb
+sampler's own Wi-Fi link (180 s, one sampler row per minute). The Note3
+vantage is the sampler path only — it never answers for the Note3 body-app
+stream, silent since 2026-10-14 and watched by the `note3-body-app` duty
+(see the NOTE3 sampler line below). Live 2026-12-15 12:02Z the table read
+note3 at -15 dBm, 24 s old, from `note3_samples_run_unit.jsonl`.
 
 The suffix counts the polls that carried no usable value: a poll with
 no age, and an aged `UNKNOWN` one (below) alike — both are dead attempts.

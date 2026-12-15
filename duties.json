@@ -1392,14 +1392,16 @@
       "name": "rssi-history",
       "command": [
         "{python}",
-        "{home}/senses/map/rssi_table.py"
+        "{repo}/tools/rssi_table.py",
+        "--site",
+        "{home}"
       ],
       "every": 120,
       "timeout": 30,
       "max_age": 180,
       "resolver": "senses",
       "replaces": [],
-      "covers": "one age-stamped Redmi10 Wi-Fi RSSI and BLE-count row appended to senses/map/rssi-history.jsonl every two minutes (120 s keeps the timer under the host start limit of 3 per 5 min); GREEN while the newest row is under three minutes old, UNKNOWN when the writer stops or fails"
+      "covers": "one age-stamped Wi-Fi RSSI row per vantage (Redmi10 body queue, router-station view of Redmi-10, and Note3 adb sampler link) appended to senses/map/rssi-history.jsonl every two minutes (120 s keeps the timer under the host start limit of 3 per 5 min); GREEN while the newest row is under three minutes old, UNKNOWN when the writer stops or fails. The Note3 vantage is the sampler path only; the silent Note3 body-app stream is watched by the note3-body-app duty."
     },
     {
       "name": "household-phones",
