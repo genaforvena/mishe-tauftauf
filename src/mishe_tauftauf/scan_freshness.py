@@ -142,7 +142,7 @@ def _acquisition(snapshot: object) -> tuple[dict, dict] | None:
     return start, end
 
 
-def age_bounds(snapshot: dict, current: dict | None = None) -> tuple[int, int] | None:
+def age_bounds(snapshot: object, current: dict | None = None) -> tuple[int, int] | None:
     """Return whole-acquisition age bounds in ns; never repair missing anchors."""
     acquisition = _acquisition(snapshot)
     if acquisition is None:
