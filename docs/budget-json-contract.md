@@ -458,7 +458,7 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   A plant that did yield can still lose wakes, so each plant's starts in the same
   window are counted too: a `wake-<role>-<ns>` start marker (`.prompt.md` or
   `.work-start.json`) older than an hour with no `.yield.json` of the same key is
-  named `<plant>: N wake(s) started in the last 24h with no yield (a lost, b errored, c settled, d cut:<kind>)`
+  named `<plant>: N wake(s) started in the last 24h with no yield (a lost, b errored, c errored@cap, d settled, e cut:<kind>)`
   (since 2026-12-15: 13 such starts in this plant, 13 in bssh, 16 in gk, 2 in
   finest-tunes; the parts are whatever the split finds, so an `errored` part
   appears the same way). The split is the wake's own work record: `lost` has no
@@ -469,6 +469,10 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   still running — and `cut:<kind>` ended with an engine cut. Only `lost`
   is a vanished process; the rest already left their transcript (this plant, same day:
   21 unanswered starts split 3 lost, 5 `cut:first_output`, 3 `cut:hard_cap`, 5 settled).
+  `errored@cap` is an `errored` whose run filled the 1800 s engine bound
+  (`engine_seconds` at least 1770): the bound ended a live run, and the missing
+  receipt is all that makes it read errored (bssh, 2026-12-15: 21 of its 68, the
+  sample's stream ending mid-work), where plain `errored` is a provider failure.
   The hour is the grace past the engine's 35 min hard cap, not a verdict on why.
   Nor does a `cut:first_output` count name a dead candidate: a wake cut at the 120 s
   first-output bound may have had a slow but live provider (first-event median/p90 in
