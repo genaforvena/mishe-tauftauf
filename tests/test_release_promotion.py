@@ -2286,6 +2286,21 @@ def test_advance_target_is_pin_when_pin_is_head(tmp_path):
     assert p.advance_target(repo, c2) == (None, "pin-is-head")
 
 
+def test_same_sha_repromotion_delivers_from_itself(tree):
+    # 2026-12-15 f4a4e1f9: the pin already names the target, but that
+    # promotion died before confirming activation. The cadence retry
+    # re-promotes the sha from itself (previous == sha, empty diff).
+    repo, home, old, sha = tree
+    pins = [sha]
+    def activate(source, target): pins[0] = target
+    def probe(argv, **kw): return dict(code=0, output="ok")
+    r = p.promote(home, repo, sha, check=[sys.executable, "-c", "assert True"], observe=["probe"],
+                  previous=sha, activate=activate, probe=probe, reviewer=lambda *a: None,
+                  closure=lambda *a: None)
+    assert r["phase"] == "delivered" and r["activated"] is True and r["paths"] == []
+    assert pins[0] == sha
+
+
 
 
 def _hold_dispatch_lock(home):

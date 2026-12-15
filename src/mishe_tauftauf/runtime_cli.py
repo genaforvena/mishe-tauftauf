@@ -312,6 +312,13 @@ def run(args) -> int:
             if len(pin) != 40 or any(c not in "0123456789abcdef" for c in pin):
                 raise ValueError("release advance: runtime/current does not name a release")
             target, reason = promotion.advance_target(args.repo, pin, head=args.sha)
+            if target is None and not args.plan and args.sha == pin:
+                # Explicit same-sha request (the cadence's dead-at-activation
+                # retry, 2026-12-15 f4a4e1f9): the pin already names the target,
+                # but that promotion died before confirming activation or
+                # observing consumers. Re-promote it from itself; advance_target
+                # alone can never name it (no commits after the pin).
+                target = pin
             if args.plan or target is None:
                 print(json.dumps(dict(pin=pin, target=target, reason=reason), indent=2))
                 return 0

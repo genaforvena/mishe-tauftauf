@@ -34,6 +34,15 @@ def test_does_nothing_when_the_pin_is_head():
     assert not start and "pin is HEAD" in reason
 
 
+def test_pin_is_head_still_starts_when_a_dead_retry_authorizes_it():
+    # 2026-12-15 f4a4e1f9: the promotion of HEAD flipped the pin, then died
+    # before confirming activation. pin == HEAD must not latch forever when
+    # run() proved that newest promotion dead.
+    start, reason = cadence.should_start(HEAD, HEAD, newest_at=0.0, last=(HEAD, 1000.0),
+                                         now=10000.0, refused=True)
+    assert start and reason == "deliver"
+
+
 def test_does_not_retry_an_attempted_head_before_the_retry_bound():
     last = (HEAD, 9900.0)
     start, reason = cadence.should_start(PIN, HEAD, newest_at=0.0, last=last, now=10000.0)
@@ -148,6 +157,39 @@ def test_run_retries_a_check_failed_head_after_the_bound(monkeypatch, tmp_path, 
     # Past it: one fresh promotion of the same sha.
     assert cadence.run(tmp_path, tmp_path, now=9900 + cadence.CHECK_FAILED_RETRY_S) == 0
     assert len(launched) == 1
+
+
+def test_run_repromotes_head_when_its_activation_died_unconfirmed(monkeypatch, tmp_path, capsys):
+    # 2026-12-15 f4a4e1f9: pin == HEAD, newest record activating/activated
+    # False, process dead past its bound. The cadence must relaunch HEAD
+    # itself (TARGET_SHA == pin), not wait for HEAD to move.
+    monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
+    monkeypatch.setattr(cadence, "pin_sha", lambda home: HEAD)
+    monkeypatch.setattr(cadence, "_sibling_last_served", lambda home: [])
+    monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
+    monkeypatch.setattr(cadence, "_pin_lag", lambda: type("L", (), {"promote_is_live": staticmethod(lambda r: False)})())
+    def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
+        out = {"rev-parse": HEAD, "log": "0", "merge-base": HEAD, "rev-list": "0"}[args[0]]
+        return subprocess.CompletedProcess(args, 0, out, "")
+    monkeypatch.setattr(cadence, "_git", fake_git)
+    launched = []
+    def fake_run(*a, **k):
+        launched.append((a, k))
+        return subprocess.CompletedProcess(a, 0, "started", "")
+    monkeypatch.setattr(cadence.subprocess, "run", fake_run)
+    releases = tmp_path / "work" / "releases"
+    releases.mkdir(parents=True)
+    (releases / f"{HEAD}-1.json").write_text(json.dumps({
+        "sha": HEAD, "phase": "activating", "activated": False,
+        "created_at": 1000.0, "activation_started_at": 1100.0, "activation_hold_s": 3600.0,
+    }))
+    (tmp_path / "delivery-cadence.last").write_text(f"{HEAD} 900 started\n")
+    assert cadence.run(tmp_path, tmp_path, now=10000.0) == 0
+    assert len(launched) == 1, "a dead unconfirmed activation at HEAD must relaunch, not latch"
+    assert launched[0][1]["env"]["TARGET_SHA"] == HEAD
 
 
 def test_run_skips_inside_a_wake_without_anything(monkeypatch):

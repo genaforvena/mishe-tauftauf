@@ -336,6 +336,16 @@ def main(argv=None):
         # Do not call that GREEN: the pin moved, but the record never confirmed the transition.
         if (phase == "activating" and target.name == record.get("sha")
                 and record.get("activated") is not True):
+            # A promotion that dies between point() and the activated save leaves
+            # exactly this shape (2026-12-15 f4a4e1f9: OOM storm, sync plant-lock
+            # wait, exit 2). Young or live it stays UNKNOWN below; past the stuck
+            # bound with no live process it is a dead run, so the dead-run RED
+            # names it instead of UNKNOWN forever.
+            if phase_min > stuck_min and promote_is_live(record) is False:
+                print(f"pin-delivery: promoting {sha} flipped the pin but never confirmed "
+                      f"activation and its process is gone ({phase_min:.0f} min): the record is a dead run",
+                      file=sys.stderr)
+                return 2
             print(f"pin-delivery: promotion of {sha} is activating and runtime/current names its candidate, "
                   "but the record does not confirm activation; outcome is UNKNOWN", file=sys.stderr)
             return 3

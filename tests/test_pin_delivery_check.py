@@ -302,6 +302,25 @@ def test_activation_pin_flip_without_recorded_activation_is_unknown(tmp_path, ca
     assert "names its candidate, but the record does not confirm activation" in output.err
 
 
+def test_dead_unconfirmed_activation_past_the_bound_is_red_not_unknown_forever(tmp_path, capsys, monkeypatch):
+    # 2026-12-15 f4a4e1f9: pin flipped, promotion died in sync before the
+    # activated save. Past the stuck bound with no live process it must read
+    # RED (dead run), not UNKNOWN forever pre-empting the dead-run aging.
+    monkeypatch.setattr(check, "promote_is_live", lambda record: False)
+    dead = _rec("activating", previous="b" * 40, activated=False,
+                created_at=NOW - 9000, activation_started_at=NOW - 7200)
+    code, output = _run(_site(tmp_path, [dead]), capsys)
+    assert code == 2 and "never confirmed activation" in output.err and "dead run" in output.err
+
+
+def test_live_unconfirmed_activation_past_the_bound_stays_unknown(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(check, "promote_is_live", lambda record: True)
+    live = _rec("activating", previous="b" * 40, activated=False,
+                created_at=NOW - 9000, activation_started_at=NOW - 7200)
+    code, output = _run(_site(tmp_path, [live]), capsys)
+    assert code == 3 and "does not confirm activation" in output.err
+
+
 @pytest.mark.parametrize("phase", ["checking", "waiting-for-wakes", "activating"])
 def test_an_orphaned_running_record_is_unknown_once_the_pin_moved_past_it(tmp_path, capsys, phase):
     # The pin names a later release than this record's candidate and previous: the record is orphaned.

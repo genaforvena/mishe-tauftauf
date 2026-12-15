@@ -427,8 +427,14 @@ def should_start(pin: str, head: str, newest_at: float, last: tuple | None, now:
     """
     if not pin or not head:
         return False, "no pin or HEAD to compare"
-    if pin == head:
+    if pin == head and not refused:
         return False, "pin is HEAD: nothing to do"
+    if pin == head:
+        # A dead promotion of HEAD that flipped the pin but never confirmed
+        # activation (2026-12-15 f4a4e1f9) leaves pin == HEAD with no delivered
+        # record. `refused` (the dead-run retry authorization in run()) is the
+        # only way back in: re-promote the same sha from itself.
+        return True, "deliver"
     if now - newest_at < settle:
         return False, f"newest commit is {int(now - newest_at)}s old (< {settle}s): wait"
     if last is not None and last[0] == head and not refused and 0 <= now - last[1] < retry:
