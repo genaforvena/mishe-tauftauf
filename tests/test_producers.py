@@ -95,6 +95,22 @@ def test_dispatch_age_survives_a_reconcile_rewrite(tmp_path):
     assert key in reason and "5000s" in reason       # the cause names the episode, not the rewrite
 
 
+def test_dispatch_cause_says_whether_the_record_process_still_runs(tmp_path):
+    # Past the bound, a live process is an engine-bound failure; a dead pid is a dead
+    # run whose effect stays UNKNOWN until that role's next wake reconciles it. The
+    # same RED must not read the same for both, or a resolver chases the wrong recovery.
+    from mishe_tauftauf.core.interfaces import STARTED
+    from mishe_tauftauf.core.state import DispatchRecord, DispatchStore
+    opened_ns = int((NOW - 5000) * 1e9)
+    key = f"wake-trainer-{opened_ns}"
+    DispatchStore(tmp_path / "dispatch").write(
+        DispatchRecord(role="trainer", key=key, state=STARTED, detail="", pid=4321))
+    _, reason = producers.dispatch(tmp_path, now=NOW, max_open=600, alive=lambda pid: pid == 4321)
+    assert "process still running" in reason
+    _, reason = producers.dispatch(tmp_path, now=NOW, max_open=600, alive=lambda pid: False)
+    assert "dead run" in reason and "reconciles" in reason
+
+
 
 def test_dispatch_default_bound_is_the_engine_hard_cap_not_the_soft_timeout(tmp_path):
     from mishe_tauftauf.core.interfaces import UNKNOWN

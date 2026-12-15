@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 from . import coverage_event, signal_store, units, wake_gate_log, wake_memory
-from .core.dispatch_record import wake_key_opened_at
+from .core.dispatch_record import process_alive, wake_key_opened_at
 from .core.state import DispatchStore
 from .engine_process import run_bounded
 from .state_files import detail_brief, read_json, write_json
@@ -286,7 +286,8 @@ def dispatch_open_bound(home) -> float:
     return max(hard, float(units.WAKE_TIMEOUT)) + DISPATCH_OPEN_GRACE_S
 
 
-def dispatch(home, *, now: float, max_open: float | None = None) -> tuple[str, str]:
+def dispatch(home, *, now: float, max_open: float | None = None,
+             alive=process_alive) -> tuple[str, str]:
     """RED when any dispatch has stayed open longer than ``max_open`` seconds (default: the hard-cap bound).
 
     An open dispatch is aged from when its episode began, not from the record
@@ -296,6 +297,11 @@ def dispatch(home, *, now: float, max_open: float | None = None) -> tuple[str, s
     trainer, 2026-12-11: open since Dec 9, rewritten every few minutes, signal
     GREEN). The wake key's timestamp is durable across those rewrites; a key
     that carries no time (a legacy key) still falls back to the mtime.
+
+    The cause names whether the record's own process still runs (``alive``
+    checks its pid): past the bound with a live one is an engine-bound failure;
+    with none it is a dead run whose effect is UNKNOWN until that role's next
+    wake reconciles it, which is a different recovery and must not read the same.
     """
     if max_open is None:
         max_open = dispatch_open_bound(home)
@@ -307,7 +313,9 @@ def dispatch(home, *, now: float, max_open: float | None = None) -> tuple[str, s
             opened = path.stat().st_mtime
         age = now - opened
         if age > max_open:
-            return "RED", f"{record.role} dispatch {record.key} {record.state.name} for {age:.0f}s (bound {max_open:.0f}s)"
+            holder = "process still running" if alive(record.pid) else "no live process: dead run, next wake reconciles"
+            return "RED", (f"{record.role} dispatch {record.key} {record.state.name} for {age:.0f}s "
+                           f"(bound {max_open:.0f}s; {holder})")
     return "GREEN", ""
 
 
