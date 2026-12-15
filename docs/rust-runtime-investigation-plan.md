@@ -4813,3 +4813,45 @@ What would change my conclusion: either trigger firing, a drift line
 naming a crate installed at or past the pin, or a full-tape verify
 profile showing a component above the ~2 us fstatat floor dominating the
 ~1.3 CPU-s — the bounded-range slope here says none does at 8 MB scale.
+
+### 10.204 The 32.7% role-view gap is pair-count noise: 2 pairs cannot distinguish the bar (2026-12-15)
+
+The wall at 17:20:50Z read the current `mishe-role-view` digest
+(`96f41f34`) as `open` on a 32.7% slower gap and called the profile noisy.
+Both are true and neither is a seam. On 2 pairs the signed gap has no room
+to average: if the noise half-width is h, the smallest possible maximum
+slower gap is h/2 for 2 pairs, h/4 for 4 and h/6 for 6 (n/2 positive gaps at
+m and n/2 negative at -m sum to zero), so the 20% bar is only ~3.4 h away
+from the noise floor at n=2 and ~10 h at n=6. The 8 rows under that digest
+(16 role readings, `rust-measurement-history.jsonl` filtered on the
+`binaries.digests.mishe-role-view` value) run user 0.63-0.98 CPU-s with one
+3.747 senses outlier, and its adjacent pairs alternate sign:
+-0.24, -0.07, -0.12, +0.16, +0.81, -0.16, -0.77, +0.21, -0.08, +0.05,
+-0.16, -0.31, +0.33, +0.05. The two pairs that qualified both involve the
+3.747 outlier, one slower and one faster, so they cancel in direction and
+the verdict is a coin flip on which adjacent pair happened to be calm.
+
+The same reading across eras: every role-view digest's median user time
+sits in 0.78-1.17 CPU-s per role read, and the maximum is an outlier in
+every era that has one (e.g. 3.073 on `66af00aa`) - no era shows a step,
+which is what a Rust regression would look like.
+
+Separately, the senses/genome asymmetry in older rows (175 of 493 same-row
+pairs, senses wait >3 s more than genome; median excess 8.2 s) is an
+off-CPU wall difference, not user time: senses is the row that is forced,
+genome is served from the cache, so the wait is the fold's own IO/CPU
+queueing and the `mishe-records` child, and it does not bear on role-view
+user time. Recent rows (last 60 pairs) show only 5 such cases.
+
+No `rust/` change and no `rust-measurement.py` change: the per-digest verdict
+is already labeled diagnostic and `pairs` is already published beside it,
+so a reader can discount an n=2 verdict; a min-pairs gate would suppress a
+genuine 2-pair regression as readily as this noise, which is not a trade
+the evidence supports yet.
+
+Next: read the next GREEN producer row against the current pin
+(`753bbd07`; `rust/` and `feed.py` byte-identical from the measured
+`be86e4a4`). What would change my conclusion: a role-view digest with >=6
+calm comparable pairs and a max slower gap above the bar, or a step in
+median user time between adjacent digests beyond the 0.78-1.17 band.
+
