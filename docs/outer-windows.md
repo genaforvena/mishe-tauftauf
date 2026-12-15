@@ -521,7 +521,12 @@ would read as a shallow nightly dip. The shape therefore adds a `whole down days
 line when past UTC days (today so far is not counted) had rows and none was fresh, giving the
 count of such days out of the past days and the latest one as `MM-DD`. The line is absent when
 no past day is wholly down, and the shape reads `UNKNOWN (no collector rows)` with no rows.
-Unreadable detail or no rows in the window reads `UNKNOWN`, never zero.
+Unreadable detail or no rows in the window reads `UNKNOWN`, never zero. The second row ends
+with `days per hour N-M` — always in range form, even when N=M — over the distinct UTC days
+behind each profiled hour, or `days UNKNOWN` when no hour is profiled. When the days differ
+it names the first thinnest hour (`HHZ thinnest: D day(s)`), but only when all 24 profiled
+hours are counted: an hour with no rows at all could be thinner, so it suppresses the naming
+silently (no `(N hour uncounted)` suffix here, unlike the `DAYLIGHT`/`SOUND` clauses below).
 
 The `senses` window's `DAYLIGHT` block can also carry a camera-freshness note beneath the
 hourly curves. A daylight curve built from a camera that has been dark for hours describes
