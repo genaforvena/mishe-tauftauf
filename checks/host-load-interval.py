@@ -10,7 +10,8 @@ a continuous stretch of retained samples, all below the trip thresholds. The
 The interval is GREEN only when:
   * samples cover at least WINDOW_S of continuous time ending within STALE_S of now,
   * no two consecutive samples are further apart than MAX_GAP_S (a gap is missing
-    evidence, not a quiet stretch),
+    evidence, not a quiet stretch; when a containment trip's records cover the gap
+    it is named on the line, so a guard stop is not rediscovered by hand),
   * every sample has MemAvailable >= MIN_AVAILABLE_KB, the window medians of
     IO PSI some avg10 and memory PSI some avg10 are at or below MAX_IO_AVG10 and
     below MAX_MEM_AVG10 respectively, and no PSI reading stays at its limit for
@@ -69,6 +70,7 @@ import re
 import statistics
 import sys
 import time
+from pathlib import Path
 
 WINDOW_S = 1800
 MAX_GAP_S = 300
@@ -78,8 +80,51 @@ MAX_IO_AVG10 = 15.0
 MAX_MEM_AVG10 = 10.0
 MAX_PSI_RUN = 5  # consecutive samples at a PSI limit; a window holds ~14, and the median only bites at 7
 OWN_SLICE_MARKER = "mishe.slice/mishe-plants.slice"  # this plant's slice path in a holders slices hint
+CONTAINMENT_STATE = "/var/lib/mishe-containment"
+"""The host guard's latch directory: a live `tripped` latch or an archived `tripped-<ns>.json`."""
 
 OK, RED, UNKNOWN = 0, 2, 3
+
+
+def containment_trips(start: float, end: float, state: str = CONTAINMENT_STATE) -> list[tuple[float, str]]:
+    """(time, reason) of containment trips that can cover the span start..end, newest first.
+
+    A stop is stamped twice: the latch's own `at` (the stop) and, after a rearm, the
+    archive name `tripped-<ns>.json` (the clear). A trip covers the span when the stop is
+    at or before `end` and the clear is unknown (the latch is still live) or at or after
+    `start`. Without this a gap after a guard stop reads as an unexplained silence.
+    """
+    path = Path(state)
+    records = []
+    if (path / "tripped").exists():
+        records.append((path / "tripped", None))
+    for archive in path.glob("tripped-*.json"):
+        stamp = archive.name.removesuffix(".json").partition("-")[2]
+        records.append((archive, int(stamp) / 1e9 if stamp.isdigit() else None))
+    found = []
+    for record, cleared in records:
+        try:
+            row = json.loads(record.read_text(encoding="utf-8"))
+            at = float(row["at"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if at <= end and (cleared is None or cleared >= start):
+            found.append((at, str(row.get("reason") or "reason not recorded")))
+    return sorted(found, reverse=True)
+
+
+def _trip_note(start: float, end: float, state: str = CONTAINMENT_STATE) -> str:
+    """The span's containment clause, or '' when no trip covers it (or the state is unreadable)."""
+    try:
+        trips = containment_trips(start, end, state)
+    except OSError:
+        return ""
+    if not trips:
+        return ""
+    at, reason = trips[0]
+    more = f" and {len(trips) - 1} more" if len(trips) > 1 else ""
+    return ("; containment trip " + time.strftime("%H:%M:%SZ", time.gmtime(at)) + f" ({reason}){more}"
+            " covers the gap")
 
 
 def load_samples(path: str) -> tuple[list[dict], int]:
@@ -290,7 +335,7 @@ def _neighbour_only_io(window: list[dict]) -> str | None:
     return _neighbour_only(window, "io_avg10", MAX_IO_AVG10, "slices-io", strict=True)
 
 
-def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
+def judge(rows: list[dict], torn: int, now: float, state: str = CONTAINMENT_STATE) -> tuple[int, str]:
     if not rows:
         return UNKNOWN, "no retained samples"
     if torn:
@@ -302,11 +347,12 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
     window = [row for row in rows if row["at"] >= start]
     if window[0]["at"] > start + MAX_GAP_S:
         return UNKNOWN, (f"samples cover only {newest - window[0]['at']:.0f} s of the "
-                         f"{WINDOW_S} s window")
+                         f"{WINDOW_S} s window" + _trip_note(start, window[0]["at"], state))
     for previous, row in zip(window, window[1:]):
         if row["at"] - previous["at"] > MAX_GAP_S:
             return UNKNOWN, (f"gap of {row['at'] - previous['at']:.0f} s at "
-                             f"{time.strftime('%H:%M:%SZ', time.gmtime(row['at']))}")
+                             f"{time.strftime('%H:%M:%SZ', time.gmtime(row['at']))}"
+                             + _trip_note(previous["at"], row["at"], state))
     for row in window:
         available = row.get("available_kb")
         io = row.get("io_avg10")
