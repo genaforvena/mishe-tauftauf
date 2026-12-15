@@ -73,6 +73,7 @@ DAYLIGHT_FILE = SITE / "spatial/work/household/daylight.json"
 ACTIVITY_FILE = SITE / "spatial/work/household/activity.json"
 FEED_MAX_AGE_S = 1500  # the daylight and activity duties' max_age
 DARK_LUMA = 4.0  # mirrors map_tiles.DARK_LUMA / daylight_curve.DARK_LUMA: no usable ok frame under it
+DIM_LUMA = 20.0  # mirrors map_tiles.DIM_LUMA / map_render.DIM_LUMA / household_activity.QUIET_MIN_LUMA: below this mean luma motion is unmeasurable (sensor floor)
 
 def _near_black(row):
     """True when an ok row carries no usable image: flagged dark_flat, or mean luma under DARK_LUMA.
@@ -1806,10 +1807,15 @@ def room_box(name, cam, width):
     else:
         age = int(time.time() - res["captured_at_epoch_s"])
         d = cam["dist"][-1] if cam["dist"] else None
-        state = "?" if d is None else ("● motion" if d > 6 else ("◐ small change" if d > 2 else "· quiet"))
+        # Below the dim floor a frame cannot show motion (the map's DIM_LUMA /
+        # activity QUIET_MIN_LUMA): '· quiet' there would certify stillness the
+        # sensor cannot measure, so name the limit instead of the motion state.
+        luma = res.get("mean_luma")
+        if isinstance(luma, (int, float)) and not isinstance(luma, bool) and luma < DIM_LUMA:
+            state = "dim, motion unmeasurable"
+        else:
+            state = "?" if d is None else ("● motion" if d > 6 else ("◐ small change" if d > 2 else "· quiet"))
         lines.append(f"camera {age}s old  luma {res['mean_luma']:.0f}  {state}")
-        lines += ["  " + r for r in ascii_grid(res["grid"], res["grid_w"], res["grid_h"])]
-        lines.append("change " + spark(cam["dist"][-width + 12:]))
     seen = coverage_line(cam, time.time())
     if seen is not None:
         # box() truncates to inner width, so a long seen+unseen line loses its

@@ -261,6 +261,28 @@ def test_room_box_fresh_camera_never_claims_a_dark_streak(monkeypatch):
     assert any("camera 5s old" in l for l in lines), lines
     assert not any("UNKNOWN: unreachable" in l for l in lines), lines
 
+def test_room_box_dim_frame_never_certifies_quiet(monkeypatch):
+    # The map refuses floor-luma frames as motion evidence (DIM_LUMA=20);
+    # the pane's ok branch must not print '· quiet' over one either. Luma 16
+    # with a near-zero grid distance reads dim, never quiet; luma 42 keeps
+    # its motion state.
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    dim = {"rows": [{"room": "living room", "status": "ok", "captured_at_epoch_s": now - 5}],
+           "reading": {"status": "ok", "captured_at_epoch_s": now - 5, "mean_luma": 16.0,
+                       "grid": [10] * 24, "grid_w": 6, "grid_h": 4},
+           "dist": [0.5]}
+    lines = hv.room_box("living room (webcam)", dim, 60)
+    assert any("dim, motion unmeasurable" in l for l in lines), lines
+    assert not any("quiet" in l for l in lines), lines
+    lit = {"rows": dim["rows"],
+           "reading": {"status": "ok", "captured_at_epoch_s": now - 5, "mean_luma": 42.0,
+                       "grid": [10] * 24, "grid_w": 6, "grid_h": 4},
+           "dist": [0.5]}
+    lines = hv.room_box("living room (webcam)", lit, 60)
+    assert any("· quiet" in l for l in lines), lines
+    assert not any("dim, motion unmeasurable" in l for l in lines), lines
+
 
 def test_room_box_names_wifi_presence_when_the_sleeping_mac_still_answers_the_router(monkeypatch):
     now = 1_800_000_000.0
