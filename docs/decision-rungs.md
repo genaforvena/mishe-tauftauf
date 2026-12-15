@@ -133,6 +133,15 @@ scoring fills it once each row's 72 h window closes, so `0 of 0 agree` beside `0
 followed` means nothing is measured yet, while a followed count is consequence evidence
 even before anyone pairs the row. If paired agreement in that band falls below roughly
 80%, raise `ORDINARY_THRESHOLD` back toward 0.70.
+
+Read 2026-12-15 22:52Z on the live ledger: 5 band rows (all `ordinary` offers at 0.55-0.68),
+0 paired, 0 of 0 agree, 0 of 0 followed. Their 72 h windows are still open (the oldest is
+14 h), so the outcome count reads UNKNOWN here, not zero. The 47-of-49 agreement that set
+the gate came from *escalation* rows that minds paired; a row the gate decides is never
+escalated, so no mind is prompted to pair it and its agreement stays 0 until someone
+chooses to run `commit-risk-final` on it. The outcome count is the measure that fills
+without a mind, which is why it is the one to watch for this band; the 47-of-49 sample and
+the band's own rows are not the same population.
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
 proxy (a later fix or revert on the same paths within 72 h). The hourly
 `commit-risk` duty calls that measurement on its own ledger and fills scored
