@@ -244,6 +244,15 @@ class CommitRiskTests(unittest.TestCase):
         self.assertIsNone(cr.system0(["src/mishe_tauftauf/revive.py",
                                       "src/mishe_tauftauf/delivery_requests.py"]))
 
+    def test_role_view_manifest_lookup_decides_without_a_model(self):
+        # Replayed 2026-12-15 (588 decided rows, --min-rows 2): 0 System 0 flips,
+        # 0 escalations settled, 0 escape choices, 0 conflicts, 0 non-additive votes.
+        self.assertEqual(cr.system0(["rust/mishe-role-view/Cargo.toml"]), "ordinary")
+        self.assertEqual(cr.system0(["rust/mishe-role-view/Cargo.toml",
+                                     "rust/mishe-role-view/src/main.rs"]), "ordinary")
+        # Exact file, not the Cargo.toml family: a sibling manifest stays residual.
+        self.assertIsNone(cr.system0(["rust/mishe-records/Cargo.toml"]))
+
 
     def test_delivery_requests_is_delivery_not_dispatch(self):
         # delivery_requests.py is delivery work (enqueue/consume, patch/revert,

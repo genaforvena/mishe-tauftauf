@@ -226,6 +226,13 @@ RULES = (
     # carries the dispatch rule. Exact files, not families.
     ("ordinary", re.compile(r"^src/mishe_tauftauf/fleet_budget\.py\Z")),
     ("ordinary", re.compile(r"^rust/mishe-role-view/src/main\.rs\Z")),
+    # rust/mishe-role-view/Cargo.toml is the manifest of that same read-only view
+    # crate: the only commits touching it also touch main.rs (2 decided `ordinary`,
+    # 0 disagreement) or escalate on a mixed set. Replayed 2026-12-15 (588 decided
+    # rows, --min-rows 2): 0 System 0 flips, 0 escalations settled, 0 escape
+    # choices, 0 below-threshold conflicts, 0 non-additive diff votes. Exact file,
+    # not the Cargo.toml family: sibling manifests stay with the model.
+    ("ordinary", re.compile(r"^rust/mishe-role-view/Cargo\.toml\Z")),
     ("delivery-path", re.compile(r"^src/mishe_tauftauf/page_paths_text\.py\Z")),
     # Two exact files from the 2026-12-12 replay (508 decided rows over 434 paths):
     #   src/mishe_tauftauf/retention_text.py: 3 unanimous `ordinary` model answers,
