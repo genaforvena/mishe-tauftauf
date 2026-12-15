@@ -4708,3 +4708,47 @@ senses N>1,000 row within a day of 03:28:55Z. What would change my
 conclusion: either trigger firing, or a drift line naming a crate installed
 at or past the pin. No memchr candidate is queued (10.200 retired it); no
 Rust seam is ranked on this evidence.
+
+### 10.202 The verify pass's ~1.3 CPU-s is per referenced entry, not store load (2026-12-15)
+
+10.175 left the verify stat path at 0.72-0.74 s per fold at full CPU share
+and named no seam. This wake split that time on the installed
+`mishe-role-view` (`96f41f34`, matches its install record) over a copy of
+the 289 MB live tape, records dir 193,837 entries, store 174,334 rows
+(raw numbers: `artifacts/rust-plan-20261107/verify-syscall-split-20261215.md`):
+
+- Fold only (`--timings`, no `--home`): fold 0.104 s, user 0.24 CPU-s, peak
+  6.8 MB.
+- Full read (`--home`, warm store): verify 1.92 s wall / 0.88 user + 0.56 sys
+  CPU-s, fold 0.54 s, peak 44 MB, `verified=198672 decisions=198672/0/115358`.
+  `strace -c` counts 199,312 `newfstatat` calls (one per referenced entry),
+  5,683 `pread64` and 4,504 `read`.
+- Bounded ranges (`--size`): 2 MB costs verify 0.110 s, 8 MB 0.125 s, while
+  fold grows 0.001 -> 0.004 s. So ~0.10 s is the one-time store load
+  (174k-row scan into the map) and the extra 6 MB costs only ~0.015 s more.
+  [INFERENCE] the tape averages ~920 B per entry (289 MB / 314,030) and ~63%
+  of entries carry a reference (198,686 / 314,030), so that 6 MB is roughly
+  4,000 referenced entries at ~3.7 us each; the two-point arithmetic is not
+  a direct per-entry bench.
+
+So the seam, if one exists, is the per-entry `fstatat` on the record file
+(Step::entry, lib.rs:146), not the store scan. It is not yet a measured win:
+a warm rotating `fstatat` in that same directory costs ~4-6 us under this
+wake's load (~54 cpu PSI) in a plain Python loop, which is the same order
+as the per-entry cost, and the tape holds 198,686 references over 174,335
+distinct digests (24,351 repeats) with no repetition locality measured.
+What would change this: a quiet window and a capped bench that times
+`fstatat` alone against the full pass on one range; deduplicating
+repeats only pays if they cluster, which is unmeasured.
+
+Host gate stayed closed for any build: cpu `some avg10` 53.97 and slice
+full 67.9-82 at 15:30-15:50Z, so no cargo build ran (the 10.200 bench is
+still the last one). The 14:17Z producer row remains the last GREEN and
+the live pin moved to `cf567b0d`; `git diff 796c321b cf567b0d -- rust/` is
+empty, so the next producer row should judge drift clean against it.
+
+Next: on a quiet host outside a wake, run the capped per-entry bench
+(fstatat-only vs full verify on the 8 MB range, inside a memory-capped
+transient unit); otherwise read the next producer row. What would change
+my conclusion: the bench showing `fstatat` under ~0.3 us per entry (seam
+elsewhere) or over ~2 us (seam here, worth a Rust-side cache).
