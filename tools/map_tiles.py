@@ -1833,6 +1833,29 @@ def frame(model, now, color=False):
 PANE_ROWS = 41  # the live outer pane is 192x42; the golden fixture frame is 40 rows
 
 
+# Clause labels of the derived status lines. A shown row must not end on one
+# whose values are cut away: live 2026-12-15 22:10Z the night reserve's
+# second row ended `... activity 0.004; darkest` while the next row held
+# `near-ties, 02/04Z 18`. Each label is only ever printed with a value after
+# it, and a trailing headless label adds nothing to the row that holds it, so
+# the label is trimmed (the row, and any caveat on it, stays) and the cut
+# note still counts the rows it named.
+DERIVED_LABELS = ("darkest", "quietest", "near-ties", "window mean luma")
+
+
+def _whole_clauses(rows):
+    """Trim a trailing clause label from the last shown row when its values are cut."""
+    rows = list(rows)
+    if rows:
+        tail = rows[-1].rstrip()
+        for label in DERIVED_LABELS:
+            end = "; " + label
+            if tail.endswith(end):
+                rows[-1] = tail[:-len(end)]
+                break
+    return rows
+
+
 def _fit_pane(out, logical):
     """Fit the frame to PANE_ROWS rows, keeping the tile map and the legend.
 
@@ -2026,7 +2049,7 @@ def _fit_pane(out, logical):
         night_rows = min(night_rows, len(block))
     if night_at is not None and room > 0:
         take_night = min(night_rows, room)
-        shown.extend(rest[night_at:night_at + take_night])
+        shown.extend(_whole_clauses(rest[night_at:night_at + take_night]))
         room -= take_night
         rest = rest[:night_at] + rest[night_at + take_night:]
     # Reserve the living-room day-prior verdict when it carries an
@@ -2275,10 +2298,21 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state, bed
         quiet_ties = _tie_hours(acts, window, quiet_h, "%.3f")
         near_ties = ("; darkest near-ties%s" % dark_ties if dark_ties else "")
         near_ties += ("; quietest near-ties%s" % quiet_ties if quiet_ties else "")
+        # Clause order follows the pane's cut: every shown row ends whole.
+        # The pane reserves two wrapped rows of this line when the exposure
+        # clause is present; anything past them is dropped unseen. Live
+        # 2026-12-15 22:10Z those rows ended `...; darkest` and
+        # `near-ties, 02/04Z 18 (pooled median; ...`: a label whose values
+        # sat on the next row, and the pooled-median caveat split from the
+        # quiet hour it qualifies. So each value keeps its own caveat
+        # (pooled quiet, bedroom survivor share), then the window scope and
+        # the means, and the near-tie lists last: a tie is a refinement, so
+        # a cut that drops it whole loses nothing the verdict claims.
+        caveats = quiet + exposure + bedroom_clause
         return (prefix + " fits: darkest %02dZ luma %.0f (living-room); "
-                "quietest %02dZ activity %.3f%s%s%s%s; window mean luma %.0f, activity %.3f%s%s"
-                % (dark_h, lumas[dark_h], quiet_h, acts[quiet_h], near_ties,
-                   quiet, exposure, bedroom_clause, mean_l, mean_a, window_scope, partial))
+                "quietest %02dZ activity %.3f%s; window mean luma %.0f, activity %.3f%s%s%s"
+                % (dark_h, lumas[dark_h], quiet_h, acts[quiet_h], caveats,
+                   mean_l, mean_a, window_scope, partial, near_ties))
     return (prefix + " is unvalidated: darkest hour %02dZ (luma %.0f) and quietest %02dZ (activity %.3f) "
             "are outside it; window mean luma %.0f, activity %.3f%s"
             % (dark_h, lumas[dark_h], quiet_h, acts[quiet_h], mean_l, mean_a, partial))

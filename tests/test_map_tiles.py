@@ -3719,6 +3719,40 @@ def test_frame_keeps_night_prior_exposure_row_above_the_cut():
     assert any("96% last hour" in l for l in lines), lines
     assert any("derived rows cut" in l and "activity age" in l for l in lines), lines
 
+def test_frame_never_shows_a_headless_clause_label_at_the_cut():
+    # Live 2026-12-15 22:10Z: the night reserve's two rows ended `... activity
+    # 0.004; darkest` and the next row held `near-ties, 02/04Z 18`, so the
+    # reader saw a label whose values were cut away while the exposure caveat
+    # sat on the same row. A shown row must not end on a clause label, and the
+    # pooled-median caveat (which the reserve exists for) must survive.
+    phone = {"age_s": 227000.0, "status": "stale", "collector_t": NOW.timestamp() - 10,
+             "peer_delivery": {"state": "verified", "verdict": "peer-absent",
+             "peer_online": False, "delivery_age_seconds": 500,
+             "spool_overflow": {"dropped_rows": 777032,
+             "collected_epoch_s": 1796826942}},
+             "note3_body_app": {"status": "silent", "app_state_unknown": True,
+             "reason": "Note3 body-app stream silent 59.7 days (light and RSSI)"},
+             "note3_sample_age_s": 46.0}
+    model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
+                           stability=(8, 1115, 2857))
+    model["status"].append("rssi vantages: redmi10 stale 81.3h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (330s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
+    model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
+    model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); "
+                           "quietest 03Z activity 0.003 (pooled median; 74% living room); "
+                           "bedroom 59% lost; window mean luma 38, activity 0.004; "
+                           "darkest near-ties, 02/04Z 18")
+    for i in range(10):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    assert len(lines) <= mt.PANE_ROWS, lines
+    headless = tuple("; " + s for s in ("darkest", "quietest", "near-ties", "window mean luma"))
+    assert not [l for l in lines if l.rstrip().endswith(headless)], lines
+    # The caveat wraps across the two reserved rows ("... (pooled" ends row 1,
+    # "median; 74% living room)" opens row 2); assert it survives whole, not on
+    # one row.
+    joined = "\n".join(lines)
+    assert "(pooled" in joined and "median; 74% living room)" in joined, lines
+
 
 def test_frame_keeps_bedroom_unavailable_row_above_the_cut():
     # The bedroom-unavailable clause wraps to the night prior's second row;
