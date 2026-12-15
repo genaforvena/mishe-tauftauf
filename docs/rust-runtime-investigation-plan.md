@@ -4855,3 +4855,36 @@ Next: read the next GREEN producer row against the current pin
 calm comparable pairs and a max slower gap above the bar, or a step in
 median user time between adjacent digests beyond the 0.78-1.17 band.
 
+### 10.205 Verify cost scales sub-linearly: ~0.1 s store load plus ~1 us per entry, not 7 us (2026-12-15)
+
+Single-run verify numbers (installed `mishe-role-view` `96f41f34`, live tape
+`chat.log`, store copied to an isolated home with hardlinked records, host cpu
+`some avg10` 3-4, full 0.00; one warm-up run discarded, 3 runs each):
+
+- 8 MB: verify 134-150 ms, 8,141 verified
+- 16 MB: 157-162 ms, 18,047
+- 32 MB: 217-295 ms, 36,244
+- 64 MB: 255-257 ms, 48,203
+- 128 MB: 310-608 ms, 78,847
+
+Slope per verified entry from 8 MB to 128 MB is ~(0.32 - 0.14) s / 70,706 =
+~2.5 us, and 8 MB to 64 MB gives ~(0.256 - 0.14) / 40,062 = ~2.9 us, both
+consistent with 10.203's ~1.8 us marginal slope plus the ~0.10-0.13 s store
+load intercept. [INFERENCE] the per-entry cost does not grow with tape size;
+the 64 MB row averages 5.3 us/entry only because the finite tape's entry mix
+changes (4,000 fewer verified per MB past 32 MB), not because cost per entry
+rises. So the ~1.44 CPU-s full-tape figure from 10.202 is not evidence of a
+7 us/entry component: at ~1-3 us/entry the 198,672 entries are ~0.2-0.6 s,
+and the rest is the store load plus the fold and flush phases the same run
+times.
+
+Raw runs: `artifacts/rust-plan-20261107/verify-scaling-20261215.md`. The
+full-tape run on a calm host was killed by the wake's time cap before it
+printed timings (`bg_4`), so it stays UNKNOWN; its safe trigger is the next
+quiet window with the producer's own hourly run already doing it.
+
+Next: reconcile this slope with 10.202's 1.44 CPU-s full-tape breakdown
+(which phase holds the remainder) from a producer artifact, not a hand run.
+What would change my conclusion: a full-tape timing split showing verify
+itself far above the 0.2-0.6 s this slope predicts.
+
