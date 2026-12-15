@@ -185,6 +185,8 @@ def register(sub) -> None:
     p = add("budget-produce"); p.add_argument("--out", type=Path, help="write atomically here; omit for a dry-run to stdout")
     p = add("wake"); p.add_argument("role"); p.add_argument("--timeout", type=float, default=WAKE_TIMEOUT)
     p.add_argument("--repo", type=Path, default=os.environ.get("MISHE_REPO"), help="engine working directory (default: MISHE_REPO)")
+    p.add_argument("--dry-run", action="store_true",
+                   help="print what the wake would do (owed reasons, engine, model, argv) and change nothing")
     p = add("yield"); p.add_argument("--result", choices=YIELD_RESULTS, required=True)
     p.add_argument("--continue", dest="continue_", action="store_true")
     p.add_argument("--again", type=duration); p.add_argument("--when", type=parse_when)
@@ -565,7 +567,13 @@ def run(args) -> int:
     if args.command == "plants":
         return run_plants(args)
     role = args.role                                   # wake
-    result = wake.run_wake(home, role, roles=declared_roles(home), engine=engines.for_role(home, role),
+    selected = engines.for_role(home, role)
+    if args.dry_run:
+        import json
+        plan = wake.preview(home, role, engine=selected, now=now, repo=args.repo)
+        print(json.dumps(plan, indent=2, sort_keys=True))
+        return {"run": 0, "skip": 0, "wait": 0, "held": 2}.get(plan["would"], 0)
+    result = wake.run_wake(home, role, roles=declared_roles(home), engine=selected,
                            now=now, timeout=args.timeout, repo=args.repo, lock_wait=args.timeout)
     print(f"wake {role}: {result.outcome}" + (f" ({result.detail})" if result.detail else ""))
     if result.outcome == "waiting" or wake._model_wait_pending(home, declared_roles(home)):
@@ -672,6 +680,15 @@ def _run_units(args, home: Path, now: float) -> int:
     for problem in release_promotion.probe_problems(home, cfg.unit_dir, now=now, prefix=cfg.prefix):
         doctor_report.state = "RED"
         doctor_report.problems.append(problem)
+    # Self-clear promotion holds left behind by a dead promotion writer: a
+    # stale hold fences every wake indefinitely, so the periodic doctor run
+    # removes it when the writer is gone and the dispatch lock is free.
+    if release_promotion.clear_stale_hold(home):
+        from . import wake
+        from .roles import declared
+        doctor_report.state = "RED"
+        doctor_report.problems.append("stale promotion hold removed; wakes resume")
+        wake.resume_owed(home, declared(home), now=now)
     for duty in duties.load(source_repo):
         if duty["resolver"] not in roles:
             doctor_report.state = "RED"
