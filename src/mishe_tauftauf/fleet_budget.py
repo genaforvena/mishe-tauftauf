@@ -480,6 +480,12 @@ Re-measured 2026-12-15T12:49Z: a start is only named once older than an hour (gr
 one-hour grace over a day window is also the work inside the wakes directory: 54k names
 scanned in ~1 s, so the split is cheap next to a plant read.
 
+Re-measured 2026-12-15T16:29Z across the fleet: rtail's 28 were all one burst 03:04-05:23Z
+whose work records claim no result and whose streams end ``turn.failed: workspace routing
+discovery failed`` (a provider outage, not lost processes); tgft's 53 ``none`` records and
+bssh's are the same kind. They are now ``errored``, so the split does not read a provider
+failure as a clean settle.
+
 The first_output count is not a dead-candidate count: a wake cut at the 120 s first-output
 bound may have had a slow but live provider (median first event 9.5 s for subq-savant but
 p90 412 s, 77 s / 433 s for muse-ember, measured from wake streams) or an empty aborted
@@ -498,9 +504,10 @@ def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
     never ended.  The outcome splits it by the wake's own work record, because the one
     count read the same for a vanished process and a settled wake whose transcript is
     already on disk: ``lost`` has no ``.work.json`` (the harness never settled it, or it
-    is still starting), ``cut:<kind>`` ended with an engine cut, and ``settled`` ended
-    with no cut and no yield.  ``None`` is an unreadable wakes directory, never a silent
-    zero.
+    is still starting), ``cut:<kind>`` ended with an engine cut, ``errored`` settled
+    without a claimed result (the engine failed, e.g. a provider turn.failed, and the
+    mind never got to yield), and ``settled`` ended with no cut, a claimed result and no
+    yield receipt.  ``None`` is an unreadable wakes directory, never a silent zero.
     """
     from . import plant_view_boundary
     try:
@@ -529,12 +536,16 @@ def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
         outcome = "lost"
         if stamp in recorded:
             outcome = "settled"
+            record = {}
             try:
-                cut = (read_json(Path(home) / "wakes" / f"{key}.work.json") or {}).get("cut") or {}
+                record = read_json(Path(home) / "wakes" / f"{key}.work.json") or {}
             except (OSError, ValueError):
-                cut = {}
+                record = {}
+            cut = record.get("cut") or {}
             if cut.get("kind") not in (None, "none"):
                 outcome = f"cut:{cut['kind']}"
+            elif record.get("claimed_result") is None:
+                outcome = "errored"
         counts[outcome] = counts.get(outcome, 0) + 1
     return counts, None
 

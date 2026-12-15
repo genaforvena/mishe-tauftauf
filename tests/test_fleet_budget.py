@@ -597,13 +597,16 @@ def test_fleet_findings_split_unanswered_wakes_by_work_record(tmp_path):
             (wakes / f"{key}.work.json").write_text(json.dumps(work))
 
     wake("pub", 7200)                                        # no work record: lost
-    wake("health", 7100, {"cut": {"kind": "none"}})           # settled, no cut
+    wake("health", 7100, {"cut": {"kind": "none"}, "claimed_result": "verified"})
     wake("witness", 7000, {"cut": {"kind": "first_output"}})  # cut before output
     wake("genome", 6900, {"cut": {"kind": "hard_cap"}})
     wake("senses", 6800, {"cut": {"kind": "hard_cap"}})
+    # Settled with no claimed result: the engine failed (rtail's turn.failed burst,
+    # 2026-12-15) and the mind never got to yield. Not a clean settle.
+    wake("rerun", 6700, {"cut": {"kind": "none"}, "claimed_result": None})
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
-    assert findings == ["a: 5 wake(s) started in the last 24h with no yield "
-                        "(2 cut:hard_cap, 1 cut:first_output, 1 lost, 1 settled)"], findings
+    assert findings == ["a: 6 wake(s) started in the last 24h with no yield "
+                        "(2 cut:hard_cap, 1 cut:first_output, 1 errored, 1 lost, 1 settled)"], findings
 
 
 def test_fleet_findings_do_not_count_a_start_inside_the_grace(tmp_path):
