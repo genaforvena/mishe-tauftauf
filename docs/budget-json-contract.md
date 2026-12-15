@@ -30,8 +30,12 @@ ceiling, never evidence that a provider answered in under 5 s). This excludes ti
 the field is absent when that event was not observed. A `timeout` row also carries `cut`:
 the bound that ended the run (`hard_cap`, `stall`, `idle_gap`, `first_output`,
 `tool_wait_grace`, `soft_deadline`), the same kind the work record keeps, so a reader need not
-re-derive it from the `reason` text. **Cooling** holds a candidate out of
-selection until a time (`until`, epoch milliseconds) and names the reason, such as a timeout.
+re-derive it from the `reason` text. When the cut detail provides them, timeout rows also carry
+`idle_s` (seconds since output last grew) and the numeric measurements `mem_mib`,
+`mem_peak_mib`, `mem_max_mib` and `procs`; absent fields were not recorded. See the
+[turn reference](reference-turns.md) for what omitted measurements mean. **Cooling** holds a
+candidate out of selection until a time (`until`, epoch milliseconds) and names a reason, such as a
+timeout.
 A free-models-per-day 429 with a stated reset cools every free route from the same provider (the
 model prefix before `/`, such as `opencode-go`) until that reset, not only the candidate that
 failed; free routes from other providers, and paid routes including ones on the same account,
