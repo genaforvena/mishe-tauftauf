@@ -1278,3 +1278,45 @@ def test_a_mail_read_failure_is_a_visible_unknown_wake_in_history(home):
     assert entries[0]["result"] is None
     assert "mail read raised" in entries[0]["detail"] and "controlled mail failure" in entries[0]["detail"]
     assert "1 recorded wake(s)" in history.format_history("genome", entries)
+
+
+def test_resume_owed_shares_one_ledger_wait_budget_across_roles(home, monkeypatch, capsys):
+    # 2026-12-15 15:44-15:46Z: mishe-producer-dispatch (TimeoutStartSec=110) was killed after its
+    # arm tail waited 30 s on the ledger for one role. Each role could wait 30 s per ledger step
+    # (reserve and settle), while UNIT_START_SLACK_S budgets exactly one 30 s wait, so two
+    # contended roles exceeded the unit timeout by construction. The loop must give the whole
+    # set one budget, still attempt every role (a deferred role stays owed), and never wait
+    # unbounded.
+    import fcntl, threading
+    monkeypatch.setattr(wake, "LEDGER_LOCK_WAIT_SECONDS", 0.6)
+    lock = (home / wake.START_LEDGER).with_suffix(".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    held, release = threading.Event(), threading.Event()
+
+    def holder():
+        with lock.open("a+") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            held.set()
+            release.wait(20)
+
+    thread = threading.Thread(target=holder)
+    thread.start()
+    assert held.wait(5)
+    for role in ("genome", "health", "docs"):
+        owed.touch_inbox(home, role)
+    calls = []
+    started_at = time.monotonic()
+    try:
+        resumed = wake.resume_owed(home, ["genome", "health", "docs"], now=NOW,
+                                   starter=calls.append)
+    finally:
+        release.set()
+        thread.join(5)
+    elapsed = time.monotonic() - started_at
+    assert resumed == ["genome", "health", "docs"]
+    assert calls == []
+    # One budget, not one per role: a per-role wait would take >= 3 * 0.6 s (plus settles).
+    assert elapsed < 2 * 0.6, elapsed
+    err = capsys.readouterr().err
+    for role in resumed:
+        assert f"ledger reserve for {role} deferred" in err

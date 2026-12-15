@@ -350,7 +350,8 @@ def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, flo
     return "start", ledger[role]
 
 
-def _settle_start(home, role: str, starter, clock, *, request_at: float, last) -> tuple[str, float | None]:
+def _settle_start(home, role: str, starter, clock, *, request_at: float, last,
+                  lock_timeout: float | None = None) -> tuple[str, float | None]:
     """Request the start with the ledger lock RELEASED, then settle the record under one short update.
 
     2026-12-08 03:36Z: ~20 producer units were SIGTERMed while queued behind one caller's systemctl
@@ -377,7 +378,7 @@ def _settle_start(home, role: str, starter, clock, *, request_at: float, last) -
             current[role] = recorded if float(current.get(role) or 0) <= mine else max(
                 recorded, float(current[role]))
         try:
-            _ledger_update(home, _accept)
+            _ledger_update(home, _accept, timeout=lock_timeout)
         except TimeoutError as exc:
             # 2026-12-12 17:43-17:45Z: 18 producer units died with status=2 after
             # "start ledger lock ... held after 30.0s", each already having asked systemd to start
@@ -395,7 +396,7 @@ def _settle_start(home, role: str, starter, clock, *, request_at: float, last) -
             else:
                 current[role] = last
     try:
-        _ledger_update(home, _restore)
+        _ledger_update(home, _restore, timeout=lock_timeout)
     except TimeoutError as exc:
         # Same burst as the accepted settle above: the refusal is real, only the
         # restore of our own write-ahead record is late; a peer still spaces
@@ -404,15 +405,20 @@ def _settle_start(home, role: str, starter, clock, *, request_at: float, last) -
     return "refused", None
 
 
-def _start(home, role: str, starter, clock) -> tuple[str, float | None]:
-    """Reserve under the ledger lock, request outside it, settle under it. See _start_once."""
+def _start(home, role: str, starter, clock, *, lock_timeout: float | None = None) -> tuple[str, float | None]:
+    """Reserve under the ledger lock, request outside it, settle under it. See _start_once.
+
+    ``lock_timeout`` bounds each ledger wait (default LEDGER_LOCK_WAIT_SECONDS); a caller that
+    must fit inside one unit timeout passes the time it has left. A reserve that cannot take
+    the lock reports "wait" and never requests a start it could not reserve.
+    """
     seen: dict = {}
 
     def _reserve(ledger: dict) -> None:
         seen["last"] = ledger.get(role)
         seen["result"] = _start_once(home, ledger, role, starter, clock)
     try:
-        _ledger_update(home, _reserve)
+        _ledger_update(home, _reserve, timeout=lock_timeout)
     except TimeoutError as exc:
         # 2026-12-13 08:02Z: ~24 producer units died status=2 after their check had
         # completed, in the arm tail's resume_owed -> _ledger_start -> this reserve.
@@ -423,13 +429,14 @@ def _start(home, role: str, starter, clock) -> tuple[str, float | None]:
     kind, value = seen["result"]
     if kind != "start":
         return kind, value
-    # Settle against the request time read under the lock (review of 16da59c5: a contended lock made the
-    # settle miss its own record), recovered from the write-ahead value _start_once returns.
+    # Settle against the request time read under the lock (review of 16da59c5: a contended lock made
+    # the settle miss its own record), recovered from the write-ahead value _start_once returns.
     request_at = value - START_WRITE_AHEAD_SECONDS
-    return _settle_start(home, role, starter, clock, request_at=request_at, last=seen["last"])
+    return _settle_start(home, role, starter, clock, request_at=request_at, last=seen["last"],
+                         lock_timeout=lock_timeout)
 
 
-def _ledger_start(home, role: str, starter, *, clock=time.time) -> str:
+def _ledger_start(home, role: str, starter, *, clock=time.time, lock_timeout: float | None = None) -> str:
     """Start ``role`` only through the shared ledger: admission, spacing, write-ahead, record.
 
     No admitted routed candidate leaves the role owed and records a durable retry instead of
@@ -442,7 +449,7 @@ def _ledger_start(home, role: str, starter, *, clock=time.time) -> str:
     if _defer_unavailable_engine(home, role, engine, now=clock(),
                                  spontaneous_only=getattr(snap, "spontaneous_only", False)) is not None:
         return "wait"
-    return _start(home, role, starter or systemd_starter, clock)[0]
+    return _start(home, role, starter or systemd_starter, clock, lock_timeout=lock_timeout)[0]
 
 
 def debounced_start(home, role: str, window: float, *, clock=time.time, sleep=time.sleep,
@@ -494,6 +501,12 @@ def resume_owed(home, roles, *, now: float, clock=time.time, starter=None) -> li
     owed role gets its own start. Starts are non-blocking; the wake lock queues them.
     ``now`` decides which roles are owed; the spacing uses ``clock`` read inside the lock, per role,
     and the recorded time is read after systemd accepted that role's request (see debounced_start).
+
+    The ledger waits of the whole loop share one LEDGER_LOCK_WAIT_SECONDS budget: a caller that
+    starts several owed roles inside one unit (the arm tail of every producer, or dispatch) must
+    fit that unit's TimeoutStartSec, and ``UNIT_START_SLACK_S`` budgets exactly one such wait. Each
+    role gets what is left, and a role that cannot take the lock within it is deferred to the next
+    arm (reported, role stays owed), never dropped and never given an unbounded wait.
     """
     starter = systemd_starter if starter is None else starter
     store = DispatchStore(Path(home) / "dispatch")
@@ -509,9 +522,12 @@ def resume_owed(home, roles, *, now: float, clock=time.time, starter=None) -> li
     # wake failed and the role owed again (2026-11-11 genome loop). A throttled role is retried by the
     # next arm after the spacing, so a start is delayed, never dropped while the role stays owed.
     # One locked step per role: each role's accepted start is persisted before the next role's request,
-    # so a failure or exit inside a later starter cannot erase an earlier accepted start.
+    # so a failure or exit inside a later starter cannot erase an earlier accepted start. The shared
+    # deadline keeps the sum of the ledger waits at one unit's worst case (see the docstring).
+    deadline = time.monotonic() + LEDGER_LOCK_WAIT_SECONDS
     for role in started:
-        _ledger_start(home, role, starter, clock=clock)
+        _ledger_start(home, role, starter, clock=clock,
+                      lock_timeout=max(0.0, deadline - time.monotonic()))
     return started
 
 
