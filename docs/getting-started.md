@@ -135,8 +135,9 @@ what a role such as `gardener` would be told if it woke now, inspect that curren
 line), not only the latest two a refreshing pane shows to fit its screen. It is not the exact
 dossier sent to the model: the dossier is assembled when a wake starts and passed to its
 engine on stdin, and there is no CLI command to print that exact packet. Read the role's
-charter and wall when you need their full text (`mishe wall show --owner ROLE` prints the
-full wall; `mishe signal show NAME` prints one signal's stored reading).
+charter and wall when you need their full text: there is no `mishe charter` command, so read
+the charter file directly at `SITE_HOME/charters/ROLE.md`; `mishe wall show --owner ROLE`
+prints the full wall, and `mishe signal show NAME` prints one signal's stored reading.
 
 `mishe history ROLE` shows what that role did in earlier wakes: each start time, settlement
 state, yield result and trigger, from the site's wake ledger. A wake with no settlement yet
