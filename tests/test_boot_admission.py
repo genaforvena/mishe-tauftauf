@@ -181,13 +181,11 @@ def test_oneshot_producers_that_ran_this_boot_count_as_admitted(monkeypatch):
                "mishe-producer-bound-evidence.service loaded failed failed x\n"
                "mishe-producer-never.service loaded inactive dead x\n"
                "mishe-producer-running.service loaded active running x\n")
-    shown = ("Id=mishe-producer-commit-risk.service\nActiveState=inactive\n"
+    shown = ("Id=mishe-producer-commit-risk.service\n"
              "Result=success\nExecMainExitTimestampMonotonic=5000000\n\n"
-             "Id=mishe-producer-bound-evidence.service\nActiveState=failed\n"
+             "Id=mishe-producer-bound-evidence.service\n"
              "Result=exit-code\nExecMainExitTimestampMonotonic=6000000\n\n"
-             "Id=mishe-producer-never.service\nActiveState=inactive\n"
-             "Result=success\nExecMainExitTimestampMonotonic=0\n\n"
-             "Id=mishe-producer-running.service\nActiveState=activating\n"
+             "Id=mishe-producer-never.service\n"
              "Result=success\nExecMainExitTimestampMonotonic=0\n")
     calls = []
 
@@ -201,3 +199,9 @@ def test_oneshot_producers_that_ran_this_boot_count_as_admitted(monkeypatch):
 
     monkeypatch.setattr(check.subprocess, "run", fake_run)
     assert check._producer_count() == 2
+    # A running unit is already admitted from the listing; the bulk show must not
+    # include it, or the read scales with every producer instead of the idle ones.
+    shown_units = [arg for call in calls if "show" in call for arg in call if arg.startswith("mishe-")]
+    assert sorted(shown_units) == ["mishe-producer-bound-evidence.service",
+                                   "mishe-producer-commit-risk.service",
+                                   "mishe-producer-never.service"]

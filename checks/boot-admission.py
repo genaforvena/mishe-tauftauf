@@ -52,7 +52,10 @@ NEXT_BOOT_ACTION = f"Human root decision pending for unattended boot ({RUNBOOK})
 # A single systemctl show over ~180 producer units took 16.4s at 11:19Z on
 # 2026-11-21 (exit 3, UNKNOWN) while the same call takes ~0.2s on a quiet bus.
 # 15s was too tight for a loaded user manager; 30s per call keeps three calls
-# under the 120s unit budget.
+# under the 120s unit budget. On 2026-12-15T15:49Z (load average ~19) the bulk
+# show over 278 producers took 26.6s cold against this bound and
+# boot-admission timed out at 15:38Z and 15:43Z, so _producer_states narrows
+# the show to the units that are not already running.
 SYSTEMCTL_TIMEOUT = 30
 
 
@@ -115,14 +118,20 @@ def _systemctl_show(unit: str, *props: str) -> dict:
     return row
 
 
-def _producer_count() -> int:
-    """Producers that are running now, or completed successfully this boot.
+def _producer_states() -> list[str]:
+    """The names of producer units running now or completed successfully this boot.
 
     Producers are oneshot timer units: between runs they are inactive, so a
     count of active units reads zero on a healthy plant.  A producer counts as
     admitted when it is activating/active, or when it has a successful exit
-    this boot.  ExecMainExitTimestampMonotonic is measured from boot, so a
+    this boot.  ``ExecMainExitTimestampMonotonic`` is measured from boot, so a
     non-zero value means it ran since this boot.  Failed runs do not count.
+
+    ``list-units`` already names each unit's active state, so only the units
+    that are not running are asked for their exit result and timestamp: the
+    bulk ``systemctl show`` over every producer took 26.6s cold on
+    2026-12-15T15:49Z at load average ~19 and timed out at 30s, failing
+    boot-admission at 15:38Z and 15:43Z.
     """
     listing = ["systemctl", "--user", "list-units", PRODUCER_PATTERN,
                "--all", "--no-legend", "--no-pager", "--plain"]
@@ -133,12 +142,15 @@ def _producer_count() -> int:
     if result.returncode:
         raise Undecidable("listing producer units failed: %s"
                           % ((result.stderr or "").strip()[-300:]))
-    names = [line.split()[0] for line in result.stdout.splitlines() if line.strip()]
-    if not names:
-        return 0
-    command = ["systemctl", "--user", "show", "--no-pager"] + names + [
-        "-p", "Id", "-p", "ActiveState", "-p", "Result",
-        "-p", "ExecMainExitTimestampMonotonic"]
+    rows = [line.split() for line in result.stdout.splitlines() if line.split()]
+    admitted = [row[0] for row in rows if len(row) > 2
+                and row[2] in ("active", "activating", "reloading")]
+    idle = [row[0] for row in rows if len(row) > 2
+            and row[2] not in ("active", "activating", "reloading")]
+    if not idle:
+        return admitted
+    command = ["systemctl", "--user", "show", "--no-pager"] + idle + [
+        "-p", "Id", "-p", "Result", "-p", "ExecMainExitTimestampMonotonic"]
     try:
         shown = subprocess.run(command, capture_output=True, text=True, timeout=SYSTEMCTL_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -146,21 +158,21 @@ def _producer_count() -> int:
     if shown.returncode:
         raise Undecidable("reading producer units failed: %s"
                           % ((shown.stderr or "").strip()[-300:]))
-    count = 0
     for block in shown.stdout.split("\n\n"):
         row = {}
         for line in block.splitlines():
             if "=" in line:
                 key, _, value = line.partition("=")
                 row[key.strip()] = value.strip()
-        if not row.get("Id"):
-            continue
-        running = row.get("ActiveState") in ("active", "activating", "reloading")
-        ran_ok = (row.get("Result") == "success"
-                  and row.get("ExecMainExitTimestampMonotonic", "0") not in ("", "0"))
-        if running or ran_ok:
-            count += 1
-    return count
+        if (row.get("Id") and row.get("Result") == "success"
+                and row.get("ExecMainExitTimestampMonotonic", "0") not in ("", "0")):
+            admitted.append(row["Id"])
+    return admitted
+
+
+def _producer_count() -> int:
+    """Producers admitted this boot, counted from _producer_states."""
+    return len(_producer_states())
 
 
 def assess(repo: pathlib.Path = REPO) -> dict:
