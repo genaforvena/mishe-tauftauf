@@ -275,6 +275,21 @@ def test_evaluate_excludes_candidate_when_a_vote_diff_is_not_additive(monkeypatc
     assert "0 without refusals or conflicts, 1 excluded" in reason
 
 
+
+def test_evaluate_excludes_candidate_when_a_system0_row_is_stale(monkeypatch, tmp_path):
+    """A rule cannot be certified on a ledger whose System 0 labels no longer replay."""
+    triples = [(f"s{i}", "ordinary", ["tools/new_tool.py"]) for i in range(3)]
+    _paths(monkeypatch, triples)
+    rows = _rows(*triples) + [{"sha": "s0", "source": "system0", "label": "delivery-path"}]
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    status, reason = check.evaluate(tmp_path, ledger)
+    assert status == 0
+    assert "1 stale" in reason
+    assert "EXCLUDED: stale System 0 rows" in reason
+    assert "0 without refusals or conflicts, 1 excluded" in reason
+
+
 def test_diff_shapes_reads_numstat_per_sha_and_marks_a_missing_path_absent(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()

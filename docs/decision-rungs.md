@@ -796,8 +796,11 @@ a path rule overriding a subject rule), escalations the rule would newly settle,
 and System 0 rows whose recorded label is stale under today's rules. A commit
 rewound out of every ref by a rollback is still read by SHA for that audit when
 its Git object exists; a malformed row, an unreadable object or a missing commit
-makes the result UNKNOWN. Do not add a rule while the flip or missing count is
-nonzero.
+makes the result UNKNOWN. A stale row is not a flip, but it is not a clean audit either: it means
+the ledger's recorded System 0 label no longer matches today's rules, so the row cannot certify a new
+one. The check therefore excludes a candidate whose replay shows any stale row and names the reason
+(`EXCLUDED: stale System 0 rows`), the same way it excludes escape refusals, below-threshold proposal
+conflicts and non-additive diffs. Do not add a rule while the flip or missing count is nonzero.
 
 Left with the model. Some candidates stay without a rule for structural reasons, not for lack of a vote. `src/mishe_tauftauf/commit_risk.py` is the
 classifier itself, and its replay includes escape refusals. `.github/workflows/ci.yml` can gate delivery (`delivery.py` waits on the `CI` workflow),

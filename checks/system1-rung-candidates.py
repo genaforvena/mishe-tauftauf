@@ -380,12 +380,13 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
                     reason + (f" ({', '.join(sha[:9] for sha in shape)})" if reason.startswith("non-additive") else "")
                     for reason, count in (("escape refusals are not agreement", e["escape_settled"]),
                                           ("below-threshold proposals conflict", e["proposal_conflicts"]),
-                                          ("non-additive diffs are not agreement", len(shape)))
-                    if count) if e["escape_settled"] or e["proposal_conflicts"] or shape else "no escape refusals")
+                                          ("non-additive diffs are not agreement", len(shape)),
+                                          ("stale System 0 rows", e["stale_system0"]))
+                    if count) if e["escape_settled"] or e["proposal_conflicts"] or shape or e["stale_system0"] else "no escape refusals")
                 for c, e, shape in zip(found, effects, shapes)
             )
             excluded = sum(1 for e, shape in zip(effects, shapes)
-                           if e["escape_settled"] > 0 or e["proposal_conflicts"] > 0 or shape)
+                           if e["escape_settled"] > 0 or e["proposal_conflicts"] > 0 or shape or e["stale_system0"] > 0)
             detail += f"; {len(found) - excluded} without refusals or conflicts, {excluded} excluded"
             if missing_full:
                 return 2, f"git missing {missing_full} ledger row(s) in full-ledger audit: {detail}"
