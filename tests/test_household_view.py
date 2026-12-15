@@ -316,6 +316,23 @@ def test_unreachable_streak_is_none_without_unreachable_newest_row():
     cam = {"rows": [{"reason_code": "mac_no_camera", "captured_at_epoch_s": 50.0}]}
     assert hv._unreachable_streak(cam, now=100.0) is None
 
+def test_unreachable_streak_walks_over_mixed_unavailable_codes():
+    # Live 2026-12-15 00:55Z: 30 unavailable bedroom rows since 22:43Z, one
+    # mac_capture_incomplete at 00:41Z inside the run. The walk broke there
+    # and the box read 'unreachable for 10 min' beside 'last usable 2 h ago'.
+    # Any unavailable suffix counts; a usable row still ends the streak.
+    cam = {"rows": [
+        {"status": "ok", "reason_code": "", "captured_at_epoch_s": 1000.0},
+        {"status": "unavailable", "reason_code": "mac_unreachable", "captured_at_epoch_s": 2000.0},
+        {"status": "unavailable", "reason_code": "mac_capture_incomplete", "captured_at_epoch_s": 3000.0},
+        {"status": "unavailable", "reason_code": "mac_unreachable", "captured_at_epoch_s": 4000.0},
+    ]}
+    assert hv._unreachable_streak(cam, now=7600.0) == 5600.0
+    # An older unavailable row before a usable one does not extend the streak.
+    cam["rows"].insert(0, {"status": "unavailable", "reason_code": "mac_no_camera",
+                           "captured_at_epoch_s": 500.0})
+    assert hv._unreachable_streak(cam, now=7600.0) == 5600.0
+
 
 def test_daylight_and_rhythm_are_unknown_without_their_files(tmp_path, monkeypatch):
     monkeypatch.setattr(hv, "DAYLIGHT_FILE", tmp_path / "daylight.json")

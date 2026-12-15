@@ -342,11 +342,16 @@ def _age_text(age_s):
 
 
 def _unreachable_streak(cam, now=None):
-    """Seconds of the ongoing mac_unreachable streak for this room, or None.
+    """Seconds of the ongoing unavailable streak for this room, or None.
 
     Walks the retained rows backwards from the newest; the streak ends at the
-    first non-unreachable row. None when the newest row is not unreachable or
-    no rows exist, so a fresh camera never claims a dark streak.
+    first non-unavailable row. Any unavailable suffix counts
+    (mac_unreachable, mac_no_camera, mac_capture_incomplete, codeless): one
+    different failure code inside a long outage must not shrink the named span
+    to the last restart (live 2026-12-15: 30 unavailable rows since 22:43Z
+    with one mac_capture_incomplete at 00:41Z read 'unreachable for 10 min'
+    beside 'last usable frame 2 h ago'). None when the newest row is not
+    mac_unreachable or no rows exist, so a fresh camera never claims a streak.
     """
     rows = cam.get("rows") or []
     if not rows:
@@ -359,7 +364,7 @@ def _unreachable_streak(cam, now=None):
         return None
     start = end
     for r in reversed(rows[:-1]):
-        if r.get("reason_code") != "mac_unreachable":
+        if r.get("status") != "unavailable":
             break
         t = r.get("captured_at_epoch_s")
         if isinstance(t, (int, float)):
@@ -1715,7 +1720,7 @@ def room_box(name, cam, width):
         streak = _unreachable_streak(cam)
         if code == "mac_unreachable" and streak:
             lower_bound = bool(cam.get("rows_truncated") and cam.get("rows") and
-                               cam["rows"][0].get("reason_code") == "mac_unreachable")
+                               cam["rows"][0].get("status") == "unavailable")
             age = _age_text(streak)
             duration = ("≥ " + age) if lower_bound else ("for " + age)
             lines.append("UNKNOWN: unreachable " + duration)
