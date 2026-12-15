@@ -520,7 +520,7 @@ def test_rhythm_line_comes_from_the_activity_summary(tmp_path, monkeypatch):
     monkeypatch.setattr(hv, "ACTIVITY_FILE", activity)
     lines = hv.rhythm_lines(activity.stat().st_mtime + 10)
     assert "RHYTHM (provisional): lights out 23:58Z; first living-room activity after that UNKNOWN" in lines[0]
-    assert lines[1].startswith("  SOUND by UTC hour, living room")
+    assert lines[1].startswith("  SOUND by UTC hour, living room (median rms of all segments, pooled")
 
 
 def test_rhythm_line_shows_the_night_date_from_the_summary(tmp_path, monkeypatch):
