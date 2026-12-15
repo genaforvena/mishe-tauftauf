@@ -7,6 +7,18 @@ import pytest
 from mishe_tauftauf import budget_producer as bp
 
 NOW = 1794365500.0
+@pytest.fixture(autouse=True)
+def _no_real_codex_probe(monkeypatch):
+    # bp.main calls codex_usage.refresh, which probes with a real `codex exec`
+    # (90 s timeout) when the host reading is stale and scans every rollout
+    # under ~/.codex/sessions. Unstubbed, these tests made real model calls
+    # and ran 9-100 s depending on load; the probe has its own tests in
+    # tests/test_engine_codex.py with an injected runner.
+    from mishe_tauftauf import codex_usage
+
+    monkeypatch.setattr(codex_usage, "refresh", lambda now, **kwargs: False)
+    monkeypatch.setattr(codex_usage, "account_row", lambda now, **kwargs: None)
+
 
 
 def tap(**overrides):
