@@ -41,7 +41,9 @@ and more than one label, same-path vote pairs whose hunks overlap agreed
 effect of 0.067 that a within-path label shuffle reproduces with p 0.20, so
 hunk overlap does not predict agreement either; no basis replaces the three
 unanimous, additive, unconflicted votes. A candidate carrying any
-of the three is excluded, not adopted. A missing commit in that pass also
+of the three is excluded, not adopted, and so is one whose replay shows a stale
+System 0 row (a recorded label today's rules no longer give), since that row
+cannot certify a new rule. A missing commit in that pass also
 leaves the replay UNKNOWN.
 
 Exit 0: replay complete; the candidate count (including zero) is a result.
