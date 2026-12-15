@@ -2288,6 +2288,16 @@ def test_camera_bias_unknown_when_no_hour_is_measured(tmp_path):
     line = mt.camera_room_bias_line(site, NOW)
     assert "UNKNOWN" in line
 
+def test_camera_bias_ignores_dim_buckets(tmp_path):
+    # The busier-room comparison must not be won or lost by a floor reading:
+    # dim buckets (mean_luma under DIM_LUMA) drop out of the shared series, as
+    # _dim_bucket already drops them from the quietest-hour lines.
+    activity = _bias_activity([(10, 20)], [])
+    for b in activity["rooms"]["bedroom"]["buckets"]:
+        b["mean_luma"] = 5.0
+    line = mt.camera_room_bias_line(_bias_site(tmp_path, activity), NOW)
+    assert "UNKNOWN" in line and "only 0 shared" in line, line
+
 
 def test_camera_bias_names_the_flip_hour(tmp_path):
     site = _bias_site(tmp_path, _bias_activity([(10, 20)], [(11, 10)]))

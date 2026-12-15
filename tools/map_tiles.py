@@ -2687,7 +2687,12 @@ CAMERA_BIAS_MIN_HOUR_N = 6         # hours with fewer buckets do not carry a sha
 
 
 def _room_activity_series(activity):
-    """Room -> {timestamp: activity} from dated, numeric camera buckets."""
+    """Room -> {timestamp: activity} from dated, numeric, above-dim camera buckets.
+
+    Dim buckets are excluded as in ``_dim_bucket``: a floor reading cannot win
+    or lose the busier-room comparison. Post-fix all-dim buckets carry no
+    activity, so the mean-luma guard covers pre-fix curves still on disk.
+    """
     rooms = activity.get("rooms") if isinstance(activity, dict) else None
     if not isinstance(rooms, dict):
         return {}, {}
@@ -2698,7 +2703,7 @@ def _room_activity_series(activity):
         series = {}
         if isinstance(buckets, list):
             for b in buckets:
-                if not isinstance(b, dict):
+                if not isinstance(b, dict) or _dim_bucket(b):
                     continue
                 value = b.get("activity")
                 if not isinstance(value, (int, float)) or isinstance(value, bool):

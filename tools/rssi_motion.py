@@ -58,6 +58,7 @@ AUC_MIN, P_MAX, LEAD_MIN = 0.60, 0.05, 0.03
 STALE_S = 6 * 3600     # newest RSSI row older than this: the log stopped, say so
 ROUTER_FRESH_S = 330   # the map's own router-station freshness bound (map_tiles RSSI_FRESH_S): past it the verdict is retained history, not current, however fresh the 6 h study bound still finds it
 FEATURES = ("rssi_std", "rssi_step", "level_dev")
+DIM_LUMA = 20.0  # mirrors household_activity.QUIET_MIN_LUMA / map_tiles.DIM_LUMA: below this mean luma motion is unmeasurable (sensor floor)
 MIN_HOUR_POS, MIN_HOUR_NEG = 3, 5   # per hour-of-day stratum: active and calm buckets needed
 
 
@@ -132,7 +133,13 @@ def features(buckets, min_rssi=MIN_RSSI):
 
 
 def camera_buckets(doc):
-    """room -> {bucket epoch: (activity, active_threshold)} from usable camera buckets."""
+    """room -> {bucket epoch: (activity, active_threshold)} from usable camera buckets.
+
+    A bucket at the sensor floor is not a camera label: mean luma under DIM_LUMA
+    (pre-fix curves), or — on fixed-producer curves — a bucket whose pairs are all
+    dim (``dim_pairs`` present, no measurable ``frame_pairs``). Post-fix buckets
+    with activity already rest only on measurable pairs.
+    """
     out = {}
     for room, info in (doc.get("rooms") or {}).items():
         if not isinstance(info, dict):
@@ -144,6 +151,11 @@ def camera_buckets(doc):
         for b in info.get("buckets") or []:
             act = b.get("activity")
             if not isinstance(act, (int, float)) or (b.get("frame_pairs") or 0) < 2:
+                continue
+            luma = b.get("mean_luma")
+            if isinstance(luma, (int, float)) and luma < DIM_LUMA:
+                continue
+            if "dim_pairs" in b and not b.get("frame_pairs"):
                 continue
             try:
                 t = int(rt.parse_iso_offset(b["utc_iso"]).timestamp())

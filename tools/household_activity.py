@@ -90,15 +90,26 @@ def load_frames(rows: list[dict]) -> dict[str, list[dict]]:
     return by_room
 
 
+def _dim_pair(a: dict, b: dict) -> bool:
+    """A frame pair touching a frame under QUIET_MIN_LUMA sits at the sensor floor:
+    its change number is not measured motion (same floor as household_features)."""
+    return float(a["mean_luma"]) < QUIET_MIN_LUMA or float(b["mean_luma"]) < QUIET_MIN_LUMA
+
+
 def frame_records(frames: list[dict]) -> tuple[list[dict], list[float]]:
-    """Per frame: change from the previous frame and trailing 600 s activity (0-255 units)."""
+    """Per frame: change from the previous frame and trailing 600 s activity (0-255 units).
+
+    A dim-touching pair contributes no change, so trailing activity rests only on
+    measurable pairs; a still dim stretch yields activity None, not a floor reading.
+    """
     recs = []
     for i, row in enumerate(frames):
         t = float(row["captured_at_epoch_s"])
         change = None
         if i > 0:
             prev = frames[i - 1]
-            if t - float(prev["captured_at_epoch_s"]) <= PAIR_MAX_GAP and len(prev["grid"]) == len(row["grid"]):
+            if t - float(prev["captured_at_epoch_s"]) <= PAIR_MAX_GAP and len(prev["grid"]) == len(row["grid"]) \
+                    and not _dim_pair(prev, row):
                 change = grid_distance(prev["grid"], row["grid"])
         recs.append({"t": t, "luma": float(row["mean_luma"]), "change": change, "activity": None})
     times = [r["t"] for r in recs]
@@ -359,30 +370,42 @@ def gap_text(summary: dict) -> str:
 
 
 def buckets(frames: list[dict]) -> list[dict]:
-    """15-min buckets: median consecutive-frame change (0-1, per /255) and mean luma."""
-    cells: dict[int, dict[str, list[float]]] = {}
+    """15-min buckets: median consecutive-frame change (0-1, per /255) and mean luma.
+
+    Dim-touching pairs are counted as ``dim_pairs`` and left out of the median:
+    a bucket whose pairs are all dim carries activity None (absence, not 0.0),
+    and ``frame_pairs`` counts only measurable pairs.
+    """
+    cells: dict[int, dict] = {}
     for a, b in zip(frames, frames[1:]):
         ta, tb = float(a["captured_at_epoch_s"]), float(b["captured_at_epoch_s"])
         if tb - ta > PAIR_MAX_GAP or len(a["grid"]) != len(b["grid"]):
             continue
         k = int(tb // BUCKET) * BUCKET
-        cells.setdefault(k, {"diffs": [], "luma": []})["diffs"].append(grid_distance(a["grid"], b["grid"]) / 255.0)
+        cell = cells.setdefault(k, {"diffs": [], "luma": [], "dim_pairs": 0})
+        if _dim_pair(a, b):
+            cell["dim_pairs"] += 1
+        else:
+            cell["diffs"].append(grid_distance(a["grid"], b["grid"]) / 255.0)
     for row in frames:
         k = int(float(row["captured_at_epoch_s"]) // BUCKET) * BUCKET
-        cells.setdefault(k, {"diffs": [], "luma": []})["luma"].append(float(row["mean_luma"]))
+        cells.setdefault(k, {"diffs": [], "luma": [], "dim_pairs": 0})["luma"].append(float(row["mean_luma"]))
     series, prev_luma = [], None
     for k in sorted(cells):
         cell = cells[k]
         luma = statistics.mean(cell["luma"]) if cell["luma"] else None
         act = statistics.median(cell["diffs"]) if len(cell["diffs"]) >= 3 else None
-        series.append({
+        bucket = {
             "utc": hhmm(k),
             "utc_iso": iso_utc(k),
             "frame_pairs": len(cell["diffs"]),
             "activity": None if act is None else round(act, 4),
             "mean_luma": None if luma is None else round(luma, 1),
             "lights_flag_luma_jump": None if luma is None or prev_luma is None else round(luma - prev_luma, 1),
-        })
+        }
+        if cell["dim_pairs"]:
+            bucket["dim_pairs"] = cell["dim_pairs"]
+        series.append(bucket)
         if luma is not None:
             prev_luma = luma
     return series

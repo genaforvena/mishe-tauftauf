@@ -285,3 +285,20 @@ def test_summary_names_the_stale_vantage_and_never_reads_as_fresh_signal():
     # Missing vantage key defaults to the phone vantage, never a bare UNKNOWN.
     assert m.summary({"state": "UNKNOWN", "reason": "log missing"}) == \
         "rssi-motion: UNKNOWN (redmi10) log missing"
+
+def test_camera_buckets_drop_sensor_floor_buckets():
+    import datetime as dt
+    def bucket(minute, **kw):
+        b = {"utc_iso": dt.datetime.fromtimestamp(T0 + minute * 60, dt.timezone.utc).isoformat(),
+             "activity": 0.5, "frame_pairs": 5, "mean_luma": 50.0}
+        b.update(kw)
+        return b
+    doc = {"rooms": {"living room": {"activity_quantiles": {"p90": 0.4}, "buckets": [
+        bucket(0),                                        # measurable: kept
+        bucket(15, mean_luma=5.0),                       # pre-fix floor bucket: dropped
+        bucket(30, dim_pairs=5, frame_pairs=0),          # fixed all-dim bucket: dropped
+        bucket(45, dim_pairs=2),                         # mixed, measurable pairs remain: kept
+        bucket(60, mean_luma=None),                      # no luma recorded: kept (pre-luma curve)
+    ]}}}
+    rows = rm.camera_buckets(doc)["living room"]
+    assert sorted(rows) == [T0, T0 + 45 * 60, T0 + 60 * 60]

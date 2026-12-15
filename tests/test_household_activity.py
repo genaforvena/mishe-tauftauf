@@ -350,3 +350,25 @@ def test_dim_frames_never_certify_quiet_or_settled():
     bright_br = _frames("bedroom", T0, T0 + 3600, lambda t: 40.0, moving_at=lambda t: False)
     bb, bt = ha.frame_records(bright_br)
     assert ha.summarize(([], []), (bb, bt))["settled_for_night"]
+
+def test_dim_pairs_never_feed_bucket_or_trailing_activity():
+    # Retained replay 2026-12-15: 24.2% of living-room pairs touch a frame under
+    # luma 20. Their change is a floor reading, so buckets count them as dim_pairs
+    # and take their median only from measurable pairs; an all-dim bucket's
+    # activity is None, not a stillness number. A mixed bucket keeps its
+    # measurable pairs only, even when its mean luma reads above the floor.
+    dim = _frames("living room", T0, T0 + 900, lambda t: 5.0, moving_at=lambda t: True)
+    series = ha.buckets(dim)
+    assert series and all(b["activity"] is None and b.get("dim_pairs", 0) > 0
+                           and b["frame_pairs"] == 0 for b in series)
+    recs, _ = ha.frame_records(dim)
+    assert all(r["change"] is None and r["activity"] is None for r in recs)
+    mixed = _frames("living room", T0, T0 + 900,
+                    lambda t: 5.0 if t < T0 + 450 else 80.0, moving_at=lambda t: True)
+    for b in ha.buckets(mixed):
+        if b["activity"] is not None:
+            assert b["frame_pairs"] >= 3 and b["activity"] > 0.1
+    assert any(b.get("dim_pairs") for b in ha.buckets(mixed))
+    bright = ha.buckets(_frames("living room", T0, T0 + 900, lambda t: 80.0,
+                                 moving_at=lambda t: True))
+    assert bright and all(b["activity"] is not None and "dim_pairs" not in b for b in bright)
