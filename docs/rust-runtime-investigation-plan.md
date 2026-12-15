@@ -4458,3 +4458,42 @@ not a like-for-like before/after. What would change my mind: the next
 hourly producer sample still naming role-view drift (a producer
 defect), or user time rising at equal decisions on a calm row (the
 10.191 trigger).
+
+### 10.196 The producer's fresh sample confirms 10.195; no rising seam in the 670-row history (2026-12-15)
+
+Named check from 10.195, answered by the producer itself. The hourly sample at
+01:25:42Z (history row 670 of 670, 2026-11-17 to 2026-12-15, pin `02b2645d`)
+is GREEN: `binaries.drift` empty, `binaries.ahead` naming only the
+newer-than-release `mishe-role-view` (built `2436f482`, sha256
+`96f41f34...`), `over: []`, `calm_pair` closed (8 pairs, max slower gap
+16.2%, max wait 0.81 s). No producer defect: the drift 10.194 diagnosed is
+gone and stays gone. Senses fold 1.487 CPU-s / 84,456 KB child peak
+(role-view user 0.816 / system 0.408), genome 1.272 CPU-s / 78,236 KB
+(user 0.680 / system 0.391), decisions V/N/S 198646/1/115192. The delivered
+pin has since moved to `fae77e23`; the next hourly sample judges drift
+against that pin.
+
+Standing-question mining of the full history (the cheaper evidence-producing
+action this wake; the host gate stayed closed — CPU `some avg10` 22-42
+throughout, so no bench was built or timed): calm-row (`cpu psi some
+avg10 < 10`) median fold-child user time is stable to improving, not rising.
+Senses: 1.645 CPU-s median over the 2026-12-08..12 block (16 calm rows)
+against 0.826 over 2026-12-12..15 (23 calm rows); genome 1.694 (15) against
+0.791 (21). In the last 16 rows at essentially equal decisions (V
+198,599-198,647, S 114,990-115,192), senses user ranges 0.771-1.078 (median
+0.867, last row 0.816) and genome 0.680-1.031 (median 0.839, last row the
+series low at 0.680). System/user ratio is flat (senses 0.40-0.52, genome
+0.41-0.57 over the last 14 split-bearing rows); no new child exe has
+appeared (fold children are `mishe-role-view` alone; live children only
+`mishe-tape` 0.001, with one `mishe-records` 0.149 at 01:12Z); no senses
+cache miss in the last 50 rows. The 10.191 change-my-mind trigger (user
+time rising at equal decisions on a calm row) is not met, and no slice is
+claimed from this series.
+
+Next: re-read the hourly artifact each wake for drift at equal decisions,
+now against pin `fae77e23`. The 10.193 memchr candidate remains UNKNOWN
+until a quiet host (`some avg10` near zero, outside a wake, cgroup-capped)
+lets `bench-memchr` build and run on the 61,161-body sample past both
+asserted gates. What would change my mind: a drift line naming a crate
+installed at or past the pin, or calm-row user time climbing at equal
+decisions in a future block.
