@@ -25,6 +25,7 @@ ASK_WHERE_RE = re.compile(
 )
 GREET_RE = re.compile(r"^\W*(привет|здравствуй|добрый (?:день|вечер|утро)|доброе утро|hi|hello|hey|good (?:morning|evening|afternoon))\b", re.I)
 SMALL_TALK_RE = re.compile(r"как дела|how are you", re.I)
+ASK_ABOUT_RE = re.compile(r"\b(а что|что это|что было|кто сказал|кто это сказал|выясн|разбер|помог\w* разобр|объясн|расскажи о|what (?:was|about)|who said|explain|help me understand)", re.I)
 OCCUPIED_RE = re.compile(r"\b(?:ilya|rozalia)=living[_ ]room")
 EMPTY_RE = re.compile(r"living_room=empty")
 AWAY_RE = re.compile(r"\bilya=(?:outdoors|bedroom|balcony)")
@@ -161,3 +162,20 @@ def greets(text: str) -> bool:
 
 def small_talk(text: str) -> bool:
     return bool(SMALL_TALK_RE.search(text))
+
+def asks_about(text: str) -> bool:
+    return bool(ASK_ABOUT_RE.search(text))
+
+def content_words(text: str) -> list[str]:
+    return [w for w in re.findall(r"[\w']+", text.lower(), re.UNICODE) if len(w) > 3]
+
+def newest_relevant(context: list, text: str) -> dict | None:
+    """Newest context row sharing a content word with text, or None (no speaker invented)."""
+    _generic = {"что", "кто", "это", "было", "сказал", "сказала", "said", "what", "about", "was"}
+    keys = set(content_words(text)) - _generic
+    if not keys:
+        return None
+    for row in reversed(context or []):
+        if isinstance(row, dict) and keys.intersection(content_words(str(row.get("text") or ""))):
+            return row
+    return None

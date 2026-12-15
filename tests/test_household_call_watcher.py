@@ -232,3 +232,40 @@ def test_rows_reads_only_the_tail_of_a_growing_log(tmp_path, monkeypatch):
     # a file smaller than the bound is read whole
     monkeypatch.setattr(cw, "TAIL_BYTES", 1 << 20)
     assert cw.rows(site)[0]["t"] == 0.0
+
+def test_contextual_invitation_quotes_recent_transcript(tmp_path, monkeypatch):
+    # talk-to-mishe v1: an explicit asks-about call gets a brief answer from the
+    # last 15 minutes, quoting its time and asking who said that; no speaker invented.
+    site = _site(tmp_path)
+    tau.ensure_private_dir(site)
+    tau._day_path(site, tau.day_of(NOW)).write_text(
+        json.dumps({"epoch": NOW - 60, "t": tau.hhmmss(NOW - 60), "text": "мы смотрели футбол вчера"}, ensure_ascii=False) + "\n",
+        encoding="utf-8")
+    spoke = []
+    monkeypatch.setattr(resp, "speak", lambda text, lang, s: spoke.append((text, lang)) or 0)
+    out = cw.replay_text(site, "Миша, а что это было про футбол?", now=NOW)
+    assert out[0]["intent"] == "context" and out[0]["action"] == "spoke"
+    assert "футбол" in spoke[0][0] and "кто это сказал" in spoke[0][0]
+    assert out[0]["context_rows"] == 1
+    # without context supplied to intent (old callers), the same words stay a skip
+    assert cw.intent("а что это было про футбол?") is None
+    assert cw.intent("а что это было про футбол?", []) == "context"
+
+
+def test_contextual_empty_context_asks_who_said_that(tmp_path, monkeypatch):
+    site = _site(tmp_path)
+    out = cw.replay_text(site, "Миша, кто это сказал?", now=NOW, dry_run=True)
+    assert out[0]["intent"] == "context" and "кто это сказал" in out[0]["reply"]
+
+
+def test_room_talk_and_multi_clause_stay_skipped_with_context(tmp_path, monkeypatch):
+    site = _site(tmp_path)
+    tau.ensure_private_dir(site)
+    tau._day_path(site, tau.day_of(NOW)).write_text(
+        json.dumps({"epoch": NOW - 60, "t": tau.hhmmss(NOW - 60), "text": "мы смотрели футбол"}, ensure_ascii=False) + "\n",
+        encoding="utf-8")
+    monkeypatch.setattr(resp, "speak", lambda *a, **k: (_ for _ in ()).throw(AssertionError("spoke")))
+    # plain room talk naming the topic is not a call, even with context present
+    assert cw.replay_text(site, "Миша, мы смотрим футбол.", now=NOW)[0]["action"] == "skip"
+    # greeting + room talk stays a collision-guard skip
+    assert cw.replay_text(site, "Миша, добрый день, а что это было?", now=NOW)[0]["action"] == "skip"

@@ -139,8 +139,33 @@ def _where_line(lang: str, locs: dict) -> str:
     return "; ".join(parts) + "."
 
 
-def reply(text: str, lang: str, site: Path, now: float | None = None) -> str:
-    """Compose a short reply from house facts. Deterministic; no model call."""
+def contextual_reply(text: str, lang: str, context: list | None, now: float) -> str:
+    """A brief, substantive answer from the recent transcript (talk-to-mishe v1 code layer).
+
+    Quotes the newest relevant row with its local time and says Mishe may have misheard;
+    with no usable context it asks who said that, never inventing a speaker. The transcript
+    has no speaker, so no name is ever attributed.
+    """
+    local_now = dt.datetime.fromtimestamp(now, HOUSE_TZ)
+    row = ht.newest_relevant(context or [], text)
+    if row is not None:
+        epoch = row.get("epoch")
+        stamp = dt.datetime.fromtimestamp(epoch, HOUSE_TZ).strftime("%H:%M") if isinstance(epoch, (int, float)) else local_now.strftime("%H:%M")
+        heard = ht.tidy(str(row.get("text") or ""))[:120]
+        if lang == "ru":
+            return f"Я услышала в {stamp}: «{heard}». Могу ошибаться — кто это сказал?"
+        return f"I heard at {stamp}: \"{heard}\". I may have misheard — who said that?"
+    if lang == "ru":
+        return "Я тут, слушаю. Про это за последние 15 минут я ничего не разобрала — кто это сказал?"
+    return "I'm here and listening. I could not make that out in the last 15 minutes — who said that?"
+
+
+def reply(text: str, lang: str, site: Path, now: float | None = None, context: list | None = None) -> str:
+    """Compose a short reply from house facts. Deterministic; no model call.
+
+    With ``context`` (recent transcript rows), an asks-about invitation gets a contextual
+    answer; template intents (time/where/greet/small-talk) keep their exact replies.
+    """
     now = time.time() if now is None else now
     t = ht.tidy(text)
     if ht.asks_time(t):
@@ -152,6 +177,8 @@ def reply(text: str, lang: str, site: Path, now: float | None = None) -> str:
         return "Привет. Я здесь." if lang == "ru" else "Hi. I'm here."
     if ht.small_talk(t):
         return "Всё тихо и в порядке." if lang == "ru" else "All quiet and fine."
+    if context is not None and ht.asks_about(t):
+        return contextual_reply(t, lang, context, now)
     return "Повтори, пожалуйста, я не поняла." if lang == "ru" else "Sorry, please say that again."
 
 

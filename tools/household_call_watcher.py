@@ -4,8 +4,9 @@
 Reads new HINT rows from SITE/spatial/work/household/audio.jsonl (written by
 audio_hint.py), keeps only calls that are recent, not yet handled, and that ask
 for something the silent responder can answer (time, where people are,
-greeting, small talk). Everything else is recorded as handled and left alone:
-ordinary conversation and media are never answered.
+greeting, small talk, or — with the last 15 minutes of transcript as
+context — an asks-about invitation it answers from that context, quoting
+its time and asking who said that). Everything else is recorded as handled and left alone:
 
 The responder's own gates still apply inside household_responder.speak():
 quiet flags (quiet.flag, speech-quiet.json), the speaking lock, and the Note3
@@ -128,8 +129,13 @@ def single_clause(rest: str) -> bool:
     return len(clauses) <= 1
 
 
-def intent(rest: str) -> str | None:
-    """Only these are answered. Anything else is not addressed to Mishe in a way it can answer."""
+def intent(rest: str, context: list | None = None) -> str | None:
+    """Only these are answered. Anything else is not addressed to Mishe in a way it can answer.
+
+    ``context`` presence (even an empty list) enables the asks-about invitation:
+    a single-clause question/explanation request about recent talk. Without context
+    the old template-only behaviour is preserved exactly.
+    """
     t = ht.tidy(rest)
     if not t or not single_clause(rest):
         return None
@@ -141,6 +147,8 @@ def intent(rest: str) -> str | None:
         return "greet"
     if ht.small_talk(t):
         return "small_talk"
+    if context is not None and ht.asks_about(t):
+        return "context"
     return None
 
 
@@ -239,12 +247,13 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
                 handled.add(t)
             decisions.append({"t": t, "action": "quiet", "reason": "stop word"})
             continue
-        kind = intent(rest) if had else None
+        context = tau.recent(site, t, 900.0)
+        kind = intent(rest, context) if had else None
         if kind is None:
             handled.add(t)
             decisions.append({"t": t, "action": "skip", "reason": "not an answerable call"})
             continue
-        answer = hr.reply(rest, lang, site, now)
+        answer = hr.reply(rest, lang, site, now, context)
         if dry_run:
             decisions.append({"t": t, "action": "dry-run", "intent": kind, "reply": answer})
             continue
@@ -276,6 +285,7 @@ def replay_text(site: Path, text: str, now: float | None = None, window_s: float
     call, and a live row cannot retire a replay.
     """
     now = time.time() if now is None else now
+    context = tau.recent(site, now, window_s)
     rest, had = strip_hint(text)
     if had and is_stop(rest):
         decisions = [{"t": now, "action": "quiet", "reason": "stop word"}]
@@ -284,18 +294,17 @@ def replay_text(site: Path, text: str, now: float | None = None, window_s: float
                 json.dumps({"t": now, "by": "call-watcher stop word (replay)", "text": rest[:60]}) + "\n",
                 encoding="utf-8")
     else:
-        kind = intent(rest) if had else None
+        kind = intent(rest, context) if had else None
         if kind is None:
             decisions = [{"t": now, "action": "skip", "reason": "not an answerable call"}]
         else:
-            answer = hr.reply(rest, "ru", site, now)
+            answer = hr.reply(rest, "ru", site, now, context)
             if dry_run:
                 decisions = [{"t": now, "action": "dry-run", "intent": kind, "reply": answer}]
             else:
                 rc = hr.speak(answer, "ru", site)
                 decisions = [{"t": now, "action": "spoke" if rc == 0 else "refused", "intent": kind,
                               "reply": answer, "rc": rc}]
-    context = tau.recent(site, now, window_s)
     for d in decisions:
         d["context_rows"] = len(context)
         print(json.dumps(d, ensure_ascii=False))
