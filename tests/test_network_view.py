@@ -2294,13 +2294,20 @@ def test_singbox_line_counts_a_refused_reply_apart_from_a_refused_dial(tmp_path)
     log.write_text(
         f"{stamp(minute)} x sing-box[1]: ERROR[1] report handshake success: connection refused\n"
         f"{stamp(minute)} x sing-box[1]: ERROR[2] report handshake success: connection refused\n"
-        f"{stamp(minute)} x sing-box[1]: ERROR[3] connection refused\n")
+        f"{stamp(minute)} x sing-box[1]: ERROR[3] connection refused\n"
+        f"{stamp(minute)} x sing-box[1]: ERROR[4] report handshake success: connection reset by peer\n"
+        f"{stamp(minute)} x sing-box[1]: ERROR[5] report handshake success: connection timed out\n"
+        f"{stamp(minute)} x sing-box[1]: ERROR[6] report handshake success: connection refused\n")
     status = tmp_path / "status.json"
     status.write_text(json.dumps({"ok": True, "last_success": stamp(now - 60)}))
     text = view.singbox_line(now=now, path=log, status_path=status)
-    assert "mostly handshake reply refused (2 of 3)" in text
+    assert "mostly handshake reply refused (3 of 6)" in text
     counts, _total, _newest, kinds, _dests, _outbounds = view._singbox_counts(now, path=log)
-    assert kinds == {"handshake reply refused": 2, "connection refused": 1}
+    # The report's other wrapped errors are the same inbound-side failure and must not
+    # fall into "other": live 2026-12-15 the hour had 14 resets and 5 timeouts beside
+    # 172 refusals, and only the refusals were named.
+    assert kinds == {"handshake reply refused": 3, "connection refused": 1,
+                     "handshake reply reset": 1, "handshake reply timed out": 1}
 
 
 def test_singbox_line_separates_the_tunnel_from_direct_dials(tmp_path):

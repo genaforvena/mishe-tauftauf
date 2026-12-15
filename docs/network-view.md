@@ -694,9 +694,12 @@ also refreshes the cached line; a failed one keeps the older number.
   outbound are at least half the hour, it names the split (`2 tunnel, 1 direct (of 3 that name an
   outbound)`, or `245 of 245 tagged lines direct` when only one outbound appears): a failing proxy
   transport and a failing direct dial are different problems, and the error text alone cannot tell
-  them apart. The kinds are kept apart too: `handshake reply refused` is sing-box failing to write
-  the inbound's reply after the outbound connected, not a refused dial, so it is named separately
-  from `connection refused` and `dial timeout` rather than folded into either. The span named is
+  them apart. The kinds are kept apart too: every `report handshake success` error is the
+  inbound connection's failed handshake report after the outbound connected (route/conn.go;
+  sing-tun's gvisor TCP endpoint raises it, the UDP path cannot), not a refused dial, so
+  `handshake reply refused`, `handshake reply reset` and `handshake reply timed out` are named
+  separately from `connection refused` and `dial timeout` rather than folded into either or
+  into `other`. The span named is
   only the time the newest stored line reaches, so an hour with no
   stored line says `over the last 0 s`, not a calm hour. `STALE` when the collector has not
   succeeded for 15 minutes, `UNKNOWN` when no log exists yet. The VPN line says the tunnel process

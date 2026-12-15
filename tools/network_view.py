@@ -3484,13 +3484,24 @@ def _singbox_kind(text):
     if "i/o timeout" in text:
         return "dial timeout"
     # "report handshake success" first: sing-box wraps it around a failed
-    # write of the inbound's reply AFTER the outbound dial succeeded
-    # (route/conn.go), and the wrapped error is often "connection refused".
-    # Such a line names no outbound and no destination, so counted as a plain
-    # "connection refused" beside a flood of dial timeouts it would read as
-    # the same failure when it is the other half of the connection.
-    if "connection refused" in text and "report handshake success" in text:
-        return "handshake reply refused"
+    # handshake report of the inbound connection AFTER the outbound dial
+    # succeeded (route/conn.go). The wrapped error is the inbound side's own:
+    # "connection refused" (8619 lines), "connection reset by peer" (687) and
+    # "connection timed out" (83) in the retained log to 2026-12-15, all raised
+    # by gLazyConn.HandshakeContext (sing-tun's gvisor TCP endpoint) -- the UDP
+    # path's report only releases its packet and cannot fail. Such a line names
+    # no outbound and no destination, so counted as a plain "connection
+    # refused" beside a flood of dial timeouts it would read as the same
+    # failure when it is the other half of the connection; the reset and
+    # timeout variants fell into "other" and were lost from the dominant-kind
+    # count for the same reason.
+    if "report handshake success" in text:
+        for err, kind in (("connection refused", "handshake reply refused"),
+                          ("connection reset by peer", "handshake reply reset"),
+                          ("connection timed out", "handshake reply timed out")):
+            if err in text:
+                return kind
+        return "handshake reply other"
     if "connection refused" in text:
         return "connection refused"
     if "icmp is not supported" in text:
