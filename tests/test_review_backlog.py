@@ -301,3 +301,26 @@ def test_inconclusive_records_name_the_spent_window_and_its_reset(tmp_path):
     assert code == 2
     assert any('2 release(s) name a spent provider window; earliest reset 2026-12-16 03:00:00Z' in line
                for line in lines), lines
+
+
+def test_inconclusive_commit_presence_uses_one_batched_git_call(monkeypatch, tmp_path):
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    def git(*args):
+        return subprocess.run(['git', '-C', str(repo), '-c', 'user.name=x', '-c', 'user.email=x@x', *args],
+                              capture_output=True, text=True, check=True)
+    git('init', '-q')
+    git('commit', '-q', '--allow-empty', '-m', 'base')
+    sha = git('rev-parse', 'HEAD').stdout.strip()
+    real_run = subprocess.run
+    calls = []
+
+    def counted_run(*args, **kwargs):
+        calls.append(args[0])
+        return real_run(*args, **kwargs)
+
+    monkeypatch.setattr(backlog.subprocess, 'run', counted_run)
+    records = [{'sha': sha, 'previous': sha} for _ in range(158)]
+    assert backlog._rematerializable(repo / '.site', records) == [True] * 158
+    assert len(calls) == 1
+    assert calls[0][4] == '--batch-check=%(objecttype)'

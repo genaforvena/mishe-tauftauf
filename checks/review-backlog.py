@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -102,8 +103,8 @@ def classify(record: dict, now: float, grace: float = GRACE_S) -> str:
     return "stranded" if isinstance(delivered, (int, float)) and now - delivered >= grace else "rung"
 
 
-def _rematerializable(site: Path, record: dict) -> bool:
-    """Whether a re-run can rebuild the reviewed trees instead of failing on a prune.
+def _rematerializable(site: Path, records: list[dict]) -> list[bool]:
+    """Whether each re-run can rebuild the reviewed trees instead of failing on a prune.
 
     ``review()`` reads the release's own tree and its ``previous`` tree. A
     missing tree is not fatal: it re-materializes each from Git
@@ -114,18 +115,37 @@ def _rematerializable(site: Path, record: dict) -> bool:
     the split called those 131 final. The repository is the site's parent,
     resolved the same way the review path resolves it.
     """
+    # The live queue can contain hundreds of inconclusive records. Starting a
+    # Git process for each of their two commits made this otherwise read-only
+    # producer take longer than its 45s unit bound under CPU pressure. Feed all
+    # valid object names to one cat-file process and preserve the old rule that
+    # both commits must be present. The strict hash check also keeps malformed
+    # record fields out of cat-file's line protocol.
     repo = site.resolve().parent
-    for sha in (record.get("sha"), record.get("previous")):
-        if not isinstance(sha, str) or not sha:
-            return False
+    object_names: list[str] = []
+    record_names: list[tuple[str | None, str | None]] = []
+    for record in records:
+        names = tuple(
+            value if isinstance(value, str) and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", value)
+            else None
+            for value in (record.get("sha"), record.get("previous"))
+        )
+        record_names.append(names)
+        object_names.extend(f"{name}^{{commit}}" for name in names if name is not None)
+
+    present: dict[str, bool] = {}
+    if object_names:
         try:
-            code = subprocess.run(["git", "-C", str(repo), "cat-file", "-e", sha + "^{commit}"],
-                                  capture_output=True).returncode
-        except OSError:
-            return False
-        if code != 0:
-            return False
-    return True
+            result = subprocess.run(
+                ["git", "-C", str(repo), "cat-file", "--batch-check=%(objecttype)"],
+                input="\n".join(object_names) + "\n", text=True, capture_output=True, check=True,
+            )
+            for object_name, object_type in zip(object_names, result.stdout.splitlines()):
+                present[object_name] = object_type == "commit"
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    return [all(name is not None and present.get(f"{name}^{{commit}}", False) for name in names)
+            for names in record_names]
 
 
 def _when(epoch: float) -> str:
@@ -233,7 +253,8 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
         # is final, preserved evidence (still owed, still RED, named as evidence
         # debt); one whose trees the review path can re-materialize could be
         # re-run.
-        rerunnable = [r for r in inconclusive if _rematerializable(site, r)]
+        rematerializable = _rematerializable(site, inconclusive)
+        rerunnable = [r for r, available in zip(inconclusive, rematerializable) if available]
         final = [r for r in inconclusive if r not in rerunnable]
         if final:
             lines.append(f"evidence debt, verdict final: {len(final)} release(s) have no commit left to rebuild their trees, so no re-run can settle them")
