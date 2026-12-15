@@ -84,6 +84,9 @@ only, never an invented one; a gap where the camera was unreachable reads UNKNOW
 quiet. Quiet and settled evidence also need observable light: a frame below luma 20 never
 counts as quiet or settled, however still it looks, because pairs that dim exceed the quiet
 bar in only 2-3% of retained cases (the bedroom dim mode's p99 change is 2.6 against a bar
-of 2.0) — there "quiet" would be the sensor floor, not observed stillness. Such dim frames
-still feed the 15-minute buckets and lamp events; they just cannot certify a quiet block or a
-settled-for-night run, so a dim still stretch reads `UNKNOWN` for those, not quiet.
+of 2.0) — there "quiet" would be the sensor floor, not observed stillness. A pair touching
+such a frame is now counted as `dim_pairs` and left out of the 15-minute buckets: a bucket
+whose pairs are all dim carries no activity number (`None`), `frame_pairs` counts only
+measurable pairs, and a mixed bucket's median rests on its measurable pairs alone. Dim
+frames still feed lamp events, but they cannot certify a quiet block, a settled-for-night
+run, or a bucket's motion, so a dim still stretch reads `UNKNOWN` for those, not quiet.

@@ -271,7 +271,12 @@ fence — adoption claims only the exact bytes that poll already saw).
   `review_pending` and owed: only splitting the release settles it, and
   that arrives as a new commit (measured 2026-12-14: release
   `97373defe6f4` carried the budget refusal with a rung 28800s out; the
-  live backlog named 9 such releases).
+  live backlog named 9 such releases). Its release tree does not stay
+  held for the review either: like the payment lane, `blocked: oversize`
+  — and an oversize error not yet marked — frees the worktree for the
+  disk-budget reclaim (2026-12-15: 87 held trees, 3.50 GiB, against the
+  2 GiB alarm). `review()` re-materialises the tree from Git if a later
+  smaller release is reviewed.
   A review that merged with no clear
   verdict (`review_state` `inconclusive`) still owes a review: it is named on
   its own line with its release shas, and it does not borrow the stale failure

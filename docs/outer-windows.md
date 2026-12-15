@@ -1185,7 +1185,10 @@ router-station result (`senses/map/rssi-motion-router-station.json`); the exit
 code follows the requested vantage only. A bucket counts as active when a room's
 camera activity reaches that room's own 90th percentile, the score is AUC (0.5
 is chance), and the null is the same score with the RSSI shifted by whole days,
-so a shared daily rhythm cannot pass for a signal. The verdict is `SIGNAL`,
+so a shared daily rhythm cannot pass for a signal. A bucket at the sensor floor
+is never a camera label: the study drops pre-fix buckets with mean luma under 20
+and fixed-producer all-dim buckets (`dim_pairs` present, no measurable
+`frame_pairs`), while a mixed bucket and a bucket with no recorded luma stay. The verdict is `SIGNAL`,
 `NO_SIGNAL` or `UNKNOWN` (missing, stale or too little data); it measures
 correlation with the camera, not presence or room. Beside that pooled verdict
 the study also writes `stratified_by_hour`: the mean over UTC hours of the
@@ -1318,10 +1321,11 @@ parenthetical opens with `living room luma only`, because
 the luma curve is one camera's, and it is said first: the pane keeps this line's
 first wrapped row only, so a scope clause at the end was cut before a reader
 ever saw it. The quietest hour is chosen only from buckets above floor luma
-(mean luma at least 20): a dim bucket still carries an activity number, but
-motion is unmeasurable there and the number sits at the sensor floor, so
-counting it crowned whichever night hour had the most dim rows (live: 04Z with
-101 of 161 rows dim, while the lit rows made 03Z quietest). When the crowned
+(mean luma at least 20): a bucket at the floor cannot crown it, because motion is
+unmeasurable there and the number sits at the sensor floor, so counting it crowned
+whichever night hour had the most dim rows (live: 04Z with 101 of 161 rows dim,
+while the lit rows made 03Z quietest). Post-fix all-dim buckets carry no activity
+number at all, and the mean-luma guard still drops pre-fix floor buckets on disk. When the crowned
 hour rests on fewer than 30 above-dim rows the line adds `only N above-dim rows
 there`: the median is thin evidence, not a rhythm. Dim buckets still count in
 the pooled row exposure. When the newest valid priors artifact has bedroom night counts,

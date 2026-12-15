@@ -436,8 +436,13 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   A plant that did yield can still lose wakes, so each plant's starts in the same
   window are counted too: a `wake-<role>-<ns>` start marker (`.prompt.md` or
   `.work-start.json`) older than an hour with no `.yield.json` of the same key is
-  named `<plant>: N wake(s) started in the last 24h with no yield` (since
-  2026-12-15: 13 such starts in this plant, 13 in bssh, 16 in gk, 2 in finest-tunes).
+  named `<plant>: N wake(s) started in the last 24h with no yield (a lost, b settled, c cut:<kind>)`
+  (since 2026-12-15: 13 such starts in this plant, 13 in bssh, 16 in gk, 2 in
+  finest-tunes). The split is the wake's own work record: `lost` has no
+  `.work.json` (the harness never settled it, or it is still starting), `settled` ended
+  with no cut and no yield, and `cut:<kind>` ended with an engine cut. Only `lost`
+  is a vanished process; the rest already left their transcript (this plant, same day:
+  21 unanswered starts split 3 lost, 5 `cut:first_output`, 3 `cut:hard_cap`, 5 settled).
   The hour is the grace past the engine's 35 min hard cap, not a verdict on why.
   A block with a RED finding is kept when the window is full and a calm block is the one
   named as omitted: on 2026-12-13 tgft had 12 failed units while its block was the one cut

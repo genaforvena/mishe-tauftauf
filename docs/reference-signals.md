@@ -45,9 +45,14 @@ The built-in signals are easy to misread from their names alone:
   [Decision rungs](decision-rungs.md). A failed read is UNKNOWN with its cause, never GREEN.
 - `disk-budget` is GREEN while the disks Mishe needs have room and what it owns is within its limits. Every *producer* run (a timer-run command that
   writes its file) reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm,
-  not the reclaim trigger. When releases alone breach the ceiling, the RED reason gives the
+  not the reclaim trigger. A pending review normally protects its tree, but a dead lane
+  does not: an exhausted ladder, a `blocked: payment` record, or a
+  `blocked: oversize` record (or an oversize error not yet marked) frees its tree for the reclaim, because no rung can ever read it again — the review
+  re-materialises it from Git when a smaller release settles it (2026-12-15: 87 trees held
+  3.50 GiB, two of them oversize). When releases alone breach the ceiling, the RED reason gives the
   count of dirty spares beyond keep=8, the oldest spare's SHA prefix and age, and where to land
-  or discard its preserved patch before pruning. Only a clean spare set reads "pruned beyond
+  or discard its preserved patch before pruning, and names the releases still held for a
+  scheduled review rung. Only a clean spare set with no review hold reads "pruned beyond
   keep=8".
   An unreadable disk or size makes it UNKNOWN, never GREEN.
 - `sense.disk.trend` estimates the change in free space from retained disk samples. `drain` is
