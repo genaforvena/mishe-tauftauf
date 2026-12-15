@@ -66,9 +66,12 @@ EMERGENCY_UNRECOVERABLE = ('configuration unavailable', 'state directory unavail
 class Host:
     """Everything that touches the machine; tests substitute a fake."""
 
-    def __init__(self, home: Path, repo: Path):
-        self.home, self.repo = Path(home), Path(repo)
-        self.inner_socket = f'/tmp/tmux-{os.getuid()}/mishe-tauftauf/tmux-{os.getuid()}/default'
+    def __init__(self, home: Path, repo: Path, prefix: str = 'mishe'):
+        self.home, self.repo, self.prefix = Path(home), Path(repo), prefix
+        uid = os.getuid()
+        # Main plant keeps its historical inner socket; other plants use their own prefix socket.
+        self.inner_socket = (f'/tmp/tmux-{uid}/mishe-tauftauf/tmux-{uid}/default' if prefix == 'mishe'
+                             else f'/tmp/tmux-{uid}/{prefix}/tmux-{uid}/default')
 
     def now(self) -> float:
         return time.time()
@@ -188,9 +191,9 @@ def probe(h: Host) -> Probe:
         p.emergency = {'at': None, 'reason': 'unreadable emergency latch'}
     p.hold = h.exists(h.home / 'hold')
     _, listing, _ = h.run(['systemctl', '--user', 'list-units', '--all', '--plain', '--no-legend',
-                           'mishe-*', 'run-*.scope'])
+                           f'{h.prefix}-*', 'run-*.scope'])
     for name, active, _sub, description in b.unit_rows(listing):
-        kind = b.unit_kind(name, description)
+        kind = b.unit_kind(name, description, h.prefix)
         if kind in ('wake-path', 'timer') and active != 'active':
             p.needs_start.append(name)
         if active == 'failed' and kind in RESETTABLE:
@@ -374,10 +377,10 @@ def archive_emergency(h: Host, p: Probe, r: Result, *, now: float, dry_run: bool
     post-move identity check: a mismatch means the record changed under us, so the plant
     stays latched parked for a human rather than rearming over unknown bytes.
     """
-    record = p.emergency
+    record = p.emergency or {}
     dest = STATE / f"emergency-dispositioned-{int(now * 1e9)}.json"
     if dry_run:
-        r.say(f'dry run: would archive the emergency latch "{record["reason"]}" to {dest.name} and rearm')
+        r.say(f'dry run: would archive the emergency latch "{record.get("reason")}" to {dest.name} and rearm')
         return False
     before = h.sha256(EMERGENCY)
     if before is None:
@@ -393,10 +396,10 @@ def archive_emergency(h: Host, p: Probe, r: Result, *, now: float, dry_run: bool
         r.say(f'UNKNOWN: the archived emergency latch does not match the record read; kept at {dest}')
         return False
     r.actions.append(f'archive emergency latch to {dest.name}')
-    r.say(f'emergency latch "{record["reason"]}" archived unchanged to {dest.name}; rearming in this pass')
+    r.say(f'emergency latch "{record.get("reason")}" archived unchanged to {dest.name}; rearming in this pass')
     h.append(h.home / 'operator/guard-actions.jsonl', b.dumps(
         {'at': now, 'action': 'revive-emergency-disposition', 'exit': 0, 'by': 'revive',
-         'reason': record['reason'], 'archived_to': str(dest)}) + '\n')
+         'reason': record.get('reason'), 'archived_to': str(dest)}) + '\n')
     return True
 
 
@@ -413,7 +416,7 @@ def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, di
     disposition = emergency_disposition(p)
     if disposition == 'human':
         _refuse(r, 'an emergency latch needs explicit host-side disposition '
-                   f'("{p.emergency.get("reason")}"); revive does not archive it')
+                   f'"{(p.emergency or {}).get("reason")}"); revive does not archive it')
         return False
     if h.inside_mishe():
         _refuse(r, 'this process runs inside /mishe.slice and the guard refuses such callers; run it from outside')
@@ -525,17 +528,19 @@ def revive_units(h: Host, p: Probe, r: Result, *, dry_run: bool) -> None:
     if todo and not dry_run:
         r.say(f'{len(todo)} unit action(s) done; failed states were recorded in the receipt before reset')
     if not p.views:
+        ui_unit = f'plant-{h.prefix}-ui.service'
         if dry_run:
-            r.say('dry run: would restart plant-mishe-ui.service to rebuild the tmux views')
+            r.say(f'dry run: would restart {ui_unit} to rebuild the tmux views')
         else:
-            code, _, err = h.run(['systemctl', '--user', 'restart', 'plant-mishe-ui.service'], timeout=90)
-            r.actions.append('restart plant-mishe-ui.service')
+            code, _, err = h.run(['systemctl', '--user', 'restart', ui_unit], timeout=90)
+            r.actions.append(f'restart {ui_unit}')
             if code != 0:
                 r.code = max(r.code, 3)
                 r.say(f'rebuilding the views failed: {b.first_line(err)}')
 
 
-PRODUCER_GLOB = 'mishe-producer-*.service'
+def producer_glob(prefix: str = 'mishe') -> str:
+    return f'{prefix}-producer-*.service'
 SYSTEMD_BUS = 'org.freedesktop.systemd1'
 
 
@@ -561,13 +566,14 @@ def kick_skipped(h: Host, r: Result, *, dry_run: bool) -> None:
     """After a rearm, start this plant's producer oneshots that failed the latch condition."""
     if not r.rearmed:
         return
-    rc, listing, err = h.run(['systemctl', '--user', 'list-units', '--all', '--plain', '--no-legend', PRODUCER_GLOB])
+    glob_name = producer_glob(h.prefix)
+    rc, listing, err = h.run(['systemctl', '--user', 'list-units', '--all', '--plain', '--no-legend', glob_name])
     if rc != 0:
         r.code = 3
         r.say(f'UNDECIDABLE: cannot list producers after rearm: {b.first_line(err)}')
         return
     down = [name for name, active, _sub, _desc in b.unit_rows(listing)
-            if active != 'active' and fnmatchcase(name, PRODUCER_GLOB)]
+            if active != 'active' and fnmatchcase(name, glob_name)]
     if not down:
         return
     rc, shown, err = h.run(['systemctl', '--user', 'show', '-p', 'Id', '-p', 'ConditionResult', *down])
@@ -611,6 +617,33 @@ def kick_skipped(h: Host, r: Result, *, dry_run: bool) -> None:
     if failed:
         r.code = max(r.code, 3)
         r.say('starting skipped producers failed: ' + '; '.join(failed))
+
+PLANT_REVIVE_PREFIXES = ('tgft', 'bssh', 'gk', 'rtail')
+"""Other plants sharing this user manager. Only the main plant (prefix mishe) kicks them;
+each plant's own revive unit runs its shell revive (or, for rtail, a prefix revive)."""
+
+def kick_other_plants(h: Host, r: Result, *, dry_run: bool) -> None:
+    """After a rearm (or a healthy main pass that finds a plant revive down), start each other plant's revive unit.
+
+    The guard is host-wide: a trip stops every plant, but main revive historically only probed
+    mishe-* units, so tgft/bssh/gk depended on their 5-minute timers and rtail (no revive at all)
+    never came back (2026-12-15: after the explicit-stop trip, main rearmed at 15:23Z while
+    rtail-dual-probe stayed inactive and tgft producers stayed failed). Kicking plant-<p>-revive
+    on a rearm closes that gap deterministically; the units themselves are idempotent shell
+    revives that respect their own hold files and never rearm the guard.
+    """
+    if h.prefix != 'mishe':
+        return
+    for pfx in PLANT_REVIVE_PREFIXES:
+        unit = f'plant-{pfx}-revive.service'
+        if dry_run:
+            r.say(f'dry run: would start {unit} (other-plant revive)')
+            continue
+        code, _, err = h.run(['systemctl', '--user', 'start', unit], timeout=120)
+        r.actions.append(f'start {unit}')
+        if code != 0:
+            r.code = max(r.code, 3)
+            r.say(f'start {unit} failed: {b.first_line(err)}')
 
 
 def reoffer_wakes(h: Host, p: Probe, r: Result, *, dry_run: bool) -> None:
@@ -658,9 +691,13 @@ def run(h: Host, *, auto=False, dry_run=False, diagnosis='') -> Result:
     restart_owed(h, p, r, dry_run=dry_run)
     reoffer_wakes(h, p, r, dry_run=dry_run)
     if not (p.needs_start or p.failed or not p.views):
+        if r.rearmed:
+            kick_other_plants(h, r, dry_run=dry_run)
         r.say('alive: nothing to revive')
         return r
     revive_units(h, p, r, dry_run=dry_run)
+    if r.rearmed:
+        kick_other_plants(h, r, dry_run=dry_run)
     if r.actions and not dry_run:
         h.append(h.home / 'operator/guard-actions.jsonl', b.dumps(
             {'at': h.now(), 'action': 'revive-units', 'by': 'revive', 'before': before, 'did': r.actions}) + '\n')
@@ -669,7 +706,7 @@ def run(h: Host, *, auto=False, dry_run=False, diagnosis='') -> Result:
 
 def main(argv=None) -> int:
     args = b.arguments(argv)
-    result = run(Host(args.home, args.repo), auto=args.auto, dry_run=args.dry_run,
+    result = run(Host(args.home, args.repo, prefix=args.prefix), auto=args.auto, dry_run=args.dry_run,
                  diagnosis=args.diagnosis)
     return result.code          # lines were already streamed to stderr by Result.say
 

@@ -17,7 +17,7 @@ def arguments(argv=None):
     parser.add_argument('--repo', required=True, type=Path)
     parser.add_argument('--dry-run', action='store_true', help='probe and plan; change nothing')
     parser.add_argument('--auto', action='store_true', help='unattended (timer) use: revive as soon as the guard readiness gate passes (no trip-age cooldown)')
-    parser.add_argument('--diagnosis', default='', help='what is known about the cause of the trip; recorded in the restore evidence')
+    parser.add_argument('--prefix', default='mishe', help='unit prefix of this plant (mishe, tgft, bssh, gk, rtail, ...); main plant also kicks plant-<prefix>-revive units after a rearm')
     return parser.parse_args(argv)
 
 
@@ -146,18 +146,18 @@ def pinned_path(unit_text):
     return None
 
 
-def unit_kind(name: str, description: str = '') -> str:
+def unit_kind(name: str, description: str = '', prefix: str = 'mishe') -> str:
     """Which part of the plant a systemd unit is: wake-path, wake-service, timer, service, plant-scope or other."""
-    if name.startswith('mishe-wake-') and name.endswith('.path'):
+    if name.startswith(f'{prefix}-wake-') and name.endswith('.path'):
         return 'wake-path'
-    if name.startswith('mishe-wake@') and name.endswith('.service'):
+    if name.startswith(f'{prefix}-wake@') and name.endswith('.service'):
         return 'wake-service'
-    if name.startswith('mishe-') and name.endswith('.timer'):
+    if name.startswith(f'{prefix}-') and name.endswith('.timer'):
         return 'timer'
-    if name.startswith('mishe-failed@') and name.endswith('.service'):
+    if name.startswith(f'{prefix}-failed@') and name.endswith('.service'):
         # A failure report, not a unit with a verdict of its own: it exists only to record another unit's failure.
         return 'failure-report'
-    if name.startswith('mishe-') and name.endswith('.service'):
+    if name.startswith(f'{prefix}-') and name.endswith('.service'):
         return 'service'
     if name.startswith('run-') and name.endswith('.scope') and 'plant_boot' in description:
         return 'plant-scope'

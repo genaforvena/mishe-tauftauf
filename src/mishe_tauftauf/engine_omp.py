@@ -30,8 +30,8 @@ def command(model: str | None, cwd: Path, prompt_file: Path, thinking: str | Non
     return cmd + [f"@{prompt_file}"]
 
 
-LOCAL_PROVIDERS = frozenset({"nanbeige-local", "ollama", "magnitude-local"})
-"""OMP providers served on this machine: they need no login and no API key."""
+LOCAL_PROVIDERS = frozenset({"nanbeige-local", "ollama"})
+"""OMP providers served on this machine: they need no login and no API key. (magnitude-local/qwen4 retired 2026-12-15 with the Magnitude trial.)"""
 
 _API_KEY_ENV = {
     "openrouter": "OPENROUTER_API_KEY",

@@ -1186,25 +1186,6 @@
       "covers": "user units left failed for more than an hour, named with their age, or repeating inside 15 min, and attributed to the site whose MISHE_SEED_HOME the unit's environment names (one user manager hosts several sites; a unit without one is named as site unknown, not dropped). Added 2026-12-08 after the 03:37Z CPU-starvation timeouts: the failure reporters (mishe-failed@*) themselves timed out, so the producers' failures never became signals and their residue read GREEN. Reads systemctl only; resets nothing. RED names each unit; UNKNOWN when systemctl or the monotonic timestamp is unreadable."
     },
     {
-      "name": "local-engine-probe",
-      "command": [
-        "{python}",
-        "{repo}/checks/local-engine-probe.py"
-      ],
-      "every": 120,
-      "timeout": 40,
-      "max_age": 300,
-      "resolver": "health",
-      "replaces": [],
-      "red_codes": [
-        2
-      ],
-      "unknown_codes": [
-        3
-      ],
-      "covers": "the local Nanbeige route (nanbeige-server.service, 127.0.0.1:8082) answering a 4-token chat completion within 20 s: RED on a refused connection, a silent route, a non-200 reply or a failed unit; GREEN when it answers or when gpu-tenant.sh says the unit is stopped for the GPU lease; UNKNOWN when the reply is not a chat completion or the lease status is unreadable. Replaces the three retired Inkling detectors (server exits, upstream timeout, inference probe), retired 2026-12-09 with the Inkling model"
-    },
-    {
       "name": "work-trial",
       "command": [
         "{python}",
@@ -2940,6 +2921,15 @@
         "stats-refresh.py"
       ],
       "why": "retired 2026-12-14 (d572760a8): the omp one-shot engine runs --no-session, so no session file exists for omp stats to ingest and the 15-minute refresh only rewrote stats.db's mtime over a newest row frozen at 2026-12-12T14:46Z. Restoring sessions to feed that reader would reverse the deliberate --no-session cutover. fleet-budget's stats_writer_stale (24 h) names the dead writer and the wake streams under SITE/wakes/ carry per-plant usage, so mishe stats reading STALE on the frozen row is expected. The duty, its check and its tests were removed the same day"
+    },
+    {
+      "units": [
+        "local-engine-probe"
+      ],
+      "checks": [
+        "checks/local-engine-probe.py"
+      ],
+      "why": "qwen4/magnitude local trial abandoned 2026-12-15 (operator): magnitude loads reached 15.7 GiB peak and the guard tripped on pressure; no route uses magnitude-local. Retired with the trial; magnitude-local removed from LOCAL_PROVIDERS."
     }
   ],
   "kept": [

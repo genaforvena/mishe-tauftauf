@@ -505,3 +505,24 @@ def test_a_healthy_plant_with_no_trip_is_not_re_offered(tmp_path):
     h = Fake(tmp_path, latch=None, units=HEALTHY, views=True, windows=FULL)
     revive.run(h)
     assert HOLD_OFF not in h.calls
+
+def test_main_rearm_kicks_other_plant_revives(tmp_path):
+    h = Fake(tmp_path, units=HEALTHY, views=True, windows=FULL)
+    r = revive.run(h, auto=True)
+    for pfx in revive.PLANT_REVIVE_PREFIXES:
+        assert f'start plant-{pfx}-revive.service' in r.actions, r.actions
+
+
+def test_non_main_plant_does_not_kick_others(tmp_path):
+    h = Fake(tmp_path, units='tgft-wake-trainer.path loaded active waiting x\n', views=True)
+    h.prefix = 'tgft'
+    r = revive.run(h, auto=True)
+    assert not any(a.startswith('start plant-') and 'revive' in a for a in r.actions)
+
+
+def test_prefix_probe_lists_only_that_plant(tmp_path):
+    units = 'tgft-wake-trainer.path loaded inactive dead x\nmishe-wake-genome.path loaded inactive dead x\n'
+    h = Fake(tmp_path, latch=None, units=units, views=True)
+    h.prefix = 'tgft'
+    p = revive.probe(h)
+    assert p.needs_start == ['tgft-wake-trainer.path']
