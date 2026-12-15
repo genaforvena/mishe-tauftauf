@@ -1183,8 +1183,9 @@ between polls.
 A flat phone `UNKNOWN` is often one vantage going stale
 while the other stays fresh, so the clause shows the surviving evidence. A vantage with no rows
 reads `UNKNOWN (no rows)`; a vantage with rows but no usable value in the seven days (every poll
-dead: no age, or aged `UNKNOWN`) reads instead
-`<vantage> UNKNOWN; fresh share UNKNOWN (no numeric ages; N rows with no value)`, where N is
+dead: no age, or aged `UNKNOWN`/`UNAVAILABLE`) reads instead
+`<vantage> UNKNOWN; fresh share UNKNOWN (no numeric ages; N rows with no value)` — or
+`UNAVAILABLE` for the word when the newest dead row is phone-reported — where N is
 that vantage's dead-row count; when
 the file is readable but holds no vantage rows at all in the seven days, the whole line reads
 `rssi vantages UNKNOWN (no vantage rows in 7d)`; a missing or unreadable `rssi-history.jsonl`

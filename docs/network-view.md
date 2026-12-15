@@ -251,7 +251,7 @@ also refreshes the cached line; a failed one keeps the older number.
   minutes of the silence, no separate host cause is shown: the trip can itself hold units across a
   reboot. Otherwise, a readable boot record may add the host cause beside a partial pause. An
   unreadable boot record currently adds no host cause, so the absence of such a stamp does not
-  A failed or timed-out journal read is
+  establish that no reboot occurred. A failed or timed-out journal read is
   named too (`pause check failed: journal
   unread, silence unexplained AND unchecked`), never counted as a verified "no trip logged";
   a verified no-pause verdict is remembered on disk (`network/pause-cache.json` under the site
