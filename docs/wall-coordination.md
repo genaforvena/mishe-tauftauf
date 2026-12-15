@@ -123,7 +123,8 @@ The report executes the registered acceptance commands, so use a trusted site.
 - `mishe sync` regenerates the units from the charters, engines, duties and
   signal registry; it is also the way a new unit or drop-in takes effect.
 - `mishe inbox touch ROLE` wakes a role if it is owed a wake.
-- `mishe signal observe NAME VALUE` records a reading for a declared signal.
+- `mishe signal observe NAME VALUE [--reason TEXT]` records a reading for a
+  declared signal, storing the optional reason on the reading itself.
 - `mishe release revert --id ID` takes a delivered promotion record `ID` back to
   the release it replaced. It refuses unless the record is `delivered` and the
   consumer configuration is unchanged since promotion. It then restores the
