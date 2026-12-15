@@ -369,6 +369,11 @@ role's own higher floor such as discover's 1792M) and the hard ceiling permits i
 missing, unreadable or malformed line or control file yields no write and
 no exception; the later producer/wake guard still owns the durable record and `wake-memory-floor` still observes the unit. `tests/test_early_floor.py`
 pins each of those cases.
+`cgroup_self_text.py` is the other registered `/proc/self/cgroup` adapter: `parse_own_cgroup` reads
+the cgroup v2 path from the `0::` line, `relative_cgroup_path` strips its leading slash for joining
+under the cgroup root, and `strip_counter_text` strips a single-value counter file. Its consumer is
+`engine_process.py`, which keeps the file reading and `OSError` handling and records no field when a
+read fails.
 
 
 The checker is a static detector with a defined scope, not proof that every

@@ -162,7 +162,8 @@ N s ago` under two minutes, `N min ago` under two hours, `N h ago` past that
 `no analysed segment in the last 4 MB of the log` when the tail holds none) — so one
 quiet segment does not read the same as an hour of quiet. The clause is added only
 for this fresh dropped-silence reason, never for a stale row or an active household stop.
-Only an analysed segment turns it GREEN. An old silent row reads as a
+A drop by itself never turns it GREEN: the newest segment must be analysed, or a segment
+must have been analysed within the 300 s window above. An old silent row reads as a
 stall by its age, unless an active household stop takes precedence and reports the
 suspension. The age bound is the hint signal's own registered `max_age` (150 s in
 `duties.json`), not a second number in the tool, so the line's "s old" verdict and
