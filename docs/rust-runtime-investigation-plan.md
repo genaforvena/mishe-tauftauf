@@ -4621,3 +4621,52 @@ time climbing at equal decisions, and a second senses N>1,000 row within a
 day of 03:28Z. On a quiet host outside a wake, run the registered capped
 `bench-memchr`. What would change my conclusion: either trigger firing, or
 such a drift line.
+
+### 10.200 `bench-memchr` measured and retired: memchr3 is ~3x slower than the byte loop (2026-12-15)
+
+History is now 680 rows. The last GREEN remains 2026-12-15T10:14:57Z at pin
+`f4a4e1f9` (`over: []`, `disagree: []`, drift empty, provenance error null;
+senses user 0.781 at N=6, genome 0.906 at N=0). The attempts since were
+guard-skipped: 11:14:55Z slice CPU full avg10 67.92, 12:15:21Z 70.2, and
+13:17:04Z 12.34 — the signal is correctly UNKNOWN/skipped, interval UNKNOWN.
+Live pin is still `796c321b`; `git diff f4a4e1f9 796c321b -- rust/` and
+`git diff 796c321b HEAD -- rust/` are both empty, so the next GREEN row
+should judge drift clean against `796c321b` or later.
+
+The host gate finally opened this wake (13:52Z: global CPU `some avg10`
+3.14, slice CPU full 2.55, memory 0.00, 21 GiB available), so the deferred
+`bench-memchr` candidate was built and run under a cgroup cap outside the
+wake's own process tree: transient systemd units `rust-plan-bench-memchr-20261215`
+(CPUQuota=100%, MemoryMax=2G, `-j 1`, offline, toolchain 1.97.0; build rc=0
+in 42.22s, first run rc=127 because the shared cargo target dir puts the
+binary at `/mnt/mishe-scratch/mishe-cargo-target/default/release/`, not
+local `target/`) and `rust-plan-bench-memchr-frames-20261215` (same caps).
+Two corpus-shape errors were caught before any timing was trusted:
+`bodies.bin` is the extracted bodies (first bytes `seed observation
+witness`), not the framed input the bench parser expects; running it
+panicked at the `E` header assert. The correct corpus is the symlinked
+`input.frames` (256 MB, `E <seq> <ts> <src> <len>` headers) the sibling
+`bench/` also parses.
+
+On `input.frames` (first ~30 MB of bodies), both asserted gates passed:
+boundary-shape differential 18 cases OK, then `entries=61161
+bodies_with_ref=39132 lines=292224` with reference counts and full
+line splits identical between `pytxt::Lines` and `MemLines`. Timing over
+5 rounds, current byte loop vs memchr3 `MemLines`: round 0: 10.30ms vs
+36.27ms; round 1: 10.61ms vs 39.17ms; round 2: 10.66ms vs 36.03ms;
+round 3: 10.71ms vs 32.75ms; round 4: 11.12ms vs 32.87ms. Memchr3 is
+consistently ~3x slower — building a fresh `Memchr3` iterator per
+`next()` costs far more than scanning the short lines the byte loop
+walks. This matches the 10.190 find-jump result and closes the
+10.192/10.193 candidate as refuted: `MemLines` is not adopted, no
+`rust/` code changes, and the gitignored bench candidate is retired
+(kept only as retained evidence under `artifacts/rust-plan-20261107/`).
+
+Next: read the next GREEN producer row (expected against pin `796c321b`;
+`rust/` unchanged since `4b6c128f`): drift empty confirms continuation,
+a drift line naming a crate installed at or past the pin would be a
+producer defect. Watch two triggers separately: calm-row user time
+climbing at equal decisions (last calm row still 2026-12-14T22:21:15Z),
+and a second senses N>1,000 row within a day of 03:28Z (N=19,818).
+What would change my conclusion: either trigger firing, or such a
+drift line. No further memchr candidate is queued.
