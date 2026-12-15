@@ -53,7 +53,10 @@ wake key is older than the engine bound plus five minutes (the larger of the rou
 the 1800 s soft deadline, so 65 minutes by default and 75 on a site whose route cap is 4200 s).
 The key carries the time the wake was minted and survives the record rewrite of each reconcile
 attempt, so an episode retried for days still ages; a legacy key with no time falls back to the
-file mtime. The RED detail names the role, key and age.
+file mtime. The RED detail names the role, key and age, and says whether the record's own
+process still runs: `process still running` is an engine-bound failure to investigate, while
+`no live process: dead run, next wake reconciles` means the run's effect stays UNKNOWN until
+that role's next reconcile-first wake establishes what the attempt did.
 A *receipt* is what a wake left behind: an attributed Git commit or a registered
 artifact. A yield that says `changed` is not a receipt by itself. The other
 terms used in the decision and routing sections, such as *ledger* and *outcome*,
