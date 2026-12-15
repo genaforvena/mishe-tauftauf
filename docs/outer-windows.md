@@ -575,7 +575,9 @@ duty cadence is the unit, not wall time), with the span named from the rows' own
 timestamps. A fresh frame at noon therefore cannot hide a bedroom camera that was dark most of the
 previous night (the bedroom Mac sleeps at night): the box still reads, for example, `seen 199 of 230
 (87%) over 17 h`. The span is the rows' own, so a truncated history never claims a
-full day it does not cover, and the line is absent when no retained row falls inside the window. It
+full day it does not cover, and the line is absent when no retained row falls inside the window. When
+adjacent retained rows are more than an hour apart, the line appends `; longest gap <age> (no rows)`
+naming the largest such gap, so a 100% share cannot hide a host-down hole with no rows at all. It
 appears in both the fresh and the failure box, above the `presence: UNKNOWN (not validated)` line.
 The unseen share is split by kind, so a night-dark camera and a blind or broken one do not read
 alike: `unseen N (K dark, M blind, J unavailable)` when kinds mix, or `unseen N all too dark`
