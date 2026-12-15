@@ -3,7 +3,9 @@
 Every recurring decision a mind makes goes on the lowest rung that can carry it.
 
 > `tools/inkling_proxy.py` is retired with the Inkling model. Readings below that name it are replays of the
-> ledger at the time, not current candidates or engine routes. The local route is `checks/local-engine-probe.py`.
+> ledger at the time, not current candidates or engine routes. The local-engine probe duty
+> (`checks/local-engine-probe.py`) was likewise retired 2026-12-15 with the Magnitude/qwen4 trial;
+> its Nanbeige probe code remains but runs no duty on this plant (see [Recovery](recovery.md)).
 
 - **System 0** is deterministic code: a check, a threshold, a lookup or a path rule. If a rule decides it, write the check and delete the mind work.
 - **System 1** is a typed decision model. It picks one label from a list we supply and returns per-option probabilities and a confidence. It is used
@@ -98,6 +100,11 @@ and release, promotion, pin, heal and delivery modules are `delivery-path`. The 
 - Supporting paths (docs, tests, checks) do not dilute a non-routine rule.
 - `ordinary` lookups name exact files, not families. A view or reporting file changed alongside dispatch code still stays with the model. A router or
   host-guard tool never goes in an `ordinary` lookup, because it can change guard state.
+- Acting checks are not `routine` observation code, even though `checks/` is: `checks/units-after-trip.py`
+  revives units after a containment trip and is `dispatch-path`; `checks/telegram-bot-alive.py` and
+  `checks/voice-clone-ready.py` restart/start units (and the latter downloads a model) and are
+  `ordinary`. Exact files; every other check stays `routine` (replayed 2026-12-15 over the 4,392-row
+  ledger: 19 routine rows flip, no recorded final label contradicted).
 - `delivery_requests.py` is `delivery-path`, not `dispatch-path`: its "dispatch lock" wording names the mechanism, not the class.
 - Subject rule, run only after the path rules: a commit whose subject has a colon and an area token before it that starts with `delivery` or `release`
   (`delivery-cadence:` and `release review:` both match) is `delivery-path`. It requires the colon, so free prose stays with the model. There is no

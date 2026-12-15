@@ -518,9 +518,14 @@ six hours instead: its failed entry is diagnostic state that only `reset-failed`
 so the hour bound would demand erasing the record of a run that already finished. It
 only reads systemd; it resets nothing, so the
 journal stays the record. It reads each failed unit's four fields (failed-since,
-transient, last `Result`, site environment) in one `systemctl show` per unit, not one
-per field: under the CPU-bound slice 16 units spent 12.1 s of a 30 s check budget on
-fork/exec alone and the producer was cut twice with no reading (2026-12-15).
+transient, last `Result`, site environment) in one batched `systemctl show` for
+all failed units, not one call per unit: under the CPU-bound slice 16 units
+spent 12.1 s of a 30 s check budget on fork/exec alone and the producer was cut
+twice with no reading (2026-12-15), and at 15:48Z the producer hit
+`EngineTimeout` at 31.4 s after running 2.4 s at 15:26Z. It likewise lets
+`journalctl --grep ': Failed with result'` filter the user journal itself
+(122 lines, byte-identical to the in-process filter that day) instead of
+reading the full 15-minute journal (7,710 lines) into the check.
 A repeating unit whose systemd `Result` is `start-limit-hit` is named separately: its
 starts were refused by `StartLimitBurst`, so the journal holds no run output and the
 repeat is a timer starting faster than the run finishes (dispatch's 60 s timer against
