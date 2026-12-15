@@ -130,7 +130,7 @@ def test_repeat_cool_off_names_recovery_scope_after_two_losses(tmp_path):
                 scope="all", cool_off_s=3600, repeats=2)
     code, msg, _ = mod.evaluate([first, second], tmp_path, NOW)
     assert code == 2 and "silent stall" in msg and "no output" in msg
-    assert "recovery: cooled all roles for 3600s (repeat 2)" in msg
+    assert "cooled role pub for 1800s (repeat 1)" in msg and "cooled all roles for 3600s (repeat 2)" in msg
 
 
 def test_hard_cap_over_a_live_job_names_the_job(tmp_path):
@@ -166,6 +166,23 @@ def test_first_role_scoped_cool_off_is_named(tmp_path):
     _, msg, _ = mod.evaluate([loss], tmp_path, NOW)
     assert "recovery: cooled role docs for 1800s (repeat 1)" in msg
     assert "cooled all" not in msg
+
+def test_mixed_role_and_global_cools_are_both_named(tmp_path):
+    # 2026-12-15 09:00-09:59Z on subq-savant: system1 and genome hard-capped with role-scoped
+    # cools, then network ended without yielding and cooled every role. Naming only the newest
+    # recovery read as ``cooled all roles`` for the whole window and hid the role-only cools.
+    events = [
+        ev(wake="cap1", role="system1", at=NOW - 3600, cut="hard_cap", scope="role", cool_off_s=1800, repeats=1),
+        ev(wake="cap2", role="genome", at=NOW - 1800, cut="hard_cap", scope="role", cool_off_s=1800, repeats=1),
+        ev(wake="noyield", role="network", at=NOW - 60, outcome="no yield (exit 0)", reason="", scope="all", cool_off_s=1800, repeats=1),
+    ]
+    (tmp_path / "wakes").mkdir()
+    (tmp_path / "wakes" / "noyield.prompt.out.jsonl").write_bytes(b"x" * (mod.MIN_STREAM_BYTES + 1))
+    code, msg, _ = mod.evaluate(events, tmp_path, NOW)
+    assert code == 2
+    assert "cooled role system1 for 1800s (repeat 1)" in msg
+    assert "cooled role genome for 1800s (repeat 1)" in msg
+    assert "cooled all roles for 1800s (repeat 1)" in msg
 
 
 def test_invalid_cool_off_fields_do_not_add_a_recovery_claim(tmp_path):

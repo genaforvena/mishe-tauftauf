@@ -8,9 +8,11 @@ without a yield, or a short OMP or Codex stream showing a completed tool without
 check RED. The message rolls these cases up per engine/model/account. Known terminal OpenCode Go errors,
 a withdrawn-model dead start (``omp`` wrote no events at all), and a spent Codex quota label
 no-yield cases.
-For each candidate the message also carries the router's latest recorded cool-off scope, duration and
-repeat count when the ledger has them: a reader can tell whether a bad candidate is cooled for every
-role or only for the one that failed.
+For each candidate the message also carries every distinct router cool-off scope, duration and
+repeat count recorded in the window when the ledger has them: a reader can tell whether a bad
+candidate was cooled for every role or only for the roles that failed, and a newest global cool
+does not hide earlier role-only cools in the same window (2026-12-15: two role-scoped hard caps
+followed by one global no-yield cool read as ``cooled all roles`` alone).
 A hard cap is named with the background job its last ``wait`` heartbeat still
 reported running, when the retained stream shows one: that cap is the bound
 working over a live job, not a hung engine, and a reader does not have to open
@@ -389,7 +391,7 @@ def short_stream_work(stream, key):
 def evaluate(events, home, now):
     """Return (exit_code, message, stable incident digest) for decoded ledger events."""
     per_key = defaultdict(lambda: {"count": 0, "classes": defaultdict(int), "roles": set(),
-                                   "bytes": 0, "newest_at": 0.0, "recovery": ""})
+                                   "bytes": 0, "newest_at": 0.0, "recoveries": []})
     incidents = {}
     unavailable = []
     malformed = 0
@@ -507,8 +509,9 @@ def evaluate(events, home, now):
         slot["classes"][cause] += 1
         slot["roles"].add(ev["role"])
         slot["bytes"] += size
-        if ev["at"] >= slot["newest_at"]:
-            slot["recovery"] = recovery_note(ev)
+        note = recovery_note(ev)
+        if note and note not in slot["recoveries"]:
+            slot["recoveries"].append(note)
         slot["newest_at"] = max(slot["newest_at"], ev["at"])
         row = json.dumps([ev["role"], ev["wake"], ev["at"], ev["key"], ev["outcome"]],
                          separators=(",", ":"))
@@ -526,7 +529,7 @@ def evaluate(events, home, now):
         classes = ", ".join(f"{n}x {c}" for c, n in sorted(slot["classes"].items(), key=lambda x: -x[1]))
         parts.append(f"{key}: {slot['count']} incident(s) ({classes}) for {','.join(sorted(slot['roles']))}, "
                      f"{slot['bytes'] / 1e6:.1f} MB, most recent {(now - slot['newest_at']) / 60:.0f} min ago"
-                     + (f"; recovery: {slot['recovery']}" if slot["recovery"] else "")
+                     + (f"; recovery: {'; '.join(slot['recoveries'])}" if slot["recoveries"] else "")
                      + recurrence_note(events, key, now, home))
     total = sum(s["count"] for _, s in ranked)
     if incidents:
