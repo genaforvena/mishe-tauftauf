@@ -1,6 +1,7 @@
 """The health window's reading of the tending pass: UNKNOWN and RED must never look calm."""
 import importlib.util
 from pathlib import Path
+import os
 
 REPO = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("health_view_under_test", REPO / "tools" / "health_view.py")
@@ -120,6 +121,20 @@ def test_wakes_are_not_pushed_out_by_other_sections(monkeypatch, tmp_path):
     assert all(name in " ".join(block) for name in names)
     assert len(lines) <= view.WINDOW_ROWS     # the other sections give way to fit, WAKES does not
     assert "UNITS" not in lines or len([l for l in lines if l.startswith("  unit ")]) < 9
+
+
+def test_started_record_past_bound_is_stuck_only_while_its_process_lives(tmp_path):
+    home = _site(tmp_path, ["senses"], dispatched=[])
+    record = tmp_path / "dispatch" / "senses.json"
+    old = time.time() - tend_wakes.STUCK_AFTER_S - 60
+    record.write_text(json.dumps({"state": "started", "pid": 999999999}))
+    os.utime(record, (old, old))
+    _, _, stuck_dead = tend_wakes.wakes(home, time.time())[0]
+    record.write_text(json.dumps({"state": "started", "pid": os.getpid()}))
+    os.utime(record, (old, old))
+    _, _, stuck_live = tend_wakes.wakes(home, time.time())[0]
+    assert stuck_dead is False
+    assert stuck_live is True
 
 
 # --- OBSERVER and signal visibility: an UNKNOWN observation must always show its reason ----------
