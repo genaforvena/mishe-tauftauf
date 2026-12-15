@@ -58,6 +58,11 @@ Measured on this host (2026-11-22, full suite, both green, 6230 passed / 14 skip
 ``-n 2`` 505.3 s wall, ``-n 4`` 373.9 s wall (load ~9 on 16 CPUs, 31 GB RAM).
 Live check stage was mean 9m48s with two workers (63 promotions in 48 h to
 2026-11-24), so four workers target ~7m15s. Revert is ``SUITE_WORKERS = 2``.
+By 2026-12-15 the suite stood at ~9050 tests and ``-n 4`` promotions measured
+~630 s (30.8 min total for fae77e23d: 10.9 min check + 18.6 min dispatch-lock
+wait); an ``-n 8`` re-timing started 2026-12-15T01:40Z did not finish inside
+900 s under live wake load (load 18-23 on 16 CPUs), so ``-n 8`` is unproven
+and ``-n 4`` stands. The larger promotion term was the lock wait (4-19 min).
 """
 MAX_WORKER_TMPDIR_LEN = 108 - 1 - 87
 """Longest TMPDIR that fits an xdist worker's tmux socket in Linux ``sun_path``.
