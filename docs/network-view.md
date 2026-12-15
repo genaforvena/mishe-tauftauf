@@ -681,11 +681,18 @@ the affected device.
   listing pass: it shows the last good recorded clients, says `live listing held while router is
   busy`, and gives that recorded read's age. No recorded listing means UNKNOWN, not a cached calm
   line. The hold ends automatically when the producer's 15-minute cooldown ends.
-- `WI-FI RADIO`: each known radio's channel, frequency and noise floor from the read-only router
-  pass, with the age of the reading; UNKNOWN when the sub-reading is absent, STALE past 15 minutes.
-  The router has one access point per band (`ra0` on 2.4 GHz, `rax0` on 5 GHz), so a band the newest
-  read does not carry is named `UNKNOWN (missing from the newest read)` instead of quietly leaving a
-  one-band line; the same gap turns `network-wifi` UNKNOWN.
+- `WI-FI RADIO`: each known radio's channel and frequency from the read-only router pass, with the
+  age of the reading; UNKNOWN when the sub-reading is absent, STALE past 15 minutes. The router has
+  one access point per band (`ra0` on 2.4 GHz, `rax0` on 5 GHz), so a band the newest read does not
+  carry is named `UNKNOWN (missing from the newest read)` instead of quietly leaving a one-band
+  line; the same gap turns `network-wifi` UNKNOWN.
+  The noise floor is the router driver's **one** figure for every radio, not a per-band
+  measurement: `iwinfo` and `/proc/net/wireless` print the same value for `ra0`, `ra1`, `rax0`,
+  `rax1` and `apcli0`, and all 405 stored reads on 2026-12-15 carried an identical value on both
+  bands. So the row names it once, after the bands, as `noise N dBm on every radio (the driver's
+  one figure, not per band)`; two inline per-band clauses would read as two measurements and could
+  make a reader blame a band's own noise for its garbled frames. Only when the two bands report
+  different numbers does each band keep its own `noise N dBm` beside it.
 - `WI-FI QUALITY`: one line per radio — the share of transmit attempts that failed over the last
   hour (the difference between two recorded counter reads, at least 10 minutes apart) with its
   usual comparison, the share that failed since the router booted as the trailing context, and

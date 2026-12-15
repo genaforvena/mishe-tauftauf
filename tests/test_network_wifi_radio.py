@@ -116,6 +116,40 @@ def test_view_line_names_a_band_absent_from_the_newest_read(tmp_path, monkeypatc
     assert "5 GHz UNKNOWN (missing from the newest read)" in line, line
 
 
+def test_view_line_names_one_noise_figure_when_the_radios_report_the_same(tmp_path, monkeypatch):
+    # Live 2026-12-15 21:14Z: /proc/net/wireless on the router listed ra0, ra1, rax0, rax1 and
+    # apcli0 all at noise -53, and all 405 stored reads carried the same value on both bands. Two
+    # inline ", noise -53 dBm" clauses read as two per-band measurements, which would let a reader
+    # blame the 5 GHz band's own noise for its 84% garbled frames.
+    log = tmp_path / "router.jsonl"
+    row = {"ts": 1000.0, "ok": True, "radios": [
+        {"band": "2.4", "channel": 4, "freq_ghz": 2.427, "noise_dbm": -53},
+        {"band": "5", "channel": 40, "freq_ghz": 5.2, "noise_dbm": -53},
+    ]}
+    log.write_text(json.dumps(row) + "\n")
+    monkeypatch.setattr(view, "ROUTER_LOG", log)
+    line = view.wifi_radio_line(now=1060.0)
+    assert line.count("noise -53 dBm") == 1, line
+    assert "one figure, not per band" in line, line
+    assert "2.4 GHz ch 4 (2.427 GHz)" in line and "5 GHz ch 40 (5.2 GHz)" in line, line
+
+
+def test_view_line_keeps_per_band_noise_when_the_radios_differ(tmp_path, monkeypatch):
+    # Radios that really measure different floors keep their own numbers: then the figure is a
+    # per-band reading and must stay beside its band.
+    log = tmp_path / "router.jsonl"
+    row = {"ts": 1000.0, "ok": True, "radios": [
+        {"band": "2.4", "channel": 4, "freq_ghz": 2.427, "noise_dbm": -58},
+        {"band": "5", "channel": 40, "freq_ghz": 5.2, "noise_dbm": -71},
+    ]}
+    log.write_text(json.dumps(row) + "\n")
+    monkeypatch.setattr(view, "ROUTER_LOG", log)
+    line = view.wifi_radio_line(now=1060.0)
+    assert "2.4 GHz ch 4 (2.427 GHz), noise -58 dBm" in line, line
+    assert "5 GHz ch 40 (5.2 GHz), noise -71 dBm" in line, line
+    assert "not per band" not in line, line
+
+
 care_spec = importlib.util.spec_from_file_location("network_care_wifi_under_test", REPO / "checks" / "network-care.py")
 care = importlib.util.module_from_spec(care_spec)
 care_spec.loader.exec_module(care)

@@ -1803,6 +1803,13 @@ def wifi_radio_line(now=None):
     A read with no radio info is UNKNOWN, never a quiet channel; an old read is STALE. A band the
     router has (``nb.EXPECTED_BANDS``) but the newest read does not carry is named UNKNOWN, so a
     silent radio never looks like a house with one band.
+
+    The router reports one noise figure for every radio, not one per band: live 2026-12-15 21:14Z
+    ``/proc/net/wireless`` listed ra0, ra1, rax0, rax1 and apcli0 all at noise -53, and every one of
+    the 405 stored reads carries the same value on both bands. Printing it beside each band read as
+    two measurements and let a reader blame the 5 GHz band's own noise for its 84% garbled frames.
+    So when the radios agree, the figure is named once and says it is the router's single figure;
+    when they differ, each band keeps its own number, because then it is a per-band reading.
     """
     now = time.time() if now is None else now
     rows_ = router_rows()
@@ -1813,7 +1820,7 @@ def wifi_radio_line(now=None):
         return "UNKNOWN (Wi-Fi channel/noise not in the router reads)"
     last = reads[-1]
     ago = now - last["ts"]
-    parts = []
+    parts, placed, noises = [], [], []
     for radio in last["radios"]:
         if not isinstance(radio, dict):
             parts.append("UNKNOWN")
@@ -1823,13 +1830,23 @@ def wifi_radio_line(now=None):
         if ch is None or freq is None:
             parts.append(f"{band} GHz channel UNKNOWN")
             continue
+        placed.append((band, ch, freq, noise))
+        noises.append(noise)
+    # The router's driver prints one noise figure for every radio (see the docstring), so an
+    # inline per-band number would claim two measurements of one value.
+    measured = [n for n in noises if n is not None]
+    shared = measured[0] if len(measured) >= 2 and len(set(measured)) == 1 else None
+    for band, ch, freq, noise in placed:
         text = f"{band} GHz ch {ch} ({freq:g} GHz)"
-        text += f", noise {noise} dBm" if noise is not None else ", noise UNKNOWN"
+        if shared is None:
+            text += f", noise {noise} dBm" if noise is not None else ", noise UNKNOWN"
         parts.append(text)
     named = {radio.get("band") for radio in last["radios"] if isinstance(radio, dict)}
     for band in nb.EXPECTED_BANDS:
-        if band not in named:  # the row was written before a silent radio was kept; name the gap anyway
+        if band not in named:  # the row was written before a silent radio was kept: name the gap anyway
             parts.append(f"{band} GHz UNKNOWN (missing from the newest read)")
+    if shared is not None:
+        parts.append(f"noise {shared} dBm on every radio (the driver's one figure, not per band)")
     stale = "  STALE" if ago > STALE_ROUTER_S else ""
     return f"{'; '.join(parts)}; read {ago:.0f} s ago{stale}"
 
