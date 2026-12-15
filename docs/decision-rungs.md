@@ -655,6 +655,24 @@ model at 0.74-0.85, with no new escalation (artifact
 Lowering the vote threshold does not help either: of the 15 uncovered paths whose first two
 votes agreed, the third vote agreed only 9 times (0.60), the same rate as any two-vote
 prefix, so a two-vote shortcut buys no more confidence.
+Re-run 2026-12-15 on the 4,241-row ledger: 569 decided model rows over 462 paths, 9 uncovered
+single-label candidates at three or more votes, and all 9 are excluded — every one has a
+non-additive diff vote, three also have below-threshold proposal conflicts (`.github/workflows/ci.yml`,
+`rust/mishe-records/src/lib.rs`, `tools/audio_hint.py`) and `src/mishe_tauftauf/commit_risk.py` also
+has escape refusals. 0 survive, so no path rule was added. Two supporting readings on the aged
+subset (4,072 scored rows) bound what those exclusions mean, without removing them. On diff shape
+(artifact `SITE_HOME/artifacts/commit-risk-diff-shape-20261215.txt`, scripts
+`SITE_HOME/work/system1-wake-20261215/diff_shape_outcome.py` and `permute.py`): a commit that deletes
+lines is followed 366 of 3,243 (0.113) against 79 of 829 (0.095) for purely additive diffs, but
+stratified by changed-path count the Mantel-Haenszel z is 0.53 and a within-stratum permutation
+(2,000 shuffles, seed 0) gives p 0.65, so the non-additive exclusion is a structural caution — a
+path rule would also label a future removal — not an observed worse outcome. On the settled split
+(artifact `SITE_HOME/artifacts/commit-risk-settled-split-20261215.txt`, script
+`SITE_HOME/work/system1-wake-20261215/settled_rows.py`): among the 561 scored rows the model decided,
+the 303 that today's rules would also settle are followed 46 (0.152) against 27 of 255 (0.106) still
+residual (3 unread), z 2.88 stratified by path count, so the rules' share of the model's rows is not
+easier-than-average work and adding rules would not be buying easy commits. Both readings use the
+same-path fix/revert proxy, which measures follow-up, not label correctness.
 
 The same run ends with an `escalations replayed` line: how many historical escalations today's
 path rules would now settle (a rule added after the commit was escalated), how many of those
