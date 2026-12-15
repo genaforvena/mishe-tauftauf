@@ -407,7 +407,8 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   read, one `systemctl show` of each plant's own `<prefix>-dual-probe.service`,
   the pin pointer/record pair, and `operator/dual-probe.jsonl` in the site home)
   RED on the signal — when a plant has any failed unit, no yield in 24 h, a
-  stale pin record or a dangling pin target, or a dead root-fs probe, and 3 (UNKNOWN) when no plant is
+  wake start at least an hour old without its matching yield receipt, a stale pin
+  record or a dangling pin target, or a dead root-fs probe, and 3 (UNKNOWN) when no plant is
   bound. A probe is dead when its own unit is not installed, is inactive
   (including skipped by its containment condition and never restarted), or is
   active but its newest sample is unreadable or older than 300 s; a failed
