@@ -1763,7 +1763,12 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
                 raise ValueError("functional probe failed" + (f": {diagnostic}" if diagnostic else ""))
             record["config_after"] = {str(p):wall_patch.snapshot(p) for p in config_paths(home)} if activate is None else {}
             record.update(observed=True,phase="delivered",delivered_at=time.time()); save()
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        except Exception as exc:
+            # Broad by necessity, not convenience: activation can raise RuntimeError (ensure_dual_probe's
+            # "root-fs probe not running from its installed unit", 2026-12-15 fa80f1d3 and cf567b0d1), which the
+            # old (OSError, ValueError, SubprocessError) handler missed — the pin had already flipped, no rollback
+            # ran, the record stayed "activating" forever and the CLI turned the escape into exit 2. Any failure
+            # after the flip must reach the rollback below and be named in the record.
             record["failure"] = str(exc); record["events"].append("rollback-started"); save()
             record["rollback_at"] = time.time()
             try:
@@ -1776,7 +1781,7 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
                     # (reproduced 2026-12-10 by field-review: restore raises, pin stays on sha).
                     try:
                         restore_configuration(home, configs)
-                    except (OSError,ValueError,subprocess.SubprocessError) as restore_error:
+                    except Exception as restore_error:
                         record["rollback_error"] = str(restore_error)
                     rollback_flip_us = point(home, old)
                     record["restored_consumer_invocation"] = boundary.invoke_arm_consumer(old/"src")
@@ -1788,7 +1793,7 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
                 clean = record["rollback_probe"]["code"]==0 and "rollback_error" not in record
                 record["phase"]="rolled-back" if clean else "UNKNOWN"
                 record["rollback_completed_at" if clean else "rollback_failed_at"] = time.time()
-            except (OSError,ValueError,subprocess.SubprocessError) as restore_error:
+            except Exception as restore_error:
                 record.update(phase="UNKNOWN",rollback_error=str(restore_error),rollback_failed_at=time.time())
             save(); return record
         if kind == "ordinary":

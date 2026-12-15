@@ -186,6 +186,29 @@ def test_failed_unit_restore_still_returns_the_pin(tree, monkeypatch):
     assert r["rollback_error"]=="unit configuration could not be restored"
     assert r["phase"]=="UNKNOWN"    # the pin's probe failed here; a restore error alone also keeps UNKNOWN
 
+def test_activation_runtime_error_rolls_back_and_names_the_failure(tree, monkeypatch):
+    # 2026-12-15 fa80f1d3 and cf567b0d1: ensure_dual_probe raised RuntimeError ("root-fs probe not
+    # running from its installed unit") after the pin flipped. The rollback handler caught only
+    # (OSError, ValueError, SubprocessError), so the error escaped, no rollback ran, the record
+    # stayed "activating" forever and the CLI exited 2. Any activation failure must roll back.
+    from mishe_tauftauf import runtime_cli
+    repo,home,old,sha=tree
+    p.point(home,p.materialize(home,repo,old))
+    monkeypatch.setattr(runtime_cli,"default_pythonpath",lambda: str(p.current_link(home)/"src"))
+    monkeypatch.setattr(runtime_cli,"run_units",lambda *a: None)
+    monkeypatch.setattr(p,"config_paths",lambda home:[home/"units-installed"])
+    monkeypatch.setattr(p,"reload_units",lambda: None)
+    monkeypatch.setattr(p.boundary,"invoke_arm_consumer",lambda *a: {"result":"success"})
+    def boom(home_, unit_dir=None):
+        raise RuntimeError("root-fs probe not running from its installed unit: {}")
+    monkeypatch.setattr(p,"ensure_dual_probe",boom)
+    r=p.promote(home,repo,sha,check=[sys.executable,"-c","assert True"],observe=["probe"],
+        previous=old,probe=lambda *a,**k:dict(code=0,output="ok"),
+        reviewer=lambda *a:None,closure=lambda *a:None)
+    assert p.pin_revision(home)==old
+    assert r["phase"] in ("rolled-back","UNKNOWN"), r["phase"]
+    assert "root-fs probe" in r["failure"]
+
 
 @pytest.mark.parametrize("path", ["README.md", "docs/page.md", "src/mishe_tauftauf/producers.py",
                                   "tests/test_release_promotion.py"])
