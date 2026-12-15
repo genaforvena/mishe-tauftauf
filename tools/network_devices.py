@@ -37,11 +37,18 @@ KEEP_S = 2 * 86400
 # STEADY_PINGS echoes arrive STEADY_INTERVAL_S apart, far beyond one round trip, so its average is
 # the link the device actually lives on. The burst stays as the loss check: a burst still catches a
 # device that answers some echoes and drops others, which the steady pass would smooth out.
-BURST_PINGS = 5
+#
+# BURST_PINGS is 20, not 5 (2026-12-15): a 5-echo burst on a genuinely lossy link reads "100% loss,
+# no reply" whenever all five echoes land in a drop spell — iPad-Rozalia at 40–75% spaced loss had
+# burst ok=False in 56 of the last 60 runs while its spaced pass answered every time, and three
+# bursts sent seconds apart read 100%, 0%, 0% loss. The no-reply verdict was a small-sample coin
+# flip, not the device. At 20 echoes a silent burst means the device dropped twenty echoes in a
+# row, which is real evidence; a partial burst reports its loss% and stays a usable reading.
+BURST_PINGS = 20
 STEADY_PINGS = 40
 STEADY_INTERVAL_S = 0.25
 PING_INTERVAL_TIMEOUT_S = 25      # bound on the steady pass alone; ping's own -w stops it early
-BURST_TIMEOUT_S = 25
+BURST_TIMEOUT_S = 30              # 20 echoes at ping's default 1 s spacing plus the reply tail
 
 # name the household recognises -> LAN address and MAC. Addresses and MACs stay in this file, never in the rows.
 # The MAC is matched through the router's client id (a hash), so a renamed device still reads ASSOCIATED.

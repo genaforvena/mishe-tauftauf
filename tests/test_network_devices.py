@@ -92,6 +92,12 @@ class PingShapes(unittest.TestCase):
 
         devices.ping("192.168.8.214", run=fake_run)
         self.assertNotIn("-i", seen[0])
+        # 20 echoes, not 5: a 5-echo burst on a lossy link read "100% loss, no reply" whenever
+        # all five landed in a drop spell (iPad-Rozalia, 56 of 60 runs, 2026-12-15) while the
+        # spaced pass answered every time. A silent 20-echo burst is evidence, not a coin flip.
+        self.assertEqual(devices.BURST_PINGS, 20)
+        self.assertIn("-c", seen[0])
+        self.assertEqual(seen[0][seen[0].index("-c") + 1], str(devices.BURST_PINGS))
 
 
 def row(ts, **devs):
