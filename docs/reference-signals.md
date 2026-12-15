@@ -269,20 +269,23 @@ median 21.65, `gk.slice` 89.51 named, our slice 12.48 two minutes later).
 
 A memory RED (median or run) instead reads GREEN `neighbour-memory-only
 (<leaf>)` when every hot sample's holders `slices` hint names a non-own
-slice at or above the limit and no own slice at or above it; a hot sample
-with no usable hint, or our slice hot in any hot sample, leaves the RED
-standing. Headroom REDs never take this exit, and raw host readings
-stay in the retained samples either way. Older rows predate the hint and so
-never flip.
+slice at or above the limit while our own slice is present below it; a hot sample
+with no usable hint, our slice hot in any hot sample, or our slice absent
+from the hint leaves the RED standing. Absence is not quiet: the producer
+lists slices hottest-first and caps the list at 64, so a near-zero own slice
+can be truncated away (2026-12-15). Headroom REDs never take this exit, and
+raw host readings stay in the retained samples either way. Older rows
+predate the hint and so never flip.
 
 An IO RED takes the same neighbour exit on its own segment: beside an IO trip
 the sample also records each slice's `io.pressure` `some avg10`
 (`slices-io <path> <value>, ...`, added 2026-12-14 after host IO PSI read 32
 with 22 GB free while the holders were our own wake I/O and gk's renders), and
 the interval verdict reads GREEN `neighbour-io-only (<leaf>)` when every
-IO-hot sample names a non-own slice above 15 and no own slice above it. The
+IO-hot sample names our own slice (not hot) and a non-own slice above 15. The
 memory `slices` segment is never borrowed for IO, a hot sample without the
-segment leaves the RED standing, and our slice hot in any hot sample keeps it.
+segment or without our own slice leaves the RED standing, and our slice hot
+in any hot sample keeps it.
 
 An IO median RED also names our own slice's hottest `slices-io` reading with
 its sample time (`; our slice mishe-plants.slice 22.14 at HH:MM:SSZ`), as the
