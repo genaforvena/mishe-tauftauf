@@ -1436,7 +1436,7 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
             if rid in room_ages:
                 a = room_ages[rid]
                 parts.append("%s %s" % (label, "UNKNOWN" if a is None else _age_text(a)))
-        m["status"].append("camera frame %s old; last usable: %s"
+        m["status"].append("camera frame %s old; newest frame: %s"
                            % (_age_text(frame_age), ", ".join(parts)))
     reboot = host_uptime_clause(now, [a for a in room_ages.values()] + [frame_age])
     if reboot:

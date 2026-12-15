@@ -745,7 +745,7 @@ next bucket completes — bucket cadence, not a camera failure.
 The shared `camera frame` timestamp is the newest frame in either room
 (the producer's max over rooms), not room-specific camera health. When the
 producer supplies per-room stamps, their ages ride on that same line as
-`camera frame 10 s old; last usable: living-room 50 s, bedroom 3 h` (only
+`camera frame 10 s old; newest frame: living-room 50 s, bedroom 3 h` (only
 stamped rooms are listed; a supplied but undated or malformed room stamp
 reads `UNKNOWN` there, and the line carries no `one room only` label);
 without any room stamps the line reads `one room only; see activity below`.
@@ -859,8 +859,8 @@ whether the feature places anyone at all; a missing phone table or stale live
 vector reads `rssi UNKNOWN`, never a guess.
 
 The tile map also carries a `latest bedroom camera attempt` line, kept separate
-from the per-room `last usable` ages on the shared `camera frame` line: those
-ages say when the last usable picture arrived, the attempt line says how the
+from the per-room `newest frame` ages on the shared `camera frame` line: those
+ages say when the newest usable picture arrived, the attempt line says how the
 newest capture attempt ended. It reads only a bounded 256 KiB tail of the
 derived `signatures.jsonl` status log — never frame grids or camera content —
 so a missing, malformed, or unreadable log reads `UNKNOWN`, never a guess.

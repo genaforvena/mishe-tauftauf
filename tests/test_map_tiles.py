@@ -413,7 +413,7 @@ def test_activity_lines_explain_bucket_clock_with_a_separate_frame_line():
     assert len(notes) == 1 and "15-min bucket" in notes[0] and "not camera health" in notes[0]
     frames = [s for s in status if s.startswith("camera frame ") and not s.endswith("(room-specific)")]
     assert len(frames) == 1 and "10 s old" in frames[0]
-    assert "one room only" not in frames[0] and "last usable:" in frames[0]
+    assert "one room only" not in frames[0] and "newest frame:" in frames[0] and "last usable:" not in frames[0]
     assert "living-room 50 s" in frames[0] and "bedroom 3 h" in frames[0]
 
 def test_activity_line_marks_floor_luma_dim_from_mean_luma_without_flag():
