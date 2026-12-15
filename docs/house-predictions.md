@@ -22,7 +22,10 @@ A net that cannot forecast an hour does not block the two guesses from being sco
 **The log cannot be quietly changed.** `features/predictions.jsonl` is append-only and every line carries
 the hash of the line before it. If a line is edited or removed the chain reads `BROKEN` in the window. A
 forecast is never made from missing data, and an hour that was not measured is `unobserved`, never an error
-of zero. A store whose newest hour is over four hours old makes no forecast and reports UNKNOWN, with
+of zero. For a motion target, a pre-fix all-dim hour (written before the producer excluded
+sensor-floor pairs: no `dim_pairs` key, `luma_max` below 20): its motion is unmeasurable there, so the hour
+is `unobserved`, not still (see [Household feature store](household-features.md)). A store whose newest
+hour is over four hours old makes no forecast and reports UNKNOWN, with
 the reason naming the newest hour, how many hours behind it is, and that a host outage and a stopped
 features producer both leave the same gap (the duty detail says which hour it saw, not which cause).
 
@@ -46,7 +49,8 @@ prediction: for every hour it was said, did that room's camera motion beat the r
 The prior is the share of hits over all such hours, so a category that says nothing scores its base
 rate. A label is `kept` when its lower 95% bound beats the prior, `dropped` when its upper bound is
 under it, else `open`; under eight hours it is `thin`. An hour counts once per label, an hour with
-no camera row is unobserved (not a miss), and hint labels are not house predictions. The result is
+no camera row — or, for motion, a pre-fix all-dim hour whose motion is unmeasurable — is unobserved
+(not a miss), and hint labels are not house predictions. The result is
 the `labels` section of `predictions-score.json` and `labels_kept` in the duty detail. Labels never
 feed a forecast.
 

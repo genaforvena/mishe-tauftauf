@@ -420,6 +420,8 @@ reports when the visible frame ends before `REPLAY`. Redirected output uses the 
 Two words in that window need no machinery to read. `hash chain OK` means every stored forecast line still
 carries the hash of the line before it; `hash chain BROKEN at line N` means line N was edited or removed after
 it was written. `unobserved` counts forecasts whose hour was not measured; they are never counted as a zero error.
+For a motion target, a pre-fix all-dim hour (no `dim_pairs` key, `luma_max` below 20) is also unmeasured:
+the house window draws it as `·` / UNKNOWN, never as stillness.
 
 The `budget` window runs `operator/budget/budget_pane.sh` (site-local, under `SITE_HOME`), a loop that calls
 `budget_view.py` every 20 s and clears the screen between frames, so the registry's
@@ -1396,7 +1398,10 @@ UTC date at a time and fits on every other date. Each fold therefore chooses bot
 and its per-hour rates without any row from the day being scored; including held-out hours
 in either fit would manufacture a win. The deployed prior uses hours with a numeric motion
 value and at least one usable camera frame; a frame-less row is excluded even if it carries a
-motion number.
+motion number. A pre-fix hour whose every frame is under luma 20 (no `dim_pairs` key,
+`luma_max` below 20) is likewise excluded: its motion rests on sensor-floor pairs, so it is
+unusable evidence, not a still hour — though it still counts as observed night supply in
+`room_hours` (see [Household feature store](household-features.md)).
 This is leave-one-day-out evidence, not a prospective trial. The learner runs per camera
 room: `rooms.<key>` holds one room's prior and its own night gate in
 `rooms.<key>.night_gate`, and `room_hours.<key>` the availability counts behind that gate,
