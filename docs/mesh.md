@@ -444,7 +444,12 @@ A failed read in any window shows `View UNKNOWN` with the cause, and the window 
 following.
 
 Senses' scan readings come from `mishe discover scan` (the discovery sense, in `src/mishe_tauftauf/discovery.py`). The repository's `duties.json` runs
-it as the `readings` duty every 600 seconds, and the renewal threshold is the same ten minutes (`RENEWAL_MAX_AGE_SECONDS` = 600 s in `discovery.py`).
+it as the `readings` duty every 600 seconds, and the renewal threshold is the same ten
+minutes (`RENEWAL_MAX_AGE_SECONDS` = 600 s in `discovery.py`). One exception keeps its
+own baseline fresh between scans: the `slice-throttle` duty (every 300 s) runs the
+slice-throttle sampler so the two `sense.cgroup.*.throttle` readings are verified
+deltas rather than baseline-stale UNKNOWN when scans gap past 15 minutes; the scan
+still owns their verdict (see [the built-in signals](reference-signals.md)).
 Under CRITICAL (or uncleared LIMITED/UNKNOWN) host capacity — or a stale capacity
 reading older than `GUARD_MAX_AGE` (300 s) — `mishe discover scan` holds instead: it
 prints the reason and exits 0 without scanning. A hold is bounded by the snapshot's own

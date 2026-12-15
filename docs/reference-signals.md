@@ -399,6 +399,20 @@ quiet gap, a gap over ten minutes, or a quota change), while a saturated,
 unreadable-pressure or unknown-usage stall still FAILs at once. The earlier
 flapping — 94 RED samples in 24 h in 42 runs, 28 of them singletons, with no
 producer timeout — is what the second sample now settles.
+- `sense.cgroup.mishe-plants.throttle` and `sense.cgroup.mishe-lifeline.throttle` read each
+  parent slice's own CPU quota directly, because a per-service reading cannot see a limit
+  enforced above the service. Each discover scan compares the slice's `cpu.stat` counters
+  with the previous sample kept in `discovery/slice-throttle-prev.json`: the delta is
+  verified only when no counter went backwards and the gap is 20 seconds to 15 minutes;
+  otherwise the sense is UNKNOWN for that slice and the new sample becomes the baseline.
+  The verdict is the slice's own limit only; throttling inherited from an ancestor limit is
+  reported separately (`inherited`, from `cpu.stat.local`) and is UNKNOWN, never zero, when
+  that file is absent. Observation only: it never changes a quota or trips a guard.
+  Since 2026-12-15 the `slice-throttle` duty (`duties.json`, every 300 s, `max_age` 900 s,
+  resolver senses) runs the same sampler (`python -m mishe_tauftauf.slice_throttle`)
+  between scans, refreshing the baseline so the next scan's delta is verified instead of
+  baseline-stale UNKNOWN when scans land 20–32 minutes apart; the scan still owns the
+  verdict.
 
 `gpu-free` answers the other half of the same question: how much GPU memory is
 free right now. `checks/gpu-free.py` reads `nvidia-smi` and is RED below the
