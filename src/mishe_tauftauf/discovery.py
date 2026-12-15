@@ -3639,7 +3639,7 @@ def _runtime_stale_resident_code(
         return digests[key]
 
     for pid in sorted(cmdlines):
-        refs = proc_table.release_script_refs(
+        refs: list[tuple[str, str]] | None = proc_table.release_script_refs(
             cmdlines[pid], releases_root=str(releases_dir))
         if not refs:
             refs = proc_table.cwd_script_refs(
