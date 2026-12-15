@@ -22,6 +22,7 @@ import time
 
 from pathlib import Path
 
+from .claude_error_text import is_oversize_review_error
 from .state_files import read_json, write_json
 
 GIB = 2 ** 30
@@ -246,8 +247,13 @@ def _pending_review_release_names(home: Path) -> set[str]:
     review worker can never run against this tree again until a later merge
     re-arms it — and that merge re-reads the record, not this held directory
     (66 delivered releases sat payment-blocked holding 58 trees, ~2.3 GiB,
-    2026-12-03; the disk-budget RED recurred on them). Unknown or malformed
-    reviewable records still fail visibly.
+    2026-12-03; the disk-budget RED recurred on them). ``blocked: oversize`` is
+    the same dead lane: the identical request is rebuilt and refused on every
+    rung, and only a smaller release settles it, as a new commit (87 trees held
+    3.5 GiB by scheduled reviews on 2026-12-15, two of them oversize). An
+    oversize error not yet marked by the retry scheduler is treated the same,
+    so the hold never waits on which pass marked it.
+    Unknown or malformed reviewable records still fail visibly.
     """
     records = Path(home) / "work" / "releases"
     if not records.exists():
@@ -268,8 +274,9 @@ def _pending_review_release_names(home: Path) -> set[str]:
         if record.get("review_pending") is not True:
             continue
         phase = record.get("phase")
-        if phase in {"delivered", "reverting", "reverted"} and record.get("review_retry_state") in {
-            "exhausted", "blocked: payment"}:
+        if phase in {"delivered", "reverting", "reverted"} and (
+                record.get("review_retry_state") in {"exhausted", "blocked: payment", "blocked: oversize"}
+                or is_oversize_review_error(record.get("review_error"))):
             continue
         reviewable = phase in {"delivered", "reverting", "reverted"} or record.get("observed") is True
         if not reviewable:

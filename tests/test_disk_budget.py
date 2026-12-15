@@ -186,6 +186,32 @@ def test_prune_reclaims_a_payment_blocked_review_source(tmp_path, monkeypatch):
     assert names[0] in removed
 
 
+@pytest.mark.parametrize("extra", [
+    {"review_retry_state": "blocked: oversize"},
+    {"review_error": "complete review request exceeds 1750000-byte budget "
+                     "after optional context removal; split the release"},
+])
+def test_prune_reclaims_an_oversize_review_source(tmp_path, monkeypatch, extra):
+    # An over-budget review request fails identically on every rung; the retry
+    # scheduler marks it "blocked: oversize" and arms nothing, so its worktree
+    # can never be read again (2026-12-15: 87 trees held 3.5 GiB, two oversize).
+    # An error not yet marked must not strand the reclaim either.
+    home, names = _unreferenced_site(tmp_path)
+    (home / "health").mkdir()
+    (home / "health" / "linked-sites.json").write_text(json.dumps({"version": 1, "sites": []}))
+    reviews = home / "work" / "releases"
+    reviews.mkdir(parents=True)
+    (reviews / "oversize.json").write_text(json.dumps({
+        "sha": names[0], "source": str(home / "releases" / names[0]),
+        "phase": "delivered", "review_pending": True, **extra,
+    }))
+    monkeypatch.setattr(release_retention, "live_release_names", lambda h, **k: set())
+
+    removed = disk_budget.prune_releases(home, keep=0, remove=lambda p: True)
+
+    assert names[0] in removed
+
+
 def test_prune_fails_closed_on_pending_review_without_source(tmp_path, monkeypatch):
     home, _ = _unreferenced_site(tmp_path)
     (home / "health").mkdir()
