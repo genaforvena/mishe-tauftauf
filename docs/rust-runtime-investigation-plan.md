@@ -4670,3 +4670,41 @@ climbing at equal decisions (last calm row still 2026-12-14T22:21:15Z),
 and a second senses N>1,000 row within a day of 03:28Z (N=19,818).
 What would change my conclusion: either trigger firing, or such a
 drift line. No further memchr candidate is queued.
+
+### 10.201 First calm row since 2026-12-14T20:19Z: 14:17Z at band lows, drift clean at pin 796c321b (2026-12-15)
+
+History is now 681 rows. The 14:17:57Z GREEN row at pin `796c321b` is the
+observation 10.200 queued: `over: []`, `disagree: []`, 8 binaries checked,
+`drift: []`, `ahead: []`, `broken: []`, provenance error null. Continuation
+confirmed in bytes — `git diff f4a4e1f9 796c321b -- rust/` and
+`git diff 796c321b HEAD -- rust/` and `git diff 796c321b fa80f1d39 -- rust/`
+(the live pin at this wake) are all empty, and no drift line names an
+up-to-date crate. `calm_pair` remains closed (8 pairs, slower max 16.2%),
+`digest_pair` open pooled on retired eras (55 pairs, unchanged).
+
+It is also the first calm row since 2026-12-14T20:19:17Z, by the checker's
+own `_calm` (both readings: CPU `some avg10` before/after 3.6/3.6 senses and
+2.94/2.94 genome, IO 0.9/0.9 and 3.45/3.45, all below 10). The calm-row
+trigger therefore fires as a test and does not fire as a rise: at equal-ish
+decisions (senses V/N/S 198665/2/115346, genome 198667/0/115346) user times
+are band lows, not climbs — senses role-view user 0.659 (band median 0.839,
+range 0.659-1.078 over the last 17 equal-decision readings excluding N>=100,
+previous last 0.781), genome 0.630 (median 0.809, range 0.630-1.001,
+previous last 0.906). Folds 1.318 / 1.219 CPU-s, child peaks 84,472 / 78,204 KB,
+no over-line, live readings cache hits (0.195 / 0.159 CPU-s). No calm-row
+user-time climb is observed; one calm row at the low end does not retire the
+trigger — the next calm row is the comparison.
+
+The spike trigger also does not fire: the latest senses N>1,000 remains
+03:28Z (N=19,818); no second such row within a day of it. The three
+guard-skipped attempts between 10:14Z GREEN and this row (11:14Z, 12:15Z,
+13:17Z) stay UNKNOWN/skipped, correctly unimputed.
+
+Next: read the next producer row (expected against pin `fa80f1d39` or later;
+`rust/` unchanged since `4b6c128f`): drift empty confirms continuation again.
+Watch separately: (a) a calm-row user time climbing above the band at equal
+decisions — this row sets the calm baseline at 0.659/0.630; (b) a second
+senses N>1,000 row within a day of 03:28:55Z. What would change my
+conclusion: either trigger firing, or a drift line naming a crate installed
+at or past the pin. No memchr candidate is queued (10.200 retired it); no
+Rust seam is ranked on this evidence.
