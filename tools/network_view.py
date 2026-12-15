@@ -4264,117 +4264,125 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     """
     groups = []  # one [source row, wrapped rows] per frame line
     for row in lines:
-        # DEVICE PING's first line carries the day-trend + hour-rhythm clauses
-        # (hundreds of columns): keep the newest reading's first clause and
-        # name the rest, or wrapping alone spends four rows on it. Keep the
-        # read-age tail too: live 2026-12-12 15:46Z the cut at the last comma
-        # before col 118 left "…not answering the LAN (no ARP answer)," with
-        # no "still on Wi-Fi", no silence span and no age.
-        if row.startswith("  DEVICE PING") and len(row) > 120 and max_cols >= NARROW_COLS:
-            tail = ""
-            semi = row.rfind("; read ")
-            at = row.find(" min ago", semi) if semi >= 0 else -1
-            if at > semi:
-                tail = row[semi:at + len(" min ago")]
-            # Cut at a clause boundary, never mid-parenthesis: live 2026-12-12
-            # 20:59Z the comma cut left "…still on Wi-Fi (associated but not
-            # answerin…". Clauses are separated by "; " at paren depth 0, with
-            # the read-age tail last. Keep as many whole leading clauses as
-            # fit the pane width, then the tail.
-            depth = 0
-            bounds = []
-            for i, ch in enumerate(row):
-                if ch == "(":
-                    depth += 1
-                elif ch == ")":
-                    depth = max(0, depth - 1)
-                elif ch == ";" and depth == 0:
-                    bounds.append(i)
-            # Never cut inside a loss clause: "0% loss burst," alone reads as
-            # the whole loss and the wrapped "5% loss spaced out" then looks
-            # like other detail (live 2026-12-13 13:49Z at 120 columns).
-            def _inside_loss(at):
-                start = max(row.rfind(";", 0, at), row.rfind(",", 0, at)) + 1
-                return "loss" in row[start:at + 1]
-            marker = " …" + (f"{tail} (trend cut)" if tail else "")
-            if len(marker) > max_cols // 2:
-                # A pane narrower than the age tail cannot keep it whole: the
-                # marker then wraps and "(trend cut)" is what falls off.
-                marker = " … (trend cut)"
-            cut_at = -1
-            for b in bounds:
-                if b + 1 + len(marker) <= max_cols and not _inside_loss(b):
-                    cut_at = b
-            if (cut_at <= 40 and bounds and not _inside_loss(bounds[0])
-                    and bounds[0] + 1 + len(" …" + tail) <= max_cols):
-                # The first depth-0 clause is the head reading itself (a silent device's
-                # verdict and duration live there). When even that clause plus a bare
-                # age marker overflows, the old comma fallback below still applies; when
-                # it fits, keep the head and drop the "(trend cut)" marker tail rather
-                # than falling back to a col-118 cut that loses the whole clause
-                # (live 2026-12-13 14:28Z at 192 cols).
-                cut_at = bounds[0]
-                marker = " …" + tail if tail else " …"
+        # A source row may itself carry an embedded newline (RECORDED 5-MIN
+        # appends its hourly client trend on a second line). Counting it as
+        # one wrapped row under-counted the frame and the join pushed a row
+        # past max_rows (live 2026-12-15 06:21Z at 192x53: 52 fit rows joined
+        # into 53 printed lines). Split it first so each physical line is
+        # wrapped and counted on its own.
+        for row in row.split("\n"):
+            # DEVICE PING's first line carries the day-trend + hour-rhythm clauses
+            # (hundreds of columns): keep the newest reading's first clause and
+            # name the rest, or wrapping alone spends four rows on it. Keep the
+            # read-age tail too: live 2026-12-12 15:46Z the cut at the last comma
+            # before col 118 left "…not answering the LAN (no ARP answer)," with
+            # no "still on Wi-Fi", no silence span and no age.
+            if row.startswith("  DEVICE PING") and len(row) > 120 and max_cols >= NARROW_COLS:
+                tail = ""
+                semi = row.rfind("; read ")
+                at = row.find(" min ago", semi) if semi >= 0 else -1
+                if at > semi:
+                    tail = row[semi:at + len(" min ago")]
+                # Cut at a clause boundary, never mid-parenthesis: live 2026-12-12
+                # 20:59Z the comma cut left "…still on Wi-Fi (associated but not
+                # answerin…". Clauses are separated by "; " at paren depth 0, with
+                # the read-age tail last. Keep as many whole leading clauses as
+                # fit the pane width, then the tail.
+                depth = 0
+                bounds = []
+                for i, ch in enumerate(row):
+                    if ch == "(":
+                        depth += 1
+                    elif ch == ")":
+                        depth = max(0, depth - 1)
+                    elif ch == ";" and depth == 0:
+                        bounds.append(i)
+                # Never cut inside a loss clause: "0% loss burst," alone reads as
+                # the whole loss and the wrapped "5% loss spaced out" then looks
+                # like other detail (live 2026-12-13 13:49Z at 120 columns).
+                def _inside_loss(at):
+                    start = max(row.rfind(";", 0, at), row.rfind(",", 0, at)) + 1
+                    return "loss" in row[start:at + 1]
+                marker = " …" + (f"{tail} (trend cut)" if tail else "")
                 if len(marker) > max_cols // 2:
-                    marker = " …"
-            if cut_at <= 40:
-                cut_at = max(row.rfind(";", 0, 118), row.rfind(",", 0, 118))
-                # A fallback inside a loss clause still shows half a pair
-                # ("0% loss burst," with the spaced drops wrapped away), so
-                # back up to the boundary before it.
-                while cut_at > 40 and _inside_loss(cut_at):
-                    cut_at = max(row.rfind(";", 0, cut_at), row.rfind(",", 0, cut_at))
-            head = row[:cut_at + 1].rstrip() if cut_at > 40 else row[:117].rstrip()
-            if len(head) + len(marker) > max_cols:
-                # The marker is atomic: a pane this narrow loses head words,
-                # never "ago (trend cut)" onto a second row, and the head
-                # stays paren-balanced.
-                limit = max_cols - len(marker)
-                head = head[:limit]
-                while head and (head[-1] not in ";," or head.count("(") != head.count(")")):
-                    head = head[:-1]
-                head = head.rstrip(";,")
-            # A wide pane is not an excuse to lose devices: live 2026-12-15
-            # 00:52Z at 192 columns the first-clause cut showed only iPad's
-            # silence while iMac's open 2 h run, Redmi and android's loss fit
-            # in one 130-char summary. When the clause cut drops a device,
-            # take the first all-device compact tier that fits instead.
-            names = []
-            for c in row.split("; "):
-                name = c.split(":", 1)[0].split(" ")[0]
-                if name and name not in names and not c.startswith(("spaced trend", "day trend")) \
-                        and " silent in " not in c and ": answers by UTC hour" not in c:
-                    names.append(name)
-            if len(names) > 1 and not all(n in head for n in names):
-                # The compact tiers name every device; the head cut does not.
-                # Take the summary whenever it is not worse than the cut (a
-                # tier may itself cut its last device to " …", so a strict
-                # fit test would keep the single-device head instead).
-                summary = _device_ping_one_row(row, max_cols - len(marker))
-                row = summary.rstrip() + (" (trend cut)" if "(trend cut)" in marker else "")
+                    # A pane narrower than the age tail cannot keep it whole: the
+                    # marker then wraps and "(trend cut)" is what falls off.
+                    marker = " … (trend cut)"
+                cut_at = -1
+                for b in bounds:
+                    if b + 1 + len(marker) <= max_cols and not _inside_loss(b):
+                        cut_at = b
+                if (cut_at <= 40 and bounds and not _inside_loss(bounds[0])
+                        and bounds[0] + 1 + len(" …" + tail) <= max_cols):
+                    # The first depth-0 clause is the head reading itself (a silent device's
+                    # verdict and duration live there). When even that clause plus a bare
+                    # age marker overflows, the old comma fallback below still applies; when
+                    # it fits, keep the head and drop the "(trend cut)" marker tail rather
+                    # than falling back to a col-118 cut that loses the whole clause
+                    # (live 2026-12-13 14:28Z at 192 cols).
+                    cut_at = bounds[0]
+                    marker = " …" + tail if tail else " …"
+                    if len(marker) > max_cols // 2:
+                        marker = " …"
+                if cut_at <= 40:
+                    cut_at = max(row.rfind(";", 0, 118), row.rfind(",", 0, 118))
+                    # A fallback inside a loss clause still shows half a pair
+                    # ("0% loss burst," with the spaced drops wrapped away), so
+                    # back up to the boundary before it.
+                    while cut_at > 40 and _inside_loss(cut_at):
+                        cut_at = max(row.rfind(";", 0, cut_at), row.rfind(",", 0, cut_at))
+                head = row[:cut_at + 1].rstrip() if cut_at > 40 else row[:117].rstrip()
+                if len(head) + len(marker) > max_cols:
+                    # The marker is atomic: a pane this narrow loses head words,
+                    # never "ago (trend cut)" onto a second row, and the head
+                    # stays paren-balanced.
+                    limit = max_cols - len(marker)
+                    head = head[:limit]
+                    while head and (head[-1] not in ";," or head.count("(") != head.count(")")):
+                        head = head[:-1]
+                    head = head.rstrip(";,")
+                # A wide pane is not an excuse to lose devices: live 2026-12-15
+                # 00:52Z at 192 columns the first-clause cut showed only iPad's
+                # silence while iMac's open 2 h run, Redmi and android's loss fit
+                # in one 130-char summary. When the clause cut drops a device,
+                # take the first all-device compact tier that fits instead.
+                names = []
+                for c in row.split("; "):
+                    name = c.split(":", 1)[0].split(" ")[0]
+                    if name and name not in names and not c.startswith(("spaced trend", "day trend")) \
+                            and " silent in " not in c and ": answers by UTC hour" not in c:
+                        names.append(name)
+                if len(names) > 1 and not all(n in head for n in names):
+                    # The compact tiers name every device; the head cut does not.
+                    # Take the summary whenever it is not worse than the cut (a
+                    # tier may itself cut its last device to " …", so a strict
+                    # fit test would keep the single-device head instead).
+                    summary = _device_ping_one_row(row, max_cols - len(marker))
+                    row = summary.rstrip() + (" (trend cut)" if "(trend cut)" in marker else "")
+                    groups.append([row, [row]])
+                    continue
+                row = head + marker
+            if len(row) <= max_cols:
                 groups.append([row, [row]])
                 continue
-            row = head + marker
-        if len(row) <= max_cols:
-            groups.append([row, [row]])
-            continue
-        if max_cols < NARROW_COLS:
-            # Narrow pane: one row per reading, shortened instead of wrapping.
-            # Wrapping spends rows on detail and still left SPEED/UPLOAD cut
-            # on the 80x24 pane (2026-12-13 03:52Z). The shortening keeps the
-            # head clause, the measured value and the age (_value_first): on
-            # 2026-12-13 05:52Z a plain clause cut left "SPEED  DOWN …" with
-            # no Mbps and "DNS lookup" with only its sparkline. DEVICE PING
-            # has its own shortener (see _device_ping_one_row): the generic
-            # cut kept one silent device's whole clause and hid the others.
-            short = (_device_ping_one_row(row, max_cols)
-                     if row.startswith("  DEVICE PING") else _value_first(row, max_cols))
-            groups.append([row, [short]])
-            continue
-        indent = " " * (len(row) - len(row.lstrip()) or 2)
-        wrapped = textwrap.wrap(row, width=max_cols, subsequent_indent=indent,
-                                break_long_words=False, break_on_hyphens=False)
-        groups.append([row, wrapped or [row[:max_cols]]])
+            if max_cols < NARROW_COLS:
+                # Narrow pane: one row per reading, shortened instead of wrapping.
+                # Wrapping spends rows on detail and still left SPEED/UPLOAD cut
+                # on the 80x24 pane (2026-12-13 03:52Z). The shortening keeps the
+                # head clause, the measured value and the age (_value_first): on
+                # 2026-12-13 05:52Z a plain clause cut left "SPEED  DOWN …" with
+                # no Mbps and "DNS lookup" with only its sparkline. DEVICE PING
+                # has its own shortener (see _device_ping_one_row): the generic
+                # cut kept one silent device's whole clause and hid the others.
+                short = (_device_ping_one_row(row, max_cols)
+                         if row.startswith("  DEVICE PING") else _value_first(row, max_cols))
+                groups.append([row, [short]])
+                continue
+            indent = " " * (len(row) - len(row.lstrip()) or 2)
+            wrapped = textwrap.wrap(row, width=max_cols, subsequent_indent=indent,
+                                    break_long_words=False, break_on_hyphens=False)
+            groups.append([row, wrapped or [row[:max_cols]]])
+
 
     def flat():
         return [r for _, wrapped in groups for r in wrapped]
