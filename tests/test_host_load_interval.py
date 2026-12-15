@@ -417,3 +417,43 @@ def test_an_io_red_without_the_io_slices_segment_stays_red():
         row["holders"] = NEIGHBOUR_HINT
     code, line = interval.judge(sample, 0, NOW)
     assert code == interval.RED and "median 20" in line, line
+
+
+def test_a_neighbour_median_with_own_slice_absent_stays_red():
+    # Truncated proof hole (replayed 2026-12-15): the producer records
+    # slices hottest-first, so our near-zero slice can fall off the list
+    # when many slices stall hotter. Absence is not quiet — the tripwire
+    # fails closed on a missing own slice, and the interval exit must too,
+    # otherwise a window GREENs on a hint that never named our slice.
+    hint = ("slices user.slice/user-1000.slice/user@1000.service/"
+            "gk.slice/gk-plants.slice 54.6")
+    sample = rows(mem_avg10=20.0)
+    for row in sample:
+        row["holders"] = hint
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "median 20" in line, line
+
+
+def test_a_neighbour_run_with_own_slice_absent_stays_red():
+    # Same hole through the run exit: seven hot samples naming only the
+    # neighbour slice (own truncated away) must not flip GREEN.
+    hint = ("slices user.slice/user-1000.slice/user@1000.service/"
+            "gk.slice/gk-plants.slice 54.6")
+    sample = rows()
+    for row in sample[10:17]:
+        row["mem_avg10"] = 35.0
+        row["holders"] = hint
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "consecutive samples" in line, line
+
+
+def test_an_io_median_with_own_slice_absent_stays_red():
+    # The IO twin: slices-io naming only gk (own truncated away) is not
+    # proof our slice was quiet, so the median RED stands.
+    hint = ("slices-io user.slice/user-1000.slice/user@1000.service/"
+            "gk.slice/gk-plants.slice 35")
+    sample = rows(io_avg10=20.0)
+    for row in sample:
+        row["holders"] = hint
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "median 20" in line, line

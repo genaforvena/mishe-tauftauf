@@ -222,6 +222,15 @@ def _neighbour_only(window: list[dict], key: str, limit: float,
     of them, returns None and the RED stands. Older rows predate the hint
     and so never flip. ``strict`` matches a host reading judged with ``>``
     (IO): exactly at the limit is then not hot.
+
+    Own slice must also be PRESENT below the limit in every hot sample:
+    absence is not quiet. The producer records slices hottest-first
+    (limit=64), so an own slice read near zero can be truncated out of a
+    long hot list, and a truncated-away own slice must not read as proof
+    it was quiet — the tripwire's ``_hot_leaf`` already fails closed the
+    same way (``not own`` -> None). 2026-12-15 replay: all 24 hot samples
+    since 09:44Z carried own at 0-0.6 (one transient 32.05 at 10:26:49Z
+    correctly refused the flip), so the hole was latent, not live.
     """
     def at(value: float) -> bool:
         return value > limit if strict else value >= limit
@@ -232,7 +241,11 @@ def _neighbour_only(window: list[dict], key: str, limit: float,
         readings = _slice_readings(str(row.get("holders") or ""), segment)
         if not readings:
             return None
-        if any(at(value) for path, value in readings.items() if OWN_SLICE_MARKER in path):
+        own = [value for path, value in readings.items()
+               if OWN_SLICE_MARKER in path]
+        if not own:
+            return None
+        if any(at(value) for value in own):
             return None
         hot = [(value, path) for path, value in readings.items()
                if at(value) and OWN_SLICE_MARKER not in path]
