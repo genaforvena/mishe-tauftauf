@@ -432,6 +432,12 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   (`tgft: 12 failed unit(s): tgft-….service, … (+6 more); nginx2root: no yield in 24h; last yield 24.3 d ago`).
   An empty 24 h window names the last yield ever (`no yield record ever` when there is none),
   so an hour-idle plant and a weeks-dead one do not read the same.
+  A plant that did yield can still lose wakes, so each plant's starts in the same
+  window are counted too: a `wake-<role>-<ns>` start marker (`.prompt.md` or
+  `.work-start.json`) older than an hour with no `.yield.json` of the same key is
+  named `<plant>: N wake(s) started in the last 24h with no yield` (since
+  2026-12-15: 13 such starts in this plant, 13 in bssh, 16 in gk, 2 in finest-tunes).
+  The hour is the grace past the engine's 35 min hard cap, not a verdict on why.
   A block with a RED finding is kept when the window is full and a calm block is the one
   named as omitted: on 2026-12-13 tgft had 12 failed units while its block was the one cut
   for length.

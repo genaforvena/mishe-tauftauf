@@ -565,6 +565,30 @@ def test_fleet_findings_unreadable_wakes_and_systemctl_failure_are_unknown(tmp_p
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=lambda argv, **kw: Bad())
     assert any("UNKNOWN" in f for f in findings), findings
 
+def test_fleet_findings_name_wake_starts_with_no_yield(tmp_path):
+    # A plant can yield inside the window and still lose wakes: a start marker whose own
+    # key never got a yield is a wake that never ended (13 today in this plant, 16 in gk).
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    lost = f"wake-steward-{int((now - 7200) * 1e9)}"
+    (home / "wakes" / f"{lost}.prompt.md").write_text("")
+    (home / "wakes" / f"{lost}.prompt.out.jsonl").write_text("{}")
+    answered = f"wake-docs-{int((now - 5400) * 1e9)}"
+    (home / "wakes" / f"{answered}.work-start.json").write_text("")
+    (home / "wakes" / f"{answered}.yield.json").write_text("{}")
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
+    assert findings == ["a: 1 wake(s) started in the last 24h with no yield"], findings
+
+
+def test_fleet_findings_do_not_count_a_start_inside_the_grace(tmp_path):
+    # The engine hard cap is 35 min: a wake started a minute ago has not failed yet.
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    (home / "wakes" / f"wake-pub-{int((now - 120) * 1e9)}.prompt.md").write_text("")
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
+    assert findings == [], findings
+
+
 
 def test_fleet_findings_stale_pin_record_is_named(tmp_path):
     now = NOW

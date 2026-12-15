@@ -463,6 +463,45 @@ def _newest_yield(home, now: float, *, window_s: float | None = FLEET_NO_YIELD_S
     return newest, None
 
 
+FLEET_UNANSWERED_S = 3600.0
+"""A wake start older than this with no yield is unanswered: the engine's hard cap is 35 min.
+
+Measured 2026-12-15: 13 unanswered starts in the last 24 h in this plant, 13 in bssh, 16 in
+gk, 2 in finest-tunes; nginx2root and rtail had none. A plant with a yield in the window can
+still lose wakes, and the no-yield leg above cannot see that.
+"""
+
+
+def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
+                       grace_s: float = FLEET_UNANSWERED_S) -> tuple[int | None, str | None]:
+    """(count of starts in the window older than ``grace_s`` with no yield, error).
+
+    Read from file names alone, like ``_newest_yield``: a wake writes its start marker
+    (``.prompt.md`` / ``.work-start.json``) before running and its ``.yield.json`` after,
+    all named by the same key, so a start with no yield of its own key is a wake that
+    never ended. ``None`` is an unreadable wakes directory, never a silent zero.
+    """
+    from . import plant_view_boundary
+    try:
+        names = os.listdir(Path(home) / "wakes")
+    except OSError as exc:
+        return None, f"{type(exc).__name__}: {exc}"[:120]
+    yielded, starts = set(), set()
+    for name in names:
+        record = plant_view_boundary.wake_record(name)
+        if record is None:
+            continue
+        kind, key = record
+        (yielded if kind == "yield" else starts).add(key)
+    count = 0
+    for key in starts - yielded:
+        started = int(key) / 1e9
+        if started > now or now - started < grace_s or now - started > window_s:
+            continue
+        count += 1
+    return count, None
+
+
 def _age_phrase(seconds: float) -> str:
     """An age a reader judges at a glance: minutes, hours, then days (display only)."""
     if seconds < 5400:
@@ -650,6 +689,14 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
             else:
                 detail = f"last yield {_age_phrase(now - last)} ago"
             findings.append(f"{name}: no yield in 24h; {detail}")
+        else:
+            # A yield in the window does not mean every wake ended: count the starts with
+            # no yield of their own key (see _unanswered_starts).
+            unanswered, unanswered_error = _unanswered_starts(home, now)
+            if unanswered_error:
+                findings.append(f"{name}: UNKNOWN (wake starts unreadable: {unanswered_error})")
+            elif unanswered:
+                findings.append(f"{name}: {unanswered} wake(s) started in the last 24h with no yield")
         problem = _pin_problem(home)
         if problem:
             findings.append(f"{name}: {problem}")
