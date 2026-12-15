@@ -4529,3 +4529,58 @@ would be a producer defect. On a quiet host outside a wake, build and run
 `bench-memchr` past both asserted gates. What would change my mind: drift
 against `fae77e23` for an up-to-date install, or calm-row user time climbing
 at equal decisions in a future block.
+
+### 10.198 Producer rows judge `fae77e23` to `4b6c128f` GREEN; the 03:28Z N-spike is not a rise (2026-12-15)
+
+Named check from 10.197, answered by the producer rows that followed. History
+is now 674 rows. The ~02:25Z row against pin `fae77e23` (measured
+2026-12-15T02:26:51Z) is GREEN: `over: []`, `binaries.drift` empty, `ahead`
+naming only `mishe-role-view` built from `2436f482` (newer than the pin,
+expected), senses fold 1.382 CPU-s (user 0.721 / system 0.384), genome
+1.422 CPU-s (0.809 / 0.388), decisions V/N/S 198651/0/115210. That is the
+continuation 10.197 asked for, not a producer defect.
+
+Two later GREEN rows continue it: 03:28:55Z at pin `03aa3657` and 07:12:03Z
+at pin `4b6c128f`, both `over: []`, drift and ahead empty, 8 binaries
+checked, `calm_pair` closed (8 pairs, max slower gap 16.2%, max wait 0.81 s),
+`digest_pair` open. The 04:29:57Z attempt was skipped by the guard (slice
+CPU full `some avg10` 34.86 above the 10 bar); there is no retained row
+between 04:29Z and 07:12Z, so that interval stays UNKNOWN rather than
+filled in. At 07:12Z senses fold is 1.609 CPU-s (reader 0.355 + child
+1.253, role-view user 0.846 / system 0.407, 36,400 entries, live 0.357
+CPU-s cache hit, views equal) and genome 1.573 CPU-s (0.284 + 1.289, user
+0.861 / system 0.428, 30,357 entries, live 0.368 CPU-s cache hit), decisions
+V/N/S 198652/4/115271 and 198656/0/115271. The live pin has since moved to
+`38616333`; `git diff 4b6c128f 38616333 -- rust/` is empty, so the next
+producer row is expected to judge drift clean against `38616333` too.
+
+The 03:28Z senses reading is an outlier with unequal decisions, not a calm
+rise: N=19,818 (V 178,834, S 115,224), fold 5.788 CPU-s, role-view user
+3.747, elapsed 39.62 s, child peak 89,308 KB, and the tape grew 778 bytes
+during the fold — while genome in the same row is ordinary (1.363 CPU-s,
+N=0). The history holds 23 readings with N>100, including senses spikes on
+2026-12-13 (N=13,000 and 9,878, elapsed 55.0 s and 44.0 s), so 03:28Z
+matches the retained reverification-spike shape rather than a new seam.
+Excluding N>=100, the last 16 equal-decision readings (V>198,500) range
+senses user 0.721-1.078 (median 0.843, last 0.846) and genome 0.680-1.001
+(median 0.814, last 0.861); no senses cache miss occurs in the last 50
+GREEN rows. Caveat: the 07:12Z guard CPU pressure is 16.14, above the
+calm bar of 10, and the last calm row remains 2026-12-14T22:21:15Z, so
+10.191's calm-row trigger is not tested by 07:12Z — its user times sit
+inside the equal-decision band but under pressure, which claims nothing.
+
+Host gate for any bench stayed closed this wake: at 07:26Z memory pressure
+read `some avg10` 80.10 (full 57.95) despite 20 GiB available, so the
+10.193 `bench-memchr` candidate remains UNKNOWN. No build was run in the
+wake.
+
+Next: read the next producer row against pin `38616333` — drift empty
+confirms continuation; a drift line for a crate installed at or past the
+pin would be a defect. Watch two triggers separately: calm-row (CPU
+`some avg10` < 10) user time climbing at equal decisions, and N-spike
+frequency (a second senses N>1,000 row within a day would change the
+spike from retained pattern to current cost). On a quiet host outside a
+wake (CPU and memory pressure near zero, available memory past the gate),
+run the registered capped `bench-memchr`. What would change my mind:
+either trigger firing, or drift against `38616333` for an up-to-date
+install.
