@@ -4,8 +4,8 @@ Every recurring decision a mind makes goes on the lowest rung that can carry it.
 
 > `tools/inkling_proxy.py` is retired with the Inkling model. Readings below that name it are replays of the
 > ledger at the time, not current candidates or engine routes. The local-engine probe duty
-> (`checks/local-engine-probe.py`) was likewise retired 2026-12-15 with the Magnitude/qwen4 trial;
-> its Nanbeige probe code remains but runs no duty on this plant.
+> (`checks/local-engine-probe.py`) was retired 2026-12-15 with the Magnitude/qwen4 trial and its check and
+> tests deleted with the Nanbeige trial the same day; this plant routes no local engine.
 
 - **System 0** is deterministic code: a check, a threshold, a lookup or a path rule. If a rule decides it, write the check and delete the mind work.
 - **System 1** is a typed decision model. It picks one label from a list we supply and returns per-option probabilities and a confidence. It is used

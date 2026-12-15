@@ -2929,7 +2929,7 @@
       "checks": [
         "checks/local-engine-probe.py"
       ],
-      "why": "qwen4/magnitude local trial abandoned 2026-12-15 (operator): magnitude loads reached 15.7 GiB peak and the guard tripped on pressure; no route uses magnitude-local. Retired with the trial; magnitude-local removed from LOCAL_PROVIDERS."
+      "why": "qwen4/magnitude local trial abandoned 2026-12-15 (operator): magnitude loads reached 15.7 GiB peak and the guard tripped on pressure; no route uses magnitude-local. Retired with the trial; magnitude-local removed from LOCAL_PROVIDERS. The Nanbeige trial that replaced it ended the same day by owner request: novice roles route to nvidia/thinkingmachines/inkling-2-mini, the check and its tests are deleted and nanbeige-local left LOCAL_PROVIDERS."
     }
   ],
   "kept": [
