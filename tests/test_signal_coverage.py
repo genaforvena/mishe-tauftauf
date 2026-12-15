@@ -891,11 +891,17 @@ def test_gate_skips_count_only_the_named_producer(monkeypatch):
         "mishe-producer-signal-coverage.service - Mishe producer signal-coverage started.",
     ])
 
+
     class Done:
         returncode = 0
-        stdout = journal
 
-    monkeypatch.setattr(mod.subprocess, "run", lambda *a, **k: Done())
+        def __init__(self, unit=None):
+            # journalctl is now asked for one unit; the fake journal keeps only its lines.
+            self.stdout = "\n".join(line for line in journal.splitlines()
+                                    if unit is None or unit in line)
+
+    monkeypatch.setattr(mod.subprocess, "run",
+                        lambda argv, *a, **k: Done(argv[-1] if argv[-1].endswith(".") else None))
     assert mod._gate_skips("devto", 0, 10) == 1
     assert mod._gate_skips("signal-coverage", 0, 10) == 1
     assert mod._gate_skips("observer-checks", 0, 10) == 0
@@ -938,3 +944,40 @@ def test_absent_dispositions_directory_is_zero_records_not_unreadable(tmp_path, 
     observed(sigdir, "signal-coverage", seen=NOW - 60)
     code, report = mod.run(home, NOW, sigdir=sigdir)
     assert not any("disposition hygiene" in note for note in report["counts"].get("notes", []))
+
+
+def test_failing_producer_is_read_under_the_plants_own_prefix(tmp_path, monkeypatch):
+    # tgft's signal-coverage failed every run on 2026-12-15 while the check hardcoded
+    # 'mishe-producer-': a sibling must judge ITS OWN failed units (here tgft-), and must
+    # not report the main plant's units as its own.
+    fake = tmp_path / "fake-systemctl"
+    fake.write_text("#!/bin/sh\nif [ \"$1\" = \"--user\" ]; then "
+                    "echo 'mishe-producer-other.service loaded failed failed'; "
+                    "echo 'tgft-producer-mine.service loaded failed failed'; exit 0; fi\n")
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP)
+    monkeypatch.setenv("MISHE_SYSTEMCTL_BIN", str(fake))
+    home, sigdir = site(tmp_path, {"healthy": register_entry()})
+    (home / "plant.json").write_text(json.dumps({"prefix": "tgft"}))
+    observed(sigdir, "healthy", seen=NOW - 60)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert report["counts"]["failing_units"] == ["tgft-producer-mine.service"]
+
+
+def test_gate_skip_lookup_filters_the_journal_by_the_named_unit(monkeypatch):
+    # The whole journal was decoded for every stale signal (~3 s each on 2026-12-15, which
+    # overran tgft's 120 s producer timeout with 91 stale signals). The lookup must ask
+    # journalctl for the one unit it judges.
+    seen = []
+
+    class Done:
+        returncode = 0
+        stdout = "skipped because of an unmet condition check"
+
+    def fake_run(argv, *a, **k):
+        seen.append(argv)
+        return Done()
+
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    assert mod._gate_skips("devto", 0, 10, "tgft") == 1
+    assert seen[-1][-1] == "tgft-producer-devto."

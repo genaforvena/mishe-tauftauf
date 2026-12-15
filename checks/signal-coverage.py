@@ -50,7 +50,7 @@ SELF = "signal-coverage"
 RESPONSE_MULT = 2     # a RED/UNKNOWN reading unanswered past 2 * max_age is ignored
 RESPONSE_MIN = 1800   # ... but never judged quicker than half an hour
 UNATTENDED_S = 900    # a RED older than this with no owner wake since it turned is unattended
-UNIT_PREFIX = "mishe-producer-"
+UNIT_PREFIX = "mishe"   # the plant's own unit prefix; _unit_prefix replaces it from plant.json
 EVENT_MARK = "signal-event: "   # last detail line: producers.run reads it as the RED's event identity
 RESERVED_FILES = ("registry.json",)   # non-signal json in signals/ besides *.memory.json
 SIDE_FILE_SUFFIXES = (".memory.json", "-cursors.json")   # signal side files, never signals
@@ -89,25 +89,44 @@ def _ran_at(sigdir: Path, name: str) -> float | None:
 GATE_SKIP_MARK = "unmet condition check"
 
 
-def _gate_skips(name: str, since: float, now: float) -> int | None:
-    """How many times the user unit mishe-producer-<name> was skipped by its containment condition
-    (ConditionPathExists=!/var/lib/mishe-containment/tripped) in (since, now], from the user journal.
-    None when the journal cannot be read: the caller then keeps the plain missed-cadence text."""
+def _unit_prefix(home: Path) -> str:
+    """This plant's unit-name prefix from its ``plant.json`` (``mishe`` for the main plant).
+
+    Plants on one host share the user manager, each under its own prefix (tgft-, bssh-, ...).
+    The failing-unit filter and the containment-skip lookup must name THIS plant's producer
+    units: with a hardcoded ``mishe-`` a sibling judged the main plant's units and skipped its own.
+    """
+    data = _read_json(Path(home) / "plant.json")
+    value = data.get("prefix") if isinstance(data, dict) else None
+    return value if isinstance(value, str) and value else "mishe"
+
+
+def _gate_skips(name: str, since: float, now: float, prefix: str = "mishe") -> int | None:
+    """How many times the user unit <prefix>-producer-<name> was skipped by its containment
+    condition (ConditionPathExists=!/var/lib/mishe-containment/tripped) in (since, now], from
+    the user journal. None when the journal cannot be read: the caller then keeps the plain
+    missed-cadence text.
+
+    The journal is filtered by unit here, not scanned whole: on 2026-12-15 the unfiltered
+    ``-o cat`` decode cost ~3 s per stale signal, and tgft's 91 stale signals overran the
+    producer's 120 s timeout every run (tgft-producer-signal-coverage EngineTimeout)."""
+    unit = f"{prefix}-producer-{name}."   # the dot keeps 'devto' from matching 'devto-article-duplication'
     try:
         r = subprocess.run(["journalctl", "--user", "--no-pager", "-o", "cat",
-                            "--since", f"@{int(since)}", "--until", f"@{int(now) + 1}"],
+                            "--since", f"@{int(since)}", "--until", f"@{int(now) + 1}",
+                            "-u", unit],
                            capture_output=True, text=True, errors="replace", timeout=10)
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
     if r.returncode != 0:
         return None
-    unit = f"mishe-producer-{name}."   # the dot keeps 'devto' from matching 'devto-article-duplication'
-    return sum(1 for line in r.stdout.splitlines() if unit in line and GATE_SKIP_MARK in line)
+    return sum(1 for line in r.stdout.splitlines() if GATE_SKIP_MARK in line)
 
 
-def _failing_units(now: float) -> tuple[list[str], str | None]:
-    """Failed mishe-producer-* user units, or (names, note) when systemctl cannot answer."""
+def _failing_units(now: float, prefix: str = "mishe") -> tuple[list[str], str | None]:
+    """Failed <prefix>-producer-* user units, or (names, note) when systemctl cannot answer."""
     binary = os.environ.get("MISHE_SYSTEMCTL_BIN", "systemctl")
+    unit_prefix = f"{prefix}-producer-"
     try:
         proc = subprocess.run([binary, "--user", "--failed", "--plain", "--no-legend",
                                 "--no-pager"], capture_output=True, text=True, timeout=30)
@@ -116,7 +135,7 @@ def _failing_units(now: float) -> tuple[list[str], str | None]:
     if proc.returncode != 0:
         return [], "unit state unmeasured: systemctl exit " + str(proc.returncode)
     names = [line.split()[0] for line in proc.stdout.splitlines()
-             if line.strip().startswith(UNIT_PREFIX)]
+             if line.strip().startswith(unit_prefix)]
     return names, None
 
 
@@ -407,6 +426,7 @@ def run(home: Path, now: float, *, repo: Path | None = None,
         sigdir: Path | None = None) -> tuple[int, dict]:
     repo = repo or Path(__file__).resolve().parent.parent
     sigdir = sigdir or Path(home) / "signals"
+    prefix = _unit_prefix(Path(home))
     registry = _read_json(sigdir / "registry.json")
     if not isinstance(registry, dict) or not registry:
         cause = "signals/registry.json unreadable: coverage cannot be judged"
@@ -449,7 +469,7 @@ def run(home: Path, now: float, *, repo: Path | None = None,
         beat = max((t for t in (seen, _ran_at(sigdir, name)) if t is not None), default=None)
         if beat is not None and now - beat > max_age:
             counts["stale"] += 1
-            skips = _gate_skips(name, beat, now)
+            skips = _gate_skips(name, beat, now, prefix)
             if skips:
                 # A containment-gate skip is the trip's evidence, not a producer that forgot its
                 # cadence: still RED (the reading is not fresh), but the cause says which it is.
@@ -590,7 +610,7 @@ def run(home: Path, now: float, *, repo: Path | None = None,
         detail_lines.append("unheard (no subscriber): " + ", ".join(orphans[:12])
                             + (" …" if len(orphans) > 12 else ""))
 
-    units, unit_note = _failing_units(now)
+    units, unit_note = _failing_units(now, prefix)
     counts["failing_units"] = units
     if unit_note:
         counts["notes"].append(unit_note)
