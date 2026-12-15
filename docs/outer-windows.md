@@ -602,7 +602,10 @@ or a codeless unavailable row), the box names that run first: `blind on camera f
 before that`, measured from the run's first retained row to now, with a `≥`
 when the retained rows start inside the run. The generic `camera: UNKNOWN`
 branch (the unavailable codes other than `mac_unreachable`) names the last usable
-frame and the same preceding blind run. Without it the unavailable
+frame and the same preceding blind run, and wraps its reason whole instead of
+truncating it at width — continuation lines are indented, so a tail such as an
+`scp` fetch failure under `mac_capture_incomplete` reaches the pane (only a
+single token longer than the box is cut by the box framing). Without it the unavailable
 streak alone reads as minutes unseen while the camera answered blind for
 the hour before (live 2026-12-13: blind 13:36–14:13Z, unreachable from
 14:17Z). The map's attempt line names the same preceding blind run, so the
@@ -616,7 +619,7 @@ measured from the run's first retained near-black row to now (ok
 `dark_flat` rows before the status flipped plus the blind rows after,
 with `≥` when the retained rows start inside the run). Before
 2026-12-14 this case fell into the generic `camera: UNKNOWN` branch,
-whose reason is truncated at width, so a bedroom blind declared after
+whose reason was truncated at width, so a bedroom blind declared after
 dark rows read as a bare UNKNOWN with no duration (live 2026-12-14
 13:23Z). Unavailable suffixes after a blind run keep the preceding-run
 line above.
