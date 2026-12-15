@@ -491,6 +491,21 @@ bound may have had a slow but live provider (median first event 9.5 s for subq-s
 p90 412 s, 77 s / 433 s for muse-ember, measured from wake streams) or an empty aborted
 request (0-byte stream, ``Request was aborted``). The finding keeps the cut kind; the
 stream and the latency ledger are where a reader tells the two apart.
+
+"""
+
+ENGINE_BOUND_S = 1770.0
+"""An ``errored`` start whose run filled this much of the 1800 s engine bound ended at the cap.
+
+Measured 2026-12-15T22:15Z: bssh's 68 ``errored`` no-yield starts split 47 real provider
+failures and 21 runs of exactly 1800 s; its sample cut at the cap was a ``message_end``
+thought "Let me run with timing and capture output", so the work continued when the bound
+fired. ``bookkeeping`` is what ``mishe yield`` classifies a wall edit without ``wall
+outcome``, so those 21 read ``errored`` only because the receipt was never written, and
+one count cannot tell a provider outage from a live run the bound ended. The work record
+of a cap cut carries ``cut: hard_cap`` (work_receipts.complete) only when the engine
+raised the timeout; the slack below 1800 keeps the count from moving on engine_seconds
+rounding.
 """
 
 
@@ -545,13 +560,20 @@ def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
             if cut.get("kind") not in (None, "none"):
                 outcome = f"cut:{cut['kind']}"
             elif work.get("claimed_result") is None:
-                outcome = "errored"
+                seconds = work.get("engine_seconds")
+                capped = isinstance(seconds, (int, float)) and seconds >= ENGINE_BOUND_S
+                outcome = "errored@cap" if capped else "errored"
         counts[outcome] = counts.get(outcome, 0) + 1
     return counts, None
 
 
 def _unanswered_text(counts: dict) -> str:
-    """`N wake(s) started in the last 24h with no yield (a lost, b settled, c cut:…)`."""
+    """`N wake(s) started in the last 24h with no yield (a lost, b errored, c errored@cap, …)`.
+
+    ``errored@cap`` reads after ``errored`` in the size order, and a reader tells the two
+    apart by the key: a provider failure versus a run the 1800 s bound ended (see
+    ENGINE_BOUND_S).
+    """
     total = sum(counts.values())
     parts = [f"{counts[k]} {k}" for k in sorted(counts, key=lambda k: (-counts[k], k))]
     return f"{total} wake(s) started in the last 24h with no yield ({', '.join(parts)})"

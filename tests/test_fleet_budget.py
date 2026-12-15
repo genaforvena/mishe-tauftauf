@@ -604,9 +604,14 @@ def test_fleet_findings_split_unanswered_wakes_by_work_record(tmp_path):
     # Settled with no claimed result: the engine failed (rtail's turn.failed burst,
     # 2026-12-15) and the mind never got to yield. Not a clean settle.
     wake("rerun", 6700, {"cut": {"kind": "none"}, "claimed_result": None})
+    # Filled the 1800 s engine bound and settled with no claim (bssh, 2026-12-15: 21 of its 68
+    # errored starts ran exactly 1800 s and their streams were mid-work): the bound ended a live
+    # run, which a reader tells apart from a provider outage by the key.
+    wake("bssh", 6600, {"cut": {"kind": "none"}, "claimed_result": None, "engine_seconds": 1800.0})
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
-    assert findings == ["a: 6 wake(s) started in the last 24h with no yield "
-                        "(2 cut:hard_cap, 1 cut:first_output, 1 errored, 1 lost, 1 settled)"], findings
+    assert findings == ["a: 7 wake(s) started in the last 24h with no yield "
+                        "(2 cut:hard_cap, 1 cut:first_output, 1 errored, 1 errored@cap, "
+                        "1 lost, 1 settled)"], findings
 
 
 def test_fleet_findings_do_not_count_a_start_inside_the_grace(tmp_path):
