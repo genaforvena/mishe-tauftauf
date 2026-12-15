@@ -300,6 +300,9 @@ between checkpoints. `commits_observed` are not counted as attributed work.
 `wake-wait-stall` reads a bounded tail of the retained stream, not only `wait` tool events: a hard-cap wake cut during a foreground `bash sleep` that
 was still pending or aborted is reported too, naming the sleep command and its stated intent. A sleep that finished, and other foreground commands,
 stay GREEN. This is how a wake that spent its slot polling a fence shows up; the named command and intent point to the cause, not just a job list.
+When the still-running job itself invokes `mishe yield`, the line also says the wake
+backgrounded its own yield and to run it in the foreground as the last action; an
+ordinary shell job keeps the plain message.
 `wake-preselect-wait` measures a different wait: the gap between a wake key's
 minting (CLI start) and its first routing-ledger `select`. That gap is slot
 claim plus candidate capacity, spent before any engine time. Over the recent 800
@@ -1119,8 +1122,12 @@ core status: which vantage is answering decides whether the RSSI evidence means 
 sensor validity survives the pane cut ahead of the daily-pattern notes (until 2026-12-12 it sat
 12th of 13 derived lines and was cut invisibly while the stale Redmi core line showed). It shows
 each vantage's latest state and age (found over seven days), then its hourly fresh coverage and its
-fresh-row share over the last hour, judged against that reader's own staleness bound, and the median age of
-those rows — or, when the last hour shows a hole between polls (below), the hole instead:
+fresh-row share over the last hour, judged against that reader's own staleness bound, and — for a
+vantage that still has a usable poll — the median age of those rows, or, when the last hour shows a
+hole between polls (below), the hole instead.
+A vantage with no usable poll in the hour carries neither: its verdict is the gap itself
+(`no usable poll for ...`), so a median over the one age at the hour edge beside it would read as a
+healthy stream:
 `redmi10 stale 70.2h (60s bound): 0% last hour, 38% fresh, median 7 h;
 router-station current 255s (330s bound): 97% last hour, 92% fresh (1 no value), median 2 min;
 note3 current 60s (180s bound): 98% last hour, 100% fresh, median 1 min`.

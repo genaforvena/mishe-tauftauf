@@ -231,7 +231,21 @@ site's own launcher (`SITE_HOME/bin/mishe-tauftauf`) has not been written yet (a
 writes it, and `./bin/mishe` from the checkout works meanwhile), and the `root-fs probe`
 lines stay RED until a `SITE_HOME/operator/dual_probe.py` exists and its unit samples
 `SITE_HOME/operator/dual-probe.jsonl`. Nothing in this repository installs that probe
-file, so on a new machine it reads UNKNOWN/RED rather than GREEN.
+file, so on a new machine it reads UNKNOWN/RED rather than GREEN. Each such line names
+one reason to act on in its own way: `installed unit ... missing` means the probe unit
+file does not exist in the unit directory yet; `ActiveState=...` means systemd reports
+the probe not running; `skipped by its condition and never restarted` means containment
+held the probe's start at boot and nothing restarted it after the latch cleared;
+`newest sample ... old` and `no readable sample` mean the probe file in
+`operator/dual-probe.jsonl` is stale or absent; and `loaded fragment '' is not the
+installed unit` means the unit file exists on disk but systemd has not loaded that
+path (a scratch render writes the file without loading it, so its fragment is empty;
+the same line also fires when a transient unit of the same name is what systemd
+loaded instead). In a scratch render or a fresh install that line needs no action
+beyond reading on: it is the same not-yet-installed state the other probe lines name,
+listed beside them. On a live plant it does need action — reload the user units
+(`systemctl --user daemon-reload`) or start the installed probe — because the loaded
+fragment naming a different path means the running probe is not the installed bytes.
 
 `sync` writes the user units. They are:
 
@@ -312,6 +326,10 @@ error: the contended step is reported and deferred — a start that could not be
 reserved is not requested, the role stays owed, and the next scheduler pass
 retries it; a start already requested keeps its write-ahead record for peers
 to space against, and a wake whose own start record is deferred still runs.
+One producer starting several owed roles shares a single 30 s wait across them
+(the whole `resume_owed` loop, not 30 s per role), so the loop fits inside the
+producer unit's own timeout; a role later in that loop that cannot take the
+lock with the budget left is deferred to the next scheduler pass the same way.
 Requested wakes may wait behind the site's concurrency limit (one running wake by default); they start as earlier wakes finish.
 A burst of triggers does not become a burst of wakes. Each role's path unit starts a
 debounce unit instead: it waits a coalescing window (120 s by default,
