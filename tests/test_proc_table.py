@@ -483,3 +483,20 @@ def test_cwd_script_refs_distinguishes_no_release_from_unreadable_cwd():
     assert proc_table.cwd_script_refs("python tools/x.py", "/home/user") == []
     assert proc_table.cwd_script_refs("python tools/x.py", None) is None
     assert proc_table.cwd_script_refs("sleep 60", None) == []
+
+def test_release_refs_scoped_to_a_releases_root():
+    """With a root, only refs under it count; without one, any site's refs count."""
+    sha = "4" * 40
+    own = f"python /site/releases/{sha}/tools/worker.py"
+    foreign = f"python /other/releases/{sha}/tools/worker.py"
+    assert proc_table.release_script_refs(own, "/site/releases") == [(sha, "tools/worker.py")]
+    assert proc_table.release_script_refs(foreign, "/site/releases") == []
+    assert proc_table.release_script_refs(foreign) == [(sha, "tools/worker.py")]
+    assert proc_table.cwd_script_refs(
+        "python tools/worker.py", f"/other/releases/{sha}/tools", "/site/releases") == []
+    assert proc_table.cwd_script_refs(
+        "python tools/worker.py", f"/site/releases/{sha}/tools", "/site/releases") == [
+            (sha, "tools/worker.py")]
+    assert proc_table.cwd_script_refs(
+        "python tools/worker.py", f"/other/releases/{sha}/tools") == [
+            (sha, "tools/worker.py")]

@@ -3580,10 +3580,15 @@ def _runtime_stale_resident_code(
     test outer-pane-code uses), so an unchanged promotion never reads as
     drift. A resident whose cmdline names no release is read through its
     cwd instead: a shell loop sitting in an old release and running
-    ``python tools/x.py`` names the release only there. An unreadable pin,
-    release root, process table, cwd of a script-running process or
-    compared file reads UNKNOWN, never a clean count. Processes naming the
-    pin, ``runtime/current`` or no release are not residents of a release.
+    ``python tools/x.py`` names the release only there. Only refs under this
+    site's own releases root count: another site on the same host has its
+    own releases with overlapping shas, and reading its resident against
+    this site's files made the reading UNKNOWN on 2026-12-15 (finest-tunes'
+    ``delivery_check.py`` under a shared release sha this site never
+    promoted). An unreadable pin, release root, process table, cwd of a
+    script-running process or compared file reads UNKNOWN, never a clean
+    count. Processes naming the pin, ``runtime/current``, another site's
+    release, or no release are not residents of a release of this site.
     """
     sid = "sense.runtime.stale-resident-code"
     pin_path = home / "health" / "runtime-release.json"
@@ -3634,9 +3639,11 @@ def _runtime_stale_resident_code(
         return digests[key]
 
     for pid in sorted(cmdlines):
-        refs: list[tuple[str, str]] | None = proc_table.release_script_refs(cmdlines[pid])
+        refs = proc_table.release_script_refs(
+            cmdlines[pid], releases_root=str(releases_dir))
         if not refs:
-            refs = proc_table.cwd_script_refs(cmdlines[pid], cwds.get(pid))
+            refs = proc_table.cwd_script_refs(
+                cmdlines[pid], cwds.get(pid), releases_root=str(releases_dir))
             if refs is None:
                 unreadable += 1
                 continue

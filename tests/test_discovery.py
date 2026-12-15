@@ -1565,7 +1565,7 @@ def _stale_resident_home(tmp_path, pin_body="new", old_body="old"):
 def test_stale_resident_code_names_a_changed_old_release_worker(tmp_path):
     home, pin, old = _stale_resident_home(tmp_path)
     result = discovery._runtime_stale_resident_code(
-        home, cmdlines={42: f"python /site/releases/{old}/tools/worker.py"})
+        home, cmdlines={42: f"python {home}/releases/{old}/tools/worker.py"})
     assert result["state"] == "drift"
     assert result["sample"] == f"pin={pin[:7]} stale=1 checked=1 pid=42 release={old[:7]} tools/worker.py"
     assert result["stale_count"] == 1
@@ -1574,9 +1574,9 @@ def test_stale_resident_code_names_a_changed_old_release_worker(tmp_path):
 def test_stale_resident_code_same_bytes_and_pin_workers_are_verified(tmp_path):
     home, pin, old = _stale_resident_home(tmp_path, pin_body="same", old_body="same")
     result = discovery._runtime_stale_resident_code(home, cmdlines={
-        42: f"python /site/releases/{old}/tools/worker.py",
-        43: f"python /site/releases/{pin}/tools/worker.py",
-        44: "python /site/runtime/current/tools/worker.py"})
+        42: f"python {home}/releases/{old}/tools/worker.py",
+        43: f"python {home}/releases/{pin}/tools/worker.py",
+        44: f"python {home}/runtime/current/tools/worker.py"})
     assert result["state"] == "verified"
     assert result["sample"] == f"pin={pin[:7]} stale=0 checked=1"
 
@@ -1585,9 +1585,33 @@ def test_stale_resident_code_unreadable_old_release_is_unknown(tmp_path):
     home, pin, old = _stale_resident_home(tmp_path)
     (home / "releases" / old / "tools" / "worker.py").unlink()
     result = discovery._runtime_stale_resident_code(
-        home, cmdlines={42: f"python /site/releases/{old}/tools/worker.py"})
+        home, cmdlines={42: f"python {home}/releases/{old}/tools/worker.py"})
     assert result["state"] == "unknown"
     assert "unreadable=1" in result["sample"]
+
+def test_stale_resident_code_foreign_site_resident_is_not_this_sites(tmp_path):
+    """Another site's resident under a shared sha is not read against this site's files.
+
+    On 2026-12-15 finest-tunes' delivery_check ran from its own release
+    fa79110fa; this site never promoted that sha, so the lookup missed and
+    the whole reading went UNKNOWN, masking this site's checked residents.
+    """
+    home, pin, old = _stale_resident_home(tmp_path)
+    foreign = f"/other-site/releases/{old}/tools/worker.py"
+    result = discovery._runtime_stale_resident_code(
+        home, cmdlines={42: f"python {foreign}"})
+    assert result["state"] == "verified"
+    assert result["sample"] == f"pin={pin[:7]} stale=0 checked=0"
+
+
+def test_stale_resident_code_foreign_cwd_resident_is_not_this_sites(tmp_path):
+    """A bare-script resident whose cwd is another site's old release names nothing here."""
+    home, pin, old = _stale_resident_home(tmp_path)
+    cwd = f"/other-site/releases/{old}/tools"
+    result = discovery._runtime_stale_resident_code(
+        home, cmdlines={42: "python tools/worker.py"}, cwds={42: cwd})
+    assert result["state"] == "verified"
+    assert result["sample"] == f"pin={pin[:7]} stale=0 checked=0"
 
 
 def test_stale_resident_code_missing_pin_is_unknown(tmp_path):

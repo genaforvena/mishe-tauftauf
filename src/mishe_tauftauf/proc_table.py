@@ -786,7 +786,20 @@ RELEASE_ROOT = re.compile(r"/releases/([0-9a-f]{40})(?:/|$)")
 """The release sha a directory path names, from its ``releases/<sha>`` component."""
 
 
-def release_script_refs(raw: bytes | str) -> list[tuple[str, str]]:
+def _under_releases_root(prefix: str, releases_root: str) -> bool:
+    """Whether ``prefix`` (text before a ``releases/<sha>`` match) names that root.
+
+    The prefix ends at the ``releases`` component, so it must end with the
+    root's parent path. A prefix not ending there names another site (or no
+    site, for a relative token) and is not attributed to this root.
+    """
+    parent = str(Path(releases_root.rstrip("/")).parent)
+    return prefix.rstrip("/").endswith(parent)
+
+
+def release_script_refs(
+    raw: bytes | str, releases_root: str | None = None
+) -> list[tuple[str, str]]:
     """(release sha, release-relative script path) pairs a cmdline names.
 
     A resident consumer started from a site release names that release and
@@ -794,25 +807,36 @@ def release_script_refs(raw: bytes | str) -> list[tuple[str, str]]:
     the pair identifies the code it loaded. This is the cmdline dialect of
     ``release_names``: only a full 40-hex release and a ``..``-free relative
     path are returned; other text is skipped, never guessed into a path.
-    Undecodable bytes are replaced.
+    Undecodable bytes are replaced. With ``releases_root`` given, only refs
+    under that absolute releases root count: a resident of another site on
+    the same host names its own releases root, and its sha alone does not
+    attribute it (or its files) to this site.
     """
     text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
     refs: list[tuple[str, str]] = []
-    for sha, rel in RELEASE_SCRIPT_REF.findall(text):
-        rel = rel.rstrip(".")
+    for match in RELEASE_SCRIPT_REF.finditer(text):
+        if releases_root is not None and not _under_releases_root(
+            text[:match.start()], releases_root
+        ):
+            continue
+        sha, rel = match.group(1), match.group(2).rstrip(".")
         if rel and ".." not in rel.split("/"):
             refs.append((sha, rel))
     return refs
 
 
-def cwd_script_refs(cmdline: str, cwd: str | None) -> list[tuple[str, str]] | None:
+def cwd_script_refs(
+    cmdline: str, cwd: str | None, releases_root: str | None = None
+) -> list[tuple[str, str]] | None:
     """(release sha, relative script) pairs a bare-script resident names by cwd.
 
     A process that ``cd``-ed into a release and runs ``python tools/x.py``
     names no release in argv; its cwd does. Only relative ``.py`` tokens of
     the cmdline are joined, so a cwd outside a release yields no refs.
     None means the cmdline names such a script while the cwd is unreadable:
-    unknown evidence, never no resident.
+    unknown evidence, never no resident. With ``releases_root`` given, a
+    cwd naming a release under any other site's releases root yields no
+    refs: that resident belongs to the other site, whose own pin governs it.
     """
     scripts = [token.rstrip(";,&|()") for token in cmdline.split()]
     scripts = [token for token in scripts
@@ -823,6 +847,10 @@ def cwd_script_refs(cmdline: str, cwd: str | None) -> list[tuple[str, str]] | No
         return None
     root = RELEASE_ROOT.search(cwd)
     if root is None:
+        return []
+    if releases_root is not None and not _under_releases_root(
+        cwd[:root.start()], releases_root
+    ):
         return []
     sha = root.group(1)
     refs: list[tuple[str, str]] = []

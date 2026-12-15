@@ -67,11 +67,15 @@ The built-in signals are easy to misread from their names alone:
   A resident whose cmdline names no release is read through its working directory instead:
   a shell loop sitting in an old release and running `python3 tools/x.py` names the release
   only there, and that gap read `verified` while a stale tmux view held changed bytes
-  (2026-12-14 17:59Z). Processes naming the pin or `runtime/current`, a working
-  directory outside any release, and processes running no script are not residents of a
-  release. Any stale resident reads `drift`; an unreadable pin, release root,
-  process table, cwd of a script-running process or compared file reads UNKNOWN, never a
-  clean count.
+  (2026-12-14 17:59Z). Only refs under this site's own releases root count: another
+  site on the same host has its own releases with overlapping shas, and reading its
+  resident against this site's files made the reading UNKNOWN on 2026-12-15
+  (finest-tunes' `delivery_check.py` under a release sha this site never promoted).
+  Processes naming the pin or `runtime/current`, a working directory outside any
+  release or in another site's release, and processes running no script are not
+  residents of a release of this site. Any stale resident reads `drift`; an unreadable
+  pin, release root, process table, cwd of a script-running process or compared file
+  reads UNKNOWN, never a clean count.
 - `sense.runtime.drift-across-sites` judges that no unit under a Mishe slice
   mixes site homes. It reads each unit's declared homes (from its
   `ExecStart`/`WorkingDirectory`) together with its live processes' homes
