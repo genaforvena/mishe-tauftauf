@@ -2668,23 +2668,28 @@ def phase_line(data, now=None, facts=None, baseline_data=None):
 
 
 def _direct_path_clause(hs):
-    """The direct-WAN handshake figure beside the measured one, when the tunnel path is clearly slower.
+    """The direct-path handshake figure beside the measured one, when the tunnel path is clearly slower.
 
-    The tunnel (sing-box on the router) is the usual cause of a slow secure handshake, and a person
-    cannot tell a tunnel regression from an ISP problem by the measured number alone. The direct
-    path was measured read-only from the router (`curl --interface eth0`): 0.15-0.17 s on
-    2026-12-11, 0.086 s on 2026-12-09 (network/direct-vs-tunnel-2026-12-09.md,
-    network/tunnel-handshake-step-2026-12-11.md). Only shown when the measured handshake is at
-    least twice that, so an ordinary probe is not cluttered with a second number; the figure is a
-    past measurement, so the clause says "measured" and gives its order of magnitude, not "now".
+    A person cannot tell where a slow secure handshake sits from the measured number alone. The
+    direct path (eth0, outside the tunnel) was measured read-only from the router with
+    `curl --interface eth0`: 0.15-0.17 s on 2026-12-11 and 0.086 s on 2026-12-09 to ordinary hosts
+    (network/direct-vs-tunnel-2026-12-09.md, network/tunnel-handshake-step-2026-12-11.md). On
+    2026-12-15 the same direct measurement to the exit endpoint alone took 0.73-0.84 s, and plain
+    HTTP through the tunnel (no site TLS at all) still waited ~1 s for its first byte against
+    0.017 s direct, so the endpoint's own answer, not sing-box, is the slow leg
+    (network/exit-endpoint-handshake-2026-12-15.md). Only shown when the measured handshake is at
+    least twice the direct figure, so an ordinary probe is not cluttered with a second number;
+    these are past measurements, so the clause gives their order of magnitude, not "now".
     """
     if hs < 2 * DIRECT_HANDSHAKE_MS:
         return ""
-    return f"\n                direct WAN path was ~{DIRECT_HANDSHAKE_MS} ms, so the tunnel is the slow leg"
+    return (f"\n                direct WAN path was ~{DIRECT_HANDSHAKE_MS} ms; the exit endpoint's own "
+            f"handshake was ~{ENDPOINT_HANDSHAKE_MS} ms outside the tunnel, so the endpoint is the slow leg")
 
 
 SLOW_HANDSHAKE_MS = 600     # the secure handshake was about 430 ms median in the 3.6-day baseline, but the last 24 h run about 800-900 ms median (cloudflare steady near 910 ms, 2026-12-10); an hour above this is slow
-DIRECT_HANDSHAKE_MS = 200  # direct WAN (eth0) handshake from the router: 0.15-0.17 s on 2026-12-11, 0.086 s on 2026-12-09; the tunnel path is what lifts the figure above this
+DIRECT_HANDSHAKE_MS = 200  # direct WAN (eth0) handshake from the router: 0.15-0.17 s on 2026-12-11, 0.086 s on 2026-12-09 to ordinary hosts
+ENDPOINT_HANDSHAKE_MS = 800  # the same direct measurement to the exit endpoint alone: 0.73-0.84 s on 2026-12-15; the endpoint, not the tunnel, is what lifts the handshake above the direct figure
 SLOW_SINCE_MIN_ROWS = 3      # fewer measured rows in an hour make that hour UNKNOWN, not slow or fast
 
 
