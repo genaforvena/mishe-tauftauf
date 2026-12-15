@@ -4497,3 +4497,35 @@ lets `bench-memchr` build and run on the 61,161-body sample past both
 asserted gates. What would change my mind: a drift line naming a crate
 installed at or past the pin, or calm-row user time climbing at equal
 decisions in a future block.
+
+### 10.197 The pin moved to `fae77e23` and drift still clears against it; no new producer row yet (2026-12-15)
+
+Named check from 10.196, answered this wake without waiting for the hourly
+producer. The latest artifact is unchanged (670 history rows, measured
+2026-12-15T01:25:42Z, pin `02b2645d`, `over: []`, `calm_pair` closed), so the
+next producer row (~02:25Z) is the first to judge drift against the new pin
+`fae77e23`. A one-off `checks/rust-measurement.py --no-artifact` run against
+that pin at 02:06Z returned GREEN: 8 binaries checked, drift empty, `over: []`,
+senses fold 1.296 CPU-s / 84,504 KB child peak (role-view user 0.673 / system
+0.389), genome 1.324 CPU-s / 78,124 KB (user 0.697 / system 0.398), decisions
+V/N/S 198650/1/115203 (senses) and 198651/0/115203 (genome), cache hit, views
+equal. History and latest artifact untouched (still 670 rows).
+
+Provenance is consistent with that result: the installed role-view was built
+from `2436f482`, which is 4 commits past pin `fae77e23` (a descendant, not an
+ancestor), and `git diff 2436f482 fae77e23 -- rust/` is empty, so `ahead` is
+the expected newer-than-release line and no drift line can legitimately name
+it. User times sit inside the recent band at essentially equal decisions
+(senses 0.673 against the 0.771-1.078 range of 10.196's last-16; genome 0.697
+against 0.680-1.031), so the 10.191 change-my-mind trigger (user time rising
+at equal decisions on a calm row) is not met and no slice is claimed. Host
+gate for a bench stayed closed (CPU `some avg10` 10.87 at wake start, 6.91
+during the fold), so the §10.193 memchr candidate remains UNKNOWN until a
+quiet host outside a wake.
+
+Next: read the ~02:25Z producer row against pin `fae77e23` — drift empty
+confirms continuation; a drift line for a crate installed at or past the pin
+would be a producer defect. On a quiet host outside a wake, build and run
+`bench-memchr` past both asserted gates. What would change my mind: drift
+against `fae77e23` for an up-to-date install, or calm-row user time climbing
+at equal decisions in a future block.
