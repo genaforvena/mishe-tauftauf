@@ -251,6 +251,23 @@ def decode_arguments(parser, argv):
     return parser.parse_args(argv)
 
 
+def process_state(pid: Any) -> str | None:
+    """The kernel's state letter for a pid (``R``, ``S``, ``Z``, ...), or None.
+
+    None means the pid cannot be read at all: gone, unreadable, or not a pid.
+    A caller must not read None as a state, and a zombie (``Z``) is a state,
+    not a live process.
+    """
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return None
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as handle:
+            fields = handle.read().rsplit(")", 1)[1].split()
+    except (OSError, UnicodeError, IndexError):
+        return None
+    return fields[0] if fields else None
+
+
 def process_alive(pid: Any) -> bool:
     """Whether a process is still running.
 
@@ -258,14 +275,8 @@ def process_alive(pid: Any) -> bool:
     be read at all is not evidence that the process is alive, so the answer
     is ``False`` rather than a guess.
     """
-    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
-        return False
-    try:
-        with open(f"/proc/{pid}/stat", encoding="utf-8") as handle:
-            fields = handle.read().rsplit(")", 1)[1].split()
-    except (OSError, UnicodeError, IndexError):
-        return False
-    return bool(fields) and fields[0] != "Z"
+    state = process_state(pid)
+    return state is not None and state != "Z"
 
 
 def process_group_members(pgid: int) -> list[int]:

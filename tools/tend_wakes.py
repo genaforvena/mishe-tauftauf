@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from mishe_tauftauf import roles, state_files  # noqa: E402
+from mishe_tauftauf.core.dispatch_record import process_state  # noqa: E402
 
 STUCK_AFTER_S = 2400
 
@@ -24,18 +25,14 @@ def _alive(pid):
     pid 1371457, killed 19:36Z, and tend still read "STUCK > 40 min" at 21:33Z.
     A zombie is not running work, so it does not count as alive: ``kill(pid, 0)``
     succeeds for a zombie and its pid can be reused before the parent reaps it.
-    Read the state from ``/proc/<pid>/stat`` instead, the same rule as
-    ``core.dispatch_record.process_alive``, so the tending pass and the dispatch
-    RED cannot disagree about one record.
+    The state comes from ``core.dispatch_record.process_state``, the same decoder
+    the dispatch RED uses, so the tending pass and the RED cannot disagree about
+    one record: this file is not a parsing boundary and must not parse procfs.
     """
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return None
-    try:
-        with open(f"/proc/{pid}/stat", encoding="utf-8") as handle:
-            fields = handle.read().rsplit(")", 1)[1].split()
-    except (OSError, UnicodeError, IndexError):
-        return False
-    return bool(fields) and fields[0] != "Z"
+    state = process_state(pid)
+    return state is not None and state != "Z"
 
 
 def ago(seconds):
