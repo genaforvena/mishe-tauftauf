@@ -2412,6 +2412,10 @@ def test_a_failed_promotion_writes_the_outcome_detail_and_a_delivered_one_clears
         previous=old,activate=lambda *a:None,closure=lambda *a:None)
     text=detail.read_text()                                          # the woken reviewer reads sha, phase and reason
     assert sha[:8] in text and "check-failed" in text and "FAILED tests/test_x.py::test_y" in text
+    # The cause is in the reading too, not only the detail file: the dashboard prints
+    # Signal.reason, so an empty reason read as "no cause was recorded" (witness DM 313916).
+    reading=signal_store.recorded(home, "moving-pin-delivery")
+    assert reading["value"]=="FAILED" and reading["reason"]==text.strip()
     p.promote(home,repo,sha,check=[sys.executable,"-c","assert True"],observe=["probe"],
         previous=old,activate=lambda *a:None,probe=lambda *a,**k:dict(code=0,output="ok"),
         reviewer=lambda *a:None,closure=lambda *a:None)

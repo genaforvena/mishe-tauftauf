@@ -789,13 +789,17 @@ def publish_outcome(home, record):
     from . import signal_store
     phase = record.get("phase")
     value = "VERIFIED" if phase == "delivered" else "FAILED"
+    detail = Path(home) / "signals" / f"{OUTCOME_SIGNAL}.detail"
+    line = outcome_detail(record)
     try:
+        # The cause rides the reading itself, not only the detail file beside it: the dashboard
+        # prints Signal.reason, so an empty reason read as "no cause was recorded" while .detail
+        # held the FAILED line (witness DM 313916, 2026-12-15). A changed reason alone is not an
+        # edge, so this never wakes a subscriber by itself.
         signal_store.observe(home, OUTCOME_SIGNAL, value, now=time.time(), source="release_promotion",
-                             event=f"{record.get('sha', '')}:{phase}")
+                             event=f"{record.get('sha', '')}:{phase}", reason=line)
         # Beside the reading, the reason a reviewer reads: the failing sha, phase and diagnostic.
         # A delivered promotion removes any stale failure so it is not shown against a fresh VERIFIED.
-        detail = Path(home) / "signals" / f"{OUTCOME_SIGNAL}.detail"
-        line = outcome_detail(record)
         if line:
             write_text_atomic(detail, line + "\n")
         else:
