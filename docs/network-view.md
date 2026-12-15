@@ -728,7 +728,10 @@ the affected device.
 - Signal values are one sample per 5 minutes. A single strong reading is not a finding; it
   becomes one only when it repeats over a day.
 - The frame is fitted to the pane (`_fit_pane`). Long lines wrap onto indented rows that
-  stay with their source line. When rows overflow, the OUTAGES list loses its oldest DOWN
+  stay with their source line; a source row that already carries a newline is split first
+  (the recorded router read appends its hourly client trend on a second line), because
+  counting it as one row let the join print one line more than the pane fits (192x53,
+  2026-12-15 06:21Z). When rows overflow, the OUTAGES list loses its oldest DOWN
   episodes first, half of them at a time, each whole with its continuation rows, and always
   keeps the newest episode, the probe silences and the span note (on repeated cuts, its
   `... N older outage episodes cut to fit the pane` note counts every episode removed across

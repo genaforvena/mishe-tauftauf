@@ -501,7 +501,10 @@ RED and names the unit and its age. A transient unit (a one-shot `systemd-run` j
 six hours instead: its failed entry is diagnostic state that only `reset-failed` clears,
 so the hour bound would demand erasing the record of a run that already finished. It
 only reads systemd; it resets nothing, so the
-journal stays the record.
+journal stays the record. It reads each failed unit's four fields (failed-since,
+transient, last `Result`, site environment) in one `systemctl show` per unit, not one
+per field: under the CPU-bound slice 16 units spent 12.1 s of a 30 s check budget on
+fork/exec alone and the producer was cut twice with no reading (2026-12-15).
 A repeating unit whose systemd `Result` is `start-limit-hit` is named separately: its
 starts were refused by `StartLimitBurst`, so the journal holds no run output and the
 repeat is a timer starting faster than the run finishes (dispatch's 60 s timer against
