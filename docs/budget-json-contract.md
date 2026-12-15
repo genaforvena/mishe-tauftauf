@@ -453,7 +453,7 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   A plant that did yield can still lose wakes, so each plant's starts in the same
   window are counted too: a `wake-<role>-<ns>` start marker (`.prompt.md` or
   `.work-start.json`) older than an hour with no `.yield.json` of the same key is
-  named `<plant>: N wake(s) started in the last 24h with no yield (a lost, b settled, c cut:<kind>)`
+  named `<plant>: N wake(s) started in the last 24h with no yield (a lost, b errored, c settled, d cut:<kind>)`
   (since 2026-12-15: 13 such starts in this plant, 13 in bssh, 16 in gk, 2 in
   finest-tunes; the parts are whatever the split finds, so an `errored` part
   appears the same way). The split is the wake's own work record: `lost` has no
