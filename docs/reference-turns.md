@@ -26,7 +26,7 @@ never written as a measured zero (since 2026-12-15). `mem_max_mib` is also omitt
 has no cap (`memory.max` reads `max`, as in the promotion cadence's `app.slice` group): the absent cap is
 not a read failure, and the other fields are still recorded. The routing-ledger outcome row for a timeout
 carries the same four numeric fields alongside `cut` and `idle_s` (seconds since the output last grew, so a
-hard cap hit while the engine was still producing reads 0 and one that had gone quiet reads its silence),
+hard cap hit while the engine was still producing reads an idle below the gap and one that had gone quiet reads its silence),
 so ledger mining needs no join to the work record;
 the remaining detail (`jobs`, `awaiting_tools`) stays in the work record only.
 A live wait (a tool child or a backgrounded job) defers the idle cut only 600 seconds past the soft deadline;
