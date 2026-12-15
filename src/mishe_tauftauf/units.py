@@ -126,6 +126,7 @@ class SyncReport:
     removed: list = field(default_factory=list)
     linked: list = field(default_factory=list)
     reclaimed: list = field(default_factory=list)
+    retired: list = field(default_factory=list)
 
 
 @dataclass
@@ -731,6 +732,51 @@ def _install_runner_link(home: Path, report: SyncReport) -> None:
     report.linked.append(str(RUNNER_SITE_PATH))
 
 
+def _retired_manifest_units(repo) -> list[str]:
+    """Producer units ``duties.json`` lists under ``retired`` (empty when unreadable)."""
+    data = json.loads((Path(repo) / "duties.json").read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return []
+    found = []
+    for row in data.get("retired") or []:
+        if isinstance(row, dict):
+            found.extend(str(u) for u in row.get("units") or [])
+    return found
+
+
+def _retire_listed_signals(cfg, producers) -> list[str]:
+    """Retire registry entries ``duties.json`` retired but sync left behind.
+
+    Retiring a duty removes its producer timer, but the signal registration
+    persists — the new pin never registers it again — so signal-coverage
+    flags it stale forever (local-engine-probe, 2026-12-15: duty retired in
+    2c45a9273, sync removed the timer, registry entry orphaned until a hand
+    ``signal retire``). Prune here, the step that removed the timer, and
+    only names the manifest lists as retired that are not also declared
+    producers — a name a duty still declares is never touched.
+    """
+    declared = {p.name for p in producers}
+    try:
+        units_listed = _retired_manifest_units(cfg.repo)
+    except (OSError, ValueError):
+        return []
+    now = time.time()
+    retired = []
+    for unit in units_listed:
+        base = unit.removesuffix(".service")
+        candidates = [base, signal_name(f"{cfg.prefix}-producer-{base}.service")]
+        for name in candidates:
+            if name in declared or name not in signal_store.registry(cfg.home):
+                continue
+            try:
+                signal_store.retire(cfg.home, name, now=now,
+                                    reason=f"duties.json retired {unit!r} (retired with its duty; "
+                                           "sync pruned the orphaned registration)")
+            except ValueError:
+                continue
+            retired.append(name)
+    return retired
+
 def sync(cfg: Config, roles, *, producers=(), resolvers=None, runner=None, uninstall: bool = False,
          enable: bool = True) -> SyncReport:
     """Write generated units, remove stale generated ones, reload systemd.
@@ -761,6 +807,7 @@ def sync(cfg: Config, roles, *, producers=(), resolvers=None, runner=None, unins
     report = SyncReport()
     if not uninstall:
         _install_runner_link(cfg.home, report)
+        report.retired = _retire_listed_signals(cfg, producers)
     for rel, text in expected.items():
         path = cfg.unit_dir / rel
         existing = None

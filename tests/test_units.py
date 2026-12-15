@@ -230,6 +230,28 @@ def test_sync_writes_and_is_idempotent_and_removes_stale_generated_only(cfg):
     second = units.sync(cfg, ROLES, runner=calls.append)
     assert second.written == [] and second.removed == []
 
+def test_sync_retires_signals_listed_as_retired_in_duties_manifest(cfg):
+    # 2026-12-15: retiring the local-engine-probe duty removed its timer via
+    # sync, but its registry entry survived, so signal-coverage read it stale
+    # forever until a hand `signal retire`. Sync must prune what the manifest
+    # lists as retired, and never a name a declared producer still carries.
+    import json as _json
+    (cfg.repo / "duties.json").write_text(_json.dumps({
+        "duties": [], "retired": [{"units": ["gone-probe"], "why": "trial over"}],
+    }), encoding="utf-8")
+    store.register(cfg.home, "gone-probe", max_age=300, subscribers=["health"])
+    store.register(cfg.home, "failed-mishe-producer-gone-probe-service",
+                   max_age=604800, subscribers=["health"])
+    store.register(cfg.home, "kept-probe", max_age=300, subscribers=["health"])
+    kept = units.Producer(name="kept-probe", command=["/bin/true"], every_seconds=300)
+    report = units.sync(cfg, ROLES, producers=[kept], runner=lambda c: None)
+    assert set(report.retired) == {"gone-probe", "failed-mishe-producer-gone-probe-service"}
+    assert "gone-probe" not in store.registry(cfg.home)
+    assert "failed-mishe-producer-gone-probe-service" not in store.registry(cfg.home)
+    assert "kept-probe" in store.registry(cfg.home)
+    again = units.sync(cfg, ROLES, producers=[kept], runner=lambda c: None)
+    assert again.retired == []
+
 
 def test_sync_reclaims_a_foreign_marked_unit_of_ours_and_doctor_goes_green(cfg):
     # 2026-11-20 03:54Z: the second plant's promotion rendered with prefix="mishe"
