@@ -52,6 +52,48 @@ def test_final_label_is_counted_and_bad_final_label_fails(tmp_path):
     assert code == 2 and "final_label" in detail
 
 
+def _decided_ordinary(**overrides):
+    row = {
+        "sha": "decided1", "at": SINCE + 10, "source": "system1", "label": "ordinary",
+        "confidence": 0.6, "proposed_label": "ordinary",
+        "probabilities": {"ordinary": 0.6},
+    }
+    row.update(overrides)
+    return row
+
+
+def test_decided_ordinary_band_is_reported_with_its_pairing(tmp_path):
+    # The rows the 0.50 ordinary gate actually decides are the gate's own
+    # calibration sample: the detail must count them and their paired
+    # agreement, or "watch fresh agreement" reads nothing. A legacy decided
+    # row without a proposal is ignored, and a 0.9 decided row is outside
+    # the band and not counted.
+    home = _home(
+        tmp_path,
+        _escalation(),
+        _decided_ordinary(sha="band-agree", final_label="ordinary"),
+        _decided_ordinary(sha="band-miss", confidence=0.55, final_label="routine"),
+        _decided_ordinary(sha="band-unpaired", confidence=0.65),
+        _decided_ordinary(sha="above-band", confidence=0.9, final_label="ordinary"),
+        {"sha": "legacy", "at": SINCE + 10, "source": "system1", "label": "ordinary",
+         "confidence": 0.6},
+    )
+    code, detail = check.evaluate(home)
+    assert code == 0
+    assert "; decided ordinary at 0.5-0.7 gate: 3 row(s), 2 paired, 1 of 2 agree" in detail
+
+
+def test_decided_ordinary_band_without_proposal_is_not_failed(tmp_path):
+    # Legacy decided rows predate proposal retention; failing them would
+    # make the detector red over rows no future write can repair.
+    home = _home(tmp_path, _escalation(),
+                 {"sha": "legacy", "at": SINCE + 10, "source": "system1",
+                  "label": "ordinary", "confidence": 0.6})
+    code, detail = check.evaluate(home)
+    assert code == 0
+    assert "decided ordinary at 0.5-0.7 gate: 0 row(s), 0 paired, 0 of 0 agree" in detail
+
+
 def test_chance_agreement_is_exact_under_the_permutation_null():
     # One repeated final: two offers match it and one cannot, whatever the order.
     assert check._chance_agreement(["a", "a", "b"], ["a", "a", "a"]) == (2.0, 1.0)

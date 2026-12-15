@@ -103,10 +103,12 @@ def classify(subject: str, paths: list[str], provider: dp.Provider | None, *, po
     offered = decision.proposed if decision.proposed is not None else decision.choice
     if offered == "ordinary" and decision.confidence is not None and decision.confidence >= ordinary_threshold:
         return {"label": "ordinary", "source": "system1", "confidence": decision.confidence,
-                "reason": decision.reason}
+                "reason": decision.reason, "proposed_label": offered,
+                "probabilities": dict(decision.probabilities)}
     if decision.decided and decision.confidence is not None and decision.confidence >= threshold:
         return {"label": decision.choice, "source": "system1", "confidence": decision.confidence,
-                "reason": decision.reason}
+                "reason": decision.reason, "proposed_label": offered,
+                "probabilities": dict(decision.probabilities)}
     result: dict[str, Any] = {"label": None, "source": "escalate", "confidence": decision.confidence,
               "reason": decision.reason}
     if offered is not None:
@@ -130,13 +132,15 @@ def record(home: pathlib.Path, sha: str, result: dict, *, now: float | None = No
 
 
 def record_final_label(home: pathlib.Path, sha: str, label: str, *, now: float | None = None) -> bool:
-    """Pair a mind's final label with an escalation that kept its model proposal.
+    """Pair a mind's final label with the model proposal kept on its row.
 
-    Only a post-cutoff escalation with ``label: null`` and a ``proposed_label`` can be
-    paired: that is the row a later threshold calibration can actually use. Returns
-    True when a row was changed, False when the same label was already recorded.
-    A missing row, missing proposal or a conflicting label raises ValueError instead
-    of overwriting evidence. The rewrite preserves every other field and row order.
+    A pairable row is an escalation with ``label: null``, or a row the model
+    itself decided (``source: system1``) that kept its ``proposed_label``: the
+    rows a gate actually decided are its own calibration sample, and excluding
+    them would leave the gate unmeasurable. Returns True when a row was
+    changed, False when the same label was already recorded. A missing row,
+    missing proposal or a conflicting label raises ValueError instead of
+    overwriting evidence. The rewrite preserves every other field and row order.
     """
     if label not in CRITERIA and label != dp.UNCLEAR:
         raise ValueError(f"unknown commit-risk label {label!r}")
@@ -149,8 +153,10 @@ def record_final_label(home: pathlib.Path, sha: str, label: str, *, now: float |
         raise ValueError(f"duplicate commit-risk rows for {sha}")
     index = matches[0]
     row = rows[index]
-    if row.get("source") != "escalate" or row.get("label") is not None or not isinstance(row.get("proposed_label"), str):
-        raise ValueError(f"{sha} is not an escalation with a proposed label")
+    pairable = (row.get("source") == "escalate" and row.get("label") is None) or \
+        row.get("source") == "system1"
+    if not pairable or not isinstance(row.get("proposed_label"), str):
+        raise ValueError(f"{sha} carries no pairable model proposal")
     prior = row.get("final_label")
     if prior is not None:
         if prior == label:

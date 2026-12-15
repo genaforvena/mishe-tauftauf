@@ -321,6 +321,16 @@ class CommitRiskTests(unittest.TestCase):
                              post=_post("dispatch-path", 0.9))
         self.assertEqual((result["label"], result["source"]), ("dispatch-path", "system1"))
 
+    def test_decided_model_row_keeps_its_proposal_for_later_pairing(self):
+        # A decided system1 row must keep the offer it decided on, or a mind's
+        # later final_label can never be paired with it and the gate cannot be
+        # calibrated on the rows it actually decided.
+        result = cr.classify("feed refactor", ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root),
+                             post=_post("dispatch-path", 0.9))
+        self.assertEqual((result["label"], result["source"]), ("dispatch-path", "system1"))
+        self.assertEqual(result["proposed_label"], "dispatch-path")
+        self.assertEqual(result["probabilities"]["dispatch-path"], 1.0)
+
     def test_low_confidence_or_escape_escalates(self):
         low = cr.classify("x", ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root), post=_post("routine", 0.4))
         self.assertEqual((low["label"], low["source"]), (None, "escalate"))
@@ -337,7 +347,8 @@ class CommitRiskTests(unittest.TestCase):
         # other offer still escalates at the 0.70 gate.
         decided = cr.classify("x", ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root),
                               post=_post("ordinary", 0.5))
-        self.assertEqual((decided["label"], decided["source"]), ("ordinary", "system1"))
+        self.assertEqual(decided["proposed_label"], "ordinary")
+        self.assertEqual(decided["probabilities"]["ordinary"], 1.0)
         below = cr.classify("x", ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root),
                             post=_post("ordinary", 0.49))
         self.assertEqual((below["label"], below["source"]), (None, "escalate"))
@@ -586,6 +597,19 @@ class FinalLabelTest(unittest.TestCase):
 
     def _read(self):
         return [json.loads(line) for line in self.ledger.read_text(encoding="utf-8").splitlines() if line]
+
+    def test_pairs_a_decided_model_row_that_kept_its_proposal(self):
+        # Rows the model decided (the 0.50 ordinary band included) must be
+        # pairable too, or the gate's own decisions are never calibrated.
+        self.rows[1]["proposed_label"] = "ordinary"
+        self.rows[1]["probabilities"] = {"ordinary": 0.9}
+        self._write(self.rows)
+        self.assertTrue(cr.record_final_label(self.home, "bbb", "dispatch-path", now=5.0))
+        rows = self._read()
+        self.assertEqual((rows[1]["final_label"], rows[1]["final_label_at"]), ("dispatch-path", 5.0))
+        self.assertEqual(rows[1]["label"], "ordinary")
+        self.assertEqual(rows[1]["proposed_label"], "ordinary")
+        self.assertEqual(rows[0], self.rows[0])
 
     def test_pairs_a_mind_label_without_touching_model_evidence(self):
         self.assertTrue(cr.record_final_label(self.home, "aaa", "dispatch-path", now=3.0))

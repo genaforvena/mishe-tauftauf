@@ -36,6 +36,11 @@ BAND_CUT = 0.5
 # `commit_risk.THRESHOLD`: the score at or above which the model would decide
 # instead of escalating. Read as a second, actionable split, never moved here.
 GATE_CUT = 0.7
+# `commit_risk.ORDINARY_THRESHOLD`: ordinary offers decide at this lower gate.
+# Rows it decides (confidence in [0.5, 0.7)) are the gate's own calibration
+# sample, reported beside the escalation reading. Legacy decided rows carry
+# no proposal and are ignored, not failed: no future write can repair them.
+ORDINARY_CUT = 0.5
 # `commit_risk.CRITERIA` changed text on 2026-12-12 (fe7e5ebfe), first running in
 # release 385ae1456, delivered 1797047451.7955167 (work/releases/385ae145…json).
 # A paired row's offer came from the text live when the duty classified it, so the
@@ -176,15 +181,27 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     """(code, verdict) for the logging contract, without raising."""
     path = home / LEDGER
     try:
+        all_rows = _rows(path)
         selected = []
-        for row in _rows(path):
-            if row.get("source") != "escalate":
-                continue
+        decided_band: list[tuple] = []
+        for row in all_rows:
             at = _time(row, path)
-            if at >= since:
+            if at < since:
+                continue
+            if row.get("source") == "escalate":
                 selected.append((row, at))
+            elif (row.get("source") == "system1" and row.get("label") == "ordinary"
+                    and isinstance(row.get("proposed_label"), str) and row.get("proposed_label").strip()
+                    and isinstance(row.get("confidence"), (int, float))
+                    and not isinstance(row.get("confidence"), bool)
+                    and ORDINARY_CUT <= float(row["confidence"]) < GATE_CUT):
+                decided_band.append(row)
     except (OSError, ValueError) as exc:
         return UNKNOWN, f"{exc}; cannot decide the escalation-evidence contract"
+    band_paired = [row for row in decided_band if isinstance(row.get("final_label"), str) and row["final_label"].strip()]
+    band_agree = sum(1 for row in band_paired if row["final_label"] == row["proposed_label"])
+    band_detail = (f"; decided ordinary at {ORDINARY_CUT:g}-{GATE_CUT:g} gate: {len(decided_band)} row(s), "
+                   f"{len(band_paired)} paired, {band_agree} of {len(band_paired)} agree")
     calibrated = agree = 0
     disagreements: list[float] = []
     bands: list[tuple[float, bool]] = []
@@ -212,7 +229,7 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
 
     if not selected:
         return UNKNOWN, (f"no escalation row stamped after {since:.3f} in {path}; "
-                         f"the proposed-label contract has not been exercised")
+                         f"the proposed-label contract has not been exercised{band_detail}")
 
     for row, at in selected:
         sha = str(row.get("sha", "<no sha>"))
@@ -386,7 +403,7 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                         f"{high_n} at or above (one-sided p={band_p:.3f})")
             detail += (f"; by fix-or-revert outcome on {len(outcome_bands)} scored paired row(s) "
                        f"(lower is better): {_outcome_band(BAND_CUT)}; {_outcome_band(GATE_CUT)}")
-    return OK, (f"{detail}; newest {newest:.3f}"
+    return OK, (f"{detail}{band_detail}; newest {newest:.3f}"
                 f"{'' if newest_paired is None else f'; newest paired {newest_paired:.3f}'}")
 
 
