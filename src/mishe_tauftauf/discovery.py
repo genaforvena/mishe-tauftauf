@@ -4375,8 +4375,14 @@ def _repo_release_retention(home: Path, now: datetime | None = None) -> dict[str
     pending asynchronous review (``disk_budget._pending_review_release_names``) are
     referenced, not reclaimable: the prune protects them and their retry runs from
     transient timers this reading cannot see in installed unit files, so counting
-    them here would report drift the prune can never act on. An unreadable
-    pending-review ledger reads UNKNOWN rather than undercounting the holds.
+    them here would report drift the prune can never act on. For the same reason the
+    bytes ceiling is read over the reclaimable worktrees alone, not the whole store:
+    on 2026-12-15 the store was 3.61 GiB with 3.34 GiB in 84 held-or-live trees, 0.23
+    GiB in the 8 reclaimable ones and 0.04 GiB legacy, so a whole-store total read
+    drift with an empty over set and nothing the prune could remove for days. Legacy
+    (non-worktree) entries are named separately and never counted: they are an owner
+    decision, as ``release_retention`` says. An unreadable pending-review ledger
+    reads UNKNOWN rather than undercounting the holds.
     """
     if now is None:
         now = datetime.now(timezone.utc)
@@ -4420,19 +4426,26 @@ def _repo_release_retention(home: Path, now: datetime | None = None) -> dict[str
                 created += 1
         except OSError:
             continue
-    total_bytes = _release_tree_bytes(releases, ceiling=_RELEASE_RETENTION_MAX_BYTES)
+    reclaimable_bytes = 0
+    bytes_unread = False
+    for path in reclaimable:
+        size = _release_tree_bytes(path, ceiling=_RELEASE_RETENTION_MAX_BYTES - reclaimable_bytes)
+        if size is None:
+            bytes_unread = True
+            break
+        reclaimable_bytes += size
 
     reasons: list[str] = []
     if over:
         reasons.append(f"{len(over)} unreferenced releases beyond keep={_RELEASE_RETENTION_KEEP}")
-    if total_bytes is not None and total_bytes > _RELEASE_RETENTION_MAX_BYTES:
-        reasons.append(f"{total_bytes / 2**30:.1f} GiB exceeds "
+    if not bytes_unread and reclaimable_bytes > _RELEASE_RETENTION_MAX_BYTES:
+        reasons.append(f"{reclaimable_bytes / 2**30:.1f} GiB reclaimable exceeds "
                        f"{_RELEASE_RETENTION_MAX_BYTES / 2**30:.0f} GiB")
-    state = "drift" if reasons else "unknown" if total_bytes is None else "verified"
+    state = "drift" if reasons else "unknown" if bytes_unread else "verified"
     oldest_text = "none" if oldest is None else f"{oldest:.1f}d"
-    bounded = total_bytes is not None and total_bytes > _RELEASE_RETENTION_MAX_BYTES
-    bytes_text = ("unread" if total_bytes is None
-                  else f"{'>=' if bounded else ''}{total_bytes / 2**30:.2f}GiB")
+    bounded = not bytes_unread and reclaimable_bytes > _RELEASE_RETENTION_MAX_BYTES
+    bytes_text = ("unread" if bytes_unread
+                  else f"{'>=' if bounded else ''}{reclaimable_bytes / 2**30:.2f}GiB")
     sample = (f"worktrees={len(worktrees)} live={len(live)} reclaimable={len(reclaimable)} "
               f"held={len(held)} "
               f"legacy={len(legacy)} kept={len(kept)} over={len(over)} "
@@ -4447,7 +4460,7 @@ def _repo_release_retention(home: Path, now: datetime | None = None) -> dict[str
             "held_names": sorted(p.name for p in held)[:5], "legacy": len(legacy),
             "kept": len(kept), "over": len(over),
             "oldest_days": None if oldest is None else round(oldest, 2),
-            "created_recent": created, "bytes": total_bytes,
+            "created_recent": created, "bytes": None if bytes_unread else reclaimable_bytes,
             "live_names": sorted(p.name for p in live),
             "reclaimable_names": sorted(p.name for p in reclaimable)[:5],
             "reasons": reasons}

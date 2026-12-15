@@ -4175,12 +4175,11 @@ def test_release_retention_absent_releases_reads_unknown(tmp_path, monkeypatch):
 
 def test_release_retention_root_scan_failure_is_unknown(tmp_path, monkeypatch):
     home = tmp_path / "site"
-    releases = home / "releases"
-    releases.mkdir(parents=True)
+    tree = _release(home, "a" * 40)
     original_scandir = os.scandir
 
     def fail_root(path):
-        if Path(path) == releases:
+        if Path(path) == tree:
             raise PermissionError(13, "controlled root failure", str(path))
         return original_scandir(path)
 
@@ -4212,12 +4211,11 @@ def test_release_retention_unreadable_root_listing_is_unknown(tmp_path, monkeypa
 
 def test_release_retention_unread_root_is_routed_in_discovery_notice(tmp_path, monkeypatch):
     home = tmp_path / "site"
-    releases = home / "releases"
-    releases.mkdir(parents=True)
+    tree = _release(home, "a" * 40)
     original_scandir = os.scandir
 
     def fail_root(path):
-        if Path(path) == releases:
+        if Path(path) == tree:
             raise PermissionError(13, "controlled root failure", str(path))
         return original_scandir(path)
 
@@ -4234,7 +4232,7 @@ def test_release_retention_unread_root_is_routed_in_discovery_notice(tmp_path, m
 
 def test_release_retention_unread_bytes_are_unknown(tmp_path, monkeypatch):
     home = tmp_path / "site"
-    (home / "releases").mkdir(parents=True)
+    _release(home, "a" * 40)
     monkeypatch.setattr(discovery, "_referenced_release_names", lambda: set())
     monkeypatch.setattr(discovery, "_release_tree_bytes", lambda root, **_: None)
     reading = discovery._repo_release_retention(home)
@@ -4260,9 +4258,7 @@ def test_release_tree_unreadable_descendant_is_unknown(tmp_path, monkeypatch):
 
 def test_release_retention_unread_descendant_routes_unknown(tmp_path, monkeypatch):
     home = tmp_path / "site"
-    releases = home / "releases"
-    child = releases / "hidden"
-    child.mkdir(parents=True)
+    child = _release(home, "b" * 40)
     (child / "large").write_bytes(b"hidden")
     original_scandir = os.scandir
 
@@ -4392,8 +4388,27 @@ def test_release_retention_byte_ceiling_reads_drift(tmp_path, monkeypatch):
     monkeypatch.setattr(discovery, "_release_tree_bytes", lambda root, **_: 3 * 2**30)
     reading = discovery._repo_release_retention(home)
     assert reading["state"] == "drift"
-    assert reading["bytes"] == 3 * 2**30
-    assert "GiB exceeds" in reading["sample"]
+    assert reading["bytes"] == 6 * 2**30
+    assert "GiB reclaimable exceeds" in reading["sample"]
+
+
+def test_release_retention_held_bytes_do_not_exceed_the_ceiling(tmp_path, monkeypatch):
+    from mishe_tauftauf import disk_budget, discovery
+
+    home = tmp_path / "site"
+    home.mkdir()
+    held_sha = "d" * 40
+    held_tree = _release(home, held_sha)
+    _release(home, "e" * 40)
+    monkeypatch.setattr(discovery, "_referenced_release_names", lambda: set())
+    monkeypatch.setattr(disk_budget, "_pending_review_release_names", lambda h: {held_sha})
+    monkeypatch.setattr(discovery, "_release_tree_bytes",
+                        lambda root, **_: 3 * 2**30 if Path(root) == held_tree else 1024)
+    reading = discovery._repo_release_retention(home)
+    assert reading["state"] == "verified"
+    assert reading["bytes"] == 1024
+    assert reading["held"] == 1
+    assert "exceeds" not in reading["sample"]
 
 
 def test_release_retention_legacy_copy_is_not_a_worktree(tmp_path, monkeypatch):
