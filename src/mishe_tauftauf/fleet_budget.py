@@ -474,6 +474,17 @@ restarted 16.6 h before the scan and their process vanished with it), 5 were cut
 first_output (a dead candidate, ~120-byte stream), 3 at hard_cap and 5 settled with no cut
 and no yield (their commit or bookkeeping is in the work record). Only the first kind is a
 lost wake; the rest already left their transcript, so the finding names the split.
+
+Re-measured 2026-12-15T12:49Z: a start is only named once older than an hour (grace), so
+``settled`` here means a wake that ended without a yield receipt, not one still running. A
+one-hour grace over a day window is also the work inside the wakes directory: 54k names
+scanned in ~1 s, so the split is cheap next to a plant read.
+
+The first_output count is not a dead-candidate count: a wake cut at the 120 s first-output
+bound may have had a slow but live provider (median first event 9.5 s for subq-savant but
+p90 412 s, 77 s / 433 s for muse-ember, measured from wake streams) or an empty aborted
+request (0-byte stream, ``Request was aborted``). The finding keeps the cut kind; the
+stream and the latency ledger are where a reader tells the two apart.
 """
 
 
