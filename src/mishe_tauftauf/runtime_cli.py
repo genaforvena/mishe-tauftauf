@@ -644,9 +644,10 @@ def _run_units(args, home: Path, now: float) -> int:
     declared = producers.load(home, python=sys.executable, declared=duties.declared(cfg.repo, home, source=source_repo),
                               register=register)
     declared += producers.load(home, python=sys.executable, register=register)
-    _phase("producers and duties loaded, rendering units")
+    _phase("producers and duties loaded")
     resolvers = duties.resolvers(source_repo, args.prefix)
     write_json(home / "resolvers.generated.json", resolvers)
+    _phase("resolvers written")
     if args.command == "sync":
         runner = None if args.no_systemctl else (lambda c: subprocess.run(c, check=True))
         report = units.sync(cfg, roles, producers=declared, resolvers=resolvers, runner=runner,
@@ -655,8 +656,8 @@ def _run_units(args, home: Path, now: float) -> int:
         if report.linked:
             print("linked " + ", ".join(report.linked))
         return 0
-    _phase("unit comparison done, verifying feed")
-    doctor_report = units.doctor(cfg, roles, producers=declared, resolvers=resolvers)
+    doctor_report = units.doctor(cfg, roles, producers=declared, resolvers=resolvers,
+                                 phase=lambda w: _phase(w))
     from . import plant_lock as _plants
     if Path(args.unit_dir).resolve() == live_units:
         for problem in _plants.problems(Path(args.unit_dir)):

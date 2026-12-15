@@ -987,16 +987,26 @@ def _wrapper_pin_problems(home: Path, known: dict | None = None) -> list:
     return [f"wrapper {p}" for p in _pin_import_problems(pin)]
 
 
-def doctor(cfg: Config, roles, *, producers=(), resolvers=None) -> DoctorReport:
+def doctor(cfg: Config, roles, *, producers=(), resolvers=None, phase=None) -> DoctorReport:
+    # ``phase`` (optional) names each substep as it completes, so a doctor run killed
+    # by TimeoutStartSec shows which step blocked instead of one lumped gap
+    # (2026-12-15 14:25Z: 119 s between phase lines, 4.2 s CPU — blocked, unattributed).
+    def _ph(what: str) -> None:
+        if phase is not None:
+            phase(what)
     try:
         expected = render(cfg, roles, producers=producers, resolvers=resolvers)
+        _ph("doctor rendered expected units")
         installed = _installed(cfg)
+        _ph("doctor read installed units")
     except OSError as exc:
         return DoctorReport("UNKNOWN", [f"cannot read installed units: {exc}"])
     pin_problems = _pin_import_problems(cfg.pythonpath)
+    _ph("doctor checked pin imports")
     problems = relay_script_problems(cfg)
     problems += pin_problems + _wrapper_pin_problems(cfg.home, known={cfg.pythonpath: pin_problems})
     problems += cross_plant.release_problems(cfg.home, our_prefix=cfg.prefix, our_marker=MARKER)
+    _ph("doctor checked relay, wrapper pin and cross-plant releases")
     foreign = []                      # (rel, owner) for our paths rewritten by another plant
     for rel, text in expected.items():
         if rel not in installed:
