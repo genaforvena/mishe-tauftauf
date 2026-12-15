@@ -309,3 +309,32 @@ def test_process_disappearing_during_enumeration_is_ignored(tmp_path, monkeypatc
     (proc / "123").mkdir(parents=True)
     monkeypatch.setattr(module, "cgroup_root", lambda: tmp_path / "cgroup")
     assert module.guarded_leaves(proc) == {}
+
+
+def test_the_default_window_outlasts_the_guard_tick(check, monkeypatch, capsys, tmp_path):
+    """The 3 s default equalled one guard tick plus a read, and 2026-12-15 01:52Z went RED
+    on a health wake whose guard record shows every revert repaired. The window must
+    cover a full tick, so it is strictly longer than wake_memory's poll interval."""
+    from mishe_tauftauf import wake_memory
+
+    assert check.PERSIST_DEFAULT > wake_memory.FLOOR_POLL_SECONDS
+
+
+def test_a_repair_landing_late_in_the_window_is_not_red(check, monkeypatch, capsys, tmp_path):
+    """A reload writes 1G back and the guard repairs it one tick later: the confirmation
+    read must not see the un-repaired value and report a fault."""
+    directory = leaf(tmp_path, "w", 1073741824)
+    seen = {"n": 0}
+
+    def repair_on_the_confirmation_read(root=check.PROC):
+        seen["n"] += 1
+        if seen["n"] == 2:  # the guard's write lands just before the re-read
+            (directory / "memory.high").write_text(str(FLOOR), encoding="utf-8")
+        return {"mishe-wake@health.service": directory}
+
+    monkeypatch.setattr(check.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(check, "guarded_leaves", repair_on_the_confirmation_read)
+    code = check.main(["--home", "/nonexistent", "--floor", str(FLOOR), "--persist", "5"])
+    text = capsys.readouterr().out
+    assert code == 0
+    assert "GREEN" in text

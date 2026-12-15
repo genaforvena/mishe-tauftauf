@@ -25,12 +25,15 @@ own ``memory.high``.  A leaf counts only while it still has a process, because
 systemd leaves the cgroup of a dead oneshot behind with whatever value it held
 when it exited.
 
-The value is re-read after ``--persist`` seconds before it is reported, because
-the guard's repair window is up to its two-second tick: a low reading that
-disappears is a repair in progress, not a fault.  A low reading that persists is
-a unit the guard is not repairing -- either the running release does not contain
-the guard, or its cgroup write is failing -- and it is RED either way, naming the
-unit and both values.
+A low reading is re-read for ``--persist`` seconds before it is reported. The
+guard's repair window is up to its two-second tick (``FLOOR_POLL_SECONDS``), so the
+window must exceed it: at 3 s a reload that lands mid-window could still be waiting
+for the next tick when the confirmation read ran, and a repair in progress was
+reported as a fault (2026-12-15 01:52Z: health RED with memory.high=1G for 3 s while
+its guard record shows every revert repaired). 5 s covers a tick plus the write, and
+still lets a unit the guard is not repairing -- either the running release does not
+contain the guard, or its cgroup write is failing -- read RED, naming the unit and
+both values.
 
 It never writes: no cgroup, no unit, no config.  A tree it cannot read, or a
 floor it cannot learn, is UNKNOWN (exit 3), never a pass.  A leaf whose cgroup was
@@ -62,6 +65,9 @@ SLICE = "/mishe-plants.slice/"
 """Every plant unit's leaf is below this slice; a process elsewhere is not this check's business."""
 
 PROC = pathlib.Path("/proc")
+
+PERSIST_DEFAULT = 5.0
+"""Seconds a low reading must survive: longer than the guard's ``FLOOR_POLL_SECONDS`` tick."""
 
 
 def _load_declared(home: pathlib.Path | None = None):
@@ -217,8 +223,9 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=pathlib.Path, help="site home; accepted for the runner's argv")
     parser.add_argument("--floor", type=int, default=None, help="expected memory.high in bytes")
-    parser.add_argument("--persist", type=float, default=3.0,
-                        help="seconds a low reading must survive to count as a fault")
+    parser.add_argument("--persist", type=float, default=PERSIST_DEFAULT,
+                        help="seconds a low reading must survive to count as a fault; "
+                             "must exceed the guard's two-second repair tick")
     args = parser.parse_args(argv)
     try:
         floor = args.floor if args.floor is not None else declared_floor(args.home)
