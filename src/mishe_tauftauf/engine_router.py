@@ -1194,6 +1194,15 @@ class RoutedEngine:
                 _lat = getattr(engine, "first_output_s", None)
                 if _lat is not None:
                     event["first_output_s"] = _lat
+                # The cut detail's memory/procs measurement belongs in the ledger too: the
+                # work record carries it (wake.py), but the ledger is what mining and the
+                # waste/ceiling checks read, and post-f98d0203f cuts (2026-12-15 11:36Z,
+                # 14:25Z) arrived there with none of it. Copy only the numeric fields the
+                # cut recorded; other detail (jobs, awaiting_*) stays in the work record.
+                _detail = getattr(exc, "detail", None) or {}
+                for _field in ("mem_mib", "mem_peak_mib", "mem_max_mib", "procs"):
+                    if _field in _detail:
+                        event[_field] = _detail[_field]
                 try:
                     global_cut = getattr(exc, "cut", None) in ("stall", "first_output")
                     off, repeats = self._cool_after_failure(cand, now, timed_out=True, silent=global_cut)

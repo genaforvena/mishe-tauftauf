@@ -24,7 +24,9 @@ Every cut's `cut.detail` also carries the wake's memory state at the cut (`mem_m
 squeezed by shared slice pressure from one that was idle; each field is omitted when it could not be read,
 never written as a measured zero (since 2026-12-15). `mem_max_mib` is also omitted when the wake's cgroup
 has no cap (`memory.max` reads `max`, as in the promotion cadence's `app.slice` group): the absent cap is
-not a read failure, and the other fields are still recorded.
+not a read failure, and the other fields are still recorded. The routing-ledger outcome row for a timeout
+carries the same four numeric fields alongside `cut`, so ledger mining needs no join to the work record;
+the remaining detail (`jobs`, `awaiting_tools`) stays in the work record only.
 A live wait (a tool child or a backgrounded job) defers the idle cut only 600 seconds past the soft deadline;
 after that the run is cut as `tool_wait_grace`, so a wait that was still running is not recorded as a
 silent provider. An `omp` or `codex` run asks for a first-provider-event bound and is cut as

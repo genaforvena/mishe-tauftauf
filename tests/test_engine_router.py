@@ -340,6 +340,11 @@ class FakeEngine:
             raise EngineTimeout("exceeded")
         if action == "timeout-first-output":
             raise EngineTimeout("no first output within 120s", cut="first_output")
+        if action == "timeout-with-memory":
+            raise EngineTimeout("no first output within 120s", cut="first_output",
+                                detail={"mem_mib": 590.3, "mem_peak_mib": 728.1,
+                                        "mem_max_mib": 2048.0, "procs": 3,
+                                        "awaiting_tools": True, "jobs": {"bg_1": "running"}})
         if action == "timeout-after-yield":
             path = yielding.receipt_path(env["MISHE_SEED_HOME"], env["MISHE_WAKE_KEY"])
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -503,6 +508,24 @@ def test_first_output_timeout_cools_candidate_globally_on_first_occurrence(route
     outcome = list(router.ledger_events(routed / "engine" / router.LEDGER))[-1]
     assert outcome["scope"] == "all" and outcome["repeats"] == 1
     assert outcome["cut"] == "first_output", "the ledger row names the bound that ended the run"
+
+
+def test_timeout_outcome_carries_cut_memory_detail_in_ledger(routed):
+    """A cut's memory/procs measurement reaches the ledger, not only the work record.
+
+    f98d0203f recorded mem fields in the cut detail (wake work record), but the ledger
+    outcome copied only reason/cut/first_output_s, so post-fix cuts on 2026-12-15
+    (11:36Z hard_cap, 14:25Z hard_cap) had no memory measurement where mining reads.
+    Only the numeric fields are copied; jobs/awaiting state stays in the work record.
+    """
+    FakeEngine.script = {GO["model"]: "timeout-with-memory"}
+    with pytest.raises(EngineTimeout):
+        router.for_role(routed, "health").run(routed / "p.md", env=_env(routed, "kmem1"), cwd=routed, timeout=5)
+    outcome = list(router.ledger_events(routed / "engine" / router.LEDGER))[-1]
+    assert outcome["cut"] == "first_output"
+    assert outcome["mem_mib"] == 590.3 and outcome["mem_peak_mib"] == 728.1
+    assert outcome["mem_max_mib"] == 2048.0 and outcome["procs"] == 3
+    assert "awaiting_tools" not in outcome and "jobs" not in outcome
 
 
 def test_repeat_timeout_cools_candidate_globally_with_a_doubled_window(routed):
