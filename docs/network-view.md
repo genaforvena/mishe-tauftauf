@@ -724,7 +724,12 @@ the affected device.
   sing-tun's gvisor TCP endpoint raises it, the UDP path cannot), not a refused dial, so
   `handshake reply refused`, `handshake reply reset` and `handshake reply timed out` are named
   separately from `connection refused` and `dial timeout` rather than folded into either or
-  into `other`. The span named is
+  into `other`. Beside them, the failed handshake reports' own durations are summarized
+  (`retried handshakes cost a median 0.65 s (max 1.9 s, 125 of them)`): each is the encrypted
+  setup time spent before the attempt failed and was retried, which is what a person waiting for
+  a page pays per attempt. On 2026-12-15 that median was 0.65 s while the same-minute direct WAN
+  handshake from the router took 0.15 s, so the number ties the log to the slow handshake the
+  WHERE TIME GOES line shows; it is omitted when fewer than three reports carry a duration. The span named is
   only the time the newest stored line reaches, so an hour with no
   stored line says `over the last 0 s`, not a calm hour. `STALE` when the collector has not
   succeeded for 15 minutes, `UNKNOWN` when no log exists yet. The VPN line says the tunnel process

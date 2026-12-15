@@ -2196,7 +2196,7 @@ def test_singbox_counts_skip_malformed_prestamp_lines_without_parse(tmp_path):
         f"{stamp(now - 30 * 60)} x sing-box[1]: ERROR[1] a\n"
         "2026-aa-bbTcc:dd:eeZ x sing-box[1]: ERROR[2] bad digits\n"
         "2026-12-09T08:xx:00Z x sing-box[1]: ERROR[3] bad minute\n")
-    counts, total, newest, kinds, dests, outbounds = view._singbox_counts(now, path=log, minutes=60)
+    counts, total, newest, kinds, dests, outbounds, _costs = view._singbox_counts(now, path=log, minutes=60)
     assert total == 1, (counts, total, newest)  # only the well-formed in-window line
     assert sum(counts) == 1
 
@@ -2212,7 +2212,7 @@ def test_singbox_counts_skip_shifted_stamps_before_any_parse(tmp_path):
         "2026-12-09T10:31:00Z x sing-box[1]: ERROR[2] in window\n"
         "2026-12-09T9:31:00Z x sing-box[1]: ERROR[3] non-padded hour\n"
         "2026-12-09T10:32:00+00:00 x sing-box[1]: ERROR[4] offset stamp\n")
-    counts, total, newest, kinds, dests, outbounds = view._singbox_counts(now, path=log, minutes=60)
+    counts, total, newest, kinds, dests, outbounds, _costs = view._singbox_counts(now, path=log, minutes=60)
     assert total == 2, (counts, total, newest)
     assert sum(counts) == 2
     assert newest == 1796812260  # 10:31Z, the newest accepted stamp
@@ -2226,7 +2226,7 @@ def test_singbox_counts_a_stamp_exactly_at_the_cutoff_in_the_first_bucket(tmp_pa
         "2026-12-09T09:59:59Z x sing-box[1]: ERROR[1] before\n"
         "2026-12-09T10:00:00Z x sing-box[1]: ERROR[2] at cutoff\n"
         "2026-12-09T10:00:01Z x sing-box[1]: ERROR[3] after\n")
-    counts, total, newest, kinds, dests, outbounds = view._singbox_counts(now, path=log, minutes=60)
+    counts, total, newest, kinds, dests, outbounds, _costs = view._singbox_counts(now, path=log, minutes=60)
     assert total == 3, (counts, total, newest)
     assert sum(counts) == 2  # the at-cutoff and after lines; the before line only adds to total
     assert counts[0] == 2
@@ -2302,7 +2302,7 @@ def test_singbox_line_counts_a_refused_reply_apart_from_a_refused_dial(tmp_path)
     status.write_text(json.dumps({"ok": True, "last_success": stamp(now - 60)}))
     text = view.singbox_line(now=now, path=log, status_path=status)
     assert "mostly handshake reply refused (3 of 6)" in text
-    counts, _total, _newest, kinds, _dests, _outbounds = view._singbox_counts(now, path=log)
+    counts, _total, _newest, kinds, _dests, _outbounds, _costs = view._singbox_counts(now, path=log)
     # The report's other wrapped errors are the same inbound-side failure and must not
     # fall into "other": live 2026-12-15 the hour had 14 resets and 5 timeouts beside
     # 172 refusals, and only the refusals were named.
@@ -2325,6 +2325,28 @@ def test_singbox_line_separates_the_tunnel_from_direct_dials(tmp_path):
     text = view.singbox_line(now=now, path=log, status_path=status)
     assert "1 tunnel, 2 direct (of 3 that name an outbound)" in text
     assert "to 45.15.184.29:443" in text  # the destination is still named
+
+
+def test_singbox_line_names_the_cost_of_the_retried_handshakes(tmp_path):
+    # Live 2026-12-15: the tunnel's TLS handshake ran 0.7-0.9 s against 0.15 s direct, and the
+    # router's failed handshake reports carried that cost (median 0.65 s, max 2.9 s). A count of
+    # the errors alone does not show what each retry cost a person waiting for a page.
+    now = 1796814000
+    stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    log = tmp_path / "stream.log"
+    minute = now - 30 * 60
+    log.write_text(
+        f"{stamp(minute)} x sing-box[1]: ERROR[1] [1 300ms] connection: report handshake success: connection refused\n"
+        f"{stamp(minute)} x sing-box[1]: ERROR[2] [2 1.2s] connection: report handshake success: connection refused\n"
+        f"{stamp(minute)} x sing-box[1]: ERROR[3] [3 2.4s] connection: report handshake success: connection timed out\n")
+    status = tmp_path / "status.json"
+    status.write_text(json.dumps({"ok": True, "last_success": stamp(now - 60)}))
+    text = view.singbox_line(now=now, path=log, status_path=status)
+    assert "retried handshakes cost a median 1.20 s (max 2.4 s, 3 of them)" in text
+    # A line that is not a handshake report contributes no cost, and few of them means no clause.
+    log.write_text(f"{stamp(minute)} x sing-box[1]: ERROR[4] [4 1.5s] connection: report handshake success: connection refused\n")
+    text = view.singbox_line(now=now, path=log, status_path=status)
+    assert "retried handshakes" not in text
 
 
 def test_singbox_line_names_no_outbound_split_when_untagged_lines_dominate(tmp_path):

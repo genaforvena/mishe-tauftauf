@@ -3381,6 +3381,7 @@ SINGBOX_STATUS = SITE / "analysis" / "router-singbox-stream.status.json"
 SINGBOX_STALE_S = 15 * 60  # the collector runs every 2 min; fifteen minutes without a success is stale
 SINGBOX_SPARK_MIN = 40     # minutes of history a per-minute count needs before it is drawn
 SINGBOX_DOMINANT = 0.5     # a destination is named only when it is at least half the hour's lines
+SINGBOX_RETRY_MIN = 3     # failed handshake reports needed before their cost is named
 
 
 def _singbox_dest(text):
@@ -3510,6 +3511,24 @@ def _singbox_kind(text):
     return "other"
 
 
+def _singbox_retry_cost(text):
+    """Seconds a failed handshake report took before sing-box gave up on it, or None.
+
+    The line is "<LEVEL>[<n>] [<conn> <duration>] connection: report handshake success: <error>"
+    (`_singbox_kind` keeps the wrapped error apart). The duration is how long the encrypted setup
+    of that connection took before it failed and was retried, which is the cost the household pays
+    per attempt: measured on the router 2026-12-15, the hour's reports had a median of 0.65 s and
+    a max of 2.9 s while the direct WAN handshake took 0.15 s.
+    """
+    if "report handshake success" not in text:
+        return None
+    m = re.search(r"\[\d+ ([0-9.]+)(m?s)\]", text)
+    if not m:
+        return None
+    v = float(m.group(1))
+    return v / 1000 if m.group(2) == "ms" else v
+
+
 def _singbox_counts(now, path=None, minutes=60):
     """Per-minute counts of sing-box log lines for the last `minutes`, oldest first, and the totals.
 
@@ -3535,6 +3554,7 @@ def _singbox_counts(now, path=None, minutes=60):
     dests = {}
     outbounds = {}
     total = 0
+    retry_costs = []
     newest = None
     window_start = now - minutes * 60
     cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(window_start))
@@ -3580,11 +3600,14 @@ def _singbox_counts(now, path=None, minutes=60):
                     outbound = _singbox_outbound(line)
                     if outbound is not None:
                         outbounds[outbound] = outbounds.get(outbound, 0) + 1
+                    cost = _singbox_retry_cost(line)
+                    if cost is not None:
+                        retry_costs.append(cost)
     except FileNotFoundError:
-        return None, 0, None, {}, {}, {}
+        return None, 0, None, {}, {}, {}, []
     except OSError:
-        return None, 0, None, {}, {}, {}
-    return counts, total, newest, kinds, dests, outbounds
+        return None, 0, None, {}, {}, {}, []
+    return counts, total, newest, kinds, dests, outbounds, retry_costs
 
 
 def singbox_line(now=None, path=None, status_path=None):
@@ -3602,7 +3625,7 @@ def singbox_line(now=None, path=None, status_path=None):
     """
     now = time.time() if now is None else now
     status_path = status_path or SINGBOX_STATUS
-    counts, total, newest, kinds, dests, outbounds = _singbox_counts(now, path, minutes=60)
+    counts, total, newest, kinds, dests, outbounds, retry_costs = _singbox_counts(now, path, minutes=60)
     if counts is None:
         return "UNKNOWN (no sing-box log collected yet)"
     last_ok = None
@@ -3646,6 +3669,10 @@ def singbox_line(now=None, path=None, status_path=None):
             else:
                 only, name = (proxy, "tunnel") if proxy else (direct, "direct")
                 line += f"; {only} of {tagged} tagged lines {name}"
+        if len(retry_costs) >= SINGBOX_RETRY_MIN:
+            retry_costs.sort()
+            line += (f"; retried handshakes cost a median {retry_costs[len(retry_costs) // 2]:.2f} s"
+                     f" (max {retry_costs[-1]:.1f} s, {len(retry_costs)} of them)")
     peak = max(counts)
     if hour and peak and sum(1 for c in counts if c) >= SINGBOX_SPARK_MIN:
         line += f"; per minute {spark(counts, 40)}"
