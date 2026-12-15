@@ -1101,8 +1101,8 @@ The map draws a `rssi vantages` line first among the derived status lines, direc
 core status: which vantage is answering decides whether the RSSI evidence means anything, so
 sensor validity survives the pane cut ahead of the daily-pattern notes (until 2026-12-12 it sat
 12th of 13 derived lines and was cut invisibly while the stale Redmi core line showed). It shows
-each vantage's latest state and age, then its hourly fresh coverage over the same seven days,
-its fresh-row share, judged against that reader's own staleness bound, and the median age of
+each vantage's latest state and age (found over seven days), then its hourly fresh coverage and its
+fresh-row share over the last hour, judged against that reader's own staleness bound, and the median age of
 those rows — or, when the last hour shows a hole between polls (below), the hole instead:
 `redmi10 stale 70.2h (60s bound): 0% last hour, 38% fresh, median 7 h;
 router-station current 255s (330s bound): 97% last hour, 92% fresh (143 no value), median 2 min;
@@ -1116,16 +1116,19 @@ stream, silent since 2026-10-14 and watched by the `note3-body-app` duty
 (see the NOTE3 sampler line below). Live 2026-12-15 12:02Z the table read
 note3 at -15 dBm, 24 s old, from `note3_samples_run_unit.jsonl`.
 
-The suffix counts the polls that carried no usable value: a poll with
-no age, and an aged `UNKNOWN` one (below) alike — both are dead attempts.
-Live 2026-12-15: redmi10's 3,382 such rows in 7 days all carry a numeric
-age (aged `UNKNOWN`s since the phone went stale), so the bucket must not
-be called `no age`. The latest age
+The suffix counts the polls in that same last hour that carried no usable value: a poll with
+no age, and an aged `UNKNOWN` one (below) alike — both are dead attempts. It is not a
+seven-day total: live 2026-12-15 the seven-day scan carried 3,768 dead redmi10 polls, so a
+7d denominator read `9% fresh (3768 no value)` beside `33% last hour` while the hour itself
+was 20 fresh values of 27 polls. Poll shares, the no-value count and the median now share
+the coverage hour; only the latest verdict and its gap since the last usable poll scan
+seven days. The latest age
 advances the recorded age by the age of the history row, so an old `current` sample cannot stay
-current on a rerender. A latest poll without a numeric age reads `UNKNOWN`; its history
-share counts failed polls in the denominator: they lower the share, they do not vanish from
-it. The named no-value count shows how much of the miss is failed polls rather than old rows:
-`92% fresh (143 no value)` is of all attempts, answered and failed together. The two shares answer different questions.
+current on a rerender. A latest poll without a numeric age reads `UNKNOWN`; its hour share
+counts failed polls in the denominator: they lower the share, they do not vanish from
+it. The named no-value count shows how much of the (hour's) miss is failed polls rather
+than old rows:
+`77% fresh (6 no value)` is of the hour's attempts, answered and failed together. The two shares answer different questions.
 
 The `fresh` share counts the age each row recorded when it was written, so it says how many polls
 came back fresh, not how much of the retained history is fresh now: every row ages while it sits

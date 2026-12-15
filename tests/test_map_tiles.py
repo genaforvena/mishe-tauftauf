@@ -3194,6 +3194,35 @@ def test_vantage_freshness_unavailable_is_dead_not_a_fresh_source(tmp_path):
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert "redmi10 current 55s" in line, line
 
+def test_vantage_poll_shares_are_last_hour_not_7d(tmp_path):
+    # Live 2026-12-15 13:47Z: "redmi10 past 115s: 33% last hour, 9% fresh
+    # (3768 no value)". The 33% is time-weighted over the last hour; the
+    # 9% and the 3768 counted 7 days of polls (3650 UNKNOWN when Redmi10
+    # was stale for days). The last hour alone was 20 fresh values of
+    # 27 polls. Poll shares and the no-value count now live in the same
+    # hour as coverage; the 7d scan still supplies the latest verdict.
+    t = NOW.timestamp()
+    def phone(at_s, age, value):
+        at = datetime.datetime.fromtimestamp(at_s, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {"at": at, "vantages": [
+            {"vantage": "redmi10", "rssi": value, "rssi_age_s": age,
+             "reason": None if value != "UNAVAILABLE" else "phone reports disconnected"}]}
+    rows = [phone(t - 72 * 3600 - 60 * i, 30, "UNKNOWN") for i in range(20)]
+    rows += [phone(t - 1800, 30, -50), phone(t - 900, 30, "UNAVAILABLE"),
+             phone(t - 60, 25, -51)]
+    _write_rssi_history(tmp_path, rows)
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "66% fresh (1 no value)" in line, line
+    # No usable poll inside the hour: the no-value count is the hour's
+    # attempts, not the 7d dead run, while the verdict still ages.
+    rows = [phone(t - 7200, 30, -50)]
+    rows += [phone(t - 1700 - 60 * i, 30, "UNAVAILABLE") for i in range(3)]
+    rows += [phone(t - 72 * 3600 - 60 * i, 30, "UNKNOWN") for i in range(5)]
+    _write_rssi_history(tmp_path, rows)
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "UNAVAILABLE; no usable poll for" in line, line
+    assert "fresh share UNKNOWN (no numeric ages; 3 rows with no value)" in line, line
+
 
 def test_vantage_freshness_clause_fails_closed(tmp_path):
     assert mt.vantage_freshness_clause(str(tmp_path / "absent"), NOW) == \

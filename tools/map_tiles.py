@@ -533,9 +533,11 @@ def vantage_freshness_clause(site, now, window_s=None):
     now_s = now.timestamp() if hasattr(now, "timestamp") else now
     per_vantage = {}
     sources = {}
+    all_sources = {}
     missing = {}
     latest = {}
     latest_aged = {}
+    hour = RSSI_COVERAGE_WINDOW_S
     for r in rows:
         t = r.get("at")
         if not isinstance(t, str):
@@ -550,6 +552,7 @@ def vantage_freshness_clause(site, now, window_s=None):
                 age = vt.get("rssi_age_s")
                 if v not in ("redmi10", "router-station", "note3"):
                     continue
+                in_hour = now_s - hour <= ts <= now_s
                 if _num(age):
                     # Only a row that carried a numeric dBm value is a usable
                     # source. An aged UNKNOWN (router "device not in client
@@ -561,15 +564,21 @@ def vantage_freshness_clause(site, now, window_s=None):
                     # 2026-12-15 12:13-13:01Z: 26 UNAVAILABLE redmi10 polls
                     # counted as fresh sources read "past 102s: 42% last
                     # hour, 12% fresh" while the value coverage was ~1%.
+                    # Poll shares are hour-scoped (like coverage): a 7d
+                    # denominator read "9% fresh (3768 no value)" beside
+                    # "33% last hour" on 2026-12-15 13:47Z, when the last
+                    # hour alone was 20 fresh values / 27 polls. The 7d
+                    # scan still finds the latest usable/dead verdict.
                     usable = _num(vt.get("rssi"))
                     if usable:
-                        per_vantage.setdefault(v, []).append(age)
-                        src = ts - age
-                        sources.setdefault(v, set()).add(src)
-                    else:
+                        all_sources.setdefault(v, set()).add(ts - age)
+                        if in_hour:
+                            per_vantage.setdefault(v, []).append(age)
+                            sources.setdefault(v, set()).add(ts - age)
+                    elif in_hour:
                         missing.setdefault(v, 0)
                         missing[v] += 1
-                else:
+                elif in_hour:
                     # A failed poll still counts as an attempt: dropping it would
                     # inflate the fresh share against a smaller denominator.
                     missing.setdefault(v, 0)
@@ -602,7 +611,7 @@ def vantage_freshness_clause(site, now, window_s=None):
                     # rows/7d, runs to 287 min; 12:13-13:01Z UNAVAILABLE run).
                     # The UNAVAILABLE word is kept so the reader sees the
                     # phone itself reported disconnected, not a dead poll.
-                    srcs = sources.get(v) or ()
+                    srcs = all_sources.get(v) or ()
                     last = max(srcs) if srcs else None
                     gap = now_s - last if last is not None else None
                     dead = "UNAVAILABLE" if aged[2] == "UNAVAILABLE" else "UNKNOWN"
@@ -631,14 +640,14 @@ def vantage_freshness_clause(site, now, window_s=None):
                 # failed poll stays short. The word is "usable": attempts keep
                 # landing (router self-limit holdoff, live 2026-12-15).
                 dead = "UNAVAILABLE" if aged is not None and len(aged) > 2 and aged[2] == "UNAVAILABLE" else "UNKNOWN"
-                srcs = sources.get(v) or ()
+                srcs = all_sources.get(v) or ()
                 last = max(srcs) if srcs else None
                 gap = now_s - last if last is not None else None
                 current = ("%s; no usable poll for %s" % (dead, _age_text(gap))
                           if gap is not None and gap >= 2 * RSSI_ROUTER_POLL_S else dead)
             else:
                 current = "UNAVAILABLE" if aged is not None and len(aged) > 2 and aged[2] == "UNAVAILABLE" else "UNKNOWN"
-            total = len(ages) + missing.get(v, 0)  # a failed poll is an attempt, not a row to drop
+            total = len(ages or ()) + missing.get(v, 0)  # a failed poll is an attempt, not a row to drop
             if not ages:
                 parts.append("%s %s; fresh share UNKNOWN (no numeric ages; %d rows with no value)"
                              % (v, current, total))
