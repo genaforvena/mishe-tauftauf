@@ -1413,9 +1413,9 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         if verdict is None:
             verdict = "" if age is None else (
                 " (fresh)" if age <= ACTIVITY_FRESH_S else " (stale)")
-        # dim from the renderer's flag, or from mean_luma when the state was written by older
-        # bytes that predate the flag (the terminal view must not read a floor bucket as still).
-        is_dim = a.get("dim") is True or (_num(a.get("mean_luma")) and a["mean_luma"] < DIM_LUMA)
+        # dim from the renderer's flag; the mean-luma fallback only applies when the
+        # renderer did not record pair evidence (pre-fix state with no frame_pairs key).
+        is_dim = a.get("dim") is True or ("frame_pairs" not in a and "dim_pairs" not in a and _num(a.get("mean_luma")) and a["mean_luma"] < DIM_LUMA)
         dim = " dim, motion unmeasurable" if is_dim else ""
         act_lines.append("activity %-7s [%s] %s%s%s" % (
             "living" if rid == "living_room" else "bedroom", _bar(frac), _age_text(age), verdict, dim))
@@ -2004,10 +2004,12 @@ def _activity_by_hour(activity):
     equally, so a room that wrote more rows pulls the hour toward its own activity; rows
     is what lets the call site say whose hour it is.
 
-    A bucket taken at floor luma (mean_luma below DIM_LUMA) still carries an activity
-    number, but motion is unmeasurable there and the number sits at the sensor floor, so
-    it is counted in rows (exposure) and left out of the median: otherwise the quietest
-    hour is whichever hour had the most dim rows.
+    A bucket whose pairs are all dim (post-fix: ``dim_pairs`` present, no
+    measurable ``frame_pairs``) carries no activity and is skipped above. A
+    bucket with some dim pairs but measurable pairs rests on measurable pairs
+    even when its mean luma sits under DIM_LUMA, so it stays in post-fix. Only
+    pre-fix buckets (no ``dim_pairs`` key) are dropped on mean luma: their
+    activity may rest on dim pairs.
     """
     rooms = activity.get("rooms") if isinstance(activity, dict) else None
     if not isinstance(rooms, dict):
@@ -2032,7 +2034,7 @@ def _activity_by_hour(activity):
                 counts = rows.setdefault(hour, {})
                 counts[room] = counts.get(room, 0) + 1
                 luma = b.get("mean_luma")
-                if isinstance(luma, (int, float)) and luma < DIM_LUMA:
+                if "dim_pairs" not in b and isinstance(luma, (int, float)) and luma < DIM_LUMA:
                     continue
                 by_hour.setdefault(hour, []).append(value)
     return ({h: statistics.median(vals) for h, vals in by_hour.items()},
@@ -2178,13 +2180,17 @@ def night_prior_line(site, state, now):
 
 
 def _dim_bucket(b):
-    """True when a bucket's activity sits at the sensor floor: recorded mean luma under DIM_LUMA.
+    """True when a bucket's activity rests on sensor-floor pairs, not measurable motion.
 
-    Motion is unmeasurable there, so the bucket's activity number cannot rank an
-    hour's quiet (the same exclusion `_activity_by_hour` applies). A bucket with
-    no recorded mean luma is not dim evidence: it stays in, as in
-    `_activity_by_hour`, so pre-luma curves keep their readings.
+    Post-fix producer buckets carry ``dim_pairs``/``frame_pairs``: dim-touching
+    pairs are already excluded there, so a bucket with measurable pairs stays
+    even when its mean luma is under DIM_LUMA (a mixed bucket whose mean is
+    dragged down by dim frames). Only a bucket with no measurable pairs is dim.
+    Pre-fix buckets carry neither key: fall back to recorded mean luma under
+    DIM_LUMA, so a pre-luma bucket with no recorded luma stays evidence.
     """
+    if "dim_pairs" in b or "frame_pairs" in b:
+        return not b.get("frame_pairs")
     luma = b.get("mean_luma")
     return isinstance(luma, (int, float)) and luma < DIM_LUMA
 

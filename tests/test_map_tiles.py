@@ -2721,6 +2721,17 @@ def test_bedroom_quiet_line_living_room_contrast_ignores_dim_buckets(tmp_path):
         _quiet_site_two_rooms(tmp_path, bedroom, living_dim + living_above), NOW)
     assert "living room quietest" not in line, line  # 03Z agrees, no contrast drawn
 
+def test_bedroom_quiet_line_postfix_mixed_bucket_counts(tmp_path):
+    # Post-fix: a bucket with dim_pairs but measurable frame_pairs rests on
+    # measurable pairs even when mean_luma < DIM_LUMA; mean-luma alone must
+    # not drop it, or a lit hour dragged below 20 by dim frames vanishes.
+    buckets = ([{"utc": "16:00Z", "utc_iso": "2026-11-13T16:00:00+00:00",
+                 "activity": 0.009, "mean_luma": 10.0, "dim_pairs": 3, "frame_pairs": 5}] * 30
+               + [{"utc": "06:00Z", "utc_iso": "2026-11-13T06:00:00+00:00",
+                   "activity": 0.05, "mean_luma": 80.0, "dim_pairs": 0, "frame_pairs": 5}] * 30)
+    line = mt.bedroom_quiet_line(_quiet_site(tmp_path, buckets), NOW)
+    assert "bedroom quietest at 16Z" in line, line
+
 
 def _audio_site(tmp_path, rows):
     hh = tmp_path / "site" / "spatial" / "work" / "household"

@@ -225,12 +225,17 @@ def room_activity():
                      "activity": last["activity"],
                      "mean_luma": last["mean_luma"] if isinstance(last.get("mean_luma"), (int, float)) else None,
                      "age_s": round(age, 1)}
-            if isinstance(entry["mean_luma"], (int, float)) and entry["mean_luma"] < DIM_LUMA:
+            if "dim_pairs" in last or "frame_pairs" in last:
+                # Post-fix: activity already rests only on measurable pairs.
+                is_dim = not last.get("frame_pairs")
+            else:
+                is_dim = isinstance(entry["mean_luma"], (int, float)) and entry["mean_luma"] < DIM_LUMA
+            if is_dim:
                 # At the sensor floor motion is unmeasurable, not absent: the activity number is
                 # then a floor reading and must not read as "the room is still".
                 entry["dim"] = True
                 reasons.append("mean luma %.0f below %.0f: motion unmeasurable, activity is a floor reading"
-                               % (entry["mean_luma"], DIM_LUMA))
+                               % (entry["mean_luma"] or 0, DIM_LUMA))
         else:
             state = "UNKNOWN"
             reasons.append("no dated usable bucket")

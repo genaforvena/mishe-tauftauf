@@ -120,6 +120,18 @@ def test_lit_bucket_is_not_marked_dim(tmp_path):
     assert "dim" not in state["room_activity"]["living_room"]
     assert "dim: motion unmeasurable" not in svg
 
+def test_postfix_mixed_bucket_not_marked_dim(tmp_path):
+    # Post-fix bucket with measurable frame_pairs + dim_pairs, mean luma dragged
+    # under DIM_LUMA by dim frames: activity rests on measurable pairs, not dim.
+    now = _now()
+    b = _bucket(now - datetime.timedelta(minutes=5), 0.02, luma=12.0)
+    b["frame_pairs"] = 5
+    b["dim_pairs"] = 3
+    site = _site(tmp_path, _activity({"living room": [b]}))
+    state, svg = _render(site)
+    assert "dim" not in state["room_activity"]["living_room"]
+    assert "dim: motion unmeasurable" not in svg
+
 
 def test_previous_day_bucket_is_historical_not_busiest_now(tmp_path):
     now = _now()

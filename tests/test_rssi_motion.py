@@ -295,10 +295,10 @@ def test_camera_buckets_drop_sensor_floor_buckets():
         return b
     doc = {"rooms": {"living room": {"activity_quantiles": {"p90": 0.4}, "buckets": [
         bucket(0),                                        # measurable: kept
-        bucket(15, mean_luma=5.0),                       # pre-fix floor bucket: dropped
+        bucket(15, mean_luma=5.0),                       # fixture carries frame_pairs=5 (post-fix measurable): kept despite low mean luma
         bucket(30, dim_pairs=5, frame_pairs=0),          # fixed all-dim bucket: dropped
-        bucket(45, dim_pairs=2),                         # mixed, measurable pairs remain: kept
+        bucket(45, dim_pairs=2, mean_luma=5.0),          # post-fix mixed: measurable pairs remain, mean luma low: kept
         bucket(60, mean_luma=None),                      # no luma recorded: kept (pre-luma curve)
     ]}}}
     rows = rm.camera_buckets(doc)["living room"]
-    assert sorted(rows) == [T0, T0 + 45 * 60, T0 + 60 * 60]
+    assert sorted(rows) == [T0, T0 + 15 * 60, T0 + 45 * 60, T0 + 60 * 60]

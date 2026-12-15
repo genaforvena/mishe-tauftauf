@@ -135,10 +135,11 @@ def features(buckets, min_rssi=MIN_RSSI):
 def camera_buckets(doc):
     """room -> {bucket epoch: (activity, active_threshold)} from usable camera buckets.
 
-    A bucket at the sensor floor is not a camera label: mean luma under DIM_LUMA
-    (pre-fix curves), or — on fixed-producer curves — a bucket whose pairs are all
-    dim (``dim_pairs`` present, no measurable ``frame_pairs``). Post-fix buckets
-    with activity already rest only on measurable pairs.
+    A bucket at the sensor floor is not a camera label: post-fix, ``dim_pairs``
+    present with no measurable ``frame_pairs`` (all pairs dim); pre-fix (neither
+    key recorded), mean luma under DIM_LUMA. Post-fix buckets with activity
+    rest only on measurable pairs, even when a mixed bucket's mean luma is
+    under DIM_LUMA.
     """
     out = {}
     for room, info in (doc.get("rooms") or {}).items():
@@ -152,10 +153,10 @@ def camera_buckets(doc):
             act = b.get("activity")
             if not isinstance(act, (int, float)) or (b.get("frame_pairs") or 0) < 2:
                 continue
-            luma = b.get("mean_luma")
-            if isinstance(luma, (int, float)) and luma < DIM_LUMA:
-                continue
-            if "dim_pairs" in b and not b.get("frame_pairs"):
+            if "dim_pairs" in b or "frame_pairs" in b:
+                if not b.get("frame_pairs"):
+                    continue
+            elif isinstance(b.get("mean_luma"), (int, float)) and b["mean_luma"] < DIM_LUMA:
                 continue
             try:
                 t = int(rt.parse_iso_offset(b["utc_iso"]).timestamp())
