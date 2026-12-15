@@ -180,10 +180,16 @@ also refreshes the cached line; a failed one keeps the older number.
   green client listed first would push the one client that is not GREEN off the pane). The short age tail matters at 80 columns: the longer
   `oldest reading N min ago` cut the first non-GREEN client's state word off (live 2026-12-15 00:27Z).
 
-  On a pane below 120 columns `DEVICE PING` gets its own one-row shortening (`_device_ping_one_row`): whole device heads if they fit, else compact
-  heads (`name not answering`, `name 80/94% loss`), else the problem word shortened to `silent`, so every device is named and a loss pair survives —
-  the generic cut kept one silent device's 100+ char clause and hid the other devices' losses (live 2026-12-15 00:27Z at 80 columns). A
-  client that is not GREEN gets an indented line with that duty's own first reason, cut to one
+  On a pane below 120 columns `DEVICE PING` gets its own one-row shortening
+  (`_device_ping_one_row`): whole device heads if they fit, else compact
+  heads (`name not answering`, `name 80/94% loss`), else the problem word
+  shortened to `silent`, and with all four named devices present a final
+  bare tier drops the millisecond values (and the read age) and shortens
+  long names (`android-…`), keeping every device, the silent marker and any
+  loss pair. The generic cut kept one silent device's 100+ char clause and
+  hid the other devices' losses (live 2026-12-15 00:27Z and 00:45Z at
+  80 columns). A client that is not GREEN gets an indented line with that
+  duty's own first reason, cut to one
   line at a word boundary, for at most three clients, so an UNKNOWN or RED client says why it is
   not GREEN (for example "the client could not be reached: …"). When that client is still in the
   newest recorded router read, the line instead names the fact a household can see for itself —

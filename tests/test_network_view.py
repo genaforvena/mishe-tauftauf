@@ -2720,6 +2720,38 @@ def test_fit_pane_narrow_device_ping_keeps_other_devices_and_loss():
     fitted2 = view._fit_pane([row2], max_rows=10, max_cols=80)
     assert "iPad-Rozalia" in fitted2[0] and "80/94% loss" in fitted2[0], fitted2
 
+def test_fit_pane_narrow_device_ping_four_devices_keeps_loss_and_silent():
+    # Live 00:42-00:45Z at 80 cols: with all four named devices present the
+    # compact tier ("name N ms") is 108 chars, so the row fell back to a
+    # 1-device prefix and iPad's 40/69% loss (and the other devices) vanished.
+    # The bare tier drops ms/age and shortens long names, keeping every
+    # device, the silent marker and the loss pair.
+    row = ("  DEVICE PING   UNKNOWN: iMac-Rozalia not answering the LAN "
+           "(no ARP answer), still on Wi-Fi (associated since 00:45Z, "
+           "1 min; counters unchanged, sleep or dead link); "
+           "Redmi-10 1 ms burst avg, 2 ms spaced avg, 0% loss; "
+           "android-c8555260fe2d8f99 19 ms burst avg, 10 ms spaced avg, "
+           "0% loss; iPad-Rozalia 164 ms burst avg, 97 ms spaced avg, "
+           "40% loss burst, 69% loss spaced out; read 1 min ago")
+    fitted = view._fit_pane([row], max_rows=10, max_cols=80)
+    assert len(fitted) == 1 and len(fitted[0]) <= 80, fitted
+    r = fitted[0]
+    assert "40/69% loss" in r, r
+    assert "silent" in r, r
+    for frag in ("iMac-Roz", "iPad-Roz", "Redmi-10", "android-"):
+        assert frag in r, r
+    # A "no reply" device (REACHABLE neighbour, silent burst) is a problem
+    # word too, not a healthy "name N ms" clause.
+    row2 = ("  DEVICE PING   UNKNOWN: iPad-Rozalia no reply, still on Wi-Fi "
+            "(associated but silent since 00:42Z, 1 min; sleep or dead link "
+            "unknown); Redmi-10 2 ms burst avg, 7 ms spaced avg, 0% loss; "
+            "android-c8555260fe2d8f99 72 ms burst avg, 49 ms spaced avg, "
+            "0% loss; iMac-Rozalia 43 ms burst avg, 3 ms spaced avg, "
+            "0% loss; read 0 min ago")
+    fitted2 = view._fit_pane([row2], max_rows=10, max_cols=80)
+    assert "silent" in fitted2[0], fitted2
+    assert "iMac-Roz" in fitted2[0] and "Redmi-10" in fitted2[0], fitted2
+
 def test_fit_pane_cuts_speed_only_after_router_counters():
     # Live 2026-12-13 03:52Z: at 80x24 the pane cut SPEED/UPLOAD in the
     # second group, so the household window never showed how fast the

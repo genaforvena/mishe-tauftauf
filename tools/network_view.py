@@ -4101,30 +4101,35 @@ def _device_ping_one_row(row, max_cols):
     def _name(clause):
         s = _strip_label(clause)
         return s.split(" ")[0] if s else ""
-    def _compact(clause, short_problem=False):
+    def _compact(clause, short_problem=False, bare=False):
         s = _strip_label(clause)
-        name = s.split(" ")[0] if s else ""
-        if not name:
+        full_name = s.split(" ")[0] if s else ""
+        if not full_name:
             return s
-        rest = s[len(name):].strip()
-        if "not answering" in rest:
-            return f"{name} {'silent' if short_problem else 'not answering'}"
+        rest = s[len(full_name):].strip()
+        name = full_name[:8] + "…" if bare and len(full_name) > 11 else full_name
+        if "not answering" in rest or "no reply" in rest or rest.startswith("off") or "probing" in rest:
+            if bare:
+                return f"{name} silent"
+            word = "silent" if short_problem else ("not answering" if "not answering" in rest else "no reply")
+            return f"{name} {word}"
         if "loss burst" in rest:
             m = re.search(r"(\d+)% loss burst, (\d+)% loss spaced out", rest)
             return f"{name} {m.group(1)}/{m.group(2)}% loss" if m else name
         if "loss" in rest:
             m = re.search(r"(\d+)% loss", rest)
             head = re.match(r"(\d+ ms)", rest)
-            bits = [name] + ([head.group(1)] if head else [])
+            bits = [name] + ([] if bare else ([head.group(1)] if head else []))
             if m and int(m.group(1)):
                 bits.append(f"{m.group(1)}% loss")
             return " ".join(bits)
         words = rest.split("(", 1)[0].split(",")[0].split()
-        return f"{name} {' '.join(words[:3])}" if words else name
-    bare = [_strip_label(h) for h in heads]
-    tiers = [label + ("UNKNOWN: " if unknown else "") + "; ".join(bare),
+        return name if bare else (f"{name} {' '.join(words[:3])}" if words else name)
+    bare_heads = [_strip_label(h) for h in heads]
+    tiers = [label + ("UNKNOWN: " if unknown else "") + "; ".join(bare_heads),
              label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h) for h in heads),
-             label + "; ".join(_compact(h, short_problem=True) for h in heads)]
+             label + "; ".join(_compact(h, short_problem=True) for h in heads),
+             label + "; ".join(_compact(h, bare=True) for h in heads)]
     def _prefix_tiers(make):
         out = []
         for n in range(len(heads), 0, -1):
@@ -4137,7 +4142,7 @@ def _device_ping_one_row(row, max_cols):
     if heads:
         second = _name(heads[1]) if len(heads) > 1 else ""
         tiers.append(label + _compact(heads[0], short_problem=True) + (f"; {second}" if second else ""))
-    named = tiers[:3]
+    named = tiers[:4]
     # All-device tiers first (age, then bare marker): naming every device
     # beats a prefix that keeps the age tail (live 2026-12-15 test: a
     # 1-device prefix with "; read 3 min ago" hid iPad's 40/60% loss).
