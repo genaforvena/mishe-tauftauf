@@ -100,7 +100,9 @@ own hold removes only a hold still carrying its own text (a promotion hold carri
 `promotion: short activation hold; wakes resume automatically` plus its pid; the
 migration flip writes `root migration flip <pid>`), so a manual hold and plant_boot's
 boot-guard hold survive both and resume only through `hold off`. The one exception is a
-promotion hold whose writer is dead: the next promotion either clears it while the dispatch
+promotion hold whose writer is dead: the periodic doctor run clears it once that process is
+gone and the dispatch lock is free (it prints `stale promotion hold removed; wakes
+resume`), and the next promotion either clears it too while the dispatch
 lock is free, or adopts those exact bytes at its fence and removes them when its block ends
 (the hold's pid must prove the writer is gone; a live writer's hold and a legacy pid-less
 hold are never adopted, and neither is a hold written after the busy poll that led to the
@@ -403,16 +405,21 @@ unreadable or malformed trip record adds no clause, never a guessed cause.
     the window (`root writers across probes: ...`), summed over the window
     because one probe interval is one sample of a burst, and `(from N of M
     probes)` when only some rows carry the attribution; rows from before
-  the probe recorded it print `root writers: unmeasured`, not zero. A
-  named unit is a candidate writer, not proof of the delay's cause,
-  because page-cache writeback may happen after the process that dirtied
-  it has moved on. `root-fs-stall`'s writer line carries the same
-  coverage in seconds (`(slow rows N/M, Xs of 120s covered)`): the probe
-  records write deltas only on slow rows, so 295 MB over "120s" on
-  2026-12-13 came from 6 slow rows spanning ~16s with no quiet baseline
-  — every stall episode in the retained log shows a few hundred MB
-  writer while quiet probes carry no sample at all, which is sampling,
-  not by itself a cause.
+    the probe recorded it print `root writers: unmeasured`, not zero. When
+    the rows carry working directories, a `; from PATH MB, ...` clause names
+    the paths of the busiest unit's writers (at most two, heaviest first):
+    `/tmp` is on the root drive while `$TMPDIR` is on the spare one here, so
+    the path tells a test tree on root from one that only wrote to the spare
+    drive (2026-12-15: `rust-plan`'s 3.1 GB was `/tmp/rp-h4`). A
+    named unit is a candidate writer, not proof of the delay's cause,
+    because page-cache writeback may happen after the process that dirtied
+    it has moved on. `root-fs-stall`'s writer line carries the same
+    coverage in seconds (`(slow rows N/M, Xs of 120s covered)`): the probe
+    records write deltas only on slow rows, so 295 MB over "120s" on
+    2026-12-13 came from 6 slow rows spanning ~16s with no quiet baseline
+    — every stall episode in the retained log shows a few hundred MB
+    writer while quiet probes carry no sample at all, which is sampling,
+    not by itself a cause.
   - swap-out and swap-in across the window, bracketed by the probes' swap
     samples, and the slice reclaim delta, whose samples may sit up to five
     minutes outside the window edges — the output gives the span between

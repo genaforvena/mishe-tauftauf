@@ -145,6 +145,14 @@ engine on stdin, and there is no CLI command to print that exact packet. Read th
 charter and wall when you need their full text: there is no `mishe charter` command, so read
 the charter file directly at `SITE_HOME/charters/ROLE.md`; `mishe wall show --owner ROLE`
 prints the full wall, and `mishe signal show NAME` prints one signal's stored reading.
+A signal reading is only as good as its freshness: one older than the signal's
+`max_age` reads UNKNOWN, so a GREEN check ages out on its own (a 15-minute signal
+reads `expired after 900s (age …)` and the role's Signals line drops to UNKNOWN) until its
+producer runs again. To run a check by hand, `mishe signal run NAME -- CMD`: the
+`--` separates your command from mishe's own flags, and everything after it runs
+from the site home. By default exit 0 is GREEN and 2 is RED; a check that exits
+with any other code (1 included) records UNKNOWN unless you declare it, for example
+`mishe signal run NAME --red-codes 1 -- /absolute/path/check.sh`.
 
 `mishe history ROLE` shows what that role did in earlier wakes: each start time, settlement
 state, yield result and trigger, from the site's wake ledger. A wake with no settlement yet
@@ -427,7 +435,9 @@ The hold file belongs to whoever wrote it. A promotion or a root-migration flip 
 writes its own hold removes only a hold still carrying its own text. A manual `mishe hold on`
 and plant_boot's boot-guard hold have no timer: they survive every automatic path and stay
 until `mishe hold off`. A promotion hold whose writer is gone is the one automatic release:
-the next promotion clears it when the dispatch lock is free, or adopts those exact bytes at
+the periodic doctor run clears it once the writer's process is dead and the dispatch lock is
+free (that run prints `stale promotion hold removed; wakes resume`), and a new promotion
+also clears it when the dispatch lock is free, or adopts those exact bytes at
 its fence — only bytes its busy poll already saw, so a hold written in between keeps its
 owner — and removes them when its block ends; either way the owed wakes resume.
 
