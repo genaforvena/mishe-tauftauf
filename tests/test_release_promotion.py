@@ -2254,6 +2254,16 @@ def test_installed_probe_never_active_fails_after_the_bound(tmp_path, monkeypatc
     with pytest.raises(RuntimeError, match="not running from its installed unit"):
         _REAL_ENSURE_DUAL_PROBE(tmp_path, unit_dir)
 
+def test_condition_skipped_probe_returns_condition_held_not_a_failed_promotion(tmp_path, monkeypatch):
+    # 2026-12-15 fa80f1d3/cf567b0d1: a containment trip made the host drop-in condition-skip the probe start;
+    # the 90 s wait could never clear it, so two good promotions died at activation. Revive rearms and the
+    # probe timer restarts it, so the promotion proceeds and reports condition-held.
+    unit_dir = tmp_path / "units"; unit_dir.mkdir(); durable = unit_dir / p.DUAL_PROBE; durable.write_text("unit")
+    _systemctl_recorder(monkeypatch, [dict(FragmentPath=str(durable), ActiveState="inactive"),
+                                      dict(FragmentPath=str(durable), ActiveState="inactive", ConditionResult="no")])
+    monkeypatch.setattr(p.time, "sleep", lambda s: None)
+    assert _REAL_ENSURE_DUAL_PROBE(tmp_path, unit_dir) == "condition-held"
+
 
 def test_plant_prefix_transient_is_named_for_its_plant(tmp_path, monkeypatch):
     unit_dir = tmp_path / "units"; unit_dir.mkdir()

@@ -634,11 +634,18 @@ def ensure_dual_probe(home, unit_dir=None, prefix=None):
         # sample takes seconds, so an immediate re-read saw activating/seconds
         # ago and failed the promotion (deliver-run-014834, 2026-12-13). Wait
         # for the installed fragment to become active within a bound.
+        # A containment trip adds ConditionPathExists=!/var/lib/mishe-containment/tripped
+        # (host drop-in): while latched, start is condition-skipped and no wait inside this
+        # promotion can clear it — revive rearms and the probe's own timer restarts it.
+        # That is a latched plant, not a broken probe: return "condition-held" instead of
+        # burning the full wait and rolling back a good pin (fa80f1d3 14:31Z, cf567b0d1 15:05Z).
         deadline = time.monotonic() + 90
         while True:
             fields = _probe_fields(prefix=prefix)
             if fields.get("FragmentPath") == str(durable) and fields.get("ActiveState") == "active":
                 break
+            if fields.get("ConditionResult") == "no" and fields.get("ActiveState") in ("inactive", "failed"):
+                return "condition-held"
             if time.monotonic() >= deadline:
                 raise RuntimeError(f"root-fs probe not running from its installed unit: {fields}")
             time.sleep(2)
