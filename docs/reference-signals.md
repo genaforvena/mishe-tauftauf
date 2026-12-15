@@ -108,6 +108,10 @@ These are *reading* signals: a check measures something and writes what it found
 also carry a *state* someone sets, such as `budget`, or `failed-UNIT`, which a failed unit's
 `OnFailure` report writes. Health clears a failed-unit state only after repairing the cause and
 observing the check recover; an enabled unit alone does not establish that its work succeeds. The
+failed signal's one subscriber is its unit's current resolver, reconciled on every failure report
+and on the recovery sweep (2026-12-15), so re-pointing the duty in `duties.json`/`resolvers.json`
+moves the routing — including a record currently GREEN — instead of leaving the signal named for
+the old resolver. The
 sweep that observes recovery follows the unit, not its name: a RED `failed-UNIT` turns GREEN on a
 clean exit after the RED reading, while a unit that stays active clears only when `Type=simple` (a
 long-running service that never exits) has been up for ten stable minutes. A oneshot unit is never
