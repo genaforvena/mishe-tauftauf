@@ -104,7 +104,15 @@ and release, promotion, pin, heal and delivery modules are `delivery-path`. The 
 - Residual that stays with the model: `tools/root-migration-flip.sh`. `duties.json` gained an exact `routine` rule in the 1,878-row replay (eight
   unanimous model rows at 0.71–0.99); a duties change that touches dispatch or delivery code still escalates.
 
-Threshold: 0.7, uncalibrated but not yet contradicted. Below it a commit escalates to a mind.
+Threshold: 0.7 for every label except `ordinary`, which decides at 0.50 (`ORDINARY_THRESHOLD` in
+`commit_risk.py`). Below its label's gate a commit escalates to a mind. The per-label split is
+measured, not assumed: on the 139 paired escalations the evidence check reads (2026-12-15),
+`ordinary` offers at 0.50-0.70 agreed with the mind's final label 47 of 49 times (13 of 15 under
+the 2026-12-12 criteria text; a constant-`ordinary` answer agrees 96 of 139 overall), while every
+other offer in that band agreed only 14 of 24 — `dispatch-path` 11 of 14 pooled but 6 of 8 under
+the current text, `routine` and `delivery-path` far lower at every band. Confidence does not
+rescue those offers, so they keep the 0.7 gate; only one paired row sits at or above 0.7, so the
+gate above 0.7 remains uncalibrated rather than confirmed.
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
 proxy (a later fix or revert on the same paths within 72 h). The hourly
 `commit-risk` duty calls that measurement on its own ledger and fills scored
@@ -156,8 +164,8 @@ below 0.7, 8 followed in all; a 0.5 cut admits 35 with 6 followed and a 0.6 cut 
 with 4). That buys a few mind turns at the model's own follow rate, not a measured
 accuracy gain. The proxy measures fix-ups, not classification
 correctness: follow-up tracks the commit's label, not the model's confidence,
-and the lowest scored model row is exactly 0.7. The threshold stays 0.7 until an
-outcome that measures a wrong decision exists.
+and the lowest scored model row is exactly 0.7. (2026-12-15 note: this dated reading predates the
+per-label gate above; the `ordinary` gate moved to 0.50 on paired agreement, the rest stayed.)
 
 Under the 2026-12-12 criteria text the escalations have not reached the gate at all: of the 42 paired
 since the text change, none was offered at 0.7 confidence or above (the highest is 0.69), so a

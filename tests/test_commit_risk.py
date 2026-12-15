@@ -331,6 +331,24 @@ class CommitRiskTests(unittest.TestCase):
         self.assertEqual((escape["label"], escape["source"]), (None, "escalate"))
         self.assertEqual(escape["proposed_label"], dp.UNCLEAR)
 
+    def test_ordinary_offer_decides_at_the_lower_gate_other_labels_do_not(self):
+        # Per-label gate (2026-12-15): ordinary offers at 0.50 decide on the
+        # paired agreement (47 of 49 at 0.50-0.70); the same confidence on any
+        # other offer still escalates at the 0.70 gate.
+        decided = cr.classify("x", ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root),
+                              post=_post("ordinary", 0.5))
+        self.assertEqual((decided["label"], decided["source"]), ("ordinary", "system1"))
+        below = cr.classify("x", ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root),
+                            post=_post("ordinary", 0.49))
+        self.assertEqual((below["label"], below["source"]), (None, "escalate"))
+        self.assertEqual(below["proposed_label"], "ordinary")
+        for label in ("dispatch-path", "routine", "delivery-path"):
+            held = cr.classify("x", ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root),
+                               post=_post(label, 0.6))
+            self.assertEqual((held["label"], held["source"]), (None, "escalate"), label)
+            self.assertEqual(held["proposed_label"], label)
+            self.assertIn("below threshold", held["reason"])
+
     def test_failure_drill_missing_provider_escalates_not_defaults(self):
         result = cr.classify("x", ["src/mishe_tauftauf/budget_producer.py"], None)
         self.assertEqual((result["label"], result["source"]), (None, "escalate"))

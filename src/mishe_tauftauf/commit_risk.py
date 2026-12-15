@@ -33,6 +33,15 @@ from .commit_risk_text import changed_paths, path_label  # changed_paths is re-e
 
 QUESTION = "commit-risk-class"
 THRESHOLD = 0.7
+# Per-label gate (2026-12-15): an `ordinary` offer at confidence >= 0.50 decides
+# instead of escalating. On the 139 paired escalations in the ledger
+# (checks/commit-risk-escalation-evidence.py), ordinary offers at 0.50-0.70
+# agreed with the mind's final label 47 of 49 times (13 of 15 under the
+# 2026-12-12 criteria text), against a constant-ordinary base rate of 96 of
+# 139; every other offer stays at the 0.70 gate (dispatch-path 14 of 24 in
+# that band, routine and delivery-path far lower). Advisory only: commit-risk
+# never gates delivery.
+ORDINARY_THRESHOLD = 0.5
 INSTRUCTIONS = ("Classify a git commit by the risk class of the code it changes. Pick exactly one label "
                 "from the criteria. The state gives the commit subject and the changed paths only.")
 CRITERIA = {
@@ -73,7 +82,7 @@ def system0(paths: list[str], *, label_path: Callable[[str], str | None] = path_
 
 
 def classify(subject: str, paths: list[str], provider: dp.Provider | None, *, post=None,
-             threshold: float = THRESHOLD) -> dict:
+             threshold: float = THRESHOLD, ordinary_threshold: float = ORDINARY_THRESHOLD) -> dict:
     """One commit's class. ``source`` is ``system0``, ``system1`` or ``escalate``."""
     label = system0(paths)
     if label is not None:
@@ -85,16 +94,29 @@ def classify(subject: str, paths: list[str], provider: dp.Provider | None, *, po
         return {"label": None, "source": "escalate", "confidence": None, "reason": "no decision provider"}
     state = f"commit subject: {subject}\nchanged paths:\n" + "\n".join(paths)
     state = state[:MAX_STATE_CHARS]
-    decision = dp.decide(provider, QUESTION, INSTRUCTIONS, state, CRITERIA, threshold=threshold, post=post)
-    if decision.decided:
+    # One call at the lower gate; the choice between deciding and escalating is
+    # made here from the offered label, not by asking the provider twice.
+    gate = min(threshold, ordinary_threshold)
+    decision = dp.decide(provider, QUESTION, INSTRUCTIONS, state, CRITERIA, threshold=gate, post=post)
+    # At the lower gate an accepted offer carries no `proposed`; the candidate
+    # label is whichever field the provider filled.
+    offered = decision.proposed if decision.proposed is not None else decision.choice
+    if offered == "ordinary" and decision.confidence is not None and decision.confidence >= ordinary_threshold:
+        return {"label": "ordinary", "source": "system1", "confidence": decision.confidence,
+                "reason": decision.reason}
+    if decision.decided and decision.confidence is not None and decision.confidence >= threshold:
         return {"label": decision.choice, "source": "system1", "confidence": decision.confidence,
                 "reason": decision.reason}
     result: dict[str, Any] = {"label": None, "source": "escalate", "confidence": decision.confidence,
               "reason": decision.reason}
-    if decision.proposed is not None:
+    if offered is not None:
         # Evidence for threshold calibration only: the commit still goes to a mind.
-        result["proposed_label"] = decision.proposed
+        result["proposed_label"] = offered
         result["probabilities"] = dict(decision.probabilities)
+        if decision.decided:
+            # Accepted at the lower gate but held by this label's gate.
+            result["reason"] = (f"confidence {decision.confidence:.2f} below threshold {threshold:.2f}; "
+                                "escalate to a mind")
     return result
 
 
