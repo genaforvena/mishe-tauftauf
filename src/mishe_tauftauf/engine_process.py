@@ -65,6 +65,8 @@ Beyond this a child-wait that prints nothing is cut as idle; the hard cap still 
 """
 POLL_S = 5.0
 """How often a running engine is checked for output growth."""
+CGROUP_ROOT = Path("/sys/fs/cgroup")
+"""Where the cgroup v2 filesystem is mounted (the wake's own group is found by ``/proc/self/cgroup``)."""
 
 
 def _kill_group(process: subprocess.Popen) -> None:
@@ -140,6 +142,55 @@ def _awaiting_tools(process: subprocess.Popen) -> bool | None:
         # read is one cheap `ps`.
         found = _descendants(process.pid)
     return None if found is None else bool(found)
+
+
+def _memory_state(process: subprocess.Popen) -> dict:
+    """This run's own cgroup memory and engine-tree size, for a cut's detail.
+
+    A first-output or hard-cap cut names the bound, but not what the wake was holding when
+    it fired: on 2026-12-15 the plants slice sat at 15 GiB of its 16 GiB high watermark while
+    individual wakes peaked below 1.6 GiB of their 2 GiB cap, so it was unknown whether a
+    cut wake was squeezed by shared pressure or was simply idle. Recorded at the cut so the
+    next incident carries the measurement.
+
+    ``memory.current``/``memory.peak``/``memory.max`` come from the wake's own cgroup
+    (``/proc/self/cgroup``, the unit the engine runs in) and ``procs`` from the same
+    parent-pid walk the cut already uses. Every field is best-effort: a missing cgroup file
+    or an unreadable process table is omitted, never written as a measured zero.
+    """
+    detail: dict = {}
+    rel = _own_cgroup()
+    if rel is not None:
+        for field, name in (("mem_mib", "memory.current"), ("mem_peak_mib", "memory.peak"),
+                            ("mem_max_mib", "memory.max")):
+            text = _read_cgroup_file(rel, name)
+            if text is not None and text.isdigit():
+                detail[field] = round(int(text) / 1048576, 1)
+    tree = _descendants(process.pid)
+    if tree is not None:
+        detail["procs"] = len(tree)
+    return detail
+
+
+PROC_SELF_CGROUP = Path("/proc/self/cgroup")
+"""The running process's cgroup membership; patched in tests, never a deployment setting."""
+
+
+def _own_cgroup() -> str | None:
+    """The cgroup v2 path this process runs in, or None when it cannot be read."""
+    try:
+        lines = PROC_SELF_CGROUP.read_text().splitlines()
+    except OSError:
+        return None
+    return next((line.split("::", 1)[1] for line in lines if line.startswith("0::")), None)
+
+
+def _read_cgroup_file(rel: str, name: str) -> str | None:
+    """One field of this process's cgroup, stripped; None when the file is absent or unreadable."""
+    try:
+        return (CGROUP_ROOT / rel.lstrip("/") / name).read_text().strip()
+    except OSError:
+        return None
 
 
 def _kill_pids(pids: set[int]) -> None:
@@ -340,10 +391,12 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
         # does not label a wait that was still running as a silent run (witness 2026-12-08 14:50Z:
         # a 326 s wait with live jobs was recorded as idle_gap "no output").
         if size is None or (_awaiting_tools(process) is False and not reader.awaiting_job(now, stall_gap)):
-            return _cut("idle_gap", f"exceeded {timeout:g}s (no output for {idle_gap:g}s)")
+            return _cut("idle_gap", f"exceeded {timeout:g}s (no output for {idle_gap:g}s)",
+                        **_memory_state(process))
         if now >= defer_until:
             return _cut("tool_wait_grace", f"exceeded {timeout:g}s (a tool wait ran past its "
-                        f"{TOOL_WAIT_GRACE_S:g}s grace; no output growth for {idle_gap:g}s)")
+                        f"{TOOL_WAIT_GRACE_S:g}s grace; no output growth for {idle_gap:g}s)",
+                        **_memory_state(process))
         return None
 
     while True:
@@ -353,7 +406,7 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
                        idle_s=round(now - last_growth, 1),
                        awaiting_tools=_awaiting_tools(process),
                        awaiting_job=reader.awaiting_job(now, stall_gap),
-                       jobs=dict(reader.job_states))
+                       jobs=dict(reader.job_states), **_memory_state(process))
         size = reader.poll()
         if size is not None and last_size is not None and size > last_size:
             last_size = size
@@ -363,7 +416,7 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
         if first_at is not None and now >= first_at and not saw_first(size):
             raise _cut("first_output", f"no first output within {first_output_s:g}s",
                        elapsed_s=round(now - start, 1), stream_bytes=size,
-                       awaiting_tools=_awaiting_tools(process))
+                       awaiting_tools=_awaiting_tools(process), **_memory_state(process))
         if now < soft_at:
             # A run that has produced output and then falls silent is stalled even before the soft
             # deadline. Cut it ``stall_gap`` seconds after its last growth rather than at the
@@ -425,11 +478,11 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
                        idle_s=round(now - last_growth, 1),
                        awaiting_tools=_awaiting_tools(process),
                        awaiting_job=reader.awaiting_job(now, stall_gap),
-                       jobs=dict(reader.job_states))
+                       jobs=dict(reader.job_states), **_memory_state(process))
         if first_at is not None and now >= first_at and not saw_first(size):
             raise _cut("first_output", f"no first output within {first_output_s:g}s",
                        elapsed_s=round(now - start, 1), stream_bytes=size,
-                       awaiting_tools=_awaiting_tools(process))
+                       awaiting_tools=_awaiting_tools(process), **_memory_state(process))
         if now >= soft_at and (size is None or now - last_growth >= idle_gap):
             cut = idle_cut(size, now)
             if cut is not None:

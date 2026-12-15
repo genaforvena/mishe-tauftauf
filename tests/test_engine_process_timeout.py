@@ -29,3 +29,52 @@ def test_timeout_reaps_grandchildren(tmp_path: Path, spawn: str):
     while _alive(pid) and time.monotonic() < deadline:
         time.sleep(0.1)
     assert not _alive(pid), f"grandchild {pid} survived the timeout kill ({spawn})"
+
+
+def test_a_cut_records_the_wake_memory_state_and_tree_size(tmp_path: Path):
+    """The cut detail carries the measurement the 2026-12-15 first-output question lacked.
+
+    A reader of the work record must be able to tell a squeezed wake (memory near its cap,
+    many engine processes) from an idle one without a steward awake at the cut.
+    """
+    # No output at all: the first-output bound fires deterministically within a second.
+    with pytest.raises(EngineTimeout) as caught:
+        run_bounded(["/bin/sh", "-c", "sleep 600 & wait"], env=dict(os.environ), cwd=tmp_path,
+                    timeout=10, first_output_s=1)
+    assert caught.value.cut == "first_output"
+    detail = caught.value.detail
+    assert detail["mem_mib"] > 0 and detail["mem_max_mib"] > 0
+    assert detail["mem_peak_mib"] >= detail["mem_mib"]
+    assert detail["procs"] >= 1, "the engine tree is counted at the cut, not read as empty"
+
+
+class _Process:
+    """Just the one attribute _memory_state reads from the engine process."""
+    pid = 1000
+
+
+def test_memory_state_omits_what_it_cannot_read(monkeypatch):
+    """An unreadable source is omitted from the detail, never written as a measured zero."""
+    from mishe_tauftauf import engine_process
+
+    monkeypatch.setattr(engine_process, "PROC_SELF_CGROUP", Path("/nonexistent/cgroup"))
+    monkeypatch.setattr(engine_process, "_descendants", lambda pid: None)
+    assert engine_process._memory_state(_Process()) == {}
+
+
+def test_memory_state_reads_the_named_cgroup_fields(tmp_path, monkeypatch):
+    """Each cgroup field is decoded from the wake's own group, and a missing one is skipped."""
+    from mishe_tauftauf import engine_process
+
+    group = tmp_path / "group"
+    group.mkdir()
+    (group / "memory.current").write_text("314572800\n")
+    (group / "memory.max").write_text("2147483648\n")
+    # no memory.peak written: that field must be absent, not zero
+    cgroup_file = tmp_path / "cgroup"
+    cgroup_file.write_text("0::/group\n")
+    monkeypatch.setattr(engine_process, "PROC_SELF_CGROUP", cgroup_file)
+    monkeypatch.setattr(engine_process, "CGROUP_ROOT", tmp_path)
+    monkeypatch.setattr(engine_process, "_descendants", lambda pid: {pid, pid + 1})
+    assert engine_process._memory_state(_Process()) == {
+        "mem_mib": 300.0, "mem_max_mib": 2048.0, "procs": 2}
