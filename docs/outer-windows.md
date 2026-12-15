@@ -860,8 +860,9 @@ width first shortens `; last label` to `; label` (keeping both the hand-set
 provenance and `unvalidated`), and only if that still overflows shortens
 to `(40% hand-set)` rather than wrapping.
 
-At night the guess takes the higher of the bedroom and living-room hour priors, and
-on an exact tie it keeps the bedroom (the first candidate) but the evidence reads
+At night and by day the guess takes the higher of the bedroom and living-room hour
+priors (each room read under its own window's gate), and on an exact tie it keeps the
+bedroom (the first candidate) but the evidence reads
 `tie at 0.40: bedroom ...; living_room ...`
 with each room's own note. Before this, `max()` over the bedroom-first list kept the
 bedroom silently and printed only its note, so an adopted living-room hour at the
@@ -1565,26 +1566,24 @@ fails closed to the hand-set 0.4 by day. The learner scores both gates with
 the same pooled rule (beat hand-set 0.4 and the window's own base rate, on
 at least 20 held-out hours from 20 dates).
 
-Those two lines name their room because a third line borrows the other one. The
-renderer scores the living-room hour prior for Ilya and Rozalia's person guesses
-by day, and in 21-05Z it reads the living-room prior too and keeps the higher of
-it and the bedroom prior (`map_render.add_guesses`), so the pane can truthfully
-print `hand-set only` for the bedroom while a guess is driven by an adopted
-living-room value. The `learned day prior (living room)` line closes that gap: it
-names the consumed room, its day adoption verdict (`adopted; 8 hours usable, 5 drive
+Those two lines name their room because a third line borrows the other one. Both
+windows read both rooms: Ilya's and Rozalia's guesses take the higher of the
+bedroom and living-room hour priors, each room under its own window's gate
+(`map_render.add_guesses`, `_best_hour_prior`), so the pane can truthfully print
+`hand-set only` for the bedroom while a guess is driven by an adopted living-room
+value, or the reverse. The `learned day prior (living room)` line names the living
+room as its scope, its day adoption verdict (`adopted; 8 hours usable, 5 drive
 a guess`) and the held-out counts behind that verdict, or `not adopted — guesses
 use hand-set 0.4` when the day gate is absent or not adopted.
 The usable count follows the renderer exactly: only a cell whose hour clears the
 same 20-hour/20-day and accuracy gates and has a numeric `p_active` counts,
 because those are the only cells `room_prior` consumes: a cell that clears the
 gates with no `p_active` keeps the hand-set 0.4 in the renderer, so the line does
-not count it. The second count is narrower: by day the living room is the only
-candidate, but in the night window the renderer keeps the higher of the two
-rooms' priors against the bedroom's hand-set 0.4, so a learned living-room hour
-at or below 0.4 never drives a guess and is counted as usable only. A night hour
-that does not beat 0.4 can still be usable, so read the two numbers separately:
-`usable` is what the gates admit, `drive` is what a person's guess can actually
-consume.
+not count it. The second count is narrower: the guess keeps a prior only when it
+beats the hand-set 0.4 fallback and the other room's prior for that hour, so a
+learned hour at or below either is counted as usable only. Read the two numbers
+separately: `usable` is what the gates admit, `drive` is what a person's guess
+can actually consume.
 
 Both adoption lines also carry the clustered check when the artifact has it. Hours
 are not independent rows: each UTC date contributes a cluster, and a pooled

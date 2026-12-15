@@ -64,8 +64,8 @@ AUDIO_HINT_SCAN_BYTES = 40_000_000  # backward scan cap for the 7d hint count; t
 LEARNED_PRIOR_MIN_HELDOUT = 20
 LEARNED_PRIOR_MIN_HELDOUT_DAYS = 20
 LEARNED_PRIOR_MAX_AGE_S = 48 * 3600  # mirrors map_render.PRIOR_STALE_HOURS
-# Mirror of map_render.NIGHT_UTC: the renderer scores the living-room day prior
-# only outside this window. Kept local so this file never imports the renderer.
+# Mirror of map_render.NIGHT_UTC: each room's night_gate is scored inside this
+# window and its day_gate outside it. Kept local so this file never imports the renderer.
 NIGHT_WINDOW = (21, 5)
 NIGHT_BEDROOM_PRIOR = 0.4  # mirrors map_render.NIGHT_BEDROOM, the hand-set night fallback
 CAMERA_SUPPLY_WINDOW_S = 7 * 24 * 3600  # trailing window: a week is the span the bias line already reads
@@ -2721,15 +2721,13 @@ def learned_day_prior_line(site, now):
     """Say which room's learned priors the person guesses actually use.
 
     The bedroom-scoped count and Brier lines describe the room scored at night.
-    The person guesses use the *other* room's hour prior outside the night
-    window, so "hand-set only" beside a guess evidence reading "learned
-    living-room hour prior" looks like a contradiction when it is not: two
-    different rooms. This line closes that gap by naming the room the renderer's
-    guesses consume in each window and that window's own adoption verdict
-    (``day_gate`` by day, ``night_gate`` at night — neither licenses the
-    other's hours), and reads "not adopted" when the day gate is absent
-    (older artifacts scored no day gate) or not adopted, because every day
-    guess then uses the hand-set 0.4 too.
+    The person guesses read both rooms in both windows: the max of the two hour
+    priors, each room under its own window's gate (``day_gate`` by day,
+    ``night_gate`` at night — neither licenses the other's hours). This line
+    names the living room as the day line's scope, that window's adoption
+    verdict, and its own counts; it reads "not adopted" when the day gate is
+    absent (older artifacts scored no day gate) or not adopted, because every
+    day guess then falls back to the hand-set 0.4.
     """
     prefix = "learned day prior (%s)" % ROOM_NAME[DAY_PRIOR_ROOM]
     doc, problem = _priors_artifact(site, now)
@@ -2752,10 +2750,9 @@ def learned_day_prior_line(site, now):
                 hour = int(hour)
             except (TypeError, ValueError):
                 continue
-            # Exactly the cells map_render.room_prior clears at this hour: the
-            # renderer reads DAY_PRIOR_ROOM outside the night window under its
-            # day_gate and inside it under its night_gate, where its value
-            # competes with the bedroom prior.
+            # Exactly the cells map_render.room_prior clears at this hour: each
+            # room is read under its own window's gate (night_gate inside the
+            # night window, day_gate outside it).
             window_gate = room.get("night_gate") if _in_night(hour) else gate
             if not (isinstance(window_gate, dict) and window_gate.get("adopted") is True):
                 continue
@@ -2767,11 +2764,24 @@ def learned_day_prior_line(site, now):
                     and cell["heldout_days"] >= LEARNED_PRIOR_MIN_HELDOUT_DAYS):
                 usable += 1
                 # map_render.add_guesses keeps a prior only when it beats the
-                # last label's confidence. By day this room is the only candidate;
-                # at night it is the max over both rooms against the bedroom's
-                # hand-set 0.4, so a learned hour below 0.4 cannot drive a guess.
-                # 0.4 mirrors map_render.NIGHT_BEDROOM, the bedroom's night fallback.
-                if not _in_night(hour) or cell["p_active"] > 0.4:
+                # last label's confidence and the other room's prior: the max
+                # over both rooms against the hand-set 0.4 fallback in both
+                # windows. So an hour at or below 0.4 cannot drive a guess, and
+                # by day neither can one below the bedroom's prior that hour.
+                rival = 0.0
+                if not _in_night(hour):
+                    bedroom = rooms.get("bedroom") if isinstance(rooms, dict) else None
+                    bed_gate = bedroom.get("day_gate") if isinstance(bedroom, dict) else None
+                    bed_cell = (bedroom.get("by_hour_utc") or {}).get(str(hour)) \
+                        if isinstance(bedroom, dict) else None
+                    if (isinstance(bed_gate, dict) and bed_gate.get("adopted") is True
+                            and isinstance(bed_cell, dict) and bed_cell.get("beats_hand_set") is True
+                            and _num(bed_cell.get("heldout_n")) and _num(bed_cell.get("heldout_days"))
+                            and _num(bed_cell.get("p_active"))
+                            and bed_cell["heldout_n"] >= LEARNED_PRIOR_MIN_HELDOUT
+                            and bed_cell["heldout_days"] >= LEARNED_PRIOR_MIN_HELDOUT_DAYS):
+                        rival = bed_cell["p_active"]
+                if cell["p_active"] > max(NIGHT_BEDROOM_PRIOR, rival):
                     driving += 1
                     if _in_night(hour):
                         night_driving += 1
@@ -2790,8 +2800,10 @@ def learned_day_prior_line(site, now):
     night_clause = (_clustered_clause(night_gate, "night")
                     if night_driving and isinstance(night_gate, dict)
                     and night_gate.get("adopted") is True else "")
+    # Day guesses take the max over both rooms (same as night), so a day hour of
+    # this room below the bedroom's prior is usable but drives nothing.
     return ("%s: adopted; %d hours usable, %d drive a guess "
-            "(living room by day, competing with the night prior %02d-%02dZ; held-out %dh/%dd)%s%s"
+            "(living room by day, max over both rooms; night prior %02d-%02dZ; held-out %dh/%dd)%s%s"
             % (prefix, usable, driving, NIGHT_WINDOW[0], NIGHT_WINDOW[1],
                aggregate, aggregate_days, _clustered_clause(gate, "day"), night_clause))
 

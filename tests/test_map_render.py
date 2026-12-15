@@ -1144,17 +1144,53 @@ def test_router_station_footer_survives_non_finite_and_out_of_range_ts(tmp_path)
 
 
 def test_day_learned_prior_places_only_household_members_not_unlabeled_bruno(monkeypatch):
-    # the day learned living-room prior is a camera-motion proxy, not occupancy: it may guess
+    # the learned day prior is a camera-motion proxy, not occupancy: it may guess
     # for Ilya and Rozalia, never for a person with no label (Bruno)
     monkeypatch.setattr(mr, "in_night", lambda hour: False)
     monkeypatch.setattr(mr, "phone_home", lambda: (None, "phone: test"))
-    monkeypatch.setattr(mr, "room_prior", lambda room, hour: (0.9, "test prior"))
+    monkeypatch.setattr(mr, "room_prior",
+                        lambda room, hour: (0.9 if room == "living_room" else 0.7, "test prior"))
     rows = {p: {"room": None, "confidence": None, "age_h": 0.0, "why": "none"} for p in mr.PEOPLE}
     mr.add_guesses(rows, {})
-    assert rows["ilya"]["guess"]["room"] == "living_room"
+    assert rows["ilya"]["guess"]["room"] == "living_room"   # the higher of the two rooms
     assert "camera-motion proxy, not occupancy" in rows["ilya"]["guess"]["evidence"]
     assert rows["rozalia"]["guess"]["room"] == "living_room"
     assert rows["bruno"]["guess"]["room"] is None
+
+
+def test_day_guess_takes_the_higher_bedroom_prior_too(tmp_path):
+    # Live 2026-12-15 11Z: bedroom learned 0.88, living room 0.74, and the day
+    # branch read only the living room, so the guess said living_room 0.74. Both
+    # rooms' day hours are learned and gated; by day the max is the same rule as
+    # night, with the same tie note.
+    now = datetime.datetime(2026, 12, 15, 11, 0, tzinfo=UTC)
+    site = Path(_site(tmp_path, _activity({})))
+    mr.configure(str(site), now)
+    priors = site / "senses/map/priors.json"
+    priors.parent.mkdir(parents=True, exist_ok=True)
+    cell = {"n": 30, "heldout_n": 30, "heldout_days": 30, "beats_hand_set": True}
+    priors.write_text(json.dumps({
+        "v": 2, "validation": "leave-one-day-out", "generated_utc": _iso(now),
+        "rooms": {
+            "bedroom": {"by_hour_utc": {"11": dict(cell, p_active=0.88)},
+                        "day_gate": {"adopted": True, "heldout_n": 300, "heldout_days": 30}},
+            "living_room": {"by_hour_utc": {"11": dict(cell, p_active=0.74)},
+                            "day_gate": {"adopted": True, "heldout_n": 300, "heldout_days": 30}}}}))
+    rows = {p: {"room": None, "confidence": "UNKNOWN", "why": "no room label ever",
+                "age_h": 0.0} for p in mr.PEOPLE}
+    mr.add_guesses(rows, {})
+    assert rows["ilya"]["guess"]["room"] == "bedroom"
+    assert rows["ilya"]["guess"]["confidence"] == 0.88
+    assert "day prior 11 UTC" in rows["ilya"]["guess"]["evidence"]
+    assert "bedroom; learned prior 0.88" in rows["ilya"]["guess"]["evidence"]
+
+    # equal priors keep the bedroom but name both notes, as at night
+    doc = json.loads(priors.read_text())
+    doc["rooms"]["living_room"]["by_hour_utc"]["11"]["p_active"] = 0.88
+    priors.write_text(json.dumps(doc))
+    mr.add_guesses(rows, {})
+    assert rows["ilya"]["guess"]["room"] == "bedroom"
+    assert "tie at 0.88" in rows["ilya"]["guess"]["evidence"]
 
 
 def _fingerprint_module():

@@ -481,6 +481,33 @@ def rssi_evidence():
             % (live["dbm"], age_txt, where, est.get("distance_dbm"), loo_txt)}
 
 
+def _best_hour_prior(hour):
+    """(prior, room, note) for the highest learned-or-hand-set hour prior over both rooms.
+
+    Both windows read both rooms: each room's gate is scored in its own window
+    (night_gate in 21-05Z, day_gate outside), so neither room's prior is
+    consulted outside its adopted window. max() returns the first item on a
+    tie, so listing the bedroom first made an equal living-room prior lose
+    silently and its note (a learned hour's refusal or value) was discarded.
+    A tie is not a bedroom win; the hand-set prior it falls back to is a
+    bedroom prior, so keep the bedroom as the room on a tie, but say it is a
+    tie and name both rooms' notes.
+    """
+    candidates = []
+    for room_key in ("bedroom", "living_room"):
+        prior, prior_note = room_prior(room_key, hour)
+        candidates.append((prior, room_key, prior_note))
+    top = max(c[0] for c in candidates)
+    prior, prior_room, _ = next(c for c in candidates if c[0] == top)
+    tied = [(room, note) for value, room, note in candidates if value == top]
+    if len(tied) > 1:
+        where = "tie at %.2f: %s" % (top, "; ".join(
+            "%s %s" % (room, note) for room, note in tied))
+    else:
+        where = "%s; %s" % (prior_room, tied[0][1])
+    return prior, prior_room, where
+
+
 def add_guesses(rows, activity):
     """Best guess per person: a room, a confidence number and one evidence phrase.
 
@@ -525,35 +552,23 @@ def add_guesses(rows, activity):
             base_room, base_why = r["room"], r["why"]
         best_room, best_conf, why = base_room, base_conf, base_why
         if night and person in ("ilya", "rozalia"):
-            candidates = []
-            for room_key in ("bedroom", "living_room"):
-                prior, prior_note = room_prior(room_key, NOW.hour)
-                candidates.append((prior, room_key, prior_note))
-            # max() returns the first item on a tie, so listing the bedroom first
-            # made an equal living-room prior lose silently and its note (a learned
-            # hour's refusal or value) was discarded: the guess printed bedroom and
-            # only the bedroom's note, so a reader could not tell the living room had
-            # been considered at all. A tie is not a bedroom win; the hand-set prior
-            # it falls back to is a bedroom prior, so keep the bedroom as the room on
-            # a tie, but say it is a tie and name both rooms' notes.
-            top = max(c[0] for c in candidates)
-            prior, prior_room, _ = next(c for c in candidates if c[0] == top)
-            tied = [(room, note) for value, room, note in candidates if value == top]
-            if len(tied) > 1:
-                where = "tie at %.2f: %s" % (top, "; ".join(
-                    "%s %s" % (room, note) for room, note in tied))
-            else:
-                where = "%s; %s" % (prior_room, tied[0][1])
+            prior, prior_room, where = _best_hour_prior(NOW.hour)
             if prior > best_conf:
                 best_room, best_conf = prior_room, prior
                 why = "night prior %02d-%02d UTC (assumed local night, %s; learned camera-motion proxy, not occupancy); last label: %s" % (
                     NIGHT_UTC[0], NIGHT_UTC[1], where, base_why)
         elif not night and person in ("ilya", "rozalia"):
-            prior, prior_note = room_prior("living_room", NOW.hour)
+            # Both rooms are read by day too: the bedroom's day hours are learned
+            # and gated exactly like the living room's (rooms.bedroom.day_gate),
+            # and the living room alone left the higher bedroom prior unused
+            # (2026-12-15: 11Z bedroom 0.88 vs living 0.74). Same max and tie note
+            # as night; the tie keeps the bedroom, whose hand-set prior is the
+            # constant both rooms fall back to.
+            prior, prior_room, where = _best_hour_prior(NOW.hour)
             if prior > best_conf:
-                best_room, best_conf = "living_room", prior
-                why = "day prior %02d UTC (learned camera-motion proxy, not occupancy; living-room hour prior, %s); last label: %s" % (
-                    NOW.hour, prior_note, base_why)
+                best_room, best_conf = prior_room, prior
+                why = "day prior %02d UTC (learned camera-motion proxy, not occupancy; %s); last label: %s" % (
+                    NOW.hour, where, base_why)
         if person == "ilya":
             why = "%s; %s" % (why, home_note)
         if best_room == "kitchen_stall" and best_conf > BLIND_CAP:
