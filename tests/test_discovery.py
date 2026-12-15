@@ -3327,6 +3327,27 @@ def test_cli_discover_scan_allows_when_normal(tmp_path: Path, capsys) -> None:
     assert str(sentinel) in capsys.readouterr().out
 
 
+def test_cli_discover_scan_renews_once_the_hold_outlives_the_snapshot(tmp_path: Path, capsys,
+                                                                      monkeypatch) -> None:
+    # A hold that lasts past readings' max_age turns the snapshot UNKNOWN: the
+    # detector goes silent to save pressure. Once the retained scan is that old,
+    # the scan runs even under CRITICAL, and only then.
+    from mishe_tauftauf.cli import cmd_discover
+
+    _capacity_row(tmp_path, state="CRITICAL", age=10)
+    args = SimpleNamespace(home=tmp_path, discover_command="scan")
+    sentinel = tmp_path / "scan.json"
+    for age, runs in ((60.0, 0), (1321.0, 1)):
+        monkeypatch.setattr(discovery, "renewal_overdue",
+                            lambda home, max_age, age=age: age > max_age)
+        with patch("mishe_tauftauf.discovery.scan", return_value=sentinel) as scan_mock:
+            assert cmd_discover(args) == 0
+        out = capsys.readouterr().out
+        assert scan_mock.call_count == runs
+        assert ("renewing" in out) is bool(runs)
+        assert ("deferred" in out) is not bool(runs)
+
+
 @pytest.mark.parametrize("stage", ["acquisition", "publication", "notification"])
 def test_failed_scan_keeps_correct_receipt_and_visible_stage(tmp_path: Path, stage: str) -> None:
     value = {"created": "2026-01-01T00:00:00Z", "node": "node", "observations": []}

@@ -8473,6 +8473,20 @@ def capacity_deferral(home: Path) -> tuple[bool, str]:
     """
     return _host_capacity_defers_scan(home)
 
+
+def renewal_overdue(home: Path, max_age_seconds: float = RENEWAL_MAX_AGE_SECONDS) -> bool:
+    """Whether the retained scan is provably at or past ``max_age_seconds``.
+
+    A capacity hold must not outlive the snapshot it holds: past max_age the
+    snapshot is UNKNOWN to its subscribers, so the hold saved pressure but cost
+    the detector. Only ``stale`` counts: an unreadable or straddling age
+    (``unknown``) keeps the hold, since it is not evidence that the snapshot
+    has expired, and a hold that cannot be measured cannot be extended by
+    guessing.
+    """
+    return classify_age(age_bounds(latest(home)), max_age_seconds) == "stale"
+
+
 def renew_scan(home: Path, max_age_seconds: float = RENEWAL_MAX_AGE_SECONDS) -> Path | None:
     """Renew a missing or old scan without requiring a resident mind wake.
 

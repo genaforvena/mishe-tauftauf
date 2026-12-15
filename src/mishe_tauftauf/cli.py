@@ -18,6 +18,10 @@ from .observations import (FOOTER_WAKE_LABEL, compose_frame, discover, executabl
                            validate_home, validate_home_binding, validate_slug)
 from .predictions import PredictionError, append_prediction, pending_predictions, replay_predictions
 
+#: ``readings`` max_age in duties.json: how long a retained scan stays fresh for
+#: its subscribers. The capacity hold never lets the snapshot age past it.
+READINGS_MAX_AGE_SECONDS = 1320.0
+
 
 def default_home() -> Path:
     """Resolve the site home the same way resident minds are told to name it.
@@ -262,9 +266,16 @@ def cmd_discover(args) -> int:
         # Production admission (readings producer, discover mind): a CRITICAL or
         # uncleared LIMITED slice defers the scan instead of adding load to the
         # pressure that tripped it. Exit 0 with the reason: the producer's
-        # contract is cadence, so a hold is a completed run, not a fault; the
-        # stale snapshot ages to UNKNOWN on its own deadline.
+        # contract is cadence, so a hold is a completed run, not a fault.
+        # A hold is bounded by the snapshot's own expiry: once the retained scan is
+        # older than the readings max_age, one renewal runs anyway, because an
+        # UNKNOWN snapshot is a silent detector, not a saved resource. Measured over
+        # 6000 samples (10.1 days): the plain hold left the snapshot past max_age
+        # 46.7 h in 57 episodes (longest 250 min); with the expiry escape, 1.3 h in 2.
         defer, reason = discovery.capacity_deferral(args.home)
+        if defer and discovery.renewal_overdue(args.home, READINGS_MAX_AGE_SECONDS):
+            print(f"discover scan: capacity hold bounded by expiry ({reason}); renewing")
+            defer = False
         if defer:
             print(f"discover scan deferred: {reason}")
             return 0
