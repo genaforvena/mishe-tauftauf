@@ -176,6 +176,18 @@ def test_turn_at_of_an_unmeasured_reading_is_the_start_of_its_run(home):
     store.observe_unknown(home, "ci", now=1120.0, reason="still no input", source="t")
     assert store.turn_at(home, "ci", 1120.0) == 1060.0
 
+def test_turns_at_matches_turn_at_for_each_case(home):
+    # Batched form must answer exactly what turn_at answers (yielding.settle's
+    # one-pass path, 2026-12-15), including the UNKNOWN-run and recovery turns.
+    store.observe(home, "ci", "GREEN", now=1000.0, source="t")
+    store.observe(home, "ci", "RED", now=1060.0, source="t")
+    store.observe_unknown(home, "ci", now=1100.0, reason="no input", source="t")
+    got = store.turns_at(home, [("ci", 1100.0), ("ci", 1060.0), ("ghost", 1100.0)])
+    assert got["ci"] == store.turn_at(home, "ci", 1100.0) == 1060.0
+    assert got["ghost"] == 1100.0  # no history: the stricter observed_at
+    assert store.turns_at(home, []) == {}
+    assert store.turns_at(home, [("ci", None)]) == {}
+
 
 def test_retire_removes_registration_and_files_and_keeps_reason_in_history(home, tmp_path):
     store.observe(home, "ci", "GREEN", now=1000.0, source="t")

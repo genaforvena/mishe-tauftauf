@@ -233,6 +233,10 @@ def turn_at(home, name: str, observed_at: float | None, *, sigdir=None) -> float
     except ValueError:
         reading = None
     reading = reading if isinstance(reading, dict) else {}
+    return _turn_from_rows(rows, reading, observed_at)
+
+def _turn_from_rows(rows, reading, observed_at):
+    """turn_at's scan over one signal's edge rows (any order preserved as stored)."""
     current = (reading.get("state"), reading.get("value"))
     current_event = reading.get("event")
     turn = None
@@ -248,8 +252,7 @@ def turn_at(home, name: str, observed_at: float | None, *, sigdir=None) -> float
             # UNKNOWN is not recovery: it does not end the incident it followed, and a
             # failed observation is no turn of its own. Keep looking for the run that opened it.
             # An UNKNOWN reading that follows no RED is that unmeasured run: its turn is the
-            # oldest UNKNOWN of the run, not the newest stamp (rssi-motion, 2026-12-12: an
-            # answer to the 22:53Z reading looked older than the 21:53Z re-observation).
+            # oldest UNKNOWN of the run, not the newest stamp (rssi-motion, 2026-12-12).
             if current[0] == "UNKNOWN":
                 unmeasured = at
             continue
@@ -263,6 +266,39 @@ def turn_at(home, name: str, observed_at: float | None, *, sigdir=None) -> float
     if turn is None and unmeasured is not None:
         turn = unmeasured
     return observed_at if turn is None else turn
+
+
+def turns_at(home, cases, *, sigdir=None):
+    """``{name: turn}`` for ``cases`` = (name, observed_at) pairs, one edges pass total.
+
+    Yield settlement needs the turn only for the handful of subscribed signals
+    carrying a known disposition (2026-12-15); turn_at per signal re-read the
+    whole 11 MB edges log each time (~0.3 s x 104 for health, unloaded). Rows
+    come from one pass; each reading is its own <name>.json.
+    """
+    store = sigdir if sigdir is not None else _dir(home)
+    names = [name for name, observed_at in cases
+             if isinstance(observed_at, (int, float))]
+    if not names:
+        return {}
+    from .state_files import read_json_lines
+    wanted = set(names)
+    rows_by_name = {name: [] for name in names}
+    for row in read_json_lines(store / "edges.jsonl"):
+        if isinstance(row, dict) and row.get("name") in wanted:
+            rows_by_name[row["name"]].append(row)
+    out = {}
+    for name, observed_at in cases:
+        if not isinstance(observed_at, (int, float)):
+            out[name] = None
+            continue
+        try:
+            reading = read_json(store / f"{name}.json")
+        except ValueError:
+            reading = None
+        reading = reading if isinstance(reading, dict) else {}
+        out[name] = _turn_from_rows(rows_by_name[name], reading, observed_at)
+    return out
 
 
 def _seen(home, name: str) -> float | None:

@@ -137,6 +137,33 @@ def test_new_red_event_does_not_inherit_old_known_disposition(tmp_path):
     assert "reoffer-wake-waste" in ids
     assert "disposition-wake-waste" not in ids
 
+def test_settle_reads_edges_once_not_per_subscribed_signal(tmp_path, monkeypatch):
+    # 2026-12-15: settle called turn_at per subscribed reoffer signal, each re-reading
+    # the whole edges.jsonl (health: 104 signals x ~0.3 s unloaded). With no known
+    # disposition there is no edges read at all; with one, exactly one batched read.
+    home = tmp_path / "site"; home.mkdir()
+    for i in range(6):
+        signal_store.register(home, f"sig-{i}", max_age=900, subscribers=["genome"], reoffer=3600, now=10)
+        signal_store.observe(home, f"sig-{i}", "GREEN", now=10, source="test")
+    calls = {"turn_at": 0, "turns_at": 0}
+    orig_turns = signal_store.turns_at
+    def counting_turns(h, cases, **kw):
+        calls["turns_at"] += 1
+        return orig_turns(h, cases, **kw)
+    def forbidden_turn_at(*a, **kw):
+        calls["turn_at"] += 1
+        raise AssertionError("settle must not scan edges per signal")
+    monkeypatch.setattr(signal_store, "turns_at", counting_turns)
+    monkeypatch.setattr(signal_store, "turn_at", forbidden_turn_at)
+    _open(home, "genome", "w-nodeal"); _settle(home, "genome", "w-nodeal", 20)
+    assert calls == {"turn_at": 0, "turns_at": 0}   # nothing dispositioned: no edges read
+    signal_store.observe(home, "sig-0", "RED", now=25, source="test")
+    dispositions.set_disposition(home, "sig-0", "known", "resolver", "evidence", ttl=3600, now=26)
+    _open(home, "genome", "w-deal"); _settle(home, "genome", "w-deal", 30)
+    assert calls == {"turn_at": 0, "turns_at": 1}   # one batched pass for the one answer
+    assert "disposition-sig-0" in _ids(home, "genome")
+    assert "reoffer-sig-0" not in _ids(home, "genome")
+
 def _budget(home, now, remaining=0.9, age=0, reset_at=None):
     reset_at = now + 3600 if reset_at is None else reset_at
     w = {n: dict(state="FRESH", observed_at=now - age, remaining=remaining, reset_at=reset_at) for n in ("5h", "7d")}

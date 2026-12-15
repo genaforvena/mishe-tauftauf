@@ -253,34 +253,45 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
         _known_dispositions = {row.get("key") for row in _dispositions_pre.listing(home, now=now) if row.get("kind") == "known"}
     except Exception:  # noqa: BLE001 - a broken store clears nothing; findings stay visible
         _known_dispositions = set()
-    for name, entry in sorted(signal_store.registry(home).items()):
-        if role in entry.get("subscribers", []) and "reoffer" in entry:
-            sig = signal_store.read(home, name, now=now)
-            from . import work_state, dispositions
-            acknowledged = work_state.incident_wait(home, role, name, now=now, repo=Path(home).parent)
-            known = dispositions.active(home, name, now=now)
-            reading = signal_store.recorded(home, name) or {}
-            observed_at = reading.get("observed_at")
-            # The turn, not the newest edge: an UNKNOWN after a RED is the same incident,
-            # so an answer for that incident must still arm its recheck (signal_store.turn_at).
-            turn_at = signal_store.turn_at(home, name, observed_at)
-            current_answer = (known and known["kind"] == "known"
-                              and (turn_at is None or known["created"] >= turn_at))
-            if current_answer:
-                intentions.add(home, role, f"disposition-{name}", due=known["recheck_at"],
-                               note=f"Known disposition for {name} expires; in the wake that carries this "
-                                    f"intention re-read `mishe signal show {name}` and renew or clear it before yielding")
-                intentions.remove(home, role, f"reoffer-{name}")
-            elif sig.state != "OK" or sig.value == "RED":       # level: a standing fault returns
-                intentions.remove(home, role, f"disposition-{name}")
-                if not acknowledged:
-                    intentions.add(home, role, f"reoffer-{name}", due=now + entry["reoffer"],
-                                   note=f"signal {name} is still not clear; investigate or disposition it")
-            else:                                             # clear again: the re-offer is residue, not a standing fault
-                intentions.remove(home, role, f"reoffer-{name}")
-                intentions.remove(home, role, f"disposition-{name}")
-                if name in _known_dispositions and sig.state == "OK" and sig.value in ("GREEN", "VERIFIED"):
-                    dispositions.clear(home, name)
+    from . import dispositions as _d2
+    _subs = [(name, entry) for name, entry in sorted(signal_store.registry(home).items())
+             if role in entry.get("subscribers", []) and "reoffer" in entry]
+    _turn_cases = []
+    _pre = {}
+    for name, entry in _subs:
+        _known = _d2.active(home, name, now=now)
+        if _known and _known["kind"] == "known":
+            _obs = (signal_store.recorded(home, name) or {}).get("observed_at")
+            _turn_cases.append((name, _obs))
+            _pre[name] = _known
+    # One edges pass for the handful of known-dispositioned signals; no edges
+    # read at all when none is dispositioned. turn_at per signal re-read the
+    # whole log (~0.3 s x 104 for health, 2026-12-15) and made yield the wake's
+    # slowest step under throttle, losing wakes at engine exit.
+    _turns = signal_store.turns_at(home, _turn_cases) if _turn_cases else {}
+    for name, entry in _subs:
+        sig = signal_store.read(home, name, now=now)
+        from . import work_state, dispositions
+        acknowledged = work_state.incident_wait(home, role, name, now=now, repo=Path(home).parent)
+        known = _pre.get(name)
+        turn_at = _turns.get(name)
+        current_answer = (known and known["kind"] == "known"
+                          and (turn_at is None or known["created"] >= turn_at))
+        if current_answer:
+            intentions.add(home, role, f"disposition-{name}", due=known["recheck_at"],
+                           note=f"Known disposition for {name} expires; in the wake that carries this "
+                                f"intention re-read `mishe signal show {name}` and renew or clear it before yielding")
+            intentions.remove(home, role, f"reoffer-{name}")
+        elif sig.state != "OK" or sig.value == "RED":       # level: a standing fault returns
+            intentions.remove(home, role, f"disposition-{name}")
+            if not acknowledged:
+                intentions.add(home, role, f"reoffer-{name}", due=now + entry["reoffer"],
+                               note=f"signal {name} is still not clear; investigate or disposition it")
+        else:                                             # clear again: the re-offer is residue, not a standing fault
+            intentions.remove(home, role, f"reoffer-{name}")
+            intentions.remove(home, role, f"disposition-{name}")
+            if name in _known_dispositions and sig.state == "OK" and sig.value in ("GREEN", "VERIFIED"):
+                dispositions.clear(home, name)
     intentions.add(home, role, IDLE_ID, note="idle initiative: look for useful work",
                    due=now + idle, spontaneous=True)
     from . import work_state
