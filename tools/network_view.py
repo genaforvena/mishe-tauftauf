@@ -1445,7 +1445,8 @@ def devices_line(now=None):
     for name, result in sorted(devices.items()):
         problem = nb.device_ping_plain_problem(result)
         if problem:
-            if isinstance(result, dict) and result.get("wifi") == "ASSOCIATED":
+            if (isinstance(result, dict) and result.get("wifi") == "ASSOCIATED"
+                    and not nb.device_ping_steady_answered(result)):
                 # "still on Wi-Fi" comes from device_ping_plain_problem; only the counters are added here.
                 # Name how long the current silence has lasted inside this clause: the
                 # history clause ("still running since …") is the first thing the pane
@@ -1661,7 +1662,7 @@ def device_hour_rhythm_text(rows, name, now):
             continue  # the device was not in this row: no reading, not a silence
         hour = time.gmtime(row["ts"]).tm_hour
         total[hour] += 1
-        if nb.device_ping_plain_problem(result) is None:
+        if nb.device_ping_answered(result):
             answered[hour] += 1
     if sum(total) < DEVICE_HOUR_MIN_ROWS:
         return None

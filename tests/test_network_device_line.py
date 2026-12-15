@@ -330,6 +330,31 @@ def test_silent_steady_pass_keeps_the_loss_history(monkeypatch, tmp_path):
     assert "ms burst avg" not in line
     assert line.startswith("UNKNOWN")
 
+def test_burst_silence_with_spaced_reply_is_answered_badly_not_silent(monkeypatch, tmp_path):
+    """Live 2026-12-15 02:46Z: iPad-Rozalia's burst got no reply (100% loss) while its
+    spaced pass answered at 74% loss. The detector called it "no reply, still on
+    Wi-Fi" and "last answered" an earlier run, contradicting the row's own figures."""
+    now = 10_000.0
+    dev = {"ok": False, "why": "no reply", "loss_pct": 100.0, "neigh": "REACHABLE",
+           "wifi": "ASSOCIATED", "steady_loss_pct": 74.4681, "steady_avg_ms": 40.124,
+           "steady_max_ms": 313.514}
+    point_at(monkeypatch, tmp_path, [
+        {"ts": now - 300, "devices": {"iPad-Rozalia": dict(dev, ok=True, avg_ms=63.6,
+                                                           loss_pct=20.0)}},
+        {"ts": now - 60, "devices": {"iPad-Rozalia": dev}},
+    ])
+    line = view.devices_line(now=now)
+    assert "burst pass got no reply, spaced pass answered (74% loss spaced out)" in line
+    assert "still on Wi-Fi" in line
+    assert "associated but silent" not in line
+    assert "not answering since" not in line
+    assert "silent in" not in line  # one answered run is not a silent run
+    rows = view.nb.read_device_ping_rows(view.DEVICES_LOG)
+    code, message = care.devices_state(rows, now)
+    assert code == 3  # still UNKNOWN: the burst failed, honestly named
+    assert "last answered" in message  # the spaced reply in the newest run counts
+    assert "burst pass got no reply, spaced pass answered" in message
+
 
 def spaced_rows(now, count, values, gap=60.0):
     """`count` rows `gap` seconds apart ending at `now`; None values are rows without the pass."""

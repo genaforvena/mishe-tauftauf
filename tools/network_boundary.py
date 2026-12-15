@@ -618,7 +618,7 @@ def device_open_silence_start(rows, name, now):
         result = (row.get("devices") or {}).get(name) if isinstance(row.get("devices"), dict) else None
         if not isinstance(result, dict):
             continue
-        if result.get("ok") is not True:
+        if not device_ping_answered(result):
             if start is None:
                 start = ts
             end = ts
@@ -627,6 +627,7 @@ def device_open_silence_start(rows, name, now):
     if start is None or end is None or end < now - DEVICE_GAP_S:
         return None
     return start
+
 
 def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):
     """Silent-ping runs for one device in the last horizon seconds, in plain words ("" when none).
@@ -653,7 +654,7 @@ def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):
         result = (row.get("devices") or {}).get(name) if isinstance(row.get("devices"), dict) else None
         if not isinstance(result, dict):
             continue
-        if result.get("ok") is not True:
+        if not device_ping_answered(result):
             if start is None:
                 start = ts
             end = ts
@@ -708,6 +709,27 @@ def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):
             f"{last}{why})")
 
 
+def device_ping_steady_answered(result):
+    """Whether the spaced pass measured a reply, whatever the burst pass did.
+
+    The producer stores the spaced figures beside the burst's even when the burst
+    got no reply (device_ping_steady_fields keys off the spaced decode alone), so
+    a burst failure with a usable spaced pass is a device that answered, badly —
+    live 2026-12-15 iPad-Rozalia: burst 100% loss, spaced pass 40 ms at 74% loss,
+    while the detector said "no reply" and "last answered" an earlier run.
+    """
+    if not isinstance(result, dict) or not any(key in result for key in STEADY_FIELDS):
+        return False
+    avg = result.get("steady_avg_ms")
+    loss = result.get("steady_loss_pct")
+    return _nonnegative_number(avg) and _nonnegative_number(loss) and loss < 100.0
+
+
+def device_ping_answered(result):
+    """Whether either ping pass measured a reply: a usable burst, or a usable spaced pass."""
+    return device_ping_reply_problem(result) is None or device_ping_steady_answered(result)
+
+
 def device_ping_plain_problem(result):
     """The reply problem in plain words for the window and the detector alike.
 
@@ -729,6 +751,11 @@ def _device_ping_base_problem(result):
     problem = device_ping_reply_problem(result)
     if problem is None:
         return None
+    if device_ping_steady_answered(result):
+        # The burst got nothing but the spaced pass measured replies: the device
+        # answered, badly. Naming it silent would contradict the row's own figures.
+        return (f"burst pass got no reply, spaced pass answered "
+                f"({result['steady_loss_pct']:.0f}% loss spaced out)")
     neigh = result.get("neigh") if isinstance(result, dict) else None
     if neigh in ("FAILED", "INCOMPLETE"):
         if result.get("wifi") == "ABSENT":
@@ -900,10 +927,12 @@ def device_ping_steady_problem(result):
     """
     if not isinstance(result, dict) or not any(key in result for key in STEADY_FIELDS):
         return "no steady pass"
-    if result.get("ok") is not True:
-        return "no reply"
     avg = result.get("steady_avg_ms")
     loss = result.get("steady_loss_pct")
     if not _nonnegative_number(avg) or not _nonnegative_number(loss) or loss >= 100.0:
+        # No usable spaced figures. When the burst also failed, the spaced pass
+        # got no reply either; keep that words apart from unreadable figures.
+        if result.get("ok") is not True and avg is None and loss is None:
+            return "no reply"
         return "steady pass unreadable"
     return None

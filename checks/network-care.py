@@ -554,7 +554,7 @@ def last_answer_phrase(rows, name, now, horizon=86400.0):
             continue
         devs = row.get("devices")
         result = devs.get(name) if isinstance(devs, dict) else None
-        if isinstance(result, dict) and result.get("ok") is True and (last is None or ts > last):
+        if isinstance(result, dict) and nb.device_ping_answered(result) and (last is None or ts > last):
             last = ts
     if last is None:
         return ""
