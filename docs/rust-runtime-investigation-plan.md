@@ -4752,3 +4752,64 @@ Next: on a quiet host outside a wake, run the capped per-entry bench
 transient unit); otherwise read the next producer row. What would change
 my conclusion: the bench showing `fstatat` under ~0.3 us per entry (seam
 elsewhere) or over ~2 us (seam here, worth a Rust-side cache).
+
+### 10.203 The queued fstatat bench refutes the fstatat seam: ~2.2 us is the floor, not the verify cost (2026-12-15)
+
+This wake ran the bench 10.202 queued, on the first 8 MB of the live
+`chat.log` copied to `/tmp/rp-bench-8mb.log` (11,954 framed entries by the
+installed role-view; 8,642 `[record]` substrings, 8,641 parseable refs,
+6,938 distinct digests, 1,703 repeats; all 8,641 digests present in the
+174,336-row store, so every verified entry is a store hit — raw numbers:
+`artifacts/rust-plan-20261107/fstatat-bench-20261215.md`). Host was calmer
+than at 10.202 (cpu `some avg10` 1.2-1.9 during the bench, memory `some
+avg10` 0.03, ~22 GiB available) but still not a build gate; no cargo build
+ran and the bench is a Python loop plus three installed-binary runs, so
+neither was needed.
+
+- Python `os.stat(name, dir_fd=dirfd, follow_symlinks=False)`, the same
+  syscall `fdops::fstatat_nofollow` issues: sequential in tape order
+  2.20 us/call (median of 3, 8,641 calls), rotating stride 2.43 us,
+  same-file floor 1.75 us, missing-name 1.48 us, unique-only 2.33 us/call
+  over 6,938 calls. The Python loop overhead itself is ~0.06 us (dict
+  floor), so ~2.2 us is close to the syscall floor on this host, file
+  system and directory size — not over ~2 us in the sense 10.202 meant:
+  the full verify pass costs far more per entry than this floor (below).
+- Installed `mishe-role-view` (`96f41f34`) `--home --size 8000000
+  --timings`, three runs: verify 0.125-0.131 s wall inside the pass,
+  fold 0.004 s, user 0.10, sys 0.04-0.05, peak 44 MB, `verified=8141
+  decisions=8141/0/3813`, digest identical across runs. Per verified
+  entry that is ~16 us — [INFERENCE] mostly not fstatat (scaled fstatat
+  for 8,141 entries at 2.2 us is ~0.018 s, ~14% of verify). At `--size
+  2000000` verify is 0.121 s for 2,540 verified and at `--size 4000000`
+  0.120 s for 5,101 verified: the marginal slope 2 MB -> 8 MB is ~1.8 us
+  per additional verified entry, consistent with the fstatat floor plus
+  map/body-scan noise, and the ~0.12 s intercept is the one-time store
+  load (Python sqlite scan of the same 174,336 rows reads 0.21 s; the
+  Rust covering-index scan behind `Store::load` is faster).
+- Dedup does not pay as a seam: unique-only fstatat saves 0.0028 s on
+  this range (2.1% of verify), and repeat gaps (median 8, 1,119 of 1,703
+  within 10 refs) mean the existing `pending`/store paths already answer
+  repeats without a re-read; the only repeated syscall is this fstatat,
+  whose identity check is the correctness property (a rewritten record
+  must not be served from cache), so caching it per pass would trade the
+  check for ~2 us.
+
+So 10.202's candidate seam — per-entry fstatat at `lib.rs:146` — is
+refuted as a win: fstatat is ~2.2 us warm here, the marginal per-entry
+verify slope is ~1.8 us, and the dominant term on a bounded range is the
+one-time store load, which 10.202 already bounded at ~0.10 s. On the full
+tape that load is amortised over 198,672 verified entries (~0.5 us each);
+the remaining per-entry cost is the syscall floor plus body scan and map
+lookup, none of which a Rust-side cache removes without weakening the
+identity check. No `rust/` code changes; `MemLines`/memchr stays retired
+(10.200) and no fstatat cache is queued.
+
+Next: read the next GREEN producer row (expected against pin `df3ff2d0` or
+later; `rust/` unchanged since `4b6c128f`): drift empty confirms
+continuation. Watch separately: (a) a calm-row user time climbing above
+the 14:17Z band lows (senses 0.659 / genome 0.630 at ~198.7k decisions);
+(b) a second senses N>1,000 row within a day of 2026-12-15T03:28:55Z.
+What would change my conclusion: either trigger firing, a drift line
+naming a crate installed at or past the pin, or a full-tape verify
+profile showing a component above the ~2 us fstatat floor dominating the
+~1.3 CPU-s — the bounded-range slope here says none does at 8 MB scale.
