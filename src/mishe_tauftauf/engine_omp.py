@@ -121,9 +121,11 @@ def saw_provider_output(stream: Path) -> bool:
 
 
 # Provider text for an account that cannot pay for another call (MiniMax 402 "Token Plan usage limit ... insufficient_balance";
-# Qianfan 403 "Access denied due to overdue account" (param=account_overdue), a paywall the account clears only when paid).
+# Qianfan 403 "Access denied due to overdue account" (param=account_overdue), a paywall the account clears only when paid;
+# Sensenova 429 "token plan entitlement exhausted" (type=quota_exceeded_error), a spent plan behind a 429 that would
+# otherwise read as an ordinary rate limit: tgft-wake@docs 2026-12-15 18:13Z reconciled eight docs wakes on it).
 QUOTA_MARKERS = ("insufficient_balance", "usage limit has been reached", "usage limit", "status 402", "402 ",
-                 "account_overdue", "overdue account")
+                 "account_overdue", "overdue account", "entitlement exhausted")
 
 
 def is_quota_error(error: str | None) -> bool:

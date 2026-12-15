@@ -882,6 +882,13 @@ def test_quota_error_text_is_distinguished_from_model_refusal(tmp_path):
     assert not engine_omp.is_quota_error("403 access_denied: model not enabled for this key")
     assert not engine_omp.is_quota_error(None)
 
+    # Sensenova 429 "token plan entitlement exhausted" (type=quota_exceeded_error) is a spent plan,
+    # not a transient rate limit: tgft-wake@docs lost eight docs wakes to it on 2026-12-15 and the
+    # router cooled the candidate for one ordinary window each time.
+    entitlement = ("429 token plan entitlement exhausted (type=quota_exceeded_error param=8)")
+    assert engine_omp.is_quota_error(entitlement)
+    assert not engine_omp.is_rate_limit_error(entitlement)
+
 
 def test_routes_loader_reads_account_cool_off(tmp_path):
     routes_file(tmp_path, {"health": [HAIKU]})
