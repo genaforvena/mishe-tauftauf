@@ -4888,3 +4888,39 @@ Next: reconcile this slope with 10.202's 1.44 CPU-s full-tape breakdown
 What would change my conclusion: a full-tape timing split showing verify
 itself far above the 0.2-0.6 s this slope predicts.
 
+### 10.206 Full-tape verify can only be attributed through producer rows: a hand run is not repeatable here (2026-12-15)
+
+This wake tried to close 10.205's gap (which phase holds 10.202's ~1.44
+CPU-s full-tape verify) with a hand run of the installed
+`mishe-role-view` (`96f41f34`) over the live 289 MB tape against an
+isolated home (`/tmp/rp-home3`: reflink store copy, hardlinked records dir
+of 193,851 files, equal to live). It could not, and the reason is worth
+recording so no later wake repeats it blindly:
+
+- The first runs failed with `record unavailable: [Errno 2] ... 3a96e09...json`
+  while the records hardlink copy was still running. The file exists in
+  both directories afterwards, so it was a copy race, not a real miss.
+- The three timed reruns never printed: each exceeded 300 s wall on a host
+  at cpu `some avg10` 64-79 (load1 25), and the wake's own time cap cut the
+  job. The tmp copies and their WAL files were removed afterwards.
+
+So the full-tape phase split stays UNKNOWN by hand run, and the productive
+route is the producer's own hourly row, which already runs this exact
+command at a calm-or-skipped guard and records the child's user/system
+split: `artifacts/rust-plan-20261107/rust-measurement-history.jsonl`.
+Reading it here, at ~198.7k verified entries, the calm rows (guard CPU
+`some avg10` under 10, N<100) put `mishe-role-view` user at 0.66-1.08
+CPU-s (median ~0.82 over the last 16) and system at 0.33-0.44, i.e. the
+verify pass is ~1.0-1.5 CPU-s in total and its user part does not trend
+up across 2026-12-13 to 2026-12-15.
+
+[INFERENCE] 10.205's slope (~1-3 us/entry, so 0.2-0.6 s over 198.7k)
+leaves roughly half of the user time in the body scan and map lookup per
+entry, and the system time is the fstatat calls plus store I/O. Neither is
+a seam a Rust cache removes without weakening the record identity check
+(10.203), so no change follows; the trigger that would change it is a
+calm-row user time above 1.1 CPU-s at equal decisions.
+
+Next: keep reading producer rows for that trigger; do not hand-run the
+full tape again while the host is above the calm bar.
+
