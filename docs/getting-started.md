@@ -78,14 +78,16 @@ its own (the site this repository is developed in also declares `field-review`, 
 To add a role of your own, see [Writing a charter](roles.md#writing-a-charter);
 step 5's example message to a newly added role uses the same `--source` rule.
 
-To drop a role, first retire any signal that should go with it, then delete its
+To drop a role, first retire each registered signal that should go with it, then delete its
 charter: `mishe signal retire NAME --reason "..."` regenerates the units that
-watched the signal, so run it while the role is still seated. A role is seated
-only while `SITE_HOME/charters/ROLE.md` exists, and the next `mishe sync` after
-deleting it removes its wake units.
+watched the signal, so run it while the role is still seated. If a signal is already
+absent, skip its retirement and continue to deleting the charter; retire requires a
+registered name. A role is seated only while `SITE_HOME/charters/ROLE.md` exists, and
+the next `mishe sync` after deleting it removes its wake units.
 
-In a sandbox or scratch render, the same command needs a scratch unit directory of its own:
-`mishe signal retire NAME --reason "..." --unit-dir PATH --no-systemctl`. Without those flags it
+In a sandbox or scratch render, retire a registered signal with a scratch unit directory:
+`mishe signal retire NAME --reason "..." --unit-dir PATH --no-systemctl`. If the signal is
+already absent, skip retirement here too. Without the scratch flags, the command
 targets the live unit directory; if that directory belongs to another site, the unit
 regeneration is refused, the command says the signal is retired but its units were not
 regenerated, and it exits non-zero.
