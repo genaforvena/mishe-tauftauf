@@ -72,6 +72,20 @@ The built-in signals are easy to misread from their names alone:
   release. Any stale resident reads `drift`; an unreadable pin, release root,
   process table, cwd of a script-running process or compared file reads UNKNOWN, never a
   clean count.
+- `sense.runtime.drift-across-sites` judges that no unit under a Mishe slice
+  mixes site homes. It reads each unit's declared homes (from its
+  `ExecStart`/`WorkingDirectory`) together with its live processes' homes
+  (working directory and argv). A unit naming more than one site home reads
+  `drift`, as does a unit whose homes never include this plant's site home —
+  a foreign-site service placed in this plant's slice — except for three
+  authorized service/immediate-slice pairs:
+  `android-body-perception.service` and `android-body-rendezvous.service` in
+  `mishe-plants-android.slice`, and `light-cycle-monitor.service` in
+  `mishe-plants.slice`. The same service in any other immediate slice is
+  drift again, and the exception never covers a unit spanning sites. A unit
+  naming no site home is not attributable and is left out; when nothing is
+  attributable, the mapping is empty, or a unit cannot be read (and no drift
+  fact already exists), the reading is UNKNOWN, never verified.
 
 These are *reading* signals: a check measures something and writes what it found. A signal can
 also carry a *state* someone sets, such as `budget`, or `failed-UNIT`, which a failed unit's
