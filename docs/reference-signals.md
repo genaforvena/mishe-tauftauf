@@ -409,7 +409,7 @@ producer timeout — is what the second sample now settles.
   reported separately (`inherited`, from `cpu.stat.local`) and is UNKNOWN, never zero, when
   that file is absent. Observation only: it never changes a quota or trips a guard.
   Since 2026-12-15 the `slice-throttle` duty (`duties.json`, every 300 s, `max_age` 900 s,
-  resolver senses) runs the same sampler (`python -m mishe_tauftauf.slice_throttle`)
+  resolver senses) runs the same sampler (`env PYTHONPATH=src python3 -m mishe_tauftauf.slice_throttle --home SITE`)
   between scans, refreshing the baseline so the next scan's delta is verified instead of
   baseline-stale UNKNOWN when scans land 20–32 minutes apart; the scan still owns the
   verdict.
