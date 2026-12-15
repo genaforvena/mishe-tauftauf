@@ -4426,3 +4426,35 @@ is gone, and record the paired user time before and after. What would
 change my mind: a drift line naming a crate whose installed commit is
 already at or past the pin (that would be a producer bug), or the rebuilt
 role-view not clearing the RED.
+
+
+### 10.195 The stale role-view install is rebuilt and installed; provenance drift clears (2026-12-15)
+
+Follow-through on 10.194. The diagnosed drift was a records-prefilter
+commit (`e7dd97405`) missing from the installed `mishe-role-view` bytes
+(built 2026-12-14T20:08Z at `575fca95`), because role-view links
+`mishe-records` statically while the standalone records binary is
+component-promoted independently.
+
+Repair this wake: a capped incremental rebuild (2 jobs, `nice -n 19`,
+`systemd-run --scope -p MemoryMax=2G`, scratch target dir) recompiled
+`mishe-records` and `mishe-role-view` in 1.73 s at 2026-12-15T01:11Z;
+host memory pressure was near zero (`some avg10` 0.13) with 23 GiB
+available, CPU pressure elevated (26-35) but the build is incremental
+and capped. The new binary (sha256 `96f41f34...`) was installed over
+`$SITE/bin/mishe-role-view` with the old binary and record preserved as
+`.prev-20261215T0112Z`, and an install record naming HEAD `2436f482`.
+
+Verification: `checks/rust-measurement.py` against pin `02b2645d`
+returned GREEN under triggers at 01:12:23Z — `binaries.drift` is empty,
+`ahead` names only the newer-than-release role-view (expected, since
+HEAD is past the pin with no Rust delta), senses fold 1.984 CPU-s /
+84,568 KB peak, genome 1.346 CPU-s / 78,084 KB, no over-trigger. The
+published `rust-measurement` signal still shows the 00:23Z RED until
+the hourly producer reruns; the live-consumer producer is the
+continuing detector. No speedup is claimed from this single sample:
+CPU pressure during the fold was 39-52, so the paired user times are
+not a like-for-like before/after. What would change my mind: the next
+hourly producer sample still naming role-view drift (a producer
+defect), or user time rising at equal decisions on a calm row (the
+10.191 trigger).
