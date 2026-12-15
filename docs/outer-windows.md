@@ -1160,10 +1160,16 @@ An aged `UNKNOWN` row is dead too, whatever its age: the router vantage writes o
 age when Redmi-10 is absent from the client list (`device not in router client list`, 360 rows
 in seven days with runs to 287 min), and the phone vantage writes one for a clock-lag or stale
 row. Freshness judged on age alone read `router-station current 45s` throughout such a run while
-no poll carried the phone. The clause now counts only rows that carried a value (or a
-phone-reported `UNAVAILABLE`) as usable sources, so a newest aged `UNKNOWN` names the same
+no poll carried the phone. The clause now counts only rows that carried a numeric dBm value
+as usable sources, so a newest aged `UNKNOWN` names the same
 `UNKNOWN; no usable poll for <gap>` past two poll intervals, and dead rows still count in the
 denominator — the fresh share, hourly coverage and median describe usable polls only.
+A phone-reported `UNAVAILABLE` row (fresh timestamp, no dBm: `phone reports disconnected`)
+is dead the same way, but keeps its word: live 2026-12-15 12:13-13:01Z, 26 such redmi10 polls
+counted as usable sources read `past 102s: 42% last hour` while the value coverage was ~1%
+and the core line said the phone was disconnected. The clause reads
+`UNAVAILABLE; no usable poll for <gap>` past two poll intervals, so the reader sees the phone
+itself reported it, not a dead producer.
 
 
 When that hour is under 90% covered and the

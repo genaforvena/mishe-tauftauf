@@ -3159,6 +3159,41 @@ def test_vantage_freshness_aged_unknown_is_not_current(tmp_path):
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert "0% fresh" not in line and "no vantage rows in 7d" in line, line
 
+def test_vantage_freshness_unavailable_is_dead_not_a_fresh_source(tmp_path):
+    # Live 2026-12-15 12:13-13:01Z: 26 redmi10 polls carried rssi
+    # "UNAVAILABLE" ("phone reports disconnected") with fresh ages ~30 s.
+    # Counting them as usable sources read "past 102s: 42% last hour, 12%
+    # fresh" while value coverage was ~1% and the core line said
+    # "redmi10 unavailable: phone reports disconnected". UNAVAILABLE is a
+    # fresh timestamp with no dBm: dead like UNKNOWN, but the word stays
+    # so the reader sees the phone itself reported it.
+    t = NOW.timestamp()
+    def phone(at_s, age, value):
+        at = datetime.datetime.fromtimestamp(at_s, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {"at": at, "vantages": [
+            {"vantage": "redmi10", "rssi": value, "rssi_age_s": age,
+             "reason": "phone reports disconnected" if value == "UNAVAILABLE" else None}]}
+    rows = [phone(t - 1800, 30, -50)]
+    rows += [phone(t - 30 - 90 * i, 30, "UNAVAILABLE") for i in range(18)]
+    _write_rssi_history(tmp_path, rows)
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "redmi10 UNAVAILABLE; no usable poll for 30 min (60s bound)" in line, line
+    assert " past " not in line and " current " not in line, line
+    # Fresh share and hourly coverage count values only: 1 of 19 polls.
+    assert "1% last hour, 5% fresh (18 no value)" in line, line
+    # One UNAVAILABLE poll right after a usable one stays short.
+    rows = [phone(t - 120, 30, -50), phone(t - 30, 30, "UNAVAILABLE")]
+    _write_rssi_history(tmp_path, rows)
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "redmi10 UNAVAILABLE (60s bound)" in line, line
+    assert "no usable poll for" not in line.split("redmi10")[1].split(";")[0], line
+    # A value after the UNAVAILABLE run restores the age verdict.
+    rows = [phone(t - 1800, 30, -50), phone(t - 900, 30, "UNAVAILABLE"),
+            phone(t - 30, 25, -52)]
+    _write_rssi_history(tmp_path, rows)
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "redmi10 current 55s" in line, line
+
 
 def test_vantage_freshness_clause_fails_closed(tmp_path):
     assert mt.vantage_freshness_clause(str(tmp_path / "absent"), NOW) == \
