@@ -488,6 +488,12 @@ wake), and a re-offer so it returns until cleared. The resolver reads
 mishe signal observe failed-mishe-wake-docs-service GREEN
 ```
 
+A producer (and a wake debounce) treats `SIGTERM` as a success, so a run killed by a
+signal systemd sent records no failure: 2026-12-15 06:40:39Z, devto was 122 s into a
+480 s check when it got TERM with no `Stopping` line in the journal, and its next run
+succeeded in 307 s. The check's own timeout still records a failed observation, and a
+`TimeoutStartSec` kill still records `timeout`.
+
 Clearing without a repair is the failure this system is built to make visible.
 
 The `OnFailure` report is itself a unit, so it can time out under load and lose the

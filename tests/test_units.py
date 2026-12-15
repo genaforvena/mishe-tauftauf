@@ -88,6 +88,9 @@ def test_producer_gets_timer_and_oneshot_service(cfg):
     assert "OnUnitActiveSec=300" in files["mishe-producer-devto.timer"] or "OnCalendar" in files["mishe-producer-devto.timer"]
     assert "OnFailure=mishe-failed@%n.service" in files["mishe-producer-devto.service"]
     assert "MemoryHigh=1536M" in files["mishe-producer-devto.service"]
+    # 2026-12-15 06:40:39Z: devto got TERM 122 s into a 480 s check (no `Stopping` line), and the next
+    # run succeeded; an externally killed producer must not read as a failed check.
+    assert "SuccessExitStatus=SIGTERM" in files["mishe-producer-devto.service"]
 
 
 def test_producer_timers_are_jittered_so_equal_periods_do_not_fire_in_lockstep(cfg):

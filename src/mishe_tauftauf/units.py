@@ -412,7 +412,15 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
             # soft MemoryHigh throttle is set: a hard MemoryMax kill has no evidence behind it.
             # The declared value is not the effective one: a protected host drop-in shadows it with 1G,
             # so the producer restores its own floor at run start (producers._restore_memory_floor).
+            # A producer killed by a signal systemd sent (a start timeout or an external stop) records
+            # `Failed with result 'signal'` and fires OnFailure. 2026-12-15 06:40:39Z: devto was 122 s
+            # into a 480 s check when it got TERM, with no `Stopping` line in the journal, and its next
+            # run succeeded in 307 s; the failure signal was a RED for the kill, not for a failed check.
+            # SIGTERM as success does not hide a real overrun: the check's own `run_bounded` timeout
+            # kills it first and records a failed observation, and a TimeoutStartSec kill still records
+            # `timeout`. Same reasoning as the debounce unit above.
             + f"ExecStart={' '.join(_exec_word(w) for w in prod.command)}\nTimeoutStartSec={prod.timeout}\n"
+            + "SuccessExitStatus=SIGTERM\n"
             + f"MemoryAccounting=yes\nMemoryHigh={PRODUCER_MEMORY_HIGH}\n"
             + f"Slice={cfg.plants_slice}\n" * bool(cfg.plants_slice))
         # Producers with the same period started together fire in lockstep (about 17 at one second every
