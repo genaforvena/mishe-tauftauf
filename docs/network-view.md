@@ -183,13 +183,13 @@ also refreshes the cached line; a failed one keeps the older number.
   On a pane below 120 columns `DEVICE PING` gets its own one-row shortening
   (`_device_ping_one_row`): whole device heads if they fit, else compact
   heads (`name not answering`, `name 80/94% loss`), else the problem word
-  shortened to `silent`, and with all four named devices present a final
-  bare tier drops the millisecond values (and the read age) and shortens
-  long names (`android-…`), keeping every device, the silent marker and any
-  loss pair. The generic cut kept one silent device's 100+ char clause and
-  hid the other devices' losses (live 2026-12-15 00:27Z and 00:45Z at
-  80 columns). A client that is not GREEN gets an indented line with that
-  duty's own first reason, cut to one
+  shortened to `silent`, and a final bare tier drops the millisecond values
+  (the read age is kept when it still fits) and shortens long names
+  (`android-…`, first 8 chars plus `…` when longer than 11), keeping every
+  device, the silent marker and any loss pair. The generic cut kept one
+  silent device's 100+ char clause and hid the other devices' losses (live
+  2026-12-15 00:27Z and 00:45Z at 80 columns). A client that is not GREEN
+  gets an indented line with that duty's own first reason, cut to one
   line at a word boundary, for at most three clients, so an UNKNOWN or RED client says why it is
   not GREEN (for example "the client could not be reached: …"). When that client is still in the
   newest recorded router read, the line instead names the fact a household can see for itself —
@@ -741,8 +741,8 @@ also refreshes the cached line; a failed one keeps the older number.
   is dropped rather than cutting at column 118 and losing the whole clause — which is where a
   silent device's verdict and duration live (live 2026-12-13 14:28Z at 192 columns). Below 120
   columns the row instead goes through `_device_ping_one_row` (see `EXIT NODE` above): whole
-  device heads if they fit, else compact heads, else `silent`, and with all four named devices present a
-  final bare tier drops the millisecond values (and the read age) and shortens long names (`android-…`,
+  device heads if they fit, else compact heads, else `silent`, and a final bare tier drops the
+  millisecond values (the read age is kept when it still fits) and shortens long names (`android-…`,
   first 8 chars plus `…` when longer than 11), keeping every device, the silent marker and any loss pair
   at 80 columns instead of one silent device's whole clause spending the row (live 2026-12-15 00:45Z).
   What is cut is named in one pane line before the closing note. The WI-FI block (a band whose row was cut would look calm
