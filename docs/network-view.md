@@ -338,15 +338,27 @@ also refreshes the cached line; a failed one keeps the older number.
   the same device ran at a 0.9 ms median, since five echoes a second apart can land on one of
   the link's rare multi-hundred-millisecond spikes. Silent devices are printed first, then the
   healthy heads, then the trends: with four heads the pane cut keeps leading clauses, so a
-  per-device trend must not push another device's reading off the line. Both passes' loss
-  counts: when the spaced pass's loss differs from the burst's, the line names each
-  (`0% loss burst, 7% loss spaced out` — live 2026-12-13, where a bare `0% loss` hid the spaced
-  drops); an equal non-zero loss names both too (`20% loss burst, 20% loss spaced out`), since a
-  bare `N% loss` would let a reader attribute the drops to either pass. Only the healthy equal
-  0%/0% stays as the bare `N% loss`. A spaced pass that did not answer is UNKNOWN on the line
-  (`steady pass no reply`), never a fast average.
-  The line shows UNKNOWN when a device did not answer or its result is unreadable, and names
-  the affected device.
+per-device trend must not push another device's reading off the line. Both passes' loss
+counts: when the spaced pass's loss differs from the burst's, the line names each
+(`0% loss burst, 7% loss spaced out` — live 2026-12-13, where a bare `0% loss` hid the spaced
+drops); an equal non-zero loss names both too (`20% loss burst, 20% loss spaced out`), since a
+bare `N% loss` would let a reader attribute the drops to either pass. Only the healthy equal
+0%/0% stays as the bare `N% loss`. A spaced pass that did not answer is UNKNOWN on the line
+in a usable burst reading (`steady pass no steady pass (UNKNOWN)`, `steady pass steady pass
+unreadable (UNKNOWN)` in the window), never a fast average. When the burst also failed and the
+spaced pass carries no figures at all, the spaced verdict is `no reply`.
+A device counts as answered when either pass measured a reply: a usable burst, or a usable
+spaced pass (a recorded spaced average with loss under 100%) whatever the burst did. When the
+burst got no reply but the spaced pass answered, the line names that instead of silence —
+`burst pass got no reply, spaced pass answered (74% loss spaced out)` (live 2026-12-15,
+iPad-Rozalia: burst 100% loss, spaced pass answered at 74% loss) — and the device is still
+UNKNOWN, because the burst failed; it is answered badly, not silent. That either-pass rule
+feeds the silence runs and their durations, the history phrase, `last answered` in the
+`network-device-reach` reason, and the `answers by UTC hour` strip. A burst failure with a
+usable spaced pass does not get the `associated but silent` / `not answering since` duration:
+the line says `still on Wi-Fi` when associated, and no silence is claimed.
+The line shows UNKNOWN when a device did not answer on either pass or its result is unreadable, and names
+the affected device.
   When the reading's neighbour state is `FAILED` or `INCOMPLETE`, ARP itself got no answer, so
   the line says
   `not answering the LAN (no ARP answer)`: the device is asleep or firewalled, not a fault on the
