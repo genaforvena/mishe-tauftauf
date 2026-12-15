@@ -19,6 +19,10 @@ A cut run records which bound ended it (`cut: {kind, at}` in its work record: `s
 `tool_wait_grace`, `stall`, `hard_cap` or `first_output`); a hard-cap cut also records why it was held open (idle seconds,
 awaited tools or job, last job states), a first-output cut records the state at the cut (elapsed seconds,
 stream bytes written, whether tools were awaiting), and a clean finish records `none`, so a cut never reads as a finish.
+Every cut's `cut.detail` also carries the wake's memory state at the cut (`mem_mib`, `mem_peak_mib`,
+`mem_max_mib` from its own cgroup, and `procs`, the engine tree size), so a later reader can tell a wake
+squeezed by shared slice pressure from one that was idle; each field is omitted when it could not be read,
+never written as a measured zero (since 2026-12-15).
 A live wait (a tool child or a backgrounded job) defers the idle cut only 600 seconds past the soft deadline;
 after that the run is cut as `tool_wait_grace`, so a wait that was still running is not recorded as a
 silent provider. An `omp` or `codex` run asks for a first-provider-event bound and is cut as
