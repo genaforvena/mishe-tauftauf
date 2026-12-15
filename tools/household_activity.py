@@ -398,13 +398,17 @@ def quantiles(series: list[dict]) -> dict | None:
 
 def sound_by_hour(audio_rows: list[dict]) -> dict:
     bins: dict[str, dict[str, list[float]]] = {}
+    days: dict[tuple[str, str], set[str]] = {}
     for row in audio_rows:
         t, rms, room = row.get("t"), row.get("rms"), row.get("room")
         if not isinstance(t, (int, float)) or not isinstance(rms, (int, float)):
             continue
-        hour = f"{time.gmtime(t).tm_hour:02d}"
+        g = time.gmtime(t)
+        hour = f"{g.tm_hour:02d}"
         bins.setdefault(str(room), {}).setdefault(hour, []).append(float(rms))
-    return {room: {hour: {"samples": len(vals), "median_rms": round(statistics.median(vals), 1)}
+        days.setdefault((str(room), hour), set()).add(time.strftime("%Y-%m-%d", g))
+    return {room: {hour: {"samples": len(vals), "median_rms": round(statistics.median(vals), 1),
+                          "days": len(days.get((room, hour), ()))}
                    for hour, vals in sorted(hours.items())}
             for room, hours in sorted(bins.items())}
 

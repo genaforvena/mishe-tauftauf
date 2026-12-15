@@ -135,11 +135,15 @@ def test_rhythm_line_keeps_an_undated_or_unreadable_quiet_block_time_only():
 
 
 def test_sound_is_bucketed_by_utc_hour_of_day():
-    rows = [{"t": T0 + k, "room": "livingroom", "rms": v} for k, v in ((0, 100), (30, 300), (60, 500))]
+    import datetime
+    day0 = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
+    day1 = day0 + 86400
+    rows = [{"t": day0 + k, "room": "livingroom", "rms": v} for k, v in ((0, 100), (30, 300), (60, 500))]
+    rows.append({"t": day1, "room": "livingroom", "rms": 700})
     rows.append({"t": "bad", "room": "livingroom", "rms": 1})
     out = ha.sound_by_hour(rows)
-    hour = f"{ha.time.gmtime(T0).tm_hour:02d}"
-    assert out["livingroom"][hour] == {"samples": 3, "median_rms": 300.0}
+    hour = f"{ha.time.gmtime(day0).tm_hour:02d}"
+    assert out["livingroom"][hour] == {"samples": 4, "median_rms": 400.0, "days": 2}
 
 
 def test_no_usable_rows_returns_none_and_main_exits_unknown(tmp_path):

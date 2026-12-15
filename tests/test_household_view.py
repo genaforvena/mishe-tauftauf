@@ -521,6 +521,21 @@ def test_rhythm_line_comes_from_the_activity_summary(tmp_path, monkeypatch):
     lines = hv.rhythm_lines(activity.stat().st_mtime + 10)
     assert "RHYTHM (provisional): lights out 23:58Z; first living-room activity after that UNKNOWN" in lines[0]
     assert lines[1].startswith("  SOUND by UTC hour, living room (median rms of all segments, pooled")
+    assert "day depth UNKNOWN (curve has no day count)" in lines[1], lines
+
+
+def test_rhythm_sound_row_states_days_per_hour(tmp_path, monkeypatch):
+    import json
+    activity = tmp_path / "activity.json"
+    activity.write_text(json.dumps({"summary": {"lights_out_utc": "23:58Z",
+                                               "first_activity_after_lights_out_utc": None,
+                                               "longest_quiet_block_living_room": None},
+                                    "sound_by_hour": {"livingroom": {
+                                        "07": {"samples": 3, "median_rms": 410.0, "days": 14},
+                                        "08": {"samples": 3, "median_rms": 420.0, "days": 12}}}}))
+    monkeypatch.setattr(hv, "ACTIVITY_FILE", activity)
+    lines = hv.rhythm_lines(activity.stat().st_mtime + 10)
+    assert "days per hour 12-14" in lines[1], lines
 
 
 def test_rhythm_line_shows_the_night_date_from_the_summary(tmp_path, monkeypatch):

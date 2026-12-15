@@ -1582,7 +1582,8 @@ def rhythm_lines(now):
     sound = data.get("sound_by_hour", {}).get("livingroom", {})
     vals = [sound.get("%02d" % h, {}).get("median_rms") for h in range(24)]
     top = max([v for v in vals if v is not None] or [1.0])
-    out.append("  SOUND by UTC hour, living room (median rms of all segments, pooled over retained days): " + hour_spark(vals, max(top, 1.0)))
+    known = [h for h, v in enumerate(vals) if v is not None]
+    out.append("  SOUND by UTC hour, living room (median rms of all segments, pooled over retained days): " + hour_spark(vals, max(top, 1.0)) + "  " + _day_span(sound, known))
     return out
 
 
