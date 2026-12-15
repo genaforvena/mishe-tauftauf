@@ -30,7 +30,11 @@ decide by path, so any non-additive vote on the path excludes it. On
 2026-12-11 the three remaining candidates each had one such vote
 (``ci.yml``, ``commit_risk.py``, ``retention_text.py``), and no path with only
 two agreeing votes earned a prefix-majority shortcut either (third vote agreed
-9 of 15 times, the same 0.6 as any two-vote prefix). A candidate carrying any
+9 of 15 times, the same 0.6 as any two-vote prefix). Re-measured 2026-12-15 on
+the 4,264-row ledger: the third vote agreed 126 of 143 times after two
+unanimous votes (0.88; 493 of 535 over every unanimous prefix), but a shuffle
+null of labels within each path's sequence gives p 0.83, so that agreement is
+the paths' label mix, not evidence for a two-vote bar. A candidate carrying any
 of the three is excluded, not adopted. A missing commit in that pass also
 leaves the replay UNKNOWN.
 
