@@ -339,6 +339,14 @@ def test_wake_usage_row_stale_or_unreadable_is_unknown_not_zero():
     assert row.startswith("  wake usage 1h: gone UNKNOWN (FileNotFoundError")
 
 
+def test_wake_usage_row_undecodable_turns_is_unknown_not_zero():
+    now = 1_800_000_060
+    wake = {"window_h": 1.0, "observed_at": now, "by_plant": {
+        "bssh": {"tokens": 0, "wakes": 3, "undecodable": 27}}}
+    assert view.wake_usage_row(wake, now) == \
+        "  wake usage 1h: bssh UNKNOWN (27 undecodable turn(s))"
+
+
 def _site_with_release(tmp_path, release_tools):
     releases = tmp_path / "releases" / ("a" * 40)
     (releases / "tools").mkdir(parents=True)

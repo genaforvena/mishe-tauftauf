@@ -123,11 +123,13 @@ def wake_usage(now: float, *, hours: float = WAKE_USAGE_WINDOW_H, unit_dir=None)
     """Token use per plant over the last ``hours``, from the wake streams.
 
     Mirrors :func:`plant_usage`: every registered plant is listed, a plant whose site cannot
-    be read carries ``error`` instead of a zero, and a wake stream that cannot be read or a
-    turn that cannot be decoded is skipped (the stream's own yield record already shows the
-    wake ran; an unreadable turn is a floor, not a measured zero).  ``wakes`` counts the
-    streams read, so a plant with zero tokens and zero wakes is idle and one with zero tokens
-    but wakes read is a stream without decodable usage, not a silent plant.
+    be read carries ``error`` instead of a zero, and a wake stream that cannot be read is
+    skipped.  ``wakes`` counts the streams read.  A turn carrying a usage block that
+    ``omp_usage_text`` cannot read (a provider error with no response id, a missing counter)
+    raises ``Uncountable``; dropping it silently made a working plant read as an idle one
+    (bssh 2026-12-15: 27 assistant turns in three streams, 0 tokens), so the count lands in
+    ``undecodable`` and the plant makes no zero claim.  A turn that decodes but carries no
+    usage (tool result, user message) is not counted.
     """
     plants = plant_lock.registry(Path(unit_dir or (Path.home() / ".config" / "systemd" / "user")))
     since = now - hours * 3600
@@ -159,6 +161,7 @@ def wake_usage(now: float, *, hours: float = WAKE_USAGE_WINDOW_H, unit_dir=None)
                             try:
                                 decoded = omp_usage_text.decode_line(line)
                             except omp_usage_text.Uncountable:
+                                entry["undecodable"] = entry.get("undecodable", 0) + 1
                                 continue
                             if decoded is None:
                                 continue

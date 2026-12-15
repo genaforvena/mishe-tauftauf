@@ -440,6 +440,27 @@ def test_wake_usage_unreadable_site_is_an_error_not_idle(tmp_path):
     assert usage["by_plant"]["gone"]["tokens"] == 0
 
 
+def test_wake_usage_counts_undecodable_turns_instead_of_reading_idle(tmp_path):
+    # A provider error turn carries a usage block but no response id: decode raises
+    # Uncountable, and dropping it made bssh read 0 tokens while 27 assistant turns ran.
+    units = tmp_path / "units"
+    units.mkdir()
+    home = tmp_path / "a" / ".mishe-tauftauf"
+    (units / "mishe-plants.json").write_text(json.dumps({"plants": {"a": {"home": str(home)}}}))
+    now = 1_800_000_000.0
+    _wake_stream(home, now - 60, turns=1)
+    wakes = home / "wakes"
+    stream = wakes / "wake-role-1799999930000000000.prompt.out.jsonl"
+    stream.write_text(json.dumps({"type": "message_end", "message": {
+        "role": "assistant", "provider": "nvidia", "model": "m", "stopReason": "error",
+        "completedAt": (now - 60) * 1000,
+        "usage": {"input": 0, "output": 0, "cacheRead": 7, "cacheWrite": 0}}}) + "\n")
+    os.utime(stream, (now - 60, now - 60))
+    row = fleet_budget.wake_usage(now, hours=1, unit_dir=units)["by_plant"]["a"]
+    assert row["undecodable"] == 1
+    assert row["tokens"] == 115 and row["wakes"] == 2
+
+
 # --- per-plant fleet findings (charter step 2) ---
 
 def _yield_file(home, stamp):
