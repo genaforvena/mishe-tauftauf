@@ -170,6 +170,29 @@ def spent_quota_after_effect(stream: Path) -> str | None:
     return error
 
 
+def rate_limit_after_effect(stream: Path) -> str | None:
+    """The provider's 429 that ended the run after it acted, else None.
+
+    Same structured sources as ``spent_quota_after_effect`` (a failed auto-retry, an assistant
+    error turn), never tool output. A 429 here is not the short refusal-class retry: the run
+    already made tool calls, so it is not retried inside the wake, but the provider has said how
+    long it will keep refusing and every role sharing the account would lose its next wake the
+    same way. ``retry_after_ms`` carries that stated delay when the provider named one.
+    """
+    error = None
+    for event in stream_events(stream):
+        if event.get("type") == "auto_retry_end" and event.get("success") is False:
+            text = event.get("finalError")
+        else:
+            message = event.get("message")
+            if not isinstance(message, dict) or message.get("role") != "assistant" or message.get("stopReason") != "error":
+                continue
+            text = message.get("errorMessage")
+        if text and is_rate_limit_error(str(text)):
+            error = str(text)[:300]
+    return error
+
+
 class OmpEngine:
     name = "omp"
 
@@ -183,6 +206,10 @@ class OmpEngine:
     def spent_quota(self) -> str | None:
         """After a run: the quota error that ended it after acting, for the router to cool the account."""
         return spent_quota_after_effect(self.stream) if self.stream else None
+
+    def rate_limited_after_effect(self) -> str | None:
+        """After a run: the provider's 429 that ended it after acting, for the router to cool the account."""
+        return rate_limit_after_effect(self.stream) if self.stream else None
 
     def run(self, prompt_file, *, env, cwd, timeout, on_start=None, hard_timeout=None) -> int:
         prompt_file = Path(prompt_file)

@@ -35,7 +35,10 @@ A provider rate limit (HTTP 429) before any tool call is refusal-class: the wake
 falls through at once and the candidate cools off
 for that role only, for ``rate_limit_cool_off_s`` (doubling on repeats within one
 window; a count whose window expired starts over, as timeout counts do), because
-a rate limit is a transient provider condition and not a quota window. Every
+a rate limit is a transient provider condition and not a quota window. A 429 that arrives after the
+wake already acted is not retried inside the wake, but when the provider states a retry-after the
+account is cooled for it (capped at ``max_retry_after_cool_off_s``) instead of the ordinary no-yield
+wait, which is shorter than the provider's refusal. Every
 selection, fallback and outcome is appended to ``engine/routing-ledger.jsonl``.
 The ``engine-routing`` signal is GREEN when every role has a working candidate
 and all account evidence is FRESH, UNKNOWN when evidence is stale or missing, and
@@ -1216,13 +1219,22 @@ class RoutedEngine:
             # Quota spent after the run acted: the effect is unknown (no yield), so the wake stays unknown and does
             # not fall through, but the account is out for every role until its window resets.
             spent = None if yielded else (engine.spent_quota() if hasattr(engine, "spent_quota") else None)
+            # A 429 after the run acted is the same account-wide news: omp's free provider states how long it
+            # will keep refusing (docs and health 2026-12-15 16:53Z/16:58Z: retry-after-ms=25595000), and the
+            # ordinary no-yield cool of 30 min let every other role select the refused account again.
+            limited = None if (yielded or spent) else (
+                engine.rate_limited_after_effect() if hasattr(engine, "rate_limited_after_effect") else None)
+            stated_ms = retry_after_ms(limited) if limited else None
             outcome = "yielded" if yielded else f"no yield (exit {code})"
             if spent:
                 outcome += ", quota spent after acting"
+            elif limited:
+                outcome += ", rate limited after acting"
             # The outcome row records the cool-off actually written, so a candidate that is picked again
             # soon after can be checked against what was persisted (a 2026-11-28 senses wake was re-routed
             # to the same no-yield candidate 40 s after its cool-off, and the state held no entry for it).
             cooled: dict = {}
+            refusal = spent or limited
             if yielded:
                 self._clear(key, started_ms)
             elif spent:
@@ -1230,6 +1242,12 @@ class RoutedEngine:
                 off = self.quota_cool_off_ms(engine, now)
                 self._cool(cand, now, off_ms=off, force=_is_safety_net(cand))
                 cooled = {"cool_off_s": off / 1000, "cooled_key": key}
+            elif stated_ms is not None:
+                now = time.time() * 1000
+                off = min(stated_ms, MAX_RETRY_AFTER_COOL_OFF_S * 1000)
+                self._cool(cand, now, off_ms=off)
+                # Only what was persisted: the safety net is never cooled by a rate limit.
+                cooled = {} if _is_safety_net(cand) else {"cool_off_s": off / 1000, "cooled_key": key}
             else:
                 off, repeats = self._cool_after_failure(cand, time.time() * 1000, timed_out=False)
                 # Record only what was persisted: the safety net is never cooled, so it has no cooled_key.
@@ -1238,7 +1256,7 @@ class RoutedEngine:
             if _lat is not None:
                 cooled["first_output_s"] = _lat
             record(self.home, {**attempt, "event": "outcome",
-                               "outcome": outcome, **({"scope": "account", "reason": spent} if spent else {}),
+                               "outcome": outcome, **({"scope": "account", "reason": refusal} if refusal else {}),
                                **cooled},
                    now_ms=time.time() * 1000)
             self._observe(time.time() * 1000)

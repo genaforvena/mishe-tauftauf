@@ -323,6 +323,7 @@ class FakeEngine:
     script = {}
 
     spent = None
+    limited = None
     hard_timeout = None
 
     def __init__(self, model):
@@ -330,6 +331,9 @@ class FakeEngine:
 
     def spent_quota(self):
         return self.spent
+
+    def rate_limited_after_effect(self):
+        return self.limited
 
     def run(self, prompt_file, *, env, cwd, timeout, on_start=None, hard_timeout=None):
         FakeEngine.hard_timeout = hard_timeout
@@ -367,6 +371,13 @@ class FakeEngine:
             raise EngineExhausted("account out of quota before any tool call")
         if action == "spent-after-effect":
             self.spent = "Provider requested 1800000ms wait. Original error: 402 usage limit (type=insufficient_balance_error)"
+            return 0
+        if action == "rate-limited-after-effect":
+            self.limited = ("429 Rate limit exceeded. Please try again later. retry-after-ms=25595000\n"
+                            "Rate limit exceeded. Please try again later. (type=rate_limit_error)")
+            return 0
+        if action == "rate-limited-after-effect-bare":
+            self.limited = "429 Rate limit exceeded. Please try again later. (type=rate_limit_error)"
             return 0
         if action == "yield":
             path = yielding.receipt_path(env["MISHE_SEED_HOME"], env["MISHE_WAKE_KEY"])
@@ -920,6 +931,48 @@ def test_a_rate_limit_is_distinguished_from_a_quota_exhaustion(tmp_path):
     assert not engine_omp.is_quota_error(error)
     assert not engine_omp.is_rate_limit_error("Token Plan usage limit has been reached")
     assert not engine_omp.is_rate_limit_error(None)
+
+
+def test_rate_limit_after_acting_cools_the_account_for_the_stated_retry_after(routed):
+    # docs and health, 2026-12-15 16:53Z/16:58Z: the 429 came after many tool calls, so it was not
+    # refusal-class; the ordinary no-yield cool (30 min) let every other role select the account again
+    # while the provider kept refusing it for ~7 h.
+    FakeEngine.script = {GO["model"]: "rate-limited-after-effect"}
+    eng = router.for_role(routed, "health")
+    assert eng.run(routed / "p.md", env=_env(routed, "k31"), cwd=routed, timeout=5) == 0
+    ledger = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
+    assert [e["event"] for e in ledger] == ["select", "outcome"]
+    assert "rate limited after acting" in ledger[-1]["outcome"]
+    assert ledger[-1]["scope"] == "account"
+    assert ledger[-1]["cool_off_s"] == 25595
+    state = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
+    assert state == {router.candidate_key(GO): NOW_MS + 25_595_000}
+
+
+def test_rate_limit_after_acting_stays_short_retry_without_a_stated_delay(routed):
+    FakeEngine.script = {GO["model"]: "rate-limited-after-effect-bare"}
+    eng = router.for_role(routed, "health")
+    assert eng.run(routed / "p.md", env=_env(routed, "k32"), cwd=routed, timeout=5) == 0
+    ledger = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
+    assert "repeats" in ledger[-1] and ledger[-1]["scope"] == "all"
+    assert ledger[-1]["cool_off_s"] == router.DEFAULT_COOL_OFF_S
+
+
+def test_rate_limit_after_effect_reads_structured_provider_errors_only(tmp_path):
+    from mishe_tauftauf import engine_omp
+    retry = tmp_path / "retry.out.jsonl"
+    retry.write_text(
+        '{"type":"message_end","message":{"role":"toolResult","content":[{"type":"text",'
+        '"text":"429 rate limit in a tool output we read"}]}}\n'
+        '{"type":"auto_retry_end","success":false,"attempt":1,"finalError":"429 Rate limit exceeded. '
+        'Please try again later. retry-after-ms=25595000 (type=rate_limit_error)"}\n')
+    assert "retry-after-ms=25595000" in engine_omp.rate_limit_after_effect(retry)
+    tool_only = tmp_path / "tool_only.out.jsonl"
+    tool_only.write_text(
+        '{"type":"message_end","message":{"role":"toolResult","content":[{"type":"text",'
+        '"text":"429 rate limit in a file we read"}]}}\n')
+    assert engine_omp.rate_limit_after_effect(tool_only) is None
+    assert engine_omp.rate_limit_after_effect(tmp_path / "missing.out.jsonl") is None
 
 
 @pytest.mark.parametrize(("refusal", "scope", "wait_s"), [
