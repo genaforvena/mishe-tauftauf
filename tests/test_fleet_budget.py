@@ -459,13 +459,14 @@ class _R:
         self.stdout, self.returncode, self.stderr = stdout, returncode, stderr
 
 
-def _fake_systemctl(units="", probes=None):
-    """A runner for both reads: failed-unit rows, and the probe ``show`` rows.
+def _fake_systemctl(units="", probes=None, unit_files=""):
+    """A runner for the three reads: failed-unit rows, probe ``show`` rows, unit-file rows.
 
     ``probes`` maps a probe unit name to (ActiveState, ConditionResult); omitted means
     every plant's probe is installed and active, so a test names a dead probe explicitly.
     A unit not in the mapping is unknown to systemd (not-found), as a plant that never
-    installed one.
+    installed one.  ``unit_files`` is the ``list-unit-files`` table: by default no wake path
+    is listed, so no plant is parked and a test names parking explicitly.
     """
     def runner(argv, **kw):
         if "show" in argv:
@@ -481,6 +482,8 @@ def _fake_systemctl(units="", probes=None):
                 blocks.append(f"Id={unit}\nLoadState={load}\nActiveState={state}\n"
                               f"ConditionResult={condition}")
             return _R("\n\n".join(blocks))
+        if "list-unit-files" in argv:
+            return _R(unit_files)
         return _R(units)
     return runner
 
@@ -692,6 +695,40 @@ def test_fleet_findings_unreadable_probe_state_is_unknown_not_calm(tmp_path):
         now, plants={"a": str(home)},
         runner=lambda argv, **kw: _R("", returncode=1) if "show" in argv else _R(""))
     assert any("UNKNOWN" in f and "probe" in f for f in findings), findings
+
+
+def test_fleet_findings_name_a_parked_plant_as_parked_not_silent(tmp_path):
+    # nginx2root has had every wake path disabled since 2026-11-20: its silence is a decision,
+    # and "no yield in 24h; last yield 24.7 d ago" read the same as a stalled plant.
+    now = NOW
+    parked = _fleet_home(tmp_path, "nginx2root", yields=[now - 25 * 86400])
+    table = ("nginx2root-wake-nginxsec.path disabled enabled\n"
+             "nginx2root-wake-operator.path disabled enabled\n"
+             "nginx2root-wake-witness.path  disabled enabled\n"
+             "nginx2root-arm.service        enabled  enabled\n")
+    findings = fleet_budget.fleet_findings(
+        now, plants={"nginx2root": str(parked)}, runner=_fake_systemctl("", unit_files=table))
+    assert findings == ["nginx2root: parked (3 wake path(s) disabled; last yield 25.0 d ago)"], findings
+
+
+def test_fleet_findings_partially_disabled_paths_are_not_parked(tmp_path):
+    # One enabled wake path still takes triggers: the plant works and is judged by its yields.
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 90000])
+    table = ("a-wake-docs.path     disabled enabled\n"
+             "a-wake-genome.path   enabled  enabled\n")
+    findings = fleet_budget.fleet_findings(
+        now, plants={"a": str(home)}, runner=_fake_systemctl("", unit_files=table))
+    assert any("no yield in 24h" in f and "parked" not in f for f in findings), findings
+
+
+def test_fleet_findings_unreadable_unit_files_is_unknown_not_calm(tmp_path):
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    findings = fleet_budget.fleet_findings(
+        now, plants={"a": str(home)},
+        runner=lambda argv, **kw: _R("", returncode=1) if "list-unit-files" in argv else _R(""))
+    assert any("UNKNOWN" in f and "wake path state" in f for f in findings), findings
 
 
 def test_fleet_verdict_empty_registry_is_unknown_not_green():

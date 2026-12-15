@@ -37,6 +37,30 @@ def failed_unit_names(output: str) -> list[str]:
     return names
 
 
+def wake_path_rows(output: str, prefixes) -> dict[str, list[tuple[str, str]]]:
+    """{prefix: [(unit, state)]} for ``<prefix>-wake-*.path`` rows of a ``list-unit-files`` table.
+
+    The second column is the unit's enablement state (enabled, disabled, static, …).  The
+    longest matching prefix wins, as the failed-unit read assigns a unit to one plant; a
+    prefix with no row is present with an empty list, so a caller can tell "no wake path
+    installed" from "all disabled".  A row with fewer than two fields names no state and is
+    not a unit-file row.
+    """
+    names = sorted(prefixes, key=len, reverse=True)
+    out: dict[str, list[tuple[str, str]]] = {name: [] for name in names}
+    for row in output.splitlines():
+        fields = row.split()
+        if len(fields) < 2:
+            continue
+        unit, state = fields[0], fields[1]
+        if not unit.endswith(".path"):
+            continue
+        owner = next((name for name in names if unit.startswith(f"{name}-wake-")), None)
+        if owner:
+            out[owner].append((unit, state))
+    return out
+
+
 def first_line(text: object, limit: int = 100) -> str:
     """A command's error text as one short display line; no interpretation."""
     return brief(text, limit)

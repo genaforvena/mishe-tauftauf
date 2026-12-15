@@ -640,6 +640,36 @@ def _probe_problem(home, name: str, now: float, fields: dict) -> str | None:
         return f"{name}: root-fs probe sample {now - newest:.0f}s old (limit {PROBE_STALE_S:.0f}s)"
     return None
 
+def _parked_paths(plants: dict, *, runner=None) -> tuple[dict, str | None]:
+    """({plant: [disabled wake paths]}, error) from one ``list-unit-files`` read; empty lists omitted.
+
+    A plant whose every ``<prefix>-wake-*.path`` is disabled takes no triggers, so its silence
+    is a decision, not a stall: nginx2root has been parked since 2026-11-20 and read as "no
+    yield in 24h; last yield 24.7 d ago" beside genuinely stalled plants.  Only a plant with
+    at least one wake path and all of them disabled is parked; a partially disabled plant is
+    still working and is judged by its yields.  A systemctl failure is the error, never a
+    calm fleet, and a plant with no installed wake path is not parked (its units are missing,
+    which its failed-unit and probe legs already judge).
+    """
+    import subprocess
+    from . import plant_view_boundary
+    run = runner
+    if run is None:
+        def run(argv, **kw):
+            return subprocess.run(argv, capture_output=True, text=True, timeout=10)
+    try:
+        result = run(["systemctl", "--user", "list-unit-files", "--no-legend", "--plain"])
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {}, f"{type(exc).__name__}: {exc}"
+    if result.returncode != 0:
+        return {}, f"systemctl exit {result.returncode}: {plant_view_boundary.first_line(result.stderr or '')}"
+    seen = plant_view_boundary.wake_path_rows(result.stdout or "", plants)
+    out: dict[str, list[str]] = {}
+    for name, rows in seen.items():
+        if rows and all(state == "disabled" for _, state in rows):
+            out[name] = sorted(unit for unit, _ in rows)
+    return out, None
+
 
 def _probe_states(plants: dict, *, runner=None) -> tuple[dict, str | None]:
     """({plant: show fields}, error) for every plant's root-fs probe from one systemctl read.
@@ -701,6 +731,9 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
     failed, failed_error = _failed_units_by_prefix(resolved, runner=runner)
     if failed_error:
         findings.append(f"fleet: UNKNOWN (failed units unreadable: {failed_error})")
+    parked, parked_error = _parked_paths(resolved, runner=runner)
+    if parked_error:
+        findings.append(f"fleet: UNKNOWN (wake path state unreadable: {parked_error})")
     for name in sorted(resolved):
         home = resolved[name]
         if not Path(home).is_dir():
@@ -708,28 +741,35 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
             continue
         if not failed_error and failed.get(name):
             findings.append(_failed_text(name, failed[name]))
-        newest, error = _newest_yield(home, now)
-        if error:
-            findings.append(f"{name}: UNKNOWN (wakes unreadable: {error})")
-        elif newest is None:
-            # Name the last yield ever, not only the empty window: "no yield in 24h" reads
-            # the same for a plant idle an hour and one dead for weeks.
-            last, last_error = _newest_yield(home, now, window_s=None)
-            if last_error:
-                detail = f"last yield UNKNOWN ({last_error})"
-            elif last is None:
-                detail = "no yield record ever"
-            else:
-                detail = f"last yield {_age_phrase(now - last)} ago"
-            findings.append(f"{name}: no yield in 24h; {detail}")
+        if name in parked:
+            # Disabled wake paths are a decision, not a stall: naming the plant parked keeps
+            # its silence from reading like a dead one (nginx2root, since 2026-11-20).
+            last, _ = _newest_yield(home, now, window_s=None)
+            detail = f"; last yield {_age_phrase(now - last)} ago" if last else ""
+            findings.append(f"{name}: parked ({len(parked[name])} wake path(s) disabled{detail})")
         else:
-            # A yield in the window does not mean every wake ended: count the starts with
-            # no yield of their own key (see _unanswered_starts).
-            unanswered, unanswered_error = _unanswered_starts(home, now)
-            if unanswered_error:
-                findings.append(f"{name}: UNKNOWN (wake starts unreadable: {unanswered_error})")
-            elif unanswered:
-                findings.append(f"{name}: {_unanswered_text(unanswered)}")
+            newest, error = _newest_yield(home, now)
+            if error:
+                findings.append(f"{name}: UNKNOWN (wakes unreadable: {error})")
+            elif newest is None:
+                # Name the last yield ever, not only the empty window: "no yield in 24h" reads
+                # the same for a plant idle an hour and one dead for weeks.
+                last, last_error = _newest_yield(home, now, window_s=None)
+                if last_error:
+                    detail = f"last yield UNKNOWN ({last_error})"
+                elif last is None:
+                    detail = "no yield record ever"
+                else:
+                    detail = f"last yield {_age_phrase(now - last)} ago"
+                findings.append(f"{name}: no yield in 24h; {detail}")
+            else:
+                # A yield in the window does not mean every wake ended: count the starts with
+                # no yield of their own key (see _unanswered_starts).
+                unanswered, unanswered_error = _unanswered_starts(home, now)
+                if unanswered_error:
+                    findings.append(f"{name}: UNKNOWN (wake starts unreadable: {unanswered_error})")
+                elif unanswered:
+                    findings.append(f"{name}: {_unanswered_text(unanswered)}")
         problem = _pin_problem(home)
         if problem:
             findings.append(f"{name}: {problem}")
