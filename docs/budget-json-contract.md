@@ -18,9 +18,10 @@ Paths written as `operator/…` or `producers/…` below are in the site home
 The `src/…` and `checks/…` paths are in the clone.
 
 Four more terms recur below. The **ledger** is the append-only record of routing
-decisions (`select`: a candidate chosen for a wake) and wake outcomes (`outcome`:
-`yielded`, `timeout`, or `no yield (exit N)`, which may add `quota spent after acting`)
-in `engine/routing-ledger.jsonl`; the ledger sections
+decisions (`select`: a candidate chosen for a wake) and wake outcomes: `outcome` is
+`yielded`, `timeout`, or `no yield (exit N)`, which may add `quota spent after acting` or
+`rate limited after acting` (a provider 429 after the wake acted, whose stated retry-after
+cools the account), all in `engine/routing-ledger.jsonl`; the ledger sections
 count its rows. Some outcome rows also carry `first_output_s`: seconds from engine start until
 the loop detects the first provider event, rounded to 0.1 s but detected only on the engine
 process loop's 5 s poll, so recorded values land on 5 s multiples (in 272 ledger samples,

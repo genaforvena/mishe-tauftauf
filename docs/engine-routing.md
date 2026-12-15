@@ -19,7 +19,12 @@ An exit without a
 yield cools it for every role from the first occurrence. A repeat of either failure doubles
 the wait and cools the candidate for every role, up to four base windows. An `omp` or `codex` candidate
 waits 120 seconds for the model's first provider event before the run is cut;
-every candidate on those engines gets that same window. A
+every candidate on those engines gets that same window. A provider 429 that
+ends a run after it already made tool calls is not refusal-class and is not
+retried inside the wake, but when it states a `retry-after-ms` the account is
+cooled for that interval (capped at 8 h) instead of the ordinary no-yield wait,
+because the provider is refusing the account, not one role; a 429 with no
+stated delay keeps the ordinary doubling wait. A
 yield resets the repeat count. It also clears the candidate's cool-off, but only one written
 before that wake started: a wake that overlaps a peer's failure cannot erase the cool-off the
 failure wrote, so a silently failing candidate stays out of rotation for its window even if an
