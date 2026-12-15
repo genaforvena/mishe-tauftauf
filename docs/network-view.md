@@ -191,7 +191,10 @@ also refreshes the cached line; a failed one keeps the older number.
 
   On a pane below 120 columns `DEVICE PING` gets its own one-row shortening
   (`_device_ping_one_row`): whole device heads if they fit, else compact
-  heads (`name not answering`, `name 80/94% loss`), else the problem word
+  heads that name each loss pass when they fit (`name 20% burst/74% spaced
+  loss`), else the same compact heads with the short loss pair left
+  unlabeled (`name 80/94% loss` — at 80 columns that short pair stays so
+  it cannot cost a device its name), else the problem word
   shortened to `silent`, and a final bare tier drops the millisecond values
   (the read age is kept when it still fits) and shortens long names
   (`android-…`, first 8 chars plus `…` when longer than 11), keeping every
