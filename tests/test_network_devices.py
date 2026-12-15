@@ -139,6 +139,22 @@ class DeviceDetector(unittest.TestCase):
         self.assertIn("iMac-Rozalia last answered", msg)
         self.assertIn("(20 min ago)", msg)
 
+    def test_flap_inside_a_long_silence_keeps_the_outage_history(self):
+        """One answered ping between two silent runs must not read as just-answered:
+        the UNKNOWN line keeps each run's length (live 2026-12-15: iMac silent for
+        two hours, one ok ping, silent again)."""
+        fail = {"ok": False, "why": "no reply", "neigh": "FAILED", "wifi": "ASSOCIATED"}
+        ok = {"ok": True, "avg_ms": 4.8, "loss_pct": 0.0}
+        rows = [row(NOW - 7200, **{"iMac-Rozalia": dict(ok)})]
+        rows += [row(NOW - 7000 + 180 * i, **{"iMac-Rozalia": dict(fail)}) for i in range(30)]
+        rows += [row(NOW - 180, **{"iMac-Rozalia": dict(ok)}),
+                 row(NOW - 60, **{"iMac-Rozalia": dict(fail)})]
+        code, msg = care.devices_state(rows, NOW)
+        self.assertEqual(code, 3)
+        self.assertIn("silent in 2 runs over the last 24 h", msg)
+        self.assertIn("longest 1.4 h", msg)
+        self.assertIn("UNKNOWN not calm", msg)
+
     def test_silent_device_never_answered_says_nothing_extra(self):
         rows = [row(NOW - 60, **{"iMac-Rozalia": {"ok": False, "why": "no reply"}})]
         code, msg = care.devices_state(rows, NOW)

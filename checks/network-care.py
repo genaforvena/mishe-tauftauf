@@ -576,6 +576,12 @@ def devices_state(rows, now):
         # from "never answered in the last day". Plain text only; no addresses.
         seen = [t for name, _ in silent if (t := last_answer_phrase(rows, name, now))]
         tail = ("; " + "; ".join(seen)) if seen else ""
+        # The GREEN branch keeps outage history visible; the UNKNOWN branch needs it more: one
+        # answered ping inside a long silence (live 2026-12-15: iMac silent 22:41-00:42Z, one ok
+        # ping, silent again) otherwise reads as just-answered from the tail alone.
+        history = [h for name, _ in silent if (h := nb.device_outage_phrase(rows, name, now))]
+        if history:
+            tail += f"; history: {'; '.join(history)}"
         return 3, "network-care: per-device ping UNKNOWN (" + "; ".join(problems) + ")" + tail
     parts = []
     for name, res in entries:
