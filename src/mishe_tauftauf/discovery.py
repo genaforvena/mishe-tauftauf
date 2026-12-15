@@ -8442,7 +8442,8 @@ def _host_capacity_defers_scan(home: Path) -> tuple[bool, str]:
         clear_since = row.get("clear_since")
         checked_at = row.get("checked_at")
         now = time.time()
-        if not isinstance(checked_at, (int, float)) or not 0 <= now - checked_at <= 20:
+        from .host_capacity import GUARD_MAX_AGE
+        if not isinstance(checked_at, (int, float)) or not 0 <= now - checked_at <= GUARD_MAX_AGE:
             return True, f"host-capacity stale checked_at={checked_at} now={now:.0f} -> defer"
         if state not in {"NORMAL", "LIMITED", "CRITICAL", "UNKNOWN"}:
             return False, f"host-capacity unknown state {state!r}"
@@ -8459,6 +8460,19 @@ def _host_capacity_defers_scan(home: Path) -> tuple[bool, str]:
     except Exception as exc:
         return False, f"host-capacity check error {exc} -> allow"
 
+
+def capacity_deferral(home: Path) -> tuple[bool, str]:
+    """Production scan admission: the capacity deferral, with its reason.
+
+    ``renew_scan`` returns a bare ``None`` for both fresh and deferred, so the
+    CLI cannot tell a skip from a hold. This names the hold; ``renew_scan``
+    delegates here so the two paths cannot drift (2026-12-15: the readings
+    producer and the discover mind both call ``discover scan`` directly,
+    bypassing ``renew_scan`` entirely, which is how a CRITICAL slice kept
+    scanning every 600 s).
+    """
+    return _host_capacity_defers_scan(home)
+
 def renew_scan(home: Path, max_age_seconds: float = RENEWAL_MAX_AGE_SECONDS) -> Path | None:
     """Renew a missing or old scan without requiring a resident mind wake.
 
@@ -8469,7 +8483,7 @@ def renew_scan(home: Path, max_age_seconds: float = RENEWAL_MAX_AGE_SECONDS) -> 
     bounds = age_bounds(latest(home))
     if classify_age(bounds, max_age_seconds) == "recent":
         return None
-    defer, reason = _host_capacity_defers_scan(home)
+    defer, reason = capacity_deferral(home)
     if defer:
         return None
     return scan(home)

@@ -3278,6 +3278,55 @@ def test_legacy_scan_renews_without_promoting_wall_timestamp(tmp_path: Path, cre
     assert latest(tmp_path)["scan_id"]
 
 
+def _capacity_row(home: Path, *, state: str, age: float) -> None:
+    recovery = home / "recovery"
+    recovery.mkdir(parents=True, exist_ok=True)
+    (recovery / "host-capacity.json").write_text(json.dumps({
+        "version": 1, "state": state, "limited": state != "NORMAL",
+        "clear_since": None, "checked_at": time.time() - age,
+    }))
+
+
+def test_capacity_deferral_honors_guard_window_not_20s(tmp_path: Path) -> None:
+    # The producer ticks every 120 s and GUARD_MAX_AGE is 300 s, so a 200 s-old
+    # CRITICAL row is the normal inter-tick read, not staleness: it must defer
+    # on state (CRITICAL, no clear), not slip through as "stale -> allow" via
+    # the old 20 s check's error branch, and not defer as stale either.
+    _capacity_row(tmp_path, state="CRITICAL", age=200)
+    defer, reason = discovery.capacity_deferral(tmp_path)
+    assert defer is True
+    assert "CRITICAL" in reason
+    assert "stale" not in reason
+    _capacity_row(tmp_path, state="CRITICAL", age=310)
+    defer, reason = discovery.capacity_deferral(tmp_path)
+    assert defer is True
+    assert "stale" in reason
+
+
+def test_cli_discover_scan_defers_without_scanning(tmp_path: Path, capsys) -> None:
+    from mishe_tauftauf.cli import cmd_discover
+
+    _capacity_row(tmp_path, state="CRITICAL", age=10)
+    args = SimpleNamespace(home=tmp_path, discover_command="scan")
+    with patch("mishe_tauftauf.discovery.scan") as scan_mock:
+        assert cmd_discover(args) == 0
+    scan_mock.assert_not_called()
+    out = capsys.readouterr().out
+    assert "deferred" in out and "CRITICAL" in out
+
+
+def test_cli_discover_scan_allows_when_normal(tmp_path: Path, capsys) -> None:
+    from mishe_tauftauf.cli import cmd_discover
+
+    _capacity_row(tmp_path, state="NORMAL", age=10)
+    args = SimpleNamespace(home=tmp_path, discover_command="scan")
+    sentinel = tmp_path / "scan.json"
+    with patch("mishe_tauftauf.discovery.scan", return_value=sentinel) as scan_mock:
+        assert cmd_discover(args) == 0
+    scan_mock.assert_called_once_with(tmp_path)
+    assert str(sentinel) in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("stage", ["acquisition", "publication", "notification"])
 def test_failed_scan_keeps_correct_receipt_and_visible_stage(tmp_path: Path, stage: str) -> None:
     value = {"created": "2026-01-01T00:00:00Z", "node": "node", "observations": []}

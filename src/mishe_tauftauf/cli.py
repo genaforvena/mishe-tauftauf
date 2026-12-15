@@ -259,6 +259,15 @@ def cmd_access(args) -> int:
 
 def cmd_discover(args) -> int:
     if args.discover_command == "scan":
+        # Production admission (readings producer, discover mind): a CRITICAL or
+        # uncleared LIMITED slice defers the scan instead of adding load to the
+        # pressure that tripped it. Exit 0 with the reason: the producer's
+        # contract is cadence, so a hold is a completed run, not a fault; the
+        # stale snapshot ages to UNKNOWN on its own deadline.
+        defer, reason = discovery.capacity_deferral(args.home)
+        if defer:
+            print(f"discover scan deferred: {reason}")
+            return 0
         print(discovery.scan(args.home))
         return 0
     snapshot = discovery.latest(args.home)
