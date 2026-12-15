@@ -11,7 +11,8 @@ the outage list's probe-silence lines and the sing-box/tun0 terms rechecked 2026
 PAPERVPN END line (the endpoint round trip — newest batch only since 2026-12-12, its 3 h UNKNOWN and the host-guard wording on a stale
 reading) rechecked 2026-12-12; the garbled-received share on `WI-FI QUALITY` rechecked 2026-12-12;
 the sustained-run baseline and its separate 24 h median label rechecked 2026-12-13; the Wi-Fi
-quality band-row order rechecked 2026-12-14; the sing-box LOG retried-handshake cost rechecked 2026-12-15.
+quality band-row order rechecked 2026-12-14; the sing-box LOG retried-handshake cost rechecked 2026-12-15;
+the per-device reach row's day median loss token rechecked 2026-12-15.
 
 Status words: **BUILT** (the window shows it with an age or UNKNOWN), **PARTLY** (some of it is
 shown), **MISSING** (not measured or not shown).
@@ -46,7 +47,7 @@ Terms used below:
 | Latency to a couple of regional hosts | MISSING | only two secure sites are checked (gstatic, cloudflare) |
 | Packet loss | PARTLY | loss to the router only (`loss_pct`, "worst loss"); no loss to the internet |
 | Jitter | BUILT | `jitter_ms` is the mdev of the 5 gateway pings from ping's summary line (`rust/mishe-network-probe`, `ping()`/`rtt()`); it is the spread of the round-trip times, not RFC 3550 jitter. Shown as "jitter N ms" in `gateway_line()`, or "jitter UNKNOWN" when absent |
-| Per-device reach (each named household device) | BUILT | The [DEVICE PING line](network-view.md) shows each device's average ping, loss and the reading's age. Failed replies, unreadable results and invalid or expired readings show UNKNOWN. Its detector is `network-device-reach` in `duties.json` |
+| Per-device reach (each named household device) | BUILT | The [DEVICE PING line](network-view.md) shows each device's average ping, loss and the reading's age. Failed replies, unreadable results and invalid or expired readings show UNKNOWN. A lossy device also carries its median spaced loss over the last day (`60% median spaced loss over 19 h`, spanning its answered passes; `med N%/24h` in the compact tier) once the day holds at least 20 answered spaced passes and the median is 5% or more, so one bad pass is told from a day-long condition. Its detector is `network-device-reach` in `duties.json`
 | DNS lookup time | BUILT | `dns_ms` line with sparkline |
 | HTTPS time to stable sites | PARTLY | two sites (gstatic.com, cloudflare.com), full time and "failed in last 40" |
 | PaperVPN endpoint round-trip | BUILT | `endpoint_rtt_line()` shows only the newest batch — the same batch the `network-endpoint` detector judges — each endpoint's average, loss and age, so a rotated-out address drops off instead of reading UNKNOWN forever. No answer in that batch, no reading or a batch older than 3 h is UNKNOWN; when a stale reading coincides with a host-guard trip holding router units back, the line names that hold while remaining UNKNOWN |
