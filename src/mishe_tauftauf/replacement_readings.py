@@ -388,18 +388,24 @@ DRIFT_SITES_ID = "sense.runtime.drift-across-sites"
 DRIFT_SITES_TIMEOUT = 5
 DRIFT_SITES_CHUNK = 16
 DRIFT_SITES_RETRIES = 1
+DRIFT_EXPECTED_FOREIGN_PLACEMENTS = {
+    "android-body-perception.service": "mishe-plants-android.slice",
+    "android-body-rendezvous.service": "mishe-plants-android.slice",
+    "light-cycle-monitor.service": "mishe-plants.slice",
+}
 
 
 def judge_drift_across_sites(units: dict[str, dict] | None, site: str) -> dict[str, object]:
     """Judge that no unit under a mishe slice mixes site homes or foreign ones.
 
-    ``units`` maps a unit name to ``{"declared": set, "live": set, "readable": bool}``:
+    ``units`` maps a unit name to ``{"declared": set, "live": set, "slice": str, "readable": bool}``:
     the site homes its ExecStart/WorkingDirectory declare, the site homes its live
     processes run from (cwd and argv), and whether both were read. A unit whose
     declared and live homes together name more than one site is drift (a unit
     running from another site than it declares, or two sites at once). A unit
     whose homes never include this site (``site``) is drift: a foreign-site
-    service placed in this plant's slice. A unit naming no site home is not
+    service placed in this plant's slice, except for explicitly authorized
+    service/immediate-slice pairs. A unit naming no site home is not
     attributable and is left out. None, an empty mapping or no attributable unit
     is UNKNOWN, and so is an unreadable unit unless a drift fact already exists.
     """
@@ -423,7 +429,9 @@ def judge_drift_across_sites(units: dict[str, dict] | None, site: str) -> dict[s
         if len(every) > 1:
             drift.append(f"{name} spans sites={homes}")
         elif site not in every:
-            drift.append(f"{name} foreign-site={homes} placed in mishe slice")
+            expected_slice = DRIFT_EXPECTED_FOREIGN_PLACEMENTS.get(name)
+            if expected_slice is None or expected_slice != row.get("slice"):
+                drift.append(f"{name} foreign-site={homes} placed in mishe slice")
     if drift:
         return {**base, "state": "drift", "drift": len(drift),
                 "sample": "; ".join(drift) + (f"; unreadable={','.join(unreadable)}" if unreadable else "")}
@@ -505,7 +513,9 @@ def read_drift_across_sites(site: str | None, *, proc_root: Path = Path("/proc")
             if cgroup is None and (proc_root / pid).is_dir():
                 units.setdefault("<unreadable-cgroup>", {"declared": set(), "live": set(), "readable": False})
             continue
-        row = units.setdefault(unit, {"declared": set(), "live": set(), "readable": True})
+        row = units.setdefault(unit, {"declared": set(), "live": set(),
+                                      "slice": unit_properties.mishe_slice_parent(cgroup),
+                                      "readable": True})
         try:
             cmdline = (proc_root / pid / "cmdline").read_bytes()
             cwd = os.readlink(proc_root / pid / "cwd")

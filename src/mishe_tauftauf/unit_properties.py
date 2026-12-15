@@ -85,3 +85,13 @@ def mishe_slice_unit(cgroup_path: str | None) -> str | None:
     if not cgroup_path or MISHE_SLICE_SEGMENT not in cgroup_path:
         return None
     return cgroup_path.rsplit("/", 1)[-1] or None
+
+
+def mishe_slice_parent(cgroup_path: str | None) -> str | None:
+    """The immediate slice containing a unit in a mishe slice, if readable."""
+    if not cgroup_path or MISHE_SLICE_SEGMENT not in cgroup_path:
+        return None
+    components = cgroup_path.rstrip("/").split("/")
+    if len(components) < 2 or not components[-2].endswith(".slice"):
+        return None
+    return components[-2]

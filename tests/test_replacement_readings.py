@@ -499,6 +499,31 @@ def test_single_site_units_verified_and_foreign_only_unit_is_drift():
     assert foreign["state"] == "drift" and "light.service foreign-site" in foreign["sample"]
 
 
+def test_only_named_foreign_services_in_their_approved_slices_are_expected():
+    expected = {
+        "android-body-perception.service": "mishe-plants-android.slice",
+        "android-body-rendezvous.service": "mishe-plants-android.slice",
+        "light-cycle-monitor.service": "mishe-plants.slice",
+    }
+    rows = {name: {**_row([FOREIGN], [FOREIGN]), "slice": slice_name}
+            for name, slice_name in expected.items()}
+    ok = judge_drift_across_sites(rows, OURS)
+    assert ok["state"] == "verified" and ok["attributed"] == 3
+
+    wrong_slice = {**rows, "light-cycle-monitor.service": {
+        **rows["light-cycle-monitor.service"], "slice": "mishe-plants-android.slice"}}
+    wrong = judge_drift_across_sites(wrong_slice, OURS)
+    assert wrong["state"] == "drift" and "light-cycle-monitor.service" in wrong["sample"]
+
+    unlisted = judge_drift_across_sites({"other.service": _row([FOREIGN], [FOREIGN])}, OURS)
+    assert unlisted["state"] == "drift" and "other.service" in unlisted["sample"]
+
+    mixed = judge_drift_across_sites({
+        "android-body-perception.service": {**_row([FOREIGN], [OURS]),
+                                            "slice": "mishe-plants-android.slice"}}, OURS)
+    assert mixed["state"] == "drift" and "spans sites" in mixed["sample"]
+
+
 def test_unit_declaring_one_site_and_running_another_is_drift():
     row = judge_drift_across_sites({"life.service": _row([FOREIGN], [OURS])}, OURS)
     assert row["state"] == "drift" and "spans sites" in row["sample"]
@@ -522,6 +547,10 @@ def test_site_home_and_cmdline_decoding_keeps_only_homes():
     assert unit_properties.mishe_slice_unit(
         "/user.slice/user@1000.service/mishe.slice/mishe-plants.slice/x.service") == "x.service"
     assert unit_properties.mishe_slice_unit("/user.slice/user@1000.service/app.slice/y.service") is None
+    assert unit_properties.mishe_slice_parent(
+        "/user.slice/user@1000.service/mishe.slice/mishe-plants.slice/mishe-plants-android.slice/x.service") == "mishe-plants-android.slice"
+    assert unit_properties.mishe_slice_parent(
+        "/user.slice/user@1000.service/mishe.slice/mishe-plants.slice/x.service") == "mishe-plants.slice"
 
 
 def test_probe_groups_processes_by_mishe_slice_unit(tmp_path):
@@ -544,6 +573,32 @@ def test_probe_groups_processes_by_mishe_slice_unit(tmp_path):
     gone = read_drift_across_sites(OURS, proc_root=tmp_path, declared=lambda unit: None,
                                    cgroup_of=lambda pid: cgroups.get(pid))
     assert gone["state"] == "unknown"
+
+
+def test_probe_carries_exact_approved_slice_context_into_the_judge(tmp_path):
+    cgroups = {}
+    expected = {
+        "android-body-perception.service": "mishe-plants-android.slice",
+        "android-body-rendezvous.service": "mishe-plants-android.slice",
+        "light-cycle-monitor.service": "mishe-plants.slice",
+    }
+    declared = {}
+    for index, (unit, parent) in enumerate(expected.items()):
+        pid = str(200 + index)
+        proc = tmp_path / pid
+        proc.mkdir()
+        (proc / "cmdline").write_bytes(b"python3\0-m\0x\0")
+        (proc / "cwd").symlink_to(FOREIGN)
+        prefix = "/mishe.slice/mishe-plants.slice"
+        cgroups[pid] = f"{prefix}/{unit}" if parent == "mishe-plants.slice" else f"{prefix}/{parent}/{unit}"
+        declared[unit] = (
+            f"ExecStart={{ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 "
+            f"{FOREIGN}/.mishe-tauftauf/{unit}.py }}"
+        )
+    result = read_drift_across_sites(
+        OURS, proc_root=tmp_path, declared=lambda unit: declared.get(unit),
+        cgroup_of=lambda pid: cgroups.get(pid))
+    assert result["state"] == "verified" and result["attributed"] == 3
 
 def test_probe_batches_the_unit_shows_into_one_call(tmp_path, monkeypatch):
     """The default probe asks systemctl once for every unit, not once per unit.
