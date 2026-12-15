@@ -3462,6 +3462,40 @@ def test_frame_keeps_audio_verdict_above_the_cut():
     assert any(l.startswith("night prior") for l in lines), lines
     assert any(l.startswith("map confidence") for l in lines), lines
 
+def test_frame_audio_reserve_survives_three_row_vantages():
+    # Live 2026-12-15 14:57Z: the vantages clause, lengthened by the note3
+    # vantage, wraps to 3 rows and at the 4-row derived budget (attempt 1 +
+    # vantages 3) the greedy vantages fill consumed the whole room, so the
+    # audio and night first-row reserves below it could never fire: the
+    # pane truncated vantages mid-clause ("note3 ... hole") and showed no
+    # audio line at all. The reserves are now priced into the vantages cap
+    # before the fill. Pin the live shape: attempt + vantages head + audio
+    # row 1 + night row 1 survive; the vantages tail falls to the named cut.
+    phone = {"age_s": 227000.0, "status": "stale", "collector_t": NOW.timestamp() - 10,
+             "peer_delivery": {"state": "verified", "verdict": "peer-absent",
+             "peer_online": False, "delivery_age_seconds": 500,
+             "spool_overflow": {"dropped_rows": 777032,
+             "collected_epoch_s": 1796826942}},
+             "note3_body_app": {"status": "silent", "app_state_unknown": True,
+             "reason": "Note3 body-app stream silent 59.4 days (light and RSSI)"},
+             "note3_sample_age_s": 46.0}
+    model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
+                           stability=(8, 1115, 2857))
+    model["status"].append("rssi vantages: redmi10 past 108s (60s bound): 26% last hour, 70% fresh (4 no value), median 32 s; router-station current 151s (330s bound): 70% last hour, 85% fresh (3 no value), hole 17 min to 14:44Z; note3 current 131s (180s bound): 68% last hour, 90% fresh (2 no value), hole 13 min to 14:43Z")
+    model["status"].append("latest bedroom camera attempt 2 min ago: image captured")
+    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room)); window mean luma 37, activity 0.003")
+    model["status"].append("audio livingroom: speech 56 s ago; listener row 0 s old; wake-word hints 43 in 7d, newest 3 h ago (not a person claim)")
+    for i in range(10):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    assert len(lines) <= mt.PANE_ROWS, lines
+    assert any(l.startswith("audio livingroom: speech") for l in lines), lines
+    assert any(l.startswith("night prior") for l in lines), lines
+    assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
+    assert any(l.startswith("rssi vantages:") for l in lines), lines
+    assert any("derived lines cut" in l for l in lines), lines
+    assert any(l.startswith("map confidence") for l in lines), lines
+
 def test_frame_keeps_full_vantages_tail_when_attempt_line_shows():
     # Live 2026-12-12 17:08Z: the attempt line showed (1 row) but the
     # 3-row vantages line was truncated to 2 rows -- its last clause

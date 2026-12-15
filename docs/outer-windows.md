@@ -1063,9 +1063,14 @@ rows 2-3 fall to the named cut (live 2026-12-15: the line sat 12th in
 derived order and the pane cut it whole, so the senses window said
 nothing about the listener). Its row is funded by the `phone history`
 line, demoted from core status to a derived line the same way; it stays
-in the saved twin and fills when budget allows. At the live budget the
-night-prior reserve then keeps its first row only when the pooled
-exposure caveat would take the second.
+in the saved twin and fills when budget allows. The audio and night
+reserves are priced into the vantages fill before it runs: each takes
+its verdict rows off the room first, and the vantages block keeps at
+least its first row (live 2026-12-15: the note3 vantage lengthened the
+clause to 3 wrapped rows, so a greedy fill spent the whole 4-row
+budget on it, truncating it mid-clause and starving both reserves).
+At the live budget the night-prior reserve then keeps its first row
+only when the pooled exposure caveat would take the second.
 
 The living-room day-prior verdict is reserved the same way when it
 carries an unconfirmed clustered margin: after the attempt, vantages and

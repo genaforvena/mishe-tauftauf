@@ -1931,13 +1931,33 @@ def _fit_pane(out, logical):
         shown = list(block[:budget]) if budget > 0 else []
     room = budget - len(shown)
     # Fill vantages first (next validity line), in row order, then the
-    # remaining derived blocks whole in order.
+    # remaining derived blocks whole in order. The audio and night
+    # first-row reserves below must be priced in BEFORE this fill: at
+    # the live 4-row budget (attempt 1 + a 3-row vantages block, the
+    # note3 vantage having lengthened the clause past 2 rows) a greedy
+    # fill consumed the whole room and neither reserve could fire, so
+    # the pane truncated vantages mid-clause and showed no audio line
+    # at all (live 2026-12-15 14:57Z). Cap the vantages take at the
+    # room left after both reserves, keeping at least its first row:
+    # the reserves' verdict rows outrank the vantages tail, which the
+    # cut note names. With no audio/night block present the cap is the
+    # full block, unchanged.
     rest = [r for i, r in enumerate(derived)
             if attempt_at is None or not (attempt_at <= i < attempt_at + len(_block_at(derived, attempt_at)))]
     vantage_at = next((i for i, r in enumerate(rest) if r.startswith("rssi vantages")), None)
+    audio_at = next((i for i, r in enumerate(rest)
+                     if r.startswith("audio livingroom")), None)
+    audio_reserve = 1 if audio_at is not None else 0
+    night_at = next((i for i, r in enumerate(rest) if r.startswith("night prior")), None)
+    night_rows = 0
+    if night_at is not None:
+        block = _block_at(rest, night_at)
+        night_rows = 2 if any("pooled median" in r or "bedroom" in r and "% lost" in r for r in block) else 1
+        night_rows = min(night_rows, len(block))
     if vantage_at is not None and room > 0:
         vlen = len(_block_at(rest, vantage_at))
-        take = rest[vantage_at:vantage_at + min(room, vlen)]
+        vcap = max(1, room - audio_reserve - night_rows)
+        take = rest[vantage_at:vantage_at + min(room, vlen, vcap)]
         shown.extend(take)
         room -= len(take)
     j = 0
@@ -1961,10 +1981,8 @@ def _fit_pane(out, logical):
     # it wraps to the second row (live 2026-12-13: "(pooled median; 91% of
     # rows living room)" sat on row 2 while only row 1 was reserved, so
     # the 97f00ccea fix was invisible in the pane). Reserve both rows in
-    # that case; the demoted activity-age explainer frees the head row
-    # that funds it (budget 4 -> 5 at the live shape: attempt 1 +
-    # vantages 2 + night 2). The vantages fill above must leave room for
-    # a 2-row night reserve when exposure is present.
+    # that case. night_rows was priced into the vantages cap above, so
+    # this takes exactly the reserved rows when the room allows.
     night_at = next((i for i, r in enumerate(rest) if r.startswith("night prior")), None)
     night_rows = 0
     if night_at is not None:
