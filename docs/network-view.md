@@ -437,6 +437,12 @@ the affected device.
   A missing or unreadable reading, a
   timestamp more than five seconds in the future,
   or a reading older than 15 minutes also shows UNKNOWN. Readings older than 15 minutes are marked STALE.
+
+  A router read a few seconds ahead of the window's own clock still counts: the producer
+  stamps the row when its ssh read finishes, so a run that started just before the window's
+  `now` can land slightly after it (live 2026-12-15 13:11Z, every device briefly UNKNOWN for
+  that one run). Only a read more than the same 15-minute bound in the future is not
+  trusted, since then the clock, not the read, is what is wrong.
   A device that failed to answer in consecutive samples during the last 24 hours also gets a history
   phrase on the same line. A gap of more than 15 minutes between two samples was not measured, so it
   ends a run rather than extending it, e.g. `iMac-Rozalia silent in 3 runs over the last 24 h (longest 3.2 h, last ended

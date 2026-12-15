@@ -141,6 +141,20 @@ def _plain(name):
     return "".join(ch for ch in str(name).lower() if ch.isalnum())
 
 
+def _fresh(ts, now):
+    """Whether a router read is fresh enough to explain a device: not older than ROUTER_STALE_S.
+
+    A read a few seconds ahead of this process's clock is still the newest truth: the producer
+    stamps its row when its ssh read finishes, and a run that started just before another
+    process's `now` can land ahead of it by the router's own reply latency. Live 2026-12-15
+    13:11Z every device read wifi UNKNOWN for one run because of that skew, and one run later
+    the same log listed all four. Only a read far in the future (more than the same bound) is
+    not trusted, since then the clock, not the read, is the thing that is wrong.
+    """
+    age = now - ts
+    return -ROUTER_STALE_S <= age <= ROUTER_STALE_S
+
+
 def wifi_state(home, name, mac=None, now=None):
     """Whether the router's newest successful read lists the device as a Wi-Fi client: ASSOCIATED, ABSENT, or UNKNOWN.
 
@@ -158,7 +172,7 @@ def wifi_state(home, name, mac=None, now=None):
     if not rows:
         return "UNKNOWN"
     last = next((r for r in reversed(rows) if r.get("ok")), None)
-    if last is None or not 0 <= now - last["ts"] <= ROUTER_STALE_S:
+    if last is None or not _fresh(last["ts"], now):
         return "UNKNOWN"
     if not isinstance(last.get("clients"), list):
         return "UNKNOWN"
@@ -182,7 +196,7 @@ def radio_place(home, name, mac=None, now=None):
     if not rows:
         return "UNKNOWN"
     last = next((r for r in reversed(rows) if r.get("ok")), None)
-    if last is None or not 0 <= now - last["ts"] <= ROUTER_STALE_S:
+    if last is None or not _fresh(last["ts"], now):
         return "UNKNOWN"
     clients = last.get("clients")
     if not isinstance(clients, list):

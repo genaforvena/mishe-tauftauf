@@ -359,6 +359,21 @@ class RadioPlace(unittest.TestCase):
         home = self._home([{"name": "iPhone", "band": "5", "dbm": -40}], NOW)
         self.assertEqual(devices.radio_place(home, "iPad-Rozalia", now=NOW), "ABSENT")
 
+    def test_read_a_moment_ahead_of_our_clock_is_still_fresh(self):
+        # Live 2026-12-15 13:11Z: the producer stamped its row 2 s after this process's now,
+        # and every device read wifi UNKNOWN for one run though the router listed all four.
+        home = self._home([{"name": "iPad-Rozalia", "band": "2.4", "dbm": -28}], NOW + 2)
+        self.assertEqual(devices.radio_place(home, "iPad-Rozalia", now=NOW), "2.4 GHz -28 dBm")
+        self.assertEqual(devices.wifi_state(home, "iPad-Rozalia", now=NOW), "ASSOCIATED")
+
+    def test_read_far_in_the_future_is_untrusted(self):
+        # Beyond the same bound the clock, not the read, is what is wrong: do not explain a
+        # device with a row that claims to be from hours ahead.
+        home = self._home([{"name": "iPad-Rozalia", "band": "2.4", "dbm": -28}],
+                          NOW + devices.ROUTER_STALE_S + 1)
+        self.assertEqual(devices.radio_place(home, "iPad-Rozalia", now=NOW), "UNKNOWN")
+        self.assertEqual(devices.wifi_state(home, "iPad-Rozalia", now=NOW), "UNKNOWN")
+
 
 class TcpFallback(unittest.TestCase):
     """A device that answers TCP but drops ICMP is reachable, never dead (iPad-Rozalia, 2026-12-15)."""
