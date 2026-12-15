@@ -60,6 +60,22 @@ class CommitRiskTests(unittest.TestCase):
         self.assertEqual(cr.system0(["tools/delivery_check.py",
                                      "tests/test_delivery_check_script.py"]), "delivery-path")
 
+    def test_acting_checks_are_not_routine(self):
+        # checks/ is routine only for observation code. These three checks act on
+        # units (restart/start/reset-failed), so an exact-file rule placed before
+        # the blanket checks/ rule decides them; a sibling check stays routine.
+        self.assertEqual(cr.system0(["checks/units-after-trip.py",
+                                     "tests/test_units_after_trip.py"]), "dispatch-path")
+        self.assertEqual(cr.system0(["checks/telegram-bot-alive.py",
+                                     "tests/test_telegram_bot_alive.py"]), "ordinary")
+        self.assertEqual(cr.system0(["checks/voice-clone-ready.py"]), "ordinary")
+        self.assertEqual(cr.system0(["checks/initiative.py",
+                                     "tests/test_initiative_check.py"]), "routine")
+        self.assertNotEqual(cr.path_label("checks/telegram-bot-alive.py\n"), "ordinary")
+        # A mixed set with dispatch code still escalates to the model.
+        self.assertIsNone(cr.system0(["checks/telegram-bot-alive.py",
+                                      "src/mishe_tauftauf/owed.py"]))
+
     def test_reporting_file_lookups_are_exact_and_do_not_shadow_dispatch(self):
         for path in ("tools/household_view.py", "tools/commit-msg-attribution.py",
                      "src/mishe_tauftauf/provider_budget.py",

@@ -272,6 +272,21 @@ RULES = (
     ("ordinary", re.compile(r"^src/mishe_tauftauf/discovery\.py\Z")),
     ("ordinary", re.compile(r"^tools/network_boundary\.py\Z")),
     ("dispatch-path", re.compile(r"^src/mishe_tauftauf/revive\.py\Z")),
+    # Acting checks are not observation code, so the blanket checks/ routine rule
+    # below must not claim them. units-after-trip.py revives enabled Mishe units
+    # dead after a containment trip (reset-failed then start, --act in duties.json):
+    # failure routing, the cautious dispatch-path label, like revive.py above.
+    # telegram-bot-alive.py restarts one household bot unit and voice-clone-ready.py
+    # starts/restarts the voice socket and downloads its model; both change
+    # behaviour, so ordinary, not routine. Exact files, not the checks/ family:
+    # every other check is observation and stays routine. Replayed 2026-12-15 over
+    # the 4 392-row ledger: the 21 commits touching these files flip 19 routine
+    # rows (9 recorded system0 by this same path rule, so no independent label;
+    # 1 system1 routine at 0.82 on 25cc404876, the gap that prompted the rule);
+    # no final_label contradicts the new labels.
+    ("dispatch-path", re.compile(r"^checks/units-after-trip\.py\Z")),
+    ("ordinary", re.compile(r"^checks/telegram-bot-alive\.py\Z")),
+    ("ordinary", re.compile(r"^checks/voice-clone-ready\.py\Z")),
     ("routine", re.compile(r"^(docs/|tests/|checks/|.*\.md\Z)")),
 )
 
