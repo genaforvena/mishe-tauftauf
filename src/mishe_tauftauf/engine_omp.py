@@ -38,6 +38,7 @@ _API_KEY_ENV = {
     "opencode-go": "OPENCODE_API_KEY",
     "nvidia": "NVIDIA_API_KEY",
     "subq": "SUBQ_API_KEY",
+    "sensenova": "SENSENOVA_API_KEY",
 }
 
 

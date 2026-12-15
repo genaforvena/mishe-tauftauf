@@ -347,6 +347,15 @@ def test_registry_accepts_a_subq_account(tmp_path):
     assert registry['subq-a']['provider'] == 'subq'
 
 
+def test_registry_accepts_a_sensenova_account(tmp_path):
+    """sensenova joined the provider registry with its account; token.sensenova.ai publishes no
+    usage window and the key lives in omp's provider config / routes env, so auth reads missing
+    rather than guessing a store credential (same shape as subq-a)."""
+    home = make_site(tmp_path, {'sensenova-a': {'provider': 'sensenova', 'state': 'configured'}})
+    _, registry = boundary.load_registry(home)
+    assert registry['sensenova-a']['provider'] == 'sensenova'
+
+
 def test_accounts_view_reads_no_provider_quota(tmp_path):
     home = make_site(tmp_path, {'go-a': go('a', 8)}, [(8, 'opencode-go', None)])
     view = usage.accounts(home, now_ms=NOW)

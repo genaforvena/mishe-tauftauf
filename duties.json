@@ -502,7 +502,7 @@
       "replaces": [
         "budget-collector"
       ],
-      "covers": "token and quota windows; RED or UNKNOWN holds spontaneous wakes; subq-a (SubQ Savant) is registered but unmeasured: omp reports no usage windows and subq has no budget signal, so its route is admitted only when a fresh window exists"
+      "covers": "token and quota windows; RED or UNKNOWN holds spontaneous wakes; subq-a (SubQ Savant) and sensenova-a (SenseNova 6.9 Flash, token.sensenova.ai) are registered but unmeasured: omp reports no usage windows for either and neither has a budget signal; a windowed route on them is admitted only when a fresh window exists, while the free sensenova candidate needs no window"
     },
     {
       "name": "budget-consistency",

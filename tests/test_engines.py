@@ -93,7 +93,8 @@ def test_omp_credential_availability_reads_only_active_metadata(monkeypatch, pro
 
 
 @pytest.mark.parametrize(("provider", "variable"), [("openrouter", "OPENROUTER_API_KEY"),
-                                                   ("subq", "SUBQ_API_KEY")])
+                                                   ("subq", "SUBQ_API_KEY"),
+                                                   ("sensenova", "SENSENOVA_API_KEY")])
 def test_omp_provider_api_key_environment_is_available_without_store(monkeypatch, provider, variable):
     monkeypatch.setenv(variable, "fixture")
     monkeypatch.setattr(engine_omp.engine_boundary, "credential_store",
