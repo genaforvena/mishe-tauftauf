@@ -89,6 +89,29 @@ def test_a_legacy_log_still_scans_its_own_lines(tmp_path):
     assert lag.last_stage_and_failure(tmp_path, log) == ('verify', 'verify exit 5')
 
 
+
+def test_newest_record_orders_by_the_name_stamp_and_skips_phaseless_records(tmp_path):
+    # Names carry created_at, so the newest record is found without parsing the rest. The
+    # newest file (a review observation) has no phase: the next one by name stamp is the answer,
+    # even though an older record has a later mtime.
+    root = tmp_path / 'work' / 'releases'
+    root.mkdir(parents=True)
+    older = {'phase': 'delivered', 'sha': 'a' * 40, 'created_at': 1000.0}
+    newer = {'phase': 'checking', 'sha': 'b' * 40, 'created_at': 2000.0}
+    observation = {'kind': 'review-observation', 'observed_at': 3000.0}
+    (root / f"{'a' * 40}-1000000000000000000.json").write_text(json.dumps(older))
+    (root / f"{'b' * 40}-2000000000000000000.json").write_text(json.dumps(newer))
+    (root / f"mishe-release-review-observation-{'c' * 12}-3000000000000000000.json").write_text(json.dumps(observation))
+    os.utime(root / f"{'a' * 40}-1000000000000000000.json", (9_000_000_000, 9_000_000_000))
+    assert lag.newest_record(tmp_path)['sha'] == 'b' * 40
+    # A record with no stamp in its name still counts, ordered by mtime.
+    (root / 'legacy.json').write_text(json.dumps({'phase': 'rolled-back', 'sha': 'd' * 40}))
+    os.utime(root / 'legacy.json', (9_500_000_000, 9_500_000_000))
+    assert lag.newest_record(tmp_path)['sha'] == 'd' * 40
+    # An unreadable newest file is skipped, not fatal.
+    (root / f"{'e' * 40}-9900000000000000000.json").write_text('{not json')
+    assert lag.newest_record(tmp_path)['sha'] == 'd' * 40
+
 # --- evaluate(): a promotion in flight is progress, not a lagging pin -------------------------
 #
 # Measured promotion durations (duties.json note): 20.9, 28.4, 35.8, 47.9 and 58.9 min. The oldest

@@ -139,27 +139,43 @@ def record_stage_and_failure(record: dict) -> tuple[str, str]:
     return PHASE_STAGE.get(phase, "unknown"), failure[:200]
 
 
+RECORD_STAMP = re.compile(r"-(\d{9,})\.json$")
+
+
+def _record_stamp(path: Path) -> float:
+    """Ordering key for a promotion record: its creation time, from the name when it carries one.
+
+    ``release_promotion`` names every record ``<sha>-<created_at ns>.json``, so ordering needs no
+    content read (checked over all 1137 records in the live store: every name matched its own
+    ``created_at``). An older or foreign record without that suffix falls back to its mtime.
+    """
+    match = RECORD_STAMP.search(path.name)
+    if match:
+        return int(match.group(1)) / 1e9
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return float("-inf")
+
+
 def newest_record(home: Path) -> dict | None:
     """The newest promote result record, or None. Its ``phase`` is the run's live state: a
     promote that is still running has already written ``checking``/``waiting-for-wakes`` while
-    its wrapper log stays empty (the record JSON is printed only when the run returns)."""
-    best: tuple[float, dict] | None = None
-    for path in (home / DELIVERY_RECORDS).glob("*.json"):
+    its wrapper log stays empty (the record JSON is printed only when the run returns).
+
+    Candidates are ordered by the timestamp in their name and parsed newest-first, stopping at
+    the first record that has a ``phase``: reading and decoding all 1206 records twice per run
+    cost 40 s of this check's 42 s (profile, 2026-12-15), while this reads one or two.
+    """
+    paths = sorted((home / DELIVERY_RECORDS).glob("*.json"), key=_record_stamp, reverse=True)
+    for path in paths:
         try:
             record = json.loads(path.read_text(errors="replace"))
         except (OSError, ValueError):
             continue
-        if not isinstance(record, dict) or "phase" not in record:
-            continue
-        created = record.get("created_at")
-        if not isinstance(created, (int, float)):
-            try:
-                created = path.stat().st_mtime
-            except OSError:
-                continue
-        if best is None or created > best[0]:
-            best = (created, record)
-    return best[1] if best else None
+        if isinstance(record, dict) and "phase" in record:
+            return record
+    return None
 
 
 def last_stage_and_failure(home: Path, log: Path | None) -> tuple[str, str]:
