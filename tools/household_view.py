@@ -1344,10 +1344,17 @@ def sound_lines(now):
         out.append("  %s  rms %.0f  %s  %ds ago%s" % (mic, last.get("rms", 0), state, age, fresh))
         out.append("    level " + rms_spark([r.get("rms", 0) for r in mrows[-40:]]))
     heard = [r for r in rows if r.get("text") and now - r.get("t", 0) < TRANSCRIPT_WINDOW_S]
-    out.append("  heard in the last %d min (every segment is transcribed now; only kept text is shown):"
+    # Gate-dropped segments are never transcribed, so "every segment" would
+    # certify checking the listener did not do (last hour live: 437 dropped
+    # of 515; the wake signal itself was one). Name the actual denominator:
+    # every gate-passed segment. An empty kept list then leaves three real
+    # causes, and the dropped one must be named: nothing passed the gate
+    # (nothing to transcribe), or passed segments had no hint word / the
+    # transcriber returned none.
+    out.append("  heard in the last %d min (every gate-passed segment is transcribed; only kept text is shown):"
                % (TRANSCRIPT_WINDOW_S // 60))
     if not heard:
-        out.append("    (no kept text: nothing had the hint word, or the transcriber returned none)")
+        out.append("    (no kept text: no gate-passed segment had the hint word, or all were dropped at the energy gate, or the transcriber returned none)")
     for r in heard[-5:]:
         out.append("    %s %s: %s" % (time.strftime("%H:%M:%S", time.gmtime(r["t"])), r.get("room", "?"),
                                       str(r["text"])[:90]))

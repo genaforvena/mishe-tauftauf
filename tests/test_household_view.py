@@ -1256,6 +1256,34 @@ def test_sound_lines_show_listener_state_even_without_a_log(tmp_path, monkeypatc
     assert lines[0].startswith("  LISTENER: UNKNOWN")
     assert "no audio log" in lines[1]
 
+def test_sound_lines_heard_section_names_gate_passed_not_every_segment(tmp_path, monkeypatch):
+    # Live 2026-12-15: last hour 437 of 515 segments were SILENT_OR_DROPPED
+    # (never transcribed). "every segment is transcribed" certified checking
+    # the listener did not do; the empty list must name the gate as a cause.
+    import json as _json
+    import os as _os
+    now = 1797297000.0
+    status = tmp_path / "audio-listener-status.json"
+    status.write_text(_json.dumps({"state": "LISTENING", "coverage_state": "GREEN"}))
+    _os.utime(status, (now - 5, now - 5))
+    monkeypatch.setattr(hv, "AUDIO_STATUS", status)
+    audio = tmp_path / "audio.jsonl"
+    # One dropped row (never transcribed) and one gate-passed NO_SPEECH row,
+    # both inside the transcript window, no kept text.
+    rows = [
+        {"t": now - 30, "room": "livingroom", "source": "mic", "rms": 250,
+         "status": "SILENT_OR_DROPPED"},
+        {"t": now - 20, "room": "livingroom", "source": "mic", "rms": 500,
+         "status": "NO_SPEECH"},
+    ]
+    audio.write_text("\n".join(_json.dumps(r) for r in rows) + "\n")
+    monkeypatch.setattr(hv, "AUDIO", audio)
+    lines = hv.sound_lines(now)
+    joined = "\n".join(lines)
+    assert "every gate-passed segment is transcribed" in joined
+    assert "every segment is transcribed now" not in joined
+    assert "dropped at the energy gate" in joined
+
 def test_rms_spark_is_on_a_fixed_scale_not_the_loudest_row():
     # A quiet window must read quiet: the old max-relative scaling drew a
     # full-height block for any window, however low its levels.
