@@ -77,7 +77,9 @@ reading turns RED because a test failed on `main`.
    observation rolls the pin back on its own.
 6. The next `ci` reading of the new commit decides. GREEN closes the
    incident. If no run has finished yet, the newest finished run still
-   decides, so the old RED stands with a note that a newer run is going. If CI
+   decides, and carries its cause either way: the old RED stands with a note
+   that a newer run is going, and an old pass reads GREEN with the finished
+   run named, so neither looks like a verdict on the newest commit. If CI
    cannot be read, the reading is UNKNOWN with its reason, never a pass.
 
 Nothing in that day needed a human, and nothing was declared done from a

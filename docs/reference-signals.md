@@ -20,8 +20,16 @@ The built-in signals are easy to misread from their names alone:
   running) refused the most peer wake starts in the last two hours. Those starts are recorded as `blocked` rows in `decision-log/wake-gate.jsonl`,
   written by the wake before it does anything else, so repeated key clashes show as wasted slots rather than only as an
   aged record. The record's own age is the `dispatch` signal's finding; this one counts the peers' lost starts. UNKNOWN when the log cannot be read.
-- `ci` is the GitHub Actions result for the remote commit: pass is GREEN, fail is RED with its cause. While the newest run is still pending, the
-  newest finished run decides; if no run has finished yet, the standing result stays. The workflow now runs one
+- `ci` is the GitHub Actions result for the remote commit: fail is RED
+  with its cause, a direct pass is GREEN with none. While the newest run
+  is still pending, the newest finished run decides and carries its cause
+  either way — a fallback pass reads GREEN with `run N pass for
+  <older-sha> …` naming the finished run and the newer pending commit
+  behind it, so a bare GREEN never looks like a verdict on HEAD
+  (2026-12-15: `ci` read GREEN for `2031b14b3` while nine newer commits
+  had no verdict, and nothing recorded that the pass was old); a fallback
+  failure is RED with the same cause. If no run has finished yet, the
+  standing result stays. The workflow now runs one
   run per ref at a time and queues a newer push behind it instead of cancelling it (2026-12-13), so a
   finished verdict lands near HEAD; older never-started runs are dropped, not cancelled. A run that was
   cancelled anyway (a manual cancel, or a run queued before the change) carries no verdict, so `cancelled`

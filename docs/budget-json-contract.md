@@ -392,7 +392,10 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   `realpath` still names the deleted release's sha, so agreement alone would read as running),
   yields in 24 h / 6 h / 1 h with the age of the newest
   one (counted from the `wake-<role>-<ns>.yield.json` names in the site's `wakes/`, so no
-  file is opened; a plant with no yield in the window shows the age of its last one ever),
+  file is opened; a plant with no yield in the window shows the age of its last one ever,
+  with `(parked: wake paths disabled)` appended when every wake path is disabled — the
+  same parked fact the `fleet-budget` finding names, from one shared read taken only
+  for a silent plant),
   and the failed user units charged to it by unit prefix from one
   `systemctl --user list-units --state=failed` read, taken once for the whole
   host. The row is count-first and names the units, `failed units: N: a, b, …`,
@@ -406,7 +409,8 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   registered plant (read-only: wake file names, one `systemctl --user` failed-units
   read, one `systemctl show` of each plant's own `<prefix>-dual-probe.service`,
   the pin pointer/record pair, and `operator/dual-probe.jsonl` in the site home)
-  RED on the signal — when a plant has any failed unit, no yield in 24 h, a
+  RED on the signal — when a plant has any failed unit, no yield in 24 h (unless it is
+  parked, below), a
   wake start at least an hour old without its matching yield receipt, a stale pin
   record or a dangling pin target, or a dead root-fs probe, and 3 (UNKNOWN) when no plant is
   bound. A probe is dead when its own unit is not installed, is inactive
@@ -416,7 +420,16 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   (2026-12-14: rtail's and nginx2root's probes had been dead since 2026-12-13
   while the calm legs read green). An unreadable wakes directory or a failed
   systemctl read (failed units) is an UNKNOWN
-  finding, never a calm zero. Each failed-unit finding is count-first and names
+  finding, never a calm zero. A plant whose wake paths are all disabled is *parked*:
+  it takes no triggers, so its silence is a decision, not a stall, and it reads
+  `<plant>: parked (N wake path(s) disabled; last yield … ago)` (nginx2root since
+  2026-11-20, `parked (3 wake path(s) disabled; last yield 24.7 d ago)` live) — still a
+  finding here, so it still reddens the signal, only the wording no longer says
+  `no yield in 24h` beside genuinely stalled plants. Only a plant with at least one
+  wake path and every one disabled is parked; a partially disabled plant still takes
+  triggers and is judged by its yields, a plant with no installed wake path is not
+  parked (its failed-unit and probe legs judge that), and an unreadable enablement
+  read is `fleet: UNKNOWN (wake path state unreadable: …)`, never a calm fleet. Each failed-unit finding is count-first and names
   the units — `<plant>: N failed unit(s): a, b, …`, the first 6 names sorted,
   then `(+k more)` when there are more (since 2026-12-14: a missing producer
   tree, tgft 12:30Z, read the same as distinct faults by count alone, and
@@ -430,7 +443,7 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   read. So a stalled sibling (on 2026-12-13, tgft with 12 failed units under a
   FRESH budget block) reddens the signal steward subscribes to, not only the
   on-demand fleet view. The signal's text names each finding
-  (`tgft: 12 failed unit(s): tgft-….service, … (+6 more); nginx2root: no yield in 24h; last yield 24.3 d ago`).
+  (`tgft: 12 failed unit(s): tgft-….service, … (+6 more); nginx2root: parked (3 wake path(s) disabled; last yield 24.7 d ago)`).
   An empty 24 h window names the last yield ever (`no yield record ever` when there is none),
   so an hour-idle plant and a weeks-dead one do not read the same.
   A plant that did yield can still lose wakes, so each plant's starts in the same

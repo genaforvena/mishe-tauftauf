@@ -105,8 +105,13 @@ quiet. It is UNKNOWN when `git log` cannot be read, so a shallow or damaged chec
 is not mistaken for a quiet mind.
 
 The `network-probe-shape` duty (every 300 s, `max_age` 900 s) is a different check.
-It runs `checks/network-care.py probe` against the newest row that
-`rust/mishe-network-probe` appends to `network/probe.jsonl`: GREEN when that row is
+It runs `checks/network-care.py probe` against the newest complete row that
+`rust/mishe-network-probe` appends to `network/probe.jsonl`: the probe appends
+concurrently, so the tail can be a partial row mid-write, and the checker walks
+back to the newest line that parses (decoded as utf-8 explicitly, so a partial
+row cannot be misread as utf-32) instead of failing UNKNOWN on the torn line;
+the previous row is still fresh, and freshness is still judged on that row's own
+timestamp, so a genuinely stale probe still reads UNKNOWN. GREEN when that row is
 fresh and carries the 0.2.0 host block, RED when it lacks the block or no site
 reported a lookup time, UNKNOWN when the log is missing, stale or unreadable. The
 router pass (`network-router`, above) is a separate writer and does not feed it.
