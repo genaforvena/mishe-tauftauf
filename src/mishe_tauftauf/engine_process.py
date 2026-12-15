@@ -20,7 +20,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from . import engine_boundary, proc_table
+from . import cgroup_self_text, engine_boundary, proc_table
 from .core.dispatch_record import process_group_members
 from .engine_errors import EngineNotStarted, EngineTimeout
 
@@ -179,16 +179,17 @@ PROC_SELF_CGROUP = Path("/proc/self/cgroup")
 def _own_cgroup() -> str | None:
     """The cgroup v2 path this process runs in, or None when it cannot be read."""
     try:
-        lines = PROC_SELF_CGROUP.read_text().splitlines()
+        text = PROC_SELF_CGROUP.read_text()
     except OSError:
         return None
-    return next((line.split("::", 1)[1] for line in lines if line.startswith("0::")), None)
+    return cgroup_self_text.parse_own_cgroup(text)
 
 
 def _read_cgroup_file(rel: str, name: str) -> str | None:
     """One field of this process's cgroup, stripped; None when the file is absent or unreadable."""
     try:
-        return (CGROUP_ROOT / rel.lstrip("/") / name).read_text().strip()
+        return cgroup_self_text.strip_counter_text(
+            (CGROUP_ROOT / cgroup_self_text.relative_cgroup_path(rel) / name).read_text())
     except OSError:
         return None
 
