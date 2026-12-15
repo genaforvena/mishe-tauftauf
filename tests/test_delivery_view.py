@@ -1351,6 +1351,61 @@ def test_maybe_reexec_headless_reports_once_instead_of_looping():
     if argv is not None:
         assert argv == 0
 
+
+def _drive_loop(monkeypatch, tmp_path, trim):
+    """Run main()'s redraw loop for exactly two iterations, recording trims.
+
+    stdout must look like a tty to enter the loop; render, reexec and sleep are
+    stubbed so the loop's own body is what runs; ``trim`` replaces _malloc_trim.
+    """
+    class Tty:
+        def isatty(self):
+            return True
+
+        def write(self, _text):
+            return len(_text)
+
+        def flush(self):
+            pass
+
+    class Stop(Exception):
+        pass
+
+    trims = []
+
+    def sleep(_seconds):
+        if len(trims) >= 2:
+            raise Stop
+
+    def counted_trim():
+        trims.append(trim())
+
+    monkeypatch.setattr(view.sys, "stdout", Tty())
+    monkeypatch.setattr(view, "render", lambda *a, **k: "report")
+    monkeypatch.setattr(view, "maybe_reexec", lambda home, stamp: stamp)
+    monkeypatch.setattr(view, "_own_stamp", lambda home: None)
+    monkeypatch.setattr(view, "_malloc_trim", counted_trim)
+    monkeypatch.setattr(view.time, "sleep", sleep)
+    with pytest.raises(Stop):
+        view.main(["--home", str(tmp_path)])
+    return trims
+
+
+def test_the_loop_trims_the_arena_once_per_redraw(monkeypatch, tmp_path):
+    assert _drive_loop(monkeypatch, tmp_path, lambda: True) == [True, True]
+
+
+def test_a_redraw_continues_when_the_trim_is_unavailable(monkeypatch, tmp_path):
+    # _malloc_trim returns False where libc lacks malloc_trim; the loop must
+    # keep redrawing rather than treat that as an error.
+    assert _drive_loop(monkeypatch, tmp_path, lambda: False) == [False, False]
+
+
+def test_malloc_trim_returns_false_instead_of_raising_without_libc(monkeypatch):
+    import ctypes.util
+    monkeypatch.setattr(ctypes.util, "find_library", lambda _name: None)
+    assert view._malloc_trim() is False
+
 def test_report_fits_the_pane_without_dropping_the_in_flight_tail(tmp_path):
     """A busy window must not overflow the 41-row pane (2026-12-12: live report ran 50 rows).
 

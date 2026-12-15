@@ -1426,6 +1426,35 @@ def fit(lines: list[str], max_rows: int = MAX_ROWS) -> str:
 REDRAW_EVERY_S = 60  # matches the old window-command sleep; the loop redraws in place
 
 
+def _malloc_trim() -> bool:
+    """Hand the allocator's retained arena back after a redraw.
+
+    One render peaks at ~750 MB and glibc keeps ~700 MB of it resident with
+    no Python object holding it (gc plateaued over ten renders; malloc_trim(0)
+    dropped RSS to 221 MB). The pane idles between redraws inside
+    mishe-plants.slice, so that retained arena counts against the wakes'
+    shared high mark for nothing. Returns whether a trim ran; never raises,
+    because a redraw must not die over an optional cleanup.
+    """
+    try:
+        import ctypes
+        import ctypes.util
+        path = ctypes.util.find_library("c")
+        if not path:
+            return False
+        libc = ctypes.CDLL(path)
+        trim = libc.malloc_trim
+    except (AttributeError, ImportError, OSError):
+        return False
+    try:
+        trim.argtypes = [ctypes.c_size_t]
+        trim.restype = ctypes.c_int
+        trim(0)
+    except (OSError, TypeError, ValueError):
+        return False
+    return True
+
+
 def report(args) -> int:
     """Print one report and return its exit code. The loop and the print-once
     paths share this so a probe copy proves exactly what the loop runs."""
@@ -1538,8 +1567,11 @@ def main(argv: list[str] | None = None) -> int:
     stamp = _own_stamp(args.home)
     while True:
         stamp = maybe_reexec(args.home, stamp)
-        sys.stdout.write("\x1b[2J\x1b[H" + render(args.home, args.repo, args.window, time.time()) + "\n")
+        text = render(args.home, args.repo, args.window, time.time())
+        sys.stdout.write("\x1b[2J\x1b[H" + text + "\n")
         sys.stdout.flush()
+        del text
+        _malloc_trim()
         time.sleep(REDRAW_EVERY_S)
 
 
