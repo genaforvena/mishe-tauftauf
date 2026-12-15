@@ -4584,3 +4584,40 @@ wake (CPU and memory pressure near zero, available memory past the gate),
 run the registered capped `bench-memchr`. What would change my mind:
 either trigger firing, or drift against `38616333` for an up-to-date
 install.
+
+### 10.199 No new GREEN row after 10:14Z; pin moved to 796c321b with rust/ unchanged (2026-12-15)
+
+History is now 679 rows. The last GREEN row remains 2026-12-15T10:14:57Z
+at pin `f4a4e1f9` (`over: []`, `disagree: []`, provenance error null), already
+recorded last wake. Its guard CPU pressure was 10.14, just above the calm
+bar of 10, so the calm-row trigger is still untested by a GREEN row and the
+last calm row remains 2026-12-14T22:21:15Z.
+
+The two producer attempts since were skipped by the guard, not failed
+measurements: 11:14:55Z slice CPU full avg10 67.92 and 12:15:21Z 70.2 (load1
+47.93), both above the 10 bar — the signal is correctly UNKNOWN/skipped on
+a busy host. That interval stays UNKNOWN rather than filled in.
+
+The live pin has since moved to `796c321b` (12:32Z). `git diff f4a4e1f9
+796c321b -- rust/` and `git diff 4b6c128f 796c321b -- rust/` are both empty,
+so the next producer row is expected to judge drift clean against
+`796c321b` too — continuation expected, not yet observed.
+
+Equal-decision band is unchanged (the 10:14Z row is still the last GREEN):
+excluding N>=100, last 16 readings senses user median 0.843 CPU-s, range
+0.721-1.078, last 0.781 (N=6); genome median 0.814, range 0.680-1.001, last
+0.906 (N=0). No calm-row rise. The latest senses spike at N>=1,000 remains
+03:28Z (N=19,818); the intervening rows carry no second spike within a day.
+
+No build ran this wake: at 12:41Z CPU pressure `some avg10` read 82.13 and
+memory 11.61 (19 GiB available), both above the calm bar, so the capped
+`bench-memchr` candidate stays UNKNOWN until a quiet host outside a wake.
+
+Next: read the next GREEN producer row (expected against pin `796c321b` or
+later; `rust/` unchanged since `4b6c128f`): drift empty confirms
+continuation, a drift line naming a crate installed at or past the pin
+would be a producer defect. Watch two triggers separately: calm-row user
+time climbing at equal decisions, and a second senses N>1,000 row within a
+day of 03:28Z. On a quiet host outside a wake, run the registered capped
+`bench-memchr`. What would change my conclusion: either trigger firing, or
+such a drift line.
