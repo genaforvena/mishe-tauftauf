@@ -4173,6 +4173,17 @@ def _device_ping_one_row(row, max_cols):
             return s
         rest = s[len(full_name):].strip()
         name = full_name[:8] + "…" if bare and len(full_name) > 11 else full_name
+        if "spaced pass answered" in rest:
+            # A burst failure with a spaced reply is answered badly, not silent
+            # (live 2026-12-15 10:02Z: the compact tier said "no reply" while
+            # the spaced pass answered at 54% loss). Keep that fact and the
+            # loss; only the bare tier may drop details, naming it by loss.
+            m = re.search(r"\((\d+)% loss spaced out\)", rest)
+            if bare:
+                return f"{name} {m.group(1)}% loss" if m else f"{name} burst-dead"
+            return (f"{name} burst dead, spaced {(m.group(1) + '% loss') if m else 'answered'}"
+                    if not short_problem else
+                    f"{name} burst-dead spaced {(m.group(1) + '% loss') if m else 'answered'}")
         if "not answering" in rest or "no reply" in rest or rest.startswith("off") or "probing" in rest:
             if bare:
                 return f"{name} silent"

@@ -356,6 +356,22 @@ def test_burst_silence_with_spaced_reply_is_answered_badly_not_silent(monkeypatc
     assert "burst pass got no reply, spaced pass answered" in message
 
 
+def test_compacted_pane_row_keeps_spaced_reply_not_silent():
+    """Live 2026-12-15 10:02Z: the full line said spaced pass answered (54% loss)
+    but the 192-col compact row said "iPad-Rozalia no reply", contradicting it."""
+    row = ("  DEVICE PING   UNKNOWN: iPad-Rozalia burst pass got no reply, "
+           "spaced pass answered (54% loss spaced out), still on Wi-Fi; "
+           "Redmi-10 51 ms burst avg, 104 ms spaced avg, 0% loss; "
+           "android-c8555260fe2d8f99 58 ms burst avg, 51 ms spaced avg, 0% loss; "
+           "iMac-Rozalia 68 ms burst avg, 22 ms spaced avg, 0% loss; read 2 min ago")
+    fitted = view._fit_pane(["  HOME INTERNET: OK", row], max_rows=5, max_cols=192)
+    line = next(r for r in fitted if r.startswith("  DEVICE PING"))
+    assert "burst dead, spaced 54% loss" in line, line
+    assert "no reply" not in line and "silent" not in line, line
+    for name in ("Redmi-10", "android-c8555260fe2d8f99", "iMac-Rozalia"):
+        assert name in line, line
+
+
 def spaced_rows(now, count, values, gap=60.0):
     """`count` rows `gap` seconds apart ending at `now`; None values are rows without the pass."""
     return [{"ts": now - (count - 1 - i) * gap,
