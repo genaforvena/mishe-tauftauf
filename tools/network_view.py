@@ -1299,7 +1299,11 @@ def exit_line(now=None, paths=None, presence=None):
     # file order holds inside each group.
     states = [f"{e['client'][:24]} {e['state']}" for e in sorted(entries, key=lambda e: e["state"] == "GREEN")]
     head = "all GREEN" if not bad else f"{len(bad)} of {len(entries)} not GREEN"
-    tail = f"; oldest reading {max(ages):.0f} min ago" if ages else ""
+    # Short tail ("oldest 2 min old", 18 chars, not "oldest reading 2 min ago",
+    # 26): at 80 columns _value_first reserves the tail and marker, and the
+    # longer tail cut the first non-GREEN client's state word off (live
+    # 2026-12-15 00:27Z: "imac-rozalia …; oldest reading 3 min ago", no UNKNOWN).
+    tail = f"; oldest {max(ages):.0f} min old" if ages else ""
     lines = [f"{head}: " + ", ".join(states) + tail]
     wifi = (wifi_presence(now) if presence is None else presence) if bad else {}
     for e in bad[:REASON_CLIENTS]:
@@ -4037,6 +4041,121 @@ def _one_row(row, max_cols):
         return row[:max(0, limit)].rstrip() + marker + stale
     return row[:cut_at + 1].rstrip() + marker + stale
 
+def _device_ping_one_row(row, max_cols):
+    """A narrow DEVICE PING row: every device named, losses kept, one row.
+
+    The generic narrow cut keeps leading clauses, so one silent device's
+    100+ char first clause ("UNKNOWN: iMac-Rozalia not answering the LAN
+    (no ARP answer), not answering since 22:41Z (1.8 h)") spent a whole
+    80-column row and every other device -- including an 80%/94%-loss iPad --
+    fell off (live 2026-12-15 00:27Z). The wide-pane special case in
+    _fit_pane degenerated there too, to just the age marker.
+
+    Tiers, first that fits beside the age marker: (1) the whole device head
+    clauses in order; (2) compact heads -- a problem device as "name not
+    answering", a healthy one as "name N ms" plus its loss pair when the
+    passes differ; (3) the problem word shortened to "silent" and the
+    row-level "UNKNOWN: " prefix dropped (the device's own words carry it),
+    so a second device's name and loss still fit; (4) first head plus the
+    next device's name. Parenthesis clauses never survive a tier cut
+    mid-way: a tier keeps a clause whole or not at all.
+    """
+    if len(row) <= max_cols:
+        return row
+    label = "  DEVICE PING   "
+    semi = row.rfind("; read ")
+    age = ""
+    if semi >= 0:
+        at = row.find(" min ago", semi)
+        if at > semi:
+            age = row[semi:at + len(" min ago")]
+    marker_age = " …" + age if age else " …"
+    body = row[:semi] if semi >= 0 else row
+    bounds, depth = [], 0
+    for i, ch in enumerate(body):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        elif ch == ";" and depth == 0:
+            bounds.append(i)
+    cuts = [0] + [b + 1 for b in bounds] + [len(body)]
+    clauses = [body[cuts[i]:cuts[i + 1]].strip(" ;") for i in range(len(cuts) - 1)]
+    heads = []
+    for c in clauses:
+        if c.startswith(("spaced trend", "day trend")):
+            break
+        heads.append(c)
+    if not heads:
+        heads = clauses[:1]
+    first_clause = heads[0] if heads else ""
+    unknown = first_clause.startswith("UNKNOWN:")
+    def _strip_label(clause):
+        s = clause
+        at = s.find("DEVICE PING")
+        if at >= 0:
+            s = s[at + len("DEVICE PING"):].lstrip()
+        if s.startswith("UNKNOWN: "):
+            s = s[len("UNKNOWN: "):]
+        return s
+    def _name(clause):
+        s = _strip_label(clause)
+        return s.split(" ")[0] if s else ""
+    def _compact(clause, short_problem=False):
+        s = _strip_label(clause)
+        name = s.split(" ")[0] if s else ""
+        if not name:
+            return s
+        rest = s[len(name):].strip()
+        if "not answering" in rest:
+            return f"{name} {'silent' if short_problem else 'not answering'}"
+        if "loss burst" in rest:
+            m = re.search(r"(\d+)% loss burst, (\d+)% loss spaced out", rest)
+            return f"{name} {m.group(1)}/{m.group(2)}% loss" if m else name
+        if "loss" in rest:
+            m = re.search(r"(\d+)% loss", rest)
+            head = re.match(r"(\d+ ms)", rest)
+            bits = [name] + ([head.group(1)] if head else [])
+            if m and int(m.group(1)):
+                bits.append(f"{m.group(1)}% loss")
+            return " ".join(bits)
+        words = rest.split("(", 1)[0].split(",")[0].split()
+        return f"{name} {' '.join(words[:3])}" if words else name
+    bare = [_strip_label(h) for h in heads]
+    tiers = [label + ("UNKNOWN: " if unknown else "") + "; ".join(bare),
+             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h) for h in heads),
+             label + "; ".join(_compact(h, short_problem=True) for h in heads)]
+    def _prefix_tiers(make):
+        out = []
+        for n in range(len(heads), 0, -1):
+            out.append(label + make(heads[:n]))
+        return out
+    # Prefix tiers after the all-devices tiers: a 2-of-4 compact row must not
+    # beat an all-devices "silent" row that fits with the bare marker.
+    tiers += _prefix_tiers(lambda hs: ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h) for h in hs))
+    tiers += _prefix_tiers(lambda hs: "; ".join(_compact(h, short_problem=True) for h in hs))
+    if heads:
+        second = _name(heads[1]) if len(heads) > 1 else ""
+        tiers.append(label + _compact(heads[0], short_problem=True) + (f"; {second}" if second else ""))
+    named = tiers[:3]
+    # All-device tiers first (age, then bare marker): naming every device
+    # beats a prefix that keeps the age tail (live 2026-12-15 test: a
+    # 1-device prefix with "; read 3 min ago" hid iPad's 40/60% loss).
+    for marker in (marker_age, " …"):
+        for text in named:
+            if len(text) + len(marker) <= max_cols:
+                return text + marker
+    for marker in (marker_age, " …"):
+        for text in tiers:
+            if len(text) + len(marker) <= max_cols:
+                return text + marker
+    text = tiers[-1]
+    room = max_cols - len(" …")
+    cut = text[:room].rstrip()
+    if " " in cut:
+        cut = cut[:cut.rfind(" ")]
+    return (cut.rstrip(";,") + " …")[:max_cols].rstrip()
+
 
 _LABEL_MAX = 24  # a cut-note name is a glance, not a title
 
@@ -4113,7 +4232,7 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         # read-age tail too: live 2026-12-12 15:46Z the cut at the last comma
         # before col 118 left "…not answering the LAN (no ARP answer)," with
         # no "still on Wi-Fi", no silence span and no age.
-        if row.startswith("  DEVICE PING") and len(row) > 120:
+        if row.startswith("  DEVICE PING") and len(row) > 120 and max_cols >= NARROW_COLS:
             tail = ""
             semi = row.rfind("; read ")
             at = row.find(" min ago", semi) if semi >= 0 else -1
@@ -4187,8 +4306,11 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             # on the 80x24 pane (2026-12-13 03:52Z). The shortening keeps the
             # head clause, the measured value and the age (_value_first): on
             # 2026-12-13 05:52Z a plain clause cut left "SPEED  DOWN …" with
-            # no Mbps and "DNS lookup" with only its sparkline.
-            short = _value_first(row, max_cols)
+            # no Mbps and "DNS lookup" with only its sparkline. DEVICE PING
+            # has its own shortener (see _device_ping_one_row): the generic
+            # cut kept one silent device's whole clause and hid the others.
+            short = (_device_ping_one_row(row, max_cols)
+                     if row.startswith("  DEVICE PING") else _value_first(row, max_cols))
             groups.append([row, [short]])
             continue
         indent = " " * (len(row) - len(row.lstrip()) or 2)

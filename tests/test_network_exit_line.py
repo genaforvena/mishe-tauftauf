@@ -39,7 +39,7 @@ def test_all_green_fresh_file(tmp_path):
     path, now = write(tmp_path, [{"client": "mesh-home", "state": "GREEN"}, {"client": "note3", "state": "GREEN"}], age_s=60)
     line = view.exit_line(now=now, paths=[path])
     assert line.startswith("all GREEN: mesh-home GREEN, note3 GREEN")
-    assert "oldest reading 1 min ago" in line
+    assert "oldest 1 min old" in line
 
 
 def test_red_client_is_named(tmp_path):
@@ -173,7 +173,7 @@ def test_a_narrow_pane_keeps_the_client_that_is_not_green(tmp_path):
     assert line.index("imac-rozalia") < line.index("mesh-home"), line
     short = view._value_first("  EXIT NODE     " + line + "   (read-only, the egress duties' files)", 80)
     assert len(short) <= 80, short
-    # At 80 columns the head is cut after the first value's unit, so the client
-    # name survives and the state word may not: the name is what identifies it,
-    # and the indented cause line (when the pane shows it) carries the state.
-    assert "imac-rozalia" in short, short
+    # The state word must survive too: with the shorter age tail the whole
+    # first (non-GREEN) client fits beside it (live 2026-12-15 00:27Z the tail
+    # "oldest reading 3 min ago" cut "UNKNOWN" off, leaving only the name).
+    assert "imac-rozalia UNKNOWN" in short, short

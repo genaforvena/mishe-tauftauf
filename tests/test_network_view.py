@@ -2696,6 +2696,30 @@ def test_fit_pane_device_ping_never_splits_a_loss_pair_or_the_marker():
     wide = view._fit_pane([row], max_rows=10, max_cols=192)
     assert "0% loss burst, 5% loss spaced out" in wide[0], wide
 
+def test_fit_pane_narrow_device_ping_keeps_other_devices_and_loss():
+    # Live 2026-12-15 00:27Z at 80 cols: one silent device's 100+ char first
+    # clause ate the row ("UNKNOWN: iMac-Rozalia not answering the LAN …;
+    # read 3 min ago"), so iPad-Rozalia's 40%/60% loss never showed; the
+    # wide-pane special case degenerated to just the age marker.
+    row = ("  DEVICE PING   UNKNOWN: iMac-Rozalia not answering the LAN "
+           "(no ARP answer), still on Wi-Fi (associated but silent since "
+           "22:38Z, 108 min ago; sleep or dead link unknown); "
+           "iPad-Rozalia 12 ms burst avg, 9 ms spaced avg, 40% loss burst, "
+           "60% loss spaced out; iPhone 5 ms burst avg, 4 ms spaced avg, "
+           "0% loss; read 3 min ago")
+    fitted = view._fit_pane([row], max_rows=10, max_cols=80)
+    assert len(fitted) == 1 and len(fitted[0]) <= 80, fitted
+    device_row = fitted[0]
+    assert "iMac-Rozalia" in device_row and ("not answering" in device_row or "silent" in device_row), device_row
+    assert "iPad-Rozalia" in device_row and "40/60% loss" in device_row, device_row
+    assert device_row.count("(") == device_row.count(")"), device_row
+    # No silent device: a lossy healthy device still names its loss pair.
+    row2 = ("  DEVICE PING   iMac-Rozalia 9 ms burst avg, 14 ms spaced avg, "
+            "0% loss; iPad-Rozalia 159 ms burst avg, 30 ms spaced avg, "
+            "80% loss burst, 94% loss spaced out; read 2 min ago")
+    fitted2 = view._fit_pane([row2], max_rows=10, max_cols=80)
+    assert "iPad-Rozalia" in fitted2[0] and "80/94% loss" in fitted2[0], fitted2
+
 def test_fit_pane_cuts_speed_only_after_router_counters():
     # Live 2026-12-13 03:52Z: at 80x24 the pane cut SPEED/UPLOAD in the
     # second group, so the household window never showed how fast the
