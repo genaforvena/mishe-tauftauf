@@ -737,7 +737,7 @@ def _retired_manifest_units(repo) -> list[str]:
     data = json.loads((Path(repo) / "duties.json").read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         return []
-    found = []
+    found: list[str] = []
     for row in data.get("retired") or []:
         if isinstance(row, dict):
             found.extend(str(u) for u in row.get("units") or [])
