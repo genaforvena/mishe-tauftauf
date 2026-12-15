@@ -195,7 +195,13 @@ also refreshes the cached line; a failed one keeps the older number.
   shortened to `silent`, and a final bare tier drops the millisecond values
   (the read age is kept when it still fits) and shortens long names
   (`android-…`, first 8 chars plus `…` when longer than 11), keeping every
-  device, the silent marker and any loss pair. Its device heads stop at
+  device, the silent marker and any loss pair. A burst-dead device whose spaced
+  pass answered is never shortened to `silent` or `no reply` in any tier: the
+  compact and short tiers name it `burst dead, spaced N% loss` (short:
+  `burst-dead spaced N% loss`) and the bare tier names the loss alone (`N% loss`,
+  or `burst-dead` when no loss figure is recorded) — live 2026-12-15 10:02Z the
+  192-column compact row said `iPad-Rozalia no reply` while the full line said
+  the spaced pass answered at 54% loss. Its device heads stop at
   per-device history clauses (`silent in N runs`, `answers by UTC hour`):
   those describe past runs, and compacted as devices they would read
   `iMac-Rozalia silent`. The generic cut kept one

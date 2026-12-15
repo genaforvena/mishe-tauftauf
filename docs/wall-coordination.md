@@ -316,9 +316,19 @@ uptime never invents a death; the age bound above still applies.
 
 `pin-delivery` applies the same rule past its stuck bound: a RUNNING record whose promotion
 process is gone is RED naming a dead run (never UNKNOWN for hours), a still-running one stays
-UNKNOWN, and untellable liveness stays UNKNOWN. The cadence likewise retries a HEAD whose
+UNKNOWN, and untellable liveness stays UNKNOWN. The same dead-run reading covers an
+`activating` record whose promotion flipped the pin but died before `activate()` saved
+the confirmed-activation flag (`checks/pin-delivery.py`): past the stuck bound with no
+live process it reads RED dead run, not UNKNOWN forever (2026-12-15 `f4a4e1f9`: the
+promotion died in that plant-lock wait after the pin moved, and only a later HEAD
+moving saved the plant). The cadence likewise retries a HEAD whose
 newest record is a dead run past its hold bound at once, instead of parking the pin for the
-whole `RETRY_S` (2026-12-13 `d326a898`: steward launched the retry by hand).
+whole `RETRY_S` (2026-12-13 `d326a898`: steward launched the retry by hand). When the pin
+already names HEAD but that promotion is the dead run above — flipped the pin, never
+confirmed activation — the cadence still starts (`delivery-cadence.py` `should_start`
+refuses only when no dead-run retry authorization proves it) and re-promotes the same
+sha from itself (`runtime_cli` release advance with an explicit `--sha` equal to the pin;
+`advance_target` alone can never name it, no commit follows the pin).
 
 Every change takes this one path (operator policy, 2026-11-14): delivery is
 automatic, continuous and never held for a mind. A scoped `mishe_tauftauf.wall_patch`

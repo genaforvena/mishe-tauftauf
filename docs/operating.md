@@ -221,7 +221,10 @@ fence — adoption claims only the exact bytes that poll already saw).
     `--stuck-min`. While a promotion runs, the previous release or the candidate may be the live one, so a mismatch is not a fault.
   - RED when the current release has no runtime package, or no `__main__.py` entry point that calls something under the `__main__` guard. A bare
     import, comment, docstring, builtin call such as `print("hi")` or `len([])`, or a call under an inverted guard dispatches nothing. That is package
-    or entry-point loss, during any promotion phase. RED also when the newest promotion failed or rolled back.
+    or entry-point loss, during any promotion phase. RED also when the newest promotion failed or rolled back,
+    or when an `activating` promotion flipped the pin but died before confirming activation
+    and, past `--stuck-min`, its process is gone — the record is a dead run, not UNKNOWN
+    forever (2026-12-15 `f4a4e1f9`; see [Wall coordination](wall-coordination.md)).
   - UNKNOWN when there is no promotion record, unreadable or unorderable promotion evidence, or when the pointer is unusable
     (missing, not a directory, or a loop) in any phase, or names a release other than the delivered one once delivered.
   - From a wake, queue `mishe release request` instead (see [Wall coordination](wall-coordination.md)).
