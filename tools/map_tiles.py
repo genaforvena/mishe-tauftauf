@@ -52,7 +52,8 @@ PHONE_FRESH_S = 900   # the household_phones limit (Redmi10 stream)
 PHONE_HISTORY_WINDOW_S = 7 * 24 * 3600   # the trailing window for the reliability line
 PHONE_OUTAGE_LONG_S = 3600   # an outage run longer than an hour is worth naming
 CAMERA_ATTEMPT_FRESH_S = 900  # the bedroom capture duty's max_age
-CAMERA_ATTEMPT_TAIL_BYTES = 262144  # ~20 h at the measured ~12.4 KB/h signature intake; blind-run ages past this read as lower bounds, never shrunk
+UNREACHABLE_STREAK_NAMED_S = 1800  # half an hour of failed attempts: past that the attempt age hides the unseen span
+CAMERA_ATTEMPT_TAIL_BYTES = 262144  # ~20 h at the measured ~12.4 KB/h signature intake; blind-run and failure-streak ages past this read as lower bounds, never shrunk
 # The living-room audio hint is a sensor the map otherwise says nothing about.
 AUDIO_FRESH_S = 150        # the listener duty's max_age: an older row is not an observation
 AUDIO_CADENCE_MIN_AGE_S = 60  # below this an age is ordinary jitter; above, name the measured row spacing
@@ -1018,6 +1019,10 @@ def camera_attempt_line(site, now):
                 text += "; last usable image >%s ago" % _age_text(now.timestamp() - oldest)
         return text
 
+    streak, streak_truncated = _unavailable_streak(lines, row_idx if row_idx is not None else len(lines), now)
+    if streak is not None and streak >= UNREACHABLE_STREAK_NAMED_S:
+        result += "; no answer for %s%s" % (">" if streak_truncated else "", _age_text(streak))
+
     wifi = _camera_host_wifi(site, row, now)
     if wifi is not None:
         associated, wifi_age = wifi
@@ -1099,8 +1104,78 @@ def _blind_run_age(lines, before_idx, now):
         stamps.append(stamp)
     if not stamps:
         return None, False
+    max_gap = _bedroom_cadence_bound(lines[:before_idx])
+    run_start = stamps[0]
+    gap_break = False
+    for newer, older in zip(stamps, stamps[1:]):
+        if newer - older > max_gap:
+            gap_break = True
+            break
+        run_start = older
+    if gap_break:
+        truncated = False
+    return max(0.0, now.timestamp() - run_start), truncated
+
+
+def _unavailable_streak(lines, before_idx, now):
+    """(age_s, truncated) of the trailing run of failed bedroom attempts ending at before_idx-1.
+
+    The attempt age alone says when the last try failed. After an hour of
+    failures it hides how long the room has been unseen, and the map's own
+    "last usable image" clause answers a different question (when the camera
+    last worked, not since when it has been failing). The run is walked back
+    while bedroom rows keep failing, breaking on the first ok bedroom row and
+    on a gap larger than the room's own cadence bound (same continuity rule
+    as _blind_run_age, so last night's outage is not added to tonight's).
+    Truncated is True when the walk reaches the start of the read tail with
+    no break: the age is then a lower bound, printed with '>'. Fails closed
+    to (None, False) on an unreadable bedroom record or a bad stamp.
+    """
+    stamps = []
+    truncated = True
+    for idx in range(before_idx - 1, -1, -1):
+        raw = lines[idx]
+        if not raw.strip():
+            continue
+        try:
+            candidate = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            return None, False
+        if not isinstance(candidate, dict):
+            return None, False
+        if candidate.get("room") != "bedroom":
+            continue
+        stamp = candidate.get("captured_at_epoch_s")
+        if isinstance(stamp, bool) or not isinstance(stamp, (int, float)):
+            return None, False
+        stamp = float(stamp)
+        if not math.isfinite(stamp):
+            return None, False
+        if candidate.get("status") == "ok":
+            truncated = False
+            break
+        stamps.append(stamp)
+    if not stamps:
+        return None, False
+    max_gap = _bedroom_cadence_bound(lines[:before_idx])
+    run_start = stamps[0]
+    for newer, older in zip(stamps, stamps[1:]):
+        if newer - older > max_gap:
+            truncated = False
+            break
+        run_start = older
+    return max(0.0, now.timestamp() - run_start), truncated
+
+
+def _bedroom_cadence_bound(lines):
+    """max_gap for bedroom continuity: median step of the bedroom rows times two, floor 180 s.
+
+    Mirrors household_collector.continuity_gap so the Mac's 240 s cadence is
+    not read as a break. Unreadable rows and bad stamps are skipped for the
+    cadence; thin history keeps the floor.
+    """
     all_stamps = []
-    for raw in lines[:before_idx]:
+    for raw in lines:
         if not raw.strip():
             continue
         try:
@@ -1114,22 +1189,11 @@ def _blind_run_age(lines, before_idx, now):
             all_stamps.append(float(s))
     all_stamps.sort()
     steps = sorted(b - a for a, b in zip(all_stamps, all_stamps[1:]) if b > a)
-    if steps:
-        mid = len(steps) // 2
-        median = steps[mid] if len(steps) % 2 else (steps[mid - 1] + steps[mid]) / 2
-        max_gap = max(180.0, median * 2)
-    else:
-        max_gap = 180.0
-    run_start = stamps[0]
-    gap_break = False
-    for newer, older in zip(stamps, stamps[1:]):
-        if newer - older > max_gap:
-            gap_break = True
-            break
-        run_start = older
-    if gap_break:
-        truncated = False
-    return max(0.0, now.timestamp() - run_start), truncated
+    if not steps:
+        return 180.0
+    mid = len(steps) // 2
+    median = steps[mid] if len(steps) % 2 else (steps[mid - 1] + steps[mid]) / 2
+    return max(180.0, median * 2)
 
 
 def _preceding_blind_clause(lines, row_idx, now):

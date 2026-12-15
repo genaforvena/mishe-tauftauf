@@ -498,6 +498,66 @@ def test_camera_attempt_line_omits_last_usable_when_prior_ok_is_unreadable(tmp_p
     assert "last usable" not in line
 
 
+def test_camera_attempt_line_names_how_long_the_failures_have_run(tmp_path):
+    import json
+
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    rows = [{"room": "bedroom", "status": "ok", "captured_at_epoch_s": now.timestamp() - 3 * 3600}]
+    # Nine failed attempts, one every 4 min: the run started 33 min before now.
+    for i in range(9):
+        rows.append({"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+                     "reason": "scp: Connection closed to 192.168.8.214",
+                     "captured_at_epoch_s": now.timestamp() - 60 - 240 * (8 - i)})
+    log.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+
+    line = mt.camera_attempt_line(str(tmp_path), now)
+
+    assert line == ("latest bedroom camera attempt 60 s ago: UNKNOWN "
+                    "(Mac connection unavailable; no answer for 33 min; last usable image 3 h ago)")
+
+
+def test_camera_attempt_line_short_failure_run_is_not_named(tmp_path):
+    import json
+
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    rows = [
+        {"room": "bedroom", "status": "ok", "captured_at_epoch_s": now.timestamp() - 600},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "reason": "scp: Connection closed to 192.168.8.214",
+         "captured_at_epoch_s": now.timestamp() - 70},
+    ]
+    log.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+
+    line = mt.camera_attempt_line(str(tmp_path), now)
+
+    assert "no answer for" not in line
+
+
+def test_camera_attempt_line_streak_breaks_on_a_long_gap(tmp_path):
+    import json
+
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    rows = [{"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+             "reason": "scp: Connection closed to 192.168.8.214",
+             "captured_at_epoch_s": now.timestamp() - 3 * 3600}]
+    for i in range(9):
+        rows.append({"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+                     "reason": "scp: Connection closed to 192.168.8.214",
+                     "captured_at_epoch_s": now.timestamp() - 60 - 240 * (8 - i)})
+    log.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+
+    line = mt.camera_attempt_line(str(tmp_path), now)
+
+    # Last night's failure 3 h earlier is a separate run: tonight's is 33 min, not 3 h.
+    assert "no answer for 33 min" in line
+
+
 def test_camera_attempt_line_marks_old_success_unknown_now(tmp_path):
     import json
 
@@ -664,7 +724,7 @@ def test_camera_attempt_line_unreachable_names_preceding_blind_run(tmp_path):
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     assert mt.camera_attempt_line(str(tmp_path), now) == (
         "latest bedroom camera attempt 60 s ago: UNKNOWN (Mac connection unavailable; "
-        "last usable image 90 min ago; blind on camera for 60 min before that)")
+        "no answer for 40 min; last usable image 90 min ago; blind on camera for 60 min before that)")
 
 def test_camera_attempt_line_dark_run_includes_near_black_unflagged(tmp_path):
     # Retained 2026-12-13 06:19-06:32Z: blind run interleaved with ok/False
