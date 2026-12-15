@@ -334,27 +334,40 @@ def has_yield_receipt(home, wake):
 
 
 def live_job_at_cut(stream):
-    """The last job a ``wait`` heartbeat still reported ``running``, or None.
+    """The job still ``running`` in the stream's last snapshot of each job, or None.
 
     A hard cap over a live job is the bound working (the engine was polling a
-    backgrounded command), not a hung engine: the retained stream's last
-    ``details.jobs`` entry says which job held it. An unreadable stream is None,
-    and a stream with no job entry keeps the plain class.
+    backgrounded command), not a hung engine: the retained stream's job entries
+    say which job held it. Only the newest status of a job counts: a job heartbeat
+    several times while it runs and its completion arrives as one later entry, so
+    remembering any earlier ``running`` line names a job that had already finished.
+    The 2026-12-15 21:31Z rust-plan cap read ``bg_5 still running`` although the
+    stream completes bg_5 121 s before the cut; bg_2 was the one whose last
+    snapshot was still ``running``. An unreadable stream is None, and a stream
+    with no job entry keeps the plain class.
     """
     if stream is None:
         return None
-    running = None
+    status = {}
+    seen = 0
     try:
         for event in stream_events(stream):
-            if event.get("type") != "tool_execution_update":
+            kind = event.get("type")
+            if kind == "tool_execution_update":
+                details = (event.get("partialResult") or {}).get("details") or {}
+            elif kind == "tool_execution_end":
+                details = (event.get("result") or {}).get("details") or {}
+            else:
                 continue
-            details = (event.get("partialResult") or {}).get("details") or {}
+            seen += 1
             for job in details.get("jobs") or ():
-                if isinstance(job, dict) and job.get("status") == "running" and job.get("id"):
-                    running = str(job["id"])
+                if isinstance(job, dict) and job.get("id"):
+                    # (position of the newest report, status): a later entry replaces both.
+                    status[str(job["id"])] = (seen, job.get("status"))
     except OSError:
         return None
-    return running
+    running = [(pos, job) for job, (pos, state) in status.items() if state == "running"]
+    return max(running)[1] if running else None
 
 
 def stream_size(home, wake):

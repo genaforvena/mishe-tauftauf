@@ -197,6 +197,29 @@ def test_hard_cap_with_no_stream_keeps_the_plain_class(tmp_path):
     assert code == 2 and "1x hard cap" in msg and "live job" not in msg
 
 
+def test_a_job_finished_after_its_last_heartbeat_is_not_named(tmp_path):
+    # rust-plan 2026-12-15 21:31Z: bg_5 heartbeated running and then completed 121 s
+    # before the cut, while bg_2's last snapshot was still running. The old scan kept
+    # every running line and named bg_5, a finished job, as the one holding the cap.
+    (tmp_path / "wakes").mkdir()
+    def update(jobs):
+        return {"type": "tool_execution_update", "toolCallId": "call-1", "toolName": "wait", "args": {},
+                "partialResult": {"details": {"jobs": jobs}}}
+    events = [
+        update([{"id": "bg_5", "type": "bash", "status": "running"},
+                {"id": "bg_2", "type": "bash", "status": "running"}]),
+        update([{"id": "bg_5", "type": "bash", "status": "running"},
+                {"id": "bg_2", "type": "bash", "status": "running"}]),
+        update([{"id": "bg_5", "type": "bash", "status": "completed"},
+                {"id": "bg_2", "type": "bash", "status": "running"}]),
+    ]
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    code, msg, _ = mod.evaluate([ev(cut="hard_cap")], tmp_path, NOW)
+    assert code == 2
+    assert "hard cap over a live job (bg_2 still running)" in msg
+    assert "bg_5" not in msg
+
+
 def test_first_role_scoped_cool_off_is_named(tmp_path):
     loss = ev(scope="role", role="docs", cool_off_s=1800, repeats=1)
     _, msg, _ = mod.evaluate([loss], tmp_path, NOW)
