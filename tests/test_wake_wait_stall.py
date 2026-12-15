@@ -168,3 +168,25 @@ def test_completed_foreground_sleep_is_green(tmp_path):
 def test_aborted_foreground_work_command_is_not_a_wait_stall(tmp_path):
     stream(tmp_path, [bash_start("bash-1", command="pytest -q"), bash_end("bash-1")])
     assert mod.evaluate([ev()], tmp_path, NOW)[0] == 0
+
+
+YIELD_CMD = "S=/site && mishe yield --result changed --again 1h < $S/walls/operator.md; echo done"
+
+
+def running_bash(label, jid="bg_10", duration=204_000):
+    return {"id": jid, "type": "bash", "status": "running", "label": label, "durationMs": duration}
+
+
+def test_backgrounded_own_yield_is_named_as_the_hazard(tmp_path):
+    stream(tmp_path, [update("wait-1", [running_bash(YIELD_CMD)]), end("wait-1")])
+    code, msg = mod.evaluate([ev()], tmp_path, NOW)
+    assert code == 2
+    assert "backgrounded its own `mishe yield`" in msg
+    assert "foreground as the last action" in msg
+
+
+def test_an_ordinary_running_shell_job_carries_no_yield_hazard(tmp_path):
+    stream(tmp_path, [update("wait-1", [running_bash("pytest -q")]), end("wait-1")])
+    code, msg = mod.evaluate([ev()], tmp_path, NOW)
+    assert code == 2
+    assert "mishe yield" not in msg

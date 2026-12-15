@@ -27,6 +27,7 @@ WINDOW_S = 2 * 3600
 TAIL_BYTES = 4_000_000
 JOB_KINDS = {"bash": "bash command", "task": "subagent task"}
 SLEEP_RE = re.compile(r"^\s*sleep\s+\d+(?:\.\d+)?\s*$")
+YIELD_RE = re.compile(r"\bmishe\s+yield\b")
 
 
 def decode(line):
@@ -143,8 +144,10 @@ def evaluate(events, home, now):
         kind = JOB_KINDS.get(job["type"], f"{job['type']} job")
         model = f" ({job['model']})" if job["model"] != "?" else ""
         label = f". Job label: {job['label']}" if job["label"] != job["id"] else ""
+        hazard = (". The wake backgrounded its own `mishe yield`; run it in the foreground as the last action"
+                  if YIELD_RE.search(f"{job['id']} {job['label']}") else "")
         parts.append(f"{ev['role']} {ev['wake']}: {kind} {job['id']}{model} was still running after "
-                     f"{duration} when `{ev['reason']}`{label}")
+                     f"{duration} when `{ev['reason']}`{label}{hazard}")
     return 2, (f"wake-wait-stall: {len(hits)} hard-cap wake(s) cut during a wait with a running job -> "
                + "; ".join(parts) + missing_detail)
 
