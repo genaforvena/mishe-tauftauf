@@ -206,6 +206,28 @@ def test_room_box_names_the_blind_run_before_a_no_camera_streak(monkeypatch):
     assert any("camera: UNKNOWN" in l for l in lines), lines
     assert any("blind on camera for 60 min before that" in l for l in lines), lines
     assert any("last usable frame 90 min ago" in l for l in lines), lines
+def test_room_box_wraps_capture_incomplete_reason_instead_of_truncating(monkeypatch):
+    # Live 2026-12-15 00:42Z: mac_capture_incomplete fell to the else branch,
+    # which truncated at width-20, so the pane read 'camera: UNKNOWN -
+    # DeviceCaptureIncomplete:' and hid the scp fetch tail. The whole reason
+    # must reach the pane wrapped, as in the mac_unreachable branch.
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    reason = ("DeviceCaptureIncomplete: fetching remote frame failed rc=1: "
+              "scp: /tmp/mishe-cam-1797295274.jpg: No such file or directory")
+    cam = {"rows": [
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "captured_at_epoch_s": now - 5400},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_capture_incomplete",
+         "reason": reason, "captured_at_epoch_s": now - 600},
+    ], "hist": [{"captured_at_epoch_s": now - 5400}],
+       "reading": {"status": "unavailable", "reason_code": "mac_capture_incomplete",
+                   "reason": reason, "captured_at_epoch_s": now - 600},
+       "dist": []}
+    lines = hv.room_box("bedroom (mac)", cam, 46)
+    joined = " ".join(l.strip(" │") for l in lines)
+    assert "DeviceCaptureIncomplete:" in joined, lines
+    assert "No such file or directory" in joined, lines
+    assert "last usable frame 90 min ago" in joined, lines
 
 def test_room_box_names_the_ongoing_blind_run(monkeypatch):
     # Live 2026-12-14 13:23Z: bedroom blind declared after dark_flat ok rows;

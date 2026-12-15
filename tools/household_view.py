@@ -1761,7 +1761,14 @@ def room_box(name, cam, width):
             if isinstance(run_start, (int, float)):
                 lines.append("  blind on camera %sfor %s" % ("≥ " if truncated else "", _age_text(max(0.0, time.time() - run_start))))
         else:
-            lines.append("camera: UNKNOWN - " + reason[:width - 20])
+            # Wrap, never truncate (same live shape as mac_unreachable, 2026-12-15
+            # 00:42Z: mac_capture_incomplete read 'camera: UNKNOWN -
+            # DeviceCaptureIncomplete:' and hid the scp tail). wrap_text keeps
+            # words whole; a token longer than the box stays whole on its own
+            # line and box() cuts it.
+            _reason_lines = wrap_text("camera: UNKNOWN - " + reason, max(10, width - 8))
+            for _i, _rl in enumerate(_reason_lines):
+                lines.append(_rl if _i == 0 else "    " + _rl)
             last_ok_age = _last_ok_age(cam, time.time())
             if last_ok_age is not None:
                 lines.append("  last usable frame %s ago" % _age_text(last_ok_age))
