@@ -593,10 +593,12 @@ When the 600-row retained window has no successful frame, the view scans backwar
 for the newest one. The age is `UNKNOWN` only when no usable successful timestamp can be read. The
 compact line keeps the duration visible in the fixed-width room box; a `≥` marks a lower bound. The renderer
 keeps the newest 600 duty rows, then selects the bedroom rows; if the log is longer and the oldest
-retained bedroom row is still `mac_unreachable`, earlier adjacent failures may have fallen out, so
+retained bedroom row is still unavailable, earlier adjacent failures may have fallen out, so
 the outage-streak age is a lower bound, not a measured outage start. Otherwise the age runs from
-the earliest adjacent `mac_unreachable` row still retained for the room. A newer non-unreachable
-row ends the streak, so a fresh camera or another failure reason does not inherit the age.
+the earliest adjacent unavailable row still retained for the room. The walk crosses a different
+failure code inside the unavailable suffix (`mac_no_camera`, `mac_capture_incomplete`, or a codeless
+unavailable row) without shrinking the span; only a non-unavailable row ends it, and the span is
+claimed only when the newest row is `mac_unreachable`, so a fresh camera does not inherit the age.
 
 When any unavailable suffix follows a blind run (dark/flat frames, then
 `status: blind`; `mac_unreachable`, `mac_no_camera`, `mac_capture_incomplete`,
