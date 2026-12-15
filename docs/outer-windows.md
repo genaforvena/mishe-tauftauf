@@ -1084,6 +1084,13 @@ an age past the bound but under two bounds reads `past` (the next poll is simply
 due yet — about 6% of healthy router reads land there), and `stale` starts at two bounds, a
 full missed interval. On 2026-12-15 the line read `router-station stale 372s (330s bound):
 94% last hour` on exactly that race, which is why the band exists.
+When the newest router poll is unusable (no age — the router probe holds off after an over-limit
+read, so attempts keep landing without a usable client row), the line reads `UNKNOWN; no usable
+poll for <gap>` once the gap since the last usable source passes two poll intervals (about
+11 min), instead of bare `UNKNOWN`. Live 2026-12-15: `router-station UNKNOWN; no poll for
+14 min … 92% fresh` during a self-limit holdoff (last OK poll 00:09:58Z, skipped rows from
+00:16Z) — "no poll" read as a dead producer while attempts were landing every ~2 min; hence
+"usable". A single failed poll stays bare `UNKNOWN`.
 
 When that hour is under 90% covered and the
 polls are a regular stream (at least two gaps, the median gap at most two bounds), a long

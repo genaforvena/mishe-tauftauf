@@ -3057,7 +3057,7 @@ def test_vantage_freshness_names_the_gap_after_skipped_polls(tmp_path):
     _write_rssi_history(tmp_path, rows)
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     # the last usable poll's source is t-1600 (row t-1500 with age 100), 26 min before NOW
-    assert "router-station UNKNOWN; no poll for 26 min (330s bound)" in line
+    assert "router-station UNKNOWN; no usable poll for 26 min (330s bound)" in line
     # One failed poll right after a usable one is the ordinary race: keep the short word.
     rows = [_rssi_row(t - 60, 30, 100), _rssi_row(t - 30, 30, None)]
     _write_rssi_history(tmp_path, rows)

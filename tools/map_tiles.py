@@ -590,11 +590,13 @@ def vantage_freshness_clause(site, now, window_s=None):
                 # The newest poll is unusable (no age) and a bare UNKNOWN reads as a lull: 2026-12-12
                 # 18:40Z, the router skipped 18:30-18:39Z on its own read limit while the hour stayed
                 # 82% covered with a 2-min median. Past two poll intervals (the row gap is ~5.6 min)
-                # name how long ago the last usable poll was; a single failed poll stays short.
+                # name how long ago the last usable poll was; a single failed poll stays short. The
+                # word is "usable": attempts keep landing (the router probe holds off 15 min over its
+                # self-limit, live 2026-12-15, so "no poll" read as a dead producer while polls ran).
                 srcs = sources.get(v) or ()
                 last = max(srcs) if srcs else None
                 gap = now_s - last if last is not None else None
-                current = ("UNKNOWN; no poll for %s" % _age_text(gap)
+                current = ("UNKNOWN; no usable poll for %s" % _age_text(gap)
                            if gap is not None and gap >= 2 * RSSI_ROUTER_POLL_S else "UNKNOWN")
             else:
                 current = "UNKNOWN"
