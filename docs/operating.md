@@ -620,7 +620,9 @@ view-host (not part of the shipped tree), which runs
 backs the on-demand read below. Evidence is read on demand as well. `mishe pain read ROLE --launcher dashboard`
 renders the current view from the tape and walls and prints it to stdout. For a
 declared role it always exits 0 after printing the view, so the exit code is not a
-health reading; read the printed text for UNKNOWN or RED. Only an undeclared slug goes
-through the older frame renderer, which exits 1 when that render is not ok.
+health reading; read the printed text for UNKNOWN or RED. An undeclared slug with
+no executable `top-pains/SLUG` pane exits 2 with an unknown-role message on stderr
+and nothing on stdout (the `view` answer); only a slug with a live pane renderer
+goes through the older frame renderer, which exits 1 when that render is not ok.
 `--launcher` is accepted but does not change the output.
 Read the site's operator/startup.md for the exact held release and startup steps.

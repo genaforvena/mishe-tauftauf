@@ -912,6 +912,25 @@ def test_pain_read_of_a_role_shows_the_plant_view_not_the_deleted_renderer_chain
     assert "Wall UNKNOWN" in done.stdout or "Wall (" in done.stdout            # a missing wall is UNKNOWN, never a renderer failure
 
 
+def test_pain_read_unknown_role_reports_unknown_role_not_a_stale_frame(tmp_path):
+    # 2026-12-15: `pain read cadence` (no charter, no top-pains/cadence) printed a stale global
+    # HEADLINE plus a missing-renderer frame and exited 1 — indistinguishable from a typo, and the
+    # headline borrowed another mind's liveness. An undeclared slug with no live pane renderer now
+    # gets the same unknown-role answer as `view`: stderr, exit 2, nothing on stdout.
+    import subprocess, sys
+    subprocess.run(["git", "-C", str(tmp_path), "init", "-q"], check=True)
+    home = tmp_path / ".mishe-tauftauf"
+    assert subprocess.run([sys.executable, "-m", "mishe_tauftauf", "--home", str(home), "init"], capture_output=True, text=True).returncode == 0
+    for argv in (["pain", "read", "cadence", "--launcher", "dashboard"], ["pain", "render", "cadence"]):
+        done = subprocess.run([sys.executable, "-m", "mishe_tauftauf", "--home", str(home), *argv],
+                              capture_output=True, text=True)
+        assert done.returncode == 2, (argv, done.returncode, done.stdout, done.stderr)
+        assert done.stdout == "", done.stdout
+        assert "unknown role 'cadence'" in done.stderr
+        assert str(home / "charters" / "cadence.md") in done.stderr and "mishe sync" in done.stderr
+        assert "HEADLINE" not in done.stdout + done.stderr
+
+
 def test_omp_tool_updates_replace_their_own_line_and_bookkeeping_is_quiet(tmp_path):
     from mishe_tauftauf.plant_view_boundary import output_text
     out = tmp_path / "wake.prompt.out.jsonl"

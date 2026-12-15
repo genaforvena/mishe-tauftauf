@@ -329,6 +329,13 @@ def cmd_pain_render(args) -> int:
         from . import plant_view
         sys.stdout.write(plant_view.render(args.home, slug, now=time.time(), all_mail=True).rstrip("\n") + "\n")
         return 0
+    if not executable(args.home / "top-pains" / slug):
+        # Neither a declared mind nor a live pane renderer: say so instead of
+        # rendering a stale global headline over a missing-renderer frame (the
+        # cadence case, 2026-12-15). Same unknown-role answer as `view`.
+        sys.stderr.write(f"pain: unknown role {slug!r} - a role is a charter, so create "
+                         f"{args.home / 'charters' / (slug + '.md')} and run `mishe sync` first\n")
+        return 2
     rendered = compose_frame(args.home, slug, args.timeout)
     sys.stdout.write(rendered.body)
     return 0 if rendered.ok else 1
