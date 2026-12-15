@@ -1101,7 +1101,22 @@ def wan_link_line(now=None):
     last = rows_[-1]
     ago = now - last["ts"]
     if not last.get("ok"):
-        return f"UNKNOWN (last router read failed {ago:.0f} s ago: {last.get('error', 'no reason recorded')})"
+        reason = str(last.get("error", "no reason recorded"))
+        if reason.startswith("skipped:"):
+            good = next((r for r in reversed(rows_) if r.get("ok") and r.get("wan_link")), None)
+            if good:
+                good_ago = now - good["ts"]
+                stale_good = "  STALE" if good_ago > STALE_ROUTER_S else ""
+                link = good["wan_link"]
+                down_txt = (f"link down {link['carrier_down']} times since boot"
+                            if isinstance(link.get("carrier_down"), int)
+                            else "carrier drops UNKNOWN")
+                speed = link.get("speed_mbps")
+                speed_txt = f"{speed} Mb/s" if speed is not None else "speed UNKNOWN"
+                return (f"UNKNOWN (no new read {ago:.0f} s ago: {reason}; "
+                        f"last good: {link.get('device') or '?'} {speed_txt}, {down_txt}; "
+                        f"read {good_ago:.0f} s ago{stale_good})")
+        return f"UNKNOWN (last router read failed {ago:.0f} s ago: {reason})"
     stale = "  STALE" if ago > STALE_ROUTER_S else ""
     link = last.get("wan_link")
     if not link:
@@ -3770,13 +3785,16 @@ PANE_ROWS, PANE_COLS = 41, 192  # defaults for a large pane; draw() fits the act
 # the reading itself. Live 2026-12-12 15:46Z: "UNKNOWN: iMac-Rozalia not
 # answering…" was cut in the first group, hiding a silent household device.
 _CUT_RANK = (
-    # First the detail a reader can live without: the recorded client read,
-    # the load detail.
-    ("  RECORDED 5-MIN", "  ROUTER LOAD"),
+    # First the detail a reader can live without: the recorded client read.
+    # ROUTER LOAD goes with the second group: it is the row that says why the
+    # router read is held off or alarms, and cutting it first left the pane
+    # with the breach named nowhere (live 2026-12-15 01:15Z: RED 53 min,
+    # ROUTER LOAD cut from a 53-row pane while UPLINK RATE detail stayed).
+    ("  RECORDED 5-MIN",),
     # Then whole sections, one at a time: the router counters and the
     # papervpn endpoint. Each cut takes the section's row with every wrapped
     # continuation, so no band, unit or sparkline is left behind.
-    ("  ROUTER  ", "  UPLINK ", "  WAN LINK", "  UPLINK RATE", "  TCP RETRANS", "  PAPERVPN END"),
+    ("  ROUTER LOAD", "  ROUTER  ", "  UPLINK ", "  WAN LINK", "  UPLINK RATE", "  TCP RETRANS", "  PAPERVPN END"),
     ("  VPN ", "  HOST GUARD", "  sing-box LOG"),
     # Speed is cut only after the counters above: live 2026-12-13 03:52Z the
     # 80x24 pane cut SPEED/UPLOAD in the second group, so the charter's

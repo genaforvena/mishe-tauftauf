@@ -91,6 +91,10 @@ recording made every five minutes. Both carry their own read age, so two differe
 busiest process of the read it quotes (`router_top`, one bounded `top` row), so "load 2.5" reads as
 "sing-box 62% CPU" when that is what the router was doing.
 
+`ROUTER LOAD` is cut late (after `RECORDED 5-MIN`, with the router counters), because it is the row
+that says why the router read is held off or why the load alarm is RED: on 2026-12-15 01:15Z the
+53-row pane had cut it while a 53-minute breach was RED.
+
 The same checker also guards the network area's own continuity. The
 `network-progress` duty (`checks/network-care.py`, subcommand `progress`, every
 900 s, `max_age` 1800 s, resolver `network`) is RED when the network mind's wall
@@ -265,7 +269,10 @@ also refreshes the cached line; a failed one keeps the older number.
   steps between the readings inside that hour, so an old boot does not hide a fresh drop.
   A downgraded negotiation (for example 100 Mb/s) or repeated drops is the physical cause
   the page-load lines cannot name. UNKNOWN when the newest read failed, carries no
-  `wan_link`, or the kernel reports no speed; a step backwards in the last hour (a reboot
+  `wan_link`, or the kernel reports no speed; during a self-limit hold (`skipped: …`) it keeps the
+  last good link under UNKNOWN (`last good: eth0 1000 Mb/s, link down 2 times since boot; read 900 s
+  ago`) with its own age, because the hold is not a failed measurement and the link state should
+  not vanish exactly while the router is busy. A step backwards in the last hour (a reboot
   or driver reset) still counts the drops since it and reads "at least N in the last hour
   (counters reset by a reboot)", never "none". STALE past 15 minutes.
 - `TCP RETRANS`: the share of the router's TCP segments that were retransmissions over the last

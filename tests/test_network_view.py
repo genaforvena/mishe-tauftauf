@@ -672,6 +672,21 @@ def test_wan_link_line_unknown_without_physical_state(tmp_path, monkeypatch):
     assert view.wan_link_line(now).startswith("UNKNOWN (eth0 link speed not reported")
 
 
+def test_wan_link_line_keeps_last_good_link_during_a_self_limit_hold(tmp_path, monkeypatch):
+    # Live 2026-12-15 01:15Z: a 15-minute self-limit hold made WAN LINK only
+    # "last router read failed ... skipped", so the negotiated speed and the
+    # carrier drops vanished exactly while the router was busy.
+    now = 1_000_000.0
+    good = _wan_read(now - 900, 2)
+    skip = {"ts": now, "ok": False,
+            "error": "skipped: router over its self-limit at the last read (load 2.07 (5 min), free RAM 218.8 MB)"}
+    _router_log(tmp_path, monkeypatch, [good, skip])
+    line = view.wan_link_line(now)
+    assert line.startswith("UNKNOWN") and "skipped: router over its self-limit" in line
+    assert "last good: eth0 1000 Mb/s, link down 2 times since boot" in line
+    assert "read 900 s ago" in line and "STALE" not in line
+
+
 def test_uplink_rate_over_the_last_hour(tmp_path, monkeypatch):
     now = 1_000_000.0
     _router_log(tmp_path, monkeypatch, _uplink_read(now - 3000, 100000, 1000))
