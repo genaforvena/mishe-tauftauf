@@ -348,12 +348,17 @@ also refreshes the cached line; a failed one keeps the older number.
   the current lease and association (`ssh router 'cat /tmp/dhcp.leases; iwinfo ra0
   assoclist'`) when a device reads absent for long, and update the entry in
   `tools/network_devices.py` — the address and MAC there, not the device name, are what a
-  rotation breaks. Each run sends five echoes back to back
-  (the burst) and then forty more, one every quarter second
+  rotation breaks. Each run sends twenty echoes back to back
+  (the burst, raised from five on 2026-12-15: a five-echo burst on a lossy link read
+  100% loss whenever all five landed in a drop spell — iPad-Rozalia had burst
+  ok=False in 56 of the last 60 runs while its spaced pass answered every time, and
+  three bursts seconds apart read 100%, 0%, 0% loss; at twenty echoes a silent burst
+  is evidence, and a partial burst reports its loss% and stays usable; the detector
+  verdict is unchanged) and then forty more, one every quarter second
   (the spaced pass, whose average is the latency the device actually lives on), with the four
   devices pinged in parallel under a 45 s deadline so one silent device cannot stretch the run.
   The two are printed apart and never averaged together, because on this LAN they disagree:
-  measured on 2026-11-30, five back-to-back echoes averaged 172 ms while 200 spaced ones from
+  measured on 2026-11-30, when the burst was still five, five back-to-back echoes averaged 172 ms while 200 spaced ones from
   the same device ran at a 0.9 ms median, since five echoes a second apart can land on one of
   the link's rare multi-hundred-millisecond spikes. Silent devices are printed first, then the
   healthy heads, then the trends: with four heads the pane cut keeps leading clauses, so a
