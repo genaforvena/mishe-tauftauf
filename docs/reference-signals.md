@@ -63,6 +63,15 @@ The built-in signals are easy to misread from their names alone:
   scheduled review rung. Only a clean spare set with no review hold reads "pruned beyond
   keep=8".
   An unreadable disk or size makes it UNKNOWN, never GREEN.
+- `sense.repo.release-retention` is the discovery scan's own view of the same store, and its
+  byte ceiling is read differently: the 2 GiB limit is summed over the *reclaimable*
+  worktrees alone — unreferenced trees, not live ones and not trees held for a pending
+  review (the prune protects those, so counting them would report drift it can never act
+  on; since 2026-12-15). Legacy non-worktree entries are named separately and never
+  counted. So a store can read GREEN here while `disk-budget` above is RED on the
+  whole-tree total: on 2026-12-15 the store was 3.61 GiB with 3.34 GiB held-or-live,
+  0.23 GiB reclaimable and 0.04 GiB legacy. Either reading is UNKNOWN when a tree it
+  must count cannot be read, never GREEN.
 - `sense.disk.trend` estimates the change in free space from retained disk samples. `drain` is
   the net rate: positive means free space was consumed, negative means it grew. The `consume`
   and `reclaim` rates expose the two sides that can cancel in that net; they use the same
