@@ -1862,7 +1862,7 @@ def _fit_pane(out, logical):
         if budget < 0:
             return (head + tail)[:PANE_ROWS]
         cut = len(core) - budget
-        note = "+-- %d more status line(s) cut to fit the pane" % cut
+        note = "+-- %d more status rows cut to fit the pane" % cut
         return head + core[:budget] + [note] + tail
     head = out[:derived_at]          # banner, tiles, status header, core status (+ any blank)
     derived = out[derived_at:legend_at]
@@ -1890,7 +1890,7 @@ def _fit_pane(out, logical):
             kept_head, kept_conf = core[:keep_core], []
         cut = len(core) - len(kept_head) - len(kept_conf)
         if cut > 0:
-            note = "+-- %d more status line(s) cut to fit the pane" % cut
+            note = "+-- %d more status rows cut to fit the pane" % cut
             kept = kept_head + [note] + kept_conf
         else:
             kept = kept_head + kept_conf
@@ -1963,7 +1963,7 @@ def _fit_pane(out, logical):
     j = 0
     # Reserve the living-room audio verdict's first row after the night
     # reserve (live 2026-12-15 11:03Z: the line sat 12th in derived order
-    # and the pane cut it whole -- "35 derived lines cut ... audio" -- so
+    # and the pane cut it whole -- "35 derived rows cut ... audio" -- so
     # the senses window said nothing about the listener that woke the
     # audio-hint signal that morning). Row 1 carries speech age + listener
     # row age; the dropped-gate/hints clauses wrap to rows 2-3 and fall to
@@ -2032,7 +2032,12 @@ def _fit_pane(out, logical):
     # never learned the end of it (2026-12-12 live pane). Cut counts are
     # always 2-digit here (derived total < 100 rows), so the 100-char
     # form below fits whole; keep it that way when adding sections.
-    note = "+-- %d derived lines cut to fit the pane (night prior, priors, cameras, audio, phones, activity age)" % cut
+    # The unit is ROWS, not logical lines: `derived`/`shown` are wrapped
+    # rows (live 15:44Z: 15 logical derived lines = 41 wrapped rows, 6
+    # shown, so 35 rows cut; the old "35 derived lines" claimed more
+    # lines were cut than exist). Partially-shown lines are in the list
+    # because their unshown tails are among the cut rows.
+    note = "+-- %d derived rows cut to fit the pane (night prior, priors, cameras, audio, phones, activity age)" % cut
     return head + shown + [note[:MAX_WIDTH]] + tail
 
 

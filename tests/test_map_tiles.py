@@ -3431,7 +3431,7 @@ def test_frame_keeps_bedroom_attempt_line_above_the_cut():
 
 def test_frame_keeps_audio_verdict_above_the_cut():
     # Live 2026-12-15 11:03Z: the audio line sat 12th in derived order and
-    # the pane cut it whole ("35 derived lines cut ... audio"), so the
+    # the pane cut it whole ("35 derived rows cut ... audio"), so the
     # senses window said nothing about the listener. Its first row (speech
     # age + listener row age) is now reserved after vantages; the
     # phone-history line moved core -> derived to fund that row. The
@@ -3493,7 +3493,7 @@ def test_frame_audio_reserve_survives_three_row_vantages():
     assert any(l.startswith("night prior") for l in lines), lines
     assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
     assert any(l.startswith("rssi vantages:") for l in lines), lines
-    assert any("derived lines cut" in l for l in lines), lines
+    assert any("derived rows cut" in l for l in lines), lines
     assert any(l.startswith("map confidence") for l in lines), lines
 
 def test_frame_keeps_full_vantages_tail_when_attempt_line_shows():
@@ -3566,10 +3566,32 @@ def test_derived_cut_note_names_every_section_without_clipping():
     for i in range(30):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
     lines = mt.frame(model, NOW, color=False).splitlines()
-    notes = [l for l in lines if "derived lines cut" in l]
+    notes = [l for l in lines if "derived rows cut" in l]
     assert len(notes) == 1, lines
     assert notes[0].endswith("(night prior, priors, cameras, audio, phones, activity age)"), notes
     assert len(notes[0]) <= mt.MAX_WIDTH, notes
+
+
+def test_derived_cut_note_counts_wrapped_rows_not_logical_lines():
+    # Live 15:44Z: the note read "35 derived lines cut" while only 15 logical
+    # derived lines existed (they wrap to 41 rows; 6 shown, 35 rows cut).
+    # The count is wrapped rows; pin it arithmetically from the output:
+    # N == total wrapped derived rows - derived rows shown above the note.
+    import re, textwrap
+    model = _model(_state(FRESH_ILYA), phone={"age_s": 5.0, "status": "ok",
+                                              "collector_t": NOW.timestamp() - 10})
+    model["status"].append("rssi vantages: derived detail follows")
+    for i in range(30):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    start = next(i for i, s in enumerate(model["status"]) if s.startswith("rssi vantages"))
+    total_rows = sum(len(textwrap.wrap(s, mt.MAX_WIDTH - 4, subsequent_indent="    ") or [""])
+                     for s in model["status"][start:])
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    note_at = next(i for i, l in enumerate(lines) if "derived rows cut" in l)
+    shown_rows = note_at - next(i for i, l in enumerate(lines) if l.startswith("rssi vantages"))
+    n = int(re.search(r"^\+-- (\d+) derived rows cut", lines[note_at]).group(1))
+    assert n == total_rows - shown_rows, (n, total_rows, shown_rows, lines)
+    assert not any("derived lines cut" in l for l in lines), lines
 
 def test_frame_keeps_night_prior_verdict_above_the_cut():
     # Live 2026-12-13 00:06Z: budget 4 rows (attempt 1 + vantages 2 + note);
@@ -3606,7 +3628,7 @@ def test_frame_keeps_night_prior_verdict_above_the_cut():
     assert any(l.startswith("rssi vantages:") for l in lines), lines
     assert any("96% last hour" in l for l in lines), lines
     assert any(l.startswith("map confidence") for l in lines), lines
-    assert any("derived lines cut" in l for l in lines), lines
+    assert any("derived rows cut" in l for l in lines), lines
 
 
 def test_frame_keeps_night_prior_exposure_row_above_the_cut():
@@ -3641,7 +3663,7 @@ def test_frame_keeps_night_prior_exposure_row_above_the_cut():
     assert any("pooled median; 91% living room" in l for l in lines), lines
     assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
     assert any("96% last hour" in l for l in lines), lines
-    assert any("derived lines cut" in l and "activity age" in l for l in lines), lines
+    assert any("derived rows cut" in l and "activity age" in l for l in lines), lines
 
 
 def test_frame_keeps_bedroom_unavailable_row_above_the_cut():
