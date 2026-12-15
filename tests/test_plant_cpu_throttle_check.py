@@ -119,7 +119,11 @@ def test_cpu_count_adds_headroom_to_the_line():
 def test_headroom_uses_the_slice_quota_when_it_is_below_the_machine():
     # The 2026-12-09 live shape: 3.3 cpus used on 16 host cpus under a 4.5-cpu slice quota.
     # The share against the real budget is 73%, not the 20% the host count printed.
-    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 198_000_000), 160.0,
+    # Below saturation a lone stall is a first stall (OK); the second consecutive FAILs.
+    prev = _sample(100, 50, 0)
+    prev["stall_run"] = 1
+    prev["cpu_max"] = "450000 100000"
+    code, line = throttle.decide(prev, _sample(200, 150, 198_000_000), 160.0,
                                  cpus=16, quota="450000 100000", pressure={"some": 20.0, "full": 12.0})
     assert code == 2
     assert "used 3.3 of 4.5 cpus (73%)" in line
@@ -134,17 +138,23 @@ def test_no_cpu_count_keeps_the_line_unchanged():
 def test_avg300_keeps_a_stalled_throttle_visible_when_avg10_reads_zero():
     # Measured 2026-12-11: 71% of periods bound and avg10 full 0 while avg300 full was 25.7.
     # A 2-7 minute sample must judge stalling on the 5-minute average, not the instant.
-    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 60_000_000), 160.0,
+    # First stall reads OK; second consecutive FAILs with the avg300 reason.
+    prev = _sample(100, 50, 0)
+    prev["stall_run"] = 1
+    code, line = throttle.decide(prev, _sample(200, 150, 60_000_000), 160.0,
                                  cpus=16, pressure={"some": 1.0, "full": 0.0,
                                                     "some300": 22.0, "full300": 18.0})
     assert code == 2
     assert "cpu.pressure avg300 full is at least 10%" in line
 
+
 def test_avg10_keeps_a_fresh_stall_visible_when_avg300_has_decayed():
     # Mirror of the avg300 case: the stall began inside the last 10 s, so avg300 has
     # decayed below STALL_PRESSURE while avg10 full is already spiking. Judging on
     # avg300 alone would call this a mis-sized ceiling while work stalls now.
-    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 60_000_000), 160.0,
+    prev = _sample(100, 50, 0)
+    prev["stall_run"] = 1
+    code, line = throttle.decide(prev, _sample(200, 150, 60_000_000), 160.0,
                                  cpus=16, pressure={"some": 30.0, "full": 28.0,
                                                     "some300": 8.0, "full300": 6.0})
     assert code == 2
@@ -169,7 +179,11 @@ def test_the_window_share_overrules_a_high_avg300_from_an_earlier_stall():
     # 2026-12-14T23:14Z live: avg300 full 8.7 and avg10 2.8 while the exact share
     # over the 136 s gap was 13%. avg300 still carried an earlier stall, so it can
     # not decide this sample in either direction once the total delta exists.
-    code, line = throttle.decide(_prev_with_total(1_000_000.0), _sample(200, 150, 96_000_000), 160.0,
+    # A lone 13% window is a first stall (OK); the second consecutive FAILs.
+    prev = _prev_with_total(1_000_000.0)
+    prev["stall_run"] = 1
+    prev["cpu_max"] = "450000 100000"
+    code, line = throttle.decide(prev, _sample(200, 150, 96_000_000), 160.0,
                                  cpus=16, quota="450000 100000",
                                  pressure={"some": 3.0, "full": 2.8,
                                            "some300": 9.2, "full300": 8.7,
@@ -247,10 +261,101 @@ def test_binding_quota_with_idle_slice_is_not_fail():
 
 
 def test_binding_quota_with_stalled_work_is_fail():
-    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 96_000_000), 160.0,
+    prev = _sample(100, 50, 0)
+    prev["stall_run"] = 1
+    code, line = throttle.decide(prev, _sample(200, 150, 96_000_000), 160.0,
                                  cpus=16, pressure={"some": 14.0, "full": 10.5, "some300": 13.0, "full300": 10.2})
     assert code == 2
     assert "cpu.pressure avg300 full is at least 10%" in line
+
+
+def test_first_stall_below_saturation_is_ok_and_counts():
+    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 96_000_000), 160.0,
+                                 cpus=16, quota="450000 100000",
+                                 pressure={"some": 14.0, "full": 10.5, "some300": 13.0, "full300": 10.2})
+    assert code == 0
+    assert "first of 2 consecutive stalls" in line
+    assert "mis-sized ceiling" not in line
+
+
+def test_second_consecutive_stall_fails():
+    prev = _sample(100, 50, 0)
+    prev["stall_run"] = 1
+    prev["cpu_max"] = "450000 100000"
+    code, line = throttle.decide(prev, _sample(200, 150, 96_000_000), 160.0,
+                                 cpus=16, quota="450000 100000",
+                                 pressure={"some": 14.0, "full": 10.5, "some300": 13.0, "full300": 10.2})
+    assert code == 2
+    assert "first of 2 consecutive stalls" not in line
+
+
+def test_quiet_gap_resets_stall_run():
+    prev = _sample(100, 50, 0)
+    prev["stall_run"] = 1
+    code, line = throttle.decide(prev, _sample(200, 150, 96_000_000), 160.0,
+                                 cpus=16, quota="450000 100000",
+                                 pressure={"some": 6.0, "full": 5.0})
+    assert code == 0
+    assert "mis-sized ceiling, not starvation" in line
+
+
+def test_large_gap_breaks_consecutiveness():
+    prev = _sample(100, 50, 0)
+    prev["stall_run"] = 1
+    code, line = throttle.decide(prev, _sample(200, 150, 96_000_000 + 600_000_000), 800.0,
+                                 cpus=16, quota="450000 100000",
+                                 pressure={"some": 14.0, "full": 10.5, "some300": 13.0, "full300": 10.2})
+    assert code == 0
+    assert "first of 2 consecutive stalls" in line
+
+
+def test_saturated_stall_fails_on_first_sample():
+    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 270_000_000), 160.0,
+                                 cpus=16, quota="450000 100000",
+                                 pressure={"some": 14.0, "full": 10.5, "some300": 13.0, "full300": 10.2})
+    assert code == 2
+    assert "first of 2 consecutive stalls" not in line
+
+
+def test_unknown_usage_stall_fails_on_first_sample():
+    # usage_usec missing on previous sample: avg is None, cannot rule out saturation.
+    prev = {"at": 100.0, "nr_periods": 100, "nr_throttled": 50, "throttled_usec": 0}
+    code, line = throttle.decide(prev, {"at": 160.0, "nr_periods": 200, "nr_throttled": 150,
+                                         "throttled_usec": 0}, 160.0,
+                                 cpus=16, quota="450000 100000",
+                                 pressure={"some": 14.0, "full": 10.5, "some300": 13.0, "full300": 10.2})
+    assert code == 2
+
+
+def test_stall_run_is_saved_and_inherited_via_main(tmp_path, capsys):
+    # Live shape: first stalled run saves stall_run=1; a second identical gap FAILs.
+    state = tmp_path / "state.json"
+    d = _slice(tmp_path, 1000, 500, usec=0, quota="450000 100000")
+    (d / "cpu.pressure").write_text(
+        "some avg10=14 avg60=14 avg300=13 total=1000000\n"
+        "full avg10=10.5 avg60=11 avg300=10.2 total=2000000\n"
+    )
+    assert throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"]) == 3
+    capsys.readouterr()
+    d = _slice(tmp_path, 1200, 700, usec=96_000_000, quota="450000 100000")
+    (d / "cpu.pressure").write_text(
+        "some avg10=14 avg60=14 avg300=13 total=3000000\n"
+        "full avg10=10.5 avg60=11 avg300=10.2 total=8000000\n"
+    )
+    code = throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "first of 2 consecutive stalls" in out
+    assert json.loads(state.read_text())["stall_run"] == 1
+    d = _slice(tmp_path, 1400, 900, usec=192_000_000, quota="450000 100000")
+    (d / "cpu.pressure").write_text(
+        "some avg10=14 avg60=14 avg300=13 total=5000000\n"
+        "full avg10=10.5 avg60=11 avg300=10.2 total=14000000\n"
+    )
+    code = throttle.main(["--slice", str(d), "--state", str(state), "--now", "220"])
+    out = capsys.readouterr().out
+    assert code == 2
+    assert json.loads(state.read_text())["stall_run"] == 2
 
 
 def test_binding_quota_without_pressure_stays_fail():
@@ -298,7 +403,11 @@ def _prev_with_total(full_total, at=100.0):
 def test_stall_share_over_the_gap_uses_the_total_delta():
     # 60 s gap, 6 s cumulative full-stall growth: exactly 10% of the window, whatever
     # avg10 or avg300 happen to read at the sample instant.
-    code, line = throttle.decide(_prev_with_total(1_000_000.0), _sample(200, 150, 96_000_000), 160.0,
+    # Lone stall is a first stall (OK); second consecutive FAILs on the window.
+    prev = _prev_with_total(1_000_000.0)
+    prev["stall_run"] = 1
+    prev["cpu_max"] = "450000 100000"
+    code, line = throttle.decide(prev, _sample(200, 150, 96_000_000), 160.0,
                                  cpus=16, quota="450000 100000",
                                  pressure={"some": 1.0, "full": 0.9, "some300": 2.0, "full300": 3.0,
                                            "full_total": 7_000_000.0})

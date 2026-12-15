@@ -19,11 +19,15 @@ stale previous sample, or counters that went backwards are UNKNOWN, never GREEN.
 
 Exit status:
   0  quota bound in less than FAIL_FRACTION of the periods since the last sample, or it
-     bound while the slice stayed well under its own quota and stalled nothing
+     bound while the slice stayed well under its own quota and stalled nothing, or a
+     lone below-saturation stall (first of STALLS_REQUIRED consecutive stalls, counted
+     in the saved `stall_run`; saturated, unreadable-pressure and unknown-usage stalls
+     FAIL at once)
   2  quota bound in at least FAIL_FRACTION of the periods and the slice is starved:
      saturated at its quota, or runnable work is stalled (cpu.pressure full avg300
      or the share over the sample gap at least STALL_PRESSURE; avg10 alone counts
-     only when no sample-gap share is available), or the pressure file is unreadable
+     only when no sample-gap share is available), or the pressure file is unreadable;
+     a below-saturation stall FAILs only on the STALLS_REQUIRED-th consecutive gap
   3  undecidable: no previous sample, stale sample, or the cgroup cannot be read
 """
 from __future__ import annotations
@@ -44,6 +48,18 @@ FAIL_FRACTION = 0.25
 SATURATED_FRACTION = 0.9
 # Provisional, like FAIL_FRACTION: the incident's pressure series was not retained.
 STALL_PRESSURE = 10.0
+# A single stalled gap FAILs immediately when the slice is saturated (avg at
+# SATURATED_FRACTION of quota), when pressure is unreadable, or when usage is
+# unknown (avg is None) -- none of those can rule out starvation. A lone stall
+# below saturation, judged on the exact gap window, is recorded as a first
+# stall and reads OK; only the second consecutive stalled gap FAILs. Measured
+# 2026-12-15: 94 RED samples in 24 h fell in 42 runs, 28 of them singletons,
+# with no producer timeout in the window; the verdict flipped RED/GREEN every
+# 2 min on wake/view bursts. Same shape as host-load-tripwire.py's
+# PRESSURE_RUNS_REQUIRED=2. A gap far larger than the 2-min timer cadence, or a
+# quota change, breaks consecutiveness (previous sample is not the last run).
+STALLS_REQUIRED = 2
+CONSECUTIVE_MAX_GAP_S = 600.0
 DEFAULT_SLICE = (
     "/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/"
     "mishe.slice/mishe-plants.slice"
@@ -345,10 +361,10 @@ def _pressure_share(previous: dict, pressure: dict[str, float] | None, gap: floa
     return (now_total - earlier) / 1e6 / gap * 100
 
 
-def decide(previous: dict | None, current: dict, now: float, cpus: int | None = None,
+def _decide(previous: dict | None, current: dict, now: float, cpus: int | None = None,
            quota: str | None = None, pressure: dict[str, float] | None = None,
-           slice_dir: str | None = None) -> tuple[int, str]:
-    """Return (exit code, line) for the sample `current` taken at wall time `now`.
+           slice_dir: str | None = None) -> tuple[int, str, int]:
+    """Return (exit code, line, stall_run) for the sample `current` taken at wall time `now`.
 
     With `cpus`, the line also states the slice's average CPU use next to the machine's
     count, so a binding quota can be told from a slice that is merely busy. With `quota`,
@@ -358,19 +374,19 @@ def decide(previous: dict | None, current: dict, now: float, cpus: int | None = 
     throttle actually stalls runnable work.
     """
     if previous is None:
-        return 3, "UNKNOWN: no previous sample; the throttle share needs two samples"
+        return 3, "UNKNOWN: no previous sample; the throttle share needs two samples", 0
     gap = now - float(previous.get("at", 0.0))
     if gap <= 0 or gap > MAX_SAMPLE_GAP_S:
-        return 3, f"UNKNOWN: previous sample is {gap:.0f}s old (limit {MAX_SAMPLE_GAP_S:.0f}s)"
+        return 3, f"UNKNOWN: previous sample is {gap:.0f}s old (limit {MAX_SAMPLE_GAP_S:.0f}s)", 0
     periods = current["nr_periods"] - int(previous["nr_periods"])
     throttled = current["nr_throttled"] - int(previous["nr_throttled"])
     if periods < 0 or throttled < 0:
-        return 3, "UNKNOWN: cpu.stat counters went backwards (cgroup reset?)"
+        return 3, "UNKNOWN: cpu.stat counters went backwards (cgroup reset?)", 0
     if periods == 0:
-        return 3, "UNKNOWN: no enforcement periods since the previous sample"
+        return 3, "UNKNOWN: no enforcement periods since the previous sample", 0
     if quota is not None and previous.get("cpu_max") not in (None, quota):
         return 3, (f"UNKNOWN: cpu.max changed between samples "
-                   f"({previous.get('cpu_max')} -> {quota}); the throttle share would mix two quotas")
+                   f"({previous.get('cpu_max')} -> {quota}); the throttle share would mix two quotas"), 0
     fraction = throttled / periods
     stalled_s = (current["throttled_usec"] - int(previous["throttled_usec"])) / 1e6
     line = (f"quota bound in {throttled} of {periods} periods ({fraction:.0%}) over {gap:.0f}s; "
@@ -427,16 +443,40 @@ def decide(previous: dict | None, current: dict, now: float, cpus: int | None = 
                 why = f"cpu.pressure avg10 full is at least {STALL_PRESSURE:.0f}%"
             else:
                 why = "cpu.pressure is unreadable, so stalling cannot be ruled out"
+            # Hysteresis: a lone stall below saturation, with readable
+            # pressure and known usage, is a first stall (OK, counted in
+            # `stall_run`); only STALLS_REQUIRED consecutive stalls FAIL.
+            # Saturated, unreadable-pressure, and unknown-usage stalls FAIL
+            # at once: none of them can rule out starvation on one sample.
+            prior_run = previous.get("stall_run", 0)
+            if not (isinstance(prior_run, int) and not isinstance(prior_run, bool) and prior_run >= 0):
+                prior_run = 0
+            if gap > CONSECUTIVE_MAX_GAP_S or previous.get("cpu_max") != quota:
+                prior_run = 0
+            run = prior_run + 1
+            if (pressure is not None and avg is not None and not saturated
+                    and run < STALLS_REQUIRED):
+                return 0, ("OK: " + line + f"; {why} (first of {STALLS_REQUIRED} consecutive "
+                           f"stalls; FAILs if the next sample also stalls){detail}"), run
             return 2, ("FAIL: " + line + f"; {why}{detail}; the 2026-12-06 CPU-starvation incident "
-                       "showed producer timeouts under this cause; check current producers for timeouts")
+                       "showed producer timeouts under this cause; check current producers for timeouts"), run
         if saturated:
             return 2, ("FAIL: " + line + f"; the slice used {avg / limit:.0%} of its "
                        f"{limit:.1f}-cpu quota, so the quota is starving real work even though "
                        f"cpu.pressure shows no full stall{detail}; the 2026-12-06 incident showed "
-                       "producer timeouts under this cause; check current producers for timeouts")
+                       "producer timeouts under this cause; check current producers for timeouts"), 0
         line += ("; the quota binds but the slice stays under it and cpu.pressure shows no stall, "
                  "so this is a mis-sized ceiling, not starvation")
-    return 0, "OK: " + line
+    return 0, "OK: " + line, 0
+
+
+def decide(previous: dict | None, current: dict, now: float, cpus: int | None = None,
+           quota: str | None = None, pressure: dict[str, float] | None = None,
+           slice_dir: str | None = None) -> tuple[int, str]:
+    """(exit code, line); `main` uses `_decide` to persist the stall run."""
+    code, line, _run = _decide(previous, current, now, cpus=cpus, quota=quota,
+                               pressure=pressure, slice_dir=slice_dir)
+    return code, line
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -457,12 +497,13 @@ def main(argv: list[str] | None = None) -> int:
     previous = load_state(args.state)
     quota = read_quota(slice_dir)
     pressure = read_pressure(slice_dir)
-    code, line = decide(previous, current, now, cpus=visible_cpus(), quota=quota,
-                        pressure=pressure, slice_dir=slice_dir)
+    code, line, run = _decide(previous, current, now, cpus=visible_cpus(), quota=quota,
+                              pressure=pressure, slice_dir=slice_dir)
     totals = None
     if pressure and "full_total" in pressure:
         totals = {"full": pressure["full_total"]}
-    save_state(args.state, {"at": now, **current, "cpu_max": quota, "pressure_total": totals})
+    save_state(args.state, {"at": now, **current, "cpu_max": quota, "pressure_total": totals,
+                            "stall_run": run})
     print(f"{line}; cpu.max {quota if quota is not None else 'unreadable'}")
     return code
 
