@@ -191,6 +191,24 @@ def test_historical_room_with_recent_camera_frame_does_not_claim_unreachable(tmp
     assert "camera frame recent, newest 4 min old, but no usable activity bucket" in act["reason"]
     assert "camera unreachable or blind" not in svg
 
+def test_historical_sparse_pairs_named_not_bare_no_usable(tmp_path):
+    # Live shape 2026-12-15: newest bedroom buckets have frames but only 2 measurable
+    # pairs (<3 producer median threshold), so activity reads stale while the frame is
+    # 5 min old. The cause must name the pair count, not just "no usable bucket".
+    now = _now()
+    stale = _bucket(now - datetime.timedelta(minutes=42), 0.1)
+    sparse = {"utc": (now - datetime.timedelta(minutes=12)).strftime("%H:%MZ"),
+              "utc_iso": _iso(now - datetime.timedelta(minutes=12)),
+              "activity": None, "mean_luma": 88.4, "frame_pairs": 2}
+    activity = _activity({"bedroom": [stale, sparse]})
+    activity["newest_frame_by_room"] = {"bedroom": _iso(now - datetime.timedelta(minutes=5))}
+    site = _site(tmp_path, activity)
+    state, _ = _render(site)
+    act = state["room_activity"]["bedroom"]
+    assert act["state"] == "historical"
+    assert "newest buckets have only 2 measurable pairs, need 3" in act["reason"]
+    assert "camera frame recent, newest 5 min old, but no usable activity bucket" in act["reason"]
+
 
 def test_historical_room_without_frame_stamp_keeps_retained_unknown_reason(tmp_path):
     now = _now()

@@ -737,8 +737,10 @@ A `historical` room prints `not current` in the footer. Any parenthesis after
 it names the room's current camera state, not a past gap: when the room's newest
 frame is inside the 30-minute freshness window the footer and the room's reason
 say `camera frame recent, newest 40 s old, but no usable activity bucket` (ages under two
-minutes are seconds, then minutes, then hours), and
-a retained unknown interval is named `camera unreachable or blind` only when
+minutes are seconds, then minutes, then hours); when the newest buckets carry
+frames but too few measurable pairs for a median (the producer needs 3), the
+cause appends `(newest buckets have only 2 measurable pairs, need 3)`, so a
+sparse-but-alive camera is not read as a dead one, and
 the room has no recent frame. An UNKNOWN room's reason carries the same cause,
 though its footer line only says `activity UNKNOWN`. So `historical` means
 "no recent usable camera data", never "the room is empty".

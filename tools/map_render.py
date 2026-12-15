@@ -60,8 +60,9 @@ RSSI_MOTION = ""  # SITE/senses/map/rssi-motion-router-station.json, set by conf
 NOW = datetime.datetime.now(datetime.timezone.utc)
 ACTIVITY_FRESH_S = 30 * 60   # newest usable bucket older than this is historical
 DIM_LUMA = 20.0  # below this mean luma a frame cannot show motion (sensor floor): the activity
-                 # number is then a floor reading, not evidence the room is still. Same floor
-                 # household_activity uses to refuse dim frames as quiet evidence.
+                # number is then a floor reading, not evidence the room is still. Same floor
+                # household_activity uses to refuse dim frames as quiet evidence.
+MIN_MEASURABLE_PAIRS = 3  # household_activity.buckets emits an activity median only at >=3 measurable pairs
 FUTURE_SLACK_S = 60          # a bucket this far past NOW is future-dated, rejected
 
 
@@ -200,10 +201,20 @@ def room_activity():
         original_room = room
         room = room.replace(" ", "_")
         dated, undated, future = [], 0, 0
+        newest_sparse = None  # newest dated bucket with too few measurable pairs to emit activity
         for b in v.get("buckets", []):
-            if b.get("activity") is None:
-                continue
             when = parse_iso(b.get("utc_iso"))
+            if b.get("activity") is None:
+                # A too-sparse bucket (1-2 measurable pairs, producer threshold 3) is not
+                # silence: frames arrived but no median was emitted. Record the newest such
+                # bucket so the historical cause can name it instead of a bare "no usable bucket".
+                pairs = b.get("frame_pairs")
+                if (when is not None and isinstance(pairs, (int, float))
+                        and 0 < pairs < MIN_MEASURABLE_PAIRS
+                        and (when - NOW).total_seconds() <= FUTURE_SLACK_S
+                        and (newest_sparse is None or when > newest_sparse[0])):
+                    newest_sparse = (when, int(pairs))
+                continue
             if when is None:
                 undated += 1
             elif (when - NOW).total_seconds() > FUTURE_SLACK_S:
@@ -247,6 +258,13 @@ def room_activity():
             frame_age = _room_frame_age(by_room_frame.get(original_room))
             if frame_age is not None and frame_age <= ACTIVITY_FRESH_S:
                 cause = "camera frame recent, newest %s old, but no usable activity bucket" % map_tiles._age_text(frame_age)
+                # When the newest buckets carry frames but too few measurable pairs for a
+                # median (<3), name that: the activity is stale for sparsity, not a dead camera.
+                # Only when the sparse bucket is newer than the last dated usable bucket.
+                last_usable = entry.get("last_usable_utc")
+                if newest_sparse is not None and (last_usable is None or newest_sparse[0].isoformat(timespec="seconds") > last_usable):
+                    cause += " (newest buckets have only %d measurable pair%s, need %d)" % (
+                        newest_sparse[1], "" if newest_sparse[1] == 1 else "s", MIN_MEASURABLE_PAIRS)
             elif unknown.get(original_room):
                 cause = "camera unreachable or blind"
             if cause:
