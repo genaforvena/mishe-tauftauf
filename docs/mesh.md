@@ -443,6 +443,11 @@ following.
 
 Senses' scan readings come from `mishe discover scan` (the discovery sense, in `src/mishe_tauftauf/discovery.py`). The repository's `duties.json` runs
 it as the `readings` duty every 600 seconds, and the renewal threshold is the same ten minutes (`RENEWAL_MAX_AGE_SECONDS` = 600 s in `discovery.py`).
+Under CRITICAL (or uncleared LIMITED/UNKNOWN) host capacity — or a stale capacity
+reading older than `GUARD_MAX_AGE` (300 s) — `mishe discover scan` defers instead: it
+prints the reason and exits 0 without scanning, and the stale snapshot ages to UNKNOWN
+on its own deadline. A missing capacity file, or NORMAL with a sustained clear window,
+allows the scan.
 
 `mishe discover show` shows the acquisition freshness and each source's state; a new host scan
 cannot make an old phone sample current.

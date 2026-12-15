@@ -568,8 +568,10 @@ hour); `latest` is not used there, so the pooled hour cannot be read as the most
 measurement time.
 
 The `SOUND by UTC hour` row ends with the same depth clause: `days per hour N-M` over
-distinct UTC days behind each hour's pooled all-segment median RMS, or
-`day depth UNKNOWN (curve has no day count)` for a curve written before the count existed.
+distinct UTC days behind each hour's pooled all-segment median RMS — including the
+thinnest-hour naming when hours differ and `(N hour uncounted)` instead when an hour
+has no count, exactly as the room lines above — or `day depth UNKNOWN (curve has no day
+count)` for a curve written before the count existed.
 
 The silence of the Note3 body app is also a duty, not only a line in this pane. The
 `note3-body-app` duty ages the `light` and `wifi_link_rssi` consumer receipts of the `note3`
