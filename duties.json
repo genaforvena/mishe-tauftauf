@@ -768,7 +768,7 @@
       ],
       "resolver": "health",
       "replaces": [],
-      "covers": "the mishe-plants slice's cgroup CPU quota: share of enforcement periods in which the quota bound, between two samples. RED at 25% (provisional). Added 2026-12-06 after producer timeouts during CPU starvation; each reading includes the contemporaneous cpu.max"
+      "covers": "the mishe-plants slice's cgroup CPU quota: share of enforcement periods in which the quota bound, between two samples. RED at 25% bound (provisional) when the slice is starved; since 2026-12-15 a lone below-saturation stall reads OK as the first of two consecutive stalls (saved stall_run) and only the second FAILs -- saturated, unreadable-pressure and unknown-usage stalls FAIL at once. Added 2026-12-06 after producer timeouts during CPU starvation; each reading includes the contemporaneous cpu.max"
     },
     {
       "name": "root-migration-bulk",

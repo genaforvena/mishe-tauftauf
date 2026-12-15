@@ -372,10 +372,17 @@ plants' work: the plant slice is capped at 4.5 CPUs and its own CPU stall shows
 in `plant-cpu-throttle`'s slice `cpu.pressure`. So a threshold on the host number
 would fire on neighbours rather than on our headroom. Measured on the retained
 series 2026-12-14 (159 samples over 6 h, including five samples at `some`
-80 or above and 29 `plant-cpu-throttle` FAIL samples that day), host `full`
+80 or above and 29 `plant-cpu-throttle` FAIL samples under the rule then in force), host `full`
 stayed 0.0 in every sample — including the nearest sample to each FAIL — so
 no host CPU threshold is grounded: host CPU pressure stays recorded only,
 UNKNOWN as a headroom signal, and the slice `cpu.pressure` is the judged number.
+Since 2026-12-15 `plant-cpu-throttle` itself needs two consecutive stalled gaps to
+FAIL on a below-saturation stall: a lone stall with readable pressure and known
+usage reads OK as the first of two (counted in its saved `stall_run`, reset by a
+quiet gap, a gap over ten minutes, or a quota change), while a saturated,
+unreadable-pressure or unknown-usage stall still FAILs at once. The earlier
+flapping — 94 RED samples in 24 h in 42 runs, 28 of them singletons, with no
+producer timeout — is what the second sample now settles.
 
 `gpu-free` answers the other half of the same question: how much GPU memory is
 free right now. `checks/gpu-free.py` reads `nvidia-smi` and is RED below the
