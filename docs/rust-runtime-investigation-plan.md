@@ -4924,3 +4924,54 @@ calm-row user time above 1.1 CPU-s at equal decisions.
 Next: keep reading producer rows for that trigger; do not hand-run the
 full tape again while the host is above the calm bar.
 
+
+### 10.207 A reflink store copy is torn, not isolated: use sqlite backup, or the fixture invents misses (2026-12-15)
+
+This closes 10.206's attribution gap, and it corrects the fixture method that
+made 10.206's hand runs unreadable. The isolated home's store was a
+`cp --reflink` of `SITE/records.verified.sqlite3`; the live store is in WAL
+mode with a non-empty `-wal`, and a reflink of the main file alone does not
+carry those committed pages. The copy therefore held 174,349 of the live
+175,312 rows *and* a b-tree whose rowids were out of order: `PRAGMA
+quick_check` on the copy reported `Rowid ... out of order`, while the live
+store reads `ok`. A store whose `SELECT ... FROM verified` fails is
+*disabled* by design (`store.rs::load`), so the pass re-verified everything
+it looked at. The live store was never damaged; only my fixture was.
+
+Measured consequence: over the tail 337,931 framed entries (250,001-588,000,
+25,252 records), the torn copy reported 25,252 `N` + 16,753 `V`; the clean
+copy built with `sqlite3.Connection.backup()` from the live store reports
+0 `N` + 42,005 `V` + 22,125 `S`, at 0.16 user + 0.10 sys CPU-s per pass
+(three runs, identical output). So the tail window costs ~0.26 CPU-s, and
+the 3-3.9 CPU-s "tail" rows taken on the torn copy were the miss path
+(re-read + sha256 + zlib of every referenced record), not verification.
+
+Honest baseline on the clean store, full 1.94 M-line tape:
+- 198,687 `V` + 115,443 `S`, 0 `N`; 0.41 user + 0.35-0.51 sys, 0.77-3.12 s
+  wall (first run cold), 44,188 KB peak RSS; two runs byte-identical.
+- One entry with one reference in an otherwise empty pass: 0.08-0.09 user +
+  0.02-0.03 sys and 44 MB RSS, i.e. the one index scan of the pass, done
+  once per process on first reference (`store.rs::load`).
+- 13,000 distinct references: 0.10-0.11 user + 0.04-0.05 sys, so ~1-2 us per
+  reference once the map is built.
+- The Python `sqlite3` module reads the same 174,349 index rows in 0.18-0.20
+  CPU-s, and Python's run-time cannot beat that by deleting the scan: the
+  scan is not where the Python verifier's 2.6-3.0 CPU-s per role went.
+
+That reopens one candidate this doc had closed on the torn numbers: the
+one scan per pass (0.08-0.11 CPU-s, 44 MB RSS) is the only cost a caller
+pays for zero references, and the 12-10 cutover made `mishe-role-view` pay it
+in-process for both roles of every hourly row (`child_cpu_by_exe` in
+`artifacts/rust-plan-20261107/rust-measurement-history.jsonl`: `mishe-records`
+2.58-3.0 CPU-s/role through 12-09, `mishe-role-view` 1.25-1.55 from 12-12 on).
+Two roles = two scans = 0.16-0.22 CPU-s of the ~1.4 the child spends. A
+seam only if a bounded change removes it without weakening the per-reference
+identity check; the next step is to try the batch `IN (...)` lookup on a
+branch (same decisions on the full tape, one `EXPLAIN` line to show the plan
+changed) and keep it only if it wins by more than the run-to-run noise of
+`one.bin` runs (0.08-0.09 user, ~0.01 spread).
+
+Method note for the next wake: a store fixture must be built with
+`sqlite3.backup` from a read-only connection (or `VACUUM INTO`), never a file
+copy; `/tmp` and the site home are on different devices here, so
+`cp --reflink` fails outright and a plain copy is not atomic against WAL.
