@@ -577,7 +577,30 @@ def test_fleet_findings_name_wake_starts_with_no_yield(tmp_path):
     (home / "wakes" / f"{answered}.work-start.json").write_text("")
     (home / "wakes" / f"{answered}.yield.json").write_text("{}")
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
-    assert findings == ["a: 1 wake(s) started in the last 24h with no yield"], findings
+    assert findings == ["a: 1 wake(s) started in the last 24h with no yield (1 lost)"], findings
+
+
+def test_fleet_findings_split_unanswered_wakes_by_work_record(tmp_path):
+    # The one count read the same for a vanished process and for a wake that ended and
+    # left its transcript: the work record tells them apart (2026-12-15, this plant).
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    wakes = home / "wakes"
+
+    def wake(role, age, work=None):
+        key = f"wake-{role}-{int((now - age) * 1e9)}"
+        (wakes / f"{key}.prompt.md").write_text("")
+        if work is not None:
+            (wakes / f"{key}.work.json").write_text(json.dumps(work))
+
+    wake("pub", 7200)                                        # no work record: lost
+    wake("health", 7100, {"cut": {"kind": "none"}})           # settled, no cut
+    wake("witness", 7000, {"cut": {"kind": "first_output"}})  # cut before output
+    wake("genome", 6900, {"cut": {"kind": "hard_cap"}})
+    wake("senses", 6800, {"cut": {"kind": "hard_cap"}})
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
+    assert findings == ["a: 5 wake(s) started in the last 24h with no yield "
+                        "(2 cut:hard_cap, 1 cut:first_output, 1 lost, 1 settled)"], findings
 
 
 def test_fleet_findings_do_not_count_a_start_inside_the_grace(tmp_path):

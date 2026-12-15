@@ -21,7 +21,10 @@ def fleet_arguments(argv=None):
 
 
 WAKE_YIELD = re.compile(r"-(\d{15,20})\.yield\.json$")
-WAKE_START_SUFFIXES = (".prompt.md", ".work-start.json")
+#: A wake's own records, each named KEY<SUFFIX> by the same key as its start marker.
+WAKE_RECORD_SUFFIXES = (("start", ".prompt.md"), ("start", ".work-start.json"),
+                        ("work", ".work.json"))
+WAKE_START_SUFFIXES = tuple(suffix for kind, suffix in WAKE_RECORD_SUFFIXES if kind == "start")
 
 
 def failed_unit_names(output: str) -> list[str]:
@@ -50,21 +53,22 @@ def yield_stamp(name: str) -> float | None:
 
 
 def wake_record(name: str) -> tuple[str, str] | None:
-    """(kind, nanosecond key) from a wake file name: ``yield``, ``start`` or None.
+    """(kind, nanosecond key) from a wake file name: ``yield``, ``start``, ``work`` or None.
 
     The wake key is the last dash-separated field of the name's stem, so a role with a
     dash in it still reads. ``start`` is a ``.prompt.md`` or ``.work-start.json`` marker,
-    written before the wake runs; ``yield`` is its ``.yield.json`` receipt. A name of
-    neither shape is not a wake record.
+    written before the wake runs; ``yield`` is its ``.yield.json`` receipt and ``work`` its
+    ``.work.json`` factual output, written when the wake ends. A name of neither shape is
+    not a wake record.
     """
     if WAKE_YIELD.search(name):
         return "yield", name.rsplit("-", 1)[1].split(".", 1)[0]
-    for suffix in WAKE_START_SUFFIXES:
+    for kind, suffix in WAKE_RECORD_SUFFIXES:
         if name.endswith(suffix):
             stem = name[:len(name) - len(suffix)]
             head, _, key = stem.rpartition("-")
             if head.startswith("wake-") and 15 <= len(key) <= 20 and key.isdigit():
-                return "start", key
+                return kind, key
     return None
 
 

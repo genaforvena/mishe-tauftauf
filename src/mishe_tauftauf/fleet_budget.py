@@ -465,21 +465,31 @@ def _newest_yield(home, now: float, *, window_s: float | None = FLEET_NO_YIELD_S
 
 FLEET_UNANSWERED_S = 3600.0
 """A wake start older than this with no yield is unanswered: the engine's hard cap is 35 min.
-
 Measured 2026-12-15: 13 unanswered starts in the last 24 h in this plant, 13 in bssh, 16 in
 gk, 2 in finest-tunes; nginx2root and rtail had none. A plant with a yield in the window can
 still lose wakes, and the no-yield leg above cannot see that.
+
+Same day, this plant's 21 unanswered starts split by work record: 3 had none (the host
+restarted 16.6 h before the scan and their process vanished with it), 5 were cut at
+first_output (a dead candidate, ~120-byte stream), 3 at hard_cap and 5 settled with no cut
+and no yield (their commit or bookkeeping is in the work record). Only the first kind is a
+lost wake; the rest already left their transcript, so the finding names the split.
 """
 
 
 def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
-                       grace_s: float = FLEET_UNANSWERED_S) -> tuple[int | None, str | None]:
-    """(count of starts in the window older than ``grace_s`` with no yield, error).
+                       grace_s: float = FLEET_UNANSWERED_S) -> tuple[dict | None, str | None]:
+    """({outcome: count} of starts in the window older than ``grace_s`` with no yield, error).
 
     Read from file names alone, like ``_newest_yield``: a wake writes its start marker
     (``.prompt.md`` / ``.work-start.json``) before running and its ``.yield.json`` after,
     all named by the same key, so a start with no yield of its own key is a wake that
-    never ended. ``None`` is an unreadable wakes directory, never a silent zero.
+    never ended.  The outcome splits it by the wake's own work record, because the one
+    count read the same for a vanished process and a settled wake whose transcript is
+    already on disk: ``lost`` has no ``.work.json`` (the harness never settled it, or it
+    is still starting), ``cut:<kind>`` ended with an engine cut, and ``settled`` ended
+    with no cut and no yield.  ``None`` is an unreadable wakes directory, never a silent
+    zero.
     """
     from . import plant_view_boundary
     try:
@@ -487,20 +497,42 @@ def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
     except OSError as exc:
         return None, f"{type(exc).__name__}: {exc}"[:120]
     yielded: set[str] = set()
-    starts: set[str] = set()
+    starts: dict[str, str] = {}
+    recorded: set[str] = set()
     for name in names:
         record = plant_view_boundary.wake_record(name)
         if record is None:
             continue
-        kind, key = record
-        (yielded if kind == "yield" else starts).add(key)
-    count = 0
-    for key in starts - yielded:
-        started = int(key) / 1e9
-        if started > now or now - started < grace_s or now - started > window_s:
+        kind, stamp = record
+        if kind == "yield":
+            yielded.add(stamp)
+        elif kind == "work":
+            recorded.add(stamp)
+        else:
+            starts[stamp] = plant_view_boundary.wake_key(Path(name))
+    counts: dict[str, int] = {}
+    for stamp, key in starts.items():
+        started = int(stamp) / 1e9
+        if stamp in yielded or started > now or now - started < grace_s or now - started > window_s:
             continue
-        count += 1
-    return count, None
+        outcome = "lost"
+        if stamp in recorded:
+            outcome = "settled"
+            try:
+                cut = (read_json(Path(home) / "wakes" / f"{key}.work.json") or {}).get("cut") or {}
+            except (OSError, ValueError):
+                cut = {}
+            if cut.get("kind") not in (None, "none"):
+                outcome = f"cut:{cut['kind']}"
+        counts[outcome] = counts.get(outcome, 0) + 1
+    return counts, None
+
+
+def _unanswered_text(counts: dict) -> str:
+    """`N wake(s) started in the last 24h with no yield (a lost, b settled, c cut:…)`."""
+    total = sum(counts.values())
+    parts = [f"{counts[k]} {k}" for k in sorted(counts, key=lambda k: (-counts[k], k))]
+    return f"{total} wake(s) started in the last 24h with no yield ({', '.join(parts)})"
 
 
 def _age_phrase(seconds: float) -> str:
@@ -697,7 +729,7 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
             if unanswered_error:
                 findings.append(f"{name}: UNKNOWN (wake starts unreadable: {unanswered_error})")
             elif unanswered:
-                findings.append(f"{name}: {unanswered} wake(s) started in the last 24h with no yield")
+                findings.append(f"{name}: {_unanswered_text(unanswered)}")
         problem = _pin_problem(home)
         if problem:
             findings.append(f"{name}: {problem}")
