@@ -172,7 +172,10 @@ def build(home, role: str, snap, *, key: str, now: float, mail: list, reconcile_
            "repository search target: do not walk it with a broad `rg`/`find`, and never route such a "
            "search through `rtk` (which buffers the whole match set in memory). A repo-wide `rtk rg` over "
            "the site home faulted tens of GB of page cache into `mishe-plants.slice`, stalled the slice on "
-           "memory and tripped the root-filesystem fsync stall on 2026-11-16.", ""]
+           "memory and tripped the root-filesystem fsync stall on 2026-11-16. `$TMPDIR` is `/var/tmp` on "
+           "the spare drive; `/tmp` is on the root drive, and a multi-hundred-MB copy or write there "
+           "stalls the fsync of every unit sharing it (2026-12-15: a 2.8 GB tape copy under `/tmp` in one "
+           "wake), so put large temporary trees under `$TMPDIR` or `mktemp -d`.", ""]
     if timeout:
         ceiling = engine_ceiling(home, role, timeout)
         minutes = max(1, int(ceiling // 60))
