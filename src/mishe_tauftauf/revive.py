@@ -706,8 +706,7 @@ def run(h: Host, *, auto=False, dry_run=False, diagnosis='') -> Result:
 
 def main(argv=None) -> int:
     args = b.arguments(argv)
-    result = run(Host(args.home, args.repo, prefix=args.prefix), auto=args.auto, dry_run=args.dry_run,
-                 diagnosis=args.diagnosis)
+    result = run(Host(args.home, args.repo, prefix=args.prefix), auto=args.auto, dry_run=args.dry_run)
     return result.code          # lines were already streamed to stderr by Result.say
 
 

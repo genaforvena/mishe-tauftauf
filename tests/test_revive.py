@@ -526,3 +526,15 @@ def test_prefix_probe_lists_only_that_plant(tmp_path):
     h.prefix = 'tgft'
     p = revive.probe(h)
     assert p.needs_start == ['tgft-wake-trainer.path']
+
+
+def test_main_accepts_the_flags_the_unit_passes():
+    # 2026-12-15: plant-mishe-revive.service failed 3x in 10 min with
+    # AttributeError: 'Namespace' object has no attribute 'diagnosis' after
+    # 2c45a9273 replaced the --diagnosis flag with --prefix. main() must accept
+    # exactly what the unit's ExecStart passes.
+    from mishe_tauftauf import revive_boundary as b
+    argv = ['--auto', '--home', '/h', '--repo', '/r']
+    args = b.arguments(argv)
+    assert args.auto and args.prefix == 'mishe' and str(args.home) == '/h'
+    assert b.arguments(argv + ['--prefix', 'tgft']).prefix == 'tgft'
