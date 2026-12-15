@@ -924,6 +924,23 @@
       "covers": "bounded acquisition of the retained Senses inventory; source-specific unknowns stay visible, failed/missing/stale scans remain UNKNOWN"
     },
     {
+      "name": "slice-throttle",
+      "command": [
+        "{python}",
+        "-m",
+        "mishe_tauftauf.slice_throttle",
+        "--home",
+        "{home}"
+      ],
+      "red_codes": [],
+      "every": 300,
+      "timeout": 30,
+      "max_age": 900,
+      "resolver": "senses",
+      "replaces": [],
+      "covers": "refreshes the cgroup slice-throttle baseline (discovery/slice-throttle-prev.json) between discover scans, so sense.cgroup.mishe-plants.throttle and sense.cgroup.mishe-lifeline.throttle read verified deltas instead of baseline-stale UNKNOWN; observation only, the scan still owns the verdict"
+    },
+    {
       "name": "view-readability",
       "command": [
         "{python}",
