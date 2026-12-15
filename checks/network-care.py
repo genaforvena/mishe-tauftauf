@@ -610,13 +610,26 @@ PROBE_MAX_AGE_S = 900
 
 
 def newest_probe_row(home):
-    """The last JSON line of network/probe.jsonl, read from the tail only (the file is large)."""
+    """The newest complete JSON line of network/probe.jsonl, read from the tail only (the file is large).
+
+    The probe appends concurrently, so the last line can be a partial row mid-write; walk back to
+    the newest line that parses (the previous row is still fresh) instead of failing the detector.
+    Decode as utf-8 explicitly: json.loads on raw bytes guesses the encoding, and a partial
+    row's first bytes can make it misdetect utf-32 and raise a codec error instead of JSONDecodeError.
+    """
     with open(home / "network" / "probe.jsonl", "rb") as fh:
         fh.seek(0, os.SEEK_END)
         size = fh.tell()
         fh.seek(max(0, size - 65536))
-        lines = [ln for ln in fh.read().splitlines() if ln.strip()]
-    return json.loads(lines[-1]) if lines else None
+        lines = [ln for ln in fh.read().decode("utf-8", "replace").splitlines() if ln.strip()]
+    if size > 65536 and lines:
+        lines = lines[1:]  # the first line in the tail window may be cut mid-row
+    for line in reversed(lines):
+        try:
+            return json.loads(line)
+        except ValueError:
+            continue
+    return None
 
 
 def probe_state(row, now):

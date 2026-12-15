@@ -87,6 +87,16 @@ class ProbeStateTests(unittest.TestCase):
             (home / "network" / "probe.jsonl").write_text("\n".join(lines) + "\n")
             self.assertEqual(care.newest_probe_row(home)["at"], AT)
 
+    def test_partial_trailing_row_falls_back_to_newest_complete(self):
+        # The probe appends concurrently; a detector run mid-append sees a truncated last line
+        # (json on raw bytes once misdetected it as utf-32 and failed the whole detector).
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "network").mkdir()
+            lines = [json.dumps(row(at="2026-11-25T20:40:00Z", host=None)), json.dumps(row())]
+            (home / "network" / "probe.jsonl").write_text("\n".join(lines) + "\n" + lines[-1][:40])
+            self.assertEqual(care.newest_probe_row(home)["at"], AT)
+
 
 if __name__ == "__main__":
     unittest.main()
