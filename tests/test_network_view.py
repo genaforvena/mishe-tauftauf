@@ -2744,6 +2744,18 @@ def test_fit_pane_device_ping_never_splits_a_loss_pair_or_the_marker():
     wide = view._fit_pane([row], max_rows=10, max_cols=192)
     assert "0% loss burst, 5% loss spaced out" in wide[0], wide
 
+def test_fit_pane_wide_device_ping_labels_each_loss_pass():
+    # "20/74% loss" left the reader to guess which pass each figure was (live
+    # 2026-12-15 10:34Z at 192 cols). With room, each figure is named by pass;
+    # at 80 cols the short pair stays so it cannot cost a device its name.
+    row = ("  DEVICE PING   iPad-Rozalia 20 ms burst avg, 74 ms spaced avg, "
+           "20% loss burst, 74% loss spaced out; Redmi-10 4 ms burst avg, "
+           "8 ms spaced avg, 0% loss; read 1 min ago")
+    wide = view._fit_pane([row], max_rows=10, max_cols=192)
+    assert "20% burst/74% spaced loss" in wide[0], wide
+    narrow = view._fit_pane([row], max_rows=10, max_cols=80)
+    assert len(narrow[0]) <= 80 and "20/74% loss" in narrow[0], narrow
+
 def test_fit_pane_narrow_device_ping_keeps_other_devices_and_loss():
     # Live 2026-12-15 00:27Z at 80 cols: one silent device's 100+ char first
     # clause ate the row ("UNKNOWN: iMac-Rozalia not answering the LAN …;
@@ -2818,7 +2830,7 @@ def test_fit_pane_wide_device_ping_keeps_every_device():
     fitted = view._fit_pane([row], max_rows=10, max_cols=192)
     assert len(fitted) == 1 and len(fitted[0]) <= 192, fitted
     r = fitted[0]
-    assert "40/69% loss" in r, r
+    assert "40% burst/69% spaced loss" in r, r
     for frag in ("iMac-Rozalia", "iPad-Rozalia", "Redmi-10", "android-"):
         assert frag in r, r
     assert "read 1 min ago" in r, r
