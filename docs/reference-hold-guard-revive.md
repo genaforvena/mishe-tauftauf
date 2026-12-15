@@ -40,8 +40,18 @@ cooldown, so a young trip revives as soon as that readiness gate passes. Each
 restore for the same reason in the past three hours is still reported on the
 result (`repeating fault: ... its cause is still open`), and the readiness gate
 plus the daily restore budget are what slow a repeating fault, without leaving
-the fleet down for a fixed age. An emergency latch requires host-side
-action. After its own successful rearm, revive starts this plant's producers
+the fleet down for a fixed age. An *emergency* latch is the guard's own failure
+residue — a sentinel starved past its watchdog, or a transition lock wedged
+during a stop — and revive dispositions it itself when it can: after the
+readiness gate, the host-filesystem io probe and the daily restore budget all
+hold (the budget is checked before any archive, so a repeating wedge still
+parks the plant), revive archives the emergency record's bytes unchanged to
+`emergency-dispositioned-*.json` in `/var/lib/mishe-containment/`, verifies the
+hash, and rearms in the same pass. An emergency still needs explicit host-side
+action when the boundary itself is unavailable — reason `configuration
+unavailable` or `state directory unavailable` — or the record is malformed or
+unreadable: revive refuses before any archive and leaves the latch in place.
+After its own successful rearm, revive starts this plant's producers
 whose last condition evaluation failed on the trip file, except those whose
 timer is still active: those run again within one period on their own, and an
 extra start would spend the host's start limit. When it cannot read
