@@ -63,7 +63,11 @@ def test_signal_register_observe_and_inbox(site, capsys):
 
 
 def test_signal_show_prints_words_not_the_dataclass(site, capsys):
-    """A person reads this: value, age, source and the merged cause, never an epoch or `Signal(...)`."""
+    """A person reads this: value, age, source, event and the merged cause, never an epoch or `Signal(...)`.
+
+    The event is the occurrence behind the reading: a pin signal's VERIFIED otherwise looks the
+    same for every promoted pin, and a reader cannot tell which delivery it describes.
+    """
     cli("signal", "register", "ci", "--max-age", "900")
     cli("signal", "observe", "ci", "GREEN", "--source", "probe")
     cli("signal", "observe", "ci", "GREEN", "--source", "probe", "--event", "next")
@@ -72,8 +76,12 @@ def test_signal_show_prints_words_not_the_dataclass(site, capsys):
     assert cli("signal", "show", "ci") == 0
     out = capsys.readouterr().out
     assert out.startswith("ci: GREEN (OK), observed ")
-    assert "ago), from probe - 3 open PRs" in out
+    assert "ago), from probe (next) - 3 open PRs" in out
     assert "Signal(" not in out and "observed_at" not in out
+    cli("signal", "observe", "ci", "GREEN", "--source", "probe")
+    capsys.readouterr()
+    assert cli("signal", "show", "ci") == 0
+    assert "from probe\n" in capsys.readouterr().out
 
 
 def test_wake_with_nothing_owed_does_not_start_the_engine(site):

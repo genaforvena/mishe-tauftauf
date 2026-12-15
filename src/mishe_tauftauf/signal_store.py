@@ -543,7 +543,9 @@ def read(home, name: str, *, now: float) -> Signal:
                   or f"expired after {max_age:g}s (age {now - seen:.1f}s)")
         return Signal(None, seen, name, UNKNOWN, reason)
     reason = _cause(home, name) or data.get("reason") or ""
-    return Signal(data.get("value"), seen, data.get("source") or name, OK, reason)
+    event = data.get("event")
+    return Signal(data.get("value"), seen, data.get("source") or name, OK, reason,
+                  event if isinstance(event, str) and event else None)
 
 
 def expire(home, *, now: float) -> list[str]:

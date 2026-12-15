@@ -15,7 +15,7 @@ Start with `mishe doctor`; the rest of the list drills into what it reports.
 ```sh
 mishe doctor                                  # installed units vs generated, tape, git hygiene
 systemctl --user list-units 'mishe*'          # wake paths, producer timers, failures
-mishe signal show NAME                        # one signal: value, state, reason
+mishe signal show NAME                        # one signal: value, state, source, event, reason
 mishe stats --window 24h                      # model tokens and cost per provider/model, from OMP's stats.db
 cat SITE_HOME/dispatch/ROLE.json              # the role's last dispatch
 mishe pain read ROLE --launcher dashboard     # the read-only evidence view for a role

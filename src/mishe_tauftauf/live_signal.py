@@ -25,6 +25,7 @@ class Signal:
     source: str
     state: str = OK
     reason: str = ""
+    event: str | None = None
 
     def __post_init__(self):
         if self.state not in _RANK:

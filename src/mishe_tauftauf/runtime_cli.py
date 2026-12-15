@@ -146,16 +146,21 @@ def parse_when(text: str) -> dict:
     raise argparse.ArgumentTypeError("--when needs =VALUE or @STATE")
 
 def signal_text(name: str, sig, now: float) -> str:
-    """One signal as words: value or state, the observation's age, source and present reason.
+    """One signal as words: value or state, age, source, the event behind it and present reason.
 
     ``Signal`` is a dataclass, so printing it shows an epoch and quoted fields. A person reading
     ``mishe signal show`` needs the merged cause and the freshness the docs promise instead.
+    ``event`` names the occurrence behind the reading (a pin's SHA and phase); without it a
+    promoted pin's VERIFIED is indistinguishable from the previous pin's, and a reader has to
+    reconcile ``runtime/current`` by hand. It is printed only when the stored reading carries one.
     """
     from .plant_view import _stamp
     from .plant_view_boundary import safe
     head = f"{name}: {sig.value} (OK)" if sig.state == "OK" else f"{name}: {sig.state}"
     when = _stamp(sig.observed_at, now) if sig.observed_at is not None else "never observed"
-    line = f"{head}, observed {when}, from {safe(sig.source)}"
+    event = getattr(sig, "event", None)
+    line = (f"{head}, observed {when}, from {safe(sig.source)}"
+            + (f" ({safe(event)})" if event else ""))
     return line + (f" - {safe(sig.reason)}" if sig.reason else "")
 
 
