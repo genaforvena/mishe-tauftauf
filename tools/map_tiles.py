@@ -1963,11 +1963,38 @@ def _fit_pane(out, logical):
         night_rows = 2 if any("pooled median" in r or "bedroom" in r and "% lost" in r for r in block) else 1
         night_rows = min(night_rows, len(block))
     if vantage_at is not None and room > 0:
-        vlen = len(_block_at(rest, vantage_at))
-        vcap = max(1, room - audio_reserve - night_rows)
-        take = rest[vantage_at:vantage_at + min(room, vlen, vcap)]
+        vblock = _block_at(rest, vantage_at)
+        vlen = len(vblock)
+        # A sequential prefix can spend the whole vantages cap on the
+        # first vantage's tail and cut the last vantage whole (live
+        # 2026-12-15 16:25Z: 4-row clause, 2 rows shown -- router cut
+        # mid-parenthetical, the only live vantage note3 invisible).
+        # Reserve one wrapped row per vantage present -- the row
+        # carrying its name. The starts are priced at the original cap
+        # (room minus audio and both night rows); only when more starts
+        # than that cap exist do they expand into the night-prior
+        # second (pooled) row, keeping its first row. Remaining room
+        # fills other vantages rows in order, so a fitting block still
+        # shows whole. Display stays in block order.
+        starts = []
+        for name in ("redmi10", "router-station", "note3"):
+            hit = next((k for k, r in enumerate(vblock) if name in r), None)
+            if hit is not None:
+                starts.append(hit)
+        starts = sorted(set(starts)) or [0]
+        orig_cap = max(1, room - audio_reserve - night_rows)
+        expanded_cap = max(1, room - audio_reserve - (1 if night_rows else 0))
+        cap = orig_cap if len(starts) <= orig_cap else expanded_cap
+        picked = list(starts[:cap])
+        for k in range(vlen):
+            if len(picked) >= cap:
+                break
+            if k not in picked:
+                picked.append(k)
+        take = [vblock[k] for k in sorted(picked)]
         shown.extend(take)
         room -= len(take)
+        rest = rest[:vantage_at] + rest[vantage_at + vlen:]
     j = 0
     # Reserve the living-room audio verdict's first row after the night
     # reserve (live 2026-12-15 11:03Z: the line sat 12th in derived order

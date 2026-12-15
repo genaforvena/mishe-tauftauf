@@ -3551,6 +3551,40 @@ def test_frame_keeps_full_vantages_tail_when_attempt_line_shows():
     assert any(l.startswith("phone Note3 body app silent") for l in lines), lines
     assert any(l.startswith("map confidence") for l in lines), lines
 
+def test_frame_keeps_each_vantage_start_above_the_cut():
+    # Live 2026-12-15 16:25Z: the vantages clause (298 chars, 4 wrapped
+    # rows) was capped at 2 rows after the attempt (1) and the audio
+    # (1) + night-pooled (2) reserves, so the pane showed the redmi10
+    # head and a router fragment cut mid-parenthetical while the only
+    # live vantage, note3, was invisible whole. One wrapped row per
+    # vantage present is now reserved before non-start rows; when the
+    # three starts exceed the original cap they expand into the
+    # night-prior second (pooled) row, keeping its first row.
+    phone = {"age_s": 227000.0, "status": "stale", "collector_t": NOW.timestamp() - 10,
+             "peer_delivery": {"state": "verified", "verdict": "peer-absent",
+             "peer_online": False, "delivery_age_seconds": 500,
+             "spool_overflow": {"dropped_rows": 777032,
+             "collected_epoch_s": 1796826942}},
+             "note3_body_app": {"status": "silent", "app_state_unknown": True,
+             "reason": "Note3 body-app stream silent 62.4 days (light and RSSI)"},
+             "note3_sample_age_s": 46.0}
+    model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
+                           stability=(8, 1115, 2857))
+    model["status"].append("rssi vantages: redmi10 UNAVAILABLE; no usable poll for 84 min; fresh share UNKNOWN (no numeric ages; 27 rows with no value); router-station UNKNOWN; no usable poll for 13 min (330s bound): 81% last hour, 77% fresh (6 no value); note3 current 75s (180s bound): 97% last hour, 100% fresh, median 35 s")
+    model["status"].append("latest bedroom camera attempt 3 min ago: image captured")
+    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16, 02/04Z 18; quietest 03Z activity 0.003 (pooled median; 74% living room); bedroom 60% lost); window mean luma 37, activity 0.003")
+    model["status"].append("audio livingroom: speech 19 min ago; listener row 0 s old; newest segment dropped at the energy gate")
+    for i in range(10):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    assert len(lines) <= mt.PANE_ROWS, lines
+    for name in ("redmi10", "router-station", "note3"):
+        assert any(name in l for l in lines), (name, lines)
+    assert any(l.startswith("audio livingroom: speech") for l in lines), lines
+    assert any(l.startswith("night prior") for l in lines), lines
+    assert any(l.startswith("map confidence") for l in lines), lines
+    assert any("derived rows cut" in l for l in lines), lines
+
 
 def test_vantages_line_fits_two_rows_at_live_numbers(tmp_path):
     # Live 2026-12-12 17:37Z: the frame leaves the derived block only 2 rows

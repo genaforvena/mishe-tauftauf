@@ -1076,7 +1076,16 @@ least its first row (live 2026-12-15: the note3 vantage lengthened the
 clause to 3 wrapped rows, so a greedy fill spent the whole 4-row
 budget on it, truncating it mid-clause and starving both reserves).
 At the live budget the night-prior reserve then keeps its first row
-only when the pooled exposure caveat would take the second.
+only when the pooled exposure caveat would take the second. The vantages
+fill itself reserves one wrapped row per vantage present (the row
+carrying its name) before any non-start vantages row: a sequential
+prefix could otherwise spend the whole cap on the first vantage's
+tail and cut the last vantage whole (live 2026-12-15 16:25Z: a 4-row
+clause capped at 2 rows showed the redmi10 head and a router fragment,
+while the only live vantage, note3, was invisible). When the three
+starts exceed the original cap they expand into the night-prior
+second (pooled) row, keeping its first row; remaining room then fills
+the other vantages rows in order, so a fitting block still shows whole.
 
 The living-room day-prior verdict is reserved the same way when it
 carries an unconfirmed clustered margin: after the attempt, vantages and
