@@ -18,7 +18,7 @@ import uuid
 from datetime import datetime, timezone
 
 from . import intentions, lock_text, signal_store, units
-from .timestamp_text import decode_listed_next_instants
+from .timestamp_text import decode_listed_timer_instants
 
 # Only a home-less arm has no site to name: its base stays in the main namespace so the
 # pending glob cannot match - and stop - another plant's tagged timer.
@@ -136,16 +136,20 @@ def _lock_holder_record(lock: Path) -> str:
         return ""
 
 
-def _pending_next_instant(base: str) -> float | None:
+def _pending_next_instant(base: str, pending: list[str] | None = None) -> float | None:
     """The instant the earliest of this plant's pending next-due timers fires, or None.
 
-    Parsed from ``systemctl list-timers`` NEXT column (``Sat 2026-11-14 05:10:58 UTC``).
-    An unparseable line is skipped, so the caller falls back to replacing the timer.
+    Read from each timer's ``NextElapseUSecRealtime`` in one batched show over the timers
+    already listed, instead of a separate ``list-timers`` round-trip: under host load each
+    systemctl call cost 0.2-1.3 s and the arm check runs twice per arm (2026-12-15). An
+    unparseable or empty value is skipped, so the caller falls back to replacing the timer.
     """
-    listed = subprocess.run(["systemctl", "--user", "list-timers", "--all", "--plain", "--no-legend",
-                             f"{base}-*.timer"],
-                            check=False, capture_output=True, text=True).stdout
-    instants = [nxt.timestamp() for nxt in decode_listed_next_instants(listed)]
+    names = pending if pending is not None else _pending_timers(base)
+    if not names:
+        return None
+    blocks = units._show_properties(names, "Id,NextElapseUSecRealtime")
+    instants = [nxt.timestamp() for nxt in decode_listed_timer_instants(
+        [b.get("NextElapseUSecRealtime", "") for b in blocks.values()])]
     return min(instants) if instants else None
 
 
@@ -170,7 +174,7 @@ def _already_armed(base: str, pending: list[str], when: float | None, root: str)
     """
     if when is None or not pending:
         return False
-    earliest = _pending_next_instant(base)
+    earliest = _pending_next_instant(base, pending)
     return earliest is not None and earliest <= when + 1.0 and _armed_by_this_release(pending, root)
 
 

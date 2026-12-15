@@ -562,16 +562,52 @@ def live_review_retry_units(prefix: str = REVIEW_RETRY_UNIT_PREFIX, *, run=None)
             for sha, groups in found.items()}
 
 
+def _show_properties(units_argv: list[str], props: str) -> dict[str, dict[str, str]]:
+    """One batched ``systemctl show`` for many units: unit id -> {property: value}.
+
+    A missing unit still gets its own (empty) block, so a caller keyed by id sees it as
+    unseen rather than merging it with a neighbour. Decoded here (systemctl output text).
+    """
+    if not units_argv:
+        return {}
+    listed = subprocess.run(["systemctl", "--user", "show", *units_argv, "-p", props],
+                            check=False, capture_output=True, text=True).stdout
+    blocks: dict[str, dict[str, str]] = {}
+    pending: dict[str, str] = {}
+    current: dict[str, str] | None = None
+    for line in listed.splitlines():
+        if not line.strip():
+            current = None
+            pending = {}
+            continue
+        key, sep, value = line.partition("=")
+        if not sep:
+            continue
+        if key == "Id":
+            current = dict(pending)
+            blocks[value.strip()] = current
+            current[key] = value.strip()
+        elif current is not None:
+            current[key] = value.strip()
+        else:
+            # systemctl prints properties before Id within a block (verified live).
+            pending[key] = value.strip()
+    return blocks
+
+
 def timers_run_release(timers: list[str], root: str) -> bool:
-    """True when every timer's service runs the release at ``root`` (PYTHONPATH decoded here)."""
-    for timer in timers:
-        service = subprocess.run(["systemctl", "--user", "show", timer, "-p", "Triggers", "--value"],
-                                 check=False, capture_output=True, text=True).stdout.strip()
-        if not service:
-            continue  # no such unit under that name
-        env = subprocess.run(["systemctl", "--user", "show", service, "-p", "Environment", "--value"],
-                             check=False, capture_output=True, text=True).stdout.split()
-        if f"PYTHONPATH={root}" not in env:
+    """True when every timer's service runs the release at ``root`` (PYTHONPATH decoded here).
+
+    Two batched shows for all timers/services instead of one round-trip each: under host
+    load each ``systemctl show`` cost 0.2-1.3 s (2026-12-15 yield-latency measurement), and
+    the arm no-op check runs on every producer signal write.
+    """
+    trigger_blocks = _show_properties(timers, "Id,Triggers")
+    services = sorted({b["Triggers"] for b in trigger_blocks.values() if b.get("Triggers")})
+    env_blocks = _show_properties(services, "Id,Environment")
+    for service in services:
+        env = env_blocks.get(service, {}).get("Environment", "")
+        if f"PYTHONPATH={root}" not in env.split():
             return False
     return True
 

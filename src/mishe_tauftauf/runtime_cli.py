@@ -524,8 +524,17 @@ def run(args) -> int:
         message = yielding.settle(home, role, key, text=text, result=args.result, now=now,
                                   continue_=args.continue_, again=args.again, when=args.when,
                                   artifacts=args.artifact, work_record=read_json(args.work_file) if args.work_file else None)
-        armmod.arm(home, scheduler=scheduler(home))
-        print(message)
+        # Print before arming: settle already wrote the receipt, and under host load the arm's
+        # systemctl round-trips pushed a yield past the harness window, so the one-shot engine
+        # exited on a backgrounded command and the settled wake was recorded as lost (2026-12-15,
+        # 11 losses in 24 h). An arm failure after settle is reported, never allowed to swallow
+        # the receipt line.
+        print(message, flush=True)
+        try:
+            armmod.arm(home, scheduler=scheduler(home))
+        except Exception as exc:  # noqa: BLE001 - the receipt is settled; a failed re-arm must stay visible
+            print(f"mishe: yield settled but re-arm failed: {exc}", file=sys.stderr)
+            return 1
         return 0
     if args.command == "migrate":
         import json

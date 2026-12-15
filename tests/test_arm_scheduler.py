@@ -363,15 +363,22 @@ def _row(seconds_from_now, name):
 
 
 class TimerListing:
-    """Answers list-timers with a canned listing and records every other call.
+    """Answers the batched ``show`` calls from a canned timer listing and records every call.
 
     ``env`` is the PYTHONPATH the pending timers' services report (default: this release's source).
+    The listing rows carry each timer's NEXT instant, served back as NextElapseUSecRealtime.
     """
 
     def __init__(self, listing, env=None):
         self.listing = listing
         self.env = env if env is not None else "PYTHONPATH=" + arm._source_root()
         self.calls = []
+        self.next_by_timer = {}
+        for line in listing.splitlines():
+            parts = line.split()
+            if len(parts) >= 6:
+                # Row: "<Dow> <date> <time> UTC <left> - - <timer>"; NEXT is the first 5 tokens.
+                self.next_by_timer[parts[-1]] = " ".join(parts[:4])
 
     def __call__(self, argv, **kwargs):
         self.calls.append(argv)
@@ -387,9 +394,36 @@ class TimerListing:
             done.stdout = "".join(f"{name} loaded active waiting\n" for name in names
                                   if fnmatchcase(name, argv[-1]))
         elif argv[:3] == ["systemctl", "--user", "show"] and "Triggers" in argv:
-            done.stdout = argv[3].replace(".timer", ".service")
+            units_argv = [a for a in argv[3:] if not a.startswith("-") and a != "Id,Triggers,NextElapseUSecRealtime" and a != "Id,Triggers"]
+            blocks = []
+            for name in units_argv:
+                blocks.append(f"NextElapseUSecRealtime={self.next_by_timer.get(name, '')}")
+                blocks.append(f"Id={name}")
+                blocks.append(f"Triggers={name.replace('.timer', '.service')}")
+                blocks.append("")
+            done.stdout = "\n".join(blocks)
         elif argv[:3] == ["systemctl", "--user", "show"] and "Environment" in argv:
-            done.stdout = self.env
+            units_argv = [a for a in argv[3:] if not a.startswith("-") and a != "Id,Environment"]
+            blocks = []
+            for name in units_argv:
+                blocks.append(f"Environment={self.env}")
+                blocks.append(f"Id={name}")
+                blocks.append("")
+            done.stdout = "\n".join(blocks)
+        elif argv[:3] == ["systemctl", "--user", "show"]:
+            units_argv = [a for a in argv[3:] if not a.startswith("-")]
+            blocks = []
+            for name in units_argv:
+                if name.endswith(".timer"):
+                    blocks.append(f"NextElapseUSecRealtime={self.next_by_timer.get(name, '')}")
+                    blocks.append(f"Id={name}")
+                    blocks.append(f"Triggers={name.replace('.timer', '.service')}")
+                segments = name.split()
+                if segments and segments[0].endswith(".service"):
+                    blocks.append(f"Environment={self.env}")
+                    blocks.append(f"Id={name}")
+                blocks.append("")
+            done.stdout = "\n".join(blocks)
         else:
             done.stdout = ""
         return done

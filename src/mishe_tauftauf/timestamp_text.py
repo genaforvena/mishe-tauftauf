@@ -29,6 +29,28 @@ def decode_listed_next_instants(listing: object) -> list[datetime]:
         instants.append(nxt.replace(tzinfo=timezone.utc))
     return instants
 
+def decode_listed_timer_instants(values: object) -> list[datetime]:
+    """Instants in ``NextElapseUSecRealtime`` values (``Tue 2026-12-15 14:41:32 UTC``).
+
+    An empty or unparseable value is skipped, so a caller never takes a missing
+    elapse for a due time.
+    """
+    if not isinstance(values, (list, tuple)):
+        return []
+    instants: list[datetime] = []
+    for value in values:
+        if not isinstance(value, str):
+            continue
+        text = " ".join(value.split())
+        if not text:
+            continue
+        try:
+            nxt = datetime.strptime(text, "%a %Y-%m-%d %H:%M:%S %Z")
+        except ValueError:
+            continue
+        instants.append(nxt.replace(tzinfo=timezone.utc))
+    return instants
+
 
 def decode_iso_datetime(text: object) -> datetime | None:
     """The instant an ISO-8601 timestamp names, or ``None`` when it names none.

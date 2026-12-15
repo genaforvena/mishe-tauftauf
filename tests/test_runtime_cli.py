@@ -714,6 +714,25 @@ def test_yield_accepts_prose_that_merely_mentions_commands(site, monkeypatch, tm
     assert cli("yield", "--result", "verified", "--file", str(body)) == 0
     assert saved == [text]
 
+def test_yield_prints_its_receipt_before_arming_and_reports_a_failed_rearm(site, monkeypatch, capsys, tmp_path):
+    """Under host load the arm outlasted the harness window and settled wakes were lost as
+    'no yield: ended on a backgrounded command' (2026-12-15, 11 losses in 24 h). The receipt
+    line must reach stdout before the arm runs; a failed re-arm is reported, not swallowed."""
+    monkeypatch.setenv("MISHE_ROLE", "genome")
+    monkeypatch.setenv("MISHE_WAKE_KEY", "wake-genome-1")
+    monkeypatch.setattr("mishe_tauftauf.yielding.settle", lambda *a, **k: "ok settled")
+    seen_out = []
+    def failing_arm(*a, **k):
+        seen_out.append(capsys.readouterr().out)
+        raise RuntimeError("manager unreachable")
+    monkeypatch.setattr("mishe_tauftauf.arm.arm", failing_arm)
+    body = tmp_path / "wall.md"
+    body.write_text("done\n")
+    assert cli("yield", "--result", "verified", "--file", str(body)) == 1
+    err = capsys.readouterr().err
+    assert seen_out == ["ok settled\n"]
+    assert "re-arm failed" in err and "manager unreachable" in err
+
 
 def test_default_pythonpath_ignores_live_pin_for_another_home(tmp_path, monkeypatch):
     units_dir = tmp_path / ".config" / "systemd" / "user"
