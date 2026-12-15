@@ -1,7 +1,11 @@
 """Read-only per-unit pressure verdict from the operator's cgroup sampler JSONL.
 
 The sampler (operator/unit_psi_sampler.py) appends one record per minute with
-memory.pressure, memory.events and swap for every unit under the plant slices.
+memory.pressure, memory.events and swap for every unit under the plant slices,
+plus every non-slice direct child of mishe.slice (bare name, e.g. a
+``systemd-run --scope --slice=mishe.slice`` job). Those scopes are siblings of
+the plant slices, not members of them: until 2026-12-15 the sampler omitted them
+and a smoke's own pressure was read off the plants slice.
 This reader turns the newest record into a sense. It writes nothing and touches
 no limits.
 
