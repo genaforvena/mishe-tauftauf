@@ -793,6 +793,7 @@ def heartbeat(args: argparse.Namespace) -> int:
 
 HINT_FRESH_S = 150.0  # fallback bound for hint_reading when the caller passes no max_age
 HINT_MAX_AGE_S = 150.0  # the audio-hint-livingroom signal's own max_age in duties.json: a row inside it is still an observation
+HINT_ANALYSED_WINDOW_S = 300.0  # newest-drop still GREENs when a segment was analysed this recently: drops arrive in bursts (24h retained log 2026-12-15: 204 bursts, median 21 s, p90 238 s), so one quiet newest segment is breathing, not a stall; 300 s cuts simulated wake transitions 182->93 per day-equivalent cadence (61->33 sampled 105 s verdicts) without calling a 10-min unanalysed stretch healthy
 EXIT_HINT_UNKNOWN = 3  # the audio-hint-livingroom duty's declared UNKNOWN code
 
 
@@ -930,8 +931,21 @@ def hint(args: argparse.Namespace) -> int:
         # has analysed nothing: one quiet segment and a quiet hour read the same. While a
         # household stop is active the suspended reason already explains the gap, so no
         # analysed-age clause is appended (it would read as a stall the stop caused).
+        # A drop burst is normal breathing (see HINT_ANALYSED_WINDOW_S): while a segment
+        # was analysed inside that window the listener is observing calls, so the verdict
+        # is GREEN and names both facts. Only past the window does the newest-drop
+        # UNKNOWN stand, still carrying the gap so its length is legible.
         gap = last_analysed_age(site, now)
-        if gap is None:
+        if gap is not None and gap <= HINT_ANALYSED_WINDOW_S:
+            gate = (row or {}).get("gate")
+            detail = gate.split(":", 1)[1].strip() if isinstance(gate, str) and ":" in gate else "silence"
+            if gap < 120:
+                analysed = "last analysed %d s ago" % round(gap)
+            else:
+                analysed = "last analysed %d min ago" % (gap // 60)
+            value = "GREEN"
+            why = f"listener analysed a segment recently ({analysed}); newest segment dropped as {detail}"
+        elif gap is None:
             why += ("; no analysed segment in the last %d MB of the log"
                     % (ANALYSED_GAP_TAIL_BYTES // (1024 * 1024)))
         elif gap < 120:

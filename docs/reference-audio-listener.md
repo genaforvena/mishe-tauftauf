@@ -149,7 +149,13 @@ A fresh silent segment is a live listener, not a stall. When the newest row is
 `SILENT_OR_DROPPED` and fresh, the hint reading says the listener is alive and the newest
 segment was dropped, naming the gate's own measured level after the colon (for example
 `silence (RMS 280 < threshold 300)`), so a quiet room reads differently from a deaf
-microphone: no analysed audio, so still UNKNOWN for a call, but not a stale-row reason.
+microphone: not a stale-row reason. Drops arrive in bursts (2026-12-15 retained-log
+24 h: 204 bursts, median 21 s, p90 238 s, max 1407 s), so while a segment was analysed
+within the last 300 s the verdict is GREEN and names both facts — `listener analysed a
+segment recently (last analysed N s ago); newest segment dropped as ...` — and only past
+that window does the newest-drop UNKNOWN stand, now carrying the gap clause below. A
+drop never refreshes GREEN by itself, and a transcriber failure writes `UNKNOWN` rows,
+which the analysed-age walk excludes, so the window cannot mask a dead transcriber.
 The reason then names how long the listener has analysed nothing — `last analysed
 N s ago` under two minutes, `N min ago` under two hours, `N h ago` past that
 (then `over 24 h ago`), walked from a bounded 4 MB tail of the log (or
