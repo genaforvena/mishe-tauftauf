@@ -434,15 +434,15 @@ the affected device.
   mid-parenthesis. Loss rides that first clause, before either trend clause: because the
   pane cuts at whole `;` clauses, a loss printed after the trends was cut away on the live
   pane (2026-12-12 21:25Z), so any cut that keeps the first clause keeps the loss with it.
-  A missing or unreadable reading, a
-  timestamp more than five seconds in the future,
-  or a reading older than 15 minutes also shows UNKNOWN. Readings older than 15 minutes are marked STALE.
+  A missing or unreadable per-device ping reading, one stamped more than five seconds in the
+  future, or one older than 15 minutes also shows UNKNOWN. Ping readings older than 15 minutes are marked STALE.
+  (The Wi-Fi verdict beside it comes from the router read, whose own future bound is wider; see below.)
 
   A router read a few seconds ahead of the window's own clock still counts: the producer
   stamps the row when its ssh read finishes, so a run that started just before the window's
   `now` can land slightly after it (live 2026-12-15 13:11Z, every device briefly UNKNOWN for
-  that one run). Only a read more than the same 15-minute bound in the future is not
-  trusted, since then the clock, not the read, is what is wrong.
+  that one run). Only a read more than 15 minutes in the future is not trusted, since then
+  the clock, not the read, is what is wrong.
   A device that failed to answer in consecutive samples during the last 24 hours also gets a history
   phrase on the same line. A gap of more than 15 minutes between two samples was not measured, so it
   ends a run rather than extending it, e.g. `iMac-Rozalia silent in 3 runs over the last 24 h (longest 3.2 h, last ended
