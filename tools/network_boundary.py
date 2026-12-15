@@ -756,6 +756,12 @@ def _device_ping_base_problem(result):
         # answered, badly. Naming it silent would contradict the row's own figures.
         return (f"burst pass got no reply, spaced pass answered "
                 f"({result['steady_loss_pct']:.0f}% loss spaced out)")
+    if isinstance(result, dict) and result.get("tcp_alive") is True:
+        # Both ping passes silent, yet the device's own stack refused a TCP connect: it is
+        # reachable and only drops ICMP (iPad-Rozalia, 2026-12-15: ARP and TCP answered, 81%
+        # of spaced echoes lost). Calling it dead would be wrong; calling it healthy would
+        # also be wrong, since the ping that would show its loss never came back.
+        return "reachable, but not answering ICMP"
     neigh = result.get("neigh") if isinstance(result, dict) else None
     if neigh in ("FAILED", "INCOMPLETE"):
         if result.get("wifi") == "ABSENT":

@@ -1455,7 +1455,11 @@ def devices_line(now=None):
                 silence_start = nb.device_open_silence_start(rows, name, now)
                 silence_txt = (f" since {time.strftime('%H:%MZ', time.gmtime(silence_start))},"
                                f" {covered(now - silence_start)}" if silence_start is not None else "")
-                if name in frozen:
+                # The head already says the stack answered TCP; keep only the silence length,
+                # which the history clause behind it is the first to lose at the pane cut.
+                if result.get("tcp_alive") is True:
+                    problem += f" (associated{silence_txt})"
+                elif name in frozen:
                     # The device's own unchanged counters are the evidence, whether or not
                     # another client moved in the same window: live 2026-12-12 20:57Z the iMac
                     # sat at 144/144/-25 for six reads while its window still held one -26,

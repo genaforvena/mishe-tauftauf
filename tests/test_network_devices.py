@@ -358,3 +358,70 @@ class RadioPlace(unittest.TestCase):
     def test_device_not_listed_is_absent(self):
         home = self._home([{"name": "iPhone", "band": "5", "dbm": -40}], NOW)
         self.assertEqual(devices.radio_place(home, "iPad-Rozalia", now=NOW), "ABSENT")
+
+
+class TcpFallback(unittest.TestCase):
+    """A device that answers TCP but drops ICMP is reachable, never dead (iPad-Rozalia, 2026-12-15)."""
+
+    SILENT_BOTH = {"ok": False, "why": "no reply", "steady_avg_ms": None,
+                   "steady_loss_pct": None, "steady_max_ms": None}
+
+    def _with_socket(self, cls):
+        orig = devices.socket.socket
+        devices.socket.socket = cls
+        try:
+            return devices.tcp_alive("192.0.2.1")
+        finally:
+            devices.socket.socket = orig
+
+    def test_refused_connect_is_alive(self):
+        import socket as _socket
+
+        class Refused(_socket.socket):
+            def connect(self, address):
+                raise ConnectionRefusedError
+
+        self.assertTrue(self._with_socket(Refused))
+
+    def test_timeout_is_not_alive(self):
+        import socket as _socket
+
+        class Slow(_socket.socket):
+            def connect(self, address):
+                raise _socket.timeout()
+
+        self.assertFalse(self._with_socket(Slow))
+
+    def test_a_tcp_alive_silence_is_named_reachable_not_dead(self):
+        res = dict(self.SILENT_BOTH, tcp_alive=True, neigh="REACHABLE", wifi="ASSOCIATED")
+        self.assertEqual(devices.nb.device_ping_plain_problem(res),
+                         "reachable, but not answering ICMP, still on Wi-Fi")
+
+    def test_silence_without_the_fallback_keeps_its_old_words(self):
+        res = dict(self.SILENT_BOTH, neigh="REACHABLE", wifi="ASSOCIATED")
+        self.assertEqual(devices.nb.device_ping_plain_problem(res), "no reply, still on Wi-Fi")
+
+    def test_the_fallback_runs_only_when_both_passes_are_silent(self):
+        calls = []
+        orig = (devices.ping, devices.tcp_alive, devices.wifi_state, devices.radio_place)
+        devices.ping = lambda address, *a, **k: {"ok": True, "avg_ms": 1.0, "loss_pct": 0.0}
+        devices.tcp_alive = lambda address, *a, **k: calls.append(address) or True
+        devices.wifi_state = lambda *a, **k: "ASSOCIATED"
+        devices.radio_place = lambda *a, **k: "UNKNOWN"
+        try:
+            devices._probe_device(Path("."), "iMac-Rozalia", "192.0.2.1", None, NOW)
+        finally:
+            devices.ping, devices.tcp_alive, devices.wifi_state, devices.radio_place = orig
+        self.assertEqual(calls, [])
+
+    def test_the_fallback_answer_is_recorded_on_a_silent_row(self):
+        orig = (devices.ping, devices.tcp_alive, devices.wifi_state, devices.radio_place)
+        devices.ping = lambda address, *a, **k: dict(self.SILENT_BOTH)
+        devices.tcp_alive = lambda address, *a, **k: True
+        devices.wifi_state = lambda *a, **k: "ASSOCIATED"
+        devices.radio_place = lambda *a, **k: "UNKNOWN"
+        try:
+            out = devices._probe_device(Path("."), "iPad-Rozalia", "192.0.2.1", None, NOW)
+        finally:
+            devices.ping, devices.tcp_alive, devices.wifi_state, devices.radio_place = orig
+        self.assertIs(out.get("tcp_alive"), True)

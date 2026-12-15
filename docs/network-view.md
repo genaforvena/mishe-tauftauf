@@ -374,6 +374,13 @@ bare `N% loss` would let a reader attribute the drops to either pass. Only the h
 in a usable burst reading (`steady pass no steady pass (UNKNOWN)`, `steady pass steady pass
 unreadable (UNKNOWN)` in the window), never a fast average. When the burst also failed and the
 spaced pass carries no figures at all, the spaced verdict is `no reply`.
+When both passes got no reply, one bounded TCP connect to a closed port (port 9, 2 s timeout)
+decides whether the device is dead or only drops ICMP: a refusal is a real answer from the
+device's own stack, a timeout is no evidence. On a refusal the row records `tcp_alive: true` and
+the line reads `reachable, but not answering ICMP` instead of `no reply` (live 2026-12-15,
+iPad-Rozalia: ARP answered and TCP refused in 0.1 s while 81% of 60 spaced echoes were lost,
+against 0% for the iMac in the same minute). The device stays UNKNOWN: it is reachable, and the
+ping that would show its loss never came back. A timeout leaves the row exactly as before.
 A device counts as answered when either pass measured a reply: a usable burst, or a usable
 spaced pass (a recorded spaced average with loss under 100%) whatever the burst did. When the
 burst got no reply but the spaced pass answered, the line names that instead of silence —

@@ -12,6 +12,7 @@ Privacy: the row carries the household's device name and derived numbers only, n
 import argparse
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -49,6 +50,13 @@ STEADY_PINGS = 40
 STEADY_INTERVAL_S = 0.25
 PING_INTERVAL_TIMEOUT_S = 25      # bound on the steady pass alone; ping's own -w stops it early
 BURST_TIMEOUT_S = 30              # 20 echoes at ping's default 1 s spacing plus the reply tail
+# A device can be alive and still drop almost every ICMP echo: iPad-Rozalia answers ARP and
+# refuses a TCP connect in under 0.1 s while dropping 81% of 60 spaced echoes (paired with the
+# iMac at 0% the same minute, 2026-12-15). A ping-only probe would call that device dead. So when
+# both ping passes got no reply, one bounded TCP connect to a closed port decides: a refusal is a
+# real answer from the device's own stack, a timeout is not evidence either way.
+TCP_FALLBACK_PORT = 9
+TCP_FALLBACK_TIMEOUT_S = 2.0
 
 # name the household recognises -> LAN address and MAC. Addresses and MACs stay in this file, never in the rows.
 # The MAC is matched through the router's client id (a hash), so a renamed device still reads ASSOCIATED.
@@ -102,6 +110,27 @@ def neighbour_state(address, run=subprocess.run):
     if out.returncode != 0:
         return "UNKNOWN"
     return nb.decode_neighbour(out.stdout)
+
+
+def tcp_alive(address, port=TCP_FALLBACK_PORT, timeout=TCP_FALLBACK_TIMEOUT_S):
+    """Whether the device's IP stack answered a TCP connect: True on a refusal (a real RST), False otherwise.
+
+    Only asked when no ping echo came back, so a reply here means the device is reachable and
+    only its ICMP is quiet, never that the link is healthy: a timeout, an unreachable error or a
+    failed syscall all return False and leave the row's silence as it was.
+    """
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    try:
+        sock.connect((address, port))
+        return True  # an open port answers too: the stack is there
+    except ConnectionRefusedError:
+        return True
+    except OSError:
+        return False
+    finally:
+        sock.close()
 
 
 ROUTER_STALE_S = 15 * 60  # same bound as network_view.STALE_ROUTER_S: three missed producer runs
@@ -201,6 +230,11 @@ def _probe_device(home, name, address, mac, now):
     # Store the spaced pass under its own prefixed keys: the burst's ok/loss_pct/avg_ms above are
     # the loss check's answer and must never be rewritten by the spaced pass's reply.
     result.update(nb.device_ping_steady_fields(steady))
+    # Both passes silent: one bounded TCP connect tells a dead device from one that only drops
+    # ICMP. Only stored when it answered, so an ordinary timeout costs the row nothing and the
+    # ping's silence stays the verdict either way.
+    if not nb.device_ping_answered(result) and tcp_alive(address):
+        result["tcp_alive"] = True
     result["neigh"] = neighbour_state(address)
     result["wifi"] = wifi_state(home, name, mac, now=now)
     # The band and signal behind that association: the one fact that says whether a lossy device
