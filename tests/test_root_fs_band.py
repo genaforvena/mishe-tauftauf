@@ -554,6 +554,16 @@ def test_red_line_names_the_root_writers_across_the_probes():
             "mishe-wake@field-review.service 5.0MB, mishe-producer-readings.service 0.5MB") in lines[0]
 
 
+def test_red_line_names_the_path_the_writers_ran_in():
+    # The rise rule needs at least 5 probes >= 1 s (RISE_MIN_COUNT); five is the floor.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    for r in recent:
+        r["root_write_top"] = [["mishe-wake@rust-plan.service", 100e6]]
+        r["root_write_cwds"] = [["/tmp/rp-h4", 90e6]]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
+    assert code == 2
+    assert "root writers across probes: mishe-wake@rust-plan.service 500.0MB; from /tmp/rp-h4 450.0MB" in lines[0]
+
 def test_band_writer_detail_carries_the_top_writers_minute_write_baseline():
     # 2026-12-13 07:37Z: rust-plan led the band writers at 535 MB across probes;
     # without its minute baseline the total reads as exceptional on its own.

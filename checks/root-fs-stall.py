@@ -179,6 +179,26 @@ def minute_write_baseline_suffix(seen: list[dict], end: float, unit: str) -> str
     return (f"{unit} minute-write baseline (prior 2 h, n={len(rates)}): "
             f"median {median:.2f} MB/s, max {rates[-1]:.2f}")
 
+CWD_TOP_N = 2
+
+
+def writer_cwds(rows: list[dict]) -> list[tuple[str, float]]:
+    """(working directory, bytes) of the busiest unit's writers across ``rows``, heaviest first.
+
+    The probe records ``root_write_cwds`` on slow rows whose busiest unit had live
+    processes that wrote; the path is the fact a reader acts on, because ``/tmp`` sits on
+    the root drive while ``$TMPDIR`` points at the spare drive here. Rows written before
+    the field existed carry none.
+    """
+    totals: dict[str, float] = {}
+    for row in rows:
+        for item in row.get("root_write_cwds") or []:
+            if (isinstance(item, list) and len(item) == 2
+                    and isinstance(item[0], str) and isinstance(item[1], (int, float))):
+                totals[item[0]] = totals.get(item[0], 0) + item[1]
+    return sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))[:CWD_TOP_N]
+
+
 def cause_suffix(seen: list[dict], stalls: list[dict]) -> str:
     """Which units wrote to the root drive around the stalls, and how dirty it was there.
 
@@ -189,10 +209,13 @@ def cause_suffix(seen: list[dict], stalls: list[dict]) -> str:
     of a burst; Dirty and Writeback are the newest row in that window that carries them. A named unit
     is a candidate, not proof: page cache can be written back long after the process that
     dirtied it. The busiest unit's rows also carry ``root_write_procs`` (pid, bytes), the
-    processes inside it that wrote, so a reader can name the engine or tool, not only the
-    unit; pids are host-local and reused, so they are evidence for the hour's rows, not
-    identity. Rows written before these fields existed carry none, so each renders
-    only when present.
+    processes inside it that wrote, and ``root_write_cwds`` (working directory, bytes), so a
+    reader can name the engine or tool, not only the unit, and the path its writes landed on;
+    pids are host-local and reused, so they are evidence for the hour's rows, not identity,
+    while the cwd is what tells a test tree in ``/tmp`` (root drive) from one under
+    ``$TMPDIR`` on the spare drive (2026-12-15: rust-plan named on both root-fs REDs wrote
+    its 3.1 GB in ``/tmp/rp-h4``). Rows written before these fields existed carry none, so
+    each renders only when present.
     """
     end = max(r["at"] for r in stalls)
     rows = [r for r in seen if r.get("event") == "slow"
@@ -222,6 +245,9 @@ def cause_suffix(seen: list[dict], stalls: list[dict]) -> str:
     top_procs = sorted(procs.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
     if top_procs:
         parts.append("by pid " + ", ".join(f"{pid} {b / 1e6:.1f}MB" for pid, b in top_procs))
+    cwds = writer_cwds(rows)
+    if cwds:
+        parts.append("from " + ", ".join(f"{path} {b / 1e6:.1f}MB" for path, b in cwds))
     for row in sorted(rows, key=lambda r: r["at"], reverse=True):
         dirty = row.get("dirty_kb")
         if isinstance(dirty, (int, float)):
