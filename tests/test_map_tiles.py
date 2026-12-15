@@ -2975,7 +2975,7 @@ def test_vantage_freshness_clause_names_each_vantage(tmp_path):
         _rssi_row(t - 60, 25, 150),
     ])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert line == ("rssi vantages: redmi10 stale 85s (60s bound): 3% last hour, 66% fresh, "
+    assert line == ("rssi vantages: redmi10 past 85s (60s bound): 3% last hour, 66% fresh, "
                     "median 30 s; router-station current 210s (330s bound): 19% last hour, "
                     "100% fresh, median 2 min")
 
@@ -2985,9 +2985,24 @@ def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
     t = NOW.timestamp()
     _write_rssi_history(tmp_path, [_rssi_row(t - 60, 61, 200), _rssi_row(t - 60, 30, 331)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert line == ("rssi vantages: redmi10 stale 90s (60s bound): 2% last hour, 50% fresh, "
-                    "median 45 s; router-station stale 391s (330s bound): 10% last hour, "
+    assert line == ("rssi vantages: redmi10 past 90s (60s bound): 2% last hour, 50% fresh, "
+                    "median 45 s; router-station past 391s (330s bound): 10% last hour, "
                     "50% fresh, median 4 min")
+
+
+def test_vantage_stale_starts_at_two_bounds(tmp_path):
+    # Live 2026-12-15 00:15Z: "router-station stale 372s (330s bound): 94% last
+    # hour" read as a dead vantage on a healthy ~336 s poll cadence. One bound
+    # past is the race before the next poll ("past"); a full missed
+    # interval (>= 2 bounds) is the first age that reads "stale". The word
+    # is one syllable ("past", not "past bound"): the 2-row pane-fit test
+    # below shows the longer form wraps the live line to 3 rows.
+    t = NOW.timestamp()
+    _write_rssi_history(tmp_path, [_rssi_row(t - 60, 120, 640)])
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "redmi10 stale 180s (60s bound)" in line
+    assert "router-station stale 700s (330s bound)" in line
+    assert " past " not in line
 
 
 def test_vantage_freshness_names_latest_failed_poll_as_unknown(tmp_path):
@@ -3068,7 +3083,7 @@ def test_vantage_freshness_clause_missing_vantage_is_unknown(tmp_path):
     _write_rssi_history(tmp_path, [{"at": at, "vantages": [
         {"vantage": "redmi10", "rssi": -50, "rssi_age_s": 30}]}])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "redmi10 stale 90s (60s bound): 1% last hour, 100% fresh" in line
+    assert "redmi10 past 90s (60s bound): 1% last hour, 100% fresh" in line
     assert "router-station UNKNOWN (no rows)" in line
 
 

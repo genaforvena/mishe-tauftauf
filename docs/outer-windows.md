@@ -1079,7 +1079,11 @@ router-station bound is under two of its polls (about 5.6 min apart, measured on
 history), so a healthy router row is often over it when written. On 2026-12-12 the line read
 `92% fresh (330s bound), median 2 min` while also reading `stale 449s`, and the redmi10 median of 8.0 h matched its 57 h silence: the share ranks rows
 against a bound, the median says how old a typical row is, and the hourly share says how much
-of the last hour the vantage actually answered.
+of the last hour the vantage actually answered. The latest-age word follows the same race:
+an age past the bound but under two bounds reads `past` (the next poll is simply not
+due yet — about 6% of healthy router reads land there), and `stale` starts at two bounds, a
+full missed interval. On 2026-12-15 the line read `router-station stale 372s (330s bound):
+94% last hour` on exactly that race, which is why the band exists.
 
 When that hour is under 90% covered and the
 polls are a regular stream (at least two gaps, the median gap at most two bounds), a long

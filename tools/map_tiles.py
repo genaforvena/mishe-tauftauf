@@ -574,6 +574,14 @@ def vantage_freshness_clause(site, now, window_s=None):
                 age = max(0, newest[1] + now_s - newest[0])
                 if age < bound:
                     current = "current %.0fs" % age
+                elif age < 2 * bound:
+                    # One bound past the latest age is the ordinary race before
+                    # the next poll (router polls land ~336 s apart against a
+                    # 330 s bound, so ~6% of healthy reads land here), not a
+                    # dead vantage: live 2026-12-15 00:15Z read "stale 372s"
+                    # beside "94% last hour". "stale" starts at two bounds,
+                    # a full missed interval beyond the bound.
+                    current = "past %.0fs" % age
                 elif age < 3600:
                     current = "stale %.0fs" % age
                 else:
