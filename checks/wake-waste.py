@@ -42,6 +42,12 @@ from mishe_tauftauf.router_text import opencode_go_terminal_error, stream_events
 
 WINDOW_S = 2 * 3600
 MIN_STREAM_BYTES = 1_000_000
+BUSY_IDLE_S = 300.0
+"""Below this idle_s a hard cap counts as busy: it is the post-deadline idle gap (engine_process.IDLE_GAP_S).
+
+The no-output watchdog cuts a run that has not grown for that long, so a cap reached with less
+silence than this could not have been a silent engine: it was still producing when the ceiling hit.
+"""
 
 RECURRENCE_S = 24 * 3600
 """The repeat window named beside a candidate in the 2 h message.
@@ -62,7 +68,7 @@ def decode(line):
                 "cut": ev.get("cut"),
                 "role": ev.get("role", "?"), "key": ev.get("key", "?"), "wake": ev.get("wake", ""), "at": at,
                 "scope": ev.get("scope"), "cool_off_s": ev.get("cool_off_s"), "repeats": ev.get("repeats"),
-                "first_output_s": ev.get("first_output_s")}
+                "first_output_s": ev.get("first_output_s"), "idle_s": ev.get("idle_s")}
     except (ValueError, KeyError, TypeError):
         return None
 
@@ -440,6 +446,18 @@ def evaluate(events, home, now):
             held = live_job_at_cut(stream)
             if held:
                 cause = f"hard cap over a live job ({held} still running)"
+            elif isinstance(ev.get("idle_s"), (int, float)) and not isinstance(ev.get("idle_s"), bool):
+                # The router records idle_s (seconds since the output last grew) on a hard cap,
+                # so the cap's shape is in the ledger even when the stream is gone: a cap hit
+                # while the engine was still producing is a busy wake out of time, while one
+                # hit long after the last growth is a silent engine (2026-12-15 17:41Z genome:
+                # idle_s 24.8, jobs {}; 2026-12-12 rust-plan: idle_s 0 with five jobs running).
+                # The busy threshold is the post-deadline idle gap: below it the watchdog would
+                # have cut the run as no-output before the cap, so the engine was producing.
+                shape = ("hard cap busy at cutoff" if ev["idle_s"] < BUSY_IDLE_S
+                         else f"hard cap after {ev['idle_s']:g}s of silence")
+                cause = f"{shape} (idle {ev['idle_s']:g}s)"
+                # Named only when a measurement exists; a row without it keeps the plain class.
         if cause == "no yield" and stream is not None and isinstance(key, str) and key.startswith("omp:"):
             try:
                 spoken = tool_call_as_text(stream)

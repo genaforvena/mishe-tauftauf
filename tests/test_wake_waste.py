@@ -105,6 +105,42 @@ def test_decode_preserves_first_output_latency():
     assert mod.decode(json.dumps({**row, "first_output_s": None}))['first_output_s'] is None
 
 
+def test_decode_preserves_idle_seconds():
+    # idle_s is what tells a hard cap hit while the engine was still producing from one hit
+    # after it went quiet; the detector's view of a row must not drop it.
+    row = {"event": "outcome", "outcome": "timeout", "reason": "exceeded 2100s (hard cap)",
+           "at": "2026-12-15T17:41:47Z", "cut": "hard_cap", "idle_s": 24.8}
+    assert mod.decode(json.dumps(row))['idle_s'] == 24.8
+    assert mod.decode(json.dumps({k: v for k, v in row.items() if k != "idle_s"}))['idle_s'] is None
+
+
+def test_hard_cap_shape_is_named_from_the_recorded_idle_seconds(tmp_path):
+    # 2026-12-15 17:41Z genome: idle_s 24.8 after its last output; 2026-12-12 rust-plan:
+    # idle_s 0 while five jobs ran. Without the stream the ledger still tells the two apart.
+    # The busy threshold is the 300 s no-output gap: under it the watchdog could not have
+    # cut the run, so the engine was producing when the cap hit.
+    _, busy, _ = mod.evaluate([ev(wake="busy", idle_s=24.8)], tmp_path, NOW)
+    assert "1x hard cap busy at cutoff (idle 24.8s)" in busy
+    _, quiet, _ = mod.evaluate([ev(wake="quiet", idle_s=400)], tmp_path, NOW)
+    assert "1x hard cap after 400s of silence (idle 400s)" in quiet
+    _, unmeasured, _ = mod.evaluate([ev(wake="plain")], tmp_path, NOW)
+    assert "1x hard cap" in unmeasured and "idle" not in unmeasured
+
+    # The busy threshold is 300 s: measured idle_s at hard caps run 0 to 274.8 s under the
+    # no-output watchdog, and the only values past it were runs held open by a live wait,
+    # which the watchdog defers rather than cuts.
+
+
+def test_a_live_job_outranks_the_idle_shape(tmp_path):
+    # A cap over a running job is the bound working, whatever the idle figure says.
+    (tmp_path / "wakes").mkdir()
+    heartbeat = {"type": "tool_execution_update", "toolCallId": "call-1", "toolName": "wait", "args": {},
+                 "partialResult": {"details": {"jobs": [{"id": "bg_7", "type": "bash", "status": "running"}]}}}
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text(json.dumps(heartbeat) + "\n")
+    _, msg, _ = mod.evaluate([ev(cut="hard_cap", idle_s=120.0)], tmp_path, NOW)
+    assert "hard cap over a live job (bg_7 still running)" in msg and "of silence" not in msg
+
+
 def test_pre_deadline_silent_stall_is_named_distinctly(tmp_path):
     # A 2026-11-30 docs wake lost its slot to a silent engine; the generic timeout class hid the cut boundary.
     reason = "engine timed out: silent 600s before the 1800s deadline (no live child)"

@@ -349,8 +349,12 @@ A `hard cap` cause is refined the same way when the retained stream's last
 `wait` heartbeat still reported a background job running: the cause reads
 `hard cap over a live job (<job> still running)`. That is the bound working
 over live work, not a hung engine, and names the job without opening the
-transcript. With no running job in the stream, or no readable stream, the
-plain `hard cap` class stands.
+transcript. With no running job in the stream, the ledger's own `idle_s`
+(seconds since the output last grew) refines the cap: `hard cap busy at cutoff
+(idle <n>s)` when the engine was still producing under 60 s before the cut,
+`hard cap after <n>s of silence` when it had gone quiet. A row from before the
+router recorded `idle_s`, or with no readable value, keeps the plain `hard cap`
+class.
 
 When a no-yield stream's last readable event in the bounded tail is the engine's normal end marker,
 the cause is `no yield: engine ended its turn cleanly, model never yielded`. This distinguishes a
