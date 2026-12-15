@@ -486,7 +486,8 @@ def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
         names = os.listdir(Path(home) / "wakes")
     except OSError as exc:
         return None, f"{type(exc).__name__}: {exc}"[:120]
-    yielded, starts = set(), set()
+    yielded: set[str] = set()
+    starts: set[str] = set()
     for name in names:
         record = plant_view_boundary.wake_record(name)
         if record is None:
