@@ -126,10 +126,13 @@ gate above 0.7 remains uncalibrated rather than confirmed.
 The rows the 0.50 gate itself decides are its calibration sample, so a decided
 `system1` row keeps `proposed_label` and `probabilities` like an escalation, and can
 be paired with a mind's `final_label` through `commit-risk-final`. The escalation-evidence
-check reports that band (`decided ordinary at 0.5-0.7 gate: N row(s), P paired, A of P agree`);
-decided rows written before proposal retention carry no proposal and are ignored there,
-not failed. If paired agreement in that band falls below roughly 80%, raise
-`ORDINARY_THRESHOLD` back toward 0.70.
+check reports that band (`decided ordinary at 0.5-0.7 gate: N row(s), P paired, A of P agree,
+by outcome F of S followed`); decided rows written before proposal retention carry no
+proposal and are ignored there, not failed. The outcome count needs no mind: the hourly
+scoring fills it once each row's 72 h window closes, so `0 of 0 agree` beside `0 of 0
+followed` means nothing is measured yet, while a followed count is consequence evidence
+even before anyone pairs the row. If paired agreement in that band falls below roughly
+80%, raise `ORDINARY_THRESHOLD` back toward 0.70.
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
 proxy (a later fix or revert on the same paths within 72 h). The hourly
 `commit-risk` duty calls that measurement on its own ledger and fills scored

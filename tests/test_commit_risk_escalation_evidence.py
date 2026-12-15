@@ -80,7 +80,8 @@ def test_decided_ordinary_band_is_reported_with_its_pairing(tmp_path):
     )
     code, detail = check.evaluate(home)
     assert code == 0
-    assert "; decided ordinary at 0.5-0.7 gate: 3 row(s), 2 paired, 1 of 2 agree" in detail
+    assert ("; decided ordinary at 0.5-0.7 gate: 3 row(s), 2 paired, 1 of 2 agree, "
+            "by outcome 0 of 0 followed (lower is better)") in detail
 
 
 def test_decided_ordinary_band_without_proposal_is_not_failed(tmp_path):
@@ -91,7 +92,22 @@ def test_decided_ordinary_band_without_proposal_is_not_failed(tmp_path):
                   "label": "ordinary", "confidence": 0.6})
     code, detail = check.evaluate(home)
     assert code == 0
-    assert "decided ordinary at 0.5-0.7 gate: 0 row(s), 0 paired, 0 of 0 agree" in detail
+    assert ("decided ordinary at 0.5-0.7 gate: 0 row(s), 0 paired, 0 of 0 agree, "
+            "by outcome 0 of 0 followed (lower is better)") in detail
+
+
+def test_decided_ordinary_band_counts_its_outcome_without_a_mind_label(tmp_path):
+    # The band's consequence side fills by itself: an aged decided row carries a
+    # fix-or-revert outcome with no final_label, so counting only paired rows would
+    # read "0 of 0 agree" while real outcomes exist. ``followed`` is the bad one.
+    home = _home(tmp_path, _escalation(),
+                 _decided_ordinary(sha="aged-followed", outcome="followed"),
+                 _decided_ordinary(sha="aged-clean", confidence=0.55, outcome="clean"),
+                 _decided_ordinary(sha="young", confidence=0.65, outcome=None))
+    code, detail = check.evaluate(home)
+    assert code == 0
+    assert ("decided ordinary at 0.5-0.7 gate: 3 row(s), 0 paired, 0 of 0 agree, "
+            "by outcome 1 of 2 followed (lower is better)") in detail
 
 
 def test_chance_agreement_is_exact_under_the_permutation_null():
