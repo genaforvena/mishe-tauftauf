@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from mishe_tauftauf import plant_view_boundary, signal_store  # noqa: E402
+from mishe_tauftauf import fleet_budget, plant_view_boundary, signal_store  # noqa: E402
 from mishe_tauftauf.state_files import read_json as _boundary_read_json  # noqa: E402
 
 MAX_ROWS, MAX_COLS = 41, 170
@@ -397,8 +397,18 @@ def report(argv=None) -> int:
             h = bound.get("home") if isinstance(bound, dict) else None
             if h:
                 plants.append((name, Path(h), name in mirrored))
-    # One failed-units read for the whole host, shared by every block below.
+    # One failed-units read for the host, shared by every block below.
     failed, failed_error = failed_units(registry or {})
+    # One parked-paths read, taken lazily only when a plant is silent: parked plants are a
+    # decision, not a stall, and the fleet finding says so (fleet_budget.parked_paths); the
+    # view must name the same fact instead of repeating a systemctl read per silent plant.
+    parked_cache: dict = {}
+
+    def parked(name):
+        if "value" not in parked_cache:
+            parked_cache["value"] = fleet_budget.parked_paths(
+                {n: str(h) for n, h, _ in plants})[0]
+        return name in parked_cache["value"]
 
     blocks = []
     for name, h, is_mirrored in plants:
@@ -418,7 +428,8 @@ def report(argv=None) -> int:
                     # told apart from a brand-new one instead of both reading "never".
                     seen, seen_error = _newest_yield(h)
                     age = fmt_age(now, seen) if seen is not None else ("UNKNOWN" if seen_error else "never")
-                    rows.append(f"  wakes: none in 24h; last yield {age}")
+                    parked_suffix = " (parked: wake paths disabled)" if parked(name) else ""
+                    rows.append(f"  wakes: none in 24h; last yield {age}{parked_suffix}")
                 else:
                     rows.append(f"  wakes: {windows[24]} in 24h ({windows[6]} in 6h, {windows[1]} in 1h); "
                                 f"last yield {fmt_age(now, yields['newest_at'])}")

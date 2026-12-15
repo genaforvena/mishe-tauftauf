@@ -640,7 +640,7 @@ def _probe_problem(home, name: str, now: float, fields: dict) -> str | None:
         return f"{name}: root-fs probe sample {now - newest:.0f}s old (limit {PROBE_STALE_S:.0f}s)"
     return None
 
-def _parked_paths(plants: dict, *, runner=None) -> tuple[dict, str | None]:
+def parked_paths(plants: dict, *, runner=None) -> tuple[dict, str | None]:
     """({plant: [disabled wake paths]}, error) from one ``list-unit-files`` read; empty lists omitted.
 
     A plant whose every ``<prefix>-wake-*.path`` is disabled takes no triggers, so its silence
@@ -731,7 +731,7 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
     failed, failed_error = _failed_units_by_prefix(resolved, runner=runner)
     if failed_error:
         findings.append(f"fleet: UNKNOWN (failed units unreadable: {failed_error})")
-    parked, parked_error = _parked_paths(resolved, runner=runner)
+    parked, parked_error = parked_paths(resolved, runner=runner)
     if parked_error:
         findings.append(f"fleet: UNKNOWN (wake path state unreadable: {parked_error})")
     for name in sorted(resolved):

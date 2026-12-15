@@ -282,6 +282,39 @@ def test_every_urgent_sibling_that_fits_is_shown(monkeypatch, tmp_path, capsys):
     assert "  failed units unassigned to any plant: 2: stray-a.service, stray-b.service" in lines, lines
     assert len(lines) <= view.MAX_ROWS, lines
 
+def test_a_silent_parked_plant_reads_parked_and_the_read_is_shared(monkeypatch, tmp_path, capsys):
+    # nginx2root: every wake path disabled, so its silence is a decision. The view names it
+    # parked (as fleet_budget findings already do) from ONE list-unit-files read for the
+    # frame, not one systemctl read per silent plant.
+    names = ["nginx2root", "quiet"]
+    home = _site(tmp_path, "mishe")
+    others = {n: _site(tmp_path, n) for n in names}
+    for h in others.values():
+        _wakes(h, [("steward", 1_700_000_000)])
+    monkeypatch.setenv("MISHE_TAUFTAUF_HOME", str(home))
+    from mishe_tauftauf import plant_lock
+    monkeypatch.setattr(plant_lock, "registry", lambda unit_dir: {n: {"home": str(h)} for n, h in others.items()})
+    monkeypatch.setattr(plant_lock, "site_prefix", lambda h: "mishe")
+    monkeypatch.setattr(view.time, "time", lambda: 1_800_000_060)
+    monkeypatch.setattr(view, "failed_units", lambda plants: ({}, None))
+    calls = []
+
+    def fake_parked(plants, *, runner=None):
+        calls.append(plants)
+        return ({"nginx2root": ["nginx2root-wake-operator.path"]}, None)
+
+    monkeypatch.setattr(view.fleet_budget, "parked_paths", fake_parked)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "fleet.json").write_text(json.dumps({"plants": list(names)}))
+    assert view.main([]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    parked_lines = [l for l in lines if "(parked: wake paths disabled)" in l]
+    assert len(calls) == 1, calls
+    assert len(parked_lines) == 1 and "wakes: none in 24h" in parked_lines[0], lines
+    quiet = [l for l in lines if l.startswith("quiet ")]
+    block = lines[lines.index(quiet[0]):]
+    assert any("wakes: none in 24h" in l and "parked" not in l for l in block), block
+
 
 def test_wake_usage_row_names_the_plants_that_burned():
     now = 1_800_000_060
