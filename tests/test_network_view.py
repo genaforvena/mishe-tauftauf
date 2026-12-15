@@ -2120,6 +2120,37 @@ def test_a_failed_journal_read_raises_so_the_gap_stays_unchecked(monkeypatch):
     assert (1795536000, 1795540000) not in view._pause_cache
 
 
+def test_an_empty_journal_window_is_a_verified_no_pause_not_a_failure(monkeypatch, tmp_path):
+    # journalctl exits 1 when no line matches (systemd prints "-- No entries --"). Counting that
+    # as a failed read worded every trip-free device gap "not checked" and re-ran the same
+    # multi-second journal read on every draw (2026-12-15).
+    class Empty:
+        returncode = 1
+        stdout = "-- No entries --\n"
+
+    _fresh_pause_state(monkeypatch, tmp_path)
+    monkeypatch.setattr(view.subprocess, "run", lambda *args, **kwargs: Empty())
+    assert view.containment_pause(1795536000, 1795540000) is None
+    # The verified absence is remembered: a redraw must not pay the journal read again.
+    assert view._pause_cache[(1795536000, 1795540000)] is None
+
+
+def test_a_nonzero_journal_exit_without_the_empty_notice_still_raises(monkeypatch):
+    class Broken:
+        returncode = 1
+        stdout = "Failed to open journal: No such file or directory\n"
+
+    view._pause_cache.clear()
+    monkeypatch.setattr(view.subprocess, "run", lambda *args, **kwargs: Broken())
+    try:
+        view.containment_pause(1795536000, 1795540000)
+    except view.PauseCheckFailed:
+        pass
+    else:
+        raise AssertionError("only the empty-window notice may turn rc=1 into a verdict")
+    assert (1795536000, 1795540000) not in view._pause_cache
+
+
 def _fresh_pause_state(monkeypatch, tmp_path):
     """Point the pause cache at a temp file and forget every verdict."""
     monkeypatch.setattr(view, "_PAUSE_FILE", tmp_path / "pause-cache.json")

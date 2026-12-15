@@ -251,11 +251,14 @@ also refreshes the cached line; a failed one keeps the older number.
   minutes of the silence, no separate host cause is shown: the trip can itself hold units across a
   reboot. Otherwise, a readable boot record may add the host cause beside a partial pause. An
   unreadable boot record currently adds no host cause, so the absence of such a stamp does not
-  establish that no reboot occurred. A failed or timed-out journal read is
+  A failed or timed-out journal read is
   named too (`pause check failed: journal
   unread, silence unexplained AND unchecked`), never counted as a verified "no trip logged";
   a verified no-pause verdict is remembered on disk (`network/pause-cache.json` under the site
   home), so a redraw does not ask the journal again, while a failed read is never stored.
+  An empty window is a verified verdict, not a failure: journalctl exits 1 when no line matches
+  (systemd prints `-- No entries --`), so that exact output counts as "no containment skip" and
+  is cached like any other answered read; any other non-zero exit stays a failed check.
   The start of every outage carries the month and day
   (`11-25 18:19Z to 18:22Z`, the end only repeating the date when it falls on another day), so an outage
   read later cannot pass for today's, and a multi-day span or an outage across midnight cannot read as a few hours; an outage still in progress

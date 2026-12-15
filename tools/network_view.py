@@ -780,7 +780,12 @@ def containment_pause(a, b):
         run = subprocess.run(["nice", "-n", "10", "journalctl", "-t", "systemd", "--grep", relevant,
                               "--since", since, "--until", until, "--no-pager", "-o", "short-iso"],
                              capture_output=True, text=True, errors="replace", timeout=8)
-        if run.returncode != 0:
+        # journalctl exits 1 when the window holds no matching line (systemd 255 prints
+        # "-- No entries --"); that is a verified empty read, not a failed one. Counting it
+        # as failed left every device gap without a containment trip worded "not checked",
+        # and re-ran the same 1-5 s journal read on every draw (2026-12-15).
+        empty = run.returncode == 1 and run.stdout.strip() == "-- No entries --"
+        if run.returncode != 0 and not empty:
             raise PauseCheckFailed(f"journalctl rc={run.returncode}")
         for line in run.stdout.splitlines():
             if CONTAINMENT_SKIP not in line or NETWORK_UNIT_PREFIX not in line:
