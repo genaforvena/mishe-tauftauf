@@ -536,15 +536,15 @@ def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
         outcome = "lost"
         if stamp in recorded:
             outcome = "settled"
-            record = {}
+            work: dict = {}
             try:
-                record = read_json(Path(home) / "wakes" / f"{key}.work.json") or {}
+                work = read_json(Path(home) / "wakes" / f"{key}.work.json") or {}
             except (OSError, ValueError):
-                record = {}
-            cut = record.get("cut") or {}
+                work = {}
+            cut = work.get("cut") or {}
             if cut.get("kind") not in (None, "none"):
                 outcome = f"cut:{cut['kind']}"
-            elif record.get("claimed_result") is None:
+            elif work.get("claimed_result") is None:
                 outcome = "errored"
         counts[outcome] = counts.get(outcome, 0) + 1
     return counts, None

@@ -275,9 +275,9 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
         acknowledged = work_state.incident_wait(home, role, name, now=now, repo=Path(home).parent)
         known = _pre.get(name)
         turn_at = _turns.get(name)
-        current_answer = (known and known["kind"] == "known"
-                          and (turn_at is None or known["created"] >= turn_at))
-        if current_answer:
+        # Inlined so mypy narrows ``known`` to the dict: a boolean alias loses that.
+        if (known and known["kind"] == "known"
+                and (turn_at is None or known["created"] >= turn_at)):
             intentions.add(home, role, f"disposition-{name}", due=known["recheck_at"],
                            note=f"Known disposition for {name} expires; in the wake that carries this "
                                 f"intention re-read `mishe signal show {name}` and renew or clear it before yielding")
