@@ -1,3 +1,5 @@
+import threading
+
 import pytest
 
 from mishe_tauftauf import slice_memory_reclaim as smr
@@ -119,3 +121,34 @@ def test_refault_rate_unknown_on_invalid_baseline(previous, note):
 def test_refault_rate_unknown_when_counter_unreadable():
     rate, why = smr.refault_rate({"at": 1000.0, "workingset_refault_file": 1}, None, 1060.0)
     assert rate is None and "unreadable" in why
+
+
+def test_blocked_reclaim_write_reports_request_and_returns(tmp_path, monkeypatch):
+    # 2026-12-16 09:32Z: a synchronous memory.reclaim write blocked past the
+    # 30 s watchdog and the killed run tripped OnFailure. A write still blocked
+    # at WRITE_TIMEOUT_S must return as a reported request, not a kill.
+    _slice(tmp_path, current=int(0.95 * HIGH))
+    release = threading.Event()
+
+    def block(path, payload):
+        release.wait(5.0)
+
+    monkeypatch.setattr(smr, "_write_request", block)
+    monkeypatch.setattr(smr, "WRITE_TIMEOUT_S", 0.05)
+    record = smr.run_reclaim(tmp_path)
+    release.set()
+    assert record["write"] is True and record["write_timeout"] is True
+    assert record["amount"] == smr.MAX_RECLAIM_BYTES
+    assert record["current_after"] is None and "still blocked after 0.05s" in record["reason"]
+    assert "error" not in record
+
+
+def test_failed_reclaim_write_still_reports_error(tmp_path, monkeypatch):
+    _slice(tmp_path, current=int(0.95 * HIGH))
+
+    def fail(path, payload):
+        raise OSError("read-only")
+
+    monkeypatch.setattr(smr, "_write_request", fail)
+    record = smr.run_reclaim(tmp_path)
+    assert record.get("error") == "read-only" and record["write"] is False

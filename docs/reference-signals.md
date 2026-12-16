@@ -432,7 +432,12 @@ producer timeout — is what the second sample now settles.
   because no measured threshold separates useful from churning reclaim.
   `memory.events high` keeps growing while the slice sits at its watermark (the
   panes refill what was dropped within ~2 minutes), so it is not a reclaim-failure
-  signal by itself; unreadable inputs block the write.
+  signal by itself; unreadable inputs block the write. The `memory.reclaim` write
+  itself is synchronous and can outlast the duty's 30 s watchdog under thrash
+  (2026-12-16 09:32Z: the run reached the write and was killed after 31.7 s,
+  firing OnFailure): it now runs with a 20 s deadline (`WRITE_TIMEOUT_S`) and a
+  still-blocked write is reported as a request with unknown `current_after`
+  (exit 0, partial reclaim is safe) instead of being killed mid-run.
 
 `gpu-free` answers the other half of the same question: how much GPU memory is
 free right now. `checks/gpu-free.py` reads `nvidia-smi` and is RED below the

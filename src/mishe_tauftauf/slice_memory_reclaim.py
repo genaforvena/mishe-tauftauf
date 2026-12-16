@@ -15,7 +15,10 @@ whole undo. Unreadable inputs are reported, never treated as calm.
 
 Detector: after a write the run prints current before/after and the delta of
 ``memory.events high``, plus the file-cache refault rate since the previous run
-(``workingset_refault_file``, persisted under ``discovery/``). The high counter
+(``workingset_refault_file``, persisted under ``discovery/``). A write still
+blocked after ``WRITE_TIMEOUT_S`` is reported as a request with unknown
+``current_after`` and exits 0 (the request was issued; partial reclaim is
+safe), so the 30 s duty watchdog does not kill it and trip OnFailure. The high counter
 is expected to keep growing while the slice sits at its watermark: observed
 2026-12-16, writes reclaimed 2.1-2.7 GiB but the panes refilled the cache and
 the slice was back at high within ~2 minutes, so a rising high counter is not
@@ -29,6 +32,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -42,6 +46,42 @@ MAX_RECLAIM_BYTES = 2 * 1024 * 1024 * 1024
 STATE_NAME = "slice-memory-reclaim-prev.json"
 MIN_GAP_SECONDS = 60.0
 MAX_GAP_SECONDS = 900.0
+# A memory.reclaim write is synchronous: the kernel does not return until it
+# has reclaimed the requested bytes (or given up). Under the thrash this duty
+# exists to calm, that can exceed the duty's 30 s watchdog (2026-12-16 09:32Z:
+# the 09:31:51 run reached the write and was killed after 31.7 s, firing
+# OnFailure). The write runs in a daemon thread and the duty reports a request
+# still blocked past this budget instead of being killed mid-run; partial
+# reclaim is safe and the next run reads the resulting current.
+WRITE_TIMEOUT_S = 20.0
+
+
+def _write_request(path: Path, payload: str) -> None:
+    """Issue the reclaim request (separate function so tests can block it)."""
+    path.write_text(payload)
+
+
+def write_with_deadline(path: Path, payload: str, timeout: float = WRITE_TIMEOUT_S) -> tuple[str, str | None]:
+    """Write ``payload`` to ``path``, waiting at most ``timeout`` seconds.
+
+    Returns ``("ok", None)``, ``("timeout", None)`` when the kernel write is
+    still blocked past the budget, or ``("error", message)`` on OSError.
+    """
+    outcome: dict[str, str | None] = {"status": "ok", "error": None}
+
+    def target() -> None:
+        try:
+            _write_request(path, payload)
+        except OSError as exc:
+            outcome["status"] = "error"
+            outcome["error"] = str(exc)
+
+    worker = threading.Thread(target=target, name="memory-reclaim-write", daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        return "timeout", None
+    return outcome["status"] or "ok", outcome["error"]
 
 
 def reclaim_decision(current: int | None, high: int | None,
@@ -186,14 +226,22 @@ def run_reclaim(cgroup_root: Path, slice_name: str = SLICE, *, write: bool = Tru
         record["reason"] = f"would reclaim {amount} bytes ({reason})"
         return record
     try:
-        (base / "memory.reclaim").write_text(f"{amount}\n")
+        outcome, error = write_with_deadline(base / "memory.reclaim", f"{amount}\n",
+                                             timeout=WRITE_TIMEOUT_S)
     except OSError as exc:
-        record["reason"] = f"{reason}; memory.reclaim write failed: {exc}"
-        record["error"] = str(exc)
+        outcome, error = "error", str(exc)
+    if outcome == "error":
+        record["reason"] = f"{reason}; memory.reclaim write failed: {error}"
+        record["error"] = error
+        return record
+    record["write"] = True
+    if outcome == "timeout":
+        record["write_timeout"] = True
+        record["reason"] = (f"requested {amount} bytes ({reason}); write still blocked after "
+                            f"{WRITE_TIMEOUT_S:g}s, current_after unknown")
         return record
     current_after = _read_int(base / "memory.current")
     events_after = _read_high_event(base / "memory.events")
-    record["write"] = True
     record["current_after"] = current_after
     record["events_high_after"] = events_after
     if current_after is not None and current is not None:
