@@ -418,23 +418,25 @@ def live_job_at_cut(stream):
         for event in stream_events(stream):
             kind = event.get("type")
             if kind == "tool_execution_update":
-                details = (event.get("partialResult") or {}).get("details") or {}
+                partial = event.get("partialResult")
+                details = partial.get("details") if isinstance(partial, dict) else None
             elif kind == "tool_execution_end":
-                details = (event.get("result") or {}).get("details") or {}
+                result = event.get("result")
+                details = result.get("details") if isinstance(result, dict) else None
             elif kind == "message_end":
-                message = event.get("message") or {}
-                if message.get("customType") != "async-result":
+                message = event.get("message")
+                if not isinstance(message, dict) or message.get("customType") != "async-result":
                     continue
-                details = message.get("details") or {}
+                details = message.get("details")
                 seen += 1
-                for job in details.get("jobs") or ():
+                for job in details.get("jobs") or () if isinstance(details, dict) else ():
                     if isinstance(job, dict) and job.get("jobId"):
                         status[str(job["jobId"])] = (seen, "completed")
                 continue
             else:
                 continue
             seen += 1
-            for job in details.get("jobs") or ():
+            for job in details.get("jobs") or () if isinstance(details, dict) else ():
                 if isinstance(job, dict) and job.get("id"):
                     # (position of the newest report, status): a later entry replaces both.
                     status[str(job["id"])] = (seen, job.get("status"))

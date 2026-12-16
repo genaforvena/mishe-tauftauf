@@ -253,6 +253,21 @@ def test_a_job_finished_by_its_delivery_notice_is_not_named(tmp_path):
     assert "bg_2" not in msg
     assert "hard cap busy at cutoff (idle 2.2s)" in msg
 
+@pytest.mark.parametrize("bad", [
+    {"type": "message_end", "message": "not-a-dict"},
+    {"type": "message_end", "message": {"customType": "async-result", "details": "not-a-dict"}},
+    {"type": "tool_execution_update", "partialResult": "not-a-dict"},
+    {"type": "tool_execution_end", "result": "not-a-dict"},
+    {"type": "tool_execution_update", "partialResult": {"details": "not-a-dict"}},
+])
+def test_malformed_job_fields_do_not_crash_the_detector(tmp_path, bad):
+    # Review of e9eabfc39: a truthy non-dict message/details/partialResult raised
+    # AttributeError out of live_job_at_cut (only OSError caught), crashing evaluate.
+    (tmp_path / "wakes").mkdir()
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text(json.dumps(bad) + "\n")
+    code, msg, _ = mod.evaluate([ev(cut="hard_cap")], tmp_path, NOW)
+    assert code == 2 and "1x hard cap" in msg and "live job" not in msg
+
 
 def test_first_role_scoped_cool_off_is_named(tmp_path):
     loss = ev(scope="role", role="docs", cool_off_s=1800, repeats=1)
