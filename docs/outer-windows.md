@@ -551,7 +551,9 @@ last seven days, the line also names the longest such span (`longest non-ok span
 so a multi-day phone-vantage outage is visible beside the 24 h base rate instead of looking
 like an ordinary hourly dip; the span is a lower bound (first to last row of the run), and when the
 run begins at the 7d window's oldest row the line says its onset predates the window. The span is
-omitted when the 7d window has no usable rows. It is a base rate, not a claim about who is home. The line
+omitted when the 7d window has no usable rows. This line always prints the span in hours, even past
+two days; the map pane's separate `phone outages` line (below) bands a span of 48 h or more to
+days instead, so the two lines' units differ. It is a base rate, not a claim about who is home. The line
 reads UNKNOWN, with the reason in
 parentheses, when the phone detail is missing, malformed or lacks a body entry, when there are no
 collector rows, or when none falls in the last 24 hours; it never reads a count from a guess.
@@ -822,9 +824,9 @@ These frame ages are separate from per-room activity freshness and the
 30-minute render staleness above.
 
 In each person's evidence phrase, `camera busiest room` cites the room with the
-highest current activity and the age of its newest usable bucket in the same seconds/minutes/hours
-form; it is camera
-evidence only and never raises that person's confidence. A tolerated timestamp
+highest current activity and the age of its newest usable bucket in the same banded form
+the tile uses — seconds under two minutes, minutes under two hours, hours to 48 h, days
+beyond; it is camera evidence only and never raises that person's confidence. A tolerated timestamp
 up to one minute in the future is described as `less than 1 min in future`, not
 as a negative age.
 
@@ -1170,9 +1172,12 @@ takes nothing, and the line stays in the cut list above.
 
 The `phone outages` line says what the seven-day fresh share hides: those rows arrive in
 blocks, not as a steady half-and-half dip. It counts contiguous non-ok collector runs,
-names how many observed spans lasted an hour or more (printed as `observed spans over 1 h`; the threshold is inclusive, so exactly one hour counts),
-and gives the first and last row time
-of the longest observed span. The line labels that longest span `at least` because the gap
+names how many observed spans lasted an hour or more (printed as `observed spans over 1 h`;
+the threshold is inclusive, so exactly one hour counts), and gives the first and last row
+time of the longest observed span. That span prints in hours below 48 h (`at least 1.8 h`)
+and in days at or beyond it (`at least 3.0d`), so a multi-day outage does not read as a
+three-digit hour count beside its `current silence` tail, which already bands to days past
+24 h. The line labels that longest span `at least` because the gap
 between collector rows is not measured.
 
 A run still open at the draw is named as
