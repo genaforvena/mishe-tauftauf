@@ -67,8 +67,8 @@ with a `Goal:` line. The only code that reads it is the wall-goal retention chec
 must match the charter's exactly, and a charter without one reads `unknown`, never
 `retained`. To add a role, write that file as `SITE_HOME/charters/ROLE.md`, run
 `mishe sync` so its units are generated, then run `mishe view ROLE` to check it is
-seated. While no charter file exists, `mishe view ROLE` (and
-`mishe pain read ROLE --launcher dashboard`) refuse with `unknown role 'ROLE'`
+seated. While no charter file exists, `mishe view ROLE`, `mishe history ROLE`
+and `mishe pain read ROLE --launcher dashboard` refuse with `unknown role 'ROLE'`
 on stderr, exit 2 and nothing on stdout, naming the charter file to create:
 writing the charter is enough to pass that check, before any sync. The sync is
 what generates the role's wake units. After writing the file, run `mishe sync`

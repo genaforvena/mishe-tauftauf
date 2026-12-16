@@ -173,7 +173,9 @@ history: docs, 1877 recorded wake(s), newest first
 ```
 
 A site that has not woken that role yet says `no wakes recorded yet`: the ledger is empty,
-not the command broken.
+not the command broken. A role with no charter file is not a site that has not woken yet:
+`mishe history` answers `unknown role 'ROLE'` (exit 2) with the charter path to create, the
+same refusal as `mishe view`, so a removed role's old rows cannot read like a live one.
 
 A failed unit turns its signal RED and wakes the role that resolves it; it does not write that
 role a DM. A signal's `observed_at` moves only when its value changes: a signal checked again and
