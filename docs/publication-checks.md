@@ -242,6 +242,13 @@ describes `GET /api/comments?a_id=…` for an article, but does not say whether
 the author's API key can read a draft's comments. Treat the 404 behavior above
 as an observed DEV response, not an API guarantee; revisit this conclusion if
 a future read returns the thread or the draft's count changes.
+On live articles DEV can also answer 404 for that bare read while
+`&page=1` answers (measured 2026-12-16 on 5273466), so both checks that
+read threads (`pub-privacy-scan` and `pub-index-self-claims`) retry the
+paged read before treating a bare 404 as an empty or unreadable thread;
+a paged 404 keeps the existing shortfall/draft handling (and, in the
+index check, a thread still short of its `comments_count` after tail
+recovery now reads as drift — RED — rather than UNKNOWN).
 
 DEV shows the description on every card and in
 every link preview, and DEV freezes it at creation, so a corrected body keeps

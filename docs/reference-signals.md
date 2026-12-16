@@ -441,7 +441,12 @@ card by pid and by its systemd unit (from `/proc/<pid>/cgroup`): the unit is
 the stable cause, since an on-demand holder churns pids (2026-12-14: the
 socket-activated `mesh-voice-clone.service` exits after 300 s idle and flipped
 the gate RED on every synth, 18 voice-sized RED edges in 72 h). A missing or
-failing `nvidia-smi` is UNKNOWN, never GREEN. It exists so the gate is a signal
+failing `nvidia-smi` is UNKNOWN, never GREEN. A holder under another
+plant's slice (a `*-plants.slice` other than `mishe-plants.slice`, e.g.
+`tgft-plants.slice`) is tagged `[neighbour plant]` in the RED line
+(2026-12-16) so a resolver classifies it without re-reading dispositions;
+the verdict stays RED either way, because the gate is about free memory,
+not about who is using it. It exists so the gate is a signal
 instead of a command re-run by hand each wake: on 2026-12-10 the card showed
 7,103 MiB free of 12,288 MiB while another plant's training server held
 4,800 MiB. Operator resolves it, and its two-minute period with five-minute

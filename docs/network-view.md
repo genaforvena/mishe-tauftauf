@@ -825,13 +825,19 @@ the affected device.
   stay with their source line; a source row that already carries a newline is split first
   (the recorded router read appends its hourly client trend on a second line), because
   counting it as one row let the join print one line more than the pane fits (192x53,
-  2026-12-15 06:21Z). When rows overflow, the OUTAGES list loses its oldest DOWN
-  episodes first, half of them at a time, each whole with its continuation rows, and always
-  keeps the newest episode, the probe silences and the span note (on repeated cuts, its
-  `... N older outage episodes cut to fit the pane` note counts every episode removed across
-  all passes; with nothing removed it writes no note). The count is of DOWN episodes, not
-  rows: the silences in the same list are not episodes (on 2026-12-14 03:44Z the note said
-  "8 older outage episodes cut" with nine episodes in the list and no DOWN row kept).
+  2026-12-15 06:21Z). When rows overflow, the OUTAGES list loses its oldest
+  episodes first — DOWN runs and `NO PROBES` silences alike — half of the
+  evictable ones at a time, each whole with its continuation rows, while the
+  newest DOWN episode, the newest episode overall and the span note stay
+  (on repeated cuts, its `... N older outage episodes cut to fit the pane`
+  note counts only the DOWN episodes removed, across all passes; silences
+  removed the same way are named in the pane's cut note; with nothing
+  removed it writes no note). Older silences no longer hold their rows
+  while current router readings are cut below them (live 2026-12-16 04:56Z
+  at 192x42: five old silences kept their place while ROUTER, UPLINK and
+  VPN readings were cut). The DOWN count is of DOWN episodes, not rows
+  (on 2026-12-14 03:44Z the note said "8 older outage episodes cut" with
+  nine episodes in the list and no DOWN row kept).
   On a wide pane an episode that must shrink to one row is cut
   from its source row at a clause boundary and marked `…`: shortening the already-fitting
   first wrapped fragment would drop the rest unmarked (`f9eebfecf`). On 2026-12-12 10:50Z

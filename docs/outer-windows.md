@@ -515,6 +515,12 @@ even though its name does not contain the stopped name. A sibling plant's slices
 `gk-plants.slice`) are not watched. Ilya's standing "enable"
 grant covers the listener restart; the guard itself remains untouched. A unit stopped without a
 containment skip or sweep is not revived, so an explicit stop still wins.
+Every run also names the most recent containment trip — its age and reason,
+read read-only from the live latch and the `tripped-*.json` archives in
+`/var/lib/mishe-containment` (malformed records skipped, future stamps
+ignored) — so a trip is not invisible once its latch is cleared. It does
+not change the check's exit code: a trip is a fact to read, not a fault
+this check judges.
 
 The `TEXT AROUND US` section below the sound rows is the one place the senses window shows
 transcript text: the last 30 lines of today's private transcript, newest last, each wrapped to the
