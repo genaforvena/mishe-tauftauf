@@ -515,6 +515,11 @@ even though its name does not contain the stopped name. A sibling plant's slices
 `gk-plants.slice`) are not watched. Ilya's standing "enable"
 grant covers the listener restart; the guard itself remains untouched. A unit stopped without a
 containment skip or sweep is not revived, so an explicit stop still wins.
+A one-shot unit with `Restart=no` is never restarted by systemd after a kill: when the sweep
+killed it mid-run it stays failed with `Result=signal` and has neither a latch skip nor a start
+limit to see. It is revived once as well, but only when its kill timestamp falls in the sweep
+window of a recorded trip (60 seconds before to 30 seconds after the archive stamp), so an
+unrelated kill such as the OOM killer or a manual stop is left alone.
 Every run also names the most recent containment trip — its age and reason,
 read read-only from the live latch and the `tripped-*.json` archives in
 `/var/lib/mishe-containment` (malformed records skipped, future stamps
