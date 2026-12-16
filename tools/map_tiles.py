@@ -752,9 +752,11 @@ def phone_outage_line(site, now):
                     % stamp(edge["start"]))
         else:
             tail = ""
+    span_s = worst["end"] - worst["start"]
+    span_txt = ("%.1fd" % (span_s / 86400)) if span_s >= 48 * 3600 else "%.1f h" % (span_s / 3600)
     return ("%s: %d non-ok runs in 7d, %d observed spans over 1 h; "
-            "longest observed span at least %.1f h (%s -> %s)%s"
-            % (prefix, len(runs), len(long_runs), (worst["end"] - worst["start"]) / 3600,
+            "longest observed span at least %s (%s -> %s)%s"
+            % (prefix, len(runs), len(long_runs), span_txt,
                stamp(worst["start"]), stamp(worst["end"]), tail))
 
 

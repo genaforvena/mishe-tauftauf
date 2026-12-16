@@ -245,7 +245,7 @@ def room_activity():
             age = (NOW - when).total_seconds()
             state = "current" if age <= ACTIVITY_FRESH_S else "historical"
             if state == "historical":
-                reasons.append("newest usable bucket %d min old" % round(age / 60))
+                reasons.append("newest usable bucket %s old" % map_tiles._age_text(age))
             entry = {"last_usable_utc": when.isoformat(timespec="seconds"),
                      "activity": last["activity"],
                      "mean_luma": last["mean_luma"] if isinstance(last.get("mean_luma"), (int, float)) else None,

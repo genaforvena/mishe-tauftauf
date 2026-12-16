@@ -1349,6 +1349,19 @@ def test_phone_outage_line_distinguishes_block_from_equal_share(tmp_path):
     assert "12 non-ok runs" in line_spread and "0 observed spans over 1 h" in line_spread
 
 
+def test_phone_outage_span_bands_to_days_beyond_two_days(tmp_path):
+    t = NOW.timestamp()
+    # 3-day longest block: days beside the banded silence tail, not `72.0 h`.
+    _write_phones(tmp_path, [
+        {"t": t - 4 * 86400, "redmi10": {"status": "ok"}},
+        {"t": t - 4 * 86400 + 600, "redmi10": {"status": "stale"}},
+        {"t": t - 86400, "redmi10": {"status": "stale"}},
+        {"t": t - 3600, "redmi10": {"status": "ok"}},
+    ])
+    line = mt.phone_outage_line(str(tmp_path), NOW)
+    assert "longest observed span at least 3.0d" in line, line
+
+
 def test_phone_outage_line_fails_closed(tmp_path):
     assert mt.phone_outage_runs([], NOW) is None
     assert mt.phone_outage_runs([{"t": NOW.timestamp() - 1e7,

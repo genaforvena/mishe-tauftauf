@@ -89,7 +89,16 @@ def test_sub_minute_busiest_bucket_age_says_seconds_not_zero_min(tmp_path):
     state, _ = _render(site)
     evidence = json.dumps(state["markers"])
     assert re.search(r"newest usable bucket [0-9]+ s old", evidence)
-    assert "0 min old" not in evidence
+
+def test_historical_bucket_age_bands_to_hours_not_minutes(tmp_path):
+    # 524 min live 06:43Z read beside the bedroom tile's `8 h`: same bucket, two units.
+    now = _now()
+    site = _site(tmp_path, _activity({"bedroom": [_bucket(now - datetime.timedelta(minutes=524), 0.09)]}))
+    state, _ = _render(site)
+    reason = state["room_activity"]["bedroom"]["reason"]
+    assert "newest usable bucket 8 h old" in reason
+    assert "524 min old" not in reason
+    assert "0 min old" not in reason
 
 def test_recent_frame_second_age_says_seconds_not_zero_min(tmp_path):
     now = _now()
