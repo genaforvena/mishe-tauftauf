@@ -5503,3 +5503,56 @@ second-half median over the first by more than the n=7 threshold) would
 also reopen the detector question on its own. Evidence: `rp218.py`
 (era map), `rp218b.py` (10.217 replay + sequential n=12/13/14),
 `rp218c.py` (component medians by era), `rp218d.py` (within-era drift).
+
+### 10.219 Two new rows, no trigger; the corroboration leg needs a
+### direction and a warm anchor (2026-12-16)
+
+This wake (07:20Z) re-ran 10.218's replay on a moved history: 698 rows
+(was 696), latest 2026-12-16T06:32:33Z, verdict green (scripts in
+SITE/artifacts/rust-plan-20261107/plan-10.219/). The current usable era
+is now n=16 calm readings, median 0.665 CPU-s vs predecessor 0.798
+(-16.6%, pooled one-sided 95% threshold +4.8% at n=16, +5.3% at n=15;
+`rp219.py`). Sequentially n=12/13/14/15/16 sit at -17.0/-17.4/-17.0/
+-16.7/-16.6%, no flag at any n. Era 5 remains the sole sequential flag
+(+8.8% vs +5.7% at n=11). No calm reading crosses the 1.1 CPU-s warm bar
+in any role-view era (0/16 current; eras 2-7 also 0 over 1.1, max 1.001;
+`rp219b.py`). Per-role halves stay flat (senses first-half median 0.680
+vs second 0.692; genome 0.630 vs 0.681) and the within-row paired diffs
+are centred on zero (7 pairs, median +0.001 CPU-s, median |diff| 0.018),
+so no role-specific step hides in the pooled median. Cost per tape entry
+keeps falling across eras (median 36.4 ns/entry in era 0 to 20.3 in the
+current era), absorbing the corpus growth 10.218 already priced.
+
+The one new fact is about 10.217's corroboration leg, which no earlier
+replay exercised on data. Read as "the pair verdict is open somewhere
+in the era", the leg is already satisfied in the current era by noise:
+`digest_pair_state` on current-era rows is open (max comparable slower
+gap 32.7%, 12 pairs), and it opened at 2026-12-15T17:20:50Z on a single
+senses reading (0.659 -> 0.979 CPU-s, +48.6% over the previous comparable
+reading) that fully reversed at the next row (0.979 -> 0.702, -28.3%).
+The era median never moved. In era 5 the same leg reads closed (max
+slower gap 9.5%, 7 pairs) and the warm scan is clean (0/11 over 1.1,
+max 1.001), so era 5 would be held under either reading — but a future
+step colliding with one such spike pair would be "corroborated" by an
+outlier that the level test itself correctly ignores. A pair gap is
+pairwise noise dressed as corroboration unless its direction and level
+agree with the step.
+
+Decision: no detector change and no code change. The 10.217 criterion
+is restated once more, precisely: install the test in
+`checks/rust-measurement.py` only when the current-era median exceeds
+its predecessor by the pooled threshold at n>=12 AND a calm reading
+crosses the 1.1 CPU-s warm bar within two producer rows (the warm leg
+is the corroboration floor); a `digest_pair` open state corroborates
+only if its largest slower gap is between readings at or after the
+flag row and its later reading is itself over the warm bar or within
+5% of the flagged median — a reversed spike like 17:20Z does not count.
+Era 5 remains the named false-positive regression case under this
+reading (level flag, pair closed, warm clean). Until a flag fires on
+real producer rows, the warm bar remains the only regression trigger.
+What would change this: a flag with warm corroboration, a calm reading
+over 1.1 CPU-s, or a within-era upward drift beyond the half-median
+threshold 10.218 named. Evidence: `rp219.py` (sequential n=12..16,
+paired diffs, per-role halves, cost/entry, producer cadence),
+`rp219b.py` (per-era pair states, consecutive comparable gaps,
+sequential digest_pair timing in the current era and era 5, warm scan).
