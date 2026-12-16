@@ -73,3 +73,14 @@ on stderr, exit 2 and nothing on stdout, naming the charter file to create:
 writing the charter is enough to pass that check, before any sync. The sync is
 what generates the role's wake units. After writing the file, run `mishe sync`
 and `mishe doctor`.
+
+In a sandbox or scratch render (a throwaway `--unit-dir` with `--no-systemctl`), pass
+`--no-slices` to both `sync` and `doctor`, and keep the default `--prefix`: a new
+prefix there is refused with exit 2 (`this code units are marked for mishe but
+--prefix is ...`), because the site is already bound to the default prefix.
+Without `--no-slices`, doctor is RED on every role's
+`mishe-wake@<role>.service.d/10-slice.conf: missing` line, because the scratch render
+never wrote those slice drop-ins; with `--no-slices` on both commands that line is
+expected to be absent. A loaded-fragment drift line in a scratch render is the same
+not-yet-loaded state described in
+[Getting started step 4](getting-started.md#4-install-the-triggers---held).

@@ -232,6 +232,18 @@ a non-default `--unit-dir` or `--prefix` (step 4's multi-plant note), pass those
 same flags to `doctor` too; otherwise it reads the default location and reports
 units missing or drift from the generated content.
 
+A sandbox or scratch render is different again: a throwaway `--unit-dir` that systemd
+never loads, with `--no-systemctl` on `sync`. Pass `--no-slices` to both `sync` and
+`doctor`, and keep the default `--prefix` (`mishe`): a scratch render has no slice
+drop-ins to write, so without `--no-slices` doctor is RED on every role's
+`mishe-wake@<role>.service.d/10-slice.conf: missing` line. A new `--prefix` there is
+refused with exit 2 (`this code units are marked for mishe but --prefix is ...`)
+unless the site is rebound on purpose, so keep the default prefix and the refusal
+never arises; `--claim-prefix` is for a new plant's first sync into a live unit
+directory, not for a scratch render. A loaded-fragment line in a scratch render
+quotes the live plant's loaded path (the `--no-systemctl` sync wrote files but
+loaded none); that is the expected not-yet-installed state below, not drift.
+
 The doctor prints GREEN when every check passes and RED when a check fails.
 UNKNOWN means a reading could not be taken at all; a missing or stale reading is never GREEN.
 Its exit code follows that reading: 0 for GREEN, 1 for RED, and 3 when it cannot read the
