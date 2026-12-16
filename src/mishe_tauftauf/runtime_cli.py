@@ -685,10 +685,9 @@ def _run_units(args, home: Path, now: float) -> int:
     # removes it when the writer is gone and the dispatch lock is free.
     if release_promotion.clear_stale_hold(home):
         from . import wake
-        from .roles import declared
         doctor_report.state = "RED"
         doctor_report.problems.append("stale promotion hold removed; wakes resume")
-        wake.resume_owed(home, declared(home), now=now)
+        wake.resume_owed(home, declared_roles(home), now=now)
     for duty in duties.load(source_repo):
         if duty["resolver"] not in roles:
             doctor_report.state = "RED"

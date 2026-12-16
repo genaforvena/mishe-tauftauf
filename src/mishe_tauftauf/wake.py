@@ -174,7 +174,7 @@ def preview(home, role: str, *, engine, now: float, repo: Path | None = None) ->
     and a legacy role shows its configured engine file.
     """
     home = Path(home)
-    result = {"role": role, "home": str(home), "owed": [], "held": None, "engine": None,
+    result: dict = {"role": role, "home": str(home), "owed": [], "held": None, "engine": None,
               "would": "skip", "detail": "nothing owed"}
     if (home / "hold").exists():
         result.update(held="hold file present", would="held", detail="the plant is held")
