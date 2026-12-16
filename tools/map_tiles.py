@@ -695,7 +695,12 @@ def vantage_freshness_clause(site, now, window_s=None):
                         hole[1], datetime.timezone.utc).strftime("%H:%MZ")
                     share += ", hole %s to %s" % (_age_text(hole[0]), end)
                 else:
-                    share += ", median %s" % _age_text(statistics.median(ages))
+                    # Compact unit ("31s", "2min"): live 2026-12-16 01:00Z the
+                    # spaced "median 31 s" split its unit onto a lone fourth
+                    # row ("s"), and the pane cut showed "median 31" with no
+                    # unit and no sign of the loss. Scoped to this clause;
+                    # _age_text keeps its spaced form everywhere else.
+                    share += ", median %s" % _age_text(statistics.median(ages)).replace(" ", "")
                 parts.append(share)
     return prefix + ": " + "; ".join(parts)
 

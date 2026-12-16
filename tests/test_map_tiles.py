@@ -3146,8 +3146,8 @@ def test_vantage_freshness_clause_names_each_vantage(tmp_path):
     ])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert line == ("rssi vantages: redmi10 past 85s (60s bound): 3% last hour, 66% fresh, "
-                    "median 30 s; router-station current 210s (330s bound): 19% last hour, "
-                    "100% fresh, median 2 min; note3 UNKNOWN (no rows)")
+                    "median 30s; router-station current 210s (330s bound): 19% last hour, "
+                    "100% fresh, median 2min; note3 UNKNOWN (no rows)")
 
 
 def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
@@ -3156,8 +3156,8 @@ def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
     _write_rssi_history(tmp_path, [_rssi_row(t - 60, 61, 200), _rssi_row(t - 60, 30, 331)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert line == ("rssi vantages: redmi10 past 90s (60s bound): 2% last hour, 50% fresh, "
-                    "median 45 s; router-station past 391s (330s bound): 10% last hour, "
-                    "50% fresh, median 4 min; note3 UNKNOWN (no rows)")
+                    "median 45s; router-station past 391s (330s bound): 10% last hour, "
+                    "50% fresh, median 4min; note3 UNKNOWN (no rows)")
 
 
 def test_vantage_stale_starts_at_two_bounds(tmp_path):
@@ -3185,7 +3185,7 @@ def test_vantage_freshness_names_latest_failed_poll_as_unknown(tmp_path):
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     # The failed poll is one attempt of two: it must lower the share, not vanish from the denominator.
     assert ("router-station UNKNOWN (330s bound): 5% last hour, 50% fresh (1 no value), "
-            "median 2 min") in line
+            "median 2min") in line
     # The redmi10 newest poll is itself an aged UNKNOWN (age 30, no value): dead, not current.
     assert "redmi10 UNKNOWN (60s bound)" in line
 
@@ -3198,7 +3198,7 @@ def test_vantage_median_age_shows_typical_age_beside_the_share(tmp_path):
                                    _rssi_row(t - 60, 50, 180)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert ("router-station current 240s (330s bound): 21% last hour, 100% fresh, "
-            "median 2 min") in line
+            "median 2min") in line
 
 
 def test_vantage_coverage_is_time_weighted_over_the_last_hour(tmp_path):
@@ -3419,7 +3419,29 @@ def test_vantage_does_not_name_a_hole_in_a_sparse_history(tmp_path):
     _write_rssi_history(tmp_path, [_rssi_row(t - 1200, 20, 200), _rssi_row(t - 60, 20, 200)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert "hole" not in line
-    assert "median 3 min" in line
+    assert "median 3min" in line
+
+
+def test_vantage_median_units_stay_compact_at_live_widths(tmp_path):
+    # Live 2026-12-16 01:00Z: all three vantages live/dead, clause 276 chars.
+    # Spaced "median 31 s" wrapped the unit onto a lone fourth row ("s")
+    # and the pane cut showed "median 31" unitless. Compact units wrap the
+    # clause to 3 rows ending in a complete median.
+    import textwrap
+    t = NOW.timestamp()
+    rows = []
+    for k in range(30):                       # router + note3 live, ~2 min apart
+        rows.append({"at": datetime.datetime.fromtimestamp(t - 1800 + 120 * k, UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                     "vantages": [
+                         {"vantage": "redmi10", "rssi": -50, "rssi_age_s": 30 + k, "reason": None, "ble_sightings": "0"},
+                         {"vantage": "router-station", "rssi": -30, "rssi_age_s": 150, "reason": None, "ble_sightings": None},
+                         {"vantage": "note3", "rssi": -15, "rssi_age_s": 35, "reason": None, "ble_sightings": None}]})
+    _write_rssi_history(tmp_path, rows)
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    wrapped = textwrap.wrap(line, mt.MAX_WIDTH - 4, subsequent_indent="    ")
+    assert len(wrapped) <= 3, wrapped
+    assert wrapped[-1].rstrip().endswith(("median 35s", "median 2min", "median 30s")), wrapped
+    assert "median 35 s" not in line and "median 2 min" not in line
 
 
 def test_longest_hole_ignores_window_edges():

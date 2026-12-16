@@ -1174,9 +1174,14 @@ hole between polls (below), the hole instead.
 A vantage with no usable poll in the hour carries neither: its verdict is the gap itself
 (`no usable poll for ...`), so a median over the one age at the hour edge beside it would read as a
 healthy stream:
-`redmi10 stale 70.2h (60s bound): 0% last hour, 38% fresh, median 7 h;
-router-station current 255s (330s bound): 97% last hour, 92% fresh (1 no value), median 2 min;
-note3 current 60s (180s bound): 98% last hour, 100% fresh, median 1 min`.
+`redmi10 stale 70.2h (60s bound): 0% last hour, 38% fresh, median 7h;
+router-station current 255s (330s bound): 97% last hour, 92% fresh (1 no value), median 2min;
+note3 current 60s (180s bound): 98% last hour, 100% fresh, median 1min`.
+
+The median unit is compact (`31s`, `2min`, `7h`) in this clause only: at live
+widths (2026-12-16) the spaced `median 31 s` split its unit onto a lone fourth
+wrapped row, and the pane cut showed `median 31` with no unit and no sign of
+the loss. Every other line keeps the spaced `_age_text` form.
 
 Three vantages are written by `tools/rssi_table.py`: the Redmi10 body queue
 (60 s bound), the router's view of Redmi-10 (330 s), and the Note3 adb
@@ -1215,7 +1220,7 @@ median), so that morning was the poll race, not a lull; the redmi10 covered 0%.
 The median age is what the share alone cannot say: the
 router-station bound is under two of its polls (about 5.6 min apart, measured on the retained
 history), so a healthy router row is often over it when written. On 2026-12-12 the line read
-`92% fresh (330s bound), median 2 min` while also reading `stale 449s`, and the redmi10 median of 8.0 h matched its 57 h silence: the share ranks rows
+`92% fresh (330s bound), median 2min` while also reading `stale 449s`, and the redmi10 median of 8.0h matched its 57h silence: the share ranks rows
 against a bound, the median says how old a typical row is, and the hourly share says how much
 of the last hour the vantage actually answered. The latest-age word follows the same race:
 an age past the bound but under two bounds reads `past` (the next poll is simply not
