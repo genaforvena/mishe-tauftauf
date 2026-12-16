@@ -115,7 +115,9 @@ def test_quota_wait_falls_back_and_caps_unusual_reset_times(home):
     assert waits[0]["due"] == NOW + wake.QUOTA_WAIT_FALLBACK_SECONDS
 
     intentions.remove(home, "genome", wake.MODEL_WAIT_ID)
-    far_reset = "You've hit your 5-hour limit · resets Dec 10, 1am (UTC)"
+    # NOW is 1970-01-01T00:16:40Z. A named reset within the stale horizon
+    # (Jan 20, ~19 days out) is still capped at QUOTA_WAIT_MAX_SECONDS.
+    far_reset = "You've hit your 5-hour limit · resets Jan 20, 1am (UTC)"
     wake._arm_quota_wait(home, "genome", now=NOW,
                          error=wake.EngineExhausted(far_reset))
     waits = intentions.list_(home, "genome")
@@ -563,7 +565,7 @@ def test_reconcile_quota_refusal_waits_without_growing_dispatch_detail(home):
     from mishe_tauftauf.core.state import DispatchRecord
 
     refusal = ("account out of quota before any tool call: usage_limit_reached "
-               "You've hit your weekly limit · resets Dec 16, 3am (UTC)")
+               "You've hit your weekly limit · resets Jan 1, 3am (UTC)")
 
     class ExhaustedEngine(FakeEngine):
         def run(self, prompt_file, *, env, cwd, timeout, on_start=None):
