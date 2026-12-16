@@ -109,8 +109,8 @@ debounce can share the damaged entry point.
 ## When `moving-pin-delivery` says `delivery-busy`
 
 `moving-pin-delivery` describes the promotion attempt, not the `pin-delivery`
-checker above. A release record with `phase: delivery-busy` and a
-`failure: dispatch lock still held after a Ns activation hold` means the
+checker above. A release record with `phase: delivery-busy` has two causes.
+With `failure: dispatch lock still held after a Ns activation hold` the
 check passed but no promotion could take the dispatch lock. N is the hold in
 force when the attempt ran: the site route table's `hard_timeout_s` plus the
 120 s quiet poll (4320 s here; at any known lock holder the poll is
@@ -118,8 +118,18 @@ skipped and the hold starts at once, which does not change that bound), or
 2400 s only when that table was unreadable.
 An older record may therefore say 2400 even though a later attempt waits
 longer. Delivery waits for
-every running wake: a wake holds that lock shared for its whole run. Read the
-record before changing anything:
+every running wake: a wake holds that lock shared for its whole run.
+
+The second cause refuses activation at once, with no lock wait: while the
+host guard's latch `/var/lib/mishe-containment/tripped` exists, every plant
+unit is condition-skipped, so neither an activation nor its rollback can be
+observed. The record reads `phase: delivery-busy` with
+`failure: the host guard latch is set; refusing to activate <sha8> until it is cleared`;
+the next cadence retries once the latch clears. The arm consumer names the
+same latch when its start is condition-skipped (`ConditionResult=no` on an
+inactive or failed unit) — but only with `LoadState=loaded`: systemd also
+reports `ConditionResult=no` for an unknown, uninstalled unit, which falls
+back to the generic `fresh arm consumer invocation was not observed successful`.
 
 ```sh
 HOME_DIR="$MISHE_SEED_HOME"  # or the site's resolved absolute home

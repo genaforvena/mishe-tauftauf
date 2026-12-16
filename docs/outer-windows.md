@@ -1207,7 +1207,11 @@ the loss. Every other line keeps the spaced `_age_text` form.
 
 Three vantages are written by `tools/rssi_table.py`: the Redmi10 body queue
 (60 s bound), the router's view of Redmi-10 (330 s), and the Note3 adb
-sampler's own Wi-Fi link (180 s, one sampler row per minute). The Note3
+sampler's own Wi-Fi link (180 s, one sampler row per minute). A stale reason
+names the age in the map's bands — seconds under two minutes, minutes under
+two hours, hours beyond (`10 min old`, `3 h old`) — not raw seconds beside a
+banded age elsewhere on the pane; the numeric `*_age_s` fields and the stale
+bounds stay exact. The Note3
 vantage is the sampler path only — it never answers for the Note3 body-app
 stream, silent since 2026-10-14 and watched by the `note3-body-app` duty
 (see the NOTE3 sampler line below). Live 2026-12-15 12:02Z the table read
@@ -1306,7 +1310,8 @@ coverage; an unreadable log or a broken reader is `UNKNOWN`, never silence. It c
 verdict: it says the channel is missing, not that the phone is still.
 
 The `phone Note3 body app` line names the other phone path on the map: a `silent` or `unknown`
-body-app stream prints with its reason (for example the measured silence in days). When the same
+body-app stream prints with its reason (the measured silence, banded as minutes under an
+hour, hours under a day, days beyond — a sub-hour silence never reads `0.0 days`). When the same
 `body/space.json` boundary has no durable node-state entry, or that entry is stale or undated, it adds
 `app state UNKNOWN`; silence does not establish whether the app is installed, enabled or collecting. A live
 body-app row names the worst receipt age aged by collector lag
@@ -1843,7 +1848,10 @@ server is bounded at 1G in an anonymous `run-*.scope`. A named `mishe-tmux-serve
 only while the server is launched through `systemd-run --scope`, so reading that name alone said
 UNKNOWN forever and watched nothing. `plant_boot.layout` now checks the live server's cgroup
 (`outer_server_scoped`) and, when it is outside the scope and `systemd-run` is available, restarts it
-under the scoped launch. That restart kills the old server, and layout then creates only the windows
+under the scoped launch — unless the server holds any session besides `plants` (a human's own
+shells, or a session list that cannot be read): such a server is never restarted, because after a
+trip kills ours the next login may create the server on the default socket first and a kill would
+take that login's work with it. That restart kills the old server, and layout then creates only the windows
 it names itself (`op`, `budget`, `bash`, `mishe`, `android-body`): registry windows come back from
 the `tmux-restorer` duty (below) within five minutes, while ad-hoc windows and extra panes are lost.
 A UI restart therefore cannot put the server back in the

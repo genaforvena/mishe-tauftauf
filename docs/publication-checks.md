@@ -131,7 +131,11 @@ controlled-failure self-test.
 `checks/pub-reply-duplication.py` reads the retained `comments.json` report
 from `devto-watch` and flattens each thread with all its descendants: the same
 author repeating the same text (HTML stripped, whitespace and case folded) of
-at least 40 characters inside one thread reads RED. Two different people
+at least 40 characters inside one thread reads RED. Identity is by `id_code`:
+the watcher can recover the same comment twice (once inside a fetched parent's
+subtree, once as its own page node — thread 5273466, 2026-12-16), and one
+comment seen twice in the retained report is one reply, not a repeat; two
+distinct comments carrying the same text still count. Two different people
 saying the same courtesy is not a finding, and neither is the same sentence in
 two different threads, because a reader of one thread never sees both. It
 found the 2026-12-11 pair under article 5229951, where our reply was posted
