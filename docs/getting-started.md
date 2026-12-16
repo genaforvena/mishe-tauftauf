@@ -75,6 +75,8 @@ is in `SITE_HOME/charters/`, so a site keeps, edits or drops any of them and can
 its own (the site this repository is developed in also declares `field-review`, `pub`,
 `rust-plan`, `steward`, `network`, `system1`, `operator` and `novice`, and keeps the starter
 `witness`, `discover` and `research-methods` charters).
+A fresh site has no `walls/` directory: `init` creates none, and one appears only when a role first wakes
+and writes its wall, so `ls SITE_HOME/walls/` failing on a new site is expected, not a broken install.
 To add a role of your own, see [Writing a charter](roles.md#writing-a-charter);
 step 5's example message to a newly added role uses the same `--source` rule.
 

@@ -1190,6 +1190,18 @@ adoptable new rule. So no finer skip rule follows from this evidence; the next
 System 0 move would be a duty that reports the per-class rate beside each wake,
 not a gate that skips them.
 
+One filter that looks obvious is wrong, and it is measured so that it is not re-proposed: waking system1 only
+on commits that touch its own decision code (`commit_risk`, `system1_*`, `decision_provider`,
+`repo_change_signal`, `yielding`, `work_state`, `checks/system1-*`, `checks/commit-risk`). Read 2026-12-16
+06:04Z over the 294 settled `repo-change-system1` wakes whose start recorded a readable commit
+(artifact `SITE_HOME/artifacts/repo-change-surface-split-20261216.txt`), 12 saw decision code and 7 changed
+or blocked (0.58); the other 282 saw none and still changed or blocked 94 times (0.33). Such a filter would
+lose 94 of the 101 changed wakes, and the families it would drop are other minds' areas
+(`tools/network_view.py`, `tools/map_tiles.py`, `duties.json`, their tests and pages), because a mind that
+reads a peer's change and finds its own area unaffected is part of the work a rung decision is judged on.
+The signal is broad on purpose: the saving must come from a cheaper way to answer "does this commit move my
+plate", not from a narrower wake set.
+
 The wake dossier carries the registered ack command for each signal the wake saw. Running it advances only the named subscriber's cursor to the
 current HEAD; a subscriber that reads the detail but never acks keeps receiving the same commit tail. A resolver watch that is not a cursor reader
 (`system1` on `repo-change-system1`) gets the same command as a read-only refresh that moves no cursor.

@@ -123,7 +123,7 @@ one. A site that needs ordered candidates or several accounts lists them per rol
 git clone https://github.com/genaforvena/mishe-tauftauf.git
 cd mishe-tauftauf
 export PATH="$PWD/bin:$PATH" MISHE_SEED_HOME="$PWD/.mishe-tauftauf"
-mishe init                                          # creates the site: the ignored directory of local state
+mishe init                                          # creates the site and default charters; no walls/ yet — a role's first wake writes its wall
 tools/install-rust-binaries.sh                      # builds the Rust components into $MISHE_SEED_HOME/bin (tape, records, ...)
 tools/install-post-commit-push.sh          # installs the hook that pushes each commit to origin/main
 mishe hold on --reason "first install"              # no model is called while the hold is on
