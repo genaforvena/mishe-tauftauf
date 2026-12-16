@@ -5673,3 +5673,43 @@ upward half-median beyond the null, or a controlled same-release
 low-vs-moderate PSI measurement. That measurement needs a quiet host
 (CPU PSI avg10 < 2 and load1 < 8); at 11:10Z load1 was 16 and the 60s CPU
 PSI average 33%, so it is UNKNOWN until the host is quiet.
+### 10.222 The 11:38Z non-calm row and 12:39Z calm row: no trigger, and the calm-band pressure association weakens beyond the gate (2026-12-16)
+
+This wake (12:37-12:42Z) replayed 10.220 on a moved history: 703 rows
+(was 701), latest 2026-12-16T12:39:08Z, verdict green, no error
+(`rp220.py`). Two new rows. 2026-12-16T11:38:22Z is not calm (CPU PSI
+14.66 -> 12.91 -> 12.02, IO 0.53-1.08, load1 6.14) and is excluded as
+designed; its fold-user cost is senses 0.739, genome 0.699 CPU-s.
+2026-12-16T12:39:08Z is calm (max CPU/IO PSI 4.83): senses 0.763,
+genome 0.665 CPU-s.
+
+The current usable era is now n=22 calm readings, median 0.6835 CPU-s
+vs predecessor 0.798 (-14.35%, unchanged). Sequential n=12..18 stay
+unflagged (-17.0/-17.4/-17.0/-16.7/-16.6/-16.5/-14.9%); no calm reading
+crosses the 1.1 CPU-s warm bar (max 0.979); 10 paired senses-genome
+diffs have median +0.022; within-era halves +0.033 vs the half-size
+null 95th percentile +0.087 at n=11.
+
+New check (`rp222.py`): does the 10.220/10.221 calm-band pressure
+association hold beyond the calm gate? Pooling all current-era readings
+(40 points: 22 calm, 18 non-calm) gives Pearson 0.14 (permutation
+two-sided p=0.281, 20,000 draws) for fold-user cost against the
+per-reading max CPU/IO PSI, against 0.383 (p=0.077) on the calm subset
+alone. The non-calm median is 0.734 CPU-s vs calm 0.683 (+7%); the
+11:38Z row at max PSI ~13-15 reads 0.739 / 0.699, about +5% over the
+calm median, not the +20+% a +2 PSI shift at the +0.022 CPU-s/PSI
+current-era slope would imply. Bucket medians by max CPU/IO PSI rise
+weakly and monotonically (0-4: 0.655, n=7; 4-10: 0.702, n=15;
+10-20: 0.714, n=10; 20+: 0.812, n=8, outlier aside) but stay inside
+the era spread and under the 1.1 bar except the known 3.747 outlier.
+
+Decision: no detector change, no code change. The 1.1 CPU-s warm bar
+remains the only regression trigger, and the calm-band pressure
+association stays a within-band caveat, not an extrapolable slope.
+What would change this: a calm reading over 1.1 CPU-s, a predecessor
+flag at n>=12 with warm corroboration, an upward half-median beyond
+the null, or a controlled same-release low-vs-moderate PSI measurement.
+That measurement still waits on a quiet host: at 12:41Z CPU PSI avg10
+was 1.74 and load1 7.67, but memory PSI avg10 was 17.07, so no
+controlled measurement ran and it stays UNKNOWN. Evidence: `rp220.py`
+(replayed) and `rp222.py` under SITE/artifacts/rust-plan-20261107/.
