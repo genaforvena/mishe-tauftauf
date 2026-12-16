@@ -160,7 +160,11 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   tunnel carries little data. The direction is read from the two rates: `tunnel 2.0x faster` when
   the tunnel wins (live 2026-12-14 06:41Z the line said `tunnel 0.5x slower` for a tunnel that was
   faster), `the same rate` when they match, and `COLLAPSE` appears when the tunnel is at least four
-  times slower than the direct path. A failed read is never a rate: a failed retry keeps the last number but
+  times slower than the direct path. One 1 MB sample per path is noisy: five pairs minutes apart
+  read the tunnel at 0.64-1.64 MB/s against a steady direct 5.6-6.0 MB/s, so the ratio crossed the
+  four-times mark in some pairs and not others (evidence in site
+  `network/tunnel-transfer-variance-2026-12-16-0222.md`). The rates are still the order of
+  magnitude; the marker is one sample's reading, not a verdict. A failed read is never a rate: a failed retry keeps the last number but
   marks it `FAILED RETRY` with the age of the last good read, and a reading older than an hour is
 `STALE`. A short or failed request on one path shows that path as UNKNOWN, never zero. While the
 `HOME INTERNET` verdict is DOWN the 15-minute cache cannot tell tunnel from ISP in the moment, so a
