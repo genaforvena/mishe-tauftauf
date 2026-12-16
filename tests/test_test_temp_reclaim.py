@@ -29,8 +29,12 @@ def test_an_old_tree_with_a_dead_pid_is_removed(tmp_path):
     assert not dead.exists()
 
 
-def test_a_live_run_keeps_its_tree_however_old(tmp_path):
+def test_a_live_run_keeps_its_tree_however_old(tmp_path, monkeypatch):
     live = _tree(tmp_path, os.getpid(), 30 * DAY)
+    # The live process started before its tree was made. Procfs reports real time,
+    # while NOW is a fixed future epoch, so without pinning the start time this
+    # looks like a reused pid once the real clock passes NOW - 30 days.
+    monkeypatch.setattr(conftest, "_process_started_at", lambda _pid: NOW - 40 * DAY)
     assert reclaim_stale_temps(tmp_path, UID, NOW) == []
     assert live.is_dir()
 
