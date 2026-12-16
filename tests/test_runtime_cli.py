@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from mishe_tauftauf import cli as _cli, intentions, owed, runtime_cli, signal_store as store
+from mishe_tauftauf import cli as _cli, engine_omp, intentions, owed, runtime_cli, signal_store as store
 
 FAKE_CLAUDE = """#!/bin/sh
 cat > "$MISHE_SEED_HOME/engine-saw-prompt.txt"
@@ -105,7 +105,7 @@ def test_wake_dry_run_names_the_configured_engine_and_argv_without_starting(site
     plan = json.loads(capsys.readouterr().out)
     assert plan["would"] == "run" and plan["owed"] == ["inbox"]
     assert plan["engine"]["engine"] == "omp" and plan["engine"]["model"] == "provider/model"
-    assert plan["engine"]["argv"][:2] == ["omp", "--print"]
+    assert plan["engine"]["argv"][:4] == ["omp", "--config", str(engine_omp.overlay_file()), "--print"]
     assert plan["engine"]["argv"][plan["engine"]["argv"].index("--model") + 1] == "provider/model"
     assert not (site / "engine-saw-prompt.txt").exists()
     assert owed.check(site, "genome", now=__import__("time").time()).reasons == ["inbox"]
@@ -139,7 +139,7 @@ def test_wake_dry_run_routed_role_names_the_candidate_admission_would_pick(site,
     plan = json.loads(capsys.readouterr().out)
     assert plan["would"] == "run" and plan["engine"]["routed"] is True
     assert plan["engine"]["key"] == "omp:provider/model:-"
-    assert plan["engine"]["argv"][:2] == ["omp", "--print"]
+    assert plan["engine"]["argv"][:4] == ["omp", "--config", str(engine_omp.overlay_file()), "--print"]
     assert plan["engine"]["trail"][-1]["verdict"] == "eligible"
 
 

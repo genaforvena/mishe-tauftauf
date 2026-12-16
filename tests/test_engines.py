@@ -206,12 +206,12 @@ def test_omp_wakes_bound_thinking_and_honour_a_configured_level(tmp_path):
 
 def test_omp_wakes_cap_subagents_through_their_own_overlay(tmp_path):
     """The cap must reach omp as a per-run overlay, never through the shared user config."""
-    import yaml
-
     cmd = engine_omp.command("m", tmp_path, tmp_path / "p.md")
     overlay = Path(cmd[cmd.index("--config") + 1])
     assert overlay == engine_omp.overlay_file() and overlay.is_file()
-    assert yaml.safe_load(overlay.read_text(encoding="utf-8"))["task"]["maxConcurrency"] == engine_omp.SUBAGENT_CAP
+    # No yaml dependency in the promotion venv: the shipped overlay is two scalars, read them directly.
+    text = overlay.read_text(encoding="utf-8")
+    assert "task:" in text and f"maxConcurrency: {engine_omp.SUBAGENT_CAP}" in text
 
 
 def test_qwen_command_is_headless_bounded_and_unpersisted():
