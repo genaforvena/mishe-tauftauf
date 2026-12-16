@@ -690,7 +690,13 @@ def _pin_problem(home, now: float | None = None, *, runner=None) -> str | None:
     pin = pointed or sha
     if not pin or now is None:
         return None
-    repo = home.parent
+    # A sibling's pin names a commit of THIS plant's repo, not of the sibling's
+    # checkout (gk's pin 2163b27 is not an object in grainneukeln). Judge against
+    # the repo that owns the pin: this module's own tree root. The fleet-budget
+    # unit runs the pinned copy whose parents[2] is that release, and its git
+    # dir is the mishe checkout's when the release was materialized from it;
+    # in tests the runner answers regardless of -C.
+    repo = Path(__file__).resolve().parents[2]
     if runner is None:
         import subprocess
 
