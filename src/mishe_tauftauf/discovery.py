@@ -1344,7 +1344,10 @@ def _mind_loop_stall(home: Path, now: datetime | None = None) -> dict:
     worst = "clean"
     for role in loop_stall_roles(home):
         coverage = _mind_role_coverage(home, role, now)
+        # idle_s is int seconds; the dict is typed object because it mixes fields.
         idle = coverage.get("idle_s")
+        if not isinstance(idle, int):
+            idle = None
         pending = coverage.get("pending")
         if idle is None:
             verdict, detail = "unknown", "dispatch record missing or unreadable"
@@ -1352,7 +1355,7 @@ def _mind_loop_stall(home: Path, now: datetime | None = None) -> dict:
                 worst = "unknown"
         elif pending and idle > bound:
             verdict = "watch-loop-stall"
-            detail = f"open wake {pending} aged {_age_text(idle)} past {_age_text(bound)} bound"
+            detail = f"open wake {pending} aged {_age_text(float(idle))} past {_age_text(bound)} bound"
             worst = "watch-loop-stall"
         else:
             verdict = "clean"
