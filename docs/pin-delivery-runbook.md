@@ -120,11 +120,12 @@ An older record may therefore say 2400 even though a later attempt waits
 longer. Delivery waits for
 every running wake: a wake holds that lock shared for its whole run.
 
-The second cause refuses activation at once, with no lock wait: while the
-host guard's latch `/var/lib/mishe-containment/tripped` exists, every plant
-unit is condition-skipped, so neither an activation nor its rollback can be
-observed. The record reads `phase: delivery-busy` with
-`failure: the host guard latch is set; refusing to activate <sha8> until it is cleared`;
+The second cause refuses activation at once, with no lock wait: while a host
+guard latch exists (`/var/lib/mishe-containment/tripped` or `.../emergency`),
+every plant unit is condition-skipped, so neither an activation nor its
+rollback can be observed. The record reads `phase: delivery-busy` with
+`failure: the host guard latch 'tripped' is set; refusing to activate <sha8> until it is cleared`
+(the quoted name is whichever latch is present, `tripped` or `emergency`);
 the next cadence retries once the latch clears. The arm consumer names the
 same latch when its start is condition-skipped (`ConditionResult=no` on an
 inactive or failed unit) — but only with `LoadState=loaded`: systemd also
