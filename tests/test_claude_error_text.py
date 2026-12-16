@@ -101,6 +101,15 @@ def test_a_reset_already_past_moves_to_the_next_year(tmp_path):
     assert when is not None and when > 1794960000.0
 
 
+def test_a_stale_dated_reset_more_than_a_year_past_is_unknown(tmp_path):
+    # Measured 2026-12-16: refusals recorded after the named "resets Dec 16,
+    # 3am (UTC)" window had closed were read as Dec 16 next year, arming 76
+    # pending reviews for 2027-12-16. A reset a year out is stale text.
+    stale = dict(REFUSED, result="You've hit your weekly limit · resets Nov 18, 3am (UTC)")
+    now = 1795000000.0  # 2026-11-18 11:06:40Z, past the named 03:00 reset
+    assert text.reset_at(stale, now=now) is None
+
+
 def test_a_reset_in_the_past_without_a_stamp_is_unknown(tmp_path):
     assert text.reset_at(text.load(write(tmp_path, ANSWERED)), now=1794873600.0) is None
 

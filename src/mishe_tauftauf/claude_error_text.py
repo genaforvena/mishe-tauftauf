@@ -19,6 +19,9 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+RESET_HORIZON_S = 31 * 86400
+"""Farthest ahead a named quota reset may be before it is treated as stale text."""
+
 MONTHS = {"Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
           "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12}
 
@@ -149,8 +152,10 @@ def reset_at(document, *, now: float) -> float | None:
     """The epoch seconds of the reset the provider named, else None.
 
     The message may name a day and time in UTC without a year, or only a time. Dated resets
-    advance to the next year when already past; time-only resets advance to tomorrow. This
-    keeps a fresh quota refusal from scheduling a retry before its stated reset.
+    advance to the next year when already past, but only when that occurrence is within
+    RESET_HORIZON_S; a past date that would land a year out is stale refusal text and
+    yields None. Time-only resets advance to tomorrow. This keeps a fresh quota refusal
+    from scheduling a retry before its stated reset without arming a rung a year away.
     """
     if not isinstance(document, dict):
         return None
@@ -187,4 +192,12 @@ def reset_at(document, *, now: float) -> float | None:
         return None
     if when.timestamp() <= now:
         when = when.replace(year=stamp.year + 1) if month is not None else when + timedelta(days=1)
+    # A dated weekly reset named after it already passed is stale text (the CLI
+    # repeated a window that closed before the refusal was recorded). Advancing
+    # it a full year turned a 30m retry rung into a 2027-12-16 timer (measured
+    # 2026-12-16: 76 pending reviews armed for next year). Provider quota
+    # windows are at most about a week, so anything beyond a month is not a
+    # reset the provider can mean.
+    if when.timestamp() - now > RESET_HORIZON_S:
+        return None
     return when.timestamp()

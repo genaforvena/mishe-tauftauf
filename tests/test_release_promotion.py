@@ -1290,6 +1290,27 @@ def test_quota_retry_waits_until_time_only_reset_plus_grace(tmp_path, monkeypatc
     assert current["review_retry_due"] == 1796489460  # 16:51:00Z
 
 
+def test_a_far_future_retry_due_is_rearmed_instead_of_waiting_a_year(tmp_path, monkeypatch):
+    # Measured 2026-12-16: 76 live calendars were armed for 2027-12-16 because
+    # a stale "resets Dec 16, 3am (UTC)" advanced a year. The scan treats a due
+    # beyond REVIEW_RETRY_DUE_MAX_S as lost and arms the ordinary rung.
+    (tmp_path / "work/reviews").mkdir(parents=True)
+    now = 1797405874.0
+    monkeypatch.setattr(p.time, "time", lambda: now)
+    armed = []
+    monkeypatch.setattr(p, "schedule_review_retry", lambda home, record, *, due, runner=None:
+                        armed.append(due) or int(due))
+    current = dict(id="stale", sha="c" * 40, review_pending=True,
+                   review_retry_state="scheduled in 31535042s",
+                   review_retry_due=now + 31535042,
+                   review_error="reviewer exited 1; You've hit your weekly limit · "
+                                "resets Dec 16, 3am (UTC)")
+    assert p._review_retry_lost(current, now, live_units={"cccccccccccc": {"timers": ["t"]}},
+                                timer_shas={"cccccccccccc"}, home=tmp_path) is True
+    assert p.schedule_review_retry_if_needed(tmp_path, current) is True
+    assert len(armed) == 1 and armed[0] == now + p.REVIEW_RETRY_BASE_S
+
+
 def test_oversize_review_error_arms_no_retry_rung(tmp_path, monkeypatch):
     # Measured 2026-12-14: 97373defe6f4 carried "complete review request
     # exceeds 1750000-byte budget ... split the release" with review_retry_state

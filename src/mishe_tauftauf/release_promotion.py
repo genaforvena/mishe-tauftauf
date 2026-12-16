@@ -945,6 +945,14 @@ REVIEW_EXHAUSTED_DUE_S = 21600
 """How long an owner has to answer a spent review-retry ladder before the intention returns."""
 
 REVIEW_RETRY_REARM_GRACE_S = 900
+REVIEW_RETRY_DUE_MAX_S = 31 * 86400
+"""A retry due farther out than this is a misarmed rung, not a patient wait.
+
+The quota-reset parser used to advance a stale past date ("resets Dec 16, 3am")
+to the same date next year, and the ladder armed 76 live calendar timers for
+2027-12-16 (measured 2026-12-16). A provider quota window is at most about a
+week; a rung beyond a month is treated as lost and re-armed on the next poll.
+"""
 REVIEW_PAYMENT_PROBE_S = 6 * 3600
 REVIEW_QUOTA_RESET_GRACE_S = 60
 """How long past its due time a recorded retry may stay silent before it is armed again.
@@ -1071,6 +1079,10 @@ def _review_retry_lost(current, now, live_units=frozenset(), timer_shas=frozense
     if current.get("review_retry_state") == "blocked: oversize" or is_oversize_review_error(current.get("review_error")):
         return False
     overdue = isinstance(due, (int, float)) and now >= due + REVIEW_RETRY_REARM_GRACE_S
+    # A rung armed months or a year out is misarmed (a stale dated reset advanced
+    # to next year), so it is re-armed now rather than left to never fire.
+    if isinstance(due, (int, float)) and due > now + REVIEW_RETRY_DUE_MAX_S:
+        return True
     if sha in live_units:
         return overdue and sha in timer_shas
     if isinstance(due, (int, float)):
