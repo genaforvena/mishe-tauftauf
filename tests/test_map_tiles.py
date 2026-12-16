@@ -4023,6 +4023,21 @@ def test_frame_never_shows_a_headless_clause_label_at_the_cut():
     assert "(pooled" in joined and "median; 74% living room)" in joined, lines
 
 
+def test_whole_clauses_trims_headless_median_and_hole():
+    # Live HEAD frame 2026-12-16 04:49Z: the pane vantages rows ended
+    # `...100% fresh, median` — the note3 median value was cut below the
+    # pane. The vantage tail is `, median <v>` / `, hole <v> to <t>`, not
+    # the `; <label>` shape DERIVED_LABELS covered, so the headless rule
+    # missed it. A complete median/hole value is never trimmed.
+    assert mt._whole_clauses(["    rows with no value); note3 current 61s: 100% fresh, median"]) == \
+        ["    rows with no value); note3 current 61s: 100% fresh"]
+    assert mt._whole_clauses(["router-station: 94% last hour, hole"]) == \
+        ["router-station: 94% last hour"]
+    assert mt._whole_clauses(["note3: 100% fresh, median 37s"]) == \
+        ["note3: 100% fresh, median 37s"]
+    assert mt._whole_clauses(["x; darkest"]) == ["x"]
+
+
 def test_frame_keeps_bedroom_unavailable_row_above_the_cut():
     # The bedroom-unavailable clause wraps to the night prior's second row;
     # without the reserve the pane showed the verdict and cut the supply fact

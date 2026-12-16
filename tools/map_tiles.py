@@ -1928,7 +1928,10 @@ PANE_ROWS = 41  # the live outer pane is 192x42; the golden fixture frame is 40 
 # it, and a trailing headless label adds nothing to the row that holds it, so
 # the label is trimmed (the row, and any caveat on it, stays) and the cut
 # note still counts the rows it named.
-DERIVED_LABELS = ("darkest", "quietest", "near-ties", "window mean luma")
+# The vantages tail joins with ", " (", median 37s", ", hole 11 min to
+# 04:12Z"), missed by the "; " rule: live HEAD frame 2026-12-16 04:49Z
+# ended `...100% fresh, median` with the value cut away.
+DERIVED_LABELS = ("darkest", "quietest", "near-ties", "window mean luma", "median", "hole")
 
 
 def _whole_clauses(rows):
@@ -1937,10 +1940,11 @@ def _whole_clauses(rows):
     if rows:
         tail = rows[-1].rstrip()
         for label in DERIVED_LABELS:
-            end = "; " + label
-            if tail.endswith(end):
-                rows[-1] = tail[:-len(end)]
-                break
+            for sep in ("; ", ", "):
+                end = sep + label
+                if tail.endswith(end):
+                    rows[-1] = tail[:-len(end)]
+                    return rows
     return rows
 
 
@@ -2146,7 +2150,7 @@ def _fit_pane(out, logical):
                 break
             if k not in picked:
                 picked.append(k)
-        take = [vblock[k] for k in sorted(picked)]
+        take = _whole_clauses([vblock[k] for k in sorted(picked)])
         shown.extend(take)
         room -= len(take)
         rest = rest[:vantage_at] + rest[vantage_at + vlen:]
