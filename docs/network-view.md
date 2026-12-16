@@ -840,10 +840,14 @@ the affected device.
 - Signal values are one sample per 5 minutes. A single strong reading is not a finding; it
   becomes one only when it repeats over a day.
 - The frame is fitted to the pane (`_fit_pane`). Long lines wrap onto indented rows that
-  stay with their source line; a source row that already carries a newline is split first
-  (the recorded router read appends its hourly client trend on a second line), because
-  counting it as one row let the join print one line more than the pane fits (192x53,
-  2026-12-15 06:21Z). When rows overflow, the OUTAGES list loses its oldest
+  stay with their source line; a source row that already carries a newline is split into
+  physical lines for counting and wrapping (the recorded router read appends its hourly
+  client trend and frozen-client note on indented lines), because counting it as one row
+  let the join print one line more than the pane fits (192x53, 2026-12-15 06:21Z). Those
+  split lines stay in one group with their head row, so cutting the head cuts them too:
+  otherwise `RECORDED 5-MIN` was dropped while its unlabeled "clients over the last hour"
+  and "unchanged over the last 6 reads" lines stayed on the pane under the cut note (live
+  2026-12-16 09:10Z). When rows overflow, the OUTAGES list loses its oldest
   episodes first — DOWN runs and `NO PROBES` silences alike — half of the
   evictable ones at a time, each whole with its continuation rows, while the
   newest DOWN episode, the newest episode overall and the span note stay
