@@ -4788,7 +4788,11 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     while rows_left() > max_rows:
         src = drop(lambda r: r.startswith(headings))
         if src is not None:
-            cut.append(src)
+            # A heading is not a reading: naming it in the cut note said the
+            # router or internet section had been cut while its rows stayed
+            # on the pane (live 2026-12-16 08:02Z at 192x42: the note listed
+            # "ROUTER AND LOCAL LINK, INTERNET" beside the visible router LAN
+            # ping, gstatic.com and cloudflare.com rows).
             continue
         i = next((i for i, (s, w) in enumerate(groups)
                   if s.startswith("  DOWN ") and len(w) > 1), None)
@@ -4921,7 +4925,7 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         # 05:00Z). Names fill whole lines up to a cap; the rest is one
         # "and N more", so a name is never split and the count stays exact.
         labels = [_cut_label(r) for r in cut]
-        head = "  ... %d line(s) cut to fit the pane:" % len(cut)
+        head = "  ... %d reading(s) cut to fit the pane:" % len(cut)
         max_note = 2 if max_cols < NARROW_COLS else 4
         lines, cur, i = [], head, 0
         while i < len(labels):

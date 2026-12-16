@@ -3087,12 +3087,44 @@ def test_fit_pane_cut_note_names_whole_sections_and_counts_the_rest():
     for name in ("RECORDED 5-MIN", "ROUTER LOAD"):
         assert name in note_text, (name, fitted)
     # Every name that did not fit is accounted for by the count.
-    total = int(note_text.split("line(s) cut")[0].split()[-1])
+    total = int(note_text.split("reading(s) cut")[0].split()[-1])
     listed = note_text.split(":", 1)[1]
     names, _, tail = listed.rpartition(" and ")
     more = int(tail.split()[0]) if tail.endswith("more") else 0
     named = len([n for n in names.split(",") if n.strip()])
     assert named + more == total, (note_text, fitted)
+
+
+def test_cut_note_does_not_name_dropped_section_headings():
+    # Live 2026-12-16 08:02Z at 192x42: two section headings dropped as
+    # overhead were listed in the cut note as "ROUTER AND LOCAL LINK,
+    # INTERNET" while the router LAN ping, gstatic.com and cloudflare.com rows
+    # stayed visible under them. A heading is not a reading and must not be
+    # named as a cut one.
+    rows = ["  HOME INTERNET: OK",
+            "  ROUTER AND LOCAL LINK (ping, average of 5)",
+            "  router (LAN)   0.5 ms",
+            "  INTERNET (secure web pages, full time to finish)",
+            "  gstatic.com    1014 ms",
+            "  cloudflare.com 1003 ms",
+            "  ROUTER LOAD    x",
+            "  ROUTER         y",
+            "  UPLINK         x",
+            "  WAN LINK       x",
+            "  UPLINK RATE    x",
+            "  EXIT NODE      ok",
+            "",
+            "  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=10, max_cols=192)
+    assert len(fitted) <= 10, fitted
+    joined = "\n".join(fitted)
+    note = joined.split("cut to fit the pane", 1)[1]
+    assert "ROUTER AND LOCAL LINK" not in note, fitted
+    assert "INTERNET" not in note, fitted
+    assert "ROUTER LOAD, ROUTER" in note, fitted
+    assert "2 reading(s) cut" in joined, fitted
+    assert any(r.startswith("  router (LAN)") for r in fitted), fitted
+    assert any(r.startswith("  gstatic.com") for r in fitted), fitted
 
 
 def test_cut_label_keeps_a_multiword_row_label():
@@ -3493,10 +3525,10 @@ def test_narrow_cut_note_fills_the_first_line_before_reserving_its_tail():
     assert len(fitted) <= 6, fitted
     note = [r for r in fitted if "cut to fit the pane" in r or r.startswith("    ")]
     assert len(note) == 2, fitted
-    assert note[0].endswith("HOST BUSY"), note
     # The first line grew until the next name could not fit beside it: no
     # room was held back for the tail on a line that does not carry it.
-    nxt = note[1].strip().split(",")[0]
-    assert len(note[0]) + 1 + len(nxt) > 80, note
+    assert " and " not in note[0], note
+    nxt = note[1].strip().split(",")[0].split(" and ")[0]
+    assert len(note[0]) + 2 + len(nxt) > 80, note
     assert " and " in note[1] and note[1].endswith("more"), note
     assert fitted[-1] == "  note: closing", fitted

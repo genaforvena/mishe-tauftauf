@@ -876,7 +876,15 @@ the affected device.
   WAN LINK, UPLINK RATE, TCP RETRANS) and PAPERVPN END — not the ROUTER AND LOCAL LINK
   heading or ROUTER LOAD, whose single-space prefixes once matched the looser rank;
   then VPN, HOST GUARD and sing-box LOG; then SPEED/UPLOAD; and DEVICE PING last,
-  because an UNKNOWN silent device is the reading itself. Trend commentary ranks
+  because an UNKNOWN silent device is the reading itself. A rank prefix matches
+  only at a label boundary (`_cut_prefix_match`: the next character is a space
+  or the row ends), so `UPLINK` no longer spends the `UPLINK RATE` detail row
+  under its own prefix (live 2026-12-16 07:45Z: UPLINK RATE was cut ahead of
+  WAN LINK), and the note-making drop follows `_CUT_RANK` order rather than
+  frame order, so a higher-ranked reading is never kept while a lower-ranked
+  one is spent to make room for the note (same live frame: PAPERVPN END kept
+  while WAN LINK and TCP RETRANS went).
+  Trend commentary ranks
   first at either width: HOST BUSY, SPIKES, USUAL and SLOW SINCE go before the
   recorded-clients read and the router counters, because they describe how unusual
   a reading is, not the reading (live 2026-12-16 05:26Z at 192x42: those four
@@ -916,7 +924,8 @@ the affected device.
   frame), the EXIT NODE line and the closing note are never cut, and
   the same holds for the outage list's last reading: the fallback drop after the ranks
   leaves the OUTAGES heading (while a reading of its section survives), the newest DOWN
-  episode, the span note and the `... N older outage episodes cut` note. Live 2026-12-14
+  episode, the span note and the `... N older outage episodes cut` / `... N older probe
+  silences` notes. Live 2026-12-14
   13:17Z at 80x24 the trim had already halved the episodes, then the fallback ate the span
   and the newest episode, so the pane showed only the heading and the cut note -- an
   outage list that read as empty. The two secure-web rows (`gstatic.com`, `cloudflare.com`) are
@@ -978,7 +987,11 @@ the affected device.
   the 5 GHz band were cut; HOST BUSY now goes with the trend rows and DEVICE PING
   joins the spared readings, so that exact frame can no longer occur. The cut note is
   capped at two rows narrow (four wide): names fill whole lines and the rest is one `and N
-  more`, so a name is never split and the count stays exact. Each name is the row's own
+  more`, so a name is never split and the count stays exact. A section heading dropped as
+  overhead (`ROUTER AND LOCAL LINK`, `INTERNET`) is not a reading and is not named in the cut
+  note: live 2026-12-16 08:02Z at 192×42 the note listed both while the router LAN ping,
+  `gstatic.com` and `cloudflare.com` rows stayed visible; the note now says `N reading(s) cut`
+  over the readings actually removed. Each name is the row's own
   label, not its first word: a ranked section uses its longest `_CUT_RANK` prefix, any other
   row its leading run of uppercase words up to the label column or 24 characters
   (`_LABEL_MAX`; `HOST BUSY`, `SLOW SINCE`, `WHERE TIME GOES`, `NO PROBES` — the cap stops
