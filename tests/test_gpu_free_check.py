@@ -118,6 +118,38 @@ def test_holder_unit_is_empty_when_unreadable(tmp_path):
     assert gpu.holder_unit("7", proc_root=str(tmp_path / "proc")) == ""
 
 
+def test_neighbour_plant_holder_is_tagged(tmp_path):
+    # 2026-12-16: finest-tunes holds the shared card under tgft-plants.slice;
+    # the RED must name it a neighbour plant so the resolver does not
+    # re-investigate a sibling's workload as our own.
+    proc = tmp_path / "proc" / "894692"
+    proc.mkdir(parents=True)
+    (proc / "cgroup").write_text(
+        "0::/user.slice/user-1000.slice/user@1000.service/tgft.slice/"
+        "tgft-plants.slice/tgft-row37-w50-topic.service\n")
+    assert gpu.holder_is_neighbour("894692", proc_root=str(tmp_path / "proc")) is True
+    smi = fake_smi(
+        tmp_path,
+        'case "$1" in\n'
+        '  --query-gpu*) echo 5361 ;;\n'
+        '  *) printf "894692, 6534 MiB\\n" ;;\n'
+        'esac',
+    )
+    assert gpu.top_holder(smi, proc_root=str(tmp_path / "proc")) == (
+        "; top holder pid 894692 using 6534 MiB "
+        "(tgft-row37-w50-topic.service) [neighbour plant]")
+
+
+def test_our_own_plants_holder_is_not_tagged_neighbour(tmp_path):
+    proc = tmp_path / "proc" / "22"
+    proc.mkdir(parents=True)
+    (proc / "cgroup").write_text(
+        "0::/user.slice/user-1000.slice/user@1000.service/app.slice/"
+        "mishe-plants.slice/mesh-voice-clone.service\n")
+    assert gpu.holder_is_neighbour("22", proc_root=str(tmp_path / "proc")) is False
+    assert gpu.holder_is_neighbour("424242", proc_root=str(tmp_path / "proc")) is False
+
+
 def test_real_nvidia_smi_answers_on_this_host():
     """The real command is the one the duty runs; skip only where there is no card."""
     if subprocess.run(["which", "nvidia-smi"], capture_output=True).returncode != 0:

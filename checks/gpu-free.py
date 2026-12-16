@@ -9,7 +9,11 @@ names the largest holder so the gate is a signal, not a remembered command.
 The holder is named by pid and by its systemd unit (from /proc/<pid>/cgroup):
 a bare pid does not survive the on-demand holder it names, while the unit
 (2026-12-14: socket-activated ``mesh-voice-clone.service``, 300 s idle exit)
-is the stable cause a load decision judges.
+is the stable cause a load decision judges. A holder under another plant's
+slice (``tgft-plants.slice``, 2026-12-16) is tagged ``[neighbour plant]`` so a
+resolver classifies it without re-reading dispositions; the verdict stays RED
+either way, because the gate is about free memory available for a large load,
+not about who is using it.
 
   free MiB   from nvidia-smi    RED below the gate (default 10240 MiB)
 
@@ -96,6 +100,26 @@ def holder_unit(pid: str, proc_root: str | Path = "/proc") -> str:
     return ""
 
 
+def holder_is_neighbour(pid: str, proc_root: str | Path = "/proc") -> bool:
+    """True when ``pid`` sits under another plant's slice, not ours.
+
+    Our plants run under ``mishe-plants.slice``; a sibling plant runs under
+    its own ``<name>-plants.slice`` (2026-12-16: ``tgft-plants.slice`` holding
+    6,534 MiB for row37-w50-topic). The tag only names the holder; it never
+    changes the verdict. Any read failure is not-a-neighbour: never raise.
+    """
+    try:
+        text = (Path(proc_root) / pid / "cgroup").read_text(errors="ignore")
+    except OSError:
+        return False
+    for line in text.splitlines():
+        path = line.rsplit(":", 1)[-1]
+        for component in path.split("/"):
+            if component.endswith("-plants.slice") and component != "mishe-plants.slice":
+                return True
+    return False
+
+
 def top_holder(path: str, proc_root: str | Path = "/proc") -> str:
     """``; top holder ...`` for the compute process using the most memory, or ""."""
     out = smi(path, "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits")
@@ -112,7 +136,8 @@ def top_holder(path: str, proc_root: str | Path = "/proc") -> str:
             best = (used_mib, pid.strip())
     if best is None:
         return ""
-    return f"; top holder pid {best[1]} using {best[0]} MiB{holder_unit(best[1], proc_root)}"
+    tag = " [neighbour plant]" if holder_is_neighbour(best[1], proc_root) else ""
+    return f"; top holder pid {best[1]} using {best[0]} MiB{holder_unit(best[1], proc_root)}{tag}"
 
 
 def main(argv: list[str] | None = None) -> int:
