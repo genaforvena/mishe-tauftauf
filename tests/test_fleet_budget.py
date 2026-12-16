@@ -527,24 +527,25 @@ def _git_or_fake(runner, head_sha, unreleased_times):
     return wrapped
 
 
-def _fake_systemctl(units="", probes=None, unit_files=""):
-    """A runner for the three reads: failed-unit rows, probe ``show`` rows, unit-file rows.
+def _fake_systemctl(units="", probes=None, unit_files="", revives=None):
+    """A runner for the reads: failed-unit rows, probe/revive ``show`` rows, unit-file rows.
 
-    ``probes`` maps a probe unit name to (ActiveState, ConditionResult); omitted means
-    every plant's probe is installed and active, so a test names a dead probe explicitly.
-    A unit not in the mapping is unknown to systemd (not-found), as a plant that never
-    installed one.  ``unit_files`` is the ``list-unit-files`` table: by default no wake path
-    is listed, so no plant is parked and a test names parking explicitly.
+    ``probes``/``revives`` map a unit name to (ActiveState, ConditionResult); omitted means
+    every plant's probe and revive timer is installed and active, so a test names a dead
+    one explicitly. A unit not in the mapping is unknown to systemd (not-found), as a plant
+    that never installed one. ``unit_files`` is the ``list-unit-files`` table: by default no
+    wake path is listed, so no plant is parked and a test names parking explicitly.
     """
     def runner(argv, **kw):
         if "show" in argv:
-            wanted = [a for a in argv if a.endswith("-dual-probe.service")]
+            wanted = [a for a in argv if a.endswith("-dual-probe.service") or a.endswith("-revive.timer")]
             blocks = []
             for unit in wanted:
-                if probes is None:
+                table = revives if unit.endswith("-revive.timer") else probes
+                if table is None:
                     load, state, condition = "loaded", "active", "yes"
-                elif unit in probes:
-                    load, (state, condition) = "loaded", probes[unit]
+                elif unit in table:
+                    load, (state, condition) = "loaded", table[unit]
                 else:
                     load, state, condition = "not-found", "inactive", "no"
                 blocks.append(f"Id={unit}\nLoadState={load}\nActiveState={state}\n"
@@ -881,3 +882,49 @@ def test_fleet_findings_unreadable_unit_files_is_unknown_not_calm(tmp_path):
 
 def test_fleet_verdict_empty_registry_is_unknown_not_green():
     assert fleet_budget.fleet_verdict([], plants_seen=0)[0] == 3
+
+
+def test_fleet_findings_name_a_dead_revive_timer(tmp_path):
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    findings = fleet_budget.fleet_findings(
+        now, plants={"a": str(home)},
+        runner=_fake_systemctl("", revives={"plant-a-revive.timer": ("inactive", "yes")}))
+    assert findings == ["a: self-revival timer inactive"], findings
+    findings = fleet_budget.fleet_findings(
+        now, plants={"a": str(home)}, runner=_fake_systemctl("", revives={}))
+    assert findings == ["a: self-revival timer not installed"], findings
+
+
+def test_fleet_findings_parked_plant_needs_no_revive_timer(tmp_path):
+    # nginx2root by design: parked plants run no revive timer and must not redden for it.
+    now = NOW
+    parked = _fleet_home(tmp_path, "nginx2root", yields=[now - 25 * 86400])
+    table = "nginx2root-wake-nginxsec.path disabled enabled\n"
+    findings = fleet_budget.fleet_findings(
+        now, plants={"nginx2root": str(parked)},
+        runner=_fake_systemctl("", unit_files=table, revives={}))
+    assert findings == ["nginx2root: parked (1 wake path(s) disabled; last yield 25.0 d ago)"], findings
+
+
+def test_fleet_findings_name_a_missing_or_stale_budget_mirror(tmp_path):
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    kw = dict(runner=_fake_systemctl(""), mirror_signals=("budget-free",), mirror_plants=("a",))
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, **kw)
+    assert any("budget mirror 'budget-free' not registered" in f for f in findings), findings
+    # A plant outside the mirror list is judged on yields, not on mirrors it must not get.
+    findings = fleet_budget.fleet_findings(
+        now, plants={"a": str(home)}, runner=_fake_systemctl(""), mirror_signals=("budget-free",))
+    assert findings == [], findings
+    sig = home / "signals"
+    sig.mkdir(exist_ok=True)
+    (sig / "registry.json").write_text(json.dumps({"budget-free": {"max_age": 900.0}}))
+    (sig / "budget-free.json").write_text(json.dumps(
+        {"value": "GREEN", "state": "OK", "observed_at": now - 7200, "source": "fleet-budget", "rev": 1}))
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, **kw)
+    assert any("budget mirror 'budget-free' stale" in f for f in findings), findings
+    (sig / "budget-free.json").write_text(json.dumps(
+        {"value": "GREEN", "state": "OK", "observed_at": now - 60, "source": "fleet-budget", "rev": 2}))
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, **kw)
+    assert findings == [], findings

@@ -21,7 +21,7 @@ class Fake(revive.Host):
     def __init__(self, tmp_path, *, latch=LATCH, emergency=False, ready=READY, inside=False, restores=(), mv_ok=True, corrupt_archive=False,
                  units=UNITS, views=False, io=0, restore_works=True, hold=False, life=None,
                  inventory=(), archives=(), start_fails=(), enabled=True, windows=None, shown=None, conditions=None,
-                 active_timers=()):
+                 active_timers=(), revive_units=None):
         super().__init__(tmp_path / 'site', tmp_path / 'repo')
         self.active_timers = set(active_timers)
         self.shown = shown
@@ -48,6 +48,9 @@ class Fake(revive.Host):
                 {'active': ['genome', 'health'], 'resting': [], 'session': 'mishe'})
         self.normal = not self.latched
         self.healthy = 'NORMAL'
+        self.revive_units = ('plant-tgft-revive.service', 'plant-bssh-revive.service',
+                             'plant-gk-revive.service', 'plant-rtail-revive.service',
+                             'plant-mishe-revive.service') if revive_units is None else tuple(revive_units)
 
     def now(self): return self.t
     def sleep(self, seconds): self.t += seconds
@@ -90,6 +93,8 @@ class Fake(revive.Host):
             names = argv[argv.index('--no-legend') + 1:]
             rows = ''.join(f'{u} loaded active running x\n' for u in sorted(self.started) if not names or u in names)
             return 0, self.units + rows, ''
+        if argv[:3] == ['systemctl', '--user', 'list-unit-files']:
+            return 0, ''.join(f'{u} enabled\n' for u in self.revive_units), ''
         if argv[:3] == ['systemctl', '--user', 'start']:
             if argv[3] in self.start_fails:
                 return 1, '', 'Failed to start'
@@ -507,10 +512,23 @@ def test_a_healthy_plant_with_no_trip_is_not_re_offered(tmp_path):
     assert HOLD_OFF not in h.calls
 
 def test_main_rearm_kicks_other_plant_revives(tmp_path):
-    h = Fake(tmp_path, units=HEALTHY, views=True, windows=FULL)
+    # The kick list is discovered from installed units, so a plant bound after the
+    # hardcoded tuple was written (gbt, 2026-12-16) is kicked without a code change,
+    # and a parked plant with no revive unit (nginx2root) is simply absent.
+    h = Fake(tmp_path, units=HEALTHY, views=True, windows=FULL,
+             revive_units=('plant-gbt-revive.service', 'plant-tgft-revive.service',
+                           'plant-mishe-revive.service'))
     r = revive.run(h, auto=True)
-    for pfx in revive.PLANT_REVIVE_PREFIXES:
-        assert f'start plant-{pfx}-revive.service' in r.actions, r.actions
+    assert 'start plant-gbt-revive.service' in r.actions, r.actions
+    assert 'start plant-tgft-revive.service' in r.actions, r.actions
+    assert 'start plant-mishe-revive.service' not in r.actions, r.actions
+
+
+def test_main_rearm_with_no_other_revive_units_is_clean(tmp_path):
+    h = Fake(tmp_path, units=HEALTHY, views=True, windows=FULL, revive_units=())
+    r = revive.run(h, auto=True)
+    assert r.code == 0, r.lines
+    assert not any('revive' in a for a in r.actions), r.actions
 
 
 def test_non_main_plant_does_not_kick_others(tmp_path):

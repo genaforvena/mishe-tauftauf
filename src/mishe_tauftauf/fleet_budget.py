@@ -886,17 +886,98 @@ def _probe_states(plants: dict, *, runner=None) -> tuple[dict, str | None]:
             out[name] = fields
     return out, None
 
+def _revive_states(plants: dict, *, runner=None) -> tuple[dict, str | None]:
+    """({plant: show fields}, error) for every plant's revive timer from one systemctl read.
+
+    Self-revival is the culture's recovery path, so a dead ``plant-<p>-revive.timer`` is a
+    fleet finding, not a silent gap: the plant would stay down after the next trip. One
+    ``show`` read like the probe leg; a unit systemd does not know appears as
+    ``LoadState=not-found`` and is judged not installed. ``runner`` is injectable.
+    """
+    import subprocess
+    from . import release_boundary, release_promotion
+    run = runner
+    if run is None:
+        def run(argv, **kw):
+            return subprocess.run(argv, capture_output=True, text=True, timeout=10)
+    by_unit = {release_promotion.revive_timer_unit(name): name for name in plants}
+    argv = ["systemctl", "--user", "show", "-p", "Id", "-p", "LoadState", "-p", "ActiveState",
+            "-p", "ConditionResult", *sorted(by_unit)]
+    try:
+        result = run(argv)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {}, f"{type(exc).__name__}: {exc}"
+    if result.returncode != 0:
+        return {}, f"systemctl exit {result.returncode}"
+    out: dict[str, dict] = {}
+    for fields in release_boundary.unit_blocks(result.stdout or ""):
+        name = by_unit.get(fields.get("Id"))
+        if name:
+            out[name] = fields
+    return out, None
+
+
+def _revive_problem(name: str, fields: dict, *, parked: bool) -> str | None:
+    """A finding when the plant's revive timer is not live; None when it is (or must not be).
+
+    A parked plant (all wake paths disabled, e.g. nginx2root) runs no revive timer by
+    decision, so its absence is not a finding. Every other plant must have one: without it
+    a trip leaves the plant down until a human or the main kick notices.
+    """
+    if parked:
+        return None
+    state = fields.get("ActiveState") or "UNKNOWN"
+    if state == "active":
+        return None
+    if fields.get("LoadState") == "not-found":
+        return f"{name}: self-revival timer not installed"
+    skipped = (" skipped by its condition and never restarted"
+               if fields.get("ConditionResult") == "no" else "")
+    return f"{name}: self-revival timer {state}{skipped}"
+
+
+def _mirror_problem(dst_home, name: str, now: float) -> str | None:
+    """A finding when a sibling's mirrored budget reading is missing or stale.
+
+    One culture, one budget view: a sibling whose ``budget*`` mirror cannot be read (no
+    registration, no reading) or is older than twice its declared ``max_age`` is spending
+    blind -- its roles hold for lack of evidence, or worse run on a stale GREEN. The
+    mirror carries the source's max_age, so expiry is judged against the sibling's own
+    registration.
+    """
+    try:
+        entry = signal_store.registry(dst_home).get(name)
+        if not entry:
+            return f"budget mirror {name!r} not registered"
+        reading = signal_store.recorded(dst_home, name)
+        if reading is None:
+            return f"budget mirror {name!r} has no readable reading"
+        observed = reading.get("observed_at")
+        if not isinstance(observed, (int, float)):
+            return f"budget mirror {name!r} has no observed_at"
+        max_age = float(entry.get("max_age") or 0)
+        if max_age > 0 and now - observed > 2 * max_age:
+            return (f"budget mirror {name!r} stale "
+                    f"({_age_phrase(now - observed)} old, limit {_age_phrase(2 * max_age)})")
+    except (OSError, ValueError, TypeError):
+        return f"budget mirror {name!r} unreadable"
+    return None
+
 
 def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, runner=None,
-                     homes: dict | None = None) -> list[str]:
-    """Per-plant RED findings for the fleet signal: failed units, silent plant, stale pin, dead probe.
+                     homes: dict | None = None, mirror_signals=(), mirror_plants=()) -> list[str]:
+    """Per-plant RED findings for the fleet signal: failed units, silent plant, stale pin, dead probe,
+    dead self-revival timer, and (for plants in ``mirror_plants``) a missing or stale budget mirror.
 
     ``plants`` maps plant name to its site home (or a registry row carrying ``home``);
     when omitted it is read from the plant registry in ``unit_dir``. Every registered
     plant is judged, not only the fleet.json mirror list: a plant outside the mirror list
     can still burn a shared window and stall unnoticed. A plant whose wakes directory is
     unreadable contributes an UNKNOWN finding (never a silent zero), and a failed
-    systemctl read contributes one UNKNOWN rather than a calm fleet.
+    systemctl read contributes one UNKNOWN rather than a calm fleet. ``mirror_signals``
+    and ``mirror_plants`` are the fleet.json lists; the production caller passes both so
+    a listed sibling spending blind reddens the same signal the steward owns, while a
+    plant the owner kept out of scope is judged on yields, not on mirrors it must not get.
     """
     if plants is None:
         plants = plant_lock.registry(Path(unit_dir or (Path.home() / ".config" / "systemd" / "user")))
@@ -919,6 +1000,9 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
     parked, parked_error = parked_paths(resolved, runner=runner)
     if parked_error:
         findings.append(f"fleet: UNKNOWN (wake path state unreadable: {parked_error})")
+    revives, revive_error = _revive_states(resolved, runner=runner)
+    if revive_error:
+        findings.append(f"fleet: UNKNOWN (self-revival timer state unreadable: {revive_error})")
     for name in sorted(resolved):
         home = resolved[name]
         if not Path(home).is_dir():
@@ -962,6 +1046,15 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
             probe = _probe_problem(home, name, now, probes.get(name) or {})
             if probe:
                 findings.append(probe)
+        if not revive_error:
+            revive = _revive_problem(name, revives.get(name) or {}, parked=name in parked)
+            if revive:
+                findings.append(revive)
+        if name in mirror_plants:
+            for mirror in mirror_signals:
+                problem = _mirror_problem(Path(home), mirror, now)
+                if problem:
+                    findings.append(f"{name}: {problem}")
     if failed.get("unassigned"):
         findings.append(_failed_text("fleet", failed["unassigned"]) + " unassigned to any plant")
     return findings

@@ -618,24 +618,30 @@ def kick_skipped(h: Host, r: Result, *, dry_run: bool) -> None:
         r.code = max(r.code, 3)
         r.say('starting skipped producers failed: ' + '; '.join(failed))
 
-PLANT_REVIVE_PREFIXES = ('tgft', 'bssh', 'gk', 'rtail')
-"""Other plants sharing this user manager. Only the main plant (prefix mishe) kicks them;
-each plant's own revive unit runs its shell revive (or, for rtail, a prefix revive)."""
-
 def kick_other_plants(h: Host, r: Result, *, dry_run: bool) -> None:
-    """After a rearm (or a healthy main pass that finds a plant revive down), start each other plant's revive unit.
+    """After a rearm, start every other plant's revive unit that exists on this host.
 
     The guard is host-wide: a trip stops every plant, but main revive historically only probed
     mishe-* units, so tgft/bssh/gk depended on their 5-minute timers and rtail (no revive at all)
     never came back (2026-12-15: after the explicit-stop trip, main rearmed at 15:23Z while
-    rtail-dual-probe stayed inactive and tgft producers stayed failed). Kicking plant-<p>-revive
-    on a rearm closes that gap deterministically; the units themselves are idempotent shell
-    revives that respect their own hold files and never rearm the guard.
+    rtail-dual-probe stayed inactive and tgft producers stayed failed). One culture, one
+    recovery: the kick list is read from the installed `plant-*-revive.service` units, not a
+    hardcoded tuple -- the tuple missed `gbt` when that plant was bound (2026-12-16). A plant
+    with no revive unit (parked `nginx2root`) has nothing to kick and is skipped, never an
+    error. The units themselves are idempotent shell revives that respect their own hold
+    files and never rearm the guard.
     """
     if h.prefix != 'mishe':
         return
-    for pfx in PLANT_REVIVE_PREFIXES:
-        unit = f'plant-{pfx}-revive.service'
+    code, listing, err = h.run(['systemctl', '--user', 'list-unit-files', '--plain', '--no-legend',
+                                'plant-*-revive.service'])
+    if code != 0:
+        r.code = max(r.code, 3)
+        r.say(f'UNDECIDABLE: cannot list other plants\' revive units: {b.first_line(err)}')
+        return
+    units = sorted({name for name, _state in b.unit_file_rows(listing)
+                    if b.revive_prefix(name) not in (None, 'mishe')})
+    for unit in units:
         if dry_run:
             r.say(f'dry run: would start {unit} (other-plant revive)')
             continue

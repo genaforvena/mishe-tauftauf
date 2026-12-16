@@ -601,6 +601,10 @@ def dual_probe_unit(prefix="mishe"):
     """Each plant installs its own ``<prefix>-dual-probe.service``; plants share one user manager."""
     return f"{prefix}-dual-probe.service" if prefix != "mishe" else DUAL_PROBE
 
+def revive_timer_unit(prefix="mishe"):
+    """Each plant installs its own ``plant-<prefix>-revive.timer``; plants share one user manager."""
+    return f"plant-{prefix}-revive.timer"
+
 
 def _probe_fields(timeout=30, prefix="mishe"):
     """Dual-probe show; the observer passes the budget left, so 30 s is only the standalone ceiling."""

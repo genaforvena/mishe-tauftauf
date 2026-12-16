@@ -34,8 +34,16 @@ if code == 0 and not args.no_findings:
     import time
     from mishe_tauftauf import plant_lock as _pl
     _n = len(_pl.registry(Path(args.unit_dir)))
+    _mirrors, _mirror_plants = [], []
+    try:
+        _cfg = fleet_budget.load_config(args.repo)
+        _mirrors = list(_cfg.get("mirror_signals") or []) + list(_cfg.get("derived") or [])
+        _mirror_plants = list(_cfg.get("plants") or [])
+    except (OSError, ValueError):
+        _mirrors, _mirror_plants = [], []
     fcode, ftext = fleet_budget.fleet_verdict(
-        fleet_budget.fleet_findings(time.time(), unit_dir=args.unit_dir), plants_seen=_n)
+        fleet_budget.fleet_findings(time.time(), unit_dir=args.unit_dir,
+                                    mirror_signals=_mirrors, mirror_plants=_mirror_plants), plants_seen=_n)
     if fcode != 0:
         code, text = fcode, ftext
 print(text)

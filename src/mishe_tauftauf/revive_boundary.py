@@ -76,6 +76,21 @@ def unit_rows(text) -> list[tuple[str, str, str, str]]:
             rows.append((fields[0], fields[2], fields[3], fields[4] if len(fields) > 4 else ''))
     return rows
 
+def unit_file_rows(text) -> list[tuple[str, str]]:
+    """(unit, state) from `systemctl list-unit-files --plain --no-legend`."""
+    rows = []
+    for line in (text or '').splitlines():
+        fields = line.split()
+        if len(fields) >= 2:
+            rows.append((fields[0], fields[1]))
+    return rows
+
+def revive_prefix(name: str) -> str | None:
+    """Plant prefix of `plant-<prefix>-revive.service`, or None for another shape."""
+    if name.startswith('plant-') and name.endswith('-revive.service'):
+        return name[len('plant-'):-len('-revive.service')] or None
+    return None
+
 
 def unit_condition_results(text) -> dict[str, bool]:
     """Read the last aggregate condition result for each loaded unit."""
