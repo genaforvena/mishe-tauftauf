@@ -22,7 +22,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 CHECK = REPO / "checks" / "shipped-book-line-cap.py"
 WORKFLOW = REPO / ".github" / "workflows" / "ci.yml"
-HOOK = REPO / "tools" / "pre-commit-line-cap.sh"
+HOOK = REPO / "tools" / "pre-commit.sh"
 
 LONG = "word " * 200  # 1000 characters, well over the 150-character cap
 

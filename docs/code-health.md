@@ -9,8 +9,11 @@ The steward resolves them. CI runs the same script on two interpreters (Python 3
 and 3.12); code that only works on one of them fails the other matrix leg.
 The coverage checker reports UNKNOWN if the report is unreadable or its total
 does not give a finite percentage from 0 to 100. Run the lint facet before
-committing Python edits: one new finding fails CI and holds promotion of every
-commit behind it, not only the change that introduced it.
+committing Python edits, or let the `pre-commit` hook do it: it runs the lint and
+type ratchets against the staged index and refuses a commit whose count rises
+above the baseline (see [Delivery](wall-coordination.md)); one new finding fails
+CI and holds promotion of every commit behind it, not only the change that
+introduced it.
 The weekly producer runs from the live release. Its pytest subprocess imports
 from the measured checkout's `src/` so the tests and imports use the same tree.
 
