@@ -1,4 +1,4 @@
-"""Tests for checks/failed-unit-residue.py: failed user units older than the bound are RED."""
+"""Tests for checks/failed-unit-residue.py: failed manager units older than the bound are RED."""
 from __future__ import annotations
 
 import importlib.util
@@ -23,24 +23,45 @@ PROPERTIES = ("InactiveEnterTimestampMonotonic", "Transient", "Result", "Environ
 
 def fake_run(listing: str, stamps: dict[str, str], returncode: int = 0, journal: str | None = "",
              transient: set[str] | None = None, sites: dict[str, str] | None = None,
-             results: dict[str, str] | None = None, calls: list[list[str]] | None = None):
-    """A run stub: unit listing, per-unit properties, and the journal text (None = unreadable)."""
+             results: dict[str, str] | None = None, calls: list[list[str]] | None = None,
+             system_listing: str | None = None, system_journal: str | None = ""):
+    """A run stub: unit listing, per-unit properties, and the journal text (None = unreadable).
+
+    ``listing`` is the user-scope listing unless ``system_listing`` is given (then
+    ``listing`` names the system-scope units and ``system_listing`` the user-scope
+    ones); ``system_journal`` defaults to ``journal``. The scope is read from the
+    ``--user`` flag, as systemctl would.
+    """
     transient = transient or set()
     sites = sites or {}
     results = results or {}
+    if system_listing is None:
+        system_listing, user_listing = "", listing
+    else:
+        system_listing, user_listing = listing, system_listing
+    if system_journal == "":
+        system_journal = journal
     def run(args):
         if calls is not None:
             calls.append(args)
         if "list-units" in args:
-            return subprocess.CompletedProcess(args, returncode, stdout=listing, stderr="")
+            text = user_listing if "--user" in args else system_listing
+            return subprocess.CompletedProcess(args, returncode, stdout=text, stderr="")
         if args[0] == "journalctl":
-            if journal is None:
+            text = journal if "--user" in args else system_journal
+            if text is None:
                 return subprocess.CompletedProcess(args, 1, stdout="", stderr="denied")
-            return subprocess.CompletedProcess(args, 0, stdout=journal, stderr="")
-        # Batched `show` (and the one-unit form): operands are the args between
-        # "show" and the first "-p"; blocks are blank-line separated, operand order.
+            return subprocess.CompletedProcess(args, 0, stdout=text, stderr="")
+        # Batched `show` (and the one-unit form): operands are the args after
+        # "show" up to the first "-p"; blocks are blank-line separated, operand order.
         operands = []
-        for arg in args[3:]:
+        seen_show = False
+        for arg in args:
+            if arg == "show":
+                seen_show = True
+                continue
+            if not seen_show:
+                continue
             if arg == "-p":
                 break
             operands.append(arg)
@@ -83,7 +104,7 @@ def test_recent_failure_is_green(check):
 def test_no_failed_units_is_green(check):
     code, line = check.sample(fake_run("", {}), uptime=500.0, max_age=3600)
     assert code == 0
-    assert "no failed user unit" in line
+    assert "no failed manager unit" in line
 
 
 def test_unreadable_systemctl_is_unknown_not_green(check):
@@ -110,7 +131,7 @@ def test_fresh_but_repeating_unit_is_red(check):
     run = fake_run(listing, {"bssh-human-typed-relay.service": str(9000 * 1_000_000)}, journal=journal)
     code, line = check.sample(run, uptime=9000 + 60, max_age=3600)
     assert code == 2
-    assert "bssh-human-typed-relay.service x3 over 10 min" in line
+    assert "bssh-human-typed-relay.service [user] x3 over 10 min" in line
     assert "rtail-wake@rerun.service" not in line      # not a failed unit here: never invented
 
 
@@ -123,7 +144,7 @@ def test_two_failures_a_window_apart_are_red_by_span(check):
     run = fake_run(listing, {"slow.service": str(9000 * 1_000_000)}, journal=journal)
     code, line = check.sample(run, uptime=9000 + 60, max_age=3600)
     assert code == 2
-    assert "slow.service x2 over 12 min" in line
+    assert "slow.service [user] x2 over 12 min" in line
 
 
 def test_two_failures_seconds_apart_stay_green(check):
@@ -185,7 +206,7 @@ def test_old_unit_is_red_without_reading_the_journal(check):
     run = fake_run(listing, {"plant-y.service": str(1000 * 1_000_000)}, journal=None)
     code, line = check.sample(run, uptime=1000 + 7200, max_age=3600)
     assert code == 2
-    assert "plant-y.service 120 min" in line
+    assert "plant-y.service [user] 120 min" in line
 
 
 def test_unreadable_uptime_is_unknown(check):
@@ -219,7 +240,7 @@ def test_durable_unit_keeps_the_short_bound(check):
     run = fake_run(listing, {"plant-y.service": str(1000 * 1_000_000)})
     code, line = check.sample(run, uptime=1000 + 5400, max_age=3600)
     assert code == 2
-    assert "plant-y.service 90 min" in line
+    assert "plant-y.service [user] 90 min" in line
 
 
 def test_real_short_unix_journal_line_names_its_unit(check):
@@ -236,7 +257,7 @@ def test_real_short_unix_journal_line_names_its_unit(check):
     run = fake_run(listing, {"tgft-doctor.service": str(9000 * 1_000_000)}, journal=journal)
     code, line = check.sample(run, uptime=9000 + 60, max_age=3600)
     assert code == 2
-    assert "tgft-doctor.service x3 over 10 min" in line
+    assert "tgft-doctor.service [user] x3 over 10 min" in line
 
 
 def test_failed_units_are_named_with_their_site(check):
@@ -253,8 +274,8 @@ def test_failed_units_are_named_with_their_site(check):
     code, line = check.sample(run, uptime=9000 + 60, max_age=3600,
                               site_home="/home/me/mishe-tauftauf/.mishe-tauftauf")
     assert code == 2
-    assert "tgft-producer-x.service (/home/me/finest-tunes/.mishe-tauftauf)" in line
-    assert "rtail-wake@operator.service (/home/me/reproducibility-tail/.mishe-tauftauf)" in line
+    assert "tgft-producer-x.service [user] (/home/me/finest-tunes/.mishe-tauftauf)" in line
+    assert "rtail-wake@operator.service [user] (/home/me/reproducibility-tail/.mishe-tauftauf)" in line
 
 
 def test_unit_without_a_site_is_named_untagged_not_dropped(check):
@@ -264,7 +285,7 @@ def test_unit_without_a_site_is_named_untagged_not_dropped(check):
     code, line = check.sample(run, uptime=1000 + 7200, max_age=3600, site_home="/home/me/site")
     assert code == 2
     assert "gk-bot-watch.service" in line
-    assert "site is unknown: gk-bot-watch.service" in line
+    assert "site is unknown: gk-bot-watch.service [user]" in line
 
 def test_only_the_blamed_units_are_tagged_with_a_site(check):
     # 2026-12-13: a fresh, non-repeating failed unit was tagged with its site next to the
@@ -279,7 +300,7 @@ def test_only_the_blamed_units_are_tagged_with_a_site(check):
     run = fake_run(listing, stamps, journal=journal, sites=sites)
     code, line = check.sample(run, uptime=9000, max_age=3600, site_home="/home/me/site")
     assert code == 2
-    assert "tgft-repeating.service (/home/me/finest-tunes/.mishe-tauftauf)" in line
+    assert "tgft-repeating.service [user] (/home/me/finest-tunes/.mishe-tauftauf)" in line
     assert "tgft-fresh.service" not in line
 
 
@@ -331,3 +352,55 @@ def test_journal_search_is_filtered_by_journalctl(check):
     assert len(journals) == 1
     assert "--grep" in journals[0]
     assert check.FAILURE_MARK in journals[0]
+
+
+def test_old_system_scope_residue_is_red(check):
+    # 2026-12-16: mishe-containment-trip.service and plant-mishe-boot-admit.service sat
+    # failed in the system manager for ~10-19 h while the user-only check read GREEN.
+    system = ("mishe-containment-trip.service loaded failed failed Containment trip\n"
+              "plant-mishe-boot-admit.service loaded failed failed Boot admit\n")
+    stamps = {"mishe-containment-trip.service": str(1000 * 1_000_000),
+              "plant-mishe-boot-admit.service": str(1000 * 1_000_000)}
+    run = fake_run(system, stamps, system_listing="")
+    code, line = check.sample(run, uptime=1000 + 7200, max_age=3600)
+    assert code == 2
+    assert "mishe-containment-trip.service [system] 120 min" in line
+    assert "plant-mishe-boot-admit.service [system] 120 min" in line
+
+
+def test_fresh_system_scope_repeat_is_red(check):
+    system = "plant-x.service loaded failed failed System\n"
+    journal = ("1796750000 plant-x.service: Failed with result 'exit-code'.\n"
+               "1796750300 plant-x.service: Failed with result 'exit-code'.\n"
+               "1796750600 plant-x.service: Failed with result 'exit-code'.\n")
+    run = fake_run(system, {"plant-x.service": str(9000 * 1_000_000)},
+                   system_listing="", system_journal=journal)
+    code, line = check.sample(run, uptime=9000 + 60, max_age=3600)
+    assert code == 2
+    assert "plant-x.service [system] x3 over 10 min" in line
+
+
+def test_same_name_in_both_scopes_is_two_units(check):
+    # A unit name exists in each manager independently: both listings naming it must
+    # count as two failed units, not one merged entry.
+    listing = "shared.service loaded failed failed Shared\n"
+    run = fake_run(listing, {"shared.service": str(1000 * 1_000_000)}, system_listing=listing)
+    code, line = check.sample(run, uptime=1000 + 7200, max_age=3600)
+    assert code == 2
+    assert "2 failed manager unit(s)" in line
+    assert "shared.service [system] 120 min" in line
+    assert "shared.service [user] 120 min" in line
+
+
+def test_unreadable_system_listing_is_unknown(check):
+    # One scope unreadable is UNKNOWN, never a GREEN over the other scope alone.
+    calls: list[list[str]] = []
+    def run(args):
+        if calls is not None:
+            calls.append(args)
+        if "list-units" in args and "--user" not in args:
+            return subprocess.CompletedProcess(args, 1, stdout="", stderr="denied")
+        return fake_run("", {})(args)
+    code, line = check.sample(run, uptime=500.0, max_age=3600)
+    assert code == 3
+    assert "system" in line

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Detector: user units left in the failed state long after they failed.
+"""Detector: manager units left in the failed state long after they failed.
 
 
 Every unit is attributed to the site whose environment it carries (the
@@ -12,7 +12,7 @@ counted.
 Observed 2026-12-08: during the 03:36-03:38Z CPU starvation the failure reporters themselves
 (mishe-failed@mishe-producer-*.service.service) hit TimeoutStartSec, so the producers' failures were
 never reported as signals. Those units stayed failed for hours and the producer signals read GREEN,
-so nothing named the residue. This check lists the user units systemd reports as failed and turns
+so nothing named the residue. This check lists the manager units systemd reports as failed and turns a
 lost failure report cannot stay invisible.
 
 A repeating failure is residue too, even when each failure is fresh. Observed 2026-12-08:
@@ -24,15 +24,27 @@ unit whose current failure is not older than --max-age is therefore RED when the
 identical failure line at least --min-repeats times inside --repeat-window seconds, or spans at
 least --repeat-span seconds (its first and last failure inside the window).
 
-It reads only ``systemctl --user list-units --state=failed``, each unit's
-``InactiveEnterTimestampMonotonic`` (the time it entered the failed state, on the monotonic clock
-measured against /proc/uptime), and, for units that are not old, the journal's repeated failure
-lines with their timestamps. It does not reset anything: a reset would erase the state the operator
-and the journal still need. Journal evidence is the record.
+It reads ``systemctl list-units --state=failed`` in both scopes (system, the
+default, and ``--user``), each unit's ``InactiveEnterTimestampMonotonic``
+(the time it entered the failed state, on the monotonic clock measured
+against /proc/uptime), and, for units that are not old, the journal's
+repeated failure lines with their timestamps (``--user`` journal for user
+units, system journal for system units). It does not reset anything: a
+reset would erase the state the operator and the journal still need.
+Journal evidence is the record.
+
+Both scopes are covered because a system-scope failure has no
+user-manager reporter either: observed 2026-12-16,
+``mishe-containment-trip.service`` (failed since 2026-12-15 14:31Z) and
+``plant-mishe-boot-admit.service`` sat in the system manager's failed state
+for ~10-19 h while this check, reading only ``--user``, reported GREEN.
+Their failure reports were not lost (the containment trip is a host-guard
+unit and boot-admission names boot-admit), but the same blindness would
+hide a genuinely lost system-scope report.
 
 Exit status:
-  0  no failed user unit is older than --max-age, or repeating (GREEN)
-  2  at least one failed user unit is older than --max-age or repeating (RED), names in the line
+  0  no failed manager unit is older than --max-age, or repeating (GREEN)
+  2  at least one failed manager unit is older than --max-age or repeating (RED), names in the line
   3  undecidable: systemctl or /proc/uptime unreadable, or a failed unit has no timestamp (UNKNOWN)
 """
 
@@ -75,6 +87,15 @@ UNIT_SUFFIXES = (".service", ".socket", ".timer", ".path", ".mount")
 #: last Result and MISHE_SEED_HOME attribution.
 PROPERTIES = ("InactiveEnterTimestampMonotonic", "Transient", "Result", "Environment")
 
+#: The two systemctl scopes this check reads. ``--user`` is the consumer's own manager;
+#: the system scope is the default (no flag), read the same way so a system unit's residue
+#: cannot hide behind GREEN (see the module docstring, 2026-12-16). A unit is named with
+#: its scope in the line, because the same name in both managers is two different units.
+SCOPES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("system", ()),
+    ("user", ("--user",)),
+)
+
 
 def read_uptime(path: str = "/proc/uptime") -> float | None:
     try:
@@ -84,9 +105,23 @@ def read_uptime(path: str = "/proc/uptime") -> float | None:
         return None
 
 
-def failed_units(run) -> list[str] | None:
-    """Names of failed user units, or None when systemctl cannot be read."""
-    res = run(["systemctl", "--user", "list-units", "--state=failed", "--no-legend", "--plain"])
+def scope_args(scope: str) -> tuple[str, ...]:
+    """The systemctl flag tuple for a scope name (``()`` for the system scope)."""
+    for name, flags in SCOPES:
+        if name == scope:
+            return flags
+    raise ValueError(f"unknown scope {scope!r}")
+
+
+def scoped_name(scope: str, unit: str) -> str:
+    """A unit's display name carrying its scope, so the line names the manager that blamed it."""
+    return f"{unit} [{scope}]"
+
+
+def failed_units(run, scope: str = "user") -> list[str] | None:
+    """Names of failed units in one scope, or None when systemctl cannot be read."""
+    res = run(["systemctl", *scope_args(scope), "list-units", "--state=failed",
+               "--no-legend", "--plain"])
     if res.returncode != 0:
         return None
     names = []
@@ -98,7 +133,7 @@ def failed_units(run) -> list[str] | None:
     return names
 
 
-def unit_facts(run, unit: str) -> dict[str, str]:
+def unit_facts(run, unit: str, scope: str = "user") -> dict[str, str]:
     """systemd's Transient, Result, Environment and failed-since fields for one unit.
 
     One ``systemctl show`` per unit, not four: under the CPU-bound plants slice each
@@ -107,10 +142,10 @@ def unit_facts(run, unit: str) -> dict[str, str]:
     here is optional evidence, so a failed read yields an empty value rather than
     a second attempt.
     """
-    return all_unit_facts(run, [unit]).get(unit, {})
+    return all_unit_facts(run, [unit], scope).get(unit, {})
 
 
-def all_unit_facts(run, units: list[str]) -> dict[str, dict[str, str]]:
+def all_unit_facts(run, units: list[str], scope: str = "user") -> dict[str, dict[str, str]]:
     """Every unit's facts from one batched ``systemctl show``, or {} on failure.
 
     A single call with all units on its command line replaces one fork/exec per
@@ -123,7 +158,7 @@ def all_unit_facts(run, units: list[str]) -> dict[str, dict[str, str]]:
     """
     if not units:
         return {}
-    res = run(["systemctl", "--user", "show", *units,
+    res = run(["systemctl", *scope_args(scope), "show", *units,
                "-p", "InactiveEnterTimestampMonotonic", "-p", "Transient",
                "-p", "Result", "-p", "Environment"])
     if res.returncode != 0:
@@ -180,17 +215,18 @@ def site_of(facts: dict[str, str]) -> str | None:
     return None
 
 
-def failure_repeats(run, units: list[str], window: float) -> dict[str, list[int]] | None:
+def failure_repeats(run, units: list[str], window: float,
+                    scope: str = "user") -> dict[str, list[int]] | None:
     """Each unit's failure times (epoch seconds) inside ``window``, or None when the journal is unreadable.
 
     A unit that re-enters failed from a timer is never old at a sample, so the age test alone cannot
     see it. The journal's per-unit ``Failed with result`` line is the record of each run ending badly;
     its timestamps are the only evidence on disk of how long the failure has been continuous.
     """
-    # journalctl's own --grep keeps the full 15-min user journal (7,710 lines at
+    # journalctl's own --grep keeps the full 15-min journal (7,710 lines at
     # 15:51Z) out of this process; the filtered set was byte-identical then
     # (122 lines). The mark has no regex metacharacters.
-    res = run(["journalctl", "--user", "--since", f"-{int(window)}s", "--no-pager",
+    res = run(["journalctl", *scope_args(scope), "--since", f"-{int(window)}s", "--no-pager",
                "-o", "short-unix", "--grep", FAILURE_MARK])
     if res.returncode != 0:
         return None
@@ -242,7 +278,7 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
     ``reset-failed`` clears.
     """
     if not units:
-        return 0, "GREEN: no failed user unit"
+        return 0, "GREEN: no failed manager unit"
     unknown = [name for name, since in units.items() if since is None]
     ages = {name: uptime - since for name, since in units.items() if since is not None}
     transient = transient or set()
@@ -262,11 +298,11 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
     if old:
         shown = ", ".join(f"{name} {age / 60:.0f} min" for age, name in old[:12])
         more = f" (+{len(old) - 12} more)" if len(old) > 12 else ""
-        causes.append(f"{len(old)} failed user unit(s) older than their bound not reset: "
+        causes.append(f"{len(old)} failed manager unit(s) older than their bound not reset: "
                       f"{shown}{more}; the failure reports for these were lost or never ran")
     if repeating:
         shown = ", ".join(f"{name} x{count} over {span / 60:.0f} min" for count, span, name in repeating[:12])
-        clause = (f"{len(repeating)} failed user unit(s) repeating (each failure younger than "
+        clause = (f"{len(repeating)} failed manager unit(s) repeating (each failure younger than "
                   f"{max_age / 60:.0f} min, so the age test alone called them fresh): {shown}")
         if refused:
             clause += (f"; start-limit-hit so the work never started: {', '.join(refused)}"
@@ -289,13 +325,13 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
     if causes:
         return 2, "RED: " + "; ".join(causes)
     if unknown:
-        return 3, f"UNKNOWN: failed user unit(s) without a failure timestamp: {', '.join(unknown)}"
+        return 3, f"UNKNOWN: failed manager unit(s) without a failure timestamp: {', '.join(unknown)}"
     unmeasured = sorted(name for name, stamps in repeats.items() if stamps is None)
     if unmeasured:
-        return 3, (f"UNKNOWN: {len(units)} failed user unit(s) younger than {max_age / 60:.0f} min, "
+        return 3, (f"UNKNOWN: {len(units)} failed manager unit(s) younger than {max_age / 60:.0f} min, "
                    f"but the journal is unreadable so a repeating failure cannot be ruled out: "
                    f"{', '.join(unmeasured)}")
-    return 0, (f"GREEN: {len(units)} failed user unit(s), all newer than {max_age / 60:.0f} min "
+    return 0, (f"GREEN: {len(units)} failed manager unit(s), all newer than {max_age / 60:.0f} min "
                "and not repeating")
 
 
@@ -306,23 +342,46 @@ def sample(run, uptime: float | None, max_age: float,
            site_home: str | None = None) -> tuple[int, str]:
     if uptime is None:
         return 3, "UNKNOWN: /proc/uptime is unreadable"
-    names = failed_units(run)
-    if names is None:
-        return 3, "UNKNOWN: systemctl --user list-units --state=failed could not be read"
-    batched = all_unit_facts(run, names)
-    facts = {name: batched.get(name, {}) for name in names}
-    units = {name: failed_since_monotonic(props) for name, props in facts.items()}
+    # Merge both scopes under scoped display names: the same unit name in the
+    # system and user managers is two units, and classify keys on the name.
+    units: dict[str, float | None] = {}
+    facts: dict[str, dict[str, str]] = {}
+    unreadable: list[str] = []
+    for scope, _flags in SCOPES:
+        names = failed_units(run, scope)
+        if names is None:
+            unreadable.append(scope)
+            continue
+        batched = all_unit_facts(run, names, scope)
+        for name in names:
+            display = scoped_name(scope, name)
+            props = batched.get(name, {})
+            facts[display] = props
+            units[display] = failed_since_monotonic(props)
+    if unreadable:
+        return 3, (f"UNKNOWN: systemctl list-units --state=failed could not be read "
+                   f"for scope(s): {', '.join(unreadable)}")
     transient = {name for name, props in facts.items() if is_transient(props)}
     # Only units the age test would call fresh need the journal: an old unit is RED anyway.
-    fresh = [name for name, since in units.items()
-             if since is not None and uptime - since <= (TRANSIENT_MAX_AGE_SECONDS if name in transient else max_age)]
-    repeats: dict[str, list[int] | None] | None = None
-    if fresh:
-        times = failure_repeats(run, fresh, repeat_window)
-        repeats = {name: None for name in fresh} if times is None else times
-    results = {name: unit_result(facts[name]) for name in fresh}
+    # The journal is per scope, and a display name's unit part is what the journal names.
+    repeats: dict[str, list[int] | None] = {}
+    fresh_by_scope: dict[str, list[str]] = {}
+    for display, since in units.items():
+        if since is not None and uptime - since <= (
+                TRANSIENT_MAX_AGE_SECONDS if display in transient else max_age):
+            unit, _, scope = display.partition(" [")
+            fresh_by_scope.setdefault(scope.strip("]"), []).append(unit)
+    for scope, fresh_units in fresh_by_scope.items():
+        times = failure_repeats(run, fresh_units, repeat_window, scope)
+        if times is None:
+            for unit in fresh_units:
+                repeats[scoped_name(scope, unit)] = None
+        else:
+            for unit, stamps in times.items():
+                repeats[scoped_name(scope, unit)] = stamps
+    results = {name: unit_result(props) for name, props in facts.items()}
     sites = {name: site_of(props) for name, props in facts.items()} if site_home is not None else None
-    return classify(units, uptime, max_age, repeats, min_repeats, min_span, transient, sites,
+    return classify(units, uptime, max_age, repeats or None, min_repeats, min_span, transient, sites,
                     results=results)
 
 

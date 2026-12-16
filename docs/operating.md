@@ -519,18 +519,20 @@ chat and wall writes; that wait is bounded at 40 s, so a queued report exits 3 w
 `failure recorded, resolver message not published` in the journal instead of being
 SIGTERMed at its 60 s start timeout with no trace (2026-12-10 15:35-15:50Z: 51 reports
 timed out behind the lock). The `failed-unit-residue` duty (under health) is the
-net for that case: a user unit still in the failed state an hour after it failed turns
-RED and names the unit and its age. A transient unit (a one-shot `systemd-run` job) gets
-six hours instead: its failed entry is diagnostic state that only `reset-failed` clears,
-so the hour bound would demand erasing the record of a run that already finished. It
-only reads systemd; it resets nothing, so the
+net for that case: a manager unit still in the failed state an hour after it failed turns
+RED and names the unit, its manager scope (`[system]` or `[user]`) and its age. It reads
+both the system and user managers (2026-12-16: two system units had sat failed for
+~10-19 h while a user-only read reported GREEN).
+A transient unit (a one-shot `systemd-run` job) gets six hours instead: its failed entry is
+diagnostic state that only `reset-failed` clears, so the hour bound would demand erasing
+the record of a run that already finished. It only reads systemd; it resets nothing, so the
 journal stays the record. It reads each failed unit's four fields (failed-since,
-transient, last `Result`, site environment) in one batched `systemctl show` for
+transient, last `Result`, site environment) in one batched `systemctl show` per scope for
 all failed units, not one call per unit: under the CPU-bound slice 16 units
 spent 12.1 s of a 30 s check budget on fork/exec alone and the producer was cut
 twice with no reading (2026-12-15), and at 15:48Z the producer hit
 `EngineTimeout` at 31.4 s after running 2.4 s at 15:26Z. It likewise lets
-`journalctl --grep ': Failed with result'` filter the user journal itself
+`journalctl --grep ': Failed with result'` filter each scope's journal itself
 (122 lines, byte-identical to the in-process filter that day) instead of
 reading the full 15-minute journal (7,710 lines) into the check.
 A repeating unit whose systemd `Result` is `start-limit-hit` is named separately: its
