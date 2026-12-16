@@ -381,6 +381,14 @@ the cgroup v2 path from the `0::` line, `relative_cgroup_path` strips its leadin
 under the cgroup root, and `strip_counter_text` strips a single-value counter file. Its consumer is
 `engine_process.py`, which keeps the file reading and `OSError` handling and records no field when a
 read fails.
+`slice_memory_reclaim.py` is the other cgroup-memory adapter: it decodes the
+numeric `memory.current`/`memory.high` files (`max`, missing or garbled all
+decode to `None`), the `some avg10`/`avg60` line of `memory.pressure`, and the
+`high` counter of `memory.events` for `mishe-plants.slice`. Every unknown blocks
+the write — unreadable is never read as calm — and only a failed permitted
+`memory.reclaim` write exits 1; a correctly skipped or blocked run exits 0 (see
+[the built-in signals](reference-signals.md) for the gate and its detector).
+`tests/test_slice_memory_reclaim.py` pins the blocking cases.
 
 
 The checker is a static detector with a defined scope, not proof that every
