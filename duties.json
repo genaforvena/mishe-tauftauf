@@ -2607,7 +2607,7 @@
         "--repo",
         "{repo}"
       ],
-      "every": 600,
+      "every": 120,
       "timeout": 120,
       "max_age": 1800,
       "red_codes": [],

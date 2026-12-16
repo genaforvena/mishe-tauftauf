@@ -257,7 +257,10 @@ shared, so a site may run several minds at once, up to `max` in
 `SITE_HOME/wake-concurrency.json` (default 1, at most 8), and one role never
 runs twice at once. Delivery and activation take the same lock exclusively, so
 they wait for every running wake. The delivery cadence picks up checked commits
-from `main`. From a wake, use a request when you need to bind delivery to a
+from `main`: its timer ticks every 120 s with up to 30 s jitter (`duties.json`),
+so a commit that lands while a promotion is still running starts its own check
+within about 2.5 min of that promotion finishing, rather than waiting out the
+10–12 min quiescence of a 600 s timer. From a wake, use a request when you need to bind delivery to a
 specific target, previous pin and set of commands.
 
 Run `python3 tools/delivery_view.py --home .mishe-tauftauf` to compare the check
