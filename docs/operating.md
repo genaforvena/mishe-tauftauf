@@ -518,7 +518,11 @@ A producer (and a wake debounce) treats `SIGTERM` as a success, so a run killed 
 signal systemd sent records no failure: 2026-12-15 06:40:39Z, devto was 122 s into a
 480 s check when it got TERM with no `Stopping` line in the journal, and its next run
 succeeded in 307 s. The check's own timeout still records a failed observation, and a
-`TimeoutStartSec` kill still records `timeout`.
+`TimeoutStartSec` kill still records `timeout`. A child killed from outside with no
+output records UNKNOWN and the unit succeeds instead of minting a spurious
+`failed-*-service` RED (2026-12-16: devto-watch SIGTERMed at 14 s with no sender in
+the journal; a manual rerun exited 0); a signal death that prints its own cause
+stays a crash.
 
 Clearing without a repair is the failure this system is built to make visible.
 

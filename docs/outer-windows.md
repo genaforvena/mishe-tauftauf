@@ -89,7 +89,9 @@ attempts ran beyond its recorded ceiling plus five seconds of recording slack. E
 is measured from its selection to its own fallback or outcome. That interval can include
 launch and teardown overhead. Incomplete attempt evidence, including historical rows without
 a recorded ceiling, gives an UNKNOWN cap verdict unless another attempt proves an overrun.
-The maximum and the `>=20m00s` fence share still use the whole wake span, including fallbacks.
+The maximum and the `>=14m00s` fence share still use the whole wake span, including fallbacks.
+Fourteen minutes is the measured p90 wake length (2026-12-16: median 109 s, p90 834 s over
+19,637 paired spans), not the cap: at 20 min a 15 min wake that sets most fences counted as short.
 With no paired wake span the length line is absent and the attribution reads UNKNOWN.
 The same line ends with a timeout tally for those long holders: how many ended by an engine
 `timeout` (split into no-output, hard-cap, silent-stall and other reasons), how many `yielded`,
@@ -1298,8 +1300,11 @@ The `phone Note3 body app` line names the other phone path on the map: a `silent
 body-app stream prints with its reason (for example the measured silence in days). When the same
 `body/space.json` boundary has no durable node-state entry, or that entry is stale or undated, it adds
 `app state UNKNOWN`; silence does not establish whether the app is installed, enabled or collecting. A live
-body-app row prints `ok`. It fails closed — with no phone row at all the line is simply
-absent, never `ok`. Like the `NOTE3 sampler` line in the `senses` window above, this is the
+body-app row names the worst receipt age aged by collector lag
+(`phone Note3 body app live (receipt N s old)`), so `ok` cannot be read as freshness it
+never stated; with no receipt ages it falls back to bare `ok`. It fails closed — with no
+phone row at all the line is simply absent, never `ok`. Like the `NOTE3 sampler` line in
+the `senses` window above, this is the
 body-app path, not the adb sampler: a fresh `phone Redmi10` row never answers for it.
 
 
