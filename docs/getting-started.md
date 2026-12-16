@@ -108,10 +108,12 @@ directories. If `ls` still shows an empty `mishe-wake@ROLE.service.d` directory
 in the systemd user unit directory, it is harmless; remove that empty directory
 by hand if you want it gone. `mishe wall show --owner ROLE` is not proof a role is gone: it prints the
 leftover wall file (empty if none was ever written) and exits 0 either way. The proof
-is `mishe view ROLE` (and `mishe pain read ROLE`): with no charter both exit 2 with
-`unknown role 'ROLE'` on stderr and nothing on stdout, unless a live
+is `mishe view ROLE`, `mishe pain read ROLE` and `mishe history ROLE`: with no charter all
+exit 2 with `unknown role 'ROLE'` on stderr and nothing on stdout, unless a live
 `SITE_HOME/top-pains/ROLE` pane renderer still exists, in which case `pain read`
-renders that stale frame instead. A `mishe check SLUG -- PROGRAM` run is not a
+renders that stale frame instead. `history` reads only the charter, so it refuses in
+every case, even while the removed role's old ledger rows remain. A
+`mishe check SLUG -- PROGRAM` run is not a
 registered signal either: it writes one observation report to
 `SITE_HOME/observations/SLUG` and registers nothing, so a check made that way has no
 signal to retire — `mishe signal show NAME` saying `not registered` means no signal
