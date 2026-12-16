@@ -5713,3 +5713,30 @@ That measurement still waits on a quiet host: at 12:41Z CPU PSI avg10
 was 1.74 and load1 7.67, but memory PSI avg10 was 17.07, so no
 controlled measurement ran and it stays UNKNOWN. Evidence: `rp220.py`
 (replayed) and `rp222.py` under SITE/artifacts/rust-plan-20261107/.
+
+### 10.223 The 14:41Z high-PSI row stays under the bar; four skipped rows and a digest-selector trap in the replay (2026-12-16)
+
+Replayed 10.220/10.222 on the moved 708-row history (latest
+17:44:23Z). The 14:41:15Z row is green but not calm (max CPU/IO PSI
+22-24): senses 0.847, genome 0.751 CPU-s. In the current era that makes
+42 points (22 calm, 20 non-calm); calm median is unchanged at 0.6835
+CPU-s, non-calm median 0.745 (+9%), and the calm-band Pearson against
+max CPU/IO PSI is unchanged (0.383, p=0.077); pooling all 42 gives 0.137
+(p=0.291). Bucket medians stay ordered (0-4: 0.655, n=7; 4-10: 0.702,
+n=15; 10-20: 0.714, n=10; 20+: 0.812, n=10). No reading crosses the 1.1
+CPU-s warm bar; rp220 still reports n=22 calm, -14.35% vs predecessor,
+no sequential flag. Decision: no detector change.
+
+Two operational facts from the same rows. First, 13:39Z, 15:41Z,
+16:43Z and 17:44Z are all `skipped` (exit 3, slice cpu pressure full
+avg10 above 10), so the rust-measurement signal is UNKNOWN on stale
+skips; 01fbee564 adds the re-poll wait and delivery 181133 carries it.
+
+Second, `rp222.py` keyed its era off `rows[-1]`. When the latest row is
+a skipped row, its digest is None, so the filter pooled all 446
+no-digest rows from earlier eras (median 1.7 CPU-s) instead of the
+current 42-point era. `rp223.py` selects the latest digest with a calm
+reading instead. Use that selector in future replays; the 10.222
+numbers above were recomputed from the era digest and still hold.
+Evidence: `rp220.py` and `rp223.py` under
+SITE/artifacts/rust-plan-20261107/.
