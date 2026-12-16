@@ -2611,6 +2611,35 @@ def test_fit_pane_fallback_keeps_the_newest_outage_and_span():
     assert "  DOWN 12-12 14:26Z to 14:50Z (24 min)" in fitted, fitted
     assert any(r.startswith("  (5 DOWN runs totalling") for r in fitted), fitted
 
+def test_fit_pane_evicts_old_silences_before_current_router_sections():
+    # Live 2026-12-16 04:56Z at 192x42: the outage trim evicted only older
+    # DOWN groups, so five old NO PROBES silences kept their rows while the
+    # current ROUTER, UPLINK, WAN LINK, TCP RETRANS, ROUTER LOAD, VPN and
+    # sing-box LOG readings were cut by rank. The newest DOWN episode, the
+    # span note and silences newer than it stay; older history goes first
+    # and is named in the cut note.
+    silences = ["  NO PROBES 12-1%d 0%d:00Z to 12-1%d 0%d:30Z (30 min): UNKNOWN, not calm" % (i, i, i, i)
+                for i in range(5)]
+    rows = (["  HOME INTERNET: OK", "  OUTAGES (home internet DOWN, from the probes)"]
+            + silences
+            + ["  DOWN 12-15 03:15Z to 06:20Z (184 min)",
+               "  NO PROBES 12-15 15:02Z to 12-15 15:25Z (24 min): UNKNOWN, not calm",
+               "  (2 DOWN runs totalling 3.5 h; over the last 1440 probes in 3.8 days)"]
+            + ["  WI-FI         8 clients; read 1 s ago"]
+            + ["  ROUTER        router up 1.0 days; read 1 s ago",
+               "  UPLINK RATE   311 receive drops in the last 53 min; read 1 s ago",
+               "  TCP RETRANS   1% of TCP segments were retransmissions; read 1 s ago"]
+            + ["  VPN           sing-box running", "  note: closing line"])
+    fitted = view._fit_pane(rows, max_rows=14, max_cols=192)
+    assert len(fitted) <= 14, fitted
+    assert "  DOWN 12-15 03:15Z to 06:20Z (184 min)" in fitted, fitted
+    assert any(r.startswith("  NO PROBES 12-15 15:02Z") for r in fitted), fitted
+    kept_silences = [r for r in fitted if r.startswith("  NO PROBES")]
+    assert kept_silences[-1] == "  NO PROBES 12-15 15:02Z to 12-15 15:25Z (24 min): UNKNOWN, not calm", fitted
+    assert "  NO PROBES 12-10 00:00Z to 12-10 00:30Z (30 min): UNKNOWN, not calm" not in kept_silences, fitted
+    assert any(r.startswith("  ROUTER ") for r in fitted), fitted
+    assert any("cut to fit the pane" in r and "NO PROBES" in r for r in fitted), fitted
+
 
 def test_fit_pane_wifi_quality_rows_survive_a_crowded_pane():
     # The 5 GHz line and the temperature row were cut while the 2.4 GHz line

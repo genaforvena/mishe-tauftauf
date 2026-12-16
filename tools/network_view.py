@@ -4590,9 +4590,15 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         return flat()
 
     # OUTAGES: the list is unbounded and the newest episodes and the span note
-    # are what a reader looks for, so the oldest ones go first, half at a time;
-    # a named note replaces them and keeps the running count across passes.
+    # are what a reader looks for, so the oldest episodes go first, half at a
+    # time; a named note replaces the DOWN ones and keeps the running count
+    # across passes. NO PROBES silences are episodes too: live 2026-12-16
+    # 04:56Z at 192x42 the trim evicted only older DOWN groups, so five old
+    # silences kept their rows while the current ROUTER, UPLINK and VPN
+    # readings were cut by rank below. Evict silences older than the newest
+    # DOWN episode here as well; they are named in the pane's cut note.
     cut_outages = 0
+    outage_culled = []
     while rows_left() > max_rows:
         s = next((i for i, (src, _) in enumerate(groups) if src.startswith("  OUTAGES")), None)
         e = next((i for i, (src, _) in enumerate(groups) if i > s and src.startswith("  WI-FI ")), None) if s is not None else None
@@ -4608,26 +4614,35 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         note = (kept[0] if kept and kept[0][0].startswith("  ... ")
                 and " older outage episode" in kept[0][0]
                 and " cut to fit the pane" in kept[0][0] else None)
-        downs = [g for g in kept if g[0].startswith("  DOWN ")]
-        rest = [g for g in kept if g is not span and g is not note and g[0].startswith("  DOWN ") is False]
-        # The newest episode always stays: it is the one the reader is asking about.
-        if len(downs) <= 1:
+        episodes = [g for g in kept if g is not span and g is not note]
+        # The newest DOWN episode always stays (it is the one the reader is
+        # asking about), and so does the newest episode overall when that is
+        # a later silence. Everything older is evictable, oldest first.
+        protected = set()
+        downs = [g for g in episodes if g[0].startswith("  DOWN ")]
+        if downs:
+            protected.add(id(downs[-1]))
+        if episodes:
+            protected.add(id(episodes[-1]))
+        evictable = [g for g in episodes if id(g) not in protected]
+        if not evictable:
             break
-        # Only whole DOWN groups leave here, so a wrapped episode goes with its
-        # continuation rows instead of leaving them orphaned. Its own count is
-        # kept, not the row count: the list also holds the probe silences
-        # ("NO PROBES ..."), and the old arithmetic counted those as episodes
-        # (live 2026-12-14 03:44Z: "8 older outage episodes cut" with 9
-        # episodes in the list and no DOWN row kept at 80x24).
-        kept_down = downs[(len(downs) + 1) // 2:]
-        cut_outages += len(downs) - len(kept_down)
+        # Only whole episode groups leave here, so a wrapped episode goes with
+        # its continuation rows instead of leaving them orphaned. The DOWN
+        # count is kept separately from the silences (live 2026-12-14 03:44Z:
+        # counting silences as episodes said "8 older outage episodes cut"
+        # with 9 episodes in the list and no DOWN row kept at 80x24).
+        evict = evictable[:(len(evictable) + 1) // 2]
+        evict_ids = {id(g) for g in evict}
+        cut_outages += sum(1 for g in evict if g[0].startswith("  DOWN "))
+        outage_culled.extend(g[0] for g in evict if g[0].startswith("  NO PROBES"))
+        survivors = [g for g in kept if id(g) not in evict_ids and g is not note]
         named = None
         if cut_outages:
             text = "  ... %d older outage episode%s cut to fit the pane" % (
                 cut_outages, "" if cut_outages == 1 else "s")
             named = [text, [text]]
-        groups = (groups[:s + 1] + ([named] if named else []) + kept_down
-                  + ([span] if span else []) + rest + groups[e:])
+        groups = groups[:s + 1] + ([named] if named else []) + survivors + groups[e:]
 
     # Blank separator rows carry no reading. Live 2026-12-12 12:22Z: five of
     # them occupied rows while eleven sections (UPLINK, WAN LINK, TCP RETRANS,
@@ -4651,7 +4666,7 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     # the narrow shortening; at 07:59Z it likewise cut VPN whole, so the
     # narrow window never said whether sing-box/tun0 was running.
     narrow_spare = ("  SPEED ", "  UPLOAD ", "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  DNS lookup")
-    cut = []
+    cut = list(outage_culled)
     # A heading whose section was cut anyway, and an outage episode's
     # continuation rows, are pure overhead: on 2026-12-13 05:00Z the 80x24 pane
     # kept "ROUTER AND LOCAL LINK (ping, average of 5)" with no router row under
