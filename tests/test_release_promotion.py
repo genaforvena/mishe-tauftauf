@@ -389,11 +389,26 @@ def test_arm_consumer_names_the_host_latch_when_the_start_is_condition_skipped(m
     def output(argv,**kwargs):
         values={"ActiveState":"inactive", "Environment":"PYTHONPATH=/release/src",
                 "ExecMainStartTimestampMonotonic":"10", "ExecMainStatus":"0", "Result":"success",
-                "ConditionResult":"no"}
+                "ConditionResult":"no", "LoadState":"loaded"}
         return values[argv[-2]]+"\n"
     monkeypatch.setattr(b.subprocess,"check_output",output)
     monkeypatch.setattr(b.subprocess,"run",lambda *a,**k:None)   # start exits 0, runs nothing
     with pytest.raises(ValueError,match="host containment guard is latched"):
+        b.invoke_arm_consumer(Path("/release/src"))
+
+
+def test_arm_consumer_unknown_unit_is_not_named_the_host_latch(monkeypatch):
+    # Measured 2026-12-16: an unknown unit reports ConditionResult=no too
+    # (LoadState=not-found), so the latch wording must require LoadState=loaded.
+    from mishe_tauftauf import work_boundary as b
+    def output(argv,**kwargs):
+        values={"ActiveState":"inactive", "Environment":"PYTHONPATH=/release/src",
+                "ExecMainStartTimestampMonotonic":"10", "ExecMainStatus":"0", "Result":"success",
+                "ConditionResult":"no", "LoadState":"not-found"}
+        return values[argv[-2]]+"\n"
+    monkeypatch.setattr(b.subprocess,"check_output",output)
+    monkeypatch.setattr(b.subprocess,"run",lambda *a,**k:None)
+    with pytest.raises(ValueError,match="fresh arm consumer invocation was not observed successful"):
         b.invoke_arm_consumer(Path("/release/src"))
 
 

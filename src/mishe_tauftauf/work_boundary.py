@@ -475,8 +475,11 @@ def invoke_arm_consumer(expected, *, deadline=None):
     if not after.isdecimal() or int(after) <= int(before or "0") or prop("Result") != "success" or prop("ExecMainStatus") != "0":
         # A host-containment latch condition-skips every plant unit: `systemctl start` still
         # exits 0 but nothing runs, so name the latch instead of a generic UNKNOWN
-        # (22b38d71 promotion rolled back at 03:05Z with the guard tripped).
-        if prop("ConditionResult") == "no" and prop("ActiveState") in ("inactive", "failed"):
+        # (22b38d71 promotion rolled back at 03:05Z with the guard tripped). An unknown unit
+        # also reports ConditionResult=no, so the latch wording needs LoadState=loaded
+        # (fleet_budget._probe_problem makes the same distinction).
+        if (prop("ConditionResult") == "no" and prop("ActiveState") in ("inactive", "failed")
+                and prop("LoadState") == "loaded"):
             raise ValueError("arm consumer start was condition-skipped: the host containment guard is latched")
         raise ValueError("fresh arm consumer invocation was not observed successful")
     check_deadline(deadline, "arm consumer")
