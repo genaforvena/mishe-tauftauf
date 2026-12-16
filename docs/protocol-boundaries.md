@@ -279,11 +279,13 @@ router consumes:
   bounded tail of an OMP stream, so `wake-waste` can name a terminal provider failure
   on any OMP candidate: a missing OpenCode Go API key, a missing OpenCode Go
   subscription, HTTP 429, or an upstream 5xx (named `upstream HTTP NNN`, with its
-  `retry-after-ms` hint when the error prints one). Its `ends_on_provider_error`
-  reads the same bounded tail for the fleet budget's `errored@cap` split: a
-  failed `auto_retry_end`, or a final assistant message with
-  `stopReason: error` carrying an error field, is a provider ending; a
-  missing or undecodable tail reads as one too, so no tail earns `@cap`.
+  `retry-after-ms` hint when the error prints one). One `_terminal_error` rule over
+  the same bounded tail now backs both `ends_on_provider_error` (the flag, for the
+  fleet budget's `errored@cap` split: a failed `auto_retry_end`, or a final assistant
+  message with `stopReason: error` carrying an error field, is a provider ending; a
+  missing or undecodable tail reads as one too, so no tail earns `@cap`) and
+  `terminal_error_label`/`provider_class` (the label and its short class, for the
+  fleet finding's `errored (HTTP 429)` rows), so the flag and the label cannot disagree.
   When the tail cannot be read, the wake still counts as a yield-less wake
   without the provider label, and the message names the missing detail; a
   missing terminal event or malformed JSON-shaped row leaves the result UNKNOWN.

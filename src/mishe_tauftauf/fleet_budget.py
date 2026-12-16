@@ -513,7 +513,8 @@ rounding.
 Seconds alone do not earn the key (pub, 2026-12-16): wake-health-1796616783709662200 ran
 1873 s and ended `agent_end`/`stopReason: error` 429 after a failed `auto_retry_end`, a
 provider failure that retried past the bound. So `@cap` also reads the stream tail: a
-terminal provider error (or a missing/unreadable tail) stays plain `errored`. Measured
+terminal provider error (or a missing/unreadable tail) stays `errored`, carrying its
+provider class when the tail names one. Measured
 across retained wakes: bssh 66 capped rows, 1 terminal-error; this plant 2 capped rows,
 1 terminal-error (the health wake above) and 1 mid-work.
 """

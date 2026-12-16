@@ -467,7 +467,11 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   A plant that did yield can still lose wakes, so each plant's starts in the same
   window are counted too: a `wake-<role>-<ns>` start marker (`.prompt.md` or
   `.work-start.json`) older than an hour with no `.yield.json` of the same key is
-  named `<plant>: N wake(s) started in the last 24h with no yield (a lost, b abandoned, c errored, d errored@cap, e settled, f cut:<kind>)`
+  named `<plant>: N wake(s) started in the last 24h with no yield (a lost, b abandoned, c errored, d errored@cap, e settled, f cut:<kind>)`; an
+  `errored` row whose stream tail carries a terminal provider error is named instead with
+  its short provider class (e.g. `28 errored (HTTP 429)`): the class keeps an `HTTP NNN`
+  status, or the label truncated to 60 characters, so one cause stays one key (rtail,
+  2026-12-16: 79 errored were 51 routing-discovery failures and 28 HTTP 429s).
   (since 2026-12-15: 13 such starts in this plant, 13 in bssh, 16 in gk, 2 in
   finest-tunes; the parts are whatever the split finds, so an `errored` part
   appears the same way). The split is the wake's own work record: `lost` has no
@@ -485,11 +489,12 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   error: the bound ended a live run, and the missing receipt is all that makes
   it read errored (bssh, 2026-12-15: 21 of its 68 then; measured 2026-12-16
   across retained wakes, 66 capped rows carry one terminal-error tail). A long
-  run ending on a failed retry or a terminal error status stays plain
-  `errored` — a provider failure that retried past the bound reads as the bound
+  run ending on a failed retry or a terminal error status stays
+  `errored` — carrying its provider class when the tail names one (`errored (HTTP 429)`) —
+  a provider failure that retried past the bound reads as the bound
   ending it only by seconds alone (this plant: a 1873 s 429 run). A missing or
-  unreadable stream tail earns no `@cap` either. Plain `errored` is a provider
-  failure.
+  unreadable stream tail earns no `@cap` either, and no class: plain `errored` is a
+  provider failure with no named class in its tail.
   The hour is the grace past the engine's 35 min hard cap, not a verdict on why.
   Nor does a `cut:first_output` count name a dead candidate: a wake cut at the 120 s
   first-output bound may have had a slow but live provider (first-event median/p90 in
