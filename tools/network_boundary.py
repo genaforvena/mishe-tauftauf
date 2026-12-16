@@ -678,12 +678,14 @@ def device_sleep_pattern(rows, name, now, horizon=86400.0):
             best_start, best_len = h, length
     band = {(best_start + k) % 24 for k in range(best_len)}
     # The hours just outside the band are the wake and sleep transitions (03Z at 56% is the iMac
-    # waking), so they are not judged as rest hours: only the clearly-off hours are.
+    # waking), so they are not judged as rest hours: only the clearly-off hours are. Two of them
+    # at least: one off hour (the Android's 04Z) is one bad hour, not a sleep pattern.
     edge = {(best_start - 1) % 24, (best_start + best_len) % 24}
-    rest = [h for h in range(24) if h not in band and h not in edge]
+    rest = [h for h in range(24) if h not in band and h not in edge
+            and total[h] >= SLEEP_BAND_MIN_ROWS]
     rest_rows = sum(total[h] for h in rest)
     rest_answered = sum(answered[h] for h in rest)
-    if rest_rows < SLEEP_BAND_MIN_ROWS or rest_answered / rest_rows > SLEEP_HOUR_ASLEEP:
+    if len(rest) < 2 or rest_answered / rest_rows > SLEEP_HOUR_ASLEEP:
         return ""
     end = (best_start + best_len - 1) % 24
     span = f"{best_start:02d}Z" if best_len == 1 else f"{best_start:02d} to {end:02d}Z"

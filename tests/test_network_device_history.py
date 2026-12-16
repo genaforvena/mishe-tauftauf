@@ -250,6 +250,19 @@ class DeviceHistory(unittest.TestCase):
         rows = [row(NOW - 3600, False), row(NOW - 3400, False), row(NOW - 60, True)]
         self.assertEqual(nb.device_sleep_pattern(rows, NAME, NOW), "")
 
+    def test_one_off_hour_is_not_a_sleep_pattern(self):
+        # Live android-c8555260fe2d8f99 2026-12-16: answers all day except a single 04Z
+        # hour (0/18), with 05Z thin. One bad hour is not a sleep rhythm; the Android
+        # is awake almost all day, so "answers 06 to 02Z" misread as a fault or a nap.
+        day = 1_765_411_200
+        now = day + 23 * 3600
+        rows = []
+        for h in range(24):
+            answers = 0 if h == 4 else 12
+            n = 8 if h == 5 else 12
+            rows += [row(day + h * 3600 + m * 300, m < answers) for m in range(n)]
+        self.assertEqual(nb.device_sleep_pattern(rows, NAME, now), "")
+
 
 if __name__ == "__main__":
     unittest.main()

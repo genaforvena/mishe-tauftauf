@@ -474,11 +474,11 @@ the affected device.
   When those runs follow a daily rhythm the history phrase says so: `looks asleep (answers
   04 to 21Z)` beside the run history, in the window and in the duty's reason. It is added only
   when a contiguous band of hours answered at least 90% of their readings, at least 8
-  readings per hour, and the clearly-off hours taken together (at least 8 readings between
-  them, the band's two edges excluded since those are the wake and sleep transitions) answered
-  at most 10%: a lossy device is never called asleep. The phrase never changes the verdict;
-  only the words change, so four runs of one night's sleep read as a sleep pattern rather
-  than four faults.
+  readings per hour, and at least two clearly-off hours (at least 8 readings each, the band's
+  two edges excluded since those are the wake and sleep transitions — one off hour alone is
+  one bad hour, not a rhythm) answered at most 10% taken together: a lossy device is never
+  called asleep. The phrase never changes the verdict; only the words change, so four runs
+  of one night's sleep read as a sleep pattern rather than four faults.
 
   When a device has at least three answered spaced passes in the last hour, the line adds
   `spaced trend` beside the newest average: those averages as a sparkline, how many readings in
