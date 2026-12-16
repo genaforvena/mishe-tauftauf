@@ -249,6 +249,51 @@ def test_a_young_trip_revives_on_readiness_alone_but_repeats_are_reported(tmp_pa
     assert (f'{repeats} restore(s) for this reason' in ' '.join(r.lines)) is bool(repeats)
 
 
+def test_auto_pass_waits_out_the_remaining_stability_window(tmp_path):
+    # 2026-12-16 17:31Z: the timer fired at 111 s of the required 120 s and
+    # refused, leaving the plant down until the next five-minute tick. An
+    # automatic pass must wait the nine seconds instead.
+    class NearlyReady(Fake):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.checks = 0
+
+        def run(self, argv, timeout=60, env=None):
+            argv = list(argv)
+            if argv[-1] == '--json':
+                self.calls.append(argv)
+                self.checks += 1
+                if self.checks == 1:
+                    return 0, json.dumps({
+                        'stability_satisfied': False, 'blocking_fields': [],
+                        'continuous_healthy_seconds': 111.0, 'stability_required_seconds': 120,
+                        'detail': 'latched, and the continuous healthy interval is 111s of the required 120s'}), ''
+            return super().run(argv, timeout, env)
+
+    h = NearlyReady(tmp_path)
+    r = revive.run(h, auto=True)
+    assert r.code == 0 and str(STATE / 'tripped') not in h.files
+    assert h.checks == 2 and h.t >= NOW + 10
+    assert 'waiting in this pass' in ' '.join(r.lines)
+
+
+def test_only_an_automatic_stability_shortfall_waits(tmp_path):
+    # A pressure/probe block is not a countdown and must refuse at once.
+    pressure = {'stability_satisfied': False, 'blocking_fields': ['io_pressure 24.28 >= 10'],
+                'continuous_healthy_seconds': 111.0, 'stability_required_seconds': 120,
+                'detail': 'latched, and the restore gate is failing: io_pressure 24.28 >= 10'}
+    h = Fake(tmp_path, ready=pressure)
+    r = revive.run(h, auto=True)
+    assert r.code == 2 and h.t == NOW and 'readiness gate is not satisfied' in ' '.join(r.lines)
+    # A manual pass keeps its immediate refusal even when only the interval is short.
+    manual = Fake(tmp_path, ready={'stability_satisfied': False, 'blocking_fields': [],
+                                   'continuous_healthy_seconds': 111.0, 'stability_required_seconds': 120,
+                                   'detail': 'latched, and the continuous healthy interval is 111s of the required 120s'})
+    r = revive.run(manual)
+    assert r.code == 2 and manual.t == NOW
+    assert not any('waiting in this pass' in line for line in r.lines)
+
+
 def test_a_failed_restore_is_reported_not_hidden(tmp_path):
     h = Fake(tmp_path, restore_works=False)
     r = revive.run(h)

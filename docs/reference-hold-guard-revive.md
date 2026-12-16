@@ -47,7 +47,11 @@ readiness gate, the host-filesystem io probe and the daily restore budget all
 hold (the budget is checked before any archive, so a repeating wedge still
 parks the plant), revive archives the emergency record's bytes unchanged to
 `emergency-dispositioned-*.json` in `/var/lib/mishe-containment/`, verifies the
-hash, and rearms in the same pass. An emergency still needs explicit host-side
+hash, and rearms in the same pass. When the only unmet readiness field is the
+120 s continuous-healthy interval, an automatic revive pass waits the remaining
+seconds inside the same run (bounded at 130 s) and rechecks instead of refusing
+and waiting for the next timer tick; a pressure or probe block still refuses at
+once. An emergency still needs explicit host-side
 action when the boundary itself is unavailable — reason `configuration
 unavailable` or `state directory unavailable` — or the record is malformed or
 unreadable: revive refuses before any archive and leaves the latch in place.

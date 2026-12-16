@@ -57,6 +57,11 @@ HEALTHY_STATES = ('NORMAL', 'READY')   # READY is the armed state of a guard con
 INVENTORY = Path('/etc/mishe-containment.json')
 RUNNING = 'operator/running-units.json'      # under the site home; never committed
 MAX_OWED_ATTEMPTS = 12                        # 12 passes of the 5-minute timer = one hour; then UNKNOWN, not silent retry
+# An automatic pass that finds only the continuous-healthy interval incomplete waits
+# inside the same run for it instead of refusing and waiting for the next timer tick
+# (2026-12-16 17:31Z: 111 s of 120 s, nine seconds short, plant stayed down five more minutes).
+# Capped at one full window plus cushion; a pressure/probe block never waits.
+MAX_STABILITY_WAIT = 130
 EMERGENCY = STATE / 'emergency'
 # Reasons the guard sets when the boundary itself is unavailable. Revive never archives
 # these: a rearm would run against a boundary that just said it cannot be read.
@@ -404,12 +409,27 @@ def archive_emergency(h: Host, p: Probe, r: Result, *, now: float, dry_run: bool
     return True
 
 
+def stability_wait_seconds(readiness):
+    """Seconds until a stability-only readiness refusal clears, or None when another field blocks it."""
+    if not isinstance(readiness, dict) or readiness.get('blocking_fields') != []:
+        return None
+    have = readiness.get('continuous_healthy_seconds')
+    need = readiness.get('stability_required_seconds')
+    if (isinstance(have, bool) or isinstance(need, bool)
+            or not isinstance(have, (int, float)) or not isinstance(need, (int, float))
+            or have < 0 or need <= 0):
+        return None
+    return max(1.0, need - have + 1)
+
+
 def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, diagnosis: str) -> bool:
     """Clear the guard latch if every gate holds. True when the latch is gone afterwards.
 
     A recoverable emergency wedge is dispositioned here, after every gate has passed and
     before the rearm: archiving it is what lets the guard's own `rearm` proceed. A human
-    emergency refuses before any archive, any readiness read, and any rearm.
+    emergency refuses before any archive, any readiness read, and any rearm. An automatic
+    pass waits up to MAX_STABILITY_WAIT seconds when only the continuous-healthy interval
+    is still short; any pressure or probe block refuses at once.
     """
     now = h.now()
     latch = p.latch or {}
@@ -438,12 +458,23 @@ def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, di
     if repeats:
         r.say(f'repeating fault: {len(repeats)} restore(s) for this reason ("{reason}") in the last 3 h; '
               'its cause is still open')
-    code, out, _ = h.run([sys.executable, str(h.repo / 'checks/restore-readiness.py'), '--json'], timeout=90)
-    readiness = b.decode_json(out)
-    if not isinstance(readiness, dict) or not readiness.get('stability_satisfied'):
+    waited = 0.0
+    while True:
+        code, out, _ = h.run([sys.executable, str(h.repo / 'checks/restore-readiness.py'), '--json'], timeout=90)
+        readiness = b.decode_json(out)
+        if isinstance(readiness, dict) and readiness.get('stability_satisfied'):
+            break
+        wait = stability_wait_seconds(readiness) if auto else None
+        if wait is not None and waited + wait <= MAX_STABILITY_WAIT:
+            r.say(f'the readiness gate is {wait:.0f} s short of the '
+                  f'{readiness.get("stability_required_seconds")} s continuous-healthy interval; waiting in this pass')
+            h.sleep(wait)
+            waited += wait
+            continue
         detail = readiness.get('detail') if isinstance(readiness, dict) else 'readiness unreadable'
         _refuse(r, f'the guard readiness gate is not satisfied: {detail}')
         return False
+    now = h.now()
     if len([t for t, _ in restores if now - t < DAY]) >= MAX_RESTORES_PER_DAY:
         _refuse(r, f'{MAX_RESTORES_PER_DAY} restores in 24 h: a repeating fault is reported to the human')
         return False
