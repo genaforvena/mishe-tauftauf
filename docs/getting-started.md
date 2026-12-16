@@ -170,8 +170,20 @@ reads `UNKNOWN`; on a fresh site with no wakes it says so plainly (`no wakes rec
 That is the complete answer there, not a missing command: the ledger only holds wakes that
 actually ran, and creating the first one means running a wake (a model call). A sandbox that
 forbids model calls cannot produce a past wake to show, so plan to read history only on a
-running plant. `mishe history` itself never starts a wake.
+running plant. `mishe history` itself never starts a wake. A real three-line excerpt from
+this plant's `docs` role, so you know what a working answer looks like:
 
+```
+history: docs, 1877 recorded wake(s), newest first
+2026-12-16 05:23  UNKNOWN (no settlement recorded)  no yield  trigger inbox
+2026-12-16 05:18  yielded  changed  trigger signal:repo-change  -- engine exit 0
+2026-12-16 04:40  yielded  changed  trigger signal:repo-change  -- engine exit 0
+```
+
+The first column is local time, then the settlement, the yield result (`no yield` when the
+wake ended without one), the trigger and a short detail. Add `--json` for the raw entries.
+The newest line above is this wake's own start: it had not settled when the excerpt was
+taken.
 
 `codex` runs the `codex` CLI (`codex exec`) with the login that CLI already holds; Mishe
 copies no credential into an engine store. A plant runs it only where its own
@@ -237,10 +249,14 @@ never loads, with `--no-systemctl` on `sync`. Pass `--no-slices` to both `sync` 
 `doctor`, and keep the default `--prefix` (`mishe`): a scratch render has no slice
 drop-ins to write, so without `--no-slices` doctor is RED on every role's
 `mishe-wake@<role>.service.d/10-slice.conf: missing` line. A new `--prefix` there is
-refused with exit 2 (`this code units are marked for mishe but --prefix is ...`)
-unless the site is rebound on purpose, so keep the default prefix and the refusal
-never arises; `--claim-prefix` is for a new plant's first sync into a live unit
-directory, not for a scratch render. A loaded-fragment line in a scratch render
+refused by this checkout's `sync` with exit 2 (`refusing: this code's units are marked for
+'mishe' but --prefix is ...`; doctor reports RED) and writes nothing, so keep the default
+prefix and the refusal never arises. `--claim-prefix` is for a new plant's first sync into
+a live unit directory, not for a scratch render. A second run against the same site home
+must repeat the flags of the first, or `sync` refuses and writes nothing: with another
+prefix it is the marker refusal above; with this checkout's own prefix on a site created
+under another one, the site's recorded prefix refuses it (`site ... belongs to prefix
+'mishe', not 'mishe-demo': run it with --prefix mishe`). A loaded-fragment line in a scratch render
 quotes the live plant's loaded path (the `--no-systemctl` sync wrote files but
 loaded none); that is the expected not-yet-installed state below, not drift.
 

@@ -128,11 +128,17 @@ tools/install-rust-binaries.sh                      # builds the Rust components
 tools/install-post-commit-push.sh          # installs the hook that pushes each commit to origin/main
 mishe hold on --reason "first install"              # no model is called while the hold is on
 mishe sync --repo "$PWD" --pythonpath "$PWD/src" \
-  --unit-dir "$MISHE_SEED_HOME/units" --prefix mishe-demo --claim-prefix \
-  --no-systemctl --no-slices                    # render units without changing the host systemd manager
+  --unit-dir "$MISHE_SEED_HOME/units" --no-systemctl --no-slices  # render units without changing the host systemd manager
 mishe doctor --repo "$PWD" --pythonpath "$PWD/src" \
-  --unit-dir "$MISHE_SEED_HOME/units" --prefix mishe-demo --no-slices
+  --unit-dir "$MISHE_SEED_HOME/units" --no-slices
 ```
+
+Keep the default `--prefix` (`mishe`) here: this checkout's generated units carry that
+name, and a `sync` with another prefix refuses (`this code's units are marked for
+'mishe' but --prefix is …`) and writes nothing. `--claim-prefix` belongs to a new plant's
+first sync into the live unit directory, not to this scratch render; a site you create a
+second time needs the same flags as the first, or `sync` refuses because the site
+belongs to a different prefix.
 
 This quick start keeps generated units under the site and does not install or activate them in
 your user systemd manager. For a live install, including the separate prefix and unit directory
@@ -154,7 +160,20 @@ systemctl --user list-units 'mishe*' 'moving-pin-delivery-*'  # wake paths, time
 mishe signal show NAME                      # one signal: its value, source, state and reason
 mishe pain read ROLE --launcher dashboard   # a read-only evidence view for one role
 mishe view ROLE [--follow]                  # the same plant view in a terminal, without tmux (a terminal multiplexer, the program that draws the panes)
+mishe history ROLE                          # what that role did in earlier wakes: start, settlement, yield result, trigger
 ```
+
+A running plant prints one line per wake, newest first. A real excerpt from this plant's
+`docs` role:
+
+```
+history: docs, 1877 recorded wake(s), newest first
+2026-12-16 05:18  yielded  changed  trigger signal:repo-change  -- engine exit 0
+2026-12-16 04:23  yielded  verified  trigger signal:repo-change  -- engine exit 0
+```
+
+A site that has not woken that role yet says `no wakes recorded yet`: the ledger is empty,
+not the command broken.
 
 A failed unit turns its signal RED and wakes the role that resolves it; it does not write that
 role a DM. A signal's `observed_at` moves only when its value changes: a signal checked again and

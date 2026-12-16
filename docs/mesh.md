@@ -398,6 +398,18 @@ wake.
   On a fresh site with no wakes yet it says so plainly instead of failing — there is no past
   wake to show until the first dispatch runs, and running one is a model call a sandbox may
   forbid (see [getting started](getting-started.md)). `mishe history` never starts a wake.
+
+  The output looks like this (excerpt of the live `docs` role, newest first): a header
+  with the count, then one line per wake — local start time, settlement state, yield
+  result, trigger and detail:
+
+  ```
+  history: docs, 1877 recorded wake(s), newest first
+  2026-12-16 05:18  yielded  changed  trigger signal:repo-change  -- engine exit 0
+  2026-12-16 04:23  yielded  verified  trigger signal:repo-change  -- engine exit 0
+  ```
+
+  `no yield` in the result column means the wake ended without yielding.
   The entries come from `SITE_HOME/decision-log/wake-gate.jsonl`, joined per wake by key.
   For captured engine output, use the `wakes` window or `pane-logs/ROLE.log` when that
   operator log exists. A read of the role's mail is logged separately in
