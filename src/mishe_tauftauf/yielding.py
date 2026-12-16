@@ -248,18 +248,18 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
         # The same id would have been overwritten by the add above. A superseded condition left behind would
         # fire on the next tick anyway (it is met), so this yield would still spend the wake it just avoided.
         intentions.remove(home, role, f"when-{when['signal']}")
-    from . import dispositions as _dispositions_pre
+    from . import dispositions
     try:
-        _known_dispositions = {row.get("key") for row in _dispositions_pre.listing(home, now=now) if row.get("kind") == "known"}
+        _known_expired = {row.get("key") for row in dispositions.listing(home, now=now)
+                          if row.get("kind") == "known" and row.get("expired")}
     except Exception:  # noqa: BLE001 - a broken store clears nothing; findings stay visible
-        _known_dispositions = set()
-    from . import dispositions as _d2
+        _known_expired = set()
     _subs = [(name, entry) for name, entry in sorted(signal_store.registry(home).items())
              if role in entry.get("subscribers", []) and "reoffer" in entry]
     _turn_cases = []
     _pre = {}
     for name, entry in _subs:
-        _known = _d2.active(home, name, now=now)
+        _known = dispositions.active(home, name, now=now)
         if _known and _known["kind"] == "known":
             _obs = (signal_store.recorded(home, name) or {}).get("observed_at")
             _turn_cases.append((name, _obs))
@@ -271,7 +271,7 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
     _turns = signal_store.turns_at(home, _turn_cases) if _turn_cases else {}
     for name, entry in _subs:
         sig = signal_store.read(home, name, now=now)
-        from . import work_state, dispositions
+        from . import work_state
         acknowledged = work_state.incident_wait(home, role, name, now=now, repo=Path(home).parent)
         known = _pre.get(name)
         turn_at = _turns.get(name)
@@ -290,7 +290,10 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
         else:                                             # clear again: the re-offer is residue, not a standing fault
             intentions.remove(home, role, f"reoffer-{name}")
             intentions.remove(home, role, f"disposition-{name}")
-            if name in _known_dispositions and sig.state == "OK" and sig.value in ("GREEN", "VERIFIED"):
+            # Only an EXPIRED answer is residue. An unexpired one is a live judgement (a verdict
+            # answer damps the same RED word on purpose), and a healthy sample between flaps must
+            # not delete it: that re-woke the resolver on every flap, the storm the answer damps.
+            if name in _known_expired and sig.state == "OK" and sig.value in ("GREEN", "VERIFIED"):
                 dispositions.clear(home, name)
     intentions.add(home, role, IDLE_ID, note="idle initiative: look for useful work",
                    due=now + idle, spontaneous=True)
