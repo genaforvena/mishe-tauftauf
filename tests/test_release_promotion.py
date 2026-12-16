@@ -26,8 +26,8 @@ def tree(tmp_path):
 
 @pytest.fixture(autouse=True)
 def _guard_latch_absent(tmp_path, monkeypatch):
-    # Hermetic: a trip on the host running the suite must not change what promote() does here.
-    monkeypatch.setattr(p, "TRIPPED_STATE", tmp_path / "no-latch")
+    # Hermetic: a latch on the host running the suite must not change what promote() does here.
+    monkeypatch.setattr(p, "CONTAINMENT_STATE", tmp_path / "no-containment")
 
 
 def test_run_timeout_keeps_the_partial_output_ahead_of_the_timeout_line(tmp_path):
@@ -2320,15 +2320,18 @@ def test_installed_probe_never_active_fails_after_the_bound(tmp_path, monkeypatc
     with pytest.raises(RuntimeError, match="not running from its installed unit"):
         _REAL_ENSURE_DUAL_PROBE(tmp_path, unit_dir)
 
-def test_condition_skipped_probe_returns_condition_held_not_a_failed_promotion(tmp_path, monkeypatch):
-    # 2026-12-15 fa80f1d3/cf567b0d1: a containment trip made the host drop-in condition-skip the probe start;
-    # the 90 s wait could never clear it, so two good promotions died at activation. Revive rearms and the
-    # probe timer restarts it, so the promotion proceeds and reports condition-held.
+def test_condition_skipped_probe_fails_immediately_instead_of_claiming_held(tmp_path, monkeypatch):
+    # Returning "condition-held" let _promote continue into observe(), where probe_problems and
+    # the arm consumer both reject the skipped unit, so the promotion still failed. Fail at
+    # activation, immediately (no 90 s wait), and name the latch when it is present.
     unit_dir = tmp_path / "units"; unit_dir.mkdir(); durable = unit_dir / p.DUAL_PROBE; durable.write_text("unit")
     _systemctl_recorder(monkeypatch, [dict(FragmentPath=str(durable), ActiveState="inactive"),
                                       dict(FragmentPath=str(durable), ActiveState="inactive", ConditionResult="no")])
-    monkeypatch.setattr(p.time, "sleep", lambda s: None)
-    assert _REAL_ENSURE_DUAL_PROBE(tmp_path, unit_dir) == "condition-held"
+    sleeps = []
+    monkeypatch.setattr(p.time, "sleep", sleeps.append)
+    with pytest.raises(RuntimeError, match="condition-skipped"):
+        _REAL_ENSURE_DUAL_PROBE(tmp_path, unit_dir)
+    assert sleeps == []
 
 
 def test_plant_prefix_transient_is_named_for_its_plant(tmp_path, monkeypatch):
@@ -3255,13 +3258,14 @@ def test_activate_syncs_with_the_site_checkout_not_the_sha_repo(tree,monkeypatch
     assert seen[0].repo==repo
 
 
-def test_latched_guard_blocks_activation_before_any_effect(tree, monkeypatch):
+@pytest.mark.parametrize("latch_name", ["tripped", "emergency"])
+def test_latched_guard_blocks_activation_before_any_effect(tree, monkeypatch, latch_name):
     # 2026-12-16: the guard tripped at 03:03:46; activation started at 03:05:12 anyway. Its
     # consumer unit is condition-skipped while latched, so the probe failed and so did the rollback.
+    # Both latches the host guard can leave must stop activation before any effect.
     repo, home, old, sha = tree
-    latch = home / "tripped"
-    latch.write_text("{}")
-    monkeypatch.setattr(p, "TRIPPED_STATE", latch)
+    (home / latch_name).write_text('{"reason":"test","at":0}')
+    monkeypatch.setattr(p, "CONTAINMENT_STATE", home)
     effects = []
     r = p.promote(home, repo, sha, check=[sys.executable, "-c", "assert True"], observe=["probe"],
                   previous=old, activate=lambda *a: effects.append(a),
@@ -3269,4 +3273,4 @@ def test_latched_guard_blocks_activation_before_any_effect(tree, monkeypatch):
                   closure=lambda *a: None)
     assert effects == []
     assert r["phase"] == "delivery-busy"
-    assert "latch" in r["failure"]
+    assert "latch" in r["failure"] and latch_name in r["failure"]

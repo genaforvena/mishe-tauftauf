@@ -331,9 +331,6 @@ def _lock_holder_info(home, *, runner=subprocess.run, clock=time.time, proc=Path
 
 
 HOLD_TEXT = hold_text.PROMOTION_PREFIX
-# The host guard's latch. While it exists every plant unit is condition-skipped, so neither an
-# activation nor its rollback can be observed.
-TRIPPED_STATE = Path("/var/lib/mishe-containment/tripped")
 
 
 def _pid_alive(pid):
@@ -645,15 +642,19 @@ def ensure_dual_probe(home, unit_dir=None, prefix=None):
         # A containment trip adds ConditionPathExists=!/var/lib/mishe-containment/tripped
         # (host drop-in): while latched, start is condition-skipped and no wait inside this
         # promotion can clear it — revive rearms and the probe's own timer restarts it.
-        # That is a latched plant, not a broken probe: return "condition-held" instead of
-        # burning the full wait and rolling back a good pin (fa80f1d3 14:31Z, cf567b0d1 15:05Z).
+        # _promote refuses to activate while the latch exists; if it appeared after that check,
+        # fail now and let the caller roll back. Returning "condition-held" let the caller
+        # continue into observation, which rejects the skipped probe and the skipped arm
+        # consumer, so no promotion could ever succeed while held.
         deadline = time.monotonic() + 90
         while True:
             fields = _probe_fields(prefix=prefix)
             if fields.get("FragmentPath") == str(durable) and fields.get("ActiveState") == "active":
                 break
             if fields.get("ConditionResult") == "no" and fields.get("ActiveState") in ("inactive", "failed"):
-                return "condition-held"
+                latch = containment_latch()
+                held = f" held by the host containment latch {latch['name']!r}" if latch else ""
+                raise RuntimeError(f"root-fs probe {unit} condition-skipped{held}: {fields}")
             if time.monotonic() >= deadline:
                 raise RuntimeError(f"root-fs probe not running from its installed unit: {fields}")
             time.sleep(2)
@@ -1796,9 +1797,11 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
             record["failure"] = (f"the pin moved to {moved[:8]} while this promotion checked; "
                                  f"refusing to activate {sha[:8]} from previous {previous[:8]}")
             save(); return record
-        if TRIPPED_STATE.exists():
+        latch = containment_latch()
+        if latch:
             record["phase"] = "delivery-busy"
-            record["failure"] = f"the host guard latch is set; refusing to activate {sha[:8]} until it is cleared"
+            record["failure"] = (f"the host guard latch {latch['name']!r} is set; refusing to activate "
+                                 f"{sha[:8]} until it is cleared")
             publish_outcome(home, record); save(); return record
         record["phase"]="activating"; save()
         configs = {str(p):wall_patch.snapshot(p) for p in config_paths(home)} if activate is None else {}

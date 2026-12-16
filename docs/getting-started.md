@@ -333,11 +333,13 @@ bytes.
   `ConditionPathExists=!/var/lib/mishe-containment/tripped`, evaluated only at
   start), so `<prefix>-dual-probe.timer` retries the start every 5 minutes
   once that condition clears; starting an already-running probe is a no-op.
-  A promotion that starts the probe while the condition holds does not fail for it:
-  `ensure_dual_probe` returns `condition-held` (its start was condition-skipped,
-  `ConditionResult=no` on an inactive/failed unit) and the promotion proceeds;
-  revive rearms and the probe's own timer restarts it. A probe that is inactive
-  for any other reason still fails the promotion after the 90-second wait.
+  A promotion refuses to activate while the host guard latch (`tripped` or
+  `emergency`) is present, before any effect. If the latch appears after that
+  check, starting the probe is condition-skipped: `ensure_dual_probe` raises
+  immediately, naming the latch when it exists (its start was condition-skipped,
+  `ConditionResult=no` on an inactive/failed unit), and the activation rolls
+  back or records UNKNOWN if the rollback cannot be observed. A probe that is
+  inactive for any other reason fails the promotion after the 90-second wait.
 - `mishe-failed@` and the doctor.
 
 `systemctl --user list-units 'mishe*'` shows them. Units are named under `--prefix`
