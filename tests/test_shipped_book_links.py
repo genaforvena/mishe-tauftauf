@@ -130,6 +130,24 @@ def test_the_gate_rejects_a_dangling_anchor_in_a_file_that_exists(tmp_path):
     assert "BROKEN ANCHOR" in result.stdout
 
 
+@pytest.mark.parametrize("anchor,accepted", [
+    ("4-install-the-triggers--held", True),
+    ("4-install-the-triggers---held", False),
+    ("4-install-the-triggers-held", False),
+])
+def test_the_gate_slugs_an_em_dash_heading_as_github_does(tmp_path, anchor, accepted):
+    """GitHub strips the em dash and hyphenates each space one-for-one, so
+    `## 4. Install the triggers — held` anchors as `--held`, not `---held`."""
+    make_tree(tmp_path, {
+        "README.md": f"See the [section](docs/guide.md#{anchor}).\n",
+        "docs/guide.md": "## 4. Install the triggers — held\n\nBody.\n",
+    })
+    result = run_check(tmp_path)
+    assert (result.returncode == 0) is accepted, result.stdout + result.stderr
+    if not accepted:
+        assert "BROKEN ANCHOR" in result.stdout
+
+
 def test_the_gate_accepts_a_sound_book_reached_through_a_symlink(tmp_path):
     """A tree named through a symlinked path (macOS /var, a symlinked TMPDIR)
     must not be reported as a broken anchor: the lookup keys and the resolved

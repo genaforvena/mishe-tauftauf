@@ -95,9 +95,15 @@ def _unpack_committed_tree(repo: Path, destination: str) -> str | None:
 
 
 def slugify(heading: str) -> str:
-    """The GitHub-style anchor slug for a Markdown heading."""
+    """The GitHub-style anchor slug for a Markdown heading.
+
+    GitHub lowercases, strips punctuation, then turns each space into a
+    hyphen one-for-one: `triggers — held` anchors as `triggers--held`
+    (the em dash goes, both surrounding spaces stay as hyphens). Collapsing
+    a whitespace run to one hyphen would reject that correct anchor.
+    """
     text = re.sub(r"[^\w\s-]", "", heading.strip().lower())
-    return re.sub(r"\s+", "-", text)
+    return re.sub(r"\s", "-", text)
 
 
 def _markdown_files(tree: Path) -> list[Path]:

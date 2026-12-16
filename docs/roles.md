@@ -83,4 +83,4 @@ Without `--no-slices`, doctor is RED on every role's
 never wrote those slice drop-ins; with `--no-slices` on both commands that line is
 expected to be absent. A loaded-fragment drift line in a scratch render is the same
 not-yet-loaded state described in
-[Getting started step 4](getting-started.md#4-install-the-triggers---held).
+[Getting started step 4](getting-started.md#4-install-the-triggers--held).
