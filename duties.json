@@ -1186,6 +1186,25 @@
       "covers": "user units left failed for more than an hour, named with their age, or repeating inside 15 min, and attributed to the site whose MISHE_SEED_HOME the unit's environment names (one user manager hosts several sites; a unit without one is named as site unknown, not dropped). Added 2026-12-08 after the 03:37Z CPU-starvation timeouts: the failure reporters (mishe-failed@*) themselves timed out, so the producers' failures never became signals and their residue read GREEN. Reads systemctl only; resets nothing. RED names each unit; UNKNOWN when systemctl or the monotonic timestamp is unreadable."
     },
     {
+      "name": "unit-load-active",
+      "command": [
+        "{python}",
+        "{repo}/checks/unit-load-active.py"
+      ],
+      "every": 300,
+      "timeout": 30,
+      "max_age": 900,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "health",
+      "covers": "loaded android-body/note3 units systemd refuses (load != loaded, e.g. bad-setting while still active from an older generation) and the watched delivery chain unit files (masked/disabled/missing = RED). Added 2026-12-16: android-body-usb masked 2026-12-10 stopped the Note3 body-app stream for weeks while note3-body-app named only the silence; a masked unit is absent from list-units, so this reads list-unit-files too. UNKNOWN when systemctl unreadable. Failed-state verdicts stay with failed-unit-residue.",
+      "replaces": []
+    },
+    {
       "name": "work-trial",
       "command": [
         "{python}",
@@ -1423,7 +1442,7 @@
         3
       ],
       "resolver": "senses",
-      "covers": "the Note3 body app's own perception stream (light and wifi_link_rssi receipts in body/space.json); a receipt older than 3600 s is RED (the stream stopped while the adb sampler may stay fresh, so household-phones cannot see it), an unreadable or receipt-less boundary is UNKNOWN",
+      "covers": "the Note3 body app's own perception stream (light and wifi_link_rssi receipts in body/space.json); a receipt older than 3600 s is RED (the stream stopped while the adb sampler may stay fresh, so household-phones cannot see it), an unreadable or receipt-less boundary is UNKNOWN; on RED the line also names the delivery chain unit-file states (android-body-usb masked 2026-12-10 was the Dec-2026 silent-stream cause); the standing verdict lives in unit-load-active",
       "replaces": []
     },
     {

@@ -20,6 +20,13 @@ receipt is present and dated.  An unreadable, malformed, or receipt-less
 boundary file is UNKNOWN - never GREEN, and never RED, since no positive
 observation supports it.
 
+On a RED verdict the line also names the host-side delivery chain's load
+state (``android-body-usb`` and peers, read live from systemctl): observed
+2026-12-16, the keeper had been masked since 2026-12-10 while this duty
+correctly named only the silence — a resolver still had to join the two
+facts by hand. The keeper read qualifies the RED; it never changes the
+verdict, and an unreadable systemctl is named as unobserved, not skipped.
+
 The RED verdict also names, from the same boundary file alone, the observations
 that separate "the app is alive but not delivering" from "the app stopped long
 ago": a frozen cursor (the server stopped advancing the app's sequence) and the
@@ -33,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -153,8 +161,56 @@ def node_comments(boundary: Path, now: float, node: str = NODE) -> list:
     return comments
 
 
+#: The host-side delivery chain whose load state a RED verdict names. The
+#: USB keeper owns the ``adb reverse`` mapping the app uploads through;
+#: masked on 2026-12-10, it stopped the stream while every neighbour read
+#: fresh. ``unit-load-active`` owns the standing verdict on these units;
+#: this read only qualifies a RED already decided by receipt age.
+DELIVERY_UNITS = (
+    "android-body-usb.service",
+    "android-body-rendezvous.service",
+    "android-body-perception.service",
+    "mishe-note3-sampler.service",
+)
+STARTABLE = frozenset({"enabled", "static", "indirect", "linked", "generated"})
+
+
+def _run_systemctl(args):
+    return subprocess.run(args, capture_output=True, text=True, timeout=15)
+
+
+def delivery_diagnosis(run=_run_systemctl) -> str:
+    """The delivery chain's unit-file states, for a RED line. Never raises.
+
+    Reads ``list-unit-files`` (a masked unit is absent from ``list-units``,
+    so the load lane alone cannot see it) and names each watched unit's
+    state. An unreadable systemctl is named as unobserved: a diagnosis that
+    silently vanished would read as a healthy chain.
+    """
+    try:
+        result = run(["systemctl", "--user", "list-unit-files", "--plain",
+                      "--no-legend", *DELIVERY_UNITS])
+    except Exception:
+        return "delivery chain unobserved (systemctl unreadable)"
+    if result.returncode:
+        return "delivery chain unobserved (systemctl failed)"
+    states = {}
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[0].endswith(".service"):
+            states[fields[0]] = fields[1]
+    if not states:
+        return "delivery chain unobserved (no unit rows read)"
+    parts = []
+    for unit in DELIVERY_UNITS:
+        state = states.get(unit, "missing")
+        flag = "" if state in STARTABLE else " UNSTARTABLE"
+        parts.append(f"{unit}={state}{flag}")
+    return "delivery chain host-side: " + ", ".join(parts)
+
+
 def evaluate(boundary: Path, now: float | None = None,
-             max_age: float = MAX_AGE_S) -> tuple[int, list]:
+             max_age: float = MAX_AGE_S, run=_run_systemctl) -> tuple[int, list]:
     """Return (exit code, lines) for the Note3 body-app stream's freshness."""
     now = time.time() if now is None else now
     boundary = Path(boundary)
@@ -195,6 +251,7 @@ def evaluate(boundary: Path, now: float | None = None,
         else:
             red += (" Resolver senses: check the app's cursor state in "
                     f"{boundary} and whether the app is installed, enabled and foregroundable.")
+        red += " " + delivery_diagnosis(run) + "."
         return 2, [red, *unknown]
     if unknown:
         return 3, [*unknown, f"the channel that does report is fresh ({line}, bound {int(max_age)}s)"]

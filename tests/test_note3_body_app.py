@@ -164,6 +164,55 @@ def test_no_delivery_block_still_ages_the_stream(tmp_path):
     assert code == 2 and "2.0 days old" in lines[0]
 
 
+
+class _FakeRun:
+    """A systemctl stand-in: canned list-unit-files output, or failure."""
+
+    def __init__(self, output=None, fail=False):
+        self.output, self.fail = output, fail
+
+    def __call__(self, _args):
+        if self.fail:
+            raise OSError("no systemctl")
+
+        class R:
+            returncode = 0
+            stdout = self.output or ""
+        return R()
+
+
+def test_a_red_line_names_a_masked_keeper(tmp_path):
+    # the real case (2026-12-16): android-body-usb masked since 2026-12-10
+    # stopped the stream; the RED must name the unstartable keeper so a
+    # resolver need not join the facts by hand.
+    path = _boundary(tmp_path, light=NOW - 2 * 86400, rssi=NOW - 2 * 86400)
+    run = _FakeRun(
+        "android-body-usb.service masked enabled\n"
+        "android-body-rendezvous.service enabled enabled\n"
+        "android-body-perception.service enabled enabled\n"
+        "mishe-note3-sampler.service enabled enabled\n")
+    code, lines = nb.evaluate(path, NOW, run=run)
+    assert code == 2
+    assert "android-body-usb.service=masked UNSTARTABLE" in lines[0]
+
+
+def test_a_red_line_names_an_unobserved_delivery_chain(tmp_path):
+    # an unreadable systemctl must be named, never silently skipped -
+    # a vanished diagnosis would read as a healthy chain.
+    path = _boundary(tmp_path, light=NOW - 2 * 86400, rssi=NOW - 2 * 86400)
+    code, lines = nb.evaluate(path, NOW, run=_FakeRun(fail=True))
+    assert code == 2 and "delivery chain unobserved" in lines[0]
+
+
+def test_a_green_line_does_not_read_the_delivery_chain(tmp_path):
+    # the diagnosis qualifies a RED only; a fresh stream must not pay a
+    # systemctl read (or inherit its failure) on the healthy path.
+    def boom(_args):
+        raise AssertionError("systemctl must not be read on GREEN")
+    path = _boundary(tmp_path, light=NOW - 30, rssi=NOW - 30)
+    code, _lines = nb.evaluate(path, NOW, run=boom)
+    assert code == 0
+
 def test_the_duty_is_declared_with_bounded_timing():
     manifest = json.loads((ROOT / "duties.json").read_text())
     item = next(d for d in manifest["duties"] if d["name"] == "note3-body-app")
