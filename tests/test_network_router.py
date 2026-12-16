@@ -49,6 +49,8 @@ speed 1000
 duplex full
 carrier_up_count 2
 carrier_down_count 2
+WAN_STAT rx_packets 1234567
+WAN_STAT rx_dropped 42
 """
 
 
@@ -95,13 +97,15 @@ def test_trim_keeps_two_days():
 def test_wan_physical_link_is_read_from_the_router_sysfs_values():
     body = nr.parse(SAMPLE)
     assert body["wan_link"] == {"device": "eth0", "speed_mbps": 1000, "duplex": "full",
-                                "carrier_up": 2, "carrier_down": 2}
+                                "carrier_up": 2, "carrier_down": 2,
+                                "rx_packets": 1234567, "rx_dropped": 42}
 
 
 def test_missing_wan_phy_values_stay_none_not_zero():
     body = nr.parse("UPTIME 10.0\nPHY\ndevice eth0\nspeed \nduplex unknown\ncarrier_down_count 1\n")
     assert body["wan_link"] == {"device": "eth0", "speed_mbps": None, "duplex": "unknown",
-                                "carrier_up": None, "carrier_down": 1}
+                                "carrier_up": None, "carrier_down": 1,
+                                "rx_packets": None, "rx_dropped": None}
     assert nr.parse("UPTIME 10.0\nPHY\ndevice \nspeed 1000\n")["wan_link"] is None
 
 

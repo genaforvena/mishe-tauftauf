@@ -51,7 +51,11 @@ REMOTE = (
     'echo TCP; awk "NR==1{next} \\$0 ~ /^Tcp:/{print; getline; print}" /proc/net/snmp 2>/dev/null; '
     'echo PHY; dev=$(ip route show default | sed -n "s/.* dev \\([^ ]*\\).*/\\1/p" | head -1); '
     'echo "device $dev"; for f in speed duplex carrier_up_count carrier_down_count; do '
-    'echo "$f $(cat /sys/class/net/$dev/$f 2>/dev/null)"; done'
+    'echo "$f $(cat /sys/class/net/$dev/$f 2>/dev/null)"; done; '
+    # The WAN counter read is a count without a scale: 355 receive drops an hour
+    # means nothing until the packets received are beside it. Same interface,
+    # same read, kernel counters, read-only.
+    'for f in rx_packets rx_dropped; do echo "WAN_STAT $f $(cat /sys/class/net/$dev/statistics/$f 2>/dev/null)"; done'
 )
 
 

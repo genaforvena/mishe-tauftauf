@@ -620,9 +620,10 @@ def test_uplink_line_hides_old_counters_after_a_real_read_failure(tmp_path, monk
     assert line.startswith("UNKNOWN") and "rx errors" not in line
 
 
-def _uplink_read(ts, uptime, rx_dropped):
+def _uplink_read(ts, uptime, rx_dropped, rx_packets=None):
     return {"ts": ts, "ok": True, "uptime_s": uptime, "clients": [],
-            "uplink": {"device": "eth0", "rx_errors": 0, "rx_dropped": rx_dropped, "tx_errors": 0, "tx_dropped": 0}}
+            "uplink": {"device": "eth0", "rx_errors": 0, "rx_dropped": rx_dropped,
+                       "rx_packets": rx_packets, "tx_errors": 0, "tx_dropped": 0}}
 
 
 def _wan_read(ts, carrier_down, uptime=1073362, speed=1000, duplex="full"):
@@ -689,12 +690,33 @@ def test_wan_link_line_keeps_last_good_link_during_a_self_limit_hold(tmp_path, m
 
 def test_uplink_rate_over_the_last_hour(tmp_path, monkeypatch):
     now = 1_000_000.0
+    _router_log(tmp_path, monkeypatch, _uplink_read(now - 3000, 100000, 1000, rx_packets=1_000_000))
+    log = tmp_path / "router.jsonl"
+    log.write_text(log.read_text() + json.dumps(_uplink_read(now, 103000, 1300, rx_packets=1_300_000)) + "\n")
+    line = view.uplink_rate_line(now)
+    assert "300 receive drops in the last 50 min (about 360 per hour," in line
+    # 300 drops against 300000 packets: 0.1%, a scale for the count
+    assert "0.1% of rx packets" in line
+    assert "read 0 s ago" in line and "STALE" not in line
+
+
+def test_uplink_rate_share_is_unknown_when_packets_were_not_recorded(tmp_path, monkeypatch):
+    # Older router rows have no rx_packets: the share must say UNKNOWN, not assume a small one.
+    now = 1_000_000.0
     _router_log(tmp_path, monkeypatch, _uplink_read(now - 3000, 100000, 1000))
     log = tmp_path / "router.jsonl"
     log.write_text(log.read_text() + json.dumps(_uplink_read(now, 103000, 1300)) + "\n")
     line = view.uplink_rate_line(now)
-    assert "300 receive drops in the last 50 min (about 360 per hour)" in line
-    assert "read 0 s ago" in line and "STALE" not in line
+    assert "share UNKNOWN: packets not recorded" in line
+
+
+def test_uplink_rate_share_says_a_real_loss_loudly(tmp_path, monkeypatch):
+    # 300 drops against 700 packets is 30%: the same count as the test above, a different verdict.
+    now = 1_000_000.0
+    _router_log(tmp_path, monkeypatch, _uplink_read(now - 3000, 100000, 1000, rx_packets=10_000))
+    log = tmp_path / "router.jsonl"
+    log.write_text(log.read_text() + json.dumps(_uplink_read(now, 103000, 1300, rx_packets=10_700)) + "\n")
+    assert "30.0% of rx packets" in view.uplink_rate_line(now)
 
 
 def test_uplink_rate_restarts_after_a_reboot(tmp_path, monkeypatch):

@@ -407,14 +407,18 @@ def decode_wan_link(lines):
     """Physical WAN link from the router's ``/sys/class/net/<device>`` reads, or None when absent.
 
     ``device`` is the default route's device. ``speed_mbps``, ``duplex``, ``carrier_up`` and
-    ``carrier_down`` are the kernel's own values; a field the kernel did not report stays None, never
-    zero, so a driver without a speed file cannot look like a negotiated link.
+    ``carrier_down`` are the kernel's own values; ``rx_packets`` and ``rx_dropped`` are the same
+    interface's cumulative counters (the scale a drop count needs). A field the kernel did not
+    report stays None, never zero, so a driver without a speed file cannot look like a negotiated
+    link and a missing counter cannot look like no drops.
     """
     fields = {}
     for line in lines:
         parts = line.split()
-        if len(parts) >= 2:
+        if len(parts) >= 2 and parts[0] != "WAN_STAT":
             fields[parts[0]] = parts[1]
+        elif len(parts) == 3 and parts[0] == "WAN_STAT":
+            fields[parts[1]] = parts[2]
     device = fields.get("device")
     if not device:
         return None
@@ -424,7 +428,8 @@ def decode_wan_link(lines):
         return int(value) if value is not None and value.isdigit() else None
 
     return {"device": device, "speed_mbps": number("speed"), "duplex": fields.get("duplex"),
-            "carrier_up": number("carrier_up_count"), "carrier_down": number("carrier_down_count")}
+            "carrier_up": number("carrier_up_count"), "carrier_down": number("carrier_down_count"),
+            "rx_packets": number("rx_packets"), "rx_dropped": number("rx_dropped")}
 
 
 def decode_router_vpn(lines):

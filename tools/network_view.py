@@ -2180,6 +2180,33 @@ def _wan_drops(reads, lo, hi):
         return None
     return drops, span
 
+def _drop_share(reads, now):
+    """Received drops as a share of the WAN packets received over the last hour, or UNKNOWN.
+
+    Scale for the drop count beside it: a few hundred drops an hour is a rounding error against
+    millions of packets and a real loss against thousands. Both counters are cumulative since
+    boot, so each is stepped across the same reads, and a reboot inside the window restarts the
+    span for both. Older rows have no rx_packets: the share is then UNKNOWN, not assumed small.
+    """
+    sel = [r for r in reads if now - 3600 <= r["ts"] <= now]
+    if len(sel) < 2:
+        return "share UNKNOWN: too few reads"
+    start = sel[0]
+    for prev, cur in zip(sel, sel[1:]):
+        if cur["uptime_s"] < prev["uptime_s"]:
+            start = cur
+    end = sel[-1]
+    if end["ts"] - start["ts"] < 600:
+        return "share UNKNOWN: under 10 min of counters"
+    pkts = [r["uplink"].get("rx_packets") for r in (start, end)]
+    drops = [r["uplink"].get("rx_dropped") for r in (start, end)]
+    if None in pkts or None in drops:
+        return "share UNKNOWN: packets not recorded"
+    d_pkts, d_drops = pkts[1] - pkts[0], drops[1] - drops[0]
+    if d_pkts <= 0 or d_drops < 0:
+        return "share UNKNOWN: counters did not rise"
+    share = 100.0 * d_drops / (d_pkts + d_drops)
+    return f"{share:.1f}% of rx packets" if share >= 0.1 else f"{share:.2g}% of rx packets"
 
 def uplink_trend_phrase(reads, now):
     """Plain comparison of this hour's drop rate with the six hours before it."""
@@ -2208,6 +2235,9 @@ def uplink_rate_line(now=None):
     The line stays computable for up to an hour after the router producer stops writing, so without
     an age and a STALE mark a dead producer's last hour reads as a calm, current trend beside lines
     that do name their age. The newest read in the window is the one that ages.
+    A count is not a verdict: 355 drops an hour reads as alarming or as nothing until it has a
+    scale. The same read's rx_packets gives it one -- "0.02% of the packets received" -- and when
+    the packets were not recorded the share is UNKNOWN, never assumed small.
     """
     now = time.time() if now is None else now
     reads = [r for r in router_rows() if r.get("ok") and r.get("uplink") and r.get("uptime_s") is not None]
@@ -2227,7 +2257,8 @@ def uplink_rate_line(now=None):
         since_boot = newest["uplink"]["rx_dropped"] * 3600 / newest["uptime_s"]
         boot_txt = f"; average since the router last booted about {since_boot:.0f} per hour"
     return (f"{drops} receive drops in the last {span / 60:.0f} min "
-            f"(about {drops * 3600 / span:.0f} per hour), {uplink_trend_phrase(reads, now)}"
+            f"(about {drops * 3600 / span:.0f} per hour, {_drop_share(reads, now)}), "
+            f"{uplink_trend_phrase(reads, now)}"
             f"{boot_txt}; read {ago:.0f} s ago{stale}")
 
 
