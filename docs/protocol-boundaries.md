@@ -398,10 +398,11 @@ The refault counter does not gate. An unreadable counter, or a baseline that is
 missing, under a minute old, over fifteen minutes old or has gone backwards,
 leaves the reported rate UNKNOWN (the line prints `refault_per_min=None` and
 why), never zero, and the run still writes; the same holds for a missing
-`high` counter, which only leaves the reported delta unmeasured. Only a failed
-permitted `memory.reclaim` write exits 1; a correctly skipped or blocked run
-exits 0 (see [the built-in signals](reference-signals.md) for the gate and its
-detector). `tests/test_slice_memory_reclaim.py` pins the blocking cases and the
+`high` counter, which only leaves the reported delta unmeasured. Only a permitted
+`memory.reclaim` write that errors exits 1; a correctly skipped or gate-blocked
+run, or a write still blocked after its 20 s deadline (reported with unknown
+`current_after`), exits 0 (see [the built-in signals](reference-signals.md) for
+the gate and its detector). `tests/test_slice_memory_reclaim.py` pins the blocking cases and the
 refault-baseline rules.
 
 
