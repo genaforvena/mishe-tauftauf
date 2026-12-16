@@ -2748,18 +2748,25 @@ def _clustered_clause(gate, window=None):
     pooled Brier margin can be carried by a few high-residual days. The learner
     scores the paired per-hour difference per date, each window against its own
     window's base rate, and records the t of those date means (``clustered_t``,
-    one-sided toward the learned prior). A margin that is not significant is
-    still named as a win, but the reader is told it is unconfirmed; a gate
-    without the field keeps the older wording, since its margin was never
-    clustered. ``window`` names the hours the clause's margin was scored on,
-    so the day line never cites a night t.
+    whose sign is the margin's side: negative favours the learned prior, positive
+    says it was worse than the base once dates are the unit). A margin that is
+    not significant is still named as a win, but the reader is told it is
+    unconfirmed; a gate without the field keeps the older wording, since its
+    margin was never clustered. ``window`` names the hours the clause's margin
+    was scored on, so the day line never cites a night t.
     """
     if not isinstance(gate, dict) or gate.get("clustered_significant") is not False:
         return ""
     t = gate.get("clustered_t")
     hours = window or "night"
+    # The bare t read as a weak win whatever its sign (live 2026-12-15: the
+    # living-room day margin printed "(t 0.51)" on the losing side, while the
+    # bedroom night one printed "(t -1.11)"). Name the side, keep the number.
+    side = ("no t recorded" if not _num(t)
+            else "t %.2f, learned side" % t if t < 0
+            else "t %.2f, base side" % t)
     return (", but the margin is not significant once %s hours are clustered by date"
-            " (t %s)" % (hours, "UNKNOWN" if not _num(t) else "%.2f" % t))
+            " (%s)" % (hours, side))
 
 
 def learned_prior_brier_line(site, now):

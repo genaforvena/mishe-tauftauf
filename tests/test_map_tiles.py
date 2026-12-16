@@ -2216,7 +2216,8 @@ def test_learned_day_prior_line_says_when_the_margin_is_unconfirmed(tmp_path):
     path.write_text(json.dumps(doc))
     line = mt.learned_day_prior_line(site, NOW)
     assert "adopted; 1 hours usable" in line
-    assert line.endswith("not significant once day hours are clustered by date (t -1.23)")
+    assert line.endswith("not significant once day hours are clustered by date "
+                         "(t -1.23, learned side)")
     assert "-1.26" not in line
     day_gate.pop("clustered_significant")
     path.write_text(json.dumps(doc))
@@ -2247,13 +2248,35 @@ def test_learned_day_prior_line_names_unconfirmed_night_margin_when_it_drives(tm
                      "clustered_t": -0.87, "clustered_significant": False}}
     path.write_text(json.dumps(doc))
     line = mt.learned_day_prior_line(site, NOW)
-    assert "once day hours are clustered by date (t -0.87)" in line
-    assert line.endswith("once night hours are clustered by date (t -1.62)")
+    assert "once day hours are clustered by date (t -0.87, learned side)" in line
+    assert line.endswith("once night hours are clustered by date (t -1.62, learned side)")
     # No night hour above 0.4: the night gate drives nothing, so its t goes.
     doc["rooms"]["living_room"]["by_hour_utc"]["22"]["p_active"] = 0.3
     path.write_text(json.dumps(doc))
     line = mt.learned_day_prior_line(site, NOW)
-    assert "-1.62" not in line and "(t -0.87)" in line
+    assert "-1.62" not in line and "(t -0.87, learned side)" in line
+
+
+def test_clustered_clause_names_which_side_the_margin_favours():
+    """The t's sign decides the wording: a positive t is a loss, not a weak win.
+
+    Live 2026-12-15: the living-room day gate printed "(t 0.51)" -- the learned
+    prior was worse than the day base once dates were the unit -- beside
+    "adopted", reading as an unconfirmed win. The bedroom night gate printed
+    "(t -1.11)". The clause keeps the number and names the side.
+    """
+    losing = {"clustered_t": 0.51, "clustered_significant": False}
+    winning = {"clustered_t": -1.11, "clustered_significant": False}
+    assert mt._clustered_clause(losing, "day").endswith("(t 0.51, base side)")
+    assert mt._clustered_clause(winning).endswith("(t -1.11, learned side)")
+    assert mt._clustered_clause({"clustered_significant": False}) == (
+        ", but the margin is not significant once night hours are clustered by date"
+        " (no t recorded)")
+    # A significant margin or a gate without the field says nothing at all.
+    assert mt._clustered_clause({"clustered_t": -3.0, "clustered_significant": True}) == ""
+    assert mt._clustered_clause({"clustered_t": -3.0}) == ""
+
+
 def test_learned_day_prior_line_fails_closed(tmp_path):
     """A gate that is not adopted, or missing counts, never credits a learned guess."""
     site, path = _priors_site(tmp_path)
