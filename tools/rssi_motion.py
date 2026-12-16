@@ -61,6 +61,16 @@ FEATURES = ("rssi_std", "rssi_step", "level_dev")
 DIM_LUMA = 20.0  # mirrors household_activity.QUIET_MIN_LUMA / map_tiles.DIM_LUMA: below this mean luma motion is unmeasurable (sensor floor)
 MIN_HOUR_POS, MIN_HOUR_NEG = 3, 5   # per hour-of-day stratum: active and calm buckets needed
 
+def _age_text(age_s):
+    """Age in the map's bands (tools/map_tiles.py ``_age_text``): seconds under
+    two minutes, minutes under two hours, hours beyond. Raw seconds for a
+    multi-hour stall are unreadable on the pane; ``newest_rssi_age_s`` stays raw."""
+    if age_s < 120:
+        return "%d s" % age_s
+    if age_s < 7200:
+        return "%d min" % (age_s // 60)
+    return "%d h" % (age_s // 3600)
+
 
 def read_log(path, first_epoch):
     """Bucket start epoch -> {rssi: [dbm], acc: [magnitude]}; also the newest RSSI epoch."""
@@ -314,8 +324,8 @@ def run(site, log, now, vantage="redmi10"):
     out["state"] = out["house"]["state"]
     if age > STALE_S:
         out["state"] = "UNKNOWN"
-        out["reason"] = (f"{vantage} newest RSSI row is {round(age)} s old "
-                         f"(limit {STALE_S} s); the result is not current")
+        out["reason"] = (f"{vantage} newest RSSI row is {_age_text(age)} old "
+                         f"(limit {_age_text(STALE_S)}); the result is not current")
     return out
 
 
@@ -358,8 +368,8 @@ def aggregate_line(results):
         if fresh:
             line += f" | router-station vantage is current: {summary(router)} (its line follows)"
         else:
-            age_text = f"{round(age)} s old" if isinstance(age, (int, float)) and not isinstance(age, bool) else "age unrecorded"
-            line += (f" | router-station verdict retained (newest row {age_text}, past the {ROUTER_FRESH_S} s "
+            age_text = f"{_age_text(age)} old" if isinstance(age, (int, float)) and not isinstance(age, bool) else "age unrecorded"
+            line += (f" | router-station verdict retained (newest row {age_text}, past the {_age_text(ROUTER_FRESH_S)} "
                      f"freshness bound; not current): {summary(router)} (its line follows)")
     return line
 

@@ -108,6 +108,8 @@ def test_run_reads_site_and_stale_log_is_unknown(tmp_path):
     assert fresh["state"] in {"SIGNAL", "NO_SIGNAL"} and fresh["house"]["joined"] > 900
     stale = rm.run(str(site), None, rm.rt.datetime.datetime.fromtimestamp(end + 2 * DAY, rm.rt.datetime.timezone.utc))
     assert stale["state"] == "UNKNOWN" and "not current" in stale["reason"]
+    assert "newest RSSI row is 48 h old" in stale["reason"] and "(limit 6 h)" in stale["reason"]
+    assert stale["newest_rssi_age_s"] > 170000  # numeric field stays raw
 
 
 def test_missing_inputs_are_unknown(tmp_path):
@@ -249,7 +251,7 @@ def test_aggregate_line_names_the_current_router_verdict_with_its_numbers_when_p
     # even though the 6 h study bound still calls it valid (the live map calls the same vantage stale).
     retained = dict(router, newest_rssi_age_s=3600)
     retained_line = m.aggregate_line({"redmi10": phone, "router-station": retained})
-    assert "router-station verdict retained (newest row 3600 s old, past the 330 s freshness bound; not current)" in retained_line
+    assert "router-station verdict retained (newest row 60 min old, past the 5 min freshness bound; not current)" in retained_line
     assert "vantage is current" not in retained_line
     assert "rssi-motion: SIGNAL house auc step 0.6" in retained_line
     # No recorded age cannot claim freshness either.

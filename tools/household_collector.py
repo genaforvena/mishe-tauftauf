@@ -243,6 +243,17 @@ def _silence_text(seconds: float) -> str:
         return "%.1f h" % (seconds / 3600)
     return "%.1f days" % (seconds / 86400)
 
+def _age_text(age_s: float) -> str:
+    """Age in the map's bands (tools/map_tiles.py ``_age_text``): seconds under
+    two minutes, minutes under two hours, hours beyond. Raw seconds for a
+    multi-hour phone stall (live 03:58Z: ``row 11429s old`` beside ``3.2 h ago``)
+    are unreadable on the pane; the numeric ``age_s`` fields stay raw."""
+    if age_s < 120:
+        return "%d s" % age_s
+    if age_s < 7200:
+        return "%d min" % (age_s // 60)
+    return "%d h" % (age_s // 3600)
+
 
 def note3_summary(site: str, now: float) -> dict:
     row = newest_note3(site)
@@ -264,7 +275,7 @@ def note3_summary(site: str, now: float) -> dict:
         out["note"] = (f"sampler fresh, but {out['body_app']['reason'].split(' (')[0]}; "
                        "the raw light above comes from the sampler only")
     if out["status"] == "stale":
-        out["reason"] = f"Note3 sample {age:.0f}s old (limit {NOTE3_MAX_AGE_S:.0f}s): sampler stopped"
+        out["reason"] = f"Note3 sample {_age_text(age)} old (limit {_age_text(NOTE3_MAX_AGE_S)}): sampler stopped"
     elif row.get("status") == "unknown":
         # an explicit adb-failure row is fresh by age but carries no sensor values
         out["status"] = "unknown"
@@ -308,7 +319,7 @@ def redmi_summary(site: str, now: float, log_path: str | None = None) -> dict:
         effective_last = row.get("last_row_effective_epoch", last)
         last_utc = datetime.datetime.fromtimestamp(float(effective_last), datetime.timezone.utc).strftime("%H:%M:%SZ")
         out["reason"] = (f"Redmi10 phone last sent a row at {last_utc} ({age / 3600:.1f} h ago; "
-                         f"row {age:.0f}s old, reader requires <={MAX_ROW_AGE_S:.0f}s, stale beyond {REDMI_MAX_AGE_S:.0f}s)")
+                         f"row {_age_text(age)} old, reader requires <={_age_text(MAX_ROW_AGE_S)}, stale beyond {_age_text(REDMI_MAX_AGE_S)})")
     elif row.get("state") != "verified" or not v:
         # a fresh heartbeat (or a row older than the reader's own 120 s rule) is not a reading
         out["status"] = "unknown"

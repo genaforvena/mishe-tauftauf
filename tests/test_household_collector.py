@@ -184,7 +184,9 @@ def test_stale_redmi_reason_names_the_effective_reader_limit(tmp_path):
     now = time.time()
     log = _redmi_log(tmp_path, [(now - 1032, "light lux=4.0 accuracy=3")])
     out = hc.redmi_summary(str(tmp_path), now, log_path=log)
-    assert out["status"] == "stale" and "requires <=120s" in out["reason"]
+    assert out["status"] == "stale" and "requires <=2 min" in out["reason"]
+    assert "stale beyond 15 min" in out["reason"] and "1032s old" not in out["reason"]
+    assert out["age_s"] > 1000  # numeric field stays raw for consumers
 
 
 def test_stale_redmi_reason_says_when_the_phone_last_sent(tmp_path):
@@ -194,7 +196,7 @@ def test_stale_redmi_reason_says_when_the_phone_last_sent(tmp_path):
     log = _redmi_log(tmp_path, [(last, "light lux=4.0 accuracy=3")])
     out = hc.redmi_summary(str(tmp_path), now, log_path=log)
     assert out["status"] == "stale" and "last sent a row at 09:47:48Z" in out["reason"]
-    assert "7.8 h ago" in out["reason"]
+    assert "7.8 h ago" in out["reason"] and "row 7 h old" in out["reason"]
 
 
 def test_fresh_redmi_stream_row_with_values_is_ok(tmp_path):

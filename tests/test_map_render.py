@@ -320,7 +320,7 @@ def test_previous_day_phone_row_is_unknown_not_home(tmp_path):
     state, _ = _render(site)
     assert "phone home" not in _phone_note(state)
     assert "phone presence UNKNOWN" in _phone_note(state)
-    assert "last phone row" in _phone_note(state)
+    assert "last phone row 24 h old" in _phone_note(state)  # banded, not raw seconds
 
 
 def test_future_phone_row_is_unknown(tmp_path):

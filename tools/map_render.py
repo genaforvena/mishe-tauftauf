@@ -426,8 +426,8 @@ def phone_home():
             return None, unknown + " (phone status %s)" % row.get("status")
         effective = float(age) + max(elapsed, 0.0)
         if effective <= PHONE_MAX_AGE_S:
-            return True, "phone home (Redmi10 on Wi-Fi, effective age %.0f s)" % effective
-        return None, unknown + " (last phone row %.0f s old)" % effective
+            return True, "phone home (Redmi10 on Wi-Fi, effective age %s)" % map_tiles._age_text(effective)
+        return None, unknown + " (last phone row %s old)" % map_tiles._age_text(effective)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None, unknown
 
