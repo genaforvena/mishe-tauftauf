@@ -30,6 +30,14 @@ care = load(REPO / "checks" / "network-care.py", "network_care_under_test")
 view = load(REPO / "tools" / "network_view.py", "network_view_under_test")
 
 
+@pytest.fixture(autouse=True)
+def _site_pin_is_the_test_tmp(tmp_path, monkeypatch):
+    # The delivery check runs this file from a release snapshot under SITE/releases, so the loaded
+    # module looks like a release pane and reload_files() follows the live runtime/current pin
+    # instead of the OWN_FILES the refusal tests monkeypatch. Keep each test's site in tmp_path.
+    monkeypatch.setattr(view, "SITE_PATH", tmp_path)
+
+
 def write_state(home, fingerprint, started=None, loaded=None):
     (home / "network").mkdir(parents=True, exist_ok=True)
     state = {"pid": 1, "started": started if started is not None else time.time(), "code": "x",
