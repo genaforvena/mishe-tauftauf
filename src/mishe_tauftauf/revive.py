@@ -49,6 +49,7 @@ MAX_RESTORES_PER_DAY = 24
 # exception among services: it carries no verdict, only that another unit's report was killed (2026-12-12 06:28Z:
 # the containment trip SIGKILLed 104 queued reports; they sat failed while the signal they serve went stale).
 RESETTABLE = ('wake-path', 'wake-service', 'timer', 'plant-scope', 'failure-report')
+TRIP_UNIT = 'mishe-containment-trip.service'   # host-scope oneshot; exit 1 is the trip's own outcome
 HEALTHY_STATES = ('NORMAL', 'READY')   # READY is the armed state of a guard configured without life support
 # The guard stops every unit in its inventory on a trip (`stop` in host_containment.py) and records nothing about which
 # were running. Revive therefore keeps its own sample: the inventory units active on each healthy pass, and the set
@@ -618,6 +619,26 @@ def kick_skipped(h: Host, r: Result, *, dry_run: bool) -> None:
         r.code = max(r.code, 3)
         r.say('starting skipped producers failed: ' + '; '.join(failed))
 
+def reset_trip_unit(h: Host, r: Result, *, dry_run: bool) -> None:
+    """After a rearm, clear the trip oneshot's failed state.
+
+    The trip unit exits 1 by design (it stopped the plant and latched), but systemd keeps
+    the unit failed until it is reset, and the rearm path resets nothing in the system
+    manager: on 2026-12-16 it sat failed for 109 min after the 13:06Z explicit stop and
+    14:54Z rearm, and failed-unit-residue read it RED as "failure reports lost or never ran".
+    The journal keeps the trip's record, so the reset erases no evidence.
+    """
+    if dry_run:
+        r.say(f'dry run: would systemctl reset-failed {TRIP_UNIT} (system scope)')
+        return
+    code, _, err = h.run(['sudo', '-n', 'systemctl', 'reset-failed', TRIP_UNIT], timeout=30)
+    if code != 0:
+        r.code = max(r.code, 3)
+        r.say(f'reset-failed {TRIP_UNIT} failed: {b.first_line(err)}')
+    else:
+        r.actions.append(f'reset-failed {TRIP_UNIT}')
+        r.say(f'reset failed state of {TRIP_UNIT}')
+
 def kick_other_plants(h: Host, r: Result, *, dry_run: bool) -> None:
     """After a rearm, start every other plant's revive unit that exists on this host.
 
@@ -689,6 +710,7 @@ def run(h: Host, *, auto=False, dry_run=False, diagnosis='') -> Result:
             return r
         r.rearmed = True
         kick_skipped(h, r, dry_run=dry_run)
+        reset_trip_unit(h, r, dry_run=dry_run)
         p = probe(h)
     elif p.state not in HEALTHY_STATES:
         r.say(f'the guard is {p.state}; waiting for it to settle before changing anything')

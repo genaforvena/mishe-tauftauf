@@ -511,6 +511,45 @@ def test_a_healthy_plant_with_no_trip_is_not_re_offered(tmp_path):
     revive.run(h)
     assert HOLD_OFF not in h.calls
 
+def test_a_rearm_resets_the_trip_oneshots_failed_state(tmp_path):
+    # 2026-12-16: the trip oneshot exits 1 by design, so systemd kept it failed 109 min after
+    # the rearm and failed-unit-residue read that as a lost failure report. The reset clears
+    # only systemd's failed state; the journal keeps the trip's record.
+    h = Fake(tmp_path, units=HEALTHY, views=True, windows=FULL)
+    r = revive.run(h, auto=True)
+    assert r.code == 0, r.lines
+    assert ['sudo', '-n', 'systemctl', 'reset-failed', revive.TRIP_UNIT] in h.calls
+    assert f'reset-failed {revive.TRIP_UNIT}' in r.actions
+    assert f'reset failed state of {revive.TRIP_UNIT}' in ' '.join(r.lines)
+
+
+def test_a_healthy_pass_without_a_rearm_leaves_the_trip_unit_alone(tmp_path):
+    h = Fake(tmp_path, latch=None, units=HEALTHY, views=True, windows=FULL)
+    revive.run(h)
+    assert not any(revive.TRIP_UNIT in c for c in h.calls)
+
+
+def test_a_dry_run_rearm_does_not_reset_the_trip_unit(tmp_path):
+    h = Fake(tmp_path, units=HEALTHY, views=True, windows=FULL)
+    revive.run(h, auto=True, dry_run=True)
+    assert not any(revive.TRIP_UNIT in c for c in h.calls)
+
+
+def test_a_failed_trip_unit_reset_is_reported_not_hidden(tmp_path):
+    class ResetFails(Fake):
+        def run(self, argv, timeout=60, env=None):
+            argv = list(argv)
+            if argv == ['sudo', '-n', 'systemctl', 'reset-failed', revive.TRIP_UNIT]:
+                self.calls.append(argv)
+                return 1, '', 'Failed to reset failed state: Access denied'
+            return super().run(argv, timeout, env)
+    h = ResetFails(tmp_path, units=HEALTHY, views=True, windows=FULL)
+    r = revive.run(h, auto=True)
+    assert r.code == 3
+    assert f'reset-failed {revive.TRIP_UNIT} failed: Failed to reset failed state: Access denied' in ' '.join(r.lines)
+    assert f'reset-failed {revive.TRIP_UNIT}' not in r.actions
+
+
 def test_main_rearm_kicks_other_plant_revives(tmp_path):
     # The kick list is discovered from installed units, so a plant bound after the
     # hardcoded tuple was written (gbt, 2026-12-16) is kicked without a code change,
