@@ -1,9 +1,6 @@
 {
   "plants": [
-    "bssh",
     "gk",
-    "nginx2root",
-    "rtail",
     "tgft"
   ],
   "mirror_signals": [
