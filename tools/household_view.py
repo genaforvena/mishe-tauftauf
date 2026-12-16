@@ -23,6 +23,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from mishe_tauftauf.body_perception import read_redmi10_dense_baseline
 from mishe_tauftauf import text_around_us as tau
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from map_tiles import audio_unheard_minutes  # noqa: E402  (shared 24h blind-time reader)
 
 SITE = Path(os.environ.get("MISHE_TAUFTAUF_HOME")
             or os.environ.get("MISHE_SEED_HOME") or ".mishe-tauftauf")
@@ -43,8 +45,6 @@ STABILITY_WINDOW_S = 7 * 24 * 3600
 XTTS_DIR = Path.home() / ".local/share/tts/tts_models--multilingual--multi-dataset--xtts_v2"
 XTTS_SIZE = 1867929118
 TRANSCRIPT_WINDOW_S = 600
-UNHEARD_WINDOW_S = 24 * 3600  # how far back the listener's blind time is totalled
-UNHEARD_GAP_S = 60            # steady state is one audio row every ~7 s
 ROOMS_FILE = SITE / "spatial/work/household/rooms.json"
 REPO = Path(__file__).resolve().parent.parent
 OWN_FILES = (Path(__file__).resolve(),
@@ -1331,78 +1331,12 @@ def containment_trip_line(now, heartbeat_mtime):
 
 
 
-def audio_unheard_minutes(path, now, window_s=None, gap_s=None):
-    """Minutes of the last ``window_s`` with no living-room audio row.
-
-    A gap longer than ``gap_s`` between consecutive rows (and the trailing gap
-    from the newest row to ``now``, plus any lead-in from the window start) is
-    time the listener left no evidence of hearing, e.g. a containment trip
-    killed it. Reads the log backwards only until it crosses the window, so a
-    day of rows costs about a day's bytes. Returns None when the log is
-    unreadable (UNKNOWN, never zero); a readable log with no row in the window
-    reports the whole window unheard.
-    """
-    window_s = UNHEARD_WINDOW_S if window_s is None else window_s
-    gap_s = UNHEARD_GAP_S if gap_s is None else gap_s
-    ws = now - window_s
-    ts = []
-    try:
-        with path.open("rb") as fh:
-            fh.seek(0, 2)
-            pos = fh.tell()
-            rest = b""
-            stop = False
-            while pos > 0 and not stop:
-                step = min(65536, pos)
-                pos -= step
-                fh.seek(pos)
-                chunk = fh.read(step) + rest
-                lines = chunk.split(b"\n")
-                rest = lines[0]
-                for line in reversed(lines[1:]):
-                    try:
-                        row = json.loads(line)
-                    except ValueError:
-                        continue
-                    if not isinstance(row, dict) or row.get("room") != "livingroom":
-                        continue
-                    t = row.get("t")
-                    if not isinstance(t, (int, float)):
-                        continue
-                    if t < ws:
-                        stop = True
-                        break
-                    if t <= now:
-                        ts.append(t)
-            if not stop:
-                try:
-                    row = json.loads(rest)
-                except ValueError:
-                    row = None
-                if isinstance(row, dict) and row.get("room") == "livingroom":
-                    t = row.get("t")
-                    if isinstance(t, (int, float)) and ws <= t <= now:
-                        ts.append(t)
-    except OSError:
-        return None
-    if not ts:
-        return int(window_s // 60)
-    ts.reverse()
-    total = 0.0
-    prev = ws
-    for t in ts:
-        if t - prev > gap_s:
-            total += t - prev
-        prev = t
-    if now - prev > gap_s:
-        total += now - prev
-    return int(total // 60)
-
-
 def sound_lines(now):
     listener = audio_listener_line(now)
     unheard = audio_unheard_minutes(AUDIO, now)
-    if unheard:
+    if unheard is None:
+        listener += "; unheard UNKNOWN (audio log unreadable)"
+    elif unheard:
         listener += "; unheard %d min of the last 24 h" % unheard
     out = [listener]
     if listener.startswith("  LISTENER: UNKNOWN"):

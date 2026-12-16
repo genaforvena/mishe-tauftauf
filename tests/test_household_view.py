@@ -1358,6 +1358,19 @@ def test_audio_unheard_minutes_totals_row_gaps_and_fails_closed(tmp_path):
     assert hv.audio_unheard_minutes(path, now + 4000, window_s=3600) == 60
 
 
+def test_sound_lines_names_unreadable_audio_log_as_unknown_unheard(tmp_path, monkeypatch):
+    import json
+    import os
+    now = 1795998000.0
+    status = tmp_path / "audio-listener-status.json"
+    status.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN"}))
+    os.utime(status, (now - 5, now - 5))
+    monkeypatch.setattr(hv, "AUDIO_STATUS", status)
+    monkeypatch.setattr(hv, "AUDIO", tmp_path / "missing.jsonl")
+    listener = hv.sound_lines(now)[0]
+    assert "unheard UNKNOWN (audio log unreadable)" in listener
+
+
 def test_sound_lines_names_how_much_of_the_day_was_unheard(tmp_path, monkeypatch):
     import json
     import os

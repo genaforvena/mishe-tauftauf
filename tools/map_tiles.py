@@ -60,6 +60,8 @@ AUDIO_CADENCE_MIN_AGE_S = 60  # below this an age is ordinary jitter; above, nam
 AUDIO_TAIL_BYTES = 200000  # bounded tail of the append-only log, about 70 min at 7 s/hop
 AUDIO_HINT_WINDOW_S = 7 * 24 * 3600  # trailing window for the speech-rhythm hint count
 AUDIO_HINT_SCAN_BYTES = 40_000_000  # backward scan cap for the 7d hint count; the log grows ~2.5 MB/day
+AUDIO_UNHEARD_WINDOW_S = 24 * 3600  # how far back the listener's blind time is totalled
+AUDIO_UNHEARD_GAP_S = 60            # steady state is one audio row every ~7 s
 # The renderer only uses a learned hour with this many held-out hours from this many
 # independent dates; mirrors map_render so the status line measures the same gates.
 LEARNED_PRIOR_MIN_HELDOUT = 20
@@ -3350,6 +3352,84 @@ def audio_suspend_clause(site, now):
         "%H:%MZ", time.gmtime(until))
 
 
+def audio_unheard_minutes(path, now, window_s=None, gap_s=None):
+    """Minutes of the last ``window_s`` with no living-room audio row.
+
+    A gap longer than ``gap_s`` between consecutive rows (and the trailing gap
+    from the newest row to ``now``, plus any lead-in from the window start) is
+    time the listener left no evidence of hearing, e.g. a containment trip
+    killed it. Reads the log backwards only until it crosses the window, so a
+    day of rows costs about a day's bytes. Returns None when the log is
+    unreadable (UNKNOWN, never zero); a readable log with no row in the window
+    reports the whole window unheard.
+    """
+    window_s = AUDIO_UNHEARD_WINDOW_S if window_s is None else window_s
+    gap_s = AUDIO_UNHEARD_GAP_S if gap_s is None else gap_s
+    ws = now - window_s
+    ts = []
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, 2)
+            pos = fh.tell()
+            rest = b""
+            stop = False
+            while pos > 0 and not stop:
+                step = min(65536, pos)
+                pos -= step
+                fh.seek(pos)
+                chunk = fh.read(step) + rest
+                lines = chunk.split(b"\n")
+                rest = lines[0]
+                for line in reversed(lines[1:]):
+                    try:
+                        row = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(row, dict) or row.get("room") != "livingroom":
+                        continue
+                    t = row.get("t")
+                    if not isinstance(t, (int, float)):
+                        continue
+                    if t < ws:
+                        stop = True
+                        break
+                    if t <= now:
+                        ts.append(t)
+            if not stop:
+                try:
+                    row = json.loads(rest)
+                except ValueError:
+                    row = None
+                if isinstance(row, dict) and row.get("room") == "livingroom":
+                    t = row.get("t")
+                    if isinstance(t, (int, float)) and ws <= t <= now:
+                        ts.append(t)
+    except OSError:
+        return None
+    if not ts:
+        return int(window_s // 60)
+    ts.reverse()
+    total = 0.0
+    prev = ws
+    for t in ts:
+        if t - prev > gap_s:
+            total += t - prev
+        prev = t
+    if now - prev > gap_s:
+        total += now - prev
+    return int(total // 60)
+
+
+def _unheard_clause(path, ts):
+    """State how much of the last day had no living-room rows; unknown stays named."""
+    minutes = audio_unheard_minutes(path, ts)
+    if minutes is None:
+        return "; unheard UNKNOWN (audio log unreadable)"
+    if minutes:
+        return "; unheard %d min of the last 24 h" % minutes
+    return ""
+
+
 def audio_room_line(site, now):
     """Newest living-room speech and listener row as derived ages, or UNKNOWN; no transcript text."""
     path = os.path.join(site, "spatial", "work", "household", "audio.jsonl")
@@ -3402,11 +3482,13 @@ def audio_room_line(site, now):
             speech = t
     age = None if newest is None else now.timestamp() - newest
     if age is None or age < -60 or age > AUDIO_FRESH_S:
-        return "audio livingroom UNKNOWN (no fresh listener row%s%s)" % (
-            audio_suspend_clause(site, now), audio_stall_clause(site, now))
+        return "audio livingroom UNKNOWN (no fresh listener row%s%s)%s" % (
+            audio_suspend_clause(site, now), audio_stall_clause(site, now),
+            _unheard_clause(path, now.timestamp()))
     if oldest is None:
         return "audio livingroom UNKNOWN (no dated listener row)"
     rhythm = "; " + hint_count_clause(path, now)
+    unheard = _unheard_clause(path, now.timestamp())
     # A row's t is its segment start and rows appear only when a cycle finishes, so a
     # large age can be one slow cycle rather than a stalling listener. Give the measured
     # spacing beside the age so a reader can tell the two apart instead of guessing.
@@ -3452,10 +3534,12 @@ def audio_room_line(site, now):
                 _age_text(worst_gap), worst_dropped)
     if speech is None:
         since = oldest_analysed if newest_status == "SILENT_OR_DROPPED" and oldest_analysed is not None else oldest
-        return "audio livingroom: no speech in last %s; listener row %s old%s%s%s%s" % (
-            _age_text(max(0.0, now.timestamp() - since)), _age_text(row_age), slow, dropped, sparse, rhythm)
-    return "audio livingroom: speech %s ago; listener row %s old%s%s%s (not a person claim)" % (
-        _age_text(max(0.0, now.timestamp() - speech)), _age_text(row_age), slow, dropped, rhythm)
+        return "audio livingroom: no speech in last %s; listener row %s old%s%s%s%s%s" % (
+            _age_text(max(0.0, now.timestamp() - since)), _age_text(row_age), slow, dropped, sparse,
+            rhythm, unheard)
+    return "audio livingroom: speech %s ago; listener row %s old%s%s%s%s (not a person claim)" % (
+        _age_text(max(0.0, now.timestamp() - speech)), _age_text(row_age), slow, dropped, rhythm,
+        unheard)
 
 
 def row_cadence(stamps):

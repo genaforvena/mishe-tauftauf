@@ -2931,8 +2931,26 @@ def test_audio_line_reports_speech_age_and_freshness(tmp_path):
             {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
     line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
     assert line == ("audio livingroom: speech 60 s ago; listener row 5 s old; "
-                    "wake-word hints 1 in 7d, newest 60 s ago (not a person claim)")
+                    "wake-word hints 1 in 7d, newest 60 s ago; "
+                    "unheard 1439 min of the last 24 h (not a person claim)")
     assert "never drawn" not in line
+
+
+def test_audio_line_names_how_much_of_the_day_was_unheard(tmp_path):
+    # Rows every 30 s for 24 h with a 5-min hole: the line a person reads must
+    # state the blind minutes, not let "listener row 5 s old" imply continuous
+    # listening. A fully heard day with gaps under the threshold says nothing.
+    t = NOW.timestamp()
+    ws = int(t) - 24 * 3600
+    tk = [x for x in range(ws, int(t) + 1, 30) if not (int(t) - 1200 < x < int(t) - 900)]
+    rows = [{"t": x, "room": "livingroom", "status": "NO_SPEECH"} for x in tk]
+    rows.append({"t": int(t) - 5, "room": "livingroom", "status": "NO_SPEECH"})
+    line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
+    assert "unheard 5 min of the last 24 h" in line
+    heard = [{"t": x, "room": "livingroom", "status": "NO_SPEECH"}
+             for x in range(ws, int(t) + 1, 30)]
+    heard.append({"t": int(t) - 5, "room": "livingroom", "status": "NO_SPEECH"})
+    assert "unheard" not in mt.audio_room_line(_audio_site(tmp_path / "heard", heard), NOW)
 
 
 def test_audio_line_hint_count_excludes_rows_older_than_7d(tmp_path):
@@ -3125,7 +3143,8 @@ def test_audio_line_stale_row_names_analysis_backlog(tmp_path):
                    "coverage": 0.681}, fh)
     line = mt.audio_room_line(site, NOW)
     assert line == ("audio livingroom UNKNOWN (no fresh listener row; "
-                    "mic capture 100%, analysis 68% (analysis behind))")
+                    "mic capture 100%, analysis 68% (analysis behind)); "
+                    "unheard 1440 min of the last 24 h")
 
 
 def test_audio_line_stale_row_without_fresh_listener_stays_plain(tmp_path):
@@ -3137,7 +3156,8 @@ def test_audio_line_stale_row_without_fresh_listener_stays_plain(tmp_path):
                 {"t": t - 5, "state": "LISTENING", "coverage_captured": 0.6, "coverage": 0.68}):
         with open(hh / "audio-listener-status.json", "w", encoding="utf-8") as fh:
             json.dump(doc, fh)
-        assert mt.audio_room_line(site, NOW) == "audio livingroom UNKNOWN (no fresh listener row)"
+        assert mt.audio_room_line(site, NOW) == (
+            "audio livingroom UNKNOWN (no fresh listener row); unheard 1440 min of the last 24 h")
 
 
 def test_audio_line_names_an_active_household_stop(tmp_path):
@@ -3154,7 +3174,8 @@ def test_audio_line_names_an_active_household_stop(tmp_path):
     # not evidence of one either.
     for doc in ({"until": t - 1}, {"until": "later"}, {}):
         (hh / "audio-suspend.json").write_text(json.dumps(doc))
-        assert mt.audio_room_line(site, NOW) == "audio livingroom UNKNOWN (no fresh listener row)"
+        assert mt.audio_room_line(site, NOW) == (
+            "audio livingroom UNKNOWN (no fresh listener row); unheard 1440 min of the last 24 h")
 
 
 def test_audio_line_names_measured_row_spacing_for_a_slow_cycle(tmp_path):
