@@ -106,13 +106,30 @@ def _actionable(sig) -> bool:
     return _verdict(sig) in ("RED", "UNKNOWN")
 
 
-def _verdict_covered(home, name, reading, last, *, now: float) -> bool:
+def covered_word(home, name, reading, *, now: float) -> bool:
+    """Whether an unexpired verdict-coverage answer covers this reading's verdict word.
+
+    The anchor-free half of ``verdict_covered``: settle has no owed anchor, only the current
+    reading, and asks whether a repeat of this word would wake anyone at all.
+    """
+    word = _verdict(reading)
+    if not word:
+        return False
+    record = dispositions.active(home, name, now=now)
+    return bool(record and record.get("kind") == "known" and record.get("coverage") == "verdict")
+
+
+def verdict_covered(home, name, reading, last, *, now: float) -> bool:
     """Whether an unexpired verdict-coverage answer damps this actionable state reading.
 
     Opt-in through the disposition record (dispositions.COVERAGES): the answer covers the whole
     verdict, not one incident. Only a repeat of the verdict word the resolver last saw is damped;
     a new word still owes. A same-word RED with a worse measurement is damped too, which is the
     tradeoff the record states.
+
+    Public because settle makes the same decision: while it holds, a repeat wake is
+    damped, so re-arming ``reoffer-<name>`` would buy a wake that can only re-read the
+    dossier (2026-12-16, operator/gpu-free).
     """
     if last is None:
         return False
@@ -234,7 +251,7 @@ def check(home, role: str, *, now: float) -> Snapshot:
                     # word until it expires. Opt-in only: a same-word RED with a worse measurement is
                     # hidden too, so the resolver who read the signal records that tradeoff itself.
                     covered = (state_wake and actionable
-                               and _verdict_covered(home, name, reading, last, now=now))
+                               and verdict_covered(home, name, reading, last, now=now))
                     if actionable and (inside_reoffer and same_fault or covered):
                         snap.damped.append(name)
                         if last is not None:

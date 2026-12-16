@@ -275,9 +275,15 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
         acknowledged = work_state.incident_wait(home, role, name, now=now, repo=Path(home).parent)
         known = _pre.get(name)
         turn_at = _turns.get(name)
+        # A verdict-coverage answer keeps its recheck across a later RED flap too: owed.check
+        # damps every repeat of the answered word, so a re-offer would buy a wake that could
+        # only re-read the dossier (2026-12-16 gpu-free: the 15:30Z RED flap re-armed an
+        # hourly re-offer under a valid answer). Only a state wake is damped that way.
+        covers = (entry.get("wake_on", "change") == "state" and known is not None
+                  and known["kind"] == "known" and owed.covered_word(home, name, sig, now=now))
         # Inlined so mypy narrows ``known`` to the dict: a boolean alias loses that.
         if (known and known["kind"] == "known"
-                and (turn_at is None or known["created"] >= turn_at)):
+                and (covers or turn_at is None or known["created"] >= turn_at)):
             intentions.add(home, role, f"disposition-{name}", due=known["recheck_at"],
                            note=f"Known disposition for {name} expires; in the wake that carries this "
                                 f"intention re-read `mishe signal show {name}` and renew or clear it before yielding")

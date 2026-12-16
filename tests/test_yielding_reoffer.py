@@ -326,3 +326,26 @@ def test_a_wake_that_only_verified_or_was_blocked_returns_to_the_slow_idle_pace(
     _open(home, "genome", "w1")
     yielding.settle(home, "genome", "w1", text="Work", result="verified", now=1000, wall_writer=lambda *a: None)
     assert _idle_due(home, "genome") == 1000 + yielding.OPEN_LANE_SECONDS
+
+
+def test_verdict_answer_suppresses_the_reoffer_across_a_red_flap(tmp_path):
+    """A verdict-coverage answer must also stop the hourly re-offer, not only the wake.
+
+    2026-12-16 (operator, gpu-free): the answer covered the RED word until 2026-12-17
+    06:57Z, yet a RED flap inside it re-armed ``reoffer-gpu-free`` for an hour later, and
+    ``owed`` damped that wake anyway (same answered word). So the intention bought a wake
+    that could only re-read the dossier. The answer's own recheck intention is the
+    follow-up; the re-offer is redundant while it stands.
+    """
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "flapping", max_age=900, subscribers=["genome"], reoffer=3600, now=10,
+                            wake_on="state")
+    signal_store.observe(home, "flapping", "RED", now=10, source="test")
+    dispositions.set_disposition(home, "flapping", "known", "resolver", "answered the RED word",
+                                 ttl=3600, now=20, coverage="verdict")
+    signal_store.observe(home, "flapping", "GREEN", now=25, source="test")
+    signal_store.observe(home, "flapping", "RED", now=30, source="test")   # a later turn, the same word
+    _open(home, "genome", "wake-g-1"); _settle(home, "genome", "wake-g-1", 40)
+    ids = _ids(home, "genome")
+    assert "reoffer-flapping" not in ids
+    assert "disposition-flapping" in ids
