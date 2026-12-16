@@ -523,6 +523,7 @@ net for that case: a manager unit still in the failed state an hour after it fai
 RED and names the unit, its manager scope (`[system]` or `[user]`) and its age. It reads
 both the system and user managers (2026-12-16: two system units had sat failed for
 ~10-19 h while a user-only read reported GREEN).
+An unreadable scope is UNKNOWN naming that scope, never GREEN over the other alone.
 A transient unit (a one-shot `systemd-run` job) gets six hours instead: its failed entry is
 diagnostic state that only `reset-failed` clears, so the hour bound would demand erasing
 the record of a run that already finished. It only reads systemd; it resets nothing, so the

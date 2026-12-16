@@ -104,7 +104,17 @@ wall and dispatch record are not deleted by these steps; remove them by hand if
 unwanted. Sync removes generated unit files but does not remove empty parent
 directories. If `ls` still shows an empty `mishe-wake@ROLE.service.d` directory
 in the systemd user unit directory, it is harmless; remove that empty directory
-by hand if you want it gone.
+by hand if you want it gone. `mishe wall show --owner ROLE` is not proof a role is gone: it prints the
+leftover wall file (empty if none was ever written) and exits 0 either way. The proof
+is `mishe view ROLE` (and `mishe pain read ROLE`): with no charter both exit 2 with
+`unknown role 'ROLE'` on stderr and nothing on stdout, unless a live
+`SITE_HOME/top-pains/ROLE` pane renderer still exists, in which case `pain read`
+renders that stale frame instead. A `mishe check SLUG -- PROGRAM` run is not a
+registered signal either: it writes one observation report to
+`SITE_HOME/observations/SLUG` and registers nothing, so a check made that way has no
+signal to retire — `mishe signal show NAME` saying `not registered` means no signal
+was ever registered under that name. Only `mishe signal register NAME` (plus `run`,
+a duty, or `SITE_HOME/producers.json`) creates the registration `retire` requires.
 
 ## 3. Choose engines
 
@@ -289,6 +299,14 @@ fragment naming a different path means the running probe is not the installed by
   records which site owns each prefix in `mishe-plants.json`, under a lock
   that also serialises concurrent syncs. A sync that would cross them is
   refused with exit 2 and writes nothing.
+- Each release's generated units also carry that plant's name in a marker comment
+  (`# mishe-generated:`, `# gk-generated:` on a fork). A `sync` or `doctor` whose
+  imported code's marker names a different prefix than `--prefix` refuses before
+  writing (doctor reports RED naming the mismatch; `sync` raises and writes
+  nothing), because running one plant's code against another's prefix would rewrite
+  that plant's live units under this plant's marker. Run such a sync from the
+  owning plant's pinned release instead. The one exception is `--prefix scratch`,
+  which tests render under with the checkout's marker to a scratch unit directory.
 - A second plant on the same host therefore gets its own `--prefix` and
   `--unit-dir`. Its first sync must say `--claim-prefix`, because a new
   prefix has no units to infer from; `--rebind-prefix` is the explicit

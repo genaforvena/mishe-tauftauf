@@ -1118,6 +1118,11 @@ while the only live vantage, note3, was invisible). When the three
 starts exceed the original cap they expand into the night-prior
 second (pooled) row, keeping its first row; remaining room then fills
 the other vantages rows in order, so a fitting block still shows whole.
+When the starts still exceed even that expanded cap (live 2026-12-16 00:53Z: attempt
+block 3 rows of a 6-row budget, room 3, expanded cap 1), they outrank the audio and
+night reserves: the cap grows to the number of starts, bounded by the room, and
+the reserves then find no room and fall to the named cut. A current vantage's start
+row never vanishes whole behind a reserve.
 
 The living-room day-prior verdict is reserved the same way when it
 carries an unconfirmed clustered margin: after the attempt, vantages and
