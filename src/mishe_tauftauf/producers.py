@@ -245,9 +245,13 @@ def _run(home, name: str, command: list, *, now: float, timeout: float, red_code
         return 0
     if code != 0 and code not in red_codes:
         # A crash or "cannot tell" (1, 3, 127, a signal) is not an observation, and the last GREEN must not stand for it.
+        # A child killed by a signal it sent itself or by its own timeout path is a crash; a child terminated
+        # from outside (negative returncode, no output) is not this check's fault: the runner already recorded
+        # UNKNOWN above, and failing the unit would mint a spurious failed-*-service RED on a one-off external
+        # SIGTERM (2026-12-16: devto-watch SIGTERMed at 14 s, no sender in journal, manual rerun exit=0).
         signal_store.observe_unknown(home, name, now=now, source=f"run:{command[0]}",
                                      reason=f"check exit {code}")
-        return 2
+        return 0 if (code < 0 and not output) else 2
     # A declared RED carries the check's own cause. The detail is the only place the duty wrote it
     # and the next run overwrites it, so a subscriber woken by the edge must be able to read why
     # here; without it the verdict line records no cause for the very state that needs one.

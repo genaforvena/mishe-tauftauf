@@ -354,6 +354,17 @@ def test_undeclared_code_stays_a_failure_even_with_unknown_codes_set(home):
     assert producers.run(home, "devto", [PY, "-c", "import sys; sys.exit(1)"], now=NOW, timeout=10,
                          unknown_codes=(4,)) == 2
 
+def test_externally_signalled_child_is_unknown_not_a_unit_failure(home, capsys):
+    # 2026-12-16: devto-watch was SIGTERMed at 14 s (exit=-15, no output, no sender in
+    # journal); the runner returned 2 and OnFailure minted failed-mishe-producer-devto-service
+    # RED. An external kill with no output is UNKNOWN like a declared unknown code: the
+    # signal records it, the unit succeeds, and the next timed run recovers. A self-kill
+    # that prints its own cause stays a crash (output present).
+    assert producers.run(home, "devto", [PY, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"], now=NOW, timeout=10) == 0
+    assert store.read(home, "devto", now=NOW).state == "UNKNOWN"
+    assert "exit=-15" in capsys.readouterr().err
+    assert producers.run(home, "devto", [PY, "-c", "import os, signal, sys; print('boom', flush=True); os.kill(os.getpid(), signal.SIGTERM)"], now=NOW + 1, timeout=10) == 2
+
 
 def test_load_passes_unknown_codes_to_the_adapter(home):
     (home / "producers.json").write_text(
