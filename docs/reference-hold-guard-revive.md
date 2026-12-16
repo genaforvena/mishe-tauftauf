@@ -9,7 +9,8 @@ it installs the triggers. A hold is not a trip.
 The *host guard* enforces the plant's protected limits and holds a latch that stays set until cleared. A *trip* sets the latch and holds Mishe's units
 off. The guard's drop-in makes producer starts conditional on the absence of the trip file. Signals age to UNKNOWN when those runs are skipped, and
 the HOST GUARD line in the operator's top pane (a text area of the live terminal view, see [roles and live views](mesh.md#roles-and-live-views)) names the
-trip.
+trip. A guard trip's silence does not itself owe a wake: an age-out the trip explains does not wake the role, and neither does the next reading
+that recovers to the same OK value after the latch clears. The stored signal still reads UNKNOWN while skipped, and any other edge owes as usual.
 
 At boot the guard's external check stays quiet for its first 180 seconds: a
 status written before this boot, or no status while the user manager and the
