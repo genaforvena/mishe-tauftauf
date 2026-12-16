@@ -1228,6 +1228,14 @@ class RoutedEngine:
                 for _field in ("idle_s", "mem_mib", "mem_peak_mib", "mem_max_mib", "procs"):
                     if _field in _detail:
                         event[_field] = _detail[_field]
+                # A first-output cut is effect-free by construction: no provider event
+                # means no toolcall ever started, so this wake can fall through to the
+                # next candidate now instead of dying and waiting for a fresh wake.
+                # Provider stalls cluster by account (2026-12-15 03:31Z: seven roles cut
+                # within seconds), so the fallthrough only helps across accounts; the
+                # tried set + global cool-off keep it from retrying the stalled account.
+                # Any other cut may have acted, so it still re-raises after cooling.
+                silent_first = getattr(exc, "cut", None) == "first_output"
                 try:
                     global_cut = getattr(exc, "cut", None) in ("stall", "first_output")
                     off, repeats = self._cool_after_failure(cand, now, timed_out=True, silent=global_cut)
@@ -1236,6 +1244,9 @@ class RoutedEngine:
                     # The wake-waste detector needs the outcome even if routing state cannot be updated.
                     record(self.home, event, now_ms=now)
                 self._observe(now)
+                if silent_first:
+                    tried.add(key)
+                    continue
                 raise
             yielded = bool(key_wake) and yielding.receipt_path(self.home, key_wake).exists()
             # Quota spent after the run acted: the effect is unknown (no yield), so the wake stays unknown and does

@@ -504,11 +504,13 @@ def test_first_output_timeout_cools_candidate_globally_on_first_occurrence(route
     """A first-output cut means the candidate produced nothing: a route fault, not a role task.
 
     2026-12-13: muse-ember first-output cuts hit senses, system1 then pub inside 28 min,
-    each role-scoped at repeat 1, so the next role paid the same 120 s stall.
+    each role-scoped at repeat 1, so the next role paid the same 120 s stall. Health is
+    restricted to GO here so the fallthrough exhausts and raises EngineUnavailable; the
+    cooling and ledger assertions are the contract that must survive that change.
     """
-    routes_file(routed, {"health": [GO, MINI, HAIKU], "senses": [GO, MINI, HAIKU]})
+    routes_file(routed, {"health": [GO], "senses": [GO, MINI, HAIKU]})
     FakeEngine.script = {GO["model"]: "timeout-first-output"}
-    with pytest.raises(EngineTimeout):
+    with pytest.raises(router.EngineUnavailable):
         router.for_role(routed, "health").run(routed / "p.md", env=_env(routed, "kfo1"), cwd=routed, timeout=5)
     cooling = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
     key = router.candidate_key(GO)
@@ -516,7 +518,8 @@ def test_first_output_timeout_cools_candidate_globally_on_first_occurrence(route
     assert router.role_key("health", key) not in cooling
     st = router.live_status(routed)
     assert router.choose("senses", [GO, MINI], st, cooling, NOW_MS)["key"] == router.candidate_key(MINI)
-    outcome = list(router.ledger_events(routed / "engine" / router.LEDGER))[-1]
+    outcome = [e for e in router.ledger_events(routed / "engine" / router.LEDGER)
+               if e.get("outcome") == "timeout"][-1]
     assert outcome["scope"] == "all" and outcome["repeats"] == 1
     assert outcome["cut"] == "first_output", "the ledger row names the bound that ended the run"
 
@@ -532,15 +535,38 @@ def test_timeout_outcome_carries_cut_memory_detail_in_ledger(routed):
     genome idle_s 24.8 against 2026-12-12 rust-plan idle_s 0 with five jobs running).
     Only the numeric fields are copied; jobs/awaiting state stays in the work record.
     """
+    routes_file(routed, {"health": [GO]})
     FakeEngine.script = {GO["model"]: "timeout-with-memory"}
-    with pytest.raises(EngineTimeout):
+    with pytest.raises(router.EngineUnavailable):
         router.for_role(routed, "health").run(routed / "p.md", env=_env(routed, "kmem1"), cwd=routed, timeout=5)
-    outcome = list(router.ledger_events(routed / "engine" / router.LEDGER))[-1]
+    outcome = [e for e in router.ledger_events(routed / "engine" / router.LEDGER)
+               if e.get("outcome") == "timeout"][-1]
     assert outcome["cut"] == "first_output"
     assert outcome["idle_s"] == 24.8
     assert outcome["mem_mib"] == 590.3 and outcome["mem_peak_mib"] == 728.1
     assert outcome["mem_max_mib"] == 2048.0 and outcome["procs"] == 3
     assert "awaiting_tools" not in outcome and "jobs" not in outcome
+
+
+def test_first_output_timeout_falls_through_to_next_candidate(routed):
+    """A first-output cut is effect-free, so the same wake tries the next candidate.
+
+    2026-12-16 05:20Z genome: opencode-go emitted no provider event in 120 s, the wake
+    died exit 3, and its dispatch stayed unknown until a fresh wake reconciled it.
+    No provider event means no toolcall ever started, so falling through cannot replay
+    an effect; a plain timeout (which may have acted) still re-raises.
+    """
+    FakeEngine.script = {GO["model"]: "timeout-first-output", MINI["model"]: "yield"}
+    eng = router.for_role(routed, "health")
+    assert eng.run(routed / "p.md", env=_env(routed, "kfo-fall"), cwd=routed, timeout=5) == 0
+    ledger = list(router.ledger_events(routed / "engine" / router.LEDGER))
+    timeouts = [e for e in ledger if e.get("outcome") == "timeout"]
+    yielded = [e for e in ledger if e.get("outcome") == "yielded"]
+    assert len(timeouts) == 1 and timeouts[0]["cut"] == "first_output"
+    assert timeouts[0]["key"] == router.candidate_key(GO)
+    assert len(yielded) == 1 and yielded[0]["key"] == router.candidate_key(MINI)
+    cooling = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
+    assert cooling[router.candidate_key(GO)] == NOW_MS + 1_800_000
 
 
 def test_repeat_timeout_cools_candidate_globally_with_a_doubled_window(routed):
