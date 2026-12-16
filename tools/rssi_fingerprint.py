@@ -54,6 +54,17 @@ def load_moments(path):
     return out
 
 
+def _age_text(age_s):
+    """Age in the map's bands (tools/map_tiles.py ``_age_text``), matching
+    rssi_table.py: seconds under two minutes, minutes under two hours, hours
+    beyond. Raw seconds for a multi-hour stall are unreadable on the pane."""
+    if age_s < 120:
+        return "%d s" % age_s
+    if age_s < 7200:
+        return "%d min" % (age_s // 60)
+    return "%d h" % (age_s // 3600)
+
+
 def live_vector(path, now):
     """Newest Redmi10 RSSI, judged on the phone's real age rather than its skewed stamp.
 
@@ -99,8 +110,8 @@ def live_vector(path, now):
         return dict(unknown, reason="rssi age or phone clock lag unreadable; freshness not judged")
     effective = round(age_rssi - lag, 1)
     if age_gen > STALE_S or age_gen < -60 or effective > STALE_S or effective < -60:
-        return dict(unknown, reason="stale: table %.0f s old, rssi %.0f s old after %.0f s phone clock lag (limit %d s)"
-                    % (age_gen, effective, lag, STALE_S), dbm=float(phone["rssi"]))
+        return dict(unknown, reason="stale: table %s old, rssi %s old after %.0f s phone clock lag (limit %d s)"
+                    % (_age_text(age_gen), _age_text(effective), lag, STALE_S), dbm=float(phone["rssi"]))
     return {"state": "fresh", "dbm": float(phone["rssi"]), "generated_at": gen,
             "rssi_age_s": age_rssi, "phone_stamp_lag_s": lag, "effective_age_s": effective}
 

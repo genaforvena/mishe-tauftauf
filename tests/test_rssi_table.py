@@ -54,6 +54,25 @@ def test_note3_vantage_stale_row_is_unknown_never_old_value(tmp_path):
     assert "stale > 180" in out["reason"]
 
 
+def test_stale_age_reason_bands_minutes_and_hours_not_raw_seconds(tmp_path):
+    # Live 03:49Z map: "newest RSSI row is 10936.4 s old" beside the phone
+    # line's "3 h". The reason must use the map's age bands; the raw numeric
+    # age field and the stale bound stay exact.
+    t = NOW.timestamp()
+    _site(tmp_path, [_row(t - 600, -15)])
+    out = rt.note3_vantage()
+    assert out["rssi"] == "UNKNOWN"
+    assert "Note3 sampler row is 10 min old (stale > 180 s)" in out["reason"]
+    assert out["rssi_age_s"] == 600.0
+    (tmp_path / "spatial" / "work" / "household" / "note3_samples_run_unit.jsonl").write_text(
+        json.dumps(_row(t - 10936, -15)) + "\n", encoding="utf-8")
+    out = rt.note3_vantage()
+    assert "Note3 sampler row is 3 h old (stale > 180 s)" in out["reason"]
+    assert rt._age_text(45) == "45 s"
+    assert rt._age_text(600) == "10 min"
+    assert rt._age_text(10936.4) == "3 h"
+
+
 def test_note3_vantage_disconnected_wifi_is_unknown_with_reason(tmp_path):
     t = NOW.timestamp()
     _site(tmp_path, [_row(t - 10, status="unknown", reason="wifi not connected (DISCONNECTED)")])

@@ -74,12 +74,26 @@ def configure(site, now=None):
         NOW = now
 
 
+def _age_text(age_s):
+    """Age in the bands the map uses (tools/map_tiles.py ``_age_text``): seconds
+    under two minutes, minutes under two hours, hours beyond. Raw seconds for a
+    multi-hour stall (live 03:49Z: ``10936.4 s old`` beside the phone line's
+    ``3 h``) are unreadable on the pane; the numeric ``*_age_s`` fields stay
+    raw for consumers that need the number."""
+    if age_s < 120:
+        return "%d s" % age_s
+    if age_s < 7200:
+        return "%d min" % (age_s // 60)
+    return "%d h" % (age_s // 3600)
+
+
 def tail_lines(path):
     return rt.tail_lines(path, TAIL_BYTES)
 
 
 def age_of(epoch):
     return round(NOW.timestamp() - epoch, 1)
+
 
 
 
@@ -143,7 +157,7 @@ def redmi10_vantage():
             out["reason"] = "phone clock lag unreadable; freshness not judged"
         elif age - lag > STALE_S:
             out["rssi"] = "UNKNOWN"
-            out["reason"] = (f"newest RSSI row is {round(age - lag, 1)} s old after the "
+            out["reason"] = (f"newest RSSI row is {_age_text(round(age - lag, 1))} old after the "
                              f"{lag} s phone clock lag (stale > {STALE_S} s)")
         elif kind == "value":
             out["rssi"] = value
@@ -194,7 +208,7 @@ def router_vantage():
     out = dict(base, rssi_age_s=age, wan_up=(rec.get("wan") or {}).get("up"))
     if age > ROUTER_STALE_S:
         out["rssi"] = "UNKNOWN"
-        out["reason"] = f"router row is {age} s old (stale > {ROUTER_STALE_S} s)"
+        out["reason"] = f"router row is {_age_text(age)} old (stale > {ROUTER_STALE_S} s)"
         return out
     matches = [c for c in rec.get("clients", []) if c.get("name") == ROUTER_DEVICE]
     if not matches:
@@ -264,7 +278,7 @@ def note3_vantage():
         return out
     if age > NOTE3_STALE_S:
         out["rssi"] = "UNKNOWN"
-        out["reason"] = f"Note3 sampler row is {age} s old (stale > {NOTE3_STALE_S} s)"
+        out["reason"] = f"Note3 sampler row is {_age_text(age)} old (stale > {NOTE3_STALE_S} s)"
         return out
     out["rssi"] = int(wifi["rssi_dbm"])
     out["rssi_dbm"] = int(wifi["rssi_dbm"])
