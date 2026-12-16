@@ -133,6 +133,14 @@ def promote_record(text: str) -> dict | None:
 def record_stage_and_failure(record: dict) -> tuple[str, str]:
     phase = record.get("phase")
     failure = PHASE_FAILURE.get(phase, "")
+    check = record.get("check")
+    if phase == "check-failed" and isinstance(check, dict) and check.get("timed_out"):
+        # A timeout is not a failing test: the check was killed at its hang net, so the
+        # next step is to read the faulthandler dump for the hung frame, not the test
+        # names. 2026-12-16: d155da07's check hung 1500 s in device_sleep_pattern and
+        # this line said only "check failed", so the cause took digging into the log.
+        bound = check.get("timeout_s")
+        failure = f"check timed out after {bound:g} s" if isinstance(bound, (int, float)) else "check timed out"
     sha = str(record.get("sha") or "")
     if failure and sha:
         failure = f"{failure} ({sha[:8]})"

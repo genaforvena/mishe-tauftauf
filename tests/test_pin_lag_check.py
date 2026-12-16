@@ -231,6 +231,20 @@ def test_a_check_mutated_record_names_the_failure_and_is_not_in_flight(tmp_path)
     stage, failure = lag.record_stage_and_failure({'phase': 'check-mutated-source', 'sha': 'b' * 40})
     assert stage == 'check' and failure == 'committed source changed during checks (bbbbbbbb)'
 
+def test_a_timed_out_check_names_the_timeout_not_just_a_failure():
+    # 2026-12-16 d155da07: the check hung 1500 s in device_sleep_pattern; the failure
+    # line said only "check failed", so a reader could not tell a hang from a red test.
+    stage, failure = lag.record_stage_and_failure(
+        {'phase': 'check-failed', 'sha': 'b' * 40, 'check': {'timed_out': True, 'timeout_s': 1500}})
+    assert stage == 'check'
+    assert failure == 'check timed out after 1500 s (bbbbbbbb)'
+
+
+def test_a_failed_check_without_a_timeout_keeps_the_plain_failure():
+    stage, failure = lag.record_stage_and_failure(
+        {'phase': 'check-failed', 'sha': 'b' * 40, 'check': {'timed_out': False, 'code': 1}})
+    assert stage == 'check' and failure == 'check failed (bbbbbbbb)'
+
 
 def test_in_flight_names_the_stage_of_a_live_record(tmp_path):
     write_live_record(tmp_path, 'waiting-for-wakes', created_at=1000.0, sha='a' * 40)
