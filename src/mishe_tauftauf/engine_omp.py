@@ -85,14 +85,28 @@ def credential_available(model: str, env: dict | None = None) -> bool:
 
 
 def refused_before_effect(stream: Path) -> str | None:
-    """The model error that ended a stream with no tool call (so nothing ran), else None."""
+    """The model error that ended a stream with no tool call (so nothing ran), else None.
+
+    A retry starts a new provider attempt, so an error from a failed attempt cannot explain a
+    later *silent* cut on its own. But when omp keeps retrying the same refusal, the newest error
+    is the refusal that explains every attempt, and Mishe cuts inside omp's retry backoff (120 s
+    first-output bound, 30 s backoff): clearing on each ``auto_retry_start`` left the cut with no
+    cause at all, so the router never cooled the rate-limited candidate and the wake retried it
+    every ~2 min (rtail novice on nvidia/qwen4-35b, 2026-12-16). Keep the newest error, but only
+    while nothing after the last retry shows the provider answering: a provider event or tool
+    call means the retry is live work, not the same refusal.
+    """
     error = None
+    answered_after_retry = False
     for event in stream_events(stream):
-        # A retry starts a new provider attempt. An error from the failed attempt
-        # cannot explain a later silent first-output cut.
-        if event.get("type") == "auto_retry_start":
-            error = None
+        kind = event.get("type")
+        if kind == "auto_retry_start":
+            answered_after_retry = False
             continue
+        if kind == "message_update":
+            inner = event.get("assistantMessageEvent")
+            if isinstance(inner, dict) and inner.get("type") in PROVIDER_EVENT_TYPES:
+                answered_after_retry = True
         message = event.get("message")
         if not isinstance(message, dict):
             continue
@@ -100,6 +114,8 @@ def refused_before_effect(stream: Path) -> str | None:
             return None
         if message.get("role") == "assistant" and message.get("stopReason") == "error":
             error = str(message.get("errorMessage") or "model error")[:300]
+    if answered_after_retry:
+        return None
     return error
 
 

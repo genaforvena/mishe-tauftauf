@@ -157,9 +157,21 @@ def test_an_event_from_an_earlier_attempt_does_not_satisfy_the_bound(tmp_path: P
 @pytest.mark.parametrize(("history", "error_type"), [
     ('{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error",'
      '"errorMessage":"429 Rate limit exceeded"}}\n', engine_omp.EngineRateLimited),
+    # rtail novice 2026-12-16: omp retries the same 429 inside the stream and Mishe cuts in the
+    # retry backoff. The newest refusal still explains the cut, so it cools instead of vanishing.
     ('{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error",'
      '"errorMessage":"429 Rate limit exceeded"}}\n'
-     '{"type":"auto_retry_start","attempt":1}\n', EngineTimeout),
+     '{"type":"auto_retry_start","attempt":1}\n'
+     '{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error",'
+     '"errorMessage":"429 Rate limit exceeded"}}\n'
+     '{"type":"auto_retry_start","attempt":2}\n', engine_omp.EngineRateLimited),
+    # A retry that answered and then went silent is a stall, not the earlier refusal.
+    ('{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error",'
+     '"errorMessage":"429 Rate limit exceeded"}}\n'
+     '{"type":"auto_retry_start","attempt":1}\n'
+     '{"type":"message_update","assistantMessageEvent":{"type":"text_start"}}\n'
+     '{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"aborted",'
+     '"errorMessage":"Request was aborted"}}\n', EngineTimeout),
     ('{"type":"message_end","message":{"role":"assistant","content":[{"type":"toolCall"}]}}\n'
      '{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error",'
      '"errorMessage":"429 Rate limit exceeded"}}\n', EngineTimeout),
