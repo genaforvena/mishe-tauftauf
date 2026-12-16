@@ -1,5 +1,8 @@
 import json
 
+import pytest
+
+
 from mishe_tauftauf import release_promotion as rp
 
 NOW = 1_800_000_000.0
@@ -15,6 +18,12 @@ def _site(tmp_path, *, at=NOW - 10, unit=True):
     if unit:
         (unit_dir / rp.DUAL_PROBE).write_text("[Unit]\n")
     return home, unit_dir
+
+
+@pytest.fixture(autouse=True)
+def _no_host_latch(tmp_path, monkeypatch):
+    """probe_problems reads the live guard latch; a test must never inherit this host's latch."""
+    monkeypatch.setattr(rp, "CONTAINMENT_STATE", tmp_path / "containment")
 
 
 def _fields(unit_dir, *, state="active", fragment=None):
@@ -133,3 +142,45 @@ def test_plant_doctor_reads_its_own_probe_not_the_main_one(tmp_path, monkeypatch
     assert rp.probe_problems(home, unit_dir, now=NOW) == []
     state["m2shell-dual-probe.service"] = "active"
     assert rp.probe_problems(home, unit_dir, now=NOW, prefix="m2shell") == []
+
+
+def _latched(tmp_path, reason="explicit stop", at=NOW - 120):
+    state = tmp_path / "containment"
+    state.mkdir(exist_ok=True)
+    (state / "tripped").write_text(json.dumps({"at": at, "reason": reason, "observation": None}))
+    return state
+
+
+def test_condition_skip_under_a_latch_names_the_guard_not_a_dead_probe(tmp_path):
+    # 2026-12-16 13:12Z: a watchdog trip latched the plant, the guard stopped the probe and the doctor
+    # said "skipped by its condition and never restarted", so the wake hunted a dead probe.
+    _latched(tmp_path)
+    home, unit_dir = _site(tmp_path)
+    fields = {**_fields(unit_dir, state="inactive"), "ConditionResult": "no"}
+    problems = rp.probe_problems(home, unit_dir, now=NOW, fields=fields)
+    assert any("host containment latch 'tripped' (reason 'explicit stop'" in p for p in problems)
+    assert not any("never restarted" in p for p in problems)
+
+
+def test_stale_sample_under_a_latch_says_the_probe_writes_none_by_design(tmp_path):
+    _latched(tmp_path, reason="host filesystem probe unavailable")
+    home, unit_dir = _site(tmp_path, at=NOW - 600)
+    problems = rp.probe_problems(home, unit_dir, now=NOW, fields=_fields(unit_dir, state="inactive"))
+    assert any("newest sample 600s old" in p for p in problems)
+    assert any("host containment latch 'tripped'" in p and "by design" in p for p in problems)
+
+
+def test_emergency_latch_is_named_when_no_trip_latch_exists(tmp_path):
+    (tmp_path / "containment").mkdir()
+    (tmp_path / "containment" / "emergency").write_text(json.dumps({"at": NOW - 60, "reason": "cgroup OOM"}))
+    home, unit_dir = _site(tmp_path)
+    problems = rp.probe_problems(home, unit_dir, now=NOW, fields=_fields(unit_dir, state="inactive"))
+    assert any("host containment latch 'emergency' (reason 'cgroup OOM'" in p for p in problems)
+
+
+def test_unreadable_latch_is_named_not_ignored(tmp_path):
+    (_latched(tmp_path) / "tripped").write_text("{not json")
+    home, unit_dir = _site(tmp_path)
+    fields = {**_fields(unit_dir, state="inactive"), "ConditionResult": "no"}
+    problems = rp.probe_problems(home, unit_dir, now=NOW, fields=fields)
+    assert any("latch 'tripped' (reason 'unreadable (JSONDecodeError)'" in p for p in problems)

@@ -670,6 +670,32 @@ def ensure_dual_probe(home, unit_dir=None, prefix=None):
 PROBE_STALE_S = 300
 
 
+CONTAINMENT_STATE = Path("/var/lib/mishe-containment")
+
+
+def containment_latch(state=None):
+    """The active host-guard latch ({reason, at, name}) or None; tolerant, a doctor must not exit on it.
+
+    ``host_containment.latches_present`` is the strict reader the guard's own rearm uses (it exits on a
+    malformed latch); a doctor that exits tells the operator nothing about the plant it was checking.
+    """
+    state = CONTAINMENT_STATE if state is None else Path(state)
+    for name in ("tripped", "emergency"):
+        path = state / name
+        try:
+            row = json.loads(path.read_text())
+            at = row["at"]
+            reason = row["reason"]
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            return {"name": name, "reason": f"unreadable ({type(exc).__name__})", "at": None}
+        if not isinstance(reason, str) or isinstance(at, bool) or not isinstance(at, (int, float)):
+            return {"name": name, "reason": "malformed", "at": None}
+        return {"name": name, "reason": reason, "at": at}
+    return None
+
+
 def probe_problems(home, unit_dir=None, *, now=None, fields=None, deadline=None, prefix="mishe"):
     """Doctor reasons the root-fs probe is not live from its installed unit with fresh samples; [] when healthy.
 
@@ -685,13 +711,20 @@ def probe_problems(home, unit_dir=None, *, now=None, fields=None, deadline=None,
         fields = _probe_fields(timeout=boundary.deadline_left(deadline, 30, "root-fs probe"), prefix=prefix) if fields is None else fields
     except (OSError, subprocess.SubprocessError) as exc:
         return problems + [f"root-fs probe: systemctl unreadable ({type(exc).__name__})"]
+    latch = containment_latch()
+    latched = (f"held by the host containment latch {latch['name']!r} (reason {latch['reason']!r}"
+               + (f", latched {time.strftime('%H:%M:%SZ', time.gmtime(latch['at']))}" if latch["at"] is not None else "")
+               + "); the plant is stopped on purpose and revive rearms it, so the probe is down and writes no sample by design"
+               if latch else None)
     if fields.get("ActiveState") != "active":
         problems.append(f"root-fs probe: {unit} ActiveState={fields.get('ActiveState', 'UNKNOWN')}")
     if fields.get("ConditionResult") == "no" and fields.get("ActiveState") in ("inactive", "failed"):
         # systemd never retries a unit its condition skipped, even with Restart=always: the containment
         # condition held it at boot and nothing restarted it after the latch cleared (2026-12-11: the tgft,
         # rtail and nginx2root probes stayed dead from 10:43Z, so their doctors ran RED for hours).
-        problems.append(f"root-fs probe: {unit} skipped by its condition and never restarted")
+        # While the latch is present the skip is the guard working, and "never restarted" sent 2026-12-16
+        # 13:12Z to hunt a dead probe instead of the watchdog trip that stopped the plant: name the latch.
+        problems.append(latched or f"root-fs probe: {unit} skipped by its condition and never restarted")
     if durable.is_file() and fields.get("FragmentPath") != str(durable):
         problems.append(f"root-fs probe: loaded fragment {fields.get('FragmentPath', 'UNKNOWN')!r} is not the installed unit")
     now = time.time() if now is None else now
@@ -700,6 +733,8 @@ def probe_problems(home, unit_dir=None, *, now=None, fields=None, deadline=None,
         problems.append("root-fs probe: no readable sample in operator/dual-probe.jsonl")
     elif now - newest > PROBE_STALE_S:
         problems.append(f"root-fs probe: newest sample {now - newest:.0f}s old (limit {PROBE_STALE_S}s)")
+    if latched:
+        problems.append(latched)
     return problems
 
 
