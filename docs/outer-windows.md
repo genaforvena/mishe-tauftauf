@@ -900,9 +900,10 @@ value in use without a camera-motion witness, or absent or malformed evidence,
 keeps the plain form, never claiming hand-set without that witness. When the
 evidence names a learned camera-motion proxy and the label date and age are
 available, the legend says
-`camera-motion proxy: living room 57%; not occupancy; label bedroom 2026-11-11 32.3d`:
-the learned score describes camera motion, while the separately dated room is
-still the last human label. A line that would exceed the pane
+`learned hour prior: living room 57%; not occupancy; label bedroom 2026-11-11 32.3d`:
+the learned score is the learned hour-of-day prior (trained on camera motion,
+not today's camera), while the separately dated room is still the last human
+label. A line that would exceed the pane
 width first shortens `; last label` to `; label` (keeping both the hand-set
 provenance and `unvalidated`), and only if that still overflows shortens
 to `(40% hand-set)` rather than wrapping.
