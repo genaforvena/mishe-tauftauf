@@ -5740,3 +5740,25 @@ reading instead. Use that selector in future replays; the 10.222
 numbers above were recomputed from the era digest and still hold.
 Evidence: `rp220.py` and `rp223.py` under
 SITE/artifacts/rust-plan-20261107/.
+
+### 10.224 The re-poll change is delivered and observed on the live measurement consumer (2026-12-16)
+
+Delivery 181133 completed at 18:47:12Z and promoted pin 79e71270,
+which includes 01fbee564 (re-poll a busy slice before skipping). The
+release record is phase `delivered`, `activated=true`, `observed=true`,
+and `runtime/current` resolves to `releases/79e71270...`. That release
+record's review is still `inconclusive` (asynchronous; not a hold).
+
+The 18:45:14Z hourly run fired before the promotion and therefore ran
+the old pin a4be8c26, which is why its history row has no
+`quiet_wait_s`. A manual run at 18:55:04Z after the promotion ran the
+new release (`commit 79e71270`) and exited 0 with
+`quiet_wait_s: 0.0` in the guard: senses 1.372 CPU-s (reader 0.246 +
+child 1.126), genome 1.267 CPU-s (reader 0.212 + child 1.056), views
+equal, cache hit, under the 5.0 CPU-s trigger. The host was quiet, so
+that run did not exercise the re-poll loop; the unit test
+`test_busy_host_is_repolled_before_the_skip` covers it, and the next
+busy hourly run is the live observation. Evidence: history row
+2026-12-16T18:55:11Z in
+SITE/artifacts/rust-plan-20261107/rust-measurement-history.jsonl and
+`journalctl --user -u mishe-producer-rust-measurement.service`.
