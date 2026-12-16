@@ -1770,7 +1770,7 @@ def _person_line(person, m):
         )
         if learned_motion_proxy and date is not None and age is not None:
             prox_age = ("%.1fd" % (age / 24.0)) if age >= 48 else ("%.1fh" % age)
-            return ("%s %s: camera-motion proxy: %s %d%%; not occupancy; "
+            return ("%s %s: learned hour prior: %s %d%%; not occupancy; "
                     "label %s %s %s"
                     % (LETTER[person], name, ROOM_NAME.get(info["room"], info["room"]),
                        round(g.get("confidence", 0) * 100), label_room,

@@ -271,9 +271,9 @@ def test_learned_camera_motion_guess_names_proxy_and_not_occupancy_within_width(
                               "evidence": evidence}},
     }
     text = mt.frame(_model(_state(markers)), NOW)
-    assert ("I Ilya: camera-motion proxy: living room 57%; not occupancy; "
+    assert ("I Ilya: learned hour prior: living room 57%; not occupancy; "
             "label bedroom 2026-11-11 32.3d") in text
-    assert ("R Rozalia: camera-motion proxy: living room 57%; not occupancy; "
+    assert ("R Rozalia: learned hour prior: living room 57%; not occupancy; "
             "label kitchen_stall 2026-11-11 32.3d") in text
     assert all(len(line) <= mt.MAX_WIDTH for line in text.splitlines())
 
