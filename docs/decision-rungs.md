@@ -126,31 +126,31 @@ gate above 0.7 remains uncalibrated rather than confirmed.
 The rows the 0.50 gate itself decides are its calibration sample, so a decided
 `system1` row keeps `proposed_label` and `probabilities` like an escalation, and can
 be paired with a mind's `final_label` through `commit-risk-final`. The escalation-evidence
-check reports that band (`decided ordinary at 0.5-0.7 gate: N row(s), P paired, A of P agree,
-by outcome F of S followed`); decided rows written before proposal retention carry no
-proposal and are ignored there, not failed. The outcome count needs no mind: the hourly
+check reports that band (`decided ordinary at 0.5-0.7 gate: N row(s), P paired, A of P agree
+(by offer `LABEL` a of p, ...), by outcome F of S followed`); decided rows written before proposal retention carry no
+proposal and are ignored there, not failed. The per-offer split is there because the band
+pools every offer under the one 0.50 cut: a pooled rate would let `ordinary`'s strong
+record hide a weak label, so read each offer's own a of p. The outcome count needs no mind: the hourly
 scoring fills it once each row's 72 h window closes, so `0 of 0 agree` beside `0 of 0
 followed` means nothing is measured yet, while a followed count is consequence evidence
 even before anyone pairs the row. If paired agreement in that band falls below roughly
 80%, raise `ORDINARY_THRESHOLD` back toward 0.70.
 
-Read 2026-12-16 01:27Z on the live ledger (6 rows, all `ordinary` offers
-at 0.55-0.68, commits 2026-12-15 07:15Z to 2026-12-16 00:50Z): 0 paired, 0 of 0 agree, 0 of 0
-followed. Their 72 h windows are still open (the oldest commit's closes 2026-12-18 07:15Z),
+Read 2026-12-16 03:45Z on the live ledger (7 rows, all `ordinary` offers
+at 0.55-0.68, commits 2026-12-15 08:11Z to 2026-12-16 03:28Z): 0 paired, 0 of 0 agree, 0 of 0
+followed. Their 72 h windows are still open (the oldest commit's closes 2026-12-18 08:11Z),
 so the outcome count reads UNKNOWN here, not zero. Replayed against the current
-path rules, the first five still stay residual: each touches `units.py`,
-`runtime_cli.py`, `cli.py` or `yielding.py`, which have no rule and whose
-recorded votes are mixed, so no rule would have decided them and these offers are
-a genuine model residual, not a rule the gate got ahead of. The sixth
-(`6005d659`, the fleet-budget git-boundary refactor at 0.66) is different: it
-touches `fleet_budget.py`, which already has an exact `ordinary` rule, plus
-unruled `git_base_text.py` as supporting code and tests, so the current rules
-settle it to `ordinary` with no flip — gate and rule agree, and it is evidence
-for neither a new rule (`git_base_text.py` has no three unanimous decided votes)
-nor a threshold move. Read by hand all six
-agree with `ordinary`: `SuccessExitStatus=SIGTERM` on a producer unit, a CLI exit
+path rules, six stay residual: each touches `units.py`, `runtime_cli.py`,
+`cli.py`, `yielding.py`, `git_base_text.py`, `router_text.py` or
+`slice_memory_reclaim.py` alongside a ruled companion, so no rule decides the
+path set and these offers are a genuine model residual, not a rule the gate got
+ahead of. The seventh (`6005d659`, the fleet-budget git-boundary refactor at
+0.66) is settled to `ordinary` by the current rules with no flip, since
+`fleet_budget.py` has an exact `ordinary` rule and the rest is unruled code and
+tests: gate and rule agree, evidence for neither a new rule nor a threshold move.
+Read by hand all seven agree with `ordinary`: `SuccessExitStatus=SIGTERM` on a producer unit, a CLI exit
 code for an unknown role, doctor substep names, a typing ratchet, unit
-registration pruning, and git text reads moved behind the approved adapter;
+registration pruning, a ratchet restored after reclaim and router_text edits, and git text reads moved behind the approved adapter;
 none changes release, promotion, pin, delivery, heal,
 rollback, wake admission, scheduling, locking, authorization or failure routing.
 By path the two touching `units.py` are where a rule would misread: that file

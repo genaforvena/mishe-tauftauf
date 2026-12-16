@@ -200,13 +200,25 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         return UNKNOWN, f"{exc}; cannot decide the escalation-evidence contract"
     band_paired = [row for row in decided_band if isinstance(row.get("final_label"), str) and row["final_label"].strip()]
     band_agree = sum(1 for row in band_paired if row["final_label"] == row["proposed_label"])
+    # Per-offer split: the band's threshold is the 0.50 ordinary gate, but a band
+    # row can propose another label, and one pooled agreement rate would let
+    # ordinary's strong record hide a weak label (or the reverse). Keyed by the
+    # offer, values are (agree, paired).
+    band_by_offer: dict[str, list[int]] = {}
+    for row in band_paired:
+        tally = band_by_offer.setdefault(row["proposed_label"], [0, 0])
+        tally[0] += row["final_label"] == row["proposed_label"]
+        tally[1] += 1
     # The band's consequence side fills by itself: the hourly duty scores every aged
     # row's fix-or-revert outcome, while agreement waits for a mind to pair it. Counting
     # it here keeps "0 of 0 agree" from reading as unmeasured when outcomes exist.
     band_scored = [row for row in decided_band if row.get("outcome") in SCORED]
     band_followed = sum(1 for row in band_scored if row["outcome"] == FOLLOWED)
+    offer_split = (", ".join(f"`{offer}` {agree} of {paired}" for offer, (agree, paired)
+                             in sorted(band_by_offer.items())) or "none paired")
     band_detail = (f"; decided ordinary at {ORDINARY_CUT:g}-{GATE_CUT:g} gate: {len(decided_band)} row(s), "
-                   f"{len(band_paired)} paired, {band_agree} of {len(band_paired)} agree, "
+                   f"{len(band_paired)} paired, {band_agree} of {len(band_paired)} agree "
+                   f"(by offer {offer_split}), "
                    f"by outcome {band_followed} of {len(band_scored)} followed (lower is better)")
     calibrated = agree = 0
     disagreements: list[float] = []

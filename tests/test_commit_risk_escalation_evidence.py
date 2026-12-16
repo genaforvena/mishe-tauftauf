@@ -80,8 +80,10 @@ def test_decided_ordinary_band_is_reported_with_its_pairing(tmp_path):
     )
     code, detail = check.evaluate(home)
     assert code == 0
-    assert ("; decided ordinary at 0.5-0.7 gate: 3 row(s), 2 paired, 1 of 2 agree, "
-            "by outcome 0 of 0 followed (lower is better)") in detail
+    # Both paired rows propose `ordinary` (band-miss only changes the mind's final
+    # label), so the per-offer split must read 1 of 2 under that one offer.
+    assert ("; decided ordinary at 0.5-0.7 gate: 3 row(s), 2 paired, 1 of 2 agree "
+            "(by offer `ordinary` 1 of 2), by outcome 0 of 0 followed (lower is better)") in detail
 
 
 def test_decided_ordinary_band_without_proposal_is_not_failed(tmp_path):
@@ -92,8 +94,8 @@ def test_decided_ordinary_band_without_proposal_is_not_failed(tmp_path):
                   "label": "ordinary", "confidence": 0.6})
     code, detail = check.evaluate(home)
     assert code == 0
-    assert ("decided ordinary at 0.5-0.7 gate: 0 row(s), 0 paired, 0 of 0 agree, "
-            "by outcome 0 of 0 followed (lower is better)") in detail
+    assert ("decided ordinary at 0.5-0.7 gate: 0 row(s), 0 paired, 0 of 0 agree "
+            "(by offer none paired), by outcome 0 of 0 followed (lower is better)") in detail
 
 
 def test_decided_ordinary_band_counts_its_outcome_without_a_mind_label(tmp_path):
@@ -106,8 +108,23 @@ def test_decided_ordinary_band_counts_its_outcome_without_a_mind_label(tmp_path)
                  _decided_ordinary(sha="young", confidence=0.65, outcome=None))
     code, detail = check.evaluate(home)
     assert code == 0
-    assert ("decided ordinary at 0.5-0.7 gate: 3 row(s), 0 paired, 0 of 0 agree, "
-            "by outcome 1 of 2 followed (lower is better)") in detail
+    assert ("decided ordinary at 0.5-0.7 gate: 3 row(s), 0 paired, 0 of 0 agree "
+            "(by offer none paired), by outcome 1 of 2 followed (lower is better)") in detail
+
+
+def test_band_offer_split_keeps_each_offer_apart(tmp_path):
+    # The band pools every offer under the 0.50 cut, so one strong label could hide a
+    # weak one. Two paired `ordinary` offers that agree and one paired `routine`
+    # offer that does not must read as `ordinary` 2 of 2, `routine` 0 of 1, not 2 of 3.
+    home = _home(tmp_path, _escalation(),
+                 _decided_ordinary(sha="a1", final_label="ordinary"),
+                 _decided_ordinary(sha="a2", confidence=0.55, final_label="ordinary"),
+                 _decided_ordinary(sha="b1", confidence=0.65, proposed_label="routine",
+                                   final_label="ordinary"))
+    code, detail = check.evaluate(home)
+    assert code == 0
+    assert ("3 row(s), 3 paired, 2 of 3 agree (by offer `ordinary` 2 of 2, `routine` 0 of 1), "
+            "by outcome 0 of 0 followed (lower is better)") in detail
 
 
 def test_chance_agreement_is_exact_under_the_permutation_null():
