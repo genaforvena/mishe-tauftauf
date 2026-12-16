@@ -2208,7 +2208,23 @@ def _fit_pane(out, logical):
     # shown, so 35 rows cut; the old "35 derived lines" claimed more
     # lines were cut than exist). Partially-shown lines are in the list
     # because their unshown tails are among the cut rows.
-    note = "+-- %d derived rows cut to fit the pane (night prior, priors, cameras, audio, phones, activity age)" % cut
+    _sections = (
+        ("night prior", ("night prior",)),
+        ("priors", ("learned ",)),
+        ("cameras", ("camera ", "latest bedroom camera attempt", "bedroom quietest")),
+        ("audio", ("audio livingroom",)),
+        ("phones", ("phone ",)),
+        ("activity age", ("activity age",)),
+    )
+    _unshown = list(derived)
+    for _row in shown:
+        if _row in _unshown:
+            _unshown.remove(_row)
+    _named = [name for name, _pfx in _sections
+              if any(r.startswith(_pfx) for r in _unshown)]
+    if not _named:
+        _named = [name for name, _pfx in _sections]
+    note = "+-- %d derived rows cut to fit the pane (%s)" % (cut, ", ".join(_named))
     return head + shown + [note[:MAX_WIDTH]] + tail
 
 

@@ -3792,7 +3792,8 @@ def test_vantages_line_fits_two_rows_at_live_numbers(tmp_path):
 def test_derived_cut_note_names_every_section_without_clipping():
     # Live 13:28Z: the note read "... audio, outage" -- clipped at MAX_WIDTH,
     # so the reader never learned the end of the named list. The note must
-    # fit whole, and it must still name the sections the cut hides.
+    # fit whole, and with only generic derived rows cut it names the full
+    # static list (fallback when no named section has unshown rows).
     model = _model(_state(FRESH_ILYA), phone={"age_s": 5.0, "status": "ok",
                                               "collector_t": NOW.timestamp() - 10})
     model["status"].append("rssi vantages: derived detail follows")
@@ -3802,6 +3803,38 @@ def test_derived_cut_note_names_every_section_without_clipping():
     notes = [l for l in lines if "derived rows cut" in l]
     assert len(notes) == 1, lines
     assert notes[0].endswith("(night prior, priors, cameras, audio, phones, activity age)"), notes
+    assert len(notes[0]) <= mt.MAX_WIDTH, notes
+
+
+def test_derived_cut_note_omits_fully_shown_audio_section():
+    # Live HEAD 01:54Z: the audio line is one wrapped row, shown whole by
+    # the reserve, yet the static note named "audio" among the cut
+    # sections -- a reader could not tell the listener verdict above was
+    # complete. Fully shown sections drop out of the list; partly shown
+    # sections (attempt/vantages tails cut) stay.
+    phone = {"age_s": 227000.0, "status": "stale", "collector_t": NOW.timestamp() - 10,
+             "peer_delivery": {"state": "verified", "verdict": "peer-absent",
+             "peer_online": False, "delivery_age_seconds": 500,
+             "spool_overflow": {"dropped_rows": 777032,
+             "collected_epoch_s": 1796826942}},
+             "note3_body_app": {"status": "silent", "app_state_unknown": True,
+             "reason": "Note3 body-app stream silent 62.4 days (light and RSSI)"},
+             "note3_sample_age_s": 46.0}
+    model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
+                           stability=(8, 1115, 2857))
+    model["status"].append("rssi vantages: redmi10 UNKNOWN (60s bound): 36% last hour, 84% fresh (4 no value), median 31 s; router-station current 115s (330s bound): 93% last hour, 96% fresh (1 no value), median 2 min; note3 current 101s (180s bound): 96% last hour, 100% fresh, median 21 s")
+    model["status"].append("latest bedroom camera attempt 3 min ago: UNKNOWN (Mac connection unavailable during source upload; no answer for 2 h; host listed on Wi-Fi 114 s ago, but it did not answer a network probe (asleep, off or off the network all fit); last usable image 2 h ago)")
+    model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled median; 74% living room); bedroom 59% lost; window mean luma 38, activity 0.004; darkest near-ties, 02/04Z 18")
+    model["status"].append("audio livingroom UNKNOWN (no fresh listener row)")
+    for i in range(10):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    model["banner"].append("derived detail banner")
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    assert any(l.startswith("audio livingroom UNKNOWN") for l in lines), lines
+    notes = [l for l in lines if "derived rows cut" in l]
+    assert len(notes) == 1, lines
+    assert "audio" not in notes[0], notes
+    assert "night prior" in notes[0], notes
     assert len(notes[0]) <= mt.MAX_WIDTH, notes
 
 

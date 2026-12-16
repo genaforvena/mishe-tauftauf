@@ -1081,7 +1081,10 @@ The derived-detail cut is named too: `+-- N derived rows cut to fit the pane (ni
 prior, priors, cameras, audio, phones, activity age)`. `N` counts wrapped rows, not
 logical lines (live 2026-12-15: 15 logical derived lines wrap to 41 rows; the old
 wording said "35 derived lines" when only 15 lines existed). A partly shown line
-stays in the list because its unshown tail rows are cut. The list must fit the pane width whole; until
+stays in the list because its unshown tail rows are cut; a section shown whole
+drops out (live 2026-12-16 01:54Z: the one-row audio verdict is reserved whole,
+so the note omits `audio` while keeping the partly shown attempt/camera sections).
+When no named section has unshown rows the full static list is kept. The list must fit the pane width whole; until
 2026-12-12 it read `... audio, outages` at 102 columns, so the pane clipped it mid-list and a
 reader never saw the end of it. A test pins the full list and its width.
 
