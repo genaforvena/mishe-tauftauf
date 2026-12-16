@@ -1831,7 +1831,10 @@ the planner consumes decoded values.
 
 The scope matters because the outer server's memory is charged to the cgroup it runs in, not to
 whoever started it. `checks/plants-scope-memory-headroom.py` follows the live server rather than one
-unit name: it asks the default socket for the outer server's pid (then the inner plant socket), reads
+unit name: it asks the default socket for the outer server's pid — but only when that server holds
+a `plants` session or its session list cannot be read, because a login's own tmux server can
+answer on the same shared socket and is not a plants server (2026-12-16: pid 74923 from
+`tmux new -t op`, judged as the plants server until this skip) — then the inner plant socket. It reads
 `/proc/<pid>/cgroup`, and reports the kernel's `memory.peak` and `memory.current` against `memory.max`
 for every answering server, worst reading first. It is RED while the squeeze is live: an OOM kill in
 this life, or `memory.current` at 90% or more of the cap now. A peak at 90% or more whose current has
