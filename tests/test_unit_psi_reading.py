@@ -50,7 +50,7 @@ def test_fresh_record_is_verified_with_window_delta(tmp_path, monkeypatch):
     _write(path, [_record(900.0, high=10), _record(1000.0, high=13)])
     out = read_unit_psi(path, now=1010.0)
     assert out["state"] == "verified"
-    assert "age=10s" in out["sample"]
+    assert "age=10 s" in out["sample"]
     assert "top-high-delta=mishe-plants.slice:+3/100s" in out["sample"]
     assert "plants-some-avg10=1.50" in out["sample"]
     assert "swap-plants=10.0%" in out["sample"]
@@ -88,6 +88,14 @@ def test_old_record_is_stale_and_labelled_historical(tmp_path):
     out = read_unit_psi(path, now=1000.0 + MAX_AGE_S + 1)
     assert out["state"] == "stale"
     assert out["sample"].startswith("historical:")
+
+def test_stale_record_bands_age_in_map_units(tmp_path):
+    path = tmp_path / "p.jsonl"
+    _write(path, [_record(1000.0, high=10)])
+    out = read_unit_psi(path, now=1000.0 + 10800)
+    assert out["state"] == "stale"
+    assert "age=3 h" in out["sample"]
+    assert "10800" not in out["sample"]
 
 
 def test_malformed_lines_are_skipped_and_counted(tmp_path, monkeypatch):

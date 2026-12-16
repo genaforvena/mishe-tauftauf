@@ -31,6 +31,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from .redmi10_stream import _age_text
 from .unit_psi_text import parse_jsonl_records, parse_systemd_show
 
 SENSE_ID = "sense.proc.unit-psi"
@@ -343,7 +344,7 @@ def read_unit_psi(path, *, now: float) -> dict:
     age = now - float(latest["at"])
     units = latest["cgroups"]
     if not units:
-        return _finalize("unknown", f"newest record has no cgroup entries age={age:.0f}s malformed={malformed}")
+        return _finalize("unknown", f"newest record has no cgroup entries age={_age_text(age)} malformed={malformed}")
 
     # Per-unit high-event delta over the window; the newest record must anchor it.
     earlier = [r for r in records[:-1] if float(latest["at"]) - float(r["at"]) <= WINDOW_S]
@@ -370,7 +371,7 @@ def read_unit_psi(path, *, now: float) -> dict:
     unit_rows = [(name, _some_avg10(c)) for name, c in units.items() if isinstance(c, dict)]
     unit_rows = [(n, v) for n, v in unit_rows if v is not None]
     if not unit_rows:
-        return _finalize("unknown", f"no unit carries psi.some.avg10 age={age:.0f}s malformed={malformed}")
+        return _finalize("unknown", f"no unit carries psi.some.avg10 age={_age_text(age)} malformed={malformed}")
 
     inverted = stall_inversions(stall_us)
     if stall_us:
@@ -396,7 +397,7 @@ def read_unit_psi(path, *, now: float) -> dict:
     some_text = (f"top-some={top_some_name}:{top_some_value:.2f}" if top_some_value > 0
                  else "top-some=all-zero")
     plant_text = f"plants-some-avg10={plant_some:.2f}" if plant_some is not None else "plants-some-avg10=unknown"
-    sample = (f"units={len(units)} psi-units={len(unit_rows)} age={age:.0f}s "
+    sample = (f"units={len(units)} psi-units={len(unit_rows)} age={_age_text(age)} "
               f"{plant_text} {some_text} {stall_text} {high_text} "
               f"swap-plants={_swap_fraction(plants) if isinstance(plants, dict) else 'unknown'} "
               f"swap-plants-at-cap>={AT_CAP_FRACTION:g}={swap_at_cap(plants)} "
