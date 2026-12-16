@@ -5363,3 +5363,32 @@ Re-open: a level step between eras that survives a two-sample test at
 n>=20 readings per era, or a pair rule shown to catch a 10% step in every
 era at a false-positive rate under 10%. Until then the 1.1 CPU-s warm
 reading bar (10.208) stays the only regression trigger.
+
+### 10.216 The n>=20 re-open bar was for the wrong design; the installable detector is powered at n=12 (2026-12-16)
+
+10.215 left the re-open condition as "a level step surviving a two-sample
+test at n>=20 per era". That n was a guess, and for the wrong design:
+the two-sample equal-n form is indeed underpowered (this wake's
+replay on the 171 era-normalised calm levels: null-calibrated median
+difference, power for a +10% step 0.53 at n=12, 0.75 at n=20, 0.81 at
+n=24, 0.89 at n=30; scripts in
+SITE/artifacts/rust-plan-20261107/plan-10.216/). The detector that
+would actually be installed is not equal-n: it compares the current
+era's median against the pooled normalised baseline built from all
+prior eras (n=171 here), a one-sample test. That form is powered far
+earlier: power for +10% is 0.83 at n=12, 0.87 at n=14, 0.97 at n=20
+(false positive ~0.05 by construction at the 95% null threshold), and
+0.99 for +15% at n=14. The current era already sits at n=14 calm
+readings (median 0.662 CPU-s, unchanged since 10.215; one new producer
+row landed at 04:31:05Z, 696 rows total).
+
+Decision: no detector change — the current era is 17% *faster* than
+its predecessor, so there is no step to detect, and installing a
+detector whose only present output would be "green" adds machinery
+ahead of its first positive. What changes is the criterion: the
+re-open bar is now n>=12 current-era calm readings against the pooled
+prior baseline (one-sample, 95% null threshold), not n>=20 per era.
+At that n a +10% era-over-era step is detected with ~83% probability
+at a ~5% false-positive rate. Until that test flags on real data, the
+1.1 CPU-s warm-reading bar (10.208) remains the only regression
+trigger, and the pair verdict keeps its documented within-era limit.
