@@ -180,10 +180,12 @@ fence — adoption claims only the exact bytes that poll already saw).
   An UNKNOWN signal then carries the check's own reason (its brief detail) rather than
   the stale "expired after ..." text, and an unchanged cause does not rewrite it or wake
   subscribers again; only a change in the cause itself does. When the last GREEN then ages out,
-  the expiry carries that same detail while the producer's cadence beat is still fresh, so a
-  live producer naming a quiet input does not read as "no observation"; only a beat as old as
-  the reading keeps the plain expiry text. An already-UNKNOWN reading likewise quotes the
-  fresh detail at read time while its beat is fresh, without rewriting the stored edge, so
+  the expiry carries that same detail only while the producer's cadence beat is still fresh and
+  the run that wrote it was a declared-unknown exit (it writes `signals/NAME.declared-unknown`
+  beside the detail). A later ordinary GREEN or RED run, or a skipped producer, leaves a fresh
+  beat without that marker, so the expiry keeps the plain "expired after ..." text rather than
+  quoting a stale GREEN detail as the cause. An already-UNKNOWN reading likewise quotes the
+  fresh detail at read time only under that same marker, without rewriting the stored edge, so
   its numbers stay current while subscribers are not woken again.
   Numbers are ignored, sign included: an age, a count,
   or a reading flipping from `-0.4` to `0.4` is the same cause,
