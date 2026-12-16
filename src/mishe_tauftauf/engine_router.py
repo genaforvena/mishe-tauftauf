@@ -455,8 +455,13 @@ def _eligible(role: str, cand: dict, status, now_ms) -> tuple[bool, str]:
 def choose(role: str, candidates: list, status, cooling: dict, now_ms: float,
            exclude: frozenset = frozenset(), running: dict | None = None,
            credential_ok=None, retired: frozenset = frozenset()) -> dict:
-    """Pure choice: the first candidate that is not excluded, retired, not cooling and admitted."""
+    """Pure choice: the first candidate that is not excluded, retired, not cooling and admitted.
+
+    The trail keeps every candidate's verdict, not only those before the pick, so a later
+    per-role shadow comparison can read the runner-ups. ``selected`` marks the chosen entry.
+    """
     trail = []
+    picked = None
     for c in candidates:
         key = candidate_key(c)
         try:
@@ -486,9 +491,14 @@ def choose(role: str, candidates: list, status, cooling: dict, now_ms: float,
             trail.append({"key": key, "verdict": "skipped", "reason": "provider credential unavailable"})
             continue
         ok, reason = _eligible(role, c, status, now_ms)
-        trail.append({"key": key, "verdict": "eligible" if ok else "skipped", "reason": reason})
-        if ok:
-            return {"decision": "select", "candidate": c, "key": key, "trail": trail}
+        entry: dict = {"key": key, "verdict": "eligible" if ok else "skipped", "reason": reason}
+        trail.append(entry)
+        if ok and picked is None:
+            picked = c
+            entry["selected"] = True
+    if picked is not None:
+        return {"decision": "select", "candidate": picked, "key": candidate_key(picked),
+                "trail": trail}
     return {"decision": "none", "candidate": None, "key": None, "trail": trail}
 
 

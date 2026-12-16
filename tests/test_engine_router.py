@@ -64,6 +64,14 @@ def test_first_fresh_admitted_candidate_is_selected():
     st = status(**{"go-a": account(), "minimax-a": account(provider="minimax-code")})
     c = router.choose("health", [GO, MINI, HAIKU], st, {}, NOW_MS)
     assert c["decision"] == "select" and c["key"] == router.candidate_key(GO)
+    # Every candidate is judged, not only those before the pick: the shadow comparison reads
+    # the runner-ups from this trail.
+    trail = {row["key"]: row for row in c["trail"]}
+    assert list(trail) == [router.candidate_key(GO), router.candidate_key(MINI),
+                           router.candidate_key(HAIKU)]
+    assert trail[router.candidate_key(GO)].get("selected") is True
+    assert all(row["verdict"] == "eligible" for row in trail.values())
+    assert [k for k, row in trail.items() if row.get("selected")] == [router.candidate_key(GO)]
 
 
 def test_banned_candidate_is_skipped_before_construction():
