@@ -5326,3 +5326,40 @@ retained history plus a synthetic 10% step, and require the chosen rule to
 catch the step in every era while keeping the eras closed today closed.
 Re-open: a group whose median gap, not just its maximum, exceeds the bar;
 or a low-PSI slower run with a rising median across distinct transitions.
+
+### 10.215 The pair statistic cannot see an era step, and no pairing rule fixes it (2026-12-16)
+
+10.214 named the test: compare max against a median of the last 3 pairs on
+every era of the retained history plus a synthetic 10% step, and install only
+a rule that catches the step in every era while keeping today's closed eras
+closed. This wake ran that test and the wider calibration behind it on the
+retained history (695 rows, latest 03:30:08Z) by importing
+`checks/rust-measurement.py`'s own helpers read-only. No code changed.
+
+The named rule fails. Scaling a whole era by 1.10 leaves every within-era gap
+bit-identical in all seven eras with pairs (10->10, 26->26, 6, 4, 7, 2, 9
+pairs): a pair gap is a ratio of two readings inside one era, so a step at
+an era boundary cannot appear in it by construction. Stepping the second
+half of an era instead, the last-3 median exceeds the 20% bar in only 1 of
+7 eras (the current digest `96f41f34`, +24.1%), while the max does in 4 of
+7. Resampling each era's own gap magnitudes 4000 times, `P(max opens)` is
+0.40-0.89 under the null in the two largest eras and never moves by more
+than 0.05 when a 10% step is injected: the max is almost entirely noise.
+
+Levels do carry the signal. Per-era median calm user CPU-s, in history
+order: records 1.155, 1.139, then role-view 0.909, 0.784, 0.780, 0.849,
+0.798 and the current digest 0.662 (n=12, bootstrap 95% CI [0.626,
+0.774]). The current era is the fastest on record, ~17% below its
+predecessor, so the open 32.7% max is within-era noise rather than a
+regression. A two-sample bootstrap on era medians (later era vs the
+pooled, era-normalised history) has a 3-10% false-positive rate on random
+splits and catches a 10% step in 16-65% of draws per era depending on n:
+honest, but underpowered at the 4-12 readings an era holds.
+
+Decision: no detector change. The published pair verdict stays max-based
+and keeps its documented limit (it can only see within-era movement), and
+no alternative rule is installed because none passed the power test.
+Re-open: a level step between eras that survives a two-sample test at
+n>=20 readings per era, or a pair rule shown to catch a 10% step in every
+era at a false-positive rate under 10%. Until then the 1.1 CPU-s warm
+reading bar (10.208) stays the only regression trigger.
