@@ -5440,16 +5440,19 @@ current-era median vs immediate predecessor-era median, n>=12
 current-era calm readings, one-sided + against the pooled
 era-normalised 95% threshold (+5.7% at n=12, +5.2% at n=14,
 +4.6% at n=20); a flag additionally requires the current median
-to exceed its predecessor's by that threshold *and* the pair
-verdict or warm bar to corroborate within two producer rows, so
+to exceed its predecessor's by that threshold *and* a calm reading
+over the 1.1 CPU-s warm bar within two producer rows, so
 the era-5 replay false positive would be held, not acted on.
+(10.219 later narrowed this pair-or-warm wording: the warm leg is
+the corroboration floor and a `digest_pair` open state counts only
+with the right direction and a warm anchor.)
 Until that test flags on real data, the 1.1 CPU-s warm-reading
 bar (10.208) remains the only regression trigger. Evidence:
 `rp217.py` (sequential two-sided replay, per-role), `rp217b.py`
 (one-sided, both references), `rp217c.py` (pooled-raw reference,
 thresholds by n). What would change this: a current-era median
-over its predecessor by the threshold at n>=12 with pair/warm
-corroboration, or a new era whose first 12 calm readings already
+over its predecessor by the threshold at n>=12 with warm
+corroboration (see 10.219), or a new era whose first 12 calm readings already
 median above the predecessor — then install the test in
 `checks/rust-measurement.py` with the era-5 case as its named
 false-positive regression test.
@@ -5468,8 +5471,8 @@ threshold +5.2% at n=14), no flag; sequentially the first 12, 13 and 14
 calm readings of the current era all sit at -17.0% to -17.4% against the
 predecessor, so the n>=12 gate is already satisfied and still does not
 fire. Era 5 remains the sole sequential flag on real history (+8.8% vs
-+5.7% at n=11), the named false positive the pair/warm corroboration
-requirement exists to hold.
++5.7% at n=11), the named false positive the warm corroboration
+requirement exists to hold (10.219).
 
 Two checks 10.217 did not make, on the same rows:
 
@@ -5492,10 +5495,12 @@ Two checks 10.217 did not make, on the same rows:
   10), which the lower CPU absorbs: cost per entry is down, not up.
 
 Decision: no detector change and no code change. The 10.217 restated
-criterion stands exactly as written — install the test in
+criterion stands as narrowed by 10.219 — install the test in
 `checks/rust-measurement.py` only when a current-era median exceeds its
-predecessor by the pooled threshold at n>=12 with pair-or-warm
-corroboration within two producer rows, or a calm reading crosses the
+predecessor by the pooled threshold at n>=12 AND a calm reading crosses
+the 1.1 CPU-s warm bar within two producer rows (the warm leg is the
+corroboration floor; a `digest_pair` open state corroborates only with
+its direction and a warm anchor, per 10.219), or a calm reading crosses the
 1.1 CPU-s warm bar (10.208). Until then the warm bar remains the only
 regression trigger. What would change this: either trigger firing on a
 new producer row; a within-era upward drift in the current era (the
