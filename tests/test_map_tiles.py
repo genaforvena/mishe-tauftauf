@@ -4286,3 +4286,48 @@ def test_frame_day_prior_without_clustered_caveat_is_not_reserved():
     assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
     assert any("96% last hour" in l for l in lines), lines
     assert any("pooled median; 91% living room" in l for l in lines), lines
+
+
+def test_fit_pane_trims_attempt_to_fund_night_verdict_row():
+    # Live 2026-12-16 18:13Z, pin 79e71270c (contains 9e2fd6000): head 24 +
+    # legend 9 + note in a 41-row pane leaves budget 7. With the failing
+    # attempt block at 3 rows the 3-row vantages block took the rest, the
+    # 9e2fd6000 whole-block reserve priced itself out and the night prior
+    # vanished whole (`38 derived rows cut ... (night prior, ...)`). The
+    # attempt trim now prices the night first-row floor, so a 3-row attempt
+    # trims to 2 verdict rows and the night verdict row survives whole.
+    head = ["SENSES MAP  apartment, best guess (2026-12-16 18:13Z)",
+            "+-- status " + "-" * 60] + ["core %d" % i for i in range(22)]
+    tail = ["+-- legend " + "-" * 60] + ["legend %d" % i for i in range(8)]
+    derived = [
+        "rssi vantages: redmi10 UNAVAILABLE; no usable poll for 18 min (60s bound): 16% last hour, 50%",
+        "    fresh (10 no value); router-station UNKNOWN; no usable poll for 11 min (330s bound): 64%",
+        "    last hour, 85% fresh (3 no value); note3 current 2min (180s bound): 68% last hour, 90% fresh",
+        "    (2 no value), hole 17 min to 17:39Z",
+        "latest bedroom camera attempt 103 s ago: UNKNOWN (Mac connection unavailable during source",
+        "    upload; host listed on Wi-Fi 3 s ago, but it did not answer a network probe (asleep, off or",
+        "    off the network all fit); last usable image 28 min ago)",
+        "night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled",
+        "    median; 75% living room); bedroom camera 60% unavailable; window mean luma 38, activity",
+        "    0.004; darkest near-ties, 04Z 18",
+        "audio livingroom: speech 17 min ago; listener row 0 s old; unheard 84 min of the last 24 h;",
+        "    newest segment dropped at the energy gate; last analysed 2 min ago; dropped rows here median",
+        "    RMS 238 (gate 300); wake-word hints 58 in 7d, newest 35 min ago (not a person claim)",
+    ]
+    out = head + derived + tail
+    assert len(head) == 24 and len(tail) == 9
+    fitted = mt._fit_pane(out, out)
+    assert len(fitted) <= mt.PANE_ROWS, fitted
+    night = [l for l in fitted if l.startswith("night prior")]
+    assert len(night) == 1, fitted
+    assert night[0].endswith("quietest 03Z activity 0.003"), night
+    assert "(pooled" not in night[0], night
+    attempt = [l for l in fitted if l.startswith("latest bedroom camera attempt")]
+    assert len(attempt) == 1, fitted
+    ai = fitted.index(attempt[0])
+    assert fitted[ai + 1].strip() == "upload)", fitted
+    joined = "\n".join(fitted)
+    for name in ("redmi10", "router-station", "note3"):
+        assert name in joined, (name, fitted)
+    assert any("unheard 84 min of the last 24 h" in l for l in fitted), fitted
+    assert any("derived rows cut" in l and "night prior" in l for l in fitted), fitted

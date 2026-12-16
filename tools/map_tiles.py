@@ -2138,14 +2138,19 @@ def _fit_pane(out, logical):
             _rest_rows = [r for i, r in enumerate(derived)
                           if not (attempt_at <= i < attempt_at + len(block))]
             _has_audio = any(r.startswith("audio livingroom") for r in _rest_rows)
-            _need = len(block) + 3 + (1 if _has_audio else 0)
-            if _has_audio and _need > budget:
+            _has_night = any(r.startswith("night prior") for r in _rest_rows)
+            _need = (len(block) + 3 + (1 if _has_audio else 0)
+                     + (1 if _has_night else 0))
+            if (_has_audio or _has_night) and _need > budget:
                 verdict_rows = next((k + 1 for k, r in enumerate(block)
                                      if "no answer for" in r), 2)
                 verdict_rows = max(1, min(verdict_rows, 2, budget))
                 shown = _whole_clauses(block[:verdict_rows])
                 if shown and "; " in shown[-1]:
                     shown[-1] = shown[-1][: shown[-1].rfind("; ")].rstrip()
+                if shown and (sum(r.count("(") for r in shown)
+                              > sum(r.count(")") for r in shown)):
+                    shown[-1] += ")"
     room = budget - len(shown)
     # Fill vantages first (next validity line), in row order, then the
     # remaining derived blocks whole in order. The audio and night
@@ -2261,7 +2266,18 @@ def _fit_pane(out, logical):
         night_rows = _night_reserve_rows(_block_at(rest, night_at))
     if night_at is not None and room > 0:
         take_night = min(night_rows, room)
-        shown.extend(_whole_clauses(rest[night_at:night_at + take_night]))
+        night_shown = _whole_clauses(rest[night_at:night_at + take_night])
+        if take_night < night_rows and night_shown:
+            # Live 2026-12-16 18:13Z: with the budget at 7 rows only the first
+            # night row fit and it ended `quietest 03Z activity 0.003 (pooled`,
+            # an open caveat whose values sit on the cut rows. Drop the unclosed
+            # parenthetical; earlier closed clauses on the row stay whole.
+            last = night_shown[-1]
+            if last.count("(") > last.count(")"):
+                open_at = last.rfind("(")
+                if open_at > 0:
+                    night_shown[-1] = last[:open_at].rstrip(" ;,")
+        shown.extend(night_shown)
         room -= take_night
         rest = rest[:night_at] + rest[night_at + take_night:]
     # Reserve the living-room day-prior verdict when it carries an
