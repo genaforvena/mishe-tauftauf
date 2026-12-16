@@ -1389,6 +1389,38 @@ def test_review_prunes_low_priority_context_to_transport_budget(tmp_path, monkey
     assert context["context_complete"] is False
 
 
+def test_bounded_review_request_blanks_duplicate_after_text_before_refusing(monkeypatch):
+    # Release 75eb9f4a carried 51 changed files at 1,626,135 bytes, 1,400,839 of
+    # it full after-text duplicating 126 KB of diffs. The request must blank the
+    # duplicated after-text (largest first, named in omitted_over_limit) rather
+    # than refuse the release when the diffs themselves fit.
+    def evidence():
+        return {
+            "files": {
+                "big.py": {"after_text": "a" * 5000, "source_diff": "diff big"},
+                "small.py": {"after_text": "b" * 100, "source_diff": "diff small"},
+            },
+            "context_modules": {"modules": {}, "truncated": [], "omitted_over_limit": [],
+                                "unresolved": [], "budget": {}},
+        }
+
+    monkeypatch.setattr(wall_patch, "MAX_REVIEW_REQUEST_BYTES", 10_000_000, raising=False)
+    _request, full = wall_patch._bounded_review_request(evidence(), "question")
+    cap = len(full) - 2000
+    monkeypatch.setattr(wall_patch, "MAX_REVIEW_REQUEST_BYTES", cap, raising=False)
+    request, encoded = wall_patch._bounded_review_request(evidence(), "question")
+    assert len(encoded) <= cap
+    context = request["context"]
+    files = context["patch"]["files"]
+    assert files["big.py"]["after_text"] == ""
+    assert files["big.py"]["source_diff"] == "diff big"
+    assert files["small.py"]["after_text"] == "b" * 100
+    omitted = context["patch"]["context_modules"]["omitted_over_limit"]
+    assert "after_text:big.py" in omitted
+    assert "after_text:small.py" not in omitted
+    assert context["context_complete"] is False
+
+
 def test_review_refuses_oversized_mandatory_evidence_before_worker(tmp_path, monkeypatch):
     home, source, deployed = layout(tmp_path)
     wall_patch.prepare(home, "change", ["src/mishe_tauftauf/example.py"])

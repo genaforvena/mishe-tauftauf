@@ -1101,8 +1101,13 @@ def _bounded_review_request(evidence, question, *, described_paths=()):
 
     Drop unchanged files referenced by docs before symbol excerpts.
     ``symbol_context`` inserts changed-definition callers before imported
-    definitions, so popping from the end keeps callers longer. Every omission
-    is named and makes ``context_complete`` false.
+    definitions, so popping from the end keeps callers longer. Then blank the
+    full after-text on changed files that already carry their diff: it
+    duplicates the diff's new bytes, and on release 75eb9f4a 43 of 51 changed
+    files added 1,400,839 bytes of it, pushing the request past the budget with
+    no optional context left, while the diffs themselves were 126 KB (see the
+    comment at ``MAX_CHANGED_AFTER_TEXT_BYTES``). Every omission is
+    named and makes ``context_complete`` false.
     """
     reference = "exact scoped patch bytes and test result"
 
@@ -1129,6 +1134,14 @@ def _bounded_review_request(evidence, question, *, described_paths=()):
         label, _ = context["modules"].popitem()
         context.get("budget", {}).pop(label, None)
         context["omitted_over_limit"].append(label)
+        request, encoded = encode()
+    changed = [(len(entry.get("after_text") or ""), path) for path, entry in evidence["files"].items()
+               if isinstance(entry, dict) and entry.get("source_diff") and entry.get("after_text")]
+    for _size, path in sorted(changed, reverse=True):
+        if len(encoded) <= MAX_REVIEW_REQUEST_BYTES:
+            break
+        evidence["files"][path]["after_text"] = ""
+        context["omitted_over_limit"].append(f"after_text:{path}")
         request, encoded = encode()
     if len(encoded) > MAX_REVIEW_REQUEST_BYTES:
         raise ValueError(
