@@ -2185,8 +2185,10 @@ def _drop_share(reads, now):
 
     Scale for the drop count beside it: a few hundred drops an hour is a rounding error against
     millions of packets and a real loss against thousands. Both counters are cumulative since
-    boot, so each is stepped across the same reads, and a reboot inside the window restarts the
-    span for both. Older rows have no rx_packets: the share is then UNKNOWN, not assumed small.
+    boot, so each is stepped across reads carrying both counters, and a reboot inside the
+    window restarts the span for both. Older reads have no rx_packets: the share is taken over
+    the packet-carrying reads only (still UNKNOWN when fewer than two, or their span is under
+    10 min), never assumed small, and a straddling read pair across a reboot is not differenced.
     """
     sel = [r for r in reads if now - 3600 <= r["ts"] <= now]
     if len(sel) < 2:
@@ -2195,7 +2197,12 @@ def _drop_share(reads, now):
     for prev, cur in zip(sel, sel[1:]):
         if cur["uptime_s"] < prev["uptime_s"]:
             start = cur
-    end = sel[-1]
+    carrying = [r for r in sel if r["ts"] >= start["ts"]
+                and isinstance((r.get("wan_link") or {}).get("rx_packets"), int)
+                and isinstance((r.get("uplink") or {}).get("rx_dropped"), int)]
+    if len(carrying) < 2:
+        return "share UNKNOWN: packets not recorded"
+    start, end = carrying[0], carrying[-1]
     if end["ts"] - start["ts"] < 600:
         return "share UNKNOWN: under 10 min of counters"
     pkts = [(r.get("wan_link") or {}).get("rx_packets") for r in (start, end)]

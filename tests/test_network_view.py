@@ -722,6 +722,33 @@ def test_uplink_rate_share_says_a_real_loss_loudly(tmp_path, monkeypatch):
     assert "30.0% of rx packets" in view.uplink_rate_line(now)
 
 
+def test_uplink_rate_share_uses_packet_carrying_reads_in_a_mixed_window(tmp_path, monkeypatch):
+    # Live 2026-12-16: rx_packets recording began mid-window (first row 06:34Z), so the
+    # window's first read still has no packets while later reads do. The share must use
+    # the first packet-carrying read, not stay UNKNOWN until the last old row ages out.
+    now = 1_000_000.0
+    _router_log(tmp_path, monkeypatch, [
+        _uplink_read(now - 3000, 100000, 1000),
+        _uplink_read(now - 1800, 101200, 1150, rx_packets=600_000),
+        _uplink_read(now, 103000, 1300, rx_packets=900_000),
+    ])
+    # 150 drops against 300000 packets over the carrying span: 0.05%
+    assert "0.05% of rx packets" in view.uplink_rate_line(now)
+
+
+def test_uplink_rate_share_does_not_difference_across_a_reboot(tmp_path, monkeypatch):
+    # A reboot inside the window restarts both counters. The carrying span must start
+    # after the reboot, not pair a pre-reboot packet count with a post-reboot one.
+    now = 1_000_000.0
+    _router_log(tmp_path, monkeypatch, [
+        _uplink_read(now - 3000, 100000, 1000, rx_packets=1_000_000),
+        _uplink_read(now - 1200, 1000, 10, rx_packets=2_000),
+        _uplink_read(now, 2200, 40, rx_packets=3_200),
+    ])
+    # Post-reboot span has 30 drops against 1200 packets: 2.4%, not a cross-reboot difference.
+    assert "2.4% of rx packets" in view.uplink_rate_line(now)
+
+
 def test_uplink_rate_restarts_after_a_reboot(tmp_path, monkeypatch):
     now = 1_000_000.0
     _router_log(tmp_path, monkeypatch, _uplink_read(now - 3000, 90000, 5000))
