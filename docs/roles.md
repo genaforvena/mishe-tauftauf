@@ -74,6 +74,14 @@ writing the charter is enough to pass that check, before any sync. The sync is
 what generates the role's wake units. After writing the file, run `mishe sync`
 and `mishe doctor`.
 
+A brand-new role has no wall yet — `SITE_HOME/walls/ROLE.md` is written by its
+first wake — so a successful `mishe view ROLE` right after writing the charter
+shows a `Wall UNKNOWN: [Errno 2] No such file or directory: .../walls/ROLE.md`
+line in the wall block. That line alone is expected for a new role, not a view
+failure: "a missing wall is UNKNOWN, never a renderer failure" is the view's
+contract (`tests/test_plant_view.py`). It clears once the first wake writes the
+wall.
+
 In a sandbox or scratch render (a throwaway `--unit-dir` with `--no-systemctl`), pass
 `--no-slices` to both `sync` and `doctor`, and keep the default `--prefix`: a new
 prefix there is refused with exit 2 (`this code units are marked for mishe but

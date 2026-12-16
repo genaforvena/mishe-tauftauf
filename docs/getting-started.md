@@ -151,12 +151,16 @@ candidate admission would choose right now). It starts no engine and records not
 view, including the role's wall, signals, unread messages and next due work. If a task asks
 what a role such as `gardener` would be told if it woke now, inspect that current view with
 `mishe view gardener`: the one-shot read lists every unread message (each shortened to one
-line), not only the latest two a refreshing pane shows to fit its screen. It is not the exact
-dossier sent to the model: the dossier is assembled when a wake starts and passed to its
-engine on stdin, and there is no CLI command to print that exact packet. Read the role's
-charter and wall when you need their full text: there is no `mishe charter` command, so read
-the charter file directly at `SITE_HOME/charters/ROLE.md`; `mishe wall show --owner ROLE`
-prints the full wall, and `mishe signal show NAME` prints one signal's stored reading.
+line), not only the latest two a refreshing pane shows to fit its screen. For a role whose
+charter was just written and which has not woken yet, that view succeeds but its wall block
+reads `Wall UNKNOWN: [Errno 2] No such file or directory: .../walls/ROLE.md` — expected
+until the first wake writes the wall; see [Writing a charter](roles.md#writing-a-charter).
+It is not the exact dossier sent to the model: the dossier is assembled when a wake starts
+and passed to its engine on stdin, and there is no CLI command to print that exact packet.
+Read the role's charter and wall when you need their full text: there is no `mishe charter`
+command, so read the charter file directly at `SITE_HOME/charters/ROLE.md`; `mishe wall
+show --owner ROLE` prints the full wall, and `mishe signal show NAME` prints one signal's
+stored reading.
 A signal reading is only as good as its freshness: one older than the signal's
 `max_age` reads UNKNOWN, so a GREEN check ages out on its own (a 15-minute signal
 reads `expired after 900s (age …)` and the role's Signals line drops to UNKNOWN) until its
