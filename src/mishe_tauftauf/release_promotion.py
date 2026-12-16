@@ -442,8 +442,8 @@ def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_
     ``{"at", "holders"}``, so a long wait names who held it late and not only at first refusal),
     ``acquired_at`` and ``waited_s``.
 
-    Holder probes cost an ``lsof`` plus ``ps`` (bounded 15 s each), so they are sampled sparsely,
-    never on every 5 s poll.
+    Holder probes cost a ``/proc/<pid>/fd`` scan plus ``ps`` (``ps`` bounded 15 s), so they
+    are sampled sparsely, never on every 5 s poll.
     """
     if timings is None:
         timings = {}
