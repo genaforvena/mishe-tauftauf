@@ -3944,6 +3944,14 @@ PANE_ROWS, PANE_COLS = 41, 192  # defaults for a large pane; draw() fits the act
 # the reading itself. Live 2026-12-12 15:46Z: "UNKNOWN: iMac-Rozalia not
 # answering…" was cut in the first group, hiding a silent household device.
 _CUT_RANK = (
+    # Trend commentary goes first on a wide pane too: live 2026-12-16 05:26Z
+    # at 192x42, SPIKES/USUAL/SLOW SINCE/HOST BUSY were not in _CUT_RANK at
+    # all, so every router counter (ROUTER, UPLINK, WAN LINK, UPLINK RATE,
+    # TCP RETRANS, ROUTER LOAD, PAPERVPN END) was cut while those rows
+    # stayed. The narrow pane already cuts these first (80x24, 2026-12-13).
+    # WHERE TIME GOES / TUNNEL TRANSFER stay out of the wide rank: they are
+    # the current slowdown's leg and tunnel-vs-direct answer, not commentary.
+    ("  HOST BUSY", "  SPIKES", "  USUAL", "  SLOW SINCE"),
     # First the detail a reader can live without: the recorded client read.
     # ROUTER LOAD goes with the second group: it is the row that says why the
     # router read is held off or alarms, and cutting it first left the pane

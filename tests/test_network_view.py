@@ -2640,6 +2640,38 @@ def test_fit_pane_evicts_old_silences_before_current_router_sections():
     assert any(r.startswith("  ROUTER ") for r in fitted), fitted
     assert any("cut to fit the pane" in r and "NO PROBES" in r for r in fitted), fitted
 
+def test_fit_pane_wide_cuts_trend_rows_before_router_counters():
+    # Live 2026-12-16 05:26Z at 192x42: HOST BUSY/SPIKES/USUAL/SLOW SINCE
+    # were absent from _CUT_RANK, so every router counter was cut while
+    # those trend rows stayed. WHERE TIME GOES/TUNNEL TRANSFER (current
+    # leg and tunnel-vs-direct) are not trend commentary and stay.
+    rows = ["  HOME INTERNET: OK",
+            "  HOST BUSY     CPU waiting 12% of the time",
+            "  WHERE TIME GOES  reaching the site 80 ms, handshake 774 ms",
+            "  TUNNEL TRANSFER  tunnel 0.76 MB/s vs direct 5.7 MB/s",
+            "  SLOW SINCE    handshake slow since 12-15 06:00Z, 24 hours",
+            "  USUAL         median 914 ms vs typical 935 ms (about usual)",
+            "  SPIKES        3 of the last 10 web probes over 1 s",
+            "  RECORDED 5-MIN 8 clients; read 1 s ago",
+            "  ROUTER        router up 1.0 days; read 1 s ago",
+            "  UPLINK        eth0: rx errors 0, dropped 14899; read 1 s ago",
+            "  WAN LINK      eth0 1000 Mbps full; read 1 s ago",
+            "  UPLINK RATE   311 receive drops in the last 53 min; read 1 s ago",
+            "  TCP RETRANS   1% were retransmissions; read 1 s ago",
+            "  ROUTER LOAD   load 0.52 (5 min); read 1 s ago",
+            "  VPN           sing-box running",
+            "  EXIT NODE     all GREEN",
+            "  note: closing line"]
+    fitted = view._fit_pane(rows, max_rows=13, max_cols=192)
+    assert len(fitted) <= 13, fitted
+    joined = "\n".join(fitted)
+    for gone in ("  HOST BUSY", "  SPIKES", "  USUAL", "  SLOW SINCE"):
+        assert not any(r.startswith(gone) for r in fitted), (gone, fitted)
+    for kept in ("  ROUTER ", "  UPLINK ", "  WAN LINK", "  UPLINK RATE",
+                 "  TCP RETRANS", "  WHERE TIME GOES", "  TUNNEL TRANSFER",
+                 "  ROUTER LOAD"):
+        assert kept in joined, (kept, fitted)
+
 
 def test_fit_pane_wifi_quality_rows_survive_a_crowded_pane():
     # The 5 GHz line and the temperature row were cut while the 2.4 GHz line
