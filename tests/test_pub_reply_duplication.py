@@ -74,3 +74,15 @@ def test_unreadable_report_is_unknown(tmp_path):
 
 def test_self_test_catches_its_controlled_repeat():
     assert _module()._self_test() == 0
+
+
+def test_same_id_code_seen_twice_is_one_reply_not_a_repeat():
+    # Thread 5273466 (2026-12-16): devto-watch page recovery appended 3pgfl
+    # inside 3pg2b's fetched subtree and again as 3pg2b's own child. The same
+    # comment twice in the retained report is one reply, not our saying it twice.
+    mod = _module()
+    dup = _comment("3pgfl", "us", LONG, at="2026-12-16T02:56:18Z")
+    report = _report([{"id": 5273466, "title": "T", "comments": [
+        _comment("3pg2b", "them", "a reader reply long enough to count here",
+                 [dup, _comment("3pgfl", "us", LONG, at="2026-12-16T02:56:18Z")])]}])
+    assert mod.find_repeats(report) == []

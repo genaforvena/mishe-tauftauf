@@ -64,12 +64,25 @@ def flatten(comment: dict):
 
 
 def find_repeats(report: dict) -> list[dict]:
-    """Every text repeated by the same author inside one thread."""
+    """Every text repeated by the same author inside one thread.
+
+    Identity is by ``id_code``: the watcher can recover the same comment
+    twice (once inside a fetched parent's subtree, once as its own page
+    node — thread 5273466, 2026-12-16, where ``3pgfl`` landed twice as a
+    sibling of itself). One comment seen twice is one reply, not a repeat;
+    only two distinct comments carrying the same text count.
+    """
     findings: list[dict] = []
     for thread in report.get("threads") or []:
         seen: dict[tuple[str, str], list[dict]] = defaultdict(list)
+        seen_codes: set[str] = set()
         for top in thread.get("comments") or []:
             for comment in flatten(top):
+                code = comment.get("id_code")
+                if code:
+                    if code in seen_codes:
+                        continue
+                    seen_codes.add(code)
                 author = (comment.get("user") or {}).get("username") or ""
                 text = normalise(comment.get("body_html") or "")
                 if author and len(text) >= MIN_REPLY_CHARS:
@@ -85,7 +98,6 @@ def find_repeats(report: dict) -> list[dict]:
                     "text": text[:160],
                 })
     return findings
-
 
 def _verdict(findings: list[dict]) -> int:
     for finding in findings:
