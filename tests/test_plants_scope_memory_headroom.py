@@ -12,9 +12,15 @@ MIB = 1024 * 1024
 CGROUP = "/user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice/run-u1.scope"
 
 
-def fake_tmux(answers):
-    """tmux runner: socket -> (pid text, returncode); an unknown socket has no server."""
+def fake_tmux(answers, sessions=None):
+    """tmux runner: socket -> (pid text, returncode); `display` answers the pid,
+    `list-sessions` answers `sessions[socket]` (default: just `plants` on the
+    default socket). An unknown socket has no server."""
+    sessions = sessions or {}
     def run(args, socket):
+        if args and args[0] == "list-sessions":
+            text = sessions.get(socket, "plants\n" if socket == mod.default_socket() else "")
+            return subprocess.CompletedProcess(args, 0 if text else 1, stdout=text, stderr="")
         text, code = answers.get(socket, ("", 1))
         return subprocess.CompletedProcess(args, code, stdout=text, stderr="")
     return run
@@ -131,6 +137,23 @@ def test_server_pids_lists_outer_then_inner_and_skips_silent_sockets():
     assert mod.server_pids(fake_tmux({inner: ("222", 0)})) == [(222, inner)]
     assert mod.server_pids(fake_tmux({})) == []
 
+
+def test_default_socket_without_plants_session_is_not_a_plants_server():
+    # 2026-12-16 live shape: a human login's `tmux new -t op` server answers on the
+    # default socket (pid 74923, session-116.scope, memory.max 'max') while the
+    # scoped inner server is healthy. Judging the login server kept this UNKNOWN.
+    outer, inner = mod.default_socket(), mod.inner_socket()
+    tmux = fake_tmux({outer: ("74923", 0), inner: ("222", 0)},
+                     sessions={outer: "op-0\n"})
+    assert mod.server_pids(tmux) == [(222, inner)]
+    tmux = fake_tmux({outer: ("74923", 0)}, sessions={outer: "op-0\n"})
+    assert mod.server_pids(tmux) == []
+
+
+def test_default_socket_holding_plants_beside_foreign_sessions_is_judged():
+    outer = mod.default_socket()
+    tmux = fake_tmux({outer: ("111", 0)}, sessions={outer: "plants\nop-0\n"})
+    assert mod.server_pids(tmux) == [(111, outer)]
 
 def test_combine_keeps_the_worst_reading_and_names_every_server():
     green = (0, "GREEN pid 2 in /a: below 90%")

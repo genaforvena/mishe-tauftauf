@@ -8,10 +8,11 @@ and two producer units down with it.  No signal fired before the kill: the tendi
 pass saw "inner tmux DOWN" only after the cap had been crossed.
 
 This check finds the live server first: the outer ``plants`` server on the default
-socket (``tmux -S /tmp/tmux-<uid>/default display -p '#{pid}'``), falling back to the
-inner plant server socket when that server has no session.  It then reads the
-cgroup of that pid (``/proc/<pid>/cgroup``) and reports the kernel's
-``memory.peak`` against ``memory.max``.
+socket — only when that server holds a ``plants`` session or its session list
+cannot be read, because a login's own tmux server answers on the same socket
+and is not a plants server (2026-12-16: pid 74923 `tmux new -t op`, on which
+`plants` was later created, so its cgroup stays the login's uncapped scope) —
+falling back to the inner plant server socket. It then reads the
 
 Following the pid instead of one unit name matters.  The named scope
 ``mishe-tmux-server-plants.scope`` existed only while the server was launched
@@ -64,10 +65,34 @@ def server_pid(run_tmux, socket: str) -> int | None:
     return int(text) if res.returncode == 0 and text.isdigit() else None
 
 
+def outer_is_plants(run_tmux, socket: str) -> bool:
+    """Whether the default socket's server is the plants outer server: it holds a
+    `plants` session, or its session list cannot be read (judge it anyway; the
+    cgroup reading decides). A readable list without `plants` is a human login's
+    own tmux server that happens to answer on the shared default socket."""
+    res = run_tmux(["list-sessions", "-F", "#{session_name}"], socket)
+    return res.returncode != 0 or "plants" in res.stdout.splitlines()
+
+
 def server_pids(run_tmux) -> list[tuple[int, str]]:
-    """(pid, socket) of every answering plant tmux server: outer first, then inner."""
-    found = [(pid, socket) for socket in (default_socket(), inner_socket())
-             if (pid := server_pid(run_tmux, socket)) is not None]
+    """(pid, socket) of every answering plant tmux server: outer first, then inner.
+
+    The default socket is shared: a login can create a human tmux server there
+    first (`tmux new -t op`, 2026-12-16 pid 74923 in session-116.scope), and the
+    `plants` session is then created on that same server, so its cgroup stays
+    the login's uncapped scope — plant_boot.layout migrates it to the scoped
+    launch only when it holds no foreign session. A default server with a
+    readable session list and no `plants` session is not a plants server at
+    all, so it is skipped rather than judged. The inner socket is this plant's
+    own server by construction and is judged on pid alone.
+    """
+    found = []
+    outer = default_socket()
+    if (pid := server_pid(run_tmux, outer)) is not None and outer_is_plants(run_tmux, outer):
+        found.append((pid, outer))
+    inner = inner_socket()
+    if (pid := server_pid(run_tmux, inner)) is not None:
+        found.append((pid, inner))
     return found
 
 
