@@ -337,8 +337,14 @@ router consumes:
   `release_promotion.schedule_review_retry_if_needed` marks such a record
   `blocked: oversize` and arms no rung (see [Operating](operating.md)).
   `reset_at` also reads the provider's UTC reset text, including time-only
-  session resets; it uses the next occurrence when that time has passed. A
-  time-only weekly reset has no weekday and remains unknown. Quota cool-off
+  session resets; it uses the next occurrence when that time has passed,
+  within a 31-day horizon (`RESET_HORIZON_S`): a dated reset already past
+  whose next occurrence would land more than 31 days out is stale refusal
+  text and yields `None`, falling back to the ordinary ladder backoff
+  (2026-12-16: a past "resets Dec 16, 3am (UTC)" advanced to 2027-12-16
+  armed 76 review rungs a year out; a rung due beyond 31 days is now treated
+  as misarmed and re-armed on the next work poll). A time-only weekly reset
+  has no weekday and remains unknown. Quota cool-off
   (`quota_cool_off_ms`) uses a decoded reset capped at one day
   (`MAX_QUOTA_COOL_OFF_S`); with no decoded reset it falls back to the site's
   `account_cool_off_s` (default 5400 s), so an unknown weekly reset is retried

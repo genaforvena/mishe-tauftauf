@@ -306,9 +306,13 @@ fence — adoption claims only the exact bytes that poll already saw).
   window, the detail also counts them and names the earliest reset still ahead
   (since 2026-12-13: 105 of 158 carried the claude weekly limit; a past reset
   is not reported). Each record's reset is read at its own review time, not
-  today: reading a dated reset already past at a later clock would advance it
-  to the next year and name a window a year late. A record with no review
-  time is read at the clock. Such a record is re-runnable: `review()` re-runs it, and
+  today: reading a dated reset already past at a later clock used to
+  advance it to the next year and name a window a year late, so each record
+  keeps its own review time; `reset_at` now returns `None` for a dated reset
+  whose next occurrence is more than 31 days out, and a retry rung armed
+  beyond 31 days is treated as misarmed and re-armed on the next work poll
+  (2026-12-16: 76 records armed for 2027-12-16 from a stale "resets Dec 16").
+  A record with no review time is read at the clock.
   `merge_review` adopts a later verdict only when it ranks no lower, so a
   re-run cannot erase a clear verdict or a finding. The line splits that debt
   by whether a re-run can rebuild the reviewed trees: it tests that the record
