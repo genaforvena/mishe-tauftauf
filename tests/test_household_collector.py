@@ -417,6 +417,22 @@ def test_note3_sampler_fresh_but_body_app_silent_is_flagged(tmp_path):
     assert "sampler fresh" in out["note"]
 
 
+def test_note3_short_silence_names_minutes_and_hours_not_zero_days(tmp_path):
+    # Live 2026-12-16 03:16Z: a 963 s receipt stall rendered "silent 0.0 days",
+    # which reads as no silence. Bands: minutes under an hour, hours under a
+    # day, days beyond; the boundary at a day keeps the days form.
+    f = tmp_path / "spatial/work/household/note3_samples_run1.jsonl"
+    f.parent.mkdir(parents=True)
+    now = time.time()
+    f.write_text(json.dumps({"wall_ts": now - 5,
+                             "sensors": {"light": {"status": "ok", "values": [0.0, 2300.0, 0.0]}}}) + "\n")
+    for age, expected in ((963, "16 min"), (4300, "1.2 h"), (86400, "1.0 days")):
+        _note3_body_space(tmp_path, now - age)
+        reason = hc.note3_summary(str(tmp_path), now)["body_app"]["reason"]
+        assert expected in reason, (age, reason)
+        assert "0.0 days" not in reason
+
+
 def test_note3_body_app_live_has_no_note(tmp_path):
     f = tmp_path / "spatial/work/household/note3_samples_run1.jsonl"
     f.parent.mkdir(parents=True)

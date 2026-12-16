@@ -225,8 +225,23 @@ def note3_body_app(site: str, now: float) -> dict:
     worst = max(known)
     status = "live" if worst <= NOTE3_MAX_AGE_S else "silent"
     return {"status": status, "receipt_age_s": ages, "app_state_unknown": app_state_unknown,
-            "reason": (f"Note3 body-app stream silent {worst / 86400:.1f} days (light and RSSI)"
+            "reason": (f"Note3 body-app stream silent {_silence_text(worst)} (light and RSSI)"
                        if status == "silent" else None)}
+
+
+def _silence_text(seconds: float) -> str:
+    """Silence duration in readable bands.
+
+    ``%.1f days`` rendered every silence under ~71 min as "0.0 days" (the live
+    03:16Z map read ``silent 0.0 days`` during a real 963 s receipt stall), which
+    reads as no silence against the sampler note beside it. Below a day the
+    smallest honest unit is named instead; a day or more keeps the days form.
+    """
+    if seconds < 3600:
+        return "%.0f min" % (seconds / 60)
+    if seconds < 86400:
+        return "%.1f h" % (seconds / 3600)
+    return "%.1f days" % (seconds / 86400)
 
 
 def note3_summary(site: str, now: float) -> dict:
