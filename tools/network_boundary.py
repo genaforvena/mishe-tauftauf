@@ -640,17 +640,17 @@ def device_open_silence_start(rows, name, now):
         return None
     return start
 
-def device_sleep_pattern(rows, name, now, horizon=86400.0):
-    """`looks asleep (answers 04 to 21Z)` for a device whose silence follows a daily rhythm, else "".
+SLEEP_LOOKBACK_DAYS = 7  # "usual" hours come from complete UTC days before today, not the rolling 24 h
 
-    The iMac answers every ping through the day and almost none at night: its silent runs are
-    one nightly sleep, not four faults. The strip in the window shows that rhythm, but the run
-    history is the line a person reads first, so it says the pattern in words too. The state
-    stays UNKNOWN; only the wording changes. An hour counts toward the awake band only when at
-    least SLEEP_HOUR_AWAKE of its readings answered, and toward the asleep band only when at most
-    SLEEP_HOUR_ASLEEP did, so the lossy 2.4 GHz band cannot fake either pattern. "" when the log
-    is too short to tell, when no contiguous band of hours is fully awake, or when the rest of
-    the day is not clearly asleep (a lossy device is not a sleeping one).
+def _sleep_band(rows, name, lo, hi):
+    """(band_start, band_len) of awake hours in [lo, hi), or None; also whether there were enough rows.
+
+    An hour counts toward the awake band only when at least SLEEP_HOUR_AWAKE of its readings
+    answered, and toward the asleep band only when at most SLEEP_HOUR_ASLEEP did, so the lossy
+    2.4 GHz band cannot fake either pattern. The longest contiguous band of awake hours is
+    returned, wrapping past midnight (23Z joins 00Z); the hours just outside it are the wake and
+    sleep transitions and are not judged as rest hours. Two clearly-off hours at least are
+    required: one off hour alone is one bad hour, not a sleep pattern.
     """
     answered = [0] * 24
     total = [0] * 24
@@ -658,7 +658,7 @@ def device_sleep_pattern(rows, name, now, horizon=86400.0):
         if not isinstance(row, dict) or not _nonnegative_number(row.get("ts")):
             continue
         ts = row["ts"]
-        if ts > now or now - ts > horizon:
+        if ts < lo or ts >= hi:
             continue
         result = (row.get("devices") or {}).get(name) if isinstance(row.get("devices"), dict) else None
         if not isinstance(result, dict):
@@ -668,12 +668,11 @@ def device_sleep_pattern(rows, name, now, horizon=86400.0):
         if device_ping_answered(result):
             answered[hour] += 1
     if sum(total) < SLEEP_BAND_MIN_ROWS * 2:
-        return ""
+        return None, False
     awake = [h for h in range(24) if total[h] >= SLEEP_BAND_MIN_ROWS
              and answered[h] / total[h] >= SLEEP_HOUR_AWAKE]
     if not awake:
-        return ""
-    # The longest contiguous band of awake hours, wrapping past midnight (23Z joins 00Z).
+        return None, True
     best_start, best_len = awake[0], 1
     for h in awake:
         length = 0
@@ -682,19 +681,55 @@ def device_sleep_pattern(rows, name, now, horizon=86400.0):
         if length > best_len:
             best_start, best_len = h, length
     band = {(best_start + k) % 24 for k in range(best_len)}
-    # The hours just outside the band are the wake and sleep transitions (03Z at 56% is the iMac
-    # waking), so they are not judged as rest hours: only the clearly-off hours are. Two of them
-    # at least: one off hour (the Android's 04Z) is one bad hour, not a sleep pattern.
     edge = {(best_start - 1) % 24, (best_start + best_len) % 24}
     rest = [h for h in range(24) if h not in band and h not in edge
             and total[h] >= SLEEP_BAND_MIN_ROWS]
     rest_rows = sum(total[h] for h in rest)
     rest_answered = sum(answered[h] for h in rest)
     if len(rest) < 2 or rest_answered / rest_rows > SLEEP_HOUR_ASLEEP:
+        return None, True
+    return (best_start, best_len), True
+
+
+def device_sleep_pattern(rows, name, now, horizon=86400.0):
+    """`looks asleep (answers 04 to 21Z)` for a device whose silence follows a daily rhythm, else "".
+
+    The iMac answers every ping through the day and almost none at night: its silent runs are
+    one nightly sleep, not four faults. The strip in the window shows that rhythm, but the run
+    history is the line a person reads first, so it says the pattern in words too. The state
+    stays UNKNOWN; only the wording changes. The usual awake hours are learned from complete
+    UTC days before today (up to SLEEP_LOOKBACK_DAYS), not the rolling 24 h: while the device is
+    silent this morning, a rolling window rewrites its usual 04Z wake to 07Z, 08Z, 09Z as each
+    hour passes and always calls the silence normal sleep (live iMac-Rozalia 2026-12-16). When
+    no earlier day has enough readings, the last horizon seconds are used instead. If the device
+    is still failing now inside its usual awake band, the phrase names that: `; silent at 08Z
+    past its usual wake hour`. "" when the log is too short to tell, when no contiguous band of
+    hours is fully awake, or when the rest of the day is not clearly asleep (a lossy device is
+    not a sleeping one).
+    """
+    day_start = now - (now % 86400)
+    band, enough = _sleep_band(rows, name, day_start - SLEEP_LOOKBACK_DAYS * 86400, day_start)
+    if not enough:
+        band, _ = _sleep_band(rows, name, now - horizon, now + 1)
+    if band is None:
         return ""
+    best_start, best_len = band
     end = (best_start + best_len - 1) % 24
     span = f"{best_start:02d}Z" if best_len == 1 else f"{best_start:02d} to {end:02d}Z"
-    return f"looks asleep (answers {span})"
+    phrase = f"looks asleep (answers {span})"
+    cur_h = time.gmtime(now).tm_hour
+    if cur_h in {(best_start + k) % 24 for k in range(best_len)}:
+        newest = None
+        for row in rows:
+            if (isinstance(row, dict) and _nonnegative_number(row.get("ts"))
+                    and row["ts"] <= now):
+                result = (row.get("devices") or {}).get(name) if isinstance(row.get("devices"), dict) else None
+                if isinstance(result, dict):
+                    newest = (row["ts"], result)
+        if (newest is not None and now - newest[0] <= DEVICE_GAP_S
+                and not device_ping_answered(newest[1])):
+            phrase += f"; silent at {cur_h:02d}Z past its usual wake hour"
+    return phrase
 
 
 def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):

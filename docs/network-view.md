@@ -498,8 +498,14 @@ the affected device.
   readings per hour, and at least two clearly-off hours (at least 8 readings each, the band's
   two edges excluded since those are the wake and sleep transitions — one off hour alone is
   one bad hour, not a rhythm) answered at most 10% taken together: a lossy device is never
-  called asleep. The phrase never changes the verdict; only the words change, so four runs
-  of one night's sleep read as a sleep pattern rather than four faults.
+  called asleep. The usual hours are learned from complete UTC days before today (up to 7
+  days); the rolling last 24 hours are used only when no earlier day has enough readings. A
+  rolling window would rewrite the usual 04Z wake to 07Z, 08Z, 09Z as a silent morning
+  passes (live iMac-Rozalia 2026-12-16), always calling the silence normal sleep. While the
+  newest sample is still failing inside the usual awake band, the phrase adds `; silent at
+  08Z past its usual wake hour`. The phrase never changes the verdict; only the words
+  change, so four runs of one night's sleep read as a sleep pattern rather than four faults,
+  and a missed morning reads as a device past its usual wake hour rather than calm sleep.
 
   When a device has at least three answered spaced passes in the last hour, the line adds
   `spaced trend` beside the newest average: those averages as a sparkline, how many readings in

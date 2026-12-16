@@ -273,6 +273,38 @@ class DeviceHistory(unittest.TestCase):
                 for h in range(24) for m in range(12)]
         self.assertEqual(nb.device_sleep_pattern(rows, NAME, now), "")
 
+    def test_a_missed_morning_does_not_slide_the_usual_wake_hour(self):
+        # Live iMac-Rozalia 2026-12-16: answered 04-21Z yesterday, silent all morning today
+        # except one ping at 08:20Z. A rolling 24 h window rewrote "answers 04 to 21Z" to
+        # "answers 07 to 21Z" at 06Z and "answers 09 to 21Z" at 08:35Z, so the silence always
+        # looked like normal sleep. The phrase must keep the usual hours from the prior day.
+        day = 1_765_411_200
+        today = day + 86400
+        rows = []
+        for h in range(24):
+            rows += [row(day + h * 3600 + m * 300, 4 <= h <= 21) for m in range(12)]
+        for h in range(8):
+            rows += [row(today + h * 3600 + m * 300, False) for m in range(12)]
+        rows.append(row(today + 8 * 3600 + 1200, False))
+        now = today + 8 * 3600 + 1800
+        phrase = nb.device_sleep_pattern(rows, NAME, now)
+        self.assertIn("looks asleep (answers 04 to 21Z)", phrase)
+        self.assertIn("silent at 08Z past its usual wake hour", phrase)
+        earlier = nb.device_sleep_pattern(rows, NAME, today + 6 * 3600 + 1800)
+        self.assertIn("looks asleep (answers 04 to 21Z)", earlier)
+        self.assertNotIn("answers 07", earlier)
+
+    def test_an_answer_inside_usual_hours_has_no_past_wake_suffix(self):
+        day = 1_765_411_200
+        today = day + 86400
+        rows = []
+        for h in range(24):
+            rows += [row(day + h * 3600 + m * 300, 4 <= h <= 21) for m in range(12)]
+        rows.append(row(today + 8 * 3600 + 1500, True))
+        phrase = nb.device_sleep_pattern(rows, NAME, today + 8 * 3600 + 1800)
+        self.assertIn("looks asleep (answers 04 to 21Z)", phrase)
+        self.assertNotIn("past its usual wake hour", phrase)
+
 
 if __name__ == "__main__":
     unittest.main()
