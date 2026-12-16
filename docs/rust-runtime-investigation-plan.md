@@ -5274,3 +5274,55 @@ noise; a distinct-transition pair above the bar at later-reading CPU
 PSI at most 3 reopens the digest conclusion. The fold-total detector
 stays not-actionable: the burst band still holds one current-digest
 point (10.210).
+
+### 10.214 Pressure does not explain the pair gaps, and a max-based verdict cannot separate noise from a step (2026-12-16)
+
+10.213 inferred from the warm-reading correlation (user~CPU PSI 0.58) that
+the >20% gaps are PSI band placement. At pair level that inference does not
+hold, and this wake checked the pairs themselves instead of the readings.
+The producer row that had been the named sample landed mid-wake at
+03:30:08Z (pin `06f75766`, green, `over: []`, V 198,694 / N 0 / S 115,514
+both roles): senses ran 0.729 user CPU-s at CPU PSI 9.25, genome 0.687 at
+11.2/14.24.
+
+Replaying `_calm_pair_gaps` over the whole retained history under both keys
+(`_pin_of` and `_fold_child_digest_of`) gives 73 calm, comparable pairs. The
+signed gap correlates -0.05 with the pair's peak CPU PSI and 0.24 with the
+later reading's PSI; the least-squares slope is -0.0024 per PSI point
+(intercept +0.7%). A pressure term would be positive and steep, as it was
+per reading in 10.213 (+0.0048 CPU-s per point on a ~0.65 CPU-s base); at
+pair level there is none, because a gap is a difference of two noisy
+readings and its variance (~2 sigma^2) is dominated by per-reading noise
+rather than by a shared pressure offset. [INFERENCE]
+
+Two counterexamples carry the same point:
+
+- The newest pair, 01:27:25Z -> 03:30:08Z senses, is -11.1% (0.820 ->
+  0.729) with the later reading at CPU PSI 9.25, higher than the 6.19-6.67
+  under which the +24.1% pair ran. More pressure, fewer CPU-s.
+- Low-pressure slower pairs already exist in history: 2026-12-07
+  02:38:48Z -> 03:39:49Z senses 0.954 -> 1.198 (+20.4%, CPU PSI 2.08/2.06)
+  and 2026-11-30 02:55:43Z -> 03:56:53Z (+18.4%, 0.87/2.20).
+
+So 10.212/10.213's reopen criterion "a pair above the bar whose later
+reading ran at CPU PSI at most 3" is not regression-specific: it is
+already satisfied on the historical record. It stays as evidence of what a
+pair ran under, not as a trigger.
+
+Median beside max, per fold-child digest: three groups are `open` by max
+(+23.0, +20.4, +32.7%); their median signed gaps are +3.4, -6.5 and +1.8%
+and their median absolute gaps 9.7, 9.1 and 11.1%. The max/median-abs
+ratios are 2.4, 2.2 and 2.9, inside the 1.4-3.0 of the three closed eras
+with more than two pairs, so the 32.7% does not single out the current
+digest either. With n at most 26 pairs and a noise half-width near 9-11%,
+a 20% bar on the maximum cannot distinguish a step from noise in any era.
+
+Decision: no detector change this wake. The evidence supports requiring a
+run (a median over consecutive pairs, as network did for COLLAPSE in
+544755037) rather than one maximum, but the open/closed semantics are
+pinned by existing tests and the bar needs a design: the named next test
+is to compare max against a median of the last 3 pairs on every era of the
+retained history plus a synthetic 10% step, and require the chosen rule to
+catch the step in every era while keeping the eras closed today closed.
+Re-open: a group whose median gap, not just its maximum, exceeds the bar;
+or a low-PSI slower run with a rising median across distinct transitions.
