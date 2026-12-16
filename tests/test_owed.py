@@ -664,3 +664,75 @@ def test_verdict_coverage_survives_an_owed_unknown(tmp_path):
     store.observe(tmp_path, "gate", "RED", now=9000.0, source="t", reason="free 7785 MiB")
     later = owed.check(tmp_path, "operator", now=9000.0)
     assert later.reasons == [] and later.damped == ["gate"]
+
+
+def _guard_archive(state_dir, *, stop, clear, reason="host filesystem probe unavailable"):
+    import json
+    state_dir.mkdir(parents=True, exist_ok=True)
+    path = state_dir / f"tripped-{int(clear * 1e9)}.json"
+    path.write_text(json.dumps({"at": stop, "reason": reason}), encoding="utf-8")
+    return path
+
+
+def _guard_expiry_home(tmp_path):
+    state = tmp_path / "containment"
+    store.register(tmp_path, "gate", max_age=60, subscribers=["operator"], reoffer=3600)
+    store.observe(tmp_path, "gate", "GREEN", now=100.0, source="t")
+    owed.advance(tmp_path, "operator", owed.check(tmp_path, "operator", now=100.0, guard_state=state), now=100.0)
+    _guard_archive(state, stop=110.0, clear=168.0)
+    assert store.expire(tmp_path, now=170.0) == ["gate"]
+    return state
+
+
+def test_guard_trip_expiry_and_same_value_recovery_owe_nothing(tmp_path):
+    """A guard trip skips the producer, the GREEN ages out to UNKNOWN, then recovers to the same GREEN.
+
+    Neither edge is resolver work: the expiry UNKNOWN and the identical GREEN recovery are absorbed,
+    while the stored readings stay as written (UNKNOWN then GREEN) and the cursor still advances.
+    """
+    import json
+    state = _guard_expiry_home(tmp_path)
+    recorded = store.recorded(tmp_path, "gate")
+    assert recorded["state"] == "UNKNOWN" and recorded["reason"] == "expired after 60s without observation"
+    snap = owed.check(tmp_path, "operator", now=170.0, guard_state=state)
+    assert snap.reasons == [] and snap.damped == []
+    assert snap.guard_expiry == {"gate": "GREEN"}
+    # Real wakes serialise the snapshot through JSON before advancing.
+    snap = owed.Snapshot.from_json(json.loads(json.dumps(snap.to_json())))
+    owed.advance(tmp_path, "operator", snap, now=170.0)
+    assert store.recorded(tmp_path, "gate")["state"] == "UNKNOWN"      # reading not rewritten
+
+    store.observe(tmp_path, "gate", "GREEN", now=175.0, source="t")
+    assert store.recorded(tmp_path, "gate")["state"] == "OK"
+    recovered = owed.check(tmp_path, "operator", now=175.0, guard_state=state)
+    assert recovered.reasons == [] and recovered.damped == []
+    assert recovered.guard_expiry == {}
+    owed.advance(tmp_path, "operator", recovered, now=175.0)
+
+    store.observe(tmp_path, "gate", "RED", now=200.0, source="t")
+    assert owed.check(tmp_path, "operator", now=200.0, guard_state=state).reasons == ["signal:gate"]
+
+
+def test_guard_trip_expiry_and_recovery_before_one_check_owe_nothing(tmp_path):
+    state = _guard_expiry_home(tmp_path)
+    store.observe(tmp_path, "gate", "GREEN", now=175.0, source="t")
+    snap = owed.check(tmp_path, "operator", now=175.0, guard_state=state)
+    assert snap.reasons == [] and snap.guard_expiry == {}
+    assert store.recorded(tmp_path, "gate")["value"] == "GREEN"
+
+
+def test_guard_trip_does_not_absorb_a_recovery_to_a_new_value(tmp_path):
+    state = _guard_expiry_home(tmp_path)
+    store.observe(tmp_path, "gate", "RED", now=175.0, source="t")
+    assert owed.check(tmp_path, "operator", now=175.0, guard_state=state).reasons == ["signal:gate"]
+
+
+def test_guard_archive_must_cover_the_expiry_age_out(tmp_path):
+    """A trip that cleared more than max_age before the expiry did not hide the producer from it."""
+    state = tmp_path / "containment"
+    store.register(tmp_path, "gate", max_age=60, subscribers=["operator"], reoffer=3600)
+    store.observe(tmp_path, "gate", "GREEN", now=100.0, source="t")
+    owed.advance(tmp_path, "operator", owed.check(tmp_path, "operator", now=100.0, guard_state=state), now=100.0)
+    _guard_archive(state, stop=101.0, clear=109.0)          # expiry at 170 needs clear >= 110
+    assert store.expire(tmp_path, now=170.0) == ["gate"]
+    assert owed.check(tmp_path, "operator", now=170.0, guard_state=state).reasons == ["signal:gate"]

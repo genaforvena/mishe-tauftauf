@@ -32,13 +32,15 @@ class Snapshot:
     tape_seq: int = 0
     spontaneous_only: bool = False
     owed_at: dict = field(default_factory=dict)      # name -> when a non-OK edge last owed a wake
+    guard_expiry: dict = field(default_factory=dict)  # name -> value a guard-caused expiry interrupted
     damped: list = field(default_factory=list)
 
     def to_json(self) -> dict:
         return {"reasons": self.reasons, "held": self.held, "inbox_ns": self.inbox_ns,
                 "signal_revs": self.signal_revs, "consumed": self.consumed,
                 "tape_seq": self.tape_seq, "spontaneous_only": self.spontaneous_only,
-                "owed_at": self.owed_at, "held_by": self.held_by}
+                "owed_at": self.owed_at, "held_by": self.held_by,
+                "guard_expiry": self.guard_expiry}
 
     @classmethod
     def from_json(cls, data: dict) -> "Snapshot":
@@ -47,7 +49,8 @@ class Snapshot:
                    inbox_ns=int(data.get("inbox_ns", 0)), signal_revs=dict(data.get("signal_revs", {})),
                    consumed=list(data.get("consumed", [])),
                    tape_seq=int(data.get("tape_seq", 0)), spontaneous_only=data.get("spontaneous_only") is True,
-                   owed_at=dict(data.get("owed_at", {})), damped=list(data.get("damped", [])))
+                   owed_at=dict(data.get("owed_at", {})), guard_expiry=dict(data.get("guard_expiry", {})),
+                   damped=list(data.get("damped", [])))
 
 
 def inbox_path(home, role: str) -> Path:
@@ -200,7 +203,103 @@ def inbox_unread(home, role: str) -> bool:
         return False
 
 
-def check(home, role: str, *, now: float) -> Snapshot:
+def _guard_spans(state) -> list[tuple[float, float | None]]:
+    """(stop, clear) spans of guard trips recorded as the live latch and its ``tripped-<ns>.json`` archives."""
+    from . import revive_boundary
+    state = Path(state)
+    try:
+        paths = ([state / "tripped"] if (state / "tripped").exists() else [])
+        paths += sorted(state.glob("tripped-*.json"))
+    except OSError:
+        return []
+    spans = []
+    for path in paths:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        trip = revive_boundary.guard_trip(path.name, text)
+        if trip is not None:
+            spans.append((trip[0], trip[1]))
+    return spans
+
+
+def _guard_covers(spans, at, max_age: float) -> bool:
+    """Whether a guard trip stopped the producer across the age-out that expired a signal at ``at``."""
+    if not isinstance(at, (int, float)) or isinstance(at, bool):
+        return False
+    for stop, clear in spans:
+        if stop <= at and (clear is None or clear >= at - max_age):
+            return True
+    return False
+
+
+def _new_edges(home, name: str, since: int, through: int):
+    """Edges for ``name`` in (since, through], or None when the log does not account for every revision."""
+    try:
+        rows = signal_store.history(home, [name])[name]
+    except (OSError, UnicodeError):
+        return None
+    new = [e for e in rows if type(e.get("rev")) is int and since < e["rev"] <= through]
+    if [e["rev"] for e in new] != list(range(since + 1, through + 1)):
+        return None
+    return rows, new
+
+
+def _previous_ok_value(rows, before_rev: int):
+    for edge in reversed(rows):
+        rev = edge.get("rev")
+        if type(rev) is int and rev < before_rev and edge.get("state") == signal_store.OK:
+            value = edge.get("value")
+            if value is not None:
+                return value
+    return None
+
+
+def _guard_expiry_absorb(home, name: str, entry: dict, since: int, through: int, reading,
+                         spans, marker):
+    """('expiry', value) / ('recovery', None) when guard-caused edges need no wake, else None.
+
+    A guard trip skips the producer units, so an OK reading ages out into an UNKNOWN expiry edge
+    and, after the rearm, recovers to the same OK value on the next producer tick. Both edges are
+    consequences of the latch, not resolver work (2026-12-16: hold-state and human-typed-relayed
+    each woke operator with the identical GREEN recovery after a trip). The stored reading is not
+    rewritten; only the owed decision skips these edges.
+    """
+    if not spans:
+        return None
+    found = _new_edges(home, name, since, through)
+    if found is None:
+        return None
+    rows, new = found
+    if marker is not None:
+        if (len(new) == 1 and new[0].get("state") == signal_store.OK
+                and new[0].get("value") == marker
+                and reading.state == signal_store.OK and reading.value == marker):
+            return ("recovery", None)
+        return None
+    if not new:
+        return None
+    max_age = float(entry.get("max_age", 0) or 0)
+    first = new[0]
+    expiry_reason = f"expired after {max_age:g}s without observation"
+    if (first.get("state") != signal_store.UNKNOWN or first.get("value") is not None
+            or first.get("reason") != expiry_reason
+            or not _guard_covers(spans, first.get("at"), max_age)):
+        return None
+    previous = _previous_ok_value(rows, first["rev"])
+    if previous is None:
+        return None
+    if len(new) == 1:
+        return ("expiry", previous)
+    if (len(new) == 2 and new[1].get("state") == signal_store.OK
+            and new[1].get("value") == previous
+            and reading.state == signal_store.OK and reading.value == previous):
+        return ("recovery", None)
+    return None
+
+
+def check(home, role: str, *, now: float, guard_state=None) -> Snapshot:
     from . import engine_router
 
     cursor = _cursor(home, role)
@@ -211,6 +310,8 @@ def check(home, role: str, *, now: float) -> Snapshot:
     # Carry the damping anchors forward: advance() rewrites owed_at whole, so a signal without an edge
     # this pass (a recovery, an OK sample, another signal's edge) must keep its anchor.
     snap.owed_at = dict(cursor.get("owed_at") or {})
+    snap.guard_expiry = dict(cursor.get("guard_expiry") or {})
+    guard_spans = None
     try:
         snap.inbox_ns = inbox_path(home, role).stat().st_mtime_ns
     except FileNotFoundError:
@@ -220,7 +321,8 @@ def check(home, role: str, *, now: float) -> Snapshot:
     for name, entry in sorted(signal_store.registry(home).items()):
         if role in entry.get("subscribers", []):
             snap.signal_revs[name] = signal_store.rev(home, name)
-            if snap.signal_revs[name] > cursor.get("signals", {}).get(name, 0):
+            since = cursor.get("signals", {}).get(name, 0)
+            if snap.signal_revs[name] > since:
                 # Most signals carry a state word (GREEN/RED), so any value change is a state change
                 # worth a wake. A signal registered ``wake_on="state"`` carries a drifting reading
                 # (footprint: bytes of anon/charged memory, rewritten every sample); waking its
@@ -230,6 +332,25 @@ def check(home, role: str, *, now: float) -> Snapshot:
                 # a fresh RED is observation state OK, so the state test alone never woke its resolver).
                 state_wake = entry.get("wake_on", "change") == "state"
                 reading = signal_store.read(home, name, now=now)
+                last = cursor.get("owed_at", {}).get(name)
+                if guard_spans is None:
+                    if guard_state is None:
+                        from .plant_boot import TRIPPED_STATE
+                        guard_state = TRIPPED_STATE.parent
+                    guard_spans = _guard_spans(guard_state)
+                absorbed = _guard_expiry_absorb(
+                    home, name, entry, since, snap.signal_revs[name], reading,
+                    guard_spans, snap.guard_expiry.get(name))
+                if absorbed is not None:
+                    kind, previous = absorbed
+                    if kind == "expiry":
+                        snap.guard_expiry[name] = previous
+                    else:
+                        snap.guard_expiry.pop(name, None)
+                    if last is not None:
+                        snap.owed_at[name] = last
+                    continue
+                snap.guard_expiry.pop(name, None)
                 actionable = _actionable(reading)
                 if not state_wake or actionable:
                     # Flap damping: a non-OK edge that repeats the value which last owed a wake, inside the
@@ -240,7 +361,6 @@ def check(home, role: str, *, now: float) -> Snapshot:
                     # -- except for a ``wake_on="state"`` reading, whose reason is the measurement, not a fault
                     # identity: a load gate flapping RED/GREEN on ordinary host I/O prints a new IO PSI number each
                     # time (large-load-gate, 2026-12-12: 11 flips in 6 h), and each was a wake with nothing to do.
-                    last = cursor.get("owed_at", {}).get(name)
                     reoffer = entry.get("reoffer")
                     same_fault = (_same_state_fault(reading, last[1]) if state_wake
                                   else last[1:] == [reading.value, reading.reason]) if last is not None else False
@@ -350,7 +470,8 @@ def advance(home, role: str, snap: Snapshot, *, now: float | None = None) -> Non
     """
     now = time.time() if now is None else now
     write_json(cursor_path(home, role), {"inbox_ns": snap.inbox_ns, "signals": _settled_signal_revs(home, snap, now=now),
-                                         "owed_at": dict(snap.owed_at), "tape_seq": snap.tape_seq})
+                                         "owed_at": dict(snap.owed_at), "guard_expiry": dict(snap.guard_expiry),
+                                         "tape_seq": snap.tape_seq})
     listed = intentions.list_(home, role)
     consumed = set(snap.consumed)
     pairs = {e["pair"] for e in listed if e["id"] in consumed and e.get("pair")}

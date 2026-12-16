@@ -67,6 +67,28 @@ def restore_archive(name: str, text):
     return int(stamp) / 1e9, value.get('reason')
 
 
+def guard_trip(name: str, text):
+    """(stop time, clear time or None, reason) of a live ``tripped`` latch or a ``tripped-<ns>.json`` archive.
+
+    The latch JSON records the stop time; the archive name records the clear time (its nanosecond
+    stamp). Malformed or unrelated names decode to None, so an unreadable trip never proves coverage.
+    """
+    value = decode_json(text)
+    if not isinstance(value, dict):
+        return None
+    at = value.get('at')
+    if not isinstance(at, (int, float)) or isinstance(at, bool):
+        return None
+    if name == 'tripped':
+        cleared = None
+    else:
+        stamp = name.removesuffix('.json').partition('-')[2]
+        if not stamp.isdigit():
+            return None
+        cleared = int(stamp) / 1e9
+    return float(at), cleared, value.get('reason')
+
+
 def unit_rows(text) -> list[tuple[str, str, str, str]]:
     """(unit, active, sub, description) from `systemctl list-units --plain --no-legend`."""
     rows = []
