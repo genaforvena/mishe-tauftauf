@@ -270,7 +270,9 @@ fence — adoption claims only the exact bytes that poll already saw).
   that sibling record is a live promotion younger than `--red-age`. A sibling
   record older than `--red-age` is a stall on the shared host, not a wait, and
   this pin's lag returns to its own age colour. It also prints the last delivery
-  stage and failure from the newest run log.
+  stage and failure from the newest run log — a check-failed run whose check timed
+  out reads `check timed out after N s (<sha8>)` there, not a plain `check failed`,
+  so a hang at the check's time bound is told apart from a red test at a glance.
 - **Review backlog:** a review runs after delivery, so a delivered record can
   sit with `review_pending` true. `checks/review-backlog.py` counts those
   records: GREEN when every delivered release's review merged, and RED once any

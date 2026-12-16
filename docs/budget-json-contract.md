@@ -438,7 +438,10 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   sibling's pin names a mishe commit absent from the sibling's own checkout —
   2026-12-16: gk/bssh/rtail ran a 2026-11-26 pin 3112 commits behind and
   nginx2root a 2026-11-20 pin while the pin leg judged agreement only), or a dead root-fs probe, and 3 (UNKNOWN) when no plant is
-  bound. A probe is dead when its own unit is not installed, is inactive
+  bound, or when the working-tree script runs ahead of the pinned library (during
+  pin lag the script checks `fleet_findings`' signature first and exits 3 naming
+  the lag — a skew, never a traceback; behaviour is unchanged when signatures match).
+  A probe is dead when its own unit is not installed, is inactive
   (including skipped by its containment condition and never restarted), or is
   active but its newest sample is unreadable or older than 300 s; a failed
   systemctl read of the probe state is an UNKNOWN finding, never calm
