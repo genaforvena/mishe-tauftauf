@@ -354,6 +354,12 @@ def test_registry_accepts_a_sensenova_account(tmp_path):
     home = make_site(tmp_path, {'sensenova-a': {'provider': 'sensenova', 'state': 'configured'}})
     _, registry = boundary.load_registry(home)
     assert registry['sensenova-a']['provider'] == 'sensenova'
+def test_registry_accepts_a_runcomputer_account(tmp_path):
+    """runcomputer joined the provider registry; its free candidate needs no window
+    and RUNCOMPUTER_API_KEY admits it from the route env (same shape as sensenova)."""
+    home = make_site(tmp_path, {'runcomputer-a': {'provider': 'runcomputer', 'state': 'configured'}})
+    _, registry = boundary.load_registry(home)
+    assert registry['runcomputer-a']['provider'] == 'runcomputer'
 
 
 def test_accounts_view_reads_no_provider_quota(tmp_path):

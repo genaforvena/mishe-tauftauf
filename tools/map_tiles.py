@@ -631,8 +631,10 @@ def vantage_freshness_clause(site, now, window_s=None):
                     current = "past " + _age_text(age).replace(" ", "")
                 elif age < 3600:
                     current = "stale " + _age_text(age).replace(" ", "")
-                else:
+                elif age < 48 * 3600:
                     current = "stale %.1fh" % (age / 3600)
+                else:
+                    current = "stale %.1fd" % (age / 86400)
             elif newest is not None:
                 # The newest usable-age poll is behind dead polls (no age, or aged
                 # UNKNOWN): a bare UNKNOWN reads as a lull (2026-12-12 18:40Z
@@ -1481,7 +1483,10 @@ def _age_text(age_s):
         return "%d s" % age_s
     if age_s < 7200:
         return "%d min" % (age_s // 60)
-    return "%d h" % (age_s // 3600)
+    if age_s < 48 * 3600:
+        return "%d h" % (age_s // 3600)
+    # Band multi-day ages to days, like the legend/footer and ghost precedent.
+    return "%.1fd" % (age_s / 86400)
 
 
 def phone_history_line(stability):

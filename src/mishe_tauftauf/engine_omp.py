@@ -56,6 +56,7 @@ _API_KEY_ENV = {
     "nvidia": "NVIDIA_API_KEY",
     "subq": "SUBQ_API_KEY",
     "sensenova": "SENSENOVA_API_KEY",
+    "runcomputer": "RUNCOMPUTER_API_KEY",
 }
 
 

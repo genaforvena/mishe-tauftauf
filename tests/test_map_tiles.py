@@ -3449,6 +3449,14 @@ def test_vantage_age_is_banded_like_its_median(tmp_path):
     _write_rssi_history(tmp_path, [_rssi_row(t - 60, 30, 40000)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert "router-station stale 11.1h (330s bound)" in line, line
+    # Multi-day stale bands to days like the legend; _age_text shares the band.
+    _write_rssi_history(tmp_path, [_rssi_row(t - 60, 30, 200000)])
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "router-station stale 2.3d (330s bound)" in line, line
+    assert mt._age_text(30 * 3600) == "30 h"
+    assert mt._age_text(49 * 3600) == "2.0d"
+    assert mt._age_text(72 * 3600) == "3.0d"
+    assert mt._age_text(100 * 3600) == "4.2d"
 
 
 def test_vantage_names_an_interior_hole_in_a_dense_poll_stream(tmp_path):
