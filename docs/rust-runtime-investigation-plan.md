@@ -5564,3 +5564,61 @@ threshold 10.218 named. Evidence: `rp219.py` (sequential n=12..16,
 paired diffs, per-role halves, cost/entry, producer cadence),
 `rp219b.py` (per-era pair states, consecutive comparable gaps,
 sequential digest_pair timing in the current era and era 5, warm scan).
+
+### 10.220 Two new rows, no trigger; residual CPU PSI inside the calm
+### band correlates with fold-user cost (2026-12-16)
+
+This wake (08:34Z) replayed 10.219 on a moved history: 700 rows (was
+698), latest 2026-12-16T08:34:44Z, verdict green (scripts in
+SITE/artifacts/rust-plan-20261107/plan-10.220/). Of the two new rows,
+2026-12-16T07:34:10Z is green but carries no calm readings — its host
+CPU PSI was 17.0-17.5% against the 10% calm bar and load1 47.77 — so it
+is excluded as designed. 2026-12-16T08:34:44Z is calm on release
+18c29b689: fold-user senses 0.746, genome 0.715 CPU-s.
+
+The current usable era is now n=18 calm readings, median 0.679 CPU-s vs
+predecessor 0.798 (-14.9%, pooled one-sided 95% threshold +4.7% at
+n=18, +4.8% at n=17; `rp220.py`). Sequentially n=12..18 sit at
+-17.0/-17.4/-17.0/-16.7/-16.6/-16.5/-14.9%, no flag at any n. Era 5
+remains the sole sequential flag (+8.8% vs +5.7% at n=11). No calm
+reading crosses the 1.1 CPU-s warm bar in any role-view era (0/18
+current, max 0.979; era 5 max 1.001). Paired senses-genome diffs stay
+centred on zero (8 pairs, median +0.015, median |diff| 0.024).
+
+Two checks 10.219 did not make:
+
+- Within-era drift: current-era halves (n=9 each) read first median
+  0.655 vs second 0.715 CPU-s, +0.060. 10.218 named this comparison
+  without a numeric null; this replay defines one as two independent
+  half-size medians drawn from the era-normalised prior pool (20,000
+  resamples, 95th percentile): +0.097 CPU-s at n=9. The observed
+  +0.060 is below it, so no trigger — but this is the first upward
+  half-median direction since the era opened, and it coincides with a
+  pressure shift (below).
+- Host CPU PSI inside the calm band (`guard.cpu_pressure_some_avg10`,
+  the row's average at measurement time) correlates with fold-user
+  cost in the current era: Pearson 0.70, Spearman 0.81, n=18; first-half
+  median PSI 1.75 vs second-half 3.74. High-PSI calm rows sit at the
+  top of the era (01:27Z PSI 7.7: senses 0.820, genome 0.838; 17:20Z
+  PSI 3.9: senses 0.979), low-PSI rows at the bottom (<1.5%: 0.61-0.66).
+  Across all role-view eras the pooled era-normalised correlation is
+  +0.45 (n=55), but per-era signs are mixed: era 5 +0.63 (its highest
+  reading, genome 1.001, is its highest-PSI row at 7.13; n=11), era 3
+  -0.14, era 4 -0.24, era 2 -0.60 (n=4). So this is a confound inside
+  the 10% calm gate, not a proven cause; a plausible mechanism is host
+  CPU/SMT contention inflating user time even before the calm gate
+  trips.
+
+Decision: no detector change and no code change; no trigger fired.
+Record the calm-band pressure confound as a constraint on the future
+10.217 test: when the predecessor-referenced test is eventually
+installed, a residual pressure rise (like the current era's PSI median
+1.75 -> 3.74) must not be read as a code step, and the within-era
+drift check must not fire on a pressure-driven half-median rise alone.
+The 1.1 CPU-s warm bar remains the only regression trigger. What would
+change this: a calm reading over 1.1 CPU-s, a predecessor flag at
+n>=12 with 10.219 warm corroboration, a within-era upward half-median
+beyond the null threshold, or a controlled same-release measurement at
+low vs moderate host CPU PSI that confirms or refutes the pressure
+slope. Evidence: `rp220.py` (sequential n=12..18, half-drift null,
+pressure correlations, paired diffs, eras, warm scan).
