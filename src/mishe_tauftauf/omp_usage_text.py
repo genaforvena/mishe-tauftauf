@@ -175,3 +175,14 @@ def is_stream_name(name: str) -> bool:
     parsing a name outside a named boundary (tools/check_parsing.py).
     """
     return name.endswith(STREAM_SUFFIX)
+
+
+def stream_key(name: str) -> str | None:
+    """The wake key of a stream file name (``wake-<role>-<ns>.prompt.out.jsonl``), or None.
+
+    A wake's records share one key, so a caller that reads a stream and wants the wake's
+    yield receipt or work record needs this stem, not the file's role or stamp alone.
+    """
+    if not is_stream_name(name):
+        return None
+    return name[:-len(STREAM_SUFFIX)]

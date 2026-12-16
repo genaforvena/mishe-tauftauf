@@ -96,6 +96,19 @@ def wake_record(name: str) -> tuple[str, str] | None:
     return None
 
 
+def wake_key_parts(key: str) -> tuple[str, int] | None:
+    """(role, nanosecond stamp) of a wake key ``wake-<role>-<nanoseconds>``, or None.
+
+    The stamp is the key's last dash-separated field, so a role with a dash in it
+    (``field-review``) reads whole. One reader for both pieces keeps the shape in
+    this boundary instead of in every caller that scans ``wakes/``.
+    """
+    head, _, stamp = key.rpartition('-')
+    if not stamp.isdigit() or not head.startswith('wake-'):
+        return None
+    return head[len('wake-'):], int(stamp)
+
+
 
 def safe(text: object) -> str:
     return ''.join(c if c in '\n\t' or c.isprintable() else '?' for c in str(text))

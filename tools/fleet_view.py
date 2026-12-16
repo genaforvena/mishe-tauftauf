@@ -62,6 +62,8 @@ def line(text: str) -> str:
     return "".join(c if c.isprintable() else "?" for c in text)[:MAX_COLS]
 
 
+TOP_NO_YIELD_ROLES = 4   # roles named per plant before the line folds the rest into a count
+
 def wake_usage_row(wake, now: float) -> str:
     """One line: tokens per plant from the wake streams over their short window.
 
@@ -70,7 +72,8 @@ def wake_usage_row(wake, now: float) -> str:
     ``--no-session`` and stats.db stopped advancing.  Absent is "" (older
     plant-usage files and pinned siblings do not carry it); a stale or
     malformed record is UNKNOWN with the reason, and a plant that could not be
-    read is named rather than shown as zero.
+    read is named rather than shown as zero.  A plant with wakes that ran and
+    never settled gets a second line naming the roles, most lost first.
     """
     if not isinstance(wake, dict):
         return ""
@@ -101,9 +104,24 @@ def wake_usage_row(wake, now: float) -> str:
     bits = [text for _, text in burned]
     if unread:
         bits.extend(unread)
-    if not bits:
-        return f"  wake usage {span}: no plant burned in the window"
-    return f"  wake usage {span}: " + "; ".join(bits)
+    lost = []
+    for plant in sorted(by_plant):
+        tally = (by_plant[plant] or {}).get("no_yield_by_role") if isinstance(by_plant[plant], dict) else None
+        if not isinstance(tally, dict) or not tally:
+            continue
+        roles = sorted(((n, role) for role, n in tally.items()
+                        if isinstance(n, int) and not isinstance(n, bool)), reverse=True)
+        top = ", ".join(f"{role} {n}" for n, role in roles[:TOP_NO_YIELD_ROLES])
+        rest = len(roles) - TOP_NO_YIELD_ROLES
+        lost.append(f"{plant} {sum(n for n, _ in roles)} ({top}{f', +{rest} role(s)' if rest > 0 else ''})")
+    rows = []
+    if bits:
+        rows.append(f"  wake usage {span}: " + "; ".join(bits))
+    else:
+        rows.append(f"  wake usage {span}: no plant burned in the window")
+    if lost:
+        rows.append("  wakes with no yield, 24h by role: " + "; ".join(lost))
+    return "\n".join(rows)
 
 
 def usage_rows(home: Path, name: str, now: float) -> list[str]:

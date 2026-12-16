@@ -347,6 +347,18 @@ def test_wake_usage_row_undecodable_turns_is_unknown_not_zero():
         "  wake usage 1h: bssh UNKNOWN (27 undecodable turn(s))"
 
 
+def test_wake_usage_row_names_the_roles_whose_wakes_never_settled():
+    # The token line says which plant burns; this second line says which role of it loses
+    # wakes, so a reader does not have to open the wakes directory to find the offender.
+    now = 1_800_000_060
+    wake = {"window_h": 1.0, "observed_at": now, "by_plant": {
+        "bssh": {"tokens": 0, "wakes": 0,
+                 "no_yield_by_role": {"builder": 62, "novice": 34, "breaker": 7, "docs": 6, "pub": 1}},
+        "gk": {"tokens": 0, "wakes": 0, "no_yield_by_role": {"oracle": 1}}}}
+    assert view.wake_usage_row(wake, now).split("\n")[1] == \
+        "  wakes with no yield, 24h by role: bssh 110 (builder 62, novice 34, breaker 7, docs 6, +1 role(s)); gk 1 (oracle 1)"
+
+
 def _site_with_release(tmp_path, release_tools):
     releases = tmp_path / "releases" / ("a" * 40)
     (releases / "tools").mkdir(parents=True)

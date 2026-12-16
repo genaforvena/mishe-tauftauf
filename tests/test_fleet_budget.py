@@ -428,7 +428,10 @@ def test_wake_usage_ignores_streams_outside_the_window(tmp_path):
     (units / "mishe-plants.json").write_text(json.dumps({"plants": {"a": {"home": str(home)}}}))
     now = 1_800_000_000.0
     _wake_stream(home, now - 3 * 3600, turns=1)
-    assert fleet_budget.wake_usage(now, hours=1, unit_dir=units)["by_plant"]["a"] == {"tokens": 0, "wakes": 0}
+    row = fleet_budget.wake_usage(now, hours=1, unit_dir=units)["by_plant"]["a"]
+    assert (row["tokens"], row["wakes"]) == (0, 0)
+    # The no-yield tally has its own 24 h window, so this 3 h old stream is still counted there.
+    assert row["no_yield_by_role"] == {"role": 1}
 
 
 def test_wake_usage_unreadable_site_is_an_error_not_idle(tmp_path):
@@ -460,6 +463,35 @@ def test_wake_usage_counts_undecodable_turns_instead_of_reading_idle(tmp_path):
     assert row["undecodable"] == 1
     assert row["tokens"] == 115 and row["wakes"] == 2
 
+
+
+def test_wake_usage_names_the_roles_whose_wakes_never_settled(tmp_path):
+    # A plant can yield every hour and still lose most of its wakes: a stream with no
+    # yield receipt and no work record is a wake the harness never settled, and the role
+    # in its key says which one to fix (bssh 2026-12-16: 109 of 199 starts, 62 builder).
+    units = tmp_path / "units"
+    units.mkdir()
+    home = tmp_path / "a" / ".mishe-tauftauf"
+    (units / "mishe-plants.json").write_text(json.dumps({"plants": {"a": {"home": str(home)}}}))
+    now = 1_800_000_000.0
+    wakes = home / "wakes"
+    wakes.mkdir(parents=True)
+
+    def stream(key):
+        path = wakes / f"{key}.prompt.out.jsonl"
+        path.write_text("")
+        os.utime(path, (now - 7200, now - 7200))
+
+    stream(f"wake-builder-{int((now - 7200) * 1e9)}")
+    stream(f"wake-builder-{int((now - 7300) * 1e9)}")
+    stream(f"wake-field-review-{int((now - 7400) * 1e9)}")   # a dash in the role still reads
+    settled = f"wake-builder-{int((now - 7500) * 1e9)}"
+    stream(settled)
+    (wakes / f"{settled}.work.json").write_text("{}")
+    stream(f"wake-builder-{int((now - 600) * 1e9)}")         # inside the grace: not failed yet
+    stream(f"wake-builder-{int((now - 25 * 3600) * 1e9)}")   # outside the 24 h window
+    row = fleet_budget.wake_usage(now, hours=1, unit_dir=units)["by_plant"]["a"]
+    assert row["no_yield_by_role"] == {"builder": 2, "field-review": 1}, row
 
 # --- per-plant fleet findings (charter step 2) ---
 

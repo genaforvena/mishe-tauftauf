@@ -27,7 +27,8 @@ import time
 from pathlib import Path
 
 from . import (budget_producer, cross_plant, engine_router, git_base_text, omp_usage_text,
-               plant_lock, signal_store, stats_boundary, token_usage, units, verdict_text)
+               plant_lock, plant_view_boundary, signal_store, stats_boundary, token_usage,
+               units, verdict_text)
 from .state_files import read_json, write_json
 
 SOURCE = "fleet-budget"
@@ -119,6 +120,25 @@ STATS_WRITER_MAX_AGE_S = 86400
 WAKE_USAGE_WINDOW_H = 1.0
 
 
+NO_YIELD_WINDOW_H = 24.0    # same window as the fleet no-yield finding (_unanswered_starts)
+NO_YIELD_GRACE_S = 3600.0   # a wake younger than this has not failed yet (FLEET_UNANSWERED_S)
+
+
+def _settled_keys(home) -> set:
+    """Wake keys of ``home`` that have a yield receipt or a work record: the settled wakes.
+
+    The name shape is the boundary's (``plant_view_boundary.wake_record``), not this
+    module's: a record of any other shape is not a settled wake.
+    """
+    out = set()
+    for suffix in (".yield.json", ".work.json"):
+        for path in (Path(home) / "wakes").glob(f"*{suffix}"):
+            record = plant_view_boundary.wake_record(path.name)
+            if record:
+                out.add(path.name[:-len(suffix)])
+    return out
+
+
 def wake_usage(now: float, *, hours: float = WAKE_USAGE_WINDOW_H, unit_dir=None) -> dict:
     """Token use per plant over the last ``hours``, from the wake streams.
 
@@ -130,6 +150,13 @@ def wake_usage(now: float, *, hours: float = WAKE_USAGE_WINDOW_H, unit_dir=None)
     (bssh 2026-12-15: 27 assistant turns in three streams, 0 tokens), so the count lands in
     ``undecodable`` and the plant makes no zero claim.  A turn that decodes but carries no
     usage (tool result, user message) is not counted.
+
+    ``no_yield_by_role`` counts, per role, starts in the last 24 h (older than an hour, so a
+    running wake is not counted) whose key has no yield receipt and no work record: the wake
+    never settled.  It is the same count as the fleet finding's ``_unanswered_starts``,
+    split by role, because a plant can yield inside the window and still lose most of its
+    wakes and a bare total does not say which role to fix (2026-12-16: bssh lost 109 of 199
+    starts in 24 h, 62 of them builder).  Reads the same directory listing as the token scan.
     """
     plants = plant_lock.registry(Path(unit_dir or (Path.home() / ".config" / "systemd" / "user")))
     since = now - hours * 3600
@@ -146,10 +173,14 @@ def wake_usage(now: float, *, hours: float = WAKE_USAGE_WINDOW_H, unit_dir=None)
         except OSError as exc:
             entry["error"] = f"{type(exc).__name__}: {exc}"[:120]
             continue
+        settled = _settled_keys(home)
+        streams: list = []
         with entries:
             for stream in entries:
-                if not omp_usage_text.is_stream_name(stream.name):
+                key = omp_usage_text.stream_key(stream.name)
+                if key is None:
                     continue
+                streams.append(key)
                 try:
                     if stream.stat().st_mtime < since:
                         continue
@@ -169,6 +200,18 @@ def wake_usage(now: float, *, hours: float = WAKE_USAGE_WINDOW_H, unit_dir=None)
                             entry["tokens"] += output + inp + cache_read + cache_write
                 except OSError:
                     continue
+        no_yield: dict = {}
+        for key in streams:
+            parts = plant_view_boundary.wake_key_parts(key)
+            if parts is None or key in settled:
+                continue
+            role, stamp = parts
+            started = stamp / 1e9
+            if not now - NO_YIELD_WINDOW_H * 3600 <= started <= now - NO_YIELD_GRACE_S:
+                continue
+            no_yield[role] = no_yield.get(role, 0) + 1
+        if no_yield:
+            entry["no_yield_by_role"] = no_yield
     return {"window_h": hours, "observed_at": now, "by_plant": out}
 
 
