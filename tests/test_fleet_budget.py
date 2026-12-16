@@ -922,9 +922,19 @@ def test_fleet_findings_name_a_missing_or_stale_budget_mirror(tmp_path):
     (sig / "registry.json").write_text(json.dumps({"budget-free": {"max_age": 900.0}}))
     (sig / "budget-free.json").write_text(json.dumps(
         {"value": "GREEN", "state": "OK", "observed_at": now - 7200, "source": "fleet-budget", "rev": 1}))
+    seen = sig / "budget-free.seen"
+    seen.touch()
+    os.utime(seen, (now - 7200, now - 7200))
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, **kw)
     assert any("budget mirror 'budget-free' stale" in f for f in findings), findings
+    # An unchanged value keeps its old edge observed_at: the mirror producer is alive while
+    # .seen is fresh, and that must not be named stale (2026-12-16 gk/tgft mirrors).
     (sig / "budget-free.json").write_text(json.dumps(
-        {"value": "GREEN", "state": "OK", "observed_at": now - 60, "source": "fleet-budget", "rev": 2}))
+        {"value": "GREEN", "state": "OK", "observed_at": now - 7200, "source": "fleet-budget", "rev": 2}))
+    os.utime(seen, (now - 60, now - 60))
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, **kw)
+    assert findings == [], findings
+    (sig / "budget-free.json").write_text(json.dumps(
+        {"value": "GREEN", "state": "OK", "observed_at": now - 60, "source": "fleet-budget", "rev": 3}))
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, **kw)
     assert findings == [], findings

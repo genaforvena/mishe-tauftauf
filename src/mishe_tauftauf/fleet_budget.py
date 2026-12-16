@@ -955,10 +955,18 @@ def _mirror_problem(dst_home, name: str, now: float) -> str | None:
         observed = reading.get("observed_at")
         if not isinstance(observed, (int, float)):
             return f"budget mirror {name!r} has no observed_at"
+        # An unchanged reading keeps its edge observed_at: signal_store.observe touches only
+        # .seen and .cause while the value stays the same (2026-12-16: gk/tgft budget mirrors
+        # were named stale for hours while their .seen was 60 s old and the writer ran on time).
+        # Freshness is .seen, the same stamp signal_store.read expires against.
+        try:
+            seen = (Path(dst_home) / "signals" / f"{name}.seen").stat().st_mtime
+        except OSError:
+            return f"budget mirror {name!r} has no readable reading"
         max_age = float(entry.get("max_age") or 0)
-        if max_age > 0 and now - observed > 2 * max_age:
+        if max_age > 0 and now - seen > 2 * max_age:
             return (f"budget mirror {name!r} stale "
-                    f"({_age_phrase(now - observed)} old, limit {_age_phrase(2 * max_age)})")
+                    f"({_age_phrase(now - seen)} old, limit {_age_phrase(2 * max_age)})")
     except (OSError, ValueError, TypeError):
         return f"budget mirror {name!r} unreadable"
     return None
