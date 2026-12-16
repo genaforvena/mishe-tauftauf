@@ -129,7 +129,13 @@ fence — adoption claims only the exact bytes that poll already saw).
   routes file names it; codex minds run with `-s danger-full-access` (no codex sandbox,
   like claude and omp minds), and the host guard is the boundary. A claude role defaults to
   `claude-haiku-5-5` with the tools Bash, Read, Edit, Write, NotebookEdit, Glob,
-  Grep, WebFetch, WebSearch and Agent.
+  Grep, WebFetch, WebSearch and Agent. An omp wake's own subagents are capped too:
+  omp would allow 32 at once by default (`task.maxConcurrency`), each a full omp
+  process, and a genome wake with 35 of them spent the unit's 2G cap and was
+  OOM-killed as a group (2026-12-15 09:36Z). The omp engine passes a per-run
+  overlay (`wake_omp_overlay.yml`, `task.maxConcurrency` 4, the `SUBAGENT_CAP`)
+  at launch instead of editing the shared `~/.omp/agent/config.yml` your
+  interactive omp also reads.
 - **A duty:** add it to `duties.json` (producer command, `every`, `max_age`, a
   resolver role, what it replaces), add its controlled-failure coverage by running
   `pytest tests/test_duties.py`, then `mishe sync`. A site-only producer can go in
@@ -205,7 +211,10 @@ fence — adoption claims only the exact bytes that poll already saw).
 - **A delivery:** `mishe-deliver` (or `mishe-deliver status`) starts one promotion of HEAD as a detached transient user unit and returns at once.
   `status` prints the running unit, the newest log tail and pin vs HEAD. The path is single:
   - the byte source is a fresh detached worktree of HEAD under `SITE_HOME/releases/<SHA>`;
-  - the whole suite runs on it without holding wakes back;
+  - the repository-wide gates run first on it — the parsing-boundary, shipped-book
+    path/link, and shipped-command tests, serially with `-x` before the Rust build —
+    then the Rust build and the whole suite run without holding wakes back; a gate
+    failure fails the delivery in seconds instead of after the build and the suite,
   - activation then holds new wakes while it waits for the dispatch lock: up to the site route table's `hard_timeout_s` plus the 120 s quiet poll
     (here `hard_timeout_s` 4200 s + 120 s = 4320 s; the poll is skipped at any known lock holder, so the hold can start at once),
     so a wake running to its legal hard cap is waited out; 2400 s only when that table is unreadable;
