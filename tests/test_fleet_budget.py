@@ -480,6 +480,21 @@ class _R:
         self.stdout, self.returncode, self.stderr = stdout, returncode, stderr
 
 
+def _git_or_fake(runner, head_sha, unreleased_times):
+    """Wrap a systemctl runner: answer git reads for the pin-age leg, defer the rest."""
+    def wrapped(argv, **kw):
+        if argv and argv[0] == "git":
+            if "rev-parse" in argv:
+                return _R(head_sha + "\n")
+            if "merge-base" in argv:
+                return _R("")
+            if "log" in argv:
+                return _R("\n".join(str(t) for t in unreleased_times) + "\n")
+            return _R("", returncode=1)
+        return runner(argv, **kw)
+    return wrapped
+
+
 def _fake_systemctl(units="", probes=None, unit_files=""):
     """A runner for the three reads: failed-unit rows, probe ``show`` rows, unit-file rows.
 
@@ -677,6 +692,41 @@ def test_fleet_findings_dangling_pin_is_named_over_a_matching_record(tmp_path):
     (home / "runtime" / "current").symlink_to(tmp_path / "gone" / "cccccccccccc2222")
     findings = fleet_budget.fleet_findings(now, plants={"p": str(home)}, runner=_fake_systemctl(""))
     assert any("pin target missing (pointer ccccccccc)" in f for f in findings), findings
+
+
+def test_fleet_findings_name_a_pin_stale_beyond_the_red_age(tmp_path):
+    # 2026-12-16: gk/bssh/rtail ran a 2026-11-26 pin, 3112 commits behind HEAD, while the
+    # pin leg judged only pointer/record agreement. Age past pin-lag's red_age is a finding.
+    now = NOW
+    home = _fleet_home(tmp_path, "gk", yields=[now - 60])
+    (home / "health").mkdir()
+    (home / "runtime").mkdir()
+    pin = "b5b75a3eae833e0f6f794af16167f8f5811a606e"
+    (home / "health" / "runtime-release.json").write_text(json.dumps({"sha": pin}))
+    target = tmp_path / "gk" / ".mishe-tauftauf" / "releases" / pin
+    target.mkdir(parents=True)
+    (home / "runtime" / "current").symlink_to(target)
+    head = "e9eabfc399a87b5152df3d533460904975cf905b"
+    times = [int(now - 20 * 86400), int(now - 19 * 86400)]
+    runner = _git_or_fake(_fake_systemctl(""), head, times)
+    findings = fleet_budget.fleet_findings(now, plants={"gk": str(home)}, runner=runner)
+    assert any("gk: pin stale" in f and "2 commit(s) behind HEAD" in f for f in findings), findings
+
+
+def test_fleet_findings_pin_within_the_red_age_is_not_named(tmp_path):
+    now = NOW
+    home = _fleet_home(tmp_path, "gk", yields=[now - 60])
+    (home / "health").mkdir()
+    (home / "runtime").mkdir()
+    pin = "b5b75a3eae833e0f6f794af16167f8f5811a606e"
+    (home / "health" / "runtime-release.json").write_text(json.dumps({"sha": pin}))
+    target = tmp_path / "gk" / ".mishe-tauftauf" / "releases" / pin
+    target.mkdir(parents=True)
+    (home / "runtime" / "current").symlink_to(target)
+    head = "e9eabfc399a87b5152df3d533460904975cf905b"
+    runner = _git_or_fake(_fake_systemctl(""), head, [int(now - 3600)])
+    findings = fleet_budget.fleet_findings(now, plants={"gk": str(home)}, runner=runner)
+    assert not any("pin stale" in f for f in findings), findings
 
 def test_fleet_findings_name_a_probe_skipped_by_its_condition(tmp_path):
     # 2026-12-14: rtail's and nginx2root's probes were dead since 2026-12-13, skipped by the

@@ -651,8 +651,18 @@ def _failed_text(label: str, units: list[str]) -> str:
     return f"{label}: {len(units)} failed unit(s): {shown}{tail}"
 
 
-def _pin_problem(home) -> str | None:
-    """A finding when the pin pointer is dangling or the pin record disagrees with it.
+PIN_LAG_RED_S = 3 * 3600.0
+"""Pin age beyond which a sibling's runtime is a fleet finding (mirrors pin-lag's red_age).
+
+On 2026-12-16 gk/bssh/rtail ran pin b5b75a3 (2026-11-26, 3112 commits behind HEAD)
+and nginx2root 0d686bb (2026-11-20) while fleet-budget read calm on the pin leg:
+_pin_problem judged pointer/record agreement only, never age. A sibling on a
+months-old release misses scheduler/budget fixes it cannot see, so age is judged here.
+"""
+
+
+def _pin_problem(home, now: float | None = None, *, runner=None) -> str | None:
+    """A finding when the pin pointer is dangling, its record disagrees, or it is stale.
 
     Mirrors tools/fleet_view.pin_rows: ``runtime/current`` is the authority and
     ``health/runtime-release.json`` its mirror, so a disagreement is shown, never silently
@@ -661,6 +671,12 @@ def _pin_problem(home) -> str | None:
     and failed-unit legs below catch a plant that is actually stalled. A symlink whose
     target is gone is different: ``realpath`` still names the sha, so record and pointer
     agree while the plant runs nothing — that is a finding, not agreement.
+
+    Age: when the pin names a commit in the owner repo (the pin's parent checkout)
+    and that checkout's HEAD has moved past it, the oldest unreleased commit's age
+    is judged against PIN_LAG_RED_S (pin-lag's red_age). An unreadable git read or
+    a pin that is not an ancestor of HEAD yields no age finding — pin-lag (UNKNOWN)
+    and the legs above own those shapes; this leg must never invent a lag it cannot read.
     """
     home = Path(home)
     record = read_json(home / "health" / "runtime-release.json")
@@ -671,7 +687,38 @@ def _pin_problem(home) -> str | None:
         return f"pin target missing (pointer {pointed[:9]})"
     if sha and pointed and sha != pointed:
         return f"pin record stale (pointer {pointed[:9]}, record {sha[:9]})"
-    return None
+    pin = pointed or sha
+    if not pin or now is None:
+        return None
+    repo = home.parent
+    if runner is None:
+        import subprocess
+
+        def runner(argv, **kw):
+            return subprocess.run(argv, capture_output=True, text=True, timeout=10)
+    try:
+        head = runner(["git", "-C", str(repo), "rev-parse", "HEAD"])
+        if head.returncode != 0:
+            return None
+        head_sha = (head.stdout or "").strip()
+        if not head_sha or head_sha == pin:
+            return None
+        anc = runner(["git", "-C", str(repo), "merge-base", "--is-ancestor", pin, head_sha])
+        if anc.returncode != 0:
+            return None
+        log = runner(["git", "-C", str(repo), "log", f"{pin}..{head_sha}", "--format=%ct"])
+        if log.returncode != 0:
+            return None
+    except (OSError, Exception):
+        return None
+    times = sorted(int(t) for t in (log.stdout or "").split() if t.isdigit())
+    if not times:
+        return None
+    age = now - times[0]
+    if age <= PIN_LAG_RED_S:
+        return None
+    return (f"pin stale (pin {pin[:9]}, {len(times)} commit(s) behind HEAD, "
+            f"oldest unreleased {_age_phrase(age)} old, limit {_age_phrase(PIN_LAG_RED_S)})")
 
 
 def _probe_problem(home, name: str, now: float, fields: dict) -> str | None:
@@ -831,7 +878,7 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
                     findings.append(f"{name}: UNKNOWN (wake starts unreadable: {unanswered_error})")
                 elif unanswered:
                     findings.append(f"{name}: {_unanswered_text(unanswered)}")
-        problem = _pin_problem(home)
+        problem = _pin_problem(home, now, runner=runner)
         if problem:
             findings.append(f"{name}: {problem}")
         if not probe_error:
