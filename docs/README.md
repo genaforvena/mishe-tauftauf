@@ -31,6 +31,7 @@ second row is for reaching the owner's other home machines once a plant runs.
 | Read the quota acquisition rules | [Quota acquisition](claude-quota.md) |
 | Choose engines and accounts per role | [Engine routing](engine-routing.md) |
 | Read the pin-delivery signal runbook | [Pin-delivery runbook](pin-delivery-runbook.md) |
+| Recover from a wake that ended without a yield, a stuck unit, or a change to revert | [Recovery](recovery.md) |
 | Investigate a boot-admission alert | [Boot admission](boot-admission.md) |
 | Read a field-review finding about an interrupted promotion | [An orphaned `activating` record](field-review-orphaned-promotion-record-20261210.md) |
 | Read where textual protocol interpretation belongs | [Protocol boundaries](protocol-boundaries.md) |
@@ -48,9 +49,8 @@ plan's from `10.1` upward, so wherever both pages have the same number it names
 two unrelated findings. A citation like "10.79" is only meaningful with its page
 name next to it.
 
-Four more pages exist only in a working checkout and are not shipped, because
+Three more pages exist only in a working checkout and are not shipped, because
 `.gitignore` excludes them: `how-it-works.md` (the runtime behind a wake),
-`recovery.md` (a wake that ended without a yield, a stuck unit),
 `agent-step-experiments.md` (the retired internal agent loop and what remains of
 it) and `decision-models.md` (candidate models for residual judgment, researched
 2026-10-07). A clone does not have them, so this index does not link them; open
