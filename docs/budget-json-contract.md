@@ -426,7 +426,11 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   RED on the signal — when a plant has any failed unit, no yield in 24 h (unless it is
   parked, below), a
   wake start at least an hour old without its matching yield receipt, a stale pin
-  record or a dangling pin target, or a dead root-fs probe, and 3 (UNKNOWN) when no plant is
+  record, a dangling pin target, or a pin whose oldest unreleased commit is older
+  than 3 h (`pin-lag`'s red age; judged in the repo that owns the pin, since a
+  sibling's pin names a mishe commit absent from the sibling's own checkout —
+  2026-12-16: gk/bssh/rtail ran a 2026-11-26 pin 3112 commits behind and
+  nginx2root a 2026-11-20 pin while the pin leg judged agreement only), or a dead root-fs probe, and 3 (UNKNOWN) when no plant is
   bound. A probe is dead when its own unit is not installed, is inactive
   (including skipped by its containment condition and never restarted), or is
   active but its newest sample is unreadable or older than 300 s; a failed
