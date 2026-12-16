@@ -54,11 +54,30 @@ def _declared_unknown(home, *, ran_at, detail_at=None):
     ran = home / "signals" / "probe-sig.ran"
     ran.touch()
     os.utime(ran, ns=(int(ran_at * 1e9), int(ran_at * 1e9)))
+    marker = home / "signals" / "probe-sig.declared-unknown"
+    marker.touch()
+    os.utime(marker, ns=(int(ran_at * 1e9), int(ran_at * 1e9)))
     detail = home / "signals" / "probe-sig.detail"
     detail.write_text(
         '{"reading": "UNKNOWN", "reason": "listener alive, newest segment dropped as silence (RMS 280 < threshold 300)"}\n')
     written = ran_at if detail_at is None else detail_at
     os.utime(detail, ns=(int(written * 1e9), int(written * 1e9)))
+
+
+def test_expiry_does_not_quote_an_ordinary_green_runs_detail(home):
+    # gpu-free, 2026-12-16: the guard tripped, its producer was skipped, the GREEN reading aged
+    # out, and the sweep quoted the last GREEN detail ("GREEN free 11903 MiB at or above the
+    # 10240 MiB gate") as the UNKNOWN reason. A fresh beat and detail from an ordinary run are
+    # not a declared-unknown cause.
+    import os
+    store.observe(home, "probe-sig", "GREEN", now=NOW, source="unit")
+    for suffix, text in (("ran", ""), ("detail", "GREEN free 11903 MiB at or above the 10240 MiB gate\n")):
+        path = home / "signals" / f"probe-sig.{suffix}"
+        path.write_text(text)
+        os.utime(path, ns=(int((NOW + 25) * 1e9), int((NOW + 25) * 1e9)))
+    assert store.read(home, "probe-sig", now=NOW + 31).reason.startswith("expired after 30s")
+    assert store.expire(home, now=NOW + 31) == ["probe-sig"]
+    assert store.recorded(home, "probe-sig")["reason"] == "expired after 30s without observation"
 
 
 def test_expiry_does_not_quote_a_detail_older_than_the_beat(home):

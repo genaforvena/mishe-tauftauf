@@ -450,7 +450,7 @@ def retire(home, name: str, *, now: float, reason: str) -> list:
                         "event": None, "at": float(now), "source": "retire", "rev": rev(home, name) + 1})
     del reg[name]
     write_json(_dir(home) / "registry.json", reg)
-    for suffix in (".json", ".seen", ".ran", ".detail", ".cause", ".memory.json"):
+    for suffix in (".json", ".seen", ".ran", ".detail", ".cause", ".declared-unknown", ".memory.json"):
         (_dir(home) / f"{name}{suffix}").unlink(missing_ok=True)
     incident = Path(home) / "work" / "incidents" / f"{name}.json"
     if incident.exists():
@@ -499,9 +499,22 @@ def _declared_unknown_reason(home, name: str, *, now: float, max_age: float) -> 
     Dec 3 line about a deleted check was stored as the 06:35Z UNKNOWN reading's reason. Only a
     detail written for this beat is quoted; an older one is residue, and the plain text is the
     truth.
+
+    Nor does a current detail mean the run declared its input unknown: an ordinary GREEN run
+    writes its detail and beat too. gpu-free, 2026-12-16: the guard tripped, its producer was
+    skipped, the GREEN reading aged out, and the sweep quoted the last GREEN detail as the
+    UNKNOWN reason. Only a beat carrying the ``.declared-unknown`` marker written by
+    ``producers.run`` for an ``unknown_codes`` exit can supply the reason.
     """
     ran = _ran_at(home, name)
     if ran is None or now - ran > max_age or now - ran < 0:
+        return None
+    marker = _dir(home) / f"{name}.declared-unknown"
+    try:
+        marked = marker.stat().st_mtime
+    except OSError:
+        return None
+    if marked + BEAT_DETAIL_SLOP_S < ran:
         return None
     detail = _dir(home) / f"{name}.detail"
     try:

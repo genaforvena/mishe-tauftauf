@@ -285,7 +285,27 @@ def test_declared_unknown_code_succeeds_and_leaves_signal_to_age(home):
     assert producers.run(home, "devto", [PY, "-c", "import sys; sys.exit(4)"], now=NOW + 5, timeout=10,
                          unknown_codes=(4,)) == 0
     assert (home / "signals" / "devto.json").read_bytes() == before
+    assert (home / "signals" / "devto.declared-unknown").exists()
     assert store.read(home, "devto", now=NOW + 5000).state == "UNKNOWN"
+    # An ordinary run clears the marker, so its detail is never treated as a declared-unknown cause.
+    assert producers.run(home, "devto", [PY, "-c", "pass"], now=NOW + 5001, timeout=10) == 0
+    assert not (home / "signals" / "devto.declared-unknown").exists()
+
+
+def test_expiry_after_a_green_run_does_not_quote_its_output(home):
+    # gpu-free, 2026-12-16: a guard trip skipped the producer after a GREEN run; the sweep quoted
+    # "GREEN free 11903 MiB..." as the UNKNOWN reason. Pin the beat/detail to test time.
+    import os
+    assert producers.run(home, "devto", [PY, "-c", "print('GREEN free 11903 MiB at or above the 10240 MiB gate')"],
+                         now=NOW, timeout=10) == 0
+    for suffix in ("ran", "detail"):
+        path = home / "signals" / f"devto.{suffix}"
+        os.utime(path, ns=(int((NOW + 100) * 1e9), int((NOW + 100) * 1e9)))
+    reading = store.read(home, "devto", now=NOW + 901)
+    assert reading.state == "UNKNOWN"
+    assert reading.reason.startswith("expired after 900s")
+    assert store.expire(home, now=NOW + 901) == ["devto"]
+    assert store.recorded(home, "devto")["reason"].startswith("expired after 900s")
 
 
 def test_declared_unknown_on_an_expired_signal_records_the_checks_cause_once(home):

@@ -191,10 +191,13 @@ def _run(home, name: str, command: list, *, now: float, timeout: float, red_code
         print(f"mishe: {name}: ran start={_utc(started)} end={_utc(time.time())} "
               f"elapsed={time.monotonic() - clock:.1f}s limit={timeout:g}s outcome={outcome}", file=sys.stderr)
 
+    marker = Path(home) / "signals" / f"{name}.declared-unknown"
+
     try:
         code = run_bounded(command, env=dict(os.environ), cwd=Path(home), timeout=timeout, stdout_to=scratch)
     except (EngineNotStarted, EngineTimeout) as exc:
         scratch.unlink(missing_ok=True)
+        marker.unlink(missing_ok=True)
         ran(type(exc).__name__)
         # Not-started (fork/exec failure) and timeout otherwise leave no trace in the journal.
         print(f"mishe: {name}: not run: {type(exc).__name__}: {exc}", file=sys.stderr)
@@ -219,6 +222,13 @@ def _run(home, name: str, command: list, *, now: float, timeout: float, red_code
     except BaseException:
         scratch.unlink(missing_ok=True)
         raise
+    # The expiry sweep may quote this detail as an UNKNOWN cause only when the run that wrote it
+    # declared its input unknown. A GREEN/RED detail also sits beside a fresh beat, so record the
+    # declared-unknown verdict beside it; a later ordinary run clears the marker.
+    if code in unknown_codes:
+        marker.touch()
+    else:
+        marker.unlink(missing_ok=True)
     if code == 0:
         # The detail file is overwritten by the next run, so a GREEN run that explains itself (a skip such as
         # "pin is HEAD: nothing to do") would leave no journal trace. One bounded line keeps that reason attributable.
