@@ -1680,8 +1680,8 @@ def test_night_prior_line_names_bedroom_unavailable_share():
     activity["rooms"]["living room"]["buckets"].extend(
         {"utc": "03:%02dZ" % minute, "activity": 0.001} for minute in (20, 40, 50))
     line = mt._night_prior_text(daylight, 60, activity, 60, _night_state(),
-                                bedroom_unavail="59% lost")
-    assert "; bedroom 59% lost" in line
+                                bedroom_unavail="camera 59% unavailable")
+    assert "; bedroom camera 59% unavailable" in line
     # Silent by default: an artifact without counts invents no supply claim.
     assert "bedroom 59%" not in mt._night_prior_text(daylight, 60, activity, 60, _night_state())
 
@@ -1689,7 +1689,7 @@ def test_night_prior_line_names_bedroom_unavailable_share():
 def test_bedroom_night_unavailable_reads_the_priors_counts():
     assert mt._bedroom_night_unavailable(
         {"room_hours": {"bedroom": {"night": 293, "night_unavailable": 173}}}) == \
-        "59% lost"
+        "camera 59% unavailable"
     assert mt._bedroom_night_unavailable(
         {"room_hours": {"bedroom": {"night": 293, "night_unavailable": 0}}}) == ""
     assert mt._bedroom_night_unavailable({}) == ""
@@ -3702,7 +3702,7 @@ def test_frame_keeps_audio_verdict_above_the_cut():
     assert not any(s.startswith("phone history") for s in model["status"])
     model["status"].append("rssi vantages: redmi10 stale (68.7h ago) (< 60s bound); fresh at poll in 38% of 4273 rows (median 7 h; 0% last hour); router-station current (139s ago) (< 330s bound); fresh at poll in 92% of 4273 rows (median 2 min; 95% last hour)")
     model["status"].append("latest bedroom camera attempt 11 s ago: image captured")
-    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room); bedroom 59% lost); window mean luma 37, activity 0.003")
+    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room); bedroom camera 59% unavailable); window mean luma 37, activity 0.003")
     model["status"].append("audio livingroom: speech 19 s ago; listener row 11 s old; wake-word hints 40 in 7d, newest 47 s ago (not a person claim)")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
@@ -3766,7 +3766,7 @@ def test_frame_audio_reserve_keeps_unheard_clause_and_whole_clauses():
                            stability=(8, 1115, 2857))
     model["status"].append("rssi vantages: redmi10 current 45s (60s bound): 36% last hour, 88% fresh (3 no value), median 30s; router-station current 3min (330s bound): 86% last hour, 92% fresh (2 no value), median 2min; note3 current 59s (180s bound): 83% last hour, 92% fresh (2 no value), hole 8 min to 13:15Z")
     model["status"].append("latest bedroom camera attempt 60 s ago: image captured")
-    model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled median; 75% living room); bedroom 60% lost; window mean luma 38, activity 0.004; darkest near-ties, 04Z 18")
+    model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled median; 75% living room); bedroom camera 60% unavailable; window mean luma 38, activity 0.004; darkest near-ties, 04Z 18")
     model["status"].append("audio livingroom: speech 67 s ago; listener row 4 s old; unheard 96 min of the last 24 h; newest segment dropped at the energy gate; last analysed 34 s ago; dropped rows here median RMS 257 (gate 300); wake-word hints 54 in 7d, newest 71 min ago (not a person claim)")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
@@ -3834,7 +3834,7 @@ def test_frame_keeps_each_vantage_start_above_the_cut():
                            stability=(8, 1115, 2857))
     model["status"].append("rssi vantages: redmi10 UNAVAILABLE; no usable poll for 84 min; fresh share UNKNOWN (no numeric ages; 27 rows with no value); router-station UNKNOWN; no usable poll for 13 min (330s bound): 81% last hour, 77% fresh (6 no value); note3 current 75s (180s bound): 97% last hour, 100% fresh, median 35 s")
     model["status"].append("latest bedroom camera attempt 3 min ago: image captured")
-    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16, 02/04Z 18; quietest 03Z activity 0.003 (pooled median; 74% living room); bedroom 60% lost); window mean luma 37, activity 0.003")
+    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16, 02/04Z 18; quietest 03Z activity 0.003 (pooled median; 74% living room); bedroom camera 60% unavailable); window mean luma 37, activity 0.003")
     model["status"].append("audio livingroom: speech 19 min ago; listener row 0 s old; newest segment dropped at the energy gate")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
@@ -3868,7 +3868,7 @@ def test_frame_vantage_starts_outrank_audio_night_when_attempt_is_long():
                            stability=(8, 1115, 2857))
     model["status"].append("rssi vantages: redmi10 UNKNOWN (60s bound): 36% last hour, 84% fresh (4 no value), median 31 s; router-station current 115s (330s bound): 93% last hour, 96% fresh (1 no value), median 2 min; note3 current 101s (180s bound): 96% last hour, 100% fresh, median 21 s")
     model["status"].append("latest bedroom camera attempt 3 min ago: UNKNOWN (Mac connection unavailable during source upload; no answer for 2 h; host listed on Wi-Fi 114 s ago, but it did not answer a network probe (asleep, off or off the network all fit); last usable image 2 h ago)")
-    model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled median; 74% living room); bedroom 59% lost; window mean luma 38, activity 0.004; darkest near-ties, 02/04Z 18")
+    model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled median; 74% living room); bedroom camera 59% unavailable; window mean luma 38, activity 0.004; darkest near-ties, 02/04Z 18")
     model["status"].append("audio livingroom: speech 21 min ago; listener row 6 s old; wake-word hints 42 in 7d, newest 3 h ago (not a person claim)")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
@@ -3900,7 +3900,7 @@ def test_frame_long_attempt_shows_verdict_rows_and_keeps_audio():
                            stability=(8, 1115, 2857))
     model["status"].append("rssi vantages: redmi10 UNKNOWN (60s bound): 36% last hour, 84% fresh (4 no value), median 31 s; router-station current 115s (330s bound): 93% last hour, 96% fresh (1 no value), median 2 min; note3 current 101s (180s bound): 96% last hour, 100% fresh, median 21 s")
     model["status"].append("latest bedroom camera attempt 3 min ago: UNKNOWN (Mac connection unavailable during source upload; no answer for 2 h; host listed on Wi-Fi 114 s ago, but it did not answer a network probe (asleep, off or off the network all fit); last usable image 2 h ago)")
-    model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled median; 74% living room); bedroom 59% lost; window mean luma 38, activity 0.004; darkest near-ties, 02/04Z 18")
+    model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled median; 74% living room); bedroom camera 59% unavailable; window mean luma 38, activity 0.004; darkest near-ties, 02/04Z 18")
     model["status"].append("audio livingroom: speech 21 min ago; listener row 6 s old; wake-word hints 42 in 7d, newest 3 h ago (not a person claim)")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
@@ -3976,7 +3976,7 @@ def test_derived_cut_note_omits_fully_shown_audio_section():
                            stability=(8, 1115, 2857))
     model["status"].append("rssi vantages: redmi10 UNKNOWN (60s bound): 36% last hour, 84% fresh (4 no value), median 31 s; router-station current 115s (330s bound): 93% last hour, 96% fresh (1 no value), median 2 min; note3 current 101s (180s bound): 96% last hour, 100% fresh, median 21 s")
     model["status"].append("latest bedroom camera attempt 3 min ago: UNKNOWN (Mac connection unavailable during source upload; no answer for 2 h; host listed on Wi-Fi 114 s ago, but it did not answer a network probe (asleep, off or off the network all fit); last usable image 2 h ago)")
-    model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled median; 74% living room); bedroom 59% lost; window mean luma 38, activity 0.004; darkest near-ties, 02/04Z 18")
+    model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled median; 74% living room); bedroom camera 59% unavailable; window mean luma 38, activity 0.004; darkest near-ties, 02/04Z 18")
     model["status"].append("audio livingroom UNKNOWN (no fresh listener row)")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
@@ -4123,7 +4123,7 @@ def test_frame_never_shows_a_headless_clause_label_at_the_cut():
     model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
     model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); "
                            "quietest 03Z activity 0.003 (pooled median; 74% living room); "
-                           "bedroom 59% lost; window mean luma 38, activity 0.004; "
+                           "bedroom camera 59% unavailable; window mean luma 38, activity 0.004; "
                            "darkest near-ties, 02/04Z 18")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
@@ -4162,6 +4162,21 @@ def test_whole_clauses_trims_headless_median_and_hole():
         ["note3: 100% fresh, median 37s"]
 
 
+def test_night_reserve_keeps_the_share_whole_when_it_wraps_to_a_third_row():
+    # Naming the camera lengthened the clause: at pane width the live shape
+    # wraps `; bedroom camera 59%` onto row 2 and `unavailable)` onto row 3,
+    # so a fixed two-row reserve showed the share half cut.
+    block = ["night prior 21-05Z contains the darkest and quietest hour (living room",
+             "    luma only; quietest 04Z activity 0.002 (pooled median; 91% living room);",
+             "    bedroom camera 59% unavailable); window mean luma 37, activity 0.003"]
+    assert mt._night_reserve_rows(block) == 3
+    # Without the share clause the pooled caveat still takes two rows.
+    assert mt._night_reserve_rows(block[:2]) == 2
+    # A plain verdict row is one.
+    assert mt._night_reserve_rows(["night prior 21-05Z fits: darkest 03Z luma 16"]) == 1
+    assert mt._night_reserve_rows([]) == 0
+
+
 def test_frame_keeps_bedroom_unavailable_row_above_the_cut():
     # The bedroom-unavailable clause wraps to the night prior's second row;
     # without the reserve the pane showed the verdict and cut the supply fact
@@ -4183,12 +4198,21 @@ def test_frame_keeps_bedroom_unavailable_row_above_the_cut():
                            stability=(8, 1115, 2857))
     model["status"].append("rssi vantages: redmi10 stale 81.3h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (330s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
     model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
-    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room); bedroom 59% lost); window mean luma 37, activity 0.003")
+    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room); bedroom camera 59% unavailable); window mean luma 37, activity 0.003")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
     lines = mt.frame(model, NOW, color=False).splitlines()
     assert len(lines) <= mt.PANE_ROWS, lines
-    assert any("bedroom 59% lost" in l for l in lines), lines
+    # The share wraps across the night block's rows at pane width (`bedroom
+    # camera 59%` on row 2, `unavailable)` on row 3), so read the block joined:
+    # the clause must be complete, not cut after the percentage.
+    at = next(i for i, l in enumerate(lines) if l.startswith("night prior"))
+    block = [lines[at]]
+    for l in lines[at + 1:]:
+        if not l.startswith("    "):
+            break
+        block.append(l)
+    assert "bedroom camera 59% unavailable" in " ".join(x.strip() for x in block), block
     assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
     assert any("96% last hour" in l for l in lines), lines
     assert not any(l.startswith("activity age = ") for l in lines), lines
@@ -4215,7 +4239,7 @@ def test_frame_keeps_day_prior_clustered_rows_when_room_remains():
                            stability=(8, 1115, 2857))
     model["status"].append("rssi vantages: redmi10 stale 81.3h; router-station current 234s")
     model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
-    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room); bedroom 59% lost); window mean luma 37, activity 0.003")
+    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room); bedroom camera 59% unavailable); window mean luma 37, activity 0.003")
     d = ("learned day prior (living room): adopted; 12 drive a guess, "
          "but the margin is not significant once night hours are clustered by date (t -1.62)")
     model["status"].append(d)
@@ -4251,7 +4275,7 @@ def test_frame_day_prior_without_clustered_caveat_is_not_reserved():
                            stability=(8, 1115, 2857))
     model["status"].append("rssi vantages: redmi10 stale 81.3h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (330s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
     model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
-    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room); bedroom 59% lost); window mean luma 37, activity 0.003")
+    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room); bedroom camera 59% unavailable); window mean luma 37, activity 0.003")
     model["status"].append("learned day prior (living room): adopted; 15 hours usable, 12 drive a guess (living room by day, competing with the night prior 21-05Z; held-out 593h/38d)")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))

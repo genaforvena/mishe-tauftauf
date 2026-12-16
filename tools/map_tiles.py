@@ -1999,6 +1999,25 @@ def _clause_prefix(line, width=MAX_WIDTH):
     return prefix
 
 
+def _night_reserve_rows(block):
+    """Rows of a wrapped night-prior block the pane must keep for its named facts.
+
+    Row 1 carries the verdict and the darkest/quietest hour; the pooled-exposure
+    caveat wraps onto row 2. The bedroom camera-unavailable share can run past
+    that (live shape 2026-12-16: `bedroom camera 59%` on row 2, `unavailable)`
+    on row 3), so a fixed two-row reserve showed the share half cut -- the one
+    clause that says how much of the night went unobserved. Reserve through the
+    row that completes the share, capped by the block.
+    """
+    if not block:
+        return 0
+    rows = 2 if any("pooled median" in r for r in block) else 1
+    if any("bedroom" in r and "camera" in r for r in block):
+        end = next((k + 1 for k, r in enumerate(block) if "unavailable" in r), 0)
+        rows = max(rows, end)
+    return min(rows, len(block))
+
+
 def _fit_pane(out, logical):
     """Fit the frame to PANE_ROWS rows, keeping the tile map and the legend.
 
@@ -2147,9 +2166,7 @@ def _fit_pane(out, logical):
     night_at = next((i for i, r in enumerate(rest) if r.startswith("night prior")), None)
     night_rows = 0
     if night_at is not None:
-        block = _block_at(rest, night_at)
-        night_rows = 2 if any("pooled median" in r or "bedroom" in r and "% lost" in r for r in block) else 1
-        night_rows = min(night_rows, len(block))
+        night_rows = _night_reserve_rows(_block_at(rest, night_at))
     if vantage_at is not None and room > 0:
         vblock = _block_at(rest, vantage_at)
         vlen = len(vblock)
@@ -2232,14 +2249,14 @@ def _fit_pane(out, logical):
     # it wraps to the second row (live 2026-12-13: "(pooled median; 91% of
     # rows living room)" sat on row 2 while only row 1 was reserved, so
     # the 97f00ccea fix was invisible in the pane). Reserve both rows in
-    # that case. night_rows was priced into the vantages cap above, so
-    # this takes exactly the reserved rows when the room allows.
+    # that case, and through the row that completes the bedroom camera
+    # share when it runs to a third. night_rows was priced into the
+    # vantages cap above, so this takes exactly the reserved rows when the
+    # room allows.
     night_at = next((i for i, r in enumerate(rest) if r.startswith("night prior")), None)
     night_rows = 0
     if night_at is not None:
-        block = _block_at(rest, night_at)
-        night_rows = 2 if any("pooled median" in r or "bedroom" in r and "% lost" in r for r in block) else 1
-        night_rows = min(night_rows, len(block))
+        night_rows = _night_reserve_rows(_block_at(rest, night_at))
     if night_at is not None and room > 0:
         take_night = min(night_rows, room)
         shown.extend(_whole_clauses(rest[night_at:night_at + take_night]))
@@ -2864,33 +2881,43 @@ def _supply_ceiling(doc, aggregate_days):
     return ", camera %dd" % night_dates
 
 
-def _night_unavailable_share(doc):
-    """Share of the scored room's night hours that had no usable camera frame, or "".
+def _bedroom_night_share_pct(doc):
+    """Rounded percent of the scored room's night hours with no usable frame, or None.
 
-    ``room_hours.<key>`` carries ``night`` and ``night_unavailable`` counts (written by
-    tools/map_priors.py). A date enters the day gate from one usable night hour, so the
-    day count alone cannot show how much of the night went unobserved; this clause can.
-    Silent when the counts are absent or malformed, or when nothing was unavailable.
+    ``room_hours.bedroom`` carries ``night`` and ``night_unavailable`` counts (written
+    by tools/map_priors.py). A date enters the day gate from one usable night hour, so
+    the day count alone cannot show how much of the night went unobserved. None when
+    the counts are absent or malformed, or when nothing was unavailable.
     """
     hours = doc.get("room_hours") if isinstance(doc, dict) else None
     bedroom = hours.get("bedroom") if isinstance(hours, dict) else None
     total = bedroom.get("night") if isinstance(bedroom, dict) else None
     lost = bedroom.get("night_unavailable") if isinstance(bedroom, dict) else None
     if not (_num(total) and _num(lost)) or total <= 0 or lost <= 0 or lost > total:
-        return ""
-    return ", %d%% of camera-night hours unavailable" % round(100 * lost / total)
+        return None
+    return round(100 * lost / total)
+
+
+def _night_unavailable_share(doc):
+    """Full clause for the learned-prior line: ``, 59% of camera-night hours unavailable`` or "".
+
+    Silent when the counts are absent, malformed or nothing was unavailable.
+    """
+    pct = _bedroom_night_share_pct(doc)
+    return "" if pct is None else ", %d%% of camera-night hours unavailable" % pct
 
 
 def _bedroom_night_unavailable(doc):
-    """Short share for the pane-reserved line: ``59% unavailable`` or "".
+    """Short share for the pane-reserved line: ``camera 59% unavailable`` or "".
 
     The full ``NN% of camera-night hours unavailable`` wraps across the
     reserved second row at pane width, splitting the fact; the short form
-    lands whole beside the exposure clause. Silent when counts are absent,
-    malformed or nothing was lost.
+    lands whole beside the exposure clause and names the camera, since bare
+    ``lost`` beside a bedroom guess read like lost people or prior. Silent
+    when counts are absent, malformed or nothing was lost.
     """
-    share = _night_unavailable_share(doc)
-    return share.split("%")[0].lstrip(", ") + "% lost" if "%" in share else ""
+    pct = _bedroom_night_share_pct(doc)
+    return "" if pct is None else "camera %d%% unavailable" % pct
 
 
 def _clustered_clause(gate, window=None, connector=", but"):

@@ -1129,10 +1129,16 @@ The `night prior` verdict is reserved above that cut: its first
 wrapped row (the verdict and the darkest/quietest hour) is kept after the
 vantages, and when the pooled-exposure caveat wraps to its second row
 (live 2026-12-13, 91% living-room rows at 04Z) both rows are reserved.
-Its row is funded by the `activity age = ...` explainer, demoted from
-core status to a derived line (named in the cut list above); only the
-window-mean scope tail can still fall to the named cut. It
-stays in the cut list above because that tail is still cuttable.
+When the bedroom camera-unavailable share is present the reserve runs
+through the row that completes it: naming the camera made the clause
+wrap to a third row (`bedroom camera 59%` on row 2, `unavailable)` on
+row 3), and the fixed two-row reserve showed the share half cut (live
+2026-12-16). The share is the one clause saying how much of the night
+went unobserved, so it outranks the window-mean scope tail, which can
+still fall to the named cut. Its rows are funded by the `activity age =
+...` explainer, demoted from core status to a derived line (named in the
+cut list above). The line stays in the cut list above because that tail
+is still cuttable.
 
 The `audio livingroom` verdict's first row is reserved the same
 way, after the vantages and before the night prior: the reserved row is
@@ -1533,7 +1539,7 @@ number at all, and the mean-luma guard still drops pre-fix floor buckets on disk
 hour rests on fewer than 30 above-dim rows the line adds `only N above-dim rows
 there`: the median is thin evidence, not a rhythm. Dim buckets still count in
 the pooled row exposure. When the newest valid priors artifact has bedroom night counts,
-the line also appends `bedroom N% lost`: the rounded share of assumed 21-05Z bedroom camera
+the line also appends `bedroom camera N% unavailable`: the rounded share of assumed 21-05Z bedroom camera
 hours without a usable frame. It sits beside the pooled activity exposure because the
 learned-prior line may be cut from the short terminal pane; absent or malformed counts
 leave the clause out. It prints `timing UNKNOWN` when either hourly curve is missing, older
