@@ -2437,6 +2437,7 @@ def test_camera_bias_reports_near_constant_bedroom(tmp_path):
     site = _bias_site(tmp_path, _bias_activity([(10, 20), (11, 10)], []))
     line = mt.camera_room_bias_line(site, NOW)
     assert "bedroom busier in 100% of 30 shared buckets" in line
+    assert "(newest 12 h old)" in line
     assert "it leads in all 2 measured hours" in line
     assert "near-constant, not a person signal" in line
 
@@ -2733,7 +2734,7 @@ def test_bedroom_quiet_line_age_ignores_recent_bucket_without_activity(tmp_path)
                 for h in range(24)] * 2)
     buckets.append({"utc": "23:45Z", "utc_iso": "2026-11-13T23:45:00+00:00", "activity": None})
     line = mt.bedroom_quiet_line(_quiet_site(tmp_path, buckets), NOW)
-    assert "newest 0.8 h old" in line
+    assert "newest 50 min old" in line
 
 
 def test_bedroom_quiet_line_fails_closed(tmp_path):
@@ -2850,7 +2851,7 @@ def test_bedroom_quiet_line_contrast_tail_is_age_then_living_hour(tmp_path):
                 "activity": 0.001 if h == 2 else 0.02}
                for h in range(24)] * 2)
     line = mt.bedroom_quiet_line(_quiet_site_two_rooms(tmp_path, bedroom, living), NOW)
-    assert "newest 0.8 h old" in line
+    assert "newest 50 min old" in line
     assert "living room quietest at 02Z" in line
 
 def test_bedroom_quiet_line_dim_buckets_do_not_crown_quietest_hour(tmp_path):

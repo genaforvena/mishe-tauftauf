@@ -2617,14 +2617,14 @@ def bedroom_quiet_line(site, now):
     # Swapping them once printed "living room quietest at 00Z ... newest 2.0 h old"
     # from a helper that returned 02Z, because ".1f" consumed the hour (2) and
     # "%02dZ" consumed the age. A test with a sub-hour age catches the swap.
-    newest_h = (now - max(dated_usable)).total_seconds() / 3600.0
+    newest_txt = _age_text((now - max(dated_usable)).total_seconds())
     if living is not None and living != quiet_h:
-        return (prefix + " at %02dZ (median activity %.3f; busiest %02dZ %.3f over %d buckets%s%s, newest %.1f h old; living room quietest at %02dZ) — rhythm, not a person claim"
+        return (prefix + " at %02dZ (median activity %.3f; busiest %02dZ %.3f over %d buckets%s%s, newest %s old; living room quietest at %02dZ) — rhythm, not a person claim"
                 % (quiet_h, med[quiet_h], busiest_h, med[busiest_h],
-                   sum(len(v) for v in by_hour.values()), rhythm, depth, newest_h, living))
-    return (prefix + " at %02dZ (median activity %.3f; busiest %02dZ %.3f over %d buckets%s%s, newest %.1f h old) — rhythm, not a person claim"
+                   sum(len(v) for v in by_hour.values()), rhythm, depth, newest_txt, living))
+    return (prefix + " at %02dZ (median activity %.3f; busiest %02dZ %.3f over %d buckets%s%s, newest %s old) — rhythm, not a person claim"
             % (quiet_h, med[quiet_h], busiest_h, med[busiest_h],
-               sum(len(v) for v in by_hour.values()), rhythm, depth, newest_h))
+               sum(len(v) for v in by_hour.values()), rhythm, depth, newest_txt))
 
 
 def _priors_artifact(site, now):
@@ -3084,8 +3084,7 @@ def camera_room_bias_line(site, now):
         return prefix + " UNKNOWN (no hour has %d shared buckets)" % CAMERA_BIAS_MIN_HOUR_N
     flips = sorted(h for h in measured if by_hour[h][1] * 2 <= by_hour[h][0])
     pct = 100 * wins // len(shared)
-    newest_age_h = (now - shared[-1]).total_seconds() / 3600.0
-    newest_note = " (newest %.1f h old)" % newest_age_h
+    newest_note = " (newest %s old)" % _age_text((now - shared[-1]).total_seconds())
     if flips:
         return "%s: bedroom busier in %d%% of %d shared buckets%s; living room leads at %s — not a person signal" % (
             prefix, pct, len(shared), newest_note, ", ".join("%02dZ" % h for h in flips))
