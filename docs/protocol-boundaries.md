@@ -383,12 +383,20 @@ under the cgroup root, and `strip_counter_text` strips a single-value counter fi
 read fails.
 `slice_memory_reclaim.py` is the other cgroup-memory adapter: it decodes the
 numeric `memory.current`/`memory.high` files (`max`, missing or garbled all
-decode to `None`), the `some avg10`/`avg60` line of `memory.pressure`, and the
-`high` counter of `memory.events` for `mishe-plants.slice`. Every unknown blocks
-the write — unreadable is never read as calm — and only a failed permitted
-`memory.reclaim` write exits 1; a correctly skipped or blocked run exits 0 (see
-[the built-in signals](reference-signals.md) for the gate and its detector).
-`tests/test_slice_memory_reclaim.py` pins the blocking cases.
+decode to `None`), the `some avg10`/`avg60` line of `memory.pressure`, the
+`high` counter of `memory.events`, and the single `workingset_refault_file`
+counter of `memory.stat` (absent, unreadable or non-numeric decode to `None`)
+for `mishe-plants.slice`. Only the three gate inputs — current, high and
+pressure — block the write on an unknown: unreadable is never read as calm.
+The refault counter does not gate. An unreadable counter, or a baseline that is
+missing, under a minute old, over fifteen minutes old or has gone backwards,
+leaves the reported rate UNKNOWN (the line prints `refault_per_min=None` and
+why), never zero, and the run still writes; the same holds for a missing
+`high` counter, which only leaves the reported delta unmeasured. Only a failed
+permitted `memory.reclaim` write exits 1; a correctly skipped or blocked run
+exits 0 (see [the built-in signals](reference-signals.md) for the gate and its
+detector). `tests/test_slice_memory_reclaim.py` pins the blocking cases and the
+refault-baseline rules.
 
 
 The checker is a static detector with a defined scope, not proof that every

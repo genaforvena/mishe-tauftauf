@@ -427,7 +427,8 @@ producer timeout — is what the second sample now settles.
   with no new `max`/OOM event — the slice fills with file cache from long-lived
   panes, not wake working sets. Detector: each run prints the file-cache refault
   rate since the previous run (`workingset_refault_file`, persisted under
-  `discovery/`) next to the reclaimed bytes; the rate is reported, not gated on,
+  `discovery/`) next to the reclaimed bytes; a `--dry-run` reports that rate but
+  leaves the stored baseline where it was. The rate is reported, not gated on,
   because no measured threshold separates useful from churning reclaim.
   `memory.events high` keeps growing while the slice sits at its watermark (the
   panes refill what was dropped within ~2 minutes), so it is not a reclaim-failure

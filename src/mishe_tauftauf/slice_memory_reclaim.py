@@ -163,7 +163,9 @@ def run_reclaim(cgroup_root: Path, slice_name: str = SLICE, *, write: bool = Tru
     refault_now = _read_stat_counter(base / "memory.stat", "workingset_refault_file")
     previous = read_baseline(state_path) if state_path is not None else {}
     rate, rate_note = refault_rate(previous if state_path is not None else None, refault_now, now)
-    if state_path is not None and refault_now is not None:
+    # A dry run reports the rate but never advances the baseline: advancing it
+    # would move the next real run's window, and its own help promises no write.
+    if state_path is not None and refault_now is not None and write:
         try:
             state_path.parent.mkdir(parents=True, exist_ok=True)
             state_path.write_text(json.dumps(

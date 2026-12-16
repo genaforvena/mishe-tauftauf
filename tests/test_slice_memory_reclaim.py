@@ -64,11 +64,17 @@ def test_unbounded_or_unreadable_high_blocks(tmp_path):
 
 
 def test_dry_run_writes_nothing(tmp_path):
-    base = _slice(tmp_path, current=int(0.95 * HIGH))
-    record = smr.run_reclaim(tmp_path, write=False)
+    base = _slice(tmp_path, current=int(0.95 * HIGH),
+                  stat="workingset_refault_file 125000\n")
+    state = tmp_path / "discovery" / smr.STATE_NAME
+    record = smr.run_reclaim(tmp_path, write=False, state_path=state, now=1060.0)
     assert record["write"] is False and record["amount"] == smr.MAX_RECLAIM_BYTES
     assert "would reclaim" in record["reason"]
     assert not (base / "memory.reclaim").exists()
+    # --dry-run promises no write at all: a baseline it advanced would move
+    # the next real run's refault window.
+    assert not state.exists()
+    assert record["refault_per_min"] is None and "no refault baseline" in record["refault_note"]
 
 
 def test_decision_unknown_inputs_block():
