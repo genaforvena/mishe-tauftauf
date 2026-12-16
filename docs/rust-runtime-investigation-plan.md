@@ -5046,3 +5046,49 @@ and 1.219 CPU-s show a ~20% run-to-run spread, so one row cannot resolve a
 Next: no seam is open. Re-open on a calm producer row with role-view user
 above 1.1 CPU-s at equal decisions (10.206), or on a measured change in the
 fstatat floor.
+
+### 10.209 The 03:28Z miss burst was green by design, and warm rows still sit under the reopen bar (2026-12-16)
+
+This wake repaired nothing; it reconciled the skipped measurement by mining
+the retained history (`artifacts/rust-plan-20261107/rust-measurement-history.jsonl`,
+691 rows: 487 green, 151 skipped, 52 red, 1 unknown), because at 00:10Z the
+plant slice sat over its own guard (cpu `full avg10` 21.46, then 18.46, over
+the 10 bar; io `some avg10` 0.23) and a hand fold would have been skipped or
+distorted. The signal at rev 171 reads UNKNOWN (skipped 23:24Z, slice io
+`some avg10` 11.88 over 10); the 00:25Z timer run is the next sample.
+
+Warm, current-digest rows (installed `mishe-role-view` `96f41f34`, `N` at most
+6): senses child user median 0.781 CPU-s (n=9, min 0.655, max 1.074), genome
+median 0.682 (n=10, max 0.906). No calm warm row crosses 10.208's trigger
+(role-view user above 1.1 CPU-s at equal decisions), so no seam reopens. The
+last completed row, 22:05Z pin `eee7e078e`, reads senses child 1.014 CPU-s
+(0.655 user), 198,689 V / 0 N / 115,456 S, under the bar on both roles.
+
+The one row worth explaining is 03:28:55Z on 15 Dec: senses 178,834 V /
+19,818 N / 115,224 S at child 5.533 CPU-s (3.747 user + 1.786 system), yet
+verdict green. That is the detector working as written, not a missed alarm:
+the RED trigger judges the Python reader's own `cpu_s` (5.0 CPU-s bar;
+10.39's calibration) and RSS, and deliberately carries no bar on the fold
+total yet (the check's docstring: a total bar calibrated on quiet runs
+flapped under contention, plan 10.54/10.55, so the total's bar is to be
+calibrated from this history). The reader there read 0.254 CPU-s, so green
+was correct. The burst also self-recovered: the next row (07:12Z) is back to
+N=4, child 1.253 CPU-s.
+
+Miss bursts are recurrent but priced, not free and not a seam: 28 readings
+in the retained history carry `N` at least 100 (26 over 1,000; median `N` is
+0, 90th percentile 3), and warm `N=0` folds in an older records-child era read
+4.3-6.5 child CPU-s on 10 Dec with the verdict still green, which is exactly
+why a fold-total bar cannot be lifted from one quiet band. Current-era
+bursts price at roughly 4 CPU-s extra per ~20,000 misses (~0.2 ms each:
+re-read + sha256 + row rewrite, 10.208's miss path), paid once by the hourly
+forced fold that warms the store, not by live wakes, whose cached reads in
+the 22:05Z row cost 0.085-0.106 CPU-s with no child at all.
+
+Decision: no seam, no trigger change this wake. The honest gap to keep
+naming is that the GREEN verdict bounds the Python reader, not the fold
+total; [INFERENCE] a future fold-total bar should be calibrated on `N`-bucketed
+history (warm vs burst), not on one band, and only on calm pairs in the
+`calm_pair`/`digest_pair` sense. Re-open remains the 10.208 trigger, now
+read against this history: a calm warm row (same digest, `N` comparable) with
+role-view user above 1.1 CPU-s, or a measured change in the fstatat floor.
