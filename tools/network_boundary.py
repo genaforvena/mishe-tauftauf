@@ -672,7 +672,7 @@ def device_sleep_pattern(rows, name, now, horizon=86400.0):
     best_start, best_len = awake[0], 1
     for h in awake:
         length = 0
-        while (h + length) % 24 in awake:
+        while length < 24 and (h + length) % 24 in awake:
             length += 1
         if length > best_len:
             best_start, best_len = h, length

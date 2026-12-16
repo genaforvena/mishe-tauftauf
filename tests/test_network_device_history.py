@@ -263,6 +263,16 @@ class DeviceHistory(unittest.TestCase):
             rows += [row(day + h * 3600 + m * 300, m < answers) for m in range(n)]
         self.assertEqual(nb.device_sleep_pattern(rows, NAME, now), "")
 
+    def test_a_device_awake_all_day_has_no_sleep_pattern_and_does_not_hang(self):
+        # All 24 hours awake: the contiguous-band walk must stop at 24, not spin
+        # forever on (h+length)%24 in awake. This hung the d155da07 delivery
+        # check at 1500 s (faulthandler named this function, 2026-12-16).
+        day = 1_765_411_200
+        now = day + 23 * 3600
+        rows = [row(day + h * 3600 + m * 300, True)
+                for h in range(24) for m in range(12)]
+        self.assertEqual(nb.device_sleep_pattern(rows, NAME, now), "")
+
 
 if __name__ == "__main__":
     unittest.main()
