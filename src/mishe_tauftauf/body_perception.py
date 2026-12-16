@@ -104,7 +104,7 @@ import math
 import time
 from pathlib import Path
 from typing import Final
-from .redmi10_stream import live_clock_lag
+from .redmi10_stream import _age_text, live_clock_lag
 
 SENSE_ID = "sense.body.redmi10"
 ANDROID_SESSION = "android-body"
@@ -2557,14 +2557,14 @@ def read_redmi10_peer_delivery(home: Path, now: float | None = None,
 
     sample = (f"Redmi10 peer={'online' if online else 'offline'}"
               f"/{'active' if active else 'idle'} cursor={cursor} "
-              f"delivery_age={delivery_age:.0f}s verdict={verdict}")
+              f"delivery_age={_age_text(delivery_age)} verdict={verdict}")
     details = (f"source=tailnet peer '{PEER_HOSTNAME}' control-plane state + "
                f"linked android-body body/perception/redmi10.json "
                f"({CURSOR_ADVANCE_FIELD}); "
                f"delivery-path=tailnet->tailscale-serve:443->127.0.0.1:8765 "
                f"(the LAN address is not the delivery path); "
                f"peer_online={online} peer_active={active} cursor={cursor} "
-               f"delivery_age={delivery_age:.1f}s consumer_error={consumer_error!r}; "
+              f"delivery_age={_age_text(delivery_age)} consumer_error={consumer_error!r}; "
                "the consumer's own transport=reachable describes the host's own "
                "path to its rendezvous endpoint, not the phone's presence; "
                "peer Online/Active are control-plane presence and recent traffic, "

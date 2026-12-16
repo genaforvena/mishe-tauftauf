@@ -736,6 +736,7 @@ def test_peer_delivery_reads_delivering_when_the_cursor_advanced(
     assert row["cursor"] == 3
     assert row["delivery_age_seconds"] == pytest.approx(5)
     assert "verdict=delivering" in row["sample"]
+    assert "delivery_age=5 s" in row["sample"]
 
 
 def test_peer_delivery_uses_the_cursor_advance_not_the_poll_time(
@@ -755,6 +756,9 @@ def test_peer_delivery_uses_the_cursor_advance_not_the_poll_time(
     assert row["verdict"] == "present-not-sending"
     assert row["reason"] == "cursor-frozen"
     assert row["delivery_age_seconds"] == pytest.approx(3600)
+    # Human strings band in map units (60 min, not 3600s); the numeric field stays raw.
+    assert "delivery_age=60 min" in row["sample"]
+    assert "delivery_age=60 min" in row["details"]
 
 
 def test_peer_delivery_separates_absent_from_present_but_silent(
