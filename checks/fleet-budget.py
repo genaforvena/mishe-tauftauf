@@ -31,8 +31,17 @@ except (OSError, ValueError) as exc:
     sys.exit(3)
 code, text = fleet_budget.verdict(result)
 if code == 0 and not args.no_findings:
+    import inspect
     import time
     from mishe_tauftauf import plant_lock as _pl
+    # This script may run from the working tree against an older pinned library
+    # (pin lag), whose fleet_findings predates the mirror arguments.  That skew
+    # is UNKNOWN (exit 3), never a traceback: the pinned producer stays
+    # consistent, and the findings leg simply waits for the pin to catch up.
+    _params = inspect.signature(fleet_budget.fleet_findings).parameters
+    if not {"mirror_signals", "mirror_plants"} <= _params.keys():
+        print("fleet-budget: UNKNOWN pinned fleet_findings lacks mirror_signals/mirror_plants; pin behind this script")
+        sys.exit(3)
     _n = len(_pl.registry(Path(args.unit_dir)))
     _mirrors, _mirror_plants = [], []
     try:
