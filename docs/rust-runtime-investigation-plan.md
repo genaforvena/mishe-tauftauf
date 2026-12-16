@@ -5445,7 +5445,8 @@ over the 1.1 CPU-s warm bar within two producer rows, so
 the era-5 replay false positive would be held, not acted on.
 (10.219 later narrowed this pair-or-warm wording: the warm leg is
 the corroboration floor and a `digest_pair` open state counts only
-with the right direction and a warm anchor.)
+when its largest slower gap is at/after the flag row with its later
+reading over the warm bar or within 5% of the flagged median.)
 Until that test flags on real data, the 1.1 CPU-s warm-reading
 bar (10.208) remains the only regression trigger. Evidence:
 `rp217.py` (sequential two-sided replay, per-role), `rp217b.py`
@@ -5499,9 +5500,11 @@ criterion stands as narrowed by 10.219 — install the test in
 `checks/rust-measurement.py` only when a current-era median exceeds its
 predecessor by the pooled threshold at n>=12 AND a calm reading crosses
 the 1.1 CPU-s warm bar within two producer rows (the warm leg is the
-corroboration floor; a `digest_pair` open state corroborates only with
-its direction and a warm anchor, per 10.219), or a calm reading crosses the
-1.1 CPU-s warm bar (10.208). Until then the warm bar remains the only
+corroboration floor; a `digest_pair` open state corroborates only
+when its largest slower gap is at/after the flag row with its later
+reading over the warm bar or within 5% of the flagged median,
+per 10.219), or a calm reading crosses the 1.1 CPU-s warm bar
+(10.208). Until then the warm bar remains the only
 regression trigger. What would change this: either trigger firing on a
 new producer row; a within-era upward drift in the current era (the
 second-half median over the first by more than the n=7 threshold) would
