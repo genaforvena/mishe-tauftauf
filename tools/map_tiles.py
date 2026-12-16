@@ -2741,7 +2741,7 @@ def _bedroom_night_unavailable(doc):
     return share.split("%")[0].lstrip(", ") + "% lost" if "%" in share else ""
 
 
-def _clustered_clause(gate, window=None):
+def _clustered_clause(gate, window=None, connector=", but"):
     """Say when a gate's Brier margin does not survive day clustering, or "".
 
     Hours are not independent rows: each UTC date contributes a cluster, and a
@@ -2753,7 +2753,10 @@ def _clustered_clause(gate, window=None):
     not significant is still named as a win, but the reader is told it is
     unconfirmed; a gate without the field keeps the older wording, since its
     margin was never clustered. ``window`` names the hours the clause's margin
-    was scored on, so the day line never cites a night t.
+    was scored on, so the day line never cites a night t. ``connector`` joins a
+    second clause on the same line (live 2026-12-16: two ", but the margin..."
+    clauses with opposite sides read as a contradiction, so the night clause
+    joins with "; and").
     """
     if not isinstance(gate, dict) or gate.get("clustered_significant") is not False:
         return ""
@@ -2765,8 +2768,8 @@ def _clustered_clause(gate, window=None):
     side = ("no t recorded" if not _num(t)
             else "t %.2f, learned side" % t if t < 0
             else "t %.2f, base side" % t)
-    return (", but the margin is not significant once %s hours are clustered by date"
-            " (%s)" % (hours, side))
+    return ("%s the margin is not significant once %s hours are clustered by date"
+            " (%s)" % (connector, hours, side))
 
 
 def learned_prior_brier_line(site, now):
@@ -2905,7 +2908,7 @@ def learned_day_prior_line(site, now):
     # A night gate whose hours all lose the 0.4 max drives nothing, and naming
     # its t would repeat the old mistake of citing a window nobody uses.
     night_gate = room.get("night_gate") if isinstance(room, dict) else None
-    night_clause = (_clustered_clause(night_gate, "night")
+    night_clause = (_clustered_clause(night_gate, "night", connector="; and")
                     if night_driving and isinstance(night_gate, dict)
                     and night_gate.get("adopted") is True else "")
     # Day guesses take the max over both rooms (same as night), so a day hour of

@@ -2250,6 +2250,11 @@ def test_learned_day_prior_line_names_unconfirmed_night_margin_when_it_drives(tm
     line = mt.learned_day_prior_line(site, NOW)
     assert "once day hours are clustered by date (t -0.87, learned side)" in line
     assert line.endswith("once night hours are clustered by date (t -1.62, learned side)")
+    # Live 2026-12-16: day base-side beside night learned-side read as a
+    # contradiction when both clauses opened ", but the margin...". The
+    # second clause joins with "; and", so "but" appears once.
+    assert line.count("but the margin") == 1
+    assert "; and the margin is not significant once night hours" in line
     # No night hour above 0.4: the night gate drives nothing, so its t goes.
     doc["rooms"]["living_room"]["by_hour_utc"]["22"]["p_active"] = 0.3
     path.write_text(json.dumps(doc))
