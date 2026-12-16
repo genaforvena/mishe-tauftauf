@@ -6385,7 +6385,8 @@ def test_treadmill_sample_renders_pending_and_idle(monkeypatch, tmp_path):
                             "idle_s": 7892, "pending": 61469})
     result = discovery._mind_treadmill(home)
     assert "pending=61469" in result["sample"]
-    assert "idle=7892" in result["sample"]
+    assert "idle=2 h" in result["sample"]
+    assert "7892" not in result["sample"]
 
 
 

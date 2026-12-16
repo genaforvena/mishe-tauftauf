@@ -1067,9 +1067,12 @@ def _mind_treadmill(home: Path, now: datetime | None = None) -> dict:
                        "detail": f"leading record-only run over {len(commits)} commits",
                        "handoff": digest, "handoff_moved": handoff_moved,
                        **_mind_role_coverage(home, role, now)}
+    def _treadmill_idle(role):
+        idle = pairs[role].get("idle_s")
+        return _age_text(float(idle)) if isinstance(idle, int) else idle
     sample = "treadmill=" + worst + " " + " ".join(
         f"{role}(stag={pairs[role]['stagnation']},change={pairs[role]['change']},"
-        f"pending={pairs[role].get('pending')},idle={pairs[role].get('idle_s')})"
+        f"pending={pairs[role].get('pending')},idle={_treadmill_idle(role)})"
         for role in sorted(pairs))
     unchanged = sorted(role for role, pair in pairs.items()
                        if pair.get("handoff_moved") == "unchanged")
@@ -1361,8 +1364,11 @@ def _mind_loop_stall(home: Path, now: datetime | None = None) -> dict:
             verdict = "clean"
             detail = "open wake inside bound" if pending else "settled"
         pairs[role] = {"verdict": verdict, "detail": detail, **coverage}
+    def _loop_stall_idle(role):
+        value = pairs[role].get("idle_s")
+        return _age_text(float(value)) if isinstance(value, int) else value
     sample = "loop-stall=" + worst + " " + " ".join(
-        f"{role}({pairs[role]['verdict']},idle={pairs[role].get('idle_s')},"
+        f"{role}({pairs[role]['verdict']},idle={_loop_stall_idle(role)},"
         f"pending={pairs[role].get('pending')})" for role in sorted(pairs))
     unknown = sorted(role for role, pair in pairs.items() if pair["verdict"] == "unknown")
     if unknown:
