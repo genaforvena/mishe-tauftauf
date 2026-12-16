@@ -292,8 +292,16 @@ file, so on a new machine it reads UNKNOWN/RED rather than GREEN. Each such line
 one reason to act on in its own way: `installed unit ... missing` means the probe unit
 file does not exist in the unit directory yet; `ActiveState=...` means systemd reports
 the probe not running; `skipped by its condition and never restarted` means containment
-held the probe's start at boot and nothing restarted it after the latch cleared;
-`newest sample ... old` and `no readable sample` mean the probe file in
+held the probe's start at boot and nothing restarted it after the latch cleared. While
+the host containment latch is present (a readable `tripped`/`emergency` latch under
+`/var/lib/mishe-containment`), the doctor instead names that latch, its reason and
+latched time — `held by the host containment latch 'tripped' (reason '...', latched
+HH:MM:SSZ); the plant is stopped on purpose and revive rearms it, so the probe is down
+and writes no sample by design` — and an unreadable or malformed latch is named rather
+than swallowed. That latch line is the guard working, not a dead probe to hunt, and it
+replaces the `skipped by its condition ...` line whenever the latch is present (that
+line now appears only once the latch is gone). `newest sample ... old` and
+`no readable sample` mean the probe file in
 `operator/dual-probe.jsonl` is stale or absent; and `loaded fragment '...' is not the
 installed unit` means the unit file exists on disk but systemd reports a different
 path as loaded (`release_promotion.py` fires on any mismatch, whatever the quoted
