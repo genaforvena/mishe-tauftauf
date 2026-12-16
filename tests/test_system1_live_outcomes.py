@@ -84,15 +84,15 @@ def test_wake_gate_present_but_idle_log_is_still_open(tmp_path):
     assert _main(tmp_path, "wake-gate", NOW) == mod.UNKNOWN
 
 
-def _start(decision=None):
-    return {"kind": "start", "role": "pub", "key": "k", "ts": 1, "decision": decision}
+def _start(decision=None, ts=None):
+    return {"kind": "start", "role": "pub", "key": "k", "ts": NOW - 60 if ts is None else ts, "decision": decision}
 
 
 def test_shadow_null_rows_never_pass_on_count(tmp_path):
     # Counterexample from the register audit: 263 rows, every start decision null, passed a row count.
     rows = [_start() for _ in range(263)]
     _write(tmp_path / "decision-log" / "wake-gate.jsonl", rows)
-    code, detail = mod.shadow_check(tmp_path)
+    code, detail = mod.shadow_check(tmp_path, NOW)
     assert code == mod.OPEN
     assert "0 decided of 263" in detail
 
@@ -100,20 +100,39 @@ def test_shadow_null_rows_never_pass_on_count(tmp_path):
 def test_shadow_answered_rows_pass_at_fifty(tmp_path):
     answered = [_start({"choice": "wake", "confidence": 0.9}) for _ in range(50)]
     _write(tmp_path / "decision-log" / "wake-gate.jsonl", answered + [_start() for _ in range(20)])
-    assert mod.shadow_check(tmp_path)[0] == mod.DONE
+    assert mod.shadow_check(tmp_path, NOW)[0] == mod.DONE
     _write(tmp_path / "decision-log" / "wake-gate.jsonl", answered[:49])
-    assert mod.shadow_check(tmp_path)[0] == mod.OPEN
+    assert mod.shadow_check(tmp_path, NOW)[0] == mod.OPEN
+
+
+def test_shadow_stale_milestone_is_retired_not_done(tmp_path):
+    # The per-start producer was retired 2026-11-16; rows from that day meet the count but answer nothing now.
+    answered = [_start({"choice": "wake", "confidence": 0.9}, ts=NOW - 30 * 86400) for _ in range(84)]
+    _write(tmp_path / "decision-log" / "wake-gate.jsonl", answered + [_start() for _ in range(20)])
+    code, detail = mod.shadow_check(tmp_path, NOW)
+    assert code == mod.RETIRED
+    assert "retired 2026-11-16" in detail
+    assert _main(tmp_path, "shadow", NOW) == 0
+
+
+def test_shadow_future_or_missing_stamp_is_unknown(tmp_path):
+    decided = [_start({"choice": "wake", "confidence": 0.9}, ts=NOW + 600) for _ in range(50)]
+    _write(tmp_path / "decision-log" / "wake-gate.jsonl", decided)
+    assert _main(tmp_path, "shadow") == mod.UNKNOWN
+    missing = [{k: v for k, v in _start({"choice": "wake"}).items() if k != "ts"} for _ in range(50)]
+    _write(tmp_path / "decision-log" / "wake-gate.jsonl", missing)
+    assert _main(tmp_path, "shadow") == mod.UNKNOWN
 
 
 def test_shadow_empty_choice_and_end_rows_do_not_count(tmp_path):
     rows = [_start({"choice": ""}) for _ in range(30)] + [_start({"choice": None}) for _ in range(30)]
     rows += [{"kind": "end", "decision": {"choice": "wake"}} for _ in range(30)]
     _write(tmp_path / "decision-log" / "wake-gate.jsonl", rows)
-    assert mod.shadow_check(tmp_path)[0] == mod.OPEN
+    assert mod.shadow_check(tmp_path, NOW)[0] == mod.OPEN
 
 
 def test_shadow_missing_ledger_is_open_and_corrupt_is_unknown(tmp_path):
-    assert mod.shadow_check(tmp_path)[0] == mod.OPEN
+    assert mod.shadow_check(tmp_path, NOW)[0] == mod.OPEN
     (tmp_path / "decision-log").mkdir()
     (tmp_path / "decision-log" / "wake-gate.jsonl").write_text("{bad\n")
     code = subprocess.run([sys.executable, "-I", str(SCRIPT), "--home", str(tmp_path), "--check", "shadow"],
@@ -223,9 +242,9 @@ def test_shadow_escalated_argmax_rows_do_not_count(tmp_path):
     # 507f2a6d logs below-threshold starts with an argmax choice and escalated true; those are not decided answers.
     escalated = [_start({"choice": "wake", "escalated": True, "confidence": 0.4}) for _ in range(60)]
     _write(tmp_path / "decision-log" / "wake-gate.jsonl", escalated)
-    code, detail = mod.shadow_check(tmp_path)
+    code, detail = mod.shadow_check(tmp_path, NOW)
     assert code == mod.OPEN
     assert "0 decided" in detail and "60 escalated" in detail
     decided = [_start({"choice": "wake", "escalated": False, "confidence": 0.9}) for _ in range(50)]
     _write(tmp_path / "decision-log" / "wake-gate.jsonl", escalated + decided)
-    assert mod.shadow_check(tmp_path)[0] == mod.DONE
+    assert mod.shadow_check(tmp_path, NOW)[0] == mod.DONE

@@ -9,6 +9,8 @@ A caller in the source tree proves wiring, not use. These checks read the ledger
                on decisions. A shadow or unrun caller never passes.
 ``shadow``     the P0 shadow log has >= 50 wake starts carrying a System One answer (decision.choice);
                a row count alone never passes, because starts written with ``decision: null`` are not answers.
+               The per-start producer was retired 2026-11-16 (see wake_gate_log.py), so a count met only by
+               rows older than 24 h reads RETIRED, not DONE: the milestone was met, but nothing live answers now.
 ``wake-gate``  a wake gate that acts is live: SITE/decision-log/wake-gate-live.jsonl has a row with
                ``gate == "live"`` and ``action`` in {"skip", "wake"} within 24 h. The shadow log
                (wake-gate.jsonl, ``decision`` null, no action) never counts. The gate was declined
@@ -121,12 +123,23 @@ def wake_gate_check(home, now):
     return DONE, f"{len(live)} live wake-gate actions in the last 24 h"
 
 
-def shadow_check(home):
+def _ts_stamp(row):
+    """A shadow row's ``ts`` stamp; a decided or escalated row without a finite one is malformed."""
+    ts = row.get("ts")
+    if not _number(ts):
+        raise ValueError(f"shadow row has a missing, non-numeric or non-finite stamp ({ts!r})")
+    return ts
+
+
+def shadow_check(home, now):
     """(code, detail) for the P0 shadow log: 50 wake starts that carry a System One answer.
 
     A row count alone is not evidence: start rows written before any model answer exist have
     ``decision: null`` and must not count. Only a start row whose ``decision`` is an object with a
-    non-empty ``choice`` string is a shadow answer.
+    non-empty ``choice`` string is a shadow answer. Decided and escalated rows must carry a finite
+    past ``ts`` stamp, or the ledger is UNKNOWN, never DONE. The producer was retired on
+    2026-11-16, so a milestone met only by rows older than WINDOW_S is RETIRED (exit 0 via main),
+    not DONE: it proves the shadow path answered then, not that anything answers now.
     """
     rows = _rows(home / SHADOW_LOG)
     starts = [r for r in rows if r.get("kind") == "start"]
@@ -137,9 +150,15 @@ def shadow_check(home):
                 and r["decision"].get("escalated") is not True]
     escalated = [r for r in starts if isinstance(r.get("decision"), dict)
                  and r["decision"].get("escalated") is True]
+    for r in answered + escalated:
+        _age(_ts_stamp(r), now)
     detail = (f"{len(answered)} decided of {len(starts)} wake starts carry a System One answer "
               f"({len(escalated)} escalated, not counted; need 50)")
     if len(answered) >= SHADOW_MIN:
+        newest_age = min((_age(_ts_stamp(r), now) for r in answered), default=None)
+        if newest_age is not None and newest_age > WINDOW_S:
+            return RETIRED, (f"{detail}; newest decided answer is {newest_age / 3600:.1f} h old: "
+                             "the per-start producer was retired 2026-11-16 and writes decision: null")
         return DONE, detail
     return OPEN, detail
 
@@ -159,7 +178,7 @@ def main(argv=None):
             budget = a.budget or state / "mishe-tauftauf" / BUDGET_NAME
             code, detail = decision_check(a.home, now, budget)
         elif a.check == "shadow":
-            code, detail = shadow_check(a.home)
+            code, detail = shadow_check(a.home, now)
         else:
             code, detail = wake_gate_check(a.home, now)
     except (OSError, ValueError) as exc:
