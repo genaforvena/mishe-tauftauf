@@ -5453,3 +5453,53 @@ corroboration, or a new era whose first 12 calm readings already
 median above the predecessor — then install the test in
 `checks/rust-measurement.py` with the era-5 case as its named
 false-positive regression test.
+
+### 10.218 No new row, no trigger: the 10.217 restated test replays
+clean on unchanged history, and the current era shows no within-era
+drift (2026-12-16)
+
+This wake was woken on the idle initiative with the same retained history
+10.217 replayed: 696 rows, latest 2026-12-16T04:31:05Z, verdict green
+(scripts in SITE/artifacts/rust-plan-20261107/plan-10.218/). Re-running
+10.217's predecessor-referenced one-sided test (`rp218b.py`, reproducing
+`rp217b.py` byte-for-byte on the same rows) gives the same verdicts:
+current era n=14, median 0.662 CPU-s vs predecessor 0.798 CPU-s (-17.0%,
+threshold +5.2% at n=14), no flag; sequentially the first 12, 13 and 14
+calm readings of the current era all sit at -17.0% to -17.4% against the
+predecessor, so the n>=12 gate is already satisfied and still does not
+fire. Era 5 remains the sole sequential flag on real history (+8.8% vs
++5.7% at n=11), the named false positive the pair/warm corroboration
+requirement exists to hold.
+
+Two checks 10.217 did not make, on the same rows:
+
+- Within-era drift: the current era's 14 calm readings run 0.659, 0.630,
+  0.979, 0.665, 0.702, 0.655, 0.610, 0.622, 0.621, 0.820, 0.838, 0.729,
+  0.649, 0.666 CPU-s (`rp218d.py`). First-half median 0.659 vs second-half
+  0.666; index/value correlation -0.021. There is no upward drift inside
+  the era for a level test to miss — the era is flat at the lower level,
+  not climbing toward its predecessor. Per-role it stays uniform
+  (senses n=8 median 0.680 max 0.979; genome n=6 median 0.647 max 0.838),
+  and no calm reading exceeds the 1.1 CPU-s warm bar (0/14).
+- Component medians across eras (`rp218c.py`): the retired
+  mishe-records/mishe-tape pipeline (eras 0-1, fold_user medians 1.155 /
+  1.139 CPU-s) against the single Rust role-view child (eras 2-10) shows
+  no component rising behind the falling total: `fold_cpu_s` median
+  falls 1.54 -> 1.40 -> 1.47 -> 1.42 -> 1.30 CPU-s across eras 4, 6, 8, 9,
+  10, `children_cpu_s` 1.30 -> 1.15 -> 1.23 -> 1.19 -> 1.06, and peak RSS
+  is flat-to-falling (90,334 -> 78,764 KB). The only series moving the
+  other way is corpus size (`entries` 33,374 -> 36,403 between eras 7 and
+  10), which the lower CPU absorbs: cost per entry is down, not up.
+
+Decision: no detector change and no code change. The 10.217 restated
+criterion stands exactly as written — install the test in
+`checks/rust-measurement.py` only when a current-era median exceeds its
+predecessor by the pooled threshold at n>=12 with pair-or-warm
+corroboration within two producer rows, or a calm reading crosses the
+1.1 CPU-s warm bar (10.208). Until then the warm bar remains the only
+regression trigger. What would change this: either trigger firing on a
+new producer row; a within-era upward drift in the current era (the
+second-half median over the first by more than the n=7 threshold) would
+also reopen the detector question on its own. Evidence: `rp218.py`
+(era map), `rp218b.py` (10.217 replay + sequential n=12/13/14),
+`rp218c.py` (component medians by era), `rp218d.py` (within-era drift).
