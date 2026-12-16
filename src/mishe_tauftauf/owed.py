@@ -234,10 +234,25 @@ def _guard_covers(spans, at, max_age: float) -> bool:
     return False
 
 
-def _new_edges(home, name: str, since: int, through: int):
+def _load_edges(home):
+    """Every signal's edge rows from one read of the log, or None when the log is unreadable.
+
+    The log is ~12 MB and a per-name read costs a full pass: one owed check over a guard trip
+    read it once per changed signal and blew the producer's start timeout (2026-12-16 20:22-20:25Z).
+    """
+    try:
+        return signal_store.history(home, sorted(signal_store.registry(home)))
+    except (OSError, UnicodeError):
+        return None
+
+
+def _new_edges(home, name: str, since: int, through: int, edges=None):
     """Edges for ``name`` in (since, through], or None when the log does not account for every revision."""
     try:
-        rows = signal_store.history(home, [name])[name]
+        if edges is not None and name in edges:
+            rows = edges[name]
+        else:
+            rows = signal_store.history(home, [name])[name]
     except (OSError, UnicodeError):
         return None
     new = [e for e in rows if type(e.get("rev")) is int and since < e["rev"] <= through]
@@ -257,7 +272,7 @@ def _previous_ok_value(rows, before_rev: int):
 
 
 def _guard_expiry_absorb(home, name: str, entry: dict, since: int, through: int, reading,
-                         spans, marker):
+                         spans, marker, edges=None):
     """('expiry', value) / ('recovery', None) when guard-caused edges need no wake, else None.
 
     A guard trip skips the producer units, so an OK reading ages out into an UNKNOWN expiry edge
@@ -268,7 +283,7 @@ def _guard_expiry_absorb(home, name: str, entry: dict, since: int, through: int,
     """
     if not spans:
         return None
-    found = _new_edges(home, name, since, through)
+    found = _new_edges(home, name, since, through, edges)
     if found is None:
         return None
     rows, new = found
@@ -312,6 +327,7 @@ def check(home, role: str, *, now: float, guard_state=None) -> Snapshot:
     snap.owed_at = dict(cursor.get("owed_at") or {})
     snap.guard_expiry = dict(cursor.get("guard_expiry") or {})
     guard_spans = None
+    guard_edges = None
     try:
         snap.inbox_ns = inbox_path(home, role).stat().st_mtime_ns
     except FileNotFoundError:
@@ -338,9 +354,11 @@ def check(home, role: str, *, now: float, guard_state=None) -> Snapshot:
                         from .plant_boot import TRIPPED_STATE
                         guard_state = TRIPPED_STATE.parent
                     guard_spans = _guard_spans(guard_state)
+                if guard_spans and guard_edges is None:
+                    guard_edges = _load_edges(home)
                 absorbed = _guard_expiry_absorb(
                     home, name, entry, since, snap.signal_revs[name], reading,
-                    guard_spans, snap.guard_expiry.get(name))
+                    guard_spans, snap.guard_expiry.get(name), guard_edges)
                 if absorbed is not None:
                     kind, previous = absorbed
                     if kind == "expiry":
