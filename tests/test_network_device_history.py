@@ -214,6 +214,42 @@ class DeviceHistory(unittest.TestCase):
         rows = [row(NOW - 5000, False), row(NOW - 3600, False), row(NOW - 300, False)]
         self.assertEqual(nb.device_open_silence_start(rows, NAME, NOW), NOW - 300)
 
+    def test_a_device_awake_by_day_and_off_at_night_is_named_as_sleeping(self):
+        # Live iMac-Rozalia 2026-12-16: 298/298 answers 04Z-21Z, 1/55 across 23Z-01Z.
+        # Its four "silent runs" are one nightly sleep; the phrase must say so while
+        # staying UNKNOWN.
+        day = 1_765_411_200  # midnight UTC
+        now = day + 23 * 3600
+        rows = [row(day + h * 3600 + m * 300, 4 <= h <= 21)
+                for h in range(24) for m in range(12)]
+        phrase = nb.device_outage_phrase(rows, NAME, now)
+        self.assertIn("looks asleep (answers 04 to 21Z)", phrase)
+        self.assertIn("UNKNOWN not calm", phrase)
+
+    def test_the_wake_hour_border_does_not_hide_the_pattern(self):
+        # The iMac's 03Z hour answered 56% (waking up). Judged as a rest hour it would
+        # disqualify the pattern, so the hours bordering the awake band are not judged.
+        day = 1_765_411_200
+        now = day + 23 * 3600
+        rows = []
+        for h in range(24):
+            answers = 12 if 4 <= h <= 21 else (7 if h == 3 else 0)  # 03Z: 58%, waking up
+            rows += [row(day + h * 3600 + m * 300, m < answers) for m in range(12)]
+        self.assertIn("looks asleep (answers 04 to 21Z)", nb.device_sleep_pattern(rows, NAME, now))
+
+    def test_a_lossy_night_is_not_called_asleep(self):
+        # The 2.4 GHz band drops echoes: a device fully answering by day but only half the
+        # time at night is lossy, not asleep, and must not be explained as sleeping.
+        day = 1_765_411_200
+        now = day + 23 * 3600
+        rows = [row(day + h * 3600 + m * 300, m < (12 if 4 <= h <= 21 else 6))
+                for h in range(24) for m in range(12)]
+        self.assertEqual(nb.device_sleep_pattern(rows, NAME, now), "")
+
+    def test_a_short_log_has_no_sleep_verdict(self):
+        rows = [row(NOW - 3600, False), row(NOW - 3400, False), row(NOW - 60, True)]
+        self.assertEqual(nb.device_sleep_pattern(rows, NAME, NOW), "")
+
 
 if __name__ == "__main__":
     unittest.main()

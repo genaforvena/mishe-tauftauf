@@ -471,6 +471,14 @@ the affected device.
   2026-12-15, so one answered ping inside a two-hour silence (silent 22:41–00:42Z, one ok ping, silent
   again) cannot read as just-answered from that tail alone. The phrase never changes the verdict.
 
+  When those runs follow a daily rhythm the history phrase says so: `looks asleep (answers
+  04 to 21Z)` beside the run history, in the window and in the duty's reason. It is added only
+  when a contiguous band of hours answered at least 90% of their readings, at least 8
+  readings per hour, and the clearly-off hours (the band's two edges excluded, since those
+  are the wake and sleep transitions) answered at most 10%: a lossy device is never called
+  asleep. The state stays UNKNOWN; only the words change, so four runs of one night's
+  sleep read as a sleep pattern rather than four faults.
+
   When a device has at least three answered spaced passes in the last hour, the line adds
   `spaced trend` beside the newest average: those averages as a sparkline, how many readings in
   the drawn run answered (`6 of the last 19 readings`) and the largest of them (`max 21 ms`), so a
