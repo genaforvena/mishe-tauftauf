@@ -1,0 +1,6 @@
+# Per-run omp config overlay for Mishe wakes (see engine_omp.command).
+# omp's default allows 32 concurrent subagents, each a full omp process; a genome
+# wake with 35 of them spent the unit's 2G MemoryMax and was OOM-killed as a group
+# (2026-12-15 09:36Z). Keep this in step with engine_omp.SUBAGENT_CAP.
+task:
+  maxConcurrency: 4

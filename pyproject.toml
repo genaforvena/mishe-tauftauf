@@ -29,7 +29,7 @@ mishe = "mishe_tauftauf.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mishe_tauftauf = ["seed_*.md"]
+mishe_tauftauf = ["seed_*.md", "wake_omp_overlay.yml"]
 
 # Code-health ratchets (checks/code-health.py).  Rules are the defect-finding set only
 # (syntax errors plus pyflakes); style rules are not a signal.

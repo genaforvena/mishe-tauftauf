@@ -21,9 +21,26 @@ PROVIDER_EVENT_TYPES = frozenset({"text_start", "thinking_start", "toolcall_star
 """The ``assistantMessageEvent`` kinds that mean the provider is producing output."""
 
 
+SUBAGENT_CAP = 4
+"""Subagents one wake may run at once. omp's default is ``task.maxConcurrency`` 32, and this
+engine spawns a subagent per task, each a full omp process (~37 MiB anon): a genome wake with
+35 of them spent the unit's 2G MemoryMax and was OOM-killed as a group at 2026-12-15 09:36Z
+(evidence: SITE_HOME/walls/discover-evidence-20261215T2340Z.md). Four keeps a parallel batch
+useful while the engine tree stays far under MemoryMax=2G. Re-measure the unit's
+``memory.peak`` before changing it."""
+
+
+def overlay_file() -> Path:
+    """The per-run omp config overlay that caps wake subagents (shipped beside this module)."""
+    return Path(__file__).with_name("wake_omp_overlay.yml")
+
+
 def command(model: str | None, cwd: Path, prompt_file: Path, thinking: str | None = None) -> list[str]:
     level = thinking if thinking in THINKING_LEVELS else DEFAULT_THINKING
-    cmd = ["omp", "--print", "--no-session", "--no-extensions", "--approval-mode", "yolo",
+    # The overlay is scoped to this process: the shared ~/.omp/agent/config.yml also serves the
+    # human's interactive omp, so the cap must not be written there.
+    cmd = ["omp", "--config", str(overlay_file()), "--print", "--no-session", "--no-extensions",
+           "--approval-mode", "yolo",
            "--mode", "json", "--thinking", level, "--cwd", str(cwd)]
     if model:
         cmd += ["--model", model]
