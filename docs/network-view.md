@@ -311,12 +311,15 @@ also refreshes the cached line; a failed one keeps the older number.
 - `UPLINK RATE`: receive drops over the last hour (`uplink_rate_line()`), restarted by a reboot,
   with a trend clause against the six earlier hours and, once the router has been up an hour, the
   average since its last boot. Since 2026-12-16 it also gives the count a scale: the drops as a
-  share of the WAN packets received over the same hour (`N% of rx packets`, from `wan_link`'s
+  share of the WAN packets received over the hour (`N% of rx packets`, from `wan_link`'s
   `rx_packets` beside `uplink`'s `rx_dropped`), so 355 drops an hour reads at once as a rounding
-  error or a real loss. Rows written before that change carry no `rx_packets`, so the share says
-  `share UNKNOWN: packets not recorded` rather than assuming a small one; too few reads, under
-  ten minutes of counters, or counters that did not rise say `share UNKNOWN` the same way. It
-  carries the newest read's age and `STALE` past 15 minutes.
+  error or a real loss. The share is taken over the reads carrying both counters, from the first
+  such read at or after the last reboot in the window to the last one — so a window that straddles
+  the start of `rx_packets` recording, or a reboot, spans its packet-carrying reads instead of
+  pairing a pre-recording or pre-reboot endpoint with a post-change one. Fewer than two carrying
+  reads says `share UNKNOWN: packets not recorded` rather than assuming a small share; too few
+  reads, under ten minutes of counters, or counters that did not rise say `share UNKNOWN` the
+  same way. It carries the newest read's age and `STALE` past 15 minutes.
 - `TCP RETRANS`: the share of the router's TCP segments that were retransmissions over the last
   hour, from the kernel's own `OutSegs`/`RetransSegs` counters in `/proc/net/snmp` (recorded as the
   row's `tcp` field). A WAN link can report zero errors while most of what TCP sends is sent again,
