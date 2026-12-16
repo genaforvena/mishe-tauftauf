@@ -970,6 +970,26 @@ def test_producer_state_is_authoritative_over_the_bar_scale():
     assert "2 min" in bedroom and "(stale)" in bedroom
 
 
+def test_fresh_activity_bar_keeps_one_tick_near_the_limit():
+    # Live 2026-12-16 02:58Z: HEAD frame read "activity living [..........]
+    # 28 min (fresh)" -- the 1800s bar scale rounded (1-age/1800) to zero
+    # while the producer still called the bucket current. A positive
+    # fraction must keep one tick; exactly stale stays empty.
+    now = datetime.datetime(2026, 12, 16, 2, 58, tzinfo=UTC)
+    rooms = {"living_room": {"last_usable_utc": "2026-12-16T02:30:00+00:00",
+                             "activity": 0.01, "age_s": 1680.0, "state": "current"},
+             "bedroom": {"last_usable_utc": "2026-12-16T02:28:00+00:00",
+                         "activity": 0.02, "age_s": 1800.0, "state": "historical"}}
+    state = _state(FRESH_ILYA, generated="2026-12-16T02:58:00Z", rooms=rooms)
+    status = _model(state, now=now)["status"]
+    living = [s for s in status if s.startswith("activity living")][0]
+    bedroom = [s for s in status if s.startswith("activity bedroom")][0]
+    assert "[#.........]" in living and "28 min" in living and "(fresh)" in living
+    assert "[..........]" in bedroom and "30 min" in bedroom and "(stale)" in bedroom
+    assert mt._bar(0.0) == ".........."
+    assert mt._bar(0.001) == "#........."
+    assert mt._bar(None) == "UNKNOWN   "
+
 def test_camera_frame_age_fails_closed_on_missing_or_malformed_stamp():
     base = _state(FRESH_ILYA)
     base["room_activity"]["_newest_frame_utc"] = "not-a-date"

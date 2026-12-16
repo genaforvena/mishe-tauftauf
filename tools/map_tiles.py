@@ -1461,7 +1461,10 @@ def _draw_sprites(m, state, now):
 def _bar(fraction, width=10):
     if fraction is None:
         return "UNKNOWN".ljust(width)
-    n = int(round(max(0.0, min(1.0, fraction)) * width))
+    scaled = max(0.0, min(1.0, fraction)) * width
+    # Any remaining freshness keeps one tick: rounding a small positive
+    # fraction to zero printed an empty bar beside "(fresh)" at the limit.
+    n = int(round(scaled)) if scaled == 0 else max(1, int(round(scaled)))
     return "#" * n + "." * (width - n)
 
 
