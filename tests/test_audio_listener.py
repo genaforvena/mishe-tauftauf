@@ -769,3 +769,11 @@ def test_worker_front_end_is_level_invariant_after_normalization():
     assert float(gw.log_mel(gw.normalized(np.zeros(gw.RATE, dtype=np.float32))).max()) == pytest.approx(
         float(np.log(1e-9)))
     assert float(np.sqrt(np.mean(gw.normalized(speech * 0.03) ** 2))) == pytest.approx(gw.TARGET_RMS, rel=1e-3)
+
+
+def test_bare_name_is_a_call_unless_the_recognizer_was_prompted():
+    """GigaAM takes no prompt, so it cannot echo one: the echo filters are for whisper only."""
+    vocab = {"hint_words": {"миша"}, "stop_words": ["стоп"], "stop_phrases": [], "prompt": "Миша стоп"}
+    assert al.hint_match("Миша.", vocab)[0] is None
+    found, reason = al.hint_match("Миша.", vocab, prompted=False)
+    assert reason is None and found[0] == 0

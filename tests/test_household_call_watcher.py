@@ -269,3 +269,63 @@ def test_room_talk_and_multi_clause_stay_skipped_with_context(tmp_path, monkeypa
     assert cw.replay_text(site, "Миша, мы смотрим футбол.", now=NOW)[0]["action"] == "skip"
     # greeting + room talk stays a collision-guard skip
     assert cw.replay_text(site, "Миша, добрый день, а что это было?", now=NOW)[0]["action"] == "skip"
+
+
+def _ack_site(tmp_path, monkeypatch):
+    """A site with the pre-recorded clip; every external command and spoken line is recorded in order."""
+    site = _site(tmp_path)
+    (site / resp.WORK / resp.ACK_CLIP).write_bytes(b"mp3")
+    events = []
+
+    def run(cmd, **kwargs):
+        events.append(("adb", cmd[3]))
+        return resp.subprocess.CompletedProcess(cmd, 0, "Starting: Intent", "")
+
+    monkeypatch.setattr(resp.subprocess, "run", run)
+    monkeypatch.setattr(resp, "speak", lambda text, lang, s: events.append(("speak", text)) or 0)
+    return site, events
+
+
+def test_name_is_acknowledged_from_the_clip_before_the_transcript_is_judged(tmp_path, monkeypatch):
+    site, events = _ack_site(tmp_path, monkeypatch)
+    _write_rows(site, [_hint(NOW - 5, "Миша, который час?")])
+    cw.once(site, now=NOW)
+    cw.once(site, now=NOW + 1)
+    assert [e[:2] for e in events[:2]] == [("adb", "push"), ("adb", "shell")]
+    assert [e[0] for e in events] == ["adb", "adb", "speak"]
+
+
+def test_bare_name_and_ordinary_talk_are_acknowledged_without_an_answer(tmp_path, monkeypatch):
+    for n, text in enumerate(("Миша", "Миша, мы с тобой смотрим футбол.")):
+        site, events = _ack_site(tmp_path / str(n), monkeypatch)
+        _write_rows(site, [_hint(NOW - 5, text)])
+        cw.once(site, now=NOW)
+        assert [e[0] for e in events] == ["adb", "adb"]
+
+
+def test_no_acknowledgement_for_stop_or_quiet(tmp_path, monkeypatch):
+    site, events = _ack_site(tmp_path, monkeypatch)
+    _write_rows(site, [_hint(NOW - 9, "Миша, стоп"), _hint(NOW - 1, "Миша")])
+    cw.once(site, now=NOW)
+    assert events == []
+
+
+def test_one_utterance_in_two_overlapping_segments_is_acknowledged_once(tmp_path, monkeypatch):
+    site, events = _ack_site(tmp_path, monkeypatch)
+    _write_rows(site, [_hint(NOW - 12, "Миша"), _hint(NOW - 5, "Миша")])
+    cw.once(site, now=NOW)
+    assert [e[0] for e in events] == ["adb", "adb"]
+
+
+def test_own_spoken_line_is_not_acknowledged(tmp_path, monkeypatch):
+    site, events = _ack_site(tmp_path, monkeypatch)
+    resp.log_exchange(site, {"t": NOW - 20, "end": NOW - 10, "kind": "spoken"}, NOW)
+    _write_rows(site, [_hint(NOW - 8, "Миша это сказала")])
+    cw.once(site, now=NOW)
+    assert events == []
+
+
+def test_replay_dry_run_reports_the_acknowledgement_without_sound(tmp_path, monkeypatch, capsys):
+    site, events = _ack_site(tmp_path, monkeypatch)
+    cw.replay_text(site, "Миша", now=NOW, dry_run=True)
+    assert events == [] and '"action": "ack"' in capsys.readouterr().out

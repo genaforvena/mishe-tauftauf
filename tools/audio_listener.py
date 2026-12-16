@@ -422,13 +422,17 @@ def call_rejection(text: str, idx: int, toks: list[str], vocab: dict) -> str | N
     return None
 
 
-def hint_match(text: str, vocab: dict):
-    """(idx, offset, toks) for a call, else (None, reason) when a hint word was heard but rejected."""
+def hint_match(text: str, vocab: dict, prompted: bool = True):
+    """(idx, offset, toks) for a call, else (None, reason) when a hint word was heard but rejected.
+
+    The echo filters apply only to a prompted recognizer (whisper). GigaAM takes no prompt, so a
+    bare name from it is someone saying the name.
+    """
     found = ah.find_hint(text, vocab)
     if found is None:
         return None, None
     idx, offset, toks = found
-    reason = call_rejection(text, idx, toks, vocab)
+    reason = call_rejection(text, idx, toks, vocab) if prompted else None
     if reason is not None:
         return None, reason
     return found, None
@@ -505,7 +509,7 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
             row["words"] = len(text.split())
             if text:
                 row["stored"] = tau.accept(site, seg.t, text, vocab["prompt"])
-                found, reason = hint_match(text, vocab)
+                found, reason = hint_match(text, vocab, prompted=row.get("engine") != "gigaam")
                 if found is not None:
                     idx, offset, toks = found
                     hint = text[offset:].strip()

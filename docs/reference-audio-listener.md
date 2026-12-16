@@ -56,6 +56,15 @@ and no sound; it never writes the handled state, so a replayed row cannot retire
 call, nor the reverse. The transcript window comes from `text_around_us.recent()`,
 which crosses midnight and leaves out a row it cannot place rather than guessing its time.
 
+Before any judgement, that pass acknowledges a live call: `household_responder.ack()` plays
+the pre-recorded clip `SITE_HOME/spatial/work/household/ack-yes.mp3` on the Note3, with no
+model or synthesis involved. Only then is the transcript checked for an answerable request.
+There is no ack for a stop word, while quiet is set, with no clip present, while Mishe is
+speaking, or for a second window of the same call. A bare name counts as a call when GigaAM
+heard it; the bare-name rejection applies only to the prompted fallback recognizer, which
+can echo the name it was primed with. The ack arrives after the 8 s window closes and is
+transcribed, not the instant the name is said. Replace the clip to change the word.
+
 The rows those tools read live in `SITE_HOME/spatial/work/household/audio.jsonl`,
 one row per listen loop. `audio_hint.py` bounds it: once the file reaches twice
 32 MiB it is trimmed to the newest 32 MiB (whole lines, atomic replace, so a

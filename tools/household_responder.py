@@ -13,6 +13,10 @@ Gates, in order, before any spoken line:
   3. the listener is suspended for the speaking window (speaking.lock holds
      the until-time; audio_hint must not record while it is present).
 
+Hearing the name is acknowledged first, with the pre-recorded clip SITE/spatial/work/household/
+ack-yes.mp3 ("Yes!"): no model and no synthesis, only a copy to the Note3 and playback. The same
+quiet flags apply. The transcript is judged after that.
+
 Subcommands:
   reply  --text "..." --lang ru|en [--site SITE]     print reply text only (silent)
   test   [--site SITE]                               run stored phrases, no audio
@@ -53,6 +57,11 @@ SPEAK_LOCK = "speaking.lock"
 EXCHANGES = "responder.jsonl"
 FOLLOWUP_S = 20
 KEEP_S = 24 * 3600
+ACK_CLIP = "ack-yes.mp3"
+ACK_GAP_S = 15  # one utterance can fall into two overlapping segments
+SEGMENT_S = 8  # how far a heard row's time may sit from the sound it holds
+ADB = "adb"
+NOTE3_SERIAL = os.environ.get("MESH_NOTE3_ADB_SERIAL", "4d00553d61ab90b7")
 LABEL_MAX_AGE_S = 2 * 3600
 ACTIVITY_MAX_AGE_S = 15 * 60
 NOTE3_SAY = Path.home() / ".local/bin/mesh-note3-say"
@@ -202,6 +211,67 @@ def log_exchange(site: Path, row: dict, now: float) -> None:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
+def _exchanges(site: Path) -> list[dict]:
+    path = site / WORK / EXCHANGES
+    if not path.exists():
+        return []
+    found = []
+    for ln in ht.nonblank_lines(path.read_text(encoding="utf-8")):
+        try:
+            found.append(ht.parse_json(ln))
+        except ValueError:
+            continue
+    return found
+
+
+def _ack_refusal(site: Path, heard_t: float, now: float) -> str | None:
+    """Why this hearing of the name gets no "Yes", or None."""
+    if quiet(site):
+        return "quiet"
+    if not (site / WORK / ACK_CLIP).exists():
+        return f"no {ACK_CLIP} clip"
+    lock = site / WORK / SPEAK_LOCK
+    until = ht.epoch_text(lock.read_text()) if lock.exists() else None
+    # the follow-up window after a line is open for calls; only a line still playing blocks
+    if until is not None and until - time.time() > FOLLOWUP_S:
+        return "a line is in flight"
+    for row in _exchanges(site):
+        if row.get("kind") == "ack" and (row.get("heard") == heard_t or 0 <= now - row["t"] < ACK_GAP_S):
+            return "already acknowledged"
+        if row.get("kind") == "spoken" and row["t"] - SEGMENT_S <= heard_t <= row.get("end", row["t"]) + SEGMENT_S:
+            return "heard while Mishe was speaking"
+    return None
+
+
+def _adb(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run([ADB, "-s", NOTE3_SERIAL, *args], capture_output=True, text=True,
+                          timeout=20, stdin=subprocess.DEVNULL)
+
+
+def ack(site: Path, heard_t: float, now: float | None = None, dry_run: bool = False) -> dict | None:
+    """Play the pre-recorded "Yes" for a heard name. Returns the decision, or None when refused."""
+    now = time.time() if now is None else now
+    refusal = _ack_refusal(site, heard_t, now)
+    if refusal is not None:
+        print(f"no ack: {refusal}", file=sys.stderr)
+        return None
+    if dry_run:
+        return {"t": heard_t, "action": "ack", "clip": ACK_CLIP}
+    # a rotating name: the phone's player does not restart a file it already has open
+    remote = f"/sdcard/mesh-ack-{int(now) % 10}.mp3"
+    try:
+        done = _adb("push", str(site / WORK / ACK_CLIP), remote)
+        if done.returncode == 0:
+            done = _adb("shell", f"am start -a android.intent.action.VIEW -d file://{remote}"
+                                 " -t audio/mpeg; input keyevent 126")
+        played = done.returncode == 0 and "Starting" in done.stdout + done.stderr
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"ack playback failed: {exc}", file=sys.stderr)
+        played = False
+    log_exchange(site, {"t": round(now, 1), "heard": heard_t, "kind": "ack" if played else "ack-failed"}, now)
+    return {"t": heard_t, "action": "ack" if played else "ack-failed", "clip": ACK_CLIP}
+
+
 def speak(text: str, lang: str, site: Path) -> int:
     """Quiet check, lock, synth in the clone voice, play. Returns a process rc."""
     if quiet(site):
@@ -227,7 +297,8 @@ def speak(text: str, lang: str, site: Path) -> int:
     finally:
         # the follow-up window stays open for FOLLOWUP_S after the line
         lock.write_text(str(time.time() + FOLLOWUP_S))
-        log_exchange(site, {"t": round(now, 1), "lang": lang, "reply": text, "kind": "spoken"}, now)
+        log_exchange(site, {"t": round(now, 1), "lang": lang, "reply": text, "kind": "spoken",
+                           "end": round(time.time(), 1)}, now)
 
 
 def test(site: Path) -> int:

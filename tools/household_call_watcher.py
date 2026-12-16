@@ -247,6 +247,10 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
                 handled.add(t)
             decisions.append({"t": t, "action": "quiet", "reason": "stop word"})
             continue
+        # the name first gets its pre-recorded "Yes"; only then is the transcript judged
+        acked = hr.ack(site, t, now, dry_run)
+        if acked:
+            decisions.append(acked)
         context = tau.recent(site, t, 900.0)
         kind = intent(rest, context) if had else None
         if kind is None:
@@ -294,6 +298,7 @@ def replay_text(site: Path, text: str, now: float | None = None, window_s: float
                 json.dumps({"t": now, "by": "call-watcher stop word (replay)", "text": rest[:60]}) + "\n",
                 encoding="utf-8")
     else:
+        acked = hr.ack(site, now, now, dry_run)
         kind = intent(rest, context) if had else None
         if kind is None:
             decisions = [{"t": now, "action": "skip", "reason": "not an answerable call"}]
@@ -305,6 +310,8 @@ def replay_text(site: Path, text: str, now: float | None = None, window_s: float
                 rc = hr.speak(answer, "ru", site)
                 decisions = [{"t": now, "action": "spoke" if rc == 0 else "refused", "intent": kind,
                               "reply": answer, "rc": rc}]
+        if acked:
+            decisions.insert(0, acked)
     for d in decisions:
         d["context_rows"] = len(context)
         print(json.dumps(d, ensure_ascii=False))
