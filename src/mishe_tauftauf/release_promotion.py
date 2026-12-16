@@ -279,12 +279,17 @@ class DeliveryBusy(ValueError):
     """No effect: the existing dispatch exclusion is owned elsewhere."""
 
 
-def _lock_holder_info(home, *, runner=subprocess.run, clock=time.time, proc=Path("/proc")):
+def _lock_holder_info(home, *, runner=subprocess.run, clock=time.time, proc=Path("/proc"), open_pids=None):
     """Best-effort pid+argv+age of whoever holds the dispatch lock, for the give-up record.
 
-    Diagnostic only: it never raises and never touches the lock. A missing ``lsof``/``ps``,
+    Diagnostic only: it never raises and never touches the lock. A missing ``ps``,
     a nonzero exit or an empty holder set is recorded as such instead of breaking the promotion.
     ``runner`` is injectable so the shape is testable without a real lock holder.
+
+    Holders come from ``/proc/<pid>/fd`` (``proc_table.open_file_pids``), not ``lsof``: on this
+    host lsof took 21-25 s for the dispatch lock (536 processes), past its own 15 s bound, so
+    every sample read "lsof unavailable" and no long wait could name its holder. The scan
+    reads the same kernel table in about 0.01 s.
 
     ``elapsed_s`` is how long the holder's process has run at the sample (its /proc start
     time against ``clock``), so a long wait can be split into one long wake or several
@@ -292,14 +297,10 @@ def _lock_holder_info(home, *, runner=subprocess.run, clock=time.time, proc=Path
     procfs is None (UNKNOWN), never an age guessed from the pid.
     """
     from .core.state import DispatchStore
-    lock = str(DispatchStore(Path(home) / "dispatch").lock_path)
-    try:
-        pids_query = runner(["lsof", "-t", "--", lock], capture_output=True, text=True, timeout=15, check=False)
-    except (OSError, subprocess.SubprocessError) as exc:
-        return dict(available=False, reason=f"lsof unavailable: {type(exc).__name__}")
-    if pids_query.returncode != 0:
-        return dict(available=False, reason=f"lsof exit {pids_query.returncode}")
-    pids = proc_table.lsof_holder_pids(pids_query.stdout)
+    lock = DispatchStore(Path(home) / "dispatch").lock_path
+    pids = (open_pids or (lambda path, proc_root: proc_table.open_file_pids(path, proc_root=proc_root)))(lock, proc)
+    if pids is None:
+        return dict(available=False, reason="procfs unreadable")
     if not pids:
         return dict(available=True, holders=[])
     elapsed = {}
@@ -307,7 +308,7 @@ def _lock_holder_info(home, *, runner=subprocess.run, clock=time.time, proc=Path
         btime = (Path(proc) / "stat").read_text()
         ticks = os.sysconf("SC_CLK_TCK")
         for pid in pids:
-            # One unreadable holder (gone between lsof and the read) is UNKNOWN for
+            # One unreadable holder (gone between the scan and the read) is UNKNOWN for
             # that pid only; it must not blind the ages of the others.
             try:
                 started = proc_table.process_start_seconds((Path(proc) / pid / "stat").read_text(), btime, ticks)

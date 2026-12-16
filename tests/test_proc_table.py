@@ -512,3 +512,19 @@ def test_process_start_seconds_is_unknown_for_malformed_input():
     assert proc_table.process_start_seconds("7 (short) S 1", "btime 1000\n", 100) is None
     assert proc_table.process_start_seconds("7 (x) S " + "0 " * 25, "cpu 1 2 3\n", 100) is None
     assert proc_table.process_start_seconds("7 (x) S " + "0 " * 25, "btime notanumber\n", 100) is None
+
+
+def test_open_file_pids_finds_holders_by_fd_target_and_skips_unreadable(tmp_path):
+    proc = tmp_path / "proc"; lock = tmp_path / "lock"; lock.write_text("")
+    for pid, fds in (("111", {3: str(lock), 4: "/dev/null"}), ("222", {5: "/dev/null"}),
+                    ("333", {6: str(lock) + " (deleted)"}), ("self", {})):
+        (proc / pid / "fd").mkdir(parents=True)
+        for fd, target in fds.items():
+            (proc / pid / "fd" / str(fd)).symlink_to(target)
+    # A process that exited mid-scan: its fd table is unreadable, not empty evidence.
+    (proc / "444").mkdir()
+    assert proc_table.open_file_pids(lock, proc_root=proc) == ["111"]
+
+
+def test_open_file_pids_is_unknown_when_proc_is_unreadable(tmp_path):
+    assert proc_table.open_file_pids(tmp_path / "lock", proc_root=tmp_path / "absent") is None
