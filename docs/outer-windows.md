@@ -1074,8 +1074,12 @@ with the time the delivery cursor last advanced, because row age alone cannot
 tell a phone that is off from one that is on but not sending. `peer online` is
 presence on the tailnet's control plane (the part of Tailscale that tracks which
 devices are online), not proof this host can reach the phone's data path, so
-`present but not sending` leaves both a broken path and a silent app possible. A
-missing, unknown or unreadable reading adds no clause rather than guessing presence.
+`present but not sending` leaves both a broken path and a silent app possible. The
+`N` in both timed forms is the silence since the cursor last advanced, banded like
+the tile's ages — seconds under two minutes, minutes under two hours, hours
+below 48 h, days at or beyond it — so a 30 h silence reads `30.0h` beside a
+`30 h` age elsewhere, not `1.3d` (since 2026-12-16 the day band is 48 h, not 24 h).
+A missing, unknown or unreadable reading adds no clause rather than guessing presence.
 
 The same line may add `spool lost N rows MM-DD HH:MMZ (oldest-first; not the cause)`. The phone app
 buffers observations in a bounded spool; when it fills, it discards the oldest
@@ -1176,8 +1180,8 @@ names how many observed spans lasted an hour or more (printed as `observed spans
 the threshold is inclusive, so exactly one hour counts), and gives the first and last row
 time of the longest observed span. That span prints in hours below 48 h (`at least 1.8 h`)
 and in days at or beyond it (`at least 3.0d`), so a multi-day outage does not read as a
-three-digit hour count beside its `current silence` tail, which already bands to days past
-24 h. The line labels that longest span `at least` because the gap
+three-digit hour count beside its `current silence` tail, which bands to days at
+48 h too. The line labels that longest span `at least` because the gap
 between collector rows is not measured.
 
 A run still open at the draw is named as
@@ -1537,7 +1541,9 @@ and more than one room reported it, the line appends
 
 The separate `bedroom quietest` line summarizes the retained bedroom
 camera-activity buckets by UTC hour: it reports the lowest and highest per-hour
-median, total buckets and newest-bucket age. It also compares weekday and
+median, total buckets and newest-bucket age, the age in the same banded form the
+tile uses (seconds under two minutes, minutes under two hours, hours to 48 h,
+days beyond; since 2026-12-16, not an unbanded `%.1f h old`). It also compares weekday and
 weekend busiest hours using dated buckets, considering only hours with at least
 two samples within that group; it names both peaks when they differ and stays
 silent when they agree or either series is too thin. When the living room's
