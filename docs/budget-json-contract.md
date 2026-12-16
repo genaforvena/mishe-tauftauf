@@ -486,7 +486,9 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   `plant-<prefix>-revive.timer` is not installed or not active (skipped for parked
   plants, which run no revive by decision), read as `self-revival timer not installed`
   or `self-revival timer <state>`; and a plant listed in `fleet.json` whose mirrored
-  budget reading is missing, unreadable or older than twice its `max_age`. A plant that
+  budget reading is missing, unreadable or older than twice its `max_age` (judged by
+  the freshness stamp `signals/NAME.seen` described under Age below, not the edge
+  `observed_at` that an unchanged reading keeps). A plant that
   cannot restore itself, or that spends a shared subscription blind, therefore reddens
   the one signal `steward` owns instead of needing a steward per plant.
   A plant that did yield can still lose wakes, so each plant's starts in the same
