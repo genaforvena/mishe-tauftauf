@@ -231,8 +231,8 @@ def _terminal_error(path: Path) -> tuple[bool, str | None]:
         if message.get("stopReason") != "error":
             continue
         status = message.get("errorStatus")
-        detail = str(message.get("errorMessage") or "").strip().splitlines()
-        detail = detail[0][:100] if detail else ""
+        lines = str(message.get("errorMessage") or "").strip().splitlines()
+        detail = lines[0][:100] if lines else ""
         if status and detail:
             return True, f"HTTP {status}: {detail}"
         if status:

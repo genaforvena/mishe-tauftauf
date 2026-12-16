@@ -113,14 +113,16 @@ def run_reclaim(cgroup_root: Path, slice_name: str = SLICE, *, write: bool = Tru
         record["reason"] = f"{reason}; memory.reclaim write failed: {exc}"
         record["error"] = str(exc)
         return record
+    current_after = _read_int(base / "memory.current")
+    events_after = _read_high_event(base / "memory.events")
     record["write"] = True
-    record["current_after"] = _read_int(base / "memory.current")
-    record["events_high_after"] = _read_high_event(base / "memory.events")
-    if record["current_after"] is not None and current is not None:
-        record["reclaimed"] = current - record["current_after"]
+    record["current_after"] = current_after
+    record["events_high_after"] = events_after
+    if current_after is not None and current is not None:
+        record["reclaimed"] = current - current_after
+    delta = events_after - high_before if events_after is not None and high_before is not None else None
     record["reason"] = (f"wrote {amount} bytes ({reason}); "
-                        f"reclaimed={record.get('reclaimed')} events_high_delta="
-                        f"{None if high_before is None or record['events_high_after'] is None else record['events_high_after'] - high_before}")
+                        f"reclaimed={record.get('reclaimed')} events_high_delta={delta}")
     return record
 
 
