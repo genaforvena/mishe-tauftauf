@@ -51,8 +51,19 @@ site home, including one in another checkout.
 Do not search this directory recursively: a busy plant keeps tens of GB of releases, wakes,
 artifacts and events here. Recursive grep or find can load large amounts into memory, exhaust the
 plant's memory limit and trip the host guard (observed 2026-11-16; see [hold, host guard and
-revive](reference-hold-guard-revive.md)). Search the tracked checkout instead, and open site files
-by their exact path.
+revive](reference-hold-guard-revive.md)). Measure IO pressure if a search seems stuck: a recursive
+search that has read gigabytes and is still in state D is walking the site home, not the checkout.
+Search the tracked checkout instead, and open site files by their exact path.
+
+Two traps recur. First, ripgrep is guarded per wake by `RIPGREP_CONFIG_PATH` (see `wake.py`),
+but GNU grep — including `rtk grep`, which forwards to it — ignores that config, `.gitignore`,
+and any `.rgignore`. A repo-root `rtk grep -r <pattern> .` therefore walks `.mishe-tauftauf/` too
+(observed 2026-12-16: a pub wake search read >6 GB and drove IO PSI some avg10 above 30; it
+stopped within minutes of a `health` notification to the searching mind, and IO pressure cleared
+once the process exited). Second, ripgrep still searches an explicitly named hidden or ignored
+directory unless the per-wake config excludes it: name tracked paths (`src/`, `docs/`, named
+files), not `.` alone. For GNU grep, add `--exclude-dir=.mishe-tauftauf` (or the site home's
+basename) to any recursive search from the checkout root.
 
 ## One day, followed
 
