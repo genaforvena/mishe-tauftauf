@@ -76,8 +76,23 @@ def job_advanced(line, jobs):
     return advanced
 
 
+EXEC_END_PREFIX = b'{"type":"tool_execution_end"'
+MESSAGE_PREFIX = b'{"type":"message_'
+ASYNC_RESULT_MARKER = b'"customType":"async-result"'
+
+
+def _record_jobs(entries, states, id_key, default_status=None):
+    """Record ``status`` (or ``default_status``) per job entry into ``states``."""
+    if not isinstance(entries, list):
+        return
+    for entry in entries:
+        if isinstance(entry, dict) and isinstance(entry.get(id_key), str):
+            status = entry.get('status')
+            states[entry[id_key]] = status if isinstance(status, str) else default_status
+
+
 def job_states(line, states):
-    """Record each job's status from one heartbeat ``line`` into ``states``.
+    """Record each job's status from one engine line into ``states``.
 
     ``states`` is the caller's per-read dict, keyed by job id. A ``wait`` tool reports its live
     jobs under ``partialResult.details.jobs`` with a ``status``. Unlike ``progress`` counters,
@@ -86,19 +101,42 @@ def job_states(line, states):
     ``status=running``. The caller times out its own read of that state when heartbeats stop, so
     a backgrounded job defers the cut while live but cannot pin the engine (genome 2026-11-17
     19:04Z silent-wait cut).
+
+    A completion is reported in two later line shapes, and both must clear a
+    running claim or ``awaiting_job`` defers a silent-engine cut on a finished
+    job: a ``tool_execution_end`` line carries the wait's final snapshot under
+    ``result.details.jobs`` (checks/wake-waste.py reads the same shape offline;
+    2026-12-15 rust-plan bg_5 completed there), and an ``async-result`` custom
+    message delivers a finished job under ``message.details.jobs[].jobId`` with
+    no status field, so it records ``completed`` (genome 2026-12-15 bg_5: the
+    notice was the only completion its stream recorded). An end line may still
+    list another job as running; that entry stays running.
     """
     try:
         row = json.loads(line)
     except ValueError:
         return
-    partial = row.get('partialResult') if isinstance(row, dict) else None
-    details = partial.get('details') if isinstance(partial, dict) else None
-    entries = details.get('jobs') if isinstance(details, dict) else None
-    if not isinstance(entries, list):
+    if not isinstance(row, dict):
         return
-    for entry in entries:
-        if isinstance(entry, dict) and isinstance(entry.get('id'), str):
-            states[entry['id']] = entry.get('status')
+    kind = row.get('type')
+    if kind == 'tool_execution_update':
+        partial = row.get('partialResult')
+        details = partial.get('details') if isinstance(partial, dict) else None
+        key, default = 'id', None
+    elif kind == 'tool_execution_end':
+        result = row.get('result')
+        details = result.get('details') if isinstance(result, dict) else None
+        key, default = 'id', None
+    elif kind in ('message_start', 'message_end'):
+        message = row.get('message')
+        if not isinstance(message, dict) or message.get('customType') != 'async-result':
+            return
+        details = message.get('details')
+        key, default = 'jobId', 'completed'
+    else:
+        return
+    entries = details.get('jobs') if isinstance(details, dict) else None
+    _record_jobs(entries, states, key, default)
 
 
 TOOL_START_PREFIX = b'{"type":"tool_execution_start"'
@@ -192,9 +230,11 @@ def progress_bytes(data, jobs=None, states=None, repeat=None):
     the dict across reads), a heartbeat whose async job advanced its ``JOB_COUNTERS`` counts as
     progress: the wait is on a subagent that is demonstrably working, not on a frozen one. A
     repeated frozen job still advances nothing, and a plain ``wait`` ping still counts nothing.
-    A second dict, ``states``, records the ``status`` of jobs in ``details.jobs``. A consumer
-    defers a silent-wait cut while a job still reports ``running`` even when that job is not an
-    OS descendant of the engine, expiring the claim when heartbeats stop.
+    A second dict, ``states``, records the ``status`` of jobs in ``details.jobs``: heartbeats
+    set it, and a later ``tool_execution_end`` snapshot or ``async-result`` notice clears a
+    finished job to ``completed``/``failed``. A consumer defers a silent-wait cut while a job
+    still reports ``running`` even when that job is not an OS descendant of the engine,
+    expiring the claim when heartbeats stop.
     """
     end = data.rfind(b'\n')
     if end < 0:
@@ -204,6 +244,10 @@ def progress_bytes(data, jobs=None, states=None, repeat=None):
         if repeat is not None and line.startswith(TOOL_START_PREFIX):
             note_tool_call(line, repeat)
         looping = repeat is not None and repeat.get('looping', False)
+        if states is not None and (line.startswith(EXEC_END_PREFIX)
+                                   or (line.startswith(MESSAGE_PREFIX)
+                                       and ASYNC_RESULT_MARKER in line)):
+            job_states(line, states)
         if not line.startswith((HEARTBEAT_PREFIX, THINKING_PREFIX)):
             if not looping:
                 progress += len(line)

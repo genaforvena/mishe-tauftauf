@@ -298,3 +298,55 @@ def test_ordinary_output_does_not_refresh_a_stale_running_job(tmp_path: Path, mo
     elapsed = time.monotonic() - started
     assert "silent 0.5s" in str(caught.value), "non-heartbeat output kept a stale job alive"
     assert elapsed < 8, f"a stale job held the engine {elapsed:.1f}s"
+
+
+def wait_end(jobs) -> str:
+    row = {"type": "tool_execution_end", "toolName": "wait",
+           "result": {"details": {"jobs": jobs}}}
+    return json.dumps(row, separators=(",", ":")) + "\n"
+
+
+def async_notice(job_id: str) -> str:
+    row = {"type": "message_end", "message": {"role": "custom",
+           "customType": "async-result",
+           "details": {"jobs": [{"jobId": job_id, "type": "bash"}]}}}
+    return json.dumps(row, separators=(",", ":")) + "\n"
+
+
+def test_a_wait_end_snapshot_clears_a_running_job(tmp_path: Path):
+    # rust-plan 2026-12-15 bg_5: its wait heartbeat said running, then the
+    # tool_execution_end snapshot said completed. The stale running claim must
+    # not keep deferring a silent-engine cut once the snapshot has landed.
+    states: dict = {}
+    data = (wait_heartbeat(1000)
+            + wait_end([{"id": "bg_5", "status": "completed"},
+                        {"id": "bg_6", "status": "running"}])).encode()
+    proc.engine_boundary.progress_bytes(data, {}, states)
+    assert states == {"DutyReview": "running", "bg_5": "completed", "bg_6": "running"}
+    out = tmp_path / "stream"
+    out.write_bytes(data)
+    reader = proc._ProgressReader(out)
+    reader.poll()
+    assert reader.job_states["bg_5"] == "completed"
+    assert reader.awaiting_job(time.monotonic(), 3600) is True  # bg_6: genuinely running
+
+
+def test_an_async_result_notice_clears_a_running_job(tmp_path: Path):
+    # genome 2026-12-15 bg_5: the async-result notice (jobId, no status) was the
+    # only completion its stream recorded; it must clear the running claim.
+    states: dict = {}
+    data = (wait_heartbeat(1000) + async_notice("DutyReview")).encode()
+    proc.engine_boundary.progress_bytes(data, {}, states)
+    assert states == {"DutyReview": "completed"}
+    out = tmp_path / "stream"
+    out.write_bytes(data)
+    reader = proc._ProgressReader(out)
+    reader.poll()
+    assert reader.awaiting_job(time.monotonic(), 3600) is False
+
+
+def test_completion_lines_still_count_as_progress(tmp_path: Path):
+    end = wait_end([{"id": "bg_5", "status": "completed"}]).encode()
+    notice = async_notice("bg_5").encode()
+    progress, consumed = proc.engine_boundary.progress_bytes(end + notice, {}, {})
+    assert (progress, consumed) == (len(end) + len(notice), len(end) + len(notice))
