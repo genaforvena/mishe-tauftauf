@@ -674,6 +674,33 @@ def test_history_row_without_time_has_unknown_age(tmp_path):
     assert "RSSI history: 1 rows, newest UNKNOWN old" in svg
 
 
+def test_render_footer_ages_are_banded_not_raw_seconds(tmp_path):
+    # Live SVG 04:40Z: "Live Redmi10 raw stamp age 14082 s" and "newest RSSI 325 s old;
+    # report 427 s old" beside the pane's "3 h" — same stall, three units. Small
+    # ages stay seconds; minutes/hours use the map's _age_text bands.
+    site = _site(tmp_path, _activity({}))
+    mr.configure(str(site))
+    fp = Path(site) / "senses" / "map" / "rssi-fingerprint.json"
+    fp.parent.mkdir(parents=True, exist_ok=True)
+    fp.write_text(json.dumps({"loo": {"correct": 0, "n": 3, "majority_baseline_accuracy": 0.33},
+                              "live": {"state": "stale", "rssi_age_s": 14082.0}}))
+    footer = mr.fingerprint_footer()
+    assert "raw stamp age 3 h" in footer
+    assert "14082 s" not in footer
+    doc = {"generated_utc": mr.NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
+           "vantage": "router-station", "state": "SIGNAL", "newest_rssi_age_s": 7200,
+           "house": {"joined": 739, "active": 83,
+                     "auc": {"rssi_std": 0.639, "level_dev": 0.460},
+                     "p_shift_null": {"rssi_std": 0.048},
+                     "stratified_by_hour": {"p_shift_null": {"rssi_std": 0.111}}},
+           "phone_motion_unknown_buckets": 740}
+    (Path(site) / "senses/map/rssi-motion-router-station.json").write_text(json.dumps(doc))
+    motion = mr.rssi_motion_footer()
+    assert "newest RSSI 2 h old" in motion
+    assert "7200 s" not in motion
+    _history(site, json.dumps({"at": _iso(_now() - datetime.timedelta(hours=3))}) + "\n")
+    assert "newest 3 h old" in mr.rssi_history_footer()
+
 def test_fingerprint_that_is_a_list_is_unknown_and_render_completes(tmp_path):
     site = _site(tmp_path, _activity({}))
     _floorplan(site)
@@ -945,7 +972,7 @@ def test_rssi_age_uses_phone_clock_lag_not_raw_stamp(tmp_path):
     txt = state["rssi"]["text"]
     assert "measured 48 s ago" in txt
     assert "phone stamp 152 s behind host" in txt
-    assert "raw stamp age 200 s" in txt
+    assert "raw stamp age 3 min" in txt
     twin = (Path(site) / "senses" / "map" / "apartment-map.txt").read_text()
     assert "measured 48 s ago" in twin
 
@@ -972,13 +999,13 @@ def test_fingerprint_footer_names_measured_age_and_raw_stamp(tmp_path):
     footer = mr.fingerprint_footer()
     assert "measured 2 s ago" in footer
     assert "phone stamp 152 s behind host" in footer
-    assert "raw stamp age 155 s" in footer
+    assert "raw stamp age 2 min" in footer
 
     doc["live"] = {"state": "fresh", "dbm": -48.0, "rssi_age_s": 155.0}
     fp.write_text(json.dumps(doc))
     footer = mr.fingerprint_footer()
     assert "clock correction UNKNOWN" in footer
-    assert "raw stamp age 155 s" in footer
+    assert "raw stamp age 2 min" in footer
 
 
 def _router_station(site, rows):

@@ -466,9 +466,9 @@ def rssi_evidence():
     age_txt = ""
     if (isinstance(eff, (int, float)) and not isinstance(eff, bool)
             and isinstance(lag, (int, float)) and not isinstance(lag, bool)):
-        age_txt = ", measured %.0f s ago (phone stamp %.0f s behind host%s)" % (
-            max(eff, 0.0), lag,
-            ", raw stamp age %.0f s" % raw if isinstance(raw, (int, float)) else "")
+        age_txt = ", measured %s ago (phone stamp %.0f s behind host%s)" % (
+            map_tiles._age_text(max(eff, 0.0)), lag,
+            ", raw stamp age %s" % map_tiles._age_text(raw) if isinstance(raw, (int, float)) else "")
     if live.get("state") != "fresh":
         return {"state": "UNKNOWN", "text": "rssi (Redmi10): UNKNOWN, %s; %s"
                 % (live.get("reason", "no live vector"), loo_txt)}
@@ -644,13 +644,13 @@ def fingerprint_footer():
     age = live.get("rssi_age_s")
     eff = live.get("effective_age_s")
     lag = live.get("phone_stamp_lag_s")
-    raw_txt = "%.0f" % age if isinstance(age, (int, float)) and not isinstance(age, bool) else "UNKNOWN"
+    raw_txt = map_tiles._age_text(age) if isinstance(age, (int, float)) and not isinstance(age, bool) else "UNKNOWN"
     if (isinstance(eff, (int, float)) and not isinstance(eff, bool)
             and isinstance(lag, (int, float)) and not isinstance(lag, bool)):
-        live_txt = ("Live Redmi10 vector measured %.0f s ago (phone stamp %.0f s behind host; "
-                    "raw stamp age %s s)." % (max(eff, 0.0), lag, raw_txt))
+        live_txt = ("Live Redmi10 vector measured %s ago (phone stamp %.0f s behind host; "
+                    "raw stamp age %s)." % (map_tiles._age_text(max(eff, 0.0)), lag, raw_txt))
     else:
-        live_txt = "Live Redmi10 raw stamp age %s s (clock correction UNKNOWN)." % raw_txt
+        live_txt = "Live Redmi10 raw stamp age %s (clock correction UNKNOWN)." % raw_txt
     return ("Leave-one-out: %s/%s correct, majority baseline %s; one feature, not a room claim. %s"
             % (loo.get("correct"), loo.get("n"), loo.get("majority_baseline_accuracy"), live_txt))
 
@@ -681,7 +681,7 @@ def rssi_history_footer():
     if not rows:
         return "RSSI history: 0 rows" + unreadable
     at = parse_iso(rows[-1].get("at"))
-    age = "%.0f s" % (NOW - at).total_seconds() if at else "UNKNOWN"
+    age = map_tiles._age_text(max(0.0, (NOW - at).total_seconds())) if at else "UNKNOWN"
     return "RSSI history: %d rows, newest %s old%s" % (len(rows), age, unreadable)
 
 
@@ -726,10 +726,11 @@ def rssi_motion_footer():
     return ("RSSI/camera activity correlation (router-station; house-wide correlation only, "
             "not room presence or occupancy): %s; "
             "variability AUC %.3f vs level %.3f; day-shift p=%.3f; hour-stratified p=%.3f; "
-            "%d buckets (%d active), phone motion UNKNOWN in %d buckets; newest RSSI %.0f s old; "
-            "report %.0f s old."
+            "%d buckets (%d active), phone motion UNKNOWN in %d buckets; newest RSSI %s old; "
+            "report %s old."
             % (doc["state"], auc["rssi_std"], auc["level_dev"], pvals["rssi_std"],
-               strat_p["rssi_std"], joined, active, doc["phone_motion_unknown_buckets"], input_age, report_age))
+               strat_p["rssi_std"], joined, active, doc["phone_motion_unknown_buckets"],
+               map_tiles._age_text(input_age), map_tiles._age_text(report_age)))
 
 
 def router_station_footer():
