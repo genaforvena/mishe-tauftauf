@@ -796,6 +796,25 @@ def latch_identity(path):
         raise SystemExit("latch unreadable or malformed; restore refused, operator must inspect " + str(path) + ": " + str(exc))
 
 
+def latch_summary(path):
+    """Tolerant latch reader for diagnostics: a {reason, at} summary, or None when absent.
+
+    Malformed or unreadable latches become a reason string instead of an error, unlike the strict
+    ``latch_identity`` reader that rearm relies on.
+    """
+    try:
+        row = read(path)
+        at = row["at"]
+        reason = row["reason"]
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
+        return {"reason": f"unreadable ({type(exc).__name__})", "at": None}
+    if not isinstance(reason, str) or isinstance(at, bool) or not isinstance(at, (int, float)):
+        return {"reason": "malformed", "at": None}
+    return {"reason": reason, "at": at}
+
+
 def latches_present(state=None):
     state = STATE if state is None else state
     return {name: latch_identity(state / name) for name in ("tripped", "emergency") if (state / name).exists()}

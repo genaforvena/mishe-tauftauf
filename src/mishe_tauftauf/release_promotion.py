@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 import time
-from . import hold_text, page_paths_text, patch_text, release_boundary, units, work_boundary as boundary, wall_patch, proc_table
+from . import hold_text, host_containment, page_paths_text, patch_text, release_boundary, units, work_boundary as boundary, wall_patch, proc_table
 from .claude_error_text import is_oversize_review_error, is_payment_error, reset_at as claude_reset_at
 from .git_base_text import commit_intent_text
 from .state_files import read_json, write_json, write_text_atomic
@@ -681,18 +681,10 @@ def containment_latch(state=None):
     """
     state = CONTAINMENT_STATE if state is None else Path(state)
     for name in ("tripped", "emergency"):
-        path = state / name
-        try:
-            row = json.loads(path.read_text())
-            at = row["at"]
-            reason = row["reason"]
-        except FileNotFoundError:
+        row = host_containment.latch_summary(state / name)
+        if row is None:
             continue
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            return {"name": name, "reason": f"unreadable ({type(exc).__name__})", "at": None}
-        if not isinstance(reason, str) or isinstance(at, bool) or not isinstance(at, (int, float)):
-            return {"name": name, "reason": "malformed", "at": None}
-        return {"name": name, "reason": reason, "at": at}
+        return {"name": name, **row}
     return None
 
 
