@@ -1095,9 +1095,13 @@ wording said "35 derived lines" when only 15 lines existed). A partly shown line
 stays in the list because its unshown tail rows are cut; a section shown whole
 drops out (live 2026-12-16 01:54Z: the one-row audio verdict is reserved whole,
 so the note omits `audio` while keeping the partly shown attempt/camera sections).
-When no named section has unshown rows the full static list is kept. The list must fit the pane width whole; until
+When no named section has unshown rows the note names only sections with no
+shown row at all (live 2026-12-16 04:0xZ: audio was reserved whole and only
+generic rows were cut, yet the old full-list fallback named `audio` under the
+line showing it; the fallback list is now empty-safe and omitted when empty).
+The list must fit the pane width whole; until
 2026-12-12 it read `... audio, outages` at 102 columns, so the pane clipped it mid-list and a
-reader never saw the end of it. A test pins the full list and its width.
+reader never saw the end of it. A test pins the named list and its width.
 
 The `night prior` verdict is reserved above that cut: its first
 wrapped row (the verdict and the darkest/quietest hour) is kept after the

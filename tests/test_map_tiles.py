@@ -3875,6 +3875,26 @@ def test_derived_cut_note_omits_fully_shown_audio_section():
     assert len(notes[0]) <= mt.MAX_WIDTH, notes
 
 
+def test_derived_cut_note_fallback_omits_fully_shown_audio_section():
+    # Live 2026-12-16 04:0xZ: the audio verdict was reserved whole and only
+    # generic rows were cut, so no named section had unshown rows and the
+    # fallback named the full static list -- audio included, contradicting
+    # the line shown right above it. The fallback now names only sections
+    # with no shown row (live: 18 derived rows cut; audio shown whole).
+    model = _model(_state(FRESH_ILYA), phone={"age_s": 5.0, "status": "ok",
+                                              "collector_t": NOW.timestamp() - 10})
+    model["status"].append("rssi vantages: short line")
+    model["status"].append("audio livingroom UNKNOWN (no fresh listener row)")
+    for i in range(12):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    assert any(l.startswith("audio livingroom UNKNOWN") for l in lines), lines
+    notes = [l for l in lines if "derived rows cut" in l]
+    assert len(notes) == 1, lines
+    assert "audio" not in notes[0], notes
+    assert len(notes[0]) <= mt.MAX_WIDTH, notes
+
+
 def test_derived_cut_note_counts_wrapped_rows_not_logical_lines():
     # Live 15:44Z: the note read "35 derived lines cut" while only 15 logical
     # derived lines existed (they wrap to 41 rows; 6 shown, 35 rows cut).

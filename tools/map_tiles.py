@@ -2242,8 +2242,15 @@ def _fit_pane(out, logical):
     _named = [name for name, _pfx in _sections
               if any(r.startswith(_pfx) for r in _unshown)]
     if not _named:
-        _named = [name for name, _pfx in _sections]
-    note = "+-- %d derived rows cut to fit the pane (%s)" % (cut, ", ".join(_named))
+        # Fallback: sections with no shown row at all (absent or cut whole).
+        # A section shown whole must never be named here either (live
+        # 2026-12-16: audio reserved whole, only generic rows cut, and the
+        # old full-list fallback named audio).
+        _named = [name for name, _pfx in _sections
+                  if not any(r.startswith(_pfx) for r in shown)]
+    note = "+-- %d derived rows cut to fit the pane" % cut
+    if _named:
+        note += " (%s)" % ", ".join(_named)
     return head + shown + [note[:MAX_WIDTH]] + tail
 
 
