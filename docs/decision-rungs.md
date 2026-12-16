@@ -170,11 +170,15 @@ By path the two touching `units.py` are where a rule would misread: that file
 writes unit files, and its recorded votes are 14 `ordinary` against 3
 `dispatch-path` (0.71-0.99) and 2 `delivery-path` (0.99). What would move the
 threshold: paired agreement in this band below roughly 80%, or a followed
-outcome on a row a hand read calls correct. The 47-of-49 agreement that set the
+outcome on a row a hand read calls correct. Read 2026-12-16 08:38Z: an eighth row had arrived (`d1d505ae720b` at 0.50; all eight are
+`ordinary` offers at 0.50-0.68), and every gate-decided row was read against its diff and
+paired through `commit-risk-final` as `ordinary`: band 8 paired, 8 of 8 agree (by offer
+`ordinary` 8/8), still 0 of 0 followed because no 72 h window had closed. Those labels
+are the gate author's own check, not independent acceptance. The 47-of-49 agreement that set the
 gate came from *escalation* rows that minds paired; a row the gate decides is
 never escalated, so no mind is prompted to pair it and its agreement stays 0
 until someone chooses to run `commit-risk-final` on it. The outcome count is the
-measure that fills without a mind, which is why it is the one to watch for this
+measure that fills without a mind, which is why it remains the one to watch for this
 band; the 47-of-49 sample and the band's own rows are not the same population.
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
 proxy (a later fix or revert on the same paths within 72 h). The hourly
