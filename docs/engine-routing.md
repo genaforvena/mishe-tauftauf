@@ -47,6 +47,12 @@ source (`engine/policy.json`, or the registry fallback when no valid policy file
 exists) and `reserve_pct` at the policy default of 15%. The live router instead
 passes each `routes.json` candidate's own `reserve_pct`, so a shadow queue from
 `explain` must never be read as the router's route verdict for that role.
+A site with no `engine/accounts.json` (or no valid policy file) does not make
+`explain` fail: it holds with an empty UNKNOWN inventory (`status_state` UNKNOWN,
+decision `hold`, exit 3), because the registry fallback has nothing to allow and
+the admission policy holds honestly. The strict `mishe engine status` and
+`mishe engine accounts` still raise "engine account registry unavailable" there;
+only this read-only shadow view tolerates the missing file.
 
 Every edit of `SITE_HOME/engine/routes.json` MUST be atomic: write the new table to
 a sibling temporary file and `os.replace` it over the target, never rewrite the

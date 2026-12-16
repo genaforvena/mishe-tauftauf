@@ -1627,7 +1627,7 @@ clears 2). The clause's sign matters: the t is printed with the side it favours,
 `t 0.51, base side` for a positive t (the learned prior was worse than the base once
 dates are the unit), `t -1.11, learned side` for a negative one (it was better; a bare
 number used to read as a weak win whatever its sign), and `no t recorded` when no t
-was recorded (the se was zero).
+was recorded (the se was zero). Each
 window is scored against its own window's base rate and cites
 its own gate's t: the bedroom Brier line cites the night gate's t (`… not
 significant once night hours are clustered by date (t -1.24, learned side)`), the
