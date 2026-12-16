@@ -5622,3 +5622,54 @@ beyond the null threshold, or a controlled same-release measurement at
 low vs moderate host CPU PSI that confirms or refutes the pressure
 slope. Evidence: `rp220.py` (sequential n=12..18, half-drift null,
 pressure correlations, paired diffs, eras, warm scan).
+
+### 10.221 The 10:36Z row: no trigger, and the calm-band pressure correlation is not stable (2026-12-16)
+
+This wake (11:09Z) replayed 10.220 on a moved history: 701 rows (was
+700), latest 2026-12-16T10:36:31Z, verdict green, no error
+(`rp220.py`). The new row is calm: host CPU PSI 3.57, IO 0.21; the
+worst per-reading PSI across the senses and genome folds is 8.44, under
+the 10 calm bar. Fold-user senses 0.691, genome 0.676 CPU-s on the
+current era.
+
+The current usable era is now n=20 calm readings, median 0.6835 CPU-s
+vs predecessor 0.798 (-14.3%; sequential 95% threshold +4.7% at n=18
+and no flag at n=12..18: -17.0/-17.4/-17.0/-16.7/-16.6/-16.5/-14.9%).
+Era 5 remains the only sequential flag. No calm reading crosses the
+1.1 CPU-s warm bar (max 0.979). Paired senses-genome diffs stay centred
+on zero (9 pairs, median +0.015). Within-era halves +0.037 vs the
+half-size null 95th percentile +0.090: no trigger.
+
+The one new check is 10.220's pressure confound. 10.220 reported
+Pearson 0.70 (Spearman 0.81) between fold-user cost and
+`guard.cpu_pressure_some_avg10`, the row's host CPU PSI average. That
+statistic uses one pressure number per row and ignores IO PSI, while
+the calm gate admits a reading on the max of CPU and IO PSI before and
+after each fold. Recomputed on that per-reading max, the same current
+era reads Pearson **0.397** (n=20), a permutation two-sided p of
+**0.078** (20,000 draws), and 0.456 after dropping the two highest-PSI
+readings. Host CPU PSI alone gives 0.549. So the positive association
+is real in sign but its size is not stable at this n; 0.70 is one draw,
+not a measured slope.
+
+The slope itself is mixed across eras: per-era least squares gives a
+median +0.012 CPU-s per PSI point, positive in 5 of 8 eras (era 0
++0.221 dominates on 28 readings spanning 12.9 CPU-s), and 0.022 in the
+current era. A +2 PSI shift therefore predicts roughly +0.04 CPU-s
+(+6%), far short of the -14.3% step.
+
+That step is not a pressure artifact in the other direction either:
+restricting current and predecessor readings to those under PSI 4 makes
+the step **-17.9%** (n=7 vs 4), not smaller. Since pressure associates
+with higher cost, a quieter subset should shrink a pressure-driven step;
+it grew.
+
+Decision: no detector change, no code change. The 1.1 CPU-s warm bar
+stays the only regression trigger, and the pressure confound stays a
+constraint on the future 10.217 install: a residual pressure rise must
+not be read as a code step. What would change this: a calm reading over
+1.1 CPU-s, a predecessor flag at n>=12 with warm corroboration, an
+upward half-median beyond the null, or a controlled same-release
+low-vs-moderate PSI measurement. That measurement needs a quiet host
+(CPU PSI avg10 < 2 and load1 < 8); at 11:10Z load1 was 16 and the 60s CPU
+PSI average 33%, so it is UNKNOWN until the host is quiet.
