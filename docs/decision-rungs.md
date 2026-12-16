@@ -868,7 +868,11 @@ of the answer.
 The wake gate once asked a System 1 model on every wake start whether the wake had owed work. Measured 2026-11-16: `owed-work` precision was 43%
 against an always-wake base rate of 41%. The per-start call was removed. New rows in `decision-log/wake-gate.jsonl` keep `decision: null`. The System
 0 `same_dossier_as_last` verdict (the dossier is the context packet a wake is handed, see [How a mind chooses](how-a-mind-chooses.md)) is the only
-gate signal. `wake-gate-live.jsonl` has no producer.
+gate signal. `wake-gate-live.jsonl` has no producer. The live-outcomes check
+(`checks/system1-live-outcomes.py --check shadow`) counts the decided starts before the
+removal; since 2026-12-16 a count met only by rows older than 24 h reads `RETIRED`, not
+`DONE`, because the producer that wrote them was retired that day and writes nothing live —
+the milestone was met then, and proves nothing answers now.
 
 The same file carries `blocked` rows, which are not gate decisions: a start that ran but was
 sent back because it reused the key of another role's dispatch still open to reconcile writes one with the blocking

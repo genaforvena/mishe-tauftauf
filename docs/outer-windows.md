@@ -1208,14 +1208,15 @@ hole between polls (below), the hole instead.
 A vantage with no usable poll in the hour carries neither: its verdict is the gap itself
 (`no usable poll for ...`), so a median over the one age at the hour edge beside it would read as a
 healthy stream:
-`redmi10 stale 70.2h (60s bound): 0% last hour, 38% fresh, median 7h;
+`redmi10 stale 2.9d (60s bound): 0% last hour, 38% fresh, median 7h;
 router-station current 4min (330s bound): 97% last hour, 92% fresh (1 no value), median 2min;
 note3 current 60s (180s bound): 98% last hour, 100% fresh, median 1min`.
 
 Both ages in that clause are compact: the median (`31s`, `2min`, `7h`) and the
 vantage's own current/past/stale age band the same way (`current 4min`,
-`current 60s`, hours as `%.1fh` above an hour) since 2026-12-16, when the live
-line read `current 309s (330s bound)` beside a banded `median 2min`. Compact
+`current 60s`, hours as `%.1fh` above an hour and days as `%.1fd` beyond 48 h,
+since 2026-12-16) when the live line read `current 309s (330s bound)` beside a
+banded `median 2min`. Compact
 units also keep the clause on its rows: at live widths the spaced `median 31 s`
 split its unit onto a lone fourth wrapped row, and the pane cut showed `median
 31` with no unit and no sign of the loss. The bound parenthetical stays raw
@@ -1225,7 +1226,7 @@ Three vantages are written by `tools/rssi_table.py`: the Redmi10 body queue
 (60 s bound), the router's view of Redmi-10 (330 s), and the Note3 adb
 sampler's own Wi-Fi link (180 s, one sampler row per minute). A stale reason
 names the age in the map's bands — seconds under two minutes, minutes under
-two hours, hours beyond (`10 min old`, `3 h old`) — not raw seconds beside a
+two hours, hours to 48 h, days beyond (`10 min old`, `3 h old`, `2.3d`) — not raw seconds beside a
 banded age elsewhere on the pane; the numeric `*_age_s` fields and the stale
 bounds stay exact. The Note3
 vantage is the sampler path only — it never answers for the Note3 body-app

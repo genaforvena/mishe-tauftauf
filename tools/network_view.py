@@ -2198,7 +2198,7 @@ def _drop_share(reads, now):
     end = sel[-1]
     if end["ts"] - start["ts"] < 600:
         return "share UNKNOWN: under 10 min of counters"
-    pkts = [r["uplink"].get("rx_packets") for r in (start, end)]
+    pkts = [(r.get("wan_link") or {}).get("rx_packets") for r in (start, end)]
     drops = [r["uplink"].get("rx_dropped") for r in (start, end)]
     if None in pkts or None in drops:
         return "share UNKNOWN: packets not recorded"

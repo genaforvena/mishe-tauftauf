@@ -20,7 +20,7 @@ One JSON object per line, oldest first.
 | `uptime_s` | only when `ok` is true: router uptime in seconds |
 | `wan` | only when `ok` is true: `{"up": bool, "uptime_s": int}` |
 | `uplink` | only when `ok` is true and the WAN link device is named: `{"device": str, "rx_errors": int, "rx_dropped": int, "tx_errors": int, "tx_dropped": int}`, cumulative since the router booted; `null` when the device is not named |
-| `wan_link` | only when `ok` is true and the default route's device was named: `{"device": str, "speed_mbps": int or null, "duplex": str or null, "carrier_up": int or null, "carrier_down": int or null}` from the router's own `/sys/class/net/<device>/{speed,duplex,carrier_up_count,carrier_down_count}`; the carrier counts are cumulative since boot, a field the kernel did not report is `null` (never zero), `null` when no device was named |
+| `wan_link` | only when `ok` is true and the default route's device was named: `{"device": str, "speed_mbps": int or null, "duplex": str or null, "carrier_up": int or null, "carrier_down": int or null, "rx_packets": int or null, "rx_dropped": int or null}` from the router's own `/sys/class/net/<device>/{speed,duplex,carrier_up_count,carrier_down_count}` and `/sys/class/net/<device>/statistics/{rx_packets,rx_dropped}`; the carrier and packet counts are cumulative since boot, a field the kernel did not report is `null` (never zero), absent on rows written before 2026-12-16, `null` when no device was named |
 | `router_load` | only when `ok` is true: `{"load_1m": float, "load_5m": float, "mem_available_mb": float}` from the router's `/proc/loadavg` and `MemAvailable`; `null` when the read carries neither a load nor free RAM |
 | `router_top` | only when `ok` is true: `{"command": str, "cpu_pct": float}`, the router's busiest process from one bounded `top -b -n1` row, so a load rise can be attributed to a process rather than a bare number; `null` when the router's `top` printed no parsable row or the command is unknown, never a guessed name |
 | `vpn` | only when `ok` is true: `{"ps_ok": bool, "sing_box": bool or null, "tun0": "up" or "down" or "absent", "tun0_rx_bytes": int or null, "tun0_tx_bytes": int or null}` from the router's process list and `/sys/class/net/tun0`; `ps_ok` false means the process list could not be read, so `sing_box` is `null` (unknown, not "not running"), and a byte counter that was not read is `null`, never zero, so a missing read cannot look like an idle tunnel |
@@ -308,6 +308,15 @@ also refreshes the cached line; a failed one keeps the older number.
   not vanish exactly while the router is busy. A step backwards in the last hour (a reboot
   or driver reset) still counts the drops since it and reads "at least N in the last hour
   (counters reset by a reboot)", never "none". STALE past 15 minutes.
+- `UPLINK RATE`: receive drops over the last hour (`uplink_rate_line()`), restarted by a reboot,
+  with a trend clause against the six earlier hours and, once the router has been up an hour, the
+  average since its last boot. Since 2026-12-16 it also gives the count a scale: the drops as a
+  share of the WAN packets received over the same hour (`N% of rx packets`, from `wan_link`'s
+  `rx_packets` beside `uplink`'s `rx_dropped`), so 355 drops an hour reads at once as a rounding
+  error or a real loss. Rows written before that change carry no `rx_packets`, so the share says
+  `share UNKNOWN: packets not recorded` rather than assuming a small one; too few reads, under
+  ten minutes of counters, or counters that did not rise say `share UNKNOWN` the same way. It
+  carries the newest read's age and `STALE` past 15 minutes.
 - `TCP RETRANS`: the share of the router's TCP segments that were retransmissions over the last
   hour, from the kernel's own `OutSegs`/`RetransSegs` counters in `/proc/net/snmp` (recorded as the
   row's `tcp` field). A WAN link can report zero errors while most of what TCP sends is sent again,

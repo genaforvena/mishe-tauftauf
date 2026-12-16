@@ -623,7 +623,10 @@ def test_uplink_line_hides_old_counters_after_a_real_read_failure(tmp_path, monk
 def _uplink_read(ts, uptime, rx_dropped, rx_packets=None):
     return {"ts": ts, "ok": True, "uptime_s": uptime, "clients": [],
             "uplink": {"device": "eth0", "rx_errors": 0, "rx_dropped": rx_dropped,
-                       "rx_packets": rx_packets, "tx_errors": 0, "tx_dropped": 0}}
+                       "tx_errors": 0, "tx_dropped": 0},
+            "wan_link": {"device": "eth0", "speed_mbps": 1000, "duplex": "full",
+                         "carrier_up": 0, "carrier_down": 0,
+                         "rx_packets": rx_packets, "rx_dropped": rx_dropped}}
 
 
 def _wan_read(ts, carrier_down, uptime=1073362, speed=1000, duplex="full"):

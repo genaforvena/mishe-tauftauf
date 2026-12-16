@@ -238,12 +238,16 @@ only that file and computes nothing itself.
   account row is missing or its window is `STALE`, `UNKNOWN` or `UNATTRIBUTED` (the Claude
   safety net reads no window and is not counted), so missing collector output cannot read as
   GREEN. An account that is `UNREADABLE` because its provider publishes no usage window
-  (windowless, e.g. `subq-a` and `sensenova-a`) is not missing evidence: its route holds and it is named in
+  (windowless, e.g. `subq-a`, `sensenova-a` and `runcomputer-a`) is not missing evidence: its route holds and it is named in
   `routing.unmeasured` while `routing.state` stays `GREEN` (commit `1c18bc546`). SenseNova
   (`token.sensenova.ai`) publishes no usage, balance or quota endpoint (probed 2026-12-15:
   `/v1/usage`, `/v1/credits`, `/v1/balance`, `/v1/quota` all 404), so `sensenova-a` is windowless
   like `subq-a`; its selectable route is the free candidate, which needs no window, while a
-  windowed route on the account holds until a fresh window exists.
+  windowed route on the account holds until a fresh window exists. Runcomputer
+  (`api.runcomputer.id/v1`, registered 2026-12-16) is the same shape: its tier-0 free candidate
+  (`deepseek-v4.1-flash-1214-free`) needs no account window and `RUNCOMPUTER_API_KEY` in the
+  route env alone admits the provider, verified live at zero balance (free model answers, paid
+  sibling does not).
 The account row carries the source's `reason` itself, truncated to 200 characters, so the
 holder of `budget.json` reads the cause without re-deriving it (2026-12-12: an OMP credential
 blocked until a date, carried from the engine status). `tools/fleet_view.py` shows it after
