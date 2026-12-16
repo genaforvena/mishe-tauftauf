@@ -41,4 +41,8 @@ journalctl --user -u mishe-producer-boot-admission.service -n 20 --no-pager
 After a later boot, confirm the system unit's result and a fresh producer
 reading from that boot. The check reports GREEN once the guard is READY/NORMAL,
 the latch is clear, at least one producer is starting, running or has succeeded
-this boot, and the system unit is no longer failed.
+this boot, the system unit is no longer failed, and no unconsumed next-boot
+request remains with a last status of 3: a `reset-failed` unit that still
+holds that status and request stays RED, because resetting the unit clears
+residue without taking the pending decision. Once the request is consumed or
+removed, that same reset unit is GREEN.
