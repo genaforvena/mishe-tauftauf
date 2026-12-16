@@ -588,7 +588,11 @@ def run_units(args, home: Path, now: float) -> int:
         raise ValueError(f"site home does not exist: {home}")
     live = Path(args.unit_dir).resolve() == (Path.home() / ".config" / "systemd" / "user").resolve()
     binds = args.command == "sync" and not getattr(args, "uninstall", False)
-    _phase("waiting for the plant lock")
+    # The phase line carries the step's own seconds beside the run total. With only the total,
+    # the 2026-12-16 02:54Z promotion read "waiting for the plant lock at 637.3s" and sent a
+    # reader hunting a lock wait that never happened: the lock is acquired in milliseconds, and
+    # the 637 s was this process's own start plus the step before. Both lines printed 637.3 s.
+    _phase("reached the plant lock")
     try:
         with plant_lock.guard(home, args.prefix, args.unit_dir, live=live, bind=binds,
                               claim=getattr(args, "claim_prefix", False),
@@ -619,14 +623,19 @@ def _phase(what: str) -> None:
 
     Journald keeps partial lines, but a doctor run that prints nothing between start and the
     SIGTERM leaves only the CPU and memory peak to guess from (2026-12-14 03:39Z: 8.5 s CPU,
-    1.0G peak, killed at 300 s, no way to tell reclaim from a lock wait). Elapsed seconds
-    since the run started separate a slow phase from a blocked one.
+    1.0G peak, killed at 300 s, no way to tell reclaim from a lock wait). Each line prints the
+    step's own seconds as well as the run total: the total alone cannot separate a slow step
+    from the one before it, which is how a 637 s process start read as a 637 s lock wait.
     """
-    print(f"mishe: doctor phase {what} at {time.monotonic() - _PHASE_CLOCK:.1f}s",
+    global _PHASE_LAST
+    now = time.monotonic()
+    total, step = now - _PHASE_CLOCK, now - _PHASE_LAST
+    _PHASE_LAST = now
+    print(f"mishe: doctor phase {what} at {total:.1f}s (step {step:.1f}s)",
           file=sys.stderr, flush=True)
 
 
-_PHASE_CLOCK = time.monotonic()
+_PHASE_CLOCK = _PHASE_LAST = time.monotonic()
 
 
 def _run_units(args, home: Path, now: float) -> int:
