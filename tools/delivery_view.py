@@ -80,8 +80,14 @@ Selection-to-finish timestamps include routing and teardown overhead. Allow this
 slack before flagging an overrun.
 """
 
-LONG_HOLDER_S = 20 * 60.0
-"""A fence holder at or above this is long enough to impose a near-cap fence on a promotion."""
+LONG_HOLDER_S = 14 * 60.0
+"""A fence holder at or above this is long enough to impose a near-cap fence on a promotion.
+
+Set at the measured p90 wake length, not at the cap: the routing ledger's 19,637 paired
+select->outcome spans (2026-12-16) run median 109 s, p90 834 s, 5.7% past 1200 s and 2.5% past
+1800 s. At 20 min a 15 min wake that sets most fences counted as short, and the long-holder
+share was measured against a length the holders rarely reach.
+"""
 
 
 def holder_cause(row: dict) -> str:

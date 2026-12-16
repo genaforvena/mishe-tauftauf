@@ -1105,7 +1105,7 @@ def test_holder_span_tail_line_names_cap_breach_and_share():
     tail = view.holder_span_tail(_span_tail_fixture())
     assert view.holder_span_tail_line(tail) == (
         "  fence-holder wake lengths: max 35m50s, 1/3 over cap+5s (1 holder UNKNOWN);"
-        " 3/4 >=20m00s gave 15m00s of 16m40s fence overlap (90%);"
+        " 3/4 >=14m00s gave 15m00s of 16m40s fence overlap (90%);"
         " newest fence tail holder UNKNOWN;"
         " 1/3 long holders ended by engine timeout (0 no-output, 1 hard cap); 2 yielded")
 
