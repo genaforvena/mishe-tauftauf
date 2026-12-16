@@ -620,8 +620,13 @@ behind it. The hold applies unless the signal is a fresh `GREEN`
 (state `OK`), so RED, UNKNOWN and STALE all hold. The one other way through is a
 fresh admitted free route (a model that costs no paid inference, `engine_router.has_free_route`): a free route has no account
 window for the Claude budget signal to describe. A role may name a different budget
-signal with `budget_signal` in `SITE_HOME/engines/ROLE.json`. A message, a signal edge or a due
-follow-up the mind asked for is never held by it (`owed.py`, `_budget_green`). Each held
+signal with `budget_signal` in `SITE_HOME/engines/ROLE.json`. Without that field the
+role falls back to the aggregate `budget` signal, which goes RED on any account alert
+(a stale or unreadable account): a paid role then waits on an unrelated account and a
+free-model role waits on paid accounts instead of `budget-free`. The `fleet-budget`
+duty reports every readable `engines/*.json` that names no `budget_signal` as a
+finding on its signal (malformed configs are left to their own validator). A message,
+a signal edge or a due follow-up the mind asked for is never held by it (`owed.py`, `_budget_green`). Each held
 tag in the dossier names the reading that held it beside it, such as
 `intention:idle (budget is STALE 87%)` or `intention:idle (budget is RED 100%; no
 free route has a slot)`, so a spent window and an unobserved one read
