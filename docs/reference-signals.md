@@ -418,6 +418,15 @@ producer timeout — is what the second sample now settles.
   between scans, refreshing the baseline so the next scan's delta is verified instead of
   baseline-stale UNKNOWN when scans land 20–32 minutes apart; the scan still owns the
   verdict.
+- The `slice-memory-reclaim` duty (`duties.json`, every 300 s, `max_age` 900 s, resolver
+  senses) is the one deliberate write in this family: it writes at most 2 GiB to the
+  plants slice's `memory.reclaim` only when `memory.current` is above 85% of
+  `memory.high` and the slice's memory PSI is calm (`some` avg10 and avg60 below 1.0),
+  never reclaiming below 50% of `memory.high`. It changes no limit; stopping the duty is
+  the undo. Measured 2026-12-16: bounded writes reclaimed ~4 GiB in ~2 s each with no
+  new `max`/OOM event — the slice fills with file cache from long-lived panes, not wake
+  working sets. Detector: `memory.current` stays below `memory.high` and
+  `memory.events high` stops growing between writes; unreadable inputs block the write.
 
 `gpu-free` answers the other half of the same question: how much GPU memory is
 free right now. `checks/gpu-free.py` reads `nvidia-smi` and is RED below the

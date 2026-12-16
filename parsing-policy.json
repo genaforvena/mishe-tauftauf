@@ -68,6 +68,7 @@
     "src/mishe_tauftauf/signal_samples.py",
     "src/mishe_tauftauf/verdict_text.py",
     "src/mishe_tauftauf/slice_throttle.py",
+    "src/mishe_tauftauf/slice_memory_reclaim.py",
     "src/mishe_tauftauf/space_text.py",
     "src/mishe_tauftauf/spawn_dialect.py",
     "src/mishe_tauftauf/slugs.py",

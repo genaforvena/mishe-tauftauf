@@ -2838,6 +2838,17 @@
       "resolver": "operator",
       "replaces": [],
       "covers": "cross-plant DM reciprocity: every peer in this site's health/linked-sites.json must name this site's home in its own registry, or _require_linked_site refuses cross-plant DMs at the target CLI and the message never reaches the target tape (2026-12-14: a DM from this plant to the finest-tunes trainer was lost this way and fixed by hand). RED names the peer home and the registry path to seed; a missing/invalid own registry is UNKNOWN, never GREEN. The retired checks/cross-plant-dm.py (ae163bef4) tested DM acceptance in a temp site, not live reciprocity, so it would not have caught the live gap."
+    },
+    {
+      "name": "slice-memory-reclaim",
+      "command": ["{python}", "-m", "mishe_tauftauf.slice_memory_reclaim"],
+      "every": 300,
+      "timeout": 30,
+      "max_age": 900,
+      "red_codes": [],
+      "resolver": "senses",
+      "replaces": [],
+      "covers": "bounded page-cache reclaim on mishe-plants.slice: writes memory.reclaim (<=2 GiB, never below 50% of memory.high) only when current >85% of high and slice memory PSI some avg10/avg60 <1.0; changes no limit, stopping the duty is the undo. Detector: current stays below high and memory.events high stops growing between writes (2026-12-16 operator measurement: echo 4G reclaimed ~4 GiB in ~2 s; file cache from long-lived panes, not wake working sets, fills the slice). Unreadable inputs block the write and read as correctly-skipped, never calm."
     }
   ],
   "retired": [
