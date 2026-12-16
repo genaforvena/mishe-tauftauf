@@ -313,3 +313,55 @@ def test_other_http_error_does_not_use_the_listing_row(monkeypatch):
     row = {"id": 5079796, "body_markdown": "A clean body."}
     with pytest.raises(urllib.error.HTTPError):
         check.read_article("https://dev.to", "key", 5079796, listing_row=row)
+
+
+def _comment(cid, username="reader1"):
+    return {"id_code": cid, "user": {"username": username}, "children": []}
+
+
+def test_bare_comments_404_falls_back_to_the_paged_read(monkeypatch):
+    """DEV 404s the bare thread read on a live article; page=1 answers.
+
+    Measured 2026-12-16 on 5273466 (comments_count=2, bare 404, page=1
+    returns the thread).  The bare 404 must not lose the whole run.
+    """
+    seen = []
+
+    def fake_open(request, timeout=30):
+        seen.append(request.full_url)
+        if "page=1" not in request.full_url:
+            raise urllib.error.HTTPError(
+                request.full_url, 404, "Not Found", None, None)
+        return json.dumps([_comment("aaa")]).encode()
+
+    monkeypatch.setattr(check, "_open", fake_open)
+    threads, total, readers, people = check.read_threads(
+        "https://dev.to", "key",
+        [{"id": 5273466, "comments_count": 1}], {"owner"})
+    assert threads == {"5273466": 1}
+    assert (total, readers, people) == (1, 1, 1)
+    assert any("page=1" in url for url in seen)
+
+
+def test_a_short_thread_raises_instead_of_reading_as_a_drift(monkeypatch):
+    """A thread short of its own count after recovery is unread, not DRIFT."""
+    monkeypatch.setattr(
+        check, "_open",
+        lambda request, timeout=30: json.dumps([_comment("aaa")]).encode())
+    with pytest.raises(ValueError, match="short"):
+        check.read_threads(
+            "https://dev.to", "key",
+            [{"id": 42, "comments_count": 3}], {"owner"})
+
+
+def test_a_non_404_thread_error_is_not_retried_as_empty(monkeypatch):
+    """A 429 on the thread read is UNKNOWN-worthy, never an empty thread."""
+    def fake_open(request, timeout=30):
+        raise urllib.error.HTTPError(
+            request.full_url, 429, "Too Many Requests", None, None)
+
+    monkeypatch.setattr(check, "_open", fake_open)
+    with pytest.raises(urllib.error.HTTPError):
+        check.read_threads(
+            "https://dev.to", "key",
+            [{"id": 42, "comments_count": 1}], {"owner"})

@@ -304,6 +304,33 @@ def check(index_body: str, published: list[dict], bodies: dict[str, str],
     return failures
 
 
+def read_thread_page(base: str, key: str, article_id: int) -> list:
+    """One thread's first page of comments.
+
+    DEV answers 404 for the bare ``/api/comments?a_id=`` on a live article
+    that has comments, while the same URL with ``&page=1`` answers (measured
+    2026-12-16: 5273466 bare 404, page=1 returns its comment; 5273066 bare
+    404, page=1 returns []).  The privacy scan records the same shape.  A
+    404 bare read therefore retries paged before the thread is given up;
+    any other failure, and a paged 404, still raises and stays UNKNOWN.
+    """
+    for suffix in ("", "&page=1"):
+        request = urllib.request.Request(
+            base + "/api/comments?a_id=%d%s" % (article_id, suffix),
+            headers={"api-key": key, "User-Agent": "mesh-pub/1.0"})
+        try:
+            payload = json.loads(_open(request))
+        except urllib.error.HTTPError as err:
+            if err.code == 404 and not suffix:
+                continue
+            raise
+        if not isinstance(payload, list):
+            raise ValueError("the comments of article %r are not a list"
+                             % article_id)
+        return payload
+    raise ValueError("the comments of article %r are not a list" % article_id)
+
+
 def read_threads(base: str, key: str, published: list[dict],
                  owned: set[str]) -> tuple[dict[str, int], int, int, int]:
     """Every thread's reader comments, read in full.
@@ -312,7 +339,9 @@ def read_threads(base: str, key: str, published: list[dict],
     busiest post on this account holds 54, so a count taken from a truncated
     read is short by exactly the truncated comments.  The withheld tail is
     recovered the way the plant's own observer recovers it: by reading the
-    subtree of the deepest known node.
+    subtree of the deepest known node.  A thread still short of the
+    article's own ``comments_count`` after recovery is unread, never a
+    count to check the page against, so it raises and the run is UNKNOWN.
     """
     threads: dict[str, int] = {}
     total = 0
@@ -329,17 +358,15 @@ def read_threads(base: str, key: str, published: list[dict],
     for article in published:
         if not article.get("comments_count"):
             continue
-        request = urllib.request.Request(
-            base + "/api/comments?a_id=%d" % article["id"],
-            headers={"api-key": key, "User-Agent": "mesh-pub/1.0"})
-        comments = json.loads(_open(request))
-        if not isinstance(comments, list):
-            raise ValueError("the comments of article %r are not a list"
-                             % article.get("id"))
+        comments = read_thread_page(base, key, article["id"])
         expected = article.get("comments_count") or 0
         if len(flat(comments)) < expected:
             comments = _recover_tail(base, key, comments)
         every = flat(comments)
+        if len(every) < expected:
+            raise ValueError(
+                "the thread of article %r is short: read %d of %d comments"
+                % (article["id"], len(every), expected))
         readers = [c for c in every
                    if (c.get("user") or {}).get("username") not in owned]
         threads[str(article["id"])] = len(readers)
