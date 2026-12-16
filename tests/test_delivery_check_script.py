@@ -150,13 +150,17 @@ def test_a_non_elf_built_binary_fails_the_check_before_the_suite(tmp_path, monke
         (target / "release").mkdir(parents=True)
         (target / "release" / "mishe-tape").write_bytes(b"#!/bin/sh\necho mishe-tape\n")
 
-    ran = []
+    calls = []
+
+    class Done:
+        returncode = 0
+
     monkeypatch.setattr(dc, "build", fake_build)
-    monkeypatch.setattr(dc.subprocess, "run", lambda *a, **k: ran.append(a) or None)
+    monkeypatch.setattr(dc.subprocess, "run", lambda argv, **k: calls.append(argv) or Done())
     monkeypatch.setattr(dc.Path, "cwd", staticmethod(lambda: tmp_path))
     monkeypatch.setenv("MISHE_BUILD_CACHE", str(cache))
     assert dc.main() == 2
-    assert ran == []
+    assert not any("-n" in argv for argv in calls), "the suite ran before the build failed"
     assert "is not an ELF binary" in capsys.readouterr().err
 
 
@@ -283,3 +287,51 @@ def test_worker_tmpdir_boundary_is_exact():
         assert exc.code == 2
     else:
         raise AssertionError("one byte over the bound was accepted")
+
+
+def test_a_pre_gate_failure_fails_the_delivery_before_the_build_and_suite(tmp_path, monkeypatch):
+    # The gates judge the whole tree in seconds; a delivery that fails one must not spend
+    # the build and the ten-minute suite first (median failed promotion 597 s, 2026-12-16).
+    crate = tmp_path / "rust" / "tape"
+    crate.mkdir(parents=True)
+    (crate / "Cargo.toml").write_text('[package]\nname = "mishe-tape"\n')
+    calls = []
+
+    class Done:
+        returncode = 1
+
+    monkeypatch.setattr(dc, "build", lambda *a: calls.append("build"))
+    monkeypatch.setattr(dc.subprocess, "run", lambda argv, **k: calls.append(argv) or Done())
+    monkeypatch.setattr(dc.Path, "cwd", staticmethod(lambda: tmp_path))
+    monkeypatch.setenv("MISHE_BUILD_CACHE", str(tmp_path / "cache"))
+    assert dc.main() == 1
+    assert calls and "build" not in calls
+    assert "-x" in calls[0] and all(t in calls[0] for t in dc.PRE_GATE_TESTS)
+
+
+def test_the_pre_gate_runs_before_the_rust_build(tmp_path, monkeypatch):
+    crate = tmp_path / "rust" / "tape"
+    crate.mkdir(parents=True)
+    (crate / "Cargo.toml").write_text('[package]\nname = "mishe-tape"\n')
+    order = []
+
+    class Done:
+        returncode = 0
+
+    def fake_build(crate_dir, target, cargo):
+        order.append("build")
+        (target / "release").mkdir(parents=True, exist_ok=True)
+        (target / "release" / "mishe-tape").write_bytes(b"\x7fELF" + b"\0" * 8)
+
+    def fake_run(argv, **k):
+        order.append("pre-gate" if "-x" in argv else "suite")
+        if "-x" not in argv:
+            order.append("suite-argv")
+        return Done()
+
+    monkeypatch.setattr(dc, "build", fake_build)
+    monkeypatch.setattr(dc.subprocess, "run", fake_run)
+    monkeypatch.setattr(dc.Path, "cwd", staticmethod(lambda: tmp_path))
+    monkeypatch.setenv("MISHE_BUILD_CACHE", str(tmp_path / "cache"))
+    assert dc.main() == 0
+    assert order == ["pre-gate", "build", "suite", "suite-argv"]

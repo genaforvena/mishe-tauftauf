@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""The deterministic delivery check: build every Rust binary from this tree, then run the whole test suite on it.
+"""The deterministic delivery check: run the repository-wide gates, build every Rust binary from this tree, then run the whole test suite on it.
+
+The gates in ``PRE_GATE_TESTS`` run first (serially, ``-x``) because they judge the whole committed
+tree in seconds; a failed delivery is then known before the build and the ten-minute suite.
 
 Run with the release tree as the working directory (``mishe release advance`` does).  Each crate under
 ``rust/`` is built from its committed bytes (locked, offline, capped in memory and priority) and exported to
@@ -81,6 +84,28 @@ separate measurement run. The promotion-level check-stage timestamp is too coars
 resolve individual test trims (see analysis/check-stage-durations-20261119.md).
 """
 
+PRE_GATE_TESTS = (
+    "tests/test_parsing_guard.py::test_repository_obeys_recorded_boundary_and_legacy_budget",
+    "tests/test_shipped_book_paths.py::test_the_committed_tree_of_this_repository_has_no_missing_reference",
+    "tests/test_shipped_book_links.py::test_the_committed_tree_of_this_repository_has_no_dangling_link",
+    "tests/test_shipped_book_commands.py::test_this_repository_satisfies_the_check_it_ships",
+)
+"""Repository-wide consistency tests run first, alone, before the build and the suite.
+
+These four are cheap (3 s together, measured 2026-12-16) and each judges the whole committed
+tree, so they fail for exactly the class of mistake a delivery must never promote. Of the 115
+retained failed promotions with a FAILED line (2026-12-16), 37 were one of these gates, and
+each burned the full suite first -- median 597 s, max 974 s. Run first with ``-x``, a gate
+failure fails the delivery in seconds and names the gate; the full suite still runs (and
+still owns every other failure) when they pass.
+"""
+
+
+def pre_gate(env: dict) -> int:
+    """Run PRE_GATE_TESTS serially; return the first nonzero exit code, else 0."""
+    argv = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider",
+            *PRE_GATE_TESTS]
+    return subprocess.run(argv, env=env).returncode
 
 def scratch_mount() -> Path | None:
     """The scratch mount when it is a separate, writable filesystem, else None."""
@@ -204,6 +229,14 @@ def main() -> int:
     check_worker_tmpdir(temp)
     cargo = os.environ.get("CARGO") or shutil.which("cargo") or str(Path.home() / ".cargo" / "bin" / "cargo")
     env = dict(os.environ, PYTHONPATH="src")
+    if temp is not None:
+        temp.mkdir(parents=True, exist_ok=True)
+        env["TMPDIR"] = str(temp)
+    # The repository-wide gates first: a failure here fails the delivery in seconds instead of
+    # after the build and the full suite (see PRE_GATE_TESTS).
+    code = pre_gate(env)
+    if code != 0:
+        return code
     for crate in sorted((root / "rust").glob("*/Cargo.toml")):
         crate_dir = crate.parent
         target = cache / crate_dir.name
@@ -219,9 +252,6 @@ def main() -> int:
                 sys.stderr.write(f"{built} is not an ELF binary; refusing to test against it\n")
                 return 2
             env[env_name(binary)] = str(built)
-    if temp is not None:
-        temp.mkdir(parents=True, exist_ok=True)
-        env["TMPDIR"] = str(temp)
     # faulthandler names the stage a timed-out run was in: the timeout kill keeps the
     # partial output (release_promotion.run), but an xdist run buffers whole test files,
     # so a hung file showed no progress line (dfb9f0be, 2026-12-12, twice at 1500 s).
