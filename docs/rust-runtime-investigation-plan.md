@@ -5219,3 +5219,58 @@ ran at CPU PSI at most 3 across a distinct transition, or a measured
 change in the fstatat floor. The fold-total detector stays
 not-actionable: the burst band still holds one current-digest point
 (10.210).
+
+### 10.213 The 10-bar calm gate manufactures both >20% gaps; a tighter bar starves the digest (2026-12-16)
+
+10.212 inferred that the 10-bar `_calm` gate admits the whole 6-8% CPU-PSI
+band, so a min-to-mid-PSI adjacent pair manufactures a >20% gap on an
+unchanged binary. No producer row landed since 01:27:25Z (retained history
+still 693 rows; latest `measured_at 2026-12-16T01:27:25Z`, pin `7ded3692`,
+green, `over: []`), so this wake ran the counterfactual on the retained
+history instead of re-reading the same row: replay
+`checks/rust-measurement.py`'s `_calm_pair_gaps` under
+`_fold_child_digest_of` at `CALM_PSI_BAR` 3 / 5 / 7 / 10.
+
+At bar 10 the current digest (`96f41f34…`) has 8 pairs, gaps
+`+32.7, +5.3, -28.3, -6.7, -5.0, +1.8, +24.1, +25.9%` (median absolute
+15.4%). At bar 7 and bar 5 it has exactly 1 pair, `-5.0%` (the
+22:05:05Z -> 00:25:32Z senses pair, max PSI 1.30/3.25); at bar 3 it has
+0 pairs (22 adjacent considered, all 22 blocked `not_calm` — one of the
+22:05 pair's later readings ran at IO PSI 3.25). Both >20% slower gaps
+vanish below bar 10 because each is a second-reading PSI excursion: the
+32.7% pair's later reading (17:20:50Z senses) ran at CPU PSI 8.84 after
+3.60, and the 01:27Z pair's later readings ran at 6.67/7.78 after
+1.30/1.07. The pooled verdict also collapses (63 pairs at bar 10, 26 at
+7, 14 at 5, 2 at 3), so tightening the bar does not sharpen the
+diagnostic — it starves it: the current digest would sit at `unknown`
+(1 pair, -5.0%) or 0 pairs, and no future regression under that digest
+could be seen at all. Tightening is therefore not installed.
+
+The sharper statement 10.212 asked for, from the same replay: across the
+8 current-digest pairs, every pair whose later reading ran at CPU PSI
+at most 3 is at most +1.8% slower (`-28.3, -6.7, -5.0, +1.8%`), and both
+pairs over the bar have later-reading CPU PSI 6.67 or higher. The
+warm-reading PSI split behind 10.212 reproduces exactly on the 23 warm
+readings (`N` at most 6): CPU PSI at most 3, median user 0.626 CPU-s
+(n=6, max 0.702); 3-6, median 0.652 (n=2); at least 6, median 0.816
+(n=15; calm subset max-PSI <10: n=5, median 0.820). Correlation
+user~CPU-PSI is 0.58 (slope 0.0048 CPU-s per PSI point, intercept
+0.682 at PSI 0), user~IO-PSI 0.01. [INFERENCE] User time carries a
+~0.005 CPU-s-per-PSI-point pressure term on top of a ~0.62-0.68 CPU-s
+base; a 20% gap on a 0.65 CPU-s base is ~0.13 CPU-s, reachable by a
+~25-point PSI swing alone — well inside the 10-bar gate's admission
+window. The published verdict already names the pressure it ran under
+(`max_psi` in every `calm_pair`/`digest_pair` reason), so no detector
+change earns its place today.
+
+Decision: unchanged. No seam, no trigger change, no detector change, no
+code changed. Re-open remains a calm warm row (same digest, comparable
+`N`) with role-view user above 1.1 CPU-s, a pair above the bar whose
+later reading ran at CPU PSI at most 3 across a distinct transition
+(currently none: the largest such slower gap is +1.8%), or a measured
+change in the fstatat floor. The next producer row (~02:27Z onward)
+remains the named sample: a fall back toward the 0.62-0.70 band confirms
+noise; a distinct-transition pair above the bar at later-reading CPU
+PSI at most 3 reopens the digest conclusion. The fold-total detector
+stays not-actionable: the burst band still holds one current-digest
+point (10.210).
