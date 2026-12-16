@@ -677,10 +677,18 @@ def read_item(item: dict, key: str, owner: str = "") -> dict:
             # comes back with an `api-key` header, so an authenticated read does
             # not reach a draft's thread and this UNKNOWN has no fetch that
             # would clear it.
-            if err.code != 404 or (expected != 0 and item.get("state") != "draft"):
+            # Measured 2026-12-16: the same 404 comes for a live article that
+            # *has* a comment (5273466: comments_count=1, the rendered page
+            # carries 3pg2b and /api/comments/3pg2b answers it), so mapping a
+            # claimed-comment 404 to _reply_error hid a recoverable shape
+            # behind a transport error.  A 404 is an empty list answer here,
+            # exactly as in devto-watch: the expected count is kept, tail
+            # recovery runs, and any residual is _reply_shortfall below --
+            # still UNKNOWN, never a pass over unread comments.
+            if err.code != 404:
                 raise
             tree = []
-            if expected:
+            if expected and item.get("state") == "draft":
                 fields["_reply_unreadable_draft"] = expected
         if not isinstance(tree, list):
             raise ValueError("the comments of article %r are not a list" % item["id"])

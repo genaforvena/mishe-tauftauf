@@ -830,10 +830,12 @@ def test_a_404_on_an_article_with_no_comments_is_an_empty_thread(monkeypatch):
 
 
 def test_a_404_on_an_article_that_claims_comments_stays_unknown(monkeypatch):
-    """A thread the article says exists but the API will not answer is UNKNOWN.
+    """A 404 with a claimed count is a shortfall, never a pass.
 
-    Mapping every 404 to an empty thread would read GREEN over comments nobody
-    could see, which is the failure the UNKNOWN state exists to prevent.
+    Measured 2026-12-16 on 5273466: DEV 404s the list endpoint for a live
+    article with one comment, so the cause is a named shortfall after tail
+    recovery (still UNKNOWN), not a blanket _reply_error.  Mapping the 404
+    to an empty list keeps the expected count honest.
     """
     scan = load_scan()
 
@@ -847,7 +849,9 @@ def test_a_404_on_an_article_that_claims_comments_stays_unknown(monkeypatch):
     scan.get = get
     monkeypatch.setattr(scan.time, "sleep", lambda seconds: None)  # scan.time is the global time module
     fields = scan.read_item({"id": 1, "state": "live"}, "key", "owner")
-    assert fields.get("_reply_error") == "HTTPError"
+    assert fields.get("_reply_error") is None
+    assert fields.get("_reply_shortfall") == 3
+    assert fields["replies"] == []
     verdict, violations = scan.verdict_for(fields, **NO_TERMS)
     assert verdict == "UNKNOWN" and not violations
 
