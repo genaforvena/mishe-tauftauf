@@ -1978,6 +1978,27 @@ def _whole_clauses(rows):
     return rows
 
 
+def _clause_prefix(line, width=MAX_WIDTH):
+    """Longest whole-clause prefix of a semicolon-separated status line within width.
+
+    The reserved first row of a wrapped block must not end mid-clause when the
+    wrap splits inside a clause (live 2026-12-16 13:57Z: the audio row ended
+    "dropped at the energy" and the unheard-minutes clause on row 2 was cut
+    entirely). Clauses are joined with "; " and kept whole in order; a clause
+    longer than width is never split here (the caller keeps the wrapped row).
+    """
+    parts = line.split("; ")
+    prefix = parts[0]
+    if len(prefix) > width:
+        return None
+    for part in parts[1:]:
+        candidate = prefix + "; " + part
+        if len(candidate) > width:
+            break
+        prefix = candidate
+    return prefix
+
+
 def _fit_pane(out, logical):
     """Fit the frame to PANE_ROWS rows, keeping the tile map and the legend.
 
@@ -2197,7 +2218,13 @@ def _fit_pane(out, logical):
                      if r.startswith("audio livingroom")), None)
     if audio_at is not None and room > 0:
         block = _block_at(rest, audio_at)
-        shown.extend(block[:1])
+        first = block[0]
+        if len(block) > 1:
+            full = " ".join([block[0]] + [r.strip() for r in block[1:]])
+            whole = _clause_prefix(full, MAX_WIDTH)
+            if whole:
+                first = whole
+        shown.append(first)
         room -= 1
         rest = rest[:audio_at] + rest[audio_at + len(block):]
     # Reserve the night-prior verdict after vantages. Its first wrapped
@@ -3544,11 +3571,11 @@ def audio_room_line(site, now):
     if speech is None:
         since = oldest_analysed if newest_status == "SILENT_OR_DROPPED" and oldest_analysed is not None else oldest
         return "audio livingroom: no speech in last %s; listener row %s old%s%s%s%s%s" % (
-            _age_text(max(0.0, now.timestamp() - since)), _age_text(row_age), slow, dropped, sparse,
-            rhythm, unheard)
+            _age_text(max(0.0, now.timestamp() - since)), _age_text(row_age), unheard, slow, dropped,
+            sparse, rhythm)
     return "audio livingroom: speech %s ago; listener row %s old%s%s%s%s (not a person claim)" % (
-        _age_text(max(0.0, now.timestamp() - speech)), _age_text(row_age), slow, dropped, rhythm,
-        unheard)
+        _age_text(max(0.0, now.timestamp() - speech)), _age_text(row_age), unheard, slow, dropped,
+        rhythm)
 
 
 def row_cadence(stamps):

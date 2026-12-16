@@ -2938,8 +2938,8 @@ def test_audio_line_reports_speech_age_and_freshness(tmp_path):
             {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
     line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
     assert line == ("audio livingroom: speech 60 s ago; listener row 5 s old; "
-                    "wake-word hints 1 in 7d, newest 60 s ago; "
-                    "unheard 1439 min of the last 24 h (not a person claim)")
+                    "unheard 1439 min of the last 24 h; "
+                    "wake-word hints 1 in 7d, newest 60 s ago (not a person claim)")
     assert "never drawn" not in line
 
 
@@ -3747,6 +3747,36 @@ def test_frame_audio_reserve_survives_three_row_vantages():
     assert any(l.startswith("rssi vantages:") for l in lines), lines
     assert any("derived rows cut" in l for l in lines), lines
     assert any(l.startswith("map confidence") for l in lines), lines
+
+def test_frame_audio_reserve_keeps_unheard_clause_and_whole_clauses():
+    # Live 2026-12-16 13:57Z (pin 08182c624): the audio row was reserved as
+    # its first wrapped row only, which split mid-clause at "dropped at the
+    # energy" and pushed the day's unheard minutes (row 2) behind the cut.
+    # The reserved row now keeps whole "; " clauses up to MAX_WIDTH, so the
+    # speech age, listener age and unheard minutes all survive on row 1.
+    phone = {"age_s": 227000.0, "status": "stale", "collector_t": NOW.timestamp() - 10,
+             "peer_delivery": {"state": "verified", "verdict": "peer-absent",
+             "peer_online": False, "delivery_age_seconds": 500,
+             "spool_overflow": {"dropped_rows": 777032,
+             "collected_epoch_s": 1796826942}},
+             "note3_body_app": {"status": "silent", "app_state_unknown": True,
+             "reason": "Note3 body-app stream silent 59.4 days (light and RSSI)"},
+             "note3_sample_age_s": 46.0}
+    model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
+                           stability=(8, 1115, 2857))
+    model["status"].append("rssi vantages: redmi10 current 45s (60s bound): 36% last hour, 88% fresh (3 no value), median 30s; router-station current 3min (330s bound): 86% last hour, 92% fresh (2 no value), median 2min; note3 current 59s (180s bound): 83% last hour, 92% fresh (2 no value), hole 8 min to 13:15Z")
+    model["status"].append("latest bedroom camera attempt 60 s ago: image captured")
+    model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled median; 75% living room); bedroom 60% lost; window mean luma 38, activity 0.004; darkest near-ties, 04Z 18")
+    model["status"].append("audio livingroom: speech 67 s ago; listener row 4 s old; unheard 96 min of the last 24 h; newest segment dropped at the energy gate; last analysed 34 s ago; dropped rows here median RMS 257 (gate 300); wake-word hints 54 in 7d, newest 71 min ago (not a person claim)")
+    for i in range(10):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    audio = [l for l in lines if l.startswith("audio livingroom")]
+    assert audio and audio[0] == ("audio livingroom: speech 67 s ago; listener row 4 s old; "
+                                  "unheard 96 min of the last 24 h"), lines
+    assert all(len(l) <= mt.MAX_WIDTH for l in lines), lines
+    assert not any(l.endswith(" at the energy") for l in lines), lines
+
 
 def test_frame_keeps_full_vantages_tail_when_attempt_line_shows():
     # Live 2026-12-12 17:08Z: the attempt line showed (1 row) but the

@@ -1134,12 +1134,17 @@ core status to a derived line (named in the cut list above); only the
 window-mean scope tail can still fall to the named cut. It
 stays in the cut list above because that tail is still cuttable.
 
-The `audio livingroom` verdict's first wrapped row is reserved the same
-way, after the vantages and before the night prior: speech age and
-listener-row age show, while the dropped-gate and hint-count clauses on
-rows 2-3 fall to the named cut (live 2026-12-15: the line sat 12th in
-derived order and the pane cut it whole, so the senses window said
-nothing about the listener). Its row is funded by the `phone history`
+The `audio livingroom` verdict's first row is reserved the same
+way, after the vantages and before the night prior: the reserved row is
+the longest whole-clause (`; `) prefix within `MAX_WIDTH`, so speech age,
+listener-row age and the day's `unheard N min of the last 24 h` clause
+show whole, while the dropped-gate and hint-count clauses after them
+fall to the named cut (live 2026-12-15: the line sat 12th in derived
+order and the pane cut it whole, so the senses window said nothing about
+the listener; live 2026-12-16 13:57Z: wrapping the first row split at
+`dropped at the energy` and pushed the unheard clause below the cut).
+A single clause longer than `MAX_WIDTH` keeps its wrapped row rather
+than being split at this step. Its row is funded by the `phone history`
 line, demoted from core status to a derived line the same way; it stays
 in the saved twin and fills when budget allows. The audio and night
 reserves are priced into the vantages fill before it runs: each takes
@@ -1469,7 +1474,10 @@ Separately, the line names how much of the last 24 hours left no living-room aud
 row evidence at all: it reads the log backwards to the 24 h boundary (not only the
 200 KB tail), counts the minutes in gaps over 60 seconds between consecutive
 living-room rows (including the lead-in from the window start and the trailing gap
-to now), and appends `unheard N min of the last 24 h` when that total is nonzero.
+to now), and appends `unheard N min of the last 24 h` when that total is nonzero;
+on the map status line the clause sits immediately after the listener-row
+age (before the slow-cycle, dropped-gate, sparse-analysed and hint
+clauses) so the reserved pane row carries the day's blind time.
 A fully heard day adds nothing; a readable log with no row in the window reports
 the whole day unheard, and an unreadable log prints `unheard UNKNOWN (audio log
 unreadable)` rather than zero. The stale-row `UNKNOWN` line carries the same
