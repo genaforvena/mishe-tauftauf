@@ -260,15 +260,19 @@ file does not exist in the unit directory yet; `ActiveState=...` means systemd r
 the probe not running; `skipped by its condition and never restarted` means containment
 held the probe's start at boot and nothing restarted it after the latch cleared;
 `newest sample ... old` and `no readable sample` mean the probe file in
-`operator/dual-probe.jsonl` is stale or absent; and `loaded fragment '' is not the
-installed unit` means the unit file exists on disk but systemd has not loaded that
-path (a scratch render writes the file without loading it, so its fragment is empty;
-the same line also fires when a transient unit of the same name is what systemd
-loaded instead). In a scratch render or a fresh install that line needs no action
-beyond reading on: it is the same not-yet-installed state the other probe lines name,
-listed beside them. On a live plant it does need action — reload the user units
-(`systemctl --user daemon-reload`) or start the installed probe — because the loaded
-fragment naming a different path means the running probe is not the installed bytes.
+`operator/dual-probe.jsonl` is stale or absent; and `loaded fragment '...' is not the
+installed unit` means the unit file exists on disk but systemd reports a different
+path as loaded (`release_promotion.py` fires on any mismatch, whatever the quoted
+path is). Which path that is depends on what systemd last loaded: empty when nothing
+was ever loaded, the live plant's unit path after a scratch sync that does not touch
+systemd (`--no-systemctl` writes the scratch files but loads none of them, so systemd
+still reports the live unit it loaded earlier), or a transient unit of the same name.
+In a scratch render or a fresh install that line needs no action beyond reading on,
+whichever path it quotes: it is the same not-yet-installed state the other probe
+lines name, listed beside them. On a live plant it does need action — reload the user
+units (`systemctl --user daemon-reload`) or start the installed probe — because the
+loaded fragment naming a different path means the running probe is not the installed
+bytes.
 
 `sync` writes the user units. They are:
 
