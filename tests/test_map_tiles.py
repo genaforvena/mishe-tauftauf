@@ -1142,7 +1142,7 @@ def test_peer_delivery_clause_names_present_but_not_sending():
     obs = {"id": mt.PEER_DELIVERY_OBS, "state": "verified", "verdict": "present-not-sending",
            "peer_online": True, "peer_active": True, "delivery_age_seconds": 92019}
     clause = mt.peer_delivery_clause(obs)
-    assert "peer online" in clause and "no delivery for 1.1d" in clause
+    assert "peer online" in clause and "no delivery for 25.6h" in clause
     assert "present but not sending" in clause and "broken path and silent app" in clause
 
 
@@ -1167,13 +1167,18 @@ def test_peer_delivery_clause_is_empty_for_unknown_or_unusable_reading():
                                     "verdict": 7, "delivery_age_seconds": 60}) == ""
 
 
-def test_gap_text_says_seconds_below_two_minutes():
-    # A 30 s gap used to render "0 min", which reads as no gap at all.
+def test_gap_text_bands_like_age_text():
+    # A 30 s gap used to render "0 min"; the day band moved 24 h -> 48 h so
+    # a 30 h silence reads 30.0h beside _age_text's 30 h, not 1.3d.
     assert mt._gap_text(30) == "30 s"
     assert mt._gap_text(119) == "119 s"
     assert mt._gap_text(120) == "2 min"
     assert mt._gap_text(3600) == "60 min"
+    assert mt._gap_text(5 * 3600) == "5.0h"
+    assert mt._gap_text(30 * 3600) == "30.0h"
+    assert mt._gap_text(48 * 3600) == "2.0d"
     assert mt._gap_text(2 * 86400) == "2.0d"
+    assert mt._age_text(30 * 3600) == "30 h"
 
 
 def test_read_peer_delivery_reads_the_document_and_keeps_the_last_match(tmp_path):

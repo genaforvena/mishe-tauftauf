@@ -395,7 +395,7 @@ def _gap_text(seconds):
         return "%d s" % seconds
     if seconds < 7200:
         return "%.0f min" % (seconds / 60)
-    if seconds < 86400:
+    if seconds < 48 * 3600:
         return "%.1fh" % (seconds / 3600)
     return "%.1fd" % (seconds / 86400)
 
@@ -1510,7 +1510,7 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         else:
             age = (now - gen_dt).total_seconds()
             if age > STALE_MAP_S:
-                m["banner"].append("Best guess STALE: rendered %d min ago; sprites hidden." % (age // 60))
+                m["banner"].append("Best guess STALE: rendered %s ago; sprites hidden." % _age_text(age))
                 m["sprites"] = []
     state_ok = state is not None and not any(b.startswith("Best guess") for b in m["banner"])
     if not state_ok:
