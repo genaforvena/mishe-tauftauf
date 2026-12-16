@@ -706,6 +706,15 @@ def test_commit_intent_text_drops_attribution_trailers():
     assert "Mishe-Wake" not in text and "Mishe-Role" not in text and "Co-Authored-By" not in text
 
 
+def test_git_base_text_reads_rev_parse_and_log_time():
+    from mishe_tauftauf.git_base_text import first_line, unix_times
+    assert first_line("abc123\n") == "abc123"
+    # a failed read answers "" on stderr, never a sha-shaped fragment
+    assert first_line("") == "" and first_line("\n \n") == ""
+    assert unix_times("1700000300\n1700000100\n\nnot-a-time\n") == [1700000100, 1700000300]
+    assert unix_times("") == []
+
+
 def test_revert_rereads_review_completed_before_lock_acquisition(tree,monkeypatch):
     from contextlib import contextmanager
     from mishe_tauftauf.state_files import write_json

@@ -26,8 +26,8 @@ import os
 import time
 from pathlib import Path
 
-from . import (budget_producer, cross_plant, engine_router, omp_usage_text, plant_lock,
-               signal_store, stats_boundary, token_usage, units, verdict_text)
+from . import (budget_producer, cross_plant, engine_router, git_base_text, omp_usage_text,
+               plant_lock, signal_store, stats_boundary, token_usage, units, verdict_text)
 from .state_files import read_json, write_json
 
 SOURCE = "fleet-budget"
@@ -720,7 +720,7 @@ def _pin_problem(home, now: float | None = None, *, runner=None) -> str | None:
         head = runner(["git", "-C", str(repo), "rev-parse", "HEAD"])
         if head.returncode != 0:
             return None
-        head_sha = (head.stdout or "").strip()
+        head_sha = git_base_text.first_line(head.stdout)
         if not head_sha or head_sha == pin:
             return None
         anc = runner(["git", "-C", str(repo), "merge-base", "--is-ancestor", pin, head_sha])
@@ -731,7 +731,7 @@ def _pin_problem(home, now: float | None = None, *, runner=None) -> str | None:
             return None
     except (OSError, Exception):
         return None
-    times = sorted(int(t) for t in (log.stdout or "").split() if t.isdigit())
+    times = git_base_text.unix_times(log.stdout)
     if not times:
         return None
     age = now - times[0]

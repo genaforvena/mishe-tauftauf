@@ -732,6 +732,25 @@ def test_fleet_findings_pin_within_the_red_age_is_not_named(tmp_path):
     findings = fleet_budget.fleet_findings(now, plants={"gk": str(home)}, runner=runner)
     assert not any("pin stale" in f for f in findings), findings
 
+
+def test_fleet_findings_pin_age_reads_one_log_entry_per_line(tmp_path):
+    # a real `git log --format=%ct` body puts one time per line; the read must not
+    # collapse lines into one token, and the sha's trailing newline must not hide it
+    now = NOW
+    home = _fleet_home(tmp_path, "gk", yields=[now - 60])
+    (home / "health").mkdir()
+    (home / "runtime").mkdir()
+    pin = "b5b75a3eae833e0f6f794af16167f8f5811a606e"
+    (home / "health" / "runtime-release.json").write_text(json.dumps({"sha": pin}))
+    target = tmp_path / "gk" / ".mishe-tauftauf" / "releases" / pin
+    target.mkdir(parents=True)
+    (home / "runtime" / "current").symlink_to(target)
+    head = "e9eabfc399a87b5152df3d533460904975cf905b"
+    times = [int(now - 5 * 3600), int(now - 4 * 3600)]
+    findings = fleet_budget.fleet_findings(now, plants={"gk": str(home)},
+                                          runner=_git_or_fake(_fake_systemctl(""), head, times))
+    assert any("gk: pin stale" in f and "2 commit(s) behind HEAD" in f for f in findings), findings
+
 def test_fleet_findings_name_a_probe_skipped_by_its_condition(tmp_path):
     # 2026-12-14: rtail's and nginx2root's probes were dead since 2026-12-13, skipped by the
     # containment condition, so no root-fs sample was written while the fleet legs stayed calm.
