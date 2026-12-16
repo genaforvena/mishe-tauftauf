@@ -242,7 +242,13 @@ def check(home, role: str, *, now: float) -> Snapshot:
                         continue
                     snap.reasons.append(f"signal:{name}")
                     if actionable:
-                        snap.owed_at[name] = [now, reading.value, reading.reason]
+                        # A state signal's UNKNOWN expiry stores value=None. Keep the last conclusive
+                        # verdict word in the anchor: a verdict-coverage answer compares against it,
+                        # and null would erase the answered word so the next RED re-woke the resolver
+                        # (2026-12-16 gpu-free: RED -> coverage answer -> UNKNOWN expiry -> RED).
+                        kept = (last[1] if state_wake and last is not None and reading.value is None
+                                else reading.value)
+                        snap.owed_at[name] = [now, kept, reading.reason]
                     elif last is not None:
                         snap.owed_at[name] = last
     spontaneous_allowed = None

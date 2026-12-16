@@ -639,3 +639,28 @@ def test_a_state_wake_red_after_an_owed_unknown_stays_damped(tmp_path):
     store.observe(tmp_path, "gate", "RED: IO PSI 21", now=200.0, source="t")
     snap = owed.check(tmp_path, "operator", now=200.0)
     assert snap.reasons == [] and snap.damped == ["gate"]
+
+
+def test_verdict_coverage_survives_an_owed_unknown(tmp_path):
+    """A verdict-coverage answer still covers its word after an UNKNOWN expiry edge owes.
+
+    The real gpu-free sequence (2026-12-16): RED owed and answered with a verdict-coverage
+    disposition, then the producer went stale and an UNKNOWN expiry edge (value=None) owed.
+    Writing None into the anchor erased the answered RED word, so the next RED after the
+    reoffer window compared 'RED' with '' and re-woke operator despite the active answer.
+    The UNKNOWN edge itself still owes (it is not the answered word); it must not erase the
+    answered word from the anchor.
+    """
+    from mishe_tauftauf import dispositions
+    store.register(tmp_path, "gate", max_age=10000, subscribers=["operator"], reoffer=3600, wake_on="state")
+    store.observe(tmp_path, "gate", "RED", now=100.0, source="t", reason="free 9781 MiB")
+    owed.advance(tmp_path, "operator", owed.check(tmp_path, "operator", now=100.0), now=100.0)
+    dispositions.set_disposition(tmp_path, "gate", "known", "operator", "answered RED",
+                                ttl=86400, now=150.0, coverage="verdict")
+    store.observe_unknown(tmp_path, "gate", now=5000.0, reason="expired after 300s without observation", source="t")
+    snap = owed.check(tmp_path, "operator", now=5000.0)
+    assert snap.reasons == ["signal:gate"] and snap.damped == []
+    owed.advance(tmp_path, "operator", snap, now=5000.0)
+    store.observe(tmp_path, "gate", "RED", now=9000.0, source="t", reason="free 7785 MiB")
+    later = owed.check(tmp_path, "operator", now=9000.0)
+    assert later.reasons == [] and later.damped == ["gate"]
