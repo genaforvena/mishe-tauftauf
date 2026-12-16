@@ -4093,6 +4093,15 @@ def test_whole_clauses_trims_headless_median_and_hole():
     assert mt._whole_clauses(["note3: 100% fresh, median 37s"]) == \
         ["note3: 100% fresh, median 37s"]
     assert mt._whole_clauses(["x; darkest"]) == ["x"]
+    # Live pinned frame 2026-12-16 08:09Z: textwrap split between
+    # `100% fresh,` and `median 2min`, so the last shown row ended on a bare
+    # comma that no label rule matched. A trailing separator is never kept.
+    assert mt._whole_clauses(["note3 current 3min: 96% last hour, 100% fresh,"]) == \
+        ["note3 current 3min: 96% last hour, 100% fresh"]
+    assert mt._whole_clauses(["router-station past 7min (330s bound): 72% last hour;"]) == \
+        ["router-station past 7min (330s bound): 72% last hour"]
+    assert mt._whole_clauses(["note3: 100% fresh, median 37s"]) == \
+        ["note3: 100% fresh, median 37s"]
 
 
 def test_frame_keeps_bedroom_unavailable_row_above_the_cut():

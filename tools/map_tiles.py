@@ -1946,7 +1946,12 @@ DERIVED_LABELS = ("darkest", "quietest", "near-ties", "window mean luma", "media
 
 
 def _whole_clauses(rows):
-    """Trim a trailing clause label from the last shown row when its values are cut."""
+    """Trim a trailing clause label (or dangling separator) from the last shown row.
+
+    Live pinned frame 2026-12-16 08:09Z wrapped note3's parenthetical between
+    `100% fresh,` and `median <v>`, so the cut row ended on a bare comma no
+    label rule caught. A row of prose never legitimately ends on `,` or `;`.
+    """
     rows = list(rows)
     if rows:
         tail = rows[-1].rstrip()
@@ -1956,6 +1961,9 @@ def _whole_clauses(rows):
                 if tail.endswith(end):
                     rows[-1] = tail[:-len(end)]
                     return rows
+        stripped = tail.rstrip(",; ")
+        if stripped != tail:
+            rows[-1] = stripped
     return rows
 
 
