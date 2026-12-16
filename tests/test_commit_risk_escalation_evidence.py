@@ -406,6 +406,39 @@ def test_blank_proposal_and_answered_label_fail(tmp_path):
     assert code == 2 and "ordinary" in detail
 
 
+def test_ordinary_offer_ladder_shows_decided_and_confirmed_per_cut(tmp_path):
+    # A gate move is read off the ladder, so each cut must report both numbers on
+    # the same ordinary offers: one 0.45 offer a mind confirmed and one 0.55 offer
+    # it overrode read 1 of 1 at 0.5 but 1 of 2 at 0.3, and a lower cut that only
+    # adds decisions cannot be read without the confirmation beside them.
+    home = _home(
+        tmp_path,
+        _escalation(sha="low", confidence=0.45, proposed_label="ordinary",
+                    probabilities={"ordinary": 0.5}, final_label="ordinary"),
+        _escalation(sha="high", confidence=0.55, proposed_label="ordinary",
+                    probabilities={"ordinary": 0.6}, final_label="dispatch-path"),
+    )
+    code, detail = check.evaluate(home)
+    assert code == 0
+    assert "`ordinary` offers by cut (0.3: 1 of 2, 0.4: 1 of 2, 0.5: 0 of 1, 0.6: 0 of 0 confirmed)" in detail
+
+
+def test_ordinary_ladder_counts_only_paired_ordinary_offers(tmp_path):
+    # Unpaired rows and other offers have no mind answer, so they must not enter
+    # the ladder: one paired ordinary offer is 1 of 1 at every cut it clears.
+    home = _home(
+        tmp_path,
+        _escalation(sha="paired", confidence=0.35, proposed_label="ordinary",
+                    probabilities={"ordinary": 0.4}, final_label="ordinary"),
+        _escalation(sha="open", confidence=0.9, proposed_label="ordinary",
+                    probabilities={"ordinary": 0.9}),
+        _escalation(sha="other", confidence=0.9, final_label="dispatch-path"),
+    )
+    code, detail = check.evaluate(home)
+    assert code == 0
+    assert "`ordinary` offers by cut (0.3: 1 of 1, 0.4: 0 of 0, 0.5: 0 of 0, 0.6: 0 of 0 confirmed)" in detail
+
+
 def test_unexercised_or_unreadable_contract_stays_unknown(tmp_path):
     assert check.evaluate(tmp_path)[0] == 3  # no ledger
     assert check.evaluate(_home(tmp_path))[0] == 3  # no post-cutoff row

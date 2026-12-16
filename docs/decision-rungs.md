@@ -136,6 +136,19 @@ followed` means nothing is measured yet, while a followed count is consequence e
 even before anyone pairs the row. If paired agreement in that band falls below roughly
 80%, raise `ORDINARY_THRESHOLD` back toward 0.70.
 
+The gate's cut is a measured number, so the check also prints a ladder over
+every paired `ordinary` offer, at 0.3, 0.4, the live 0.5 and 0.6
+(`` `ordinary` offers by cut (0.3: A of N, ... confirmed)``): each entry is how many
+offers that cut would decide and how many of those a mind confirmed. A lower cut
+buys decisions but only as good as its confirmation rate, so read both numbers
+together, never the decided count alone. Read 2026-12-16 04:05Z: 0.3 decides 74
+confirmed 69 (0.93), 0.4 60 and 56 (0.93), 0.5 49 and 47 (0.96), 0.6 28 and 26
+(0.93). For scale, 0.69 of any paired escalation is finally `ordinary`, so the
+offer carries information at every cut; under the current criteria text the
+rate is flat (0.88 at 0.3 and 0.87 at 0.5 under the current text) and the sample
+is too small to separate the cuts. The gate stays at 0.5 until the ladder shows a cut that decides more
+at the same or better confirmation.
+
 Read 2026-12-16 03:45Z on the live ledger (7 rows, all `ordinary` offers
 at 0.55-0.68, commits 2026-12-15 08:11Z to 2026-12-16 03:28Z): 0 paired, 0 of 0 agree, 0 of 0
 followed. Their 72 h windows are still open (the oldest commit's closes 2026-12-18 08:11Z),

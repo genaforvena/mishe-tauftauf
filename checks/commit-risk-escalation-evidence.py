@@ -41,6 +41,11 @@ GATE_CUT = 0.7
 # sample, reported beside the escalation reading. Legacy decided rows carry
 # no proposal and are ignored, not failed: no future write can repair them.
 ORDINARY_CUT = 0.5
+# The `ordinary` gate is a measured cut, so a move is read off a ladder, not one
+# number: at each cut, how many ordinary offers it would decide and how many of
+# those a mind confirmed. `ORDINARY_CUT` is the live gate; the others show whether
+# a lower cut would gain decisions without losing confirmation.
+ORDINARY_LADDER = (0.3, 0.4, ORDINARY_CUT, 0.6)
 # `commit_risk.CRITERIA` changed text on 2026-12-12 (fe7e5ebfe), first running in
 # release 385ae1456, delivered 1797047451.7955167 (work/releases/385ae145…json).
 # A paired row's offer came from the text live when the duty classified it, so the
@@ -226,6 +231,7 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     band_finals: list[str] = []
     prob_bands: list[tuple[float, bool]] = []
     prob_disagreements: list[float] = []
+    ordinary_offers: list[tuple[float, bool]] = []
     proposed_labels: list[str] = []
     final_labels: list[str] = []
     outcome_bands: list[tuple[float, bool]] = []
@@ -292,6 +298,8 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                 prob_bands.append((prob, hit))
                 if not hit:
                     prob_disagreements.append(prob)
+            if proposed == "ordinary" and known:
+                ordinary_offers.append((float(confidence), hit))
             if hit:
                 agree += 1
             elif known:
@@ -409,6 +417,12 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                        f"{high_hit} of {high_n} at or above (one-sided p={band_p:.3f})")
             if prob_disagreements:
                 detail += f"; disagree at chosen probability {', '.join(f'{p:.2f}' for p in sorted(prob_disagreements))}"
+        if ordinary_offers:
+            def _ladder(cut: float) -> str:
+                rows = [hit for confidence, hit in ordinary_offers if confidence >= cut]
+                return f"{cut:g}: {sum(rows)} of {len(rows)}"
+            detail += ("; `ordinary` offers by cut (" + ", ".join(_ladder(cut) for cut in ORDINARY_LADDER)
+                       + " confirmed)")
         if outcome_bands:
             # Scored rows only: a row whose 72 h window has not closed has no outcome,
             # so it is left out rather than counted clean. Lower is better here, the
