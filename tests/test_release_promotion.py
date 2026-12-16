@@ -24,6 +24,12 @@ def tree(tmp_path):
     return repo,home,old,git(repo,"rev-parse","HEAD")
 
 
+@pytest.fixture(autouse=True)
+def _guard_latch_absent(tmp_path, monkeypatch):
+    # Hermetic: a trip on the host running the suite must not change what promote() does here.
+    monkeypatch.setattr(p, "TRIPPED_STATE", tmp_path / "no-latch")
+
+
 def test_run_timeout_keeps_the_partial_output_ahead_of_the_timeout_line(tmp_path):
     # 2026-12-12: two dfb9f0be delivery checks hit the 1,500 s outer timeout and their records
     # kept only "timed out after 1500 seconds" — no pytest progress survived to name the stage.
@@ -3196,3 +3202,20 @@ def test_activate_syncs_with_the_site_checkout_not_the_sha_repo(tree,monkeypatch
     # Default: no sync_repo keeps the historical single-repo behaviour.
     seen.clear(); p.activate(home,repo,repo,sha)
     assert seen[0].repo==repo
+
+
+def test_latched_guard_blocks_activation_before_any_effect(tree, monkeypatch):
+    # 2026-12-16: the guard tripped at 03:03:46; activation started at 03:05:12 anyway. Its
+    # consumer unit is condition-skipped while latched, so the probe failed and so did the rollback.
+    repo, home, old, sha = tree
+    latch = home / "tripped"
+    latch.write_text("{}")
+    monkeypatch.setattr(p, "TRIPPED_STATE", latch)
+    effects = []
+    r = p.promote(home, repo, sha, check=[sys.executable, "-c", "assert True"], observe=["probe"],
+                  previous=old, activate=lambda *a: effects.append(a),
+                  probe=lambda *a, **k: dict(code=0, output="ok"), reviewer=lambda *a: None,
+                  closure=lambda *a: None)
+    assert effects == []
+    assert r["phase"] == "delivery-busy"
+    assert "latch" in r["failure"]

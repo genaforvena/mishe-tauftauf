@@ -117,3 +117,29 @@ def test_start_outer_server_migrates_only_an_unscoped_server(tmp_path, monkeypat
         assert calls == []
     finally:
         subprocess.run(['tmux', '-S', outer, 'kill-server'], env=env, capture_output=True)
+
+
+def test_layout_never_kills_an_outer_server_that_holds_a_human_session(tmp_path, monkeypatch):
+    # 2026-12-16 03:05Z: a guard trip killed the plants server, the human's own `op` session
+    # created the next server on the default socket, and revive added `plants` to it. That
+    # server is outside the scope, so the next layout would have kill-server'd it.
+    from mishe_tauftauf import plant_boot
+    from mishe_tauftauf.state_files import write_json
+    (tmp_path / 'charters').mkdir()
+    (tmp_path / 'charters/genome.md').write_text('owned area')
+    write_json(tmp_path / 'presentation.json', {'active': ['genome'], 'resting': [], 'session': 'inner'})
+    outer = str(tmp_path / 'outer.sock')
+    env = {k: v for k, v in os.environ.items() if k != 'TMUX'}
+    for name in ('op-0', 'plants'):
+        subprocess.run(['tmux', '-S', outer, 'new-session', '-d', '-s', name, '-n', 'op', '/bin/cat'],
+                       env=env, check=True)
+    calls = []
+    monkeypatch.setattr(plant_boot, 'start_outer_server', lambda *a, **k: calls.append(k))
+    monkeypatch.setattr(plant_boot.shutil, 'which', lambda name: '/usr/bin/systemd-run')
+    monkeypatch.setattr(plant_boot, 'outer_server_scoped', lambda *a: False)
+    try:
+        plant_boot.layout(tmp_path, tmp_path, outer=outer, inner=str(tmp_path / 'inner.sock'),
+                          command=['/bin/cat'], inner_setup=False)
+        assert calls == []
+    finally:
+        subprocess.run(['tmux', '-S', outer, 'kill-server'], env=env, capture_output=True)

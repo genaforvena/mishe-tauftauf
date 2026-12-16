@@ -331,6 +331,9 @@ def _lock_holder_info(home, *, runner=subprocess.run, clock=time.time, proc=Path
 
 
 HOLD_TEXT = hold_text.PROMOTION_PREFIX
+# The host guard's latch. While it exists every plant unit is condition-skipped, so neither an
+# activation nor its rollback can be observed.
+TRIPPED_STATE = Path("/var/lib/mishe-containment/tripped")
 
 
 def _pid_alive(pid):
@@ -1750,6 +1753,10 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
             record["failure"] = (f"the pin moved to {moved[:8]} while this promotion checked; "
                                  f"refusing to activate {sha[:8]} from previous {previous[:8]}")
             save(); return record
+        if TRIPPED_STATE.exists():
+            record["phase"] = "delivery-busy"
+            record["failure"] = f"the host guard latch is set; refusing to activate {sha[:8]} until it is cleared"
+            publish_outcome(home, record); save(); return record
         record["phase"]="activating"; save()
         configs = {str(p):wall_patch.snapshot(p) for p in config_paths(home)} if activate is None else {}
         record["config_before"]=configs; record["rollback_available"]=True; save()

@@ -74,6 +74,16 @@ def outer_server_scoped(outer, env):
     return OUTER_SCOPE in cgroup
 
 
+def outer_has_foreign_sessions(outer, env):
+    """Whether the outer server holds any session besides 'plants' (a human's own shells).
+
+    Such a server is never restarted: after a trip kills ours, the next login may create the
+    server on the default socket first, and kill-server would take that login's work with it."""
+    listed = subprocess.run(['tmux', '-S', outer, 'list-sessions', '-F', '#{session_name}'],
+                            env=env, text=True, capture_output=True)
+    return listed.returncode != 0 or any(name != 'plants' for name in listed.stdout.splitlines())
+
+
 def start_outer_server(outer, command, env, *, migrate=False):
     """Create the outer 'plants' session, scoped when systemd-run is available (plain otherwise).
 
@@ -120,7 +130,8 @@ def layout(home, artifact, *, outer, inner, command=None, inner_setup=True):
               view_command=[sys.executable, str(artifact / 'view-host.py')])
     if 'plants' not in tmux('list-sessions', '-F', '#{session_name}', check=False).splitlines():
         start_outer_server(outer, shlex.join(command or ['/bin/bash']), env)
-    elif not outer_server_scoped(outer, env) and shutil.which('systemd-run'):
+    elif (not outer_server_scoped(outer, env) and shutil.which('systemd-run')
+          and not outer_has_foreign_sessions(outer, env)):
         # An older UI unit started the server plainly in plant-mishe-ui.service (no cap, so the
         # headroom detector stays UNKNOWN). Saved sessions/windows are recreated below.
         start_outer_server(outer, shlex.join(command or ['/bin/bash']), env, migrate=True)
