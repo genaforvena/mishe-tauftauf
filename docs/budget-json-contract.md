@@ -612,8 +612,9 @@ cannot decide (ages to UNKNOWN).
 
 It judges the window's ENGINE table, whose columns come from two clocks. `next` is the producer's
 `routing.roles[role].selected`, so it is judged against the *same file*: the view must render that
-selection, and that selection must be the first candidate the file's own `trail` marks eligible. A
-fresh `engine_router.assess()` at check time is wrong — running counts move between writes, every top
+selection, and that selection must be the first candidate the file's own `trail` marks eligible. The
+trail lists every candidate of the role, not only those before the pick, and the pick carries
+`selected: true`. A fresh `engine_router.assess()` at check time is wrong — running counts move between writes, every top
 candidate has `max_parallel` 3, and 11 roles share those keys, so one wake starting between publish
 and check flipped `selected` for 5 of 11 roles and failed a correct window (2026-11-17, fixed by
 e4eee616). `running` is read live on both sides and compared against `engine/routing-ledger.jsonl`.
