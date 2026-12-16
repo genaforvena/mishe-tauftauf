@@ -475,9 +475,15 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   is a vanished process; the rest already left their transcript (this plant, same day:
   21 unanswered starts split 3 lost, 5 `cut:first_output`, 3 `cut:hard_cap`, 5 settled).
   `errored@cap` is an `errored` whose run filled the 1800 s engine bound
-  (`engine_seconds` at least 1770): the bound ended a live run, and the missing
-  receipt is all that makes it read errored (bssh, 2026-12-15: 21 of its 68, the
-  sample's stream ending mid-work), where plain `errored` is a provider failure.
+  (`engine_seconds` at least 1770) and whose stream does not end on a provider
+  error: the bound ended a live run, and the missing receipt is all that makes
+  it read errored (bssh, 2026-12-15: 21 of its 68 then; measured 2026-12-16
+  across retained wakes, 66 capped rows carry one terminal-error tail). A long
+  run ending on a failed retry or a terminal error status stays plain
+  `errored` — a provider failure that retried past the bound reads as the bound
+  ending it only by seconds alone (this plant: a 1873 s 429 run). A missing or
+  unreadable stream tail earns no `@cap` either. Plain `errored` is a provider
+  failure.
   The hour is the grace past the engine's 35 min hard cap, not a verdict on why.
   Nor does a `cut:first_output` count name a dead candidate: a wake cut at the 120 s
   first-output bound may have had a slow but live provider (first-event median/p90 in

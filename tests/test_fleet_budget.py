@@ -627,11 +627,19 @@ def test_fleet_findings_split_unanswered_wakes_by_work_record(tmp_path):
     wake("rerun", 6700, {"cut": {"kind": "none"}, "claimed_result": None})
     # Filled the 1800 s engine bound and settled with no claim (bssh, 2026-12-15: 21 of its 68
     # errored starts ran exactly 1800 s and their streams were mid-work): the bound ended a live
-    # run, which a reader tells apart from a provider outage by the key.
+    # run, which a reader tells apart from a provider outage by the key. The stream must also
+    # not end on a provider error — seconds alone misread a 429 retry loop (health, 1873 s,
+    # agent_end 429 after a failed auto_retry_end) as capped.
     wake("bssh", 6600, {"cut": {"kind": "none"}, "claimed_result": None, "engine_seconds": 1800.0})
+    (wakes / f"wake-bssh-{int((now - 6600) * 1e9)}.prompt.out.jsonl").write_text(
+        '{"type":"message_end","message":{"stopReason":"toolUse"}}\n')
+    wake("health", 6500, {"cut": {"kind": "none"}, "claimed_result": None, "engine_seconds": 1873.0})
+    (wakes / f"wake-health-{int((now - 6500) * 1e9)}.prompt.out.jsonl").write_text(
+        '{"type":"auto_retry_end","success":false}\n'
+        '{"type":"agent_end","messages":[{"stopReason":"error","errorStatus":429}]}\n')
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
-    assert findings == ["a: 7 wake(s) started in the last 24h with no yield "
-                        "(2 cut:hard_cap, 1 cut:first_output, 1 errored, 1 errored@cap, "
+    assert findings == ["a: 8 wake(s) started in the last 24h with no yield "
+                        "(2 cut:hard_cap, 2 errored, 1 cut:first_output, 1 errored@cap, "
                         "1 lost, 1 settled)"], findings
 
 

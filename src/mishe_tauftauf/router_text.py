@@ -156,6 +156,50 @@ def opencode_go_terminal_error(path: Path) -> str | None:
     return None
 
 
+def ends_on_provider_error(path: Path) -> bool:
+    """True when an OMP stream's last decodable record is a terminal provider error.
+
+    A failed ``auto_retry_end``, or a final assistant message with
+    ``stopReason: error`` carrying an error field (``message`` on a
+    ``message_end``/``turn_end``, or the last entry of ``messages`` on an
+    ``agent_end``). Reads a bounded 2 MiB tail like
+    :func:`opencode_go_terminal_error`; a missing or undecodable tail is
+    True — no tail, no claim the work was still live.
+    """
+    tail_bytes = 2 * 1024 * 1024
+    try:
+        with path.open("rb") as stream:
+            end = stream.seek(0, 2)
+            start = max(0, end - tail_bytes)
+            stream.seek(start - 1 if start else 0)
+            starts_inside_line = start and stream.read(1) != b"\n"
+            tail = stream.read(end - start)
+    except OSError:
+        return True
+    lines = tail.split(b"\n")
+    if starts_inside_line:
+        lines = lines[1:]
+    for line in reversed(lines):
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") == "auto_retry_end" and event.get("success") is False:
+            return True
+        message = event.get("message")
+        if not isinstance(message, dict):
+            messages = event.get("messages")
+            message = (messages[-1] if isinstance(messages, list) and messages
+                       and isinstance(messages[-1], dict) else {})
+        return (message.get("stopReason") == "error"
+                and bool({"error", "errorStatus", "errorMessage"} & set(message)))
+    return True
+
+
 def unresolved_model_error(path: Path) -> str | None:
     """Label an OMP stream that holds no events at all because the model did not resolve.
 

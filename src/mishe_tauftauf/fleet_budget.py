@@ -498,7 +498,7 @@ stream and the latency ledger are where a reader tells the two apart.
 """
 
 ENGINE_BOUND_S = 1770.0
-"""An ``errored`` start whose run filled this much of the 1800 s engine bound ended at the cap.
+"""An ``errored`` start fills the bound AND its stream does not end on a provider error.
 
 Measured 2026-12-15T22:15Z: bssh's 68 ``errored`` no-yield starts split 47 real provider
 failures and 21 runs of exactly 1800 s; its sample cut at the cap was a ``message_end``
@@ -509,7 +509,20 @@ one count cannot tell a provider outage from a live run the bound ended. The wor
 of a cap cut carries ``cut: hard_cap`` (work_receipts.complete) only when the engine
 raised the timeout; the slack below 1800 keeps the count from moving on engine_seconds
 rounding.
+
+Seconds alone do not earn the key (pub, 2026-12-16): wake-health-1796616783709662200 ran
+1873 s and ended `agent_end`/`stopReason: error` 429 after a failed `auto_retry_end`, a
+provider failure that retried past the bound. So `@cap` also reads the stream tail: a
+terminal provider error (or a missing/unreadable tail) stays plain `errored`. Measured
+across retained wakes: bssh 66 capped rows, 1 terminal-error; this plant 2 capped rows,
+1 terminal-error (the health wake above) and 1 mid-work.
 """
+
+
+def _stream_ends_on_provider_error(home, key: str) -> bool:
+    """True when the wake stream ends on a terminal provider error (see router_text)."""
+    from . import router_text
+    return router_text.ends_on_provider_error(Path(home) / "wakes" / f"{key}.prompt.out.jsonl")
 
 
 def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
@@ -564,7 +577,8 @@ def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
                 outcome = f"cut:{cut['kind']}"
             elif work.get("claimed_result") is None:
                 seconds = work.get("engine_seconds")
-                capped = isinstance(seconds, (int, float)) and seconds >= ENGINE_BOUND_S
+                capped = (isinstance(seconds, (int, float)) and seconds >= ENGINE_BOUND_S
+                          and not _stream_ends_on_provider_error(home, key))
                 outcome = "errored@cap" if capped else "errored"
         counts[outcome] = counts.get(outcome, 0) + 1
     return counts, None
