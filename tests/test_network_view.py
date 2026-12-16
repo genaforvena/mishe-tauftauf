@@ -2690,7 +2690,44 @@ def test_fit_pane_evicts_old_silences_before_current_router_sections():
     assert kept_silences[-1] == "  NO PROBES 12-15 15:02Z to 12-15 15:25Z (24 min): UNKNOWN, not calm", fitted
     assert "  NO PROBES 12-10 00:00Z to 12-10 00:30Z (30 min): UNKNOWN, not calm" not in kept_silences, fitted
     assert any(r.startswith("  ROUTER ") for r in fitted), fitted
-    assert any("cut to fit the pane" in r and "NO PROBES" in r for r in fitted), fitted
+    summary = next((r for r in fitted if r.startswith("  ... 3 older probe silences")), None)
+    assert summary is not None, fitted
+    assert "UNKNOWN, not calm" in summary and "12-10 00:00-00:30Z" in summary, fitted
+    assert not any("cut to fit the pane" in r and "NO PROBES" in r for r in fitted), fitted
+
+
+def test_fit_pane_combines_older_down_and_silence_history_in_one_row():
+    # Live 2026-12-16 07:45Z at 192x42: one older DOWN and four older probe
+    # silences were evicted; the cut note listed the bare word "NO PROBES"
+    # four times without times and wrapped onto a second row. The outage note
+    # now keeps both counts and the silence spans in one row when it fits.
+    silences = ["  NO PROBES 12-13 14:55Z to 12-13 16:58Z (122 min): UNKNOWN, not calm",
+                "  NO PROBES 12-13 21:32Z to 12-14 02:17Z (285 min): UNKNOWN, not calm",
+                "  NO PROBES 12-14 10:13Z to 12-14 12:13Z (121 min): UNKNOWN, not calm",
+                "  NO PROBES 12-15 05:23Z to 12-15 06:20Z (56 min): UNKNOWN, not calm"]
+    rows = (["  HOME INTERNET: OK", "  OUTAGES (home internet DOWN, from the probes)",
+             "  DOWN 12-12 14:26Z to 12-12 14:50Z (24 min)"]
+            + silences
+            + ["  DOWN 12-15 03:15Z to 06:20Z (184 min)",
+               "  NO PROBES 12-15 15:02Z to 12-15 15:25Z (24 min): UNKNOWN, not calm",
+               "  (2 DOWN runs totalling 3.5 h; over the last 1440 probes in 3.8 days)",
+               "  WI-FI         8 clients; read 1 s ago",
+               "  VPN           sing-box running", "  note: closing line"])
+    fitted = view._fit_pane(rows, max_rows=9, max_cols=192)
+    assert len(fitted) <= 9, fitted
+    note = next((r for r in fitted if r.startswith("  ... 1 older outage episode")), None)
+    assert note is not None, fitted
+    assert "; 4 older probe silences (UNKNOWN, not calm): " in note, fitted
+    assert "12-13 14:55-16:58Z" in note and "12-15 05:23-06:20Z" in note, fitted
+    assert sum(1 for r in fitted if r.startswith("  ... 1 older outage episode")) == 1, fitted
+    assert not any("cut to fit the pane" in r and "NO PROBES" in r for r in fitted), fitted
+
+
+def test_cut_prefix_match_does_not_shadow_uplink_rate():
+    assert view._cut_prefix_match("  UPLINK RATE   311 receive drops", "  UPLINK ") is False
+    assert view._cut_prefix_match("  UPLINK        sing-box running", "  UPLINK ") is True
+    assert view._cut_prefix_match("  WAN LINK      eth0", "  WAN LINK") is True
+    assert view._cut_label("  UPLINK RATE   311 receive drops") == "UPLINK RATE"
 
 def test_fit_pane_wide_cuts_trend_rows_before_router_counters():
     # Live 2026-12-16 05:26Z at 192x42: HOST BUSY/SPIKES/USUAL/SLOW SINCE

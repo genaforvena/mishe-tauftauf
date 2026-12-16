@@ -842,9 +842,15 @@ the affected device.
   evictable ones at a time, each whole with its continuation rows, while the
   newest DOWN episode, the newest episode overall and the span note stay
   (on repeated cuts, its `... N older outage episodes cut to fit the pane`
-  note counts only the DOWN episodes removed, across all passes; silences
-  removed the same way are named in the pane's cut note; with nothing
-  removed it writes no note). Older silences no longer hold their rows
+  note counts only the DOWN episodes removed, across all passes). Evicted
+  `NO PROBES` silences are not listed in the cut note as repeated bare
+  names: one `... N older probe silences (UNKNOWN, not calm): <compact
+  spans>` row keeps their start and end, joined with the DOWN-cut note on
+  the same row (`; `) when it fits, and given its own row otherwise (live
+  2026-12-16 07:36Z at 192x42: four bare `NO PROBES` labels lost their
+  times and wrapped the cut note onto a second row; the combined row keeps
+  the live case in one row and frees a reading). With nothing removed it
+  writes no note. Older silences no longer hold their rows
   while current router readings are cut below them (live 2026-12-16 04:56Z
   at 192x42: five old silences kept their place while ROUTER, UPLINK and
   VPN readings were cut). The DOWN count is of DOWN episodes, not rows
