@@ -858,7 +858,13 @@ the affected device.
   WAN LINK, UPLINK RATE, TCP RETRANS) and PAPERVPN END — not the ROUTER AND LOCAL LINK
   heading or ROUTER LOAD, whose single-space prefixes once matched the looser rank;
   then VPN, HOST GUARD and sing-box LOG; then SPEED/UPLOAD; and DEVICE PING last,
-  because an UNKNOWN silent device is the reading itself. Before that last cut, a DEVICE PING
+  because an UNKNOWN silent device is the reading itself. Trend commentary ranks
+  first at either width: HOST BUSY, SPIKES, USUAL and SLOW SINCE go before the
+  recorded-clients read and the router counters, because they describe how unusual
+  a reading is, not the reading (live 2026-12-16 05:26Z at 192x42: those four
+  survived while every router counter was cut). WHERE TIME GOES and TUNNEL TRANSFER
+  stay out of that group on a wide pane: they answer what the current slowdown is
+  made of and whether the tunnel or the direct line is slow. Before that last cut, a DEVICE PING
   line over 120 columns is shortened to one row, by a different rule at each width. On a pane
   at least 120 columns wide it is the generic cut: as many whole leading `;`-separated clauses
   (followed only at parenthesis depth 0, so never mid-parenthesis) as fit the pane width and

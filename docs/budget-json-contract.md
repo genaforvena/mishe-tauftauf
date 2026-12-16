@@ -400,6 +400,13 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   decoded tokens keeps its token total (2026-12-15: `bssh` showed 0 tokens while 27
   assistant turns ran). The budget view itself does
   not read it.
+  A plant can yield inside the 24 h window and still lose most of its wakes, so a second
+  line names who lost them: `wakes with no yield, 24h by role: mishe 14 (novice 2, health 2,
+  genome 2, +7 role(s))`, counting the starts 1 h–24 h old whose key has neither a yield
+  receipt nor a work record, most lost first, at most four roles named per plant
+  (`no_yield_by_role` in `engine/plant-usage.json`). It is the same count the signal's
+  finding gives as one total, split by role. A plant whose pinned release writes no wake
+  streams has nothing to tally and is absent from this line, not counted as zero.
 - **Fleet signal rows**: each plant block in `tools/fleet_view.py` also carries the
   release it runs (`pin`, from `runtime/current` with `health/runtime-release.json` shown as
   a STALE record when they disagree, and a pointer whose target is gone shown DANGLING —
@@ -464,6 +471,13 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   (`tgft: 12 failed unit(s): tgft-….service, … (+6 more); nginx2root: parked (3 wake path(s) disabled; last yield 24.7 d ago)`).
   An empty 24 h window names the last yield ever (`no yield record ever` when there is none),
   so an hour-idle plant and a weeks-dead one do not read the same.
+  Since 2026-12-16 two more legs ride the same signal: a registered plant whose own
+  `plant-<prefix>-revive.timer` is not installed or not active (skipped for parked
+  plants, which run no revive by decision), read as `self-revival timer not installed`
+  or `self-revival timer <state>`; and a plant listed in `fleet.json` whose mirrored
+  budget reading is missing, unreadable or older than twice its `max_age`. A plant that
+  cannot restore itself, or that spends a shared subscription blind, therefore reddens
+  the one signal `steward` owns instead of needing a steward per plant.
   A plant that did yield can still lose wakes, so each plant's starts in the same
   window are counted too: a `wake-<role>-<ns>` start marker (`.prompt.md` or
   `.work-start.json`) older than an hour with no `.yield.json` of the same key is
