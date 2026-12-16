@@ -701,6 +701,16 @@ def test_render_footer_ages_are_banded_not_raw_seconds(tmp_path):
     _history(site, json.dumps({"at": _iso(_now() - datetime.timedelta(hours=3))}) + "\n")
     assert "newest 3 h old" in mr.rssi_history_footer()
 
+
+
+def test_ghost_age_bands_to_days_beyond_two_days():
+    # Live SVG 2026-12-16 05:31Z: footer "is 832 h old" beside the legend's
+    # "34.7d ago" for the same label. Under 48 h the hour count stays.
+    assert mr._ghost_age(832.0) == "34.7d"
+    assert mr._ghost_age(49.0) == "2.0d"
+    assert mr._ghost_age(30.0) == "30 h"
+
+
 def test_fingerprint_that_is_a_list_is_unknown_and_render_completes(tmp_path):
     site = _site(tmp_path, _activity({}))
     _floorplan(site)

@@ -161,6 +161,20 @@ def freshness(ts):
     return "UNKNOWN", age_h
 
 
+def _ghost_age(age_h):
+    """A stale label's age in the legend's bands: hours under two days, days beyond.
+
+    Live 2026-12-16 05:31Z the SVG footer read `ghost: label
+    bedroom_at_mac_playing_guitar is 832 h old` while the legend beside it
+    read `34.7d ago` for the same label — one age, two units. Days carry the
+    legend's `%.1fd` shape so the two surfaces agree; under 48 h the hour
+    count is the smaller, plainer reading and stays.
+    """
+    if age_h >= 48:
+        return "%.1fd" % (age_h / 24.0)
+    return "%.0f h" % age_h
+
+
 def parse_iso(s):
     """Absolute timestamp with an offset, in UTC; anything else is None (no date, no reading)."""
     if not isinstance(s, str):
@@ -296,15 +310,15 @@ def markers(any_, room):
             lts, lvalue, lroom, _ = last_room
             _, age_h = freshness(lts)
             rows[person] = {"room": lroom, "confidence": "UNKNOWN",
-                            "why": "ghost: last room label %s (%.0f h old); newest label %s names no room"
-                                   % (lvalue, age_h, value),
+                            "why": "ghost: last room label %s (%s old); newest label %s names no room"
+                                   % (lvalue, _ghost_age(age_h), value),
                             "label_utc": lts.strftime("%Y-%m-%dT%H:%MZ"), "age_h": round(age_h, 1)}
             continue
         conf, age_h = freshness(ts)
         if n > 1 and conf != "UNKNOWN":
             conf = "low"
         why = ("label: %s" % value) if conf != "UNKNOWN" else \
-              "ghost: label %s is %.0f h old" % (value, age_h)
+              "ghost: label %s is %s old" % (value, _ghost_age(age_h))
         rows[person] = {"room": r, "confidence": conf, "why": why,
                         "label_utc": ts.strftime("%Y-%m-%dT%H:%MZ"), "age_h": round(age_h, 1)}
     return rows

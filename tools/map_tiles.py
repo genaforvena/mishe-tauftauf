@@ -1706,8 +1706,8 @@ def _person_line(person, m):
         # one that wraps (a wrap cost the RSSI status line its row in the cut).
         guess_when = "%s, %.1fd ago" % (date, age / 24.0)
     elif age is not None:
-        dated = "%s h old" % age
-        guess_when = "%.1fh ago" % age
+        dated = ("%.1fd old" % (age / 24.0)) if age >= 48 else ("%s h old" % age)
+        guess_when = ("%.1fd ago" % (age / 24.0)) if age >= 48 else ("%.1fh ago" % age)
     elif date is not None:
         dated = guess_when = "on %s" % date
     else:

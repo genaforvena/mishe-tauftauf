@@ -148,9 +148,9 @@ def test_guess_line_names_label_room_and_calls_weight_unvalidated():
                     "guess": {"room": "bedroom", "confidence": 0.4}},
     }
     text = mt.frame(_model(_state(markers)), NOW)
-    assert "I Ilya: guess bedroom (40% unvalidated); last label bedroom 203.8h ago" in text
-    assert "R Rozalia: guess bedroom (40% unvalidated); last label kitchen_stall 203.7h ago" in text
-    assert "(label 203.7 h old)" not in text  # the age no longer floats unlabelled
+    assert "I Ilya: guess bedroom (40% unvalidated); last label bedroom 8.5d ago" in text
+    assert "R Rozalia: guess bedroom (40% unvalidated); last label kitchen_stall 8.5d ago" in text
+    assert "(label 8.5d old)" not in text  # the age no longer floats unlabelled
     assert "best guess bedroom" not in text  # the old per-person wording is gone (map header may still say "best guess")
 
 
@@ -307,7 +307,8 @@ def test_legend_fails_closed_on_missing_or_malformed_label_date():
             marker["label_utc"] = lutc
         text = mt.frame(_model(_state({"ilya": marker})), NOW)
         ilya_line = [line for line in text.splitlines() if "Ilya:" in line][0]
-        assert "(label 208.9 h old)" in ilya_line
+        assert "(label 8.7d old)" in ilya_line
+        assert "208.9 h old" not in ilya_line
         assert "2026-" not in ilya_line
 
 
@@ -346,7 +347,7 @@ def test_undrawn_room_fails_closed_on_missing_or_malformed_marker():
               "label_utc": "garbage"}
     line = [line for line in mt.frame(_model(_state({"rozalia": marker})), NOW).splitlines()
             if "Rozalia:" in line][0]
-    assert "not drawn on this map; label 208.8 h old" in line
+    assert "not drawn on this map; label 8.7d old" in line
     assert "2026-" not in line
 
 

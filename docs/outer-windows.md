@@ -878,8 +878,10 @@ The legend's person lines date the last label instead of counting its hours,
 for example
 `? Ilya: UNKNOWN, last known bedroom (label on 2026-11-11, 8.7d ago)`: the date
 comes from the label's own timestamp when it is a valid ISO date, a missing or
-malformed timestamp falls back to `h old` rather than claiming a day it cannot
-be in another room.
+malformed timestamp falls back to the same bands (`8.7d old` at 208.9 h,
+`30 h old` under two days) rather than claiming a day it cannot date; the
+SVG footer's ghost clause uses those bands too, so one label age reads the
+same on both surfaces.
 
 A guess whose renderer evidence names the hand-set prior (`hand-set prior` in
 the marker's guess evidence, the witness `room_prior` returns for every
