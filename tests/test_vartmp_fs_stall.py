@@ -180,3 +180,48 @@ def test_malformed_trip_record_is_skipped_not_guessed(tmp_path):
     records = [row(), row(at=NOW - 60, event="slow", total=6.33, fsync=6.04)]
     lines = mod.evaluate(records, NOW, containment_state=state)[1]
     assert "containment trip" not in lines[0]
+
+
+def test_guard_io_probe_timeout_is_a_stall_even_without_a_dual_probe_slow_row(tmp_path):
+    # 2026-12-16 10:47Z: the guard's /var/tmp io probe timed out at 5.009 s and the trip's
+    # cgroup.kill stopped the dual probe before it logged the stall. Pressure/trip receipts
+    # carry the timeout itself, so the check must not read GREEN or omit the trip.
+    state = tmp_path / "containment"
+    state.mkdir()
+    at = NOW - 300
+    (state / f"tripped-{int(at * 1e9)}.json").write_text(json.dumps({
+        "at": at, "reason": "host filesystem probe unavailable",
+        "observation": {"io_pressure": 0.23, "probes": {"io": {
+            "timeout_seconds": 5, "timed_out": True, "seconds": 5.009, "stderr": ""}}}}))
+    (state / f"pressure-{int((at + 0.001) * 1e9)}.json").write_text(json.dumps({
+        "at": at + 0.001, "warning": True,
+        "observation": {"io_pressure": 0.23, "probes": {"io": {
+            "timeout_seconds": 5, "timed_out": True, "seconds": 5.009, "stderr": ""}}}}))
+    code, lines = mod.evaluate([row()], NOW, containment_state=state)
+    assert code == 2
+    assert "1 /var/tmp stall episode" in lines[0]
+    assert "worst total 5.009s: probe 5.009s" in lines[0]
+    assert "1 guard io-probe stall receipt(s) (1 timeout)" in lines[0]
+    assert "containment trip in a stall span" in lines[0]
+
+
+def test_guard_probe_timeout_only_without_any_dual_probe_stall_is_red(tmp_path):
+    state = tmp_path / "containment"
+    state.mkdir()
+    at = NOW - 60
+    (state / f"pressure-{int(at * 1e9)}.json").write_text(json.dumps({
+        "at": at, "warning": True,
+        "observation": {"probes": {"io": {"timed_out": True, "seconds": 5.0}}}}))
+    code, lines = mod.evaluate([row()], NOW, containment_state=state)
+    assert code == 2
+    assert "1 guard io-probe stall receipt(s)" in lines[0]
+
+
+def test_fast_guard_probe_receipt_is_not_a_stall(tmp_path):
+    state = tmp_path / "containment"
+    state.mkdir()
+    (state / f"pressure-{int((NOW - 60) * 1e9)}.json").write_text(json.dumps({
+        "at": NOW - 60, "warning": True,
+        "observation": {"probes": {"io": {"timed_out": False, "seconds": 1.3}}}}))
+    code, lines = mod.evaluate([row()], NOW, containment_state=state)
+    assert code == 0

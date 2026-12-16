@@ -37,6 +37,15 @@ stall and resume 5 min after, so that episode reads "unmeasured" rather than
 pgscan_direct +30.4M pages and a 146 MiB growth of /mnt/mishe-scratch/swap.img
 just before: reclaim I/O to a swapfile on the same disk.
 
+The check also folds in the guard's own probe receipts from
+/var/lib/mishe-containment/{pressure,tripped}-*.json: a timed-out io probe
+(``timed_out: true`` or >=5 s) is a /var/tmp stall even when the trip's
+cgroup.kill stopped the dual probe before it could log one. Observed 2026-12-16:
+the 09:34Z and 10:47Z "host filesystem probe unavailable" trips had 5.0 s io
+timeouts but no dual-probe slow row, so the probe-only check omitted both and
+reported the most recent stall as the prior afternoon's. Guard receipts are
+merged within one episode and named separately in the FAIL line.
+
 The FAIL line also names any containment trip stamped inside a stall's span, with
 its reason, so the reader can tell a guard stop from a plain slow disk. It is
 annotation only: the exit code stays RED either way. "host filesystem probe
@@ -102,6 +111,62 @@ def containment_trips(state: Path, start: float, end: float) -> list[tuple[float
     return trips
 
 
+def guard_io_stalls(state: Path, now: float) -> list[dict]:
+    """>=5 s guard io-probe receipts from the containment state directory, as stall rows.
+
+    The guard's own five-second timeout is often the first /var/tmp stall seen: the trip's
+    cgroup.kill stops the independent dual probe before it can log a slow row, so the
+    dual-probe log alone misses the 2026-12-16 09:34Z and 10:47Z trips. Pressure receipts
+    (``pressure-*.json``) and trip archives (``tripped-*.json``) both carry
+    ``observation.probes.io`` with ``seconds`` and ``timed_out``. A timeout with a short
+    recorded elapsed time still means the five-second limit fired, so the row's total is
+    floored at STALL_S. Records within one episode cluster are merged, keeping the longest.
+    """
+    receipts: list[dict] = []
+    try:
+        paths = list(state.glob("pressure-*.json")) + list(state.glob("tripped-*.json"))
+    except OSError:
+        paths = []
+    for path in sorted(paths, key=lambda item: item.name):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        at = record.get("at")
+        if not isinstance(at, (int, float)) or isinstance(at, bool) or at > now or now - at > WINDOW_S:
+            continue
+        observation = record.get("observation")
+        if not isinstance(observation, dict):
+            continue
+        probes = observation.get("probes")
+        io = probes.get("io") if isinstance(probes, dict) else None
+        if not isinstance(io, dict):
+            continue
+        timed_out = io.get("timed_out") is True
+        seconds = io.get("seconds")
+        if not isinstance(seconds, (int, float)) or isinstance(seconds, bool):
+            seconds = STALL_S if timed_out else 0.0
+        if not timed_out and seconds < STALL_S:
+            continue
+        total = max(float(seconds), STALL_S) if timed_out else float(seconds)
+        row = {"dir": TARGET, "at": float(at), "event": "slow", "total": total,
+               "guard_io_probe": True, "timed_out": timed_out}
+        io_pressure = observation.get("io_pressure")
+        if isinstance(io_pressure, (int, float)) and not isinstance(io_pressure, bool):
+            row["psi_io"] = io_pressure
+        receipts.append(row)
+    merged: list[dict] = []
+    for row in sorted(receipts, key=lambda item: item["at"]):
+        if merged and row["at"] - merged[-1]["at"] <= 2.0:
+            if row["total"] > merged[-1]["total"]:
+                merged[-1] = row
+            continue
+        merged.append(row)
+    return merged
+
+
 def dominant_op(record: dict) -> tuple[str, float]:
     """The probe phase that consumed the sample, with its seconds.
 
@@ -125,8 +190,10 @@ def evaluate(records: list[dict], now: float, *,
     newest = max(r["at"] for r in seen)
     if now - newest > STALE_S:
         return 3, [f"/var/tmp probe log is stale: newest record {now - newest:.0f}s old (limit {STALE_S:.0f}s)"]
-    stalls = [r for r in seen if r.get("event") == "slow" and now - r["at"] <= WINDOW_S
-              and (r.get("total") or 0) >= STALL_S]
+    probe_stalls = [r for r in seen if r.get("event") == "slow" and now - r["at"] <= WINDOW_S
+                    and (r.get("total") or 0) >= STALL_S]
+    guard_stalls = guard_io_stalls(containment_state, now)
+    stalls = probe_stalls + guard_stalls
     if not stalls:
         return 0, [f"/var/tmp probe fresh ({now - newest:.0f}s), no stall >= {STALL_S:g}s in 24 h"]
     eps = stall.episodes(stalls)
@@ -135,7 +202,8 @@ def evaluate(records: list[dict], now: float, *,
     op, seconds = dominant_op(worst)
     io = worst.get("psi_io")
     io_detail = f", io_psi {io:.2f}" if isinstance(io, (int, float)) else ""
-    same_op = sum(1 for r in stalls if dominant_op(r)[0] == op)
+    material = probe_stalls or stalls
+    same_op = sum(1 for r in material if dominant_op(r)[0] == op)
     def overlap(a: dict, b: dict) -> float:
         lo = max(a["at"], b["at"])
         hi = min(a["at"] + (a.get("total") or 0), b["at"] + (b.get("total") or 0))
@@ -143,21 +211,26 @@ def evaluate(records: list[dict], now: float, *,
     peers = [r for r in records if r.get("dir") == PEER and r.get("event") == "slow"
              and isinstance(r.get("at"), (int, float)) and now - r["at"] <= WINDOW_S]
     peers_full = [p for p in peers if (p.get("total") or 0) >= STALL_S]
-    shared = sum(1 for r in stalls if any(overlap(r, p) > 0 for p in peers_full))
-    partial = sum(1 for r in stalls if not any(overlap(r, p) > 0 for p in peers_full)
+    shared = sum(1 for r in material if any(overlap(r, p) > 0 for p in peers_full))
+    partial = sum(1 for r in material if not any(overlap(r, p) > 0 for p in peers_full)
                   and any(overlap(r, p) >= 1.0 for p in peers))
-    untagged = sum(1 for r in stalls if not r.get("source"))
-    tagged_worst = max((r for r in stalls if r.get("source")), key=lambda r: r.get("total") or 0, default=None)
+    probe_only = probe_stalls
+    untagged = sum(1 for r in probe_only if not r.get("source"))
+    tagged_worst = max((r for r in probe_only if r.get("source")), key=lambda r: r.get("total") or 0, default=None)
     attribution = ""
     if untagged:
         attribution = f"; {untagged}/{len(stalls)} untagged (a pre-stamp probe script)"
         if tagged_worst is not None:
             attribution += f", worst tagged {tagged_worst['total']:g}s"
     if shared:
-        attribution += f"; {shared}/{len(stalls)} coincide with a {PEER} stall (shared disk, not /var/tmp-local)"
+        attribution += f"; {shared}/{len(material)} coincide with a {PEER} stall (shared disk, not /var/tmp-local)"
     if partial:
-        attribution += (f"; {partial}/{len(stalls)} overlap a shorter {PEER} slow probe (>=1s, "
+        attribution += (f"; {partial}/{len(material)} overlap a shorter {PEER} slow probe (>=1s, "
                         "below a full stall: partial corroboration only)")
+    if guard_stalls:
+        timed_out = sum(1 for r in guard_stalls if r.get("timed_out"))
+        attribution += (f"; {len(guard_stalls)} guard io-probe stall receipt(s) "
+                        f"({timed_out} timeout) from pressure/trip records")
     span_start = min(r["at"] for r in stalls)
     span_end = max(r["at"] + (r.get("total") or 0) for r in stalls)
     swap = stall.stall_span_swap(
@@ -172,7 +245,7 @@ def evaluate(records: list[dict], now: float, *,
             f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(at))} ({reason})" for at, reason in trips)
     return 2, [f"{len(eps)} /var/tmp stall episode(s) >= {STALL_S:g}s in 24 h ({len(stalls)} probe reports); "
                f"worst total {worst['total']:g}s: {op} {seconds:g}s{io_detail} "
-               f"({same_op}/{len(stalls)} reports {op}-dominant){attribution}; most recent {now - latest['at']:.0f}s ago"
+               f"({same_op}/{len(material)} reports {op}-dominant){attribution}; most recent {now - latest['at']:.0f}s ago"
                f"{swap}{trip_note}"]
 
 
