@@ -493,6 +493,22 @@ def test_shadow_explain_names_its_allowlist_source_and_reserve(tmp_path, monkeyp
     assert 'shadow policy (not the live router)' in text
     assert 'reserve_pct=15%' in text
 
+def test_explain_on_site_without_registry_holds_unknown_not_raises(tmp_path, capsys):
+    """A fresh site has no engine/accounts.json: explain degrades to an empty
+    UNKNOWN inventory and decide() holds, instead of raising
+    'engine account registry unavailable'. Strict status() still raises."""
+    import types
+    home = tmp_path / 'fresh'
+    home.mkdir()
+    with pytest.raises(ValueError, match='registry unavailable'):
+        usage.status(home)
+    code = usage.cmd_explain(types.SimpleNamespace(home=home, role='docs', json=True))
+    out = json.loads(capsys.readouterr().out)
+    assert code == 3
+    assert out['status_state'] == 'UNKNOWN'
+    assert out['decision']['decision'] == 'hold'
+    assert out['live']['accounts'] == {}
+
 
 def _budget(produced_at, observed_at=None, reset_in=3600):
     now = time.time()

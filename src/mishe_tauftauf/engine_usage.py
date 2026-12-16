@@ -439,11 +439,22 @@ def cmd_engine(args) -> int:
     return 0 if report['state'] == 'FRESH' else 3
 
 
+def _explain_status(home):
+    """status() for shadow explain: a fresh site with no registry degrades to an
+    empty UNKNOWN inventory, which decide() holds honestly, instead of raising
+    'engine account registry unavailable'. The strict status/accounts commands
+    keep raising; only this read-only shadow view tolerates the missing file."""
+    try:
+        return status(home)
+    except Exception:
+        return {'state': 'UNKNOWN', 'observed_at': _iso(time.time() * 1000),
+                'ttl_seconds': REPORT_TTL_MS // 1000, 'accounts': {}, 'coverage': {}}
+
 def cmd_explain(args) -> int:
     """Shadow policy decision for a role. No launcher or runtime change."""
     from pathlib import Path
     from .state_files import read_json as _load_json
-    live = status(args.home)
+    live = _explain_status(args.home)
     allowlist = {}
     shadow_source = 'registry fallback (no valid engine/policy.json)'
     policy_path = Path(args.home) / 'engine' / 'policy.json'
@@ -470,9 +481,14 @@ def cmd_explain(args) -> int:
             pass
     if not allowlist:
         # No valid policy file (missing, unparseable, or no usable routes):
-        # fall back to every configured account in registry order. A valid
-        # policy file always wins; the fallback is only the standing default.
-        _, registry = boundary.load_registry(Path(args.home))
+        # fall back to every configured account in registry order. A missing
+        # registry (fresh site) leaves the allowlist empty: decide() then
+        # holds honestly instead of raising. A valid policy file always wins;
+        # the fallback is only the standing default.
+        try:
+            _, registry = boundary.load_registry(Path(args.home))
+        except Exception:
+            registry = {}
         default_routes = []
         for alias, entry in registry.items():
             if entry['state'] == 'configured':
