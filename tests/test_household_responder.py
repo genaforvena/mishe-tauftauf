@@ -4,10 +4,13 @@ import sys
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
-spec = importlib.util.spec_from_file_location("household_responder", TOOLS / "household_responder.py")
-resp = importlib.util.module_from_spec(spec)
-sys.modules["household_responder"] = resp
-spec.loader.exec_module(resp)
+if "household_responder" in sys.modules:
+    resp = sys.modules["household_responder"]
+else:
+    spec = importlib.util.spec_from_file_location("household_responder", TOOLS / "household_responder.py")
+    resp = importlib.util.module_from_spec(spec)
+    sys.modules["household_responder"] = resp
+    spec.loader.exec_module(resp)
 
 
 def _site(tmp_path):

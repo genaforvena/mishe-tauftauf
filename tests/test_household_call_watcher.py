@@ -5,14 +5,20 @@ import sys
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
-spec = importlib.util.spec_from_file_location("household_responder", TOOLS / "household_responder.py")
-resp = importlib.util.module_from_spec(spec)
-sys.modules["household_responder"] = resp
-spec.loader.exec_module(resp)
-wspec = importlib.util.spec_from_file_location("household_call_watcher", TOOLS / "household_call_watcher.py")
-cw = importlib.util.module_from_spec(wspec)
-sys.modules["household_call_watcher"] = cw
-wspec.loader.exec_module(cw)
+
+
+def _load(name):
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, TOOLS / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+resp = _load("household_responder")
+cw = _load("household_call_watcher")
 sys.path.insert(0, str(TOOLS.parent / "src"))
 from mishe_tauftauf import text_around_us as tau  # noqa: E402
 import pytest  # noqa: E402
