@@ -222,9 +222,9 @@ def test_the_install_target_tolerates_one_unusable_protected_session_sample(tmp_
             guard.notify = lambda message: None
             real_latch = guard.latch
 
-            def record(target_state, why, observation):
+            def record(target_state, why, observation, **kwargs):
                 reasons.append(why)
-                real_latch(target_state, why, observation)
+                real_latch(target_state, why, observation, **kwargs)
 
             guard.latch = record
             if life_state is None:
@@ -317,9 +317,9 @@ def test_the_detector_rejects_the_same_bytes_without_the_debounce(tmp_path, monk
         guard.notify = lambda message: None
         real_latch = guard.latch
 
-        def record(target_state, why, observation):
+        def record(target_state, why, observation, **kwargs):
             reasons.append(why)
-            real_latch(target_state, why, observation)
+            real_latch(target_state, why, observation, **kwargs)
 
         guard.latch = record
         guard.ensure_life_support = lambda config, start=False: dict(state="UNKNOWN")
@@ -384,9 +384,9 @@ def test_the_install_target_does_not_latch_when_there_is_no_protected_session(tm
         guard.notify = lambda message: None
         real_latch = guard.latch
 
-        def record(target_state, why, observation):
+        def record(target_state, why, observation, **kwargs):
             reasons.append(why)
-            real_latch(target_state, why, observation)
+            real_latch(target_state, why, observation, **kwargs)
 
         guard.latch = record
         guard.ensure_life_support = lambda config, start=False: None
