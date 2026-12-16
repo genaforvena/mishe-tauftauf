@@ -12,7 +12,7 @@ PAPERVPN END line (the endpoint round trip — newest batch only since 2026-12-1
 reading) rechecked 2026-12-12; the garbled-received share on `WI-FI QUALITY` rechecked 2026-12-12;
 the sustained-run baseline and its separate 24 h median label rechecked 2026-12-13; the Wi-Fi
 quality band-row order rechecked 2026-12-14; the sing-box LOG retried-handshake cost rechecked 2026-12-15;
-the per-device reach row's day median loss token rechecked 2026-12-15.
+the per-device reach row's day median loss token rechecked 2026-12-15; the PAPERVPN END loss ping count rechecked 2026-12-16.
 
 Status words: **BUILT** (the window shows it with an age or UNKNOWN), **PARTLY** (some of it is
 shown), **MISSING** (not measured or not shown).

@@ -3396,6 +3396,10 @@ def endpoint_rtt_line(rtt_rows, now=None, guard_holding=False):
             parts.append(f"{target} UNKNOWN (no answer, {int(age_s // 60)} min ago)")
         else:
             loss_text = f"{loss:g}%" if isinstance(loss, (int, float)) else "loss UNKNOWN"
+            packets = row.get("packets")
+            if isinstance(loss, (int, float)) and loss > 0 and isinstance(packets, (int, float)) and packets > 0:
+                lost = max(1, int(round(loss * packets / 100.0)))
+                loss_text += f" ({lost} of {int(packets)} pings)"
             parts.append(f"{target} {avg:g} ms, loss {loss_text}, {int(age_s // 60)} min ago")
     return "; ".join(parts)
 

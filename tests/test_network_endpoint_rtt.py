@@ -62,6 +62,22 @@ def test_no_answer_is_unknown():
     assert "UNKNOWN (no answer" in view.endpoint_rtt_line(rows, NOW)
 
 
+def test_lossy_reading_names_the_ping_count():
+    # Live 2026-12-16 12:19Z: "loss 12%" from the 8-ping probe is one lost reply,
+    # not a lossy link; the count beside the share makes that readable.
+    rows = [{"at": "2026-12-16T10:33Z", "target": "144.225.67.172", "avg_ms": 29.765,
+             "loss": 12.0, "packets": 8}]
+    now = calendar.timegm(time.strptime("2026-12-16T12:19Z", "%Y-%m-%dT%H:%MZ"))
+    line = view.endpoint_rtt_line(rows, now)
+    assert "loss 12% (1 of 8 pings), 106 min ago" in line, line
+    clean = [{"at": "2026-12-16T10:33Z", "target": "144.225.67.172", "avg_ms": 29.7,
+              "loss": 0.0, "packets": 8}]
+    assert "loss 0%, " in view.endpoint_rtt_line(clean, now)
+    no_count = [{"at": "2026-12-16T10:33Z", "target": "144.225.67.172", "avg_ms": 29.7,
+                 "loss": 12.0}]
+    assert "loss 12%, " in view.endpoint_rtt_line(no_count, now)
+
+
 def test_bad_rows_are_skipped_and_missing_file_is_empty(tmp_path):
     assert view.endpoint_rtt_rows(tmp_path / "absent.jsonl") == []
     p = tmp_path / "rtt.jsonl"

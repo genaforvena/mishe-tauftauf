@@ -186,8 +186,10 @@ also refreshes the cached line; a failed one keeps the older number.
   average, loss and age; an address that did not answer, a batch older than 3 h, or no reading
   at all is UNKNOWN, never a calm number. If a reading is older than 3 h while the host guard
   reports a trip, the UNKNOWN line says the reading was held back by the host guard; it remains
-  UNKNOWN rather than implying a current endpoint failure. It measures the real path (router
-  eth0), so the ~1 ms ping via tun0 is sing-box answering the SYN, not this figure (see `WHERE
+  UNKNOWN rather than implying a current endpoint failure. When a target reports loss above
+  zero and its row carries the ping count, the share is followed by that count (`loss 12% (1
+  of 8 pings)`), so a single lost reply out of the eight-ping probe does not read as a lossy
+  link. It measures the real path (router eth0), so the ~1 ms ping via tun0 is sing-box answering the SYN, not this figure (see `WHERE
   TIME GOES` above). The `network-endpoint-rtt` producer (`tools/network_endpoint_rtt.py`)
   writes it: every 2 h it reads the sing-box outbound server addresses from the router's own
   config and pings each one via eth0, so an endpoint rotation is followed automatically. The
