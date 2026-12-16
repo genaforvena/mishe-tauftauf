@@ -103,6 +103,26 @@ def test_lock_no_live_process_holds_is_stale(tmp_path):
     assert reading["git_processes"] == 0
     assert reading["stale"] is True
     assert "stale=yes" in reading["sample"]
+    # Human sample bands the age; the structured age_s stays exact.
+    assert "age=10 min" in reading["sample"]
+
+
+def test_an_hours_old_lock_bands_in_hours_not_raw_seconds(tmp_path):
+    """A lock dead for hours must not read as five-digit seconds beside the
+    map's ``3 h``; the structured ``age_s`` stays exact."""
+    from mishe_tauftauf import discovery
+
+    checkout = _checkout(tmp_path)
+    lock = checkout / ".git" / "index.lock"
+    lock.write_bytes(b"")
+    os.utime(lock, (0.0, 0.0))
+
+    reading = discovery._repo_git_index_lock(checkout / ".mishe-tauftauf",
+                                             now=10800.0, proc_root=_proc(tmp_path))
+
+    assert reading["age_s"] == 10800
+    assert "age=3 h" in reading["sample"]
+    assert "10800s" not in reading["sample"]
 
 
 def test_a_fresh_unheld_lock_is_not_stale(tmp_path):

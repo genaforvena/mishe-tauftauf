@@ -46,7 +46,7 @@ from .body_perception import (read_redmi10, read_redmi10_dense_baseline,
                              read_redmi10_delivery_gaps, read_redmi10_light,
                              read_redmi10_peer_delivery)
 from .multibody import read_multibody_coverage
-from .redmi10_stream import read_redmi10_stream
+from .redmi10_stream import _age_text, read_redmi10_stream
 from .redmi10_accel import read_redmi10_accel_coverage
 from .replacement_readings import (
     probe_session_restarts, probe_session_stability, read_drift_across_sites, read_renderer_coverage,
@@ -1352,7 +1352,7 @@ def _mind_loop_stall(home: Path, now: datetime | None = None) -> dict:
                 worst = "unknown"
         elif pending and idle > bound:
             verdict = "watch-loop-stall"
-            detail = f"open wake {pending} aged {idle}s past {bound:g}s bound"
+            detail = f"open wake {pending} aged {_age_text(idle)} past {_age_text(bound)} bound"
             worst = "watch-loop-stall"
         else:
             verdict = "clean"
@@ -4635,7 +4635,7 @@ def _repo_git_index_lock(home: Path, now: float | None = None,
     git_label = "unknown" if git_processes < 0 else str(git_processes)
     staged_label = "unknown" if staged is None else str(staged)
     stale_label = "unknown" if stale is None else ("yes" if stale else "no")
-    sample = (f"index-lock=present age={int(age)}s size={stat.st_size} "
+    sample = (f"index-lock=present age={_age_text(age)} size={stat.st_size} "
               f"holder={holder_label} git={git_label} staged={staged_label} "
               f"stale={stale_label}")
     return {"id": "sense.repo.git-index-lock", "state": "drift", "kind": "read",

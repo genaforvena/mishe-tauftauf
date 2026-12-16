@@ -7428,6 +7428,7 @@ def test_loop_stall_watches_an_open_wake_past_its_bound(monkeypatch, tmp_path):
     assert result["verdict"] == "watch-loop-stall"
     assert result["roles"]["senses"]["verdict"] == "watch-loop-stall"
     assert "wake-stale" in result["roles"]["senses"]["detail"]
+    assert "aged 65 min past 65 min bound" in result["roles"]["senses"]["detail"]
     assert result["roles"]["docs"]["verdict"] == "clean"
     assert "loop-stall=watch-loop-stall" in result["sample"]
 
