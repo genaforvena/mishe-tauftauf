@@ -423,10 +423,15 @@ producer timeout — is what the second sample now settles.
   plants slice's `memory.reclaim` only when `memory.current` is above 85% of
   `memory.high` and the slice's memory PSI is calm (`some` avg10 and avg60 below 1.0),
   never reclaiming below 50% of `memory.high`. It changes no limit; stopping the duty is
-  the undo. Measured 2026-12-16: bounded writes reclaimed ~4 GiB in ~2 s each with no
-  new `max`/OOM event — the slice fills with file cache from long-lived panes, not wake
-  working sets. Detector: `memory.current` stays below `memory.high` and
-  `memory.events high` stops growing between writes; unreadable inputs block the write.
+  the undo. Measured 2026-12-16: bounded writes reclaimed 2.1-2.7 GiB in ~2 s each
+  with no new `max`/OOM event — the slice fills with file cache from long-lived
+  panes, not wake working sets. Detector: each run prints the file-cache refault
+  rate since the previous run (`workingset_refault_file`, persisted under
+  `discovery/`) next to the reclaimed bytes; the rate is reported, not gated on,
+  because no measured threshold separates useful from churning reclaim.
+  `memory.events high` keeps growing while the slice sits at its watermark (the
+  panes refill what was dropped within ~2 minutes), so it is not a reclaim-failure
+  signal by itself; unreadable inputs block the write.
 
 `gpu-free` answers the other half of the same question: how much GPU memory is
 free right now. `checks/gpu-free.py` reads `nvidia-smi` and is RED below the

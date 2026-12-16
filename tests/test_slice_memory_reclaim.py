@@ -6,13 +6,15 @@ HIGH = 16 * 1024 ** 3
 
 
 def _slice(root, *, current, high=str(HIGH), psi="some avg10=0.00 avg60=0.10 total=100\nfull avg10=0.00 avg60=0.00 total=0\n",
-           events="low 0\nhigh 3882784\nmax 10018\noom_kill 37\n"):
+           events="low 0\nhigh 3882784\nmax 10018\noom_kill 37\n",
+           stat="anon 100\nfile 200\nworkingset_refault_file 5000\n"):
     base = root / smr.SLICE
     base.mkdir(parents=True, exist_ok=True)
     (base / "memory.current").write_text(f"{current}\n")
     (base / "memory.high").write_text(f"{high}\n")
     (base / "memory.pressure").write_text(psi)
     (base / "memory.events").write_text(events)
+    (base / "memory.stat").write_text(stat)
     return base
 
 
@@ -73,3 +75,41 @@ def test_decision_unknown_inputs_block():
     assert smr.reclaim_decision(None, HIGH, 0.0, 0.0)[0] is False
     assert smr.reclaim_decision(HIGH, HIGH, None, 0.0)[0] is False
     assert smr.reclaim_decision(HIGH, HIGH, 0.0, None)[0] is False
+
+
+def test_refault_rate_reported_from_baseline(tmp_path):
+    _slice(tmp_path, current=int(0.95 * HIGH), stat="workingset_refault_file 125000\n")
+    state = tmp_path / "discovery" / smr.STATE_NAME
+    state.parent.mkdir()
+    state.write_text('{"at": 1000.0, "workingset_refault_file": 100000}')
+    record = smr.run_reclaim(tmp_path, state_path=state, now=1060.0)
+    # 25000 refaults in 60 s = 25000/min, reported alongside the write.
+    assert record["refault_per_min"] == 25000
+    assert record["write"] is True
+    saved = smr.read_baseline(state)
+    assert saved == {"at": 1060.0, "workingset_refault_file": 125000}
+
+
+def test_refault_rate_unknown_without_baseline_but_gate_still_runs(tmp_path):
+    _slice(tmp_path, current=int(0.95 * HIGH))
+    state = tmp_path / "discovery" / smr.STATE_NAME
+    record = smr.run_reclaim(tmp_path, state_path=state, now=1060.0)
+    assert record["refault_per_min"] is None
+    assert "no refault baseline" in record["refault_note"]
+    assert record["write"] is True  # observation never blocks the write
+    assert smr.read_baseline(state)["workingset_refault_file"] == 5000
+
+
+@pytest.mark.parametrize("previous,note", [
+    ({"at": 1050.0, "workingset_refault_file": 1}, "too recent"),
+    ({"at": 0.0, "workingset_refault_file": 1}, "stale"),
+    ({"at": 1000.0, "workingset_refault_file": 999999}, "reset"),
+])
+def test_refault_rate_unknown_on_invalid_baseline(previous, note):
+    rate, why = smr.refault_rate(previous, 5000, 1060.0)
+    assert rate is None and note in why
+
+
+def test_refault_rate_unknown_when_counter_unreadable():
+    rate, why = smr.refault_rate({"at": 1000.0, "workingset_refault_file": 1}, None, 1060.0)
+    assert rate is None and "unreadable" in why

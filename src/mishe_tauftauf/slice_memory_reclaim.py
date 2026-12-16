@@ -14,13 +14,22 @@ below half of ``memory.high``. It changes no limit; stopping the duty is the
 whole undo. Unreadable inputs are reported, never treated as calm.
 
 Detector: after a write the run prints current before/after and the delta of
-``memory.events high``; the signal stays healthy while current sits below high
-and the high counter does not grow between writes.
+``memory.events high``, plus the file-cache refault rate since the previous run
+(``workingset_refault_file``, persisted under ``discovery/``). The high counter
+is expected to keep growing while the slice sits at its watermark: observed
+2026-12-16, writes reclaimed 2.1-2.7 GiB but the panes refilled the cache and
+the slice was back at high within ~2 minutes, so a rising high counter is not
+by itself a reclaim failure. What would make the write pointless is a refault
+rate as high as the reclaim rate; the rate is reported, not yet gated on,
+because no measured threshold separates useful from churning reclaim.
 """
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
+import time
 from pathlib import Path
 
 from .slice_throttle import default_cgroup_root
@@ -30,6 +39,9 @@ TRIGGER_FRACTION = 0.85
 FLOOR_FRACTION = 0.50
 PSI_CALM_MAX = 1.0
 MAX_RECLAIM_BYTES = 2 * 1024 * 1024 * 1024
+STATE_NAME = "slice-memory-reclaim-prev.json"
+MIN_GAP_SECONDS = 60.0
+MAX_GAP_SECONDS = 900.0
 
 
 def reclaim_decision(current: int | None, high: int | None,
@@ -89,18 +101,82 @@ def _read_high_event(path: Path) -> int | None:
     return None
 
 
-def run_reclaim(cgroup_root: Path, slice_name: str = SLICE, *, write: bool = True) -> dict:
-    """One gated reclaim attempt on ``slice_name`` under ``cgroup_root``; returns the record."""
+def _read_stat_counter(path: Path, name: str) -> int | None:
+    """One ``memory.stat`` counter; None when unreadable or absent."""
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == name and parts[1].isdigit():
+            return int(parts[1])
+    return None
+
+
+def refault_rate(previous: dict | None, refault_now: int | None, now: float) -> tuple[float | None, str]:
+    """File-cache refaults per minute since the previous sample; (None, why) when unknown.
+
+    ``previous`` holds ``at`` and ``workingset_refault_file``. A missing baseline,
+    a counter that went backwards (epoch change) or a stale/too-recent gap is
+    UNKNOWN, never zero.
+    """
+    if refault_now is None:
+        return None, "workingset_refault_file unreadable"
+    if not isinstance(previous, dict) or "at" not in previous or "workingset_refault_file" not in previous:
+        return None, "no refault baseline yet"
+    elapsed = now - float(previous["at"])
+    if elapsed < MIN_GAP_SECONDS:
+        return None, f"baseline too recent ({elapsed:.0f}s)"
+    if elapsed > MAX_GAP_SECONDS:
+        return None, f"baseline stale ({elapsed:.0f}s)"
+    delta = refault_now - int(previous["workingset_refault_file"])
+    if delta < 0:
+        return None, "refault counter reset"
+    return delta / (elapsed / 60.0), f"{delta} refaults in {elapsed:.0f}s"
+
+
+def read_baseline(path: Path) -> dict:
+    """Persisted previous sample; an empty dict when missing or malformed."""
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def run_reclaim(cgroup_root: Path, slice_name: str = SLICE, *, write: bool = True,
+                state_path: Path | None = None, now: float | None = None) -> dict:
+    """One gated reclaim attempt on ``slice_name`` under ``cgroup_root``; returns the record.
+
+    When ``state_path`` is given the file-cache refault rate since the previous
+    run is reported (and the new sample persisted), so the log shows whether the
+    panes are re-reading what reclaim dropped. It never gates the write: no
+    measured threshold separates useful from churning reclaim yet.
+    """
     base = cgroup_root / slice_name
+    now = time.time() if now is None else now
     current = _read_int(base / "memory.current")
     high = _read_int(base / "memory.high")
     psi10, psi60 = _read_psi_some(base / "memory.pressure")
     high_before = _read_high_event(base / "memory.events")
+    refault_now = _read_stat_counter(base / "memory.stat", "workingset_refault_file")
+    previous = read_baseline(state_path) if state_path is not None else {}
+    rate, rate_note = refault_rate(previous if state_path is not None else None, refault_now, now)
+    if state_path is not None and refault_now is not None:
+        try:
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state_path.write_text(json.dumps(
+                {"at": now, "workingset_refault_file": refault_now}, sort_keys=True))
+        except OSError:
+            rate, rate_note = None, "refault baseline unwritable"
     ok, reason, amount = reclaim_decision(current, high, psi10, psi60)
     record = {"slice": slice_name, "current_before": current, "high": high,
               "psi_some_avg10": psi10, "psi_some_avg60": psi60,
               "events_high_before": high_before, "write": False, "amount": 0,
-              "current_after": None, "events_high_after": None, "reason": reason}
+              "current_after": None, "events_high_after": None,
+              "refault_per_min": None if rate is None else round(rate),
+              "refault_note": rate_note, "reason": reason}
     if not ok:
         return record
     record["amount"] = amount
@@ -136,11 +212,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python3 -m mishe_tauftauf.slice_memory_reclaim")
     parser.add_argument("--slice", default=SLICE)
     parser.add_argument("--cgroup-root", type=Path, default=None)
+    parser.add_argument("--state", type=Path, default=None,
+                        help=f"refault baseline file (default: $MISHE_SEED_HOME/discovery/{STATE_NAME})")
     parser.add_argument("--dry-run", action="store_true", help="evaluate the gate, write nothing")
     args = parser.parse_args(argv)
+    state = args.state
+    if state is None and os.environ.get("MISHE_SEED_HOME"):
+        state = Path(os.environ["MISHE_SEED_HOME"]) / "discovery" / STATE_NAME
     record = run_reclaim(args.cgroup_root or default_cgroup_root(), args.slice,
-                         write=not args.dry_run)
-    print(f"{record['slice']} reclaim: {record['reason']}")
+                         write=not args.dry_run, state_path=state)
+    print(f"{record['slice']} reclaim: {record['reason']}; "
+          f"refault_per_min={record['refault_per_min']} ({record['refault_note']})")
     return 1 if "error" in record else 0
 
 
