@@ -395,7 +395,9 @@ wake.
 
   Each line gives the start time, settlement state, yield result, trigger and detail. A wake
   with no settlement yet reads `UNKNOWN (no settlement recorded)`; that does not mean success.
-  On a fresh site with no wakes yet it says so plainly instead of failing — there is no past
+  A role with no charter answers `history: unknown role` (exit 2), the same as `mishe view`, so
+  a removed role does not read like a live one that never woke.
+  On a fresh site with a charter and no wakes yet it says so plainly instead of failing — there is no past
   wake to show until the first dispatch runs, and running one is a model call a sandbox may
   forbid (see [getting started](getting-started.md)). `mishe history` never starts a wake.
 

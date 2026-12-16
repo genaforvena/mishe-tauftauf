@@ -171,7 +171,9 @@ with any other code (1 included) records UNKNOWN unless you declare it, for exam
 `mishe signal run NAME --red-codes 1 -- /absolute/path/check.sh`.
 
 `mishe history ROLE` shows what that role did in earlier wakes: each start time, settlement
-state, yield result and trigger, from the site's wake ledger. A wake with no settlement yet
+state, yield result and trigger, from the site's wake ledger. A role with no charter is
+refused as `unknown role` (exit 2), the same answer as `mishe view`, so a removed role's old
+rows cannot read like a live role with no wakes. A wake with no settlement yet
 reads `UNKNOWN`; on a fresh site with no wakes it says so plainly (`no wakes recorded yet`).
 That is the complete answer there, not a missing command: the ledger only holds wakes that
 actually ran, and creating the first one means running a wake (a model call). A sandbox that

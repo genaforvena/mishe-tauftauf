@@ -381,6 +381,14 @@ def cmd_view(args) -> int:
 def cmd_history(args) -> int:
     """What a role did in earlier wakes, read from the wake-gate ledger; never starts one."""
     slug = validate_slug(args.role)
+    from .roles import declared
+    if slug not in declared(args.home):
+        # Same unknown-role answer as `view` and `pain read`: a removed role's old ledger rows
+        # otherwise print as "no wakes recorded yet for gardener", which reads like an existing
+        # role that merely has not woken (DM 314353).
+        sys.stderr.write(f"history: unknown role {slug!r} - a role is a charter, so create "
+                         f"{args.home / 'charters' / (slug + '.md')} and run `mishe sync` first\n")
+        return 2
     from . import history
     entries = history.wakes(args.home, slug)
     if args.json:

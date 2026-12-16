@@ -53,16 +53,17 @@ def test_a_hard_cap_cut_reports_its_state_and_detail(tmp_path):
     assert "unknown" in text and "hard cap" in text and "no yield" in text
 
 
-def test_a_fresh_site_says_no_wakes_rather_than_failing(tmp_path):
+def test_a_fresh_site_with_a_charter_says_no_wakes_rather_than_failing(tmp_path):
     assert history.wakes(tmp_path, "gardener") == []
     text = history.format_history("gardener", [])
     assert "no wakes recorded yet" in text and "gardener" in text
 
 
-def test_the_cli_prints_the_history_for_a_fresh_site(tmp_path):
+def test_a_declared_role_with_no_ledger_prints_no_wakes(tmp_path):
     # The documented path must work on a fresh site: no ledger file yet, exit 0, a plain sentence.
     env_home = tmp_path / "site"
-    env_home.mkdir()
+    (env_home / "charters").mkdir(parents=True)
+    (env_home / "charters" / "gardener.md").write_text("# gardener\n")
     proc = subprocess.run([sys.executable, "-m", "mishe_tauftauf", "--home", str(env_home), "history", "gardener"],
                           cwd=REPO, env={"PYTHONPATH": str(REPO / "src"), "PATH": "/usr/bin:/bin"},
                           capture_output=True, text=True)
@@ -72,3 +73,20 @@ def test_the_cli_prints_the_history_for_a_fresh_site(tmp_path):
                         cwd=REPO, env={"PYTHONPATH": str(REPO / "src"), "PATH": "/usr/bin:/bin"},
                         capture_output=True, text=True)
     assert js.returncode == 0 and json.loads(js.stdout) == []
+
+
+def test_history_refuses_a_role_without_a_charter(tmp_path):
+    # DM 314353: after a role is removed, `history gardener` still said "no wakes recorded yet"
+    # and exited 0, which reads like an existing role that merely has not woken. Refuse it the
+    # way `view` and `pain read` do, even when the old role's rows are still in the ledger.
+    env_home = tmp_path / "site"
+    (env_home / "charters").mkdir(parents=True)
+    _append(env_home, {"kind": "start", "role": "gardener", "key": "g1", "ts": 100, "trigger": "inbox"})
+    for extra in ([], ["--json"]):
+        proc = subprocess.run([sys.executable, "-m", "mishe_tauftauf", "--home", str(env_home), "history", "gardener", *extra],
+                              cwd=REPO, env={"PYTHONPATH": str(REPO / "src"), "PATH": "/usr/bin:/bin"},
+                              capture_output=True, text=True)
+        assert proc.returncode == 2, proc.stdout + proc.stderr
+        assert proc.stdout == ""
+        assert "unknown role 'gardener'" in proc.stderr
+        assert str(env_home / "charters" / "gardener.md") in proc.stderr and "mishe sync" in proc.stderr
