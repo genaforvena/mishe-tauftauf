@@ -1087,6 +1087,23 @@ def test_note3_body_app_ok_when_not_silent(tmp_path):
     assert any("phone Note3 body app ok" in s for s in model["status"])
 
 
+def test_note3_body_app_live_line_names_receipt_age(tmp_path):
+    # Live shape 2026-12-16 02:42Z: collector emits status "live" with
+    # per-channel receipt_age_s; the line person reads said bare "ok"
+    # (no freshness) while the silent branch names age+reason. Worst
+    # receipt age aged by collector lag (100s here + 2.5s = 102s).
+    path = tmp_path / "phones.jsonl"
+    row = {"t": NOW.timestamp() - 100,
+           "redmi10": {"status": "ok", "age_s": 4.0},
+           "note3": {"body_app": {"status": "live", "app_state_unknown": False,
+                                  "receipt_age_s": {"light": 2.5,
+                                                     "wifi_link_rssi": 2.5}}}}
+    path.write_text(json.dumps(row) + "\n")
+    model = _model(_state(FRESH_ILYA), phone=mt.read_phone_row(str(path)))
+    assert any("phone Note3 body app live (receipt 102 s old)" in s
+               for s in model["status"]), model["status"]
+
+
 def test_note3_body_app_line_absent_without_phone_row():
     model = _model(_state(FRESH_ILYA), phone=None)
     assert not any("phone Note3 body app" in s for s in model["status"])

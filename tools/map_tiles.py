@@ -1607,6 +1607,22 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
             sample_clause = "; separate adb sampler row %s old" % sample_age_text
         m["status"].append("phone Note3 body app %s%s: %s" % (
             app.get("status"), app_state_qualifier, reason + sample_clause))
+    elif app is not None:
+        # Live shape (household_collector.note3_body_app): status "live"
+        # carries per-channel receipt ages. Name the worst age now so
+        # "ok" cannot be read as freshness it never stated -- the bare
+        # ok hid the 62.8-day silence before this line learned ages.
+        ages = app.get("receipt_age_s") if isinstance(app, dict) else None
+        known = [float(v) for v in ages.values() if _num(v)] if isinstance(ages, dict) else []
+        if known:
+            worst = max(known)
+            if _num((phone or {}).get("collector_t")):
+                worst += max(0.0, now.timestamp() - phone["collector_t"])
+            receipt_text = ("%s s" % int(worst) if worst < 120
+                            else _gap_text(worst))
+            m["status"].append("phone Note3 body app live (receipt %s old)" % receipt_text)
+        else:
+            m["status"].append("phone Note3 body app ok")
     elif phone is not None:
         m["status"].append("phone Note3 body app ok")
     rssi = ((state or {}).get("rssi") or {}).get("text") or "RSSI UNKNOWN (no rssi state)"
