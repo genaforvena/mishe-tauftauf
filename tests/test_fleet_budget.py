@@ -642,8 +642,13 @@ def test_fleet_findings_split_unanswered_wakes_by_work_record(tmp_path):
     wake("genome", 6900, {"cut": {"kind": "hard_cap"}})
     wake("senses", 6800, {"cut": {"kind": "hard_cap"}})
     # Settled with no claimed result: the engine failed (rtail's turn.failed burst,
-    # 2026-12-15) and the mind never got to yield. Not a clean settle.
+    # 2026-12-15) and the mind never got to yield. Not a clean settle. With no stream,
+    # there is no cause to name, so it stays the plain key.
     wake("rerun", 6700, {"cut": {"kind": "none"}, "claimed_result": None})
+    # A provider tail names its cause instead of one flat "errored": this one is a 429.
+    wake("network", 6650, {"cut": {"kind": "none"}, "claimed_result": None})
+    (wakes / f"wake-network-{int((now - 6650) * 1e9)}.prompt.out.jsonl").write_text(
+        '{"type":"agent_end","messages":[{"stopReason":"error","errorStatus":429}]}\n')
     # Filled the 1800 s engine bound and settled with no claim (bssh, 2026-12-15: 21 of its 68
     # errored starts ran exactly 1800 s and their streams were mid-work): the bound ended a live
     # run, which a reader tells apart from a provider outage by the key. The stream must also
@@ -657,9 +662,10 @@ def test_fleet_findings_split_unanswered_wakes_by_work_record(tmp_path):
         '{"type":"auto_retry_end","success":false}\n'
         '{"type":"agent_end","messages":[{"stopReason":"error","errorStatus":429}]}\n')
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
-    assert findings == ["a: 9 wake(s) started in the last 24h with no yield "
-                        "(2 cut:hard_cap, 2 errored, 1 abandoned, 1 cut:first_output, "
-                        "1 errored@cap, 1 lost, 1 settled)"], findings
+    # Sorted by count, then key: both 429 tails sort together, ahead of the plain keys.
+    assert findings == ["a: 10 wake(s) started in the last 24h with no yield "
+                        "(2 cut:hard_cap, 2 errored (HTTP 429), 1 abandoned, "
+                        "1 cut:first_output, 1 errored, 1 errored@cap, 1 lost, 1 settled)"], findings
 
 
 def test_fleet_findings_do_not_count_a_start_inside_the_grace(tmp_path):

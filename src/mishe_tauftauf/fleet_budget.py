@@ -525,6 +525,12 @@ def _stream_ends_on_provider_error(home, key: str) -> bool:
     return router_text.ends_on_provider_error(Path(home) / "wakes" / f"{key}.prompt.out.jsonl")
 
 
+def _stream_provider_label(home, key: str) -> str | None:
+    """A short provider class for a wake stream's terminal error, or None (see router_text)."""
+    from . import router_text
+    return router_text.provider_class(Path(home) / "wakes" / f"{key}.prompt.out.jsonl")
+
+
 def _has_stream(home, key: str) -> bool:
     """True when the wake left engine output, so its process ran."""
     try:
@@ -593,7 +599,14 @@ def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
                 seconds = work.get("engine_seconds")
                 capped = (isinstance(seconds, (int, float)) and seconds >= ENGINE_BOUND_S
                           and not _stream_ends_on_provider_error(home, key))
-                outcome = "errored@cap" if capped else "errored"
+                if capped:
+                    outcome = "errored@cap"
+                else:
+                    # Name the provider cause when the tail carries one, so a refused or
+                    # rate-limited wake is not read as a mind that died mid-work (rtail
+                    # 2026-12-16: 79 errored were 51 routing-discovery failures and 28 429s).
+                    label = _stream_provider_label(home, key)
+                    outcome = f"errored ({label})" if label else "errored"
         counts[outcome] = counts.get(outcome, 0) + 1
     return counts, None
 

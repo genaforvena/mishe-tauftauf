@@ -156,15 +156,11 @@ def opencode_go_terminal_error(path: Path) -> str | None:
     return None
 
 
-def ends_on_provider_error(path: Path) -> bool:
-    """True when an OMP stream's last decodable record is a terminal provider error.
+def _tail_events(path: Path) -> list[dict] | None:
+    """The decodable JSON objects of a stream's bounded 2 MiB tail, newest last; None if unreadable.
 
-    A failed ``auto_retry_end``, or a final assistant message with
-    ``stopReason: error`` carrying an error field (``message`` on a
-    ``message_end``/``turn_end``, or the last entry of ``messages`` on an
-    ``agent_end``). Reads a bounded 2 MiB tail like
-    :func:`opencode_go_terminal_error`; a missing or undecodable tail is
-    True — no tail, no claim the work was still live.
+    The read starts one byte before the window so a line cut by the window is dropped
+    rather than half-decoded (the same rule as :func:`opencode_go_terminal_error`).
     """
     tail_bytes = 2 * 1024 * 1024
     try:
@@ -175,29 +171,112 @@ def ends_on_provider_error(path: Path) -> bool:
             starts_inside_line = start and stream.read(1) != b"\n"
             tail = stream.read(end - start)
     except OSError:
-        return True
+        return None
     lines = tail.split(b"\n")
     if starts_inside_line:
         lines = lines[1:]
-    for line in reversed(lines):
-        if not line.strip():
-            continue
+    events = []
+    for line in lines:
         try:
             event = json.loads(line)
         except (ValueError, RecursionError):
             continue
-        if not isinstance(event, dict):
-            continue
-        if event.get("type") == "auto_retry_end" and event.get("success") is False:
-            return True
+        if isinstance(event, dict):
+            events.append(event)
+    return events
+
+
+def _terminal_error(path: Path) -> tuple[bool, str | None]:
+    """(is terminal provider error, shortlabel) for a stream's last decodable record.
+
+    One rule for both readers: ``ends_on_provider_error`` returns only the flag and
+    ``terminal_error_label`` the label, so they can never disagree about whether a tail
+    is terminal. A failed ``auto_retry_end``, or a final assistant message with
+    ``stopReason: error`` carrying an error field (``message`` on a
+    ``message_end``/``turn_end``, or the last entry of ``messages`` on an ``agent_end``).
+    A missing or undecodable tail is terminal with no label: no tail, no claim the work
+    was still live. The label is the error text of the newest record that carries one,
+    preferring an HTTP status from :func:`opencode_go_terminal_error`.
+    """
+    from . import codex_text
+    events = _tail_events(path)
+    if not events:
+        return True, None
+    event = events[-1]
+    terminal = (event.get("type") == "auto_retry_end" and event.get("success") is False)
+    message = event.get("message")
+    if not isinstance(message, dict):
+        messages = event.get("messages")
+        message = (messages[-1] if isinstance(messages, list) and messages
+                   and isinstance(messages[-1], dict) else {})
+    if message.get("stopReason") == "error" and {"error", "errorStatus", "errorMessage"} & set(message):
+        terminal = True
+    if not terminal:
+        return False, None
+    try:
+        labelled = opencode_go_terminal_error(path)
+    except OSError:
+        labelled = None
+    if labelled:
+        return True, labelled
+    for event in reversed(events):
+        text = codex_text.error_message(event)
+        if text:
+            return True, text.splitlines()[0][:120]
         message = event.get("message")
         if not isinstance(message, dict):
             messages = event.get("messages")
             message = (messages[-1] if isinstance(messages, list) and messages
                        and isinstance(messages[-1], dict) else {})
-        return (message.get("stopReason") == "error"
-                and bool({"error", "errorStatus", "errorMessage"} & set(message)))
-    return True
+        if message.get("stopReason") != "error":
+            continue
+        status = message.get("errorStatus")
+        detail = str(message.get("errorMessage") or "").strip().splitlines()
+        detail = detail[0][:100] if detail else ""
+        if status and detail:
+            return True, f"HTTP {status}: {detail}"
+        if status:
+            return True, f"HTTP {status}"
+        if detail:
+            return True, detail
+    return True, None
+
+
+def ends_on_provider_error(path: Path) -> bool:
+    """True when an OMP stream's last decodable record is a terminal provider error (see _terminal_error)."""
+    return _terminal_error(path)[0]
+
+
+def terminal_error_label(path: Path) -> str | None:
+    """The provider error an OMP or codex stream ended on, as a short reader label, or None.
+
+    ``ends_on_provider_error`` answers only whether the tail is terminal, and a caller
+    that shows that as one word (``fleet_budget``'s no-yield split) reads the same for a
+    mind that died mid-work and one the provider refused: rtail's 79 ``errored`` starts on
+    2026-12-16 were 51 ``turn.failed: workspace routing discovery failed`` and 28 ``429``
+    on opencode-go, each a bookkeeping record with no claimed result. This names the
+    cause from the same bounded tail, so None means the tail does not end on a provider
+    error (or is missing: no tail, no claim).
+    """
+    return _terminal_error(path)[1]
+
+
+_STATUS = re.compile(r"(?:upstream )?HTTP (\d{3})\b")
+
+
+def provider_class(path: Path) -> str | None:
+    """A short class for a stream's terminal error (``HTTP 429``), or None.
+
+    The precise label (:func:`terminal_error_label`) is right for one transcript but
+    splits one cause into a row per sample in a summary: gk's three context-overflow
+    refusals differ only by token count. The class keeps the status and drops the
+    sample text, so the same cause reads as one key.
+    """
+    label = terminal_error_label(path)
+    if not label:
+        return None
+    status = _STATUS.match(label)
+    return f"HTTP {status.group(1)}" if status else label[:60]
 
 
 def unresolved_model_error(path: Path) -> str | None:
