@@ -350,3 +350,75 @@ def test_refused_line_is_bounded(monkeypatch):
     line = view.refused_line()
     assert len(line) <= view.REFUSED_CHARS + len("  EDIT REFUSED   the file on disk does not start ();"
                                                   " still running the copy above")
+
+
+def release_tree(home, name, code="view", boundary="boundary"):
+    tree = home / "releases" / name
+    (tree / "tools").mkdir(parents=True, exist_ok=True)
+    (tree / "tools" / "network_view.py").write_text(code)
+    (tree / "tools" / "network_boundary.py").write_text(boundary)
+    return tree
+
+
+def write_root_state(home, root, fingerprint=None, loaded=None):
+    tree_files = [root / "tools" / "network_view.py", root / "tools" / "network_boundary.py"]
+    write_state(home, fingerprint or view.code_fingerprint(tree_files), loaded=loaded)
+    state = json.loads((home / "network" / "window.json").read_text())
+    state["root"] = str(root)
+    (home / "network" / "window.json").write_text(json.dumps(state))
+
+
+def test_a_release_pane_on_the_pin_is_current(tmp_path):
+    tree = release_tree(tmp_path, "pin1")
+    (tmp_path / "runtime").mkdir()
+    (tmp_path / "runtime" / "current").symlink_to(tree)
+    write_root_state(tmp_path, tree)
+    assert care.window_copy_stale(tmp_path, REPO) == 0
+
+
+def test_a_release_pane_behind_the_pin_is_stale(tmp_path, capsys):
+    old = release_tree(tmp_path, "old")
+    new = release_tree(tmp_path, "new")
+    (tmp_path / "runtime").mkdir()
+    (tmp_path / "runtime" / "current").symlink_to(new)
+    stamp = time.time() - care.RELOAD_GRACE_S - 60
+    os.utime(tmp_path / "runtime" / "current", (stamp, stamp), follow_symlinks=False)
+    write_root_state(tmp_path, old)
+    assert care.window_copy_stale(tmp_path, REPO) == 2
+    assert "is not the pin" in capsys.readouterr().err
+
+
+def test_a_pin_move_just_now_gets_the_reload_grace(tmp_path):
+    old = release_tree(tmp_path, "old")
+    new = release_tree(tmp_path, "new")
+    (tmp_path / "runtime").mkdir()
+    (tmp_path / "runtime" / "current").symlink_to(new)
+    write_root_state(tmp_path, old)
+    assert care.window_copy_stale(tmp_path, REPO) == 0
+
+
+def test_a_checkout_pane_does_not_need_a_pin(tmp_path):
+    repo = fake_repo(tmp_path, age_s=3600)
+    write_root_state(tmp_path, repo)
+    assert care.window_copy_stale(tmp_path, repo) == 0
+
+
+def test_release_copy_follows_the_pin_while_checkout_follows_itself(tmp_path, monkeypatch):
+    old = release_tree(tmp_path, "old", code="old view")
+    new = release_tree(tmp_path, "new", code="new view")
+    (tmp_path / "runtime").mkdir()
+    (tmp_path / "runtime" / "current").symlink_to(old)
+    checkout = tmp_path / "checkout"
+    (checkout / "tools").mkdir(parents=True)
+    (checkout / "tools" / "network_view.py").write_text("checkout view")
+    (checkout / "tools" / "network_boundary.py").write_text("boundary")
+    own = (checkout / "tools" / "network_view.py", checkout / "tools" / "network_boundary.py")
+    monkeypatch.setattr(view, "SITE_PATH", tmp_path)
+    monkeypatch.setattr(view, "OWN_FILES", own)
+    monkeypatch.setattr(view, "__file__", str(old / "tools" / "network_view.py"))
+    assert view.reload_files() == (old / "tools" / "network_view.py", old / "tools" / "network_boundary.py")
+    (tmp_path / "runtime" / "current").unlink()
+    (tmp_path / "runtime" / "current").symlink_to(new)
+    assert view.reload_files() == (new / "tools" / "network_view.py", new / "tools" / "network_boundary.py")
+    monkeypatch.setattr(view, "__file__", str(own[0]))
+    assert view.reload_files() == own

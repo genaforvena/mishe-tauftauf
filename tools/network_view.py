@@ -76,18 +76,64 @@ REFUSED_CHARS = 120         # the reason a newer copy was not run, one line in t
 REFUSED = None              # (reason, when): the file changed but the new copy would not start
 
 
-def own_stamp():
-    """Modification stamps of this view's own code; a change means the running copy is stale."""
+SITE_PATH = Path(SITE).expanduser().resolve()
+
+
+def pin_dir():
+    """The release `runtime/current` names under the site, or None when unreadable."""
     try:
-        return tuple(p.stat().st_mtime_ns for p in OWN_FILES)
+        pin = (SITE_PATH / "runtime" / "current").resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    return pin if pin.is_dir() else None
+
+
+def loaded_release_root():
+    """The site release this process was loaded from, or None for a checkout run."""
+    releases = (SITE_PATH / "releases").resolve()
+    try:
+        rel = Path(__file__).resolve().relative_to(releases)
+    except ValueError:
+        return None
+    parts = rel.parts
+    if len(parts) >= 3 and parts[1] == "tools":
+        return releases / parts[0]
+    return None
+
+
+def reload_files():
+    """The files this copy must stay current with: the pin for a release copy, its own for a checkout.
+
+    The tmux restore starts every pane from SITE/runtime/current (tools/tmux_restore.py), so a pane
+    that watched only its own path would keep the release it started in for as long as it lives.
+    A checkout run follows its own files, so a manual run is never silently moved onto the pin, and
+    a release copy whose pin is unreadable stays on its own files until the pin resolves.
+    Returns (view file, boundary file)."""
+    pin = pin_dir() if loaded_release_root() is not None else None
+    if pin is not None:
+        return (pin / "tools" / "network_view.py", pin / "tools" / "network_boundary.py")
+    return OWN_FILES
+
+
+def own_stamp():
+    """Identity of the files `reload_files` watches; a change means the running copy is stale.
+
+    The watched paths are part of the identity: a pin move onto a release whose copies are
+    byte-identical (same mtimes) must still read as a change, or the pane never learns it loaded
+    from a superseded release.  A file edited in place changes its mtime, so an edit and a pin
+    move both differ."""
+    files = reload_files()
+    try:
+        mtimes = tuple(p.stat().st_mtime_ns for p in files)
     except OSError:
         return None
+    return (tuple(str(p) for p in files), mtimes)
 
 
 def code_fingerprint(paths=None):
-    """Digest of this view's own code as it is on disk; a running copy whose digest differs is stale."""
+    """Digest of this view's code (the files `reload_files` names by default) as it is on disk."""
     digest = hashlib.sha256()
-    for p in (paths or OWN_FILES):
+    for p in (paths or reload_files()):
         digest.update(Path(p).read_bytes())
     return digest.hexdigest()
 
@@ -112,7 +158,9 @@ STAMP = own_stamp()
 # reload gate refuses leaves the old copy running (REFUSED) while the disk holds bytes this process is
 # not running; re-reading the files in report_window_state() would then record the refused file's own
 # digest, and the window check would compare it with that same file and call a stale pane current.
-LOADED_FINGERPRINT = code_fingerprint()
+# It is always this copy's own files: a release pane that has not re-exec'd onto a newer pin runs the
+# release's bytes, and recording the pin's digest instead would call that stale pane current.
+LOADED_FINGERPRINT = code_fingerprint(OWN_FILES)
 
 
 def report_window_state_if_live():
@@ -131,6 +179,10 @@ def report_window_state():
         # what a reader needs to age a fingerprint mismatch; the fingerprint is that imported code.
         tmp.write_text(json.dumps({"pid": os.getpid(), "started": nb.process_start(os.getpid()),
                                    "loaded": STARTED, "code": VERSION[0],
+                                   # "root" is the tree the running copy came from: a site release or the
+                                   # checkout. The window check compares the fingerprint with that tree's
+                                   # files, so a pane that follows the pin is judged on the pin.
+                                   "root": str(Path(__file__).resolve().parent.parent),
                                    "fingerprint": LOADED_FINGERPRINT}))
         tmp.replace(WINDOW_STATE)
     except OSError:
@@ -144,7 +196,7 @@ def copy_starts(path=None):
     call that raises, a missing import.  Re-execing into such a copy kills the whole outer window,
     and only the five-minute check notices.  Run the new copy with its main block disabled in a
     short subprocess and keep the running copy when that fails.  Returns (ok, reason)."""
-    path = Path(path or OWN_FILES[0])
+    path = Path(path or reload_files()[0])
     probe = "import runpy, sys; runpy.run_path(sys.argv[1], run_name='reload-check')"
     try:
         r = subprocess.run([sys.executable, "-c", probe, str(path)],
@@ -231,7 +283,7 @@ def copy_survives(path=None):
     state cannot overwrite the live pane's.  It must write its first frame and still be running
     LIVENESS_S later; one frame then an exit, a silent spin, or no frame at all keeps the old pane.
     Returns (ok, reason)."""
-    path = Path(path or OWN_FILES[0])
+    path = Path(path or reload_files()[0])
     with tempfile.TemporaryDirectory(prefix="mishe-reload-check-") as home:
         env = dict(os.environ, MISHE_TAUFTAUF_HOME=home)
         env.pop("MISHE_SEED_HOME", None)  # the site home comes from one variable, not a stale other one
@@ -285,35 +337,43 @@ def main_block_present(tree):
 
 
 def maybe_reexec(stamp):
-    """Re-run this file in place when its own code changed on disk and the new copy starts.
+    """Re-run the current copy in place when its files changed on disk and the new copy starts.
 
-    A copy that does not compile, does not start, or has lost its main block is left running, the
-    reason is shown in the window (REFUSED) and the check is retried on the next redraw.  Returns
-    the stamp to compare against next time."""
+    "Current" is the pin for a release-loaded pane, the view's own files for a checkout run (see
+    `reload_files`).  A copy that does not compile, does not start, or has lost its main block is
+    left running, the reason is shown in the window (REFUSED) and the check is retried on the next
+    redraw.  The exec chdirs to the copy's root first, so the pane's cwd names the code it runs.
+    Returns the stamp to compare against next time."""
     global REFUSED
     now = own_stamp()
     if now is None or stamp is None or now == stamp:
         REFUSED = None
         return stamp
+    main_file = reload_files()[0]
     try:
-        tree = compile(OWN_FILES[0].read_text(), str(OWN_FILES[0]), "exec", ast.PyCF_ONLY_AST)
+        tree = compile(main_file.read_text(), str(main_file), "exec", ast.PyCF_ONLY_AST)
     except (OSError, SyntaxError, ValueError) as exc:
         REFUSED = (f"{type(exc).__name__}: {exc}", time.time())
         return stamp
-    ok, why = copy_starts()
+    ok, why = copy_starts(main_file)
     if not ok:
         REFUSED = (why, time.time())
         return stamp
     if not main_block_present(tree):
         REFUSED = ("the file stops before its main block, so the copy would exit instead of drawing", time.time())
         return stamp
-    ok, why = copy_survives()
+    ok, why = copy_survives(main_file)
     if not ok:
         REFUSED = (why, time.time())
         return stamp
     REFUSED = None
     sys.stdout.flush()
-    os.execv(sys.executable, [sys.executable, str(OWN_FILES[0]), *sys.argv[1:]])
+    try:
+        os.chdir(main_file.parent.parent)
+    except OSError as exc:
+        REFUSED = (f"cannot chdir to {main_file.parent.parent}: {exc}", time.time())
+        return stamp
+    os.execv(sys.executable, [sys.executable, str(main_file), *sys.argv[1:]])
 
 
 def refused_line():

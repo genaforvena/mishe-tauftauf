@@ -35,7 +35,8 @@ SESSION = "plants"
 RELEASE_COMPANIONS = {"map_view.py": ("map_tiles.py",)}
 # Views that redraw in place and re-exec onto the pin copy themselves
 # (maybe_reexec): a mismatch inside the grace is a pane about to heal.
-SELF_REEXEC_VIEWS = {"map_view.py", "delivery_view.py", "house_view.py", "fleet_view.py"}
+SELF_REEXEC_VIEWS = {"map_view.py", "delivery_view.py", "house_view.py", "fleet_view.py",
+                     "network_view.py"}
 # Seconds after a pin move during which a self-reexecing pane may still be
 # running its previous copy: the pane checks the pin once per redraw
 # (30-60 s) and probes a changed copy before re-execing in place, so 60 s

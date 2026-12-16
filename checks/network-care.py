@@ -47,7 +47,12 @@ def window_copy_stale(home, repo):
     last change, which the view itself should have reloaded) or it never reported its copy, 3 when the
     files cannot be read.  Compared by content, so a commit of unchanged code is not a false RED.  A
     difference within RELOAD_GRACE_S of the newest file write is GREEN: the view reloads on its next
-    redraw, and an edit that races the five-minute check is not a stale window yet."""
+    redraw, and an edit that races the five-minute check is not a stale window yet.
+
+    The tree compared is the one the copy reported it came from: a pane started from a site release
+    follows the pin (tools/network_view.py reload_files), so it is judged on the pin's files, and a
+    release older than the pin is RED at once even when that release's own bytes are unchanged.  A
+    checkout pane, or one from before the root was recorded, is judged on the checkout."""
     try:
         state = json.loads((home / "network" / "window.json").read_text())
         running = str(state["fingerprint"])
@@ -56,14 +61,41 @@ def window_copy_stale(home, repo):
               file=sys.stderr)
         return 2
     try:
+        tree = Path(state.get("root") or repo).resolve()
+        releases = (home / "releases").resolve()
+    except (OSError, RuntimeError, TypeError):
+        print("network-care: the view's tree is unreadable; cannot tell", file=sys.stderr)
+        return 3
+    if tree.parent == releases:
+        # Only a release-loaded pane follows the pin; a checkout pane watches its own files.
+        try:
+            pin = (home / "runtime" / "current").resolve(strict=True)
+        except (OSError, RuntimeError):
+            print("network-care: the pin is unreadable; cannot tell", file=sys.stderr)
+            return 3
+        if tree != pin:
+            # The pane checks the pin once per redraw (10 s), so a pin that moved just now is a pane about
+            # to heal, not a stale window; the same grace covers a restore that races the pin.
+            try:
+                pin_age = time.time() - (home / "runtime" / "current").lstat().st_mtime
+            except OSError:
+                pin_age = None
+            if pin_age is not None and 0 <= pin_age < RELOAD_GRACE_S:
+                return 0
+            loaded = float(state.get("loaded", state.get("started", 0)))
+            print(f"network-care: the window runs a copy from release {tree.name}, which is not the pin "
+                  f"{pin.name} (copy loaded {time.strftime('%H:%M:%SZ', time.gmtime(loaded))}); "
+                  "a release pane follows the pin itself, so this one cannot", file=sys.stderr)
+            return 2
+    try:
         disk = hashlib.sha256()
         written = 0.0
         for rel in WINDOW_FILES:
-            path = repo / rel
+            path = tree / rel
             written = max(written, path.stat().st_mtime)
             disk.update(path.read_bytes())
     except OSError as exc:
-        print(f"network-care: view files unreadable: {exc}", file=sys.stderr)
+        print(f"network-care: view files unreadable in {tree}: {exc}", file=sys.stderr)
         return 3
     if running != disk.hexdigest():
         since_write = time.time() - written
@@ -71,7 +103,7 @@ def window_copy_stale(home, repo):
             return 0
         # the running copy's own load time, not the process start time: an os.execv reload keeps the pid
         loaded = float(state.get("loaded", state.get("started", 0)))
-        print("network-care: the window runs a copy of the view that differs from the files on disk "
+        print(f"network-care: the window runs a copy of the view that differs from the files on disk in {tree} "
               f"(copy loaded {time.strftime('%H:%M:%SZ', time.gmtime(loaded))}, "
               f"code changed {since_write:.0f}s ago)",
               file=sys.stderr)
