@@ -24,6 +24,9 @@ not mishe-*, so a name-pattern watch never saw its 2026-12-13 death), while the 
     seen active again.
 
 While the latch is present, the units are held by design: GREEN, and every episode is cleared.
+Every run also names the most recent containment trip (reason and age, from the latch and its archives
+in the guard's state directory) so a trip is not invisible once its latch is cleared. A trip is a fact
+to read, not a fault this check judges: it does not change the exit code.
 
 Only stdlib is used, so the check runs from committed HEAD bytes without importing the pinned release.
 
@@ -37,6 +40,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import os
 import sys
 import time
 from pathlib import Path
@@ -59,6 +63,9 @@ FAIL_FAST_REPEATS = 3
 # "enable" grant and the 2026-11-20 restart disposition cover restarting the already-enabled unit.
 DELIBERATE = frozenset({"mishe-host-guard.service"})
 STATE_NAME = "units-after-trip.json"
+GUARD_STATE = Path(os.environ.get("MISHE_CONTAINMENT_STATE", "/var/lib/mishe-containment"))
+"""The host guard's state directory: the live latches now, one archive per past trip."""
+LATCH_NAMES = ("tripped", "emergency")
 GRACE_SECONDS = 120
 
 
@@ -162,6 +169,33 @@ def save_state(path: Path, state: dict) -> None:
     tmp.replace(path)
 
 
+
+
+def latest_trip(state: Path, now: float) -> str | None:
+    """Reason and age of the most recent trip record, or None when none is readable.
+
+    Read-only and optional: a missing directory or an unreadable record is skipped, never guessed.
+    The live latch carries its own reason; an archive keeps the original record unchanged.
+    """
+    rows = []
+    try:
+        paths = sorted(state.glob("tripped-*.json"))
+        paths += [state / name for name in LATCH_NAMES if (state / name).is_file()]
+    except OSError:
+        return None
+    for path in paths:
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        at = record.get("at") if isinstance(record, dict) else None
+        if isinstance(at, (int, float)) and not isinstance(at, bool) and at <= now:
+            reason = record.get("reason")
+            rows.append((float(at), reason if isinstance(reason, str) and reason else "guard tripped"))
+    if not rows:
+        return None
+    at, reason = max(rows)
+    return f"latest containment trip {(now - at) / 60:.1f} min ago: {reason}"
 def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bool, grace: float, persist=None):
     """Return (exit_code, lines, new_state). Pure except for the injected run/runj/persist calls.
 
@@ -260,7 +294,8 @@ def main(argv=None) -> int:
         print("\n".join(lines))
         print(f"units-after-trip: cannot save state, a start may not be recorded: {exc}")
         return 3
-    print("\n".join(lines))
+    trip = latest_trip(GUARD_STATE, time.time())
+    print("\n".join(lines + ([trip] if trip else [])))
     return code
 
 

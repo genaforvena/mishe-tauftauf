@@ -459,3 +459,28 @@ def test_unrelated_slice_unit_dead_after_trip_is_not_started():
                                       act=True, grace=120)
     assert code == 0 and state == {}
     assert not any(c[:1] == ["start"] for c in calls)
+
+
+def test_latest_trip_names_the_newest_archive_reason(tmp_path):
+    import json
+    mod = _load()
+    (tmp_path / "tripped-100.json").write_text(json.dumps({"at": 100.0, "reason": "cgroup OOM"}))
+    (tmp_path / "tripped-900.json").write_text(json.dumps({"at": 900.0, "reason": "external sentinel missing/stale/failed"}))
+    assert mod.latest_trip(tmp_path, 1000.0) == "latest containment trip 1.7 min ago: external sentinel missing/stale/failed"
+
+
+def test_latest_trip_prefers_the_live_latch_and_skips_malformed(tmp_path):
+    import json
+    mod = _load()
+    (tmp_path / "tripped-900.json").write_text(json.dumps({"at": 900.0, "reason": "old"}))
+    (tmp_path / "tripped-broken.json").write_text("{not json")
+    (tmp_path / "tripped").write_text(json.dumps({"at": 990.0, "reason": "sentinel started/restarted: explicit rearm required"}))
+    assert mod.latest_trip(tmp_path, 1000.0) == "latest containment trip 0.2 min ago: sentinel started/restarted: explicit rearm required"
+
+
+def test_latest_trip_is_none_without_records_and_never_future(tmp_path):
+    import json
+    mod = _load()
+    assert mod.latest_trip(tmp_path, 1000.0) is None
+    (tmp_path / "emergency").write_text(json.dumps({"at": 1200.0, "reason": "transition lock wedged"}))
+    assert mod.latest_trip(tmp_path, 1000.0) is None, "a future stamp is not evidence of a past trip"
