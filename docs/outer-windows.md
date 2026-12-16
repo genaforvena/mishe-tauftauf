@@ -626,6 +626,15 @@ fresh adb sampler alone: it exits UNKNOWN when the Note3 body-app stream is sile
 ages to UNKNOWN instead of masking the silence (the case that went unnoticed for 47.6 days, last
 receipt 2026-10-14T06:13:52Z). The `note3-body-app` duty remains the RED alarm; the adb sampler and
 the body app are two different paths; a fresh raw light sample from one never answers for the other.
+On RED its line also names the host-side delivery chain's unit-file states, read live from
+systemctl: a masked `android-body-usb` keeper (masked 2026-12-10) is named `UNSTARTABLE`, and an
+unreadable systemctl reads as delivery chain unobserved — the diagnosis qualifies the RED and
+never changes its verdict. The standing verdict on those units is the `unit-load-active` duty:
+RED when a loaded android-body or Note3 unit fails to load (a bad fragment can still read
+`active (running)` from an older generation), or a watched delivery-chain unit file is masked,
+disabled or missing; UNKNOWN when systemctl is unreadable. A masked unit vanishes from
+`list-units`, so that duty reads `list-unit-files` too; failed-state verdicts stay with
+`failed-unit-residue`.
 Each room box also carries a camera-coverage line, `seen N of M (P%) over <span>`:
 the share of retained duty rows in the trailing 24 h that are usable, counted in samples (the
 duty cadence is the unit, not wall time), with the span named from the rows' own oldest-to-newest
