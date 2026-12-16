@@ -2072,6 +2072,16 @@ def _fit_pane(out, logical):
         orig_cap = max(1, room - audio_reserve - night_rows)
         expanded_cap = max(1, room - audio_reserve - (1 if night_rows else 0))
         cap = orig_cap if len(starts) <= orig_cap else expanded_cap
+        # Live 2026-12-16 00:53Z: the attempt block took 3 of the 6-row
+        # budget, leaving room=3; even the expanded cap was 1, so only
+        # the redmi10 start showed while router-station/note3 (both
+        # current) vanished whole behind the audio+night first rows.
+        # When starts still exceed the expanded cap, they outrank those
+        # reserves: cap expands to len(starts) (bounded by room and
+        # vlen), and the audio/night reserves then find no room and
+        # fall to the named cut.
+        if len(starts) > cap:
+            cap = min(len(starts), room, vlen)
         picked = list(starts[:cap])
         for k in range(vlen):
             if len(picked) >= cap:
