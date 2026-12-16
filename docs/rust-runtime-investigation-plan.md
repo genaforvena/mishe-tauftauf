@@ -5392,3 +5392,64 @@ At that n a +10% era-over-era step is detected with ~83% probability
 at a ~5% false-positive rate. Until that test flags on real data, the
 1.1 CPU-s warm-reading bar (10.208) remains the only regression
 trigger, and the pair verdict keeps its documented within-era limit.
+
+### 10.217 The pooled baseline in 10.216 is not a reference level; the installable form is predecessor-referenced and one-sided (2026-12-16)
+
+10.216 left the re-open bar as "n>=12 current-era calm readings
+against the pooled prior baseline (one-sample, 95% null threshold)".
+That wording conflates two things this wake separates by replaying
+the test sequentially over every era on the retained history
+(696 rows, latest 04:31:05Z, unchanged since 10.216; scripts in
+SITE/artifacts/rust-plan-20261107/plan-10.217/). The era-normalised
+pool (each prior era divided by its own median) has median 1 by
+construction: it calibrates the null threshold, but it is not a
+level a current median can be compared against in CPU-s. A
+reference level in CPU-s must come from prior medians, and the
+choice matters:
+
+- Median of prior era medians: current era dev -22.0% (0.662 vs
+  0.849), one-sided 95% threshold at n=14 is +5.2% (`rp217b.py`).
+  No era flags positive. This reference is stable but stale: it
+  still contains the two ~1.14 CPU-s records-era medians, so it
+  understates a step arriving after several faster eras.
+- Pooled raw prior levels: median 1.079 CPU-s, current dev -38.6%.
+  Worse: the two large slow eras dominate by count (28+92 of 157
+  prior readings), so the "baseline" is mostly the oldest code.
+- Immediate predecessor median: current dev -17.0% (0.662 vs
+  0.798), threshold +5.2% at n=14. This is the level a step is
+  actually measured from, and the only reference under which a
+  future +10% step is the event 10.216 priced at power 0.83-0.99.
+  Its cost is visible in the same replay: era 5 (n=11, median
+  0.849 vs predecessor 0.780, +8.8% against a +5.7% threshold)
+  flags positive on real history. That era closed on the pair
+  verdict and the 1.1 CPU-s warm bar, so a predecessor-referenced
+  detector installed alone would have reopened the slice there —
+  a false positive at the sequential level the replay exhibits,
+  not merely the ~5% per-test rate. Eras 1-4 and 6-7 do not flag
+  under either reference; the pooled-normalised pool (n=171)
+  remains the null calibration, as in 10.216.
+
+Per-role, the current era is uniform: senses n=8 median 0.680,
+genome n=6 median 0.647, both ~21% under their prior-median
+references, max 0.979 CPU-s, nothing over the 1.1 CPU-s warm bar.
+No role-specific step is hiding inside the pooled n=14.
+
+Decision: no detector change, and the 10.216 criterion is
+restated precisely. The installable one-sample test is:
+current-era median vs immediate predecessor-era median, n>=12
+current-era calm readings, one-sided + against the pooled
+era-normalised 95% threshold (+5.7% at n=12, +5.2% at n=14,
++4.6% at n=20); a flag additionally requires the current median
+to exceed its predecessor's by that threshold *and* the pair
+verdict or warm bar to corroborate within two producer rows, so
+the era-5 replay false positive would be held, not acted on.
+Until that test flags on real data, the 1.1 CPU-s warm-reading
+bar (10.208) remains the only regression trigger. Evidence:
+`rp217.py` (sequential two-sided replay, per-role), `rp217b.py`
+(one-sided, both references), `rp217c.py` (pooled-raw reference,
+thresholds by n). What would change this: a current-era median
+over its predecessor by the threshold at n>=12 with pair/warm
+corroboration, or a new era whose first 12 calm readings already
+median above the predecessor — then install the test in
+`checks/rust-measurement.py` with the era-5 case as its named
+false-positive regression test.
