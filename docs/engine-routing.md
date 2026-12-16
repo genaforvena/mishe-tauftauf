@@ -65,7 +65,15 @@ A candidate may carry `max_parallel`: the number of wakes that may use it at
 once. When the candidate is already at its cap the router skips it and the wake
 takes the next candidate, instead of sending another request to a provider that
 is rate-limiting. A provider that answers "429 rate limit" before any tool call
-is a refusal, not a quota exhaustion: the wake falls through at once. A 429
+is a refusal, not a quota exhaustion: the wake falls through at once. The same
+holds when the refusal is retried inside the run: omp backs off and tries the
+same request again, and a first-output cut can land inside that backoff
+(120 s bound, 30 s backoff) with no provider event after the last retry, so
+the newest refusal is kept as the cause and the candidate is cooled like any
+other refusal (2026-12-16: a rate-limited candidate was retried every ~2 min
+because the cut carried no cause). A retry that *did* get a provider event and
+then went silent stays a plain first-output timeout — the earlier refusal no
+longer explains it. A 429
 that names a spent plan instead (`entitlement exhausted`, `quota_exceeded_error`)
 is quota exhaustion: the wake still falls through at once (no tool call ran), but
 the account is cooled for its quota window, not the short role backoff. When the
