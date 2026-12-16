@@ -206,3 +206,19 @@ def private_tmux_server(tmp_path_factory):
         subprocess.run(["tmux", "-S", str(socket), "kill-server"],
                        capture_output=True, timeout=5)
         patch.undo()
+
+
+@pytest.fixture(autouse=True)
+def host_guard_untripped(monkeypatch, tmp_path):
+    """Tests read the host guard as untripped, independent of the live host.
+
+    ``failure.report`` reads the real latch (/var/lib/mishe-containment/tripped) when
+    no caller injects ``guard_tripped``, and suppresses the resolver notice while it
+    exists. A trip during a run (2026-12-16 10:53Z: release 9dc1d17df's delivery
+    check failed 15 tests in test_failure/test_runtime_cli/test_work_scheduling with
+    no code change) therefore turned the suite red for the host's state, and the
+    same tests pass in the same order once the latch is gone. A test that wants a
+    trip injects ``guard_tripped=True`` or patches the module itself.
+    """
+    from mishe_tauftauf import plant_boot
+    monkeypatch.setattr(plant_boot, "TRIPPED_STATE", tmp_path / "no-latch")
