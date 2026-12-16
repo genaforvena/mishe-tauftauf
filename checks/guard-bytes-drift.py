@@ -46,6 +46,11 @@ consequences and different fixes:
 * **reverted** — the installed bytes are the revert target.  This is a
   legitimate state (the exact backout path exists), so it is reported as a
   state, not as a fault; the plant needs to know which boundary is live.
+* **source-ahead** — the installed bytes are the install target, but the
+  guard source at repository HEAD differs from it: the deployment pointer is
+  stale and committed guard fixes are not installed.  This is the gap that
+  let the 2026-11-01 probe-suspicion fix sit off the host while the old guard
+  tripped on a single 5 s io-probe timeout.
 
 The repository is read for the committed pointers and the committed source
 bytes; the host is read for the installed bytes and the running process's
@@ -119,6 +124,22 @@ def _source_at(commit: str, repo: pathlib.Path = REPO) -> bytes:
     return result.stdout
 
 
+def _current_source(repo: pathlib.Path = REPO) -> bytes:
+    """The guard source at the repository's current commit (HEAD).
+
+    A committed fix that no pointer names cannot be installed by ``apply.py``
+    and never reaches the host.  Comparing against HEAD is what makes that
+    lag visible: the pointer is a manual deployment pin, so it can sit behind
+    the reviewed source while every earlier check still reads ``current``.
+    """
+    result = subprocess.run(["git", "-C", str(repo), "show", "%s:%s" % ("HEAD", SOURCE)],
+                            capture_output=True)
+    if result.returncode:
+        raise Undecidable("cannot read %s at HEAD: %s"
+                          % (SOURCE, result.stderr.decode("utf-8", "replace").strip()))
+    return result.stdout
+
+
 def _installed_bytes() -> bytes:
     """The bytes on the host, read as root because the file is root-owned.
 
@@ -180,7 +201,7 @@ def assess(repo: pathlib.Path = REPO) -> dict:
     """The installed bytes against the repository's named bytes.
 
     Returns a row whose ``state`` is one of ``drift``, ``not-activated``,
-    ``reverted`` or ``current``.  Raises ``Undecidable`` when the evidence
+    ``source-ahead``, ``reverted`` or ``current``.  Raises ``Undecidable`` when the evidence
     cannot be read, so a missing guard never reads as a fault.
     """
     installed = _installed_bytes()
@@ -196,13 +217,20 @@ def assess(repo: pathlib.Path = REPO) -> dict:
         "installed_sha256": _digest(installed),
     }
     if installed == install_bytes:
+        head_bytes = _current_source(repo)
+        row["source_sha256"] = _digest(head_bytes)
         pid = _main_pid()
         started = _process_started(pid)
         written = _installed_written()
         row["running_pid"] = pid
         row["running_started_utc"] = started.isoformat()
         row["installed_written_utc"] = written.isoformat()
-        if started < written:
+        if head_bytes != install_bytes:
+            row["state"] = "source-ahead"
+            row["detail"] = ("the installed guard is the install target, but the repository "
+                             "guard source at HEAD differs from that target; committed guard "
+                             "fixes are not named by the install pointer and cannot reach the host")
+        elif started < written:
             row["state"] = "not-activated"
             row["detail"] = ("the installed guard is the install target, but the running "
                              "sentinel started before those bytes were written; it is "
@@ -259,7 +287,7 @@ def main(argv=None) -> int:
     if args.state:
         args.state.parent.mkdir(parents=True, exist_ok=True)
         args.state.write_text(json.dumps(row, indent=1), encoding="utf-8")
-    if row["state"] in ("drift", "not-activated"):
+    if row["state"] in ("drift", "not-activated", "source-ahead"):
         return 2
     return 0
 

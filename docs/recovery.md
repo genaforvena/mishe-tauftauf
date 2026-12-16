@@ -280,7 +280,10 @@ states: `current` (the install target is installed and the running sentinel
 loaded it), `not-activated` (the install target is on disk but the sentinel
 predates those bytes, so the boundary is still running the previous code),
 and `drift` (the installed bytes match neither pointer, so every write
-`apply.py` attempts is refused). The revert target is reported as `reverted`:
+`apply.py` attempts is refused), and `source-ahead` (the installed bytes are
+the install target, but the guard source at repository `HEAD` differs from
+it, so committed guard fixes are not named by the stale pointer and cannot
+reach the host). The revert target is reported as `reverted`:
 a state, not a fault, because the exact backout path exists on purpose. An
 unreadable guard is UNKNOWN, never a pass and never a fault — a sudo failure
 is a privilege problem, and a verdict of `drift` would send the operator to

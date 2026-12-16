@@ -131,7 +131,7 @@
         "guard-bytes-drift",
         "guard-bytes-drift-alert"
       ],
-      "covers": "installed host guard bytes equal the reviewed target"
+      "covers": "installed host guard bytes equal the reviewed target, and that target matches the repository guard source at HEAD (source-ahead is RED when a committed guard fix is not named by the stale install pointer)"
     },
     {
       "name": "boot-admission",

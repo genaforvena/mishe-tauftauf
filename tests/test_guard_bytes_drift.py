@@ -44,6 +44,7 @@ def stub_evidence(monkeypatch, check, *, installed, install=b"install bytes\n",
     monkeypatch.setattr(check, "_pointer", lambda name, repo=None: "commit-" + name)
     monkeypatch.setattr(check, "_source_at",
                         lambda commit, repo=None: install if "install" in commit else revert)
+    monkeypatch.setattr(check, "_current_source", lambda repo=None: install)
     monkeypatch.setattr(check, "_installed_bytes", lambda: installed)
     now = datetime.datetime.now(datetime.timezone.utc)
     monkeypatch.setattr(check, "_main_pid", lambda: 4242)
@@ -76,6 +77,19 @@ def test_drift_is_a_fault_and_current_is_not(monkeypatch):
     assert check.main(["--json"]) == 2
     stub_evidence(monkeypatch, check, installed=b"install bytes\n")
     assert check.main(["--json"]) == 0
+
+
+def test_a_committed_guard_source_ahead_of_the_pointer_is_a_fault(monkeypatch, capsys):
+    """A stale deployment pointer hides committed guard fixes; it must not read current."""
+    check = load_check()
+    stub_evidence(monkeypatch, check, installed=b"install bytes\n")
+    monkeypatch.setattr(check, "_current_source", lambda repo=None: b"newer source bytes\n")
+    row = check.assess()
+    assert row["state"] == "source-ahead"
+    assert check.main(["--json"]) == 2
+    out = json.loads(capsys.readouterr().out)
+    assert out["state"] == "source-ahead"
+    assert out["source_sha256"] != out["install_sha256"]
 
 
 def test_the_revert_target_is_a_state_and_not_a_fault(monkeypatch):
@@ -205,7 +219,7 @@ def test_the_detector_runs_against_the_committed_tree(monkeypatch):
     result = subprocess.run([sys.executable, str(CHECK), "--json"], capture_output=True, text=True)
     assert result.returncode in (0, 2, 3), result.stderr
     row = json.loads(result.stdout)
-    assert row["state"] in ("current", "drift", "not-activated", "reverted", "UNKNOWN")
+    assert row["state"] in ("current", "drift", "not-activated", "source-ahead", "reverted", "UNKNOWN")
     if row["state"] in ("current", "not-activated"):
         # Both named targets must be real commits in this repository.
         for commit in (row["install_commit"], row["revert_commit"]):
