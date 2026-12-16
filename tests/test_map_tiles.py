@@ -447,7 +447,14 @@ def test_activity_line_names_historical_cause_from_producer():
     living = [s for s in status if s.startswith("activity living")][0]
     bedroom = [s for s in status if s.startswith("activity bedroom")][0]
     assert living.endswith("; frame recent, no usable bucket")
-    assert bedroom.endswith("; frame recent, bucket sparse")
+    # The count is kept: "sparse" alone reads as silence, the pairs say frames came.
+    assert bedroom.endswith("; frame recent, bucket sparse (2 pairs, need 3)")
+    single = {"bedroom": {"last_usable_utc": "2026-11-13T20:00:00+00:00",
+                          "activity": 0.02, "state": "historical",
+                          "cause": "camera frame recent, newest 3 min old, but no usable activity bucket (newest buckets have only 1 measurable pair, need 3)"}}
+    line = [s for s in _model(_state(FRESH_ILYA, rooms=single))["status"]
+            if s.startswith("activity bedroom")][0]
+    assert line.endswith("; frame recent, bucket sparse (1 pair, need 3)")
     # Unknown producer cause text is omitted, never echoed or guessed.
     rooms2 = {"living_room": {"last_usable_utc": "2026-11-13T23:15:00+00:00",
                               "activity": 0.01, "state": "historical", "cause": "some novel producer wording"},

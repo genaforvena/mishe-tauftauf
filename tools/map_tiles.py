@@ -40,6 +40,7 @@ CHAR_PER_TILE = 2
 MAX_WIDTH = 100       # panes are 192 columns; the map never exceeds this
 STALE_MAP_S = 30 * 60
 ACTIVITY_FRESH_S = 1800   # bar scale only; the verdict comes from map_render's room_activity state
+MIN_MEASURABLE_PAIRS = 3  # mirrors map_render.MIN_MEASURABLE_PAIRS: a bucket emits a median only at this many pairs
 DIM_LUMA = 20.0   # mirrors map_render.DIM_LUMA: below this mean luma motion is unmeasurable (sensor floor)
 DARK_LUMA = 4.0   # mirrors map_priors.DARK_LUMA / household_collector.BLIND_DARK_LUMA: no usable ok frame exists under it
 
@@ -1536,8 +1537,16 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         # is stale; the pane used to drop it, leaving "camera frame 5 min old"
         # beside "activity 30 min (stale)" unexplained. Only the three producer
         # shapes map to a suffix; any other cause text is omitted, never guessed.
+        # The sparse shape keeps its pair count: "bucket sparse" alone reads as
+        # silence, while the count is what says frames arrived but too few
+        # measurable pairs existed for a median (live 2026-12-16 13:30Z:
+        # "activity bedroom ... 15 h (stale); frame recent, bucket sparse").
         cause = a.get("cause") if isinstance(a.get("cause"), str) else ""
-        if "measurable pair" in cause:
+        sparse = re.search(r"only (\d+) measurable pair", cause) if "measurable pair" in cause else None
+        if sparse:
+            cause_suffix = "; frame recent, bucket sparse (%s pair%s, need %d)" % (
+                sparse.group(1), "" if sparse.group(1) == "1" else "s", MIN_MEASURABLE_PAIRS)
+        elif "measurable pair" in cause:
             cause_suffix = "; frame recent, bucket sparse"
         elif cause.startswith("camera frame recent"):
             cause_suffix = "; frame recent, no usable bucket"
