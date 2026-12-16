@@ -38,8 +38,10 @@ The guard is host-wide, so a trip stops every plant on the host, but the main pl
 `plant-mishe-revive` rearms the latch and, after a rearm, kicks every other plant's
 installed `plant-<prefix>-revive.service`. The kick list is discovered from
 `systemctl list-unit-files plant-*-revive.service`, not hardcoded: a tuple written for
-four plants missed `gbt` when that plant was bound (2026-12-16), while a parked plant
-with no revive unit (`nginx2root`) is skipped cleanly. Each plant's own revive
+four plants missed `gbt` when that plant was bound (2026-12-16), while a plant
+with no revive unit is skipped cleanly. The former parked example, `nginx2root`,
+was removed as a plant entirely on 2026-12-16 (units uninstalled, registry
+binding dropped, site deleted; repo left intact). Each plant's own revive
 is idempotent shell (or a `--prefix` revive pass): it respects that plant's `hold`, waits
 for the guard to be `NORMAL`, restarts its wake paths, timers and dual-probe, and starts
 failed producers once per rearm. The main revive itself is prefix-parameterized
