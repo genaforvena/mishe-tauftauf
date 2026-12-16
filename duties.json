@@ -2328,7 +2328,8 @@
         "--repo",
         "{repo}",
         "--only",
-        "lint"
+        "lint",
+        "--committed"
       ],
       "every": 3600,
       "timeout": 120,
@@ -2336,7 +2337,7 @@
       "red_codes": [2],
       "unknown_codes": [3],
       "resolver": "steward",
-      "covers": "ruff (pyflakes and syntax rules) findings per rule against code-health-baseline.json: any rule above its baseline is RED, below it AMBER until the baseline is lowered; UNKNOWN when ruff is not installed in SITE/code-health-venv, times out or prints undecodable output",
+      "covers": "committed-tree (--committed git archive HEAD export) ruff (pyflakes and syntax rules) findings per rule against the committed code-health-baseline.json: any rule above its baseline is RED, below it AMBER until the baseline is lowered; UNKNOWN when ruff is not installed in SITE/code-health-venv, times out, prints undecodable output, or the committed tree cannot be exported. Uncommitted working-tree edits never move this signal; the pre-commit hook judges the staged index",
       "replaces": []
     },
     {
@@ -2349,7 +2350,8 @@
         "--repo",
         "{repo}",
         "--only",
-        "types"
+        "types",
+        "--committed"
       ],
       "every": 3600,
       "timeout": 180,
@@ -2357,7 +2359,7 @@
       "red_codes": [2],
       "unknown_codes": [3],
       "resolver": "steward",
-      "covers": "mypy error count over src/ against code-health-baseline.json: above baseline is RED, below it AMBER until the baseline is lowered; UNKNOWN when mypy is not installed, times out or the baseline is missing",
+      "covers": "committed-tree (--committed git archive HEAD export) mypy error count over src/ against the committed code-health-baseline.json: above baseline is RED, below it AMBER until the baseline is lowered; UNKNOWN when mypy is not installed, times out, the baseline is missing, or the committed tree cannot be exported",
       "replaces": []
     },
     {

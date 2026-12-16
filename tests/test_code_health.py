@@ -105,3 +105,45 @@ def test_missing_tool_is_unknown_not_green(tmp_path, capsys):
 def test_missing_baseline_is_unknown(tmp_path, capsys):
     assert check.main(["--home", str(tmp_path), "--repo", str(tmp_path), "--only", "lint"]) == 3
     assert "baseline" in capsys.readouterr().err
+
+
+def _committed_repo(tmp_path, *, committed_code, dirty_code=None):
+    import subprocess
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / check.BASELINE).write_text(json.dumps({"lint": {}}))
+    (repo / "pyproject.toml").write_text("[tool.ruff.lint]\nselect=[\"F\"]\n")
+    (repo / "src" / "mod.py").write_text(committed_code)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "c"], cwd=repo, check=True)
+    if dirty_code is not None:
+        (repo / "src" / "mod.py").write_text(dirty_code)
+    return repo
+
+
+def test_committed_lint_ignores_uncommitted_f821(tmp_path, capsys):
+    pytest.importorskip("ruff")
+    repo = _committed_repo(tmp_path, committed_code="x = 1\n", dirty_code="y = undefined_name\n")
+    code = check.main(["--home", str(tmp_path), "--repo", str(repo), "--only", "lint",
+                       "--committed", "--tools-python", sys.executable])
+    assert code == 0 and "GREEN" in capsys.readouterr().out
+
+
+def test_committed_lint_is_red_when_head_has_f821(tmp_path, capsys):
+    pytest.importorskip("ruff")
+    repo = _committed_repo(tmp_path, committed_code="y = undefined_name\n")
+    code = check.main(["--home", str(tmp_path), "--repo", str(repo), "--only", "lint",
+                       "--committed", "--tools-python", sys.executable])
+    assert code == 2 and "F821 0->1" in capsys.readouterr().err
+
+
+def test_committed_unknown_for_coverage_and_write_baseline_and_non_repo(tmp_path, capsys):
+    repo = _committed_repo(tmp_path, committed_code="x = 1\n")
+    assert check.main(["--home", str(tmp_path), "--repo", str(repo), "--only", "coverage", "--committed"]) == 3
+    assert check.main(["--home", str(tmp_path), "--repo", str(repo), "--only", "lint",
+                       "--committed", "--write-baseline"]) == 3
+    plain = tmp_path / "plain"; plain.mkdir()
+    (plain / check.BASELINE).write_text(json.dumps({"lint": {}}))
+    (plain / "src").mkdir()
+    assert check.main(["--home", str(tmp_path), "--repo", str(plain), "--only", "lint", "--committed"]) == 3

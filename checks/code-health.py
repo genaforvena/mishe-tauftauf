@@ -27,10 +27,12 @@ when it exists, else this interpreter); install them with
 ``python -m venv SITE/code-health-venv && SITE/code-health-venv/bin/pip install ruff mypy coverage``.
 """
 import argparse
+import io
 import json
 import os
 import subprocess
 import sys
+import tarfile
 import time
 from pathlib import Path
 
@@ -40,6 +42,8 @@ TYPE_PATHS = ["src"]
 COVERAGE_TOLERANCE = 0.5  # percentage points of noise before a drop is RED
 TOOL_TIMEOUT = 120
 FACETS = ("lint", "types", "coverage")
+# Paths exported for --committed: everything a lint/types run reads, nothing else.
+COMMITTED_PATHS = [*LINT_PATHS, "pyproject.toml", BASELINE]
 
 
 class Unknown(Exception):
@@ -53,6 +57,39 @@ def _run(cmd, cwd, timeout=TOOL_TIMEOUT, *, env=None):
         raise Unknown(f"{cmd[0]} not found") from exc
     except subprocess.TimeoutExpired as exc:
         raise Unknown(f"{' '.join(cmd[:3])} timed out after {timeout}s") from exc
+
+
+def export_committed_tree(repo, dest):
+    """Export the committed tree at HEAD under dest; return dest.
+
+    The hourly producers judge committed bytes, not the shared working tree:
+    a peer's half-edited file must not pin the signal RED for an hour after
+    the edit is finished or discarded (2026-12-16 05:28Z: F821 0->2 from
+    uncommitted edits; HEAD itself was clean). Archive failures and unsafe
+    member paths are UNKNOWN, never a silent pass on dirty bytes.
+    """
+    present = [p for p in COMMITTED_PATHS if (Path(repo) / p).exists()]
+    if BASELINE not in present:
+        raise Unknown(f"cannot export committed tree: {BASELINE} is missing from {repo}")
+    try:
+        done = subprocess.run(["git", "-C", str(repo), "archive", "HEAD", "--", *present],
+                              cwd=repo, capture_output=True, timeout=TOOL_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Unknown(f"git archive HEAD failed in {repo}: {exc}") from exc
+    if done.returncode != 0:
+        raise Unknown(f"git archive HEAD failed in {repo}: {done.stderr.decode(errors='replace').strip()[:200]}")
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    try:
+        with tarfile.open(fileobj=io.BytesIO(done.stdout)) as tf:
+            for member in tf.getmembers():
+                target = (dest / member.name).resolve()
+                if not str(target).startswith(str(dest.resolve()) + "/") and target != dest.resolve():
+                    raise Unknown(f"git archive member escapes the export tree: {member.name}")
+            tf.extractall(dest, filter="data")
+    except tarfile.TarError as exc:
+        raise Unknown(f"git archive output is not a readable tar: {exc}") from exc
+    return dest
 
 
 def measure_lint(python, repo):
@@ -181,6 +218,8 @@ def main(argv=None):
     ap.add_argument("--max-age-days", type=float, default=9.0)
     ap.add_argument("--write-baseline", action="store_true", help="record the measured counts, lowering only")
     ap.add_argument("--now", type=float, default=None)
+    ap.add_argument("--committed", action="store_true",
+                    help="lint/types judge the committed tree at HEAD (git archive export), not the working tree")
     a = ap.parse_args(argv)
     now = time.time() if a.now is None else a.now
     facets = a.only or list(FACETS)
@@ -197,12 +236,31 @@ def main(argv=None):
     except Unknown as exc:
         print(f"code-health: UNKNOWN {exc}", file=sys.stderr)
         return 3
+    judged_repo = a.repo
+    if a.committed:
+        if "coverage" in facets:
+            print("code-health: UNKNOWN --committed does not measure coverage "
+                  "(the weekly coverage duty keeps judging the working tree)", file=sys.stderr)
+            return 3
+        if a.write_baseline:
+            print("code-health: UNKNOWN --committed cannot write a baseline into the working tree", file=sys.stderr)
+            return 3
+        try:
+            judged_repo = export_committed_tree(a.repo, work / "committed-tree")
+        except Unknown as exc:
+            print(f"code-health: UNKNOWN {exc}", file=sys.stderr)
+            return 3
+        try:
+            base = load_baseline(judged_repo)
+        except Unknown as exc:
+            print(f"code-health: UNKNOWN {exc}", file=sys.stderr)
+            return 3
     for facet in facets:
         try:
             if facet == "lint":
-                measured[facet] = measure_lint(python, a.repo)
+                measured[facet] = measure_lint(python, judged_repo)
             elif facet == "types":
-                measured[facet] = measure_types(python, a.repo, work / "mypy-cache")
+                measured[facet] = measure_types(python, judged_repo, work / "mypy-cache")
             else:
                 if a.measure_coverage:
                     measure_coverage(python, a.repo, cov_json)

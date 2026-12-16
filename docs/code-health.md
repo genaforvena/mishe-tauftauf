@@ -14,6 +14,12 @@ type ratchets against the staged index and refuses a commit whose count rises
 above the baseline (see [Delivery](wall-coordination.md)); one new finding fails
 CI and holds promotion of every commit behind it, not only the change that
 introduced it.
+The hourly lint and type producers pass `--committed`, so they judge a
+`git archive HEAD` export, not the shared working tree: a peer's half-edited
+file no longer pins the signal RED for up to an hour (2026-12-16 05:28Z,
+F821 0->2 from uncommitted edits while HEAD was clean). The weekly coverage
+producer keeps judging the working tree; `--committed` with coverage or
+`--write-baseline` is UNKNOWN. Lower a baseline from a clean tree without it.
 The weekly producer runs from the live release. Its pytest subprocess imports
 from the measured checkout's `src/` so the tests and imports use the same tree.
 
