@@ -473,6 +473,11 @@ def invoke_arm_consumer(expected, *, deadline=None):
                    timeout=deadline_left(deadline, 60, "arm consumer start"))
     after = prop("ExecMainStartTimestampMonotonic")
     if not after.isdecimal() or int(after) <= int(before or "0") or prop("Result") != "success" or prop("ExecMainStatus") != "0":
+        # A host-containment latch condition-skips every plant unit: `systemctl start` still
+        # exits 0 but nothing runs, so name the latch instead of a generic UNKNOWN
+        # (22b38d71 promotion rolled back at 03:05Z with the guard tripped).
+        if prop("ConditionResult") == "no" and prop("ActiveState") in ("inactive", "failed"):
+            raise ValueError("arm consumer start was condition-skipped: the host containment guard is latched")
         raise ValueError("fresh arm consumer invocation was not observed successful")
     check_deadline(deadline, "arm consumer")
     return dict(unit=unit, started_monotonic=after, pythonpath=str(expected), result="success")

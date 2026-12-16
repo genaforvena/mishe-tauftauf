@@ -382,6 +382,21 @@ def test_oneshot_observation_uses_retained_start_stamp_not_empty_invocation_id(m
     assert b.invoke_arm_consumer(Path("/release/src"))["started_monotonic"]=="20"
 
 
+def test_arm_consumer_names_the_host_latch_when_the_start_is_condition_skipped(monkeypatch):
+    # 22b38d71 promotion 03:05Z: the guard tripped, start was condition-skipped (exit 0, nothing
+    # ran) and the check reported a generic UNKNOWN. The latch must be the named cause.
+    from mishe_tauftauf import work_boundary as b
+    def output(argv,**kwargs):
+        values={"ActiveState":"inactive", "Environment":"PYTHONPATH=/release/src",
+                "ExecMainStartTimestampMonotonic":"10", "ExecMainStatus":"0", "Result":"success",
+                "ConditionResult":"no"}
+        return values[argv[-2]]+"\n"
+    monkeypatch.setattr(b.subprocess,"check_output",output)
+    monkeypatch.setattr(b.subprocess,"run",lambda *a,**k:None)   # start exits 0, runs nothing
+    with pytest.raises(ValueError,match="host containment guard is latched"):
+        b.invoke_arm_consumer(Path("/release/src"))
+
+
 def test_partial_default_activation_removes_new_config_files(tree,monkeypatch):
     repo,home,old,sha=tree
     oldfile=home/"old.service";oldfile.write_text("old")
