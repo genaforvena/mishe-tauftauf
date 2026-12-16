@@ -74,7 +74,7 @@ such calls run per hour and one at a time; quiet is honoured. A failure or a cal
 result after 7 minutes turns the `talk-voice` signal RED, and a failed call says
 "Не получилось". Each exchange is one private record in `private/talk/exchanges.jsonl`;
 its `reaction` stays `unknown`, since nothing scores reactions yet. To check the model
-without sound: `python tools/household_voice_mind.py try --site SITE_HOME --text "..."`.
+without sound: `python3 tools/household_voice_mind.py try --site SITE_HOME --text "..."`.
 
 The rows those tools read live in `SITE_HOME/spatial/work/household/audio.jsonl`,
 one row per listen loop. `audio_hint.py` bounds it: once the file reaches twice
