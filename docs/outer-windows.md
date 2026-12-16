@@ -54,7 +54,7 @@ Terms used below:
 | delivery | tools/delivery_view.py (redraws every 60 s in place; `--once` prints one report) | genome | checked-to-live time per promotion: check stage, wake fence, drain, review; per-record recovery and per-request rows are capped with a named omission, long lines wrap instead of clipping, and the waiting/owed/in-flight tail is never cut to fit the 41-row pane |
 | wake-view | tools/wake_view.py (direct pane command; redraws every 5 min) | steward | where engine wall time goes across retained wakes |
 | house | tools/house_view.py (redraws every 60 s in place; `--once` prints one frame) | senses | forecasts about the house written before each hour and scored after; see [House predictions](house-predictions.md) |
-| budget | operator/budget/budget_view.py (site-local) | budget | provider quota and spend |
+| budget | operator/budget/budget_view.py (site-local) | budget | provider quota and spend, plus per-plant usage (stats 24h and live wake-stream 1h side by side, never summed), pin age vs HEAD (`STALE` past 3 h), budget-signal subscribers and each plant's engine models |
 | fleet | tools/fleet_view.py (redraws every 60 s in place; `--once` prints one frame) | steward | Shared accounts appear once under the local plant. Each registered plant keeps its own budget age, copy source and free-route reading. Unregistered or expired signals show UNKNOWN. Plants outside the mirror list are marked. The last line names plants whose whole block cannot fit. |
 | gk, tgft, bssh, rtail | tmux attach to each sibling plant's inner session | steward | sibling-plant attach windows (not views): the resident plant stays on its own tmux server; these windows attach to it. Registered with their live attach commands so the restorer recreates them; see `operator/window-registry.json` in the site home |
 
@@ -349,11 +349,18 @@ receipt remains a separate retained incident class so its recurrence can be coun
 mean the work was discarded. These say which boundary ended the engine, not why it went quiet; read
 the wake's work record and stream for that.
 
-A `hard cap` cause is refined the same way when the retained stream's last
-`wait` heartbeat still reported a background job running: the cause reads
-`hard cap over a live job (<job> still running)`. That is the bound working
-over live work, not a hung engine, and names the job without opening the
-transcript. With no running job in the stream, the ledger's own `idle_s`
+A `hard cap` cause is refined the same way when the retained stream's newest report
+for some background job is still `running`: the cause reads `hard cap over a live job
+(<job> still running)`. That is the bound working over live work, not a hung engine,
+and names the job without opening the transcript. "Newest report" is per job, not the
+last line that mentioned one: a wait heartbeat reports a job under `details.jobs[].id`,
+and a finished job is later cleared by the wait's final `tool_execution_end` snapshot
+or by the `async-result` message that delivers its output (`details.jobs[].jobId`, with
+no status, so it counts as completed). A job whose last heartbeat said running but
+whose notice had already arrived is finished, and keeping its old heartbeat would
+defer the cut on a job that ended (2026-12-15 rust-plan bg_2, 172 s after its
+completion). An end snapshot that still lists another job running keeps that claim.
+With no running job in the stream, the ledger's own `idle_s`
 (seconds since the output last grew) refines the cap: `hard cap busy at cutoff
 (idle <n>s)` when the engine was still producing under the 300 s idle gap — the
 post-deadline silence bound that would have cut a quiet run earlier
@@ -1616,9 +1623,14 @@ Brier margin can be carried by a few high-residual days. The learner scores the 
 per-hour difference (learned minus base, both from the same fold) averaged per date and
 records the t of those date means as `clustered_t` (with `clustered_mean`,
 `clustered_se` and `clustered_significant`: the mean is on the learned side and |t|
-clears 2). Each window is scored against its own window's base rate and cites
+clears 2). The clause's sign matters: the t is printed with the side it favours,
+`t 0.51, base side` for a positive t (the learned prior was worse than the base once
+dates are the unit), `t -1.11, learned side` for a negative one (it was better; a bare
+number used to read as a weak win whatever its sign), and `no t recorded` when no t
+was recorded (the se was zero).
+window is scored against its own window's base rate and cites
 its own gate's t: the bedroom Brier line cites the night gate's t (`… not
-significant once night hours are clustered by date (t -1.24)`), the
+significant once night hours are clustered by date (t -1.24, learned side)`), the
 day-prior line cites the day gate's t for its own window, and — only when a
 living-room night hour actually drives a guess — the same line also cites the
 night gate's t for the night hours it consumes. Citing the night t *as* the
