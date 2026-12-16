@@ -5133,3 +5133,47 @@ wake. Re-open remains a calm warm row (same digest, comparable `N`) with
 role-view user above 1.1 CPU-s, or a measured change in the fstatat floor;
 a fold-total detector becomes actionable only when the burst band holds
 more than one current-digest calm pair.
+
+### 10.211 The 32.7% digest gap at six pairs is still one reversed pair, and every RED is single-cause (2026-12-16)
+
+10.204 left a named test: a role-view digest with at least 6 calm comparable
+pairs and a max slower gap above the 20% bar would change its conclusion.
+The current digest (`96f41f34`, unchanged since 2026-12-15T01:12Z, 11 rows)
+now meets the pair count exactly, so this wake ran that test on the retained
+history (`artifacts/rust-plan-20261107/rust-measurement-history.jsonl`, still
+692 rows; the 00:25Z row is the latest, no producer row landed since 10.210).
+
+Replaying `checks/rust-measurement.py`'s `_calm_pair_gaps` under
+`_fold_child_digest_of` gives the current digest 6 qualifying pairs, signed
+gaps `+32.7%, +5.3%, -28.3%, -6.7%, -5.0%, +1.8%` (median 6.0%, published
+`digest_pair` still `open`). The maximum is one pair only: senses user
+0.659 CPU-s at 14:17:57Z -> 0.979 at 17:20:50Z (both calm, N 2->0,
+comparable). The very next senses pair reverses it, 0.979 -> 0.702
+(-28.3% in the check's `(b-a)/max(a,b)` convention), and every later
+current-digest reading is at or below 0.702. No warm current-digest reading
+exceeds 1.074 CPU-s user, under the 1.1 reopen bar (10.208/10.210), and the
+same-pin `calm_pair` is `closed` (9 pairs, max gap 16.2%). [INFERENCE] At
+exactly six pairs the 32.7% is still the noise floor of one reversed
+adjacent pair, not a step: a regression would hold the later readings up,
+and they fell to the band minima (0.622/0.621 at 00:25Z). 10.204's
+conclusion stands at its own threshold; a *second*, independent pair above
+the bar, or a median step between digests, is what would reopen it.
+
+Second finding, from the same replay: all 52 red rows are single-cause.
+Decomposing by the checker's own verdict rule (line 1591: `over` or
+`disagree` or binary `drift`/`broken`): 30 drift-only (every one a
+`mishe-records` or `mishe-role-view` source differing between the install
+commit and the release pin, e.g. the last three reds 2026-12-14T23:22Z to
+2026-12-15T00:23Z, all `mishe-role-view/mishe-records` drift with `over: []`),
+18 over-only (reader CPU/RSS trigger), 4 disagree-only (cached view !=
+rebuilt on a still tape), 0 mixed, 0 broken. So no red row in the retained
+history hides a performance trigger behind a drift verdict, and none
+combines causes: the last performance red is older than the drift reds and
+the detector's causes stay separable without a code change.
+
+Decision: unchanged. No seam, no trigger change, no detector change this
+wake; no code changed. Re-open remains a calm warm row (same digest,
+comparable `N`) with role-view user above 1.1 CPU-s, a second independent
+calm pair above the 20% bar under the current digest, or a measured change
+in the fstatat floor. The fold-total detector stays not-actionable: the
+burst band still holds one current-digest point (10.210).
