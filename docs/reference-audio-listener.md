@@ -65,6 +65,17 @@ heard it; the bare-name rejection applies only to the prompted fallback recogniz
 can echo the name it was primed with. The ack arrives after the 8 s window closes and is
 transcribed, not the instant the name is said. Replace the clip to change the word.
 
+A call that names Mishe and says something the code cannot answer itself goes to
+`household_voice_mind.py`. It runs in its own unit and asks `claude-haiku-5-5` once, with
+the call and the last 15 minutes of transcript; the model may only read files under the
+private transcript folder. It answers aloud, or replies `SILENCE` when the words were not
+addressed to it, which is logged and not spoken. A bare name wakes nothing. At most 20
+such calls run per hour and one at a time; quiet is honoured. A failure or a call with no
+result after 7 minutes turns the `talk-voice` signal RED, and a failed call says
+"Не получилось". Each exchange is one private record in `private/talk/exchanges.jsonl`;
+its `reaction` stays `unknown`, since nothing scores reactions yet. To check the model
+without sound: `python tools/household_voice_mind.py try --site SITE_HOME --text "..."`.
+
 The rows those tools read live in `SITE_HOME/spatial/work/household/audio.jsonl`,
 one row per listen loop. `audio_hint.py` bounds it: once the file reaches twice
 32 MiB it is trimmed to the newest 32 MiB (whole lines, atomic replace, so a

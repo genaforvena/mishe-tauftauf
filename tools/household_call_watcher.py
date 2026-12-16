@@ -6,7 +6,8 @@ audio_hint.py), keeps only calls that are recent, not yet handled, and that ask
 for something the silent responder can answer (time, where people are,
 greeting, small talk, or — with the last 15 minutes of transcript as
 context — an asks-about invitation it answers from that context, quoting
-its time and asking who said that). Everything else is recorded as handled and left alone:
+its time and asking who said that). Any other named request wakes the voice mind
+(household_voice_mind.py); a bare name gets only the "Yes".
 
 The responder's own gates still apply inside household_responder.speak():
 quiet flags (quiet.flag, speech-quiet.json), the speaking lock, and the Note3
@@ -43,6 +44,13 @@ else:
     hr = importlib.util.module_from_spec(_spec)
     sys.modules["household_responder"] = hr
     _spec.loader.exec_module(hr)
+if "household_voice_mind" in sys.modules:
+    vm = sys.modules["household_voice_mind"]
+else:
+    _vspec = importlib.util.spec_from_file_location("household_voice_mind", _HERE / "household_voice_mind.py")
+    vm = importlib.util.module_from_spec(_vspec)
+    sys.modules["household_voice_mind"] = vm
+    _vspec.loader.exec_module(vm)
 ht = hr.ht
 sys.path.insert(0, str(_HERE.parent / "src"))
 from mishe_tauftauf import text_around_us as tau  # noqa: E402
@@ -254,8 +262,15 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
         context = tau.recent(site, t, 900.0)
         kind = intent(rest, context) if had else None
         if kind is None:
-            handled.add(t)
-            decisions.append({"t": t, "action": "skip", "reason": "not an answerable call"})
+            if not (had and rest):
+                handled.add(t)
+                decisions.append({"t": t, "action": "skip", "reason": "not an answerable call"})
+            elif dry_run:
+                decisions.append({"t": t, "action": "dry-run", "intent": "mind"})
+            else:
+                # a free-form request: the mind answers in its own unit, this pass never waits
+                handled.add(t)
+                decisions.append({"t": t, "action": "mind", "result": vm.launch(site, t, rest, lang, now=now)})
             continue
         answer = hr.reply(rest, lang, site, now, context)
         if dry_run:
@@ -300,7 +315,12 @@ def replay_text(site: Path, text: str, now: float | None = None, window_s: float
     else:
         acked = hr.ack(site, now, now, dry_run)
         kind = intent(rest, context) if had else None
-        if kind is None:
+        if kind is None and had and rest:
+            if dry_run:
+                decisions = [{"t": now, "action": "dry-run", "intent": "mind"}]
+            else:
+                decisions = [{"t": now, "action": "mind", "result": vm.launch(site, now, rest, "ru", now=now)}]
+        elif kind is None:
             decisions = [{"t": now, "action": "skip", "reason": "not an answerable call"}]
         else:
             answer = hr.reply(rest, "ru", site, now, context)

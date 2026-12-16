@@ -15,6 +15,15 @@ sys.modules["household_call_watcher"] = cw
 wspec.loader.exec_module(cw)
 sys.path.insert(0, str(TOOLS.parent / "src"))
 from mishe_tauftauf import text_around_us as tau  # noqa: E402
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def woken(monkeypatch):
+    """No test starts a real unit or model; tests read what would have been woken."""
+    calls = []
+    monkeypatch.setattr(cw.vm, "launch", lambda site, t, rest, lang, now=None: calls.append(rest) or "launched")
+    return calls
 
 NOW = 1794069300.0
 
@@ -39,13 +48,15 @@ def test_strip_hint_and_intent():
     assert cw.intent(cw.strip_hint("Миша, мы смотрим футбол.")[0]) is None
 
 
-def test_media_conversation_is_never_answered(tmp_path, monkeypatch):
+def test_media_conversation_is_left_to_the_mind_which_may_stay_silent(tmp_path, monkeypatch, woken):
     site = _site(tmp_path)
     _write_rows(site, [_hint(NOW - 5, "Миша, мы с тобой смотрим футбол.")])
     spoke = []
     monkeypatch.setattr(resp, "speak", lambda *a, **k: spoke.append(a) or 0)
     out = cw.once(site, now=NOW)
-    assert spoke == [] and out == [{"t": NOW - 5, "action": "skip", "reason": "not an answerable call"}]
+    assert spoke == [] and out == [{"t": NOW - 5, "action": "mind", "result": "launched"}]
+    assert woken == ["мы с тобой смотрим футбол."]
+    assert cw.once(site, now=NOW) == []  # one wake per call
 
 
 def test_answerable_call_speaks_once(tmp_path, monkeypatch):
@@ -95,6 +106,15 @@ def test_dry_run_speaks_nothing_and_keeps_state(tmp_path, monkeypatch):
     out = cw.once(site, dry_run=True, now=NOW)
     assert out[0]["action"] == "dry-run" and "Сейчас" in out[0]["reply"]
     assert not (site / resp.WORK / cw.STATE).exists()
+
+
+def test_a_bare_name_gets_no_mind_and_dry_run_wakes_none(tmp_path, woken):
+    site = _site(tmp_path)
+    _write_rows(site, [_hint(NOW - 5, "Миша.")])
+    assert cw.once(site, now=NOW)[-1]["action"] == "skip"
+    _write_rows(site, [_hint(NOW - 4, "Миша, почему небо синее?")])
+    assert cw.once(site, dry_run=True, now=NOW)[-1]["intent"] == "mind"
+    assert woken == []
 
 
 def test_greeting_plus_room_talk_is_not_a_call():
@@ -208,7 +228,7 @@ def test_replay_skips_non_calls_and_counts_context(tmp_path, monkeypatch):
     _write_rows(site, [_hint(NOW - 30, "обычный разговор")])
     monkeypatch.setattr(resp, "speak", lambda *a, **k: (_ for _ in ()).throw(AssertionError("spoke")))
     out = cw.replay_text(site, "Миша, мы смотрим футбол.", now=NOW)
-    assert out[0]["action"] == "skip"
+    assert out[0]["action"] == "mind"
     # the context is the real transcript inside the window, and it was not answered
     assert out[0]["context_rows"] == 0  # audio.jsonl is not the transcript store
     tau.ensure_private_dir(site)
@@ -258,7 +278,7 @@ def test_contextual_empty_context_asks_who_said_that(tmp_path, monkeypatch):
     assert out[0]["intent"] == "context" and "кто это сказал" in out[0]["reply"]
 
 
-def test_room_talk_and_multi_clause_stay_skipped_with_context(tmp_path, monkeypatch):
+def test_room_talk_and_multi_clause_get_no_template_answer(tmp_path, monkeypatch):
     site = _site(tmp_path)
     tau.ensure_private_dir(site)
     tau._day_path(site, tau.day_of(NOW)).write_text(
@@ -266,9 +286,9 @@ def test_room_talk_and_multi_clause_stay_skipped_with_context(tmp_path, monkeypa
         encoding="utf-8")
     monkeypatch.setattr(resp, "speak", lambda *a, **k: (_ for _ in ()).throw(AssertionError("spoke")))
     # plain room talk naming the topic is not a call, even with context present
-    assert cw.replay_text(site, "Миша, мы смотрим футбол.", now=NOW)[0]["action"] == "skip"
+    assert cw.replay_text(site, "Миша, мы смотрим футбол.", now=NOW)[0]["action"] == "mind"
     # greeting + room talk stays a collision-guard skip
-    assert cw.replay_text(site, "Миша, добрый день, а что это было?", now=NOW)[0]["action"] == "skip"
+    assert cw.replay_text(site, "Миша, добрый день, а что это было?", now=NOW)[0]["action"] == "mind"
 
 
 def _ack_site(tmp_path, monkeypatch):
