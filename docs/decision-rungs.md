@@ -134,17 +134,24 @@ followed` means nothing is measured yet, while a followed count is consequence e
 even before anyone pairs the row. If paired agreement in that band falls below roughly
 80%, raise `ORDINARY_THRESHOLD` back toward 0.70.
 
-Read 2026-12-16 01:10Z on the live ledger (the same 5 rows, all `ordinary` offers
-at 0.55-0.68, written 2026-12-15 07:15-17:07Z): 0 paired, 0 of 0 agree, 0 of 0
-followed. Their 72 h windows are still open (the oldest closes 2026-12-18 07:15Z),
+Read 2026-12-16 01:27Z on the live ledger (6 rows, all `ordinary` offers
+at 0.55-0.68, commits 2026-12-15 07:15Z to 2026-12-16 00:50Z): 0 paired, 0 of 0 agree, 0 of 0
+followed. Their 72 h windows are still open (the oldest commit's closes 2026-12-18 07:15Z),
 so the outcome count reads UNKNOWN here, not zero. Replayed against the current
-path rules, all five still stay residual: each touches `units.py`,
+path rules, the first five still stay residual: each touches `units.py`,
 `runtime_cli.py`, `cli.py` or `yielding.py`, which have no rule and whose
 recorded votes are mixed, so no rule would have decided them and these offers are
-a genuine model residual, not a rule the gate got ahead of. Read by hand they
+a genuine model residual, not a rule the gate got ahead of. The sixth
+(`6005d659`, the fleet-budget git-boundary refactor at 0.66) is different: it
+touches `fleet_budget.py`, which already has an exact `ordinary` rule, plus
+unruled `git_base_text.py` as supporting code and tests, so the current rules
+settle it to `ordinary` with no flip — gate and rule agree, and it is evidence
+for neither a new rule (`git_base_text.py` has no three unanimous decided votes)
+nor a threshold move. Read by hand all six
 agree with `ordinary`: `SuccessExitStatus=SIGTERM` on a producer unit, a CLI exit
-code for an unknown role, doctor substep names, a typing ratchet, and unit
-registration pruning; none changes release, promotion, pin, delivery, heal,
+code for an unknown role, doctor substep names, a typing ratchet, unit
+registration pruning, and git text reads moved behind the approved adapter;
+none changes release, promotion, pin, delivery, heal,
 rollback, wake admission, scheduling, locking, authorization or failure routing.
 By path the two touching `units.py` are where a rule would misread: that file
 writes unit files, and its recorded votes are 14 `ordinary` against 3
