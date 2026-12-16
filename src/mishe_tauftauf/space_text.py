@@ -117,7 +117,12 @@ def decode_space_boundary(text: str | None) -> dict | None:
     return value
 
 
-CLOCK_DOMAIN_STATUSES = ("ok", "absent", "invalid", "stale")
+CLOCK_DOMAIN_STATUSES = ("ok", "absent", "invalid", "stale", "unavailable")
+
+#: The only ``clock_bound`` shape a reader acts on. A field of another version
+#: is ignored rather than guessed at, so a future producer cannot make an
+#: older reader misread a number.
+CLOCK_BOUND_VERSION = 1
 
 
 def decode_clock_domain(clock_domain: object) -> dict | None:
@@ -129,6 +134,13 @@ def decode_clock_domain(clock_domain: object) -> dict | None:
     bounds) and freshness (age within ``validity_seconds``) are the reader's
     judgement, never repaired here. An inconsistent reading is preserved, not
     coerced: the reader sees the nominal as published and names the conflict.
+
+    ``status="unavailable"`` is a producer that ran and could not measure the
+    offset - a body with no device-side clock read. It stays unavailable here
+    and never becomes an offset, but the one-sided ``clock_bound`` such a
+    producer can still establish rides beside it as a decoded value, so a
+    reader can say how far the clock may be off instead of only that it is
+    unknown.
     """
     if (not isinstance(clock_domain, dict) or type(clock_domain.get("version")) is not int
             or clock_domain["version"] != 1):
@@ -136,18 +148,7 @@ def decode_clock_domain(clock_domain: object) -> dict | None:
     status = clock_domain.get("status")
     if status not in CLOCK_DOMAIN_STATUSES:
         return None
-
-    def finite(key: str) -> float | None:
-        value = clock_domain.get(key)
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return None
-        try:
-            number = float(value)
-        except OverflowError:
-            return None
-        return number if math.isfinite(number) else None
-
-    offsets = {key: finite(key) for key in
+    offsets = {key: _finite_number(clock_domain.get(key)) for key in
                ("offset_nominal_s", "offset_min_s", "offset_max_s",
                 "observed_at_epoch_s", "validity_seconds")}
     samples = clock_domain.get("samples")
@@ -165,7 +166,79 @@ def decode_clock_domain(clock_domain: object) -> dict | None:
             "offset_max_s": offsets["offset_max_s"],
             "observed_at_epoch_s": offsets["observed_at_epoch_s"],
             "validity_seconds": offsets["validity_seconds"],
-            "samples": samples, "source": source, "reason": reason, "jump": jump}
+            "samples": samples, "source": source, "reason": reason, "jump": jump,
+            "clock_bound": decode_clock_bound(clock_domain.get("clock_bound"))}
+
+
+def _finite_number(value: object) -> float | None:
+    """A finite float, or None for a bool, a non-number or an overflowing one."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def decode_clock_bound(value: object) -> dict | None:
+    """The one-sided clock bound a delivered lane publishes, or None.
+
+    A body with no device-side clock read cannot have its offset measured, but
+    its delivered rows still bound the offset from one side: each row carries
+    the phone's own clock and the host's receipt time, and the difference is
+    the clock error plus a transport delay that cannot be negative. The
+    producer publishes that as ``phone_minus_host_gte_s`` with the
+    ``unbounded_side`` named, never as an offset, because a constant transport
+    delay and a constant clock offset produce identical delivered bytes.
+
+    The bound is therefore carried as its own value beside the offset status,
+    and a reader must never read it as an offset or as an interval. A field
+    that is malformed, of another version, or incomplete is None, which the
+    caller treats as absence rather than as a verified zero. ``published``
+    false with a null relation is the honest withheld case, not malformed: it
+    keeps the reason the lane could not support a bound.
+    """
+    if not isinstance(value, dict) or type(value.get("version")) is not int:
+        return None
+    if value["version"] != CLOCK_BOUND_VERSION:
+        return None
+    published = value.get("published")
+    if not isinstance(published, bool):
+        return None
+    relation = _finite_number(value.get("phone_minus_host_gte_s"))
+    if published:
+        if relation is None:
+            return None
+        covered = value.get("covered_rows")
+        rows = value.get("rows")
+        premise = value.get("premise")
+        if (type(covered) is not int or covered < 0 or type(rows) is not int or rows < 0
+                or not isinstance(premise, list)
+                or any(not isinstance(item, str) for item in premise)):
+            return None
+    else:
+        relation = None
+        covered = value.get("covered_rows")
+        rows = value.get("rows")
+        premise = value.get("premise")
+        if type(covered) is not int and covered is not None:
+            return None
+        if type(rows) is not int and rows is not None:
+            return None
+        if not isinstance(premise, list):
+            premise = []
+    side = value.get("unbounded_side")
+    withheld = value.get("withheld_reason")
+    session = value.get("session_id")
+    return {"version": CLOCK_BOUND_VERSION, "published": published,
+            "phone_minus_host_gte_s": relation,
+            "unbounded_side": side if isinstance(side, str) else None,
+            "covered_rows": covered, "rows": rows,
+            "premise": list(premise),
+            "withheld_reason": withheld if isinstance(withheld, str) else None,
+            "session_id": session if isinstance(session, str) else None,
+            "delivery_latency_lower_s": _finite_number(value.get("delivery_latency_lower_s"))}
 
 
 def last_jsonl_object(tail: bytes) -> dict | None:

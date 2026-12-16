@@ -128,12 +128,42 @@ def _space_boundary(home: Path) -> tuple[dict | None, str]:
     return decoded, ""
 
 
+def _bound_text(clock: object) -> str:
+    """The one-sided bound said in words a reader can check against the field.
+
+    ``phone_minus_host_gte_s`` is signed phone-minus-host, so a negative value
+    is a phone that is behind. The relation is one-sided by construction and
+    the phrase says which side, because "unknown clock, bounded" without the
+    direction reads like an interval.
+    """
+    if not isinstance(clock, dict):
+        return ""
+    bound = clock.get("clock_bound")
+    if not isinstance(bound, dict) or not bound.get("published"):
+        return ""
+    relation = bound.get("phone_minus_host_gte_s")
+    if not isinstance(relation, (int, float)) or isinstance(relation, bool):
+        return ""
+    side = bound.get("unbounded_side")
+    tail = f"; {side} side unbounded" if isinstance(side, str) else "; other side unbounded"
+    return f" bound>={relation:+.1f}s{tail}"
+
+
 def _clock_state(node: dict, now: float) -> dict[str, object]:
-    """The body's own clock-domain verdict, read without renewing its age."""
+    """The body's own clock-domain verdict, read without renewing its age.
+
+    A body with no device-side clock read cannot have an offset verified, but
+    its delivered lane may still bound the offset from one side. That bound is
+    carried beside the unknown state rather than replacing it: the verdict
+    stays ``unknown`` because a one-sided bound cannot place a timestamp, and
+    the bound travels so a reader sees how far off the clock can be instead of
+    a bare unknown.
+    """
     reading = decode_clock_domain(node.get("clock_domain"))
     if reading is None:
         return {"state": "absent", "reason": "no-clock-domain-file",
-                "offset_s": None, "age_seconds": None}
+                "offset_s": None, "age_seconds": None, "clock_bound": None}
+    bound = reading.get("clock_bound")
     observed = reading.get("observed_at_epoch_s")
     validity = reading.get("validity_seconds")
     nominal = reading.get("offset_nominal_s")
@@ -141,22 +171,22 @@ def _clock_state(node: dict, now: float) -> dict[str, object]:
     upper = reading.get("offset_max_s")
     if reading.get("status") != "ok":
         return {"state": "unknown", "reason": reading.get("reason") or "clock-domain-status",
-                "offset_s": nominal, "age_seconds": None}
+                "offset_s": nominal, "age_seconds": None, "clock_bound": bound}
     if any(value is None for value in (observed, validity, nominal, lower, upper)):
         return {"state": "unknown", "reason": "incomplete-clock-domain",
-                "offset_s": nominal, "age_seconds": None}
+                "offset_s": nominal, "age_seconds": None, "clock_bound": bound}
     if validity <= 0 or lower > upper or not lower <= nominal <= upper:
         return {"state": "unknown", "reason": "inconsistent-clock-domain",
-                "offset_s": nominal, "age_seconds": None}
+                "offset_s": nominal, "age_seconds": None, "clock_bound": bound}
     if observed > now:
         return {"state": "unknown", "reason": "clock-domain-future",
-                "offset_s": nominal, "age_seconds": None}
+                "offset_s": nominal, "age_seconds": None, "clock_bound": bound}
     age = now - observed
     if age > validity:
         return {"state": "unknown", "reason": "clock-domain-expired",
-                "offset_s": nominal, "age_seconds": age}
+                "offset_s": nominal, "age_seconds": age, "clock_bound": bound}
     return {"state": "verified", "reason": "clock-domain-current",
-            "offset_s": nominal, "age_seconds": age}
+            "offset_s": nominal, "age_seconds": age, "clock_bound": bound}
 
 
 def _delivery_lane(lane: dict[str, object], now: float) -> dict[str, object]:
@@ -440,7 +470,7 @@ def read_multibody_coverage(home: Path, now: float | None = None) -> dict[str, o
             f"({_age_text(delivery['poll_age_seconds'])} poll)"
             f" spool={'alive' if spool['current'] else spool['reason']}"
             f"({_age_text(spool['age_seconds'])} row)"
-            f" clock={clock['state']}"
+            f" clock={clock['state']}{_bound_text(clock)}"
         )
     sample = (f"joint={joint['state'].upper()}({joint['reason']}) "
               f"bodies={len(coverage)} covered={len(covered_names)}"

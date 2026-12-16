@@ -43,6 +43,27 @@ def _clock_domain(now: float, *, offset: float = -0.9) -> dict:
             "jump": None}
 
 
+def _unmeasured_clock_domain(now: float, *, relation: float = -28.7,
+                             version: int = 1) -> dict:
+    """A body with no device-side clock read: no offset, but a one-sided bound.
+
+    This is the live Redmi10 shape: the producer cannot measure the offset, so
+    every offset is null and the status is unavailable, while the delivered
+    lane still bounds the phone's clock from one side.
+    """
+    return {"version": 1, "status": "unavailable",
+            "offset_nominal_s": None, "offset_min_s": None, "offset_max_s": None,
+            "observed_at_epoch_s": now, "validity_seconds": 3600.0, "samples": 0,
+            "source": "research/body/clock_bound.py",
+            "reason": "clock-domain-unavailable: no adb path", "jump": None,
+            "clock_bound": {"version": version, "published": True,
+                            "phone_minus_host_gte_s": relation,
+                            "unbounded_side": "above", "covered_rows": 3362,
+                            "rows": 9390, "premise": ["the phone's monotonic "
+                                                      "clock tracks true time"],
+                            "delivery_latency_lower_s": 66.7}}
+
+
 def _site(tmp_path: Path, nodes: list[dict], now: float, *,
           delivery: dict[str, dict] | None = None,
           spool: dict[str, dict] | None = None,
@@ -314,6 +335,52 @@ def test_a_body_without_a_verified_clock_domain_blocks_the_joint_claim(tmp_path:
     assert row["joint_state"] == "unknown"
     assert row["joint_reason"] == "clock-domain-unverified:redmi10"
     assert "clock-domain-unverified:redmi10" in row["joint_blockers"]
+
+
+
+def test_an_unmeasured_clock_carries_its_one_sided_bound(tmp_path: Path) -> None:
+    """A body with no measurable offset still says how far off its clock can be.
+
+    The verdict must stay unknown - a one-sided bound cannot place a
+    timestamp - while the bound travels so a reader is not left with a bare
+    unknown. The bound must never be readable as an offset.
+    """
+    now = 1_800_000_000.0
+    redmi10 = _node("redmi10", now, clock=False)
+    redmi10["clock_domain"] = _unmeasured_clock_domain(now)
+    nodes = [_node("note3", now), redmi10]
+    core = _site(tmp_path, nodes, now,
+                 delivery={"note3": _consumer_state("note3", now),
+                           "redmi10": _consumer_state("redmi10", now)})
+
+    row = read_multibody_coverage(core, now)
+
+    assert row["joint_state"] == "unknown"
+    assert row["joint_reason"] == "clock-domain-unverified:redmi10"
+    body = next(item for item in row["nodes"] if item["node"] == "redmi10")
+    assert body["clock"]["state"] == "unknown"
+    assert body["clock"]["offset_s"] is None
+    bound = body["clock"]["clock_bound"]
+    assert bound["published"] is True
+    assert bound["phone_minus_host_gte_s"] == -28.7
+    assert bound["unbounded_side"] == "above"
+    assert "clock=unknown bound>=-28.7s; above side unbounded" in row["sample"]
+
+
+def test_a_clock_bound_of_another_version_is_ignored(tmp_path: Path) -> None:
+    """A reader that does not know the shape must not guess at the number."""
+    now = 1_800_000_000.0
+    redmi10 = _node("redmi10", now, clock=False)
+    redmi10["clock_domain"] = _unmeasured_clock_domain(now, version=2)
+    core = _site(tmp_path, [_node("note3", now), redmi10], now,
+                 delivery={"note3": _consumer_state("note3", now),
+                           "redmi10": _consumer_state("redmi10", now)})
+
+    row = read_multibody_coverage(core, now)
+
+    body = next(item for item in row["nodes"] if item["node"] == "redmi10")
+    assert body["clock"]["clock_bound"] is None
+    assert "bound>=" not in row["sample"]
 
 
 def test_a_body_read_by_the_spool_lane_is_covered_while_its_delivery_is_frozen(tmp_path: Path) -> None:
