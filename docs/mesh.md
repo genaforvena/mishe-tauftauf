@@ -81,7 +81,9 @@ reading turns RED because a test failed on `main`.
 4. Genome commits its scoped change with the `Mishe-Wake` and `Mishe-Role`
    trailers (a *trailer* is a `Key: value` line in the last paragraph of a commit message,
    which git reads as metadata; see [wall-coordination.md](wall-coordination.md)). The
-   checkout's post-commit hook pushes it to `origin/main`.
+   checkout's post-commit hook pushes `main` to `origin` in the background after each
+   commit. If that push fails, the `push-lag` check goes RED while local `main` is ahead
+   of `origin/main`; the hook's own log does not decide anything.
 5. Delivery picks up the checked commit: it moves the pin,
    `runtime/current` (the link that names the release the services run),
    restarts the consumers and observes them. A failed
