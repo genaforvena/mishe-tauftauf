@@ -1338,6 +1338,53 @@ def test_sound_lines_heard_section_names_gate_passed_not_every_segment(tmp_path,
     assert "every segment is transcribed now" not in joined
     assert "dropped at the energy gate" in joined
 
+def test_audio_unheard_minutes_totals_row_gaps_and_fails_closed(tmp_path):
+    import json
+    now = 1795998000.0
+    path = tmp_path / "audio.jsonl"
+    assert hv.audio_unheard_minutes(path, now) is None  # unreadable log stays UNKNOWN
+    # 1 h window: 10 s cadence except one 300 s gap; the 60 s threshold ignores jitter.
+    ws = now - 3600
+    ts = list(range(int(ws), int(now) - 1200, 10)) + list(range(int(now) - 900, int(now), 10))
+    rows = [{"room": "livingroom", "source": "mic", "rms": 500, "status": "NO_SPEECH", "t": t}
+            for t in ts]
+    # A different room's rows never count as living-room listening.
+    rows += [{"room": "kitchen", "source": "mic", "rms": 500, "status": "NO_SPEECH", "t": now - 1}]
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    assert hv.audio_unheard_minutes(path, now, window_s=3600) == 5  # 300 s gap -> 5 min
+    # Trailing silence (listener currently dead) counts too: 1200 s -> 20 min.
+    assert hv.audio_unheard_minutes(path, now + 1200, window_s=3600) == 25
+    # A readable log with no living-room row inside the window reports the whole window.
+    assert hv.audio_unheard_minutes(path, now + 4000, window_s=3600) == 60
+
+
+def test_sound_lines_names_how_much_of_the_day_was_unheard(tmp_path, monkeypatch):
+    import json
+    import os
+    now = 1795998000.0
+    status = tmp_path / "audio-listener-status.json"
+    status.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN"}))
+    os.utime(status, (now - 900, now - 900))  # listener not reporting right now
+    monkeypatch.setattr(hv, "AUDIO_STATUS", status)
+    monkeypatch.setattr(hv, "CONTAINMENT_DIR", tmp_path / "none")
+    # 24 h of 30 s rows with a 5-min hole: "unheard 5 min of the last 24 h".
+    ws = int(now) - 24 * 3600
+    ts = [t for t in range(ws, int(now) + 1, 30) if not (int(now) - 1200 < t < int(now) - 900)]
+    audio = tmp_path / "audio.jsonl"
+    audio.write_text("\n".join(json.dumps({
+        "room": "livingroom", "source": "mic", "rms": 500, "status": "NO_SPEECH", "t": t})
+        for t in ts) + "\n")
+    monkeypatch.setattr(hv, "AUDIO", audio)
+    listener = hv.sound_lines(now)[0]
+    assert listener.startswith("  LISTENER: UNKNOWN")
+    assert "unheard 5 min of the last 24 h" in listener
+    # A fully heard day says nothing about unheard time.
+    audio.write_text("\n".join(json.dumps({
+        "room": "livingroom", "source": "mic", "rms": 500, "status": "NO_SPEECH", "t": t})
+        for t in range(ws, int(now) + 1, 30)) + "\n")
+    assert "unheard" not in hv.sound_lines(now)[0]
+
+
 def test_rms_spark_is_on_a_fixed_scale_not_the_loudest_row():
     # A quiet window must read quiet: the old max-relative scaling drew a
     # full-height block for any window, however low its levels.
