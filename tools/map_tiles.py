@@ -2007,14 +2007,16 @@ def _night_reserve_rows(block):
     that (live shape 2026-12-16: `bedroom camera 59%` on row 2, `unavailable)`
     on row 3), so a fixed two-row reserve showed the share half cut -- the one
     clause that says how much of the night went unobserved. Reserve through the
-    row that completes the share, capped by the block.
+    row that completes the share. The clause after it (`window mean luma 38,
+    activity 0.004`) is also read, and wraps onto a further row, so with the
+    camera share present the whole block is reserved (2026-12-16 17:40Z: the
+    `0.004` value fell below a share-only reserve and was cut).
     """
     if not block:
         return 0
     rows = 2 if any("pooled median" in r for r in block) else 1
     if any("bedroom" in r and "camera" in r for r in block):
-        end = next((k + 1 for k, r in enumerate(block) if "unavailable" in r), 0)
-        rows = max(rows, end)
+        rows = len(block)
     return min(rows, len(block))
 
 

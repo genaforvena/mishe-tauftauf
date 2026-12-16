@@ -4170,6 +4170,8 @@ def test_night_reserve_keeps_the_share_whole_when_it_wraps_to_a_third_row():
              "    luma only; quietest 04Z activity 0.002 (pooled median; 91% living room);",
              "    bedroom camera 59% unavailable); window mean luma 37, activity 0.003"]
     assert mt._night_reserve_rows(block) == 3
+    # The clause after the share wraps onto a fourth row; it is reserved too.
+    assert mt._night_reserve_rows(block + ["    0.004"]) == 4
     # Without the share clause the pooled caveat still takes two rows.
     assert mt._night_reserve_rows(block[:2]) == 2
     # A plain verdict row is one.
