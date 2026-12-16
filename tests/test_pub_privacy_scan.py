@@ -856,6 +856,36 @@ def test_a_404_on_an_article_that_claims_comments_stays_unknown(monkeypatch):
     assert verdict == "UNKNOWN" and not violations
 
 
+def test_a_bare_404_thread_read_retries_paged(monkeypatch):
+    """A bare 404 that answers paged reads the thread, never a shortfall.
+
+    Measured 2026-12-16 (pub-index-self-claims): DEV answers 404 for the
+    bare /api/comments?a_id= on live articles that have comments while
+    &page=1 answers (5273466 bare 404 / page=1 returns its comment).  The
+    privacy scan treated that bare 404 as an empty thread and recorded a
+    _reply_shortfall UNKNOWN for a comment it could simply have read.
+    """
+    scan = load_scan()
+
+    def get(path, key=None):
+        if path == "/comments?a_id=7":
+            raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
+        if path == "/comments?a_id=7&page=1":
+            return [comment("owner", "A clean reply.")]
+        return {"title": "A post", "body_markdown": "A clean body.",
+                "tag_list": ["one"], "description": None, "canonical_url": None,
+                "cover_image": None, "comments_count": 1}
+
+    scan.get = get
+    monkeypatch.setattr(scan.time, "sleep", lambda seconds: None)
+    fields = scan.read_item({"id": 7, "state": "live"}, "key", "owner")
+    assert fields.get("_reply_error") is None
+    assert fields.get("_reply_shortfall") is None
+    assert [text.strip() for text in fields["replies"]] == ["A clean reply."]
+    verdict, violations = scan.verdict_for(fields, **NO_TERMS)
+    assert verdict == "GREEN" and not violations
+
+
 def test_a_draft_whose_thread_cannot_be_read_names_the_cause(monkeypatch):
     """Measured 2026-12-09: draft 4615648's listing row claims 2 comments.
 

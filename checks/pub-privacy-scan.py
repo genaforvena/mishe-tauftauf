@@ -687,9 +687,20 @@ def read_item(item: dict, key: str, owner: str = "") -> dict:
             # still UNKNOWN, never a pass over unread comments.
             if err.code != 404:
                 raise
-            tree = []
-            if expected and item.get("state") == "draft":
-                fields["_reply_unreadable_draft"] = expected
+            # Measured 2026-12-16 (pub-index-self-claims): DEV answers 404
+            # for the bare /api/comments?a_id= on live articles that have
+            # comments while the same URL with &page=1 answers (5273466 bare
+            # 404 / page=1 returns its comment).  A bare 404 therefore
+            # retries paged before the thread is treated as empty; a paged
+            # 404 falls back to the empty-list handling below.
+            try:
+                tree = get(f"/comments?a_id={item['id']}&page=1")
+            except urllib.error.HTTPError as page_err:
+                if page_err.code != 404:
+                    raise
+                tree = []
+                if expected and item.get("state") == "draft":
+                    fields["_reply_unreadable_draft"] = expected
         if not isinstance(tree, list):
             raise ValueError("the comments of article %r are not a list" % item["id"])
         every = flatten_comments(tree)
