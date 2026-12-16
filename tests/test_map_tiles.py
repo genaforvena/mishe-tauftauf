@@ -3727,6 +3727,43 @@ def test_frame_vantage_starts_outrank_audio_night_when_attempt_is_long():
     assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
     assert any("derived rows cut" in l for l in lines), lines
 
+def test_frame_long_attempt_shows_verdict_rows_and_keeps_audio():
+    # Live 2026-12-16 01:06Z: budget 6; the failing-upload attempt wraps
+    # to 3 rows whole and vantages starts (3) took the rest, so audio
+    # and night fell whole and the pane said nothing about the listener.
+    # The shown attempt is now capped at its verdict rows (through
+    # `no answer for`, trimmed at the last clause boundary) and the
+    # starts expansion is bounded by room-audio when the starts fit
+    # there: all three vantages and the audio verdict survive; night
+    # falls to the named cut. The full attempt stays in the saved twin.
+    phone = {"age_s": 227000.0, "status": "stale", "collector_t": NOW.timestamp() - 10,
+             "peer_delivery": {"state": "verified", "verdict": "peer-absent",
+             "peer_online": False, "delivery_age_seconds": 500,
+             "spool_overflow": {"dropped_rows": 777032,
+             "collected_epoch_s": 1796826942}},
+             "note3_body_app": {"status": "silent", "app_state_unknown": True,
+             "reason": "Note3 body-app stream silent 62.4 days (light and RSSI)"},
+             "note3_sample_age_s": 46.0}
+    model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
+                           stability=(8, 1115, 2857))
+    model["status"].append("rssi vantages: redmi10 UNKNOWN (60s bound): 36% last hour, 84% fresh (4 no value), median 31 s; router-station current 115s (330s bound): 93% last hour, 96% fresh (1 no value), median 2 min; note3 current 101s (180s bound): 96% last hour, 100% fresh, median 21 s")
+    model["status"].append("latest bedroom camera attempt 3 min ago: UNKNOWN (Mac connection unavailable during source upload; no answer for 2 h; host listed on Wi-Fi 114 s ago, but it did not answer a network probe (asleep, off or off the network all fit); last usable image 2 h ago)")
+    model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled median; 74% living room); bedroom 59% lost; window mean luma 38, activity 0.004; darkest near-ties, 02/04Z 18")
+    model["status"].append("audio livingroom: speech 21 min ago; listener row 6 s old; wake-word hints 42 in 7d, newest 3 h ago (not a person claim)")
+    for i in range(10):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    model["banner"].append("derived detail banner")
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    assert len(lines) <= mt.PANE_ROWS, lines
+    for name in ("redmi10", "router-station", "note3"):
+        assert any(name in l for l in lines), (name, lines)
+    assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
+    assert any("no answer for 2 h" in l for l in lines), lines
+    assert not any("did not answer a network" in l for l in lines), lines
+    assert any(l.startswith("audio livingroom: speech") for l in lines), lines
+    assert not any(l.startswith("night prior") for l in lines), lines
+    assert any("derived rows cut" in l for l in lines), lines
+
 
 def test_vantages_line_fits_two_rows_at_live_numbers(tmp_path):
     # Live 2026-12-12 17:37Z: the frame leaves the derived block only 2 rows

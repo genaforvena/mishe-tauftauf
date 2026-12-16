@@ -1123,6 +1123,14 @@ block 3 rows of a 6-row budget, room 3, expanded cap 1), they outrank the audio 
 night reserves: the cap grows to the number of starts, bounded by the room, and
 the reserves then find no room and fall to the named cut. A current vantage's start
 row never vanishes whole behind a reserve.
+One later shape keeps the audio row too: when the attempt block itself is
+long enough to leave no room for it (live 2026-12-16 01:06Z: attempt 3 rows +
+three vantage starts spent the whole 6-row budget), the pane shows the
+attempt's verdict rows only (through the `no answer for` clause, trimmed at
+the last clause boundary) and bounds the starts expansion by the room left
+after the audio row, so every vantage start and the audio verdict survive
+and only the night-prior rows fall to the named cut; the full attempt text
+stays in the saved twin.
 
 The living-room day-prior verdict is reserved the same way when it
 carries an unconfirmed clustered margin: after the attempt, vantages and

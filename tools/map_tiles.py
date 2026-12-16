@@ -2028,7 +2028,29 @@ def _fit_pane(out, logical):
         # Keep the attempt whole when it fits; if its wrapped block alone
         # exceeds the budget, keep its first row (verdict + age) rather
         # than losing the line entirely to the vantages prefix.
+        # Live 2026-12-16 01:06Z: the failing-upload attempt wraps to 3
+        # rows (cause + `no answer for` + host/probe/last-usable clauses),
+        # taking 3 of the 6-row budget whole; vantages starts (3) took
+        # the rest, so the audio and night reserves fell whole and the
+        # pane said nothing about the living-room listener. When the
+        # whole block would leave no room for a present audio block,
+        # show the verdict rows only (through the row carrying
+        # `no answer for`, at most 2) with a dangling-clause trim; the
+        # attempt tail falls to the named cut. The saved twin keeps the
+        # full line: this is a pane-row allocation, not a producer cut.
         shown = list(block[:budget]) if budget > 0 else []
+        if len(block) > 2 and budget > 0:
+            _rest_rows = [r for i, r in enumerate(derived)
+                          if not (attempt_at <= i < attempt_at + len(block))]
+            _has_audio = any(r.startswith("audio livingroom") for r in _rest_rows)
+            _need = len(block) + 3 + (1 if _has_audio else 0)
+            if _has_audio and _need > budget:
+                verdict_rows = next((k + 1 for k, r in enumerate(block)
+                                     if "no answer for" in r), 2)
+                verdict_rows = max(1, min(verdict_rows, 2, budget))
+                shown = _whole_clauses(block[:verdict_rows])
+                if shown and "; " in shown[-1]:
+                    shown[-1] = shown[-1][: shown[-1].rfind("; ")].rstrip()
     room = budget - len(shown)
     # Fill vantages first (next validity line), in row order, then the
     # remaining derived blocks whole in order. The audio and night
@@ -2085,8 +2107,20 @@ def _fit_pane(out, logical):
         # reserves: cap expands to len(starts) (bounded by room and
         # vlen), and the audio/night reserves then find no room and
         # fall to the named cut.
+        # Live 2026-12-16 01:06Z: with the attempt capped at its verdict
+        # rows (see above), room=4 and three starts fit the room whole,
+        # but the unbounded expansion still consumed the audio row.
+        # When the starts fit inside room-audio, bound the expansion
+        # there instead: every vantage start plus the audio verdict
+        # survive, and only the night-prior rows fall to the named cut.
+        # When they do not fit even there, the 00:53Z rule stands and a
+        # vantage start outranks the audio row.
         if len(starts) > cap:
-            cap = min(len(starts), room, vlen)
+            bound = room - audio_reserve
+            if audio_reserve and len(starts) <= bound:
+                cap = min(len(starts), bound, vlen)
+            else:
+                cap = min(len(starts), room, vlen)
         picked = list(starts[:cap])
         for k in range(vlen):
             if len(picked) >= cap:
