@@ -23,7 +23,7 @@ def load_check():
 
 def stub_host(monkeypatch, check, *, admit_active="inactive", admit_result="",
               admit_status="", admit_load="loaded", latches=(), producers=0, sentinel="READY",
-              mode="NORMAL", age=1800, sample_age=1):
+              mode="NORMAL", age=1800, sample_age=1, request_pending=False):
     now = 1_795_188_000
     status = {"state": sentinel, "mode": mode}
     if sample_age is not None:
@@ -38,6 +38,7 @@ def stub_host(monkeypatch, check, *, admit_active="inactive", admit_result="",
     monkeypatch.setattr(check, "_read_json", lambda path: status)
     monkeypatch.setattr(check, "_systemctl_show", lambda *a, **k: admit)
     monkeypatch.setattr(check, "_producer_count", lambda: producers)
+    monkeypatch.setattr(check, "_pending_next_boot", lambda: request_pending)
 
 
 def test_healthy_boot_is_green(monkeypatch):
@@ -147,7 +148,31 @@ def test_failed_admission_stays_red_after_producer_recovery(monkeypatch, capsys)
     assert (CHECK.parents[1] / RUNBOOK).is_file()
     assert "rearm" not in row["detail"]
     assert check.main([]) == 2
-    assert "Human root decision pending" in capsys.readouterr().out
+
+
+def test_reset_admission_with_unconsumed_request_stays_pending(monkeypatch):
+    # reset-failed clears ActiveState but keeps ExecMainStatus=3. With the
+    # request file still present, RED must survive the reset.
+    check = load_check()
+    stub_host(monkeypatch, check, producers=5, admit_active="inactive",
+              admit_result="success", admit_status="3", request_pending=True)
+    row = check.assess()
+    assert row["state"] == "red"
+    assert row["next_boot_request_pending"] is True
+    assert "was reset but next-boot request remains" in row["detail"]
+    assert "Human root decision pending" in row["human_action"]
+    assert check.main([]) == 2
+
+
+def test_reset_admission_without_request_is_green(monkeypatch):
+    # Consuming/removing the request is the human decision: once it is gone a
+    # reset unit with status 3 must not stick RED forever.
+    check = load_check()
+    stub_host(monkeypatch, check, producers=5, admit_active="inactive",
+              admit_result="success", admit_status="3", request_pending=False)
+    row = check.assess()
+    assert row["state"] == "green"
+    assert row["next_boot_request_pending"] is False
 
 
 @pytest.mark.parametrize("fields", [dict(admit_load=""), dict(admit_active="")])

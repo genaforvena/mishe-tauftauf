@@ -6,6 +6,14 @@ later cleared the containment latch, and producers recovered separately. A faile
 one-shot keeps admission RED after recovery with a next-boot decision. Current
 latches and producer activity take precedence for immediate action.
 
+``reset-failed`` on the admit unit clears its failed state but keeps
+``ExecMainStatus``. Pending admission therefore also reads the unconsumed
+root-owned request: a request file still present with a last status of 3 is
+pending even after a reset (measured 2026-12-16: a probe reset turned this
+check GREEN while the expired request remained). Consuming or removing the
+request is the human decision; residue on this unit can then clear without
+erasing the pending state it names.
+
 The check writes only its own state file. See docs/boot-admission.md for authority
 over the root-owned request and latch.
 
@@ -32,6 +40,8 @@ PROC_STAT = pathlib.Path("/proc/stat")
 
 ADMIT_UNIT = "plant-mishe-boot-admit.service"
 PRODUCER_PATTERN = "mishe-producer-*.service"
+NEXT_BOOT_REQUEST = "authorized-next-boot.json"
+ADMIT_FAILURE_STATUS = "3"
 
 #: Allow boot to settle before reporting an otherwise unexplained latch.
 LATCH_GRACE_SECONDS = 600
@@ -97,6 +107,21 @@ def _boot_age() -> float:
 
 def _latches() -> list:
     return [name for name in ("tripped", "emergency") if (GUARD_STATE / name).exists()]
+
+
+def _pending_next_boot() -> bool:
+    """Whether an unconsumed next-boot request remains in guard state.
+
+    Presence is the pending fact: the adapter consumes (unlinks) the request
+    only on a successful authorized rearm, and a human decision removes or
+    renews it. A missing request is not pending; an unreadable one is UNKNOWN
+    because it cannot be told apart from a pending request.
+    """
+    request = GUARD_STATE / NEXT_BOOT_REQUEST
+    try:
+        return request.exists()
+    except OSError as exc:
+        raise Undecidable("cannot read %s: %s" % (request, exc))
 
 
 def _systemctl_show(unit: str, *props: str) -> dict:
@@ -202,6 +227,12 @@ def assess(repo: pathlib.Path = REPO) -> dict:
     if not all(isinstance(value, str) and value for value in (sentinel_state, sentinel_mode)):
         raise Undecidable("sentinel state or mode missing or malformed")
     admit_failed = admit_active == "failed"
+    admit_status = admit.get("ExecMainStatus", "")
+    pending_request = _pending_next_boot()
+    # reset-failed clears ActiveState to inactive but keeps ExecMainStatus, so a
+    # reset unit with an unconsumed request is still pending. Without that link a
+    # reset alone would manufacture GREEN over a decision not yet taken.
+    pending = admit_failed or (pending_request and admit_status == ADMIT_FAILURE_STATUS)
     ready = sentinel_state == "READY" and sentinel_mode == "NORMAL" and not latches
 
     row = {
@@ -209,8 +240,9 @@ def assess(repo: pathlib.Path = REPO) -> dict:
         "boot_age_seconds": round(age, 1),
         "boot_admit_active": admit_active,
         "boot_admit_result": admit.get("Result", ""),
-        "boot_admit_status": admit.get("ExecMainStatus", ""),
+        "boot_admit_status": admit_status,
         "boot_admit_condition": admit.get("ConditionResult", ""),
+        "next_boot_request_pending": pending_request,
         "latches_present": sorted(latches),
         "sentinel_state": sentinel_state,
         "sentinel_mode": sentinel_mode,
@@ -223,7 +255,11 @@ def assess(repo: pathlib.Path = REPO) -> dict:
     if admit_failed:
         admission_failure = (" %s still failed (result %s, status %s)."
                              % (ADMIT_UNIT, row["boot_admit_result"], row["boot_admit_status"]))
-    if latches and (admit_failed or age >= LATCH_GRACE_SECONDS):
+    elif pending:
+        admission_failure = (" %s was reset but next-boot request remains "
+                             "(last status %s, request unconsumed)."
+                             % (ADMIT_UNIT, row["boot_admit_status"]))
+    if latches and (pending or age >= LATCH_GRACE_SECONDS):
         row["state"] = "red"
         row["human_action"] = HUMAN_ACTION
         row["detail"] = (
@@ -233,15 +269,15 @@ def assess(repo: pathlib.Path = REPO) -> dict:
         return row
 
     if ready and producers > 0:
-        row["state"] = "red" if admit_failed else "green"
+        row["state"] = "red" if pending else "green"
         row["detail"] = ("Sentinel READY/NORMAL with latch clear. "
                          "%d producer(s) running or completed this boot." % producers)
-        if admit_failed:
+        if pending:
             row["human_action"] = NEXT_BOOT_ACTION
             row["detail"] += " " + NEXT_BOOT_ACTION + admission_failure
         return row
 
-    if ready and admit_failed:
+    if ready and pending:
         row["state"] = "red"
         row["detail"] = (
             "Sentinel READY/NORMAL with latch clear. No producers running or completed "

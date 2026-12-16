@@ -29,7 +29,11 @@ journalctl --user -u mishe-producer-boot-admission.service -n 20 --no-pager
   since resumed and unattended admission still needs a decision before another
   boot. The human host owner controls the root-owned request
   `/var/lib/mishe-containment/authorized-next-boot.json`. Preserve the unit's
-  failure and journal evidence while the decision is pending.
+  failure and journal evidence while the decision is pending. A
+  `reset-failed` on the unit clears its failed state but keeps its exit
+  status, so pending admission is also read from the unconsumed request file:
+  the RED above survives a reset while the request remains, and residue on
+  the unit can clear without erasing the pending decision it names.
 - **UNKNOWN.** Read the user producer journal for the missing, stale or unusable
   input. The check requires fresh guard evidence and a readable boot-admission
   unit. Use a fresh sample to establish the current state.
