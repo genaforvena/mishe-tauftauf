@@ -5177,3 +5177,45 @@ comparable `N`) with role-view user above 1.1 CPU-s, a second independent
 calm pair above the 20% bar under the current digest, or a measured change
 in the fstatat floor. The fold-total detector stays not-actionable: the
 burst band still holds one current-digest point (10.210).
+
+### 10.212 The 01:27Z row adds two >20% gaps on one transition, and PSI explains the jump (2026-12-16)
+
+10.211 left a named test: a second independent calm pair above the 20% bar
+under the current digest (`96f41f34`) would reopen its conclusion. The next
+producer row landed at 01:27:25Z (pin `7ded3692`, green, `over: []`, no
+drift, 198,692 V / 0 N / 115,488 S both roles; retained history now 693
+rows, 489 green). Replaying `checks/rust-measurement.py`'s `_calm_pair_gaps`
+under `_fold_child_digest_of` gives the current digest 8 qualifying pairs:
+the six from 10.211 plus +24.1% (senses 0.622 -> 0.820) and +25.9% (genome
+0.621 -> 0.838) from 00:25:32Z -> 01:27:25Z. By the letter of 10.211 that
+is a second pair over the bar; by its reasoning it is not independent
+evidence, and this wake does not reopen on it.
+
+Both new gaps share one row transition and one second row, so they are one
+event counted twice, not two independent pairs. The baseline was the band
+minimum (00:25Z, the 10.210 minima 0.622/0.621, CPU PSI some avg10 at most
+1.3/1.07 before/after), and the new row ran under CPU PSI 6.19-7.78 and IO
+PSI 6.91-7.12 (guard load1 8.93, slice cpu full 6.11). Across all 23 warm
+current-digest readings (`N` at most 6), user time tracks CPU PSI: readings
+at PSI at most 3 have median user 0.626 CPU-s (n=6, max 0.702); readings at
+PSI at least 6 have median 0.816 (n=15, max 1.074). Correlation user~CPU-PSI
+is 0.58, user~IO-PSI 0.01. [INFERENCE] The 10-bar `_calm` gate admits the
+whole 6-8% band, so a min-to-mid-PSI adjacent pair manufactures a >20% gap
+on an unchanged binary exactly as observed; a regression would hold later
+readings up across distinct transitions at low PSI, and no warm
+current-digest reading exceeds 1.074 user, still under the 1.1 reopen bar
+(10.208). Published state agrees: `calm_pair` closed (9 pairs, max 16.2%);
+`digest_pair` by-digest for `96f41f34` open on the historical 32.7% (8
+pairs, median absolute gap 15.4%, max wait 0.679 s).
+
+RED anatomy is unchanged on the longer history: 52 reds, still 30
+drift-only, 18 over-only, 4 disagree-only, 0 mixed, 0 broken.
+
+Decision: unchanged. No seam, no trigger change, no detector change, no
+code changed. The 01:27Z jump is pressure-band placement, not a step.
+Re-open remains a calm warm row (same digest, comparable `N`) with
+role-view user above 1.1 CPU-s, a pair above the bar whose later reading
+ran at CPU PSI at most 3 across a distinct transition, or a measured
+change in the fstatat floor. The fold-total detector stays
+not-actionable: the burst band still holds one current-digest point
+(10.210).
