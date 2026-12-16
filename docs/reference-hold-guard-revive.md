@@ -51,7 +51,10 @@ hash, and rearms in the same pass. An emergency still needs explicit host-side
 action when the boundary itself is unavailable — reason `configuration
 unavailable` or `state directory unavailable` — or the record is malformed or
 unreadable: revive refuses before any archive and leaves the latch in place.
-After its own successful rearm, revive starts this plant's producers
+After its own successful rearm, revive also clears the failed state of the host-scope
+`mishe-containment-trip.service` oneshot: the unit exits 1 on a trip by design, so systemd
+keeps it failed until `reset-failed`, and the journal remains the trip record. A failed
+reset is reported and revive exits 3. Revive then starts this plant's producers
 whose last condition evaluation failed on the trip file, except those whose
 timer is still active: those run again within one period on their own, and an
 extra start would spend the host's start limit. When it cannot read
