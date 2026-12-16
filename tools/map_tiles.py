@@ -620,7 +620,7 @@ def vantage_freshness_clause(site, now, window_s=None):
                               if gap is not None and gap >= 2 * RSSI_ROUTER_POLL_S else dead)
                     current = absent
                 elif age < bound:
-                    current = "current %.0fs" % age
+                    current = "current " + _age_text(age).replace(" ", "")
                 elif age < 2 * bound:
                     # One bound past the latest age is the ordinary race before
                     # the next poll (router polls land ~336 s apart against a
@@ -628,9 +628,9 @@ def vantage_freshness_clause(site, now, window_s=None):
                     # dead vantage: live 2026-12-15 00:15Z read "stale 372s"
                     # beside "94% last hour". "stale" starts at two bounds,
                     # a full missed interval beyond the bound.
-                    current = "past %.0fs" % age
+                    current = "past " + _age_text(age).replace(" ", "")
                 elif age < 3600:
-                    current = "stale %.0fs" % age
+                    current = "stale " + _age_text(age).replace(" ", "")
                 else:
                     current = "stale %.1fh" % (age / 3600)
             elif newest is not None:

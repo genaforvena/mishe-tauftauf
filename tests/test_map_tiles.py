@@ -3183,7 +3183,7 @@ def test_vantage_freshness_clause_names_each_vantage(tmp_path):
     ])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert line == ("rssi vantages: redmi10 past 85s (60s bound): 3% last hour, 66% fresh, "
-                    "median 30s; router-station current 210s (330s bound): 19% last hour, "
+                    "median 30s; router-station current 3min (330s bound): 19% last hour, "
                     "100% fresh, median 2min; note3 UNKNOWN (no rows)")
 
 
@@ -3193,7 +3193,7 @@ def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
     _write_rssi_history(tmp_path, [_rssi_row(t - 60, 61, 200), _rssi_row(t - 60, 30, 331)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert line == ("rssi vantages: redmi10 past 90s (60s bound): 2% last hour, 50% fresh, "
-                    "median 45s; router-station past 391s (330s bound): 10% last hour, "
+                    "median 45s; router-station past 6min (330s bound): 10% last hour, "
                     "50% fresh, median 4min; note3 UNKNOWN (no rows)")
 
 
@@ -3207,8 +3207,8 @@ def test_vantage_stale_starts_at_two_bounds(tmp_path):
     t = NOW.timestamp()
     _write_rssi_history(tmp_path, [_rssi_row(t - 60, 120, 640)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "redmi10 stale 180s (60s bound)" in line
-    assert "router-station stale 700s (330s bound)" in line
+    assert "redmi10 stale 3min (60s bound)" in line
+    assert "router-station stale 11min (330s bound)" in line
     assert " past " not in line
 
 
@@ -3234,7 +3234,7 @@ def test_vantage_median_age_shows_typical_age_beside_the_share(tmp_path):
     _write_rssi_history(tmp_path, [_rssi_row(t - 600, 40, 170), _rssi_row(t - 300, 45, 175),
                                    _rssi_row(t - 60, 50, 180)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert ("router-station current 240s (330s bound): 21% last hour, 100% fresh, "
+    assert ("router-station current 4min (330s bound): 21% last hour, 100% fresh, "
             "median 2min") in line
 
 
@@ -3303,7 +3303,7 @@ def test_vantage_freshness_aged_unknown_is_not_current(tmp_path):
             station(t - 60, 100, -31)]
     _write_rssi_history(tmp_path, rows)
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "router-station current 160s" in line, line
+    assert "router-station current 2min" in line, line
     # Phone lag/stale aged UNKNOWNs (rssi UNKNOWN with an age) are dead sources too:
     # a stale phone vantage already reads stale by age, but must not count fresh.
     rows = [station(t - 60, 449500, "UNKNOWN", "newest RSSI row is 449473.2 s old")]
@@ -3430,7 +3430,24 @@ def test_vantage_freshness_names_note3_with_its_own_bound(tmp_path):
     assert "100% fresh" in line, line
     _write_rssi_history(tmp_path, [row(t - 60, 400)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "note3 stale 460s (180s bound)" in line, line
+    assert "note3 stale 7min (180s bound)" in line, line
+
+
+def test_vantage_age_is_banded_like_its_median(tmp_path):
+    # Live 2026-12-16 05:20Z: "router-station current 309s (330s bound): ...
+    # median 2min; note3 current 163s ... 100% fresh, median" — the age in
+    # raw seconds beside its own banded median. Sub-2-min ages stay in
+    # seconds; the bound stays raw seconds (the reader's own threshold).
+    t = NOW.timestamp()
+    _write_rssi_history(tmp_path, [_rssi_row(t - 60, 30, 150)])
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "router-station current 3min (330s bound)" in line, line
+    assert "redmi10 past 90s (60s bound)" in line, line
+    assert "current 210s" not in line and "past 444s" not in line, line
+    # Hours-long stale stays decimal hours, not raw seconds or "11h".
+    _write_rssi_history(tmp_path, [_rssi_row(t - 60, 30, 40000)])
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "router-station stale 11.1h (330s bound)" in line, line
 
 
 def test_vantage_names_an_interior_hole_in_a_dense_poll_stream(tmp_path):
