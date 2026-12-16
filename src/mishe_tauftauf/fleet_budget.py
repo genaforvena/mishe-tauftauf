@@ -525,6 +525,14 @@ def _stream_ends_on_provider_error(home, key: str) -> bool:
     return router_text.ends_on_provider_error(Path(home) / "wakes" / f"{key}.prompt.out.jsonl")
 
 
+def _has_stream(home, key: str) -> bool:
+    """True when the wake left engine output, so its process ran."""
+    try:
+        return (Path(home) / "wakes" / f"{key}.prompt.out.jsonl").stat().st_size > 0
+    except OSError:
+        return False
+
+
 def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
                        grace_s: float = FLEET_UNANSWERED_S) -> tuple[dict | None, str | None]:
     """({outcome: count} of starts in the window older than ``grace_s`` with no yield, error).
@@ -534,11 +542,13 @@ def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
     all named by the same key, so a start with no yield of its own key is a wake that
     never ended.  The outcome splits it by the wake's own work record, because the one
     count read the same for a vanished process and a settled wake whose transcript is
-    already on disk: ``lost`` has no ``.work.json`` (the harness never settled it, or it
-    is still starting), ``cut:<kind>`` ended with an engine cut, ``errored`` settled
-    without a claimed result (the engine failed, e.g. a provider turn.failed, and the
-    mind never got to yield), and ``settled`` ended with no cut, a claimed result and no
-    yield receipt.  ``None`` is an unreadable wakes directory, never a silent zero.
+    already on disk: ``lost`` has no ``.work.json`` and no stream (the start marker wrote
+    and the process left nothing), ``abandoned`` has a stream but no ``.work.json`` (the
+    engine ran and the harness never settled it), ``cut:<kind>`` ended with an engine cut,
+    ``errored`` settled without a claimed result (the engine failed, e.g. a provider
+    turn.failed, and the mind never got to yield), and ``settled`` ended with no cut, a
+    claimed result and no yield receipt.  ``None`` is an unreadable wakes directory, never
+    a silent zero.
     """
     from . import plant_view_boundary
     try:
@@ -564,7 +574,11 @@ def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
         started = int(stamp) / 1e9
         if stamp in yielded or started > now or now - started < grace_s or now - started > window_s:
             continue
-        outcome = "lost"
+        # A stream but no work record: the engine ran and the harness never settled it.
+        # Not `lost` (no process evidence at all) and not `errored` (no work record to read
+        # a cut or a claim from): this plant, 2026-12-15 19:34Z, 3 wakes killed with
+        # the containment trip after 878-5.6 MB of stream and no work record.
+        outcome = "abandoned" if _has_stream(home, key) else "lost"
         if stamp in recorded:
             outcome = "settled"
             work: dict = {}

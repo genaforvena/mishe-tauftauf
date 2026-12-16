@@ -611,12 +611,14 @@ def test_fleet_findings_name_wake_starts_with_no_yield(tmp_path):
     home = _fleet_home(tmp_path, "a", yields=[now - 60])
     lost = f"wake-steward-{int((now - 7200) * 1e9)}"
     (home / "wakes" / f"{lost}.prompt.md").write_text("")
-    (home / "wakes" / f"{lost}.prompt.out.jsonl").write_text("{}")
+    abandoned = f"wake-pub-{int((now - 7000) * 1e9)}"
+    (home / "wakes" / f"{abandoned}.prompt.md").write_text("")
+    (home / "wakes" / f"{abandoned}.prompt.out.jsonl").write_text("{}")
     answered = f"wake-docs-{int((now - 5400) * 1e9)}"
     (home / "wakes" / f"{answered}.work-start.json").write_text("")
     (home / "wakes" / f"{answered}.yield.json").write_text("{}")
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
-    assert findings == ["a: 1 wake(s) started in the last 24h with no yield (1 lost)"], findings
+    assert findings == ["a: 2 wake(s) started in the last 24h with no yield (1 abandoned, 1 lost)"], findings
 
 
 def test_fleet_findings_split_unanswered_wakes_by_work_record(tmp_path):
@@ -632,7 +634,9 @@ def test_fleet_findings_split_unanswered_wakes_by_work_record(tmp_path):
         if work is not None:
             (wakes / f"{key}.work.json").write_text(json.dumps(work))
 
-    wake("pub", 7200)                                        # no work record: lost
+    wake("pub", 7200)                                        # no work record, no stream: lost
+    wake("loner", 7150)                                      # same, with a stream: abandoned
+    (wakes / f"wake-loner-{int((now - 7150) * 1e9)}.prompt.out.jsonl").write_text("{}")
     wake("health", 7100, {"cut": {"kind": "none"}, "claimed_result": "verified"})
     wake("witness", 7000, {"cut": {"kind": "first_output"}})  # cut before output
     wake("genome", 6900, {"cut": {"kind": "hard_cap"}})
@@ -653,9 +657,9 @@ def test_fleet_findings_split_unanswered_wakes_by_work_record(tmp_path):
         '{"type":"auto_retry_end","success":false}\n'
         '{"type":"agent_end","messages":[{"stopReason":"error","errorStatus":429}]}\n')
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
-    assert findings == ["a: 8 wake(s) started in the last 24h with no yield "
-                        "(2 cut:hard_cap, 2 errored, 1 cut:first_output, 1 errored@cap, "
-                        "1 lost, 1 settled)"], findings
+    assert findings == ["a: 9 wake(s) started in the last 24h with no yield "
+                        "(2 cut:hard_cap, 2 errored, 1 abandoned, 1 cut:first_output, "
+                        "1 errored@cap, 1 lost, 1 settled)"], findings
 
 
 def test_fleet_findings_do_not_count_a_start_inside_the_grace(tmp_path):

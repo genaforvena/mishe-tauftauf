@@ -467,16 +467,18 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   A plant that did yield can still lose wakes, so each plant's starts in the same
   window are counted too: a `wake-<role>-<ns>` start marker (`.prompt.md` or
   `.work-start.json`) older than an hour with no `.yield.json` of the same key is
-  named `<plant>: N wake(s) started in the last 24h with no yield (a lost, b errored, c errored@cap, d settled, e cut:<kind>)`
+  named `<plant>: N wake(s) started in the last 24h with no yield (a lost, b abandoned, c errored, d errored@cap, e settled, f cut:<kind>)`
   (since 2026-12-15: 13 such starts in this plant, 13 in bssh, 16 in gk, 2 in
   finest-tunes; the parts are whatever the split finds, so an `errored` part
   appears the same way). The split is the wake's own work record: `lost` has no
-  `.work.json` (the harness never settled it, or it is still starting), `errored`
+  `.work.json` and no stream (the start marker wrote and the process left nothing),
+  `abandoned` has a stream but no `.work.json` (the engine ran and the harness never
+  settled it), `errored`
   settled without a claimed result (the engine failed, e.g. a provider
   `turn.failed`, and the mind never got to yield), `settled` ended with no cut,
   a claimed result and no yield — past the one-hour grace below, so not one
   still running — and `cut:<kind>` ended with an engine cut. Only `lost`
-  is a vanished process; the rest already left their transcript (this plant, same day:
+  is a vanished process; `abandoned` and the rest already left their transcript (this plant, same day:
   21 unanswered starts split 3 lost, 5 `cut:first_output`, 3 `cut:hard_cap`, 5 settled).
   `errored@cap` is an `errored` whose run filled the 1800 s engine bound
   (`engine_seconds` at least 1770) and whose stream does not end on a provider
