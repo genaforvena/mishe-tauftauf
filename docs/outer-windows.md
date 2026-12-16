@@ -1461,7 +1461,17 @@ line also names the median gap between the recent listener rows, as
 `rows N s apart here`: a listener row's time is its segment start and rows appear
 only when a cycle finishes, so a slow cycle (rows 40–90 s apart) can be told apart
 from a stopped listener. The clause is omitted when the tail holds fewer than three
-rows, and it never assumes a cadence. When the listener's own status file
+rows, and it never assumes a cadence.
+Separately, the line names how much of the last 24 hours left no living-room audio
+row evidence at all: it reads the log backwards to the 24 h boundary (not only the
+200 KB tail), counts the minutes in gaps over 60 seconds between consecutive
+living-room rows (including the lead-in from the window start and the trailing gap
+to now), and appends `unheard N min of the last 24 h` when that total is nonzero.
+A fully heard day adds nothing; a readable log with no row in the window reports
+the whole day unheard, and an unreadable log prints `unheard UNKNOWN (audio log
+unreadable)` rather than zero. The stale-row `UNKNOWN` line carries the same
+clause after its reason, so a containment-trip gap is not hidden by a fresh row at
+the end. When the listener's own status file
 is fresh, says `LISTENING`, and shows capture coverage of at least 90% with
 analysis coverage at least 10 points lower, the stale line adds
 `mic capture N%, analysis N% (analysis behind)`: a slow transcriber can leave
