@@ -484,3 +484,89 @@ def test_latest_trip_is_none_without_records_and_never_future(tmp_path):
     assert mod.latest_trip(tmp_path, 1000.0) is None
     (tmp_path / "emergency").write_text(json.dumps({"at": 1200.0, "reason": "transition lock wedged"}))
     assert mod.latest_trip(tmp_path, 1000.0) is None, "a future stamp is not evidence of a past trip"
+
+
+def _oneshot_host(journal_lines, *, result="signal", slice_name="mishe-plants.slice"):
+    calls = []
+    active = {"up": False}
+
+    def run(args):
+        calls.append(list(args))
+        if args[:1] == ["list-unit-files"]:
+            return _Result("mishe-drill-oneshot.service enabled enabled\n")
+        if args[:1] == ["show"]:
+            state = "active" if active["up"] else "failed"
+            res = "success" if active["up"] else result
+            return _Result(f"ActiveState={state}\nResult={res}\nRestart=no\nSlice={slice_name}\n")
+        if args[:1] == ["start"]:
+            active["up"] = True
+        return _Result()
+
+    def runj(args):
+        return _Result("\n".join(journal_lines) + "\n")
+
+    return calls, run, runj
+
+
+def test_restart_no_oneshot_killed_by_trip_sweep_is_red_then_started_once():
+    # 2026-12-16 09:34Z: the containment trip's kill sweep hit mishe-producer-linked-sites and
+    # code-health-lint mid-run; Restart=no left them failed with Result=signal, so the
+    # skip/start-limit branches of this check reported "dead after trip: 0".
+    mod = _load()
+    calls, run, runj = _oneshot_host([
+        "Starting mishe-drill-oneshot.service - drill",
+        "998.400 mesh-home systemd[1145]: mishe-drill-oneshot.service: Main process exited, code=killed, status=9/KILL",
+        "998.400 mesh-home systemd[1145]: mishe-drill-oneshot.service: Failed with result 'signal'.",
+    ])
+    code, lines, state = mod.evaluate({}, now=1000.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=120, trip_stamps=[1000.0])
+    assert code == 2 and lines[0] == "dead after trip: 1" and "mishe-drill-oneshot.service" in lines[1]
+    assert not any(c[:1] == ["start"] for c in calls), "no revival inside the grace period"
+
+    code, lines, state = mod.evaluate(state, now=1130.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=120, trip_stamps=[1000.0])
+    assert code == 2 and "started once (exit 0)" in lines[1]
+    assert sum(c[:1] == ["start"] for c in calls) == 1
+
+    code, lines, state = mod.evaluate(state, now=1200.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=120, trip_stamps=[1000.0])
+    assert code == 0 and state == {}
+
+
+def test_restart_no_signal_death_outside_the_trip_window_is_not_revived():
+    mod = _load()
+    for kill_stamp in (800.0, 1050.0):
+        # Far before the trip (e.g. OOM killer) or well after it: not the sweep's kill.
+        calls, run, runj = _oneshot_host([
+            f"{kill_stamp} mesh-home systemd[1145]: mishe-drill-oneshot.service: "
+            "Main process exited, code=killed, status=9/KILL",
+        ])
+        code, lines, state = mod.evaluate({}, now=1100.0, latch_present=False, run=run, runj=runj,
+                                          act=True, grace=0, trip_stamps=[1000.0])
+        assert code == 0 and state == {}, kill_stamp
+        assert not any(c[:1] == ["start"] for c in calls)
+
+
+def test_restart_no_signal_kill_superseded_by_a_later_start_is_not_revived():
+    mod = _load()
+    calls, run, runj = _oneshot_host([
+        "999.0 mesh-home systemd[1145]: mishe-drill-oneshot.service: "
+        "Main process exited, code=killed, status=9/KILL",
+        "Started mishe-drill-oneshot.service - drill",
+    ])
+    code, lines, state = mod.evaluate({}, now=1000.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=0, trip_stamps=[1000.0])
+    assert code == 0 and state == {}
+    assert not any(c[:1] == ["start"] for c in calls)
+
+
+def test_restart_no_non_signal_failure_is_not_revived():
+    mod = _load()
+    calls, run, runj = _oneshot_host([
+        "999.0 mesh-home systemd[1145]: mishe-drill-oneshot.service: "
+        "Main process exited, code=killed, status=9/KILL",
+    ], result="exit-code")
+    code, lines, state = mod.evaluate({}, now=1000.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=0, trip_stamps=[1000.0])
+    assert code == 0 and state == {}
+    assert not any(c[:1] == ["start"] for c in calls)

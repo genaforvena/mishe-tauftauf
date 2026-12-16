@@ -12,12 +12,18 @@ children — the cgroups the guard kills on a trip; light-cycle-monitor.service 
 not mishe-*, so a name-pattern watch never saw its 2026-12-13 death), while the latch is absent:
   * systemd has no unit file for it (LoadState=not-found: the unit dir lost the generated
     file): RED, named every run, never started (a start cannot succeed before a sync);
-  * active, or Restart=no: not dead (nothing to do);
+  * active: not dead (nothing to do);
   * DELIBERATE units (mishe-host-guard, stopped by design): never started by this check;
   * inactive or failed, and the unit was stopped by the trip — its last journal start event is an
     unmet-condition latch skip, or it start-limit-failed after the guard's kill sweep took its
     restarts down one by one (Started -> KILL within a second, x5, then start-limit): dead
     after trip. Its time dead is measured from the first run that saw it dead (state file).
+  * Restart=no one-shots are not restarted by systemd after a kill: a failed one with
+    Result=signal whose latest journal Started->KILL falls inside a recorded trip's sweep
+    window (60 s before to 30 s after the archive stamp) is dead after trip too. Observed
+    2026-12-16 09:34Z: code-health-lint and linked-sites were killed mid-run by the sweep and
+    stayed failed; only signal-coverage named them. An unrelated SIGKILL (OOM, manual kill)
+    is outside the window and is left alone.
   * a dead unit that has been dead for at least --grace seconds is revived once per dead episode
     when --act is given: ``reset-failed`` then ``start`` for a start-limit-failed unit (a plain
     start is refused), plain ``start`` for an inactive one. The episode ends when the unit is
@@ -67,6 +73,11 @@ GUARD_STATE = Path(os.environ.get("MISHE_CONTAINMENT_STATE", "/var/lib/mishe-con
 """The host guard's state directory: the live latches now, one archive per past trip."""
 LATCH_NAMES = ("tripped", "emergency")
 GRACE_SECONDS = 120
+# A Restart=no one-shot killed mid-run by the guard's stop sweep fails with Result=signal and never
+# restarts (observed 2026-12-16 09:34Z: code-health-lint and linked-sites stayed failed). Correlate
+# its kill timestamp with a recorded trip: the sweep lands seconds before the archive is written.
+TRIP_KILL_BEFORE_SECONDS = 60
+TRIP_KILL_AFTER_SECONDS = 30
 
 
 def run_systemctl(args):
@@ -155,6 +166,26 @@ def died_to_trip_sweep(runj, name):
     return repeats >= FAIL_FAST_REPEATS
 
 
+def last_kill_time(runj, name):
+    """Unix time of the unit's latest Started->KILL event when it is still the last start event, else None.
+
+    Reads timestamped journal lines; a KILL older than a later Started event is not the current failure.
+    Unparseable or timestamp-free output is undecidable (None), never guessed from proximity.
+    """
+    res = runj(["-u", name, "-n", "60", "-o", "short-unix", "--no-pager"])
+    if res.returncode != 0:
+        raise RuntimeError(f"journalctl {name} failed: {res.stderr.strip()}")
+    for line in reversed(res.stdout.splitlines()):
+        if START_MARK in line:
+            return None
+        if KILL_MARK in line:
+            try:
+                return float(line.split()[0])
+            except (IndexError, ValueError):
+                return None
+    return None
+
+
 def load_state(path: Path) -> dict:
     try:
         return json.loads(path.read_text())
@@ -171,18 +202,14 @@ def save_state(path: Path, state: dict) -> None:
 
 
 
-def latest_trip(state: Path, now: float) -> str | None:
-    """Reason and age of the most recent trip record, or None when none is readable.
-
-    Read-only and optional: a missing directory or an unreadable record is skipped, never guessed.
-    The live latch carries its own reason; an archive keeps the original record unchanged.
-    """
+def trip_records(state: Path, now: float) -> list[tuple[float, str]]:
+    """Readable (stamp, reason) pair for every containment trip record at or before now."""
     rows = []
     try:
         paths = sorted(state.glob("tripped-*.json"))
         paths += [state / name for name in LATCH_NAMES if (state / name).is_file()]
     except OSError:
-        return None
+        return rows
     for path in paths:
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
@@ -192,13 +219,26 @@ def latest_trip(state: Path, now: float) -> str | None:
         if isinstance(at, (int, float)) and not isinstance(at, bool) and at <= now:
             reason = record.get("reason")
             rows.append((float(at), reason if isinstance(reason, str) and reason else "guard tripped"))
+    return rows
+
+
+def latest_trip(state: Path, now: float) -> str | None:
+    """Reason and age of the most recent trip record, or None when none is readable.
+
+    Read-only and optional: a missing directory or an unreadable record is skipped, never guessed.
+    The live latch carries its own reason; an archive keeps the original record unchanged.
+    """
+    rows = trip_records(state, now)
     if not rows:
         return None
     at, reason = max(rows)
     return f"latest containment trip {(now - at) / 60:.1f} min ago: {reason}"
-def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bool, grace: float, persist=None):
+def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bool, grace: float, persist=None,
+             trip_stamps=()):
     """Return (exit_code, lines, new_state). Pure except for the injected run/runj/persist calls.
 
+    ``trip_stamps`` are the recorded containment trip times: a Restart=no unit killed by the sweep
+    is attributed only when its kill falls in the window around one of them.
     ``persist(new_state)`` is called before each start, so the started flag is on disk before the start can
     happen. If it raises OSError the start is skipped (no start without a recorded flag).
     """
@@ -222,12 +262,25 @@ def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bo
                 # succeed until a sync reinstalls the file, and it is reported every run.
                 vanished_names.append(name)
                 continue
-            if props.get("ActiveState") == "active" or props.get("Restart", "no") == "no":
+            if props.get("ActiveState") == "active":
+                continue
+            if props.get("Restart", "no") == "no":
+                # A one-shot running during the trip is killed mid-run: failed with
+                # Result=signal and no Restart policy, so the skip and start-limit branches
+                # never see it. Revive it only when its kill timestamp sits in a recorded
+                # trip's sweep window; an unrelated SIGKILL (OOM, manual kill) stays out.
+                if props.get("Result") != "signal" or not in_stopped_subtree(props, name):
+                    continue
+                killed = last_kill_time(runj, name)
+                if killed is None or not any(
+                        at - TRIP_KILL_BEFORE_SECONDS <= killed <= at + TRIP_KILL_AFTER_SECONDS
+                        for at in trip_stamps):
+                    continue
+            elif not in_stopped_subtree(props, name):
                 continue
             start_limit = props.get("Result") == "start-limit-hit"
-            if not in_stopped_subtree(props, name):
-                continue
-            if not (last_event_is_skip(runj, name) or (start_limit and died_to_trip_sweep(runj, name))):
+            if props.get("Restart", "no") != "no" and not (
+                    last_event_is_skip(runj, name) or (start_limit and died_to_trip_sweep(runj, name))):
                 continue
             episode = state.get(name, {"dead_since": now, "started": False})
             age = now - float(episode["dead_since"])
@@ -279,10 +332,12 @@ def main(argv=None) -> int:
     parser.add_argument("--grace", type=float, default=GRACE_SECONDS)
     args = parser.parse_args(argv)
     state_path = Path(args.home) / STATE_NAME
+    now = time.time()
     try:
-        code, lines, new_state = evaluate(load_state(state_path), now=time.time(), latch_present=LATCH.exists(),
+        code, lines, new_state = evaluate(load_state(state_path), now=now, latch_present=LATCH.exists(),
                                           run=run_systemctl, runj=run_journal, act=args.act, grace=args.grace,
-                                          persist=lambda st: save_state(state_path, st))
+                                          persist=lambda st: save_state(state_path, st),
+                                          trip_stamps=[at for at, _ in trip_records(GUARD_STATE, now)])
     except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
         print(f"units-after-trip: cannot observe: {exc}")
         return 3
