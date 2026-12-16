@@ -25,6 +25,16 @@ MAX_ROW_AGE_S = 120.0
 MAX_PHONE_LAG_S = 600.0
 
 
+def _age_text(age_s: float) -> str:
+    """Age in the map's bands (tools/map_tiles.py ``_age_text``): seconds under
+    two minutes, minutes under two hours, hours beyond. Raw seconds for a
+    multi-hour phone stall are unreadable beside the map's ``3 h``."""
+    seconds = abs(float(age_s))
+    if seconds < 120:
+        return "%d s" % seconds
+    if seconds < 7200:
+        return "%d min" % (seconds // 60)
+    return "%d h" % (seconds // 3600)
 def _tail_lines(path: Path, limit: int = TAIL_BYTES) -> list[str]:
     """Complete lines from the last ``limit`` bytes of the log."""
     with open(path, "rb") as handle:
@@ -106,19 +116,19 @@ def read_redmi10_stream(path: Path | str = DEFAULT_LOG, *, now: float) -> dict[s
     if write_age is not None:
         timing["file_write_age_s"] = round(write_age, 1)
     if abs(age) > MAX_ROW_AGE_S:
-        write_note = (f"file written {write_age:.0f}s ago" if write_age is not None
+        write_note = (f"file written {_age_text(write_age)} ago" if write_age is not None
                       else "file write time unreadable")
         if age < 0:
             # Phone stamp ahead of host: a clock problem, not a stopped log.
-            sample = (f"stream future-dated: phone stamp {abs(raw_age):.0f}s ahead of host; "
+            sample = (f"stream future-dated: phone stamp {_age_text(raw_age)} ahead of host; "
                       f"{write_note}; last values are history only")
         elif write_age is not None and write_age > MAX_ROW_AGE_S:
             # The log itself stopped. Its phone stamp is not host time and no live cadence remains
             # to measure the offset, so name the wall-clock fact first and label the stamp as such.
-            sample = (f"stream stopped: {write_note}; newest phone stamp {raw_age:.0f}s old "
+            sample = (f"stream stopped: {write_note}; newest phone stamp {_age_text(raw_age)} old "
                       "(offset unmeasured); last values are history only")
         else:
-            sample = (f"stream stale: newest phone stamp {raw_age:.0f}s old; {write_note}; "
+            sample = (f"stream stale: newest phone stamp {_age_text(raw_age)} old; {write_note}; "
                       "last values are history only")
         return {**base, "state": "unknown", "sample": sample, "history": last, **timing}
     # Freshness is per quantity: a recent row of another kind must not make an old lux or battery value current.

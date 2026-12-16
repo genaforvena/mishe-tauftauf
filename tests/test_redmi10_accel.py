@@ -100,7 +100,7 @@ def test_stale_stretch_names_the_newest_valid_row(tmp_path):
     out = read_redmi10_accel_coverage(path, now=NOW)
     assert out["state"] == "unknown"
     assert out["covered_bins"] == 0
-    assert "newest valid row 10805s old (before the window)" in out["sample"]
+    assert "newest valid row 3 h old (before the window)" in out["sample"]
 
 
 def test_no_valid_row_leaves_summary_without_history_claim(tmp_path):
@@ -148,5 +148,5 @@ def test_stale_stretch_inside_window_names_when_acceleration_last_worked(tmp_pat
     path = write(tmp_path, rows + stale)
     out = read_redmi10_accel_coverage(path, now=NOW)
     assert out["state"] == "unknown"
-    assert "last valid row 1980s ago" in out["sample"]
+    assert "last valid row 33 min ago" in out["sample"]
     assert "before the window" not in out["sample"]

@@ -162,7 +162,7 @@ def test_lagging_single_old_row_is_not_enough_to_prove_live_cadence(tmp_path):
     os.utime(log, (now - 1, now - 1))
     out = read_redmi10_stream(log, now=now)
     assert out["state"] == "unknown"
-    assert "140s old" in out["sample"] and "file written 1s ago" in out["sample"]
+    assert "2 min old" in out["sample"] and "file written 1 s ago" in out["sample"]
 
 
 def test_implausible_phone_clock_lag_stays_unknown(tmp_path):
@@ -208,7 +208,7 @@ def test_dead_file_says_how_long_since_last_write(tmp_path):
     os.utime(log, (now - 3900, now - 3900))
     out = read_redmi10_stream(log, now=now)
     assert out["state"] == "unknown"
-    assert "file written 3900s ago" in out["sample"]
+    assert "file written 65 min ago" in out["sample"]
 
 
 def test_stopped_log_leads_with_wall_clock_not_phone_stamp(tmp_path):
@@ -226,8 +226,8 @@ def test_stopped_log_leads_with_wall_clock_not_phone_stamp(tmp_path):
     os.utime(log, (now - 164, now - 164))
     out = read_redmi10_stream(log, now=now)
     assert out["state"] == "unknown"
-    assert out["sample"].startswith("stream stopped: file written 164s ago")
-    assert "newest phone stamp 318s old" in out["sample"]
+    assert out["sample"].startswith("stream stopped: file written 2 min ago")
+    assert "newest phone stamp 5 min old" in out["sample"]
     assert "offset unmeasured" in out["sample"]
     assert "future-dated" not in out["sample"]
     assert out["file_write_age_s"] == 164
@@ -248,6 +248,6 @@ def test_freshly_written_old_row_still_says_stale_not_stopped(tmp_path):
     os.utime(log, (now - 1, now - 1))
     out = read_redmi10_stream(log, now=now)
     assert out["state"] == "unknown"
-    assert out["sample"].startswith("stream stale: newest phone stamp 140s old")
-    assert "file written 1s ago" in out["sample"]
+    assert out["sample"].startswith("stream stale: newest phone stamp 2 min old")
+    assert "file written 1 s ago" in out["sample"]
     assert "stopped" not in out["sample"]

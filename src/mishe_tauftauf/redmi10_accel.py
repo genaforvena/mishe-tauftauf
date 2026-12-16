@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .redmi10_stream import DEFAULT_LOG, MAX_ROW_AGE_S, _tail_lines, live_clock_lag
+from .redmi10_stream import DEFAULT_LOG, MAX_ROW_AGE_S, _age_text, _tail_lines, live_clock_lag
 from .redmi10_stream_text import parse_number, parse_row
 
 SENSE_ID = "sense.body.redmi10.accel-coverage"
@@ -92,9 +92,9 @@ def read_redmi10_accel_coverage(path: Path | str = DEFAULT_LOG, *, now: float) -
     history = ""
     newest_valid_epoch = max(valid_epochs) + (lag or 0.0) if valid_epochs else None
     if newest_valid_epoch is not None and newest_valid_epoch < start:
-        history = f"; newest valid row {max(0.0, now - newest_valid_epoch):.0f}s old (before the window)"
+        history = f"; newest valid row {_age_text(max(0.0, now - newest_valid_epoch))} old (before the window)"
     elif newest_valid_epoch is not None:
-        history = f"; last valid row {max(0.0, now - newest_valid_epoch):.0f}s ago"
+        history = f"; last valid row {_age_text(max(0.0, now - newest_valid_epoch))} ago"
     summary = (f"window={WINDOW_S // 3600}h covered_bins={sum(covered)}/{len(covered)} "
                f"coverage={coverage:.0%} longest_gap={gap_bins * BIN_S // 60}min{history}")
     if not newest_valid:
@@ -105,7 +105,7 @@ def read_redmi10_accel_coverage(path: Path | str = DEFAULT_LOG, *, now: float) -
                 "longest_gap_bins": gap_bins, "last_row_epoch": newest["epoch"]}
     if age > MAX_ROW_AGE_S or age < -MAX_ROW_AGE_S:
         return {**base, "state": "unknown",
-                "sample": f"acceleration stale: newest valid row {age:.0f}s old; {summary}",
+                "sample": f"acceleration stale: newest valid row {_age_text(age)} old; {summary}",
                 "coverage": round(coverage, 3), "covered_bins": sum(covered), "bins": len(covered),
                 "longest_gap_bins": gap_bins, "last_row_epoch": newest["epoch"]}
     timing = {"last_row_epoch": newest["epoch"], "raw_row_age_s": round(raw_age, 1)}
