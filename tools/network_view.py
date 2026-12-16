@@ -4550,15 +4550,17 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     pane names what went. The header, the verdict, the Wi-Fi rows, the EXIT
     NODE line and the closing note are never cut.
     """
-    groups = []  # one [source row, wrapped rows] per frame line
-    for row in lines:
+    groups = []  # one [source row, wrapped rows] per frame row, embedded lines included
+    for source in lines:
+        group = None
         # A source row may itself carry an embedded newline (RECORDED 5-MIN
-        # appends its hourly client trend on a second line). Counting it as
-        # one wrapped row under-counted the frame and the join pushed a row
-        # past max_rows (live 2026-12-15 06:21Z at 192x53: 52 fit rows joined
-        # into 53 printed lines). Split it first so each physical line is
-        # wrapped and counted on its own.
-        for row in row.split("\n"):
+        # appends its hourly client trend and frozen-client note on indented
+        # lines). Count and wrap every physical line on its own, but keep them
+        # in the SAME group as their head row: live 2026-12-16 09:10Z cutting
+        # RECORDED 5-MIN dropped only the head group and left the unlabeled
+        # "clients over the last hour" and "unchanged over the last 6 reads"
+        # fragments on the pane while the cut note said the reading had gone.
+        for row in source.split("\n"):
             # DEVICE PING's first line carries the day-trend + hour-rhythm clauses
             # (hundreds of columns): keep the newest reading's first clause and
             # name the rest, or wrapping alone spends four rows on it. Keep the
@@ -4647,13 +4649,11 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                     # fit test would keep the single-device head instead).
                     summary = _device_ping_one_row(row, max_cols - len(marker))
                     row = summary.rstrip() + (" (trend cut)" if "(trend cut)" in marker else "")
-                    groups.append([row, [row]])
-                    continue
-                row = head + marker
+                else:
+                    row = head + marker
             if len(row) <= max_cols:
-                groups.append([row, [row]])
-                continue
-            if max_cols < NARROW_COLS:
+                wrapped = [row]
+            elif max_cols < NARROW_COLS:
                 # Narrow pane: one row per reading, shortened instead of wrapping.
                 # Wrapping spends rows on detail and still left SPEED/UPLOAD cut
                 # on the 80x24 pane (2026-12-13 03:52Z). The shortening keeps the
@@ -4664,12 +4664,16 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                 # cut kept one silent device's whole clause and hid the others.
                 short = (_device_ping_one_row(row, max_cols)
                          if row.startswith("  DEVICE PING") else _value_first(row, max_cols))
-                groups.append([row, [short]])
-                continue
-            indent = " " * (len(row) - len(row.lstrip()) or 2)
-            wrapped = textwrap.wrap(row, width=max_cols, subsequent_indent=indent,
-                                    break_long_words=False, break_on_hyphens=False)
-            groups.append([row, wrapped or [row[:max_cols]]])
+                wrapped = [short]
+            else:
+                indent = " " * (len(row) - len(row.lstrip()) or 2)
+                wrapped = textwrap.wrap(row, width=max_cols, subsequent_indent=indent,
+                                        break_long_words=False, break_on_hyphens=False) or [row[:max_cols]]
+            if group is None:
+                group = [row, list(wrapped)]
+                groups.append(group)
+            else:
+                group[1].extend(wrapped)
 
 
     def flat():

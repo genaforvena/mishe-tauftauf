@@ -2762,6 +2762,31 @@ def test_fit_pane_wide_cuts_trend_rows_before_router_counters():
         assert kept in joined, (kept, fitted)
 
 
+def test_fit_pane_cutting_recorded_5min_takes_its_embedded_lines():
+    # Live 2026-12-16 09:10Z: RECORDED 5-MIN's two embedded continuation
+    # rows stayed on the pane unlabeled under WI-FI QUALITY while the cut
+    # note said RECORDED 5-MIN was cut. A section is cut whole, embedded
+    # lines included.
+    rows = ["  HOME INTERNET: OK",
+            "  RECORDED 5-MIN 8 clients (2.4 GHz 5; 5 GHz 3); read 1 s ago\n"
+            "                    clients over the last hour: █████████\n"
+            "                    unchanged over the last 6 reads (rates and signal): iMac-Rozalia",
+            "  ROUTER        router up 1.0 days; read 1 s ago",
+            "  UPLINK        eth0: rx errors 0, dropped 14899; read 1 s ago",
+            "  WAN LINK      eth0 1000 Mbps full; read 1 s ago",
+            "  ROUTER LOAD   load 0.52 (5 min); read 1 s ago",
+            "  VPN           sing-box running",
+            "  EXIT NODE     all GREEN",
+            "  note: closing line"]
+    fitted = view._fit_pane(rows, max_rows=9, max_cols=192)
+    assert len(fitted) <= 9, fitted
+    assert not any(r.startswith("  RECORDED 5-MIN") for r in fitted), fitted
+    assert not any("clients over the last hour" in r for r in fitted), fitted
+    assert not any("unchanged over the last" in r for r in fitted), fitted
+    assert any("RECORDED 5-MIN" in r and "cut to fit the pane" in r for r in fitted), fitted
+    assert fitted[-1] == "  note: closing line", fitted
+
+
 def test_fit_pane_wifi_quality_rows_survive_a_crowded_pane():
     # The 5 GHz line and the temperature row were cut while the 2.4 GHz line
     # stayed, so a band could look calm simply because its row was dropped.
