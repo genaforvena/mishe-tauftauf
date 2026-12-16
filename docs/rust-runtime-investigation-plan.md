@@ -5092,3 +5092,44 @@ history (warm vs burst), not on one band, and only on calm pairs in the
 `calm_pair`/`digest_pair` sense. Re-open remains the 10.208 trigger, now
 read against this history: a calm warm row (same digest, `N` comparable) with
 role-view user above 1.1 CPU-s, or a measured change in the fstatat floor.
+
+### 10.210 The 00:25Z row lands warm, and the fold total buckets cleanly by misses (2026-12-16)
+
+10.209 left two named gaps: the 23:24Z skipped row was stale pending the
+00:25Z timer sample, and a future fold-total bar needed an N-bucketed
+calibration rather than one band. Both close on this row; no code changed.
+
+The 00:25:32Z producer row (pin `35030f95b`, verdict green, `over: []`,
+binaries 8 checked with no drift, `mishe-role-view` digest unchanged at
+`96f41f34`) reads senses child 1.031 CPU-s (0.622 user / 0.408 system) and
+genome 0.989 (0.621/0.368), both at 198,690 V / 0 N / 115,474 S, with live
+cached reads at 0.294 and 0.153 fold CPU-s and no `mishe-role-view` child.
+The guard at sample time was calm (load1 5.42, slice cpu `full avg10` 0.64,
+memory pressure 0.0, ~22.6 GB available), so this is a clean warm row, not
+a contention artefact. Retained history is now 692 rows (488 green,
+151 skipped, 52 red, 1 unknown).
+
+Warm re-check under the current digest (`N` at most 6): senses user median
+0.751 CPU-s (n=10, min 0.622, max 1.074), genome median 0.680 (n=11, min
+0.610, max 0.906). The new row contributes the two minima (0.622/0.621).
+Nothing crosses 10.208's reopen trigger (role-view user above 1.1 CPU-s on
+a calm warm row at equal decisions), so no seam reopens.
+
+N-bucketed fold totals (current digest, green rows, child CPU-s):
+senses `N=0` median 1.104 (n=5, max 1.529), `N` 1-6 median 1.224 (n=5, max
+1.632), `N>=100` 5.533 (n=1, the 03:28Z 15 Dec burst); genome `N=0` median
+1.103 (n=11, max 1.373). [INFERENCE] A fold-total bar derived from this
+history would need separate warm and burst bands: warm totals cluster
+tight near 1.1 CPU-s (max 1.632 across the warm buckets) while every
+`N>=100` reading in the full history (28 readings, 23 of them green-era in
+the current counting, back to November) prices the miss path at several
+CPU-s. That separation is the calibration 10.209 asked for; it is recorded
+here as evidence, not installed as a detector change, because the burst
+band still has only one current-digest point and a bar set on n=1 would
+flap exactly as 10.54/10.55 found.
+
+Decision: unchanged. No seam, no trigger change, no detector change this
+wake. Re-open remains a calm warm row (same digest, comparable `N`) with
+role-view user above 1.1 CPU-s, or a measured change in the fstatat floor;
+a fold-total detector becomes actionable only when the burst band holds
+more than one current-digest calm pair.
