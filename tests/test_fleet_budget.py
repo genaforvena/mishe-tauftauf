@@ -580,6 +580,24 @@ def test_fleet_findings_green_when_every_plant_yielded_and_no_failed_units(tmp_p
     assert fleet_budget.fleet_verdict(findings)[0] == 0
 
 
+def test_fleet_findings_name_role_without_budget_signal(tmp_path):
+    # A role config without budget_signal falls back to the aggregate budget signal:
+    # a paid role waits on unrelated account alerts, and a free role waits on paid accounts.
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    engines = home / "engines"
+    engines.mkdir()
+    (engines / "builder.json").write_text(json.dumps({"engine": "codex", "model": "gpt-6-luna"}))
+    (engines / "novice.json").write_text(json.dumps(
+        {"engine": "omp", "model": "opencode-go/subq-savant-1.4-free"}))
+    (engines / "docs.json").write_text(json.dumps(
+        {"engine": "codex", "model": "gpt-6-luna", "budget_signal": "budget-codex"}))
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
+    assert any("role 'builder' (paid role" in f and "no budget_signal" in f for f in findings), findings
+    assert any("role 'novice' (free-model role" in f and "no budget_signal" in f for f in findings), findings
+    assert not any("'docs'" in f for f in findings), findings
+
+
 def test_fleet_findings_name_failed_units_and_unassigned(tmp_path):
     now = NOW
     tgft = _fleet_home(tmp_path, "tgft", yields=[now - 60])
