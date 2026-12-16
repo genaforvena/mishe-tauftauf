@@ -116,15 +116,21 @@ def recurrence_note(events, key, now, home):
 
     Same rows and the same loss test as the 2 h window (``_is_loss``), only a longer
     window: a timeout, or a no-yield with work evidence, counts. It names how many
-    roles they hit, how many ended at the first-output bound and how many outcomes
-    the losses are out of, the classes a reader compares against the 2 h cool-off
-    scope. The outcome total is what tells a burst from a bad candidate: on
-    2026-12-14 muse-ember read "11 losses" with no basis beside it while 600 wakes
-    in the same day yielded on it, so the reading looked like a dead route rather
-    than a 2% start-stall rate. ``home`` is needed for the short-stream work test,
-    so the recurrence cannot be read from ledger rows alone.
+    roles they hit, how many outcomes the losses are out of, and the breakdown by
+    cause class (``classify``), the classes a reader compares against the 2 h
+    cool-off scope. The outcome total is what tells a burst from a bad candidate:
+    on 2026-12-14 muse-ember read "11 losses" with no basis beside it while 600
+    wakes in the same day yielded on it, so the reading looked like a dead route
+    rather than a 2% start-stall rate. The class breakdown tells a repeating
+    single cause (2026-12-15: 29 losses collapsed into one line per candidate,
+    the distinct classes invisible) from a scatter of unrelated cuts.
+    ``home`` is needed for the short-stream work test, so the recurrence cannot
+    be read from ledger rows alone. Classes are the ledger-only ``classify``
+    reading; stream-refined causes (schema-rejected, backgrounded) are not
+    re-derived over 24 h.
     """
-    losses, roles, first_output, outcomes = 0, set(), 0, 0
+    losses, roles, outcomes = 0, set(), 0
+    classes = defaultdict(int)
     for ev in events:
         if ev is None or ev["event"] != "outcome" or ev["key"] != key:
             continue
@@ -138,13 +144,14 @@ def recurrence_note(events, key, now, home):
             continue
         losses += 1
         roles.add(ev["role"])
-        if classify(ev) == "no first output":
-            first_output += 1
+        classes[classify(ev)] += 1
     if losses < 2:
         return ""
     note = (f"; {losses} loss(es) of {outcomes} outcome(s) in {RECURRENCE_S // 3600} h "
             f"across {len(roles)} role(s)")
-    return note + (f", {first_output} at the first-output bound" if first_output else "")
+    breakdown = ", ".join(f"{n}x {c}" for c, n in
+                          sorted(classes.items(), key=lambda kv: (-kv[1], kv[0])))
+    return f"{note}; classes: {breakdown}"
 
 
 TAIL_BYTES = 2 * 1024 * 1024

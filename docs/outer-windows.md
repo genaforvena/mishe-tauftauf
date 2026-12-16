@@ -404,8 +404,11 @@ A no-yield outcome now records `scope: "all"` (the router cools the key globally
 duration and repeat count; the cooled key is in `SITE_HOME/engine/routing-state.json`.
 The note describes what the router recorded, not proof that the model is healthy when the wait ends.
 
-Beside that note each candidate also carries its losses over 24 h when there was more than one:
-`14 loss(es) in 24 h across 8 role(s), 8 at the first-output bound`. The router's repeat count is
+Beside that note each candidate also carries its losses over 24 h when there was more than one,
+with the breakdown by cause class: `14 loss(es) of 96 outcome(s) in 24 h across 8 role(s);
+classes: 8x no first output, 4x hard cap, 2x no yield`. The class breakdown tells a repeating
+single cause from a scatter of unrelated cuts; the outcome total tells a burst from a bad
+candidate. The router's repeat count is
 one candidate's consecutive failures and a successful yield clears it — and since
 2026-12-15 a count whose cool-off has expired also reads as zero (`timeout_expiry`
 for timeouts, `rate_limit_expiry` for rate limits, in `routing-state.json`; a legacy

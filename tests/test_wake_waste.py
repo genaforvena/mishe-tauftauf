@@ -88,7 +88,20 @@ def test_recurrence_first_output_count_uses_cut_with_reason_fallback(tmp_path):
     events = [ev(at=NOW - 30, wake="a", cut="first_output", reason="opaque"),
               ev(at=NOW - 20, wake="b", reason="no first output within 120s")]
     note = mod.recurrence_note(events, HARD, NOW, tmp_path)
-    assert "2 loss(es) of 2 outcome(s)" in note and "2 at the first-output bound" in note
+    assert "2 loss(es) of 2 outcome(s)" in note and "2x no first output" in note
+
+def test_recurrence_breakdown_names_distinct_classes(tmp_path):
+    # 2026-12-15 wall: 29 losses collapsed into one line per candidate; the
+    # repeating class was invisible beside the total. Mixed classes must each
+    # be named, largest first.
+    events = [
+        ev(at=NOW - 30, wake="a", cut="hard_cap", reason="opaque"),
+        ev(at=NOW - 20, wake="b", cut="hard_cap", reason="opaque"),
+        ev(at=NOW - 10, wake="c", reason="no first output within 120s"),
+    ]
+    note = mod.recurrence_note(events, HARD, NOW, tmp_path)
+    assert "3 loss(es) of 3 outcome(s) in 24 h across 1 role(s)" in note
+    assert "classes: 2x hard cap, 1x no first output" in note
 
 
 def test_decode_preserves_cut_field():
@@ -685,7 +698,7 @@ def test_a_candidate_lost_across_roles_names_its_24h_recurrence(tmp_path):
     events = [ev(key=GO, role=role, reason=reason, at=NOW - 1800 * (i + 1), wake=f"w{i}")
               for i, role in enumerate(["senses", "steward", "pub", "genome"])]
     _, msg, _ = mod.evaluate(events, tmp_path, NOW)
-    assert "4 loss(es) of 4 outcome(s) in 24 h across 4 role(s), 4 at the first-output bound" in msg
+    assert "4 loss(es) of 4 outcome(s) in 24 h across 4 role(s); classes: 4x no first output" in msg
 
 
 def test_recurrence_outcome_total_names_the_basis_beside_the_losses(tmp_path):
@@ -733,4 +746,4 @@ def test_short_no_yield_without_work_is_not_a_recurrence_loss(tmp_path):
     events[1] = ev(key=GO, outcome="no yield (exit 0)", reason="", wake="worked", at=NOW - 60)
     code, msg, _ = mod.evaluate(events, tmp_path, NOW)
     assert code == 2 and "2 incident(s)" in msg
-    assert "2 loss(es) of 2 outcome(s) in 24 h across 1 role(s)" in msg
+    assert "2 loss(es) of 2 outcome(s) in 24 h across 1 role(s); classes: 1x hard cap, 1x no yield" in msg
