@@ -189,6 +189,20 @@ def test_turns_at_matches_turn_at_for_each_case(home):
     assert store.turns_at(home, [("ci", None)]) == {}
 
 
+
+def test_named_edges_read_never_matches_a_decoy_or_a_longer_name(home):
+    # The edges prefilter looks for quoted names before decoding; the decoded
+    # name still decides. A reason quoting `"name": "ci"` and a `ci-foo`
+    # edge must not be read as ci edges (yield settle's fast path, 2026-12-16).
+    store.register(home, "ci-foo", max_age=60, subscribers=[])
+    store.observe(home, "ci", "GREEN", now=1000.0, source="t")
+    store.observe(home, "ci-foo", "RED", now=1010.0, source="t", reason='saw "name": "ci" here')
+    store.observe(home, "ci", "RED", now=1060.0, source="t")
+    assert [e["at"] for e in store.history(home, ["ci"])["ci"]] == [1000.0, 1060.0]
+    assert store.turn_at(home, "ci", 1060.0) == 1060.0
+    assert store.turns_at(home, [("ci", 1060.0)])["ci"] == 1060.0
+    assert [e["at"] for e in store.history(home, ["ci-foo"])["ci-foo"]] == [1010.0]
+
 def test_retire_removes_registration_and_files_and_keeps_reason_in_history(home, tmp_path):
     store.observe(home, "ci", "GREEN", now=1000.0, source="t")
     # the caller warns the operator to sync when the retired name was watched

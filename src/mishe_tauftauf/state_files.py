@@ -42,6 +42,39 @@ def read_json_lines(path: Path) -> list:
             continue
     return rows
 
+def read_json_lines_named(path: Path, names) -> list:
+    """Decoded rows of an append-only JSONL file whose decoded ``name`` is in ``names``.
+
+    Only lines carrying a quoted ``"name": "<wanted>"`` are decoded; the
+    decoded ``name`` still decides, so a decoy (that text inside another
+    field, or a longer name sharing a prefix) is rejected after parsing.
+    Yield settlement answers a handful of known dispositions from the
+    12 MB edges log before it writes its receipt; decoding every row made
+    that pass the settle's dominant cost under plant-cpu-throttle, and a
+    wake lost at engine exit leaves no receipt at all.
+    """
+    wanted = {name for name in names if isinstance(name, str)}
+    if not wanted:
+        return []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    import re
+    pattern = re.compile(r'"name": "(?:' + "|".join(re.escape(name) for name in sorted(wanted)) + r')"')
+    rows = []
+    for match in pattern.finditer(text):
+        start = text.rfind("\n", 0, match.start()) + 1
+        end = text.find("\n", match.start())
+        line = text[start:] if end == -1 else text[start:end]
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("name") in wanted:
+            rows.append(row)
+    return rows
+
 
 def write_json(path: Path, payload, *, fsync: bool = True) -> None:
     """Replace ``path`` atomically; a crash leaves the old or the new file.

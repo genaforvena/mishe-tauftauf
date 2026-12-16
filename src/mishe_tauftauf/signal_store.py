@@ -200,12 +200,10 @@ def history(home, names) -> dict:
     Decoding goes through the ``state_files`` adapter: a torn line is skipped there, never
     repaired here, and a row that is not an object cannot match a name.
     """
-    from .state_files import read_json_lines
+    from .state_files import read_json_lines_named
     found = {name: [] for name in names}
-    for edge in read_json_lines(_dir(home) / "edges.jsonl"):
-        name = edge.get("name") if isinstance(edge, dict) else None
-        if isinstance(name, str) and name in found:
-            found[name].append(edge)
+    for edge in read_json_lines_named(_dir(home) / "edges.jsonl", found):
+        found[edge["name"]].append(edge)
     return found
 
 
@@ -225,9 +223,8 @@ def turn_at(home, name: str, observed_at: float | None, *, sigdir=None) -> float
     if not isinstance(observed_at, (int, float)):
         return None
     store = sigdir if sigdir is not None else _dir(home)
-    from .state_files import read_json_lines
-    rows = [row for row in read_json_lines(store / "edges.jsonl")
-            if isinstance(row, dict) and row.get("name") == name]
+    from .state_files import read_json_lines_named
+    rows = read_json_lines_named(store / "edges.jsonl", [name])
     try:
         reading = read_json(store / f"{name}.json")
     except ValueError:
@@ -281,12 +278,11 @@ def turns_at(home, cases, *, sigdir=None):
              if isinstance(observed_at, (int, float))]
     if not names:
         return {}
-    from .state_files import read_json_lines
+    from .state_files import read_json_lines_named
     wanted = set(names)
     rows_by_name = {name: [] for name in names}
-    for row in read_json_lines(store / "edges.jsonl"):
-        if isinstance(row, dict) and row.get("name") in wanted:
-            rows_by_name[row["name"]].append(row)
+    for row in read_json_lines_named(store / "edges.jsonl", wanted):
+        rows_by_name[row["name"]].append(row)
     out = {}
     for name, observed_at in cases:
         if not isinstance(observed_at, (int, float)):
