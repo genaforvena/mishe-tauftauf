@@ -52,13 +52,15 @@ HOST_SLOW_COLD_MIN = 60     # calm-host samples the comparison needs; fewer and 
 HOST_BUSY_MIN = 50         # CPU wait from which the host counts as busy for that comparison
 _router = {"at": 0.0, "text": None, "read_at": 0.0}
 _wifi = {"at": 0.0, "text": None, "weak": False, "held": False}
-_transfer = {"at": 0.0, "text": None, "read_at": 0.0, "failed_at": None}
+_transfer = {"at": 0.0, "text": None, "read_at": 0.0, "failed_at": None, "pairs": []}
 TRANSFER_EVERY_S = 900  # one bounded pair per quarter hour: two 1 MB downloads, never a loop
 TRANSFER_MAX_AGE_S = 3600  # a reading older than this is named with its age, never as "now"
 TRANSFER_DOWN_EVERY_S = 180  # during a DOWN verdict a fresh pair is forced at most this often, not every redraw
 TRANSFER_BYTES = 1_000_000
 TRANSFER_COLLAPSE_RATIO = 4  # the tunnel this many times slower than the direct path is a collapse
-_transfer_down = {"at": 0.0, "text": None, "read_at": 0.0, "failed_at": None, "tunnel": None, "direct": None, "clause": None}
+TRANSFER_SAMPLES = 6  # measured pairs kept for the median: one noisy pair moves it at most one rank
+TRANSFER_COLLAPSE_PAIRS = 3  # fewer pairs than this: the marker needs a run, not one sample
+_transfer_down = {"at": 0.0, "text": None, "read_at": 0.0, "failed_at": None, "tunnel": None, "direct": None, "clause": None, "pairs": []}
 WEAK_WIFI_DBM = -75
 WEAK_WIFI_NAMES = 3      # at most this many weak devices are named on the WI-FI line
 REPO = Path(__file__).resolve().parent.parent
@@ -3346,8 +3348,12 @@ TRANSFER_CMD = (
     f'"https://speed.cloudflare.com/__down?bytes={TRANSFER_BYTES}"; done')
 
 
-def transfer_text(tunnel, direct):
-    """The TRANSFER line: both rates with the tunnel/direct ratio, or UNKNOWN per missing path."""
+def transfer_text(tunnel, direct, collapse=True):
+    """The TRANSFER line: both rates with the tunnel/direct ratio, or UNKNOWN per missing path.
+
+    `collapse=False` keeps the ratio but drops the COLLAPSE marker, for a run too short to
+    call one: one 1 MB pair moves several-fold within minutes (see docs/network-view.md).
+    """
     if tunnel is None and direct is None:
         return "UNKNOWN (no transfer measured)"
     if tunnel is None:
@@ -3366,7 +3372,7 @@ def transfer_text(tunnel, direct):
         return f"tunnel {tunnel:.2f} MB/s vs direct {direct:.1f} MB/s, tunnel {shown(tunnel / direct)}x faster"
     if tunnel == direct:
         return f"tunnel {tunnel:.2f} MB/s vs direct {direct:.1f} MB/s, the same rate"
-    verdict = " COLLAPSE" if ratio >= TRANSFER_COLLAPSE_RATIO else ""
+    verdict = " COLLAPSE" if collapse and ratio >= TRANSFER_COLLAPSE_RATIO else ""
     return f"tunnel {tunnel:.2f} MB/s vs direct {direct:.1f} MB/s, tunnel {shown(ratio)}x slower{verdict}"
 
 
@@ -3385,12 +3391,43 @@ def _run_transfer(text_fn):
         return None, None
 
 
+def pair_medians(pairs):
+    """(median tunnel, median direct) over the measured pairs, or the single one there is."""
+    tunnels = [t for t, _ in pairs if t is not None]
+    directs = [d for _, d in pairs if d is not None]
+    return (statistics.median(tunnels) if tunnels else None,
+            statistics.median(directs) if directs else None)
+
+
+def transfer_run_text(pairs):
+    """The TRANSFER line judged on a run of pairs: medians, and COLLAPSE only from enough of them.
+
+    One pair read 3.5x slower and the next 8.8x with the tunnel in the same state, so the
+    four-times mark on one sample says nothing. The marker needs TRANSFER_COLLAPSE_PAIRS
+    measured pairs; the median of the kept pairs then has to clear the same four-times mark.
+    A latest pair with a missing leg is shown as it is, UNKNOWN on that leg: folding it into the
+    medians would let older good numbers hide a tunnel that just stopped answering.
+    """
+    latest = pairs[-1]
+    if latest[0] is None or latest[1] is None:
+        return transfer_text(*latest, collapse=False)
+    complete = [p for p in pairs if p[0] is not None and p[1] is not None]
+    tunnel, direct = pair_medians(complete)
+    text = transfer_text(tunnel, direct, collapse=len(complete) >= TRANSFER_COLLAPSE_PAIRS)
+    if len(complete) > 1:
+        text += f" (median of {len(complete)} pairs)"
+    return text
+
+
 def _store_transfer(store, tunnel, direct, now):
-    """Record one transfer attempt in `store`: a measured pair becomes its text, a total failure only marks it."""
+    """Record one transfer attempt in `store`: a measured pair joins the run, a total failure only marks it."""
     if tunnel is None and direct is None:
         store["failed_at"] = now
     else:
-        store["text"], store["read_at"], store["failed_at"] = transfer_text(tunnel, direct), now, None
+        pairs = store.setdefault("pairs", [])
+        pairs.append((tunnel, direct))
+        del pairs[:-TRANSFER_SAMPLES]
+        store["text"], store["read_at"], store["failed_at"] = transfer_run_text(pairs), now, None
 
 
 def down_check_clause(tunnel, direct):

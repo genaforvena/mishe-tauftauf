@@ -76,9 +76,10 @@ def test_one_missing_path_is_named():
 
 
 def _reset():
-    view._transfer.update(at=0.0, text=None, read_at=0.0, failed_at=None)
+    view._transfer.update(at=0.0, text=None, read_at=0.0, failed_at=None, pairs=[])
     view._transfer_attempted_at[0] = 0.0
-    view._transfer_down.update(at=0.0, text=None, read_at=0.0, failed_at=None, tunnel=None, direct=None, clause=None)
+    view._transfer_down.update(at=0.0, text=None, read_at=0.0, failed_at=None, tunnel=None, direct=None,
+                               clause=None, pairs=[])
 
 
 def test_failed_read_is_cached_and_not_retried():
@@ -103,7 +104,8 @@ def test_failed_retry_keeps_the_number_but_marks_it():
         raise OSError("ssh down")
 
     line = view.transfer_line(NOW + view.TRANSFER_EVERY_S + 1, text_fn=boom)
-    assert "COLLAPSE" in line and "FAILED RETRY" in line
+    # One pair is not a collapse: the marker needs a run (see transfer_run_text).
+    assert "COLLAPSE" not in line and "40x slower" in line and "FAILED RETRY" in line
     assert f"({int(view.TRANSFER_EVERY_S + 1)} s ago)" in line  # the age is the last good read's
 
 
@@ -115,7 +117,7 @@ def test_reading_goes_stale_after_the_max_age():
         raise OSError("ssh down")
 
     line = view.transfer_line(NOW + view.TRANSFER_MAX_AGE_S + 1, text_fn=boom)
-    assert "STALE" in line and "FAILED RETRY" in line and "COLLAPSE" in line
+    assert "STALE" in line and "FAILED RETRY" in line and "40x slower" in line
 
 
 def test_down_forces_fresh_check_inside_the_quarter_hour():
@@ -192,3 +194,37 @@ def test_a_redraw_moments_later_reuses_the_last_pair():
     assert "(3 s ago)" in line  # the reading's own age, never a fresh-looking number
     view.transfer_line(NOW + view.TRANSFER_REDRAW_MIN_S + 1, text_fn=read)
     assert len(calls) == 2
+
+
+def test_one_outlier_pair_does_not_flip_the_collapse_marker():
+    # Five pairs with a steady ~5 MB/s tunnel, then one noisy pair at 0.6 MB/s: the median
+    # stays near 5, so the same tunnel state does not read COLLAPSE from one bad sample.
+    pairs = [(5.0, 5.6), (5.9, 5.8), (0.6, 5.9), (5.7, 5.7)]
+    assert "COLLAPSE" not in view.transfer_run_text(pairs)
+    pairs.append((5.8, 5.9))
+    assert "COLLAPSE" not in view.transfer_run_text(pairs)
+    assert "median of 5 pairs" in view.transfer_run_text(pairs)
+
+
+def test_a_run_of_slow_tunnel_pairs_is_a_collapse():
+    pairs = [(1.0, 5.8), (0.8, 5.9), (1.1, 5.7)]
+    assert "COLLAPSE" in view.transfer_run_text(pairs)
+
+
+def test_two_pairs_are_not_enough_for_the_marker():
+    pairs = [(0.5, 5.8), (0.4, 5.9)]
+    line = view.transfer_run_text(pairs)
+    assert "COLLAPSE" not in line and "x slower" in line
+
+
+def test_a_missing_leg_is_shown_not_hidden_by_older_pairs():
+    pairs = [(5.0, 5.8), (5.1, 5.9), (None, 5.7)]
+    line = view.transfer_run_text(pairs)
+    assert line == "tunnel UNKNOWN, direct 5.7 MB/s", line
+
+
+def test_the_run_is_bounded_to_recent_pairs():
+    _reset()
+    for i in range(view.TRANSFER_SAMPLES + 3):
+        view._store_transfer(view._transfer, 500_000, 20_000_000, NOW + i)
+    assert len(view._transfer["pairs"]) == view.TRANSFER_SAMPLES
