@@ -287,6 +287,21 @@ def test_sync_leaves_a_foreign_plants_own_named_unit_alone(cfg):
     assert "mishe-wake@witness.service" not in report.removed
     assert foreign_path.read_text(encoding="utf-8") == foreign_text
 
+def test_sync_and_doctor_refuse_another_plants_prefix_with_this_marker(cfg):
+    # 2026-12-16: a sync run from the main checkout with --prefix gk rewrote gk's
+    # live units under the mishe marker, so gk-doctor read all 57 as foreign.
+    # The marker names the code's plant; a mismatched prefix must refuse, not write.
+    import dataclasses
+
+    foreign = dataclasses.replace(cfg, prefix="gk")
+    with pytest.raises(ValueError, match="marked for 'mishe'.*--prefix is 'gk'"):
+        units.sync(foreign, ROLES, runner=lambda c: None)
+    assert not list(foreign.unit_dir.glob("gk-*"))
+    report = units.doctor(foreign, ROLES)
+    assert report.state == "RED" and "marked for 'mishe'" in report.problems[0]
+    assert units.marker_prefix_problem("scratch") is None
+    assert units.marker_prefix_problem("mishe") is None
+
 
 def test_doctor_names_a_foreign_marker_at_our_path(cfg):
     # Doctor's units slice is the detector for the 03:54Z collision. It used to say

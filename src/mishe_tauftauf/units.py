@@ -30,6 +30,29 @@ _PIN_FILE_CACHE: dict = {}
 
 
 MARKER = "# mishe-generated: observation runtime (edit nothing here; run `mishe sync`)"
+
+def marker_owner(marker: str) -> str | None:
+    """The plant a generated-unit marker names (`# gk-generated:` → `gk`), or None."""
+    if marker.startswith("# ") and "-generated:" in marker:
+        return marker.split("-generated:", 1)[0].lstrip("# ").strip() or None
+    return None
+
+
+def marker_prefix_problem(prefix: str) -> str | None:
+    """A sync/doctor whose imported code names another plant's marker must refuse.
+
+    Each fork release patches MARKER to its own prefix; running this checkout's
+    code with ``--prefix gk`` rewrites gk's units under the ``mishe`` marker and
+    doctor then reads every one as foreign (2026-12-16: a main-checkout sync of
+    gk/rtail did exactly that; recovered only by re-running each pin's sync).
+    The scratch prefix is the one deliberate exception: tests render under it
+    with the checkout marker to a scratch unit dir.
+    """
+    owner = marker_owner(MARKER)
+    if prefix == "scratch" or owner is None or owner == prefix:
+        return None
+    return (f"refusing: this code's units are marked for {owner!r} but --prefix is {prefix!r}; "
+            f"run from that plant's pinned release (its runtime/current) so its marker is imported")
 WAKE_TIMEOUT = 1800
 SLACK = 300
 # Doctor is a read-only comparison, but it parses the pin's whole package for import
@@ -786,6 +809,9 @@ def sync(cfg: Config, roles, *, producers=(), resolvers=None, runner=None, unins
     ``enable=False`` the files are installed and systemd reloaded, but no trigger is
     enabled or started: installed, not running.
     """
+    problem = None if uninstall else marker_prefix_problem(cfg.prefix)
+    if problem is not None:
+        raise ValueError(problem)
     if not uninstall:
         # ``doctor`` is the one signal sync itself registers. A registration made
         # before ``reoffer`` existed has no recheck path: yielding.settle arms a
@@ -1041,6 +1067,9 @@ def doctor(cfg: Config, roles, *, producers=(), resolvers=None, phase=None) -> D
     def _ph(what: str) -> None:
         if phase is not None:
             phase(what)
+    marker_problem = marker_prefix_problem(cfg.prefix)
+    if marker_problem is not None:
+        return DoctorReport("RED", [marker_problem])
     try:
         expected = render(cfg, roles, producers=producers, resolvers=resolvers)
         _ph("doctor rendered expected units")
