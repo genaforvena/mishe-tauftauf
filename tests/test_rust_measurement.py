@@ -59,7 +59,7 @@ def run(home: Path, *extra: str) -> subprocess.CompletedProcess:
     # and test_pressure_guard_is_unknown_not_green.
     return subprocess.run(
         [sys.executable, str(CHECK), "--home", str(home), "--repo", str(REPO),
-         "--roles", "senses", "--no-artifact",
+         "--roles", "senses", "--no-artifact", "--quiet-wait-s", "0",
          "--max-cpu-pressure", "100000", "--max-mem-pressure", "100000", "--max-io-pressure", "100000",
          "--max-slice-cpu-full", "100000",
          "--min-free-kb", "0", *extra],
@@ -800,7 +800,7 @@ def test_history_records_a_guard_skip_with_the_facts_it_saw(tmp_path):
     home.mkdir()
     proc = subprocess.run(
         [sys.executable, str(CHECK), "--home", str(home), "--repo", str(REPO),
-         "--roles", "senses", "--max-load", "-1"],
+         "--roles", "senses", "--max-load", "-1", "--quiet-wait-s", "0"],
         capture_output=True, text=True, timeout=60)
     assert proc.returncode == 3 and "skipped, host busy" in proc.stderr
     record = json.loads((home / "artifacts" / "rust-plan-20261107"
@@ -1517,3 +1517,27 @@ def test_shallow_clone_hides_ancestry_instead_of_inventing_drift(tmp_path):
     # history present, the same install still reports the changed source.
     drift, why = mod._source_drift(origin, pin, install, "mishe-tape")
     assert drift is True and "mishe-tape source differs" in why, (drift, why)
+
+
+def test_busy_host_is_repolled_before_the_skip(monkeypatch, tmp_path, capsys):
+    # 2026-12-15T18:21Z..2026-12-16T16:43Z the hourly run skipped 11 of 22 times
+    # on one point-in-time PSI sample. A busy host is now re-polled for the quiet
+    # wait, and only a host still busy after it is skipped (exit 3, UNKNOWN).
+    mod = check_module()
+    home = tmp_path / "home"
+    home.mkdir()
+    repo = tmp_path / "repo"
+    (repo / "src" / "mishe_tauftauf").mkdir(parents=True)
+    (repo / "src" / "mishe_tauftauf" / "feed.py").write_text("")
+    polls = []
+    monkeypatch.setattr(mod, "host_guard",
+                        lambda *a, **k: (polls.append(1) or
+                                         ("slice cpu pressure full avg10 21.2 above the 10 bar", {})))
+    slept = []
+    monkeypatch.setattr(mod.time, "sleep", lambda s: slept.append(s))
+    rc = mod.main(["--home", str(home), "--repo", str(repo), "--no-artifact",
+                   "--quiet-wait-s", "30"])
+    assert rc == 3
+    assert len(polls) == 3  # first sample plus two re-polls inside a 30 s wait
+    assert slept == [mod.DEFAULT_QUIET_POLL_S, mod.DEFAULT_QUIET_POLL_S]
+    assert "skipped, host busy" in capsys.readouterr().err

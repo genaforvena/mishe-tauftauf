@@ -218,6 +218,12 @@ DEFAULT_CPU_TRIGGER_S = 5.0  # the Python reader's own CPU; long history, 3.2-4.
 DEFAULT_RSS_TRIGGER_KB = 200 * 1024
 DEFAULT_MAX_LOAD_FRAC = 1.0  # recorded fact only; see host_guard — host loadavg counts tasks outside the plant slice, so it cannot judge this slice's headroom
 DEFAULT_MAX_SLICE_CPU_FULL = 10.0  # slice cpu.pressure full avg10 %, the plant-cpu-throttle STALL_PRESSURE (10): runnable slice work stalls only when the quota binds
+# A busy slice is usually a wake that ends in minutes, and PSI avg10 decays over
+# ten seconds. 2026-12-15T18:21Z to 2026-12-16T16:43Z the hourly run skipped
+# 11 of 22 times on a single point-in-time sample; re-polling before the skip
+# lets a transient burst pass. The run itself takes ~10 s against a 240 s limit.
+DEFAULT_QUIET_WAIT_S = 90.0
+DEFAULT_QUIET_POLL_S = 15.0
 # Percent of a 10 s window stalled on CPU. Measured: a fold at some avg10 39.56
 # came in at 4.161 CPU-s, 17% under the 5.0 trigger, so pressure this high still
 # leaves the verdict intact; only severe contention (>60%) skips. A 25 bar was
@@ -1435,6 +1441,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-io-pressure", type=float, default=DEFAULT_MAX_IO_PRESSURE)
     parser.add_argument("--min-free-kb", type=int, default=DEFAULT_MIN_FREE_KB)
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_S)
+    parser.add_argument("--quiet-wait-s", type=float, default=DEFAULT_QUIET_WAIT_S,
+                        help="re-poll a busy host for up to this many seconds before skipping")
     parser.add_argument("--no-artifact", action="store_true")
     args = parser.parse_args(argv)
 
@@ -1448,9 +1456,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"rust-measurement: UNKNOWN no feed.py under {repo}/src", file=sys.stderr)
         return 3
 
-    skip, guard = host_guard(args.max_load, args.min_free_kb,
-                             args.max_cpu_pressure, args.max_mem_pressure,
-                             args.max_io_pressure, args.max_slice_cpu_full)
+    def _guard():
+        return host_guard(args.max_load, args.min_free_kb,
+                          args.max_cpu_pressure, args.max_mem_pressure,
+                          args.max_io_pressure, args.max_slice_cpu_full)
+
+    skip, guard = _guard()
+    waited = 0.0
+    while skip and waited + DEFAULT_QUIET_POLL_S <= args.quiet_wait_s:
+        time.sleep(DEFAULT_QUIET_POLL_S)
+        waited += DEFAULT_QUIET_POLL_S
+        skip, guard = _guard()
+    guard["quiet_wait_s"] = waited
     if skip:
         if not args.no_artifact:
             append_history(home, {
