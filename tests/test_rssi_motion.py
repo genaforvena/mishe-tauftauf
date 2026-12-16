@@ -108,7 +108,7 @@ def test_run_reads_site_and_stale_log_is_unknown(tmp_path):
     assert fresh["state"] in {"SIGNAL", "NO_SIGNAL"} and fresh["house"]["joined"] > 900
     stale = rm.run(str(site), None, rm.rt.datetime.datetime.fromtimestamp(end + 2 * DAY, rm.rt.datetime.timezone.utc))
     assert stale["state"] == "UNKNOWN" and "not current" in stale["reason"]
-    assert "newest RSSI row is 48 h old" in stale["reason"] and "(limit 6 h)" in stale["reason"]
+    assert "newest RSSI row is 2.0d old" in stale["reason"] and "(limit 6 h)" in stale["reason"]
     assert stale["newest_rssi_age_s"] > 170000  # numeric field stays raw
 
 

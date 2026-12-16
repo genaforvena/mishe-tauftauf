@@ -677,9 +677,10 @@ def test_redmi10_acceleration_line_separates_channel_stop_from_stream_stop():
     assert now - accel["acceleration_unavailable_epoch_s"] < 3600
 
     # A day-old last row must not read like this evening's: the host age is named,
-    # so a dead channel cannot pass for a 20-minute blip (2026-12-13: 96 h).
+    # so a dead channel cannot pass for a 20-minute blip (2026-12-13: 96 h,
+    # banded to days at 48 h like the map).
     accel["acceleration_unavailable_epoch_s"] = now - 96 * 3600
-    assert "rows to 23:06Z phone stamp, 96 h ago" in hv.redmi10_acceleration_line(accel, now=now)
+    assert "rows to 23:06Z phone stamp, 4.0d ago" in hv.redmi10_acceleration_line(accel, now=now)
 
     # A shorter count with the same last row must print a shorter silence.
     accel["acceleration_unavailable_age_ms"] = 3_600_000.0

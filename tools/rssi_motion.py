@@ -63,13 +63,16 @@ MIN_HOUR_POS, MIN_HOUR_NEG = 3, 5   # per hour-of-day stratum: active and calm b
 
 def _age_text(age_s):
     """Age in the map's bands (tools/map_tiles.py ``_age_text``): seconds under
-    two minutes, minutes under two hours, hours beyond. Raw seconds for a
-    multi-hour stall are unreadable on the pane; ``newest_rssi_age_s`` stays raw."""
+    two minutes, minutes under two hours, hours under 48 h, days beyond. Raw
+    seconds for a multi-hour stall are unreadable on the pane;
+    ``newest_rssi_age_s`` stays raw."""
     if age_s < 120:
         return "%d s" % age_s
     if age_s < 7200:
         return "%d min" % (age_s // 60)
-    return "%d h" % (age_s // 3600)
+    if age_s < 48 * 3600:
+        return "%d h" % (age_s // 3600)
+    return "%.1fd" % (age_s / 86400)
 
 
 def read_log(path, first_epoch):

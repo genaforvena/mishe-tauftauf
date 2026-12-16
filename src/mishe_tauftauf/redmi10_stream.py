@@ -27,14 +27,17 @@ MAX_PHONE_LAG_S = 600.0
 
 def _age_text(age_s: float) -> str:
     """Age in the map's bands (tools/map_tiles.py ``_age_text``): seconds under
-    two minutes, minutes under two hours, hours beyond. Raw seconds for a
-    multi-hour phone stall are unreadable beside the map's ``3 h``."""
+    two minutes, minutes under two hours, hours under 48 h, days beyond. Raw
+    seconds for a multi-hour phone stall are unreadable beside the map's ``3 h``.
+    """
     seconds = abs(float(age_s))
     if seconds < 120:
         return "%d s" % seconds
     if seconds < 7200:
         return "%d min" % (seconds // 60)
-    return "%d h" % (seconds // 3600)
+    if seconds < 48 * 3600:
+        return "%d h" % (seconds // 3600)
+    return "%.1fd" % (seconds / 86400)
 def _tail_lines(path: Path, limit: int = TAIL_BYTES) -> list[str]:
     """Complete lines from the last ``limit`` bytes of the log."""
     with open(path, "rb") as handle:

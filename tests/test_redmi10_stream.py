@@ -1,4 +1,4 @@
-from mishe_tauftauf.redmi10_stream import SENSE_ID, parse_row, read_redmi10_stream
+from mishe_tauftauf.redmi10_stream import SENSE_ID, _age_text, parse_row, read_redmi10_stream
 
 NOW = 1793964600.0
 
@@ -18,6 +18,11 @@ def test_parse_row_reads_kind_and_fields_including_leading_key_value():
                                                                  "source": "androidbody_wifi_api"}}
     assert parse_row("garbage") is None
     assert parse_row("1 notanumber light lux=3") is None
+
+def test_age_text_bands_to_days_at_48h_like_the_map():
+    assert _age_text(30 * 3600) == "30 h"
+    assert _age_text(49 * 3600) == "2.0d"
+    assert _age_text(30 * 86400) == "30.0d"
 
 
 def test_fresh_stream_reports_last_lux_battery_and_rssi(tmp_path):

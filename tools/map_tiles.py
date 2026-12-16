@@ -1707,11 +1707,14 @@ def _person_line(person, m):
     name = NAMES[person]
     date, age = _label_parts(mk)
     if date is not None and age is not None:
-        dated = "on %s, %.1fd ago" % (date, age / 24.0)
+        # Band like the undated branch below: a dated label under 48 h reads
+        # in hours, not "0.4d ago" beside the map's hour ages.
+        age_txt = ("%.1fd" % (age / 24.0)) if age >= 48 else ("%.1fh" % age)
+        dated = "on %s, %s ago" % (date, age_txt)
         # No "on" before the date in the guess clause: at MAX_WIDTH that word is
         # the difference between a guess legend line that fits one pane row and
         # one that wraps (a wrap cost the RSSI status line its row in the cut).
-        guess_when = "%s, %.1fd ago" % (date, age / 24.0)
+        guess_when = "%s, %s ago" % (date, age_txt)
     elif age is not None:
         dated = ("%.1fd old" % (age / 24.0)) if age >= 48 else ("%s h old" % age)
         guess_when = ("%.1fd ago" % (age / 24.0)) if age >= 48 else ("%.1fh ago" % age)
@@ -1764,11 +1767,12 @@ def _person_line(person, m):
             and "learned prior" in evidence
         )
         if learned_motion_proxy and date is not None and age is not None:
+            prox_age = ("%.1fd" % (age / 24.0)) if age >= 48 else ("%.1fh" % age)
             return ("%s %s: camera-motion proxy: %s %d%%; not occupancy; "
-                    "label %s %s %.1fd"
+                    "label %s %s %s"
                     % (LETTER[person], name, ROOM_NAME.get(info["room"], info["room"]),
                        round(g.get("confidence", 0) * 100), label_room,
-                       date, age / 24.0))
+                       date, prox_age))
         suffix = ("hand-set, unvalidated"
                   if isinstance(evidence, str) and "hand-set prior" in evidence
                   else "unvalidated")

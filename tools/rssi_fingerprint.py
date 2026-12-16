@@ -57,12 +57,15 @@ def load_moments(path):
 def _age_text(age_s):
     """Age in the map's bands (tools/map_tiles.py ``_age_text``), matching
     rssi_table.py: seconds under two minutes, minutes under two hours, hours
-    beyond. Raw seconds for a multi-hour stall are unreadable on the pane."""
+    under 48 h, days beyond. Raw seconds for a multi-hour stall are unreadable
+    on the pane."""
     if age_s < 120:
         return "%d s" % age_s
     if age_s < 7200:
         return "%d min" % (age_s // 60)
-    return "%d h" % (age_s // 3600)
+    if age_s < 48 * 3600:
+        return "%d h" % (age_s // 3600)
+    return "%.1fd" % (age_s / 86400)
 
 
 def live_vector(path, now):

@@ -1180,6 +1180,18 @@ def test_gap_text_bands_like_age_text():
     assert mt._gap_text(2 * 86400) == "2.0d"
     assert mt._age_text(30 * 3600) == "30 h"
 
+def test_person_line_bands_dated_label_age_at_48h():
+    # The dated branch used to read a 10 h label as "0.4d ago"; the undated
+    # branch already banded at 48 h.
+    for age_h, want in ((10.0, "10.0h ago"), (47.9, "47.9h ago"),
+                        (48.0, "2.0d ago"), (758.0, "31.6d ago")):
+        mk = {"room": "bedroom", "confidence": "UNKNOWN", "age_h": age_h,
+              "label_utc": "2026-12-11T13:39Z",
+              "guess": {"room": "bedroom", "confidence": 0.4}}
+        m = {"person": {"ilya": {"kind": "guess", "room": "bedroom",
+                                 "marker": mk, "guess": mk["guess"]}}}
+        assert want in mt._person_line("ilya", m), want
+
 
 def test_read_peer_delivery_reads_the_document_and_keeps_the_last_match(tmp_path):
     doc = tmp_path / "latest.json"

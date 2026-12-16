@@ -76,15 +76,17 @@ def configure(site, now=None):
 
 def _age_text(age_s):
     """Age in the bands the map uses (tools/map_tiles.py ``_age_text``): seconds
-    under two minutes, minutes under two hours, hours beyond. Raw seconds for a
-    multi-hour stall (live 03:49Z: ``10936.4 s old`` beside the phone line's
-    ``3 h``) are unreadable on the pane; the numeric ``*_age_s`` fields stay
-    raw for consumers that need the number."""
+    under two minutes, minutes under two hours, hours under 48 h, days beyond.
+    Raw seconds for a multi-hour stall (live 03:49Z: ``10936.4 s old`` beside the
+    phone line's ``3 h``) are unreadable on the pane; the numeric ``*_age_s`` fields
+    stay raw for consumers that need the number."""
     if age_s < 120:
         return "%d s" % age_s
     if age_s < 7200:
         return "%d min" % (age_s // 60)
-    return "%d h" % (age_s // 3600)
+    if age_s < 48 * 3600:
+        return "%d h" % (age_s // 3600)
+    return "%.1fd" % (age_s / 86400)
 
 
 def tail_lines(path):

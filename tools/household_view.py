@@ -334,12 +334,14 @@ def spark(values, scale=20.0):
 
 
 def _age_text(age_s):
-    """Human age for the camera-dark line: seconds, minutes, then hours."""
+    """Human age for the camera-dark line: seconds, minutes, hours under 48 h, days beyond."""
     if age_s < 120:
         return "%d s" % age_s
     if age_s < 7200:
         return "%d min" % (age_s // 60)
-    return "%d h" % (age_s // 3600)
+    if age_s < 48 * 3600:
+        return "%d h" % (age_s // 3600)
+    return "%.1fd" % (age_s / 86400)
 
 
 def _unreachable_streak(cam, now=None):

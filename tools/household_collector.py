@@ -245,14 +245,17 @@ def _silence_text(seconds: float) -> str:
 
 def _age_text(age_s: float) -> str:
     """Age in the map's bands (tools/map_tiles.py ``_age_text``): seconds under
-    two minutes, minutes under two hours, hours beyond. Raw seconds for a
-    multi-hour phone stall (live 03:58Z: ``row 11429s old`` beside ``3.2 h ago``)
-    are unreadable on the pane; the numeric ``age_s`` fields stay raw."""
+    two minutes, minutes under two hours, hours under 48 h, days beyond. Raw
+    seconds for a multi-hour phone stall (live 03:58Z: ``row 11429s old`` beside
+    ``3.2 h ago``) are unreadable on the pane; the numeric ``age_s`` fields stay raw.
+    """
     if age_s < 120:
         return "%d s" % age_s
     if age_s < 7200:
         return "%d min" % (age_s // 60)
-    return "%d h" % (age_s // 3600)
+    if age_s < 48 * 3600:
+        return "%d h" % (age_s // 3600)
+    return "%.1fd" % (age_s / 86400)
 
 
 def note3_summary(site: str, now: float) -> dict:
