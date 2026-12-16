@@ -451,9 +451,12 @@ instead of a command re-run by hand each wake: on 2026-12-10 the card showed
 7,103 MiB free of 12,288 MiB while another plant's training server held
 4,800 MiB. Operator resolves it, and its two-minute period with five-minute
 `max_age` means a stopped producer reads UNKNOWN rather than passing. Repeat
-RED verdicts are damped by an operator verdict-coverage known disposition
-(2026-12-14): the gate still reads RED at load time — the disposition only
-stops re-waking the resolver for the same transient holder.
+RED verdicts are damped by a verdict-coverage known disposition (operator
+2026-12-14, renewed to 2026-12-17 07:00Z): the gate still reads RED at load
+time — the disposition only stops re-waking the resolver for the same
+transient holder. A fresh GREEN sample does not clear an unexpired answer;
+it clears only an expired one, so an answer that lapses during a flap cycle
+re-wakes the resolver on the next RED.
 
 `large-load-gate` is the whole question in one reading, so a load decision
 never ANDs the parts by hand. `checks/large-load-gate.py` (every five
@@ -470,4 +473,12 @@ other preconditions (the trial's RAM cap and the loading wrapper's own
 refusal limits still apply). Health resolves it (2026-12-15, was operator):
 health already resolves `host-load-interval` and owns this unit's site
 failure mapping; the gate is consulted at load time, not an alarm for the
-human's delegate.
+human's delegate. On 2026-12-16 neighbour-plant holders (`tgft-wake@evaluator`,
+`tgft-row37-w50`) put `gpu-free` RED six times between 01:51Z and 06:55Z,
+giving `large-load-gate` RED edges at 03:22Z, 04:32Z and 06:55Z; the 05:20Z
+known answer lapsed at 06:10Z, the 06:38Z GREEN cleared it as expired residue,
+and the 06:55Z holder re-woke health. Health renewed a verdict-coverage known
+disposition to 2026-12-17 07:12Z; same-word REDs stay damped until then
+(including a guard-trip RED — accepted because the gate is still read at load
+time and `host-load-interval`, `restore-readiness` and `units-after-trip`
+remain independently subscribed health).
