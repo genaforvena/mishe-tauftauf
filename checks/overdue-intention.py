@@ -13,7 +13,9 @@ For every intention more than --grace-minutes past its ``due`` time:
     stale or unreadable budget signal is UNKNOWN, because missing evidence must not look like a deliberate hold;
   * a delivery or operator hold in force now (``home/hold`` or ``work/delivery-admission.json``) that blocks every wake:
     HELD, naming the hold. Observed 2026-11-12: the steward intention went RED at 14:04:32Z while a moving-pin delivery
-    hold stood; the wake started the second the hold was released, so the RED named the wrong cause;
+    hold stood; the wake started the second the hold was released, so the RED named the wrong cause. A promotion or
+    root-migration hold whose named writer pid is gone is RED, not HELD: nobody will release it (2026-12-14 orphan
+    promotion hold fenced wakes for 18 min); checks/hold-state.py reports the same way;
   * a model-wait retry due within the grace window: intentionally HELD; an older unserved model wait is RED;
   * anything else (no wake, no hold explanation): RED. A GREEN budget that did not wake the role is a routing fault.
 
@@ -25,7 +27,8 @@ lock, or one skipped because a hold or delivery admission arrived while waiting
 (``wake-skip-ledger.json``), writes no prompt and does not serve an intention due before it.
 A later skipped unit also cannot un-serve an earlier wake that did begin work.
 
-Only stdlib is used, so the check runs from committed HEAD bytes without importing the pinned release.
+Only stdlib and the repo's literal hold dialect (``mishe_tauftauf.hold_text``) are used, so the check runs from
+committed HEAD bytes without importing the pinned release.
 
 Exit status:
   0  no intention is overdue, or every overdue one is served or intentionally HELD
@@ -155,6 +158,45 @@ def _charter_note(home: Path, role: str) -> str:
     return f"; role has no charter (charters/{role}.md missing), so no wake can dispatch it"
 
 
+def _hold_text_module():
+    """The site's hold dialect, decoded by its literal boundary rather than here."""
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    if src not in sys.path:
+        sys.path.insert(0, src)
+    from mishe_tauftauf import hold_text
+    return hold_text
+
+
+def _stale_writer_hold(home: Path):
+    """Name a promotion or root-migration hold whose named writer pid is gone, or None.
+
+    Such a hold suppresses wake starts and no live owner will release it; treating it as an
+    intentional HELD keeps this signal GREEN while every owed wake is blocked. Live writers,
+    manual holds (no owner_pid), legacy pid-less promotion holds and unreadable text keep the
+    conservative HELD path in _hold_reason.
+    """
+    hold = home / "hold"
+    try:
+        text = hold.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+    try:
+        hold_text = _hold_text_module()
+    except Exception:  # noqa: BLE001 - an unloadable dialect must not turn a hold into RED
+        return None
+    pid = hold_text.owner_pid(text)
+    if pid is None:
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        kind = "promotion hold" if hold_text.is_promotion_hold(text) else "hold"
+        return f"stale {kind} (writer pid {pid} is gone; no live owner will release it)"
+    except (PermissionError, OSError):
+        return None
+    return None
+
+
 def _hold_reason(home: Path):
     """Name the hold that blocks wakes right now, or None. A present hold file is a fact even if unreadable."""
     hold = home / "hold"
@@ -243,6 +285,11 @@ def evaluate(home: Path, now: float, grace: float = GRACE_S):
         worked_at = worked.get(role)
         if isinstance(worked_at, (int, float)) and worked_at >= due:
             served.append(f"{role}/{item['id']} served by a wake {int((worked_at - due) // 60)} min after due")
+            continue
+        stale_hold = _stale_writer_hold(home)
+        if stale_hold:
+            red.append(f"{role}/{item['id']} overdue {late} min, wakes blocked: {stale_hold}"
+                       + _charter_note(home, role))
             continue
         blocked = _hold_reason(home)
         if blocked:

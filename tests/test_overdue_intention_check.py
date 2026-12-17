@@ -160,6 +160,38 @@ def test_delivery_hold_explains_overdue_wake_as_held_not_red(tmp_path):
     assert code == 0 and any(line.startswith("HELD:") and "delivery abc" in line for line in lines)
 
 
+def _promotion_hold(pid: int) -> str:
+    return ("promotion: short activation hold; wakes resume automatically\n"
+            f"pid={pid} started=1797550536\n")
+
+
+def test_live_promotion_hold_is_held_not_red(tmp_path):
+    home = _site(tmp_path, budget=_budget("OK", "GREEN"))
+    (home / "hold").write_text(_promotion_hold(os.getpid()))
+    code, lines = check.evaluate(home, NOW)
+    assert code == 0 and any(line.startswith("HELD:") and "promotion" in line for line in lines)
+
+
+def test_dead_writer_promotion_hold_is_red_not_held(tmp_path):
+    # 2026-12-14: an orphan promotion hold (writer pid gone) fenced wakes until cleared.
+    # No live owner will release it; the overdue detector must not keep reporting HELD/GREEN.
+    home = _site(tmp_path, budget=_budget("OK", "GREEN"))
+    dead_pid = 999_999_999
+    (home / "hold").write_text(_promotion_hold(dead_pid))
+    code, lines = check.evaluate(home, NOW)
+    assert code == 2
+    assert any(line.startswith("RED:") and "stale promotion hold" in line
+               and f"writer pid {dead_pid} is gone" in line for line in lines)
+    assert not any(line.startswith("HELD:") for line in lines)
+
+
+def test_pidless_legacy_promotion_hold_stays_held(tmp_path):
+    home = _site(tmp_path, budget=_budget("OK", "GREEN"))
+    (home / "hold").write_text("promotion: short activation hold; wakes resume automatically\n")
+    code, lines = check.evaluate(home, NOW)
+    assert code == 0 and any(line.startswith("HELD:") for line in lines)
+
+
 def test_delivery_admission_explains_overdue_wake_as_held_not_red(tmp_path):
     home = _site(tmp_path, budget=_budget("OK", "GREEN"))
     _write(home / "work" / "delivery-admission.json", {"pid": 1})
