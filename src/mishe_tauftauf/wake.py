@@ -504,16 +504,19 @@ def _start(home, role: str, starter, clock, *, lock_timeout: float | None = None
                          lock_timeout=lock_timeout)
 
 
-def _ledger_start(home, role: str, starter, *, clock=time.time, lock_timeout: float | None = None) -> str:
+def _ledger_start(home, role: str, starter, *, clock=time.time, lock_timeout: float | None = None,
+                  snap=None) -> str:
     """Start ``role`` only through the shared ledger: admission, spacing, write-ahead, record.
 
     No admitted routed candidate leaves the role owed and records a durable retry instead of
     requesting a wake unit. A start inside the spacing is also not sent. Returns "start",
-    "wait" or "refused".
+    "wait" or "refused". ``snap`` reuses the owed snapshot the caller just computed, so
+    resume_owed does not run a full owed check twice per role in every producer arm tail.
     """
 
     engine = engines.for_role(home, role)
-    snap = owed.check(home, role, now=clock())
+    if snap is None:
+        snap = owed.check(home, role, now=clock())
     if _defer_unavailable_engine(home, role, engine, now=clock(),
                                  spontaneous_only=getattr(snap, "spontaneous_only", False)) is not None:
         return "wait"
@@ -579,12 +582,16 @@ def resume_owed(home, roles, *, now: float, clock=time.time, starter=None) -> li
     starter = systemd_starter if starter is None else starter
     store = DispatchStore(Path(home) / "dispatch")
     started: list[str] = []
+    snaps: dict = {}
     for record in store.stale_open_records():
         if record.role not in started:
             started.append(record.role)
     for role in roles:
-        if role not in started and owed.check(home, role, now=now).reasons:
-            started.append(role)
+        if role not in started:
+            snap = owed.check(home, role, now=now)
+            if snap.reasons:
+                started.append(role)
+                snaps[role] = snap
     # Every arm calls this, and a producer finishing arms; without spacing one owed role is started
     # on each finish and the host start limit (3 per 300 s, protected) refuses the rest, leaving the
     # wake failed and the role owed again (2026-11-11 genome loop). A throttled role is retried by the
@@ -595,7 +602,8 @@ def resume_owed(home, roles, *, now: float, clock=time.time, starter=None) -> li
     deadline = time.monotonic() + LEDGER_LOCK_WAIT_SECONDS
     for role in started:
         _ledger_start(home, role, starter, clock=clock,
-                      lock_timeout=max(0.0, deadline - time.monotonic()))
+                      lock_timeout=max(0.0, deadline - time.monotonic()),
+                      snap=snaps.get(role))
     return started
 
 

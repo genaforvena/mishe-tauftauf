@@ -203,15 +203,35 @@ def inbox_unread(home, role: str) -> bool:
         return False
 
 
+_GUARD_SPANS_CACHE: dict = {}  # state dir -> ((dir mtime/ctime, live latch stat), spans)
+
+
 def _guard_spans(state) -> list[tuple[float, float | None]]:
-    """(stop, clear) spans of guard trips recorded as the live latch and its ``tripped-<ns>.json`` archives."""
+    """(stop, clear) spans of guard trips recorded as the live latch and its ``tripped-<ns>.json`` archives.
+
+    A copy of the span set is returned; the state directory holds thousands of guard artifacts, and
+    every owed check in the producer arm tail re-read ~250 trip archives before the cache (2026-12-17:
+    29 checks per arm took 35 s quiet and tripped the 140 s producer timeout under load). The cache
+    key covers the directory's own timestamps (creation/removal changes them) and the live latch's
+    stat (it appears, disappears or is rewritten on a trip or clear).
+    """
     from . import revive_boundary
     state = Path(state)
     try:
-        paths = ([state / "tripped"] if (state / "tripped").exists() else [])
-        paths += sorted(state.glob("tripped-*.json"))
+        st = state.stat()
+        live = state / "tripped"
+        try:
+            lst = live.stat()
+            live_sig = (lst.st_mtime_ns, lst.st_size)
+        except OSError:
+            live_sig = None
+        sig = ((st.st_mtime_ns, st.st_ctime_ns), live_sig)
+        paths = ([live] if live_sig is not None else []) + sorted(state.glob("tripped-*.json"))
     except OSError:
         return []
+    cached = _GUARD_SPANS_CACHE.get(str(state))
+    if cached is not None and cached[0] == sig:
+        return list(cached[1])
     spans = []
     for path in paths:
         try:
@@ -221,7 +241,8 @@ def _guard_spans(state) -> list[tuple[float, float | None]]:
         trip = revive_boundary.guard_trip(path.name, text)
         if trip is not None:
             spans.append((trip[0], trip[1]))
-    return spans
+    _GUARD_SPANS_CACHE[str(state)] = (sig, spans)
+    return list(spans)
 
 
 def _guard_covers(spans, at, max_age: float) -> bool:

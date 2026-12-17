@@ -335,11 +335,11 @@ def running_candidates(home, *, now_ms: float, horizon_s: float) -> dict:
     counts: dict = {}
     open_at: dict = {}
     path = _dir(home) / LEDGER
-    for event in _ledger_rows(path) if path.is_file() else []:
+    rows, ats = _ledger_decoded(path) if path.is_file() else ([], [])
+    for event, at in zip(rows, ats):
         key, wake = event.get("key"), event.get("wake")
         if not key:
             continue
-        at = _at_ms(event.get("at"))
         if at is None:
             continue
         if event.get("event") == "select":
@@ -370,12 +370,12 @@ def unexplained_opens(home, *, now_ms: float, horizon_s: float) -> list:
     a run past its ceiling, but it is still a row, so it is not reported here; read it from the
     outcome itself. Returns ``(at_ms, role, key, wake)``.
     """
-    rows = _ledger_rows(_dir(home) / LEDGER)[-UNEXPLAINED_TAIL_ROWS:]
+    rows, ats = _ledger_decoded(_dir(home) / LEDGER)
+    rows, ats = rows[-UNEXPLAINED_TAIL_ROWS:], ats[-UNEXPLAINED_TAIL_ROWS:]
     latest_row_at: dict = {}
     opens: dict = {}
-    for event in rows:
+    for event, at in zip(rows, ats):
         wake = event.get("wake")
-        at = _at_ms(event.get("at"))
         if not isinstance(wake, str) or at is None:
             continue
         latest_row_at[wake] = max(latest_row_at.get(wake, at), at)
@@ -618,29 +618,38 @@ def rank_candidates(candidates: list, tally: dict) -> list:
     return [c for _, c in sorted(enumerate(candidates), key=score)]
 
 
-_LEDGER_ROWS_CACHE: dict = {}  # ledger path -> ((st_mtime_ns, st_size), decoded rows)
+_LEDGER_ROWS_CACHE: dict = {}  # ledger path -> ((st_mtime_ns, st_size), decoded rows, parsed at_ms list)
 
 
-def _ledger_rows(path: Path) -> list:
-    """The ledger's decoded rows, re-read only when the file's stat signature changes.
+def _ledger_decoded(path: Path) -> tuple[list, list]:
+    """The ledger's decoded rows and their parsed timestamps, re-read only when the stat changes.
 
-    ``admission`` runs once per owed role on every arm pass and reads the ledger twice
-    (open selections and outcome tally); re-decoding the whole file each time (8.5 MB,
-    30k rows, ~1.4 s) starved the producers past their start limit (2026-12-06) and
-    overran the arm's unit timeout (2026-12-08). The stat is taken before the read, so a
-    row appended during the read only causes one extra re-read on the next call.
+    ``admission`` runs once per owed role on every arm pass and reads the ledger for open
+    selections and the outcome tally; re-decoding the whole file each time (8.5 MB, 30k rows,
+    ~1.4 s) starved the producers past their start limit (2026-12-06) and overran the arm's unit
+    timeout (2026-12-08). Parsing each row's ISO timestamp once here, rather than once per
+    running_candidates/measured_tally pass, removes ~1.5M datetime parses across one arm tail
+    (2026-12-17: the arm tail took 35 s quiet and tripped the 140 s producer timeout under load).
+    The stat is taken before the read, so a row appended during the read only causes one extra
+    re-read on the next call.
     """
     try:
         st = path.stat()
     except OSError:  # removed between is_file() and stat(): no ledger, no rows
-        return []
+        return [], []
     sig = (st.st_mtime_ns, st.st_size)
     cached = _LEDGER_ROWS_CACHE.get(str(path))
     if cached is not None and cached[0] == sig:
-        return cached[1]
+        return cached[1], cached[2]
     rows = list(ledger_events(path))
-    _LEDGER_ROWS_CACHE[str(path)] = (sig, rows)
-    return rows
+    ats = [_at_ms(row.get("at")) for row in rows]
+    _LEDGER_ROWS_CACHE[str(path)] = (sig, rows, ats)
+    return rows, ats
+
+
+def _ledger_rows(path: Path) -> list:
+    """The ledger's decoded rows, from the stat-cached decode."""
+    return _ledger_decoded(path)[0]
 
 
 def _outcome_rows(path: Path) -> list:
@@ -655,8 +664,11 @@ def measured_tally(home, *, now_ms: float, window_s: float = TALLY_WINDOW_S) -> 
     so a candidate that failed a burst a month ago starts clean once the burst leaves the window.
     """
     path = _dir(home) / LEDGER
-    rows = _outcome_rows(path) if path.is_file() else []
-    return outcome_tally(rows, since_ms=now_ms - window_s * 1000)
+    rows, ats = _ledger_decoded(path) if path.is_file() else ([], [])
+    since = now_ms - window_s * 1000
+    recent = [row for row, at in zip(rows, ats)
+              if row.get("event") == "outcome" and at is not None and at >= since]
+    return outcome_tally(recent)
 
 
 def ranked_candidates(home, role: str, routes: dict, *, now_ms: float) -> list:
