@@ -792,8 +792,11 @@ the affected device.
   If every completed hour is in the run, the baseline is the lifetime share since router boot
   and the line says `(usual N% since boot)`.
   When the baseline was found behind such a run, the line also says how long the band has run
-  above it and the median of the loaded 24 h (`usual 5.0%; the band has run above it for at
-  least 13 h, median of the last 24 h 15.0%`), because a run can hide how elevated the band is.
+  above it and the median of the measured hours in the window (`usual 5.0%; the band has run
+  above it for at least 13 h, median of 24 measured hours 15.0%`), because a run can hide how
+  elevated the band is. The duration is the unbroken run, so a gap or calm hour stops it; the
+  median names how many hours it actually rests on, so a 24 h window with producer gaps does
+  not read as a full day.
   A run is only reported when the baseline is the band's typical hour, not its quietest: with at
   least three hours behind it, at least half of them must read about usual against it. On a band
   that swings all day (2026-12-13, 5 GHz receive share 19-88% in 24 h) the median of those hours

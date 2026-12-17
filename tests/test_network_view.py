@@ -2101,7 +2101,7 @@ def test_wifi_usuality_does_not_call_one_quiet_hour_a_baseline():
     assert "usual 11.8%" not in text, text
     assert "run above it for at least 20 h" not in text, text
     # 21 known hours -> median 42.9
-    assert "median of the last 24 h 42.9%" in text, text
+    assert "median of 21 measured hours 42.9%" in text, text
 
 
 def test_wifi_usuality_steady_band_keeps_the_plain_baseline():

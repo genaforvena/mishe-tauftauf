@@ -2135,8 +2135,9 @@ def wifi_usuality(rate, earlier, lifetime=None):
     # the 24 h level a reader can compare with the usual figure.
     if run_hours:
         spread = [h for h in earlier if h is not None]
-        since = (f"; the band has run above it for at least {run_hours} h, "
-                 f"median of the last 24 h {statistics.median(spread):.1f}%")
+        ran = hours or run_hours  # a hole ends the unbroken claim: never say "at least 10 h" beside "3h+"
+        since = (f"; the band has run above it for at least {ran} h, "
+                 f"median of {len(spread)} measured hours {statistics.median(spread):.1f}%")
     else:
         since = ""
     return f", {label}{span} (usual {usual:.1f}%{since_boot}{since})"

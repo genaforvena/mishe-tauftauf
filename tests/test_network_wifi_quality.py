@@ -284,7 +284,7 @@ def test_a_multi_hour_bad_streak_names_its_age(tmp_path, monkeypatch):
     line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
     # The run baseline is named with its length and the 24 h median beside it (de59e2b13).
     assert (", much worse 5h+ (usual 5.0%; the band has run above it "
-            "for at least 5 h, median of the last 24 h 5.0%)") in line, line
+            "for at least 5 h, median of 11 measured hours 5.0%)") in line, line
 
 
 def test_a_one_hour_worse_blip_has_no_duration(tmp_path, monkeypatch):
@@ -324,13 +324,13 @@ def test_a_thirteen_hour_bad_run_does_not_become_its_own_usual():
     # comparison called the still-busy radio "about usual" and the streak vanished.
     text = view.wifi_usuality(15.2, [15.0] * 13 + [5.0] * 11, 6.0)
     assert ("much worse 13h+ (usual 5.0%; the band has run above it "
-            "for at least 13 h, median of the last 24 h 15.0%)") in text, text
+            "for at least 13 h, median of 24 measured hours 15.0%)") in text, text
 
 
 def test_a_whole_window_bad_uses_the_lifetime_share():
     text = view.wifi_usuality(15.2, [15.0] * 24, 6.0)
     assert ("worse 24h+ (usual 6.0% since boot; the band has run "
-            "above it for at least 24 h, median of the last 24 h 15.0%)") in text, text
+            "above it for at least 24 h, median of 24 measured hours 15.0%)") in text, text
 
 
 def test_a_hole_does_not_make_a_long_bad_run_its_own_usual():
@@ -338,10 +338,12 @@ def test_a_hole_does_not_make_a_long_bad_run_its_own_usual():
     # become their own baseline and the pane says "about usual" while the radio stays busy.
     assert view.wifi_usuality(15.2, [15.0] * 10 + [None, None], 6.0) == \
         (", worse 10h+ (usual 6.0% since boot; the band has run "
-         "above it for at least 10 h, median of the last 24 h 15.0%)")
+         "above it for at least 10 h, median of 10 measured hours 15.0%)")
     # The gap still stops the reported age at the newest unbroken run.
     text = view.wifi_usuality(15.2, [15.0] * 3 + [None, None] + [15.0] * 7, 6.0)
     assert text.startswith(", worse 3h+") and "12h+" not in text, text
+    # The duration clause must not claim a longer unbroken run than the label before it.
+    assert "run above it for at least 3 h" in text, text
 
 
 def test_an_elevated_hour_still_counts_plain_worse_hours():
