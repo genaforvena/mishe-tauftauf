@@ -78,7 +78,12 @@ def reclaim_stale_temps(root: Path, uid: int, now: float, age: float = STALE_TEM
 
 
 def pytest_configure(config):
-    if config.option.basetemp is None and SPARE_TEMP_ROOT.is_dir() and os.access(SPARE_TEMP_ROOT, os.W_OK):
+    # An explicit TMPDIR wins: delivery_check points it at tmpfs so the full suite
+    # does not write its temp trees to the same /var/tmp partition the containment
+    # guard probes with a five-second fsync timeout.  With no TMPDIR, keep the old
+    # spare-drive default off the root filesystem.
+    if (config.option.basetemp is None and not os.environ.get("TMPDIR")
+            and SPARE_TEMP_ROOT.is_dir() and os.access(SPARE_TEMP_ROOT, os.W_OK)):
         import time
         import warnings
         # Bound startup cleanup work; later runs continue through any backlog.

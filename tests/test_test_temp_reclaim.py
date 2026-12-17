@@ -71,3 +71,22 @@ def test_reclaim_is_capped_and_leaves_backlog_for_later(tmp_path):
     assert sum(tree.exists() for tree in trees) == 1
     assert len(reclaim_stale_temps(tmp_path, UID, NOW, limit=2)) == 1
     assert all(not tree.exists() for tree in trees)
+
+
+def test_explicit_tmpdir_is_not_overridden(tmp_path, monkeypatch):
+    # delivery_check sets TMPDIR on tmpfs; conftest must not move the suite back
+    # to /var/tmp where its writes stalled the guard's fsync probe.
+    from types import SimpleNamespace
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    config = SimpleNamespace(option=SimpleNamespace(basetemp=None))
+    conftest.pytest_configure(config)
+    assert config.option.basetemp is None
+
+
+def test_unset_tmpdir_still_uses_spare_root(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.delenv("TMPDIR", raising=False)
+    monkeypatch.setattr(conftest, "SPARE_TEMP_ROOT", tmp_path)
+    config = SimpleNamespace(option=SimpleNamespace(basetemp=None))
+    conftest.pytest_configure(config)
+    assert config.option.basetemp == str(tmp_path / f"mishe-pytest-{UID}-{os.getpid()}")
