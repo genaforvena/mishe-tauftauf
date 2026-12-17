@@ -14,7 +14,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, intentions, lock_text, owed, units, wake_gate_log, wake_memory, work_receipts, yielding
+from . import claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, intentions, lock_text, owed, signal_store, units, wake_gate_log, wake_memory, work_receipts, yielding
 from .engine_errors import (EngineExhausted as EngineExhausted,
                             EngineNotStarted as EngineNotStarted,
                             EngineRateLimited as EngineRateLimited,
@@ -377,7 +377,6 @@ def _load_pressure(home, now: float) -> bool:
     configured concurrency); a registered reading that is missing, stale, UNKNOWN,
     RED or any value other than GREEN fails closed as pressure.
     """
-    from . import signal_store
     try:
         registry = signal_store.registry(home)
         for name in PRESSURE_SIGNALS:
