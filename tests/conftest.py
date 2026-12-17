@@ -217,13 +217,16 @@ def private_tmux_server(tmp_path_factory):
 def host_guard_untripped(monkeypatch, tmp_path):
     """Tests read the host guard as untripped, independent of the live host.
 
-    ``failure.report`` reads the real latch (/var/lib/mishe-containment/tripped) when
-    no caller injects ``guard_tripped``, and suppresses the resolver notice while it
-    exists. A trip during a run (2026-12-16 10:53Z: release 9dc1d17df's delivery
-    check failed 15 tests in test_failure/test_runtime_cli/test_work_scheduling with
-    no code change) therefore turned the suite red for the host's state, and the
-    same tests pass in the same order once the latch is gone. A test that wants a
-    trip injects ``guard_tripped=True`` or patches the module itself.
+    Two readers must be isolated. ``failure.report`` reads ``plant_boot.TRIPPED_STATE``
+    when no caller injects ``guard_tripped``, and suppresses the resolver notice while it
+    exists. ``doctor`` reads the latch through ``release_promotion.containment_latch()``
+    (``release_promotion.CONTAINMENT_STATE``) to name the latch instead of a dead probe.
+    A trip during a run (2026-12-16 10:53Z: release 9dc1d17df's check failed 15 tests;
+    2026-12-16 22:50Z: 6d30371e's check failed 14 tests, the doctor RED with "held by
+    the host containment latch 'tripped'") therefore turned the suite red for the
+    host's state, and the same tests pass in the same order once the latch is gone.
+    A test that wants a trip injects ``guard_tripped=True`` or patches the module itself.
     """
-    from mishe_tauftauf import plant_boot
+    from mishe_tauftauf import plant_boot, release_promotion
     monkeypatch.setattr(plant_boot, "TRIPPED_STATE", tmp_path / "no-latch")
+    monkeypatch.setattr(release_promotion, "CONTAINMENT_STATE", tmp_path / "no-latch-state")
