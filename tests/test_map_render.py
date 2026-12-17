@@ -367,6 +367,23 @@ def test_saved_twin_shows_the_same_phone_history_as_the_live_pane(tmp_path):
     assert "no usable collector rows" not in twin
 
 
+def test_saved_twin_carries_home_wifi_clause_for_stale_phone(tmp_path):
+    now = _now().replace(microsecond=0)
+    site = _site(tmp_path, _activity({}), phones=[_phone(now.timestamp(), age_s=86400.0, status="stale")])
+    (site / "network").mkdir(parents=True)
+    (site / "network" / "devices.jsonl").write_text(json.dumps({
+        "at": _iso(now),
+        "devices": {"Redmi-10": {"wifi": "ASSOCIATED", "radio": "5 GHz -31 dBm"}}}) + "\n")
+    (site / "discovery").mkdir(parents=True)
+    (site / "discovery" / "latest.json").write_text(json.dumps({"observations": [{
+        "id": "sense.body.redmi10.peer-delivery", "state": "verified", "verdict": "peer-absent",
+        "peer_online": False, "delivery_age_seconds": 90000}]}))
+    _render(site)
+    twin = (Path(site) / "senses" / "map" / "apartment-map.txt").read_text()
+    flat = " ".join(twin.split())
+    assert "peer offline: off tailnet or unreachable; on Wi-Fi 5 GHz -31 dBm" in flat
+
+
 def test_saved_twin_phone_history_unknown_when_collector_missing(tmp_path):
     site = _site(tmp_path, _activity({}))
     _render(site)

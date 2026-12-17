@@ -3747,6 +3747,27 @@ def derived_status_lines(site, state, now, phone_history=None):
     return [ln for ln in lines if ln]
 
 
+def attach_network_clause(site, phone, now_ts):
+    """Attach the bounded router/LAN sighting to a stale phone doc; '' when UNKNOWN.
+
+    Both the tile-map model (model_from_site) and the rendered apartment-map text
+    twin (map_render.tile_text) must carry the same clause; a silent phone's
+    "peer offline" line otherwise reads as off or away while the router still sees it.
+    """
+    if phone is not None and phone.get("status") == "stale":
+        # The router/LAN sighting says whether it is powered and associated at home;
+        # the same bounded network-devices read as household-phones, empty when UNKNOWN.
+        try:
+            tools_dir = os.path.dirname(os.path.abspath(__file__))
+            if tools_dir not in sys.path:
+                sys.path.insert(0, tools_dir)
+            import household_collector
+            phone["network_clause"] = household_collector.redmi_network_clause(site, now_ts)
+        except Exception:
+            phone["network_clause"] = ""
+    return phone
+
+
 def model_from_site(site, now, phone_path=None):
     """Load the derived files under SITE and build the model. Missing files are UNKNOWN.
 
@@ -3776,18 +3797,7 @@ def model_from_site(site, now, phone_path=None):
     phone_file = phone_path or os.path.join(site, "spatial", "work", "household", "phones.jsonl")
     peer_file = os.path.join(site, "discovery", "latest.json")
     phone, stability = phone_and_history(phone_file, now, peer_file)
-    if phone is not None and phone.get("status") == "stale":
-        # A silent phone's "peer offline" clause can read as off or away. The router/LAN
-        # sighting says whether it is powered and associated at home; the same bounded
-        # network-devices read as the household-phones signal, empty when UNKNOWN.
-        try:
-            tools_dir = os.path.dirname(os.path.abspath(__file__))
-            if tools_dir not in sys.path:
-                sys.path.insert(0, tools_dir)
-            import household_collector
-            phone["network_clause"] = household_collector.redmi_network_clause(site, now.timestamp())
-        except Exception:
-            phone["network_clause"] = ""
+    phone = attach_network_clause(site, phone, now.timestamp())
     model = build_model(floor, floor_reason, state, state_reason, phone, now, stability)
     model["status"].extend(derived_status_lines(site, state, now, phone_history=model.get("phone_history")))
     return model
