@@ -36,6 +36,12 @@ DEFAULT_TIMEOUT = 1800.0
 # Minimum gap between two starts of the same role from resume_owed. 150 s keeps two starts in any
 # 300 s window, under the protected host StartLimitBurst of 3, with one start of headroom for path units.
 START_SPACING_SECONDS = 150.0
+# Host-pressure signals.  When any registered one is not a fresh GREEN reading, wake
+# concurrency is capped to one and starts across roles are spaced by this gap, so a
+# recovery does not start every owed role at once and starve the host guard's probe.
+PRESSURE_SIGNALS = ("plant-cpu-throttle", "host-load-headroom")
+PRESSURE_START_SPACING_SECONDS = 30.0
+PRESSURE_GATE_KEY = "_pressure_gate"
 # Bound on the debounce's spacing retry (see debounced_start). The unit's TimeoutStartSec is 600 s and
 # the coalescing window is 120 s, so this leaves room for the window, the admission check and the
 # start request while still ending the wait well inside the timeout.
@@ -364,6 +370,27 @@ def record_wake_start(home, role: str, *, now: float) -> None:
     _ledger_update(home, _record)
 
 
+def _load_pressure(home, now: float) -> bool:
+    """Whether a registered host-pressure signal says the host is under pressure.
+
+    Missing/unregistered signals do not gate (plants that publish none keep their
+    configured concurrency); a registered reading that is missing, stale, UNKNOWN,
+    RED or any value other than GREEN fails closed as pressure.
+    """
+    from . import signal_store
+    try:
+        registry = signal_store.registry(home)
+        for name in PRESSURE_SIGNALS:
+            if name not in registry:
+                continue
+            reading = signal_store.read(home, name, now=now)
+            if reading.state != "OK" or reading.value != "GREEN":
+                return True
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+    return False
+
+
 def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, float | None]:
     """Check the spacing and reserve the start under the held ledger lock.
 
@@ -380,7 +407,14 @@ def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, flo
     request_at = clock()
     if last is not None and request_at - float(last) < START_SPACING_SECONDS:
         return "wait", START_SPACING_SECONDS - (request_at - float(last))
+    pressure = _load_pressure(home, request_at)
+    if pressure:
+        gate = ledger.get(PRESSURE_GATE_KEY)
+        if isinstance(gate, (int, float)) and not isinstance(gate, bool) and request_at < float(gate):
+            return "wait", float(gate) - request_at
     ledger[role] = request_at + START_WRITE_AHEAD_SECONDS
+    if pressure:
+        ledger[PRESSURE_GATE_KEY] = request_at + PRESSURE_START_SPACING_SECONDS
     write_json(Path(home) / START_LEDGER, ledger, fsync=False)  # see _ledger_update
     return "start", ledger[role]
 
@@ -805,7 +839,8 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
         intentions.remove(home, role, MODEL_WAIT_ID)
         supervisor = Supervisor(store=store, registry=StaticRoleRegistry(roles),
                                 worker=_Worker(home, engine, now, mail_reader, repo, timeout),
-                                lock_timeout=lock_wait)
+                                lock_timeout=lock_wait,
+                                limit_cap=lambda: 1 if _load_pressure(home, time.time()) else 8)
         try:
             with supervisor.running(role) as release_claim:      # wait for this role's own live wake and a free slot
                 release_claim()

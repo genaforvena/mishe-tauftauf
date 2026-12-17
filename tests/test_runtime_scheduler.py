@@ -56,6 +56,31 @@ def test_resume_owed_spaces_starts_of_one_role(tmp_path, monkeypatch):
     assert started == ["genome", "genome"]
 
 
+def test_red_pressure_signal_spaces_resumed_wakes_across_roles(tmp_path, monkeypatch):
+    signal_store.register(tmp_path, "plant-cpu-throttle", max_age=600, subscribers=["health"])
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "RED", now=1000, source="test")
+    started = []
+    monkeypatch.setattr(wake, "systemd_starter", lambda role: started.append(role) or True)
+    monkeypatch.setattr(owed, "check", lambda home, role, now: type("R", (), {"reasons": ["owed"]})())
+    wake.resume_owed(tmp_path, ["genome", "health"], now=1000, clock=lambda: 1000)
+    assert started == ["genome"]
+    wake.resume_owed(tmp_path, ["genome", "health"], now=1010, clock=lambda: 1010)
+    assert started == ["genome"]
+    t = 1000 + wake.PRESSURE_START_SPACING_SECONDS
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "RED", now=t, source="test")
+    wake.resume_owed(tmp_path, ["genome", "health"], now=t, clock=lambda: t)
+    assert started == ["genome", "health"]
+
+
+def test_pressure_signal_gate_applies_to_path_triggered_starts(tmp_path, monkeypatch):
+    signal_store.register(tmp_path, "host-load-headroom", max_age=300, subscribers=["health"])
+    signal_store.observe(tmp_path, "host-load-headroom", "GREEN", now=1000, source="test")
+    assert wake._load_pressure(tmp_path, 1000) is False
+    signal_store.observe(tmp_path, "host-load-headroom", "RED", now=1000, source="test")
+    assert wake._load_pressure(tmp_path, 1000) is True
+    assert wake._load_pressure(tmp_path, 1000 + 301) is True  # stale fails closed
+
+
 def test_resume_owed_respects_a_path_triggered_wake_start(tmp_path, monkeypatch):
     # DM 300352: a path-triggered start (debounce, 120 s) never reaches resume_owed's ledger, so a
     # resume at 150 s started a fourth unit inside 300 s. A wake records its own start in the shared

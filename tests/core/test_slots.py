@@ -63,6 +63,21 @@ def test_a_bad_limit_reads_as_one(tmp_path, bad):
     assert DispatchStore(tmp_path / "dispatch").max_concurrent() == 1
 
 
+def test_concurrency_cap_narrows_configured_slots(tmp_path):
+    limit(tmp_path, 2)
+    gate = Gate()
+    sup = Supervisor(store=DispatchStore(tmp_path / "dispatch"), registry=StaticRoleRegistry(ROLES),
+                     worker=gate, lock_timeout=1.0, limit_cap=lambda: 1)
+    errors = []
+    first = run_in_thread(sup, "genome", "k1", errors)
+    gate.started.acquire(timeout=5)
+    with pytest.raises(DispatchBusy):
+        sup.dispatch("health", "k2")
+    gate.release.set()
+    first.join()
+    assert not errors
+
+
 def test_two_slots_run_two_roles_and_refuse_a_third_and_a_repeat(tmp_path):
     limit(tmp_path, 2)
     gate = Gate()

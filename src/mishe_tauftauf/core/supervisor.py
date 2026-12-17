@@ -20,7 +20,7 @@ import os
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 from ..dispatch_ticket_text import PREFIX as TICKET_PREFIX, ticket_number
 from .dispatch_record import process_alive as _process_alive
@@ -148,13 +148,15 @@ class Supervisor:
     """
 
     def __init__(self, *, store: DispatchStore, registry: RoleRegistry,
-                 worker: Worker, observer=None, lock_timeout: float = 5.0):
+                 worker: Worker, observer=None, lock_timeout: float = 5.0,
+                 limit_cap: Callable[[], int] | None = None):
         check_registry(registry)
         self.store = store
         self.registry = registry
         self.worker = worker
         self.observer = observer
         self.lock_timeout = lock_timeout
+        self.limit_cap = limit_cap
 
     def status(self, role: str) -> DispatchRecord | None:
         """The record a successor reads for ``role``."""
@@ -189,6 +191,8 @@ class Supervisor:
         store = self.store
         store.root.mkdir(parents=True, exist_ok=True)
         limit = store.max_concurrent()
+        if self.limit_cap is not None:
+            limit = max(1, min(limit, int(self.limit_cap())))
         deadline = time.monotonic() + self.lock_timeout
         ticket = None
         """This start's queue number, taken under the claim on its first attempt."""

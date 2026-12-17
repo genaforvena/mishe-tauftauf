@@ -267,7 +267,10 @@ end. Because of that, two minds' commits can land inside one wake's window, so a
 wake reads those commits as candidates and checks the author rather than assuming
 they are its own. The limit is the `max` value in `SITE_HOME/wake-concurrency.json`
 (`{"max": N}`), read from directly inside the site home directory; an absent,
-malformed or out-of-range value reads as 1. See
+malformed or out-of-range value reads as 1. When a site registers a host-pressure
+signal (`plant-cpu-throttle` or `host-load-headroom`) and its latest reading is not a
+fresh GREEN, the effective limit narrows to one and wake starts are spaced 30 s apart
+across roles, so recovery does not start every owed mind at once. See
 [wall coordination](wall-coordination.md).
 
 Concentration (who holds the stewardship share, meaning which mind carries each standing area of
