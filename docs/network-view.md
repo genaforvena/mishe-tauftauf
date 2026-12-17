@@ -861,7 +861,12 @@ the affected device.
   2026-12-16 09:10Z). When rows overflow, the OUTAGES list loses its oldest
   episodes first — DOWN runs and `NO PROBES` silences alike — half of the
   evictable ones at a time, each whole with its continuation rows, while the
-  newest DOWN episode, the newest episode overall and the span note stay
+  newest DOWN episode, the longest DOWN episode and the newest episode
+  overall and the span note stay (live 2026-12-17 17:51Z at 192x42 the only
+  counted outage, 184 min on 12-15 03:15-06:20Z, was evicted while the newer
+  2-min flake stayed and the span note said `1 DOWN run totalling 3.1 h`
+  with its start and end nowhere on the pane; ties go to the newer run so
+  equal-length history still keeps only its newest row)
   (on repeated cuts, its `... N older outage episodes cut to fit the pane`
   note counts only the DOWN episodes removed, across all passes). Evicted
   `NO PROBES` silences are not listed in the cut note as repeated bare

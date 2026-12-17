@@ -4718,6 +4718,12 @@ def _silence_note(silences, max_cols):
     return head + ": " + ", ".join(chosen) + (f" (+{rest} more)" if rest else "")
 
 
+def _down_minutes(row):
+    """The `(N min)` duration of a DOWN row, or 0 when the row carries none."""
+    m = re.search(r"\((\d+) min\)", row)
+    return int(m.group(1)) if m else 0
+
+
 def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     """Fit one frame to the pane: wrap long lines, then shrink expendable detail.
 
@@ -4913,6 +4919,15 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         downs = [g for g in episodes if g[0].startswith("  DOWN ")]
         if downs:
             protected.add(id(downs[-1]))
+            # Keep the longest DOWN run too: live 2026-12-17 17:51Z at 192x42
+            # the only counted outage (184 min, 12-15 03:15-06:20Z) was
+            # evicted while the newer 2-min flake stayed and the span note
+            # said "1 DOWN run totalling 3.1 h" with its start and end nowhere
+            # on the pane. Ties go to the newest run so equal-length history
+            # still keeps only its newest row.
+            longest = max(enumerate(downs),
+                          key=lambda pair: (_down_minutes(pair[1][0]), pair[0]))[1]
+            protected.add(id(longest))
         if episodes:
             protected.add(id(episodes[-1]))
         evictable = [g for g in episodes if id(g) not in protected]

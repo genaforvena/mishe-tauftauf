@@ -2663,6 +2663,35 @@ def test_fit_pane_outage_cut_note_counts_only_down_episodes():
     assert "  DOWN 12-12 14:26Z to 14:50Z (24 min)" in fitted, fitted
 
 
+def test_fit_pane_keeps_the_longest_down_run_beside_a_newer_flake():
+    # Live 2026-12-17 17:51Z, 192x42: the only counted outage (184 min,
+    # 12-15 03:15-06:20Z) was evicted while the newer 2-min flake stayed and
+    # the span note said "1 DOWN run totalling 3.1 h" with its start and end
+    # nowhere on the pane. The longest DOWN row must survive beside the
+    # newest DOWN row.
+    rows = [
+        "  HOME INTERNET: OK",
+        "  HOST BUSY     cpu 12% busy",
+        "  OUTAGES (home internet DOWN, from the probes)",
+        "  DOWN 12-15 03:15Z to 06:20Z (184 min)",
+        "  NO PROBES 12-15 15:02Z to 12-15 15:25Z (24 min): UNKNOWN, not calm",
+        "  DOWN 12-16 21:04Z to 21:06Z (2 min)",
+        "  NO PROBES 12-17 13:00Z to 12-17 13:44Z (44 min): UNKNOWN, not calm",
+        "  (1 DOWN run totalling 3.1 h plus 1 short DOWN flake; over the last 1440 probes)",
+        "  WI-FI         8 clients; read 1 s ago",
+        "  VPN           sing-box running",
+        "  note: closing line",
+    ]
+    fitted = view._fit_pane(rows, max_rows=10, max_cols=192)
+    assert len(fitted) <= 10, fitted
+    assert "  DOWN 12-15 03:15Z to 06:20Z (184 min)" in fitted, fitted
+    assert "  DOWN 12-16 21:04Z to 21:06Z (2 min)" in fitted, fitted
+    # The older silence is the one evicted and named, not the long DOWN.
+    assert any(r.startswith("  ... 1 older probe silence") and "12-15 15:02-15:25Z" in r
+               for r in fitted), fitted
+    assert not any("older outage episode" in r for r in fitted), fitted
+
+
 def test_fit_pane_fallback_keeps_the_newest_outage_and_span():
     # Live 2026-12-14 13:17Z, 80x24: after the outage trim had already halved
     # the episodes, the fallback middle-drop ate the span line and the newest
