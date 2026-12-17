@@ -498,6 +498,23 @@ def run(home: Path, now: float, *, repo: Path | None = None,
         # An UNKNOWN-declared run is a producer that ran on time; its input is judged below.
         beat = max((t for t in (seen, _ran_at(sigdir, name)) if t is not None), default=None)
         if beat is not None and now - beat > max_age:
+            observed_at = reading.get("observed_at") if isinstance(reading, dict) else None
+            answer = _dispositioned(home, repo, name, now, observed_at, sigdir)
+            if answer is not None:
+                # A resolver's recorded answer covers a stale producer too, not only an
+                # ignored reading (event-driven signals such as talk-voice have no cadence
+                # of their own; silence ages their stamp by design). It still expires.
+                counts["notes"].append(f"{name}: stale dispositioned "
+                                       f"{answer.get('kind')} by {answer.get('owner')}")
+                if answer.get("kind") == "known" and not _recheck_servable(entry):
+                    counts["unserveable"] += 1
+                    causes.append(f"unserveable-disposition: {name} known disposition "
+                                  f"by {answer.get('owner')} has recheck_at "
+                                  f"{answer['recheck_at']:.0f} but no recheck wake — "
+                                  f"registration needs a reoffer and a subscriber "
+                                  f"(yielding.py:220)")
+                    identities.append(f"unserveable:{name}:{answer.get('owner')}")
+                continue
             counts["stale"] += 1
             units = [name]
             source = reading.get("source") if isinstance(reading, dict) else None

@@ -93,6 +93,49 @@ def test_stale_freshness_stamp_is_red(tmp_path, monkeypatch):
     assert any(c.startswith("stale: sleepy") for c in report["causes"])
 
 
+def test_stale_signal_with_unexpired_disposition_is_a_note(tmp_path, monkeypatch):
+    """An event-driven signal ages its freshness stamp in silence (talk-voice after 24 h
+    without a call); a resolver's recorded answer answers the stale finding too."""
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"talk": {**register_entry(), "reoffer": 3600.0}})
+    observed(sigdir, "talk", value=None, state="UNKNOWN",
+             at=NOW - 5 * MAX_AGE, seen=NOW - 5 * MAX_AGE)
+    dispositions.set_disposition(home, "talk", "known", "senses", "no calls for 24 h",
+                                 ttl=3600, now=NOW - 60)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 0, report["causes"]
+    assert not any(c.startswith("stale: talk") for c in report["causes"])
+    assert any("talk: stale dispositioned known by senses" in n for n in report["counts"]["notes"])
+
+
+def test_expired_disposition_returns_the_stale_finding(tmp_path, monkeypatch):
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"talk": {**register_entry(), "reoffer": 3600.0}})
+    observed(sigdir, "talk", value=None, state="UNKNOWN",
+             at=NOW - 5 * MAX_AGE, seen=NOW - 5 * MAX_AGE)
+    dispositions.set_disposition(home, "talk", "known", "senses", "no calls for 24 h",
+                                 ttl=600, now=NOW - 3600)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("stale: talk") for c in report["causes"])
+
+
+def test_stale_known_disposition_without_recheck_wake_is_a_cause(tmp_path, monkeypatch):
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"talk": register_entry()})  # no reoffer
+    observed(sigdir, "talk", value=None, state="UNKNOWN",
+             at=NOW - 5 * MAX_AGE, seen=NOW - 5 * MAX_AGE)
+    dispositions.set_disposition(home, "talk", "known", "senses", "no calls for 24 h",
+                                 ttl=3600, now=NOW - 60)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("unserveable-disposition: talk") for c in report["causes"])
+    assert not any(c.startswith("stale: talk") for c in report["causes"])
+
+
 def test_producer_that_ran_on_time_with_stale_input_is_not_a_missed_cadence(tmp_path, monkeypatch):
     """household-phones: the producer runs every 2 min and exits UNKNOWN (input stale). The reading is
     untouched, so the freshness stamp ages; the cadence heartbeat keeps the producer judged on time, and
