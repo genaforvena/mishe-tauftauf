@@ -180,7 +180,14 @@ reads `UNKNOWN`; on a fresh site with no wakes it says so plainly (`no wakes rec
 That is the complete answer there, not a missing command: the ledger only holds wakes that
 actually ran, and creating the first one means running a wake (a model call). A sandbox that
 forbids model calls cannot produce a past wake to show, so plan to read history only on a
-running plant. `mishe history` itself never starts a wake. A real three-line excerpt from
+running plant. On such a fresh site the whole answer is one line, so there is nothing hidden
+behind it:
+
+```
+history: no wakes recorded yet for gardener in decision-log/wake-gate.jsonl (a fresh site has none until its first dispatch)
+```
+
+`mishe history` itself never starts a wake. A real three-line excerpt from
 this plant's `docs` role, so you know what a working answer looks like:
 
 ```
