@@ -1228,6 +1228,152 @@ def test_ledger_readings_share_one_patch_store_read(tmp_path, monkeypatch):
     assert invariant["bool_dv"] == binding["bool_dv"] == 1
 
 
+def test_patch_records_projection_matches_full_read_and_caches_unchanged(tmp_path, monkeypatch):
+    home = tmp_path / "site"
+    _write_patch(home, "a.json", {"phase": "applied", "delivery_verified": True,
+                                  "verification": {"command": "x", "exit": 0}})
+    _write_patch(home, "b.json", {"phase": "reverted", "delivery_verified": False})
+    (home / "patches" / "broken.json").write_text("not json\n", encoding="utf-8")
+    (home / "patches" / "list.json").write_text("[1, 2]\n", encoding="utf-8")
+    first = discovery._patch_records(home)
+    assert first == (
+        [{"phase": "applied", "delivery_verified": True, "verified_dict": True},
+         {"phase": "reverted", "delivery_verified": False, "verified_dict": False}],
+        ["broken.json", "list.json"],
+    )
+    assert (home / "patches.projection-cache.json").is_file()
+
+    store = home / "patches"
+    patch_reads = []
+    writes = []
+    real_read_text = Path.read_text
+    real_write = discovery._write_state_json
+
+    def counting_read(self, *args, **kwargs):
+        if self.parent == store:
+            patch_reads.append(self.name)
+        return real_read_text(self, *args, **kwargs)
+
+    def counting_write(path, payload, **kwargs):
+        writes.append(path)
+        return real_write(path, payload, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counting_read)
+    monkeypatch.setattr(discovery, "_write_state_json", counting_write)
+    second = discovery._patch_records(home)
+    assert second == first
+    assert patch_reads == []
+    assert writes == []
+
+
+def test_patch_records_cache_rereads_changed_added_and_deleted_files(tmp_path, monkeypatch):
+    home = tmp_path / "site"
+    _write_patch(home, "a.json", {"phase": "applied", "delivery_verified": True})
+    _write_patch(home, "b.json", {"phase": "reverted", "delivery_verified": False})
+    discovery._patch_records(home)
+
+    path = home / "patches" / "a.json"
+    path.write_text(json.dumps({"phase": "reviewed", "delivery_verified": True}),
+                    encoding="utf-8")
+    before = path.stat().st_mtime_ns
+    os.utime(path, ns=(before, before + 1_000_000))
+    (home / "patches" / "b.json").unlink()
+    _write_patch(home, "c.json", {"phase": "prepared", "delivery_verified": False})
+
+    store = home / "patches"
+    patch_reads = []
+    real_read_text = Path.read_text
+
+    def counting_read(self, *args, **kwargs):
+        if self.parent == store:
+            patch_reads.append(self.name)
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counting_read)
+    records, unreadable = discovery._patch_records(home)
+    assert sorted(patch_reads) == ["a.json", "c.json"]
+    assert unreadable == []
+    assert sorted(records, key=lambda row: row["phase"]) == [
+        {"phase": "prepared", "delivery_verified": False, "verified_dict": False},
+        {"phase": "reviewed", "delivery_verified": True, "verified_dict": False},
+    ]
+
+
+def test_patch_records_cache_ignores_malformed_cache_and_repairs(tmp_path):
+    home = tmp_path / "site"
+    _write_patch(home, "a.json", {"phase": "applied", "delivery_verified": True})
+    expected = discovery._patch_records(home)
+    cache = home / "patches.projection-cache.json"
+    cache.write_text("not json\n", encoding="utf-8")
+    assert discovery._patch_records(home) == expected
+    assert json.loads(cache.read_text(encoding="utf-8"))["version"] == 1
+    cache.write_text(json.dumps({
+        "version": 1,
+        "files": {"a.json": {"mtime_ns": 1, "size": 1, "record": {"phase": "broken",
+                                                                  "delivery_verified": True,
+                                                                  "verified_dict": "yes"}}},
+    }), encoding="utf-8")
+    assert discovery._patch_records(home) == expected
+    cache.write_text(json.dumps({"version": 2, "files": {}}), encoding="utf-8")
+    assert discovery._patch_records(home) == expected
+
+
+def test_patch_records_cache_keeps_unreadable_evidence_until_file_changes(tmp_path, monkeypatch):
+    home = tmp_path / "site"
+    (home / "patches").mkdir(parents=True)
+    broken = home / "patches" / "broken.json"
+    broken.write_text("not json\n", encoding="utf-8")
+    assert discovery._patch_records(home) == ([], ["broken.json"])
+
+    store = home / "patches"
+    patch_reads = []
+    real_read_text = Path.read_text
+
+    def counting_read(self, *args, **kwargs):
+        if self.parent == store:
+            patch_reads.append(self.name)
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counting_read)
+    assert discovery._patch_records(home) == ([], ["broken.json"])
+    assert patch_reads == []
+
+    monkeypatch.setattr(Path, "read_text", real_read_text)
+    broken.write_text(json.dumps({"phase": "applied", "delivery_verified": False}),
+                      encoding="utf-8")
+    before = broken.stat().st_mtime_ns
+    os.utime(broken, ns=(before, before + 1_000_000))
+    assert discovery._patch_records(home) == (
+        [{"phase": "applied", "delivery_verified": False, "verified_dict": False}], [])
+
+
+def test_patch_records_cache_does_not_store_file_changed_during_read(tmp_path, monkeypatch):
+    home = tmp_path / "site"
+    path = home / "patches" / "a.json"
+    _write_patch(home, "a.json", {"phase": "applied", "delivery_verified": True})
+    real_read_text = Path.read_text
+
+    def racing_read(self, *args, **kwargs):
+        text = real_read_text(self, *args, **kwargs)
+        if self == path:
+            self.write_text(json.dumps({"phase": "reverted", "delivery_verified": True,
+                                        "extra": 1}), encoding="utf-8")
+        return text
+
+    monkeypatch.setattr(Path, "read_text", racing_read)
+    records, unreadable = discovery._patch_records(home)
+    assert unreadable == []
+    assert records == [{"phase": "applied", "delivery_verified": True, "verified_dict": False}]
+    cache_path = home / "patches.projection-cache.json"
+    cached = (json.loads(cache_path.read_text(encoding="utf-8"))
+              if cache_path.is_file() else {"files": {}})
+    assert "a.json" not in cached["files"]
+
+    monkeypatch.setattr(Path, "read_text", real_read_text)
+    assert discovery._patch_records(home) == (
+        [{"phase": "reverted", "delivery_verified": True, "verified_dict": False}], [])
+
+
 def _write_pin(home: Path, sha: str, *, source: object = "auto") -> None:
     """Write a runtime pin; ``source`` ``auto`` creates a present release dir,
     a string is written as named (existing or not), and ``None`` omits it."""

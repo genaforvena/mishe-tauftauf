@@ -100,7 +100,7 @@ from .timestamp_text import decode_iso_datetime
 from .revive_boundary import pinned_path
 from .unit_properties import SITE_UNIT_PREFIX, is_site_unit
 from .release_boundary import unit_blocks
-from .state_files import read_json as _read_state_json
+from .state_files import read_json as _read_state_json, write_json as _write_state_json
 
 COMMANDS = ("rg", "git", "tmux", "python3", "systemctl", "journalctl", "ps", "df",
             "lsusb", "lspci", "bluetoothctl", "sensors", "upower", "evtest", "tailscale")
@@ -1712,6 +1712,53 @@ a new delivery-outcome phase legitimately carries a boolean dv.
 """
 
 
+_PATCH_PROJECTION_CACHE = "patches.projection-cache.json"
+"""Site-home cache of projected patch fields, keyed per file by (name, mtime_ns, size).
+
+The 534-file, ~670 MB patch store changes a few files per day; re-reading every
+file each scan cost 9.1 s (measured 2026-12-17). Only the three projected fields
+cross scans, and a file is re-read whenever its stat identity changes. The cache
+is derived state: an unreadable or stale-shaped cache falls back to a full read.
+"""
+
+
+def _patch_projection(record: object) -> dict | None:
+    """The three fields the ledger readings use, or None for a non-object record."""
+    if not isinstance(record, dict):
+        return None
+    return {"phase": record.get("phase"),
+            "delivery_verified": record.get("delivery_verified"),
+            "verified_dict": isinstance(record.get("verification"), dict)}
+
+
+def _read_patch_cache(path: Path) -> dict[str, dict]:
+    """Per-file cached projections; any unreadable or malformed cache reads empty."""
+    try:
+        data = _read_state_json(path)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or data.get("version") != 1:
+        return {}
+    files = data.get("files")
+    if not isinstance(files, dict):
+        return {}
+    cached: dict[str, dict] = {}
+    for name, entry in files.items():
+        if not isinstance(name, str) or not isinstance(entry, dict):
+            continue
+        mtime_ns, size = entry.get("mtime_ns"), entry.get("size")
+        if type(mtime_ns) is not int or type(size) is not int or "record" not in entry:
+            continue
+        record = entry["record"]
+        if record is not None:
+            if (not isinstance(record, dict)
+                    or set(record) != {"phase", "delivery_verified", "verified_dict"}
+                    or not isinstance(record["verified_dict"], bool)):
+                continue
+        cached[name] = {"mtime_ns": mtime_ns, "size": size, "record": record}
+    return cached
+
+
 def _patch_records(home: Path) -> tuple[list[dict], list[str]]:
     """Readable patch records and unreadable patch file names under the site home.
 
@@ -1719,21 +1766,59 @@ def _patch_records(home: Path) -> tuple[list[dict], list[str]]:
     ``delivery_verified`` and ``verified_dict`` (whether ``verification`` is a
     dict). The store is about 670 MB of JSON; keeping whole records pushed the
     readings child past its 1G limit, so the full bodies are dropped per file.
+    Unchanged files reuse the projection persisted under the site home, keyed
+    by name, mtime_ns and size; a file that changes between stat and read is
+    used for this scan but not cached.
     """
+    store = home / "patches"
+    cache_path = home / _PATCH_PROJECTION_CACHE
+    cached = _read_patch_cache(cache_path)
+    fresh: dict[str, dict] = {}
     records: list[dict] = []
     unreadable: list[str] = []
-    for path in sorted((home / "patches").glob("*.json")):
+    for path in sorted(store.glob("*.json")):
+        name = path.name
+        try:
+            before = path.stat()
+        except OSError:
+            unreadable.append(name)
+            continue
+        key = (before.st_mtime_ns, before.st_size)
+        entry = cached.get(name)
+        if entry is not None and (entry["mtime_ns"], entry["size"]) == key:
+            fresh[name] = entry
+            if entry["record"] is None:
+                unreadable.append(name)
+            else:
+                records.append(entry["record"])
+            continue
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            unreadable.append(path.name)
+        except ValueError:
+            record = None
+            parse_failed = True
+        except OSError:
+            unreadable.append(name)
             continue
-        if isinstance(record, dict):
-            records.append({"phase": record.get("phase"),
-                            "delivery_verified": record.get("delivery_verified"),
-                            "verified_dict": isinstance(record.get("verification"), dict)})
         else:
-            unreadable.append(path.name)
+            parse_failed = False
+        try:
+            after = path.stat()
+        except OSError:
+            unreadable.append(name)
+            continue
+        projection = None if parse_failed else _patch_projection(record)
+        if projection is None:
+            unreadable.append(name)
+        else:
+            records.append(projection)
+        if (after.st_mtime_ns, after.st_size) == key:
+            fresh[name] = {"mtime_ns": key[0], "size": key[1], "record": projection}
+    if store.is_dir() and fresh != cached:
+        try:
+            _write_state_json(cache_path, {"version": 1, "files": fresh}, fsync=False)
+        except OSError:
+            pass  # the cache only saves work; losing it costs a full read next scan
     return records, unreadable
 
 
