@@ -471,19 +471,19 @@ class FeedTests(unittest.TestCase):
             feed = Feed(directory)
             feed.append("genome", "first cached entry\n")
             parses = []
-            original = feed_module.parse_feed
+            original = feed_module._iter_streamed_feed
 
-            def counting(*args, **kwargs):
+            def counting(handle, **kwargs):
                 parses.append(1)
-                return original(*args, **kwargs)
+                yield from original(handle, **kwargs)
 
-            with patch.object(feed_module, "parse_feed", counting):
+            with patch.object(feed_module, "_iter_streamed_feed", side_effect=counting):
                 first = feed.entries()
                 second = Feed(directory).entries()
                 self.assertEqual([e.sequence for e in first], [e.sequence for e in second])
                 self.assertEqual(len(parses), 1, "an unchanged feed must not be reparsed")
             feed.append("genome", "second entry invalidates the cached revision\n")
-            with patch.object(feed_module, "parse_feed", counting):
+            with patch.object(feed_module, "_iter_streamed_feed", side_effect=counting):
                 third = feed.entries()
                 self.assertEqual(len(parses), 2, "a new revision must be reparsed")
             self.assertEqual([e.sequence for e in third], [1, 2])
@@ -791,13 +791,13 @@ class FeedTests(unittest.TestCase):
                 feed.append("human", f"event {number} " + "x" * 100)
             parsing = threading.Event()
             release = threading.Event()
-            real_parse = parse_feed
+            real_stream = feed_module._iter_streamed_feed
 
-            def blocking(data, **kwargs):
-                if len(data) > 1000 and not parsing.is_set():
+            def blocking(handle, **kwargs):
+                if (kwargs.get("size") or 0) > 1000 and not parsing.is_set():
                     parsing.set()
                     release.wait(20)
-                return real_parse(data, **kwargs)
+                yield from real_stream(handle, **kwargs)
 
             result = {}
 
@@ -807,7 +807,7 @@ class FeedTests(unittest.TestCase):
                 except Exception as exc:  # pragma: no cover - surfaced by the assertions
                     result["error"] = exc
 
-            with patch("mishe_tauftauf.feed.parse_feed", side_effect=blocking):
+            with patch("mishe_tauftauf.feed._iter_streamed_feed", side_effect=blocking):
                 worker = threading.Thread(target=read)
                 worker.start()
                 self.assertTrue(parsing.wait(20), "the reader never reached the parse")
@@ -836,13 +836,13 @@ class FeedTests(unittest.TestCase):
                 feed.append("human", f"event {number} " + "x" * 100)
             parsing = threading.Event()
             release = threading.Event()
-            real_parse = parse_feed
+            real_stream = feed_module._iter_streamed_feed
 
-            def blocking(data, **kwargs):
-                if len(data) > 1000 and not parsing.is_set():
+            def blocking(handle, **kwargs):
+                if (kwargs.get("size") or 0) > 1000 and not parsing.is_set():
                     parsing.set()
                     release.wait(20)
-                return real_parse(data, **kwargs)
+                yield from real_stream(handle, **kwargs)
 
             result = {}
 
@@ -852,7 +852,7 @@ class FeedTests(unittest.TestCase):
                 except Exception as exc:  # pragma: no cover - surfaced by the assertions
                     result["error"] = exc
 
-            with patch("mishe_tauftauf.feed.parse_feed", side_effect=blocking):
+            with patch("mishe_tauftauf.feed._iter_streamed_feed", side_effect=blocking):
                 worker = threading.Thread(target=read)
                 worker.start()
                 self.assertTrue(parsing.wait(20), "the reader never reached the parse")
@@ -875,13 +875,13 @@ class FeedTests(unittest.TestCase):
             feed.index_path.unlink()
             parsing = threading.Event()
             release = threading.Event()
-            real_parse = parse_feed
+            real_stream = feed_module._iter_streamed_feed
 
-            def blocking(data, **kwargs):
-                if len(data) > 1000 and not parsing.is_set():
+            def blocking(handle, **kwargs):
+                if (kwargs.get("size") or 0) > 1000 and not parsing.is_set():
                     parsing.set()
                     release.wait(20)
-                return real_parse(data, **kwargs)
+                yield from real_stream(handle, **kwargs)
 
             result = {}
 
@@ -891,7 +891,7 @@ class FeedTests(unittest.TestCase):
                 except Exception as exc:  # pragma: no cover - surfaced by the assertions
                     result["error"] = exc
 
-            with patch("mishe_tauftauf.feed.parse_feed", side_effect=blocking):
+            with patch("mishe_tauftauf.feed._iter_streamed_feed", side_effect=blocking):
                 worker = threading.Thread(target=read)
                 worker.start()
                 self.assertTrue(parsing.wait(20), "the reader never reached the rebuild")
@@ -916,13 +916,13 @@ class FeedTests(unittest.TestCase):
             feed.index_path.unlink()
             parsing = threading.Event()
             release = threading.Event()
-            real_parse = parse_feed
+            real_stream = feed_module._iter_streamed_feed
 
-            def blocking(data, **kwargs):
-                if len(data) > 1000 and not parsing.is_set():
+            def blocking(handle, **kwargs):
+                if (kwargs.get("size") or 0) > 1000 and not parsing.is_set():
                     parsing.set()
                     release.wait(20)
-                return real_parse(data, **kwargs)
+                yield from real_stream(handle, **kwargs)
 
             result = {}
 
@@ -932,7 +932,7 @@ class FeedTests(unittest.TestCase):
                 except Exception as exc:  # pragma: no cover - surfaced by the assertions
                     result["error"] = exc
 
-            with patch("mishe_tauftauf.feed.parse_feed", side_effect=blocking):
+            with patch("mishe_tauftauf.feed._iter_streamed_feed", side_effect=blocking):
                 worker = threading.Thread(target=read)
                 worker.start()
                 self.assertTrue(parsing.wait(20), "the reader never reached the rebuild")
@@ -961,13 +961,13 @@ class FeedTests(unittest.TestCase):
             feed.index_path.unlink()
             parsing = threading.Event()
             release = threading.Event()
-            real_parse = parse_feed
+            real_stream = feed_module._iter_streamed_feed
 
-            def blocking(data, **kwargs):
-                if len(data) > 1000 and not parsing.is_set():
+            def blocking(handle, **kwargs):
+                if (kwargs.get("size") or 0) > 1000 and not parsing.is_set():
                     parsing.set()
                     release.wait(20)
-                return real_parse(data, **kwargs)
+                yield from real_stream(handle, **kwargs)
 
             result = {}
 
@@ -977,7 +977,7 @@ class FeedTests(unittest.TestCase):
                 except Exception as exc:  # pragma: no cover - surfaced by the assertions
                     result["error"] = exc
 
-            with patch("mishe_tauftauf.feed.parse_feed", side_effect=blocking):
+            with patch("mishe_tauftauf.feed._iter_streamed_feed", side_effect=blocking):
                 worker = threading.Thread(target=read)
                 worker.start()
                 self.assertTrue(parsing.wait(20), "the reader never reached the rebuild")
