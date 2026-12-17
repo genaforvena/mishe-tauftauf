@@ -28,8 +28,10 @@ duty runs `tools/text_around_us_digest.py` every 15 minutes: between 08:00 and
 11:00 host time it sends yesterday's digest once to the owner's own Telegram
 chat through `mesh-tg`, records the delivery so the day is never sent twice,
 keeps a delivered day 14 days more, and purges expired day files. Outside that
-window it does nothing, and a failed send leaves the day undelivered and kept
-for the next run. The tool `tools/text_around_us.py` also has `digest` (print
+window it does nothing unless an undelivered day file is waiting: after the
+window closes (or before it opens for a day older than yesterday) it sends each
+missed day once, oldest first, so a fully skipped window does not lose the day.
+A failed send leaves the day undelivered and kept for the next run. The tool `tools/text_around_us.py` also has `digest` (print
 the text, or send with `--send`) and `purge` for a manual run. The delivery
 signal `text-around-us-delivery` is OK only when the day was delivered,
 UNKNOWN otherwise, so it never reads GREEN without delivery.

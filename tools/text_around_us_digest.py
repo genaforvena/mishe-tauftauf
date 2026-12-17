@@ -3,8 +3,10 @@
 
 At DIGEST_HOUR_HOST (08:00 host time, Ilya's default) this sends one day's digest through
 `mesh-tg` and records the delivery, so the store keeps the day for 14 more days. It runs from the
-text-around-us-digest duty every 15 minutes and does nothing outside the window or once the day is
-delivered, so a missed run is caught by the next one in the window and never sends twice.
+text-around-us-digest duty every 15 minutes and does nothing inside the window once the day is
+delivered, so a missed run is caught by the next one in the window and never sends twice. If the
+whole window is skipped, any still-undelivered day file is delivered after the window closes
+(oldest first), so a skipped window does not silently lose the day.
 
 Coverage comes from the listener's own status: analysed seconds over the day as the listener
 measured them at now minus the day, never guessed. With no listener reading, the digest still goes
@@ -78,18 +80,8 @@ def publish(site: Path, now: float, state: str, value, reason: str = "") -> None
         pass
 
 
-def run(site: Path, now: float) -> tuple[int, dict]:
-    detail = {"day": tau.day_of(now - tau.DAY_S)}
-    lt = time.localtime(now)
-    if not (DIGEST_HOUR_HOST <= lt.tm_hour < DIGEST_HOUR_HOST + WINDOW_H):
-        detail["action"] = "outside the digest window"
-        return EXIT_OK, detail
-    day = detail["day"]
-    if day in tau._load_delivered(site):
-        detail["action"] = "already delivered"
-        detail["purged"] = tau.purge(site, now)
-        publish(site, now, "ok", "delivered")
-        return EXIT_OK, detail
+def deliver_day(site: Path, now: float, day: str) -> tuple[int, dict]:
+    """Send one undelivered day's digest once; record it only when every chunk was sent."""
     rows = tau.read_day(site, day)
     ana = analysed_s_for_day(site, now)
     cov = tau.coverage_pct(ana) if ana is not None else 0.0
@@ -99,13 +91,72 @@ def run(site: Path, now: float) -> tuple[int, dict]:
                             "Coverage UNKNOWN (no fresh listener reading).")
     ok = False if os.environ.get("MISHE_TEXT_AROUND_US_NO_SEND") else tau.deliver(
         site, day, tau.split_for_telegram(text), now, tau.send_via_mesh_tg)
-    detail.update(rows=len(rows), coverage=None if ana is None else cov, delivered=ok)
+    detail = {"day": day, "rows": len(rows), "coverage": None if ana is None else cov,
+              "delivered": ok}
     detail["purged"] = tau.purge(site, now) if ok else None
     if not ok:
         detail["reason"] = "send failed or disabled: the day stays undelivered and kept"
         publish(site, now, "unknown", None, reason=detail["reason"])
         return EXIT_UNKNOWN, detail
     publish(site, now, "ok", "delivered")
+    return EXIT_OK, detail
+
+
+def missed_days(site: Path, now: float) -> list[str]:
+    """Undelivered day files whose digest window has passed, oldest first.
+
+    Before the host window opens yesterday is not due; once the window has closed a
+    missed yesterday is due like any older undelivered day. Only days with a stored
+    day file are listed: a day with no stored row has no transcript to deliver.
+    """
+    delivered = tau._load_delivered(site)
+    d = tau.private_dir(site)
+    if not d.exists():
+        return []
+    yesterday = tau.day_of(now - tau.DAY_S)
+    lt = time.localtime(now)
+    window_closed = lt.tm_hour >= DIGEST_HOUR_HOST + WINDOW_H
+    out = []
+    for p in sorted(d.glob("*.jsonl")):
+        day = p.stem
+        if day in delivered:
+            continue
+        if day < yesterday or (day == yesterday and window_closed):
+            out.append(day)
+    return out
+
+
+def run(site: Path, now: float) -> tuple[int, dict]:
+    detail = {"day": tau.day_of(now - tau.DAY_S)}
+    lt = time.localtime(now)
+    if DIGEST_HOUR_HOST <= lt.tm_hour < DIGEST_HOUR_HOST + WINDOW_H:
+        day = detail["day"]
+        if day in tau._load_delivered(site):
+            detail["action"] = "already delivered"
+            detail["purged"] = tau.purge(site, now)
+            publish(site, now, "ok", "delivered")
+            return EXIT_OK, detail
+        code, result = deliver_day(site, now, day)
+        detail.update({k: v for k, v in result.items() if k != "day"})
+        return code, detail
+    missed = missed_days(site, now)
+    if not missed:
+        detail["action"] = "outside the digest window"
+        return EXIT_OK, detail
+    days, results = [], []
+    for day in missed:
+        code, result = deliver_day(site, now, day)
+        results.append(result)
+        if not result["delivered"]:
+            detail["action"] = "catch-up send failed"
+            detail["failed_day"] = day
+            detail["missed"] = missed
+            detail.update({k: v for k, v in result.items() if k != "day"})
+            return code, detail
+        days.append(day)
+    detail["action"] = "caught up missed days"
+    detail["days"] = days
+    detail["results"] = results
     return EXIT_OK, detail
 
 

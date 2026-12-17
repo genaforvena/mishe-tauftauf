@@ -32,12 +32,47 @@ def seed(tmp_path, monkeypatch, text="Добрый вечер", now=None):
     return sent
 
 
-def test_outside_the_window_nothing_is_sent(tmp_path, monkeypatch):
+def test_before_the_window_nothing_is_sent(tmp_path, monkeypatch):
     sent = seed(tmp_path, monkeypatch)
-    for h in (6, 12, 23):
+    for h in (6, 7):
         code, detail = dg.run(tmp_path, local_epoch(h))
         assert code == 0 and detail["action"] == "outside the digest window"
     assert sent == []
+
+
+def test_after_a_missed_window_the_day_is_caught_up_once(tmp_path, monkeypatch):
+    sent = seed(tmp_path, monkeypatch)
+    day = tau.day_of(YESTERDAY)
+    code, detail = dg.run(tmp_path, local_epoch(12))
+    assert code == 0 and detail["action"] == "caught up missed days" and detail["days"] == [day]
+    assert len(sent) == 1 and "Добрый вечер" in sent[0]
+    assert day in tau._load_delivered(tmp_path)
+    code, detail = dg.run(tmp_path, local_epoch(13))
+    assert code == 0 and detail["action"] == "outside the digest window"
+    assert len(sent) == 1
+
+
+def test_older_missed_day_is_caught_up_before_the_window_but_not_yesterdays(tmp_path, monkeypatch):
+    sent = seed(tmp_path, monkeypatch)
+    two_days_ago = local_epoch(8) - 2 * 86400
+    tau.accept(tmp_path, two_days_ago, "Давний разговор", "")
+    older = tau.day_of(two_days_ago)
+    code, detail = dg.run(tmp_path, local_epoch(6))
+    assert code == 0 and detail["action"] == "caught up missed days" and detail["days"] == [older]
+    assert len(sent) == 1 and "Давний разговор" in sent[0]
+    code, detail = dg.run(tmp_path, local_epoch(9))
+    assert code == 0 and detail["delivered"] is True
+    assert len(sent) == 2 and "Добрый вечер" in sent[1]
+
+
+def test_failed_catch_up_send_is_unknown_and_keeps_the_day(tmp_path, monkeypatch):
+    seed(tmp_path, monkeypatch)
+    monkeypatch.setattr(dg.tau, "send_via_mesh_tg", lambda t: False)
+    day = tau.day_of(YESTERDAY)
+    code, detail = dg.run(tmp_path, local_epoch(12))
+    assert code == 3 and detail["action"] == "catch-up send failed"
+    assert day not in tau._load_delivered(tmp_path)
+    assert tau._day_path(tmp_path, day).exists()
 
 
 def test_in_the_window_sends_once_with_coverage_and_purges_after(tmp_path, monkeypatch):
