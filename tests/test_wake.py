@@ -148,6 +148,41 @@ def test_any_admitted_model_clears_the_wait_and_runs_owed_work(home, monkeypatch
     assert owed.check(home, "genome", now=NOW + wake.MODEL_WAIT_SECONDS).reasons == []
 
 
+def test_wake_run_under_pressure_records_recovery_at_slot_release(home, monkeypatch):
+    store.register(home, "plant-cpu-throttle", max_age=6000, subscribers=["genome"], now=1000)
+    store.observe(home, "plant-cpu-throttle", "RED", now=1000, source="test")
+    candidate = {"engine": "omp", "model": "fixture/free", "account": None, "free": True}
+    write_json(home / "engine" / "routes.json", {"version": 1, "roles": {"genome": [candidate]}})
+    owed.touch_inbox(home, "genome")
+    clock = {"t": 1000.0}
+
+    class FakeTime:
+        def time(self):
+            return clock["t"]
+
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+    monkeypatch.setattr(wake, "time", FakeTime())
+
+    class Delegate:
+        def run(self, prompt_file, *, env, cwd, timeout, on_start=None, hard_timeout=None):
+            # The signal clears 100 s into a run that outlives the 180 s recovery window.
+            store.observe(home, "plant-cpu-throttle", "GREEN", now=1100, source="test")
+            clock["t"] = 1500.0
+            return do_yield(Path(prompt_file).read_text(), env)
+
+    engine = engines.for_role(home, "genome")
+    monkeypatch.setattr(engine, "_build", lambda _cand: Delegate())
+    monkeypatch.setattr(wake.wake_memory, "memory_high_path", lambda _unit: None)
+
+    result = wake.run_wake(home, "genome", roles=["genome"], engine=engine, now=NOW,
+                           mail_reader=lambda *_: [], starter=lambda *_: None)
+    assert result.outcome == "completed"
+    ledger = json.loads((home / wake.START_LEDGER).read_text())
+    assert ledger[wake.PRESSURE_LAST_KEY] == 1500.0
+
+
 def test_scheduler_does_not_request_a_wake_unit_without_a_model(home):
     write_json(home / "engine" / "routes.json", {"version": 1, "roles": {
         "genome": [{"engine": "omp", "model": "provider/model", "account": "missing"}],

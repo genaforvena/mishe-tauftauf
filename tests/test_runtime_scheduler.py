@@ -97,6 +97,51 @@ def test_green_after_pressure_keeps_spacing_until_the_recovery_window_expires(tm
     assert started == ["a", "b", "c", "d", "e"]
 
 
+def test_green_edge_alone_keeps_pressure_mode_after_a_red_episode_with_no_start(tmp_path, monkeypatch):
+    """A long RED episode with no start leaves no ledger marker; the GREEN edge still anchors recovery."""
+    signal_store.register(tmp_path, "plant-cpu-throttle", max_age=3600, subscribers=["health"])
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "RED", now=1000, source="test")
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "GREEN", now=1300, source="test")
+    started = []
+    monkeypatch.setattr(wake, "systemd_starter", lambda role: started.append(role) or True)
+    monkeypatch.setattr(owed, "check", lambda home, role, now: type("R", (), {"reasons": ["owed"]})())
+    assert wake._pressure_in_effect(tmp_path, 1300 + wake.PRESSURE_RECOVERY_SECONDS - 1) is True
+    assert wake._pressure_in_effect(tmp_path, 1300 + wake.PRESSURE_RECOVERY_SECONDS) is False
+    wake.resume_owed(tmp_path, ["a", "b"], now=1310, clock=lambda: 1310)
+    assert started == ["a"]                                  # recovering: only one start first
+    wake.resume_owed(tmp_path, ["b"], now=1320, clock=lambda: 1320)
+    assert started == ["a"]                                  # still inside the 30 s pressure spacing
+    wake.resume_owed(tmp_path, ["b"], now=1340, clock=lambda: 1340)
+    assert started == ["a", "b"]
+
+
+def test_wake_slot_held_past_recovery_window_extends_it_on_release(tmp_path, monkeypatch):
+    """A wake started under pressure that outlives 180 s must still space the queued roles."""
+    signal_store.register(tmp_path, "plant-cpu-throttle", max_age=6000, subscribers=["health"])
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "RED", now=1000, source="test")
+    started = []
+    monkeypatch.setattr(wake, "systemd_starter", lambda role: started.append(role) or True)
+    monkeypatch.setattr(owed, "check", lambda home, role, now: type("R", (), {"reasons": ["owed"]})())
+    wake.resume_owed(tmp_path, ["a", "b"], now=1000, clock=lambda: 1000)
+    assert started == ["a"]
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "GREEN", now=1010, source="test")
+    assert wake._pressure_in_effect(tmp_path, 1400) is False   # start-anchored window had lapsed
+    assert wake._finish_pressure_hold(tmp_path, started=1000, finished=1400,
+                                      under_pressure=True) is True
+    assert wake._pressure_in_effect(tmp_path, 1400) is True
+    assert wake._pressure_in_effect(tmp_path, 1400 + wake.PRESSURE_RECOVERY_SECONDS - 1) is True
+    assert wake._pressure_in_effect(tmp_path, 1400 + wake.PRESSURE_RECOVERY_SECONDS) is False
+    # A short wake finishing while the window is still active does not extend it further.
+    assert wake._finish_pressure_hold(tmp_path, started=1400, finished=1405,
+                                      under_pressure=True) is False
+    wake.resume_owed(tmp_path, ["b", "c"], now=1405, clock=lambda: 1405)
+    assert started == ["a", "b"]
+    wake.resume_owed(tmp_path, ["c"], now=1435, clock=lambda: 1435)
+    assert started == ["a", "b", "c"]
+    assert wake._finish_pressure_hold(tmp_path, started=2000, finished=2001,
+                                      under_pressure=False) is False
+
+
 def test_pressure_in_effect_fails_closed_on_an_unreadable_start_ledger(tmp_path):
     signal_store.register(tmp_path, "plant-cpu-throttle", max_age=600, subscribers=["health"])
     signal_store.observe(tmp_path, "plant-cpu-throttle", "GREEN", now=1000, source="test")

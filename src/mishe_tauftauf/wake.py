@@ -44,6 +44,10 @@ PRESSURE_START_SPACING_SECONDS = 30.0
 # After pressure clears, keep starts spaced and concurrency low for this long so a GREEN
 # reading cannot release every owed wake together onto the still-warm slice (2026-12-17:
 # 15:58Z GREEN released five starts at once and drove plant-cpu-throttle RED again at 16:03Z).
+# The window is anchored to the latest of: the GREEN reading's own edge (when pressure cleared),
+# the last pressure-mode start, and the completion of a wake whose run overlapped pressure; it is
+# not anchored to a start alone, because a wake can hold the single pressure slot past the window
+# and release a queued burst, and a RED episode with no start would leave no marker at all.
 PRESSURE_RECOVERY_SECONDS = 180.0
 PRESSURE_GATE_KEY = "_pressure_gate"
 PRESSURE_LAST_KEY = "_pressure_last"
@@ -375,13 +379,17 @@ def record_wake_start(home, role: str, *, now: float) -> None:
     _ledger_update(home, _record)
 
 
-def _load_pressure(home, now: float) -> bool:
-    """Whether a registered host-pressure signal says the host is under pressure.
+def _pressure_reading(home, now: float) -> tuple[bool, float | None]:
+    """``(under_pressure, green_turn)`` from the registered host-pressure signals.
 
     Missing/unregistered signals do not gate (plants that publish none keep their
     configured concurrency); a registered reading that is missing, stale, UNKNOWN,
-    RED or any value other than GREEN fails closed as pressure.
+    RED or any value other than GREEN fails closed as pressure. When every registered
+    signal is GREEN, ``green_turn`` is the newest stored edge time at which one of them
+    turned GREEN: the moment pressure actually cleared, which stays available even when
+    no wake start happened during the RED episode.
     """
+    green_turn = None
     try:
         registry = signal_store.registry(home)
         for name in PRESSURE_SIGNALS:
@@ -389,33 +397,90 @@ def _load_pressure(home, now: float) -> bool:
                 continue
             reading = signal_store.read(home, name, now=now)
             if reading.state != "OK" or reading.value != "GREEN":
-                return True
+                return True, None
+            observed = getattr(reading, "observed_at", None)
+            if isinstance(observed, (int, float)) and not isinstance(observed, bool):
+                green_turn = observed if green_turn is None else max(green_turn, observed)
     except (OSError, ValueError, KeyError, TypeError):
-        return True
-    return False
+        return True, None
+    return False, green_turn
+
+
+def _load_pressure(home, now: float) -> bool:
+    """Whether a registered host-pressure signal says the host is under pressure."""
+    return _pressure_reading(home, now)[0]
+
+
+def _recent_clear(green_turn: float | None, now: float) -> bool:
+    return (green_turn is not None
+            and now - float(green_turn) < PRESSURE_RECOVERY_SECONDS)
 
 
 def _pressure_in_effect(home, now: float) -> bool:
     """Whether starts still need pressure spacing and the low concurrency cap.
 
-    Includes the recovery window after a pressure reading clears: the last pressure-mode
-    marker lives in the shared start ledger so every starter and the concurrency check see
-    the same state. A missing marker means no recorded pressure; an unreadable or malformed
-    ledger fails closed as pressure.
+    Includes the recovery window after a pressure reading clears: measured from the GREEN
+    reading's own edge, the last pressure-mode start stored in the shared start ledger, or a
+    completing wake's slot release (see _finish_pressure_hold). A missing marker means no
+    recorded pressure; an unreadable or malformed ledger fails closed as pressure.
     """
-    if _load_pressure(home, now):
+    pressure, green_turn = _pressure_reading(home, now)
+    if pressure:
         return True
     try:
         ledger = read_json(Path(home) / START_LEDGER)
     except (OSError, ValueError, TypeError):
         return True
     if ledger is None:
-        return False
+        return _recent_clear(green_turn, now)
     if not isinstance(ledger, dict):
+        return True
+    if _recent_clear(green_turn, now):
         return True
     last = ledger.get(PRESSURE_LAST_KEY)
     return (isinstance(last, (int, float)) and not isinstance(last, bool)
             and now - float(last) < PRESSURE_RECOVERY_SECONDS)
+
+
+def _finish_pressure_hold(home, *, started: float, finished: float,
+                          under_pressure: bool) -> bool:
+    """Mark the recovery window from ``finished`` when this wake's run overlapped pressure.
+
+    Called after the wake released its dispatch slot. A wake started under pressure can hold
+    the single pressure-mode slot past the 180 s window; anchoring only to its start lets the
+    queued roles burst as soon as the slot frees. Only a release with the recovery window
+    already lapsed is extended: while recovery is still active, the queued start itself
+    refreshes the window, and extending on every short wake (including skipped ones) would
+    hold pressure mode forever. Overlap is true when pressure was in effect at entry, a signal
+    turned GREEN during the run, or a pressure-mode start was recorded during the run. Errors
+    here never fail the wake's exit.
+    """
+    try:
+        pressure, green_turn = _pressure_reading(home, finished)
+        if pressure or _recent_clear(green_turn, finished):
+            return False
+        ledger = read_json(Path(home) / START_LEDGER)
+        last = ledger.get(PRESSURE_LAST_KEY) if isinstance(ledger, dict) else None
+        if (isinstance(last, (int, float)) and not isinstance(last, bool)
+                and finished - float(last) < PRESSURE_RECOVERY_SECONDS):
+            return False
+        overlap = under_pressure or (
+            green_turn is not None and started <= float(green_turn) <= finished) or (
+            isinstance(last, (int, float)) and not isinstance(last, bool)
+            and float(last) >= started)
+        if not overlap:
+            return False
+
+        def _mark(ledger: dict) -> None:
+            previous = ledger.get(PRESSURE_LAST_KEY)
+            if not (isinstance(previous, (int, float)) and not isinstance(previous, bool)
+                    and float(previous) > finished):
+                ledger[PRESSURE_LAST_KEY] = finished
+
+        _ledger_update(home, _mark)
+        return True
+    except (OSError, ValueError, TypeError, TimeoutError):
+        return False
 
 
 def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, float | None]:
@@ -434,13 +499,15 @@ def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, flo
     request_at = clock()
     if last is not None and request_at - float(last) < START_SPACING_SECONDS:
         return "wait", START_SPACING_SECONDS - (request_at - float(last))
-    pressure = _load_pressure(home, request_at)
+    pressure, green_turn = _pressure_reading(home, request_at)
     recovering = False
     if pressure:
         ledger[PRESSURE_LAST_KEY] = request_at
     else:
         last_pressure = ledger.get(PRESSURE_LAST_KEY)
-        if (isinstance(last_pressure, (int, float)) and not isinstance(last_pressure, bool)
+        recent_clear = _recent_clear(green_turn, request_at)
+        if recent_clear or (
+                isinstance(last_pressure, (int, float)) and not isinstance(last_pressure, bool)
                 and request_at - float(last_pressure) < PRESSURE_RECOVERY_SECONDS):
             pressure = True
             recovering = True
@@ -850,6 +917,8 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
     # that gap (2026-11-19 03:03:48Z senses RED).
     wake_memory.ensure_wake_memory_high(unit, floor=units.wake_memory_high_bytes(role))
     guard = wake_memory.MemoryFloorGuard(unit, floor=units.wake_memory_high_bytes(role)).start()
+    entered_at = time.time()
+    entered_pressure = _pressure_in_effect(home, entered_at)
     try:
         # Recorded before the held return: a start that only returns "held" still spends the host's
         # start-limit budget, so resume_owed must see it (DM 300359).
@@ -908,6 +977,11 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
             return WakeResult("busy", "another wake is running")
         except SupervisorError as exc:
             return WakeResult("blocked", str(exc))
+        # The slot is released now (dispatch/reconcile returned): if this wake ran under
+        # pressure, start the recovery window here so queued roles drain spaced instead of
+        # bursting when a wake longer than PRESSURE_RECOVERY_SECONDS frees the slot.
+        _finish_pressure_hold(home, started=entered_at, finished=time.time(),
+                              under_pressure=entered_pressure)
         if result.outcome == "skipped" and result.detail == MODEL_WAIT_DETAIL:
             result = WakeResult("waiting", result.detail)
         # The engine has exited and the supervisor has persisted settlement and
