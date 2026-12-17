@@ -1548,6 +1548,9 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
                 sparse.group(1), "" if sparse.group(1) == "1" else "s", MIN_MEASURABLE_PAIRS)
         elif "measurable pair" in cause:
             cause_suffix = "; frame recent, bucket sparse"
+        elif "newest bucket dim" in cause:
+            # Frames arrived but sat below the luma floor: not sparse capture, not silence.
+            cause_suffix = "; frame recent, bucket dim, motion unmeasurable"
         elif cause.startswith("camera frame recent"):
             cause_suffix = "; frame recent, no usable bucket"
         elif cause == "camera unreachable or blind":

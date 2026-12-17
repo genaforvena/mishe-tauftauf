@@ -455,6 +455,14 @@ def test_activity_line_names_historical_cause_from_producer():
     line = [s for s in _model(_state(FRESH_ILYA, rooms=single))["status"]
             if s.startswith("activity bedroom")][0]
     assert line.endswith("; frame recent, bucket sparse (1 pair, need 3)")
+    # A dim newest bucket is named as the sensor floor, not sparsity.
+    dimroom = {"living_room": {"last_usable_utc": "2026-11-13T23:15:00+00:00",
+                               "activity": 0.01, "mean_luma": 23.3, "state": "historical",
+                               "cause": "camera frame recent, newest 7 min old, but no usable activity bucket (newest bucket dim: mean luma 20 below 20, motion unmeasurable)"}}
+    dimline = [s for s in _model(_state(FRESH_ILYA, rooms=dimroom))["status"]
+               if s.startswith("activity living")][0]
+    assert dimline.endswith("; frame recent, bucket dim, motion unmeasurable")
+    assert "sparse" not in dimline
     # Unknown producer cause text is omitted, never echoed or guessed.
     rooms2 = {"living_room": {"last_usable_utc": "2026-11-13T23:15:00+00:00",
                               "activity": 0.01, "state": "historical", "cause": "some novel producer wording"},

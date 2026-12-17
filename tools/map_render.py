@@ -215,19 +215,33 @@ def room_activity():
         original_room = room
         room = room.replace(" ", "_")
         dated, undated, future = [], 0, 0
-        newest_sparse = None  # newest dated bucket with too few measurable pairs to emit activity
+        # Newest dated bucket that emitted no activity, with why: "dim" when the
+        # bucket sits at the luma floor (frames arrived, motion unmeasurable) or
+        # "sparse" when it simply had too few measurable pairs (producer needs 3).
+        newest_empty = None
         for b in v.get("buckets", []):
             when = parse_iso(b.get("utc_iso"))
             if b.get("activity") is None:
-                # A too-sparse bucket (1-2 measurable pairs, producer threshold 3) is not
-                # silence: frames arrived but no median was emitted. Record the newest such
-                # bucket so the historical cause can name it instead of a bare "no usable bucket".
+                # An un-emitted bucket is not silence: frames arrived but no median
+                # was emitted. Record the newest such bucket so the historical cause
+                # names it instead of a bare "no usable bucket". A dark bucket is
+                # not sparse when its pairs were present but dim-touching.
+                if when is None or (when - NOW).total_seconds() > FUTURE_SLACK_S:
+                    continue
                 pairs = b.get("frame_pairs")
-                if (when is not None and isinstance(pairs, (int, float))
-                        and 0 < pairs < MIN_MEASURABLE_PAIRS
-                        and (when - NOW).total_seconds() <= FUTURE_SLACK_S
-                        and (newest_sparse is None or when > newest_sparse[0])):
-                    newest_sparse = (when, int(pairs))
+                dim_pairs = b.get("dim_pairs")
+                luma = b.get("mean_luma") if isinstance(b.get("mean_luma"), (int, float)) else None
+                has_pairs = isinstance(pairs, (int, float))
+                is_dim = (luma is not None and luma < DIM_LUMA) or (
+                    has_pairs and pairs == 0 and isinstance(dim_pairs, (int, float)) and dim_pairs > 0)
+                if has_pairs and 0 < pairs < MIN_MEASURABLE_PAIRS and not is_dim:
+                    kind, detail = "sparse", int(pairs)
+                elif is_dim:
+                    kind, detail = "dim", None
+                else:
+                    continue
+                if newest_empty is None or when > newest_empty[0]:
+                    newest_empty = (when, kind, detail, luma)
                 continue
             if when is None:
                 undated += 1
@@ -272,13 +286,22 @@ def room_activity():
             frame_age = _room_frame_age(by_room_frame.get(original_room))
             if frame_age is not None and frame_age <= ACTIVITY_FRESH_S:
                 cause = "camera frame recent, newest %s old, but no usable activity bucket" % map_tiles._age_text(frame_age)
-                # When the newest buckets carry frames but too few measurable pairs for a
-                # median (<3), name that: the activity is stale for sparsity, not a dead camera.
-                # Only when the sparse bucket is newer than the last dated usable bucket.
+                # When the newest buckets carry frames but emitted no median, name why:
+                # dimness (motion unmeasurable) or too few measurable pairs (<3), so a
+                # stale activity line beside fresh frames is read as a sensor-floor or
+                # sparsity lag, not a dead camera. Only when newer than the last usable bucket.
                 last_usable = entry.get("last_usable_utc")
-                if newest_sparse is not None and (last_usable is None or newest_sparse[0].isoformat(timespec="seconds") > last_usable):
-                    cause += " (newest buckets have only %d measurable pair%s, need %d)" % (
-                        newest_sparse[1], "" if newest_sparse[1] == 1 else "s", MIN_MEASURABLE_PAIRS)
+                if newest_empty is not None and (last_usable is None or newest_empty[0].isoformat(timespec="seconds") > last_usable):
+                    _, kind, detail, luma = newest_empty
+                    if kind == "dim":
+                        if luma is not None:
+                            cause += " (newest bucket dim: mean luma %.0f below %.0f, motion unmeasurable)" % (
+                                luma, DIM_LUMA)
+                        else:
+                            cause += " (newest bucket dim: motion unmeasurable)"
+                    else:
+                        cause += " (newest buckets have only %d measurable pair%s, need %d)" % (
+                            detail, "" if detail == 1 else "s", MIN_MEASURABLE_PAIRS)
             elif unknown.get(original_room):
                 cause = "camera unreachable or blind"
             if cause:

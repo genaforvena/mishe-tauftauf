@@ -795,11 +795,14 @@ carries a short suffix for it: `; frame recent, no usable bucket` when the
 camera delivered frames inside the freshness window but produced no usable
 bucket, `; frame recent, bucket sparse (2 pairs, need 3)` when the newest
 buckets have too few measurable pairs for a median (the count and the
-producer's threshold are kept, so "sparse" does not read as silence), and
-`; camera unreachable/blind` for the
+producer's threshold are kept, so "sparse" does not read as silence),
+`; frame recent, bucket dim, motion unmeasurable` when the newest bucket's
+frames fell below the luma floor (frames kept arriving; the room went dark),
+and `; camera unreachable/blind` for the
 unreachable-or-blind cause. Unknown producer cause text adds no suffix. A
 stale activity line beside a recent camera-frame line is then read as a
-bucket-sparsity lag, not a dead camera.
+sensor-floor or bucket-sparsity lag, not a dead camera. A lit bucket with
+too few measurable pairs keeps the sparse wording even when one pair was dim.
 
 A room whose newest usable bucket has a mean luma below 20 is at the sensor
 floor, where motion is unmeasurable by construction: the pane line gains

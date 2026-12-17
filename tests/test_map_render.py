@@ -219,6 +219,59 @@ def test_historical_sparse_pairs_named_not_bare_no_usable(tmp_path):
     assert "camera frame recent, newest 5 min old, but no usable activity bucket" in act["reason"]
 
 
+def test_newer_dim_bucket_named_dim_not_sparse(tmp_path):
+    # Live 2026-12-17 21:42Z: living-room last usable bucket 21:00Z (luma 23.3),
+    # newer 21:30Z bucket had 1 measurable + 2 dim pairs at luma 19.6. Frames kept
+    # arriving; calling that "bucket sparse (1 pair)" hides nightfall.
+    now = _now()
+    stale = _bucket(now - datetime.timedelta(minutes=42), 0.026, luma=23.3)
+    stale["frame_pairs"] = 3
+    stale["dim_pairs"] = 0
+    dim = {"utc": (now - datetime.timedelta(minutes=12)).strftime("%H:%MZ"),
+           "utc_iso": _iso(now - datetime.timedelta(minutes=12)),
+           "activity": None, "mean_luma": 19.6, "frame_pairs": 1, "dim_pairs": 2}
+    activity = _activity({"living room": [stale, dim]})
+    activity["newest_frame_by_room"] = {"living room": _iso(now - datetime.timedelta(minutes=5))}
+    site = _site(tmp_path, activity)
+    state, _ = _render(site)
+    cause = state["room_activity"]["living_room"]["cause"]
+    assert "newest bucket dim: mean luma 20 below 20, motion unmeasurable" in cause
+    assert "measurable pair" not in cause
+
+
+def test_newest_dim_bucket_with_zero_measurable_pairs_named_dim(tmp_path):
+    # Living 21:15Z live shape: 5 dim pairs, 0 measurable pairs, luma 19.6.
+    now = _now()
+    stale = _bucket(now - datetime.timedelta(minutes=42), 0.026, luma=23.3)
+    stale["frame_pairs"] = 3
+    dim = {"utc": (now - datetime.timedelta(minutes=27)).strftime("%H:%MZ"),
+           "utc_iso": _iso(now - datetime.timedelta(minutes=27)),
+           "activity": None, "mean_luma": 19.6, "frame_pairs": 0, "dim_pairs": 5}
+    activity = _activity({"living room": [stale, dim]})
+    activity["newest_frame_by_room"] = {"living room": _iso(now - datetime.timedelta(minutes=5))}
+    site = _site(tmp_path, activity)
+    state, _ = _render(site)
+    cause = state["room_activity"]["living_room"]["cause"]
+    assert "newest bucket dim" in cause
+
+
+def test_mixed_lit_bucket_stays_sparse_not_dim(tmp_path):
+    # Counterexample: 2 measurable + 1 dim pair in a lit room (luma 70): the
+    # reason the median failed is sparse measurable pairs, not darkness.
+    now = _now()
+    stale = _bucket(now - datetime.timedelta(minutes=42), 0.026, luma=70.0)
+    sparse = {"utc": (now - datetime.timedelta(minutes=12)).strftime("%H:%MZ"),
+              "utc_iso": _iso(now - datetime.timedelta(minutes=12)),
+              "activity": None, "mean_luma": 70.0, "frame_pairs": 2, "dim_pairs": 1}
+    activity = _activity({"bedroom": [stale, sparse]})
+    activity["newest_frame_by_room"] = {"bedroom": _iso(now - datetime.timedelta(minutes=5))}
+    site = _site(tmp_path, activity)
+    state, _ = _render(site)
+    cause = state["room_activity"]["bedroom"]["cause"]
+    assert "newest buckets have only 2 measurable pairs, need 3" in cause
+    assert "dim" not in cause
+
+
 def test_historical_room_without_frame_stamp_keeps_retained_unknown_reason(tmp_path):
     now = _now()
     yesterday = now - datetime.timedelta(days=1)
