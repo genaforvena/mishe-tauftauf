@@ -11,9 +11,12 @@ a bare pid does not survive the on-demand holder it names, while the unit
 (2026-12-14: socket-activated ``mesh-voice-clone.service``, 300 s idle exit)
 is the stable cause a load decision judges. A holder under another plant's
 slice (``tgft-plants.slice``, 2026-12-16) is tagged ``[neighbour plant]`` so a
-resolver classifies it without re-reading dispositions; the verdict stays RED
-either way, because the gate is about free memory available for a large load,
-not about who is using it.
+resolver classifies it without re-reading dispositions; a readable holder
+outside ``mishe-plants.slice`` but not under any ``*-plants.slice`` (2026-12-17:
+a plain ``systemd-run --user`` transient from finest-tunes' private scratch
+evaluation ran in ``app.slice``) is tagged ``[outside mishe-plants.slice]``.
+The verdict stays RED either way, because the gate is about free memory
+available for a large load, not about who is using it.
 
   free MiB   from nvidia-smi    RED below the gate (default 10240 MiB)
 
@@ -100,6 +103,36 @@ def holder_unit(pid: str, proc_root: str | Path = "/proc") -> str:
     return ""
 
 
+def holder_origin(pid: str, proc_root: str | Path = "/proc") -> str:
+    """Tag a holder that is outside this plant's workload slice, or "" if unknown/own.
+
+    `` [neighbour plant]`` is kept for a holder under another ``*-plants.slice``
+    (``tgft-plants.slice``, 2026-12-16). A readable holder that is outside
+    ``mishe-plants.slice`` and not under a plant slice gets
+    `` [outside mishe-plants.slice]``: 2026-12-17 a plain ``systemd-run --user``
+    transient from finest-tunes' private scratch evaluation ran in ``app.slice``
+    (``row37-w50-short-seed1.service``), which the slice-only test missed.
+    Cgroup alone cannot call every app.slice process a neighbour (our own
+    ``mesh-voice-clone.service`` runs there), so the second tag states only what
+    was read. Any read failure or empty path is untagged; never raise.
+    """
+    try:
+        text = (Path(proc_root) / pid / "cgroup").read_text(errors="ignore")
+    except OSError:
+        return ""
+    components: list[str] = []
+    for line in text.splitlines():
+        path = line.rsplit(":", 1)[-1]
+        components.extend(c for c in path.split("/") if c)
+    if not components:
+        return ""
+    if "mishe-plants.slice" in components:
+        return ""
+    if any(c.endswith("-plants.slice") for c in components):
+        return " [neighbour plant]"
+    return " [outside mishe-plants.slice]"
+
+
 def holder_is_neighbour(pid: str, proc_root: str | Path = "/proc") -> bool:
     """True when ``pid`` sits under another plant's slice, not ours.
 
@@ -108,16 +141,7 @@ def holder_is_neighbour(pid: str, proc_root: str | Path = "/proc") -> bool:
     6,534 MiB for row37-w50-topic). The tag only names the holder; it never
     changes the verdict. Any read failure is not-a-neighbour: never raise.
     """
-    try:
-        text = (Path(proc_root) / pid / "cgroup").read_text(errors="ignore")
-    except OSError:
-        return False
-    for line in text.splitlines():
-        path = line.rsplit(":", 1)[-1]
-        for component in path.split("/"):
-            if component.endswith("-plants.slice") and component != "mishe-plants.slice":
-                return True
-    return False
+    return holder_origin(pid, proc_root) == " [neighbour plant]"
 
 
 def top_holder(path: str, proc_root: str | Path = "/proc") -> str:
@@ -136,8 +160,8 @@ def top_holder(path: str, proc_root: str | Path = "/proc") -> str:
             best = (used_mib, pid.strip())
     if best is None:
         return ""
-    tag = " [neighbour plant]" if holder_is_neighbour(best[1], proc_root) else ""
-    return f"; top holder pid {best[1]} using {best[0]} MiB{holder_unit(best[1], proc_root)}{tag}"
+    return (f"; top holder pid {best[1]} using {best[0]} MiB"
+            f"{holder_unit(best[1], proc_root)}{holder_origin(best[1], proc_root)}")
 
 
 def main(argv: list[str] | None = None) -> int:

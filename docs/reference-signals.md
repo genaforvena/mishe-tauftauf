@@ -450,7 +450,13 @@ failing `nvidia-smi` is UNKNOWN, never GREEN. A holder under another
 plant's slice (a `*-plants.slice` other than `mishe-plants.slice`, e.g.
 `tgft-plants.slice`) is tagged `[neighbour plant]` in the RED line
 (2026-12-16) so a resolver classifies it without re-reading dispositions;
-the verdict stays RED either way, because the gate is about free memory,
+a readable holder outside `mishe-plants.slice` that is not under any plant
+slice is tagged `[outside mishe-plants.slice]` (2026-12-17: finest-tunes'
+private scratch evaluation ran a plain `systemd-run --user` transient in
+`app.slice`, which the slice test missed; our own on-demand
+`mesh-voice-clone.service` also runs in `app.slice`, so the second tag
+states only what was read and never calls it a neighbour plant). The verdict
+stays RED either way, because the gate is about free memory,
 not about who is using it. It exists so the gate is a signal
 instead of a command re-run by hand each wake: on 2026-12-10 the card showed
 7,103 MiB free of 12,288 MiB while another plant's training server held

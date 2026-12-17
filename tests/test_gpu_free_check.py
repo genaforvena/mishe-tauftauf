@@ -107,7 +107,8 @@ def test_red_names_the_holders_unit(tmp_path, capsys):
         'esac',
     )
     assert gpu.top_holder(smi, proc_root=str(inner)) == (
-        "; top holder pid 22 using 2134 MiB (mesh-voice-clone.service)")
+        "; top holder pid 22 using 2134 MiB (mesh-voice-clone.service)"
+        " [outside mishe-plants.slice]")
 
 
 def test_holder_unit_is_empty_when_unreadable(tmp_path):
@@ -147,7 +148,32 @@ def test_our_own_plants_holder_is_not_tagged_neighbour(tmp_path):
         "0::/user.slice/user-1000.slice/user@1000.service/app.slice/"
         "mishe-plants.slice/mesh-voice-clone.service\n")
     assert gpu.holder_is_neighbour("22", proc_root=str(tmp_path / "proc")) is False
+    assert gpu.holder_origin("22", proc_root=str(tmp_path / "proc")) == ""
     assert gpu.holder_is_neighbour("424242", proc_root=str(tmp_path / "proc")) is False
+
+
+def test_plain_transient_outside_our_slice_is_tagged_without_calling_it_neighbour(tmp_path):
+    # 2026-12-17 16:01Z: finest-tunes' private scratch evaluation started
+    # row37-w50-short-seed1.service with plain systemd-run --user; it ran in
+    # app.slice, so the *-plants.slice test missed it (the RED named only the unit).
+    proc = tmp_path / "proc" / "805322"
+    proc.mkdir(parents=True)
+    (proc / "cgroup").write_text(
+        "0::/user.slice/user-1000.slice/user@1000.service/app.slice/"
+        "row37-w50-short-seed1.service\n")
+    assert gpu.holder_is_neighbour("805322", proc_root=str(tmp_path / "proc")) is False
+    assert gpu.holder_origin("805322", proc_root=str(tmp_path / "proc")) == (
+        " [outside mishe-plants.slice]")
+    smi = fake_smi(
+        tmp_path,
+        'case "$1" in\n'
+        '  --query-gpu*) echo 4621 ;;\n'
+        '  *) printf "805322, 7274 MiB\\n" ;;\n'
+        'esac',
+    )
+    assert gpu.top_holder(smi, proc_root=str(tmp_path / "proc")) == (
+        "; top holder pid 805322 using 7274 MiB "
+        "(row37-w50-short-seed1.service) [outside mishe-plants.slice]")
 
 
 def test_real_nvidia_smi_answers_on_this_host():
