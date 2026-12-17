@@ -117,6 +117,27 @@ def _is_ancestor(repo: Path, ancestor: str, descendant: str) -> bool | None:
         return False
     return None
 
+def _fix_descendants_under_head(repo: Path) -> set[str] | None:
+    """Delivered-era shas that descend from ``STAMP_FIX`` and are ancestors of HEAD.
+
+    ``git rev-list --ancestry-path STAMP_FIX..HEAD`` answers the ancestry question for every
+    delivered sha descending from the fix in one call. Delivered shas outside the set (a
+    rollback pin, a commit not reachable from HEAD) fall back to ``_is_ancestor``. None when
+    git cannot answer (the repository is unreadable).
+    """
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(repo), "rev-list", "--ancestry-path", f"{STAMP_FIX}..HEAD"],
+            capture_output=True, text=True, timeout=30,
+            env={"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0",
+                 "PATH": "/usr/bin:/bin", "HOME": str(Path.home())})
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    return set(done.stdout.split())
+
+
 def _commit_time(repo: Path, sha: str) -> float | None:
     """Committer time (epoch seconds) of ``sha``, or None when git cannot answer."""
     try:
@@ -198,11 +219,15 @@ def era_start(home: Path) -> float | None:
         return None
     # A delivery before the fix commit existed cannot contain it; only the deliveries
     # since are ancestry-checked, so the scan stays the size of the unbroken run.
+    era_records = [(at, sha) for at, sha in delivered if at >= fix_at]
+    descendants = _fix_descendants_under_head(repo) if era_records else set()
+    if descendants is None:
+        return None
     floor = None
-    for at, sha in delivered:
-        if at < fix_at:
-            continue
-        contains = _is_ancestor(repo, STAMP_FIX, sha)
+    for at, sha in era_records:
+        # One rev-list answers ancestry for every fix-containing delivered sha reachable
+        # from HEAD; only a rollback pin or a sha outside HEAD needs a per-sha git call.
+        contains = True if sha in descendants else _is_ancestor(repo, STAMP_FIX, sha)
         if contains is None:
             return None
         if contains:
