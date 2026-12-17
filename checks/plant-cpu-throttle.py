@@ -35,8 +35,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
+
+PLANTS_SLICE = "mishe-plants.slice"
+ACTIVE_STATES = ("active", "activating", "deactivating", "reloading")
+UNIT_SHOW_PROPERTIES = ("Id", "CPUUsageNSec", "ActiveState", "Slice",
+                        "ActiveEnterTimestampMonotonic", "InactiveEnterTimestampMonotonic")
 
 # Provisional threshold: 2026-12-06 the slice was throttled in most periods during
 # producer timeouts. Tune from the recorded series; it is not yet a grounded number.
@@ -170,8 +176,119 @@ def _usage_usec(directory: str) -> int | None:
     return None
 
 
+def read_unit_usage(run=None) -> dict[str, dict] | None:
+    """Per-unit CPU accounting for loaded user units assigned to mishe-plants.slice.
+
+    The children listing in the state only holds units that still exist at the sample;
+    a producer or wake that started and exited between two samples is gone from it, and
+    its CPU shows only as "unattributed". systemd keeps each loaded unit's last
+    activation CPUUsageNSec and its Slice after it goes inactive, so a second sample's
+    counter difference recovers that exited CPU. Slice is the unit's configured slice
+    and is empty for transient units outside it, so it also excludes them exactly.
+
+    Returns None when systemctl cannot be read: attribution is then unavailable, never
+    treated as zero.
+    """
+    runner = run or subprocess.run
+    try:
+        listed = runner(["systemctl", "--user", "list-units", "--all", "--type=service,scope",
+                         "--no-legend", "--plain"], capture_output=True, text=True, timeout=10)
+        if listed.returncode != 0:
+            return None
+        names = [line.split()[0] for line in listed.stdout.splitlines() if line.split()]
+        if not names:
+            return {}
+        shown = runner(["systemctl", "--user", "show", *names,
+                        "--property=" + ",".join(UNIT_SHOW_PROPERTIES)],
+                       capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if shown.returncode != 0:
+        return None
+    units: dict[str, dict] = {}
+    for block in shown.stdout.split("\n\n"):
+        fields = {}
+        for line in block.splitlines():
+            key, sep, value = line.partition("=")
+            if sep:
+                fields[key] = value.strip()
+        name = fields.get("Id")
+        if not name or fields.get("Slice") != PLANTS_SLICE:
+            continue
+        cpu = fields.get("CPUUsageNSec", "")
+        if not cpu.isdigit():
+            continue
+        ended = fields.get("InactiveEnterTimestampMonotonic", "0")
+        started = fields.get("ActiveEnterTimestampMonotonic", "0")
+        units[name] = {
+            "cpu": int(cpu),
+            "active": fields.get("ActiveState") in ACTIVE_STATES,
+            "started": int(started) if started.isdigit() else 0,
+            "ended": int(ended) if ended.isdigit() else 0,
+        }
+    return units
+
+
+def attribute_unit_cpu(previous: dict, current: dict, gap: float,
+                       current_children: dict | None) -> dict[str, float]:
+    """CPU-seconds per unit over the gap for units systemd still accounts for.
+
+    Pure: uses the "units" maps stored in two samples. Units present in
+    `current_children` are already attributed by the cgroup counter and are skipped.
+    CPUUsageNSec accumulates within one activation and resets on the next start;
+    ActiveState "activating" is a oneshot's live run, whose InactiveEnterTimestampMonotonic
+    still names the previous run's end until it finishes.
+    """
+    before = previous.get("units") if isinstance(previous, dict) else None
+    after = current.get("units") if isinstance(current, dict) else None
+    previous_mono = previous.get("mono") if isinstance(previous, dict) else None
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return {}
+    if not isinstance(previous_mono, (int, float)) or isinstance(previous_mono, bool):
+        return {}
+    if gap <= 0:
+        return {}
+    children = current_children if isinstance(current_children, dict) else {}
+    elapsed: dict[str, float] = {}
+    for name, cur in after.items():
+        if not isinstance(cur, dict) or name in children:
+            continue
+        cpu = cur.get("cpu")
+        ended = cur.get("ended")
+        active = bool(cur.get("active"))
+        if not isinstance(cpu, int) or isinstance(cpu, bool):
+            continue
+        ended = ended if isinstance(ended, (int, float)) and not isinstance(ended, bool) else 0
+        prev = before.get(name)
+        if not isinstance(prev, dict):
+            # Not in the previous listing: count it if it ran or is running inside the gap.
+            if active or ended / 1e6 >= float(previous_mono):
+                elapsed[name] = cpu
+            continue
+        p_cpu = prev.get("cpu")
+        if not isinstance(p_cpu, int) or isinstance(p_cpu, bool):
+            p_cpu = 0
+        p_active = bool(prev.get("active"))
+        p_ended = prev.get("ended")
+        p_ended = p_ended if isinstance(p_ended, (int, float)) and not isinstance(p_ended, bool) else 0
+        if p_active and active:
+            # Same run, unless a previous run ended and a new activation is running now.
+            delta = cpu - p_cpu if (cpu >= p_cpu and ended == p_ended) else cpu
+        elif p_active and not active:
+            # The active run finished during the gap; its final CPU is the current total.
+            delta = cpu - p_cpu if (cpu >= p_cpu and ended != p_ended) else (0 if ended == p_ended else cpu)
+        elif not p_active and active:
+            delta = cpu  # a new activation, counter reset
+        else:
+            delta = cpu if ended != p_ended else 0  # ran again entirely between samples
+        if delta > 0:
+            elapsed[name] = delta
+    return {name: nsec / 1e9 / gap for name, nsec in elapsed.items()}
+
+
 def top_consumers(previous: dict, current: dict, now: float, limit: int = 3,
-                  slice_dir: str | None = None) -> str | None:
+                  slice_dir: str | None = None,
+                  ended_units: dict[str, float] | None = None) -> str | None:
     """The busiest consumers between the previous sample and `now`, or None without samples.
 
     Rows are grouped by the primary process name a unit holds, because one program ran
@@ -195,7 +312,8 @@ def top_consumers(previous: dict, current: dict, now: float, limit: int = 3,
         if name and isinstance(earlier, int) and isinstance(used, int) and used >= earlier:
             rows.append(((used - earlier) / 1e6 / gap, name))
     rows.sort(reverse=True)
-    if not rows or rows[0][0] <= 0:
+    ended_units = {name: cpu for name, cpu in (ended_units or {}).items() if cpu > 0}
+    if (not rows or rows[0][0] <= 0) and not ended_units:
         return None
     groups: dict[str, list[tuple[float, str]]] = {}
     for cpu, name in rows:
@@ -218,15 +336,29 @@ def top_consumers(previous: dict, current: dict, now: float, limit: int = 3,
     gone = sum(1 for name in before if name and name not in after)
     before_slice = previous.get("usage_usec")
     after_slice = current.get("usage_usec")
+    fmt = lambda value: f"{value:.2f}" if value < 1 else f"{value:.1f}"  # noqa: E731
+    ended_total = 0.0
+    ended_text = ""
+    if ended_units:
+        ended_total = sum(ended_units.values())
+        top_ended = sorted(ended_units.items(), key=lambda item: -item[1])[:limit]
+        listed = ", ".join(f"{name} {fmt(cpu)}" for name, cpu in top_ended)
+        more = f", {len(ended_units) - len(top_ended)} more" if len(ended_units) > len(top_ended) else ""
+        ended_text = f"ended between samples: {listed}{more} ({fmt(ended_total)} cpu total)"
     remainder = ""
     if isinstance(before_slice, int) and isinstance(after_slice, int) and after_slice >= before_slice:
         slice_cpu = (after_slice - before_slice) / 1e6 / gap
-        left = slice_cpu - total
+        left = slice_cpu - total - ended_total
+        parts = [ended_text] if ended_text else []
         if left > 0.05:
             detail = f"{left:.1f} cpu unattributed"
             if gone:
                 detail += f" ({gone} unit(s) ended between samples)"
-            remainder = f"; {detail}"
+            parts.append(detail)
+        if parts:
+            remainder = "; " + "; ".join(parts)
+    elif ended_text:
+        remainder = f"; {ended_text}"
     elif gone:
         remainder = f"; {gone} unit(s) ended between samples (CPU unattributed)"
     return f"{', '.join(named)}; {len(named)} named of {total:.1f} cpu over {len(rows)} units{remainder}"
@@ -363,7 +495,8 @@ def _pressure_share(previous: dict, pressure: dict[str, float] | None, gap: floa
 
 def _decide(previous: dict | None, current: dict, now: float, cpus: int | None = None,
            quota: str | None = None, pressure: dict[str, float] | None = None,
-           slice_dir: str | None = None) -> tuple[int, str, int]:
+           slice_dir: str | None = None,
+           ended_units: dict[str, float] | None = None) -> tuple[int, str, int]:
     """Return (exit code, line, stall_run) for the sample `current` taken at wall time `now`.
 
     With `cpus`, the line also states the slice's average CPU use next to the machine's
@@ -391,7 +524,8 @@ def _decide(previous: dict | None, current: dict, now: float, cpus: int | None =
     stalled_s = (current["throttled_usec"] - int(previous["throttled_usec"])) / 1e6
     line = (f"quota bound in {throttled} of {periods} periods ({fraction:.0%}) over {gap:.0f}s; "
             f"throttled task-seconds {stalled_s:.1f} (summed over runqueues); warn at {FAIL_FRACTION:.0%}")
-    consumers = top_consumers(previous, current, now, slice_dir=slice_dir)
+    consumers = top_consumers(previous, current, now, slice_dir=slice_dir,
+                              ended_units=ended_units)
     detail = f"; busiest units: {consumers}" if consumers else ""
     used = current.get("usage_usec")
     before = previous.get("usage_usec")
@@ -472,10 +606,12 @@ def _decide(previous: dict | None, current: dict, now: float, cpus: int | None =
 
 def decide(previous: dict | None, current: dict, now: float, cpus: int | None = None,
            quota: str | None = None, pressure: dict[str, float] | None = None,
-           slice_dir: str | None = None) -> tuple[int, str]:
+           slice_dir: str | None = None,
+           ended_units: dict[str, float] | None = None) -> tuple[int, str]:
     """(exit code, line); `main` uses `_decide` to persist the stall run."""
     code, line, _run = _decide(previous, current, now, cpus=cpus, quota=quota,
-                               pressure=pressure, slice_dir=slice_dir)
+                               pressure=pressure, slice_dir=slice_dir,
+                               ended_units=ended_units)
     return code, line
 
 
@@ -494,16 +630,28 @@ def main(argv: list[str] | None = None) -> int:
     children = read_child_usage(slice_dir)
     if children is not None:
         current["children"] = children
+    # Only ask systemd for a real cgroup slice holding unit cgroups: a fake test slice
+    # has no unit attribution to gain, and tests must not depend on the host.
+    real_slice = args.slice is None or str(slice_dir).startswith("/sys/fs/cgroup/")
+    units = (read_unit_usage() if real_slice and children and any(name for name in children)
+             else None)
+    if units is not None:
+        current["units"] = units
+    mono = time.monotonic()
     previous = load_state(args.state)
+    ended_units = {}
+    if isinstance(previous, dict) and "units" in previous and "units" in current and children:
+        ended_units = attribute_unit_cpu(previous, current, now - float(previous.get("at", 0.0)),
+                                         children)
     quota = read_quota(slice_dir)
     pressure = read_pressure(slice_dir)
     code, line, run = _decide(previous, current, now, cpus=visible_cpus(), quota=quota,
-                              pressure=pressure, slice_dir=slice_dir)
+                              pressure=pressure, slice_dir=slice_dir, ended_units=ended_units)
     totals = None
     if pressure and "full_total" in pressure:
         totals = {"full": pressure["full_total"]}
     save_state(args.state, {"at": now, **current, "cpu_max": quota, "pressure_total": totals,
-                            "stall_run": run})
+                            "stall_run": run, "mono": mono})
     print(f"{line}; cpu.max {quota if quota is not None else 'unreadable'}")
     return code
 

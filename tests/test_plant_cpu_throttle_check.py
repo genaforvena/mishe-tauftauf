@@ -642,3 +642,78 @@ def test_process_hint_never_prints_inline_program_text(tmp_path):
     hint = throttle.process_hint(str(d), "u.scope", proc=str(tmp_path / "proc"))
     assert hint == " (python3)"
     assert "\n" not in hint and len(hint) < 20
+
+
+def _unit(cpu, active, started=0, ended=0):
+    return {"cpu": cpu, "active": active, "started": started, "ended": ended}
+
+
+def test_attribute_unit_cpu_recovers_runs_ended_between_samples():
+    previous = {"mono": 1000.0, "units": {
+        "finish.service": _unit(10_000_000_000, True, started=500, ended=900),
+        "again.service": _unit(2_000_000_000, False, ended=990_000_000),
+        "quiet.service": _unit(3_000_000_000, False, ended=990_000_000),
+    }}
+    current = {"mono": 1100.0, "units": {
+        # finished during the gap: active -> inactive with a new InactiveEnterTimestamp
+        "finish.service": _unit(22_500_000_000, False, started=500, ended=1_060_000_000),
+        # started and finished entirely between samples, so the counter restarted
+        "again.service": _unit(8_000_000_000, False, ended=1_070_000_000),
+        "quiet.service": _unit(3_000_000_000, False, ended=990_000_000),
+        # newly loaded and ended inside the window
+        "new.service": _unit(4_000_000_000, False, ended=1_050_000_000),
+        # loaded but its last run ended before the previous sample
+        "old.service": _unit(9_000_000_000, False, ended=500_000_000),
+    }}
+    elapsed = throttle.attribute_unit_cpu(previous, current, 100.0, {})
+    assert round(elapsed["finish.service"], 4) == 0.125
+    assert round(elapsed["again.service"], 4) == 0.08
+    assert round(elapsed["new.service"], 4) == 0.04
+    assert "quiet.service" not in elapsed
+    assert "old.service" not in elapsed
+    # a unit still present as a child cgroup is attributed by the cgroup delta, not twice
+    capped = throttle.attribute_unit_cpu(previous, current, 100.0, {"finish.service": 1})
+    assert "finish.service" not in capped and "again.service" in capped
+
+
+def test_read_unit_usage_keeps_only_plants_slice_units():
+    listing = "mishe-producer-readings.service loaded inactive dead x\noutside.service loaded inactive dead y\n"
+    shown = (
+        "Id=mishe-producer-readings.service\nCPUUsageNSec=22522739000\nActiveState=inactive\n"
+        "Slice=mishe-plants.slice\nActiveEnterTimestampMonotonic=0\n"
+        "InactiveEnterTimestampMonotonic=210151914485\n\n"
+        "Id=outside.service\nCPUUsageNSec=99000000000\nActiveState=inactive\n"
+        "Slice=\nActiveEnterTimestampMonotonic=0\nInactiveEnterTimestampMonotonic=210000000000\n"
+    )
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        out = listing if "list-units" in argv else shown
+        return type("R", (), {"returncode": 0, "stdout": out, "stderr": ""})()
+
+    units = throttle.read_unit_usage(run)
+    assert set(units) == {"mishe-producer-readings.service"}
+    assert units["mishe-producer-readings.service"]["cpu"] == 22_522_739_000
+    assert units["mishe-producer-readings.service"]["active"] is False
+    assert units["mishe-producer-readings.service"]["ended"] == 210_151_914_485
+    assert any("list-units" in call for call in calls) and any("show" in call for call in calls)
+
+    def failing(argv, **kwargs):
+        return type("R", (), {"returncode": 1, "stdout": "", "stderr": "no bus"})()
+
+    assert throttle.read_unit_usage(failing) is None
+
+
+def test_ended_units_are_named_and_reduce_the_unattributed_remainder():
+    previous = {"at": 100.0, "usage_usec": 0, "children": {"": 0, "a.service": 0}}
+    current = {"at": 200.0, "usage_usec": 150_000_000,
+               "children": {"": 150_000_000, "a.service": 25_000_000}}
+    # Gap 100 s: slice 1.5 cpu, active child 0.25 cpu, ended unit 0.5 cpu -> 0.75 left.
+    line = throttle.top_consumers(previous, current, 200.0,
+                                  ended_units={"mishe-producer-readings.service": 0.5})
+    assert "ended between samples: mishe-producer-readings.service 0.50" in line
+    assert "0.8 cpu unattributed" in line
+    # Without the systemd attribution the same sample names only the remainder.
+    plain = throttle.top_consumers(previous, current, 200.0)
+    assert "1.2 cpu unattributed" in plain and "ended between samples:" not in plain
