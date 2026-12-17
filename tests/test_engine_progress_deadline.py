@@ -11,7 +11,37 @@ from pathlib import Path
 import pytest
 
 from mishe_tauftauf import engine_process as proc
+from mishe_tauftauf import slice_throttle
 from mishe_tauftauf.wake import EngineTimeout
+
+
+def _slice_throttled_usec() -> int:
+    """Throttled microseconds accumulated by the plant slice, or 0 when unreadable.
+
+    These timing tests run in the shared 4.5-CPU mishe-plants.slice under live delivery
+    checks. When the slice exhausts its quota the kernel deschedules every task in it,
+    so a wall-clock upper bound cannot be met by the code under test (2026-12-17 04:41Z:
+    a 2 s cap ended at 2.86 s; 14:45Z: a 3 s cap ended at 7.48 s during a throttled
+    delivery check). Unreadable counters return 0 so CI without the slice keeps the
+    strict bound.
+    """
+    path = slice_throttle.default_cgroup_root() / "mishe-plants.slice" / "cpu.stat"
+    try:
+        text = path.read_text()
+    except OSError:
+        return 0
+    for line in text.splitlines():
+        if line.startswith("throttled_usec "):
+            try:
+                return int(line.split()[1])
+            except (IndexError, ValueError):
+                return 0
+    return 0
+
+
+def _throttled_slack_s(before: int) -> float:
+    """Seconds the slice was throttled during a run, the only allowed extra upper slack."""
+    return max(0, _slice_throttled_usec() - before) / 1_000_000.0
 
 GROWING = "import time,sys\nfor i in range(40):\n    print('x'*100, flush=True)\n    time.sleep(0.2)\n"
 GROWING_SHORT = "import time,sys\nfor i in range(15):\n    print('x'*100, flush=True)\n    time.sleep(0.2)\n"
@@ -70,16 +100,24 @@ def test_a_cap_below_the_soft_deadline_changes_nothing(tmp_path: Path):
 
 
 def test_the_hard_cap_holds_within_a_tenth_of_a_second(tmp_path: Path):
-    """The cap is the total runtime: the run ends at the cap, not at the next poll."""
+    """The cap is the total runtime: the run ends at the cap, not at the next poll.
+
+    The upper bound allows only the slice throttling measured during the run: when the
+    kernel deschedules the plant slice, wall time past the cap is the host, not the loop.
+    """
     out = tmp_path / "stream"
     started = []
+    before = _slice_throttled_usec()
     with pytest.raises(EngineTimeout) as caught:
         proc.run_bounded([sys.executable, "-c", GROWING], env=dict(os.environ), cwd=tmp_path,
                          timeout=1, stdout_to=out, hard_timeout=3, idle_gap=2.0,
                          on_start=lambda _pid: started.append(time.monotonic()))
     elapsed = time.monotonic() - started[0]
+    throttled = _throttled_slack_s(before)
     assert "hard cap" in str(caught.value)
-    assert 3.0 <= elapsed < 3.5, f"the run ended {elapsed:.2f}s after the start, not at the 3s cap"
+    assert 3.0 <= elapsed < 3.5 + throttled, (
+        f"the run ended {elapsed:.2f}s after the start, not at the 3s cap "
+        f"(slice throttled {throttled:.2f}s during the run)")
 
 
 def test_an_idle_engine_is_cut_one_gap_after_its_last_output(tmp_path: Path):
@@ -90,6 +128,7 @@ def test_an_idle_engine_is_cut_one_gap_after_its_last_output(tmp_path: Path):
     """
     out = tmp_path / "stream"
     seen = {}
+    before = _slice_throttled_usec()
     with pytest.raises(EngineTimeout) as caught:
         proc.run_bounded([sys.executable, "-c", ONE_WRITE], env=dict(os.environ), cwd=tmp_path,
                          timeout=1, stdout_to=out, hard_timeout=60, idle_gap=1.0,
@@ -97,8 +136,11 @@ def test_an_idle_engine_is_cut_one_gap_after_its_last_output(tmp_path: Path):
                          on_first_output=lambda _elapsed: seen.setdefault("first", time.monotonic()))
     assert "first" in seen, "the engine's line was never observed"
     elapsed = time.monotonic() - seen["first"]
+    throttled = _throttled_slack_s(before)
     assert "no output" in str(caught.value)
-    assert 0.95 <= elapsed < 1.6, f"the idle engine ran {elapsed:.2f}s, not one gap after its output"
+    assert 0.95 <= elapsed < 1.6 + throttled, (
+        f"the idle engine ran {elapsed:.2f}s, not one gap after its output "
+        f"(slice throttled {throttled:.2f}s during the run)")
 
 
 def test_a_cap_below_the_idle_gap_still_ends_the_run(tmp_path: Path):
@@ -109,13 +151,17 @@ def test_a_cap_below_the_idle_gap_still_ends_the_run(tmp_path: Path):
     """
     out = tmp_path / "stream"
     started = []
+    before = _slice_throttled_usec()
     with pytest.raises(EngineTimeout) as caught:
         proc.run_bounded([sys.executable, "-c", GROWING], env=dict(os.environ), cwd=tmp_path,
                          timeout=0.5, stdout_to=out, hard_timeout=2, idle_gap=30.0,
                          on_start=lambda _pid: started.append(time.monotonic()))
     elapsed = time.monotonic() - started[0]
+    throttled = _throttled_slack_s(before)
     assert "hard cap" in str(caught.value)
-    assert 2.0 <= elapsed < 2.5, f"the run ended {elapsed:.2f}s after the start, not at the 2s cap"
+    assert 2.0 <= elapsed < 2.5 + throttled, (
+        f"the run ended {elapsed:.2f}s after the start, not at the 2s cap "
+        f"(slice throttled {throttled:.2f}s during the run)")
 
 
 def test_a_stalled_engine_is_cut_before_the_soft_deadline(tmp_path: Path, monkeypatch):
