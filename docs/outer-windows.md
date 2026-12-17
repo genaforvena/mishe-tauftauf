@@ -520,6 +520,10 @@ killed it mid-run it stays failed with `Result=signal` and has neither a latch s
 limit to see. It is revived once as well, but only when its kill timestamp falls in the sweep
 window of a recorded trip (60 seconds before to 30 seconds after the archive stamp), so an
 unrelated kill such as the OOM killer or a manual stop is left alone.
+A `Restart=on-failure` or `always` unit can also settle after the trip kill with `Result=signal`,
+inactive and no latch-skip line (the guard's stop transaction stops it). It is revived once as
+well, but only when its latest kill timestamp falls inside a recorded trip's sweep window; a clean
+stop, a later start or an old kill stays untouched.
 Every run also names the most recent containment trip — its age and reason,
 read read-only from the live latch and the `tripped-*.json` archives in
 `/var/lib/mishe-containment` (malformed records skipped, future stamps

@@ -16,8 +16,11 @@ not mishe-*, so a name-pattern watch never saw its 2026-12-13 death), while the 
   * DELIBERATE units (mishe-host-guard, stopped by design): never started by this check;
   * inactive or failed, and the unit was stopped by the trip — its last journal start event is an
     unmet-condition latch skip, or it start-limit-failed after the guard's kill sweep took its
-    restarts down one by one (Started -> KILL within a second, x5, then start-limit): dead
-    after trip. Its time dead is measured from the first run that saw it dead (state file).
+    restarts down one by one (Started -> KILL within a second, x5, then start-limit), or its latest
+    kill timestamp falls in a recorded trip's sweep window (a generic condition-skip line, or a
+    Restart=on-failure/always unit the stop transaction settled inactive with Result=signal and no
+    skip line): dead after trip. Its time dead is measured from the first run that saw it dead
+    (state file).
   * Restart=no one-shots are not restarted by systemd after a kill: a failed one with
     Result=signal whose latest journal Started->KILL falls inside a recorded trip's sweep
     window (60 s before to 30 s after the archive stamp) is dead after trip too. Observed
