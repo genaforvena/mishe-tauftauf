@@ -727,6 +727,26 @@ def test_guard_trip_does_not_absorb_a_recovery_to_a_new_value(tmp_path):
     assert owed.check(tmp_path, "operator", now=175.0, guard_state=state).reasons == ["signal:gate"]
 
 
+def test_unreadable_guard_archive_is_not_cached_as_a_complete_span_set(tmp_path, monkeypatch):
+    """An archive skipped on a read error is reread on the next check, not hidden by the cache."""
+    from pathlib import Path
+    state = tmp_path / "containment"
+    _guard_archive(state, stop=110.0, clear=168.0)
+    transient = _guard_archive(state, stop=111.0, clear=169.0)
+    real_read_text = Path.read_text
+    failing = {"path": transient}
+
+    def flaky_read_text(self, *args, **kwargs):
+        if self == failing["path"]:
+            raise OSError("simulated transient read failure")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", flaky_read_text)
+    assert owed._guard_spans(state) == [(110.0, 168.0)]
+    failing["path"] = None  # file is unchanged and the directory mtime is unchanged
+    assert owed._guard_spans(state) == [(110.0, 168.0), (111.0, 169.0)]
+
+
 def test_guard_archive_must_cover_the_expiry_age_out(tmp_path):
     """A trip that cleared more than max_age before the expiry did not hide the producer from it."""
     state = tmp_path / "containment"

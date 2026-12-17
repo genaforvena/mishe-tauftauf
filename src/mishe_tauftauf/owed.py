@@ -233,15 +233,24 @@ def _guard_spans(state) -> list[tuple[float, float | None]]:
     if cached is not None and cached[0] == sig:
         return list(cached[1])
     spans = []
+    complete = True
     for path in paths:
         try:
             text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
+        except UnicodeError:
+            # Archives are written before the atomic rename, so undecodable bytes are fixed
+            # content and will not become a readable trip; caching the skip is safe.
+            continue
+        except OSError:
+            # A transient read failure (EIO, EMFILE) must not poison the cache under this
+            # signature: _guard_covers would miss the trip until the directory changes.
+            complete = False
             continue
         trip = revive_boundary.guard_trip(path.name, text)
         if trip is not None:
             spans.append((trip[0], trip[1]))
-    _GUARD_SPANS_CACHE[str(state)] = (sig, spans)
+    if complete:
+        _GUARD_SPANS_CACHE[str(state)] = (sig, spans)
     return list(spans)
 
 
