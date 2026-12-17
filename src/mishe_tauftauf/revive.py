@@ -5,18 +5,19 @@ Two stages, both safe to run repeatedly (a healthy plant is left alone):
 1. If the host guard is TRIPPED, clear the latch with the guard's own `rearm` (or `restore` while
    life support is configured), but only
    when every gate holds: the guard's readiness gate (120 s of healthy
-   readings) is satisfied, and fewer than 24 restores in 24 h. There is no trip-age
+   readings) is satisfied and the repeating-restore backoff has elapsed. There is no trip-age
    cooldown: a crash-only plant revives as soon as the guard's own readiness gate passes,
-   however young the trip is; a repeating fault is slowed by the readiness gate and the
-   daily restore budget, never by leaving the fleet down for a fixed age. The guard refuses
+   however young the trip is; a repeating fault is slowed by the readiness gate and a bounded
+   backoff after 24 restores in 24 h (at most one hour between automatic attempts), never by
+   leaving the fleet down permanently or requiring a human. The guard refuses
    any caller inside /mishe.slice, so this must run outside it; that is checked, not assumed.
    An emergency latch is the host-side residue of the guard's own failure handling — a
    sentinel that starved past its watchdog, or a transition lock wedged during a stop.
    Dispositioning it (archiving its bytes unchanged) is therefore machine work, not a human
-   judgment: when readiness, the io probe and the restore budget all hold, revive archives
+   judgment: when readiness, the io probe and the restore backoff all hold, revive archives
    the emergency record exactly as the manual procedure does and rearms in the same pass.
-   The budget is checked before the archive, so a repeating wedge still parks the plant for
-   a human with the latch preserved. An emergency whose cause the guard cannot recover
+   The restore gate is checked before the archive, so a repeating wedge waits out the backoff
+   with the latch preserved. An emergency whose cause the guard cannot recover
    from itself — unavailable configuration, or an unavailable state directory — is never
    archived by revive: those mean the boundary itself is broken, and stay human.
 2. Once the guard is NORMAL, restart what the trip stopped: failed or dead wake paths and
@@ -43,6 +44,19 @@ STATE = Path('/var/lib/mishe-containment')
 GUARD = '/usr/local/lib/mishe-containment/guard.py'
 DAY = 24 * 3600
 MAX_RESTORES_PER_DAY = 24
+# After MAX_RESTORES_PER_DAY restores in 24 h, automatic revival keeps retrying, but spaces
+# attempts out instead of refusing permanently: 5 min at the threshold, doubling per extra
+# restore to at most one hour since the previous restore. The slowest attempt still runs, so
+# self-revival never needs a human. --ignore-cap skips only this wait.
+RESTORE_BACKOFF_BASE_S = 300.0
+RESTORE_BACKOFF_MAX_S = 3600.0
+
+
+def restore_backoff_seconds(recent: int) -> float:
+    """How long after the previous restore an automatic pass waits; 0 below the threshold."""
+    if recent < MAX_RESTORES_PER_DAY:
+        return 0.0
+    return min(RESTORE_BACKOFF_MAX_S, RESTORE_BACKOFF_BASE_S * (2 ** min(recent - MAX_RESTORES_PER_DAY, 8)))
 # Failed units revive may reset: those that stop the plant running at all. A producer or detector that fails on
 # purpose (its RED exit code is a systemd failure) is evidence and is throttled by the host start limit; resetting
 # it would erase that evidence every few minutes and its rate counter with it. A failure-report unit is the
@@ -475,12 +489,20 @@ def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, di
         _refuse(r, f'the guard readiness gate is not satisfied: {detail}')
         return False
     now = h.now()
-    recent = len([t for t, _ in restores if now - t < DAY])
+    recent_times = [t for t, _ in restores if now - t < DAY]
+    recent = len(recent_times)
     if recent >= MAX_RESTORES_PER_DAY and ignore_cap:
         r.say(f'restore cap ({recent} in 24 h) skipped by an explicit --ignore-cap; every other gate still applies')
     elif recent >= MAX_RESTORES_PER_DAY:
-        _refuse(r, f'{MAX_RESTORES_PER_DAY} restores in 24 h: a repeating fault is reported to the human')
-        return False
+        backoff = restore_backoff_seconds(recent)
+        since = now - max(recent_times)
+        if since < backoff:
+            _refuse(r, f'{recent} restores in 24 h: automatic revive backs off '
+                       f'{int(backoff - since)} s more before retrying; a repeating fault is '
+                       f'reported to the human (--ignore-cap skips only this wait)')
+            return False
+        r.say(f'restore backoff after {recent} restores in 24 h has elapsed '
+              f'({int(since)} s since the last restore); retrying')
     icode, _, _ = h.run(['python3', GUARD, 'io-probe'], timeout=30)
     if icode != 0:
         r.code = 3

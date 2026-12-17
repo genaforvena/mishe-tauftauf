@@ -36,17 +36,24 @@ the latch was cleared at 07:07Z.
 The *revive* service uses the guard's *rearm* command, which clears the trip
 latch once its own checks pass (`host_containment.py`, `rearm`). Revive's gate
 for automatic rearm (in `src/mishe_tauftauf/revive.py`) requires two minutes of
-healthy readings and fewer than 24 restores in the past day; there is no trip-age
-cooldown, so a young trip revives as soon as that readiness gate passes. Each
-restore for the same reason in the past three hours is still reported on the
-result (`repeating fault: ... its cause is still open`), and the readiness gate
-plus the daily restore budget are what slow a repeating fault, without leaving
-the fleet down for a fixed age. An *emergency* latch is the guard's own failure
+healthy readings. Once 24 restores have occurred in the past day, each further
+automatic attempt waits a bounded backoff: five minutes at the threshold,
+doubling for each extra restore, capped at one hour since the previous restore.
+The timer keeps retrying, so self-revival never stops permanently and never
+needs a human; a young trip revives as soon as its backoff and readiness gate
+allow, with no trip-age cooldown. Each restore for the same reason in the past
+three hours is still reported on the result (`repeating fault: ... its cause is
+still open`), and the readiness gate plus this bounded backoff are what slow a
+repeating fault, without leaving the fleet down for a fixed age. An explicit
+human run with `--ignore-cap` skips only the repeating-restore backoff: the
+result names the skipped wait, every other gate still applies, and the timer
+never sets it. An *emergency* latch is the guard's own failure
 residue — a sentinel starved past its watchdog, or a transition lock wedged
 during a stop — and revive dispositions it itself when it can: after the
-readiness gate, the host-filesystem io probe and the daily restore budget all
-hold (the budget is checked before any archive, so a repeating wedge still
-parks the plant), revive archives the emergency record's bytes unchanged to
+readiness gate, the host-filesystem io probe and the restore backoff all hold
+(the restore gate is checked before any archive, so a repeating wedge waits out
+the backoff with the latch preserved), revive archives the emergency record's
+bytes unchanged to
 `emergency-dispositioned-*.json` in `/var/lib/mishe-containment/`, verifies the
 hash, and rearms in the same pass. When the only unmet readiness field is the
 120 s continuous-healthy interval, an automatic revive pass waits the remaining

@@ -175,6 +175,33 @@ def test_ignore_cap_skips_only_the_cap(tmp_path):
     h = Fake(tmp_path, restores=[(NOW - 100 * i, f'r{i}') for i in range(24)], inside=True)
     assert revive.run(h, ignore_cap=True).code == 2
 
+
+def test_restore_backoff_grows_then_caps_at_one_hour():
+    assert revive.restore_backoff_seconds(23) == 0
+    assert revive.restore_backoff_seconds(24) == 300
+    assert revive.restore_backoff_seconds(25) == 600
+    assert revive.restore_backoff_seconds(27) == 2400
+    assert revive.restore_backoff_seconds(28) == 3600
+    assert revive.restore_backoff_seconds(40) == 3600
+
+
+def test_auto_revival_is_not_permanently_stopped_by_the_restore_budget(tmp_path):
+    # After many restores in a day the next automatic attempt waits out the bounded
+    # backoff, then rearms without a human; the previous hard cap left the plant dead.
+    inside = [(NOW - 3500 - 60 * i, 'cgroup OOM') for i in range(30)]
+    h = Fake(tmp_path, restores=inside)
+    r = revive.run(h, auto=True)
+    assert r.code == 2 and 'backs off 100 s more' in ' '.join(r.lines)
+    assert not any(c[:3] == ['sudo', '-n', 'python3'] for c in h.calls)
+    assert str(STATE / 'tripped') in h.files
+
+    enough = [(NOW - 3700 - 60 * i, 'cgroup OOM') for i in range(30)]
+    h = Fake(tmp_path, restores=enough)
+    r = revive.run(h, auto=True)
+    assert r.code == 0 and str(STATE / 'tripped') not in h.files
+    assert 'restore backoff after 30 restores in 24 h has elapsed' in ' '.join(r.lines)
+    assert any(c[:3] == ['sudo', '-n', 'python3'] for c in h.calls)
+
 EMERGENCY_WEDGE = {'at': NOW - 60, 'reason': 'external sentinel missing/stale/failed; transition lock wedged'}
 
 

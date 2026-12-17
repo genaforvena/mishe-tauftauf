@@ -17,7 +17,7 @@ def arguments(argv=None):
     parser.add_argument('--repo', required=True, type=Path)
     parser.add_argument('--dry-run', action='store_true', help='probe and plan; change nothing')
     parser.add_argument('--auto', action='store_true', help='unattended (timer) use: revive as soon as the guard readiness gate passes (no trip-age cooldown)')
-    parser.add_argument('--ignore-cap', action='store_true', help='human override: skip only the restores-per-24h cap (all other gates still apply); never set by the timer')
+    parser.add_argument('--ignore-cap', action='store_true', help='human override: skip only the repeating-restore backoff (all other gates still apply); never set by the timer')
     parser.add_argument('--prefix', default='mishe', help='unit prefix of this plant (mishe, tgft, bssh, gk, rtail, ...); main plant also kicks plant-<prefix>-revive units after a rearm')
     return parser.parse_args(argv)
 
