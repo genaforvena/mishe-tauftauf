@@ -398,9 +398,19 @@ def _pressure_reading(home, now: float) -> tuple[bool, float | None]:
             reading = signal_store.read(home, name, now=now)
             if reading.state != "OK" or reading.value != "GREEN":
                 return True, None
-            observed = getattr(reading, "observed_at", None)
-            if isinstance(observed, (int, float)) and not isinstance(observed, bool):
-                green_turn = observed if green_turn is None else max(green_turn, observed)
+            # signal_store.read reports the .seen freshness stamp as observed_at for an OK
+            # reading, and observe() touches .seen on every successful sample. Using that as
+            # the turn would restart the recovery window on each GREEN refresh and hold
+            # pressure mode forever. The stored reading is rewritten only on an edge, so its
+            # observed_at is the moment the signal turned GREEN.
+            recorded = signal_store.recorded(home, name)
+            if not isinstance(recorded, dict) or recorded.get("state") != "OK" \
+                    or recorded.get("value") != "GREEN":
+                return True, None
+            observed = recorded.get("observed_at")
+            if not isinstance(observed, (int, float)) or isinstance(observed, bool):
+                return True, None
+            green_turn = observed if green_turn is None else max(green_turn, observed)
     except (OSError, ValueError, KeyError, TypeError):
         return True, None
     return False, green_turn

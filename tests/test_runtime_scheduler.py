@@ -115,6 +115,20 @@ def test_green_edge_alone_keeps_pressure_mode_after_a_red_episode_with_no_start(
     assert started == ["a", "b"]
 
 
+def test_repeated_green_samples_do_not_restart_the_recovery_window(tmp_path):
+    """The GREEN anchor is the edge, not the freshness stamp touched on every sample."""
+    signal_store.register(tmp_path, "plant-cpu-throttle", max_age=3600, subscribers=["health"])
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "RED", now=1000, source="test")
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "GREEN", now=1300, source="test")
+    # The producer keeps reporting GREEN every 60 s: no edges, but .seen moves each time.
+    for at in (1360, 1420, 1480):
+        assert signal_store.observe(tmp_path, "plant-cpu-throttle", "GREEN", now=at,
+                                    source="test") is False
+    assert wake._pressure_reading(tmp_path, 1480) == (False, 1300)
+    assert wake._pressure_in_effect(tmp_path, 1300 + wake.PRESSURE_RECOVERY_SECONDS - 1) is True
+    assert wake._pressure_in_effect(tmp_path, 1300 + wake.PRESSURE_RECOVERY_SECONDS) is False
+
+
 def test_wake_slot_held_past_recovery_window_extends_it_on_release(tmp_path, monkeypatch):
     """A wake started under pressure that outlives 180 s must still space the queued roles."""
     signal_store.register(tmp_path, "plant-cpu-throttle", max_age=6000, subscribers=["health"])
