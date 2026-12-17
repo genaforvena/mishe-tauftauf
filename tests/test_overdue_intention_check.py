@@ -168,6 +168,31 @@ def test_no_hold_still_red_when_green_budget_and_no_wake(tmp_path):
     assert check.evaluate(home, NOW)[0] == 2
 
 
+def test_started_then_skipped_wake_does_not_serve_an_intention(tmp_path):
+    # run_wake stamps the start ledger, then the worker skips when a delivery admission arrives
+    # while waiting. That start did no work: the intention stays owed and must not read served.
+    home = _site(tmp_path, spontaneous=False, starts={"docs": NOW - 60}, engine=False)
+    _write(home / "wake-skip-ledger.json", {"docs": NOW - 60})
+    code, lines = check.evaluate(home, NOW)
+    assert code == 2
+    assert any("no wake and no hold" in line for line in lines)
+    assert not any(line.startswith("served:") for line in lines)
+
+
+def test_a_later_start_after_a_skipped_one_serves_the_intention(tmp_path):
+    home = _site(tmp_path, spontaneous=False, starts={"docs": NOW - 60}, engine=False)
+    _write(home / "wake-skip-ledger.json", {"docs": NOW - 120})
+    code, lines = check.evaluate(home, NOW)
+    assert code == 0 and any(line.startswith("served:") for line in lines)
+
+
+def test_unreadable_skip_ledger_is_unknown_not_served(tmp_path):
+    home = _site(tmp_path, spontaneous=False, starts={"docs": NOW - 60}, engine=False)
+    (home / "wake-skip-ledger.json").write_text("[", encoding="utf-8")
+    code, lines = check.evaluate(home, NOW)
+    assert code == 3 and any("wake-skip-ledger.json unreadable" in line for line in lines)
+
+
 def test_role_without_engine_file_is_gated_by_default_budget_signal(tmp_path):
     # system1 has no engines/system1.json: it runs on the default engine, gated by the default "budget" signal.
     home = _site(tmp_path, engine=False)

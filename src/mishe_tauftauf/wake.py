@@ -56,6 +56,10 @@ PRESSURE_LAST_KEY = "_pressure_last"
 # start request while still ending the wait well inside the timeout.
 DEBOUNCE_SPACING_WAIT_SECONDS = 300.0
 START_LEDGER = "wake-start-ledger.json"
+# Latest wake-start time per role that then skipped without running any work (a hold or
+# delivery admission arrived while it waited). Start spacing must still see the start, so
+# it lives beside the start ledger; overdue-intention reads it to refuse false service.
+UNSERVED_LEDGER = "wake-skip-ledger.json"
 MODEL_WAIT_ID = "engine-wait"
 MODEL_WAIT_DETAIL = "no routed model available"
 # Recheck after the normal per-role start spacing. A running candidate can free a slot sooner, but
@@ -307,7 +311,7 @@ def _lock_holder(lock) -> str:
     return lock_text.holder_line(text)
 
 
-def _ledger_update(home, change=None, *, timeout: float | None = None) -> dict:
+def _ledger_update(home, change=None, *, timeout: float | None = None, name: str = START_LEDGER) -> dict:
     """Read, optionally change, and write the shared start ledger under one lock.
 
     Path-triggered debounce units, resume_owed and run_wake all write it, so the read-modify-write
@@ -326,7 +330,7 @@ def _ledger_update(home, change=None, *, timeout: float | None = None) -> dict:
     from a stalled writeback. The record is diagnostic only; every waiter overwrites it.
     """
     import fcntl
-    path = Path(home) / START_LEDGER
+    path = Path(home) / name
     wait = LEDGER_LOCK_WAIT_SECONDS if timeout is None else timeout
     with open(path.with_suffix(".lock"), "a+") as lock:
         deadline = time.monotonic() + wait
@@ -377,6 +381,20 @@ def record_wake_start(home, role: str, *, now: float) -> None:
             ledger[role] = now
 
     _ledger_update(home, _record)
+
+
+def record_wake_unserved(home, role: str, *, now: float) -> None:
+    """Record that a started wake for ``role`` skipped without running (hold/admission).
+
+    ``now`` is the start timestamp written to START_LEDGER for this wake, so a reader can
+    tell whether the latest recorded start actually served any owed intention.
+    """
+    def _record(ledger: dict) -> None:
+        last = ledger.get(role)
+        if last is None or float(last) < now:
+            ledger[role] = now
+
+    _ledger_update(home, _record, name=UNSERVED_LEDGER)
 
 
 def _pressure_reading(home, now: float) -> tuple[bool, float | None]:
@@ -889,6 +907,10 @@ class _Worker:
     def run(self, dispatch):
         role, key = dispatch.role, dispatch.key
         if (Path(self.home) / "hold").exists() or delivery_requests.admission_path(self.home).exists():
+            try:
+                record_wake_unserved(self.home, role, now=self.now)
+            except TimeoutError as exc:
+                print(f"mishe: skip ledger record of {role} deferred: {exc}", file=sys.stderr)
             return WorkerResult("skipped", "delivery admission or hold arrived while waiting")
         snap = owed.check(self.home, role, now=self.now)
         if not snap.reasons:
@@ -940,6 +962,10 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
             # pass rewrites the record. Report and continue (2026-12-13 08:02Z burst).
             print(f"mishe: ledger record of {role} start deferred: {exc}", file=sys.stderr)
         if (home / "hold").exists() or delivery_requests.admission_path(home).exists():
+            try:
+                record_wake_unserved(home, role, now=now)
+            except TimeoutError as exc:
+                print(f"mishe: skip ledger record of {role} deferred: {exc}", file=sys.stderr)
             return WakeResult("held", "hold or delivery admission present")
         store = DispatchStore(home / "dispatch")
         mine = store.read(role)
@@ -1013,6 +1039,10 @@ def _reconcile(home, role, record, sup, engine, now, mail_reader, repo, timeout)
     with sup.running(role) as release_claim:
         release_claim()
         if (Path(home) / "hold").exists() or delivery_requests.admission_path(home).exists():
+            try:
+                record_wake_unserved(home, role, now=now)
+            except TimeoutError as exc:
+                print(f"mishe: skip ledger record of {role} deferred: {exc}", file=sys.stderr)
             return WakeResult("held", "hold or delivery admission arrived while waiting")
         if record.pid is not None and process_alive(record.pid):
             return WakeResult("blocked", f"worker pid {record.pid} still alive")

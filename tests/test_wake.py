@@ -10,7 +10,7 @@ import pytest
 
 from mishe_tauftauf import arm, engine_router as router, engines, intentions, owed, signal_store as store, wake, yielding
 from mishe_tauftauf.core.state import DispatchStore
-from mishe_tauftauf.state_files import read_json_lines, write_json
+from mishe_tauftauf.state_files import read_json, read_json_lines, write_json
 from tests.tape_binary import pin_tape_binary  # noqa: F401 - pytest fixture
 from tests.role_view_binary import ROLE_VIEW_BIN, ROLE_VIEW_SKIP_REASON
 
@@ -757,6 +757,20 @@ def test_hold_file_stops_every_wake(home):
     engine = FakeEngine(do_yield)
     result = go(home, "genome", engine)
     assert result.outcome == "held" and engine.calls == []
+    # The start still counts for spacing, and the skip ledger marks it as not service.
+    assert read_json(home / wake.START_LEDGER)["genome"] == NOW
+    assert read_json(home / wake.UNSERVED_LEDGER)["genome"] == NOW
+
+
+def test_worker_skipping_on_arrived_admission_records_the_unserved_start(home):
+    from types import SimpleNamespace
+    owed.touch_inbox(home, "genome")
+    (home / "work").mkdir(exist_ok=True)
+    (home / "work" / "delivery-admission.json").write_text("{}")
+    worker = wake._Worker(home, FakeEngine(do_yield), NOW, lambda *a: [], home, 30)
+    result = worker.run(SimpleNamespace(role="genome", key="k", payload={}))
+    assert result.outcome == "skipped" and "admission" in result.detail
+    assert read_json(home / wake.UNSERVED_LEDGER)["genome"] == NOW
 
 
 def test_yield_again_and_when_write_intentions(home):

@@ -19,6 +19,9 @@ For every intention more than --grace-minutes past its ``due`` time:
 
 The wake-start ledger is not proof of dispatch by itself: run_wake stamps it before checking
 whether any routed model is admitted. An armed engine-wait intention keeps that no-route outcome visible.
+A started wake that waited for a slot and then skipped because a hold or delivery admission arrived
+is recorded in ``wake-skip-ledger.json`` at its start timestamp; that start did no work and does not
+serve an intention due before it.
 
 Only stdlib is used, so the check runs from committed HEAD bytes without importing the pinned release.
 
@@ -163,6 +166,17 @@ def evaluate(home: Path, now: float, grace: float = GRACE_S):
     except (OSError, ValueError) as exc:
         starts = None
         problems.append(f"wake-start-ledger.json unreadable: {str(exc)[:100]}")
+    unserved = {}
+    skip_path = home / "wake-skip-ledger.json"
+    if skip_path.exists():
+        try:
+            raw = _read_json(skip_path)
+            if isinstance(raw, dict):
+                unserved = raw
+            else:
+                problems.append("wake-skip-ledger.json is not a JSON object")
+        except (OSError, ValueError) as exc:
+            problems.append(f"wake-skip-ledger.json unreadable: {str(exc)[:100]}")
     overdue = [(role, item) for role, item in entries
                if isinstance(item.get("due"), (int, float)) and now - item["due"] > grace]
     if starts is None and overdue:
@@ -185,9 +199,16 @@ def evaluate(home: Path, now: float, grace: float = GRACE_S):
             unknown.append(f"{role}/{item['id']} overdue {late} min, wake history unreadable so service is undecided")
             continue
         started = starts.get(role)
+        skipped = unserved.get(role)
         if isinstance(started, (int, float)) and started >= due:
-            served.append(f"{role}/{item['id']} served by a wake {int((started - due) // 60)} min after due")
-            continue
+            if skipped is not None and (isinstance(skipped, bool) or not isinstance(skipped, (int, float))):
+                problems.append(f"wake-skip-ledger.json entry for {role} is not numeric")
+            elif isinstance(skipped, (int, float)) and skipped >= started:
+                # That start skipped without running work (hold/admission arrived); not service.
+                pass
+            else:
+                served.append(f"{role}/{item['id']} served by a wake {int((started - due) // 60)} min after due")
+                continue
         blocked = _hold_reason(home)
         if blocked:
             held.append(f"{role}/{item['id']} overdue {late} min, wakes held: {blocked}")
