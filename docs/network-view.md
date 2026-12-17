@@ -251,7 +251,10 @@ also refreshes the cached line; a failed one keeps the older number.
   `NO PROBES <start> to <end> (N min): UNKNOWN, not calm`, in time order with the DOWN runs; a silence
   is never read as a calm stretch, and with one present the list no longer says `none`. A DOWN run
   shorter than one probe interval (3 minutes) is a single flaky probe and is listed but left out of the
-  total. When the journal shows a containment skip of the probe units inside the
+  total; the span line names it apart (`1 DOWN run totalling 3.1 h plus 1 short DOWN flake (2 min,
+  not counted)`) so the total never says one run beside two listed DOWN lines. A run still down at
+  the last probe is counted up to that probe and marked `so far` (`1 DOWN run so far totalling
+  5 min`), never dropped from the total. When the journal shows a containment skip of the probe units inside the
   silence, the line names it (`NO PROBES ... host paused by containment trip HH:MMZ to HH:MMZ,
   UNKNOWN not calm`): the guard held the producers back, the router and probe did not fail. A pause
   that covers only part of the silence says so (`... (7 min of 123)`), so a short trip inside a long

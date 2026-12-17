@@ -401,6 +401,23 @@ def test_outage_span_note_skips_runs_shorter_than_one_probe_interval():
     assert "DOWN run" not in view.outage_lines(short)[-1]
 
 
+def test_outage_span_names_short_flaky_runs_beside_the_total():
+    # live 2026-12-17: 184-min run and a 2-min single-probe flake were listed as two DOWN lines
+    # while the note said "1 DOWN run totalling 3.1 h"
+    data = [_probe("2026-12-13T09:00:00Z", False), _probe("2026-12-13T09:03:00Z", True),
+            _probe("2026-12-13T09:06:00Z", False), _probe("2026-12-13T09:10:00Z", False),
+            _probe("2026-12-13T09:11:00Z", True), _probe("2026-12-13T09:12:00Z", False)]
+    note = view.outage_lines(data)[-1]
+    assert "1 DOWN run totalling 3 min plus 1 short DOWN flake (1 min, not counted);" in note, note
+
+
+def test_outage_span_counts_a_run_still_going_at_the_last_probe():
+    data = [_probe("2026-12-13T09:00:00Z", False), _probe("2026-12-13T09:03:00Z", True),
+            _probe("2026-12-13T09:08:00Z", True)]
+    note = view.outage_lines(data)[-1]
+    assert note.startswith("  (1 DOWN run so far totalling 5 min; "), note
+
+
 def test_outage_none_line_keeps_the_total_when_the_span_has_no_episodes():
     # episodes exist in `data` but none inside the loaded span is impossible here; instead:
     # a calm span with no episodes at all says plain `none`

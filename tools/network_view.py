@@ -471,23 +471,41 @@ def outage_episodes(data):
 MIN_OUTAGE_S = 180  # a DOWN run shorter than one probe interval is a single flaky probe, not an outage
 
 
-def outage_note(episodes):
+def outage_note(episodes, last_at=None):
     """One short clause for the outage list's span line: how long the DOWN runs were altogether.
 
     `5 DOWN runs totalling 1.2 h` before the span, so a reader sees the week's total damage at a
     glance; '' when no episode reached MIN_OUTAGE_S (single flaky probes are not outages).
+    Short runs still listed in the pane are named apart (`plus 1 short DOWN flake (2 min, not
+    counted)`) so the note never says `1 DOWN run` beside two DOWN lines. A run still going at
+    the last probe is counted to that probe and marked `so far`, never dropped from the total.
     """
-    spans = []
+    spans, short = [], []
+    still_down = False
+    last_epoch = nb.utc_epoch(last_at) if last_at else None
     for start, end in episodes:
         a = nb.utc_epoch(start)
-        b = nb.utc_epoch(end) if end is not None else None
+        b = nb.utc_epoch(end) if end is not None else last_epoch
         if a is None or b is None or b <= a:
             continue
         if b - a >= MIN_OUTAGE_S:
             spans.append(b - a)
-    if not spans:
+            still_down = still_down or end is None
+        else:
+            short.append(b - a)
+    parts = []
+    if spans:
+        label = f"{len(spans)} DOWN run{'s' if len(spans) != 1 else ''}"
+        if still_down:
+            label += " so far"
+        parts.append(f"{label} totalling {covered(sum(spans))}")
+    if short:
+        n = len(short)
+        parts.append(f"{n} short DOWN flake{'s' if n != 1 else ''} "
+                     f"({covered(sum(short))}, not counted)")
+    if not parts:
         return ""
-    return f"{len(spans)} DOWN run{'s' if len(spans) != 1 else ''} totalling {covered(sum(spans))}; "
+    return " plus ".join(parts) + "; "
 
 
 def at_short(at):
@@ -560,7 +578,7 @@ def outage_lines(data, paused=None, reboots=None, singbox=None):
     span = f"over the last {len(seen)} probes{stretch} ({at_short(first)} to {at_short(last)})"
     episodes = outage_episodes(data)
     gaps = probe_gaps(seen, paused, host_reboots, host_downtime)
-    note = outage_note(episodes)
+    note = outage_note(episodes, last_at=last)
     if not episodes and not gaps:
         return [f"  none {span}"] if not note else [f"  none this span, but {note}{span}"]
     reboots = [pair for pair in (_reboot_stamp(b) for b in (reboots or []) if b) if pair[0]]
