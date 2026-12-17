@@ -301,36 +301,49 @@ def remedy_successor(lost_path, successor_path) -> bool:
     return stem is not None and stem == lost.stem and successor.parent == lost.parent
 
 
-def _contained_parts(home, value):
-    """The site-relative parts of a path inside the owned site, else None.
+def _contained_location(home, value, *, resolved_home=None):
+    """The resolved file and site-relative parts for a contained path, else None.
 
     Containment is the rule that predates the allowlist: the bound file must
     be inside the owned site, with no traversal and no symlink component.
+    Callers that already resolved ``home`` pass it as ``resolved_home`` so a
+    whole-ledger scan does not re-resolve the same site root for every row.
     """
     from pathlib import Path
-    home = Path(home).resolve()
+    home_path = Path(resolved_home) if resolved_home is not None else Path(home).resolve()
     path = Path(value)
     if path.is_absolute():
         try:
-            relative = path.relative_to(home)
+            relative = path.relative_to(home_path)
         except ValueError:
             return None
     else:
         relative = path
     if any(part in {".", ".."} for part in relative.parts):
         return None
-    candidate = path if path.is_absolute() else home / path
+    candidate = path if path.is_absolute() else home_path / path
     try:
         resolved = candidate.resolve()
-        parts = resolved.relative_to(home).parts
+        parts = resolved.relative_to(home_path).parts
     except (OSError, RuntimeError, ValueError):
         return None
-    current = home
+    current = home_path
     for part in relative.parts:
         current = current / part
         if current.is_symlink():
             return None
-    return parts
+    return resolved, parts
+
+
+def _eligible_parts(parts) -> bool:
+    """Whether resolved site-relative parts satisfy the evidence allowlist."""
+    if len(parts) == 2 and parts[0] == "artifacts":
+        return True
+    if len(parts) == 2 and parts[0] == "discovery":
+        return parts[1].startswith("scan-") and parts[1].endswith(".json")
+    if len(parts) == 2 and parts[0] == "dms":
+        return parts[1].endswith(".md")
+    return False
 
 
 def contained_evidence_path(home, value) -> bool:
@@ -344,7 +357,7 @@ def contained_evidence_path(home, value) -> bool:
     path outside the site was never eligible under either rule, so it is
     never a version.
     """
-    return _contained_parts(home, value) is not None
+    return _contained_location(home, value) is not None
 
 
 def eligible_evidence_path(home, value) -> bool:
@@ -353,16 +366,8 @@ def eligible_evidence_path(home, value) -> bool:
     The caller checks existence and nonempty bytes. This predicate also serves
     the observer, where a missing formerly eligible path must remain class C.
     """
-    parts = _contained_parts(home, value)
-    if parts is None:
-        return False
-    if len(parts) == 2 and parts[0] == "artifacts":
-        return True
-    if len(parts) == 2 and parts[0] == "discovery":
-        return parts[1].startswith("scan-") and parts[1].endswith(".json")
-    if len(parts) == 2 and parts[0] == "dms":
-        return parts[1].endswith(".md")
-    return False
+    location = _contained_location(home, value)
+    return location is not None and _eligible_parts(location[1])
 
 
 @dataclass(frozen=True)

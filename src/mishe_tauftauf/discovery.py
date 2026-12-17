@@ -68,9 +68,10 @@ from .host_radio import (BLUETOOTH_ROOT, COMMAND_TIMEOUT_SECONDS, NET_ROOT,
                          decode_tailnet_status, ethernet_interfaces, link_speed, operstate,
                          rfkill_switches, rfkill_unreadable, rfkill_verdict, wireless_interfaces)
 from .coord_tape import claim_source as tape_claim_source, is_sensor_source
-from .outcome_events import (blocking_gaps, classify_outcomes, eligible_evidence_path,
+from .outcome_events import (blocking_gaps, classify_outcomes,
                              non_blocking_gaps)
-from .outcome_publication import (EVIDENCE_REMEDY_SUFFIX, contained_evidence_path,
+from .outcome_publication import (EVIDENCE_REMEDY_SUFFIX, _contained_location,
+                                   _eligible_parts, contained_evidence_path,
                                    remedy_stem)
 from .observations import literal_site_home_name, reserved_home_name
 from .remediation_bands import (EVIDENCE_BAND_NAMES, EVIDENCE_BAND_RELATIONS,
@@ -6091,14 +6092,23 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, 
         path = evidence.get("path")
         digest = evidence.get("sha256")
         file_path = Path(path) if isinstance(path, str) else None
-        candidate = (file_path if file_path is not None and file_path.is_absolute()
-                     else home / file_path if file_path is not None else None)
-        try:
-            resolved = candidate.resolve() if candidate is not None else None
-        except (OSError, RuntimeError):
-            resolved = None
+        # One containment check resolves and vets the path; the eligibility,
+        # existence/digest and display steps below reuse that resolution
+        # instead of resolving the same site path three more times per row.
+        location = (_contained_location(home, path, resolved_home=home)
+                    if file_path is not None else None)
+        if location is not None:
+            resolved, parts = location
+        else:
+            candidate = (file_path if file_path is not None and file_path.is_absolute()
+                         else home / file_path if file_path is not None else None)
+            try:
+                resolved = candidate.resolve() if candidate is not None else None
+            except (OSError, RuntimeError):
+                resolved = None
+            parts = None
         classes: list[str] = []
-        if not isinstance(path, str) or not eligible_evidence_path(home, path):
+        if file_path is None or parts is None or not _eligible_parts(parts):
             classes.append("A")
         try:
             if resolved is not None and not resolved.exists():
@@ -6121,7 +6131,10 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, 
             amendments[sequence] = "unknown"
         if path_counts.get(path, 0) > 1:
             classes.append("D")
-        name = _display_path(path, home) if file_path is not None else str(path)
+        if location is not None:
+            name = resolved.relative_to(home).as_posix()
+        else:
+            name = _display_path(path, home) if file_path is not None else str(path)
         checked.append((ts, sequence, role, name, "".join(classes)))
     report("stage:evidence:hash:done")
     checked.sort()

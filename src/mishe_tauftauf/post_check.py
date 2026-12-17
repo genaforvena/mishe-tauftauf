@@ -43,7 +43,7 @@ MERTON_NORMS: Final[tuple[str, ...]] = ("universalism", "communism", "disinteres
 SKEPTICISM_STATES: Final[tuple[str, ...]] = ("suspended", "cleared", "refused", "unknown")
 """Organized-skepticism lifecycle: suspended = temporary suspension until compeer verification, cleared/refused = verdict, unknown = no compeer check ran (Merton temporary suspension + docs/publication-checks.md:17-19 bootstrap unknown)."""
 
-COMMUNAL_BOUNDARY_DOC: Final[str] = "outcome_publication._contained_parts / eligible_evidence_path; gitignored SITE (.mishe-tauftauf/) is private — Secrecy is the antithesis; full and open communication its enactment (Merton Communism)"
+COMMUNAL_BOUNDARY_DOC: Final[str] = "outcome_publication._contained_location / eligible_evidence_path; gitignored SITE (.mishe-tauftauf/) is private — Secrecy is the antithesis; full and open communication its enactment (Merton Communism)"
 """Communism boundary doc: communal = reader can fetch from public repo or stable https URL; private-site = under .mishe-tauftauf/ (gitignored)."""
 
 
