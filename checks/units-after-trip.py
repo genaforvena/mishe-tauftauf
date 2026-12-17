@@ -309,6 +309,15 @@ def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bo
                     skip = killed is not None and any(
                         at - TRIP_KILL_BEFORE_SECONDS <= killed <= at + TRIP_KILL_AFTER_SECONDS
                         for at in trip_stamps)
+                if not skip and props.get("Result") == "signal":
+                    # A Restart=on-failure/always unit the guard's stop transaction settled after the
+                    # trip kill reads Result=signal, inactive, with "Stopped" as the last event and
+                    # no latch-skip line (2026-12-16 19:41Z android-body services). Corroborate the
+                    # stop with a kill timestamp inside a recorded trip sweep window.
+                    killed = last_kill_time(runj, name)
+                    skip = killed is not None and any(
+                        at - TRIP_KILL_BEFORE_SECONDS <= killed <= at + TRIP_KILL_AFTER_SECONDS
+                        for at in trip_stamps)
                 if not (skip or (start_limit and died_to_trip_sweep(runj, name))):
                     continue
             episode = state.get(name, {"dead_since": now, "started": False})

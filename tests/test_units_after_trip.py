@@ -308,6 +308,55 @@ def test_generic_condition_skip_without_trip_kill_is_not_a_trip_and_not_started(
     assert not any(c[:1] == ["start"] for c in calls)
 
 
+def test_stopped_after_trip_kill_with_signal_result_is_red_then_started_once():
+    # 2026-12-16 19:41Z: the guard's stop transaction settled the killed android-body services to
+    # inactive/Result=signal with "Stopped" as the last event; no skip line and no restart.
+    mod = _load()
+
+    def host(*, kill_at, result="signal", later_start=False):
+        calls = []
+        active = {"up": False}
+
+        def run(args):
+            calls.append(list(args))
+            if args[:1] == ["list-unit-files"]:
+                return _Result("android-body-usb.service enabled enabled\n")
+            if args[:1] == ["show"]:
+                state = "active" if active["up"] else "inactive"
+                return _Result(f"ActiveState={state}\nResult={result}\nRestart=on-failure\n"
+                               f"Slice=mishe-plants.slice\n")
+            if args[:1] == ["start"]:
+                active["up"] = True
+            return _Result()
+
+        def runj(args):
+            if "short-unix" in args:
+                lines = f"{kill_at} host systemd[1145]: android-body-usb.service: Main process exited, "
+                lines += "code=killed, status=9/KILL\n"
+                if later_start:
+                    lines += f"{kill_at + 5} host systemd[1145]: Started android-body-usb.service.\n"
+                return _Result(lines)
+            return _Result("Stopped android-body-usb.service - Android Body Note3 USB loopback transport.\n")
+
+        return calls, run, runj
+
+    calls, run, runj = host(kill_at=995.0)
+    code, lines, state = mod.evaluate({}, now=2000.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=0, trip_stamps=[1000.0])
+    assert code == 2 and lines[0] == "dead after trip: 1"
+    assert "started once (exit 0)" in lines[1]
+    assert sum(c[:1] == ["start"] for c in calls) == 1
+
+    # Counterexamples: an old kill outside the trip window, a later start, or a clean stop are not trip deaths.
+    for kwargs in ({"kill_at": 900.0}, {"kill_at": 995.0, "later_start": True},
+                   {"kill_at": 995.0, "result": "success"}):
+        calls, run, runj = host(**kwargs)
+        code, lines, state = mod.evaluate({}, now=2000.0, latch_present=False, run=run, runj=runj,
+                                          act=True, grace=0, trip_stamps=[1000.0])
+        assert code == 0 and state == {}, kwargs
+        assert not any(c[:1] == ["start"] for c in calls)
+
+
 def test_started_flag_is_persisted_before_the_start_call():
     mod = _load()
     host = _PostTripHost()
