@@ -145,18 +145,22 @@ def first_frame_seen(proc):
     while True:
         if FRAME_MARK in buf:
             return True
-        if proc.poll() is not None:
-            return False
         left = deadline - time.time()
         if left <= 0:
             return False
         ready, _, _ = select.select([proc.stdout], [], [], min(0.05, left))
-        if not ready:
+        if ready:
+            chunk = os.read(proc.stdout.fileno(), 4096)
+            if not chunk:
+                return FRAME_MARK in buf
+            buf += chunk
             continue
-        chunk = os.read(proc.stdout.fileno(), 4096)
-        if not chunk:
-            return False
-        buf += chunk
+        if proc.poll() is not None:
+            # The copy may have written and exited between the select and the
+            # poll; drain what the pipe still holds before calling it frameless.
+            ready, _, _ = select.select([proc.stdout], [], [], 0)
+            if not ready:
+                return FRAME_MARK in buf
 
 
 def last_stderr_line(proc):
