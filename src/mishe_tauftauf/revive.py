@@ -489,7 +489,7 @@ def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, di
         _refuse(r, f'the guard readiness gate is not satisfied: {detail}')
         return False
     now = h.now()
-    recent_times = [t for t, _ in restores if now - t < DAY]
+    recent_times = [t for t, why in restores if now - t < DAY and (reason is None or why == reason)]
     recent = len(recent_times)
     if recent >= MAX_RESTORES_PER_DAY and ignore_cap:
         r.say(f'restore cap ({recent} in 24 h) skipped by an explicit --ignore-cap; every other gate still applies')
@@ -497,12 +497,12 @@ def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, di
         backoff = restore_backoff_seconds(recent)
         since = now - max(recent_times)
         if since < backoff:
-            _refuse(r, f'{recent} restores in 24 h: automatic revive backs off '
+            _refuse(r, f'{recent} restores in 24 h for this reason: automatic revive backs off '
                        f'{int(backoff - since)} s more before retrying; a repeating fault is '
                        f'reported to the human (--ignore-cap skips only this wait)')
             return False
         r.say(f'restore backoff after {recent} restores in 24 h has elapsed '
-              f'({int(since)} s since the last restore); retrying')
+              f'({int(since)} s since the last restore for this reason); retrying')
     icode, _, _ = h.run(['python3', GUARD, 'io-probe'], timeout=30)
     if icode != 0:
         r.code = 3

@@ -36,9 +36,10 @@ the latch was cleared at 07:07Z.
 The *revive* service uses the guard's *rearm* command, which clears the trip
 latch once its own checks pass (`host_containment.py`, `rearm`). Revive's gate
 for automatic rearm (in `src/mishe_tauftauf/revive.py`) requires two minutes of
-healthy readings. Once 24 restores have occurred in the past day, each further
-automatic attempt waits a bounded backoff: five minutes at the threshold,
-doubling for each extra restore, capped at one hour since the previous restore.
+healthy readings. Once 24 restores for the same trip reason have occurred in the
+past day, each further automatic attempt for that reason waits a bounded backoff:
+five minutes at the threshold, doubling for each extra restore, capped at one
+hour since the previous restore.
 The timer keeps retrying, so self-revival never stops permanently and never
 needs a human; a young trip revives as soon as its backoff and readiness gate
 allow, with no trip-age cooldown. Each restore for the same reason in the past

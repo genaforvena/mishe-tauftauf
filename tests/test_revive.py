@@ -158,7 +158,7 @@ def test_a_trip_is_restored_then_the_plant_is_revived(tmp_path):
     (dict(inside=True), 'inside /mishe.slice'),
     (dict(ready=dict(READY, stability_satisfied=False, detail='only 30 s healthy')), 'readiness gate is not satisfied'),
     (dict(ready=None), 'readiness gate is not satisfied'),
-    (dict(restores=[(NOW - 100 * i, f'r{i}') for i in range(24)]), '24 restores in 24 h'),
+    (dict(restores=[(NOW - 100 * i, 'cgroup OOM') for i in range(24)]), '24 restores in 24 h'),
     (dict(life={'state': 'DEAD'}), 'life support'),
 ])
 def test_every_gate_refuses_and_changes_nothing(tmp_path, kw, why):
@@ -169,10 +169,10 @@ def test_every_gate_refuses_and_changes_nothing(tmp_path, kw, why):
     assert str(STATE / 'tripped') in h.files
 
 def test_ignore_cap_skips_only_the_cap(tmp_path):
-    h = Fake(tmp_path, restores=[(NOW - 100 * i, f'r{i}') for i in range(24)])
+    h = Fake(tmp_path, restores=[(NOW - 100 * i, 'cgroup OOM') for i in range(24)])
     r = revive.run(h, ignore_cap=True)
     assert r.code == 0 and any('skipped by an explicit --ignore-cap' in l for l in r.lines)
-    h = Fake(tmp_path, restores=[(NOW - 100 * i, f'r{i}') for i in range(24)], inside=True)
+    h = Fake(tmp_path, restores=[(NOW - 100 * i, 'cgroup OOM') for i in range(24)], inside=True)
     assert revive.run(h, ignore_cap=True).code == 2
 
 
@@ -183,6 +183,12 @@ def test_restore_backoff_grows_then_caps_at_one_hour():
     assert revive.restore_backoff_seconds(27) == 2400
     assert revive.restore_backoff_seconds(28) == 3600
     assert revive.restore_backoff_seconds(40) == 3600
+
+
+def test_backoff_for_one_reason_does_not_block_a_new_reason(tmp_path):
+    h = Fake(tmp_path, restores=[(NOW - 100 * i, 'host filesystem probe unavailable') for i in range(24)])
+    r = revive.run(h, auto=True)
+    assert r.code == 0 and str(STATE / 'tripped') not in h.files
 
 
 def test_auto_revival_is_not_permanently_stopped_by_the_restore_budget(tmp_path):
@@ -224,7 +230,7 @@ def test_a_wedged_emergency_without_a_trip_still_revives(tmp_path):
 
 
 def test_a_wedge_is_never_archived_before_the_budget_gate(tmp_path):
-    h = Fake(tmp_path, emergency=EMERGENCY_WEDGE, restores=[(NOW - 100 * i, 'r') for i in range(24)])
+    h = Fake(tmp_path, emergency=EMERGENCY_WEDGE, restores=[(NOW - 100 * i, 'cgroup OOM') for i in range(24)])
     r = revive.run(h)
     assert r.code == 2 and '24 restores in 24 h' in ' '.join(r.lines)
     assert str(revive.EMERGENCY) in h.files and not any(c[:3] == ['sudo', '-n', 'mv'] for c in h.calls)
