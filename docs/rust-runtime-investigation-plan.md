@@ -5788,3 +5788,47 @@ unchanged: a calm reading over 5.0 CPU-s or 204,800 KB, a calm
 full-share verify over 0.9s, or differential evidence of a cheaper safe
 scan. Next live observation is the next hourly `rust-measurement` row
 (due ~17:10Z) and confirmation that the `57c5e5008` promotion lands.
+
+### 10.226 Five green hourly rows and the pin move to aa776874; no trigger and no seam open (2026-12-17)
+
+Observed 22:20-22:38Z. The retained history now holds 722 rows with the
+latest at 22:17:20Z. Every completed hourly run since the 16:10Z row is
+green with `over: []` and equal views: 18:12:31Z (`a1155a9af`),
+19:13:00Z (`38802a832`), 20:14:30Z (`6a8681d83`), 21:16:14Z
+(`bfb3bc2ad`) and 22:17:20Z (`2beedad84`); the 17:13 row was a host-guard
+skip, not a verdict. The latest row measures senses reader 0.349 +
+children 1.413 = 1.762 CPU-s at 77 MB and genome reader 0.276 + children
+1.442 = 1.718 CPU-s at 67 MB; the role-view child peaks at 84,436 KB,
+views agree, the live read is a cache hit, and all 8 installed binaries
+match their digests (`drift` and `broken` empty).
+
+Delivery moved the pin to release `aa776874e` (promoted 22:19:24Z;
+`pin-delivery` GREEN and `moving-pin-delivery` VERIFIED for that commit).
+`HEAD` is three docs/health commits ahead (`4ad1974bf`) and `pin-lag` is
+GREEN. The measured release `2beedad84` is the pin's immediate parent;
+the only commit between them is the health docs commit, and
+`git diff 2beedad84 aa776874e -- rust/ checks/rust-measurement.py`
+is empty, so the 22:17 row describes the live Rust bytes. The earlier
+16:52Z release `57c5e5008` has been superseded by the ordinary cascade.
+
+Replayed `rp220.py` and `rp223.py` on the moved history. The current
+role-view era (`mishe-role-view:96f41f34...0d3bf1da`) has 60 points, 35
+calm; calm median is 0.676 CPU-s vs predecessor 0.798 (-15.3%, was
+-14.35% at n=22), maximum calm value 0.979 under the 1.1 CPU-s warm bar,
+sequential n=12..18 stay unflagged (-17.0% to -14.9%), within-era halves
+diff +0.017 against a null 95th percentile of +0.070, and calm-band
+Pearson against max CPU/IO PSI is 0.278 (permutation p=0.107). The two
+newest calm rows (21:16Z 0.797/0.739 and 22:17Z 0.903/0.941 user CPU-s)
+are the highest calm values in the era and sit at CPU PSI up to 4.97;
+the 20:14Z row is non-calm (CPU PSI to 10.88) and reads 0.867/0.756.
+That is consistent with the retained within-band pressure association,
+not a release regression: the fold-child digest is unchanged across the
+era and decisions move only from V 198705/S 116447 to V 198706/S 116455
+while fold time rises.
+
+Standing question: no seam is open at the current profile and no
+detector or code change is warranted. The re-open bars stay unchanged:
+a calm reading over 5.0 CPU-s or 204,800 KB, a calm full-share verify
+over 0.9s, or differential evidence of a cheaper safe scan. Next live
+observation is the next hourly `rust-measurement` row (due ~23:17Z) and
+the ordinary promotion of the three pending docs commits.
