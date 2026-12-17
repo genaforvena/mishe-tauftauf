@@ -639,13 +639,27 @@ def test_commit_wait_regimes_split_busy_and_idle(monkeypatch):
     monkeypatch.setattr(view, "git", lambda repo, *a, **k:
                         (0, "e" * 40 + ";4000;first\n" + "f" * 40 + ";4600;second\n"))
     regimes = view.commit_wait_regimes(delivered, [older] + delivered, Path("/nope"))
-    assert regimes == {"busy": {"n": 1, "mean": 1000.0}, "idle": {"n": 1, "mean": 400.0}}
+    assert regimes == {"busy": {"n": 1, "mean": 1000.0}, "retry": {"n": 0, "mean": None},
+                       "idle": {"n": 1, "mean": 400.0}}
 
 
-def test_commit_wait_regime_line_names_both_shares():
-    regimes = {"busy": {"n": 126, "mean": 1386.0}, "idle": {"n": 49, "mean": 558.0}}
+def test_commit_wait_regimes_counts_a_commit_crossing_failed_attempt_as_retry(monkeypatch):
+    failed = record(created_at=4700.0, delivered_at=None, reviewed_at=None, phase="check-failed",
+                    check={"at": 4800.0, "code": 1}, sha="b" * 40)
+    delivered = [record(created_at=5000.0, delivered_at=5500.0, sha="d" * 40, previous="c" * 40)]
+    monkeypatch.setattr(view, "git", lambda repo, *a, **k: (0, "e" * 40 + ";4000;first\n"))
+    regimes = view.commit_wait_regimes(delivered, [failed] + delivered, Path("/nope"))
+    assert regimes["retry"] == {"n": 1, "mean": 1000.0}
+    assert regimes["busy"]["n"] == 0
+    assert regimes["idle"]["n"] == 0
+
+
+def test_commit_wait_regime_line_names_all_shares():
+    regimes = {"busy": {"n": 126, "mean": 1386.0}, "retry": {"n": 5, "mean": 7200.0},
+               "idle": {"n": 44, "mean": 558.0}}
     assert view.commit_wait_regime_line(regimes) == (
-        "commit -> start split: busy queue 126/175 mean 23m06s  idle cadence 49/175 mean 9m18s")
+        "commit -> start split: busy queue 126/175 mean 23m06s"
+        "  retry after failed attempt 5/175 mean 120m00s  idle cadence 44/175 mean 9m18s")
 
 
 def test_report_marks_commit_wait_split_unknown_when_no_commits(tmp_path, monkeypatch):

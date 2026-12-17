@@ -7,7 +7,8 @@ permits:
 
   commit -> created_at              a checked change waits before a promotion starts
   the same wait is split by whether another promotion held the single path when the commit
-  landed: a busy queue waits for that run; an idle queue waits only for the next cadence tick
+  landed: a busy queue waits for that run; a commit that then crosses a failed or refused
+  attempt waits for delivery retry; an idle queue waits only for the next cadence tick
 
   created_at -> check.at            the whole-suite check stage (no intra-check timestamps recorded)
   waiting_since -> activation_started_at   the pin fence holding activation until wakes end
@@ -36,6 +37,7 @@ start is refused: the running pane keeps drawing. Non-tty and
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_right
 from collections import Counter
 import importlib.util
 import json
@@ -789,17 +791,25 @@ def in_flight_spans(records: list[dict]) -> list[tuple[float, float]]:
 
 
 def commit_wait_regimes(delivered: list[dict], records: list[dict], repo: Path) -> dict | None:
-    """Per-commit wait split by whether a promotion was in flight when the commit landed.
+    """Per-commit wait split by what the single promote path was doing when the commit landed.
 
     A commit that arrives while the single promote path is occupied cannot join that
     promotion's snapshot; it waits for the run to finish and then for the next cadence
-    tick. A commit arriving with no run in flight waits only for the tick and the settle
+    tick. A commit landing with no run in flight whose delivery start comes after a failed
+    or refused attempt waits for delivery retry, not for the tick: the 2026-12-17 retry
+    gap left commits read as an idle cadence for hours when check failures kept ending the
+    occupancy spans. A commit that crosses neither waits only for the tick and the settle
     bound. ``records`` is the whole readable history, so a run that began before the
     reporting window still counts as occupying the path. Returns None when no commit
     wait can be measured, never a zero share.
     """
     spans = in_flight_spans(records)
-    buckets: dict[str, list[float]] = {"busy": [], "idle": []}
+    attempts = sorted(
+        record["created_at"] for record in records
+        if isinstance(record, dict) and record.get("phase") != "delivered"
+        and type(record.get("created_at")) in (int, float)
+    )
+    buckets: dict[str, list[float]] = {"busy": [], "retry": [], "idle": []}
     for record in delivered:
         previous = record.get("previous")
         if not previous or record.get("phase") != "delivered":
@@ -808,19 +818,26 @@ def commit_wait_regimes(delivered: list[dict], records: list[dict], repo: Path) 
             wait = record["created_at"] - committed
             if wait < 0:
                 continue
-            key = "busy" if any(start < committed < end for start, end in spans) else "idle"
+            if any(start < committed < end for start, end in spans):
+                key = "busy"
+            elif (index := bisect_right(attempts, committed)) < len(attempts) \
+                    and attempts[index] < record["created_at"]:
+                key = "retry"
+            else:
+                key = "idle"
             buckets[key].append(wait)
-    if not buckets["busy"] and not buckets["idle"]:
+    if not any(buckets.values()):
         return None
     return {key: {"n": len(values), "mean": sum(values) / len(values) if values else None}
             for key, values in buckets.items()}
 
 
 def commit_wait_regime_line(regimes: dict) -> str:
-    """One readable line naming both shares; a bucket with no samples reads UNKNOWN."""
-    total = regimes["busy"]["n"] + regimes["idle"]["n"]
+    """One readable line naming all three shares; a bucket with no samples reads UNKNOWN."""
+    total = sum(bucket["n"] for bucket in regimes.values())
     parts = []
-    for key, label in (("busy", "busy queue"), ("idle", "idle cadence")):
+    for key, label in (("busy", "busy queue"), ("retry", "retry after failed attempt"),
+                       ("idle", "idle cadence")):
         bucket = regimes[key]
         mean = fmt_s(bucket["mean"]) if bucket["mean"] is not None else "UNKNOWN"
         parts.append(f"{label} {bucket['n']}/{total} mean {mean}")

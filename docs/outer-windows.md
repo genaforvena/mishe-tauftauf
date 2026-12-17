@@ -63,14 +63,19 @@ interval between delivered promotions runs from the previous finish to the next
 start and can include time before new commits and time spent on failed attempts. A long
 gap alone is not slow dispatch: when no new commit landed in the interval it measures idle
 time, and a short gap can follow commits already waiting before the last delivery finished.
-The per-commit wait row is split into a busy queue and an idle cadence share: a commit
-landing while another promotion held the single path waits for that run to finish and then
-for the next cadence tick; one landing with no run in flight waits only for the tick and
-settle bound. Read that split, not the combined mean, for dispatch latency — a large mean
-can be mostly commits waiting on a busy path, so the lever is promotion cycle time, not the
+The per-commit wait row is split into three shares: a busy queue, a retry after a failed
+attempt, and an idle cadence. A commit landing while another promotion held the single path
+waits for that run to finish and then for the next cadence tick. A commit landing with no
+run in flight whose delivery start comes after a failed or refused attempt waited for
+delivery retry, not for the tick — check failures can end every occupancy span and still
+hold a commit for hours, so the retry share keeps that out of the idle reading. A commit
+that crosses neither waits only for the tick and settle bound. Read the split, not the
+combined mean, for dispatch latency — a large mean can be mostly commits waiting on a busy
+path or a failing check, so the lever is promotion cycle time or the failing check, not the
 cadence tick. For a failed run that acquired the path, the split uses its best recorded end
 (a rollback end, or its check stamp as a lower bound), so the run still counts as occupying
-the path. It excludes `delivery-busy` admission refusals, which never acquired the path.
+the path. `delivery-busy` admission refusals never acquired the path and do not count as
+occupancy, but a commit whose wait then crosses one reads as retry, not idle.
 Look for an UNKNOWN record inside the gap before blaming a failed attempt.
 The `waiting for wakes (fence)` row is broken out below into quiet gaps (under a second),
 polled fences where the gap fell inside the quiet poll, and hold-waits that wait for a
