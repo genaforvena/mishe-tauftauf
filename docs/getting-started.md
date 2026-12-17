@@ -416,7 +416,10 @@ present, or arrived while it waited for a slot) is also recorded at its start ti
 `wake-skip-ledger.json`: it still spaces the next start, but the overdue-intention check does not
 count it as serving an intention due before it. A start still queued behind the dispatch lock
 writes no wake prompt either, so it does not serve an intention due before it: service requires a
-wake prompt file under `wakes/` written at or after the due time. The skipped start is also kept as a pending
+wake prompt file under `wakes/` written at or after the due time. When an overdue
+intention and an unreadable ledger or wake history occur together, the check still exits 2
+(RED) and prints both the RED and UNKNOWN lines, so the overdue signal is not hidden behind
+UNKNOWN. The skipped start is also kept as a pending
 replay in `wake-replay-ledger.json` (keyed by role, latest skip time): the next scheduler
 pass after delivery admission clears starts that role once even when `owed.check` now finds
 nothing owed, so an inbox or signal trigger that arrived during the skip is not dropped.
