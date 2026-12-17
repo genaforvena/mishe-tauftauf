@@ -422,7 +422,7 @@ def stability_wait_seconds(readiness):
     return max(1.0, need - have + 1)
 
 
-def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, diagnosis: str) -> bool:
+def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, diagnosis: str, ignore_cap: bool = False) -> bool:
     """Clear the guard latch if every gate holds. True when the latch is gone afterwards.
 
     A recoverable emergency wedge is dispositioned here, after every gate has passed and
@@ -475,7 +475,10 @@ def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, di
         _refuse(r, f'the guard readiness gate is not satisfied: {detail}')
         return False
     now = h.now()
-    if len([t for t, _ in restores if now - t < DAY]) >= MAX_RESTORES_PER_DAY:
+    recent = len([t for t, _ in restores if now - t < DAY])
+    if recent >= MAX_RESTORES_PER_DAY and ignore_cap:
+        r.say(f'restore cap ({recent} in 24 h) skipped by an explicit --ignore-cap; every other gate still applies')
+    elif recent >= MAX_RESTORES_PER_DAY:
         _refuse(r, f'{MAX_RESTORES_PER_DAY} restores in 24 h: a repeating fault is reported to the human')
         return False
     icode, _, _ = h.run(['python3', GUARD, 'io-probe'], timeout=30)
@@ -719,7 +722,7 @@ def reoffer_wakes(h: Host, p: Probe, r: Result, *, dry_run: bool) -> None:
         r.say(f're-offering the skipped wakes failed: {b.first_line(err)}')
 
 
-def run(h: Host, *, auto=False, dry_run=False, diagnosis='') -> Result:
+def run(h: Host, *, auto=False, dry_run=False, diagnosis='', ignore_cap=False) -> Result:
     r = Result()
     p = probe(h)
     r.say(f'probe: {describe(p)}')
@@ -735,7 +738,7 @@ def run(h: Host, *, auto=False, dry_run=False, diagnosis='') -> Result:
             r.say('UNDECIDABLE: the guard reports TRIPPED but no latch file is readable')
             return r
         note_trip(h, dry_run)                 # before any restore attempt: the pre-trip set must survive a failed one
-        if not restore_latch(h, p, r, auto=auto, dry_run=dry_run, diagnosis=diagnosis):
+        if not restore_latch(h, p, r, auto=auto, dry_run=dry_run, diagnosis=diagnosis, ignore_cap=ignore_cap):
             return r
         if not wait_normal(h, r):
             return r
@@ -765,7 +768,7 @@ def run(h: Host, *, auto=False, dry_run=False, diagnosis='') -> Result:
 
 def main(argv=None) -> int:
     args = b.arguments(argv)
-    result = run(Host(args.home, args.repo, prefix=args.prefix), auto=args.auto, dry_run=args.dry_run)
+    result = run(Host(args.home, args.repo, prefix=args.prefix), auto=args.auto, dry_run=args.dry_run, ignore_cap=args.ignore_cap)
     return result.code          # lines were already streamed to stderr by Result.say
 
 

@@ -168,6 +168,13 @@ def test_every_gate_refuses_and_changes_nothing(tmp_path, kw, why):
     assert not any(c[:3] == ['sudo', '-n', 'python3'] for c in h.calls) and not acted(h)
     assert str(STATE / 'tripped') in h.files
 
+def test_ignore_cap_skips_only_the_cap(tmp_path):
+    h = Fake(tmp_path, restores=[(NOW - 100 * i, f'r{i}') for i in range(24)])
+    r = revive.run(h, ignore_cap=True)
+    assert r.code == 0 and any('skipped by an explicit --ignore-cap' in l for l in r.lines)
+    h = Fake(tmp_path, restores=[(NOW - 100 * i, f'r{i}') for i in range(24)], inside=True)
+    assert revive.run(h, ignore_cap=True).code == 2
+
 EMERGENCY_WEDGE = {'at': NOW - 60, 'reason': 'external sentinel missing/stale/failed; transition lock wedged'}
 
 
