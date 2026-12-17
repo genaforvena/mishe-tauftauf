@@ -414,7 +414,13 @@ of a request when a start is pending. It is spacing state, not a wake history:
 wake did is recorded. A start that ends without running work (a hold or delivery admission was
 present, or arrived while it waited for a slot) is also recorded at its start time in
 `wake-skip-ledger.json`: it still spaces the next start, but the overdue-intention check does not
-count it as serving an intention due before it. A producer that cannot get the ledger lock within
+count it as serving an intention due before it. The skipped start is also kept as a pending
+replay in `wake-replay-ledger.json` (keyed by role, latest skip time): the next scheduler
+pass after delivery admission clears starts that role once even when `owed.check` now finds
+nothing owed, so an inbox or signal trigger that arrived during the skip is not dropped.
+The entry is cleared only when the wake starts engine work or deterministically finds
+nothing owed; a newer skip survives an older wake's clear, and replays obey the same
+spacing and host-pressure gates as any other start. A producer that cannot get the ledger lock within
 30 s does not stop with an error: the contended step is reported and deferred — a start that could
 not be reserved is not requested, the role stays owed, and the next scheduler pass
 retries it; a start already requested keeps its write-ahead record for peers
