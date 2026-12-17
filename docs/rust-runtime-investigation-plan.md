@@ -5832,3 +5832,52 @@ a calm reading over 5.0 CPU-s or 204,800 KB, a calm full-share verify
 over 0.9s, or differential evidence of a cheaper safe scan. Next live
 observation is the next hourly `rust-measurement` row (due ~23:17Z) and
 the ordinary promotion of the three pending docs commits.
+
+### 10.227 23:17 row green, pin moved to 8e1e65844; the live read now pays 0.11-0.16 CPU-s for a one-digest mishe-records pass (2026-12-17)
+
+Observed 23:31-23:58Z. History now has 723 rows; the 23:17:57Z row is
+green on release `06eb28ed3`, `over: []`, views equal, cache hit, and
+all 8 installed binaries match digests (`drift`/`broken` empty). Senses
+reads 0.348 + 1.311 = 1.659 CPU-s at 77 MB (child `mishe-role-view`
+1.311, peak 84,352 KB); genome 0.239 + 1.074 = 1.313 CPU-s at 67 MB
+(child peak 78,088 KB). Delivery moved the pin to `8e1e65844` at
+23:30Z (`pin-delivery` GREEN, `moving-pin-delivery` VERIFIED,
+`pin-lag` GREEN); `git diff 06eb28ed3 8e1e65844 -- rust/
+checks/rust-measurement.py` is empty and the two commits are docs-only.
+
+Replayed `rp223.py` on 723 rows: the current fold-child era has 62
+points, 37 calm; calm median 0.676 CPU-s unchanged; calm-band Pearson
+against max CPU/IO PSI 0.277 (perm p=0.098). The newest three calm
+senses values (0.797, 0.903, 0.860) are three of the five highest calm
+senses points in the era (ranks 2, 3, 5 of 19), while genome at the
+same rows is 0.739, 0.941, 0.664 and at PSI 9.07 reads its normal
+0.664. That is a new watch item, not a trigger: the values stay far
+under the 1.1 warm bar and the 5.0 CPU-s re-open bar, and the
+fold-child digest is unchanged across the era.
+
+New finding on the live (cache-hit) read: from the 21:16Z row onward
+each hourly live read spawns `mishe-records` for a single new
+record-bearing entry (V:1) and pays 0.112-0.159 CPU-s for it:
+21:16Z 0.128 (fold 0.333), 22:17Z 0.159 (0.456), 23:17Z 0.113
+(0.329, reader 0.216). Earlier rows (04:00, 16:10, 18:12, 19:13,
+20:14) show only the 0.001 CPU-s `mishe-tape` child; 18:12 and 19:13
+were elevated already without mishe-records, so the shift is not a
+single release step. The source is `rust/mishe-records/src/store.rs`:
+`Store::load` runs one full covering-index scan of the
+`records.verified.sqlite3` store (174,369 rows, 575 MB file, 382 MB
+payload, 18.3 MiB map) on the first lookup of every pass, including a
+pass with one digest (CONTRACT.md "How a pass reads the store").
+`mishe-records` itself is ~34% of the live fold CPU on those rows.
+A bounded candidate: look up a digest point-wise on the covering index
+for the first few lookups and switch to the map scan only past a
+measured break-even; predicted saving ~0.08-0.10 CPU-s per incremental
+live read, with the contract note updated and a paired A/B on the live
+pin to confirm before any cutover. Not implemented in this wake: the
+change needs a capped cold build and an A/B, neither safe inside this
+wake.
+
+Standing question: the store's one-digest scan is now the cheapest
+measured live-read seam; the 5.0 CPU-s re-open bars stay unchanged.
+Next action: prepare the adaptive lookup change and paired A/B in a
+fresh wake, and read the ~00:17Z hourly row; watch the senses calm
+values.
