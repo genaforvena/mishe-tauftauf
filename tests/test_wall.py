@@ -612,8 +612,10 @@ def test_feed_read_paths_take_a_shared_lock(tmp_path, monkeypatch):
     monkeypatch.setattr(fcntl, "flock", recording)
     Feed(tmp_path).entries()
     Feed(tmp_path).tail_sequence()
-    assert modes and all(mode == fcntl.LOCK_SH for mode in modes), \
+    assert all(not (mode & fcntl.LOCK_EX) for mode in modes), \
         "concurrent readers must not serialize behind an exclusive lock"
+    assert any(mode & fcntl.LOCK_SH for mode in modes), \
+        "readers must take the shared lock"
 
 
 
