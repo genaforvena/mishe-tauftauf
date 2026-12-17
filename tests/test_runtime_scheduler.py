@@ -571,3 +571,54 @@ def test_the_starter_names_the_sites_own_wake_unit(tmp_path, monkeypatch):
     monkeypatch.setenv("MISHE_SEED_HOME", str(tmp_path))
     assert wake.systemd_starter("health") is True
     assert seen["argv"][-1] == "tgft-wake@health.service"
+
+
+def test_skipped_start_is_replayed_after_admission_clears(tmp_path, monkeypatch):
+    # A wake triggered by an inbox/signal edge that skipped at delivery admission must be
+    # started again when admission clears, even when owed.check has no reasons left.
+    started = []
+    monkeypatch.setattr(wake, "systemd_starter", lambda role: started.append(role) or True)
+    monkeypatch.setattr(owed, "check", lambda home, role, now: type("S", (), {"reasons": []})())
+    wake.record_wake_unserved(tmp_path, "rust-plan", now=1000.0)
+    wake.record_wake_unserved(tmp_path, "rust-plan", now=1060.0)  # dedupe: latest timestamp only
+    assert json.loads((tmp_path / wake.REPLAY_LEDGER).read_text()) == {"rust-plan": 1060.0}
+    assert wake.pending_replays(tmp_path) == {"rust-plan"}
+    resumed = wake.resume_owed(tmp_path, ["rust-plan"], now=1100, clock=lambda: 1100)
+    assert resumed == ["rust-plan"] and started == ["rust-plan"]
+    # Spacing still applies to the replayed start.
+    wake.resume_owed(tmp_path, ["rust-plan"], now=1110, clock=lambda: 1110)
+    assert started == ["rust-plan"]
+
+
+def test_pending_replays_start_spaced_not_burst(tmp_path, monkeypatch):
+    # Replays go through the same ledger as owed starts: under host pressure only one role
+    # starts per PRESSURE_START_SPACING_SECONDS, and the others stay pending for later passes.
+    signal_store.register(tmp_path, "plant-cpu-throttle", max_age=600, subscribers=["health"])
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "RED", now=1000, source="test")
+    started = []
+    monkeypatch.setattr(wake, "systemd_starter", lambda role: started.append(role) or True)
+    monkeypatch.setattr(owed, "check", lambda home, role, now: type("S", (), {"reasons": []})())
+    for role in ("a", "b", "c"):
+        wake.record_wake_unserved(tmp_path, role, now=1000.0)
+    wake.resume_owed(tmp_path, ["a", "b", "c"], now=1000, clock=lambda: 1000)
+    assert started == ["a"]
+    wake.clear_wake_pending_replay(tmp_path, "a", up_to=1000)
+    wake.resume_owed(tmp_path, ["a", "b", "c"], now=1010, clock=lambda: 1010)
+    assert started == ["a"]
+    t = 1000 + wake.PRESSURE_START_SPACING_SECONDS
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "RED", now=t, source="test")
+    wake.resume_owed(tmp_path, ["a", "b", "c"], now=t, clock=lambda: t)
+    assert started == ["a", "b"]
+    wake.clear_wake_pending_replay(tmp_path, "b", up_to=t)
+    t2 = t + wake.PRESSURE_START_SPACING_SECONDS
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "RED", now=t2, source="test")
+    wake.resume_owed(tmp_path, ["a", "b", "c"], now=t2, clock=lambda: t2)
+    assert started == ["a", "b", "c"]
+
+
+def test_pending_replay_clear_respects_newer_skip(tmp_path):
+    wake.record_wake_unserved(tmp_path, "genome", now=200.0)
+    wake.clear_wake_pending_replay(tmp_path, "genome", up_to=100.0)
+    assert json.loads((tmp_path / wake.REPLAY_LEDGER).read_text()) == {"genome": 200.0}
+    wake.clear_wake_pending_replay(tmp_path, "genome", up_to=200.0)
+    assert json.loads((tmp_path / wake.REPLAY_LEDGER).read_text()) == {}

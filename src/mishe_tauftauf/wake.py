@@ -62,6 +62,10 @@ START_LEDGER = "wake-start-ledger.json"
 # delivery admission arrived while it waited). Start spacing must still see the start, so
 # it lives beside the start ledger; overdue-intention reads it to refuse false service.
 UNSERVED_LEDGER = "wake-skip-ledger.json"
+# Skipped starts whose trigger must still be replayed after delivery admission clears, keyed by
+# role with the skipped start timestamp. Deliberately separate from UNSERVED_LEDGER, whose flat
+# role -> start mapping is read by checks/overdue-intention.py to refuse false service.
+REPLAY_LEDGER = "wake-replay-ledger.json"
 MODEL_WAIT_ID = "engine-wait"
 MODEL_WAIT_DETAIL = "no routed model available"
 # Recheck after the normal per-role start spacing. A running candidate can free a slot sooner, but
@@ -389,14 +393,71 @@ def record_wake_unserved(home, role: str, *, now: float) -> None:
     """Record that a started wake for ``role`` skipped without running (hold/admission).
 
     ``now`` is the start timestamp written to START_LEDGER for this wake, so a reader can
-    tell whether the latest recorded start actually served any owed intention.
+    tell whether the latest recorded start actually served any owed intention. The same
+    timestamp is stored as a pending replay: a skipped trigger whose role was waiting on
+    an inbox/signal edge (so ``owed.check`` may later be empty) must not be dropped when
+    admission clears.
     """
+    def _pending(ledger: dict) -> None:
+        last = ledger.get(role)
+        if last is None or float(last) < now:
+            ledger[role] = now
+
+    # Record the replay first: if the second write times out, the trigger is still retained
+    # and the next resume_owed retries it rather than losing the event.
+    _ledger_update(home, _pending, name=REPLAY_LEDGER)
+
     def _record(ledger: dict) -> None:
         last = ledger.get(role)
         if last is None or float(last) < now:
             ledger[role] = now
 
     _ledger_update(home, _record, name=UNSERVED_LEDGER)
+
+
+def pending_replays(home) -> set[str]:
+    """Roles with a skipped start awaiting replay. Unreadable data yields no replays.
+
+    A replay is not owed work; it only re-evaluates a trigger that admission already
+    started. Failing closed here would turn a corrupt state file into restarts, so an
+    unreadable ledger is ignored until the next skip rewrites it.
+    """
+    try:
+        data = read_json(Path(home) / REPLAY_LEDGER)
+    except (OSError, ValueError, TypeError):
+        return set()
+    if not isinstance(data, dict):
+        return set()
+    return {role for role, stamp in data.items()
+            if isinstance(role, str)
+            and isinstance(stamp, (int, float)) and not isinstance(stamp, bool)}
+
+
+def clear_wake_pending_replay(home, role: str, *, up_to: float | None = None) -> None:
+    """Drop the pending replay for ``role`` once a wake has evaluated or begun work.
+
+    ``up_to`` keeps a newer skip (a concurrent unit that started later and was refused by a
+    new hold) pending: only a replay no newer than the wake that just ran is cleared.
+    """
+    try:
+        data = read_json(Path(home) / REPLAY_LEDGER)
+    except (OSError, ValueError, TypeError):
+        return
+    if not isinstance(data, dict) or role not in data:
+        return
+    stamp = data.get(role)
+    if up_to is not None and isinstance(stamp, (int, float)) and float(stamp) > up_to:
+        return
+
+    def _clear(ledger: dict) -> None:
+        current = ledger.get(role)
+        if current is None:
+            return
+        if up_to is not None and isinstance(current, (int, float)) and float(current) > up_to:
+            return
+        ledger.pop(role, None)
+
+    _ledger_update(home, _clear, name=REPLAY_LEDGER)
 
 
 def _pressure_reading(home, now: float) -> tuple[bool, float | None]:
@@ -724,10 +785,14 @@ def resume_owed(home, roles, *, now: float, clock=time.time, starter=None) -> li
     for record in store.stale_open_records():
         if record.role not in started:
             started.append(record.role)
+    replays = pending_replays(home)
     for role in roles:
         if role not in started:
             snap = owed.check(home, role, now=now)
-            if snap.reasons:
+            # A role whose wake skipped on delivery admission can owe nothing at replay
+            # time yet still hold a lost trigger (the deterministic check runs in the
+            # replayed wake and clears it only when it actually sees nothing owed).
+            if snap.reasons or role in replays:
                 started.append(role)
                 snaps[role] = snap
     # Every arm calls this, and a producer finishing arms; without spacing one owed role is started
@@ -847,6 +912,10 @@ def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, r
         prompt.write_text(dossier.build(home, role, snap, key=key, now=now, mail=mail,
                                         reconcile_of=reconcile_of, repo=repo, timeout=timeout), encoding="utf-8")
         records_started = True
+        try:
+            clear_wake_pending_replay(home, role, up_to=now)
+        except (TimeoutError, OSError) as exc:
+            print(f"mishe: replay ledger clear of {role} deferred: {exc}", file=sys.stderr)
 
     floor = _restore_memory_floor(home, role, key)
     guard = _start_memory_guard(floor, floor=units.wake_memory_high_bytes(role))
@@ -916,6 +985,10 @@ class _Worker:
             return WorkerResult("skipped", "delivery admission or hold arrived while waiting")
         snap = owed.check(self.home, role, now=self.now)
         if not snap.reasons:
+            try:
+                clear_wake_pending_replay(self.home, role, up_to=self.now)
+            except (TimeoutError, OSError) as exc:
+                print(f"mishe: replay ledger clear of {role} deferred: {exc}", file=sys.stderr)
             return WorkerResult("skipped", "nothing owed")
         try:
             mail = _read_mail(self.home, role, key, self.mail_reader)

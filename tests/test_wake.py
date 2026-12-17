@@ -1398,3 +1398,45 @@ def test_resume_owed_shares_one_ledger_wait_budget_across_roles(home, monkeypatc
     err = capsys.readouterr().err
     for role in resumed:
         assert f"ledger reserve for {role} deferred" in err
+
+
+def test_admission_skip_replays_after_admission_clears(home, monkeypatch):
+    from types import SimpleNamespace
+    (home / "work").mkdir(exist_ok=True)
+    admission = home / "work" / "delivery-admission.json"
+    admission.write_text("{}")
+    worker = wake._Worker(home, FakeEngine(do_yield), NOW, lambda *a: [], home, 30)
+    result = worker.run(SimpleNamespace(role="genome", key="k", payload={}))
+    assert result.outcome == "skipped" and "admission" in result.detail
+    assert json.loads((home / wake.REPLAY_LEDGER).read_text()) == {"genome": NOW}
+    admission.unlink()
+    started = []
+    monkeypatch.setattr(owed, "check", lambda home, role, now: type("S", (), {"reasons": []})())
+    monkeypatch.setattr(wake, "systemd_starter", started.append)
+    assert wake.resume_owed(home, ["genome"], now=NOW, clock=lambda: NOW) == ["genome"]
+    assert started == ["genome"]
+
+
+def test_running_wake_clears_pending_replay(home):
+    owed.touch_inbox(home, "genome")
+    wake.record_wake_unserved(home, "genome", now=NOW - 60)
+    result = go(home, "genome", FakeEngine(do_yield))
+    assert result.outcome == "completed"
+    assert json.loads((home / wake.REPLAY_LEDGER).read_text()) == {}
+
+
+def test_skipped_replay_keeps_pending_entry(home):
+    owed.touch_inbox(home, "genome")
+    (home / "hold").write_text("held")
+    result = go(home, "genome", FakeEngine(do_yield))
+    assert result.outcome == "held"
+    assert json.loads((home / wake.REPLAY_LEDGER).read_text())["genome"] == NOW
+
+
+def test_nothing_owed_replay_clears_pending_entry(home):
+    from types import SimpleNamespace
+    wake.record_wake_unserved(home, "genome", now=NOW - 60)
+    worker = wake._Worker(home, FakeEngine(do_yield), NOW, lambda *a: [], home, 30)
+    result = worker.run(SimpleNamespace(role="genome", key="k", payload={}))
+    assert result.outcome == "skipped" and result.detail == "nothing owed"
+    assert json.loads((home / wake.REPLAY_LEDGER).read_text()) == {}
