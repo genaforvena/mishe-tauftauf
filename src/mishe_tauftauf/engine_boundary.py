@@ -559,3 +559,94 @@ def routerai_outcome_epoch(row):
     except ValueError:
         return None
     return at.timestamp()
+
+
+OMP_STARTUP_LOG = re.compile(r"logs:\s*(\S+\.log)")
+OMP_STARTUP_PHASE = re.compile(r"Still starting after (\d+)s\s+[—-]\s+phase:\s*(.+)")
+
+
+def _iso_epoch(text):
+    """Epoch seconds for an ISO-8601 timestamp (with Z or offset), else None."""
+    try:
+        return datetime.fromisoformat(str(text).replace('Z', '+00:00')).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def omp_startup_timing(stream, pid, spawned_at, log_dir=None):
+    """Seconds from engine spawn to omp local-startup milestones, for a first-output cut.
+
+    Decodes the bounded omp stream preamble/session event and the per-process omp debug log.
+    ``startup_s`` is spawn to the log's ``provider proxy resolved`` line (the last local step
+    before the provider request); ``session_s`` is spawn to the stream's session timestamp;
+    ``omp_log_first_s`` is spawn to the log's first line. Unreadable or absent markers stay
+    absent (UNKNOWN), never 0.
+    """
+    if spawned_at is None:
+        return {}
+    result = {}
+    try:
+        with Path(stream).open('rb') as handle:
+            head = handle.read(65536).decode('utf-8', 'replace')
+    except OSError:
+        head = ''
+    phases = OMP_STARTUP_PHASE.findall(head)
+    if phases:
+        elapsed, phase = phases[-1]
+        result['startup_phase_s'] = int(elapsed)
+        result['startup_phase'] = phase.strip()[:120]
+    log_path = None
+    for match in OMP_STARTUP_LOG.finditer(head):
+        candidate = Path(match.group(1))
+        if candidate.name.startswith('omp.') and candidate.parent.name == 'logs' and candidate.is_file():
+            log_path = candidate
+            break
+    if log_path is None and pid is not None:
+        directory = Path(log_dir) if log_dir is not None else Path.home() / '.omp' / 'logs'
+        try:
+            candidates = [p for p in directory.glob(f'omp.*.{pid}.log') if p.is_file()]
+        except OSError:
+            candidates = []
+        if candidates:
+            log_path = max(candidates, key=lambda p: p.stat().st_mtime)
+    try:
+        with Path(stream).open('rb') as handle:
+            for line in handle:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event, dict) and event.get('type') == 'session':
+                    session_epoch = _iso_epoch(event.get('timestamp'))
+                    if session_epoch is not None:
+                        result['session_s'] = round(session_epoch - spawned_at, 1)
+                    break
+    except OSError:
+        pass
+    if log_path is None:
+        return result
+    first_log = provider_request = None
+    try:
+        with Path(log_path).open('rb') as handle:
+            for line in handle:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                epoch = _iso_epoch(row.get('timestamp'))
+                if epoch is None:
+                    continue
+                if first_log is None:
+                    first_log = epoch
+                if row.get('message') == 'provider proxy resolved' and provider_request is None:
+                    provider_request = epoch
+                    break
+    except OSError:
+        return result
+    if first_log is not None:
+        result['omp_log_first_s'] = round(first_log - spawned_at, 1)
+    if provider_request is not None:
+        result['startup_s'] = round(provider_request - spawned_at, 1)
+    return result

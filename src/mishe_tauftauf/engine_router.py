@@ -1247,7 +1247,8 @@ class RoutedEngine:
                 # with five jobs running). Copy only the numeric fields the cut recorded;
                 # other detail (jobs, awaiting_*) stays in the work record.
                 _detail = getattr(exc, "detail", None) or {}
-                for _field in ("idle_s", "mem_mib", "mem_peak_mib", "mem_max_mib", "procs"):
+                for _field in ("idle_s", "mem_mib", "mem_peak_mib", "mem_max_mib", "procs",
+                               "startup_s", "session_s", "omp_log_first_s", "startup_phase_s"):
                     if _field in _detail:
                         event[_field] = _detail[_field]
                 # A first-output cut is effect-free by construction: no provider event

@@ -5,9 +5,11 @@ wait the whole soft timeout (~1800 s). The first-output bound cuts it at ~120 s,
 provider that writes a few bytes and then goes quiet is caught by the event predicate rather
 than by byte growth (operator DM 299288).
 """
+import json
 import os
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -235,3 +237,81 @@ def test_a_silent_engine_is_cut_at_the_bound_when_the_cap_does_not_exceed_the_de
                          first_output_s=1.0, first_event=lambda: False)
     assert caught.value.cut == "first_output"
     assert time.monotonic() - started < 10, "the silent engine was held to the soft deadline, not the bound"
+
+
+def _iso(epoch: float) -> str:
+    return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def test_omp_startup_timing_measures_spawn_to_provider_request(tmp_path: Path):
+    """The 03:00Z burst cut was local startup (127 s to provider request), not provider silence.
+
+    The stream names its per-process omp log and carries the session timestamp; the log
+    carries the first line and ``provider proxy resolved`` (the last local step before
+    the request). Seconds are measured from engine spawn.
+    """
+    spawned = 1797476439.0  # 2026-12-17T03:00:39Z
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    log = logs / "omp.2026-12-17.4242.log"
+    rows = [
+        {"timestamp": _iso(spawned + 16.7), "level": "debug", "message": "global proxy fetch not installed"},
+        {"timestamp": _iso(spawned + 127.0), "level": "debug", "message": "provider proxy resolved",
+         "provider": "opencode-go"},
+        {"timestamp": _iso(spawned + 147.9), "level": "warn", "message": "Session exit recorded"},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    stream = tmp_path / "wake.prompt.out.jsonl"
+    stream.write_text(
+        "Still starting after 46s — phase: processFileArguments\n"
+        f"  logs: {log}\n"
+        "Still starting after 99s — phase: processFileArguments\n"
+        + json.dumps({"type": "session", "timestamp": _iso(spawned + 25.8)}) + "\n",
+        encoding="utf-8")
+    timing = engine_omp.startup_timing(stream, 4242, spawned)
+    assert timing["startup_s"] == 127.0
+    assert timing["omp_log_first_s"] == 16.7
+    assert timing["session_s"] == 25.8
+    assert timing["startup_phase_s"] == 99
+    assert timing["startup_phase"] == "processFileArguments"
+
+
+def test_omp_startup_timing_leaves_missing_log_unknown(tmp_path: Path):
+    """No readable omp log: session time is kept, startup_s is absent, never 0."""
+    spawned = 1797476439.0
+    stream = tmp_path / "wake.prompt.out.jsonl"
+    stream.write_text(json.dumps({"type": "session", "timestamp": _iso(spawned + 9.0)}) + "\n",
+                      encoding="utf-8")
+    timing = engine_omp.startup_timing(stream, 999999, spawned, log_dir=tmp_path / "nologs")
+    assert timing == {"session_s": 9.0}
+
+
+def test_a_first_output_cut_records_omp_startup_timing(tmp_path: Path, monkeypatch):
+    """OmpEngine attaches startup timing to the first-output cut detail (work record + ledger)."""
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    log = logs / "omp.2026-12-17.777.log"
+    prompt = tmp_path / "wake.prompt.md"
+    prompt.write_text("work", encoding="utf-8")
+    stream = prompt.with_suffix(".out.jsonl")
+
+    def cut_bounded(command, **kw):
+        kw["on_start"](777)
+        base = time.time()
+        log.write_text(json.dumps({"timestamp": _iso(base + 16.7), "message": "first"}) + "\n"
+                       + json.dumps({"timestamp": _iso(base + 127.0),
+                                     "message": "provider proxy resolved"}) + "\n", encoding="utf-8")
+        stream.write_text("Still starting after 99s — phase: processFileArguments\n"
+                          f"  logs: {log}\n" + json.dumps({"type": "session", "timestamp": _iso(base + 25.8)}) + "\n",
+                          encoding="utf-8")
+        raise EngineTimeout("no first output within 120s", cut="first_output", cut_at=base + 120,
+                            detail={"elapsed_s": 120.0, "stream_bytes": 0})
+
+    monkeypatch.setattr(engine_omp.engine_process, "run_bounded", cut_bounded)
+    engine = engine_omp.OmpEngine("opencode-go/subq-savant-1.4-free")
+    with pytest.raises(EngineTimeout) as caught:
+        engine.run(prompt, env={}, cwd=tmp_path, timeout=1800, hard_timeout=2100)
+    detail = caught.value.detail
+    assert abs(detail["startup_s"] - 127.0) < 0.05 and abs(detail["session_s"] - 25.8) < 0.05
+    assert detail["startup_phase_s"] == 99 and detail["startup_phase"] == "processFileArguments"
+    assert detail["elapsed_s"] == 120.0 and detail["stream_bytes"] == 0

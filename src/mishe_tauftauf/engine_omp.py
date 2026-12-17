@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 
 from . import engine_boundary, engine_process
@@ -118,6 +119,12 @@ def refused_before_effect(stream: Path) -> str | None:
     if answered_after_retry:
         return None
     return error
+
+
+def startup_timing(stream: Path, pid: int | None, spawned_at: float | None,
+                   log_dir: Path | None = None) -> dict:
+    """Seconds from spawn to omp's local-startup milestones (decoded in engine_boundary)."""
+    return engine_boundary.omp_startup_timing(stream, pid, spawned_at, log_dir=log_dir)
 
 
 def saw_provider_output(stream: Path) -> bool:
@@ -256,13 +263,24 @@ class OmpEngine:
     def run(self, prompt_file, *, env, cwd, timeout, on_start=None, hard_timeout=None) -> int:
         prompt_file = Path(prompt_file)
         stream = self.stream = prompt_file.with_suffix(".out.jsonl")
+        started: dict = {}
+
+        def _start(pid):
+            started["pid"], started["wall"] = pid, time.time()
+            if on_start is not None:
+                on_start(pid)
+
         try:
             code = engine_process.run_bounded(
                 command(self.model, Path(cwd), prompt_file, self.thinking), env=dict(env, **self.extra_env),
-                cwd=Path(cwd), timeout=timeout, stdout_to=stream, on_start=on_start, hard_timeout=hard_timeout,
+                cwd=Path(cwd), timeout=timeout, stdout_to=stream, on_start=_start, hard_timeout=hard_timeout,
                 first_event=lambda: saw_provider_output(stream), first_output_s=FIRST_OUTPUT_S,
                 on_first_output=lambda s: setattr(self, "first_output_s", s))
         except EngineTimeout as exc:
+            if exc.cut == "first_output":
+                detail = dict(exc.detail or {})
+                detail.update(startup_timing(stream, started.get("pid"), started.get("wall")))
+                exc.detail = detail
             error = refused_before_effect(stream) if exc.cut == "first_output" else None
             if error is not None and is_rate_limit_error(error):
                 raise EngineRateLimited(f"provider rate limit before any tool call: {error}") from exc

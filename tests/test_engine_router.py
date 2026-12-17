@@ -356,6 +356,9 @@ class FakeEngine:
             raise EngineTimeout("no first output within 120s", cut="first_output",
                                 detail={"idle_s": 24.8, "mem_mib": 590.3, "mem_peak_mib": 728.1,
                                         "mem_max_mib": 2048.0, "procs": 3,
+                                        "startup_s": 127.0, "session_s": 25.8,
+                                        "omp_log_first_s": 16.7, "startup_phase_s": 99,
+                                        "startup_phase": "processFileArguments",
                                         "awaiting_tools": True, "jobs": {"bg_1": "running"}})
         if action == "timeout-after-yield":
             path = yielding.receipt_path(env["MISHE_SEED_HOME"], env["MISHE_WAKE_KEY"])
@@ -553,7 +556,9 @@ def test_timeout_outcome_carries_cut_memory_detail_in_ledger(routed):
     assert outcome["idle_s"] == 24.8
     assert outcome["mem_mib"] == 590.3 and outcome["mem_peak_mib"] == 728.1
     assert outcome["mem_max_mib"] == 2048.0 and outcome["procs"] == 3
-    assert "awaiting_tools" not in outcome and "jobs" not in outcome
+    assert outcome["startup_s"] == 127.0 and outcome["session_s"] == 25.8
+    assert outcome["omp_log_first_s"] == 16.7 and outcome["startup_phase_s"] == 99
+    assert "awaiting_tools" not in outcome and "jobs" not in outcome and "startup_phase" not in outcome
 
 
 def test_first_output_timeout_falls_through_to_next_candidate(routed):
