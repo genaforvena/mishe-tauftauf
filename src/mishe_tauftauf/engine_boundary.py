@@ -585,22 +585,49 @@ def omp_startup_timing(stream, pid, spawned_at, log_dir=None):
     if spawned_at is None:
         return {}
     result = {}
+    phases = []
+    log_path = None
+    saw_event = False
     try:
         with Path(stream).open('rb') as handle:
-            head = handle.read(65536).decode('utf-8', 'replace')
+            for line in handle:
+                stripped = line.lstrip()
+                if stripped.startswith(b'{') or stripped.startswith(b'['):
+                    saw_event = True
+                    # JSON events carry the wake prompt verbatim; its quoted chat or wall text can
+                    # contain omp startup lines from another wake. Event payloads are never local
+                    # startup evidence, and only the small session event is decoded from here.
+                    if len(line) > 262144:
+                        continue
+                    try:
+                        event = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(event, dict) and event.get('type') == 'session':
+                        session_epoch = _iso_epoch(event.get('timestamp'))
+                        if session_epoch is not None:
+                            result['session_s'] = round(session_epoch - spawned_at, 1)
+                        break
+                    continue
+                if saw_event:
+                    continue
+                text = line.decode('utf-8', 'replace')
+                match = OMP_STARTUP_PHASE.search(text)
+                if match:
+                    phases.append(match.groups())
+                if log_path is None:
+                    for candidate_match in OMP_STARTUP_LOG.finditer(text):
+                        candidate = Path(candidate_match.group(1))
+                        if (candidate.name.startswith('omp.') and candidate.parent.name == 'logs'
+                                and candidate.is_file()):
+                            log_path = candidate
+                            break
     except OSError:
-        head = ''
-    phases = OMP_STARTUP_PHASE.findall(head)
+        pass
     if phases:
         elapsed, phase = phases[-1]
         result['startup_phase_s'] = int(elapsed)
         result['startup_phase'] = phase.strip()[:120]
-    log_path = None
-    for match in OMP_STARTUP_LOG.finditer(head):
-        candidate = Path(match.group(1))
-        if candidate.name.startswith('omp.') and candidate.parent.name == 'logs' and candidate.is_file():
-            log_path = candidate
-            break
     if log_path is None and pid is not None:
         directory = Path(log_dir) if log_dir is not None else Path.home() / '.omp' / 'logs'
         try:
@@ -609,20 +636,6 @@ def omp_startup_timing(stream, pid, spawned_at, log_dir=None):
             candidates = []
         if candidates:
             log_path = max(candidates, key=lambda p: p.stat().st_mtime)
-    try:
-        with Path(stream).open('rb') as handle:
-            for line in handle:
-                try:
-                    event = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(event, dict) and event.get('type') == 'session':
-                    session_epoch = _iso_epoch(event.get('timestamp'))
-                    if session_epoch is not None:
-                        result['session_s'] = round(session_epoch - spawned_at, 1)
-                    break
-    except OSError:
-        pass
     if log_path is None:
         return result
     first_log = provider_request = None

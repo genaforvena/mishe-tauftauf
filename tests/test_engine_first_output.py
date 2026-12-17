@@ -286,6 +286,32 @@ def test_omp_startup_timing_leaves_missing_log_unknown(tmp_path: Path):
     assert timing == {"session_s": 9.0}
 
 
+def test_omp_startup_timing_ignores_startup_text_quoted_in_wake_prompt(tmp_path: Path):
+    """A wake prompt quoting another wake's omp startup lines is not local startup evidence.
+
+    The 2026-12-17 17:07Z system1 stream started with its session event and carried field-review's
+    earlier quoted 'Still starting after 99s — phase: processFileArguments' inside the user prompt;
+    scanning raw stream bytes recorded startup_phase_s=99 on a normal ~5s start, which would make
+    first_output_local_startup skip cooling a genuinely silent provider.
+    """
+    spawned = 1797527264.0
+    decoy_logs = tmp_path / "logs"
+    decoy_logs.mkdir()
+    decoy = decoy_logs / "omp.2026-12-17.999.log"
+    decoy.write_text(json.dumps({"timestamp": _iso(spawned + 100.0),
+                                 "message": "provider proxy resolved"}) + "\n", encoding="utf-8")
+    quoted = ("recent evidence: Still starting after 99s — phase: processFileArguments\n"
+              f"  logs: {decoy}\n")
+    stream = tmp_path / "wake.prompt.out.jsonl"
+    events = [
+        {"type": "session", "timestamp": _iso(spawned + 1.8)},
+        {"type": "message_start", "message": {"role": "user", "content": [{"type": "text", "text": quoted}]}},
+    ]
+    stream.write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+    timing = engine_omp.startup_timing(stream, 999999, spawned, log_dir=tmp_path / "nologs")
+    assert timing == {"session_s": 1.8}
+
+
 def test_a_first_output_cut_records_omp_startup_timing(tmp_path: Path, monkeypatch):
     """OmpEngine attaches startup timing to the first-output cut detail (work record + ledger)."""
     logs = tmp_path / "logs"
