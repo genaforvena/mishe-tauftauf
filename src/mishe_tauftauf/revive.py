@@ -8,7 +8,8 @@ Two stages, both safe to run repeatedly (a healthy plant is left alone):
    readings) is satisfied and the repeating-restore backoff has elapsed. There is no trip-age
    cooldown: a crash-only plant revives as soon as the guard's own readiness gate passes,
    however young the trip is; a repeating fault is slowed by the readiness gate and a bounded
-   backoff after 24 restores in 24 h (at most one hour between automatic attempts), never by
+   backoff after 24 restores for the same reason in 3 h (at most one hour between automatic
+   attempts), never by
    leaving the fleet down permanently or requiring a human. The guard refuses
    any caller inside /mishe.slice, so this must run outside it; that is checked, not assumed.
    An emergency latch is the host-side residue of the guard's own failure handling — a
@@ -44,7 +45,11 @@ STATE = Path('/var/lib/mishe-containment')
 GUARD = '/usr/local/lib/mishe-containment/guard.py'
 DAY = 24 * 3600
 MAX_RESTORES_PER_DAY = 24
-# After MAX_RESTORES_PER_DAY restores in 24 h, automatic revival keeps retrying, but spaces
+# Automatic restore backoff looks at rapid thrash only: restores for the same reason
+# within this trailing window count toward the threshold.  An hourly or slower
+# recurrence keeps self-reviving promptly; a tight trip loop still backs off.
+RESTORE_BACKOFF_WINDOW_SECONDS = 3 * 3600
+# After MAX_RESTORES_PER_DAY restores for the same reason in 3 h, automatic revival keeps retrying, but spaces
 # attempts out instead of refusing permanently: 5 min at the threshold, doubling per extra
 # restore to at most one hour since the previous restore. The slowest attempt still runs, so
 # self-revival never needs a human. --ignore-cap skips only this wait.
@@ -489,19 +494,20 @@ def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, di
         _refuse(r, f'the guard readiness gate is not satisfied: {detail}')
         return False
     now = h.now()
-    recent_times = [t for t, why in restores if now - t < DAY and (reason is None or why == reason)]
+    recent_times = [t for t, why in restores
+                    if now - t < RESTORE_BACKOFF_WINDOW_SECONDS and (reason is None or why == reason)]
     recent = len(recent_times)
     if recent >= MAX_RESTORES_PER_DAY and ignore_cap:
-        r.say(f'restore cap ({recent} in 24 h) skipped by an explicit --ignore-cap; every other gate still applies')
+        r.say(f'restore cap ({recent} in 3 h) skipped by an explicit --ignore-cap; every other gate still applies')
     elif recent >= MAX_RESTORES_PER_DAY:
         backoff = restore_backoff_seconds(recent)
         since = now - max(recent_times)
         if since < backoff:
-            _refuse(r, f'{recent} restores in 24 h for this reason: automatic revive backs off '
+            _refuse(r, f'{recent} restores in 3 h for this reason: automatic revive backs off '
                        f'{int(backoff - since)} s more before retrying; a repeating fault is '
                        f'reported to the human (--ignore-cap skips only this wait)')
             return False
-        r.say(f'restore backoff after {recent} restores in 24 h has elapsed '
+        r.say(f'restore backoff after {recent} restores in 3 h has elapsed '
               f'({int(since)} s since the last restore for this reason); retrying')
     icode, _, _ = h.run(['python3', GUARD, 'io-probe'], timeout=30)
     if icode != 0:

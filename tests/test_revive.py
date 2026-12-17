@@ -158,7 +158,7 @@ def test_a_trip_is_restored_then_the_plant_is_revived(tmp_path):
     (dict(inside=True), 'inside /mishe.slice'),
     (dict(ready=dict(READY, stability_satisfied=False, detail='only 30 s healthy')), 'readiness gate is not satisfied'),
     (dict(ready=None), 'readiness gate is not satisfied'),
-    (dict(restores=[(NOW - 100 * i, 'cgroup OOM') for i in range(24)]), '24 restores in 24 h'),
+    (dict(restores=[(NOW - 100 * i, 'cgroup OOM') for i in range(24)]), '24 restores in 3 h'),
     (dict(life={'state': 'DEAD'}), 'life support'),
 ])
 def test_every_gate_refuses_and_changes_nothing(tmp_path, kw, why):
@@ -205,7 +205,7 @@ def test_auto_revival_is_not_permanently_stopped_by_the_restore_budget(tmp_path)
     h = Fake(tmp_path, restores=enough)
     r = revive.run(h, auto=True)
     assert r.code == 0 and str(STATE / 'tripped') not in h.files
-    assert 'restore backoff after 30 restores in 24 h has elapsed' in ' '.join(r.lines)
+    assert 'restore backoff after 30 restores in 3 h has elapsed' in ' '.join(r.lines)
     assert any(c[:3] == ['sudo', '-n', 'python3'] for c in h.calls)
 
 EMERGENCY_WEDGE = {'at': NOW - 60, 'reason': 'external sentinel missing/stale/failed; transition lock wedged'}
@@ -232,7 +232,7 @@ def test_a_wedged_emergency_without_a_trip_still_revives(tmp_path):
 def test_a_wedge_is_never_archived_before_the_budget_gate(tmp_path):
     h = Fake(tmp_path, emergency=EMERGENCY_WEDGE, restores=[(NOW - 100 * i, 'cgroup OOM') for i in range(24)])
     r = revive.run(h)
-    assert r.code == 2 and '24 restores in 24 h' in ' '.join(r.lines)
+    assert r.code == 2 and '24 restores in 3 h' in ' '.join(r.lines)
     assert str(revive.EMERGENCY) in h.files and not any(c[:3] == ['sudo', '-n', 'mv'] for c in h.calls)
 
 
