@@ -2890,7 +2890,7 @@
       ],
       "resolver": "discover",
       "replaces": [],
-      "covers": "the Redmi10 typed clock_bound field is present in SITE/body/space.json (symlink to android-body's space.json): GREEN when clock_domain.clock_bound is version 1 with a boolean published, UNKNOWN when the file, node or field is absent or unreadable (two hops in android-body body/runtime/watch.py rebuild the node field and drop the bound; that plant is theirs to patch), RED when the field is present but malformed. Wired 2026-12-17: the signal had been registered manually and observed once, with no duty or timer, so it aged to UNKNOWN and could never detect the upstream fix."
+      "covers": "the Redmi10 typed clock_bound field is present in SITE/body/space.json (symlink to android-body's space.json): GREEN when clock_domain.clock_bound is version 1 with a boolean published, UNKNOWN when the file, node or field is absent or unreadable, RED when the field is present but malformed. Two independent upstream gaps keep it UNKNOWN (verified 2026-12-17): (1) no recurring producer writes clock_bound into android-body body/clock-domain-redmi10.json - the live file is the 2026-10-21 tools/clock_offset.py output with no typed field and no timer invokes research/body/clock_bound.py --emit-document; (2) android-body body/runtime/watch.py read_clock_domain/clock_domain_snapshot rebuild the node field and drop the bound when the document carries it. On UNKNOWN the check reads the sibling clock-domain document through the space.json symlink parent to name which gap is open. Android-body is another site, outside our edit scope; both gaps must close before GREEN."
     }
   ],
   "retired": [

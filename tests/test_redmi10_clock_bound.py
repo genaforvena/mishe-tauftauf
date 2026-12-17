@@ -33,6 +33,35 @@ def test_absent_bound_is_unknown_not_red(tmp_path):
     assert code == 3 and "clock_bound absent" in line
 
 
+def _symlinked_space(tmp_path, document):
+    real_body = tmp_path / "real-body"
+    real_body.mkdir()
+    (real_body / "clock-domain-redmi10.json").write_text(json.dumps(document), encoding="utf-8")
+    space = real_body / "space.json"
+    space.write_text(json.dumps({"nodes": [{"node": "redmi10", "clock_domain": {"status": "unavailable"}}]}))
+    link = tmp_path / "body" / "space.json"
+    link.parent.mkdir()
+    link.symlink_to(space)
+    return link
+
+
+def test_unknown_names_the_producer_gap_when_source_document_lacks_bound(tmp_path):
+    path = _symlinked_space(tmp_path, {"node": "redmi10", "status": "unavailable"})
+    code, line = cb.evaluate(path)
+    assert code == 3
+    assert "has no clock_bound field" in line and "no recurring emitter" in line
+    assert "snapshot hop also drops it" in line
+
+
+def test_unknown_names_the_snapshot_gap_when_source_document_carries_bound(tmp_path):
+    path = _symlinked_space(
+        tmp_path, {"node": "redmi10", "status": "unavailable",
+                   "clock_bound": {"version": 1, "published": True}})
+    code, line = cb.evaluate(path)
+    assert code == 3
+    assert "carries clock_bound" in line and "snapshot hop drops it" in line
+
+
 def test_malformed_bound_is_red(tmp_path):
     for bound in ({"version": 2, "published": True}, {"version": 1, "published": "yes"}):
         path = _space(tmp_path, {"clock_bound": bound})

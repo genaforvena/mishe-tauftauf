@@ -3,10 +3,19 @@
 
 The Redmi10 has no adb clock read from this host, so its clock domain is
 ``unavailable`` and only a one-sided bound can be published (research/body/
-clock_bound.py emits the typed field).  Two hops inside android-body's
-body/runtime/watch.py rebuild the node field and drop ``clock_bound``, so
-``SITE_HOME/body/space.json`` (a symlink to android-body's file) still has no
-bound.  This check watches for that field arriving or regressing.
+clock_bound.py emits the typed field).  Two independent gaps keep the field
+out of ``SITE_HOME/body/space.json`` (a symlink to android-body's file):
+
+1. No recurring producer writes the typed field into android-body's
+   ``body/clock-domain-redmi10.json``; the live document is the old
+   tools/clock_offset.py output (last written 2026-10-21) with no
+   ``clock_bound``.
+2. Two hops inside android-body's body/runtime/watch.py rebuild the node
+   field and drop ``clock_bound`` when the document does carry it.
+
+This check watches for the field arriving or regressing in space.json.  When
+absent, it reads the sibling clock-domain document through the space.json
+symlink target's parent to say which gap is currently open.
 
 Exit codes: 0 GREEN (field present and well-formed), 2 RED (field present but
 malformed), 3 UNKNOWN (file/node/field absent or unreadable).  UNKNOWN is
@@ -24,6 +33,28 @@ NODE = "redmi10"
 FIELD = "clock_bound"
 
 
+def _source_bound_state(space: Path, node: str) -> tuple[bool | None, str]:
+    """Whether the clock-domain document behind space.json carries clock_bound.
+
+    ``body/space.json`` is a symlink to android-body's own file, whose parent
+    holds ``clock-domain-<node>.json`` - the document its snapshot reads.  A
+    read-only look at it separates the two UNKNOWN causes: a document with no
+    typed field (no recurring emitter) versus one that carries it and is
+    dropped by the snapshot hop.
+    """
+    try:
+        document_path = space.resolve().parent / f"clock-domain-{node}.json"
+        document = json.loads(document_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        return None, f"source clock-domain-{node}.json unreadable: {error}"
+    if not isinstance(document, dict):
+        return None, f"source clock-domain-{node}.json is not a JSON object"
+    if isinstance(document.get(FIELD), dict):
+        return True, f"source clock-domain-{node}.json carries {FIELD}"
+    return False, (f"source clock-domain-{node}.json has no {FIELD} field "
+                   "(no recurring emitter writes it)")
+
+
 def evaluate(space: Path, node: str = NODE) -> tuple[int, str]:
     try:
         data = json.loads(space.read_text(encoding="utf-8"))
@@ -38,7 +69,13 @@ def evaluate(space: Path, node: str = NODE) -> tuple[int, str]:
         return 3, f"UNKNOWN: no {node} clock_domain"
     bound = clock.get(FIELD)
     if not isinstance(bound, dict):
-        return 3, f"UNKNOWN: {FIELD} absent: the snapshot hop still drops it"
+        carries, evidence = _source_bound_state(space, node)
+        if carries is True:
+            return 3, (f"UNKNOWN: {FIELD} absent from space.json but "
+                       f"{evidence}; the snapshot hop drops it")
+        if carries is False:
+            return 3, f"UNKNOWN: {FIELD} absent: {evidence}; the snapshot hop also drops it"
+        return 3, f"UNKNOWN: {FIELD} absent: {evidence}"
     if bound.get("version") != 1 or not isinstance(bound.get("published"), bool):
         return 2, f"RED: {FIELD} malformed: {json.dumps(bound)[:200]}"
     return 0, f"GREEN: {FIELD} carried: {json.dumps(bound)[:200]}"
