@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path.cwd() / "src"))
 from mishe_tauftauf import release_boundary  # noqa: E402
 
 SCRATCH_MOUNT = Path("/mnt/mishe-scratch")
+GUARD_PROBE_MOUNT = Path("/var/tmp")
 # The spare drive (its own filesystem on this host). Used for the suite's temp when the scratch mount is
 # absent, so pytest's tmp_path churn stays off the root filesystem (2026-11-26 health: a delivery run filled
 # /tmp/pytest-of-mesh-home on root while root free fell toward the guard's 10 GiB trip).
@@ -160,22 +161,36 @@ def is_elf(path: Path) -> bool:
         return fh.read(4) == b"\x7fELF"
 
 
+def shares_guard_probe_fs(path: Path) -> bool:
+    """Whether ``path`` is on the filesystem carrying the guard's /var/tmp probe.
+
+    A cargo build on that filesystem stalls the guard's tiny fsync probe for
+    seconds (observed 2026-12-17: scratch and /var/tmp share /dev/nvme1n1p1),
+    which trips containment while a delivery check is still running.
+    """
+    try:
+        return os.stat(path).st_dev == os.stat(GUARD_PROBE_MOUNT).st_dev
+    except OSError:
+        return True
+
+
 def build_cache(root: Path, home: str | None) -> Path:
     """Where the shared cargo target dirs live.
 
     ``MISHE_BUILD_CACHE`` wins; otherwise a mount that is a separate, writable filesystem
-    (a multi-second root fsync stall while a build runs would otherwise recur): the scratch
-    mount, else the spare drive; otherwise the site cache, or ``root/target-delivery-check``
-    when the site home is unset.
+    from the guard's probe filesystem: the scratch mount, else the spare drive; otherwise
+    the site cache, or ``root/target-delivery-check`` when the site home is unset. A
+    scratch or spare mount on the same device as /var/tmp is not eligible: the build's
+    fsync-heavy writes would stall the guard probe and trip containment mid-check.
     """
     override = os.environ.get("MISHE_BUILD_CACHE")
     if override:
         return Path(override)
+    separate = scratch_mount() or spare_tmp_mount()
+    if separate is not None and not shares_guard_probe_fs(separate):
+        return separate / "mishe-cargo-target"
     if home is None:
         return root / "target-delivery-check"
-    separate = scratch_mount() or spare_tmp_mount()
-    if separate is not None:
-        return separate / "mishe-cargo-target"
     return Path(home) / "cache" / "cargo-target"
 
 
