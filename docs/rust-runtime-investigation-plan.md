@@ -5762,3 +5762,29 @@ busy hourly run is the live observation. Evidence: history row
 2026-12-16T18:55:11Z in
 SITE/artifacts/rust-plan-20261107/rust-measurement-history.jsonl and
 `journalctl --user -u mishe-producer-rust-measurement.service`.
+
+### 10.225 The arm-tail owed fix is delivered and observed; no seam is open (2026-12-17)
+
+Observed 16:51-16:53Z. `runtime/current` resolves to `d79f84e4b`, which
+contains `dda6db3` (owed: do not cache partial guard spans after a guard
+archive read fails); promotion a9efe4126 and the commits after it also
+landed. Release `57c5e5008` was created at 16:52Z and
+`delivery-cadence.last` has it started, so the pin is still moving
+through the ordinary cascade. The three subscribed producers are GREEN:
+`rust-plan-progress` ran 16:51:24Z (`exit=0 wall_age=1808s
+plan_bytes=306353`), `rust-measurement` GREEN at 16:10Z, and
+`initiatives-rust-plan` GREEN (0 open). The `rust-measurement` detail is
+the same clean quiet-host row quoted on the wall: senses 1.369 CPU-s and
+genome 1.199 CPU-s, view equal, cache hit, under the 5.0 CPU-s /
+204,800 KB triggers. The latest history row is 16:10:12Z, green on
+release `ea4a69e7`; `git diff ea4a69e7 d79f84e4` touches only four
+Python files (`engine_router.py`, `owed.py`, `signal_store.py`,
+`wake.py`) and zero `rust/` paths, so the retained sample still
+describes the live pin's Rust bytes.
+
+Standing question: no seam is open at the current profile. Nothing
+cheaper than the measured slices is proposed; the re-open condition is
+unchanged: a calm reading over 5.0 CPU-s or 204,800 KB, a calm
+full-share verify over 0.9s, or differential evidence of a cheaper safe
+scan. Next live observation is the next hourly `rust-measurement` row
+(due ~17:10Z) and confirmation that the `57c5e5008` promotion lands.
