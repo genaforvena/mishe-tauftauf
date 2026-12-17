@@ -72,11 +72,12 @@ def test_a_cap_below_the_soft_deadline_changes_nothing(tmp_path: Path):
 def test_the_hard_cap_holds_within_a_tenth_of_a_second(tmp_path: Path):
     """The cap is the total runtime: the run ends at the cap, not at the next poll."""
     out = tmp_path / "stream"
-    started = time.monotonic()
+    started = []
     with pytest.raises(EngineTimeout) as caught:
         proc.run_bounded([sys.executable, "-c", GROWING], env=dict(os.environ), cwd=tmp_path,
-                         timeout=1, stdout_to=out, hard_timeout=3, idle_gap=2.0)
-    elapsed = time.monotonic() - started
+                         timeout=1, stdout_to=out, hard_timeout=3, idle_gap=2.0,
+                         on_start=lambda _pid: started.append(time.monotonic()))
+    elapsed = time.monotonic() - started[0]
     assert "hard cap" in str(caught.value)
     assert 3.0 <= elapsed < 3.5, f"the run ended {elapsed:.2f}s after the start, not at the 3s cap"
 
@@ -88,13 +89,16 @@ def test_an_idle_engine_is_cut_one_gap_after_its_last_output(tmp_path: Path):
     so it is cut one idle gap after that output rather than at the deadline itself.
     """
     out = tmp_path / "stream"
-    started = time.monotonic()
+    seen = {}
     with pytest.raises(EngineTimeout) as caught:
         proc.run_bounded([sys.executable, "-c", ONE_WRITE], env=dict(os.environ), cwd=tmp_path,
-                         timeout=1, stdout_to=out, hard_timeout=60, idle_gap=1.0)
-    elapsed = time.monotonic() - started
+                         timeout=1, stdout_to=out, hard_timeout=60, idle_gap=1.0,
+                         first_output_s=60,
+                         on_first_output=lambda _elapsed: seen.setdefault("first", time.monotonic()))
+    assert "first" in seen, "the engine's line was never observed"
+    elapsed = time.monotonic() - seen["first"]
     assert "no output" in str(caught.value)
-    assert 2.0 <= elapsed < 2.6, f"the idle engine ran {elapsed:.2f}s, not one gap after its output"
+    assert 0.95 <= elapsed < 1.6, f"the idle engine ran {elapsed:.2f}s, not one gap after its output"
 
 
 def test_a_cap_below_the_idle_gap_still_ends_the_run(tmp_path: Path):
@@ -104,11 +108,12 @@ def test_a_cap_below_the_idle_gap_still_ends_the_run(tmp_path: Path):
     though its output never went idle for the full gap.
     """
     out = tmp_path / "stream"
-    started = time.monotonic()
+    started = []
     with pytest.raises(EngineTimeout) as caught:
         proc.run_bounded([sys.executable, "-c", GROWING], env=dict(os.environ), cwd=tmp_path,
-                         timeout=0.5, stdout_to=out, hard_timeout=2, idle_gap=30.0)
-    elapsed = time.monotonic() - started
+                         timeout=0.5, stdout_to=out, hard_timeout=2, idle_gap=30.0,
+                         on_start=lambda _pid: started.append(time.monotonic()))
+    elapsed = time.monotonic() - started[0]
     assert "hard cap" in str(caught.value)
     assert 2.0 <= elapsed < 2.5, f"the run ended {elapsed:.2f}s after the start, not at the 2s cap"
 
