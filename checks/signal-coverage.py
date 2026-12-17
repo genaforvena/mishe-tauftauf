@@ -527,7 +527,9 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                 # A containment-gate skip is the trip's evidence, not a producer that forgot its
                 # cadence: still RED (the reading is not fresh), but the cause says which it is.
                 why = (f"{skips} run(s) skipped by the containment condition in that gap "
-                       "(a trip, not a dead producer; RED until the next run)")
+                       "(a trip, not a dead producer; RED until a run refreshes the reading — "
+                       "a non-skipped run outside a windowed producer's publish window may exit "
+                       "without observing)")
             elif skips is None:
                 why = "producer missed cadence (journal unreadable, skips unknown)"
             else:
