@@ -788,11 +788,17 @@ def activate(home, repo, source, sha, sync_repo=None):
     prefix = prefix_for(Path(home), Path.home() / ".config/systemd/user") or "mishe"
     args = argparse.Namespace(command="sync", repo=sync_repo or repo, source_repo=source, pythonpath=str(stable/"src"),
         unit_dir=Path.home()/".config/systemd/user", prefix=prefix, no_slices=False,
-        no_systemctl=False, no_enable=True, uninstall=False)
+        no_systemctl=False, no_enable=True, uninstall=False,
+        preserve_marker=marker is not None)
     synced = False
     try:
         run_units(args, Path(home), time.time())
         synced = True
+        # sync --no-enable must not unlink the marker while existing triggers stay enabled: a
+        # next-due-armed sample landing in the unlinked window (2026-12-17 23:30Z) read RED.
+        # restore the snapshot immediately, before the enable loop and dual probe can take seconds.
+        if marker is not None:
+            wall_patch.restore(Path(home) / "units-installed", marker)
         from .release_boundary import trigger_unit
         for path in config_paths(home):
             if path not in previous_paths and trigger_unit(path):

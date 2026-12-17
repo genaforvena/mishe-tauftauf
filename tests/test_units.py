@@ -543,6 +543,18 @@ def test_held_install_and_uninstall_leave_no_installed_marker(cfg):
     assert not (cfg.home / "units-installed").exists()
 
 
+def test_preserve_marker_sync_keeps_the_site_installed_claim(cfg):
+    """Activation syncs with enable=False while existing triggers stay enabled; the marker must stay."""
+    units.sync(cfg, ROLES, runner=lambda c: None)
+    marker = cfg.home / "units-installed"
+    before = marker.read_bytes()
+    units.sync(cfg, ROLES, runner=lambda c: None, enable=False, preserve_marker=True)
+    assert marker.read_bytes() == before
+    # a held sync that did not ask to preserve still revokes the claim
+    units.sync(cfg, ROLES, runner=lambda c: None, enable=False)
+    assert not marker.exists()
+
+
 def test_no_systemctl_sync_never_revokes_the_site_installed_claim(cfg):
     """A diagnostic render must not stop due-time arming (2026-11-17 23:41Z regression).
 

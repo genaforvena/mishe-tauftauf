@@ -673,7 +673,8 @@ def _run_units(args, home: Path, now: float) -> int:
     if args.command == "sync":
         runner = None if args.no_systemctl else (lambda c: subprocess.run(c, check=True))
         report = units.sync(cfg, roles, producers=declared, resolvers=resolvers, runner=runner,
-                            uninstall=args.uninstall, enable=not args.no_enable)
+                            uninstall=args.uninstall, enable=not args.no_enable,
+                            preserve_marker=getattr(args, "preserve_marker", False))
         print(f"written {len(report.written)}, removed {len(report.removed)}")
         if report.linked:
             print("linked " + ", ".join(report.linked))

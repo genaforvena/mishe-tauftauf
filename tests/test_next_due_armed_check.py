@@ -64,6 +64,34 @@ def test_due_passed_beyond_grace_without_timer_is_red(tmp_path):
     assert code == 2 and any('never armed' in line for line in lines)
 
 
+def test_check_stays_green_at_sample_inside_activation_sync(tmp_path, monkeypatch):
+    # regression (2026-12-17 23:30Z): the marker snapshot must survive a promotion's
+    # no-enable sync so a producer sample taken there does not publish RED.
+    from mishe_tauftauf import release_promotion as p, runtime_cli
+    from mishe_tauftauf.state_files import write_json
+    repo = tmp_path / "repo"; repo.mkdir()
+    home = tmp_path / "home"; home.mkdir()
+    (home / "next-due.json").write_text(json.dumps({"at": NOW + 600}))
+    marker = home / "units-installed"; marker.write_text("x")
+    (home / "bin").mkdir()
+    for name in ("mishe", "mishe-tauftauf"):
+        w = home / "bin" / name; w.write_text("x"); w.chmod(0o755)
+    write_json(home / "coordination-mode.json", {})
+    monkeypatch.setattr(p, "point", lambda h, s: None)
+    monkeypatch.setattr(p, "current_link", lambda h: home / "current")
+    monkeypatch.setattr(p, "config_paths", lambda h: [])
+    monkeypatch.setattr(p, "reload_units", lambda: None)
+    def sync(args, h, t):
+        assert getattr(args, "preserve_marker", False) is True
+    monkeypatch.setattr(runtime_cli, "run_units", sync)
+    seen = {}
+    def probe(h):
+        seen["code"], seen["lines"] = check.evaluate(home, NOW, ["mishe-next-due-abc.timer"])
+    monkeypatch.setattr(p, "ensure_dual_probe", probe)
+    p.activate(home, repo, repo, "deadbeef")
+    assert seen["code"] == 0, seen["lines"]
+
+
 def test_gap_after_fire_with_missing_marker_is_still_red(tmp_path):
     code, lines = check.evaluate(home(tmp_path, NOW - 2, marker=False), NOW, [])
     assert code == 2 and any('units-installed' in line for line in lines)

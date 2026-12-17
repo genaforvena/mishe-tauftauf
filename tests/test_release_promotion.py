@@ -3209,6 +3209,36 @@ def _activate_with_absent_marker(tree, monkeypatch, *, sync, trigger_enabled):
     return marker
 
 
+def test_activate_restores_units_marker_before_enable_loop_and_probe(tree, monkeypatch):
+    # regression (2026-12-17 23:30Z): a next-due-armed sample landing between sync's
+    # marker unlink and the finally-restore read RED while a promotion was active.
+    repo, home, old, sha = tree
+    marker = home / "units-installed"; marker.write_text("installed")
+    from mishe_tauftauf import runtime_cli
+    from mishe_tauftauf.state_files import write_json
+    seen = {}
+    monkeypatch.setattr(p, "point", lambda h, s: None)
+    monkeypatch.setattr(p, "current_link", lambda h: home / "current")
+    monkeypatch.setattr(p, "config_paths", lambda h: [])
+    monkeypatch.setattr(p, "reload_units", lambda: None)
+    def sync(args, h, t):
+        seen["preserve_marker"] = getattr(args, "preserve_marker", None)
+        marker.unlink()          # what a no-enable sync does when it does not preserve
+    monkeypatch.setattr(runtime_cli, "run_units", sync)
+    def probe(h):
+        seen["marker_at_probe"] = marker.exists()
+        raise RuntimeError("stop at probe")
+    monkeypatch.setattr(p, "ensure_dual_probe", probe)
+    (home / "bin").mkdir(exist_ok=True)
+    for name in ("mishe", "mishe-tauftauf"):
+        w = home / "bin" / name; w.write_text("x"); w.chmod(0o755)
+    write_json(home / "coordination-mode.json", {})
+    with pytest.raises(RuntimeError, match="stop at probe"):
+        p.activate(home, repo, repo, sha)
+    assert seen == {"preserve_marker": True, "marker_at_probe": True}
+    assert marker.read_text() == "installed"
+
+
 def test_activate_rewrites_absent_marker_after_successful_sync_when_trigger_enabled(tree, monkeypatch):
     # regression (2026-12-13): the marker was already absent before the 09:03 promotion,
     # so the finally-restore latched "absent" and disarmed next-due timers plant-wide.

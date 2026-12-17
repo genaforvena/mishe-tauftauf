@@ -801,7 +801,7 @@ def _retire_listed_signals(cfg, producers) -> list[str]:
     return retired
 
 def sync(cfg: Config, roles, *, producers=(), resolvers=None, runner=None, uninstall: bool = False,
-         enable: bool = True) -> SyncReport:
+         enable: bool = True, preserve_marker: bool = False) -> SyncReport:
     """Write generated units, remove stale generated ones, reload systemd.
 
     ``uninstall`` renders nothing, so every generated unit is stale and goes. A
@@ -881,9 +881,9 @@ def sync(cfg: Config, roles, *, producers=(), resolvers=None, runner=None, unins
     # deleted this marker; runtime_cli.scheduler() then took its record-only branch and stopped
     # arming mishe-next-due timers, so the 5-minute next-due-armed producer went RED.
     if runner is not None:
-        if uninstall or not enable:
+        if uninstall or (not enable and not preserve_marker):
             marker.unlink(missing_ok=True)
-        else:
+        elif enable:
             marker.write_text("units installed and enabled by mishe sync\n", encoding="utf-8")
     return report
 
