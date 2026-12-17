@@ -392,7 +392,27 @@ def test_units_running_before_a_trip_come_back_after_rearm(tmp_path):
     assert r.code == 0 and h.verb == 'rearm'
     assert set(PHONE) <= h.started
     doc = json.loads(h.files[str(h.home / revive.RUNNING)])
-    assert doc['owed'] == [] and doc['active'] == []     # the sample taken after the restart saw nothing active yet
+    assert doc['owed'] == [] and set(PHONE) <= set(doc['active'])
+    assert 'restarted after rearm' in ' '.join(r.lines)
+
+
+def test_units_revived_by_a_rearm_are_owed_again_after_another_trip(tmp_path):
+    """A trip between the revive and the next healthy sample must not forget the revived units."""
+    h = Fake(tmp_path, inventory=PHONE)
+    h.files[str(h.home / revive.RUNNING)] = json.dumps({'active': list(PHONE), 'checked': NOW - 600})
+    assert revive.run(h).code == 0
+    doc = json.loads(h.files[str(h.home / revive.RUNNING)])
+    assert set(PHONE) <= set(doc['active']), 'revive must record the units it started as active'
+
+    # Another trip stops them before any healthy pass could sample them, then the guard rearms.
+    h.started.clear()
+    h.archives.append(NOW - 10)
+    h.t = NOW + 300
+    h.files[str(STATE / 'tripped')] = json.dumps({'at': NOW - 10, 'reason': 'host filesystem probe unavailable'})
+    h.latched = True
+    h.normal = False
+    r = revive.run(h)
+    assert r.code == 0 and set(PHONE) <= h.started, r.lines
     assert 'restarted after rearm' in ' '.join(r.lines)
 
 
@@ -411,6 +431,7 @@ def test_a_unit_that_stays_down_is_unknown_and_retried_not_silent(tmp_path):
     assert r.code == 3 and 'UNKNOWN' in text and 'light-cycle-monitor.service' in text
     doc = json.loads(h.files[str(h.home / revive.RUNNING)])
     assert doc['owed'] == ['light-cycle-monitor.service'] and doc['attempts'] == {'light-cycle-monitor.service': 1}
+    assert 'light-cycle-monitor.service' not in doc['active'] and 'android-body-rendezvous.service' in doc['active']
 
 
 def test_owed_unit_gives_up_after_the_bounded_attempts(tmp_path):

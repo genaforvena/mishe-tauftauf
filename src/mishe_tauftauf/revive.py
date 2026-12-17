@@ -350,6 +350,11 @@ def restart_owed(h: Host, p: Probe, r: Result, *, dry_run: bool) -> None:
     doc['unknown'] = unknown
     doc['attempts'] = {k: v for k, v in attempts.items() if k in still and k not in give_up}
     doc['owed'] = sorted((set(doc.get('owed', [])) - done) - set(give_up))
+    # note_healthy sampled the inventory before restart_owed started anything, so a unit revived here
+    # is absent from that sample. Record the units that came back: if a trip stops them before the
+    # next healthy pass, note_trip must still know they were running (2026-12-16 19:41Z: the
+    # android-body services were revived at 19:36:49, killed at 19:41:37 and then never owed again).
+    doc['active'] = sorted(set(doc.get('active', [])) | done)
     save_running(h, doc)
     _report_unknown(r, unknown)
     retrying = [u for u in still if u not in give_up]
