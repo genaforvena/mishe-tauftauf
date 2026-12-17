@@ -265,10 +265,10 @@ def evaluate(home: Path, now: float, grace: float = GRACE_S):
     lines += [f"RED: {r}" for r in red]
     lines += [f"UNKNOWN: {u}" for u in unknown] + [f"UNKNOWN: {p}" for p in problems]
     lines += [f"HELD: {h}" for h in held] + [f"served: {s}" for s in served]
-    if unknown or problems:
-        return 3, lines
     if red:
         return 2, lines
+    if unknown or problems:
+        return 3, lines
     return 0, lines or [f"no intention overdue by more than {int(grace // 60)} min"]
 
 

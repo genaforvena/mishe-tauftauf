@@ -243,7 +243,18 @@ def test_unreadable_skip_ledger_is_unknown_not_served(tmp_path):
     home = _site(tmp_path, spontaneous=False, starts={"docs": NOW - 60}, engine=False)
     (home / "wake-skip-ledger.json").write_text("[", encoding="utf-8")
     code, lines = check.evaluate(home, NOW)
-    assert code == 3 and any("wake-skip-ledger.json unreadable" in line for line in lines)
+    assert code == 2 and any("wake-skip-ledger.json unreadable" in line for line in lines)
+    assert any(line.startswith("RED:") for line in lines)
+
+
+def test_red_is_not_masked_by_an_unrelated_unknown(tmp_path):
+    # An overdue RED must keep exit 2 even when another check reports UNKNOWN; a consumer keyed
+    # on exit 2 would miss the overdue wake if UNKNOWN took precedence.
+    home = _site(tmp_path, spontaneous=False, engine=False)
+    (home / "wake-skip-ledger.json").write_text("[", encoding="utf-8")
+    code, lines = check.evaluate(home, NOW)
+    assert code == 2 and any(line.startswith("RED:") for line in lines)
+    assert any("wake-skip-ledger.json unreadable" in line for line in lines)
 
 
 def test_role_without_engine_file_is_gated_by_default_budget_signal(tmp_path):
