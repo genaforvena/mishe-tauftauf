@@ -608,7 +608,10 @@ At yield the settle step also walks the signals you subscribe to that declare a 
 remains; see [Mesh](mesh.md#signals-and-recovery)).
 If one still reads RED or otherwise not-OK and you have not acknowledged its incident wait,
 it arms a `reoffer-NAME` intention for that signal's own reoffer interval: the wake returns
-because the signal is still not clear, not because a timer you set is stuck. A known
+because the signal is still not clear, not because a timer you set is stuck. A reoffer
+already on disk that this wake did not consume — it was due after the wake started, even if
+the wake ran past it — keeps its due instead of sliding another full interval forward; a
+consumed reoffer is re-armed from this yield. A known
 disposition replaces it — its recheck deadline arms `disposition-NAME` and any pending
 reoffer is removed — and a signal that reads clear again has the leftover reoffer removed
 too. Resolve or disposition the standing fault, or acknowledge its incident wait, instead
