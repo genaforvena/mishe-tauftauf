@@ -250,6 +250,64 @@ def test_unrelated_unmet_condition_is_not_a_trip_and_is_not_started():
     assert not any(call[:1] == ["start"] for call in host.calls)
 
 
+def _generic_skip_host(*, kill_at=None):
+    calls = []
+    active = {"up": False}
+
+    def run(args):
+        calls.append(list(args))
+        if args[:1] == ["list-unit-files"]:
+            return _Result("mishe-drill-probe.service enabled enabled\n")
+        if args[:1] == ["show"]:
+            state = "active" if active["up"] else "inactive"
+            return _Result(f"ActiveState={state}\nResult=success\nRestart=always\nSlice=mishe-plants.slice\nSlices=\n")
+        if args[:1] == ["start"]:
+            active["up"] = True
+        return _Result()
+
+    def runj(args):
+        if "short-unix" in args:
+            if kill_at is None:
+                return _Result("1700000100 host systemd[1]: Started mishe-drill-probe.service.\n")
+            return _Result(f"{kill_at} host systemd[1]: mishe-drill-probe.service: Main process exited, "
+                           f"code=killed, status=9/KILL\n")
+        return _Result("Starting mishe-drill-probe.service...\n"
+                       "mishe-drill-probe.service: Skipped due to 'exec-condition'.\n"
+                       "Condition check resulted in mishe-drill-probe.service - Probe being skipped.\n")
+
+    return calls, run, runj
+
+
+def test_generic_condition_skip_after_trip_kill_is_red_then_started_once():
+    # 2026-12-16 19:56Z: systemd printed the generic "Condition check resulted in ... being skipped."
+    # form for latch-skipped units, so last_event_is_skip() missed the audio listener, Note3 sampler
+    # and unit-PSI sampler. A 9/KILL inside a recorded trip sweep window corroborates the latch.
+    mod = _load()
+    calls, run, runj = _generic_skip_host(kill_at=995.0)
+    code, lines, state = mod.evaluate({}, now=2000.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=0, trip_stamps=[1000.0])
+    assert code == 2 and lines[0] == "dead after trip: 1"
+    assert "started once (exit 0)" in lines[1]
+    assert sum(c[:1] == ["start"] for c in calls) == 1
+
+
+def test_generic_condition_skip_without_trip_kill_is_not_a_trip_and_not_started():
+    # The generic wording is also printed for device/consent conditions; without a kill inside a
+    # recorded trip sweep window it is not proof of the containment latch.
+    mod = _load()
+    calls, run, runj = _generic_skip_host(kill_at=900.0)
+    code, lines, state = mod.evaluate({}, now=2000.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=0, trip_stamps=[1000.0])
+    assert code == 0 and lines == ["dead after trip: 0"] and state == {}
+    assert not any(c[:1] == ["start"] for c in calls)
+
+    calls, run, runj = _generic_skip_host(kill_at=995.0)
+    code, lines, state = mod.evaluate({}, now=2000.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=0, trip_stamps=())
+    assert code == 0 and state == {}
+    assert not any(c[:1] == ["start"] for c in calls)
+
+
 def test_started_flag_is_persisted_before_the_start_call():
     mod = _load()
     host = _PostTripHost()

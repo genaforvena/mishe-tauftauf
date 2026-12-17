@@ -146,6 +146,27 @@ def last_event_is_skip(runj, name):
     return False
 
 
+def last_event_is_generic_skip(runj, name):
+    """True when the latest start-or-skip journal event is systemd's generic condition-skip line.
+
+    Observed 2026-12-16 19:56Z: for every latch-skipped unit systemd printed
+    "Condition check resulted in <unit> ... being skipped." without naming the condition, so
+    last_event_is_skip() returned False and a killed continuous unit (audio listener, Note3
+    sampler, unit PSI sampler) stayed dead after the latch cleared. The wording alone cannot
+    prove the containment latch (a device or consent condition prints the same line); the
+    caller must corroborate it with a kill inside a recorded trip sweep window.
+    """
+    res = runj(["-u", name, "-n", "20", "-o", "cat", "--no-pager"])
+    if res.returncode != 0:
+        raise RuntimeError(f"journalctl {name} failed: {res.stderr.strip()}")
+    for line in reversed(res.stdout.splitlines()):
+        if SKIP_MARK in line or START_MARK in line:
+            return False
+        if "Condition check resulted in" in line and "being skipped." in line:
+            return True
+    return False
+
+
 def died_to_trip_sweep(runj, name):
     """True when the journal shows repeated Started->KILL restarts ending at the start limit.
 
@@ -279,9 +300,17 @@ def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bo
             elif not in_stopped_subtree(props, name):
                 continue
             start_limit = props.get("Result") == "start-limit-hit"
-            if props.get("Restart", "no") != "no" and not (
-                    last_event_is_skip(runj, name) or (start_limit and died_to_trip_sweep(runj, name))):
-                continue
+            if props.get("Restart", "no") != "no":
+                skip = last_event_is_skip(runj, name)
+                if not skip and last_event_is_generic_skip(runj, name):
+                    # The generic wording does not name the condition; corroborate it with a kill
+                    # inside a recorded containment trip sweep window.
+                    killed = last_kill_time(runj, name)
+                    skip = killed is not None and any(
+                        at - TRIP_KILL_BEFORE_SECONDS <= killed <= at + TRIP_KILL_AFTER_SECONDS
+                        for at in trip_stamps)
+                if not (skip or (start_limit and died_to_trip_sweep(runj, name))):
+                    continue
             episode = state.get(name, {"dead_since": now, "started": False})
             age = now - float(episode["dead_since"])
             new_state[name] = episode
