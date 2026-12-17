@@ -54,6 +54,34 @@ def test_settle_keeps_the_reoffer_while_the_signal_is_unreadable(tmp_path):
     assert "reoffer-observer-checks" in _ids(home, "genome")         # missing evidence is not recovery
 
 
+def test_an_unconsumed_due_reoffer_keeps_its_due_across_the_yield(tmp_path):
+    # DM 315161: a wake that started before the reoffer was due and ran past it
+    # must not push the re-offer another full interval forward, or it never
+    # appears in a dossier. The snapshot has no consumed reoffer; the file was
+    # already due at settle time and its due must stand.
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "review-backlog", max_age=900, subscribers=["genome"], reoffer=3600, now=10)
+    signal_store.observe(home, "review-backlog", "RED", now=10, source="test")
+    intentions.add(home, "genome", "reoffer-review-backlog", note="still red", due=1000)
+    _open(home, "genome", "wake-g-1"); _settle(home, "genome", "wake-g-1", 4000)
+    due = {e["id"]: e["due"] for e in intentions.list_(home, "genome") if "due" in e}
+    assert due["reoffer-review-backlog"] == 1000
+
+
+def test_a_consumed_reoffer_is_rearmed_from_now(tmp_path):
+    # When the wake did start after the due, the snapshot consumed the re-offer
+    # and it is re-armed a full interval from this yield.
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "review-backlog", max_age=900, subscribers=["genome"], reoffer=3600, now=10)
+    signal_store.observe(home, "review-backlog", "RED", now=10, source="test")
+    intentions.add(home, "genome", "reoffer-review-backlog", note="still red", due=1000)
+    write_json(yielding.snapshot_path(home, "wake-g-2"),
+               dict(role="genome", snapshot=owed.Snapshot(consumed=["reoffer-review-backlog"]).to_json()))
+    _settle(home, "genome", "wake-g-2", 4000)
+    due = {e["id"]: e["due"] for e in intentions.list_(home, "genome") if "due" in e}
+    assert due["reoffer-review-backlog"] == 4000 + 3600
+
+
 def test_known_disposition_swaps_the_reoffer_for_its_recheck(tmp_path):
     # A resolver's expiring answer stops the hourly re-send; the watcher asks again at recheck_at
     # (2026-11-17: household-phones and budget re-offered hourly while both were dispositioned).

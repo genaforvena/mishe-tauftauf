@@ -256,6 +256,10 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
         _known_expired = set()
     _subs = [(name, entry) for name, entry in sorted(signal_store.registry(home).items())
              if role in entry.get("subscribers", []) and "reoffer" in entry]
+    # A re-offer that is already on disk was not consumed by this wake (the wake started
+    # before its due). Keep its due: re-arming from now slid a re-offer forward by an hour
+    # whenever a wake ran across its due, so it never appeared in a dossier (DM 315161).
+    _existing_due = {item["id"]: item.get("due") for item in intentions.list_(home, role)}
     _turn_cases = []
     _pre = {}
     for name, entry in _subs:
@@ -291,7 +295,9 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
         elif sig.state != "OK" or sig.value == "RED":       # level: a standing fault returns
             intentions.remove(home, role, f"disposition-{name}")
             if not acknowledged:
-                intentions.add(home, role, f"reoffer-{name}", due=now + entry["reoffer"],
+                scheduled = _existing_due.get(f"reoffer-{name}")
+                intentions.add(home, role, f"reoffer-{name}",
+                               due=scheduled if scheduled is not None else now + entry["reoffer"],
                                note=f"signal {name} is still not clear; investigate or disposition it")
         else:                                             # clear again: the re-offer is residue, not a standing fault
             intentions.remove(home, role, f"reoffer-{name}")
