@@ -462,10 +462,11 @@ instead of a command re-run by hand each wake: on 2026-12-10 the card showed
 7,103 MiB free of 12,288 MiB while another plant's training server held
 4,800 MiB. Operator resolves it, and its two-minute period with five-minute
 `max_age` means a stopped producer reads UNKNOWN rather than passing. Repeat
-RED verdicts are damped by a verdict-coverage known disposition (operator
-2026-12-14, renewed to 2026-12-17 07:00Z): the gate still reads RED at load
-time — the disposition only stops re-waking the resolver for the same
-transient holder. A fresh GREEN sample does not clear an unexpired answer;
+RED verdicts were damped by a verdict-coverage known disposition during
+2026-12-14..17 (operator, last renewed to 2026-12-17 07:00Z): the gate still
+reads RED at load time — the disposition only stopped re-waking the resolver
+for the same transient holder, and after expiry a repeat RED re-wakes it. A
+fresh GREEN sample does not clear an unexpired answer;
 it clears only an expired one, so an answer that lapses during a flap cycle
 re-wakes the resolver on the next RED.
 
@@ -489,7 +490,7 @@ human's delegate. On 2026-12-16 neighbour-plant holders (`tgft-wake@evaluator`,
 giving `large-load-gate` RED edges at 03:22Z, 04:32Z and 06:55Z; the 05:20Z
 known answer lapsed at 06:10Z, the 06:38Z GREEN cleared it as expired residue,
 and the 06:55Z holder re-woke health. Health renewed a verdict-coverage known
-disposition to 2026-12-17 07:12Z; same-word REDs stay damped until then
+disposition to 2026-12-17 07:12Z; same-word REDs stayed damped until then
 (including a guard-trip RED — accepted because the gate is still read at load
 time and `host-load-interval`, `restore-readiness` and `units-after-trip`
 remain independently subscribed health).
