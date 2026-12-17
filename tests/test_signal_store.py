@@ -286,3 +286,17 @@ def test_registration_never_mutates_what_a_reader_already_holds(home):
     store.register(home, "other", max_age=60, subscribers=["genome"])
     assert held["ci"]["subscribers"] == subscribers and held["ci"]["max_age"] == max_age
     assert store.registry(home)["ci"]["max_age"] == 90
+
+
+def test_registry_memo_sees_a_same_size_replacement_when_mtime_does_not_advance(home):
+    # tmpfs timestamps advance in coarse ticks, so two same-size atomic replacements inside
+    # one tick can share mtime_ns and size; the new inode must still invalidate the memo.
+    held = store.registry(home)
+    assert held["ci"]["max_age"] == 60
+    path = home / "signals" / "registry.json"
+    before = path.stat()
+    store.register(home, "ci", max_age=90, subscribers=["health"])
+    after = path.stat()
+    assert after.st_size == before.st_size and after.st_ino != before.st_ino
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert store.registry(home)["ci"]["max_age"] == 90

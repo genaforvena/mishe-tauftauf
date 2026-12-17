@@ -61,8 +61,10 @@ DEFAULT_SUBSCRIBERS = {"moving-pin-delivery": ("field-review",)}
 def _parsed_registry(home) -> dict:
     """The registry as stored, with the built-in subscribers applied; the parsed file is memoised.
 
-    The memo key is the file's (path, mtime_ns, size): ``register`` replaces the file atomically,
-    so any content change changes both stamps and the next call parses again. A file that cannot
+    The memo key is the file's (path, inode, mtime_ns, size): ``register`` replaces the file
+    atomically, so any content change gives a new inode even when the filesystem's coarse
+    timestamp does not advance and the replacement has the same size (tmpfs measured: two
+    same-size writes inside one millisecond tick share mtime_ns and size). A file that cannot
     be stat'ed is read directly (read_json then reports its own missing/invalid error). The
     returned entries are the memo's own objects: readers must copy an entry before changing it.
     """
@@ -71,7 +73,7 @@ def _parsed_registry(home) -> dict:
         stat = path.stat()
     except OSError:
         return _decoded_registry(path)
-    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    key = (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_size)
     with _REGISTRY_LOCK:
         cached = _REGISTRY_MEMO.get("entry")
         if cached is not None and cached[0] == key:
