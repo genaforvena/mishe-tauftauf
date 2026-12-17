@@ -45,12 +45,14 @@ for t in "${trees[@]}"; do
     echo "=== $t scoped verify $(date -u +%FT%TZ) since=$SINCE"
     s="$SRC/$t"; d="$DST/$t"
     # 1. size+mtime: what the delta pass should already have closed.
-    delta=$(rsync -aHx --dry-run --itemize-changes "$s/" "$d/" 2>&1)
+    # Keep each rsync exit status: an unreadable source prints a non-itemize error
+    # line, which the entry counts alone would misread as a clean tree.
+    delta=$(rsync -aHx --dry-run --itemize-changes "$s/" "$d/" 2>&1); delta_rc=$?
     n=$(printf '%s' "$delta" | grep -c '^[<>ch.*]' || true)
     # 2. changed since the bulk pass, by content.
     list=$WORK/verify-$(printf '%s' "$t" | tr -c 'A-Za-z0-9' _).changed
     ( cd "$s" && find . -xdev -type f -newermt "$SINCE" -print ) >"$list"
-    changed=$(rsync -aHxc --dry-run --itemize-changes --files-from="$list" "$s/" "$d/" 2>&1)
+    changed=$(rsync -aHxc --dry-run --itemize-changes --files-from="$list" "$s/" "$d/" 2>&1); changed_rc=$?
     # Only file entries: rsync adds the parents of --files-from paths, and their
     # directory mtimes are not what this check is about (the size+mtime check above
     # covers the whole tree, directories included).
@@ -76,7 +78,7 @@ for t in "${trees[@]}"; do
     nsample=$(wc -l <"$sample")
     [ -f "$list" ] || { echo "changed list $list is missing" >&2; exit 2; }
     [ -f "$sample" ] || { echo "sample file $sample is missing" >&2; exit 2; }
-    sampled=$(rsync -aHxc --dry-run --itemize-changes --files-from="$sample" "$s/" "$d/" 2>&1)
+    sampled=$(rsync -aHxc --dry-run --itemize-changes --files-from="$sample" "$s/" "$d/" 2>&1); sampled_rc=$?
     nsampled=$(printf '%s' "$sampled" | grep -c '^[<>ch]f' || true)
     # 4. counts and bytes, same filters as the copy.
     nsrc=$(find "$s" -xdev -printf . 2>/dev/null | wc -c)
@@ -92,6 +94,10 @@ for t in "${trees[@]}"; do
     [ "$total" -gt 0 ] && [ "$nsample" -eq 0 ] && nosample=1
     if [ "$nosample" -eq 1 ]; then
         echo "  NOT-CLEAN $t: no file sampled from $total unchanged file(s)"
+        rc_all=1
+    elif [ "$delta_rc" -ne 0 ] || [ "$changed_rc" -ne 0 ] || [ "$sampled_rc" -ne 0 ]; then
+        echo "  NOT-CLEAN $t: rsync failed (size+mtime rc=$delta_rc, changed rc=$changed_rc, sample rc=$sampled_rc)"
+        printf '%s\n%s\n%s\n' "$delta" "$changed" "$sampled" | head -20
         rc_all=1
     elif [ "$n" -eq 0 ] && [ "$nchanged" -eq 0 ] && [ "$nsampled" -eq 0 ] &&
        [ "$nsrc" -eq "$ndst" ] && [ "$bsrc" -eq "$bdst" ]; then

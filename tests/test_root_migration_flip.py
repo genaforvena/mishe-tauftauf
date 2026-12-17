@@ -813,3 +813,57 @@ def test_watchdog_leaves_a_manual_hold_in_place(tmp_path):
     assert hold_path(root).read_text() == MANUAL_HOLD
     log = (root / "work" / "flip.log").read_text()
     assert "hold left in place" in log, log
+
+
+VERIFY_COPY = REPO / "tools" / "root-migration-verify-copy.sh"
+VERIFY_SCOPED = REPO / "tools" / "root-migration-verify-scoped.sh"
+FAILED_RSYNC = """#!/bin/bash
+echo "rsync: [sender] link_stat \\"/nonexistent\\" failed: No such file or directory (2)" >&2
+exit 23
+"""
+
+
+def test_verify_copy_rejects_a_failed_rsync_pass(tmp_path):
+    """Review finding 2026-12-17: verify-copy discarded rsync's exit status. An
+    rsync failure's error line is not an itemize entry, so matching counts still
+    printed VERIFIED and flip.sh cut over on an unverified tree."""
+    root = sandbox(tmp_path)
+    rsync = root / "bin" / "rsync"
+    rsync.write_text(FAILED_RSYNC)
+    rsync.chmod(0o755)
+
+    run = subprocess.run(["bash", str(VERIFY_COPY), "mishe-tauftauf"],
+                         env=env_for(root), capture_output=True, text=True, timeout=60)
+
+    assert run.returncode != 0, run.stdout + run.stderr
+    assert "NOT-CLEAN" in run.stdout, run.stdout + run.stderr
+    assert "VERIFIED" not in run.stdout, run.stdout + run.stderr
+
+
+def test_verify_copy_still_verifies_an_identical_tree(tmp_path):
+    root = sandbox(tmp_path)
+    # sandbox() installs the flip copy only in src; mirror it so the trees match.
+    shutil.copytree(root / "src" / "mishe-tauftauf" / "tools",
+                    root / "dst" / "mishe-tauftauf" / "tools")
+
+    run = subprocess.run(["bash", str(VERIFY_COPY), "mishe-tauftauf"],
+                         env=env_for(root), capture_output=True, text=True, timeout=60)
+
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "VERIFIED mishe-tauftauf" in run.stdout, run.stdout + run.stderr
+
+
+def test_verify_scoped_rejects_a_failed_rsync_pass(tmp_path):
+    """The same fail-open exit-status gap existed in all three rsync passes of
+    verify-scoped; with equal counts its error output produced no itemize entries."""
+    root = sandbox(tmp_path)
+    rsync = root / "bin" / "rsync"
+    rsync.write_text(FAILED_RSYNC)
+    rsync.chmod(0o755)
+
+    run = subprocess.run(["bash", str(VERIFY_SCOPED), "--since", "2020-01-01T00:00:00Z", "mishe-tauftauf"],
+                         env=env_for(root), capture_output=True, text=True, timeout=60)
+
+    assert run.returncode != 0, run.stdout + run.stderr
+    assert "NOT-CLEAN" in run.stdout, run.stdout + run.stderr
+    assert "VERIFIED" not in run.stdout, run.stdout + run.stderr

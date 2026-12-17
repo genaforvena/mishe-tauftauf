@@ -340,6 +340,15 @@ running as the instrument. All commands `nice -n 19 ionice -c 3`.
     sleep now only bounds how long a SIGKILL can leave the plant down: 900 s scoped,
     3600 s for `--full`. Delta and verify are also bounded (1800 s, 3600 s for `--full`)
     so a hang becomes an abort the trap restores instead of an indefinite quiesce.
+  - **Review of `3da71435` (2026-12-17) found the verify helpers discarded rsync's
+    exit status.** An unreadable source prints an rsync error line, not an itemize
+    entry, so when counts and byte totals still matched `verify-copy.sh` printed
+    `VERIFIED` and exited 0; `flip.sh` accepted it and cut over on an unverified tree.
+    `verify-scoped.sh`'s three rsync passes had the same gap. Both now keep each
+    rsync status and report `NOT-CLEAN` with a nonzero exit when any pass fails;
+    reproduced with a fake rsync exiting 23 (old: `VERIFIED` rc=0, new: `NOT-CLEAN`
+    rc=1) and pinned by `test_verify_copy_rejects_a_failed_rsync_pass`,
+    `test_verify_scoped_rejects_a_failed_rsync_pass` and the clean-tree check.
   - The symlink-failure rollback could move a `.pre-migration` tree *inside* the
     destination when an earlier tree was already linked (`mv dir symlink-to-dir`); it now
     removes the link first, and `restore_plant` compares the link target instead of only
