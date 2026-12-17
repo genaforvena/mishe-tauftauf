@@ -33,7 +33,16 @@ def _site(tmp_path, *, due=NOW - 3600, spontaneous=True, starts=None, budget=Non
         seen_path.touch()
         os.utime(seen_path, (seen, seen))
     _write(home / "wake-start-ledger.json", starts if starts is not None else {})
+    (home / "wakes").mkdir(exist_ok=True)
     return home
+
+
+def _worked(home: Path, role: str, start: float, *, suffix=".prompt.md"):
+    """A wake that began work: the prompt (or other work evidence) file named by its start time."""
+    key = f"wake-{role}-{int(start * 1e9)}"
+    path = home / "wakes" / f"{key}{suffix}"
+    path.write_text("dossier\n", encoding="utf-8")
+    return path
 
 
 def _budget(state, value, observed=NOW - 10, seen_at=None):
@@ -55,7 +64,9 @@ def test_overdue_with_green_budget_and_no_wake_is_red(tmp_path):
 
 
 def test_wake_after_due_serves_the_intention(tmp_path):
-    home = _site(tmp_path, starts={"docs": NOW - 60}, budget=_budget("UNKNOWN", None))
+    start = NOW - 60
+    home = _site(tmp_path, starts={"docs": start}, budget=_budget("UNKNOWN", None))
+    _worked(home, "docs", start)
     assert check.evaluate(home, NOW)[0] == 0
 
 
@@ -157,7 +168,9 @@ def test_delivery_admission_explains_overdue_wake_as_held_not_red(tmp_path):
 
 
 def test_hold_does_not_override_a_served_intention(tmp_path):
-    home = _site(tmp_path, starts={"docs": NOW - 60}, budget=_budget("OK", "GREEN"))
+    start = NOW - 60
+    home = _site(tmp_path, starts={"docs": start}, budget=_budget("OK", "GREEN"))
+    _worked(home, "docs", start)
     (home / "hold").write_text("hold\n")
     code, lines = check.evaluate(home, NOW)
     assert code == 0 and any(line.startswith("served:") for line in lines)
@@ -180,10 +193,50 @@ def test_started_then_skipped_wake_does_not_serve_an_intention(tmp_path):
 
 
 def test_a_later_start_after_a_skipped_one_serves_the_intention(tmp_path):
-    home = _site(tmp_path, spontaneous=False, starts={"docs": NOW - 60}, engine=False)
+    start = NOW - 60
+    home = _site(tmp_path, spontaneous=False, starts={"docs": start}, engine=False)
     _write(home / "wake-skip-ledger.json", {"docs": NOW - 120})
+    _worked(home, "docs", start)
     code, lines = check.evaluate(home, NOW)
     assert code == 0 and any(line.startswith("served:") for line in lines)
+
+
+def test_queued_start_without_work_begun_does_not_serve(tmp_path):
+    # The start ledger is stamped before the dispatch slot and admission checks. A unit still
+    # queued behind the lock (no prompt written) has not served the intention.
+    home = _site(tmp_path, spontaneous=False, starts={"docs": NOW - 60}, engine=False)
+    code, lines = check.evaluate(home, NOW)
+    assert code == 2
+    assert any("no wake and no hold" in line and "has not begun work" in line for line in lines)
+    assert not any(line.startswith("served:") for line in lines)
+
+
+def test_later_skipped_unit_does_not_unserve_an_earlier_worked_wake(tmp_path):
+    # A real wake began work after due; a later queued unit skipped on admission. The earlier
+    # service stands and the skip ledger must not erase it.
+    start = NOW - 120
+    home = _site(tmp_path, spontaneous=False, starts={"docs": NOW - 60}, engine=False)
+    _worked(home, "docs", start)
+    _write(home / "wake-skip-ledger.json", {"docs": NOW - 60})
+    code, lines = check.evaluate(home, NOW)
+    assert code == 0 and any(line.startswith("served:") for line in lines)
+
+
+def test_worked_wake_before_due_does_not_serve(tmp_path):
+    home = _site(tmp_path, spontaneous=False, starts={"docs": NOW - 60}, engine=False)
+    _worked(home, "docs", NOW - 7200)
+    code, lines = check.evaluate(home, NOW)
+    assert code == 2 and any("no wake and no hold" in line for line in lines)
+
+
+def test_missing_wakes_directory_is_unknown_not_served(tmp_path):
+    home = _site(tmp_path, spontaneous=False, starts={"docs": NOW - 60}, engine=False)
+    for path in (home / "wakes").iterdir():
+        path.unlink()
+    (home / "wakes").rmdir()
+    code, lines = check.evaluate(home, NOW)
+    assert code == 3 and any("wakes directory missing" in line for line in lines)
+    assert not any(line.startswith("served:") for line in lines)
 
 
 def test_unreadable_skip_ledger_is_unknown_not_served(tmp_path):

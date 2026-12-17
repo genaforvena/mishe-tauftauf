@@ -6,8 +6,8 @@ engines/docs.json selects budget-claude, which was UNKNOWN. A held intention wri
 proves that a timer exists, so nothing reported the lateness.
 
 For every intention more than --grace-minutes past its ``due`` time:
-  * a wake of that role started at or after the due time: served unless a durable model-wait
-    retry shows that routing deferred the work;
+  * a wake of that role that actually began work (wrote its prompt file) at or after the due time:
+    served unless a durable model-wait retry shows that routing deferred the work;
   * a spontaneous intention whose role's engine budget signal is not GREEN: an intentional budget hold. A hold on a
     signal that is itself RED (the provider quota holds work) is HELD (reported, not a fault). A hold on an UNKNOWN,
     stale or unreadable budget signal is UNKNOWN, because missing evidence must not look like a deliberate hold;
@@ -17,11 +17,13 @@ For every intention more than --grace-minutes past its ``due`` time:
   * a model-wait retry due within the grace window: intentionally HELD; an older unserved model wait is RED;
   * anything else (no wake, no hold explanation): RED. A GREEN budget that did not wake the role is a routing fault.
 
-The wake-start ledger is not proof of dispatch by itself: run_wake stamps it before checking
-whether any routed model is admitted. An armed engine-wait intention keeps that no-route outcome visible.
-A started wake that waited for a slot and then skipped because a hold or delivery admission arrived
-is recorded in ``wake-skip-ledger.json`` at its start timestamp; that start did no work and does not
-serve an intention due before it.
+The wake-start ledger is not proof of dispatch by itself: run_wake stamps it when the unit
+starts, before the dispatch slot, admission checks, or model routing. An armed engine-wait
+intention keeps the no-route outcome visible. Service requires a wake prompt file under
+``wakes/`` for that role at or after the due time: a unit still queued behind the dispatch
+lock, or one skipped because a hold or delivery admission arrived while waiting
+(``wake-skip-ledger.json``), writes no prompt and does not serve an intention due before it.
+A later skipped unit also cannot un-serve an earlier wake that did begin work.
 
 Only stdlib is used, so the check runs from committed HEAD bytes without importing the pinned release.
 
@@ -34,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -70,6 +73,37 @@ def _load_intentions(home: Path):
             else:
                 problems.append(f"{role_dir.name}/{path.name} has no id")
     return entries, problems
+
+
+def _worked_starts(home: Path):
+    """Latest start per role of a wake that began work (wrote ``<key>.prompt.md``), or a problem.
+
+    ``run_wake`` writes the start ledger before dispatch and admission, so a queued or skipped
+    unit start is not proof of service. The prompt is written only after the slot and admission
+    checks pass and the wake has work to do; its filename carries the same start timestamp.
+    """
+    wakes = home / "wakes"
+    try:
+        entries = list(os.scandir(wakes))
+    except FileNotFoundError:
+        return {}, "wakes directory missing, so a started wake unit cannot be confirmed as work begun"
+    except OSError as exc:
+        return {}, f"wakes directory unreadable: {str(exc)[:100]}"
+    latest = {}
+    for entry in entries:
+        name = entry.name
+        if not (name.startswith("wake-") and name.endswith(".prompt.md")):
+            continue
+        stem = name[len("wake-"):-len(".prompt.md")]
+        role, sep, digits = stem.rpartition("-")
+        if not sep or not role or not digits.isdigit():
+            continue
+        start = float(digits)
+        if start > 4e10:
+            start /= 1e9
+        if start > latest.get(role, 0.0):
+            latest[role] = start
+    return latest, None
 
 
 def _seen_time(home: Path, name: str):
@@ -181,6 +215,7 @@ def evaluate(home: Path, now: float, grace: float = GRACE_S):
                if isinstance(item.get("due"), (int, float)) and now - item["due"] > grace]
     if starts is None and overdue:
         problems.append("wake start ledger unavailable, so overdue intentions cannot be shown as served")
+    worked, worked_problem = _worked_starts(home) if overdue else ({}, None)
     red, held, unknown, served = [], [], [], []
     for role, item in overdue:
         due = item["due"]
@@ -200,15 +235,15 @@ def evaluate(home: Path, now: float, grace: float = GRACE_S):
             continue
         started = starts.get(role)
         skipped = unserved.get(role)
-        if isinstance(started, (int, float)) and started >= due:
-            if skipped is not None and (isinstance(skipped, bool) or not isinstance(skipped, (int, float))):
-                problems.append(f"wake-skip-ledger.json entry for {role} is not numeric")
-            elif isinstance(skipped, (int, float)) and skipped >= started:
-                # That start skipped without running work (hold/admission arrived); not service.
-                pass
-            else:
-                served.append(f"{role}/{item['id']} served by a wake {int((started - due) // 60)} min after due")
-                continue
+        if skipped is not None and (isinstance(skipped, bool) or not isinstance(skipped, (int, float))):
+            problems.append(f"wake-skip-ledger.json entry for {role} is not numeric")
+        if worked_problem:
+            unknown.append(f"{role}/{item['id']} overdue {late} min; {worked_problem}")
+            continue
+        worked_at = worked.get(role)
+        if isinstance(worked_at, (int, float)) and worked_at >= due:
+            served.append(f"{role}/{item['id']} served by a wake {int((worked_at - due) // 60)} min after due")
+            continue
         blocked = _hold_reason(home)
         if blocked:
             held.append(f"{role}/{item['id']} overdue {late} min, wakes held: {blocked}")
@@ -222,15 +257,18 @@ def evaluate(home: Path, now: float, grace: float = GRACE_S):
             else:
                 unknown.append(f"{role}/{item['id']} overdue {late} min, held by UNKNOWN evidence: {reason}")
         else:
-            red.append(f"{role}/{item['id']} overdue {late} min with no wake and no hold" + _charter_note(home, role))
+            begun_note = (" (a wake unit started after due but has not begun work)"
+                          if isinstance(started, (int, float)) and started >= due else "")
+            red.append(f"{role}/{item['id']} overdue {late} min with no wake and no hold{begun_note}"
+                       + _charter_note(home, role))
     lines = []
     lines += [f"RED: {r}" for r in red]
     lines += [f"UNKNOWN: {u}" for u in unknown] + [f"UNKNOWN: {p}" for p in problems]
     lines += [f"HELD: {h}" for h in held] + [f"served: {s}" for s in served]
-    if red:
-        return 2, lines
     if unknown or problems:
         return 3, lines
+    if red:
+        return 2, lines
     return 0, lines or [f"no intention overdue by more than {int(grace // 60)} min"]
 
 
