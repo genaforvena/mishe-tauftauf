@@ -705,6 +705,22 @@ def post_body_bytes(row: Row) -> int:
     return len(f"{row.device_epoch} {row.body}".encode("utf-8")) + 1
 
 
+def body_bytes_prefix(rows: list[Row]) -> list[int]:
+    """Cumulative POST-body bytes: ``prefix[i]`` is the bytes of ``rows[:i]``.
+
+    The pairing's witness checks ask for the byte sum of a window again and
+    again - every candidate window is walked against the receipts before it -
+    so the sum is computed once here and every window is a subtraction.  The
+    sums are exactly the ones ``post_body_bytes`` adds, kept in row order.
+    """
+    prefix = [0]
+    total = 0
+    for row in rows:
+        total += post_body_bytes(row)
+        prefix.append(total)
+    return prefix
+
+
 @dataclass(frozen=True)
 class Pairing:
     """The paired lane, with what the pairing had to do to get there.
@@ -796,6 +812,10 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
     chunks: list[Chunk] = []
     repairs: list[dict] = []
     unpaired_rows = 0
+    # One byte sum for the whole queue: every witness check below is then a
+    # subtraction instead of a re-summed window (the walk re-checked millions
+    # of windows on the live lane).
+    prefix = body_bytes_prefix(rows)
     # The tail of the queue is the anchor: the last receipt owns the last
     # rows.  `end` is the exclusive end of the rows still unclaimed.
     end = len(rows)
@@ -813,7 +833,7 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
             chunks.append(Chunk(receipt, tuple(owned)))
             end -= count
             continue
-        got = sum(post_body_bytes(row) for row in owned)
+        got = prefix[end] - prefix[end - count]
         if got == want:
             chunks.append(Chunk(receipt, tuple(owned)))
             end -= count
@@ -821,7 +841,8 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
         # The receipt contradicts the witness.  Its rows may be further back:
         # a lost receipt leaves its delivered rows in the queue, and the walk
         # would then hand those rows to the receipt behind it.
-        candidates = _windows_by_bytes(rows, end - count, count, want, end)
+        candidates = _windows_by_bytes(rows, end - count, count, want, end,
+                                       prefix=prefix)
         if not candidates:
             repairs.append({
                 "host_epoch": receipt.host_epoch,
@@ -834,7 +855,7 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
             end -= count
             continue
         chosen = _unique_consistent_window(rows, receipts, receipt_index,
-                                            candidates)
+                                            candidates, prefix=prefix)
         if chosen is None:
             repairs.append({
                 "host_epoch": receipt.host_epoch,
@@ -889,7 +910,8 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
 
 
 def _windows_by_bytes(rows: list[Row], position: int, count: int,
-                      want: int, claimed_end: int | None = None) -> list[tuple[int, int]]:
+                      want: int, claimed_end: int | None = None,
+                      prefix: list[int] | None = None) -> list[tuple[int, int]]:
     """Every window of ``count`` rows whose bytes are the ones a receipt claims.
 
     The search is bounded to the neighbourhood of the window the receipt's own
@@ -920,11 +942,13 @@ def _windows_by_bytes(rows: list[Row], position: int, count: int,
     first_limit = min(len(rows), position + limit)
     if claimed_end is not None:
         first_limit = min(first_limit, claimed_end - count + 1)
+    if prefix is None:
+        prefix = body_bytes_prefix(rows)
     matches: list[tuple[int, int]] = []
     for first in range(low, max(low, first_limit)):
-        running = 0
+        base = prefix[first]
         for last in range(first, min(len(rows), first + count)):
-            running += post_body_bytes(rows[last])
+            running = prefix[last + 1] - base
             if running == want:
                 matches.append((first, last))
                 break
@@ -934,7 +958,8 @@ def _windows_by_bytes(rows: list[Row], position: int, count: int,
 
 
 def _unique_consistent_window(rows: list[Row], receipts: list[Receipt],
-                              receipt_index: int, candidates: list[tuple[int, int]]
+                              receipt_index: int, candidates: list[tuple[int, int]],
+                              prefix: list[int] | None = None
                               ) -> tuple[int, int] | None:
     """The one candidate window the rest of the journal agrees with.
 
@@ -957,7 +982,8 @@ def _unique_consistent_window(rows: list[Row], receipts: list[Receipt],
     """
     consistent = []
     for start, end in candidates:
-        if _walk_is_consistent(rows, receipts, receipt_index, start):
+        if _walk_is_consistent(rows, receipts, receipt_index, start,
+                               prefix=prefix):
             consistent.append((start, end))
     if len(consistent) != 1:
         return None
@@ -965,7 +991,8 @@ def _unique_consistent_window(rows: list[Row], receipts: list[Receipt],
 
 
 def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
-                        receipt_index: int, position: int) -> bool:
+                        receipt_index: int, position: int,
+                        prefix: list[int] | None = None) -> bool:
     """Whether the receipts *before* ``receipt_index`` still match their witnesses.
 
     The walk is backward, like the pairing itself: from the candidate
@@ -977,7 +1004,14 @@ def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
     check the whole journal to decide a candidate: a receipt that no longer
     matches its witness means the candidate is wrong, whatever the rest of the
     journal says.
+
+    ``prefix`` is the cumulative byte sum of ``rows`` (see
+    :func:`body_bytes_prefix`); without it one is built here.  A window's sum
+    is then two lookups instead of a re-sum, which is what made this walk the
+    whole cost of pairing the live lane.
     """
+    if prefix is None:
+        prefix = body_bytes_prefix(rows)
     end = position
     for receipt in reversed(receipts[:receipt_index]):
         count = receipt.records
@@ -985,9 +1019,8 @@ def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
             continue
         if end - count < 0:
             return False
-        window = rows[end - count: end]
         want = receipt.byte_count
-        if want is not None and sum(post_body_bytes(row) for row in window) != want:
+        if want is not None and prefix[end] - prefix[end - count] != want:
             return False
         end -= count
     return True
