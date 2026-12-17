@@ -411,9 +411,12 @@ Starts are recorded under a shared lock in `wake-start-ledger.json` (site home):
 entry per role, the last start time the spacing reads, and a reservation written ahead
 of a request when a start is pending. It is spacing state, not a wake history:
 `mishe due` and every start path rewrite it, and `dispatch/` plus `wakes/` are where what a
-wake did is recorded. A producer that cannot get the ledger lock within 30 s does not stop with an
-error: the contended step is reported and deferred — a start that could not be
-reserved is not requested, the role stays owed, and the next scheduler pass
+wake did is recorded. A start that ends without running work (a hold or delivery admission was
+present, or arrived while it waited for a slot) is also recorded at its start time in
+`wake-skip-ledger.json`: it still spaces the next start, but the overdue-intention check does not
+count it as serving an intention due before it. A producer that cannot get the ledger lock within
+30 s does not stop with an error: the contended step is reported and deferred — a start that could
+not be reserved is not requested, the role stays owed, and the next scheduler pass
 retries it; a start already requested keeps its write-ahead record for peers
 to space against, and a wake whose own start record is deferred still runs.
 One producer starting several owed roles shares a single 30 s wait across them
