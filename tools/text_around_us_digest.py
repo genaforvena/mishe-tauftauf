@@ -8,9 +8,11 @@ delivered, so a missed run is caught by the next one in the window and never sen
 whole window is skipped, any still-undelivered day file is delivered after the window closes
 (oldest first), so a skipped window does not silently lose the day.
 
-Coverage comes from the listener's own status: analysed seconds over the day as the listener
-measured them at now minus the day, never guessed. With no listener reading, the digest still goes
-out saying coverage UNKNOWN, because a gap must read as a gap and never as silence.
+Coverage is the day's analysed seconds summed from the listener's own retained audio.jsonl
+rows (new_s, skipping UNKNOWN rows, which the listener does not count as analysed), never
+scaled from the current heartbeat. When that log no longer reaches back to the day (trimmed or
+missing), the digest still goes out saying coverage UNKNOWN, because a gap must read as a gap
+and never as silence.
 
 Exit codes (duty runner): 0 delivered, already delivered, or nothing to do; 3 UNKNOWN (the
 window is open and the send failed, or the listener has no fresh reading);
@@ -31,7 +33,7 @@ from mishe_tauftauf import text_around_us as tau  # noqa: E402
 
 DIGEST_HOUR_HOST = 8
 WINDOW_H = 3           # 08:00-11:00 host time: a late run still delivers, a missed one is caught
-STATUS_NAME = "audio-listener-status.json"
+AUDIO_LOG = "audio.jsonl"
 EXIT_OK, EXIT_UNKNOWN = 0, 3
 
 
@@ -44,22 +46,43 @@ def site_home(arg):
     return Path(env)
 
 
-def analysed_s_for_day(site: Path, now: float) -> float | None:
-    """The listener's analysed seconds over the last hour, scaled to the day, or None when UNKNOWN.
+def analysed_s_for_day(site: Path, day: str) -> float | None:
+    """The listener's analysed seconds summed over one UTC day, or None when the log cannot say.
 
-    The heartbeat keeps a one-hour rolling window, so the day's analysed share is estimated as
-    analysed/wall of that hour times the day. It is a reading with its basis named, not a count.
+    Each audio.jsonl row records new_s, the audio seconds the listener actually processed; the
+    listener counts that as analysed unless the row's status is UNKNOWN. The log keeps only its
+    newest bytes (audio_hint.trim), so a day at or before its oldest retained day is truncated
+    evidence, not a zero: that day, a missing log and an unreadable log all read UNKNOWN.
     """
+    p = site / "spatial" / "work" / "household" / AUDIO_LOG
+    total = 0.0
+    first_day = last_day = None
     try:
-        doc = json.loads((site / "spatial" / "work" / "household" / STATUS_NAME).read_text())
-    except (OSError, ValueError):
+        with p.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                t = row.get("t")
+                if not isinstance(t, (int, float)):
+                    continue
+                d = tau.day_of(float(t))
+                if first_day is None or d < first_day:
+                    first_day = d
+                if last_day is None or d > last_day:
+                    last_day = d
+                if d == day and row.get("status") != "UNKNOWN":
+                    ns = row.get("new_s")
+                    if isinstance(ns, (int, float)):
+                        total += float(ns)
+    except OSError:
         return None
-    wall, ana = doc.get("wall_s"), doc.get("analysed_s")
-    if not isinstance(wall, (int, float)) or not isinstance(ana, (int, float)) or wall <= 0:
+    if first_day is None or last_day is None:
         return None
-    if now - float(doc.get("t", 0)) > 300:
+    if not (first_day < day <= last_day):
         return None
-    return min(1.0, ana / wall) * tau.DAY_S
+    return total
 
 
 SIGNAL = "text-around-us-delivery"
@@ -83,12 +106,12 @@ def publish(site: Path, now: float, state: str, value, reason: str = "") -> None
 def deliver_day(site: Path, now: float, day: str) -> tuple[int, dict]:
     """Send one undelivered day's digest once; record it only when every chunk was sent."""
     rows = tau.read_day(site, day)
-    ana = analysed_s_for_day(site, now)
+    ana = analysed_s_for_day(site, day)
     cov = tau.coverage_pct(ana) if ana is not None else 0.0
     text = tau.digest_text(day, rows, cov)
     if ana is None:
         text = text.replace("Coverage 0.0% of the day analysed.",
-                            "Coverage UNKNOWN (no fresh listener reading).")
+                            "Coverage UNKNOWN (no listener log covering the day).")
     ok = False if os.environ.get("MISHE_TEXT_AROUND_US_NO_SEND") else tau.deliver(
         site, day, tau.split_for_telegram(text), now, tau.send_via_mesh_tg)
     detail = {"day": day, "rows": len(rows), "coverage": None if ana is None else cov,

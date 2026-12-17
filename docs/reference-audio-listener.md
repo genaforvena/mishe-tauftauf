@@ -31,7 +31,10 @@ keeps a delivered day 14 days more, and purges expired day files. Outside that
 window it does nothing unless an undelivered day file is waiting: after the
 window closes (or before it opens for a day older than yesterday) it sends each
 missed day once, oldest first, so a fully skipped window does not lose the day.
-A failed send leaves the day undelivered and kept for the next run. The tool `tools/text_around_us.py` also has `digest` (print
+A failed send leaves the day undelivered and kept for the next run. The digest's coverage
+is that day's summed analysed seconds from the listener's retained rows in `audio.jsonl`
+(skipping UNKNOWN rows), never scaled from the live heartbeat; when the log no longer
+reaches back to the day, coverage reads UNKNOWN. The tool `tools/text_around_us.py` also has `digest` (print
 the text, or send with `--send`) and `purge` for a manual run. The delivery
 signal `text-around-us-delivery` is OK only when the day was delivered,
 UNKNOWN otherwise, so it never reads GREEN without delivery.

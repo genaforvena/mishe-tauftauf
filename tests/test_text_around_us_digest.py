@@ -21,15 +21,27 @@ def local_epoch(hour, day=10):
 YESTERDAY = local_epoch(8) - 86400
 
 
-def seed(tmp_path, monkeypatch, text="Добрый вечер", now=None):
-    tau.accept(tmp_path, YESTERDAY if now is None else now - 86400, text, "")
-    st = tmp_path / "spatial" / "work" / "household" / "audio-listener-status.json"
-    st.parent.mkdir(parents=True)
-    st.write_text(json.dumps({"t": now if now is not None else time.time(),
-                              "wall_s": 3600.0, "analysed_s": 1800.0}))
+def seed(tmp_path, monkeypatch, text="Добрый вечер", now=None, analysed_s=43200.0):
+    day_epoch = YESTERDAY if now is None else now - 86400
+    tau.accept(tmp_path, day_epoch, text, "")
+    log = audio_log(tmp_path)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    # An earlier retained row marks the log as reaching before the delivered day (a day at
+    # the log's oldest retained day is truncated and reads UNKNOWN).
+    log.write_text(json.dumps({"t": day_epoch - 3 * 86400, "new_s": 0.0,
+                               "status": "NO_SPEECH"}) + "\n"
+                   + json.dumps({"t": day_epoch + 60, "new_s": analysed_s,
+                                 "status": "NO_SPEECH"}) + "\n")
+    # A fresh heartbeat claiming full coverage must not override the delivered day's own log.
+    st = log.with_name("audio-listener-status.json")
+    st.write_text(json.dumps({"t": time.time(), "wall_s": 3600.0, "analysed_s": 3600.0}))
     sent = []
     monkeypatch.setattr(dg.tau, "send_via_mesh_tg", lambda t: sent.append(t) or True)
     return sent
+
+
+def audio_log(tmp_path):
+    return tmp_path / "spatial" / "work" / "household" / "audio.jsonl"
 
 
 def test_before_the_window_nothing_is_sent(tmp_path, monkeypatch):
@@ -90,9 +102,36 @@ def test_in_the_window_sends_once_with_coverage_and_purges_after(tmp_path, monke
 
 def test_no_listener_reading_still_sends_and_says_coverage_unknown(tmp_path, monkeypatch):
     sent = seed(tmp_path, monkeypatch)
-    (tmp_path / "spatial/work/household/audio-listener-status.json").unlink()
+    audio_log(tmp_path).unlink()
     code, detail = dg.run(tmp_path, local_epoch(9))
     assert code == 0 and detail["coverage"] is None
+    assert "Coverage UNKNOWN" in sent[0]
+
+
+def test_older_day_coverage_comes_from_that_days_rows_not_the_heartbeat(tmp_path, monkeypatch):
+    sent = seed(tmp_path, monkeypatch, analysed_s=43200.0)
+    older_day = local_epoch(8) - 2 * 86400
+    tau.accept(tmp_path, older_day, "Давний разговор", "")
+    with audio_log(tmp_path).open("a") as fh:
+        fh.write(json.dumps({"t": older_day + 60, "new_s": 21600.0, "status": "NO_SPEECH"}) + "\n")
+        fh.write(json.dumps({"t": older_day + 120, "new_s": 3600.0, "status": "UNKNOWN"}) + "\n")
+    code, detail = dg.run(tmp_path, local_epoch(6))
+    assert code == 0 and detail["days"] == [tau.day_of(older_day)]
+    assert detail["results"][0]["coverage"] == 25.0
+    assert "Coverage 25.0%" in sent[0]
+    code, detail = dg.run(tmp_path, local_epoch(9))
+    assert code == 0 and detail["coverage"] == 50.0
+
+
+def test_day_before_the_retained_log_reads_coverage_unknown(tmp_path, monkeypatch):
+    sent = seed(tmp_path, monkeypatch)
+    audio_log(tmp_path).write_text(
+        json.dumps({"t": YESTERDAY + 60, "new_s": 43200.0, "status": "NO_SPEECH"}) + "\n")
+    older_day = local_epoch(8) - 2 * 86400
+    tau.accept(tmp_path, older_day, "Давний разговор", "")
+    code, detail = dg.run(tmp_path, local_epoch(6))
+    assert code == 0 and detail["days"] == [tau.day_of(older_day)]
+    assert detail["results"][0]["coverage"] is None
     assert "Coverage UNKNOWN" in sent[0]
 
 
