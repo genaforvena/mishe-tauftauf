@@ -883,7 +883,7 @@ def test_producer_reads_the_declared_event_and_keeps_it_out_of_the_reason(tmp_pa
 
 def test_gate_skips_count_only_the_named_producer(monkeypatch):
     # A stale producer's gap is a containment skip when its own unit was skipped by the condition gate.
-    # 'devto' must not absorb 'devto-article-duplication' skips (the unit dot keeps names apart).
+    # 'devto' must not absorb 'devto-article-duplication' skips (the .service suffix keeps names apart).
     journal = "\n".join([
         "mishe-producer-devto-article-duplication.service - Mishe producer devto-article-duplication was skipped because of an unmet condition check (ConditionPathExists=!/var/lib/mishe-containment/tripped).",
         "mishe-producer-devto.service - Mishe producer devto was skipped because of an unmet condition check (ConditionPathExists=!/var/lib/mishe-containment/tripped).",
@@ -901,10 +901,47 @@ def test_gate_skips_count_only_the_named_producer(monkeypatch):
                                     if unit is None or unit in line)
 
     monkeypatch.setattr(mod.subprocess, "run",
-                        lambda argv, *a, **k: Done(argv[-1] if argv[-1].endswith(".") else None))
+                        lambda argv, *a, **k: Done(argv[argv.index("-u") + 1] if "-u" in argv else None))
     assert mod._gate_skips("devto", 0, 10) == 1
     assert mod._gate_skips("signal-coverage", 0, 10) == 1
     assert mod._gate_skips("observer-checks", 0, 10) == 0
+
+
+def test_stale_signal_names_skips_of_its_differently_named_producer(tmp_path, monkeypatch):
+    """text-around-us-delivery is emitted by the text-around-us-digest duty. A 2026-12-17 gap
+    was 19 containment-gate skips of mishe-producer-text-around-us-digest.service, but the
+    stale cause said 'producer missed cadence' because _gate_skips queried the signal name."""
+    _clear_systemctl(monkeypatch)
+    home, sigdir = site(tmp_path, {"text-around-us-delivery": register_entry()})
+    (sigdir / "text-around-us-delivery.json").write_text(json.dumps(
+        {"event": None, "observed_at": NOW - 5 * MAX_AGE, "reason": "expired", "rev": 1,
+         "source": "text-around-us-digest", "state": "UNKNOWN", "value": None}))
+    (sigdir / "text-around-us-delivery.seen").touch()
+    os.utime(sigdir / "text-around-us-delivery.seen", (NOW - 5 * MAX_AGE, NOW - 5 * MAX_AGE))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "duties.json").write_text(json.dumps(
+        {"duties": [{"name": "text-around-us-digest"}]}))
+    journal = "\n".join([
+        "mishe-producer-text-around-us-digest.service - Mishe producer text-around-us-digest was skipped because of an unmet condition check (ConditionPathExists=!/var/lib/mishe-containment/tripped).",
+        "mishe-producer-text-around-us-digest.service - Mishe producer text-around-us-digest was skipped because of an unmet condition check (ConditionPathExists=!/var/lib/mishe-containment/tripped).",
+    ])
+
+    class Done:
+        returncode = 0
+
+        def __init__(self, argv):
+            if "-u" not in argv:
+                self.stdout = ""
+                return
+            unit = argv[argv.index("-u") + 1]
+            self.stdout = "\n".join(line for line in journal.splitlines() if unit in line)
+
+    monkeypatch.setattr(mod.subprocess, "run", lambda argv, *a, **k: Done(argv))
+    code, report = mod.run(home, NOW, repo=repo, sigdir=sigdir)
+    assert code == 2
+    assert any("2 run(s) skipped by the containment condition" in c
+               for c in report["causes"]), report["causes"]
 
 
 def test_gate_skips_unreadable_journal_is_unknown(monkeypatch):
@@ -980,4 +1017,4 @@ def test_gate_skip_lookup_filters_the_journal_by_the_named_unit(monkeypatch):
 
     monkeypatch.setattr(mod.subprocess, "run", fake_run)
     assert mod._gate_skips("devto", 0, 10, "tgft") == 1
-    assert seen[-1][-1] == "tgft-producer-devto."
+    assert seen[-1][-1] == "tgft-producer-devto.service"

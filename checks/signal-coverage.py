@@ -110,7 +110,7 @@ def _gate_skips(name: str, since: float, now: float, prefix: str = "mishe") -> i
     The journal is filtered by unit here, not scanned whole: on 2026-12-15 the unfiltered
     ``-o cat`` decode cost ~3 s per stale signal, and tgft's 91 stale signals overran the
     producer's 120 s timeout every run (tgft-producer-signal-coverage EngineTimeout)."""
-    unit = f"{prefix}-producer-{name}."   # the dot keeps 'devto' from matching 'devto-article-duplication'
+    unit = f"{prefix}-producer-{name}.service"   # .service keeps 'devto' from matching 'devto-article-duplication'
     try:
         r = subprocess.run(["journalctl", "--user", "--no-pager", "-o", "cat",
                             "--since", f"@{int(since)}", "--until", f"@{int(now) + 1}",
@@ -121,6 +121,35 @@ def _gate_skips(name: str, since: float, now: float, prefix: str = "mishe") -> i
     if r.returncode != 0:
         return None
     return sum(1 for line in r.stdout.splitlines() if GATE_SKIP_MARK in line)
+
+
+def _duty_names(repo: Path) -> set:
+    """Producer duty names from ``duties.json``; empty when unreadable.
+
+    Used only to recognise a signal reading's ``source`` as a real duty so a
+    signal whose name differs from its producer (``text-around-us-delivery``
+    from duty ``text-around-us-digest``, ``budget-free`` from ``fleet-budget``)
+    can still be attributed to its containment-gate skips."""
+    try:
+        data = json.loads((repo / "duties.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    duties = data.get("duties") if isinstance(data, dict) else None
+    if not isinstance(duties, list):
+        return set()
+    return {row["name"] for row in duties
+            if isinstance(row, dict) and isinstance(row.get("name"), str)}
+
+
+def _gate_skips_for(units: list, since: float, now: float, prefix: str = "mishe"):
+    """Sum containment-gate skips across candidate producer names; None if unreadable."""
+    total = 0
+    for unit in dict.fromkeys(units):
+        count = _gate_skips(unit, since, now, prefix)
+        if count is None:
+            return None
+        total += count
+    return total
 
 
 def _failing_units(now: float, prefix: str = "mishe") -> tuple[list[str], str | None]:
@@ -427,6 +456,7 @@ def run(home: Path, now: float, *, repo: Path | None = None,
     repo = repo or Path(__file__).resolve().parent.parent
     sigdir = sigdir or Path(home) / "signals"
     prefix = _unit_prefix(Path(home))
+    duty_names = _duty_names(Path(repo))
     registry = _read_json(sigdir / "registry.json")
     if not isinstance(registry, dict) or not registry:
         cause = "signals/registry.json unreadable: coverage cannot be judged"
@@ -469,7 +499,13 @@ def run(home: Path, now: float, *, repo: Path | None = None,
         beat = max((t for t in (seen, _ran_at(sigdir, name)) if t is not None), default=None)
         if beat is not None and now - beat > max_age:
             counts["stale"] += 1
-            skips = _gate_skips(name, beat, now, prefix)
+            units = [name]
+            source = reading.get("source") if isinstance(reading, dict) else None
+            if isinstance(source, str) and source in duty_names and source != name:
+                # The signal is emitted by a differently-named duty; its producer unit is
+                # the duty's, so look there for containment-gate skips too.
+                units.append(source)
+            skips = _gate_skips_for(units, beat, now, prefix)
             if skips:
                 # A containment-gate skip is the trip's evidence, not a producer that forgot its
                 # cadence: still RED (the reading is not fresh), but the cause says which it is.
