@@ -1106,6 +1106,13 @@ below 48 h, days at or beyond it — so a 30 h silence reads `30.0h` beside a
 `30 h` age elsewhere, not `1.3d` (since 2026-12-16 the day band is 48 h, not 24 h).
 A missing, unknown or unreadable reading adds no clause rather than guessing presence.
 
+When the phone row is stale and a fresh (within 15 minutes) network-devices reconciliation exists,
+the line also appends the same home Wi-Fi presence clause as the senses window: `; on Wi-Fi
+5 GHz -31 dBm` when the router lists the Redmi10 associated (or `; not on Wi-Fi` when absent),
+after the peer-delivery and spool clauses. A missing, stale, failed or unknown device read adds
+no clause, so `peer offline: off tailnet or unreachable` is not read as a phone that is off or
+away when it is still on the home Wi-Fi.
+
 The same line may add `spool lost N rows MM-DD HH:MMZ (oldest-first; not the cause)`. The phone app
 buffers observations in a bounded spool; when it fills, it discards the oldest
 rows and records how many. That record is the only evidence of loss on the

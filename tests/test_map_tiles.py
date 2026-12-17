@@ -1523,6 +1523,40 @@ def test_model_from_site_phone_history_unknown_when_missing(tmp_path):
                                phone_path=str(tmp_path / "absent.jsonl"))
     assert any(s.startswith("phone history UNKNOWN") for s in model["status"])
 
+
+def _stale_phone_site(tmp_path, device_row):
+    """Stale Redmi10 row, peer-absent discovery reading, and one network-devices row."""
+    site = tmp_path
+    (site / "network").mkdir(parents=True, exist_ok=True)
+    (site / "network" / "devices.jsonl").write_text(json.dumps(device_row) + "\n")
+    (site / "discovery").mkdir(parents=True, exist_ok=True)
+    (site / "discovery" / "latest.json").write_text(json.dumps({"observations": [{
+        "id": mt.PEER_DELIVERY_OBS, "state": "verified", "verdict": "peer-absent",
+        "peer_online": False, "delivery_age_seconds": 90000}]}))
+    phones = site / "spatial" / "work" / "household" / "phones.jsonl"
+    phones.parent.mkdir(parents=True, exist_ok=True)
+    phones.write_text(json.dumps({"t": NOW.timestamp(), "redmi10": {
+        "status": "stale", "age_s": 86400.0}}) + "\n")
+    return site
+
+
+def test_model_from_site_stale_phone_names_home_wifi_beside_peer_offline(tmp_path):
+    site = _stale_phone_site(tmp_path, {
+        "at": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "devices": {"Redmi-10": {"wifi": "ASSOCIATED", "radio": "5 GHz -31 dBm"}}})
+    model = mt.model_from_site(str(site), NOW)
+    line = next(s for s in model["status"] if s.startswith("phone Redmi10"))
+    assert line.endswith("; peer offline: off tailnet or unreachable; on Wi-Fi 5 GHz -31 dBm")
+
+
+def test_model_from_site_stale_phone_has_no_wifi_clause_when_devices_row_is_stale(tmp_path):
+    site = _stale_phone_site(tmp_path, {
+        "at": (NOW - datetime.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "devices": {"Redmi-10": {"wifi": "ASSOCIATED", "radio": "5 GHz -31 dBm"}}})
+    model = mt.model_from_site(str(site), NOW)
+    line = next(s for s in model["status"] if s.startswith("phone Redmi10"))
+    assert "on Wi-Fi" not in line
+
 def _night_curves(bedroom_buckets=()):
     daylight = {"rooms": {"living room": {"hours": {
         "21": {"median_luma": 114.0, "samples": 477},

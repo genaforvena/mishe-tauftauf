@@ -1601,10 +1601,11 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
             timing = "host-corrected; phone stamp %.0f s behind host; " % lag
         else:
             timing = ""
-        m["status"].append("phone Redmi10 [%s] newest row %s (%sstatus %s)%s%s" % (
+        m["status"].append("phone Redmi10 [%s] newest row %s (%sstatus %s)%s%s%s" % (
             _bar(frac), _age_text(age), timing, phone_status,
             peer_delivery_clause(phone.get("peer_delivery")),
-            spool_overflow_clause(phone.get("peer_delivery"))))
+            spool_overflow_clause(phone.get("peer_delivery")),
+            phone.get("network_clause") or ""))
 
     # The phone-history line (7d reliability of the newest-row bar above) is
     # derived, not core (2026-12-15): it interprets no other line's verdict,
@@ -3775,6 +3776,18 @@ def model_from_site(site, now, phone_path=None):
     phone_file = phone_path or os.path.join(site, "spatial", "work", "household", "phones.jsonl")
     peer_file = os.path.join(site, "discovery", "latest.json")
     phone, stability = phone_and_history(phone_file, now, peer_file)
+    if phone is not None and phone.get("status") == "stale":
+        # A silent phone's "peer offline" clause can read as off or away. The router/LAN
+        # sighting says whether it is powered and associated at home; the same bounded
+        # network-devices read as the household-phones signal, empty when UNKNOWN.
+        try:
+            tools_dir = os.path.dirname(os.path.abspath(__file__))
+            if tools_dir not in sys.path:
+                sys.path.insert(0, tools_dir)
+            import household_collector
+            phone["network_clause"] = household_collector.redmi_network_clause(site, now.timestamp())
+        except Exception:
+            phone["network_clause"] = ""
     model = build_model(floor, floor_reason, state, state_reason, phone, now, stability)
     model["status"].extend(derived_status_lines(site, state, now, phone_history=model.get("phone_history")))
     return model
