@@ -25,6 +25,7 @@ import glob
 import importlib.util
 import json
 import math
+import os
 import statistics
 import sys
 import time
@@ -33,6 +34,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 NOTE3_MAX_AGE_S = 300.0
 REDMI_MAX_AGE_S = 900.0
+REDMI_NETWORK_NAME = "Redmi-10"
+NETWORK_DEVICES_MAX_AGE_S = 900.0  # three missed network-devices runs; matches ROUTER_STALE_S
+NETWORK_DEVICES_TAIL_BYTES = 64 * 1024
 BLIND_DARK_LUMA = 4.0           # a covered lens reads near-black; a dusk living room sits near 15
 BLIND_DARK_STDEV = 3.0          # ... with almost no structure
 BLIND_RUN_SAMPLES = 5           # the dark-and-flat condition must hold for this many consecutive samples
@@ -291,6 +295,64 @@ def note3_summary(site: str, now: float) -> dict:
     return out
 
 
+def redmi_network_clause(site: str, now: float) -> str:
+    """Compact home-Wi-Fi presence for a silent Redmi10, or '' when it is UNKNOWN.
+
+    Reads only the newest network-devices reconciliation row (bounded tail): the
+    router's association and the LAN ping, with the row's own 15-minute freshness
+    bound. A missing, stale, failed or unknown probe adds no clause, never an
+    absence claim; the phone can be silent to the body app while still associated.
+    """
+    try:
+        path = site_path(site, "network/devices.jsonl")
+        with path.open("rb") as fh:
+            size = os.fstat(fh.fileno()).st_size
+            offset = max(0, size - NETWORK_DEVICES_TAIL_BYTES)
+            fh.seek(offset)
+            payload = fh.read(NETWORK_DEVICES_TAIL_BYTES)
+    except OSError:
+        return ""
+    lines = payload.splitlines()
+    if offset and lines:
+        lines = lines[1:]  # first line may begin mid-record
+    doc = None
+    for raw in reversed(lines):
+        if not raw.strip():
+            continue
+        try:
+            candidate = json.loads(raw.decode("utf-8", errors="replace"))
+        except ValueError:
+            continue
+        if isinstance(candidate, dict):
+            doc = candidate
+            break
+    if doc is None:
+        return ""
+    stamp = doc.get("at")
+    if not isinstance(stamp, str):
+        return ""
+    try:
+        ts = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return ""
+    age = now - ts
+    if not -NETWORK_DEVICES_MAX_AGE_S <= age <= NETWORK_DEVICES_MAX_AGE_S:
+        return ""
+    devices = doc.get("devices")
+    entry = devices.get(REDMI_NETWORK_NAME) if isinstance(devices, dict) else None
+    if not isinstance(entry, dict):
+        return ""
+    wifi = entry.get("wifi")
+    if wifi == "ASSOCIATED":
+        radio = entry.get("radio")
+        if isinstance(radio, str) and radio and radio != "UNKNOWN":
+            return f"; on Wi-Fi {radio}"
+        return "; on Wi-Fi"
+    if wifi == "ABSENT":
+        return "; not on Wi-Fi"
+    return ""
+
+
 def redmi_summary(site: str, now: float, log_path: str | None = None) -> dict:
     """Newest Redmi10 sample, read live from the phone's stream log.
 
@@ -322,7 +384,8 @@ def redmi_summary(site: str, now: float, log_path: str | None = None) -> dict:
         effective_last = row.get("last_row_effective_epoch", last)
         last_utc = datetime.datetime.fromtimestamp(float(effective_last), datetime.timezone.utc).strftime("%H:%M:%SZ")
         out["reason"] = (f"Redmi10 phone last sent a row at {last_utc} ({age / 3600:.1f} h ago; "
-                         f"row {_age_text(age)} old, reader requires <={_age_text(MAX_ROW_AGE_S)}, stale beyond {_age_text(REDMI_MAX_AGE_S)})")
+                         f"row {_age_text(age)} old, reader requires <={_age_text(MAX_ROW_AGE_S)}, stale beyond {_age_text(REDMI_MAX_AGE_S)})"
+                         + redmi_network_clause(site, now))
     elif row.get("state") != "verified" or not v:
         # a fresh heartbeat (or a row older than the reader's own 120 s rule) is not a reading
         out["status"] = "unknown"

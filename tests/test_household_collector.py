@@ -199,6 +199,47 @@ def test_stale_redmi_reason_says_when_the_phone_last_sent(tmp_path):
     assert "7.8 h ago" in out["reason"] and "row 7 h old" in out["reason"]
 
 
+def _network_devices(tmp_path, at_epoch, redmi):
+    d = tmp_path / "network"
+    d.mkdir(parents=True, exist_ok=True)
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at_epoch))
+    (d / "devices.jsonl").write_text(json.dumps({"at": at, "devices": {"Redmi-10": redmi}}) + "\n")
+
+
+def test_stale_redmi_reason_names_home_wifi_presence(tmp_path):
+    now = 1797528000.0
+    log = _redmi_log(tmp_path, [(now - 22 * 3600, "light lux=4.0 accuracy=3")])
+    _network_devices(tmp_path, now - 120,
+                     {"wifi": "ASSOCIATED", "radio": "5 GHz -31 dBm", "ok": True})
+    out = hc.redmi_summary(str(tmp_path), now, log_path=log)
+    assert out["status"] == "stale"
+    assert out["reason"].endswith("; on Wi-Fi 5 GHz -31 dBm")
+    # survives the senses-window 170-col signal line without truncation
+    assert len("  signal   redmi10 stale: " + out["reason"]) <= 170
+
+
+def test_stale_redmi_reason_names_absence_from_fresh_router(tmp_path):
+    now = 1797528000.0
+    log = _redmi_log(tmp_path, [(now - 22 * 3600, "light lux=4.0 accuracy=3")])
+    _network_devices(tmp_path, now - 120,
+                     {"wifi": "ABSENT", "radio": "UNKNOWN", "ok": False})
+    out = hc.redmi_summary(str(tmp_path), now, log_path=log)
+    assert out["status"] == "stale"
+    assert out["reason"].endswith("; not on Wi-Fi")
+
+
+def test_stale_redmi_reason_omits_network_clause_when_presence_unknown_or_stale(tmp_path):
+    now = 1797528000.0
+    log = _redmi_log(tmp_path, [(now - 22 * 3600, "light lux=4.0 accuracy=3")])
+    base = hc.redmi_summary(str(tmp_path), now, log_path=log)["reason"]
+    assert "Wi-Fi" not in base  # missing device log adds no claim
+    _network_devices(tmp_path, now - 120, {"wifi": "UNKNOWN", "radio": "UNKNOWN", "ok": True})
+    assert hc.redmi_summary(str(tmp_path), now, log_path=log)["reason"] == base
+    _network_devices(tmp_path, now - hc.NETWORK_DEVICES_MAX_AGE_S - 60,
+                     {"wifi": "ASSOCIATED", "radio": "5 GHz -31 dBm", "ok": True})
+    assert hc.redmi_summary(str(tmp_path), now, log_path=log)["reason"] == base
+
+
 def test_fresh_redmi_stream_row_with_values_is_ok(tmp_path):
     now = time.time()
     log = _redmi_log(tmp_path, [(now - 4, "battery level=0.84 charging=false"),
