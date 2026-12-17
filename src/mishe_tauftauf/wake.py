@@ -45,9 +45,11 @@ PRESSURE_START_SPACING_SECONDS = 30.0
 # reading cannot release every owed wake together onto the still-warm slice (2026-12-17:
 # 15:58Z GREEN released five starts at once and drove plant-cpu-throttle RED again at 16:03Z).
 # The window is anchored to the latest of: the GREEN reading's own edge (when pressure cleared),
-# the last pressure-mode start, and the completion of a wake whose run overlapped pressure; it is
-# not anchored to a start alone, because a wake can hold the single pressure slot past the window
-# and release a queued burst, and a RED episode with no start would leave no marker at all.
+# the last start made under a non-GREEN reading, and the completion of a wake whose run overlapped
+# pressure; it is not anchored to a start alone, because a wake can hold the single pressure slot
+# past the window and release a queued burst, and a RED episode with no start would leave no
+# marker at all. A start made *inside* recovery does not move the anchor: with continuous role
+# starts spaced 30 s apart it would keep the window alive forever on a healthy host.
 PRESSURE_RECOVERY_SECONDS = 180.0
 PRESSURE_GATE_KEY = "_pressure_gate"
 PRESSURE_LAST_KEY = "_pressure_last"
@@ -448,7 +450,7 @@ def _pressure_in_effect(home, now: float) -> bool:
     """Whether starts still need pressure spacing and the low concurrency cap.
 
     Includes the recovery window after a pressure reading clears: measured from the GREEN
-    reading's own edge, the last pressure-mode start stored in the shared start ledger, or a
+    reading's own edge, the last start made while the reading was itself non-GREEN, or a
     completing wake's slot release (see _finish_pressure_hold). A missing marker means no
     recorded pressure; an unreadable or malformed ledger fails closed as pressure.
     """
@@ -477,9 +479,10 @@ def _finish_pressure_hold(home, *, started: float, finished: float,
     Called after the wake released its dispatch slot. A wake started under pressure can hold
     the single pressure-mode slot past the 180 s window; anchoring only to its start lets the
     queued roles burst as soon as the slot frees. Only a release with the recovery window
-    already lapsed is extended: while recovery is still active, the queued start itself
-    refreshes the window, and extending on every short wake (including skipped ones) would
-    hold pressure mode forever. Overlap is true when pressure was in effect at entry, a signal
+    already lapsed is extended: starts inside recovery do not refresh it (so a steady
+    stream of role starts cannot pin pressure mode on a healthy host), and extending on
+    every short wake (including skipped ones) would hold pressure mode forever. Overlap
+    is true when pressure was in effect at entry, a signal
     turned GREEN during the run, or a pressure-mode start was recorded during the run. Errors
     here never fail the wake's exit.
     """
@@ -528,7 +531,6 @@ def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, flo
     if last is not None and request_at - float(last) < START_SPACING_SECONDS:
         return "wait", START_SPACING_SECONDS - (request_at - float(last))
     pressure, green_turn = _pressure_reading(home, request_at)
-    recovering = False
     if pressure:
         ledger[PRESSURE_LAST_KEY] = request_at
     else:
@@ -538,15 +540,15 @@ def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, flo
                 isinstance(last_pressure, (int, float)) and not isinstance(last_pressure, bool)
                 and request_at - float(last_pressure) < PRESSURE_RECOVERY_SECONDS):
             pressure = True
-            recovering = True
     if pressure:
         gate = ledger.get(PRESSURE_GATE_KEY)
         if isinstance(gate, (int, float)) and not isinstance(gate, bool) and request_at < float(gate):
             return "wait", float(gate) - request_at
-        if recovering:
-            # A start inside the recovery window extends the stagger until the owed roles
-            # have drained; a blocked retry does not, so a stuck role cannot pin the gate.
-            ledger[PRESSURE_LAST_KEY] = request_at
+        # A start inside the recovery window does NOT refresh PRESSURE_LAST_KEY: that marker
+        # is the last start made while the reading was itself non-GREEN. Refreshing it here
+        # meant any steady stream of role starts spaced 30 s apart kept the 180 s window
+        # alive forever, pinning the single-slot cap on a healthy host (observed 2026-12-17
+        # 19:55Z: _pressure_last moved every 30 s while both pressure signals were GREEN).
     ledger[role] = request_at + START_WRITE_AHEAD_SECONDS
     if pressure:
         ledger[PRESSURE_GATE_KEY] = request_at + PRESSURE_START_SPACING_SECONDS

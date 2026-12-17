@@ -1,3 +1,5 @@
+import json
+
 from mishe_tauftauf import runtime_cli, arm, owed, intentions, signal_store, wake
 
 
@@ -90,11 +92,30 @@ def test_green_after_pressure_keeps_spacing_until_the_recovery_window_expires(tm
     assert started == ["a", "b"]
     wake.resume_owed(tmp_path, ["c"], now=1060, clock=lambda: 1060)
     assert started == ["a", "b", "c"]
-    assert wake._pressure_in_effect(tmp_path, 1060 + wake.PRESSURE_RECOVERY_SECONDS - 1) is True
-    assert wake._pressure_in_effect(tmp_path, 1060 + wake.PRESSURE_RECOVERY_SECONDS) is False
-    quiet = 1060 + wake.PRESSURE_RECOVERY_SECONDS
+    assert wake._pressure_in_effect(tmp_path, 1005 + wake.PRESSURE_RECOVERY_SECONDS - 1) is True
+    assert wake._pressure_in_effect(tmp_path, 1005 + wake.PRESSURE_RECOVERY_SECONDS) is False
+    quiet = 1005 + wake.PRESSURE_RECOVERY_SECONDS
     wake.resume_owed(tmp_path, ["d", "e"], now=quiet, clock=lambda: quiet)
     assert started == ["a", "b", "c", "d", "e"]
+
+
+def test_recovery_starts_do_not_extend_the_pressure_window(tmp_path, monkeypatch):
+    """A steady 30 s stream of starts during recovery must not pin pressure mode forever."""
+    signal_store.register(tmp_path, "plant-cpu-throttle", max_age=3600, subscribers=["health"])
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "RED", now=1000, source="test")
+    started = []
+    monkeypatch.setattr(wake, "systemd_starter", lambda role: started.append(role) or True)
+    monkeypatch.setattr(owed, "check", lambda home, role, now: type("R", (), {"reasons": ["owed"]})())
+    wake.resume_owed(tmp_path, ["seed"], now=1000, clock=lambda: 1000)
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "GREEN", now=1300, source="test")
+    roles = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"]
+    for i, at in enumerate(range(1310, 1310 + 30 * len(roles), 30)):
+        wake.resume_owed(tmp_path, [roles[i]], now=at, clock=lambda at=at: at)
+    assert started == ["seed"] + roles
+    assert wake._pressure_in_effect(tmp_path, 1300 + wake.PRESSURE_RECOVERY_SECONDS - 1) is True
+    assert wake._pressure_in_effect(tmp_path, 1300 + wake.PRESSURE_RECOVERY_SECONDS) is False
+    ledger = json.loads((tmp_path / wake.START_LEDGER).read_text())
+    assert ledger[wake.PRESSURE_LAST_KEY] == 1000.0
 
 
 def test_green_edge_alone_keeps_pressure_mode_after_a_red_episode_with_no_start(tmp_path, monkeypatch):
