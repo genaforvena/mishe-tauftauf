@@ -3,10 +3,13 @@
 Three duties watch the source: `code-health-lint` (ruff's pyflakes and syntax rules),
 `code-health-types` (mypy over `src/`) and `code-health-coverage` (line coverage of `src/`,
 measured weekly by running the suite under coverage.py). Each is a ratchet against
-`code-health-baseline.json`: a count above its baseline is RED, below it AMBER until
-someone lowers the baseline, and a missing tool or stale report is UNKNOWN, never green.
-The steward resolves them. CI runs the same script on two interpreters (Python 3.10
-and 3.12); code that only works on one of them fails the other matrix leg.
+`code-health-baseline.json`: lint and type counts above their baseline are RED,
+below it AMBER until someone lowers the baseline; coverage more than 0.5 points
+below its baseline is RED, and more than 1 point above it is AMBER until someone
+raises the baseline. A missing tool or stale report is UNKNOWN, never green.
+The steward resolves them. CI runs the same script on one interpreter (Python 3.12),
+because mypy's count depends on the version; the test suite itself runs on both
+Python 3.10 and 3.12.
 The coverage checker reports UNKNOWN if the report is unreadable or its total
 does not give a finite percentage from 0 to 100. Run the lint facet before
 committing Python edits, or let the `pre-commit` hook do it: it runs the lint and
@@ -37,4 +40,5 @@ python3.12 -m venv "$site/code-health-venv"
 python3 checks/code-health.py --home "$site" --repo . --only lint
 ```
 
-After fixing a finding, add `--write-baseline` to record the lower count.
+After fixing a finding, add `--write-baseline` to record the improved baseline:
+it lowers a lint or type count and raises coverage, and refuses a worse value.

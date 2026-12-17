@@ -53,8 +53,9 @@ being covered while every run still succeeds — and doctor turns RED with a
 
 Signal states are `OK` (a fresh value), `STALE` and `UNKNOWN`. A value is `GREEN` or
 `RED` for the duty signals. Some duties also print `AMBER`, a middle colour for a
-reading that is not yet a fault: pin lag from 60 min to 3 h, and a code-health count
-below its baseline (see below). `AMBER` is the check's own word in its output, not a
+reading that is not yet a fault: pin lag from 60 min to 3 h, and a code-health
+improvement over the baseline (a count below it, or coverage more than a point
+above it; see below). `AMBER` is the check's own word in its output, not a
 stored value. The signal stores only `GREEN` or `RED`: a check that exits 0 reads `GREEN`
 whatever it printed, and one that exits nonzero reads `RED` (or UNKNOWN for a declared
 unknown code), with its printed text kept as the reason and in `signals/NAME.detail`.
@@ -606,13 +607,16 @@ An answer recorded before a newer RED reading does not cover that new incident
 Three duties watch the source: `code-health-lint` (ruff's pyflakes and syntax rules),
 `code-health-types` (mypy over `src/`) and `code-health-coverage` (line coverage of `src/`,
 measured weekly by running the suite under coverage.py). Each is a ratchet against
-`code-health-baseline.json`: a count above its baseline is RED, below it AMBER until
-someone lowers the baseline, and a missing tool, stale report or invalid coverage total is UNKNOWN, never green.
+`code-health-baseline.json`: lint and type counts above their baseline are RED,
+below it AMBER until someone lowers the baseline; coverage more than 0.5 points
+below its baseline is RED, and more than 1 point above it is AMBER until someone
+raises the baseline. A missing tool, stale report or invalid coverage total is
+UNKNOWN, never green.
 The steward resolves them. CI runs the same script on one interpreter.
 
 To fix a finding, follow [code-health.md](code-health.md): it gives the tool environment and the
-exact `checks/code-health.py --home` command, and how to record a lower count with
-`--write-baseline`.
+exact `checks/code-health.py --home` command, and how to record an improved
+baseline with `--write-baseline` (lowering a count, raising coverage).
 
 ## The budget gate
 
