@@ -352,6 +352,10 @@ class FakeEngine:
             raise EngineTimeout("exceeded")
         if action == "timeout-first-output":
             raise EngineTimeout("no first output within 120s", cut="first_output")
+        if action == "timeout-first-output-fast-startup":
+            raise EngineTimeout("no first output within 120s", cut="first_output",
+                                detail={"startup_s": 2.4, "session_s": 1.2,
+                                        "omp_log_first_s": 0.3, "startup_phase_s": 0})
         if action == "timeout-with-memory":
             raise EngineTimeout("no first output within 120s", cut="first_output",
                                 detail={"idle_s": 24.8, "mem_mib": 590.3, "mem_peak_mib": 728.1,
@@ -559,6 +563,56 @@ def test_timeout_outcome_carries_cut_memory_detail_in_ledger(routed):
     assert outcome["startup_s"] == 127.0 and outcome["session_s"] == 25.8
     assert outcome["omp_log_first_s"] == 16.7 and outcome["startup_phase_s"] == 99
     assert "awaiting_tools" not in outcome and "jobs" not in outcome and "startup_phase" not in outcome
+
+
+def test_local_startup_first_output_cut_does_not_cool_candidate(routed):
+    """A first-output cut whose local startup used >= half the bound is not provider silence.
+
+    2026-12-17 03:00Z burst: docs selected subq-savant at 03:00:39Z and its omp log reached
+    ``provider proxy resolved`` at 03:02:45.973Z, 127 s after spawn, past the 120 s bound; the
+    provider never got a request inside the budget. Cooling that candidate globally for
+    30 min as a silent provider would push every role off a healthy model onto other
+    accounts. The cut is still effect-free, so the wake still falls through to MINI.
+    """
+    routes_file(routed, {"health": [GO, MINI], "senses": [GO]})
+    FakeEngine.script = {GO["model"]: "timeout-with-memory", MINI["model"]: "yield"}
+    key = router.candidate_key(GO)
+    assert router.for_role(routed, "health").run(routed / "p.md", env=_env(routed, "kls1"),
+                                                     cwd=routed, timeout=5) == 0
+    state = router._load_state(routed)
+    assert key not in state["cooling"] and router.role_key("health", key) not in state["cooling"]
+    assert state["timeouts"] == {}
+    st = router.live_status(routed)
+    assert router.choose("senses", [GO, MINI], st, state["cooling"], NOW_MS)["key"] == key
+    rows = list(router.ledger_events(routed / "engine" / router.LEDGER))
+    outcome = [e for e in rows if e.get("outcome") == "timeout"][-1]
+    assert outcome["cut"] == "first_output" and outcome["startup_s"] == 127.0
+    assert outcome["scope"] == "none" and outcome["cool_off_s"] == 0.0
+    assert outcome["local_startup"] is True
+    yielded = [e for e in rows if e.get("outcome") == "yielded"][-1]
+    assert yielded["key"] == router.candidate_key(MINI)
+
+
+def test_first_output_local_startup_helper_threshold_and_unknown(routed):
+    assert router.first_output_local_startup({"startup_s": 60.0})
+    assert router.first_output_local_startup({"startup_phase_s": 99})
+    assert not router.first_output_local_startup({"startup_s": 59.9, "session_s": 1.2})
+    assert not router.first_output_local_startup({"startup_s": True})
+    assert not router.first_output_local_startup({})
+    assert not router.first_output_local_startup(None)
+
+
+def test_fast_startup_first_output_cut_still_cools_candidate(routed):
+    """With normal ~2 s startup the provider had nearly the whole bound: provider silence."""
+    routes_file(routed, {"health": [GO], "senses": [GO, MINI]})
+    FakeEngine.script = {GO["model"]: "timeout-first-output-fast-startup"}
+    with pytest.raises(router.EngineUnavailable):
+        router.for_role(routed, "health").run(routed / "p.md", env=_env(routed, "kls2"), cwd=routed, timeout=5)
+    cooling = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
+    assert cooling[router.candidate_key(GO)] == NOW_MS + 1_800_000
+    outcome = [e for e in router.ledger_events(routed / "engine" / router.LEDGER)
+               if e.get("outcome") == "timeout"][-1]
+    assert outcome["scope"] == "all" and "local_startup" not in outcome
 
 
 def test_first_output_timeout_falls_through_to_next_candidate(routed):

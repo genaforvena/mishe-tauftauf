@@ -398,8 +398,9 @@ older trip is never borrowed; without a work-start record the outcome time is th
 missing, unreadable or untimestamped archive leaves the cause unclassified rather than guessed.
 
 For each candidate the message also carries every distinct router cool-off recorded in the
-window when the ledger has them, in arrival order: the cool-off scope (`role`, `all` roles or
-`account`), duration in seconds and repeat count for each. Read the scopes rather than inferring
+window when the ledger has them, in arrival order: the cool-off scope (`role`, `all` roles,
+`account`, or `none` for a locally slow first-output cut that wrote no cool-off), duration in
+seconds and repeat count for each. Read the scopes rather than inferring
 one from the cause: a role-only cool leaves that candidate selectable by another role, while an
 all-role cool holds it for everyone — and a newest global cool does not hide earlier role-only
 cools in the same window (2026-12-15: on subq-savant two role-scoped hard caps were followed by
@@ -408,7 +409,9 @@ was named).
 A first timeout of a wake whose engine stayed alive and produced output is recorded `role`; a first-output cut (no output at
 the bound) or a silent stall is recorded `all` from the first occurrence, and a repeat, and an exit
 without a yield, also cool the candidate for every role, with the wait doubled on repeats up to
-four windows.
+four windows. A first-output cut whose recorded local startup time reached half the 120 s bound
+is recorded `scope: "none"` with `local_startup: true` and no cool-off: the provider never got
+half the budget, so the cut is not provider-silence evidence.
 A no-yield outcome now records `scope: "all"` (the router cools the key globally), along with the
 duration and repeat count; the cooled key is in `SITE_HOME/engine/routing-state.json`.
 The note describes what the router recorded, not proof that the model is healthy when the wait ends.

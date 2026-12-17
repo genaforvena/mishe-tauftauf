@@ -36,8 +36,11 @@ engine spawn to omp's `provider proxy resolved` log line, the last local step be
 provider request), `session_s` (seconds from spawn to the stream's `session` timestamp),
 `omp_log_first_s` (seconds from spawn to the log's first line) and `startup_phase_s` (the last
 "Still starting after Ns — phase: …" stream line; its phase text stays in the work record).
-They separate startup contention from provider silence; absent fields were not recorded. When
-the cut detail provides them, timeout rows also carry
+They separate startup contention from provider silence; absent fields were not recorded. A
+`first_output` timeout whose local milestone reached half the bound (60 s) is recorded
+`local_startup: true` with `scope: "none"` and `cool_off_s: 0`: it did not cool the candidate,
+because the provider did not get half the bound to answer in. When the cut detail provides
+them, timeout rows also carry
 `idle_s` (seconds since output last grew) and the numeric measurements `mem_mib`,
 `mem_peak_mib`, `mem_max_mib` and `procs`; absent fields were not recorded. See the
 [turn reference](reference-turns.md) for what omitted measurements mean. **Cooling** holds a
