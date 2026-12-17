@@ -35,7 +35,8 @@ local-startup measurements when its per-process log was readable: `startup_s` (s
 engine spawn to omp's `provider proxy resolved` log line, the last local step before the
 provider request), `session_s` (seconds from spawn to the stream's `session` timestamp),
 `omp_log_first_s` (seconds from spawn to the log's first line) and `startup_phase_s` (the last
-"Still starting after Ns — phase: …" stream line; its phase text stays in the work record).
+plain preamble "Still starting after Ns — phase: …" line before the session event, never a line
+quoted inside a JSON event payload; its phase text stays in the work record).
 They separate startup contention from provider silence; absent fields were not recorded. A
 `first_output` timeout whose local milestone reached half the bound (60 s) is recorded
 `local_startup: true` with `scope: "none"` and `cool_off_s: 0`: it did not cool the candidate,
