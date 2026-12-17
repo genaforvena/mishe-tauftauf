@@ -234,14 +234,17 @@ def _guard_covers(spans, at, max_age: float) -> bool:
     return False
 
 
-def _load_edges(home):
-    """Every signal's edge rows from one read of the log, or None when the log is unreadable.
+def _load_edges(home, names):
+    """Edge rows for ``names`` from one read of the log, or None when the log is unreadable.
 
     The log is ~12 MB and a per-name read costs a full pass: one owed check over a guard trip
     read it once per changed signal and blew the producer's start timeout (2026-12-16 20:22-20:25Z).
+    Asking for every registered name instead decodes all ~48k rows even when one signal changed;
+    only the changed names are queried by the guard-expiry check, so only those are read (2026-12-17
+    04:51Z: the all-name pass took 6.7-42 s under host load and timed out the 2m20 producer unit).
     """
     try:
-        return signal_store.history(home, sorted(signal_store.registry(home)))
+        return signal_store.history(home, sorted(names))
     except (OSError, UnicodeError):
         return None
 
@@ -334,78 +337,85 @@ def check(home, role: str, *, now: float, guard_state=None) -> Snapshot:
         snap.inbox_ns = 0
     if snap.inbox_ns > cursor.get("inbox_ns", 0):
         snap.reasons.append("inbox")
-    for name, entry in sorted(signal_store.registry(home).items()):
-        if role in entry.get("subscribers", []):
-            snap.signal_revs[name] = signal_store.rev(home, name)
-            since = cursor.get("signals", {}).get(name, 0)
-            if snap.signal_revs[name] > since:
-                # Most signals carry a state word (GREEN/RED), so any value change is a state change
-                # worth a wake. A signal registered ``wake_on="state"`` carries a drifting reading
-                # (footprint: bytes of anon/charged memory, rewritten every sample); waking its
-                # resolver on every sample is a storm, and the wake would find nothing owed. It wakes
-                # only when the reading is actionable: not OK (silence, expiry or a failed read), or a
-                # fresh OK reading whose verdict word is RED or UNKNOWN (signal-coverage, DM #304212:
-                # a fresh RED is observation state OK, so the state test alone never woke its resolver).
-                state_wake = entry.get("wake_on", "change") == "state"
-                reading = signal_store.read(home, name, now=now)
-                last = cursor.get("owed_at", {}).get(name)
-                if guard_spans is None:
-                    if guard_state is None:
-                        from .plant_boot import TRIPPED_STATE
-                        guard_state = TRIPPED_STATE.parent
-                    guard_spans = _guard_spans(guard_state)
-                if guard_spans and guard_edges is None:
-                    guard_edges = _load_edges(home)
-                absorbed = _guard_expiry_absorb(
-                    home, name, entry, since, snap.signal_revs[name], reading,
-                    guard_spans, snap.guard_expiry.get(name), guard_edges)
-                if absorbed is not None:
-                    kind, previous = absorbed
-                    if kind == "expiry":
-                        snap.guard_expiry[name] = previous
-                    else:
-                        snap.guard_expiry.pop(name, None)
-                    if last is not None:
-                        snap.owed_at[name] = last
-                    continue
+    subscribed = [(name, entry) for name, entry in sorted(signal_store.registry(home).items())
+                  if role in entry.get("subscribers", [])]
+    cursor_signals = cursor.get("signals", {})
+    changed = []
+    for name, _entry in subscribed:
+        snap.signal_revs[name] = signal_store.rev(home, name)
+        if snap.signal_revs[name] > cursor_signals.get(name, 0):
+            changed.append(name)
+    for name, entry in subscribed:
+        since = cursor_signals.get(name, 0)
+        if snap.signal_revs[name] <= since:
+            continue
+        # Most signals carry a state word (GREEN/RED), so any value change is a state change
+        # worth a wake. A signal registered ``wake_on="state"`` carries a drifting reading
+        # (footprint: bytes of anon/charged memory, rewritten every sample); waking its
+        # resolver on every sample is a storm, and the wake would find nothing owed. It wakes
+        # only when the reading is actionable: not OK (silence, expiry or a failed read), or a
+        # fresh OK reading whose verdict word is RED or UNKNOWN (signal-coverage, DM #304212:
+        # a fresh RED is observation state OK, so the state test alone never woke its resolver).
+        state_wake = entry.get("wake_on", "change") == "state"
+        reading = signal_store.read(home, name, now=now)
+        last = cursor.get("owed_at", {}).get(name)
+        if guard_spans is None:
+            if guard_state is None:
+                from .plant_boot import TRIPPED_STATE
+                guard_state = TRIPPED_STATE.parent
+            guard_spans = _guard_spans(guard_state)
+        if guard_spans and guard_edges is None:
+            guard_edges = _load_edges(home, changed)
+        absorbed = _guard_expiry_absorb(
+            home, name, entry, since, snap.signal_revs[name], reading,
+            guard_spans, snap.guard_expiry.get(name), guard_edges)
+        if absorbed is not None:
+            kind, previous = absorbed
+            if kind == "expiry":
+                snap.guard_expiry[name] = previous
+            else:
                 snap.guard_expiry.pop(name, None)
-                actionable = _actionable(reading)
-                if not state_wake or actionable:
-                    # Flap damping: a non-OK edge that repeats the value which last owed a wake, inside the
-                    # registered reoffer of that wake, is recorded as damped, not owed. A different value is a
-                    # different fault and always owes. Recovery (OK) edges still owe, so the resolver sees the close.
-                    # owed_at holds [when, value, reason] of the last owed non-OK edge; a damped or recovery edge keeps it.
-                    # A reason that changed is a new fault even when the value word is the same (RED with a new cause)
-                    # -- except for a ``wake_on="state"`` reading, whose reason is the measurement, not a fault
-                    # identity: a load gate flapping RED/GREEN on ordinary host I/O prints a new IO PSI number each
-                    # time (large-load-gate, 2026-12-12: 11 flips in 6 h), and each was a wake with nothing to do.
-                    reoffer = entry.get("reoffer")
-                    same_fault = (_same_state_fault(reading, last[1]) if state_wake
-                                  else last[1:] == [reading.value, reading.reason]) if last is not None else False
-                    inside_reoffer = (last is not None and bool(reoffer)
-                                      and now - last[0] < float(reoffer))
-                    # A resolver may answer a state signal for its whole verdict, not one incident
-                    # (dispositions COVERAGES): the answer then damps any repeat of the same verdict
-                    # word until it expires. Opt-in only: a same-word RED with a worse measurement is
-                    # hidden too, so the resolver who read the signal records that tradeoff itself.
-                    covered = (state_wake and actionable
-                               and verdict_covered(home, name, reading, last, now=now))
-                    if actionable and (inside_reoffer and same_fault or covered):
-                        snap.damped.append(name)
-                        if last is not None:
-                            snap.owed_at[name] = last
-                        continue
-                    snap.reasons.append(f"signal:{name}")
-                    if actionable:
-                        # A state signal's UNKNOWN expiry stores value=None. Keep the last conclusive
-                        # verdict word in the anchor: a verdict-coverage answer compares against it,
-                        # and null would erase the answered word so the next RED re-woke the resolver
-                        # (2026-12-16 gpu-free: RED -> coverage answer -> UNKNOWN expiry -> RED).
-                        kept = (last[1] if state_wake and last is not None and reading.value is None
-                                else reading.value)
-                        snap.owed_at[name] = [now, kept, reading.reason]
-                    elif last is not None:
-                        snap.owed_at[name] = last
+            if last is not None:
+                snap.owed_at[name] = last
+            continue
+        snap.guard_expiry.pop(name, None)
+        actionable = _actionable(reading)
+        if not state_wake or actionable:
+            # Flap damping: a non-OK edge that repeats the value which last owed a wake, inside the
+            # registered reoffer of that wake, is recorded as damped, not owed. A different value is a
+            # different fault and always owes. Recovery (OK) edges still owe, so the resolver sees the close.
+            # owed_at holds [when, value, reason] of the last owed non-OK edge; a damped or recovery edge keeps it.
+            # A reason that changed is a new fault even when the value word is the same (RED with a new cause)
+            # -- except for a ``wake_on="state"`` reading, whose reason is the measurement, not a fault
+            # identity: a load gate flapping RED/GREEN on ordinary host I/O prints a new IO PSI number each
+            # time (large-load-gate, 2026-12-12: 11 flips in 6 h), and each was a wake with nothing to do.
+            reoffer = entry.get("reoffer")
+            same_fault = (_same_state_fault(reading, last[1]) if state_wake
+                          else last[1:] == [reading.value, reading.reason]) if last is not None else False
+            inside_reoffer = (last is not None and bool(reoffer)
+                              and now - last[0] < float(reoffer))
+            # A resolver may answer a state signal for its whole verdict, not one incident
+            # (dispositions COVERAGES): the answer then damps any repeat of the same verdict
+            # word until it expires. Opt-in only: a same-word RED with a worse measurement is
+            # hidden too, so the resolver who read the signal records that tradeoff itself.
+            covered = (state_wake and actionable
+                       and verdict_covered(home, name, reading, last, now=now))
+            if actionable and (inside_reoffer and same_fault or covered):
+                snap.damped.append(name)
+                if last is not None:
+                    snap.owed_at[name] = last
+                continue
+            snap.reasons.append(f"signal:{name}")
+            if actionable:
+                # A state signal's UNKNOWN expiry stores value=None. Keep the last conclusive
+                # verdict word in the anchor: a verdict-coverage answer compares against it,
+                # and null would erase the answered word so the next RED re-woke the resolver
+                # (2026-12-16 gpu-free: RED -> coverage answer -> UNKNOWN expiry -> RED).
+                kept = (last[1] if state_wake and last is not None and reading.value is None
+                        else reading.value)
+                snap.owed_at[name] = [now, kept, reading.reason]
+            elif last is not None:
+                snap.owed_at[name] = last
     spontaneous_allowed = None
     spontaneous_why = ""
     spontaneous_count = 0

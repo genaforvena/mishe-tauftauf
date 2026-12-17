@@ -2870,6 +2870,27 @@
       "resolver": "senses",
       "replaces": [],
       "covers": "bounded page-cache reclaim on mishe-plants.slice: writes memory.reclaim (<=2 GiB, never below 50% of memory.high) only when current >85% of high and slice memory PSI some avg10/avg60 <1.0; changes no limit, stopping the duty is the undo. Detector: current stays below high and memory.events high stops growing between writes (2026-12-16 operator measurement: echo 4G reclaimed ~4 GiB in ~2 s; file cache from long-lived panes, not wake working sets, fills the slice). Unreadable inputs block the write and read as correctly-skipped, never calm."
+    },
+    {
+      "name": "redmi10-clock-bound",
+      "command": [
+        "{python}",
+        "{repo}/checks/redmi10-clock-bound.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 300,
+      "timeout": 30,
+      "max_age": 900,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "discover",
+      "replaces": [],
+      "covers": "the Redmi10 typed clock_bound field is present in SITE/body/space.json (symlink to android-body's space.json): GREEN when clock_domain.clock_bound is version 1 with a boolean published, UNKNOWN when the file, node or field is absent or unreadable (two hops in android-body body/runtime/watch.py rebuild the node field and drop the bound; that plant is theirs to patch), RED when the field is present but malformed. Wired 2026-12-17: the signal had been registered manually and observed once, with no duty or timer, so it aged to UNKNOWN and could never detect the upstream fix."
     }
   ],
   "retired": [
