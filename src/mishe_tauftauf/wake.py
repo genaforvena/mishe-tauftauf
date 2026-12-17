@@ -924,9 +924,9 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
         wake_memory.record_guard(Path(home) / "wakes" / f"{role}.startup-memory.json", guard)
 
 
-def _reconcile(home, role, record, supervisor, engine, now, mail_reader, repo, timeout) -> WakeResult:
-    store = supervisor.store
-    with supervisor.running(role) as release_claim:
+def _reconcile(home, role, record, sup, engine, now, mail_reader, repo, timeout) -> WakeResult:
+    store = sup.store
+    with sup.running(role) as release_claim:
         release_claim()
         if (Path(home) / "hold").exists() or delivery_requests.admission_path(home).exists():
             return WakeResult("held", "hold or delivery admission arrived while waiting")

@@ -1282,6 +1282,33 @@ def test_a_mail_read_failure_is_a_visible_unknown_wake_in_history(home):
     assert "1 recorded wake(s)" in history.format_history("genome", entries)
 
 
+def test_reconcile_mail_read_failure_keeps_original_exception(home):
+    # A reconcile wake's `supervisor` parameter shadowed the module of the same name, so the
+    # mail-read error path raised AttributeError instead of the real read error (tgft wakes,
+    # 2026-12-17: chat.log feed-corrupt masked behind 'Supervisor' has no attribute).
+    from mishe_tauftauf import history
+    owed.touch_inbox(home, "genome")
+
+    def crash(p, e):
+        raise RuntimeError("engine died")
+
+    with pytest.raises(RuntimeError):
+        go(home, "genome", FakeEngine(crash))
+    assert DispatchStore(home / "dispatch").read("genome").state.name == "unknown"
+
+    def fail_read(*args):
+        raise OSError("controlled reconcile mail failure")
+
+    engine = FakeEngine(do_yield)
+    with pytest.raises(OSError, match="controlled reconcile mail failure"):
+        wake.run_wake(home, "genome", roles=ROLES, engine=engine, now=NOW + 1,
+                      mail_reader=fail_read, starter=lambda _: None)
+    assert engine.calls == []
+    entries = history.wakes(home, "genome")
+    assert "controlled reconcile mail failure" in entries[-1]["detail"]
+    assert "mail read raised" in entries[-1]["detail"]
+
+
 def test_resume_owed_shares_one_ledger_wait_budget_across_roles(home, monkeypatch, capsys):
     # 2026-12-15 15:44-15:46Z: mishe-producer-dispatch (TimeoutStartSec=110) was killed after its
     # arm tail waited 30 s on the ledger for one role. Each role could wait 30 s per ledger step
