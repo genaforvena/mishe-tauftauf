@@ -270,8 +270,10 @@ they are its own. The limit is the `max` value in `SITE_HOME/wake-concurrency.js
 malformed or out-of-range value reads as 1. When a site registers a host-pressure
 signal (`plant-cpu-throttle` or `host-load-headroom`) and its latest reading is not a
 fresh GREEN, the effective limit narrows to one and wake starts are spaced 30 s apart
-across roles, so recovery does not start every owed mind at once. See
-[wall coordination](wall-coordination.md).
+across roles, so recovery does not start every owed mind at once. That pressure mode
+also stays in effect for 180 s after the last pressure reading or pressure-spaced start,
+so a single GREEN sample does not release every owed wake onto the still-warm CPU slice
+and drive it RED again. See [wall coordination](wall-coordination.md).
 
 Concentration (who holds the stewardship share, meaning which mind carries each standing area of
 work, and how that is measured) is in [Mesh measures](mesh-measures.md). The plant publishes no

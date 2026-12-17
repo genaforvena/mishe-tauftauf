@@ -72,6 +72,38 @@ def test_red_pressure_signal_spaces_resumed_wakes_across_roles(tmp_path, monkeyp
     assert started == ["genome", "health"]
 
 
+def test_green_after_pressure_keeps_spacing_until_the_recovery_window_expires(tmp_path, monkeypatch):
+    """A GREEN reading must not release every owed wake together onto the warm slice."""
+    signal_store.register(tmp_path, "plant-cpu-throttle", max_age=600, subscribers=["health"])
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "RED", now=1000, source="test")
+    started = []
+    monkeypatch.setattr(wake, "systemd_starter", lambda role: started.append(role) or True)
+    monkeypatch.setattr(owed, "check", lambda home, role, now: type("R", (), {"reasons": ["owed"]})())
+    wake.resume_owed(tmp_path, ["a", "b", "c"], now=1000, clock=lambda: 1000)
+    assert started == ["a"]
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "GREEN", now=1005, source="test")
+    wake.resume_owed(tmp_path, ["b"], now=1010, clock=lambda: 1010)
+    assert started == ["a"]
+    wake.resume_owed(tmp_path, ["b"], now=1030, clock=lambda: 1030)
+    assert started == ["a", "b"]
+    wake.resume_owed(tmp_path, ["c"], now=1040, clock=lambda: 1040)
+    assert started == ["a", "b"]
+    wake.resume_owed(tmp_path, ["c"], now=1060, clock=lambda: 1060)
+    assert started == ["a", "b", "c"]
+    assert wake._pressure_in_effect(tmp_path, 1060 + wake.PRESSURE_RECOVERY_SECONDS - 1) is True
+    assert wake._pressure_in_effect(tmp_path, 1060 + wake.PRESSURE_RECOVERY_SECONDS) is False
+    quiet = 1060 + wake.PRESSURE_RECOVERY_SECONDS
+    wake.resume_owed(tmp_path, ["d", "e"], now=quiet, clock=lambda: quiet)
+    assert started == ["a", "b", "c", "d", "e"]
+
+
+def test_pressure_in_effect_fails_closed_on_an_unreadable_start_ledger(tmp_path):
+    signal_store.register(tmp_path, "plant-cpu-throttle", max_age=600, subscribers=["health"])
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "GREEN", now=1000, source="test")
+    (tmp_path / wake.START_LEDGER).write_text("{not json", encoding="utf-8")
+    assert wake._pressure_in_effect(tmp_path, 1000) is True
+
+
 def test_pressure_signal_gate_applies_to_path_triggered_starts(tmp_path, monkeypatch):
     signal_store.register(tmp_path, "host-load-headroom", max_age=300, subscribers=["health"])
     signal_store.observe(tmp_path, "host-load-headroom", "GREEN", now=1000, source="test")

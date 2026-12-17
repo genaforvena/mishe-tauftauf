@@ -41,7 +41,12 @@ START_SPACING_SECONDS = 150.0
 # recovery does not start every owed role at once and starve the host guard's probe.
 PRESSURE_SIGNALS = ("plant-cpu-throttle", "host-load-headroom")
 PRESSURE_START_SPACING_SECONDS = 30.0
+# After pressure clears, keep starts spaced and concurrency low for this long so a GREEN
+# reading cannot release every owed wake together onto the still-warm slice (2026-12-17:
+# 15:58Z GREEN released five starts at once and drove plant-cpu-throttle RED again at 16:03Z).
+PRESSURE_RECOVERY_SECONDS = 180.0
 PRESSURE_GATE_KEY = "_pressure_gate"
+PRESSURE_LAST_KEY = "_pressure_last"
 # Bound on the debounce's spacing retry (see debounced_start). The unit's TimeoutStartSec is 600 s and
 # the coalescing window is 120 s, so this leaves room for the window, the admission check and the
 # start request while still ending the wait well inside the timeout.
@@ -390,6 +395,29 @@ def _load_pressure(home, now: float) -> bool:
     return False
 
 
+def _pressure_in_effect(home, now: float) -> bool:
+    """Whether starts still need pressure spacing and the low concurrency cap.
+
+    Includes the recovery window after a pressure reading clears: the last pressure-mode
+    marker lives in the shared start ledger so every starter and the concurrency check see
+    the same state. A missing marker means no recorded pressure; an unreadable or malformed
+    ledger fails closed as pressure.
+    """
+    if _load_pressure(home, now):
+        return True
+    try:
+        ledger = read_json(Path(home) / START_LEDGER)
+    except (OSError, ValueError, TypeError):
+        return True
+    if ledger is None:
+        return False
+    if not isinstance(ledger, dict):
+        return True
+    last = ledger.get(PRESSURE_LAST_KEY)
+    return (isinstance(last, (int, float)) and not isinstance(last, bool)
+            and now - float(last) < PRESSURE_RECOVERY_SECONDS)
+
+
 def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, float | None]:
     """Check the spacing and reserve the start under the held ledger lock.
 
@@ -407,10 +435,23 @@ def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, flo
     if last is not None and request_at - float(last) < START_SPACING_SECONDS:
         return "wait", START_SPACING_SECONDS - (request_at - float(last))
     pressure = _load_pressure(home, request_at)
+    recovering = False
+    if pressure:
+        ledger[PRESSURE_LAST_KEY] = request_at
+    else:
+        last_pressure = ledger.get(PRESSURE_LAST_KEY)
+        if (isinstance(last_pressure, (int, float)) and not isinstance(last_pressure, bool)
+                and request_at - float(last_pressure) < PRESSURE_RECOVERY_SECONDS):
+            pressure = True
+            recovering = True
     if pressure:
         gate = ledger.get(PRESSURE_GATE_KEY)
         if isinstance(gate, (int, float)) and not isinstance(gate, bool) and request_at < float(gate):
             return "wait", float(gate) - request_at
+        if recovering:
+            # A start inside the recovery window extends the stagger until the owed roles
+            # have drained; a blocked retry does not, so a stuck role cannot pin the gate.
+            ledger[PRESSURE_LAST_KEY] = request_at
     ledger[role] = request_at + START_WRITE_AHEAD_SECONDS
     if pressure:
         ledger[PRESSURE_GATE_KEY] = request_at + PRESSURE_START_SPACING_SECONDS
@@ -847,7 +888,7 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
         supervisor = Supervisor(store=store, registry=StaticRoleRegistry(roles),
                                 worker=_Worker(home, engine, now, mail_reader, repo, timeout),
                                 lock_timeout=lock_wait,
-                                limit_cap=lambda: 1 if _load_pressure(home, time.time()) else 8)
+                                limit_cap=lambda: 1 if _pressure_in_effect(home, time.time()) else 8)
         try:
             with supervisor.running(role) as release_claim:      # wait for this role's own live wake and a free slot
                 release_claim()
