@@ -429,7 +429,9 @@ do not silently replace evidence with a successful default.
 
 Git's own output is read by two adapters. `reflog_boundary` decodes the reset-origin
 evidence — `git reflog --date=unix --format=%H|%gd|%gs`, `git fsck --unreachable
---no-reflogs` and `git log --no-walk=unsorted --format=%H|%P|%ct|%s` — and returns
+--no-reflogs --no-progress --connectivity-only` (only unreachable commit names are
+read, so the content check is skipped) and `git log --no-walk=unsorted
+--format=%H|%P|%ct|%s` — and returns
 None for a malformed line rather than guessing. `git_base_text` owns the tree and
 commit text: `committed_snapshot` reads a file's bytes and mode at a base ref from
 `git ls-tree` and `git show`, and `commit_intent_text` drops the attribution trailer
