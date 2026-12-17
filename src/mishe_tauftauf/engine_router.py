@@ -655,7 +655,7 @@ def _ledger_rows(path: Path) -> list:
     return _ledger_decoded(path)[0]
 
 
-LOCAL_STARTUP_FIELDS = ("startup_s", "omp_log_first_s", "session_s", "startup_phase_s")
+LOCAL_STARTUP_FIELDS = ("startup_s", "omp_log_first_s", "omp_log_last_s", "session_s", "startup_phase_s")
 
 
 def first_output_local_startup(detail: dict | None, bound_s: float = FIRST_OUTPUT_S) -> bool:
@@ -667,8 +667,13 @@ def first_output_local_startup(detail: dict | None, bound_s: float = FIRST_OUTPU
     (03:00Z, 05:46Z, 13:46Z bursts; the docs attempt cut at 03:03Z had resolved at 127 s).
     When any observed local milestone reached half the first-output bound, the provider had
     at most half the budget (or none, when ``startup_s`` reached the bound), so the cut is
-    not evidence that the provider was silent. Missing markers stay absent (UNKNOWN) and
-    leave the ordinary cool-off in force.
+    not evidence that the provider was silent. A cut that killed the process before
+    ``provider proxy resolved`` has no ``startup_s``; its markers can all stay below half
+    the bound (the 03:00Z docs start was 16.8 s to the first log line, 26.0 s to the session
+    event and 46 s to its last stall notice), so ``omp_log_last_s`` records the last line omp
+    logged before resolution: local startup was still running when the process wrote it, and
+    seeing that line at or past half the bound is the same evidence. Missing markers stay
+    absent (UNKNOWN) and leave the ordinary cool-off in force.
     """
     if not isinstance(detail, dict):
         return False
@@ -1276,7 +1281,8 @@ class RoutedEngine:
                 # other detail (jobs, awaiting_*) stays in the work record.
                 _detail = getattr(exc, "detail", None) or {}
                 for _field in ("idle_s", "mem_mib", "mem_peak_mib", "mem_max_mib", "procs",
-                               "startup_s", "session_s", "omp_log_first_s", "startup_phase_s"):
+                               "startup_s", "session_s", "omp_log_first_s", "omp_log_last_s",
+                               "startup_phase_s"):
                     if _field in _detail:
                         event[_field] = _detail[_field]
                 # A first-output cut is effect-free by construction: no provider event

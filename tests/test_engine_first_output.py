@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from mishe_tauftauf import engine_omp, engine_process as proc
+from mishe_tauftauf import engine_omp, engine_process as proc, engine_router
 from mishe_tauftauf.wake import EngineTimeout
 
 SILENT = "import time\ntime.sleep(60)\n"
@@ -271,9 +271,42 @@ def test_omp_startup_timing_measures_spawn_to_provider_request(tmp_path: Path):
     timing = engine_omp.startup_timing(stream, 4242, spawned)
     assert timing["startup_s"] == 127.0
     assert timing["omp_log_first_s"] == 16.7
+    assert timing["omp_log_last_s"] == 127.0
     assert timing["session_s"] == 25.8
     assert timing["startup_phase_s"] == 99
     assert timing["startup_phase"] == "processFileArguments"
+
+
+def test_omp_startup_timing_keeps_last_log_line_when_killed_before_resolution(tmp_path: Path):
+    """A 120 s first-output cut can kill omp before ``provider proxy resolved`` is logged.
+
+    Real shape of the 2026-12-17 03:00Z docs run: resolve came 127 s after spawn, so a cut at
+    the 120 s bound leaves first-log 16.8 s, session 26.0 s and stall notice 46 s — all below
+    the 60 s half-bound — and no ``startup_s``. The log's last line was written 119 s after
+    spawn, while local startup was still running, and that is the marker that survives.
+    """
+    spawned = 1797476439.0
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    log = logs / "omp.2026-12-17.4243.log"
+    rows = [
+        {"timestamp": _iso(spawned + 16.8), "level": "debug", "message": "global proxy fetch not installed"},
+        {"timestamp": _iso(spawned + 119.0), "level": "debug", "message": "TTSR rule registered"},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    stream = tmp_path / "wake.prompt.out.jsonl"
+    stream.write_text("Still starting after 46s — phase: processFileArguments\n"
+                      f"  logs: {log}\n"
+                      + json.dumps({"type": "session", "timestamp": _iso(spawned + 26.0)}) + "\n",
+                      encoding="utf-8")
+    timing = engine_omp.startup_timing(stream, 4243, spawned)
+    assert "startup_s" not in timing
+    assert timing["omp_log_last_s"] == 119.0
+    assert timing["omp_log_first_s"] == 16.8 and timing["session_s"] == 26.0
+    assert timing["startup_phase_s"] == 46
+    assert engine_router.first_output_local_startup(timing) is True
+    # An early last line is not evidence local startup ran past the half bound.
+    assert engine_router.first_output_local_startup({**timing, "omp_log_last_s": 20.0}) is False
 
 
 def test_omp_startup_timing_leaves_missing_log_unknown(tmp_path: Path):

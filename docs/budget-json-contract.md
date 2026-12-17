@@ -34,7 +34,9 @@ re-derive it from the `reason` text. A `first_output` timeout row from omp also 
 local-startup measurements when its per-process log was readable: `startup_s` (seconds from
 engine spawn to omp's `provider proxy resolved` log line, the last local step before the
 provider request), `session_s` (seconds from spawn to the stream's `session` timestamp),
-`omp_log_first_s` (seconds from spawn to the log's first line) and `startup_phase_s` (the last
+`omp_log_first_s` (seconds from spawn to the log's first line), `omp_log_last_s` (seconds from
+spawn to the last log line before `provider proxy resolved`, or to the last line written when
+the process was cut before resolving — a lower bound on how long local startup ran) and `startup_phase_s` (the last
 plain preamble "Still starting after Ns — phase: …" line before the session event, never a line
 quoted inside a JSON event payload; its phase text stays in the work record).
 They separate startup contention from provider silence; absent fields were not recorded. A

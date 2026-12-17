@@ -579,8 +579,10 @@ def omp_startup_timing(stream, pid, spawned_at, log_dir=None):
     Decodes the bounded omp stream preamble/session event and the per-process omp debug log.
     ``startup_s`` is spawn to the log's ``provider proxy resolved`` line (the last local step
     before the provider request); ``session_s`` is spawn to the stream's session timestamp;
-    ``omp_log_first_s`` is spawn to the log's first line. Unreadable or absent markers stay
-    absent (UNKNOWN), never 0.
+    ``omp_log_first_s`` is spawn to the log's first line; ``omp_log_last_s`` is spawn to the
+    last log line before that resolution (or the last line the process wrote when it was cut
+    before resolving, a lower bound on how long local startup ran). Unreadable or absent
+    markers stay absent (UNKNOWN), never 0.
     """
     if spawned_at is None:
         return {}
@@ -638,7 +640,7 @@ def omp_startup_timing(stream, pid, spawned_at, log_dir=None):
             log_path = max(candidates, key=lambda p: p.stat().st_mtime)
     if log_path is None:
         return result
-    first_log = provider_request = None
+    first_log = last_log = provider_request = None
     try:
         with Path(log_path).open('rb') as handle:
             for line in handle:
@@ -653,6 +655,7 @@ def omp_startup_timing(stream, pid, spawned_at, log_dir=None):
                     continue
                 if first_log is None:
                     first_log = epoch
+                last_log = epoch
                 if row.get('message') == 'provider proxy resolved' and provider_request is None:
                     provider_request = epoch
                     break
@@ -660,6 +663,8 @@ def omp_startup_timing(stream, pid, spawned_at, log_dir=None):
         return result
     if first_log is not None:
         result['omp_log_first_s'] = round(first_log - spawned_at, 1)
+    if last_log is not None:
+        result['omp_log_last_s'] = round(last_log - spawned_at, 1)
     if provider_request is not None:
         result['startup_s'] = round(provider_request - spawned_at, 1)
     return result

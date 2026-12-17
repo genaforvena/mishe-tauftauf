@@ -16,9 +16,11 @@ engine never produced output: a silent stall (a childless engine silent for 600 
 its soft deadline) or a first-output cut (no output at the first-output bound) cools the
 candidate for every role on the first occurrence, because nothing about the role was exercised.
 A first-output cut is not cooled when the engine's recorded local startup time already used at
-least half of the 120-second bound (`startup_s`, `omp_log_first_s`, `session_s` or
-`startup_phase_s` ≥ 60 s): the provider had at most half the budget, or none, so the cut is not
-evidence of provider silence. The wake still falls through to the next candidate, and the ledger
+least half of the 120-second bound (`startup_s`, `omp_log_first_s`, `omp_log_last_s`, `session_s`
+or `startup_phase_s` ≥ 60 s): the provider had at most half the budget, or none, so the cut is
+not evidence of provider silence. When the process is killed before it logs `provider proxy
+resolved`, the last log line written before the kill still measures how long local startup was
+running (`omp_log_last_s`). The wake still falls through to the next candidate, and the ledger
 row carries `local_startup: true` with `scope: "none"` and `cool_off_s: 0`.
 An exit without a
 yield cools it for every role from the first occurrence. A repeat of either failure doubles
