@@ -431,7 +431,7 @@ Measured values at 23:46Z are shown; each trigger is checked again immediately b
 | Containment | `/var/lib/mishe-containment/tripped` absent | absent | pass |
 | Mind windows | no `mishe-wake@*` running and no wake starting within the build window | not checked in this pass | UNKNOWN; must be checked immediately before build |
 | Niceness and caps | build under `nice -n 19`, `--jobs 2` (`CARGO_BUILD_JOBS`/`MISHE_BUILD_JOBS`), and a transient cgroup with `MemoryMax` set below the host limit | not applicable (no build) | enforced by `tools/install-rust-binaries.sh` and `tools/delivery_check.py` since §10.49 |
-| Location | build once in a throwaway directory, outside the repo checkout and outside `src/` | not applicable | enforced: both paths set `--target-dir` to `$MISHE_BUILD_CACHE`, else `/mnt/mishe-scratch/mishe-cargo-target`, else the site cache |
+| Location | build once in a throwaway directory, outside the repo checkout and outside `src/` | not applicable | enforced: both paths set `--target-dir` to `$MISHE_BUILD_CACHE`, else `/mnt/mishe-scratch/mishe-cargo-target`, else the site cache. Since `8cc899867` (2026-12-17) a scratch or spare mount on the same device as the guard's `/var/tmp` probe is skipped (here both are `/dev/nvme1n1p1`), and the site cache is used instead; see §10.81 |
 
 Since the 07:06Z stall was the root device's own throughput and not host load
 (§10.49), these triggers bound host contention but cannot make a root-resident
@@ -4633,3 +4633,13 @@ it would fail other processes, not only itself (below the floor the fallback
 only costs time). The suite's temp is one run's tree (a few hundred MB), and the
 short path stays because it is part of every xdist worker's tmux socket name
 (§10.49's `check_worker_tmpdir` bound is unchanged).
+
+**Update (2026-12-17, commit `8cc899867`):** on this host the scratch mount and
+`/var/tmp` are the same partition (`/dev/nvme1n1p1`), so the cargo target dir on
+scratch stalled the guard's `/var/tmp` fsync probe and tripped containment
+mid-check. `build_cache()` now skips a scratch or spare mount that shares the
+guard probe's device and falls back to the site cache (`$SITE/cache/cargo-target`),
+or `target-delivery-check` under the checkout when no site home is set.
+`tests/conftest.py` also honours an explicit `TMPDIR` (which the delivery check
+points at tmpfs) instead of moving the suite back to `/var/tmp`
+(`e86603f94`).
