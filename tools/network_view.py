@@ -4311,6 +4311,104 @@ def _value_first(row, max_cols):
     return (out + marker + tail + stale)[:max_cols].rstrip()
 
 
+def _wifi_radio_one_row(row, max_cols):
+    """A narrow WI-FI RADIO row: every band's channel kept, then noise and age.
+
+    The generic narrow cut keeps the head clause and the age. On the live
+    80-column frame at 2026-12-17 17:11Z that left only
+    ``2.4 GHz ch 4 (2.427 GHz) …; read 128 s ago``: the head spent the row, the
+    5 GHz clause did not fit, and the pane showed one band with no hint the
+    other existed -- the same silent one-band reading the full row names
+    UNKNOWN for. So the band clauses (and any noise clauses) are rebuilt in
+    tiers: full form first, then the parenthetical frequencies dropped, then
+    shared noise shortened to ``noise N dBm``, then the band shortened to
+    ``2.4 ch 4``. The first tier that fits beside the age is returned; a STALE
+    verdict is kept like every other shortened row's. The label is preserved
+    byte for byte and rows that do not parse fall back to ``_value_first``.
+    """
+    if len(row) <= max_cols:
+        return row
+    label_match = re.match(r"(\s*WI-FI RADIO\s+)", row)
+    if not label_match:
+        return _value_first(row, max_cols)
+    label = label_match.group(1)
+    body = row[label_match.end():]
+
+    def split_semis(text):
+        out, depth, start = [], 0, 0
+        for i, ch in enumerate(text):
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth = max(0, depth - 1)
+            elif ch == ";" and depth == 0:
+                out.append(text[start:i].strip())
+                start = i + 1
+        out.append(text[start:].strip())
+        return [c for c in out if c]
+
+    clauses = split_semis(body)
+    age_at = next((i for i in range(len(clauses) - 1, -1, -1)
+                   if " ago" in clauses[i] or clauses[i].endswith(" old")), None)
+    if age_at is None:
+        return _value_first(row, max_cols)
+    for word in VERDICT_MARKERS:
+        clauses[age_at] = clauses[age_at].replace(word, "")
+    age = _age_phrase(clauses[age_at].rstrip())
+    age_tail = f"; {age}" if age else ""
+    rest = [c for i, c in enumerate(clauses) if i != age_at]
+    bands = [c for c in rest if re.match(r"^\d+(?:\.\d+)? GHz\b", c)]
+    noises = [c for c in rest if c.startswith("noise ")]
+    others = [c for c in rest if c not in bands and c not in noises]
+    if not bands:
+        return _value_first(row, max_cols)
+
+    def no_freq(clause):
+        # Drop " (2.427 GHz)" / " (missing from ...)"; keep inline per-band noise.
+        return re.sub(r"\s*\([^)]*\)", "", clause).strip()
+
+    def compact_inline(clause):
+        return re.sub(r",\s*noise\s+(-?\d+)\s+dBm", r" (\1 dBm)", clause)
+
+    def short_band(clause):
+        return re.sub(r"^(\d+(?:\.\d+)?) GHz ch ", r"\1 ch ", clause)
+
+    def compact_noise(clause):
+        m = re.match(r"(noise\s+\S+(?:\s+dBm)?)", clause)
+        return m.group(1) if m else clause
+
+    full_bands = bands
+    compact_bands = [compact_inline(no_freq(c)) for c in bands]
+    short_bands = [short_band(c) for c in compact_bands]
+    full_noises = noises
+    short_noises = [compact_noise(c) for c in noises]
+    tiers = [
+        full_bands + full_noises + others,
+        compact_bands + full_noises + others,
+        compact_bands + short_noises + others,
+        compact_bands + short_noises,
+        short_bands + short_noises,
+        short_bands,
+        compact_bands,
+    ]
+    word = _verdict_word(row)
+    for parts in tiers:
+        cand = label + "; ".join(parts) + age_tail
+        if len(cand) > max_cols:
+            continue
+        extra = _verdict_tail(row, max_cols, len(cand), cand)
+        if word and not extra and not cand.endswith(word):
+            # The marker is what makes STALE read stale; do not return a row
+            # that dropped it just because this tier happened to end exactly
+            # at the pane edge.
+            if len(cand) + 2 + len(word) <= max_cols:
+                extra = "  " + word
+            else:
+                continue
+        return (cand + extra).rstrip()
+    return _value_first(row, max_cols)
+
+
 def _one_row(row, max_cols):
     """Shorten an over-long row to one row, keeping its head and its age.
 
@@ -4744,8 +4842,12 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                 # no Mbps and "DNS lookup" with only its sparkline. DEVICE PING
                 # has its own shortener (see _device_ping_one_row): the generic
                 # cut kept one silent device's whole clause and hid the others.
-                short = (_device_ping_one_row(row, max_cols)
-                         if row.startswith("  DEVICE PING") else _value_first(row, max_cols))
+                if row.startswith("  DEVICE PING"):
+                    short = _device_ping_one_row(row, max_cols)
+                elif row.startswith("  WI-FI RADIO"):
+                    short = _wifi_radio_one_row(row, max_cols)
+                else:
+                    short = _value_first(row, max_cols)
                 wrapped = [short]
             else:
                 indent = " " * (len(row) - len(row.lstrip()) or 2)

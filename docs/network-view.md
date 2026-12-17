@@ -726,7 +726,13 @@ the affected device.
   age of the reading; UNKNOWN when the sub-reading is absent, STALE past 15 minutes. The router has
   one access point per band (`ra0` on 2.4 GHz, `rax0` on 5 GHz), so a band the newest read does not
   carry is named `UNKNOWN (missing from the newest read)` instead of quietly leaving a one-band
-  line; the same gap turns `network-wifi` UNKNOWN.
+  line; the same gap turns `network-wifi` UNKNOWN. On a pane below 120 columns the row has its own
+  shortener (`_wifi_radio_one_row`): both bands' channels/UNKNOWN come before noise and age, and it
+  drops the parenthetical frequencies, then shortens shared noise to `noise N dBm`, then shortens
+  `2.4 GHz ch 4` to `2.4 ch 4` before it will drop a band. Live 2026-12-17 17:11Z at 80 columns the
+  generic cut had kept only `2.4 GHz ch 4 (2.427 GHz) …; read 128 s ago`, hiding the 5 GHz channel;
+  it now reads `2.4 GHz ch 4; 5 GHz ch 40; noise -54 dBm; read 128 s ago`. `STALE` is kept beside
+  the age as on every shortened row.
   The noise floor is the router driver's **one** figure for every radio, not a per-band
   measurement: `iwinfo` and `/proc/net/wireless` print the same value for `ra0`, `ra1`, `rax0`,
   `rax1` and `apcli0`, and all 405 stored reads on 2026-12-15 carried an identical value on both

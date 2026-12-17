@@ -3296,6 +3296,43 @@ def test_value_first_never_repeats_a_clause():
     assert short.count("noise -53 dBm") == 1, short
 
 
+def test_narrow_radio_row_keeps_both_bands_beside_the_age():
+    # Live 2026-12-17 17:11Z at 80 columns: the generic narrow cut kept only
+    # "2.4 GHz ch 4 (2.427 GHz) …; read 128 s ago", dropping the 5 GHz channel
+    # without a word. A narrow pane must not read like a one-band house.
+    row = ("  WI-FI RADIO   2.4 GHz ch 4 (2.427 GHz); 5 GHz ch 40 (5.2 GHz); "
+           "noise -54 dBm on every radio (the driver's one figure, not per band); "
+           "read 128 s ago   (read-only iwinfo on the router)")
+    short = view._wifi_radio_one_row(row, 80)
+    assert len(short) <= 80, short
+    assert short.startswith("  WI-FI RADIO   2.4 GHz ch 4; 5 GHz ch 40;"), short
+    assert "read 128 s ago" in short, short
+    fitted = view._fit_pane([row], max_rows=5, max_cols=80)
+    assert fitted == [short], fitted
+
+
+def test_narrow_radio_row_names_an_unknown_band_and_keeps_stale():
+    row = ("  WI-FI RADIO   2.4 GHz ch 11 (2.462 GHz); "
+           "5 GHz UNKNOWN (missing from the newest read); "
+           "noise -50 dBm on every radio (the driver's one figure, not per band); "
+           "read 400 s ago  STALE   (read-only iwinfo on the router)")
+    short = view._wifi_radio_one_row(row, 80)
+    assert len(short) <= 80, short
+    assert "2.4 ch 11" in short and "5 GHz UNKNOWN" in short, short
+    assert short.count("STALE") == 1 and "read 400 s ago" in short, short
+
+
+def test_narrow_radio_row_keeps_different_per_band_noise_and_both_bands():
+    row = ("  WI-FI RADIO   2.4 GHz ch 1 (2.412 GHz), noise -49 dBm; "
+           "5 GHz ch 36 (5.18 GHz), noise -55 dBm; read 12 s ago"
+           "   (read-only iwinfo on the router)")
+    short = view._wifi_radio_one_row(row, 80)
+    assert len(short) <= 80, short
+    assert "2.4" in short and "5" in short and "ch 36" in short, short
+    assert "-49" in short and "-55" in short, short
+    assert short.endswith("read 12 s ago"), short
+
+
 def test_value_first_keeps_the_value_when_the_head_alone_overflows():
     # A long head (no clause before the value) must not lose the value: a bare
     # word-boundary cut kept "0.07% of" without the minutes it covers.
