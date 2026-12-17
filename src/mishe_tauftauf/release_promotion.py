@@ -966,6 +966,26 @@ def enqueue_review(home, record):
 REVIEW_RETRY_BASE_S = 1800
 """First delay before a failed asynchronous review is re-run."""
 
+REVIEW_RETRY_SPREAD_S = 1800
+"""Deterministic per-release stagger added to a retry rung (0..this many seconds).
+
+A batch re-arm (the work poll's rearm_lost_review_retries scan, or a merge poll)
+computed the same ``now + delay`` for every record, so 72 retries were armed for
+the same second and 71 started within four seconds at 2026-12-17 19:55:11Z.
+Their concurrent reviewer processes wrote on the root filesystem and stalled its
+fsync (11.39 s), which timed out the host containment probe and tripped the guard,
+killing every user unit (the retries and mishe-producer-view-readability with
+signal 9). A hash of the release identity spreads one batch across the window
+without any random state.
+"""
+
+
+def _retry_spread(identity):
+    """Deterministic offset in [0, REVIEW_RETRY_SPREAD_S] for one release's retry."""
+    raw = hashlib.sha256(str(identity).encode("utf-8")).digest()
+    return int.from_bytes(raw[:4], "big") % (REVIEW_RETRY_SPREAD_S + 1)
+
+
 REVIEW_RETRY_MAX_ATTEMPTS = 8
 """How many failed reviews a release re-runs before it stops trying."""
 
@@ -1290,7 +1310,8 @@ def schedule_review_retry_if_needed(home, current):
         current["review_ladder_since"] = now
         current["review_retry_attempts"] = _review_attempts(home, current["id"], now)
         try:
-            current["review_retry_due"] = schedule_review_retry(home, current, due=now + REVIEW_PAYMENT_PROBE_S)
+            current["review_retry_due"] = schedule_review_retry(
+                home, current, due=now + REVIEW_PAYMENT_PROBE_S + _retry_spread(current["id"]))
         except (OSError, subprocess.SubprocessError) as exc:
             current.pop("review_retry_due", None)
             current["review_retry_state"] = f"scheduling failed: {exc}"
@@ -1327,7 +1348,7 @@ def schedule_review_retry_if_needed(home, current):
             if quota_reset is not None:
                 delay = max(delay, quota_reset - now + REVIEW_QUOTA_RESET_GRACE_S)
             requested_delay = delay
-            armed = schedule_review_retry(home, current, due=now + delay)
+            armed = schedule_review_retry(home, current, due=now + delay + _retry_spread(current["id"]))
             current["review_retry_state"] = f"scheduled in {int(requested_delay)}s"
             current["review_retry_due"] = armed
     except (OSError, subprocess.SubprocessError) as exc:

@@ -1287,7 +1287,7 @@ def test_quota_retry_waits_until_time_only_reset_plus_grace(tmp_path, monkeypatc
     current = dict(id="quota", sha="a"*40, review_pending=True,
                    review_error="patch reader failed: You've hit your 5-hour limit · resets 4:50pm (UTC)")
     assert p.schedule_review_retry_if_needed(tmp_path, current) is True
-    assert current["review_retry_due"] == 1796489460  # 16:51:00Z
+    assert current["review_retry_due"] == 1796489460 + p._retry_spread("quota")  # 16:51:00Z + stagger
 
 
 def test_a_far_future_retry_due_is_rearmed_instead_of_waiting_a_year(tmp_path, monkeypatch):
@@ -1308,7 +1308,7 @@ def test_a_far_future_retry_due_is_rearmed_instead_of_waiting_a_year(tmp_path, m
     assert p._review_retry_lost(current, now, live_units={"cccccccccccc": {"timers": ["t"]}},
                                 timer_shas={"cccccccccccc"}, home=tmp_path) is True
     assert p.schedule_review_retry_if_needed(tmp_path, current) is True
-    assert len(armed) == 1 and armed[0] == now + p.REVIEW_RETRY_BASE_S
+    assert len(armed) == 1 and armed[0] == now + p.REVIEW_RETRY_BASE_S + p._retry_spread("stale")
 
 
 def test_oversize_review_error_arms_no_retry_rung(tmp_path, monkeypatch):
@@ -1368,7 +1368,7 @@ def test_a_spent_ladder_is_rearmed_once_its_quota_reset_has_passed(tmp_path, mon
     assert p.schedule_review_retry_if_needed(tmp_path, current) is True
     assert current["review_ladder_since"] == start + 3600
     assert current["review_retry_attempts"] == 0
-    assert armed == [start + 3600 + p.REVIEW_RETRY_BASE_S]
+    assert armed == [start + 3600 + p.REVIEW_RETRY_BASE_S + p._retry_spread("quota")]
 
 
 def test_retry_deadline_is_absolute_so_a_reload_cannot_postpone_it(tmp_path,monkeypatch):
@@ -1392,6 +1392,30 @@ def test_retry_deadline_is_absolute_so_a_reload_cannot_postpone_it(tmp_path,monk
     armed=p.schedule_review_retry(tmp_path,current,due=time.time()-10)
     assert armed>=int(time.time())
     assert f"--on-calendar={p._calendar_time(armed)}" in launched[1]
+
+
+def test_batched_retry_arming_spreads_deadlines_instead_of_herding(tmp_path, monkeypatch):
+    # 2026-12-17 19:55:11Z: 72 retries were armed for the same second and 71
+    # started within four seconds, stalling the root filesystem and tripping the
+    # host containment guard. A batch armed in one scan must get distinct
+    # deterministic deadlines spread over the stagger window.
+    from mishe_tauftauf import release_promotion as p
+    (tmp_path/"work/reviews").mkdir(parents=True)
+    launched=[]
+    monkeypatch.setattr(p.subprocess,"run",lambda argv,**kw:launched.append(argv))
+    now=1797537600.0
+    monkeypatch.setattr(p.time,"time",lambda:now)
+    dues=[]
+    for n in range(24):
+        identity=f"batch-{n:02d}"
+        current=dict(id=identity,sha=f"{n:040x}",review_pending=True)
+        assert p.schedule_review_retry_if_needed(tmp_path,current) is True
+        dues.append(current["review_retry_due"])
+    assert len(set(dues)) >= 20, dues
+    assert all(now + p.REVIEW_RETRY_BASE_S <= d <= now + p.REVIEW_RETRY_BASE_S + p.REVIEW_RETRY_SPREAD_S for d in dues)
+    assert max(dues) - min(dues) > p.REVIEW_RETRY_SPREAD_S / 2, dues
+    # Deterministic: the same identity always gets the same offset.
+    assert p._retry_spread("batch-00") == p._retry_spread("batch-00")
 
 
 def test_one_failed_attempt_schedules_one_retry(tmp_path,monkeypatch):
