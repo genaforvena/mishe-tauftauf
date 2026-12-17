@@ -114,7 +114,9 @@ seconds and stopping on failure. Warning recovery does not close the causal
 issue. These probes do not test remote networking or production authentication.
 
 Services require fresh external evidence before starting. Supervisor restart or
-host reboot requires explicit rearm; overload never silently restarts the fleet.
+host reboot requires the guard's rearm; revive performs it automatically once its
+readiness, host-filesystem probe and restore-backoff gates hold, and a human can
+always rearm by hand. Overload never silently restarts the fleet.
 Auto-start after a reboot needs a human root authorization: the request file
 `/var/lib/mishe-containment/authorized-next-boot.json` is root-only and owned by
 the host guard. If `plant-mishe-boot-admit.service` shows failed with
@@ -125,7 +127,7 @@ Package upgrades on the host (unattended-upgrades, run by needrestart through
 `/etc/apt/apt.conf.d/99needrestart`) restart `mishe-containment.service` when
 the running guard used an upgraded libc or dbus. That restart is a supervisor
 interruption: the guard latches "sentinel started/restarted: explicit rearm
-required" and the plant stays latched until a human rearms. Observed
+required" and the plant stays off until revive's gate or a human rearms it. Observed
 2026-12-10 06:53Z after the libc6 upgrade; the exact restart command is in
 `/var/log/unattended-upgrades/unattended-upgrades-dpkg.log` under
 "Restarting services...". Do not mistake this for a guard trip: the trip record
@@ -145,9 +147,11 @@ supervisor reports READY. A separate `emergency` latch is the residue of the
 guard's own failure handling — a sentinel starved past its watchdog, or a
 transition lock wedged during a stop. Dispositioning it (archiving its bytes
 unchanged) is machine work: `plant-mishe-revive` archives a recoverable wedge
-and rearms in one pass once readiness, the io probe and the restore budget all
-hold, so no human step is needed for those trips. The budget is checked before
-the archive, so a repeating wedge still parks the plant with the latch
+and rearms in one pass once readiness, the io probe and the restore backoff all
+hold, so no human step is needed for those trips. After 24 restores in 24 h the
+automatic pass waits a bounded backoff (five minutes, doubling to at most an hour
+since the previous restore) and keeps retrying; the restore gate is checked
+before the archive, so a repeating wedge waits out that backoff with the latch
 preserved. An emergency raised because the boundary itself is unavailable
 (`configuration unavailable`, `state directory unavailable`) is never archived
 by revive and stays human, as does any unreadable or malformed record.
