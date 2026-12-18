@@ -17,12 +17,12 @@ NOW = 1_800_000_000.0
 N = view.TRANSFER_BYTES
 
 
-def _read(tunnel=None, direct=None, code=200):
+def _read(tunnel=None, direct=None, code=200, rc=0):
     lines = []
     if tunnel is not None:
-        lines.append(f"TUNNEL {code} {tunnel} {N}")
+        lines.append(f"TUNNEL {code} {tunnel} {N} {rc}")
     if direct is not None:
-        lines.append(f"DIRECT {code} {direct} {N}")
+        lines.append(f"DIRECT {code} {direct} {N} {rc}")
     return "\n".join(lines) + "\n"
 
 
@@ -32,21 +32,42 @@ def test_rates_from_one_read():
 
 
 def test_short_read_is_none_not_a_rate():
-    text = f"TUNNEL 200 900000 12000\nDIRECT 200 20000000 {N}\n"
+    text = f"TUNNEL 200 900000 12000 0\nDIRECT 200 20000000 {N} 0\n"
     tunnel, direct = view.transfer_rates(text)
     assert tunnel is None and direct == 20.0
 
 
 def test_failed_request_line_is_ignored():
-    text = f"TUNNEL 200 0 0\nDIRECT 200 20000000 {N}\n"
+    text = f"TUNNEL 200 0 0 0\nDIRECT 200 20000000 {N} 0\n"
     assert view.transfer_rates(text) == (None, 20.0)
 
 
 def test_error_response_with_a_full_body_is_not_a_rate():
     # curl -w reports a speed and a byte count for an error page too; only a 200 is a rate.
-    text = f"TUNNEL 503 1500000 {N}\nDIRECT 200 20000000 {N}\n"
+    text = f"TUNNEL 503 1500000 {N} 22\nDIRECT 200 20000000 {N} 0\n"
     assert view.transfer_rates(text) == (None, 20.0)
-    assert view.transfer_rates(_read(tunnel=500_000, direct=20_000_000, code=404)) == (None, None)
+    assert view.transfer_rates(_read(tunnel=500_000, direct=20_000_000, code=404, rc=22)) == (None, None)
+
+
+def test_nonzero_curl_exit_is_not_a_rate():
+    # A transfer cut off after the body was counted can still print the requested size; the
+    # exit code (28 timeout, 22 HTTP error, 56 recv failure) says it did not complete.
+    text = f"TUNNEL 200 1500000 {N} 28\nDIRECT 200 20000000 {N} 0\n"
+    assert view.transfer_rates(text) == (None, 20.0)
+
+
+def test_old_four_field_line_is_ignored():
+    # Lines without the exitcode field cannot be judged complete, so they are not rates.
+    assert view.transfer_rates(f"TUNNEL 200 1500000 {N}\n") == (None, None)
+
+def test_dead_ssh_path_is_unknown_not_a_partial(monkeypatch):
+    # ssh to a dead router exits 255 with no lines; a partial stdout is never parsed as a pair.
+    class Done:
+        returncode = 255
+        stdout = f"TUNNEL 200 1500000 {N} 0\n"
+
+    monkeypatch.setattr(view.subprocess, "run", lambda *a, **k: Done())
+    assert view._run_transfer(None) == (None, None)
 
 
 def test_garbage_read_is_unknown():

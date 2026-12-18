@@ -3443,17 +3443,18 @@ def speed_up_line(up_rows, now=None):
 def transfer_rates(text):
     """(tunnel MB/s, direct MB/s) from one router read of `curl -w` lines, or (None, None).
 
-    The read prints one line per request: `TUNNEL <http_code> <speed_download> <size_download>`
-    for the normal path and `DIRECT ...` for the same request bound to the WAN interface. A line
-    is a rate only when curl got an HTTP 200 and the whole body: an error response still reports
-    a byte count and a speed, so a full-size body alone would turn a 5xx page into a measured
-    rate. A missing, failed or short read is None for that path, never zero, so a dead probe
-    cannot look like a stopped tunnel.
+    The read prints one line per request: `TUNNEL <http_code> <speed_download> <size_download>
+    <exitcode>` for the normal path and `DIRECT ...` for the same request bound to the WAN
+    interface. A line is a rate only when curl itself succeeded (exit 0), got an HTTP 200 and the
+    whole body: an error response still reports a byte count and a speed, and a transfer cut off
+    mid-body can still report the requested size on some curl builds, so a full-size body alone
+    would turn a 5xx page or a truncated transfer into a measured rate. A missing, failed or short
+    read is None for that path, never zero, so a dead probe cannot look like a stopped tunnel.
     """
     out = {"TUNNEL": None, "DIRECT": None}
     for line in (text or "").splitlines():
         parts = line.split()
-        if len(parts) != 4 or parts[0] not in out or parts[1] != "200":
+        if len(parts) != 5 or parts[0] not in out or parts[1] != "200" or parts[4] != "0":
             continue
         try:
             speed, size = float(parts[2]), int(parts[3])
@@ -3468,7 +3469,7 @@ TRANSFER_CMD = (
     'for mode in TUNNEL DIRECT; do '
     'iface=""; [ $mode = DIRECT ] && iface="--interface eth0"; '
     'printf "%s " $mode; curl -s -f $iface --max-time 20 -o /dev/null '
-    '-w "%{http_code} %{speed_download} %{size_download}\\n" '
+    '-w "%{http_code} %{speed_download} %{size_download} %{exitcode}\\n" '
     f'"https://speed.cloudflare.com/__down?bytes={TRANSFER_BYTES}"; done')
 
 
@@ -3507,6 +3508,11 @@ def _run_transfer(text_fn):
             r = subprocess.run(
                 ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "router", TRANSFER_CMD],
                 capture_output=True, text=True, timeout=60)
+            # A dead ssh path exits non-zero (255) with no lines at all: a failed read is
+            # UNKNOWN, never a parsed partial. The remote loop's own status is curl's last one,
+            # which transfer_rates judges per line from the exitcode field.
+            if r.returncode != 0:
+                return None, None
             text = r.stdout
         else:
             text = text_fn(TRANSFER_CMD)
