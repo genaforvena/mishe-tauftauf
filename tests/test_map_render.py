@@ -255,6 +255,102 @@ def test_newest_dim_bucket_with_zero_measurable_pairs_named_dim(tmp_path):
     assert "newest bucket dim" in cause
 
 
+def _frame_rows(hour, per_date, dim_per_date, dates=10, room="living room", start_date=None):
+    """Retained-frame rows for one room at one UTC hour: ``per_date`` frames a day, ``dim_per_date`` dim."""
+    start = start_date or (_now() - datetime.timedelta(days=dates)).date()
+    rows = []
+    for d in range(dates):
+        day = start + datetime.timedelta(days=d)
+        for i in range(per_date):
+            t = datetime.datetime(day.year, day.month, day.day, hour, tzinfo=UTC) + datetime.timedelta(seconds=30 * i)
+            rows.append({"captured_at_epoch_s": t.timestamp(), "room": room,
+                         "mean_luma": 5.0 if i < dim_per_date else 60.0, "status": "ok"})
+    return rows
+
+
+def _write_frames(site, rows):
+    path = site / "spatial/work/household/signatures.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def _dim_site(tmp_path, rows):
+    now = _now()
+    stale = _bucket(now - datetime.timedelta(minutes=42), 0.026, luma=23.3)
+    stale["frame_pairs"] = 3
+    dim = {"utc": (now - datetime.timedelta(minutes=12)).strftime("%H:%MZ"),
+           "utc_iso": _iso(now - datetime.timedelta(minutes=12)),
+           "activity": None, "mean_luma": 19.6, "frame_pairs": 1, "dim_pairs": 2}
+    activity = _activity({"living room": [stale, dim]})
+    activity["newest_frame_by_room"] = {"living room": _iso(now - datetime.timedelta(minutes=5))}
+    site = _site(tmp_path, activity)
+    if rows is not None:
+        _write_frames(site, rows)
+    return site, now.hour
+
+
+def test_dim_cause_says_how_usual_dimness_is_for_this_hour(tmp_path):
+    # "Bucket dim" alone reads as a camera fault. The pane must say whether it is ordinary
+    # for this room at this hour, from the retained frames the same sensor wrote.
+    hour = _now().hour
+    site, _ = _dim_site(tmp_path, _frame_rows(hour, 20, 4, dates=10))  # 40 of 200 frames dim, 20%
+    state, svg = _render(site)
+    living = state["room_activity"]["living_room"]
+    short = "ordinary here at %02dZ (20%% of 200 frames, 10/10 dates)" % hour
+    assert "newest bucket dim" in living["cause"]
+    assert ("ordinary for this room at %02dZ: 20%% of 200 retained frames dim, on 10 of 10 dates" % hour) in living["cause"]
+    assert living["dim_history"] == {"frames": 200, "dim": 40, "dim_dates": 10, "dates": 10,
+                                     "hour": hour, "short": short}
+    # The picture's footer carries it too, for a dim *current* bucket (the state the SVG names).
+    lit = {"utc": (now_ := _now()).strftime("%H:%MZ"), "utc_iso": _iso(now_), "activity": 0.001, "mean_luma": 16.9}
+    current = _activity({"living room": [lit]})
+    current["newest_frame_by_room"] = {"living room": _iso(now_)}
+    site2 = _site(tmp_path / "svg", current)
+    _write_frames(site2, _frame_rows(now_.hour, 20, 4, dates=10))
+    _, svg2 = _render(site2)
+    # The footer wraps across SVG text lines, so the clause is matched without the break.
+    flat = " ".join(re.sub(r"<[^>]*>", " ", svg2).split())
+    assert ("dim: motion unmeasurable at this luma; ordinary here at %02dZ (20%% of 200 frames, 10/10 dates)"
+            % now_.hour) in flat
+
+
+def test_dim_cause_calls_a_rare_dim_frame_unusual(tmp_path):
+    # 1 of 20 frames dim at this hour (5%): the same sentence must not say "ordinary".
+    hour = _now().hour
+    site, _ = _dim_site(tmp_path, _frame_rows(hour, 20, 1, dates=10))
+    state, _ = _render(site)
+    cause = state["room_activity"]["living_room"]["cause"]
+    assert ("unusual for this room at %02dZ: 5%% of 200 retained frames dim, on 10 of 10 dates" % hour) in cause
+
+
+def test_dim_cause_refuses_usualness_when_the_hour_is_thin(tmp_path):
+    # 9 frames in this hour is not a share: the cause must stay UNKNOWN, never guess.
+    site, _ = _dim_site(tmp_path, _frame_rows(_now().hour, 1, 1, dates=9))
+    state, _ = _render(site)
+    living = state["room_activity"]["living_room"]
+    assert "no frame history for this hour, so how usual that is stays UNKNOWN" in living["cause"]
+    assert "dim_history" not in living
+
+
+def test_dim_cause_refuses_usualness_without_a_frame_store(tmp_path):
+    site, _ = _dim_site(tmp_path, None)
+    state, _ = _render(site)
+    living = state["room_activity"]["living_room"]
+    assert "how usual that is stays UNKNOWN" in living["cause"]
+    assert "dim_history" not in living
+
+
+def test_dim_history_counts_only_this_room_and_hour(tmp_path):
+    site, hour = _dim_site(tmp_path, None)
+    other_hour = (hour + 5) % 24
+    _write_frames(site, _frame_rows(hour, 10, 3, dates=4)
+                  + _frame_rows(hour, 10, 10, dates=4, room="bedroom")
+                  + _frame_rows(other_hour, 10, 10, dates=4))
+    mr.configure(str(site))
+    assert mr.dim_history("living room", hour) == {"frames": 40, "dim": 12, "dim_dates": 4, "dates": 4}
+    assert mr.dim_history("living room", other_hour)["dim"] == 40  # its own rows, still counted
+    assert mr.dim_history("bedroom", hour)["frames"] == 40
+
+
 def test_mixed_lit_bucket_stays_sparse_not_dim(tmp_path):
     # Counterexample: 2 measurable + 1 dim pair in a lit room (luma 70): the
     # reason the median failed is sparse measurable pairs, not darkness.

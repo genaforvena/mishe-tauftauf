@@ -455,14 +455,24 @@ def test_activity_line_names_historical_cause_from_producer():
     line = [s for s in _model(_state(FRESH_ILYA, rooms=single))["status"]
             if s.startswith("activity bedroom")][0]
     assert line.endswith("; frame recent, bucket sparse (1 pair, need 3)")
-    # A dim newest bucket is named as the sensor floor, not sparsity.
+    # A dim newest bucket is named as the sensor floor, not sparsity, and says how usual
+    # that is for the room and hour: a state with no frame history refuses the claim.
     dimroom = {"living_room": {"last_usable_utc": "2026-11-13T23:15:00+00:00",
                                "activity": 0.01, "mean_luma": 23.3, "state": "historical",
                                "cause": "camera frame recent, newest 7 min old, but no usable activity bucket (newest bucket dim: mean luma 20 below 20, motion unmeasurable)"}}
     dimline = [s for s in _model(_state(FRESH_ILYA, rooms=dimroom))["status"]
                if s.startswith("activity living")][0]
-    assert dimline.endswith("; frame recent, bucket dim, motion unmeasurable")
+    assert dimline.endswith("; frame recent, bucket dim, motion unmeasurable"
+                            "; dim usualness UNKNOWN (no frame history for this hour)")
     assert "sparse" not in dimline
+    # With frame history the pane states the share instead of refusing.
+    dimroom["living_room"]["dim_history"] = {"hour": 23, "frames": 100, "dim": 16,
+                                             "dim_dates": 8, "dates": 41,
+                                             "short": "ordinary here at 23Z (16% of 100 frames, 8/41 dates)"}
+    dimline2 = [s for s in _model(_state(FRESH_ILYA, rooms=dimroom))["status"]
+                if s.startswith("activity living")][0]
+    assert dimline2.endswith("; frame recent, bucket dim, motion unmeasurable"
+                             "; ordinary here at 23Z (16% of 100 frames, 8/41 dates)")
     # Unknown producer cause text is omitted, never echoed or guessed.
     rooms2 = {"living_room": {"last_usable_utc": "2026-11-13T23:15:00+00:00",
                               "activity": 0.01, "state": "historical", "cause": "some novel producer wording"},

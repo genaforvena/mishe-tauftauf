@@ -1538,6 +1538,10 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         # renderer did not record pair evidence (pre-fix state with no frame_pairs key).
         is_dim = a.get("dim") is True or ("frame_pairs" not in a and "dim_pairs" not in a and _num(a.get("mean_luma")) and a["mean_luma"] < DIM_LUMA)
         dim = " dim, motion unmeasurable" if is_dim else ""
+        if is_dim:
+            hist = a.get("dim_history") if isinstance(a.get("dim_history"), dict) else None
+            dim += "; " + (hist["short"] if hist and isinstance(hist.get("short"), str)
+                           else "dim usualness UNKNOWN (no frame history for this hour)")
         # Producer cause (map_render.room_activity) names why a historical bucket
         # is stale; the pane used to drop it, leaving "camera frame 5 min old"
         # beside "activity 30 min (stale)" unexplained. Only the three producer
@@ -1555,7 +1559,14 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
             cause_suffix = "; frame recent, bucket sparse"
         elif "newest bucket dim" in cause:
             # Frames arrived but sat below the luma floor: not sparse capture, not silence.
+            # Whether that is ordinary for the room and hour is a derived number from the
+            # frame history (map_render.dim_history); the suffix states it or refuses.
             cause_suffix = "; frame recent, bucket dim, motion unmeasurable"
+            hist = a.get("dim_history") if isinstance(a.get("dim_history"), dict) else None
+            if hist and isinstance(hist.get("short"), str):
+                cause_suffix += "; " + hist["short"]
+            elif hist is None:
+                cause_suffix += "; dim usualness UNKNOWN (no frame history for this hour)"
         elif cause.startswith("camera frame recent"):
             cause_suffix = "; frame recent, no usable bucket"
         elif cause == "camera unreachable or blind":

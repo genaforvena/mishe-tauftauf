@@ -64,6 +64,14 @@ DIM_LUMA = 20.0  # below this mean luma a frame cannot show motion (sensor floor
                 # household_activity uses to refuse dim frames as quiet evidence.
 MIN_MEASURABLE_PAIRS = 3  # household_activity.buckets emits an activity median only at >=3 measurable pairs
 FUTURE_SLACK_S = 60          # a bucket this far past NOW is future-dated, rejected
+# "Bucket dim" says the frame cannot show motion; it does not say whether that is ordinary for the
+# room and hour. The share of retained frames that sat below the floor in the same UTC hour is read
+# from a bounded tail of the frame store (spatial/work/household/signatures.jsonl) so the pane can
+# say how usual it is. Measured 2026-12-18 over 33,959 frames/42 days: the living room is dim in
+# 12-16% of 18-21Z frames but 8 of 41 evenings were dim from ~20Z on, so a frame share alone
+# understates how ordinary a dim evening is; the date count is printed beside it.
+SIGNATURES_TAIL_BYTES = 24_000_000  # ~42 days of frames today; bounded so the renderer stays cheap
+DIM_HISTORY_MIN_FRAMES = 20  # fewer frames than this in the hour: no share is claimed
 
 
 def configure(site, now=None):
@@ -196,6 +204,81 @@ def _room_frame_age(stamp):
     return None if when is None else max(0.0, (NOW - when).total_seconds())
 
 
+def dim_history(room, hour):
+    """How usual a dim frame is in this room at this UTC hour, from the retained frame store.
+
+    Returns ``{"frames": n, "dim": d, "dim_dates": k, "dates": m}`` for frames whose capture time
+    falls in ``hour``, where ``dim`` counts frames with mean luma below DIM_LUMA and ``dim_dates``
+    counts UTC dates on which this hour had at least one dim frame. None when the store is missing
+    or the hour holds fewer than DIM_HISTORY_MIN_FRAMES frames: a share over a handful of frames is
+    not evidence and must read as "no history", never as "unusual".
+
+    Only a bounded tail of the store is read (SIGNATURES_TAIL_BYTES); the oldest rows drop off
+    silently, so the numbers describe the recent weeks, which is the question a person asks about
+    tonight. Rows without a numeric capture time or luma are skipped, not counted as lit.
+    """
+    path = os.path.join(HH, "signatures.jsonl")
+    frames, dim, dates, dim_dates = 0, 0, set(), set()
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            offset = max(0, size - SIGNATURES_TAIL_BYTES)
+            fh.seek(offset)
+            payload = fh.read(SIGNATURES_TAIL_BYTES)
+    except OSError:
+        return None
+    lines = payload.splitlines()
+    if offset and lines:
+        lines = lines[1:]  # the tail may start mid-row
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if not isinstance(row, dict) or row.get("room") != room:
+            continue
+        when, luma = row.get("captured_at_epoch_s"), row.get("mean_luma")
+        if not isinstance(when, (int, float)) or not isinstance(luma, (int, float)):
+            continue
+        try:
+            t = datetime.datetime.fromtimestamp(when, datetime.timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            continue  # an absurd epoch is a corrupt row, not a reading
+        if t.hour != hour:
+            continue
+        day = t.date()
+        frames += 1
+        dates.add(day)
+        if luma < DIM_LUMA:
+            dim += 1
+            dim_dates.add(day)
+    if frames < DIM_HISTORY_MIN_FRAMES:
+        return None
+    return {"frames": frames, "dim": dim, "dim_dates": len(dim_dates), "dates": len(dates)}
+
+
+def dim_history_text(room, hour):
+    """How usual a dim frame is now: (short phrase for the tile pane, full clause, numbers or None)."""
+    try:
+        h = dim_history(room, hour)
+    except (OSError, ValueError, UnicodeDecodeError) as exc:
+        # An unreadable store must cost this one clause, never the whole map.
+        return ("dim usualness UNKNOWN (frame store unreadable: %s)" % type(exc).__name__,
+                "how usual that is stays UNKNOWN: the frame store could not be read (%s)" % type(exc).__name__,
+                None)
+    if h is None:
+        return ("dim usualness UNKNOWN (no frame history for this hour)",
+                "no frame history for this hour, so how usual that is stays UNKNOWN", None)
+    pct = 100.0 * h["dim"] / h["frames"]
+    usual = "ordinary" if pct >= 10 else "unusual"
+    short = "%s here at %02dZ (%.0f%% of %d frames, %d/%d dates)" % (
+        usual, hour, pct, h["frames"], h["dim_dates"], h["dates"])
+    full = "%s for this room at %02dZ: %.0f%% of %d retained frames dim, on %d of %d dates" % (
+        usual, hour, pct, h["frames"], h["dim_dates"], h["dates"])
+    return short, full, h
+
+
 def room_activity():
     """Newest usable activity per room, with freshness (derived numbers only).
 
@@ -273,8 +356,11 @@ def room_activity():
                 # At the sensor floor motion is unmeasurable, not absent: the activity number is
                 # then a floor reading and must not read as "the room is still".
                 entry["dim"] = True
-                reasons.append("mean luma %.0f below %.0f: motion unmeasurable, activity is a floor reading"
-                               % (entry["mean_luma"] or 0, DIM_LUMA))
+                dim_short, dim_full, dim_h = dim_history_text(original_room, NOW.hour)
+                if dim_h is not None:
+                    entry["dim_history"] = dict(dim_h, hour=NOW.hour, short=dim_short)
+                reasons.append("mean luma %.0f below %.0f: motion unmeasurable, activity is a floor reading (%s)"
+                               % (entry["mean_luma"] or 0, DIM_LUMA, dim_full))
         else:
             state = "UNKNOWN"
             reasons.append("no dated usable bucket")
@@ -295,10 +381,15 @@ def room_activity():
                     _, kind, detail, luma = newest_empty
                     if kind == "dim":
                         if luma is not None:
-                            cause += " (newest bucket dim: mean luma %.0f below %.0f, motion unmeasurable)" % (
+                            cause += " (newest bucket dim: mean luma %.0f below %.0f, motion unmeasurable" % (
                                 luma, DIM_LUMA)
                         else:
-                            cause += " (newest bucket dim: motion unmeasurable)"
+                            cause += " (newest bucket dim: motion unmeasurable"
+                        # "Dim" alone reads as a camera fault; say how usual it is for this hour.
+                        dim_short, dim_full, dim_h = dim_history_text(original_room, NOW.hour)
+                        cause += "; " + dim_full + ")"
+                        if dim_h is not None:
+                            entry["dim_history"] = dict(dim_h, hour=NOW.hour, short=dim_short)
                     else:
                         cause += " (newest buckets have only %d measurable pair%s, need %d)" % (
                             detail, "" if detail == 1 else "s", MIN_MEASURABLE_PAIRS)
@@ -853,7 +944,12 @@ def activity_footer(activity):
         state = act.get("state", "UNKNOWN")
         name = ROOM_LABEL[room]
         if state == "current":
-            dim = ", dim: motion unmeasurable at this luma" if act.get("dim") is True else ""
+            dim = ""
+            if act.get("dim") is True:
+                hist = act.get("dim_history") if isinstance(act.get("dim_history"), dict) else None
+                dim = (", dim: motion unmeasurable at this luma; " + hist["short"]
+                       if hist and isinstance(hist.get("short"), str)
+                       else ", dim: motion unmeasurable at this luma")
             parts.append("%s activity %.3f (%s%s)" % (name, act["activity"], act["last_usable_utc"], dim))
         elif state == "historical":
             cause = act.get("cause") or ""
