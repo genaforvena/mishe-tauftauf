@@ -159,16 +159,19 @@ def nearest_cap(cgroup: str, read_file=None) -> tuple[str, int | None]:
         path = path.rsplit("/", 1)[0]
 
 
-def evaluate(pid: int, cgroup: str, props: dict, ratio: float, cap_from: tuple[str, int | None] | None = None) -> tuple[int, str]:
+def evaluate(pid: int, cgroup: str, props: dict, ratio: float, cap_from: tuple[str, int | None] | None = None, own_peak: int | None = None) -> tuple[int, str]:
     """(exit code, one-line verdict) for one server cgroup reading."""
     where = f"pid {pid} in {cgroup}"
     cap_text = props["memory.max"]
     if cap_text == "max" or not cap_text.isdigit():
-        # Name what the unbounded cgroup has already used: the live outer server's lifetime
-        # peak is the evidence that it is past the 1G the scoped launch sets, not a guess.
+        # Name what the unbounded cgroup has already used, and how much of it is this server's
+        # own: the cgroup peak covers every process in the scope, so without the server's VmHWM
+        # a human's shell memory reads as the plants server's.
         peak_text = props["memory.peak"]
         used = (f"peak {int(peak_text) / (1024 * 1024):.0f}M in this life"
                 if peak_text.isdigit() else f"memory.peak {peak_text!r}")
+        if own_peak is not None:
+            used += f", of which the server itself peaked at {own_peak / (1024 * 1024):.0f}M (VmHWM)"
         if cap_from and cap_from[1] is not None:
             ancestor, cap = cap_from
             return 3, (f"UNKNOWN {where} has no memory cap of its own (memory.max {cap_text!r}, {used}); "
@@ -227,12 +230,33 @@ def evaluate(pid: int, cgroup: str, props: dict, ratio: float, cap_from: tuple[s
                f"has since fallen back ({extra})")
 
 
+
+def process_peak(pid: int, read_file=None) -> int | None:
+    """VmHWM of one pid in bytes, or None when /proc/<pid>/status cannot be read.
+
+    An uncapped cgroup's memory.peak covers every process in it: the live outer server sat in a
+    login session scope (peak 1059M) while the tmux server itself peaked at 67M, so the cgroup
+    number alone would attribute a human's shell memory to the plants server."""
+    read_file = read_file or (lambda p: open(p, encoding="utf-8").read())
+    try:
+        text = read_file(f"/proc/{pid}/status")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if line.startswith("VmHWM:"):
+            parts = line.split()
+            if len(parts) >= 2 and parts[1].isdigit():
+                return int(parts[1]) * 1024
+    return None
+
+
 def read_server(pid: int, ratio: float, read_file) -> tuple[int, str]:
     """(exit code, verdict) for one pid's cgroup, UNKNOWN with the cause when it cannot be read."""
     try:
         cgroup = cgroup_path(pid, read_file)
         props = read_cgroup(cgroup, read_file)
-        return evaluate(pid, cgroup, props, ratio, nearest_cap(cgroup, read_file))
+        return evaluate(pid, cgroup, props, ratio, nearest_cap(cgroup, read_file),
+                        process_peak(pid, read_file))
     except (RuntimeError, OSError) as exc:
         return 3, f"UNKNOWN cgroup of pid {pid} unreadable: {exc}"
 

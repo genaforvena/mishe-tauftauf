@@ -219,3 +219,20 @@ def test_red_reports_real_oom_kills():
     code, line = mod.read_server(4242, 0.9, fake_read(readings))
     assert code == 2
     assert "2 OOM kill(s) in this life" in line
+
+
+def test_uncapped_cgroup_separates_the_server_peak_from_the_scope_peak():
+    # 2026-12-18 live shape: the outer server sits in a login session scope, memory.peak 1059M,
+    # while the tmux server itself (pid 577276) peaked at 67M. Without VmHWM the line reads as
+    # if the plants server had used the whole scope peak.
+    readings = files(cap=None, peak=1059 * MIB)
+    readings["/proc/4242/status"] = "Name:\ttmux\nVmHWM:\t   67028 kB\nVmRSS:\t   61656 kB\n"
+    code, line = mod.read_server(4242, 0.9, fake_read(readings))
+    assert code == 3
+    assert "peak 1059M in this life" in line
+    assert "of which the server itself peaked at 65M (VmHWM)" in line
+
+
+def test_uncapped_cgroup_without_a_readable_status_keeps_the_plain_peak():
+    code, line = mod.read_server(4242, 0.9, fake_read(files(cap=None, peak=1059 * MIB)))
+    assert code == 3 and "peak 1059M in this life" in line and "VmHWM" not in line
