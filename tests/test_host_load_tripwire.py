@@ -1058,6 +1058,22 @@ def test_neighbour_only_io_does_not_flip_without_our_slice_reading(tmp_path, cap
     assert "neighbour-io-only" not in capsys.readouterr().out
 
 
+def test_neighbour_only_io_does_not_flip_on_a_neighbour_exactly_at_the_limit(tmp_path, capsys):
+    # IO is judged with a strict comparison (the host reading at 15 is not hot),
+    # so a neighbour slice reading exactly 15.0 is not proof of its stall. A
+    # prior run keeps the pressure-only RED from being softened as a burst.
+    path = tmp_path / "samples.jsonl"
+    root = tmp_path / "cgroup"
+    fake_io_slice(root, "mishe.slice/mishe-plants.slice", 1.0)
+    fake_io_slice(root, "gk.slice/gk-plants.slice", 15.0)
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 20.0, mem_avg10=0.0)
+    _sample_row(path, io_avg10=20.0)
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path),
+                    "--cgroup-root", str(root)]) == tw.RED
+    out = capsys.readouterr().out
+    assert "neighbour-io-only" not in out and "GREEN burst" not in out, out
+
+
 def test_an_io_trip_records_the_slice_split(tmp_path):
     # An IO-only trip must retain the slice split too, or the interval gate can
     # never tell whose IO it was after the fact.

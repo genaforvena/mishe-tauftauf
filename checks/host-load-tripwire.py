@@ -804,18 +804,24 @@ def stalling_slice(cgroup_root: str | None) -> str:
     leaf = path.rsplit("/", 1)[-1]
     return f"; slice {leaf} memPSI {value:g}"
 
-def _hot_leaf(rows: list[tuple[float, str]], own_marker: str, limit: float) -> str | None:
+def _hot_leaf(rows: list[tuple[float, str]], own_marker: str, limit: float,
+              strict: bool = False) -> str | None:
     """Deepest leaf of the hottest non-own cgroup at or over ``limit``, or None.
 
     A cgroup's pressure is inherited from its descendants, so listing a parent
     beside its child shows one stall many times. Only the rows at the top value
     (within 0.5) count, and the deepest of those is the holder a reader can act
     on. None means no proof: our own cgroup missing, or hot at the limit.
+    ``strict`` matches a host reading judged with ``>`` (IO): exactly at the
+    limit is then not hot, for our own slice and for the neighbour alike.
     """
+    def at(value: float) -> bool:
+        return value > limit if strict else value >= limit
+
     own = [value for value, path in rows if own_marker in path]
-    if not own or max(own) >= limit:
+    if not own or at(max(own)):
         return None
-    hot = [row for row in rows if row[0] >= limit and own_marker not in row[1]]
+    hot = [row for row in rows if at(row[0]) and own_marker not in row[1]]
     if not hot:
         return None
     top = hot[0][0]
@@ -855,7 +861,7 @@ def neighbour_only_io(cgroup_root: str | None) -> str | None:
     if not cgroup_root:
         return None
     return _hot_leaf(cgroup_io_pressure(cgroup_root, limit=64), OWN_SLICE_MARKER,
-                     MAX_IO_AVG10)
+                     MAX_IO_AVG10, strict=True)
 
 
 def cgroup_charges(cgroup_root: str, floor: int = 0,
