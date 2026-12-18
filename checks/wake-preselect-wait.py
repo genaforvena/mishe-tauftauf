@@ -55,7 +55,12 @@ came within 5 s of ANY other span's end: 104 of 108 long waits against 60 of
 ends, a queued start takes the slot), which the span lower bound cannot
 measure directly.
 
-These splits are reporting only and do not change any verdict threshold.
+These splits are reporting only and do not change any verdict threshold. The
+waiting band (occupancy 30 s before each long wait's select) exists because the
+window mean is a clock average: on 2026-12-18 it read 2.79 of 5 while the band
+read p50 5 of 5, and 41 of 106 long waits still had a slot open at their own
+band instant. That last number, not the clock mean, is what separates a queue
+that waited for slots from one that waited for something else.
 
 * GREEN (0): p90 under 300 s, under a quarter of the last 100 paired wakes
   waited at least 300 s, and none waited at least 900 s.
@@ -265,6 +270,50 @@ def _occupancy_peak(spans: list[tuple[str, float, float]]) -> int:
     return max((count for _at, count in _occupancy_counts(spans)), default=0)
 
 
+def _occupancy_at(seconds: list[float], spans: list[tuple[str, float, float]]) -> list[int]:
+    """Selected wakes provably running at each instant in ``seconds`` (closed spans only).
+
+    Same whole-second rule as ``_occupancy_counts``: a span counts at a second
+    only when its select is at or before it and its outcome after it, so a
+    missing end is UNKNOWN and never counted. This is a lower bound: a running
+    wake whose outcome row is missing does not show.
+    """
+    valid = sorted((start, end) for _role, start, end in spans if end > start)
+    if not valid or not seconds:
+        return []
+    lo, hi = int(min(seconds)), int(max(seconds))
+    # sweep the spans once over the whole queried range instead of per instant
+    counts: dict[int, int] = {}
+    pending = 0
+    active: list[float] = []
+    for second in range(lo, hi + 1):
+        while pending < len(valid) and valid[pending][0] <= second:
+            heapq.heappush(active, valid[pending][1])
+            pending += 1
+        while active and active[0] < second + 1:
+            heapq.heappop(active)
+        counts[second] = len(active)
+    return [counts[int(at)] for at in seconds]
+
+
+def _occupancy_when_waiting(paired: list, closed_spans: list[tuple[str, float, float]],
+                            slot_max: int, lead_s: float = 30.0) -> tuple[list[int], list[int]]:
+    """(occupancy ``lead_s`` before each long wait's select, for each short wait) as counts.
+
+    The window mean answers how busy the plant is on the clock. The question
+    the tail asks is how busy it was while a wake was waiting: occupancy at
+    select minus ``lead_s`` is the last instant every wait in the band had
+    already covered, and a wake with a slot open there waited for something
+    other than saturation. Sampled every 10 s between a long wait's key epoch
+    and its select gives the same answer for the whole wait, at 10 s
+    resolution; the single instant keeps it one cheap sweep.
+    """
+    longs = [at - lead_s for _role, wait, _holders, at, _alive, _dur in paired if wait >= LONG_S]
+    shorts = [at - lead_s for _role, wait, _holders, at, _alive, _dur in paired if wait < LONG_S]
+    return _occupancy_at(longs, closed_spans), _occupancy_at(shorts, closed_spans)
+
+
+
 def _select_spans(events: list[dict], now: float, window_s: float = WINDOW_S) -> tuple[
         list[tuple[str, float, float]], int]:
     """(closed select spans, count of selected wakes with unknown ends) in the window.
@@ -385,9 +434,11 @@ def _mean_span_concurrent(spans: list[tuple[str, float, float]], now: float,
     Each paired [first select, outcome) span is a wake known to hold a slot for
     that interval, so their overlap integral is a lower bound on slot use (wakes
     whose outcome row is missing are excluded, and a span is clipped to the
-    window). Against the slot cap it says how full the fleet actually runs: a
-    mean far below the cap while waits are long points at serialization (a
-    pressure or hold cap, or few ready wakes), not at slot saturation.
+    window). Against the slot cap it says how full the fleet runs on the clock,
+    not what a waiting wake faced: that is ``_occupancy_when_waiting``, and a
+    clock mean below the cap is not by itself evidence of serialization
+    (2026-12-18: p50 2 of 5 on the clock, p50 5 of 5 30 s before a long
+    select, yet 41 of 106 long waits had a slot open there).
     """
     start = now - window_s
     busy = 0.0
@@ -547,6 +598,14 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     busy = _key_span_at_or_above_cap_share(spans, now, slot_max)
     never_full, was_full, began_free = _wait_slot_split(paired, closed_spans, slot_max)
     handoff_long, handoff_short = _handoff_share(paired, closed_spans)
+    # The window mean answers how busy the plant is on the clock, not what a
+    # waiting wake faced. The waiting band is the discriminating number: a long
+    # wait at an instant with a free slot waited for something other than a
+    # full slot set, so a mean below the cap alone cannot be read as
+    # serialization (2026-12-18: occupancy p50 2 of 5 at 30 s before a long
+    # select, with 576 of 1,253 long waits below the cap there).
+    long_occ, short_occ = _occupancy_when_waiting(paired, closed_spans, slot_max)
+    long_idle = sum(1 for count in long_occ if count < slot_max)
     detail = [
         f"paired wakes in last 24 h: {len(paired)}",
         f"pre-select wait p50 {_percentile(waits, 0.5):.0f} s, "
@@ -564,8 +623,13 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         + (f"; {open_ended} selected wake(s) have missing or unusable outcomes, so their end is "
            f"UNKNOWN and they are not counted" if open_ended else ""),
         f"mean selected wakes running: {_mean_span_concurrent(closed_spans, now):.2f} of cap {slot_max} "
-        f"(over the closed select spans; a lower bound on slot use, so a mean far below the cap while "
-        f"waits are long points at serialization rather than saturation)",
+        f"(over the closed select spans; a lower bound on slot use, and a clock average: read it with "
+        f"the waiting band below, not as a cause)",
+        f"selected wakes running 30 s before a long wait's select: "
+        f"p50 {_percentile([float(c) for c in long_occ], 0.5):.0f} of cap {slot_max}, "
+        f"{long_idle} of {len(long_occ)} long wait(s) had a slot open at that instant "
+        f"(a lower bound, so this overstates free slots; a short wait's p50 there is "
+        f"{_percentile([float(c) for c in short_occ], 0.5):.0f})",
         f"pre-select wait p50 by other selected spans at first select (running, not queued): "
         f">= {slot_max - 1} {_percentile(holding, 0.5):.0f} s ({len(holding)} wake(s)), "
         f"{sum(1 for w in holding if w >= LONG_S)} waited >= {LONG_S:.0f} s; "

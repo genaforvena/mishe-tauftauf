@@ -360,9 +360,12 @@ maximum 2377 s). These occupancy details do not change the verdict thresholds
 or identify the cause of long waits.
 The detail also reports the mean number of selected wakes running at once over the
 window (2.49 of the cap 5 at 2026-12-18 16:18Z): the overlap integral of the closed
-select spans divided by the window, a lower bound on slot use. A mean far below the cap
-while waits are long points at serialization (a pressure or hold cap, or few ready
-wakes) rather than slot saturation. The line is reporting only.
+select spans divided by the window, a lower bound on slot use. That is a clock
+average, so a mean below the cap does not by itself show serialization: the line that
+answers the tail's question is the one below it, occupancy 30 s before a long wait's
+select. At 2026-12-18 20:29Z the clock mean was 2.79 of 5, that band's p50 was 5 of 5
+(a short wait's p50 there is 0), and 41 of 106 long waits still had a slot open at
+their own band instant. Both lines are reporting only.
 The long-wait split goes further: for each wait of 300 s or more it checks whether
 every slot was held at some instant between the wake's key epoch and its first select.
 At 2026-12-18 16:54Z, 31 of 99 long waits never saw a full slot set (p50 540 s) while

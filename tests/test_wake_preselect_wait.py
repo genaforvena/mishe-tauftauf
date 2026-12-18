@@ -339,3 +339,38 @@ def test_detail_reports_long_waits_by_slot_fullness(pw, tmp_path):
     assert "never full 25 wake(s)" in line
     assert "full at some instant 0 wake(s)" in line
     assert "began with a free slot 25 wake(s)" in line
+
+
+def test_occupancy_at_counts_only_spans_covering_the_whole_second(pw):
+    spans = [("a", 100.0, 110.0), ("sub", 105.5, 106.0), ("c", 108.0, 120.0)]
+    # The sub-second span covers no whole second and never counts (the same
+    # rule as _occupancy_counts, so a fast wake cannot inflate the count).
+    assert pw._occupancy_at([105.0, 106.0, 108.0, 110.0], spans) == [1, 1, 2, 1]
+    assert pw._occupancy_at([], spans) == []
+    assert pw._occupancy_at([105.0], []) == []
+
+
+def test_occupancy_when_waiting_separates_a_full_set_from_a_free_slot(pw):
+    # Four other spans cover the first long wait's select minute, so that wake
+    # waited with every slot held; the second long wait is 30 s past the last
+    # span end and had a slot open. The short wait is reported separately.
+    spans = [("a", NOW - 6000, NOW - 500), ("b", NOW - 6000, NOW - 500),
+             ("c", NOW - 6000, NOW - 500), ("d", NOW - 6000, NOW - 500)]
+    paired = [("genome", 600.0, 0.0, NOW - 520, 0.0, 10.0),
+              ("docs", 500.0, 0.0, NOW - 400, 0.0, 10.0),
+              ("pub", 10.0, 0.0, NOW - 200, 0.0, 10.0)]
+    long_occ, short_occ = pw._occupancy_when_waiting(paired, spans, slot_max=5)
+    assert long_occ == [4, 0]
+    assert short_occ == [0]
+
+
+def test_detail_names_a_long_wait_that_had_a_slot_open(pw, tmp_path):
+    # Ten long waits select 30 s after the only other span ends, with four
+    # holder spans covering the earlier ones: the detail must say some long
+    # waits had a slot open instead of calling the mean serialization.
+    home = make_home(tmp_path, [600.0] * 10 + [5.0] * 15)
+    code, lines = pw.evaluate(home, NOW)
+    assert code != 3
+    band = next(line for line in lines if line.startswith("selected wakes running 30 s before"))
+    assert "had a slot open at that instant" in band
+    assert "of 10 long wait(s)" in band
