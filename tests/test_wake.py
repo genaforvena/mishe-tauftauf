@@ -75,6 +75,9 @@ def test_no_routed_model_waits_without_dispatch_or_engine_call(home, monkeypatch
     engine = engines.for_role(home, "genome")
     monkeypatch.setattr(engine, "_build", lambda _cand: pytest.fail("unavailable model was built"))
     monkeypatch.setattr(wake.wake_memory, "memory_high_path", lambda _unit: None)
+    # An earlier skip left a pending replay for this role. A second entry newer than the
+    # start belongs to a concurrent unit and must stay pending.
+    write_json(home / wake.REPLAY_LEDGER, {"genome": NOW - 300, "health": NOW + 1})
 
     result = go(home, "genome", engine)
 
@@ -85,6 +88,11 @@ def test_no_routed_model_waits_without_dispatch_or_engine_call(home, monkeypatch
     waits = intentions.list_(home, "genome")
     assert [item["id"] for item in waits] == [wake.MODEL_WAIT_ID]
     assert waits[0]["due"] == NOW + wake.MODEL_WAIT_SECONDS
+    # The unit served its replay: work stays owed and the model-wait retry is durable,
+    # so the entry no newer than this start is cleared (2026-12-18: docs/system1/witness
+    # entries aged 20-24 min with no unit queued). The newer entry stays pending.
+    assert wake.pending_replays(home) == {"health"}
+
 
 
 def test_exhausted_legacy_engine_waits_until_its_bounded_quota_reset(home, monkeypatch):

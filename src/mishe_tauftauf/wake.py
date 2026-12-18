@@ -1066,6 +1066,17 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
             waited = _defer_unavailable_engine(home, role, engine, now=now,
                                                spontaneous_only=snap.spontaneous_only)
             if waited is not None:
+                # This unit served the replay: it evaluated the trigger and left the work
+                # owed plus a durable model-wait retry. Keeping the entry pending made the
+                # replay self-renewing (each waiting start re-stamps it) and woke
+                # wake-starvation's pending-age arm on work already handed to the retry
+                # (2026-12-18 04:34Z: docs/system1/witness entries 20-24 min old, units
+                # inactive, nothing queued). A replay newer than this start stays pending.
+                if waited.outcome == "waiting":
+                    try:
+                        clear_wake_pending_replay(home, role, up_to=now)
+                    except (TimeoutError, OSError) as exc:
+                        print(f"mishe: replay ledger clear of {role} deferred: {exc}", file=sys.stderr)
                 return waited
         intentions.remove(home, role, MODEL_WAIT_ID)
         supervisor = Supervisor(store=store, registry=StaticRoleRegistry(roles),
