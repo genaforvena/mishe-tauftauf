@@ -6517,3 +6517,29 @@ in. Next measurement: paired callgrind of the installed `3c4eb69a` binary
 against the same edit on the exact-input snapshot, with `--view` byte
 equality and the six crate tests as the differential contract; commit only
 if the instruction count moves beyond the run's noise.
+
+### 10.243 The framer's body-line copy removed: 4.5% of instructions, delivered (2026-12-18)
+
+10.242's named seam, measured. `frame_one` copied every body line into the
+shared `line: Vec<u8>` so the `next_line` borrow could end, then copied it
+again into `body`. The borrow ends at the last use in the iteration, so the
+comparisons (`    .`/`    .-`) and the `    | ` strip run on the borrowed
+slice; `line` stays for the header, which parses across several steps.
+
+Evidence: six crate tests pass. Paired callgrind on the same argv
+(`chat.log rust-plan --view`) and tape: 2,697.7M to 2,576.4M instructions
+(-4.5%), `__memcpy_avx_unaligned_erms` 296.1M to 200.3M. `--view` output
+byte-identical with `--home` (sha256 `d2b77015…`) and without
+(`f797611f…`). Commit `1bcf220c7`.
+
+Delivered: installed to `$SITE/bin/mishe-role-view` (sha256 `0aaaa5b6…`,
+record names `1bcf220c`, 19:56Z) by `tools/install-rust-binaries.sh`. Live
+caller observed: `Feed(...).role_entries('rust-plan', _force_full=True)`
+returns 2,176 entries, digest `fd1cfd0c…` stable over three reads, child
+0.91-0.94 CPU-s. The tape grew since 10.241's read, so the entry count
+differs by content; the snapshot pair is the equality proof.
+
+Standing question: with both copies gone, the remaining top self costs from
+the callgrind run are the memchr scan (`Lines::next`), the store lookup and
+`Pass::entry`. The next seam needs a profile that ranks one of them above
+the re-open bar.
