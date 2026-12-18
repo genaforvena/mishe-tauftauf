@@ -752,7 +752,7 @@ impl<R: std::io::Read> FastLines<R> {
 }
 
 fn utf8(bytes: &[u8]) -> io::Result<String> {
-    std::str::from_utf8(bytes)
+    simdutf8::compat::from_utf8(bytes)
         .map(str::to_owned)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
@@ -774,7 +774,7 @@ fn frame_one<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>) -> io::
     if rest.len() < 20 {
         return Err(bad("truncated header"));
     }
-    let seq: u64 = std::str::from_utf8(&rest[..20])
+    let seq: u64 = simdutf8::compat::from_utf8(&rest[..20])
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
         .parse()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -815,7 +815,10 @@ fn frame_one<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>) -> io::
             break;
         }
         let text = line.strip_prefix(b"    | ").ok_or_else(|| bad("bad body line prefix"))?;
-        body.push_str(std::str::from_utf8(text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?);
+        body.push_str(
+            simdutf8::compat::from_utf8(text)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?,
+        );
     }
     Ok(Some(Entry { sequence: seq, timestamp: ts, source: src, body }))
 }
