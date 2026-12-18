@@ -416,7 +416,10 @@ present, or arrived while it waited for a slot) is also recorded at its start ti
 `wake-skip-ledger.json`: it still spaces the next start, but the overdue-intention check does not
 count it as serving an intention due before it. A start still queued behind the dispatch lock
 writes no wake prompt either, so it does not serve an intention due before it: service requires a
-wake prompt file under `wakes/` written at or after the due time. When an overdue
+wake prompt file under `wakes/` written at or after the due time. While a live wake or delivery
+holds the dispatch lock, the check reports that queued start as HELD and names the holder rather
+than calling it a routing fault; a skipped start, or a queued start with no live dispatch holder,
+stays RED. When an overdue
 intention and an unreadable ledger or wake history occur together, the check still exits 2
 (RED) and prints both the RED and UNKNOWN lines, so the overdue signal is not hidden behind
 UNKNOWN. A promotion or root-migration hold whose named writer pid is gone is also RED, not
