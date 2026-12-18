@@ -131,12 +131,12 @@ def test_slot_full_split_counts_holders_at_key(pw):
     events.append({"event": "outcome", "wake": free_wake, "at": _iso(NOW - 10)})
     detailed = pw.paired_waits_detailed(events, NOW)
     by_role = {role: (wait, holders, alive, dur) for role, wait, holders, _at, alive, dur in detailed}
-    # Alive at key counts the five holders plus this wake itself (keyed at NOW-1900,
-    # inside their spans): six queued or running. Post-select duration is
-    # outcome minus first select (genome 100 s, health 30 s), independent of
-    # the pre-select wait.
-    assert by_role["genome"] == (400.0, 5.0, 6.0, 100.0)
-    assert by_role["health"] == (10.0, 0.0, 1.0, 30.0)
+    # Both counts name the OTHER wakes covering this key: five queued or
+    # running for genome, none for health (its own span is excluded, not
+    # counted as 1). Post-select duration is outcome minus first select
+    # (genome 100 s, health 30 s), independent of the pre-select wait.
+    assert by_role["genome"] == (400.0, 5.0, 5.0, 100.0)
+    assert by_role["health"] == (10.0, 0.0, 0.0, 30.0)
 
 
 def test_detail_reports_post_select_duration_by_alive_band(pw, tmp_path):
@@ -160,3 +160,22 @@ def test_occupancy_spans_from_key_not_select(pw):
     ]
     spans = pw._wake_spans(events, NOW)
     assert spans == [(NOW - 1100, NOW - 50)]
+
+
+def test_slot_holders_span_from_key_like_alive(pw):
+    # Two wakes hold slots from their key epochs and select much later. A third
+    # wake keyed while both hold computes the SAME count for holders and alive:
+    # a slot is held from the key epoch (the start claims it before the router
+    # selects), so [select, outcome) spans undercount holders by the whole
+    # pre-select wait and can report a queued wake as slot-free.
+    events = []
+    for i in range(2):
+        wake = f"wake-docs-{int((NOW - 3000) * 1e9) - i}"
+        events.append({"event": "select", "wake": wake, "at": _iso(NOW - 200)})
+        events.append({"event": "outcome", "wake": wake, "at": _iso(NOW - 100)})
+    third = f"wake-genome-{int((NOW - 2500) * 1e9)}"
+    events.append({"event": "select", "wake": third, "at": _iso(NOW - 60)})
+    events.append({"event": "outcome", "wake": third, "at": _iso(NOW - 10)})
+    detailed = pw.paired_waits_detailed(events, NOW)
+    by_role = {role: (holders, alive) for role, _wait, holders, _at, alive, _dur in detailed}
+    assert by_role["genome"] == (2.0, 2.0)

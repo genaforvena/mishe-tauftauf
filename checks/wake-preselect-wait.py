@@ -103,6 +103,16 @@ def _at_seconds(row: dict) -> float | None:
     return None
 
 
+def _peak_concurrent(spans: list[tuple[float, float]]) -> int:
+    """Most spans covering one instant (a slot is held by one wake at a time)."""
+    points = sorted([(start, 1) for start, _end in spans] + [(end, -1) for _start, end in spans])
+    running = peak = 0
+    for _at, delta in points:
+        running += delta
+        peak = max(peak, running)
+    return peak
+
+
 def paired_waits(events: list[dict], now: float, window_s: float = WINDOW_S) -> list[tuple[str, float]]:
     """(role, pre-select wait seconds) for paired wakes in the window.
 
@@ -120,17 +130,23 @@ def paired_waits_detailed(
     row share its key; the wait is first-select time minus the key epoch.
     Negative waits (clock skew of a second or two) clamp to zero.
 
-    ``slot_holders_at_key`` counts paired wakes of the window whose
-    [first-select, outcome] span covers this wake's key epoch: the wakes
-    already holding supervisor slots when this wake queued. A count at the
-    site's ``wake-concurrency.json`` max means the wait began slot-full.
+    ``slot_holders_at_key`` and ``alive_at_key`` both count paired wakes of
+    the window whose [key epoch, outcome) span covers this wake's key epoch,
+    so they agree by construction: a wake holds its supervisor slot from its
+    key epoch (the start claims the slot before the router selects), and a
+    wake that is alive but has not selected still counts. A holders count at
+    the site's ``wake-concurrency.json`` max means the wait began slot-full.
+    Counting holders from [select, outcome) instead read 36 slot-full wakes
+    against 88 and called 33 wakes slot-free whose p50 wait was 163 s
+    (2026-12-18); the selected-only count under-reports contention.
 
-    ``alive_at_key`` counts wakes whose [key epoch, outcome] span covers the
-    key epoch -- every wake queued or running, including one that holds a
-    slot but has not selected yet. Measured 2026-12-13: waits are short while
-    fewer than 6 wakes are alive at the key and jump to p50 86 s or more at 6,
-    so the selected-only count under-reports contention at the start of a
-    burst.
+    The span end is the outcome row, which a ledger can lose (a wake killed
+    before it reports). Measured 2026-12-18 on the site ledger, the key-span
+    set peaks at 13 at once against a cap of 5, so a missing outcome holds a
+    phantom slot for as long as its span lasts. ``evaluate`` reports that peak
+    next to the cap; a peak far above the cap means the span set overcounts
+    and the holders split should be read with that in mind, not that the plant
+    ran 13 wakes.
 
     ``post_select_duration_s`` is outcome minus first select. Remeasured
     2026-12-13 14:05Z (884 paired): pre-select p50 rises 0.5 s (alive<=5) ->
@@ -168,12 +184,17 @@ def paired_waits_detailed(
             continue
         epoch = key_epoch[wake]
         paired.append((wake, role, max(0.0, at - epoch), epoch, at, outcome_at[wake]))
-    spans = [(at, outcome) for _wake, _role, _wait, _key, at, outcome in paired]
-    lives = [(epoch, outcome) for _wake, _role, _wait, epoch, _at, outcome in paired]
+    lives = [(wake, epoch, outcome) for wake, _role, _wait, epoch, _at, outcome in paired]
     detailed = []
-    for _wake, role, wait, epoch, at, outcome in paired:
-        holders = sum(1 for start, end in spans if start <= epoch < end)
-        alive = sum(1 for start, end in lives if start <= epoch < end)
+    for wake, role, wait, epoch, at, outcome in paired:
+        # Both counts span the same [key epoch, outcome) set and leave out the
+        # wake itself (its own span starts at its key, so it would always
+        # count): a slot is held from the key epoch. Counting holders from
+        # [select, outcome) instead reported 36 slot-full wakes against 88
+        # (2026-12-18) and called 33 wakes slot-free whose p50 wait was 163 s.
+        others = [(start, end) for other, start, end in lives if other != wake]
+        holders = sum(1 for start, end in others if start <= epoch < end)
+        alive = sum(1 for start, end in others if start <= epoch < end)
         detailed.append((role, wait, float(holders), at, float(alive), max(0.0, outcome - at)))
     detailed.sort(key=lambda item: item[3])
     return detailed
@@ -334,6 +355,8 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"> {slot_max} {_percentile(crowded_dur, 0.5):.0f} s ({len(crowded_dur)} wake(s))",
         f"slots busy {busy:.0%} of the window (mean {_mean_concurrent(spans, now):.1f} "
         f"of {slot_max} running at once)",
+        f"peak concurrent wakes from key spans: {_peak_concurrent(spans)} "
+        f"(slot cap {slot_max}; a peak far above it means lost outcome rows, not that many minds)",
     ]
     if waits[-1] >= RED_MAX_S or p90 >= RED_S or red_share >= RED_SHARE:
         return 2, ["wake-preselect-wait RED: pre-select waits worsened past the 2026-12-12 baseline"] + detail
