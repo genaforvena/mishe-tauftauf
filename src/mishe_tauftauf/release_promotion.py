@@ -542,17 +542,25 @@ def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_
         timings["waited_s"] = round(timings["acquired_at"] - wait_started, 3)
         yield
     finally:
-        stack.close()
+        released_hold = False
         if held_text is not None:
             try:
                 still_ours = hold.read_text() == held_text
             except FileNotFoundError:
                 still_ours = False
             if still_ours:
+                # Drop the hold before releasing the dispatch lock: wakes queued behind this
+                # exclusive lock check for the hold as soon as they acquire it, and releasing
+                # the lock first made every queued wake observe the just-finished promotion's
+                # hold and skip (2026-12-18 00:58:41Z: 9 roles skipped together, each spending
+                # a start slot and a later replay start).
                 hold.unlink(missing_ok=True)
-                from . import wake
-                from .roles import declared
-                wake.resume_owed(home, declared(home), now=time.time())
+                released_hold = True
+        stack.close()
+        if released_hold:
+            from . import wake
+            from .roles import declared
+            wake.resume_owed(home, declared(home), now=time.time())
 
 
 def config_paths(home):

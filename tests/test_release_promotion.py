@@ -2474,6 +2474,48 @@ def test_held_lock_waits_under_a_hold_for_the_running_wake_and_releases_the_hold
     assert not (tmp_path / "hold").exists() and resumed == [True]
 
 
+def test_held_lock_releases_its_hold_before_the_dispatch_lock(tmp_path):
+    """A wake queued behind the exclusive lock checks for ``hold`` as soon as it acquires it.
+
+    Releasing the lock before unlinking its own hold made every queued wake see the
+    just-finished promotion's hold and skip (2026-12-18 00:58:41Z: 9 roles at once), burning
+    a start slot and needing a replay start. Observed at the lock's exit path: the hold must
+    already be gone when the exclusive lock is let go.
+    """
+    from contextlib import contextmanager
+    handle = _hold_dispatch_lock(tmp_path)
+    seen = {}
+
+    def sleep(_):
+        handle.close()   # the wake settles; the next attempt acquires the lock
+
+    real_lock = p.delivery_lock
+
+    @contextmanager
+    def observed_lock(home, *, shared=False):
+        cm = real_lock(home, shared=shared)
+        cm.__enter__()
+        try:
+            yield
+        finally:
+            seen["hold_at_lock_release"] = (tmp_path / "hold").exists()
+            cm.__exit__(None, None, None)
+
+    from mishe_tauftauf import wake
+    mp = pytest.MonkeyPatch()
+    mp.setattr(p, "delivery_lock", observed_lock)
+    mp.setattr(wake, "resume_owed", lambda *a, **k: None)
+    mp.setattr("mishe_tauftauf.roles.declared", lambda home: [])
+    try:
+        with p.held_delivery_lock(tmp_path, 60, sleep=sleep, patience_s=0):
+            assert (tmp_path / "hold").exists()
+    finally:
+        mp.undo()
+        handle.close()
+    assert seen["hold_at_lock_release"] is False
+    assert not (tmp_path / "hold").exists()
+
+
 def test_held_lock_gives_up_when_the_wake_never_settles_and_still_releases_the_hold(tmp_path):
     handle = _hold_dispatch_lock(tmp_path)
     from mishe_tauftauf import wake
