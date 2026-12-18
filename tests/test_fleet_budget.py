@@ -434,6 +434,41 @@ def test_wake_usage_ignores_streams_outside_the_window(tmp_path):
     assert row["no_yield_by_role"] == {"role": 1}
 
 
+def test_wake_usage_counts_only_turns_inside_the_window(tmp_path):
+    # A stream's mtime is its last write, not when its turns ran: a wake that spans the
+    # window boundary must not contribute tokens spent before it started.
+    units = tmp_path / "units"
+    units.mkdir()
+    home = tmp_path / "a" / ".mishe-tauftauf"
+    (units / "mishe-plants.json").write_text(json.dumps({"plants": {"a": {"home": str(home)}}}))
+    now = 1_800_000_000.0
+    wakes = home / "wakes"
+    wakes.mkdir(parents=True)
+    stream = wakes / f"wake-role-{int((now - 60) * 1e9)}.prompt.out.jsonl"
+    turn = {"type": "message_end", "message": {
+        "role": "assistant", "provider": "opencode-go", "model": "m", "responseId": "r",
+        "completedAt": (now - 3 * 3600) * 1000,
+        "usage": {"input": 10, "output": 5, "cacheRead": 100, "cacheWrite": 0, "cost": {"total": 0}}}}
+    stream.write_text(json.dumps(turn) + "\n")
+    os.utime(stream, (now - 60, now - 60))
+    row = fleet_budget.wake_usage(now, hours=1, unit_dir=units)["by_plant"]["a"]
+    assert row == {"tokens": 0, "wakes": 1}
+
+
+def test_wake_usage_sums_only_turns_inside_the_window(tmp_path):
+    # A stream touched recently can hold turns from before the window: only the in-window
+    # ones are summed. The 2 h old stream is not opened at all (its mtime is outside).
+    units = tmp_path / "units"
+    units.mkdir()
+    home = tmp_path / "a" / ".mishe-tauftauf"
+    (units / "mishe-plants.json").write_text(json.dumps({"plants": {"a": {"home": str(home)}}}))
+    now = 1_800_000_000.0
+    _wake_stream(home, now - 30, turns=1)
+    _wake_stream(home, now - 2 * 3600, turns=1)
+    row = fleet_budget.wake_usage(now, hours=1, unit_dir=units)["by_plant"]["a"]
+    assert (row["tokens"], row["wakes"]) == (115, 1)
+
+
 def test_wake_usage_unreadable_site_is_an_error_not_idle(tmp_path):
     units = tmp_path / "units"
     units.mkdir()

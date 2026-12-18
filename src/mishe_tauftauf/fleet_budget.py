@@ -144,12 +144,17 @@ def wake_usage(now: float, *, hours: float = WAKE_USAGE_WINDOW_H, unit_dir=None)
 
     Mirrors :func:`plant_usage`: every registered plant is listed, a plant whose site cannot
     be read carries ``error`` instead of a zero, and a wake stream that cannot be read is
-    skipped.  ``wakes`` counts the streams read.  A turn carrying a usage block that
-    ``omp_usage_text`` cannot read (a provider error with no response id, a missing counter)
-    raises ``Uncountable``; dropping it silently made a working plant read as an idle one
-    (bssh 2026-12-15: 27 assistant turns in three streams, 0 tokens), so the count lands in
-    ``undecodable`` and the plant makes no zero claim.  A turn that decodes but carries no
-    usage (tool result, user message) is not counted.
+    skipped.  ``wakes`` counts the streams read.  A decode that
+    carries a completion time is kept only when that time is inside the window: a stream's
+    mtime says when it was last written, not when its turns ran, so a wake spanning the
+    boundary would otherwise contribute tokens spent outside the advertised window (a
+    3 h old turn in a just-touched stream was summed, reproduced 2026-12-18).  A turn
+    carrying a usage block that ``omp_usage_text`` cannot read (a provider error with no
+    response id, a missing counter) raises ``Uncountable``; dropping it silently made a
+    working plant read as an idle one (bssh 2026-12-15: 27 assistant turns in three
+    streams, 0 tokens), so the count lands in ``undecodable`` and the plant makes no zero
+    claim.  A turn that decodes but carries no usage (tool result, user message) is not
+    counted.
 
     ``no_yield_by_role`` counts, per role, starts in the last 24 h (older than an hour, so a
     running wake is not counted) whose key has no yield receipt and no work record: the wake
@@ -195,6 +200,8 @@ def wake_usage(now: float, *, hours: float = WAKE_USAGE_WINDOW_H, unit_dir=None)
                                 entry["undecodable"] = entry.get("undecodable", 0) + 1
                                 continue
                             if decoded is None:
+                                continue
+                            if decoded[0] < since:
                                 continue
                             _turns, output, inp, cache_read, cache_write, _cost = decoded[3]
                             entry["tokens"] += output + inp + cache_read + cache_write
