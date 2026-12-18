@@ -152,12 +152,12 @@ same way. The full rule for when a reading is settled is in
 [Wall coordination](wall-coordination.md).
 
 The `signal-coverage` check also looks for RED readings left unattended for more
-than 15 minutes. It counts a subscriber's wake active at or after the RED's turn,
-and treats a started owner wake unit queued behind a live dispatch holder (not
-skipped after that start) as pending rather than unattended;
-when no subscriber is registered, any role's wake counts for this measurement only.
-That does not subscribe the role or route the original signal to it. A RED or UNKNOWN
-from `signal-coverage` itself wakes health.
+than 15 minutes. It counts a subscriber's wake if that wake was active at or after
+the RED's turn. A started owner wake unit queued behind a live dispatch holder is
+pending rather than unattended, unless a skip was recorded at or after that start.
+When no subscriber is registered, any role's wake counts for this measurement only;
+counting it does not subscribe the role or route the original signal to it. A RED or
+UNKNOWN from `signal-coverage` itself wakes health.
 
 A RED reason is a bounded text summary; a check that groups several failures can
 show more than one cause in that summary. The dossier also shows the check's own
