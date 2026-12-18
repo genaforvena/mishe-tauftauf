@@ -28,6 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from mishe_tauftauf import budget_producer, state_files
+from mishe_tauftauf import quota_history_text
 
 GREEN, RED, UNKNOWN = 0, 2, 3
 ACCOUNT = "go-a"
@@ -37,10 +38,40 @@ USED_LOW = 0.9            # spent window (provider_budget's LOW rule)
 BURN_MIN_USED = 0.05      # a forecast from a near-empty window is not actionable overburn
 AMBER_USED = 0.5          # the operator's free-up-to-50% weekly line (standing approvals)
 USD_FILE = "engine/go-a-weekly-usd"   # site-local allowance in USD; fractions only when absent
+QUOTA_HISTORY = "operator/budget/quota-history.jsonl"  # rows {at, q: {"acct/window": [remaining, reset]}}
+CONTINUITY_BOUND_S = 7 * 86400 / 12    # 14 h: a tenth of the weekly window, the unit that drained unwatched
 
 
 def _num(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def continuity(home: Path, now: float, account: str = ACCOUNT) -> tuple[float | None, int]:
+    """(largest observation gap in seconds, how many gaps exceeded the bound) for ``account``.
+
+    Reads the quota history's ``account/*`` rows. A reading is only evidence if the series
+    that produced it never went dark: the go-a windows drained from 1.0 to 0.72 across
+    2026-12-08..12-17 while the series had no row at all for ten days, and every per-tick
+    check stayed GREEN because the ticks that did sample a row saw a fresh one. The gap
+    is measured between consecutive rows that both carry the account; the tail to ``now``
+    counts too, so a series that stops mid-wake is named on the next tick.
+    """
+    rows = quota_history_text.read_jsonl_rows(home / QUOTA_HISTORY)
+    stamps = []
+    for row in rows:
+        q = row.get("q")
+        at = row.get("at")
+        if not isinstance(q, dict) or not _num(at):
+            continue
+        if any(quota_history_text.split_quota_label(label)[0] == account for label in q):
+            stamps.append(float(at))
+    if not stamps:
+        return None, 0
+    stamps.sort()
+    gaps = [b - a for a, b in zip(stamps, stamps[1:])]
+    tail = now - stamps[-1]
+    gaps.append(tail if tail > 0 else 0.0)
+    return max(gaps), sum(1 for gap in gaps if gap > CONTINUITY_BOUND_S)
 
 
 def _fresh_window(window, now: float) -> bool:
@@ -229,9 +260,18 @@ def run(home: Path, now: float, path: Path | None = None) -> tuple[int, dict]:
         return UNKNOWN, {"verdict": "UNKNOWN", "cause": "engine budget publication time expired or invalid"}
     ledger = _ledger_selections(home / "engine" / "routing-ledger.jsonl", now)
     code, line = evaluate(budget, ledger, now, weekly_usd=_weekly_usd(home))
+    gap, over = continuity(home, now)
+    # Evidence for the reader, not a verdict: the window judged above is FRESH either way,
+    # and a continuity RED would double-count the overburn path that already fires here.
+    if gap is None:
+        line += f"; history: no {ACCOUNT} rows (continuity unmeasured)"
+    else:
+        line += (f"; history: longest {ACCOUNT} observation gap {gap / 3600:.1f} h"
+                 + (f", {over} over the {CONTINUITY_BOUND_S / 3600:.0f} h bound" if over else ""))
     state = {GREEN: "GREEN", RED: "RED", UNKNOWN: "UNKNOWN"}[code]
     return code, {"verdict": state, "account": ACCOUNT, "cause": line if code != GREEN else "",
-                  "detail": line, "selections": ledger}
+                  "detail": line, "selections": ledger,
+                  "continuity": {"gap_s": gap, "over_bound": over}}
 
 
 def main(argv: list[str] | None = None) -> int:

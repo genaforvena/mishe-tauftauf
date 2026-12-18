@@ -171,3 +171,53 @@ def test_ledger_selection_counts_go_a_only_and_mark_partial_coverage(tmp_path):
     assert got["models"] == {"glm-5.3": 1, "hy4-flash-free": 1}
     assert got["complete"] is False and got["coverage_s"] == 7200
     assert got["1h"] == 0 and got["24h"] == 2
+
+
+def _history(home, rows):
+    (home / "operator" / "budget").mkdir(parents=True, exist_ok=True)
+    (home / mod.QUOTA_HISTORY).write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+
+
+def test_continuity_names_the_ten_day_hole_that_drained_go_a(tmp_path):
+    # The 2026-12-08..12-17 shape: a steady series, ten days with no row, then steady again.
+    last = NOW - 3600
+    rows = [{"at": last - 10 * 86400 + i * 600, "q": {"go-a/7d": [1.0, RESET]}} for i in range(6)]
+    rows += [{"at": last + i * 600, "q": {"go-a/7d": [0.72, RESET]}} for i in range(6)]
+    _history(tmp_path, rows)
+    gap, over = mod.continuity(tmp_path, NOW)
+    assert gap == pytest.approx(10 * 86400 - 3000, rel=1e-3)
+    assert over == 1
+
+
+def test_continuity_is_quiet_on_a_steady_series(tmp_path):
+    rows = [{"at": NOW - 7200 + i * 600, "q": {"go-a/7d": [0.72, RESET], "codex-a/7d": [0.9, RESET]}}
+            for i in range(12)]
+    _history(tmp_path, rows)
+    gap, over = mod.continuity(tmp_path, NOW)
+    assert gap <= 600 and over == 0
+
+
+def test_continuity_counts_the_tail_so_a_stopped_series_is_named(tmp_path):
+    rows = [{"at": NOW - 5 * 3600 + i * 600, "q": {"go-a/5h": [0.9, RESET]}} for i in range(6)]
+    _history(tmp_path, rows)
+    gap, over = mod.continuity(tmp_path, NOW)
+    assert gap == pytest.approx(5 * 3600 - 3000) and over == 0
+    assert mod.CONTINUITY_BOUND_S == 14 * 3600
+
+
+def test_continuity_ignores_rows_for_other_accounts_and_reports_unmeasured(tmp_path):
+    _history(tmp_path, [{"at": NOW - i * 600, "q": {"codex-a/7d": [0.9, RESET]}} for i in range(4)])
+    assert mod.continuity(tmp_path, NOW) == (None, 0)
+
+
+def test_run_carries_the_continuity_reading_without_changing_a_green_verdict(tmp_path):
+    payload = budget()
+    (tmp_path / "engine").mkdir(parents=True)
+    budget_path = tmp_path / "engine" / "budget.json"
+    budget_path.write_text(json.dumps(payload))
+    _history(tmp_path, [{"at": NOW - 9 * 86400, "q": {"go-a/7d": [1.0, RESET]}},
+                        {"at": NOW - 60, "q": {"go-a/7d": [0.72, RESET]}}])
+    code, report = mod.run(tmp_path, NOW, budget_path)
+    assert code == 0
+    assert "longest go-a observation gap" in report["detail"]
+    assert report["continuity"]["over_bound"] == 1
