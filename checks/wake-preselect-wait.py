@@ -362,6 +362,26 @@ def _mean_concurrent(spans: list[tuple[float, float]], now: float,
     return sum(end - start for start, end in spans) / window_s
 
 
+def _mean_span_concurrent(spans: list[tuple[str, float, float]], now: float,
+                          window_s: float = WINDOW_S) -> float:
+    """Mean number of selected wakes running at once over the whole window.
+
+    Each paired [first select, outcome) span is a wake known to hold a slot for
+    that interval, so their overlap integral is a lower bound on slot use (wakes
+    whose outcome row is missing are excluded, and a span is clipped to the
+    window). Against the slot cap it says how full the fleet actually runs: a
+    mean far below the cap while waits are long points at serialization (a
+    pressure or hold cap, or few ready wakes), not at slot saturation.
+    """
+    start = now - window_s
+    busy = 0.0
+    for _wake, left, right in spans:
+        lo, hi = max(left, start), min(right, now)
+        if hi > lo:
+            busy += hi - lo
+    return busy / window_s
+
+
 def _key_span_at_or_above_cap_share(spans: list[tuple[float, float]], now: float, slot_max: int,
                                     window_s: float = WINDOW_S) -> float:
     """Fraction of the window with at least ``slot_max`` observed key spans."""
@@ -454,6 +474,9 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
            if breaches else "no instant above the cap")
         + (f"; {open_ended} selected wake(s) have missing or unusable outcomes, so their end is "
            f"UNKNOWN and they are not counted" if open_ended else ""),
+        f"mean selected wakes running: {_mean_span_concurrent(closed_spans, now):.2f} of cap {slot_max} "
+        f"(over the closed select spans; a lower bound on slot use, so a mean far below the cap while "
+        f"waits are long points at serialization rather than saturation)",
         f"pre-select wait p50 by other selected spans at first select (running, not queued): "
         f">= {slot_max - 1} {_percentile(holding, 0.5):.0f} s ({len(holding)} wake(s)), "
         f"{sum(1 for w in holding if w >= LONG_S)} waited >= {LONG_S:.0f} s; "

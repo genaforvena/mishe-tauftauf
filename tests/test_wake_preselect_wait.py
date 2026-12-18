@@ -289,3 +289,12 @@ def test_empty_or_broken_ledger_remains_unknown(pw, tmp_path, ledger_text):
     code, lines = pw.evaluate(home, NOW)
     assert code == 3
     assert "UNKNOWN" in lines[0]
+
+
+def test_mean_span_concurrent_clips_to_window(pw):
+    # One span starts 400 s before the window (only its 200 s inside count), one
+    # straddles the window end (200 s), one is fully inside (600 s): mean 1000/3600.
+    window = 3600.0
+    spans = [("old", NOW - 4000, NOW - 3400), ("edge", NOW - 200, NOW + 200),
+             ("inside", NOW - 1000, NOW - 400)]
+    assert pw._mean_span_concurrent(spans, NOW, window) == pytest.approx(1000 / window)
