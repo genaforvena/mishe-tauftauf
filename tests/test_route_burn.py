@@ -145,6 +145,30 @@ def test_a_candidate_below_both_shares_stays_green():
     assert code == 0
 
 
+def test_a_cut_trend_below_the_ratio_is_named_green_not_dropped():
+    """12 hard caps of 42 wakes is 29%: under the 50% RED threshold, yet six engine-hours
+    burned in a day (live sensenova, 2026-12-18). Dropping it silently made GREEN say no
+    candidate was burning while one was cut every couple of hours. The decision stays GREEN;
+    the row is named with the threshold it misses."""
+    at = 900_000.0
+    lines = _rows(at, "omp:x/slow:-", "docs", cut=3, yielded=7)
+    code, message, digest = _evaluate(lines, at + 500)
+    assert code == 0
+    assert digest is None
+    assert "near the cut-share threshold" in message
+    assert "omp:x/slow:-: 3 cut(s) of 10 wake(s) (30%)" in message
+    assert "below the 50% threshold" in message
+
+
+def test_a_cut_trend_far_below_half_the_ratio_is_not_named():
+    """One cut in ten is background: only a candidate at half the ratio or more is a trend."""
+    at = 900_000.0
+    lines = _rows(at, "omp:x/quiet:-", "docs", cut=1, yielded=9)
+    code, message, _digest = _evaluate(lines, at + 500)
+    assert code == 0
+    assert "near the cut-share threshold" not in message
+
+
 def test_incomplete_engine_timing_uses_the_count_share():
     at = 900_000.0
     key = "omp:x/y:-"

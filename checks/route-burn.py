@@ -41,6 +41,11 @@ A candidate in ``routes.json``'s ``retired`` list is never selected (``engine_ro
 skips it), so its historical rows cannot recur: it is excluded from RED and named in the GREEN
 text instead of holding the signal RED until its rows age out of the window. Unreadable or
 invalid routes are UNKNOWN, never GREEN.
+
+A candidate at half the ratio or more but below it is named in a ``near the cut-share threshold``
+note: still GREEN (the ratio is the decision), but a route cut every couple of hours no longer reads
+as if no candidate were burning. 2026-12-18: sensenova had 12 hard caps of 42 wakes (29% count,
+39% of engine time) in 24 h and no signal named it.
 """
 from __future__ import annotations
 
@@ -450,6 +455,18 @@ def retired_keys(home):
     return frozenset(keys)
 
 
+def _cut_label(key, slot, share, now):
+    """One hard-cap row as a reader sees it: share, roles, time share, newest, other outcomes."""
+    timing = ""
+    if slot.get("time_share") is not None:
+        timing = (f"; {slot['time_share']:.0%} of measured engine time "
+                  f"({slot['cut_seconds']:.0f}s cut, {slot['yield_seconds']:.0f}s yielded)")
+    return (f"{key}: {slot['cuts']} cut(s) of {slot['cuts'] + slot['yielded']} wake(s) "
+            f"({slot.get('count_share', share):.0%}) for {','.join(sorted(slot['roles']))}"
+            + timing
+            + (f", newest {_age_label(now - slot['newest'])}" if slot["newest"] else "")
+            + (f"; {slot['other']} non-cap no-yield outcome(s)" if slot["other"] else ""))
+
 def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS, home=None,
              timeout_window=DEFAULT_TIMEOUT_WINDOW_S,
              timeout_min_outcomes=DEFAULT_TIMEOUT_MIN_OUTCOMES,
@@ -458,6 +475,7 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
     """Return (exit_code, message, stable incident digest)."""
     rows = []
     retired_rows = []
+    below_ratio = []
     malformed = sum(event is None for event in events)
     for key, slot in tally(events, now, window).items():
         total = slot["cuts"] + slot["yielded"]
@@ -470,10 +488,12 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
         measured_seconds = slot["cut_seconds"] + slot["yield_seconds"]
         time_share = slot["cut_seconds"] / measured_seconds if timed and measured_seconds > 0 else None
         share = max(count_share, time_share) if time_share is not None else count_share
-        if share < ratio:
-            continue
         slot["count_share"] = count_share
         slot["time_share"] = time_share
+        if share < ratio:
+            if key not in retired:
+                below_ratio.append((key, slot, share))
+            continue
         if key in retired:
             retired_rows.append((key, slot, share))
         else:
@@ -505,6 +525,13 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
     if retired_rows:
         retired_note = ("; retired candidate(s) with historical burn, not selectable: "
                         + ", ".join(sorted({key for key, _, _ in retired_rows})))
+    below_parts = []
+    for key, slot, share in sorted(below_ratio, key=lambda row: (-row[2], -row[1]["cuts"])):
+        if share >= ratio / 2:
+            below_parts.append(_cut_label(key, slot, share, now)
+                               + f" below the {ratio:.0%} threshold")
+    below_note = ("; near the cut-share threshold -> " + "; ".join(below_parts)
+                  if below_parts else "")
     if not rows and not timeout_rows and not floored_timeouts:
         if malformed:
             return 3, (f"route-burn: UNKNOWN {malformed} malformed routing ledger record(s) "
@@ -513,21 +540,13 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
                    f"more than {min_cuts} times with a {ratio:.0%}+ cut share in the last "
                    f"{window // 3600} h, and no candidate timed out on at least "
                    f"{ratio:.0%} of its wakes in the last {timeout_window // 86400} d"
-                   + retired_note), None
+                   + retired_note + below_note), None
     rows.sort(key=lambda row: (-row[2], -row[1]["cuts"]))
     parts = []
     causes = []
     work_causes = []
     for key, slot, share in rows:
-        timing = ""
-        if slot.get("time_share") is not None:
-            timing = (f"; {slot['time_share']:.0%} of measured engine time "
-                      f"({slot['cut_seconds']:.0f}s cut, {slot['yield_seconds']:.0f}s yielded)")
-        parts.append(f"{key}: {slot['cuts']} cut(s) of {slot['cuts'] + slot['yielded']} wake(s) "
-                     f"({slot.get('count_share', share):.0%}) for {','.join(sorted(slot['roles']))}"
-                     + timing
-                     + (f", newest {_age_label(now - slot['newest'])}" if slot["newest"] else "")
-                     + (f"; {slot['other']} non-cap no-yield outcome(s)" if slot["other"] else ""))
+        parts.append(_cut_label(key, slot, share, now))
         if home is not None:
             found = diagnose_cut_wakes(home, slot["cut_wakes"])
             if found:
@@ -576,7 +595,7 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
         body += "; cause from cut streams -> " + " | ".join(causes)
     if work_causes:
         body += "; work evidence from cut wakes -> " + " | ".join(work_causes)
-    body += retired_note
+    body += retired_note + below_note
     total_bad = len(rows) + len(timeout_rows)
     if total_bad:
         return 2, (f"route-burn: {total_bad} candidate(s) burning engine slots -> "
