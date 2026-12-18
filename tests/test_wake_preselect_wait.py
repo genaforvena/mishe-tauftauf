@@ -309,9 +309,12 @@ def test_wait_slot_split_separates_free_slot_waits(pw):
     paired = [("genome", 600.0, 5.0, NOW - 4400, 5.0, 10.0),
               ("docs", 500.0, 1.0, NOW - 400, 1.0, 10.0),
               ("pub", 100.0, 0.0, NOW - 300, 0.0, 10.0)]
-    never_full, was_full = pw._wait_slot_split(paired, spans, slot_max=5)
+    never_full, was_full, began_free = pw._wait_slot_split(paired, spans, slot_max=5)
     assert was_full == [600.0]
     assert never_full == [500.0]
+    # The 500 s wait started while only one other span ran: it is the class that
+    # waited with free slots, not a start queued behind a full set.
+    assert began_free == [500.0]
 
 
 def test_detail_reports_long_waits_by_slot_fullness(pw, tmp_path):
@@ -322,3 +325,4 @@ def test_detail_reports_long_waits_by_slot_fullness(pw, tmp_path):
     # Each wake's outcome is one second after its select, so no two spans overlap.
     assert "never full 25 wake(s)" in line
     assert "full at some instant 0 wake(s)" in line
+    assert "began with a free slot 25 wake(s)" in line
