@@ -769,6 +769,22 @@ the 303 that today's rules would also settle are followed 46 (0.152) against 27 
 residual (3 unread), z 2.88 stratified by path count, so the rules' share of the model's rows is not
 easier-than-average work and adding rules would not be buying easy commits. Both readings use the
 same-path fix/revert proxy, which measures follow-up, not label correctness.
+Re-run 2026-12-18 on the 4,931-row ledger: 642 decided model rows over 502 paths, 16 uncovered
+single-label candidates at three or more votes, all 16 excluded — 13 have a non-additive diff vote,
+four a below-threshold proposal conflict (`.github/workflows/ci.yml`, `tools/audio_hint.py`,
+`rust/mishe-role-view/Cargo.lock`, `rust/mishe-records/src/lib.rs`), and `commit_risk.py` also has
+escape refusals. 0 survive, so no path rule was added. Only `tools/audio_hint.py` had unanimous
+votes (3 of 3 `ordinary`) and it is excluded by its one conflicting proposal and two non-additive
+diffs, as on 2026-12-15.
+The same day's residual inventory (script `SITE_HOME/work/system1-20261218-unruled/inventory.py`)
+names what the model's residual is made of: 633 of the 4,931 rows stay residual, and the unruled
+files carrying most of them split across classes rather than agreeing — `producers.py` 15 ordinary
+and 9 dispatch-path on the 26 rows where it is the only unruled path, `runtime_cli.py` 13 ordinary
+and 8 delivery-path on 24, `units.py` 16 ordinary with 6 dispatch or delivery, `signal_store.py`
+6 ordinary and 5 dispatch-path. No unruled file with six or more sole rows has one class on four
+rows in five, so none of them is a candidate at all. `budget_producer.py` came closest (13 ordinary
+to 2 dispatch-path on its sole rows) and still fails the bar: two of its 17 model votes say
+dispatch-path, so its votes are not unanimous.
 
 The same run ends with an `escalations replayed` line: how many historical escalations today's
 path rules would now settle (a rule added after the commit was escalated), how many of those
