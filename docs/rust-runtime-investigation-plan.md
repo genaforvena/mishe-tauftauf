@@ -6429,15 +6429,67 @@ exceeds the share, so the instruction cut is claimed, not a CPU win.
 
 Delivered: commit `733508153`, installed to `$SITE/bin/mishe-role-view`
 (sha256 `75b6c437…`, record names `733508153`, 16:26Z) by
-`tools/install-rust-binaries.sh`; the previous binary is kept at
-`$SITE/bin/mishe-role-view.prev-20261218T1626Z`. Live caller observed through
-the install: `Feed(...).role_entries('rust-plan', _force_full=True)` returns
-2,178 entries, digest `dc8598bc…`, child 0.62 user + 0.40 sys, 1.27 s wall;
-the same caller with the previous binary returns the same digest (2,178
-entries, 0.60+0.37, 0.99 s wall). `rust-measurement`'s next hourly row is the
-external confirmation.
+`tools/install-rust-binaries.sh`. Correction (10.241): the claim that the
+previous binary is kept at `.prev-20261218T1626Z` is false -- that file holds
+`9a45115d…`, the 10.239 build. The install script never rotates `.prev`, so
+the 16:26 binary was overwritten and has no retained copy. Live caller
+observed through the install: `Feed(...).role_entries('rust-plan',
+_force_full=True)` returns 2,178 entries, digest `dc8598bc…`, child 0.62 user
++ 0.40 sys, 1.27 s wall; the same caller with the previous binary returns the
+same digest (2,178 entries, 0.60+0.37, 0.99 s wall).
+
+External confirmation arrived: `rust-measurement`'s 16:37Z row, the first
+after the install, is `green` with senses child `mishe-role-view` 1.070 CPU-s
+(0.657u/0.413s) against 1.09-1.13 in the three earlier rows. No regression.
 
 Standing question: the remaining top self costs are memchr-bound
 (`Lines::next`/`memchr3`), the store's lookup, and memcpy/allocator spread over
 many owners. The next candidate needs a profile that ranks one stable seam
 above the re-open bar.
+
+### 10.241 `Pass::entry` borrows the body: 3.3% of the run, no body clone (2026-12-18)
+
+10.240's standing question, taken from the same profile: allocator plus
+memcpy were 10.8% of self cost, and the largest single caller of
+`__memcpy_avx_unaligned_erms` was `<alloc::string::String as Clone>::clone`
+(144.2M, 2.50%): `role-view`'s main loop cloned every framed body into
+`mishe_records::Entry { sequence, body: String }`, roughly 292 MB of copies
+per live tape, to hand the pass a type it only ever read as `&str`. The
+records binary paid a `String` per entry the same way.
+
+Change: `Pass::entry(&mut self, body: &str)`; the `Entry` struct is deleted
+from the library (it had no other user), `read_entry` in the records binary
+borrows from its reused body buffer and returns `(u64, &str)`, and the role
+view passes `&e.body` straight from the entry it just framed. Commit
+`a8dcd8ac`.
+
+Evidence: six tests pass in each crate (`mishe-records`, `mishe-role-view`).
+Paired callgrind on the same exact-input snapshot and argv as 10.240:
+5,768.3M to 5,577.3M instructions (-3.3%); `__memcpy_avx_unaligned_erms`
+463.1M to 327.2M and `String::clone` leaves the top ranks. `--view` output is
+byte-identical on the snapshot with `--home` (sha256 `a3f8cf68…`) and without
+it (`1434516f…`), and the crates' tests pin the same break and addressing
+rules as before.
+
+Delivered: installed to `$SITE/bin/mishe-role-view` (sha256 `3c4eb69a…`,
+record names `a8dcd8ac`, 17:10Z) by `tools/install-rust-binaries.sh`. Live
+caller observed: `Feed(...).role_entries('rust-plan', _force_full=True)`
+returns 2,179 entries, digest `98df4b16…`, child 0.60-0.68 user / 0.40-0.48
+sys, 1.02-1.18 s wall over three runs; child peak 44,792 KB, unchanged.
+The tape grew by one entry since 10.240, so the digest differs by content,
+not by a view change -- the snapshot pair above is the equality proof.
+
+Scope note: `mishe-records` is component-managed, so the install script skips
+it (`skip mishe-records: served from components/mishe-records/current`) and
+the site's standalone binary still runs the promoted `994837ce2c26` release
+(sha256 `8238f35e…`, 03:45Z). That binary carries the pre-change signature
+and stays self-consistent; the live caller runs the library change in-process
+through `mishe-role-view`, which is the consumer this seam exists for. The
+next promotion of `mishe-records` must include `a8dcd8ac` or the CLI will
+fall behind the library.
+
+Standing question: with the body copy gone, the top self costs are
+`memchr::Three::find_raw_avx2` (11.5%), `main` (9.4%), `Pass::entry` (8.9%,
+flat), memcpy (5.9%, still) and the store's lookup (3.5%). The next candidate
+needs a profile that names one owner above the re-open bar; the memchr three
+is `Lines::next`'s scan and 10.234 already refuted a shape change there.
