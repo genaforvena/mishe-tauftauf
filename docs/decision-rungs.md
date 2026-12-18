@@ -136,62 +136,23 @@ followed` means nothing is measured yet, while a followed count is consequence e
 even before anyone pairs the row. If paired agreement in that band falls below roughly
 80%, raise `ORDINARY_THRESHOLD` back toward 0.70.
 
-The gate's cut is a measured number, so the check also prints a ladder over
-every paired `ordinary` offer, at 0.3, 0.4, the live 0.5 and 0.6
-(`` `ordinary` offers by cut (0.3: A of N, ... confirmed)``): each entry is how many
-offers that cut would decide and how many of those a mind confirmed. A lower cut
-buys decisions but only as good as its confirmation rate, so read both numbers
-together, never the decided count alone. Read 2026-12-16 04:05Z: 0.3 decides 74
-confirmed 69 (0.93), 0.4 60 and 56 (0.93), 0.5 49 and 47 (0.96), 0.6 28 and 26
-(0.93). For scale, 0.69 of any paired escalation is finally `ordinary`, so the
-offer carries information at every cut; under the current criteria text the
-rate is flat (0.88 at 0.3 and 0.87 at 0.5 under the current text) and the sample
-is too small to separate the cuts. The gate stays at 0.5 until the ladder shows a cut that decides more
-at the same or better confirmation.
+The gate's cut is a measured number, so the evidence check prints a ladder over every
+paired `ordinary` offer at 0.3, 0.4, the live 0.5 and 0.6: 69/74, 56/60, 47/49,
+and 26/28 confirmed respectively on the latest read. These counts show how many offers
+each cut would decide and how many a mind confirmed; read both together, never the
+decided count alone. The sample does not separate the cuts, so the gate stays at 0.5
+until a cut decides more at the same or better confirmation.
 
-Read 2026-12-16 03:45Z on the live ledger (7 rows, all `ordinary` offers
-at 0.55-0.68, commits 2026-12-15 08:11Z to 2026-12-16 03:28Z): 0 paired, 0 of 0 agree, 0 of 0
-followed. Their 72 h windows are still open (the oldest commit's closes 2026-12-18 08:11Z),
-so the outcome count reads UNKNOWN here, not zero. Replayed against the current
-path rules, six stay residual: each touches `units.py`, `runtime_cli.py`,
-`cli.py`, `yielding.py`, `git_base_text.py`, `router_text.py` or
-`slice_memory_reclaim.py` alongside a ruled companion, so no rule decides the
-path set and these offers are a genuine model residual, not a rule the gate got
-ahead of. The seventh (`6005d659`, the fleet-budget git-boundary refactor at
-0.66) is settled to `ordinary` by the current rules with no flip, since
-`fleet_budget.py` has an exact `ordinary` rule and the rest is unruled code and
-tests: gate and rule agree, evidence for neither a new rule nor a threshold move.
-Read by hand all seven agree with `ordinary`: `SuccessExitStatus=SIGTERM` on a producer unit, a CLI exit
-code for an unknown role, doctor substep names, a typing ratchet, unit
-registration pruning, a ratchet restored after reclaim and router_text edits, and git text reads moved behind the approved adapter;
-none changes release, promotion, pin, delivery, heal,
-rollback, wake admission, scheduling, locking, authorization or failure routing.
-By path the two touching `units.py` are where a rule would misread: that file
-writes unit files, and its recorded votes are 14 `ordinary` against 3
-`dispatch-path` (0.71-0.99) and 2 `delivery-path` (0.99). What would move the
-threshold: paired agreement in this band below roughly 80%, or a followed
-outcome on a row a hand read calls correct. Read 2026-12-16 08:38Z: an eighth row had arrived (`d1d505ae720b` at 0.50; all eight are
-`ordinary` offers at 0.50-0.68), and every gate-decided row was read against its diff and
-paired through `commit-risk-final` as `ordinary`: band 8 paired, 8 of 8 agree (by offer
-`ordinary` 8/8), still 0 of 0 followed because no 72 h window had closed. Those labels
-are the gate author's own check, not independent acceptance. The 47-of-49 agreement that set the
-gate came from *escalation* rows that minds paired; a row the gate decides is
-never escalated, so no mind is prompted to pair it and its agreement stays 0
-until someone chooses to run `commit-risk-final` on it. The outcome count is the
-measure that fills without a mind, which is why it remains the one to watch for this
-band; the 47-of-49 sample and the band's own rows are not the same population.
-Read 2026-12-18 06:40Z: the band is now 10 rows, all paired, 9 of 10 agree (by offer
-`ordinary` 9/10), still 0 of 0 followed. The two newly paired rows were
-`a82a2ec` (`ordinary` at 0.65, read `delivery-path`: it changes
-`root-migration-verify-*.sh`, the helpers `root-migration-flip.sh` sha256-gates before
-cutover, and the copy helper already carries a delivery rule) and `2beedad`
-(`ordinary` at 0.57, read `ordinary`: a resolve-once refactor in `discovery.py`,
-`outcome_publication.py` and `post_check.py` with identical labels and passing tests).
-The one disagreement is `a82a2ec`, so agreement is 0.90, above the roughly 80% floor,
-and the gate stays at 0.50. A rule was measured for the uncovered
-`tools/root-migration-verify-scoped.sh` and not added: it would settle one escalation
-with 0 System 0 flips, but its only vote is non-additive and the model had offered
-`ordinary` there, so it fails the replay bar above.
+Read 2026-12-18 09:30Z: the live 0.50-0.70 gate band has 10 decided rows, all 10
+paired, with 9 matching the mind's label and 0 of 2 matured fix-or-revert outcomes
+followed. The two scored rows (`20de757` and `134e691`) are `clean`; eight rows still
+have open 72-hour windows. The latest disagreement is `a82a2ec` at 0.65: System 1
+proposed `ordinary`, while the mind labeled it `delivery-path`; its consequence is
+not mature yet. The evidence check's roughly 80% agreement floor is still met, so the
+ordinary gate stays at 0.50. Do not interpret unscored rows as clean or treat the two
+matured outcomes as enough to calibrate consequences; re-read this band after more
+windows close. The ladder remains 0.3: 69/74, 0.4: 56/60, 0.5: 47/49, and 0.6: 26/28
+confirmed ordinary offers.
 
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
 proxy (a later fix or revert on the same paths within 72 h). The hourly
