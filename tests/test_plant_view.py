@@ -1292,3 +1292,51 @@ def test_readable_structured_detail_falls_back_instead_of_showing_machine_text()
     assert readable_structured_detail('[1, 2, 3]') == '(see the signal for machine detail)'
     assert readable_structured_detail('a plain human cause') == 'a plain human cause'
     assert readable_structured_detail('not json {') == 'not json {'
+
+
+def test_readable_structured_detail_drops_ok_statuses_beside_a_problem():
+    # 2026-12-18: at the verdict's 90-char budget the phones detail ended "…; live; ok",
+    # naming the healthy Note3 body app where the reader needed the stale cause.
+    from mishe_tauftauf.plant_view_boundary import readable_structured_detail
+    detail = ('{"note3": {"status": "ok", "body_app": {"status": "live"}}, '
+              '"redmi10": {"status": "stale", "reason": "row 46 h old"}}')
+    assert readable_structured_detail(detail, 300) == 'redmi10 stale; reason row 46 h old'
+    # An ok status alone is still all there is to say.
+    assert readable_structured_detail('{"note3": {"status": "ok", "body_app": {"status": "live"}}}') == 'live; ok'
+
+
+def test_verdict_keeps_the_cause_a_person_needs_before_the_excerpt(tmp_path):
+    # 2026-12-18 live: the 90-char detail cut the verdict at "(46.2 h ago; row 46 h old … [excerpt]",
+    # dropping "reader requires <=2 min". The line budget (2 x LINE) must carry that clause.
+    from mishe_tauftauf.plant_view_boundary import machine_syntax
+    home = tmp_path
+    signal_store.register(home, 'household-phones', max_age=900, subscribers=['senses'])
+    # A never-observed signal reads "no readable observation", so the fixture goes GREEN then
+    # UNKNOWN, the live shape: an UNKNOWN reading has no freshness stamp of its own.
+    signal_store.observe(home, 'household-phones', 'GREEN', now=T0, source='fixture')
+    signal_store.observe_unknown(home, 'household-phones', now=T0 + 60, source='fixture', reason=json.dumps({
+        'note3': {'status': 'ok', 'body_app': {'status': 'live'}},
+        'redmi10': {'status': 'stale',
+                    'reason': ('Redmi10 phone last sent a row at 19:06:01Z (46.2 h ago; row 46 h old, '
+                               'reader requires <=2 min, stale beyond 15 min)')}}))
+    line = view._verdict(home, 'senses', T0 + 120)
+    assert 'reader requires <=2 min' in line, line
+    assert 'live; ok' not in line and 'excerpt' not in line, line
+    assert len(line) <= 2 * view.LINE and machine_syntax(line) == [], line
+
+
+def test_verdict_truncates_a_long_cause_with_the_details_own_marker(tmp_path):
+    # A cause longer than the room left after the prefix must end with the detail's marker,
+    # never a mid-word slice from cut(): "… row 46 h old, reader req…" hides what was left out.
+    home = tmp_path
+    signal_store.register(home, 'household-phones', max_age=900, subscribers=['senses'])
+    signal_store.observe(home, 'household-phones', 'GREEN', now=T0, source='fixture')
+    signal_store.observe_unknown(home, 'household-phones', now=T0 + 60, source='fixture', reason=json.dumps({
+        'redmi10': {'status': 'stale',
+                    'reason': 'Redmi10 phone last sent a row at 19:06:01Z (46.2 h ago; row 46 h old, '
+                              'reader requires <=2 min, stale beyond 15 min); ' + 'x' * 300}}))
+    line = view._verdict(home, 'senses', T0 + 120)
+    assert len(line) <= 2 * view.LINE, line
+    assert '[excerpt]' in line or line.endswith('…'), line
+    # A mid-word slice would cut inside the padding with no marker at all.
+    assert not line.rstrip('…').endswith('x'), line

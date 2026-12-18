@@ -705,7 +705,9 @@ def readable_structured_detail(text: object, limit: int = 90) -> str:
     household-phones reason did exactly that and the verdict line named no phone or cause
     (2026-12-18). The document itself is still parsed only to skip it: a dict's ``status``,
     ``reason`` and ``note`` strings are quoted as the producer wrote them, and a field
-    holding another structure is skipped rather than dumped. Plain prose goes through
+    holding another structure is skipped rather than dumped. An ok status is not news, so
+    it is quoted only when nothing else is ("redmi10 stale …; live; ok" named a healthy
+    Note3 body app after the cause, 2026-12-18). Plain prose goes through
     ``readable_detail`` unchanged. With no human field left the source is still named.
     """
     value = safe(text).strip()
@@ -718,6 +720,8 @@ def readable_structured_detail(text: object, limit: int = 90) -> str:
     phrases = sorted(_detail_phrases(data))
     if not phrases:
         return '(see the signal for machine detail)'
+    if phrases[0][0] < 2:
+        phrases = [p for p in phrases if p[0] < 2]
     out = brief('; '.join(phrase for _, _, phrase in phrases), limit)
     return out if not _MACHINE_HEAD.search(out) else readable_detail(out, limit)
 
