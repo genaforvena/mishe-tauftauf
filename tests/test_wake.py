@@ -183,6 +183,44 @@ def test_wake_run_under_pressure_records_recovery_at_slot_release(home, monkeypa
     assert ledger[wake.PRESSURE_LAST_KEY] == 1500.0
 
 
+def test_wake_started_only_in_recovery_does_not_extend_the_pressure_window(home, monkeypatch):
+    """A chained wake that starts inside recovery and outlives 180 s must not pin the cap."""
+    store.register(home, "plant-cpu-throttle", max_age=6000, subscribers=["genome"], now=900)
+    store.observe(home, "plant-cpu-throttle", "RED", now=900, source="test")
+    store.observe(home, "plant-cpu-throttle", "GREEN", now=1000, source="test")
+    candidate = {"engine": "omp", "model": "fixture/free", "account": None, "free": True}
+    write_json(home / "engine" / "routes.json", {"version": 1, "roles": {"genome": [candidate]}})
+    owed.touch_inbox(home, "genome")
+    clock = {"t": 1010.0}
+
+    class FakeTime:
+        def time(self):
+            return clock["t"]
+
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+    monkeypatch.setattr(wake, "time", FakeTime())
+
+    class Delegate:
+        def run(self, prompt_file, *, env, cwd, timeout, on_start=None, hard_timeout=None):
+            clock["t"] = 1500.0
+            return do_yield(Path(prompt_file).read_text(), env)
+
+    engine = engines.for_role(home, "genome")
+    monkeypatch.setattr(engine, "_build", lambda _cand: Delegate())
+    monkeypatch.setattr(wake.wake_memory, "memory_high_path", lambda _unit: None)
+
+    assert wake._pressure_in_effect(home, 1010) is True
+    assert wake._load_pressure(home, 1010) is False
+    result = wake.run_wake(home, "genome", roles=["genome"], engine=engine, now=NOW,
+                           mail_reader=lambda *_: [], starter=lambda *_: None)
+    assert result.outcome == "completed"
+    ledger = json.loads((home / wake.START_LEDGER).read_text())
+    assert wake.PRESSURE_LAST_KEY not in ledger
+    assert wake._pressure_in_effect(home, 1010 + wake.PRESSURE_RECOVERY_SECONDS) is False
+
+
 def test_scheduler_does_not_request_a_wake_unit_without_a_model(home):
     write_json(home / "engine" / "routes.json", {"version": 1, "roles": {
         "genome": [{"engine": "omp", "model": "provider/model", "account": "missing"}],

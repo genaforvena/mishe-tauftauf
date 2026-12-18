@@ -543,9 +543,9 @@ def _finish_pressure_hold(home, *, started: float, finished: float,
     already lapsed is extended: starts inside recovery do not refresh it (so a steady
     stream of role starts cannot pin pressure mode on a healthy host), and extending on
     every short wake (including skipped ones) would hold pressure mode forever. Overlap
-    is true when pressure was in effect at entry, a signal
-    turned GREEN during the run, or a pressure-mode start was recorded during the run. Errors
-    here never fail the wake's exit.
+    is true when the reading was itself non-GREEN at entry (not merely recovery-in-effect),
+    a signal turned GREEN during the run, or a pressure-mode start was recorded during the
+    run. Errors here never fail the wake's exit.
     """
     try:
         pressure, green_turn = _pressure_reading(home, finished)
@@ -1025,7 +1025,10 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
     wake_memory.ensure_wake_memory_high(unit, floor=units.wake_memory_high_bytes(role))
     guard = wake_memory.MemoryFloorGuard(unit, floor=units.wake_memory_high_bytes(role)).start()
     entered_at = time.time()
-    entered_pressure = _pressure_in_effect(home, entered_at)
+    # Raw non-GREEN reading at entry, not recovery-in-effect: a wake that merely starts inside
+    # the 180 s recovery window must not extend it on release (chained wakes otherwise pin the
+    # single-slot cap forever on a healthy host).
+    entered_pressure = _load_pressure(home, entered_at)
     try:
         # Recorded before the held return: a start that only returns "held" still spends the host's
         # start-limit budget, so resume_owed must see it (DM 300359).
