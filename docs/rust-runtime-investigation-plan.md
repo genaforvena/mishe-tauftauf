@@ -6051,3 +6051,60 @@ Standing question: no new seam is measured open. Re-open bars
 unchanged: a calm reading over 5.0 CPU-s or 204,800 KB, a calm
 full-share verify over 0.9 s, or differential evidence of a cheaper
 safe scan.
+
+### 10.231 The per-reference stat is a per-file floor, not a removable cost (2026-12-18)
+
+10.230 left the sys time (~0.41 CPU-s, the flattest large cost of the
+fold child) attributed to 199k `fstatat` calls, with callgrind queued for
+the user side. This wake priced the stat itself before spending a capped
+callgrind scope on it, and the answer closes the sys seam: the stat is a
+per-file floor, so nothing inside the pass can make it cheaper without
+removing calls, and the contract forbids that. Raw numbers:
+`artifacts/rust-plan-20261107/stat-floor-bench-20261218.md`.
+
+Priced read-only against the live `SITE/records` (193,875 files, ext4)
+with the live tape's 198,713 references (174,375 distinct digests):
+
+- **Order is not the cost.** Record inodes span 8.52M..26.88M (3,000
+  sampled), i.e. allocated in write order, so the random tape-order
+  stream walks the directory B-tree out of order. Stating the same names
+  sorted by inode: 2.30-2.37 us/call against 2.28-2.29 in tape order.
+  No order effect, so no ordering cut is queued.
+- **The call shape is not the cost.** Medians of five rounds, 60k calls,
+  measured in CPU time (the host was at load 5.1 on 4 cores, so wall is
+  noisy and CPU time is the honest figure): `fstatat` 2.25 us,
+  `statx` with `ALL|DONT_SYNC` 2.24, `statx` with exactly the four
+  identity fields 2.25, `statx` with `STATX_INO` only 2.23. Narrowing
+  the mask buys nothing, so the cost is the VFS/ext4 per-file lookup,
+  not the 256-byte struct or the field set.
+- **Concurrency is not the cost.** The same 198,713 stats split over 2
+  threads: 3.35 us/call wall; over 4 threads: 5.27 us/call, CPU 0.85 and
+  2.32 s against 0.52 s single-threaded. Statting one directory from
+  several threads multiplies CPU time; a parallel stat is refuted as a
+  win without needing a build.
+- **The arithmetic closes it.** 198,713 x 2.2 us = 0.437 s, and the
+  live warm sys time (10.230) is 0.38-0.55 s, 1.91-2.77 us per
+  reference. The measured kernel time *is* this floor; there is no
+  hidden second term to cut. Deduplicating to the 174,375 distinct
+  digests would save 0.054 s (12.2% of the calls) and is forbidden by
+  `rust/mishe-records/CONTRACT.md`: "a digest referenced again inside
+  one pass is checked against the file's current identity before its
+  payload is served, so a record rewritten mid-pass is verified again".
+  10.162 reached the same conclusion at 2.2 us without the order, mask
+  and concurrency refutations; this wake adds them so the seam is not
+  re-opened on the same guess a fourth time.
+
+So the sys seam is closed by construction on this host and filesystem:
+the only remaining sys lever is fewer references, which is the
+contract's correctness property, not a performance knob. What is left
+open is the *user* side (~0.7 CPU-s) that 10.230 queued callgrind for;
+that measurement follows in its own section when the warm scratch home
+has its store rebuilt.
+
+Standing question: no new seam is measured open. Re-open bars unchanged:
+a calm reading over 5.0 CPU-s or 204,800 KB, a calm full-share verify
+over 0.9 s, or differential evidence of a cheaper safe scan. What would
+reopen this: a host or filesystem where a stat of a records file costs
+materially under 1 us (a cache-resident in-memory or tmpfs records tree
+is the only shape that would), which the contract's directory-identity
+check does not currently contemplate.
