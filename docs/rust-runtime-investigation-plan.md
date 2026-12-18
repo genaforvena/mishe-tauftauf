@@ -5932,3 +5932,60 @@ a one-new-record read.
 Standing question: no other seam is measured open. Re-open bars unchanged:
 a calm reading over 5.0 CPU-s or 204,800 KB, a calm full-share verify over
 0.9s, or differential evidence of a cheaper safe scan.
+
+### 10.229 The point-lookup seam shipped into `mishe-records` but not into the fold that links it; rebuilt at the pin, digest unchanged (2026-12-18)
+
+Observed 06:02-06:27Z. The `rust-measurement` signal went RED at
+05:24Z: `mishe-role-view: mishe-role-view/mishe-records source differs
+between install 75eb9f4a and release 328583e9`. That is a true
+positive, not a check artifact. `rust/mishe-role-view/Cargo.toml`
+depends on `mishe-records` by path, and `_source_drift` follows
+`crate_source_roots` (`checks/rust-measurement.py:123-177`), so a
+records edit is role-view drift by construction. The installed fold
+was `source_commit 75eb9f4aa5e4` (`built 2026-12-16T06:01Z`, sha256
+`96f41f34...`), which predates `994837ce2`; the live senses/genome
+role read was therefore running the *old* records code (one full
+index scan, ~0.11 CPU-s) while 10.228 had already measured the point
+path in the `mishe-records` component. `mishe component promote`
+rebuilt only `mishe-records`; `mishe-role-view` is script-owned (no
+`components/mishe-role-view/current`), so nothing rebuilt it.
+
+Cause of the delay, not of the drift: the installer skips
+component-managed names by design and the component path promotes one
+crate at a time, so a path-dependency edit leaves every script-owned
+dependent on the pin's old bytes until someone runs
+`tools/install-rust-binaries.sh`. The hourly check caught it within
+~1.7 h, which is the detector working; the gap is that no step
+closes it automatically.
+
+Repair, on the pin's own tree (`releases/44adf51e9...`, which carries
+`994837ce2`), warm cache, `systemd-run --scope -p MemoryMax=2G nice -n
+19 cargo build --release --locked --jobs 2`: 2.04 s, installed sha256
+`891e461d208b` with `source_commit 44adf51e98`. Differential on the
+live tape (`chat.log`, 315,288 entries, `--home` on the site):
+senses `view_digest=b9caf5db63f253ac`, genome
+`view_digest=303da67a582a5fea`, identical before and after, both
+`verified=198710`. `binary_provenance` now reports 8 checked, `drift`,
+`ahead`, `broken` empty, `unknown` None;
+`tests/test_feed_records.py` + `tests/test_mishe_records_verify.py`:
+40 passed against HEAD with the new bytes.
+
+Measurement caveat found while doing the A/B: `mishe-role-view --home`
+*persists* what it verifies, so my first old-binary run reported
+`decisions=195918/2792/116578` (2,792 `N`) and wrote those rows into
+the live store at 06:13:42Z; every later run of either binary reads
+`198710/0`. An A/B of the fold must run against a store copy, never
+`$SITE` itself. The rows written are genuine verifies of real
+references, so the effect is a warmed cache, not corruption.
+
+Open item, not yet fixed: a release that changes a crate another
+script-owned crate links by path does not rebuild the dependent. The
+cheap closure is to make the hourly `rust-measurement` RED name the
+one command (`tools/install-rust-binaries.sh <site>`) — it already
+names the crate — and to run that rebuild inside the component
+promotion when `cargo metadata` shows dependents. Not attempted this
+wake; the pin is clean and the drift is closed.
+
+Standing question: the dominant seam (the senses/genome fold, ~0.67
+calm CPU-s child) now carries the point path it was measured for. No
+seam is open. Re-open bars unchanged.
