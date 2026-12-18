@@ -6163,3 +6163,30 @@ line scanning, kind conversion and map work, but does not yet support a safe
 implementation candidate. Keep the re-open bars unchanged; next measure a
 focused lazy-kind A/B only if it can prove identical decisions on malformed
 kind rows and a material warm full-read saving.
+### 10.233 The 6.5% `from_utf8` is the tape parse's per-line conversion, not the store's kind (2026-12-18)
+
+10.232 attributed the `from_utf8` share to `classify`'s optional `kind`
+conversion and queued a lazy-kind A/B. Reading the caller tree of the same
+retained profile (`/home/mesh-home/rp231/callgrind.out`) refutes that
+attribution before any build: of the 6.48% `from_utf8`, `mishe_role_view::main`
+calls it 2,567,249 times for 400.1M instructions (6.22%) while
+`store::classify` calls it 176,424 times for 16.6M (0.26%).
+
+The main share is the tape parse and closes by arithmetic: the tape has
+315,299 entries and 1,621,125 body lines, and `frame_one` converts each
+header's sequence, timestamp and source plus every body line, i.e.
+3 x 315,299 + 1,621,125 = 2,567,022 calls, within 227 of the profile's count
+(the remainder is the store). Body lines alone are 63% of those calls.
+
+So the lazy-kind A/B is dropped: it could address at most 0.26% of the run,
+and the differential proof it needed (identical decisions on malformed kind
+rows) would cost more than the ceiling it could win. What the profile does
+name is the per-line UTF-8 validation in `frame_one` (line 815): a
+`String::from_utf8_unchecked`-style fast path is not admissible (the
+contract refuses invalid UTF-8 with InvalidData), but the check is the whole
+`from_utf8` scan, so any cut must keep the exact rejection. Not queued
+without a measured differential.
+
+Standing question: no safe implementation candidate yet. Re-open bars
+unchanged: a calm reading over 5.0 CPU-s or 204,800 KB, a calm full-share
+verify over 0.9 s, or differential evidence of a cheaper safe scan.
