@@ -152,9 +152,11 @@ GREEN does not.
 Other declared duties also publish signals. For example, `next-due-armed` is
 RED when the scheduler's single next-due timer is missing, or when
 `SITE_HOME/units-installed` is: a `mishe sync` that talked to systemd and enabled
-the triggers writes that marker, and an uninstall or a `--no-enable` sync removes
-it. Without it the scheduler only records the due time in `next-due.json` and arms
-no timer. It is UNKNOWN when
+the triggers writes that marker, and an uninstall or a plain `--no-enable` sync
+removes it. A sync that does not talk to systemd leaves the marker alone, and a
+promotion's internal `--no-enable` sync preserves and restores it, so a delivery
+does not make this signal RED. Without it the scheduler only records the due time
+in `next-due.json` and arms no timer. It is UNKNOWN when
 its check cannot decide: when `next-due.lock` is still held after a 20-second
 wait, a wedged holder shows as UNKNOWN instead of blocking arming until the unit
 start timeout. It is also UNKNOWN for a few seconds after the due time has
