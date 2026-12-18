@@ -14,54 +14,74 @@ from pathlib import Path
 
 PAUSE_POOL_MAX = 8  # the journal (a subprocess doing file I/O) bounds pause-lookup concurrency, not the run count; see device_outage_phrase
 
-# Unreadable lines the decoders below skipped. Each decoder call resets it and counts its own
+# Unreadable lines the decoders below dropped. Each decoder call resets them and counts its own
 # skips, so a caller reading one log can say a reading is missing instead of drawing the rest as
-# if the log were whole (probe.jsonl held two lines of NUL bytes before a valid row, 2026-12-18).
+# if the log were whole.
+#
+# A line can also start with a run of NUL bytes and carry a complete, valid row behind them: a row
+# allocated at shutdown whose bytes never reached disk, overwritten in place by the next append
+# (probe.jsonl, 2026-12-11T10:54:03Z and 2026-12-15T06:16:32Z). Those rows are kept, not dropped:
+# the reading is there. `NUL_HOLES` counts those lines. A NUL hole with no row behind it, and any
+# other line that yields no row, is counted in `SKIPPED_LINES`: its reading is gone.
 SKIPPED_LINES = [0]
+NUL_HOLES = [0]
+
+
+def _decode_line(line):
+    """The row on one log line, or None when the line holds no readable row.
+
+    A NUL run in front of the row is counted in `NUL_HOLES` and stripped; the rest of the line is
+    decoded as usual. A line with neither a row nor zeros counts as a lost row.
+    """
+    body = line
+    if body.startswith("\x00"):
+        NUL_HOLES[0] += 1
+        body = body.lstrip("\x00")
+    if not body.strip():
+        return None
+    try:
+        row = json.loads(body)
+    except ValueError:
+        return None
+    return row if isinstance(row, dict) else None
+
+
+def _reset_counts():
+    SKIPPED_LINES[0] = 0
+    NUL_HOLES[0] = 0
+
+
+def _decode_lines(lines):
+    """Rows of `lines`; every line that yields no row is counted in `SKIPPED_LINES`."""
+    out = []
+    _reset_counts()
+    for line in lines:
+        if not line.strip():
+            continue
+        row = _decode_line(line)
+        if row is None:
+            SKIPPED_LINES[0] += 1
+            continue
+        out.append(row)
+    return out
 
 
 def decode_rows(text, limit=1440):
     """Decoded rows of the newest `limit` lines, oldest first; an unreadable line is skipped.
 
-    The skipped count is left in `SKIPPED_LINES` for the caller.
+    The counts are left in `SKIPPED_LINES` and `NUL_HOLES` for the caller.
     """
-    out = []
-    SKIPPED_LINES[0] = 0
-    for line in text.splitlines()[-limit:]:
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except ValueError:
-            SKIPPED_LINES[0] += 1
-            continue
-        if isinstance(row, dict):
-            out.append(row)
-    return out
+    return _decode_lines(text.splitlines()[-limit:])
 
 
 def decode_json_lines(text, limit=None):
     """Decoded rows of a JSON-lines log, oldest first. Malformed lines are skipped and counted.
 
     Same shape as :func:`decode_rows` without the age filter, for the speed and device logs.
-    The skipped count is left in `SKIPPED_LINES` for the caller.
+    The counts are left in `SKIPPED_LINES` and `NUL_HOLES` for the caller.
     """
     lines = text.splitlines()
-    if limit is not None:
-        lines = lines[-limit:]
-    out = []
-    SKIPPED_LINES[0] = 0
-    for line in lines:
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except ValueError:
-            SKIPPED_LINES[0] += 1
-            continue
-        if isinstance(row, dict):
-            out.append(row)
-    return out
+    return _decode_lines(lines if limit is None else lines[-limit:])
 
 
 def doc_summary(doc):

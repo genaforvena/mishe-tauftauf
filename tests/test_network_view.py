@@ -1551,8 +1551,8 @@ def test_probe_header_with_no_timestamp_is_unknown_not_stale_calm():
 
 
 def test_probe_header_names_unreadable_log_lines_as_not_calm():
-    # A line the decoder drops is invisible in every row after it; the header is the one place
-    # that says the log is not whole. Live 2026-12-18: two NUL-padded lines in probe.jsonl.
+    # A line with no readable row is invisible in every row after it; the header is the one place
+    # that says the log is not whole.
     rows = [{"at": "2026-11-20T01:00:00Z"}] * 5
     line = view.probe_age_line(rows, 20, 40, skipped=2)
     assert "2 unreadable log lines skipped, not calm" in line
@@ -1560,15 +1560,32 @@ def test_probe_header_names_unreadable_log_lines_as_not_calm():
     assert "1 unreadable log line skipped" in view.probe_age_line(rows, 20, 40, skipped=1)
 
 
-def test_decoder_counts_the_lines_it_skips():
+def test_probe_header_names_rows_kept_from_damaged_lines():
+    # A NUL run in front of a row is damage the reader should see, and the row behind it is a real
+    # reading: the header says it was kept, and the phrase survives an 80-column pane.
+    rows = [{"at": "2026-11-20T01:00:00Z"}] * 5
+    assert "2 rows kept from lines damaged at a restart" in view.probe_age_line(rows, 20, 40, holes=2)
+    assert "1 row kept from lines damaged at a restart" in view.probe_age_line(rows, 20, 40, holes=1)
+    assert "kept" not in view.probe_age_line(rows, 20, 40)
+    narrow = view._fit_pane([view.probe_age_line(rows, 20, 40, holes=2)], max_cols=80)[0]
+    assert "2 rows kept from lines damaged at a restart" in narrow
+
+
+def test_decoder_keeps_the_row_behind_nul_bytes():
+    # Live 2026-12-18: probe.jsonl held two lines that began with ~300 NUL bytes followed by a
+    # complete, valid row. Dropping them lost two real readings.
     good = '{"at": "2026-12-18T00:00:00Z"}'
     text = "\n".join([good, "\x00" * 20 + good, "", good])
     rows = view.nb.decode_rows(text)
-    assert len(rows) == 2 and view.nb.SKIPPED_LINES[0] == 1
+    assert len(rows) == 3 and view.nb.NUL_HOLES[0] == 1 and view.nb.SKIPPED_LINES[0] == 0
+    # A NUL line with no row behind it is still lost, and counted as skipped.
+    view.nb.decode_rows("\x00" * 20 + "\n" + good)
+    assert view.nb.SKIPPED_LINES[0] == 1 and view.nb.NUL_HOLES[0] == 1
+    # A line that is wrong another way is skipped, not called a hole.
     view.nb.decode_json_lines(good + "\nnot json\n")
-    assert view.nb.SKIPPED_LINES[0] == 1
+    assert view.nb.SKIPPED_LINES[0] == 1 and view.nb.NUL_HOLES[0] == 0
     view.nb.decode_rows(good)
-    assert view.nb.SKIPPED_LINES[0] == 0  # each call counts only its own skips
+    assert view.nb.SKIPPED_LINES[0] == 0 and view.nb.NUL_HOLES[0] == 0  # each call counts its own
 
 def _phase_rows(count, connect, tls, hour, day=10):
     """Probes at a fixed UTC clock hour carrying all three phases; baselines read the hour from `at`."""

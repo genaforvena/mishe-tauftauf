@@ -119,21 +119,29 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
 ## What the view says about it
 
 - `last probe` header: the age of the newest probe, the measured cadence, and `STALE` once that age
-  passes 5 minutes; `N unreadable log line(s) skipped, not calm` when `probe.jsonl` holds lines the
-  decoder dropped. Each of the two such lines (found 2026-12-18: rows at 2026-12-11T10:54:03Z and
-  2026-12-15T06:16:32Z) is a run of ~300 NUL bytes followed by a complete, valid row, sits right
-  where the log resumes after a host reboot (boots at 2026-12-11T10:41Z and 2026-12-15T06:08Z), and
-  has a NUL run about as long as the preceding row: the shape of an append at an offset the file
-  did not have, not of a half-written row. The cause is not established; the header makes it
-  visible and dated. The router (LAN), per-site HTTPS and DNS rows repeat that probe row's age as
-  `sample N s old` (or `sample age UNKNOWN` if its timestamp cannot be read), so a number remains
-  dated even when the header is out of view. Both the repeated age and header say `STALE` after five
-  minutes; a dead probe leaves the last numbers on screen, and `failed in last 40: 0` is not calm.
+  passes 5 minutes; `N unreadable log line(s) skipped, not calm` when `probe.jsonl` holds a line with
+  no readable row in it, so the rows around it are not read as a whole log. The router (LAN),
+  per-site HTTPS and DNS rows repeat that probe row's age as `sample N s old` (or `sample age
+  UNKNOWN` if its timestamp cannot be read), so a number remains dated even when the header is out
+  of view. Both the repeated age and header say `STALE` after five minutes; a dead probe leaves the
+  last numbers on screen, and `failed in last 40: 0` is not calm.
+
   A shortened row (below 120 columns) keeps a verdict marker beside its reading when the pane
   has room: `STALE`, `WEAK SIGNAL` and `COLLAPSE` are verdicts, not age clauses or detail, so
   the shortening reserves their width instead of letting them fall off the end. The marker is
   what survives, wherever it sits in the row (the Wi-Fi row prints `WEAK SIGNAL` before its
   read age), and the clause around it is what the cut may spend.
+- `N row(s) kept from lines damaged at a restart`: a log line that begins with a run of NUL bytes and
+  carries a complete, valid row behind them. The decoder strips the zeros and keeps the row, and the
+  header says so instead of hiding the damage. Found 2026-12-18 on the rows at 2026-12-11T10:54:03Z
+  and 2026-12-15T06:16:32Z: each line is ~300 NUL bytes, starting exactly at a line boundary and
+  ending where the next valid row begins, and the zero run is the length of one row at that period
+  (neighbouring rows are 294-299 bytes). Both lines sit at the append that follows a host boot (boots
+  at 2026-12-11T10:41Z and 2026-12-15T06:08Z). [INFERENCE] the shape of one row allocated in the file
+  at shutdown whose bytes never reached disk, with the next probe's append landing after the zeros.
+  Not reproduced, so the cause stays open; what is settled is that the row after the zeros is intact
+  and was being dropped, and that the two silences it hid (09:59-10:54Z and 05:23-06:16Z) are drawn
+  as `NO PROBES ... UNKNOWN, not calm` in the outage list.
 - `HOME INTERNET`: the reachability verdict from the newest probe — DOWN when the router or the
   secure sites stop answering, DEGRADED on loss or absolute slowness, UNKNOWN when the probe is stale
   or older than the web checks. An otherwise OK headline also names a sustained relative slowdown

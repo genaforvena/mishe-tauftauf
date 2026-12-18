@@ -4071,28 +4071,33 @@ def probe_cadence_phrase(data):
     return f"probes about {med / 60:.1f} min apart"
 
 
-def probe_age_line(data, a=None, n=40, skipped=0):
+def probe_age_line(data, a=None, n=40, skipped=0, holes=0):
     """The 'last probe' header line; the cadence and any staleness are both measured.
 
     The per-site rows, gateway and outage list carry no freshness of their own: after the producer
     stops, their last numbers stay on screen and "failed in last 40: 0" reads calm. This header
     governs all of them, so it says STALE as well as showing an age that a reader must interpret.
-    `skipped` unreadable log lines are named too: the decoder drops them, so without this the
-    rows after them read as a whole log and an outage hidden in one is invisible (probe.jsonl
-    held two lines of NUL bytes before a valid row, 2026-12-18).
+    `skipped` lines held no readable row and were dropped: named, so the rows around them do not
+    read as a whole log. `holes` lines began with NUL bytes and kept the row behind them (a row
+    allocated at shutdown, overwritten in place by the next append; probe.jsonl 2026-12-18): the
+    reading is on screen, and the reader is told its line was damaged rather than that nothing
+    happened.
     """
     if a is None and data:
         a = age(data[-1])
     age_txt = "%ds ago" % a if a is not None else "never"
     stale = "  STALE" if a is not None and a > STALE_S else ""
     unreadable = f"   {skipped} unreadable log line{'s' if skipped != 1 else ''} skipped, not calm" if skipped else ""
-    return (f"  last probe: {age_txt}{unreadable}   "
+    recovered = (f"   {holes} row{'s' if holes != 1 else ''} kept from lines damaged "
+                 f"at a restart") if holes else ""
+    return (f"  last probe: {age_txt}{unreadable}{recovered}   "
             f"({probe_cadence_phrase(data)}; sparklines = last {n} probes unless labelled){stale}")
 
 
 def draw():
     history = rows(PHASE_HISTORY_ROWS)
-    unreadable = nb.SKIPPED_LINES[0]  # the decoder counted unreadable probe lines it dropped
+    unreadable = nb.SKIPPED_LINES[0]  # the decoder counted lines it dropped for holding no row
+    holes = nb.NUL_HOLES[0]  # lines that began with NUL bytes and still carried a row
     data = history[-1440:]
     facts = usuality_facts(data)
     last = data[-1] if data else None
@@ -4114,7 +4119,7 @@ def draw():
     if refused:
         out.append(refused)
     out.append(f"  HOME INTERNET: {headline_state(verdict(last, a), data, facts=facts)}")
-    out.append(probe_age_line(data, a, min(len(data), 40), skipped=unreadable))
+    out.append(probe_age_line(data, a, min(len(data), 40), skipped=unreadable, holes=holes))
     out.append("")
     out.append("  ROUTER AND LOCAL LINK (ping, average of 5)")
     out.append(gateway_line(data))
