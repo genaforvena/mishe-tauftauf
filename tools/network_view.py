@@ -3801,6 +3801,10 @@ def _singbox_counts(now, path=None, minutes=60):
     retry_costs = []
     newest = None
     window_start = now - minutes * 60
+    # Every stored line counted per hour, whole log included: the retention is 3 days, so this is
+    # ~72 hours and gives "about usual" a baseline the window alone cannot (a 347-line hour looks
+    # like a flood or like nothing without one).
+    hour_counts = {}
     cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(window_start))
     # Fixed-position shape: digits and separators of "%Y-%m-%dT%H:%M:%SZ" at their places.
     # The shape verdict depends only on the minute prefix (everything but the seconds), and a
@@ -3826,6 +3830,7 @@ def _singbox_counts(now, path=None, minutes=60):
                         shape_by_minute[stamp[:16]] = verdict
                     if verdict and stamp[17:19].isdigit():
                         total += 1
+                        hour_counts[stamp[:13]] = hour_counts.get(stamp[:13], 0) + 1
                         continue
                 try:
                     t = nb.utc_epoch(stamp)
@@ -3833,6 +3838,8 @@ def _singbox_counts(now, path=None, minutes=60):
                     continue
                 total += 1
                 newest = t if newest is None else max(newest, t)
+                hour = time.strftime("%Y-%m-%dT%H", time.gmtime(t))
+                hour_counts[hour] = hour_counts.get(hour, 0) + 1
                 idx = int((t - window_start) // 60)
                 if 0 <= idx < minutes:
                     counts[idx] += 1
@@ -3848,10 +3855,33 @@ def _singbox_counts(now, path=None, minutes=60):
                     if cost is not None:
                         retry_costs.append(cost)
     except FileNotFoundError:
-        return None, 0, None, {}, {}, {}, []
+        return None, 0, None, {}, {}, {}, [], {}
     except OSError:
-        return None, 0, None, {}, {}, {}, []
-    return counts, total, newest, kinds, dests, outbounds, retry_costs
+        return None, 0, None, {}, {}, {}, [], {}
+    return counts, total, newest, kinds, dests, outbounds, retry_costs, hour_counts
+
+
+def usual_hours_phrase(hour_counts, hour, now, min_hours=12):
+    """This hour's error count against the stored earlier hours, or "" when there is no baseline.
+
+    The window alone cannot say whether 347 lines is a flood: the collector keeps three days, so
+    every complete earlier hour of the stored log is a baseline (the current hour is partial and
+    is left out; an hour counts only when it is fully in the past). Counts vary several-fold
+    within a day, so only a quarter above or below the median is named, the same band as the
+    uplink trend; otherwise "about usual" with the median.
+    """
+    cur_hour = time.strftime("%Y-%m-%dT%H", time.gmtime(now))
+    earlier = sorted(c for h, c in hour_counts.items() if h < cur_hour)
+    if len(earlier) < min_hours:
+        return ""
+    med = earlier[len(earlier) // 2]
+    if med <= 0:
+        return ""
+    if hour > 1.25 * med:
+        return f"busier than usual ({med:.0f} per hour over {len(earlier)} earlier hours)"
+    if hour < 0.75 * med:
+        return f"quieter than usual ({med:.0f} per hour over {len(earlier)} earlier hours)"
+    return f"about usual ({med:.0f} per hour over {len(earlier)} earlier hours)"
 
 
 def singbox_line(now=None, path=None, status_path=None):
@@ -3869,7 +3899,7 @@ def singbox_line(now=None, path=None, status_path=None):
     """
     now = time.time() if now is None else now
     status_path = status_path or SINGBOX_STATUS
-    counts, total, newest, kinds, dests, outbounds, retry_costs = _singbox_counts(now, path, minutes=60)
+    counts, total, newest, kinds, dests, outbounds, retry_costs, hour_counts = _singbox_counts(now, path, minutes=60)
     if counts is None:
         return "UNKNOWN (no sing-box log collected yet)"
     last_ok = None
@@ -3917,6 +3947,9 @@ def singbox_line(now=None, path=None, status_path=None):
             retry_costs.sort()
             line += (f"; retried handshakes cost a median {retry_costs[len(retry_costs) // 2]:.2f} s"
                      f" (max {retry_costs[-1]:.1f} s, {len(retry_costs)} of them)")
+        usual = usual_hours_phrase(hour_counts, hour, now)
+        if usual:
+            line += f"; {usual}"
     peak = max(counts)
     if hour and peak and sum(1 for c in counts if c) >= SINGBOX_SPARK_MIN:
         line += f"; per minute {spark(counts, 40)}"

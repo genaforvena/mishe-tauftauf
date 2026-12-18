@@ -853,8 +853,13 @@ the affected device.
   setup time spent before the attempt failed and was retried, which is what a person waiting for
   a page pays per attempt. On 2026-12-15 that median was 0.65 s while the same-minute direct WAN
   handshake from the router took 0.15 s, so the number ties the log to the slow handshake the
-  WHERE TIME GOES line shows; it is omitted when fewer than three reports carry a duration. The span named is
-  only the time the newest stored line reaches, so an hour with no
+  WHERE TIME GOES line shows; it is omitted when fewer than three reports carry a duration.
+  Beside it, the hour is compared with every complete earlier hour of the stored log
+  (`about usual (236 per hour over 72 earlier hours)`, or `busier`/`quieter than usual` beyond a
+  quarter of that median): the 3-day retention is the baseline, the current partial hour is
+  never one of it, and fewer than 12 earlier hours names nothing rather than guess. On
+  2026-12-18 06:44Z the hour had 371 lines against 232 per hour over 72 earlier hours.
+  The span named is only the time the newest stored line reaches, so an hour with no
   stored line says `over the last 0 s`, not a calm hour. `STALE` when the collector has not
   succeeded for 15 minutes, `UNKNOWN` when no log exists yet. The VPN line says the tunnel process
   and link are up and whether they carried bytes; this line says whether the tunnel's own dials are
