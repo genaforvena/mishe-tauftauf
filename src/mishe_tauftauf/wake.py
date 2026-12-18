@@ -26,8 +26,7 @@ from .core.dispatch_record import process_alive
 from .core.interfaces import RECONCILED, STARTED, UNKNOWN, WorkerResult
 from .core.registry import StaticRoleRegistry
 from .core.state import DispatchRecord, DispatchStore
-from .core import supervisor
-from .core.supervisor import DispatchBusy, Supervisor, SupervisorError
+from .core.supervisor import DispatchBusy, Supervisor, SupervisorError, describe_exception
 from .plant_lock import prefix_for
 from .runtime_cli import default_home
 from .state_files import read_json, write_json, write_text_atomic
@@ -863,7 +862,7 @@ def _execute(home, role, key, *, engine, now, snap, mail, reconcile_of, repo, ti
     except BaseException as exc:
         # Close the shadow pair on every exit, then let the wake see the same exception.
         # A raised engine's effect is unknown, not absent, matching the supervisor's UNKNOWN.
-        wake_gate_log.record_end(home, role, key, state="unknown", detail=supervisor.describe_exception(exc))
+        wake_gate_log.record_end(home, role, key, state="unknown", detail=describe_exception(exc))
         raise
     wake_gate_log.record_end(home, role, key, state=state, detail=detail)
     return state, detail
@@ -997,7 +996,7 @@ class _Worker:
             # supervisor's UNKNOWN settlement. Record the start/end pair first so the wake is
             # visible to the wake-gate ledger's readers, `mishe history` included (DM 312970).
             wake_gate_log.record_aborted(self.home, role, key, snap=snap, mail=None, now=self.now,
-                                        detail=f"mail read raised: {supervisor.describe_exception(exc)}")
+                                        detail=f"mail read raised: {describe_exception(exc)}")
             raise
         state, detail = _execute(self.home, role, key, engine=self.engine, now=self.now, snap=snap,
                                  mail=mail, reconcile_of=None, repo=self.repo, timeout=self.timeout,
@@ -1141,7 +1140,7 @@ def _reconcile(home, role, record, sup, engine, now, mail_reader, repo, timeout)
             mail = _read_mail(home, role, key, mail_reader)
         except BaseException as exc:
             wake_gate_log.record_aborted(home, role, key, snap=snap, mail=None, now=now,
-                                        detail=f"mail read raised: {supervisor.describe_exception(exc)}")
+                                        detail=f"mail read raised: {describe_exception(exc)}")
             raise
         state, detail = _execute(home, role, key, engine=engine, now=now, snap=snap, mail=mail,
                                  reconcile_of=record, repo=repo, timeout=timeout,
