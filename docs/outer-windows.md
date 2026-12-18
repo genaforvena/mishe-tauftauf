@@ -143,8 +143,8 @@ The `key-span count` line spans a wake from its key epoch to its outcome as conc
 context. It is not slot occupancy: the key epoch comes from the CLI startup time, while
 `Supervisor._running` claims a slot later. A queued wake is therefore counted before it holds
 one. Starts with no first select are absent, and starts with no outcome are included only up to
-the 30-minute hard cap. The count can include queued starts and miss other starts; it does not
-bound slot use.
+the cut the attempt can reach: the select row's recorded ceiling, or 30 minutes when it carries
+none. The count can include queued starts and miss other starts; it does not bound slot use.
 An outcome with no retained select has an UNKNOWN duration. A candidate key suffixed `[not routed]` is no longer selectable by `engine/routes.json`;
 its retained wakes still count in the report. When the ledger itself is missing or unreadable, or the window holds no outcomes, the whole window reads
 `wake-view: UNKNOWN` with that reason; an empty result set is never shown as a clean zero.

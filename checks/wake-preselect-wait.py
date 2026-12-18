@@ -317,10 +317,14 @@ def _wake_spans(events: list[dict], now: float, window_s: float = WINDOW_S) -> l
     These are not slot occupancy spans. The key epoch comes from CLI startup
     time; ``Supervisor._running`` claims a slot later, so queued starts count
     before they hold one. Starts with no first select are absent; starts without an outcome
-    are included only up to the engine's 30-minute hard cap. The result
-    describes observed concurrent-start context, not running minds or slot use.
+    are included only up to the cut the attempt can reach -- the select row's
+    ``ceiling_s`` when it carries one, else the 30-minute fallback (route caps here
+    run to 4200 s, so a fixed 30 minutes dropped wakes still inside their real
+    cap). The result describes observed concurrent-start context, not running
+    minds or slot use.
     """
     first: dict[str, float] = {}
+    ceiling: dict[str, float] = {}
     outcome_at: dict[str, float] = {}
     for row in events:
         if not isinstance(row, dict):
@@ -334,12 +338,16 @@ def _wake_spans(events: list[dict], now: float, window_s: float = WINDOW_S) -> l
         if event == "outcome":
             outcome_at.setdefault(wake, at)
         elif event in ("select", "none"):
-            first.setdefault(wake, parsed[1])
+            if wake not in first:
+                first[wake] = parsed[1]
+                value = row.get("ceiling_s")
+                if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+                    ceiling[wake] = float(value)
     spans = []
     window_start = now - window_s
     for wake, start in first.items():
         outcome = outcome_at.get(wake)
-        if outcome is None and now - start > WAKE_HARD_CAP_S:
+        if outcome is None and now - start > ceiling.get(wake, WAKE_HARD_CAP_S):
             continue
         end = min(outcome if outcome is not None else now, now)
         clipped_start = max(start, window_start)

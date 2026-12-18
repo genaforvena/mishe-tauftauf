@@ -166,6 +166,18 @@ def test_key_spans_from_key_not_select(pw):
     assert spans == [(NOW - 1100, NOW - 50)]
 
 
+def test_outcome_less_start_is_kept_up_to_its_select_ceiling(pw):
+    # A start with no outcome counts only while it could still be running. The
+    # select row records the cut the attempt can reach (ceiling_s); a fixed
+    # 30-minute bound dropped wakes still inside a 2100 s cap. One at 1900 s
+    # with ceiling 2100 stays; the same age without a ceiling does not.
+    wake = f"wake-docs-{int((NOW - 2000) * 1e9)}"
+    capped = [{"event": "select", "wake": wake, "at": _iso(NOW - 100), "ceiling_s": 2100}]
+    assert pw._wake_spans(capped, NOW) == [(NOW - 2000, NOW)]
+    uncapped = [{"event": "select", "wake": wake, "at": _iso(NOW - 100)}]
+    assert pw._wake_spans(uncapped, NOW) == []
+
+
 def test_key_span_counts_from_key_but_alive_counts_from_select(pw):
     # Two wakes are keyed long before they select. A third keyed while both
     # key spans cover it but selects after both have ended: the key-span count
