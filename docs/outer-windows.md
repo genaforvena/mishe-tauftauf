@@ -331,8 +331,10 @@ ordinary shell job keeps the plain message.
 minting (CLI start) and its first routing-ledger `select`. That gap is slot
 claim plus candidate capacity, spent before any engine time. Over the recent 800
 paired wakes at 2026-12-12 it was p50 59 s and p90 514 s (181 at least 300 s, 13
-at least 900 s), while select-to-outcome minus engine time was about zero, so
-queueing hides here, not after selection. The detector runs every 600 s over
+at least 900 s). In that sample, select-to-outcome minus engine time was
+about zero. This point-in-time result does not establish that post-select
+delay is generally negligible; the 2026-12-18 sample below shows long
+post-select spans too. The detector runs every 600 s over
 paired wakes (first `select` with a matching outcome) in the last 24 hours: GREEN
 when p90 is under 300 s, under a quarter of the last 100 paired waited at least
 300 s and none waited 900 s; AMBER (exit 1, which reads GREEN on the bus) at that

@@ -13,8 +13,10 @@ Measured 2026-12-12 over the most recent 800 wakes that both selected and
 reported an outcome (31.8 h): p50 59 s, p90 514 s, max 1577 s; 181 of 800
 waited at least 300 s before select and 13 at least 900 s, spread across all
 roles. Their first-select trails named at-capacity candidates most often.
-Select-to-outcome minus measured engine time was about zero, so this gap --
-not post-select overhead -- is where queueing hides. Raising the slot count
+In that sample, select-to-outcome minus measured engine time was about
+zero. This point-in-time result does not establish that post-select delay
+is generally negligible; the 2026-12-18 sample below shows long post-select
+spans too. Raising the slot count
 or a per-model cap is high-impact scheduler territory (fresh review plus
 revert/reapply); this detector only keeps the tail visible so that decision
 stays evidence-based.
