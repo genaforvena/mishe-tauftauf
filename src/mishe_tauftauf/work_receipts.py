@@ -25,6 +25,10 @@ def fingerprints(repo):
 
 
 def begin(repo, *, role, key, now, home=None):
+    # ``started_at`` is CLI-startup time, the clock the wake key was minted from
+    # (wake.py passes the same ``now``); on the routed path this record is written at
+    # the first select, so it is NOT the unit start and not the slot claim. Pre-select
+    # wait (select minus key) must be read from the routing ledger, not from this file.
     result = dict(version=1, wake_key=key, role=role, started_at=now, head_start=None,
                   dirty_start={}, evidence_state="KNOWN", repo=str(repo) if repo else None)
     try:
