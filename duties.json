@@ -2051,6 +2051,27 @@
       "replaces": []
     },
     {
+      "name": "wake-starvation",
+      "command": [
+        "{python}",
+        "{repo}/checks/wake-starvation.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 120,
+      "timeout": 30,
+      "max_age": 600,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "genome",
+      "covers": "wake starts skipped by a promotion hold or delivery admission pile up: RED when at least 10 unserved skips occur in a trailing hour (counted per role from advancing stamps in wake-skip-ledger.json between 120 s samples) or any pending entry in wake-replay-ledger.json is aged at least 30 min; detail names per-role counts and the oldest pending replay (observed 2026-12-18 00:00-02:40Z: 13 roles skipped 9-17 times each with replays pending 20+ min behind saturated slots while promotions fenced back to back); GREEN under both bounds; UNKNOWN when a ledger or the detector state is unreadable or state cannot be written",
+      "replaces": []
+    },
+    {
       "name": "wake-compaction-loop",
       "command": [
         "{python}",

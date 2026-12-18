@@ -285,7 +285,11 @@ together onto the still-warm CPU slice and drive it RED again. The `wake-pressur
 check (every 120 s, resolver genome) samples that state against the signals: it turns RED
 only when pressure mode stays in effect across twice the 180 s recovery window while every
 registered pressure signal reads fresh GREEN and its stored GREEN edge is older than that
-span, naming the signals, edge age and persistence. See [wake queueing](wall-coordination.md#wake-queueing).
+span, naming the signals, edge age and persistence. The `wake-starvation` check
+(every 120 s, resolver genome) keeps repeated hold fencing visible even while
+`overdue-intention` reads a pending replay as HELD: it turns RED when 10 or more unserved
+wake skips occur in a trailing hour or a pending replay ages past 30 min, naming per-role
+counts and the oldest pending replay. See [wake queueing](wall-coordination.md#wake-queueing).
 
 Concentration (who holds the stewardship share, meaning which mind carries each standing area of
 work, and how that is measured) is in [Mesh measures](mesh-measures.md). The plant publishes no
