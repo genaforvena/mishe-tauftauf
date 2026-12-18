@@ -774,7 +774,13 @@ after 6 or more 968 s. Starts used to poll every 20 ms and could overtake each
 other repeatedly, so a wake that queued during a burst could wait many times
 longer than the slot it needed. Each start now takes a queue ticket under the
 claim lock and lets every earlier live ticket take a free slot first; the
-ticket is released as soon as the start holds its slot. `checks/wake-preselect-wait.py`
+ticket is released as soon as the start holds its slot, and also when it finds
+every slot busy: at the cap the tickets behind wait for the running wakes, not
+for this start, so holding one only blocked later starts until its own lock
+timeout (measured 2026-12-18 05:36Z: 17 live tickets for 8 slots while wakes
+waited minutes in activating); the next pass takes a fresh, later number, so it
+cannot overtake a start genuinely waiting behind earlier tickets.
+`checks/wake-preselect-wait.py`
 keeps the wait tail visible, and also reports post-select duration (outcome
 minus first select) by alive-at-key band: pre-select p50 rises with the band
 (0.5 s at 5 or fewer, 86 s at 6-7, 248 s at 8+, 884 paired at 2026-12-13 14:05Z)

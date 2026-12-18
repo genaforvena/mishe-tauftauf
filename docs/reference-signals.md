@@ -230,7 +230,10 @@ minutes, so a second reading judges a retained interval:
 `host-load-interval` (`checks/host-load-interval.py`, every five minutes) reads
 the samples `host-load-headroom` appends to `health/host-load-samples.jsonl`
 (six hours kept) and is GREEN only when they cover 30 continuous minutes ending
-within five minutes of now, with no gap above five minutes, every sample
+within five minutes of now, the retained series reaches the window start (a file
+that begins inside the window never observed its beginning, so it is UNKNOWN
+however gap-free it looks; a leading hole in an older file is a gap like any
+other), with no gap above five minutes, every sample
 `MemAvailable` at or above 12 GB, the window MEDIAN of IO PSI `some avg10` at
 or below 15, and the window MEDIAN of memory PSI `some avg10` below 10. Both
 PSI readings are judged on the median because one ten-second burst is not a
@@ -243,7 +246,8 @@ per-sample IO rule left 26 GREEN windows of 148 where both-medians leaves 97,
 the rest RED on the memory median. `MemAvailable` keeps its per-sample limit:
 one sample below 12 GB is a host that is actually short. A gap, a torn
 line (not valid JSON, or a reading that is not a number, as a half-written or
-misquoted sample is), an unreadable reading or a missing or stale file is
+misquoted sample is), an unreadable reading, a file that begins inside the
+window, or a missing or stale file is
 UNKNOWN, never GREEN; a gap (or a short leading span) whose span a containment
 trip covers names that trip (`; containment trip HH:MM:SSZ (<reason>) covers
 the gap`, from the guard's live `tripped` latch or its `tripped-<ns>.json`
