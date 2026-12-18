@@ -789,12 +789,14 @@ first select. A wake has already taken its slot before it is selected, so
 335 paired wakes showed p50 282 s in the all-other-slots band (115 wakes) and
 2 s below it (220); post-select p50 was 508 s and 391 s respectively. The
 detector separately reports a cap breach only when more than `slot_max`
-selected spans are known to cover the same whole ledger second. The peak was
-5 of 5, with no proved breach. Twenty-six selected wakes had no usable outcome, so
-their end and occupancy remain UNKNOWN and they were excluded. Key-span peak
-13 still describes concurrent starts, including queued starts, not running
-minds. The check was RED on its existing wait-tail thresholds (p90 935 s,
-16% of the last 100 at least 900 s, maximum 2377 s); the occupancy detail does
+selected spans are known to cover the same whole ledger second, and the mean number of
+selected wakes running at once (2.49 of 5 over the 24 h to 2026-12-18 16:18Z). The peak
+was 5 of 5, with no proved breach. Twenty-six selected wakes had no usable outcome, so
+their end and occupancy remain UNKNOWN and they were excluded; select spans without an
+outcome row are likewise excluded from the mean, making it a lower bound on slot use.
+Key-span peak 13 still describes concurrent starts, including
+queued starts, not running minds. The check was RED on its existing wait-tail thresholds
+(p90 935 s, 16% of the last 100 at least 900 s, maximum 2377 s); the occupancy detail does
 not alter those thresholds.
 
 While a registered host-pressure signal (`plant-cpu-throttle` or

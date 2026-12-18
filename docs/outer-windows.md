@@ -358,6 +358,11 @@ including queued starts, not running minds. The detector was RED on existing
 wait-tail thresholds (p90 935 s, 16% of the last 100 waited at least 900 s,
 maximum 2377 s). These occupancy details do not change the verdict thresholds
 or identify the cause of long waits.
+The detail also reports the mean number of selected wakes running at once over the
+window (2.49 of the cap 5 at 2026-12-18 16:18Z): the overlap integral of the closed
+select spans divided by the window, a lower bound on slot use. A mean far below the cap
+while waits are long points at serialization (a pressure or hold cap, or few ready
+wakes) rather than slot saturation. The line is reporting only.
 Raising the slot count or a per-model cap is a scheduler decision;
 this signal only keeps the tail visible until that decision is evidence-based.
 
