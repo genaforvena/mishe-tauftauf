@@ -46,6 +46,10 @@ ORDINARY_CUT = 0.5
 # those a mind confirmed. `ORDINARY_CUT` is the live gate; the others show whether
 # a lower cut would gain decisions without losing confirmation.
 ORDINARY_LADDER = (0.3, 0.4, ORDINARY_CUT, 0.6)
+# `commit_risk_outcomes.WINDOW`: the age after which the hourly duty scores a row. Read
+# here only to say how much of the band is still unscored.
+OUTCOME_WINDOW_H = 72
+
 # `commit_risk.CRITERIA` changed text on 2026-12-12 (fe7e5ebfe), first running in
 # release 385ae1456, delivered 1797047451.7955167 (work/releases/385ae145…json).
 # A paired row's offer came from the text live when the duty classified it, so the
@@ -56,6 +60,19 @@ CRITERIA_CHANGE = 1797047451.7955167
 SCORED = ("clean", "followed")
 FOLLOWED = "followed"
 OK, FAIL, UNKNOWN = 0, 2, 3
+
+def _band_against_gate(aged: list[tuple[float, bool]]) -> str:
+    """Follow-up count for aged ordinary rows: the 0.5-0.7 band against the 0.7 gate's rows.
+
+    The band's own outcome count has a small ceiling by construction (every band row is
+    also a 0.5-cut row), so the question a threshold move asks is whether the rows the
+    low gate decides behave worse than the rows the model decides itself. Both sides are
+    already aged, so the counts are like for like. A row offered below the low gate keeps
+    ``label: null``, so there is no aged set below it to compare with and none is printed.
+    """
+    band = [hit for value, hit in aged if ORDINARY_CUT <= value < GATE_CUT]
+    gate = [hit for value, hit in aged if value >= GATE_CUT]
+    return f"{sum(band)} of {len(band)} followed in the band, {sum(gate)} of {len(gate)} at the {GATE_CUT:g} gate"
 
 
 def _reject_constant(name):
@@ -225,12 +242,25 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     # it here keeps "0 of 0 agree" from reading as unmeasured when outcomes exist.
     band_scored = [row for row in decided_band if row.get("outcome") in SCORED]
     band_followed = sum(1 for row in band_scored if row["outcome"] == FOLLOWED)
+    # The band's outcome count is the number a threshold move reads, and on its own it
+    # cannot move: the band is a slice of the 0.5 cut, so its follow-up rate is bounded by
+    # that cut's. The honest control is the rows *around* it, aged inside the same 72 h
+    # window, split by whether the gate would have decided them. Pending rows stay out of
+    # both sides, so "0 of 2 followed" prints with the age of the sample it came from.
+    aged_offers = [(float(row["confidence"]), row["outcome"] == FOLLOWED) for row in all_rows
+                   if row.get("source") == "system1" and row.get("label") == "ordinary"
+                   and row.get("outcome") in SCORED
+                   and isinstance(row.get("confidence"), (int, float))
+                   and not isinstance(row.get("confidence"), bool)]
+    aged_pending = sum(1 for row in decided_band if row.get("outcome") not in SCORED)
     offer_split = (", ".join(f"`{offer}` {agree} of {paired}" for offer, (agree, paired)
                              in sorted(band_by_offer.items())) or "none paired")
     band_detail = (f"; decided ordinary at {ORDINARY_CUT:g}-{GATE_CUT:g} gate: {len(decided_band)} row(s), "
                    f"{len(band_paired)} paired, {band_agree} of {len(band_paired)} agree "
                    f"(by offer {offer_split}), "
-                   f"by outcome {band_followed} of {len(band_scored)} followed (lower is better)")
+                   f"by outcome {band_followed} of {len(band_scored)} followed ({aged_pending} still inside the "
+                   f"{OUTCOME_WINDOW_H} h window; lower is better), "
+                   f"against aged ordinary rows: {_band_against_gate(aged_offers)}")
     calibrated = agree = 0
     disagreements: list[float] = []
     bands: list[tuple[float, bool]] = []

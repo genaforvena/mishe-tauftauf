@@ -127,14 +127,21 @@ The rows the 0.50 gate itself decides are its calibration sample, so a decided
 `system1` row keeps `proposed_label` and `probabilities` like an escalation, and can
 be paired with a mind's `final_label` through `commit-risk-final`. The escalation-evidence
 check reports that band (`decided ordinary at 0.5-0.7 gate: N row(s), P paired, A of P agree
-(by offer `LABEL` a of p, ...), by outcome F of S followed`); decided rows written before proposal retention carry no
-proposal and are ignored there, not failed. The per-offer split is there because the band
-pools every offer under the one 0.50 cut: a pooled rate would let `ordinary`'s strong
-record hide a weak label, so read each offer's own a of p. The outcome count needs no mind: the hourly
-scoring fills it once each row's 72 h window closes, so `0 of 0 agree` beside `0 of 0
-followed` means nothing is measured yet, while a followed count is consequence evidence
-even before anyone pairs the row. If paired agreement in that band falls below roughly
-80%, raise `ORDINARY_THRESHOLD` back toward 0.70.
+(by offer `LABEL` a of p, ...), by outcome F of S followed (K still inside the 72 h window;
+lower is better), against aged ordinary rows: b of n followed in the band, g of m at the 0.7
+gate`); decided rows written before proposal retention carry no proposal and are ignored
+there, not failed. The per-offer split is there because the band pools every offer under the
+one 0.50 cut: a pooled rate would let `ordinary`'s strong record hide a weak label, so read
+each offer's own a of p. The outcome count needs no mind: the hourly scoring fills it once
+each row's 72 h window closes, so `0 of 0 agree` beside `0 of 0 followed` means nothing is
+measured yet, while a followed count is consequence evidence even before anyone pairs the
+row. The band cannot calibrate itself on consequences: every band row is also a 0.5-cut row,
+so its follow-up rate is bounded by that cut's and the band against itself would always
+read equal. The like-for-like control printed beside it is the aged rows above the 0.7 gate,
+which the model decides without the low gate; a band that follows clearly more than those
+rows is what would argue the low gate is too permissive. No aged set exists below the 0.5
+cut to compare with, because a row offered there keeps `label: null`. If paired agreement in
+that band falls below roughly 80%, raise `ORDINARY_THRESHOLD` back toward 0.70.
 
 The gate's cut is a measured number, so the evidence check prints a ladder over every
 paired `ordinary` offer at 0.3, 0.4, the live 0.5 and 0.6: 69/74, 56/60, 47/49,
@@ -143,16 +150,19 @@ each cut would decide and how many a mind confirmed; read both together, never t
 decided count alone. The sample does not separate the cuts, so the gate stays at 0.5
 until a cut decides more at the same or better confirmation.
 
-Read 2026-12-18 09:30Z: the live 0.50-0.70 gate band has 10 decided rows, all 10
+Read 2026-12-18 10:05Z: the live 0.50-0.70 gate band has 10 decided rows, all 10
 paired, with 9 matching the mind's label and 0 of 2 matured fix-or-revert outcomes
 followed. The two scored rows (`20de757` and `134e691`) are `clean`; eight rows still
-have open 72-hour windows. The latest disagreement is `a82a2ec` at 0.65: System 1
-proposed `ordinary`, while the mind labeled it `delivery-path`; its consequence is
-not mature yet. The evidence check's roughly 80% agreement floor is still met, so the
-ordinary gate stays at 0.50. Do not interpret unscored rows as clean or treat the two
-matured outcomes as enough to calibrate consequences; re-read this band after more
-windows close. The ladder remains 0.3: 69/74, 0.4: 56/60, 0.5: 47/49, and 0.6: 26/28
-confirmed ordinary offers.
+have open 72-hour windows, which the check now prints as `8 still inside the 72 h window`.
+The aged control is thin in the same way: 0 of 2 followed in the band against 33 of 359
+at the 0.7 gate, so neither side yet says the low gate behaves worse than the model's
+own decisions. The latest disagreement is `a82a2ec` at 0.65: System 1 proposed
+`ordinary`, while the mind labeled it `delivery-path`; its consequence is not mature
+yet. The evidence check's roughly 80% agreement floor is still met, so the ordinary gate
+stays at 0.50. Do not interpret unscored rows as clean or treat the two matured outcomes
+as enough to calibrate consequences; re-read this band after more windows close. The
+ladder is unchanged, 0.3: 69/74, 0.4: 56/60, 0.5: 47/49, and 0.6: 26/28 confirmed
+ordinary offers.
 
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
 proxy (a later fix or revert on the same paths within 72 h). The hourly

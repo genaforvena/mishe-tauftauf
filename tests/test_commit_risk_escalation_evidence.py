@@ -83,7 +83,9 @@ def test_decided_ordinary_band_is_reported_with_its_pairing(tmp_path):
     # Both paired rows propose `ordinary` (band-miss only changes the mind's final
     # label), so the per-offer split must read 1 of 2 under that one offer.
     assert ("; decided ordinary at 0.5-0.7 gate: 3 row(s), 2 paired, 1 of 2 agree "
-            "(by offer `ordinary` 1 of 2), by outcome 0 of 0 followed (lower is better)") in detail
+            "(by offer `ordinary` 1 of 2), by outcome 0 of 0 followed (3 still inside the 72 h window; "
+            "lower is better), against aged ordinary rows: 0 of 0 followed in the band, "
+            "0 of 0 at the 0.7 gate") in detail
 
 
 def test_decided_ordinary_band_without_proposal_is_not_failed(tmp_path):
@@ -95,7 +97,8 @@ def test_decided_ordinary_band_without_proposal_is_not_failed(tmp_path):
     code, detail = check.evaluate(home)
     assert code == 0
     assert ("decided ordinary at 0.5-0.7 gate: 0 row(s), 0 paired, 0 of 0 agree "
-            "(by offer none paired), by outcome 0 of 0 followed (lower is better)") in detail
+            "(by offer none paired), by outcome 0 of 0 followed (0 still inside the 72 h window; "
+            "lower is better)") in detail
 
 
 def test_decided_ordinary_band_counts_its_outcome_without_a_mind_label(tmp_path):
@@ -109,7 +112,9 @@ def test_decided_ordinary_band_counts_its_outcome_without_a_mind_label(tmp_path)
     code, detail = check.evaluate(home)
     assert code == 0
     assert ("decided ordinary at 0.5-0.7 gate: 3 row(s), 0 paired, 0 of 0 agree "
-            "(by offer none paired), by outcome 1 of 2 followed (lower is better)") in detail
+            "(by offer none paired), by outcome 1 of 2 followed (1 still inside the 72 h window; "
+            "lower is better), against aged ordinary rows: 1 of 2 followed in the band, "
+            "0 of 0 at the 0.7 gate") in detail
 
 
 def test_band_offer_split_keeps_each_offer_apart(tmp_path):
@@ -124,7 +129,25 @@ def test_band_offer_split_keeps_each_offer_apart(tmp_path):
     code, detail = check.evaluate(home)
     assert code == 0
     assert ("3 row(s), 3 paired, 2 of 3 agree (by offer `ordinary` 2 of 2, `routine` 0 of 1), "
-            "by outcome 0 of 0 followed (lower is better)") in detail
+            "by outcome 0 of 0 followed") in detail
+
+
+def test_band_outcome_is_compared_with_the_rows_the_model_decides(tmp_path):
+    # "0 of 2 followed" inside a ten-row band reads as harmless on its own, but the band
+    # is a slice of the 0.5 cut and cannot be compared with itself. The like-for-like
+    # control is the aged rows above the 0.7 gate: a band that follows more than those
+    # is what would argue the low gate is too permissive. A young row stays out of both.
+    home = _home(tmp_path, _escalation(),
+                 _decided_ordinary(sha="band-clean", confidence=0.6, outcome="clean"),
+                 _decided_ordinary(sha="band-followed", confidence=0.55, outcome="followed"),
+                 _decided_ordinary(sha="band-young", confidence=0.65, outcome=None),
+                 _decided_ordinary(sha="gate-clean", confidence=0.9, outcome="clean"),
+                 _decided_ordinary(sha="gate-clean-2", confidence=0.75, outcome="clean"),
+                 _decided_ordinary(sha="gate-followed", confidence=0.99, outcome="followed"))
+    code, detail = check.evaluate(home)
+    assert code == 0
+    assert ("against aged ordinary rows: 1 of 2 followed in the band, "
+            "1 of 3 at the 0.7 gate") in detail
 
 
 def test_chance_agreement_is_exact_under_the_permutation_null():
