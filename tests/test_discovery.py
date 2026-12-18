@@ -3256,6 +3256,49 @@ def test_evidence_binding_flags_deleted_evidence(tmp_path):
     assert result["latest_bad"] == 1
     assert "wake-a.md(C)" in result["sample"]
 
+def test_evidence_binding_splits_owed_by_recoverable_bytes(tmp_path):
+    """An owed row whose bound bytes the plant still holds is recoverable work.
+
+    Three outcomes are owed after their files were rewritten: one whose bound
+    bytes were preserved under ``bound-bytes/`` at publication, one with no
+    copy whose file was rewritten, and one whose file was deleted. The gate's
+    count alone cannot tell them apart; the split must.
+    """
+    home = tmp_path / "site"
+    (home / "artifacts").mkdir(parents=True)
+    (home / "records").mkdir(parents=True)
+    (home / "bound-bytes").mkdir()
+    held = home / "artifacts" / "wake-held.md"
+    held.write_text("held bytes\n")
+    held_digest = _write_evidenced_outcome(home, "alice", held)
+    (home / "bound-bytes" / hashlib.sha256(b"held bytes\n").hexdigest()).write_bytes(
+        b"held bytes\n")
+    held.write_text("rewritten\n")
+    missing = home / "artifacts" / "wake-missing.md"
+    missing.write_text("missing bytes\n")
+    missing_digest = _write_evidenced_outcome(home, "bob", missing)
+    missing.unlink()
+    rewritten = home / "artifacts" / "wake-rewritten.md"
+    rewritten.write_text("rewritten bytes\n")
+    rewritten_digest = _write_evidenced_outcome(home, "carol", rewritten)
+    rewritten.write_text("edited\n")
+    _binding_tape(home, [
+        (1, "2026-10-06T17:00:00Z", "alice",
+         f"[record] records/{held_digest}.json sha256={held_digest}\n"),
+        (2, "2026-10-06T17:10:00Z", "bob",
+         f"[record] records/{missing_digest}.json sha256={missing_digest}\n"),
+        (3, "2026-10-06T17:20:00Z", "carol",
+         f"[record] records/{rewritten_digest}.json sha256={rewritten_digest}\n"),
+    ])
+    result = discovery._ledger_evidence_binding(home)
+    assert result["owed_rows"] == 3
+    assert result["owed_recovery"] == {"held": 1, "lost": 1, "missing": 1}
+    assert result["owed_recoverable"] == 1
+    assert result["owed_permanent"] == 2
+    by_role = {row["role"]: row["recovery"] for row in result["owed_detail"]}
+    assert by_role == {"alice": "held", "bob": "missing", "carol": "lost"}
+    assert (result["owed_recoverable"] + result["owed_permanent"]
+            + result["owed_undecided"]) == result["owed_rows"]
 
 def test_evidence_binding_flags_outside_artifacts(tmp_path):
     home = tmp_path / "site"

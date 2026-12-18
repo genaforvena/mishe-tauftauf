@@ -5843,6 +5843,42 @@ def _rebind_links(events: list[dict], checked: list[tuple],
     return links, stats, byte_relations
 
 
+def _owed_recovery(home: Path, event: dict, path: str | None) -> str:
+    """Whether an owed row's bound bytes can still be recovered.
+
+    An owed row is work the gate says was lost. Whether it can be repaired
+    depends on the bytes, not on the count: ``held`` means the publication
+    kept a copy of the bound bytes (``bound-bytes/<sha256>``) and that copy
+    still hashes to the recorded digest, so the row can be re-evidenced from
+    bytes the plant holds; ``lost`` means the path exists but the bytes are
+    gone and no copy was kept; ``missing`` means the path does not exist and
+    no copy was kept; ``unknown`` means the recorded digest is not a sha256,
+    the copy is unreadable or does not match, or the path cannot be resolved.
+    Only ``held`` is recoverable work. A row whose path carries the bound
+    bytes again is not owed at all (its class-B defect is gone), so that case
+    is not a value here.
+    """
+    from .wall import BOUND_BYTES_DIR
+
+    digest = (event.get("evidence") or {}).get("sha256")
+    if not isinstance(digest, str) or len(digest) != 64:
+        return "unknown"
+    try:
+        bytes.fromhex(digest)
+    except ValueError:
+        return "unknown"
+    copy = home / BOUND_BYTES_DIR / digest
+    try:
+        if copy.is_file():
+            return "held" if _file_digest(copy) == digest else "unknown"
+    except OSError:
+        return "unknown"
+    if path is None:
+        return "unknown"
+    candidate = Path(path) if os.path.isabs(path) else home / path
+    return "lost" if candidate.exists() else "missing"
+
+
 def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, object]:
     """Check that post-clause wall outcomes bind write-once evidence.
 
@@ -6235,6 +6271,11 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, 
     # * ``permanent``  a defect no later rule can repair: a path bound by two
     #                   outcomes, or a path bound after the amendment that the
     #                   current allowlist excludes.
+    # The owed rows by what can still be done with them, so the gate's count
+    # is read as work that can fall (``held``/``present``) beside work that no
+    # later rule can repair (``lost``/``missing``) and rows the bytes cannot
+    # decide (``unknown``). Their sum is ``owed_rows``.
+    owed_recovery: dict[str, int] = {}
     band_counts = {name: 0 for name in EVIDENCE_BAND_NAMES}
     band_roles: dict[str, dict[str, int]] = {name: {} for name in band_counts}
     # The band every violating row falls into, by tape sequence. The band is
@@ -6278,10 +6319,19 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, 
         roles = band_roles[band]
         roles[role] = roles.get(role, 0) + 1
         if band == "owed":
+            # A row is owed because its work was lost, but whether the loss
+            # can still be repaired depends on the bytes: a preserved copy is
+            # recoverable work, while a rewritten file with no copy is
+            # permanent. The two are counted apart so the gate's number names
+            # work that can fall.
+            recovery = _owed_recovery(
+                home, event, (event.get("evidence") or {}).get("path"))
+            owed_recovery[recovery] = owed_recovery.get(recovery, 0) + 1
             gate_rows.append({"sequence": sequence, "role": role, "classes": classes,
                               "band": band, "record_sha256": event.get("record_sha256"),
                               "evidence": name,
-                              "amendment": amendments.get(sequence, "unknown")})
+                              "amendment": amendments.get(sequence, "unknown"),
+                              "recovery": recovery})
     recoverable_rows = band_counts["recoverable"]
     gate_roles: dict[str, int] = {}
     for row in gate_rows:
@@ -6454,8 +6504,12 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, 
     # discharge that returned the published bytes unless the numbers say so.
     # Fixation vs Real — see verdict words above (Peirce 1877 https://www.peirce.org/writings/p107.html): settlement of opinion is the sole end of inquiry — this basis is the habit's strength (bands + discharge) for the settlement named there; it does not promote a method-local settlement to convergence on the Real.
     verdict_basis = (
-        f"owed={len(gate_rows)}: violating rows whose work was lost and that no "
-        f"later intact outcome re-evidenced (all_bad={len(violations)}; "
+        f"owed={len(gate_rows)} of which recoverable="
+        f"{owed_recovery.get('held', 0)} "
+        f"permanent={owed_recovery.get('lost', 0) + owed_recovery.get('missing', 0)} "
+        f"undecided={owed_recovery.get('unknown', 0)}: violating rows whose work "
+        f"was lost and that no later intact outcome re-evidenced "
+        f"(all_bad={len(violations)}; "
         f"cited={band_counts['cited']} rebound={band_counts['rebound']} "
         f"disposed={band_counts['disposed']} recoverable={recoverable_rows} "
         f"versioned={band_counts['versioned']} permanent={band_counts['permanent']}; "
@@ -6474,7 +6528,9 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, 
     # them, then the coverage tier. The band decomposition is published beside
     # the verdict in the reading's structured fields, so it does not spend the
     # pane's scarce prefix.
-    parts = [f"owed={len(gate_rows)} all_bad={len(violations)} "
+    parts = [f"owed={len(gate_rows)} "
+             f"owed_recoverable={owed_recovery.get('held', 0)} "
+             f"all_bad={len(violations)} "
              f"permanent_loss={permanent_loss} "
              f"latest_bad={len(latest_bad_roles)} latest_bad_roles={named_bad} "
              f"latest_bad_last={bad_last} read_at={read_at} "
@@ -6510,10 +6566,17 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, 
             # Every violating row, attributed to the role that holds it.
             "standing_loss_roles": standing_loss_roles,
             # The gate: the violating rows the plant still owes work on. The
-            # relation that clears a row is decidable, so the count falls when
-            # a role re-evidences or acknowledges its own row, and the verdict
-            # is reachable.
             "owed_rows": len(gate_rows),
+            # The gate's rows by what can still be done: ``owed_recoverable``
+            # is the work that can fall (the bound bytes are held in
+            # ``bound-bytes/``) and ``owed_permanent`` the rows no later rule
+            # can repair (bytes gone, no copy). Together with
+            # ``owed_undecided`` they sum to ``owed_rows``.
+            "owed_recoverable": owed_recovery.get("held", 0),
+            "owed_permanent": (owed_recovery.get("lost", 0)
+                               + owed_recovery.get("missing", 0)),
+            "owed_undecided": owed_recovery.get("unknown", 0),
+            "owed_recovery": dict(sorted(owed_recovery.items())),
             "owed_roles": dict(sorted(gate_roles.items())),
             "owed_detail": gate_rows,
             # The class mix of the gate's own rows, so a reader sees how much
