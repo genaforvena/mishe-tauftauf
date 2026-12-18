@@ -106,10 +106,16 @@ row, so its burn is not measured until a fresh reading arrives, and the window-e
 applies meanwhile; a missing row is not a zero burn.
 
 Codex quota comes from the CLI's own session rollouts. `budget-produce` can run a
-quota probe when the latest reading is at least eight minutes old or missing. An
-attempt that produces no newer reading starts a 30-minute probe cooldown. The
-next eligible producer tick can try again. The router still requires a fresh
-reading after the reported quota reset passes.
+quota probe when the latest reading is at least 120 s old or missing
+(`PROBE_AFTER_S`; the age that keeps the reading fresh between two producer ticks).
+An attempt that produces no newer reading starts a 30-minute probe cooldown. The
+next eligible producer tick can try again. A refusal is not an attempt worth
+paying for: when the provider has refused a call (a `rate_limits` event with no
+windows) more recently than the last measured reading, and a measured window's
+reset is still ahead, no probe runs. The codex-a account row then stays STALE
+with a reason naming the refusal time, the measured reading and the reset, so
+`budget-codex` prints "refused until <reset>" rather than unmeasured. The router
+still requires a fresh reading after the reported quota reset passes.
 
 When `budget-codex` reports UNKNOWN around a reset, steward can compare the
 reset time in the quota history with the user journal for
