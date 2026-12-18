@@ -2030,6 +2030,27 @@
       "replaces": []
     },
     {
+      "name": "wake-pressure-stuck",
+      "command": [
+        "{python}",
+        "{repo}/checks/wake-pressure-stuck.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 120,
+      "timeout": 30,
+      "max_age": 600,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "genome",
+      "covers": "pressure mode stays in effect while every registered host-pressure signal (plant-cpu-throttle, host-load-headroom) reads fresh OK GREEN and the stored GREEN edge is older than 2x the 180 s recovery window, persisting across samples for at least that span: RED names the signals, GREEN edge age and persistence so the resolver sees a stuck pressure gate (concurrency capped to 1 and cross-role starts spaced 30 s on a healthy host; observed 2026-12-17 20:26Z..2026-12-18 02:19Z, fixed by 854647c4d); GREEN when no pressure signal is registered, a signal is not fresh GREEN (pressure mode justified), or a transient recovery window is under the bound; UNKNOWN when the signal registry or start ledger cannot be read",
+      "replaces": []
+    },
+    {
       "name": "wake-compaction-loop",
       "command": [
         "{python}",

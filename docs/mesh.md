@@ -281,7 +281,11 @@ across pressure and outlived the window. A start made only inside the recovery w
 not refresh the window, so a steady stream of starts cannot keep pressure mode alive on a
 healthy host. Thus a single fresh GREEN sample, a long RED episode with no start, or a
 wake that held the pressure slot past the window does not release every owed wake
-together onto the still-warm CPU slice and drive it RED again. See [wall coordination](wall-coordination.md).
+together onto the still-warm CPU slice and drive it RED again. The `wake-pressure-stuck`
+check (every 120 s, resolver genome) samples that state against the signals: it turns RED
+only when pressure mode stays in effect across twice the 180 s recovery window while every
+registered pressure signal reads fresh GREEN and its stored GREEN edge is older than that
+span, naming the signals, edge age and persistence. See [wall coordination](wall-coordination.md).
 
 Concentration (who holds the stewardship share, meaning which mind carries each standing area of
 work, and how that is measured) is in [Mesh measures](mesh-measures.md). The plant publishes no
