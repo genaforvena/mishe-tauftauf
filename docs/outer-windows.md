@@ -372,6 +372,22 @@ it, and the count is a lower bound: starts not yet selected and wakes whose
 outcome row is missing are absent. That is consistent with the remaining tail
 being queueing behind the fair-ticket order rather than slot starvation, but
 this sample does not separate the two.
+Measured again at 2026-12-18 10:25Z over every select in the window (323,
+paired or not; holders counted from select to outcome of the other wakes): with
+four or more other wakes running, p50 pre-select was 87 s (144 selects); with
+fewer, p50 2 s but p90 523 s and 32 of 179 still waited 300 s, 10 of them 900 s.
+Over the longest waits (p50 31 s for the 51 that the key-span band called
+slot-full while real holders said fewer than four) the holder count during the
+wait ran between 1 and 5, never pinned: half-full slots are enough for some
+multi-minute waits. In the paired split, waits of 300 s or more are 22 of 179
+below four holders against 25 of 87 at four or more, so the free band's tail is
+not a thin edge. One unmeasured cause is the per-role run lock: a start keyed
+while its own role's previous wake still runs cannot take a slot whatever the
+holder count says, and the ledger has no event for it. The 10:25Z sample could
+not test that -- only 8 selects had their own role running, all with waits near
+zero -- so the next step is to count starts whose own role was busy at their key
+epoch over a longer window, and, if that tail is large, to split it out in the
+detail beside the holder band.
 Raising the slot count or a per-model cap is a scheduler decision;
 this signal only keeps the tail visible until that decision is evidence-based.
 
