@@ -583,8 +583,72 @@ def _has_stream(home, key: str) -> bool:
         return False
 
 
+CONTAINMENT_STATE = Path("/var/lib/mishe-containment")
+"""Where the host containment sentinel archives its latches and trips (host_containment.STATE).
+
+Read only, for naming the cause of a no-yield wake: the guard's ``stop()`` writes
+``cgroup.kill`` to the plant slice, so a trip and an unfinished stream end together.
+"""
+
+KILL_MATCH_S = 120.0
+"""How close a stream's end and a containment trip must be to call the trip the cause.
+
+One sample of slack: the io probe takes up to 5 s, ``stop()`` follows, and the unit's last
+stream write is a few seconds before the SIGKILL. Measured 2026-12-17 09:56:48Z: thirteen
+wake units killed together, their streams ending 1-41 s before the trip record. A wake
+that ended minutes away from any trip keeps the plain class.
+"""
+
+
+def _containment_trips(state: Path | None = None) -> list[tuple[float, str]]:
+    """[(epoch, reason)] of archived containment trips, oldest first; empty when unreadable.
+
+    A trip is archived as ``trip-<ns>.json``/``tripped-<ns>.json`` under the guard's state
+    directory. The directory belongs to the root sentinel, so a plant may not be able to
+    read it: that is an empty list (the plain class), never an error of the finding.
+    """
+    state = CONTAINMENT_STATE if state is None else state
+    trips: list[tuple[float, str]] = []
+    try:
+        paths = list(state.glob("trip-*.json")) + list(state.glob("tripped-*.json"))
+    except OSError:
+        return trips
+    for path in paths:
+        try:
+            row = read_json(path)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(row, dict):
+            continue
+        at, why = row.get("at"), row.get("reason")
+        if isinstance(at, (int, float)) and not isinstance(at, bool) and isinstance(why, str):
+            trips.append((float(at), why))
+    trips.sort()
+    return trips
+
+
+def _killed_by(stream: Path, trips: list[tuple[float, str]], started: float | None = None) -> str | None:
+    """The containment trip reason that ended this stream, or None.
+
+    The stream's mtime is its last write, within seconds of the kill (measured 2026-12-17
+    09:56:48: thirteen wake units SIGKILLed together, their streams ending 1-41 s before
+    the trip record). Nearest trip wins, only within ``KILL_MATCH_S``, and never one from
+    before the wake started (``started``): an unrelated old trip cannot name a cause.
+    """
+    try:
+        ended = stream.stat().st_mtime
+    except OSError:
+        return None
+    if started is not None:
+        trips = [trip for trip in trips if trip[0] >= started]
+    if not trips:
+        return None
+    at, why = min(trips, key=lambda trip: abs(trip[0] - ended))
+    return why if abs(at - ended) <= KILL_MATCH_S else None
+
+
 def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
-                       grace_s: float = FLEET_UNANSWERED_S) -> tuple[dict | None, str | None]:
+                       grace_s: float = FLEET_UNANSWERED_S, trips=None) -> tuple[dict | None, str | None]:
     """({outcome: count} of starts in the window older than ``grace_s`` with no yield, error).
 
     Read from file names alone, like ``_newest_yield``: a wake writes its start marker
@@ -593,8 +657,10 @@ def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
     never ended.  The outcome splits it by the wake's own work record, because the one
     count read the same for a vanished process and a settled wake whose transcript is
     already on disk: ``lost`` has no ``.work.json`` and no stream (the start marker wrote
-    and the process left nothing), ``abandoned`` has a stream but no ``.work.json`` (the
-    engine ran and the harness never settled it), ``cut:<kind>`` ended with an engine cut,
+    and the process left nothing), ``killed (<reason>)`` has a stream but no ``.work.json``
+    whose end coincides with a host containment trip (the guard SIGKILLs the slice, so the
+    stream has no terminal event), ``abandoned`` is that same shape with no trip to name,
+    ``cut:<kind>`` ended with an engine cut,
     ``errored`` settled without a claimed result (the engine failed, e.g. a provider
     turn.failed, and the mind never got to yield), and ``settled`` ended with no cut, a
     claimed result and no yield receipt.  ``None`` is an unreadable wakes directory, never
@@ -628,7 +694,15 @@ def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
         # Not `lost` (no process evidence at all) and not `errored` (no work record to read
         # a cut or a claim from): this plant, 2026-12-15 19:34Z, 3 wakes killed with
         # the containment trip after 878-5.6 MB of stream and no work record.
-        outcome = "abandoned" if _has_stream(home, key) else "lost"
+        outcome = "lost"
+        if _has_stream(home, key):
+            # Name the kill when the guard tripped it: the sentinel's stop() SIGKILLs the
+            # slice, so these streams end with no terminal event and no work record
+            # (measured 2026-12-18: 35 of 39 such wakes in 24 h ended within 41 s of a
+            # trip, 5 h of engine time). Keeps the plain class when the state is unreadable.
+            killed = _killed_by(Path(home) / "wakes" / f"{key}.prompt.out.jsonl",
+                                _containment_trips() if trips is None else trips, started)
+            outcome = f"killed ({killed})" if killed else "abandoned"
         if stamp in recorded:
             outcome = "settled"
             work: dict = {}

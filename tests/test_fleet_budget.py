@@ -719,6 +719,33 @@ def test_fleet_findings_split_unanswered_wakes_by_work_record(tmp_path):
                         "1 cut:first_output, 1 errored, 1 errored@cap, 1 lost, 1 settled)"], findings
 
 
+def test_fleet_findings_name_the_containment_trip_that_killed_a_wake(tmp_path):
+    # Measured 2026-12-18: 35 of 39 stream-without-work-record wakes in 24 h ended within
+    # 41 s of a containment trip (the guard SIGKILLs the slice), so the split names the
+    # trip instead of a bare "abandoned"; a wake far from any trip keeps the plain class.
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    wakes = home / "wakes"
+    killed = f"wake-pub-{int((now - 7200) * 1e9)}"
+    (wakes / f"{killed}.prompt.md").write_text("")
+    stream = wakes / f"{killed}.prompt.out.jsonl"
+    stream.write_text('{"type":"tool_execution_start"}\n')
+    ended = now - 480
+    os.utime(stream, (ended, ended))
+    loner = f"wake-docs-{int((now - 7000) * 1e9)}"
+    (wakes / f"{loner}.prompt.md").write_text("")
+    other = wakes / f"{loner}.prompt.out.jsonl"
+    other.write_text("{}")
+    os.utime(other, (now - 900, now - 900))
+    trips = [(ended + 2, "host filesystem probe unavailable"),
+             # Before the wake started: an old trip must never name this wake's cause.
+             (now - 7200, "explicit stop")]
+    counts, error = fleet_budget._unanswered_starts(home, now, trips=trips)
+    assert error is None, error
+    assert counts == {"killed (host filesystem probe unavailable)": 1, "abandoned": 1}, counts
+    assert fleet_budget._unanswered_starts(home, now, trips=[])[0] == {"abandoned": 2}
+
+
 def test_fleet_findings_do_not_count_a_start_inside_the_grace(tmp_path):
     # The engine hard cap is 35 min: a wake started a minute ago has not failed yet.
     now = NOW
