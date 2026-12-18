@@ -43,6 +43,11 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -e . pytest
+      # Every cargo step below builds --locked, so a lock left behind by a version
+      # bump fails the job (run 50219612542, 2026-12-18: mishe-records 0.6.0 while
+      # the dependent mishe-role-view lock said 0.5.0).  This check names the drift
+      # before any build spends its time on it.
+      - run: python checks/rust-lock-drift.py
       # The feed reader takes its framing from the mishe-tape binary, which is built
       # from the committed crate with the toolchain pinned in rust/mishe-tape/rust-toolchain.toml.
       # Built before the gates: the shipped-book probes plant sites that read tapes through
