@@ -175,7 +175,7 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
 an HTTP error response: curl reports a speed and a byte count for an error page too, so a line
 counts as a rate only when curl exited 0, it was an HTTP 200, and the whole body arrived (the read
 prints curl's exit code beside the code and sizes; a transfer cut off mid-body can still report the
-requested size). A dead ssh path (non-zero ssh exit) is UNKNOWN too, never a parsed partial. While the
+requested size). An ssh transport failure is UNKNOWN too, never a parsed partial. While the
 `HOME INTERNET` verdict is DOWN the 15-minute cache cannot tell tunnel from ISP in the moment, so a
 fresh bounded pair is forced at most every 3 min and the line appends `during DOWN checked N s ago:`
 plus what that pair measured: a direct download beside a missing tunnel download names the tunnel

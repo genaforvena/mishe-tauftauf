@@ -3508,10 +3508,10 @@ def _run_transfer(text_fn):
             r = subprocess.run(
                 ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "router", TRANSFER_CMD],
                 capture_output=True, text=True, timeout=60)
-            # A dead ssh path exits non-zero (255) with no lines at all: a failed read is
-            # UNKNOWN, never a parsed partial. The remote loop's own status is curl's last one,
-            # which transfer_rates judges per line from the exitcode field.
-            if r.returncode != 0:
+            # ssh exits 255 when the connection itself failed (no lines, or a partial one); the
+            # remote loop's own status is curl's last one, which transfer_rates judges per line
+            # from the exitcode field, so a failed DIRECT leg must not discard a good TUNNEL line.
+            if r.returncode == 255:
                 return None, None
             text = r.stdout
         else:
