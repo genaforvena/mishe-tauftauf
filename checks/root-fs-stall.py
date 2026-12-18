@@ -379,28 +379,85 @@ def stall_span_swap(swaps: list[dict], start: float, end: float) -> tuple[str, s
     10:59Z cliffs had no swap-out at all), so a line that said only
     "swap-out: 0" read as "no swap" while the drive was serving swap-in reads.
     """
+    measured = measure_span_swap(swaps, start, end)
+    if isinstance(measured, str):
+        return f"; swap across stalls: unmeasured ({measured})", ""
+    out_pages, in_pages, seconds = measured
+    return f"; swap across stalls: swap-out {out_pages:.0f} pages, swap-in {in_pages:.0f} pages over {seconds:.0f}s", ""
+
+
+def measure_span_swap(swaps: list[dict], start: float, end: float) -> tuple[float, float, float] | str:
+    """(swap-out pages, swap-in pages, seconds) across one span, or why it cannot be measured."""
     at = itemgetter("at")
-    unmeasured = ("; swap across stalls: unmeasured (no nearby bracketing samples)",
-                  "")
     left = bisect_right(swaps, start, key=at) - 1
     right = bisect_left(swaps, end, key=at)
     if (left < 0 or right == len(swaps)
             or start - swaps[left]["at"] > SWAP_BRACKET_S
             or swaps[right]["at"] - end > SWAP_BRACKET_S):
-        return unmeasured
+        return "no nearby bracketing samples"
     span = swaps[left:right + 1]
-    parts = []
+    pages = []
     for key, label in (("pswpout", "swap-out"), ("pswpin", "swap-in")):
         # Older swap probes may lack pswpin, which has historically meant zero;
         # pswpout is required for this report and must not silently default to zero.
         if key == "pswpout" and any(not isinstance(row.get(key), (int, float)) for row in span):
-            return (f"; swap across stalls: unmeasured ({label} counter missing)", "")
+            return f"{label} counter missing"
         if any(a.get(key, 0) > b.get(key, 0) for a, b in zip(span, span[1:])):
-            return (f"; swap across stalls: unmeasured ({label} counter reset)", "")
-        pages = span[-1].get(key, 0) - span[0].get(key, 0)
-        parts.append(f"{label} {pages:.0f} pages")
-    seconds = span[-1]["at"] - span[0]["at"]
-    return f"; swap across stalls: {parts[0]}, {parts[1]} over {seconds:.0f}s", ""
+            return f"{label} counter reset"
+        pages.append(span[-1].get(key, 0) - span[0].get(key, 0))
+    return pages[0], pages[1], span[-1]["at"] - span[0]["at"]
+
+
+def stall_span_swap_summed(swaps: list[dict], spans: list[tuple[float, float]]) -> str:
+    """Sum the swap measurement over each span so one unbracketed edge cannot erase the rest.
+
+    A single span from the first stall to the last is what the line used, and on
+    2026-12-18 one guard io-probe receipt at 19:58Z, 302 s from the next swap sample,
+    made the whole 8 h span read "unmeasured" although swap was sampled every 10 s
+    (p90 gap 10 s) and most of the span was bracketed. Spans are merged when they
+    overlap or share a swap sample, each is measured alone, and the line names how
+    many were not; a counter reset anywhere still wins.
+    """
+    merged: list[list[float]] = []
+    at = itemgetter("at")
+    for start, end in sorted(spans):
+        # Extend to a span's own bracketing samples so an overlapping span shares them.
+        left = bisect_right(swaps, start, key=at) - 1
+        right = bisect_left(swaps, end, key=at)
+        lo = swaps[left]["at"] if left >= 0 and start - swaps[left]["at"] <= SWAP_BRACKET_S else start
+        hi = swaps[right]["at"] if right < len(swaps) and swaps[right]["at"] - end <= SWAP_BRACKET_S else end
+        if merged and lo <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], hi)
+        else:
+            merged.append([lo, hi])
+    if merged:
+        # A reset between two spans is still a reset: the summed total would silently
+        # undercount the swap it dropped. Check monotonicity over all samples we read.
+        used = [r for r in swaps if merged[0][0] <= r["at"] <= merged[-1][1]]
+        if any(not isinstance(r.get("pswpout"), (int, float)) for r in used):
+            return "; swap across stalls: unmeasured (swap-out counter missing)"
+        for key, label in (("pswpout", "swap-out"), ("pswpin", "swap-in")):
+            if any(a.get(key, 0) > b.get(key, 0) for a, b in zip(used, used[1:])):
+                return f"; swap across stalls: unmeasured ({label} counter reset)"
+    total_out = total_in = seconds = 0
+    measured = unmeasured = 0
+    for start, end in merged:
+        result = measure_span_swap(swaps, start, end)
+        if isinstance(result, str):
+            if result != "no nearby bracketing samples":
+                return f"; swap across stalls: unmeasured ({result})"
+            unmeasured += 1
+            continue
+        out_pages, in_pages, span_s = result
+        total_out += out_pages
+        total_in += in_pages
+        seconds += span_s
+        measured += 1
+    if not measured:
+        return "; swap across stalls: unmeasured (no nearby bracketing samples)"
+    note = f"; {unmeasured} of {len(merged)} stall span(s) unmeasured" if unmeasured else ""
+    return (f"; swap across stalls: swap-out {total_out:.0f} pages, swap-in {total_in:.0f} pages "
+            f"over {seconds:.0f}s{note}")
 
 
 def swap_suffix(records: list[dict], stalls: list[dict], now: float) -> tuple[str, str]:
@@ -409,8 +466,8 @@ def swap_suffix(records: list[dict], stalls: list[dict], now: float) -> tuple[st
                     and isinstance(r.get("at"), (int, float)) and r["at"] <= now),
                    key=lambda r: r["at"])
     first_start = min(r["at"] for r in stalls)
-    last_completion = max(r["at"] + r["total"] for r in stalls)
-    nearby, _ = stall_span_swap(swaps, first_start, last_completion)
+    nearby = stall_span_swap_summed(swaps, [(ep[0]["at"], max(r["at"] + r["total"] for r in ep))
+                                            for ep in episodes(stalls)])
     lo = first_start - SWAP_LEAD_S
     hi = max(r["at"] for r in stalls)
     start = [r for r in swaps if r["at"] <= lo]

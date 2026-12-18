@@ -142,6 +142,32 @@ def test_stall_with_no_bracketing_swap_sample_reads_unmeasured_not_zero():
     assert "swap across stalls: unmeasured (no nearby bracketing samples)" in lines[0]
 
 
+def test_one_unbracketed_stall_span_does_not_erase_the_measured_ones():
+    # 2026-12-18: a lone guard io-probe receipt 302 s from the next swap sample made
+    # the whole 8 h span read "unmeasured" although swap was sampled every 10 s and
+    # the earlier spans were bracketed. Each episode is measured alone now.
+    records = [row(),
+               row(at=NOW - 600, event="slow", total=6.0, fsync=5.8),
+               swap(NOW - 601),
+               swap(NOW - 590, pswpout=1300),
+               row(at=NOW - 60, event="slow", total=5.2, fsync=5.0, guard_io_probe=True, timed_out=True)]
+    lines = mod.evaluate(records, NOW)[1]
+    assert "swap across stalls: swap-out 300 pages, swap-in 0 pages over 11s" in lines[0]
+    assert "1 of 2 stall span(s) unmeasured" in lines[0]
+
+
+def test_counter_reset_in_any_span_still_reads_unmeasured():
+    records = [row(),
+               row(at=NOW - 600, event="slow", total=6.0, fsync=5.8),
+               row(at=NOW - 300, event="slow", total=6.0, fsync=5.8),
+               swap(NOW - 601, pswpout=5000),
+               swap(NOW - 590, pswpout=5100),
+               swap(NOW - 301, pswpout=100),
+               swap(NOW - 290, pswpout=200)]
+    lines = mod.evaluate(records, NOW)[1]
+    assert "swap across stalls: unmeasured (swap-out counter reset)" in lines[0]
+
+
 def _tripped(state: Path, at: float, reason="host filesystem probe unavailable"):
     state.mkdir(parents=True, exist_ok=True)
     (state / f"tripped-{int(at * 1e9)}.json").write_text(

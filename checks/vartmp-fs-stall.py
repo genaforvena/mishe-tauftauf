@@ -233,11 +233,11 @@ def evaluate(records: list[dict], now: float, *,
                         f"({timed_out} timeout) from pressure/trip records")
     span_start = min(r["at"] for r in stalls)
     span_end = max(r["at"] + (r.get("total") or 0) for r in stalls)
-    swap = stall.stall_span_swap(
+    swap = stall.stall_span_swap_summed(
         sorted((r for r in records if r.get("event") == "swap"
                 and isinstance(r.get("at"), (int, float)) and r["at"] <= now),
                key=lambda r: r["at"]),
-        span_start, span_end)[0]
+        [(ep[0]["at"], max(r["at"] + (r.get("total") or 0) for r in ep)) for ep in eps])
     trips = containment_trips(containment_state, span_start, span_end)
     trip_note = ""
     if trips:
