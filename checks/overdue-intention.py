@@ -17,6 +17,12 @@ For every intention more than --grace-minutes past its ``due`` time:
     root-migration hold whose named writer pid is gone is RED, not HELD: nobody will release it (2026-12-14 orphan
     promotion hold fenced wakes for 18 min); checks/hold-state.py reports the same way;
   * a model-wait retry due within the grace window: intentionally HELD; an older unserved model wait is RED;
+  * a wake unit started at/after due but has not begun work (no prompt) while a live wake or
+    delivery holds the dispatch locks: QUEUED/HELD, naming the holder. Observed 2026-12-18
+    00:04Z: discover/idle-initiative read RED "not woken although budget GREEN" while its unit
+    started at 00:04:13 was waiting on the slot held by a running docs wake; normal dispatch
+    contention is not a routing fault. A started unit that was skipped (``wake-skip-ledger.json``
+    records that start) or whose dispatch is free is still RED, because no live owner will run it;
   * anything else (no wake, no hold explanation): RED. A GREEN budget that did not wake the role is a routing fault.
 
 The wake-start ledger is not proof of dispatch by itself: run_wake stamps it when the unit
@@ -211,6 +217,66 @@ def _hold_reason(home: Path):
     return None
 
 
+def _lock_taken(path: Path, mode: int):
+    """Whether another open file description holds ``path`` (flock probe), or None if unreadable.
+
+    The probe acquires and immediately releases the lock when free; locks are per open file
+    description, so the check's own wake holding a lock is still observed as taken.
+    """
+    import fcntl
+    try:
+        with path.open("a+") as handle:
+            try:
+                fcntl.flock(handle.fileno(), mode | fcntl.LOCK_NB)
+            except OSError:
+                return True
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            return False
+    except OSError:
+        return None
+
+
+def _dispatch_holder(home: Path):
+    """Name the live dispatch holder that a started-but-unbegun wake unit waits behind, or None.
+
+    A running wake holds its ``.dispatch.run-<role>`` lock exclusively, a slot lock
+    exclusively and the quiet lock shared; a delivery or activation holds the quiet lock
+    exclusively. Read-only lock probes, so no wake or hold file is needed to explain normal
+    dispatch contention.
+    """
+    import fcntl
+    dispatch = home / "dispatch"
+    if not dispatch.is_dir():
+        return None
+    holders = []
+    try:
+        role_locks = sorted(dispatch.glob(".dispatch.run-*"))
+    except OSError:
+        role_locks = []
+    for path in role_locks:
+        role = path.name[len(".dispatch.run-"):]
+        if role and _lock_taken(path, fcntl.LOCK_SH):
+            holders.append(role)
+    slot_busy = False
+    try:
+        slots = sorted(dispatch.glob(".dispatch.slot-*"))
+    except OSError:
+        slots = []
+    for path in slots:
+        if _lock_taken(path, fcntl.LOCK_EX):
+            slot_busy = True
+            break
+    quiet = dispatch / ".dispatch.lock"
+    quiet_busy = _lock_taken(quiet, fcntl.LOCK_EX) if quiet.exists() else False
+    if holders:
+        behind = ", ".join(holders)
+        extra = " (dispatch lock held)" if slot_busy or quiet_busy else ""
+        return f"running wake {behind}{extra}"
+    if slot_busy or quiet_busy:
+        return "the dispatch lock (holder role unknown)"
+    return None
+
+
 def _engine_wait(home: Path, role: str, now: float):
     """Return the active model-wait retry for a role, if one is armed.
 
@@ -295,18 +361,42 @@ def evaluate(home: Path, now: float, grace: float = GRACE_S):
         if blocked:
             held.append(f"{role}/{item['id']} overdue {late} min, wakes held: {blocked}")
             continue
+        started_after_due = isinstance(started, (int, float)) and started >= due
+        skipped_start = (isinstance(skipped, (int, float))
+                         and isinstance(started, (int, float))
+                         and skipped >= started)
+
+        def started_verdict():
+            """(kind, text) for a unit that started at/after due without writing a prompt."""
+            if not skipped_start:
+                holder = _dispatch_holder(home)
+                if holder:
+                    return "held", (f"{role}/{item['id']} overdue {late} min, queued: wake unit "
+                                    f"started {max(0, int(now - started))}s ago behind {holder}")
+            why = ("wake unit started after due and was skipped without work"
+                   if skipped_start else
+                   "wake unit started after due but has not begun work and no live dispatch holder "
+                   "explains the wait")
+            return "red", (f"{role}/{item['id']} overdue {late} min; {why}"
+                           + _charter_note(home, role))
+
         if item.get("spontaneous"):
             state, _, reason = _budget_state(home, role, now)
             if state == "OK":
-                red.append(f"{role}/{item['id']} overdue {late} min, not woken although {reason}" + _charter_note(home, role))
+                if started_after_due:
+                    kind, text = started_verdict()
+                    (held if kind == "held" else red).append(text)
+                else:
+                    red.append(f"{role}/{item['id']} overdue {late} min, not woken although {reason}" + _charter_note(home, role))
             elif state == "RED":
                 held.append(f"{role}/{item['id']} overdue {late} min, intentionally held: {reason}")
             else:
                 unknown.append(f"{role}/{item['id']} overdue {late} min, held by UNKNOWN evidence: {reason}")
+        elif started_after_due:
+            kind, text = started_verdict()
+            (held if kind == "held" else red).append(text)
         else:
-            begun_note = (" (a wake unit started after due but has not begun work)"
-                          if isinstance(started, (int, float)) and started >= due else "")
-            red.append(f"{role}/{item['id']} overdue {late} min with no wake and no hold{begun_note}"
+            red.append(f"{role}/{item['id']} overdue {late} min with no wake and no hold"
                        + _charter_note(home, role))
     lines = []
     lines += [f"RED: {r}" for r in red]

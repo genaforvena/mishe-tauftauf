@@ -220,7 +220,7 @@ def test_started_then_skipped_wake_does_not_serve_an_intention(tmp_path):
     _write(home / "wake-skip-ledger.json", {"docs": NOW - 60})
     code, lines = check.evaluate(home, NOW)
     assert code == 2
-    assert any("no wake and no hold" in line for line in lines)
+    assert any("skipped without work" in line for line in lines)
     assert not any(line.startswith("served:") for line in lines)
 
 
@@ -239,8 +239,59 @@ def test_queued_start_without_work_begun_does_not_serve(tmp_path):
     home = _site(tmp_path, spontaneous=False, starts={"docs": NOW - 60}, engine=False)
     code, lines = check.evaluate(home, NOW)
     assert code == 2
-    assert any("no wake and no hold" in line and "has not begun work" in line for line in lines)
+    assert any("has not begun work" in line for line in lines)
     assert not any(line.startswith("served:") for line in lines)
+
+
+def _hold_lock(path: Path):
+    import fcntl
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = path.open("a+")
+    fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+    return handle
+
+
+def test_started_unit_queued_behind_live_wake_is_held_not_routing_fault(tmp_path):
+    # 2026-12-18 00:04:23Z: discover/idle-initiative was due, its wake unit had started at
+    # 00:04:13Z and was waiting on the dispatch slot held by a running docs wake. The check
+    # published RED "not woken although budget GREEN", a false routing fault.
+    home = _site(tmp_path, budget=_budget("OK", "GREEN"), starts={"docs": NOW - 10})
+    holder = _hold_lock(home / "dispatch" / ".dispatch.run-docs")
+    try:
+        code, lines = check.evaluate(home, NOW)
+    finally:
+        holder.close()
+    assert code == 0
+    assert any(line.startswith("HELD:") and "queued" in line and "behind running wake docs" in line
+               for line in lines)
+    assert not any("not woken although" in line for line in lines)
+
+
+def test_started_unit_with_no_dispatch_holder_does_not_claim_routing_fault(tmp_path):
+    # A started unit is not a "budget GREEN routing fault" claim ("not woken"): with no live
+    # dispatch holder it is a stale start that did not begin work, still RED and unserved.
+    home = _site(tmp_path, budget=_budget("OK", "GREEN"), starts={"docs": NOW - 60})
+    code, lines = check.evaluate(home, NOW)
+    assert code == 2
+    assert any("started after due but has not begun work" in line and "no live dispatch holder" in line
+               for line in lines)
+    assert not any("not woken although" in line for line in lines)
+
+
+def test_started_then_skipped_spontaneous_unit_does_not_claim_routing_fault(tmp_path):
+    home = _site(tmp_path, budget=_budget("OK", "GREEN"), starts={"docs": NOW - 60})
+    _write(home / "wake-skip-ledger.json", {"docs": NOW - 50})
+    code, lines = check.evaluate(home, NOW)
+    assert code == 2
+    assert any("skipped without work" in line for line in lines)
+    assert not any("not woken although" in line for line in lines)
+
+
+def test_no_started_unit_with_green_budget_remains_routing_fault_red(tmp_path):
+    home = _site(tmp_path, budget=_budget("OK", "GREEN"))
+    code, lines = check.evaluate(home, NOW)
+    assert code == 2
+    assert any("not woken although budget signal budget-claude GREEN" in line for line in lines)
 
 
 def test_later_skipped_unit_does_not_unserve_an_earlier_worked_wake(tmp_path):
@@ -258,7 +309,8 @@ def test_worked_wake_before_due_does_not_serve(tmp_path):
     home = _site(tmp_path, spontaneous=False, starts={"docs": NOW - 60}, engine=False)
     _worked(home, "docs", NOW - 7200)
     code, lines = check.evaluate(home, NOW)
-    assert code == 2 and any("no wake and no hold" in line for line in lines)
+    assert code == 2 and any("started after due but has not begun work" in line for line in lines)
+    assert not any(line.startswith("served:") for line in lines)
 
 
 def test_missing_wakes_directory_is_unknown_not_served(tmp_path):
