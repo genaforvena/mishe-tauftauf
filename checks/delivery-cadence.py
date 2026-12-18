@@ -446,23 +446,27 @@ def gate_running(home) -> str:
 
 
 def _live_wake_roles(home: Path | str) -> set[str]:
-    """Roles whose wake unit of this site is active or activating right now (a replay queued or running).
+    """Roles whose wake unit of this site holds a running or queued start right now.
 
     A skipped wake's replay can sit queued behind saturated dispatch slots for longer than
-    REPLAY_DRAIN_MAX_S; its unit being active/activating proves the trigger is still being
-    served, so the entry is not abandoned. Only this site's prefix counts
-    (``wake.wake_prefix(home)``): every plant on the shared user manager runs its own
-    ``<prefix>-wake@ROLE.service``, so reading the main plant's units would miss a sibling's
-    queued replay (fencing it again) and could credit a same-named role of another plant.
-    Unreadable systemd output yields no live roles (fail-open toward delivery after the age
-    cap, never a wedge).
+    REPLAY_DRAIN_MAX_S; its start job being live proves the trigger is still being served,
+    so the entry is not abandoned. ActiveState alone does not prove that: a unit in
+    ``activating/start`` whose process ended ``waiting`` (no routed model) keeps that state
+    while the trigger is parked, and reading it as a live replay let three entries age to
+    the wake-starvation RED bound on 2026-12-18 04:40Z with every unit inactive. The start
+    job (``systemctl list-jobs``) is the state that ends with the trigger. Only this site's
+    prefix counts (``wake.wake_prefix(home)``): every plant on the shared user manager runs
+    its own ``<prefix>-wake@ROLE.service``, so reading the main plant's units would miss a
+    sibling's queued replay (fencing it again) and could credit a same-named role of another
+    plant. Unreadable systemd output yields no live roles (fail-open toward delivery after
+    the age cap, never a wedge).
     """
     prefix = wake.wake_prefix(home)
     head = f"{prefix}-wake@"
     try:
         done = subprocess.run(
-            ["systemctl", "--user", "list-units", "--all", "--no-legend", "--plain",
-             "--no-ask-password", f"{prefix}-wake@*.service"],
+            ["systemctl", "--user", "list-jobs", "--no-legend", "--plain",
+             "--no-ask-password"],
             capture_output=True, text=True, timeout=15)
         if done.returncode != 0:
             return set()
@@ -470,13 +474,14 @@ def _live_wake_roles(home: Path | str) -> set[str]:
         return set()
     live: set[str] = set()
     for line in done.stdout.splitlines():
+        # job_id unit verb state [unit result message]
         fields = line.split()
         if len(fields) < 4:
             continue
-        unit, state = fields[0], fields[2]
+        unit, verb, state = fields[1], fields[2], fields[3]
         if not (unit.startswith(head) and unit.endswith(".service")):
             continue
-        if state not in ("active", "activating", "deactivating"):
+        if verb not in ("start", "restart") or state not in ("running", "waiting"):
             continue
         live.add(unit[len(head):-len(".service")])
     return live

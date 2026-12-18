@@ -723,23 +723,27 @@ def test_aged_replay_still_blocks_while_its_wake_unit_is_live(tmp_path):
     assert "ghost" in reason and "docs" not in reason
 
 
-def test_live_wake_roles_reads_active_and_activating_units(monkeypatch, tmp_path):
-    lines = "\n".join([
-        "mishe-wake@docs.service loaded activating start start Mishe wake docs",
-        "mishe-wake@health.service loaded active running running Mishe wake health",
-        "mishe-wake@ghost.service loaded inactive dead dead Mishe wake ghost",
-        "mishe-wake@broken.service loaded failed failed failed Mishe wake broken",
-        "mishe-producer-delivery-cadence.service loaded active running running cadence",
+def test_live_wake_roles_counts_only_units_with_a_live_start_job(monkeypatch, tmp_path):
+    """2026-12-18 04:40Z: ActiveState alone kept three aged replays "live" while each unit's
+    process had ended waiting (no routed model) and no start job remained, so the entries
+    aged to the wake-starvation RED bound and the cadence kept skipping. The start job is
+    the state that ends with the trigger."""
+    jobs = "\n".join([
+        "101 mishe-wake@docs.service start running",
+        "102 mishe-wake@health.service start waiting",
+        "103 mishe-wake@restarting.service restart running",
+        "104 mishe-wake@stopping.service stop running",
+        "105 mishe-producer-delivery-cadence.service start running",
     ])
     calls = []
 
     def fake_run(argv, *a, **k):
         calls.append(argv)
-        return subprocess.CompletedProcess(argv, 0, lines, "")
+        return subprocess.CompletedProcess(argv, 0, jobs, "")
 
     monkeypatch.setattr(cadence.subprocess, "run", fake_run)
-    assert cadence._live_wake_roles(tmp_path) == {"docs", "health"}
-    assert "mishe-wake@*.service" in calls[0], "an unbound site keeps the main plant's prefix"
+    assert cadence._live_wake_roles(tmp_path) == {"docs", "health", "restarting"}
+    assert "list-jobs" in calls[0]
     monkeypatch.setattr(cadence.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "boom"))
     assert cadence._live_wake_roles(tmp_path) == set(), "unreadable systemd fails open"
@@ -750,21 +754,21 @@ def test_live_wake_roles_uses_the_sibling_site_prefix_not_the_main_plant(monkeyp
     tgft plant an aged replay queued in ``tgft-wake@docs.service`` read as stale (another
     hold fences it), and a same-named main-plant unit wrongly kept it pending."""
     (tmp_path / "plant.json").write_text(json.dumps({"prefix": "tgft"}))
-    lines = "\n".join([
-        "tgft-wake@docs.service loaded activating start start Tgft wake docs",
-        "tgft-wake@health.service loaded inactive dead dead Tgft wake health",
-        "mishe-wake@docs.service loaded inactive dead dead Mishe wake docs",
-        "mishe-wake@genome.service loaded activating start start Mishe wake genome",
+    jobs = "\n".join([
+        "101 tgft-wake@docs.service start running",
+        "102 tgft-wake@health.service start running",
+        "103 mishe-wake@docs.service start running",
+        "104 mishe-wake@genome.service start running",
     ])
     calls = []
 
     def fake_run(argv, *a, **k):
         calls.append(argv)
-        return subprocess.CompletedProcess(argv, 0, lines, "")
+        return subprocess.CompletedProcess(argv, 0, jobs, "")
 
     monkeypatch.setattr(cadence.subprocess, "run", fake_run)
-    assert cadence._live_wake_roles(tmp_path) == {"docs"}
-    assert "tgft-wake@*.service" in calls[0]
+    assert cadence._live_wake_roles(tmp_path) == {"docs", "health"}
+    assert calls[0][-1] == "--no-ask-password" and "list-jobs" in calls[0]
     # The gate decision itself: an aged tgft replay still queued keeps blocking delivery.
     now = 10000.0
     (tmp_path / cadence.REPLAY_LEDGER).write_text(json.dumps({
