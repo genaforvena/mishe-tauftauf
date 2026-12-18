@@ -342,12 +342,19 @@ def test_cause_says_a_slot_was_open_when_the_stamp_had_one(tmp_path):
 
 
 def test_missing_outcome_is_unknown_load_not_a_full_slot_set(tmp_path):
-    """A selected wake with no outcome has no known end; it must not inflate the count."""
+    """A selected wake with no outcome has no known end; it must not inflate the count.
+
+    The count is a lower bound: an uncounted wake may have held the slot, so with one
+    open-ended wake and no closed span the occupancy is unknown, not "a slot was open",
+    and no full-queue verdict is returned either.
+    """
     _ledger(tmp_path, _span("wake-a-1", NOW - 2600, None))
     code, text = _stamped_red(tmp_path)
     assert code == 2
-    assert "a slot was open when each pending replay started" in text
+    assert "a slot was open when each pending replay started" not in text
+    assert "dispatch occupancy at the replay stamps is unknown" in text
     assert "1 selected wake(s) with no outcome row are not counted" in text
+    assert "queued for a dispatch slot" in text
 
 
 def test_a_closed_span_that_ended_before_the_stamp_is_no_load(tmp_path):
@@ -380,4 +387,22 @@ def test_spans_covering_no_whole_second_are_unknown_load_not_a_full_slot_set(tmp
     assert code == 2
     assert "every one of the 0 pending replay(s)" not in text
     assert "dispatch occupancy at the replay stamps is unknown" in text
+    assert "queued for a dispatch slot" in text
+
+
+def test_open_ended_wake_with_a_closed_span_is_no_free_slot_verdict(tmp_path):
+    """One closed span plus one uncounted wake: the count is a lower bound, not a free slot.
+
+    ``occupancy_at`` counts closed spans only, so with wake-a closed at 0 held and wake-b
+    open-ended the old code returned "a slot was open" and False, replacing the queue claim
+    on a count that may miss wake-b holding both slots.
+    """
+    _ledger(tmp_path, _span("wake-a-1", NOW - 2600, NOW - 2300)
+            + _span("wake-b-2", NOW - 2500, None))
+    code, text = _stamped_red(tmp_path)
+    assert code == 2
+    assert "a slot was open when each pending replay started" not in text
+    assert "a routing or model choice, not the queue, is the candidate" not in text
+    assert "at most 0 of 1 pending replay(s) saw all 2 slots held (the oldest saw at least 0)" in text
+    assert "1 selected wake(s) with no outcome row are not counted" in text
     assert "queued for a dispatch slot" in text

@@ -232,9 +232,10 @@ def _slots_note(home: Path, now: float, pending: dict[str, float]) -> tuple[str,
     and is counted as unknown, never as load. ``("", None)`` when the ledger cannot
     be read -- that is UNKNOWN, never a claim that a slot was free. So is a stamp no
     closed span covers for a whole second (``occupancy_at`` drops it): the count is
-    reported as unknown, not as 0 of N held. The flag is True only when every stamp
-    saw a full set and False only when the count is known, so the cause can stop
-    calling a measured free slot a queue.
+    reported as unknown, not as 0 of N held. The count is a lower bound while an
+    uncounted wake exists, so the flag is True only when every stamp saw a full set
+    and False only when no wake is uncounted: the cause can stop calling a measured
+    free slot a queue, but never on a count that may miss a holder.
     """
     if not pending:
         return "", None
@@ -244,9 +245,11 @@ def _slots_note(home: Path, now: float, pending: dict[str, float]) -> tuple[str,
     spans, open_ended = routing_occupancy.select_spans(
         events, now, routing_occupancy.DEFAULT_WINDOW_S)
     stamps = sorted(pending.values())
-    # No closed span in the window is a measured zero, not missing evidence: the
-    # ledger was read and no selected wake covers the stamp.
-    held = routing_occupancy.occupancy_at(stamps, spans) if spans else [0] * len(stamps)
+    # No closed span in the window with no uncounted wake is a measured zero, not
+    # missing evidence: the ledger was read and no selected wake covers the stamp.
+    # An open-ended (uncounted) wake may cover it, so then the count is not known.
+    held = (routing_occupancy.occupancy_at(stamps, spans) if spans
+            else ([] if open_ended else [0] * len(stamps)))
     # ``occupancy_at`` also returns [] when spans exist but none covers a whole
     # second (a fast wake whose select and outcome share one second, dropped by the
     # span rule). That is UNKNOWN, not a measured zero: reading it as a zero made
@@ -259,17 +262,23 @@ def _slots_note(home: Path, now: float, pending: dict[str, float]) -> tuple[str,
                 f"covers a whole second at {len(stamps)} pending replay stamp(s){unknown}"), None
     cap = routing_occupancy.slot_max(home)
     full = sum(1 for count in held if count >= cap)
+    unknown = (f"; {open_ended} selected wake(s) with no outcome row are not counted"
+               if open_ended else "")
     if full == len(held):
-        shape = f"every one of the {len(held)} pending replay(s) started with all {cap} slots held"
-    elif full:
+        return (f"dispatch occupancy at the replay stamps: every one of the {len(held)} pending "
+                f"replay(s) started with all {cap} slots held{unknown}"), True
+    if open_ended:
+        # The count is a lower bound: an uncounted wake may have held every slot, so no free
+        # slot is measured and the queue claim stays, neither confirmed nor replaced.
+        return (f"dispatch occupancy at the replay stamps: at most {full} of {len(held)} pending "
+                f"replay(s) saw all {cap} slots held (the oldest saw at least {held[0]}){unknown}"), None
+    if full:
         shape = (f"{full} of {len(held)} pending replay(s) started with all {cap} slots held; "
                  f"the oldest replay saw {held[0]} held")
     else:
         shape = (f"a slot was open when each pending replay started (the oldest saw {held[0]} of "
                  f"{cap} held), so the queue alone does not explain it")
-    unknown = (f"; {open_ended} selected wake(s) with no outcome row are not counted"
-               if open_ended else "")
-    return f"dispatch occupancy at the replay stamps: {shape}{unknown}", full == len(held)
+    return f"dispatch occupancy at the replay stamps: {shape}", False
 
 
 def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
