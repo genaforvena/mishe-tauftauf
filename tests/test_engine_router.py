@@ -1544,6 +1544,16 @@ def test_measured_rate_breaks_a_tie_inside_one_tier(routed):
 SOL = {"engine": "codex", "model": "gpt-6.2-sol", "account": "codex-a"}
 
 
+def test_candidate_without_an_account_names_that_not_a_missing_registry_row():
+    """An account-less route can never have a registry row; the reason must say so, not name None."""
+    st = status(**{"codex-a": account(provider="openai-codex", remaining=0.50)})
+    ok, reason = router._eligible("novice", {"engine": "omp", "model": "nvidia/qwen/qwen4-35b-a3b",
+                                             "account": None}, st, NOW_MS)
+    assert ok is False
+    assert reason == "no account named (the route declares no account and reads no window)"
+    assert router._eligible("steward", dict(SOL, account="go-z"), st, NOW_MS)[1] == "go-z is not in the account registry"
+
+
 def test_reserve_pct_is_per_candidate_validated_and_defaults_to_the_policy_reserve(tmp_path):
     st = status(**{"codex-a": account(provider="openai-codex", remaining=0.10)})
     assert router._eligible("steward", SOL, st, NOW_MS)[0] is False                      # 10% left < default 15%

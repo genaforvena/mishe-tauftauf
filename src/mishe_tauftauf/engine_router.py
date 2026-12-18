@@ -423,7 +423,11 @@ def _eligible(role: str, cand: dict, status, now_ms) -> tuple[bool, str]:
     alias = cand["account"]
     if status is None:
         return False, "live account status unavailable"
-    row = (status.get("accounts") or {}).get(alias) if alias else None
+    if not alias:
+        # No account named: no registry row can exist for it, so say that rather than
+        # reporting a row for "None" as missing (nvidia routes, 2026-12-18).
+        return False, "no account named (the route declares no account and reads no window)"
+    row = (status.get("accounts") or {}).get(alias)
     if not isinstance(row, dict):
         return False, f"{alias} is not in the account registry"
     if row.get("state") != "FRESH":
