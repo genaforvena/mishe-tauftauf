@@ -103,6 +103,11 @@ def _auth(entry, creds, blocks, store_error, now):
         disabled = _disabled_credential(entry, creds)
         if disabled is not None:
             return {'state': 'disabled', 'reason': 'credential disabled by OMP', 'blocked_until': None}
+        if not any(row['provider'] == entry['provider'] for row in creds.values()):
+            # The store holds no credential of this provider at all: the login lives elsewhere
+            # (an env key), so say what is absent rather than implying a lost reference.
+            return {'state': 'missing', 'reason': 'no credential for this provider in the store',
+                    'blocked_until': None}
         return {'state': 'missing', 'reason': 'credential reference absent from store', 'blocked_until': None}
     row = creds[credential_id]
     if row['provider'] != entry['provider']:

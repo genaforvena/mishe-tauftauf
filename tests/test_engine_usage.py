@@ -417,6 +417,16 @@ def test_two_active_credentials_for_one_provider_are_not_attributed(tmp_path):
     assert row['auth']['state'] == 'missing'
 
 
+def test_missing_reason_names_the_absent_provider_credential(tmp_path):
+    """No credential of the provider in the store (the login is an env key) is not a lost reference."""
+    accounts = {'subq-a': {'provider': 'subq', 'state': 'configured'}}
+    home = make_site(tmp_path, accounts, [(15, 'opencode-go', None)])
+    omp = fake_omp(tmp_path, json.dumps(usage_doc(report('opencode-go'))))
+    row = dashboard(home, omp)['accounts']['subq-a']
+    assert row['auth'] == {'state': 'missing', 'reason': 'no credential for this provider in the store',
+                           'blocked_until': None}
+
+
 def test_blocked_account_reports_the_credential_it_actually_reads(tmp_path):
     """A block on the live credential must not be shown against the stale pinned id."""
     accounts = {'go-a': go('a', 9)}
