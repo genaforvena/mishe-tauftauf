@@ -202,6 +202,11 @@ hold no live owner will release.
   the verdict in `mishe signal show NAME` or the `Verdict:` line of `mishe view ROLE`,
   and expect subscribers to wake on the change. A RED check that prints nothing records
   `check exited N with no output` as its reason; print a short cause line to say more.
+  When a reason is the producer's whole structured detail (a JSON document, as
+  `household-phones` writes), the `Verdict:` line quotes that document's own `status`,
+  `reason` and `note` strings, a body that is not ok before an ok one, instead of
+  dropping the cause as machine text; a document with none of those fields still
+  reads `(see the signal for machine detail)`.
 - **The Ilya Telegram bot:** an external host service (`ilya-telegram-bot.service`,
   working directory `~/finest-tunes`), not a Mishe unit. The `ilya-telegram-bot` duty
   reads its systemd state and poll-loop heartbeat, wakes health when either fails,

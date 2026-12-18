@@ -661,6 +661,67 @@ def readable_detail(text: object, limit: int = 90, *, evidence_source: str = 'th
     return (head + ' … [machine detail omitted]') if head else f'(see {evidence_source} for machine detail)'
 
 
+#: Fields a producer's structured detail uses to carry its own words, and their reading order.
+_DETAIL_FIELDS = ('reason', 'note')
+#: A body status in these words is not news; any other status is what a reader came for.
+_DETAIL_OK = ('ok', 'live', 'green')
+_MACHINE_HEAD = re.compile(r'^\s*[\[{]')
+
+
+def _detail_phrases(value, path: str = '', depth: int = 0) -> list[tuple]:
+    """(badness, order, phrase) for each status and human field of a producer's structured detail.
+
+    Badness 0 is a problem, 1 an ordinary field, 2 an ok status, so sorting puts a stale
+    body and its reason ahead of every ok one while keeping document order within a rank.
+    """
+    if depth > 3:
+        return []
+    if isinstance(value, list):
+        return [p for index, item in enumerate(value[:8]) for p in _detail_phrases(item, f'{path}{index}', depth + 1)]
+    if not isinstance(value, dict):
+        return []
+    found = []
+    for field in ('status', *_DETAIL_FIELDS):
+        text = value.get(field)
+        if not isinstance(text, str) or not text.strip() or _MACHINE_HEAD.search(text):
+            continue
+        if field == 'status':
+            ok = text.split()[0].lower() in _DETAIL_OK
+            # An ok status is not news; a problem is named after its body, before its reason.
+            found.append((2 if ok else 0, len(found), f'{text.strip() if ok else path + text.strip()}'))
+        else:
+            found.append((0 if field == 'reason' else 1, len(found), f'{field} {text.strip()}'))
+    for key, item in value.items():
+        if key not in ('status', 't', *_DETAIL_FIELDS):
+            found += _detail_phrases(item, f'{key} ', depth + 1)
+    return found
+
+
+def readable_structured_detail(text: object, limit: int = 90) -> str:
+    """Readable detail for a reason that is a producer's structured document.
+
+    A JSON detail puts its keys first, so ``readable_detail`` finds machine syntax at
+    character 0 and keeps no words at all ("(see the signal for machine detail)"); the
+    household-phones reason did exactly that and the verdict line named no phone or cause
+    (2026-12-18). The document itself is still parsed only to skip it: a dict's ``status``,
+    ``reason`` and ``note`` strings are quoted as the producer wrote them, and a field
+    holding another structure is skipped rather than dumped. Plain prose goes through
+    ``readable_detail`` unchanged. With no human field left the source is still named.
+    """
+    value = safe(text).strip()
+    if not value.startswith(('{', '[')):
+        return readable_detail(text, limit)
+    try:
+        data = json.loads(value)
+    except ValueError:
+        return readable_detail(text, limit)
+    phrases = sorted(_detail_phrases(data))
+    if not phrases:
+        return '(see the signal for machine detail)'
+    out = brief('; '.join(phrase for _, _, phrase in phrases), limit)
+    return out if not _MACHINE_HEAD.search(out) else readable_detail(out, limit)
+
+
 def machine_syntax(text: str) -> list[str]:
     """Describe each non-exempt line of a rendered pane that is not human text."""
     found, raw, prose, tool = [], False, False, False

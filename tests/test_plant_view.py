@@ -1270,3 +1270,25 @@ def test_routing_ledger_is_reparsed_only_when_it_changes(tmp_path, monkeypatch):
     append('wake-genome-2', 'model-b')                       # a new identity is a new parse
     by_wake, _ = boundary.routed_models(ledger)
     assert by_wake['wake-genome-2'] == 'model-b' and len(reads) == 2
+
+
+# --- a producer's structured detail must still name its body and cause -----------------------
+
+def test_readable_structured_detail_quotes_a_bodys_problem_before_its_ok_ones():
+    # 2026-12-18: household-phones' reason is its whole JSON detail, so readable_detail
+    # found a key at character 0 and the verdict line read only "(see the signal ...)".
+    from mishe_tauftauf.plant_view_boundary import readable_structured_detail
+    detail = ('{"note3": {"status": "ok", "body_app": {"status": "live"}}, '
+              '"redmi10": {"status": "stale", "reason": "row 40 h old; reader requires <=2 min", "age_s": 146289.0}}')
+    shown = readable_structured_detail(detail, 120)
+    assert shown.startswith('redmi10 stale; reason row 40 h old'), shown
+    assert 'age_s' not in shown and '146289' not in shown
+    assert machine_syntax('Verdict: UNKNOWN — household-phones: ' + shown) == []
+
+
+def test_readable_structured_detail_falls_back_instead_of_showing_machine_text():
+    from mishe_tauftauf.plant_view_boundary import readable_structured_detail
+    assert readable_structured_detail('{"age_s": 12, "t": 1797594635.3}') == '(see the signal for machine detail)'
+    assert readable_structured_detail('[1, 2, 3]') == '(see the signal for machine detail)'
+    assert readable_structured_detail('a plain human cause') == 'a plain human cause'
+    assert readable_structured_detail('not json {') == 'not json {'

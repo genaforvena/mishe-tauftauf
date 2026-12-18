@@ -134,13 +134,17 @@ def paired_waits_detailed(
     row share its key; the wait is first-select time minus the key epoch.
     Negative waits (clock skew of a second or two) clamp to zero.
 
-    ``key_spans_at_key`` and ``other_key_spans`` count paired wakes whose
-    [key epoch, outcome) span covers this wake's key epoch, so they agree by
-    construction. This is concurrent-start context, not a slot-holder count:
-    the key epoch comes from CLI startup time, before ``Supervisor._running``
-    claims a slot, so a queued start is counted before it holds one. Paired wakes also omit starts
-    without a matching outcome. Selected spans omit starts not yet selected.
-    Neither span set bounds actual slot occupancy throughout the wait.
+    ``key_spans_at_key`` counts paired wakes whose [key epoch, outcome) span
+    covers this wake's key epoch. This is concurrent-start context, not a
+    slot-holder count: the key epoch comes from CLI startup time, before
+    ``Supervisor._running`` claims a slot, so a queued start is counted before
+    it holds one. Paired wakes also omit starts without a matching outcome.
+
+    ``other_key_spans`` counts the same paired wakes, but by [first select,
+    outcome) spans active at this wake's first select: a span only starts when
+    its wake has been selected, so a start still queued at that instant is not
+    counted. Neither span set bounds actual slot occupancy throughout the
+    wait.
 
     The span end is the outcome row, which a ledger can lose (a wake killed
     before it reports), and the start is the key epoch, before the wake has a
@@ -153,8 +157,8 @@ def paired_waits_detailed(
     ``evaluate`` reports it next to the cap for that reading.
 
     ``post_select_duration_s`` is outcome minus first select. The band is
-    other paired key spans above the slot cap at this key against the rest.
-    It is not a slot-occupancy band. At 2026-12-18
+    other paired selected spans above the slot cap at this wake's first select
+    against the rest. It is not a slot-occupancy band. At 2026-12-18
     09:04Z (260 paired) pre-select p50 was 369 s in the crowded band against
     3 s outside it, and post-select p50 550 s against 357 s. The band does not
     explain the post-select tail: outside it, wakes with no other start alive
@@ -192,16 +196,17 @@ def paired_waits_detailed(
             continue
         epoch = key_epoch[wake]
         paired.append((wake, role, max(0.0, at - epoch), epoch, at, outcome_at[wake]))
-    lives = [(wake, epoch, outcome) for wake, _role, _wait, epoch, _at, outcome in paired]
+    key_lives = [(wake, epoch, outcome) for wake, _role, _wait, epoch, _at, outcome in paired]
+    lives = [(wake, at, outcome) for wake, _role, _wait, _epoch, at, outcome in paired]
     detailed = []
     for wake, role, wait, epoch, at, outcome in paired:
-        # Both counts span the same paired [key epoch, outcome) set and leave
-        # out this wake itself. These are concurrent-start counts: the key
-        # precedes slot claim, and unpaired starts are absent, so they do not
-        # estimate actual slot occupancy.
-        others = [(start, end) for other, start, end in lives if other != wake]
-        holders = sum(1 for start, end in others if start <= epoch < end)
-        alive = sum(1 for start, end in others if start <= epoch < end)
+        # holders spans the paired [key epoch, outcome) set; alive spans the
+        # [first select, outcome) set. Both leave out this wake itself, and a
+        # span that starts at the same instant did not make it wait.
+        key_others = [(start, end) for other, start, end in key_lives if other != wake]
+        others = [(start, end) for other, start, end in lives if other != wake and start != at]
+        holders = sum(1 for start, end in key_others if start <= epoch < end)
+        alive = sum(1 for start, end in others if start <= at < end)
         detailed.append((role, wait, float(holders), at, float(alive), max(0.0, outcome - at)))
     detailed.sort(key=lambda item: item[3])
     return detailed
@@ -335,14 +340,10 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     uncrowded = [wait for _role, wait, _holders, _at, alive, _dur in paired if alive < slot_max + 1]
     crowded_dur = sorted(dur for _role, _wait, _holders, _at, alive, dur in paired if alive >= slot_max + 1)
     uncrowded_dur = sorted(dur for _role, _wait, _holders, _at, alive, dur in paired if alive < slot_max + 1)
-    selected = [(at, at + dur, wait) for _role, wait, _holders, at, _alive, dur in paired]
-    running = [(wait, sum(1 for other_at, other_out, _w in selected
-                          if other_at <= at < other_out and other_at != at))
-               for at, _outcome, wait in selected]
     # This wake holds one slot at its own select, so "all other slots busy" is
     # slot_max - 1 others; slot_max others would mean the cap was exceeded.
-    holding = sorted(wait for wait, run in running if run >= slot_max - 1)
-    not_holding = sorted(wait for wait, run in running if run < slot_max - 1)
+    holding = sorted(wait for _role, wait, _holders, _at, alive, _dur in paired if alive >= slot_max - 1)
+    not_holding = sorted(wait for _role, wait, _holders, _at, alive, _dur in paired if alive < slot_max - 1)
     spans = _wake_spans(events, now)
     busy = _key_span_at_or_above_cap_share(spans, now, slot_max)
     detail = [
@@ -355,13 +356,13 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"{sum(1 for w in full if w >= LONG_S)} waited >= {LONG_S:.0f} s; "
         f"below {slot_max}: {len(free)} wake(s), "
         f"{sum(1 for w in free if w >= LONG_S)} waited >= {LONG_S:.0f} s",
-        f"other key spans at key (> {slot_max}): {len(crowded)} wake(s), "
+        f"selected spans at first select (> {slot_max}): {len(crowded)} wake(s), "
         f"p50 {_percentile(sorted(crowded), 0.5):.0f} s, "
         f"{sum(1 for w in crowded if w >= LONG_S)} waited >= {LONG_S:.0f} s; "
         f"<= {slot_max}: {len(uncrowded)} wake(s), "
         f"p50 {_percentile(sorted(uncrowded), 0.5):.0f} s, "
         f"{sum(1 for w in uncrowded if w >= LONG_S)} waited >= {LONG_S:.0f} s",
-        f"post-select duration p50 by other key-span count: <= {slot_max} "
+        f"post-select duration p50 by selected spans at first select: <= {slot_max} "
         f"{_percentile(uncrowded_dur, 0.5):.0f} s ({len(uncrowded_dur)} wake(s)); "
         f"> {slot_max} {_percentile(crowded_dur, 0.5):.0f} s ({len(crowded_dur)} wake(s))",
         f"pre-select wait p50 by other selected spans at first select (running, not queued): "
