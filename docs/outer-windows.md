@@ -342,13 +342,17 @@ UNKNOWN when the ledger cannot be read or fewer than 20 paired wakes fall in the
 window. Its detail also reports post-select duration (outcome minus first
 select) p50 by alive-at-key band: wakes with more than the slot cap alive at
 their key epoch against the rest (the boundary is `wake-concurrency.json`
-max + 1, five slots by default). At 2026-12-18 08:41Z (253 paired) pre-select
-p50 was 369 s in the crowded band against 3 s outside it, and post-select p50
-550 s against 357 s. The key-span set peaked at 13 concurrent against a cap of
-5, so lost outcome rows inflate the band and it is an upper bound on
-contention; this sample neither repeats the 2026-12-13 reading that
-post-select stays flat nor establishes the opposite. Reporting only; the
-verdict is unchanged.
+max + 1, five slots by default). The band includes only paired wakes with a
+first select and matching outcome; wakes missing an outcome are excluded. At
+2026-12-18 08:58Z (256 paired), pre-select p50 was 369 s in the crowded band
+against 3 s outside it, and post-select p50 550 s against 353 s. The separate
+key-span peak was 13 against a cap of 5. That peak includes starts with a
+select but no outcome for up to the 30-minute hard cap, so a missing outcome
+can inflate the peak; it neither qualifies the paired band nor means 13 minds
+ran. This sample neither repeats the 2026-12-13 reading that post-select stays
+flat nor establishes the opposite. At 08:58Z the check was RED (p90 844 s,
+20% of the last 100 at least 900 s, maximum 2377 s). Reporting only; the
+verdict thresholds are unchanged.
 Raising the slot count or a per-model cap is a scheduler decision;
 this signal only keeps the tail visible until that decision is evidence-based.
 

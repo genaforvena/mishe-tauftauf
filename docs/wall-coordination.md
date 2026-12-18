@@ -783,12 +783,17 @@ cannot overtake a start genuinely waiting behind earlier tickets.
 `checks/wake-preselect-wait.py`
 keeps the wait tail visible, and also reports post-select duration (outcome
 minus first select) by alive-at-key band: more than the slot cap alive at the
-key epoch against the rest. At 2026-12-18 08:41Z (253 paired) pre-select p50
-was 369 s in the crowded band against 3 s outside it, and post-select p50 550 s
-against 357 s. The key-span peak was 13 against a cap of 5, so lost outcome
-rows inflate the band and it is an upper bound: the sample does not establish
-whether the post-select difference is queueing or host load. The split is
-reporting only; the verdict is unchanged.
+key epoch against the rest. The band includes only paired wakes with a first
+select and matching outcome; wakes missing an outcome are excluded. At
+2026-12-18 08:58Z (256 paired) pre-select p50 was 369 s in the crowded band
+against 3 s outside it, and post-select p50 550 s against 353 s. The separate
+key-span peak was 13 against a cap of 5. That peak includes starts with a
+select but no outcome for up to the 30-minute hard cap, so a missing outcome
+can inflate the peak; it neither qualifies the paired band nor means 13 minds
+ran. This sample does not establish whether the post-select difference is
+queueing or host load. At 08:58Z the check was RED (p90 844 s, 20% of the last
+100 at least 900 s, maximum 2377 s). The split is reporting only; the verdict
+thresholds are unchanged.
 
 While a registered host-pressure signal (`plant-cpu-throttle` or
 `host-load-headroom`) is not a fresh GREEN reading, and for 180 s after that
