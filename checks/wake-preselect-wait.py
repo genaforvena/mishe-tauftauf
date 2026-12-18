@@ -203,7 +203,7 @@ def _slot_max(home: Path) -> int:
     Mirrors ``DispatchStore.max_concurrent``'s range (1..8) but defaults to the
     measured site value (5 on 2026-12-12) rather than the store's fail-closed 1:
     this is a reporting split of an observed tail, not an admission decision, so
-    a missing file should not reclassify every wait as slot-full.
+    a missing file should not reclassify every wait as crowded.
     """
     try:
         value = json.loads((home / "wake-concurrency.json").read_text(encoding="utf-8")).get("max")
@@ -350,7 +350,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"key-span count >= {slot_max} for {busy:.0%} of the window "
         f"(mean {_mean_concurrent(spans, now):.1f} observed concurrent key spans; "
         f"not a slot occupancy measure)",
-        f"peak concurrent wakes from key spans: {_peak_concurrent(spans)} "
+        f"peak concurrent key spans: {_peak_concurrent(spans)} "
         f"(slot cap {slot_max}; includes starts not yet selected, so this is not a running-wake count)",
     ]
     if waits[-1] >= RED_MAX_S or p90 >= RED_S or red_share >= RED_SHARE:

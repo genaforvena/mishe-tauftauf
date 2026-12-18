@@ -112,12 +112,12 @@ def test_paired_waits_uses_first_select_only(pw):
     assert paired == [("docs", 100.0)]
 
 
-def test_slot_full_split_counts_holders_at_key(pw):
-    # Five holders select at NOW-2000 and finish at NOW-100; a sixth wake keyed
-    # at NOW-1900 queued while all five held slots, so it reads slot-full even
-    # though it only selected at NOW-1500. A seventh, keyed after the holders
-    # finished, waits short slot-free. Holders are counted at the KEY epoch: a
-    # wake that queued slot-free is not reclassified by later starts.
+def test_key_span_split_counts_other_spans_at_key(pw):
+    # Five wakes select at NOW-2000 and finish at NOW-100; a sixth wake keyed
+    # at NOW-1900 started while all five key spans covered that epoch. A
+    # seventh, keyed after the five finished, has no other span at its key.
+    # Spans are counted at the KEY epoch: a wake keyed while none ran is not
+    # reclassified by later starts.
     events = []
     for i in range(5):
         wake = f"wake-docs-{int((NOW - 2000) * 1e9) - i}"
@@ -139,20 +139,21 @@ def test_slot_full_split_counts_holders_at_key(pw):
     assert by_role["health"] == (10.0, 0.0, 0.0, 30.0)
 
 
-def test_detail_reports_post_select_duration_by_alive_band(pw, tmp_path):
-    # A crowded wake (alive >5 at key) that waited long before select but ran
-    # no longer after it: the detail must show both halves so a reader can
-    # tell queueing from host saturation. Verdict stays AMBER at baseline.
+def test_detail_reports_post_select_duration_by_key_span_band(pw, tmp_path):
+    # The detail must show pre-select and post-select halves side by side so a
+    # reader can tell queueing from host saturation. The band label names
+    # concurrent key spans, not slot occupancy: the key epoch precedes the
+    # slot claim. Verdict stays AMBER at baseline.
     home = make_home(tmp_path, [10.0] * 29 + [1000.0])
     code, lines = pw.evaluate(home, NOW)
-    assert any("post-select duration p50 by alive at key" in ln for ln in lines)
+    assert any("post-select duration p50 by other key-span count" in ln for ln in lines)
     assert any("wake(s)" in ln for ln in lines if "post-select" in ln)
 
 
-def test_occupancy_spans_from_key_not_select(pw):
-    # A wake that queued for 1000 s holds its slot the whole time it waited: the
-    # start claims the slot before the router selects. Spanning from the select
-    # would count no holder while it waited and report the plant idle.
+def test_key_spans_from_key_not_select(pw):
+    # A wake that waited 1000 s is counted as a concurrent start for the whole
+    # wait: the span opens at the key epoch. Spanning from the select would
+    # omit its queued time, so the count is start context, not slot use.
     wake = f"wake-docs-{int((NOW - 1100) * 1e9)}"
     events = [
         {"event": "select", "wake": wake, "at": _iso(NOW - 100)},
@@ -162,12 +163,11 @@ def test_occupancy_spans_from_key_not_select(pw):
     assert spans == [(NOW - 1100, NOW - 50)]
 
 
-def test_slot_holders_span_from_key_like_alive(pw):
-    # Two wakes hold slots from their key epochs and select much later. A third
-    # wake keyed while both hold computes the SAME count for holders and alive:
-    # a slot is held from the key epoch (the start claims it before the router
-    # selects), so [select, outcome) spans undercount holders by the whole
-    # pre-select wait and can report a queued wake as slot-free.
+def test_key_span_counts_span_from_key_like_alive(pw):
+    # Two wakes are keyed long before they select. A third keyed while both
+    # spans cover it computes the SAME count for holders and alive: both are
+    # key-epoch spans, so [select, outcome) spans would undercount by the whole
+    # pre-select wait. Neither count is slot occupancy (the claim is later).
     events = []
     for i in range(2):
         wake = f"wake-docs-{int((NOW - 3000) * 1e9) - i}"

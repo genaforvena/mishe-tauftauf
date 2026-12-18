@@ -329,8 +329,9 @@ When the still-running job itself invokes `mishe yield`, the line also says the 
 backgrounded its own yield and to run it in the foreground as the last action; an
 ordinary shell job keeps the plain message.
 `wake-preselect-wait` measures a different wait: the gap between a wake key's
-minting (CLI start) and its first routing-ledger `select`. That gap is slot
-claim plus candidate capacity, spent before any engine time. Over the recent 800
+minting (CLI start) and its first routing-ledger `select`. That gap covers the
+later slot claim and routing delay, spent before any engine time, but the ledger
+has no event that splits the two. Over the recent 800
 paired wakes at 2026-12-12 it was p50 59 s and p90 514 s (181 at least 300 s, 13
 at least 900 s). In that sample, select-to-outcome minus engine time was
 about zero. This point-in-time result does not establish that post-select
