@@ -50,6 +50,7 @@ SELF = "signal-coverage"
 RESPONSE_MULT = 2     # a RED/UNKNOWN reading unanswered past 2 * max_age is ignored
 RESPONSE_MIN = 1800   # ... but never judged quicker than half an hour
 UNATTENDED_S = 900    # a RED older than this with no owner wake since it turned is unattended
+QUEUE_WAIT_S = 1800   # mirrors units.WAKE_TIMEOUT: run_wake's lock_wait bound for a queued unit
 UNIT_PREFIX = "mishe"   # the plant's own unit prefix; _unit_prefix replaces it from plant.json
 EVENT_MARK = "signal-event: "   # last detail line: producers.run reads it as the RED's event identity
 RESERVED_FILES = ("registry.json",)   # non-signal json in signals/ besides *.memory.json
@@ -336,14 +337,15 @@ def _dispatch_holder(home: Path):
     return None
 
 
-def _queued_owner_wake(home: Path, owners, turn: float):
+def _queued_owner_wake(home: Path, owners, turn: float, now: float):
     """Describe an owner wake unit queued behind a live dispatch holder, or None.
 
     A wake unit writes its ``wake-start-ledger.json`` entry before waiting for the dispatch
     slot; its prompt file appears only once work begins. An owner unit started at/after the
     RED turn behind a live dispatch holder (and not skipped at/after that start) is already
     scheduled: normal dispatch contention is not an unattended reading. Without a live
-    holder, or after a skip, the start explains nothing and the reading stays unattended.
+    holder, after a skip, or once the start has waited longer than the wake's lock-wait
+    bound, the start explains nothing and the reading stays unattended.
     """
     starts = _read_json(Path(home) / "wake-start-ledger.json")
     if not isinstance(starts, dict):
@@ -358,6 +360,8 @@ def _queued_owner_wake(home: Path, owners, turn: float):
         if roles and role not in roles:
             continue
         if isinstance(start, bool) or not isinstance(start, (int, float)) or start < turn:
+            continue
+        if now - start > QUEUE_WAIT_S:
             continue
         skipped = skips.get(role)
         if isinstance(skipped, bool):
@@ -652,7 +656,7 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                     counts["notes"].append(f"{name}: wake evidence unmeasured, "
                                            "attendance unknown")
                 elif not attended:
-                    queued = _queued_owner_wake(Path(home), owners, turn)
+                    queued = _queued_owner_wake(Path(home), owners, turn, now)
                     if queued:
                         counts["notes"].append(f"{name}: {value or state} pending — {queued}")
                         continue

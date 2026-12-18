@@ -712,6 +712,22 @@ def test_started_owner_wake_without_live_dispatch_is_still_unattended(tmp_path, 
     assert any(c.startswith("unattended-red: doctor") for c in report["causes"])
 
 
+def test_queued_owner_start_past_lock_wait_is_unattended(tmp_path, monkeypatch):
+    """A start that outwaited the wake's lock-wait bound left no live unit; do not mask it."""
+    _clear_systemctl(monkeypatch)
+    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
+    observed(sigdir, "doctor", "RED", at=NOW - 7200, seen=NOW - 60)
+    (home / "wakes").mkdir()
+    (home / "dispatch").mkdir()
+    (home / "wake-start-ledger.json").write_text(json.dumps({"health": NOW - 3600}))
+    import fcntl
+    with (home / "dispatch" / ".dispatch.run-steward").open("a+") as holder:
+        fcntl.flock(holder.fileno(), fcntl.LOCK_EX)
+        code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("unattended-red: doctor") for c in report["causes"])
+
+
 def test_skipped_owner_start_does_not_count_as_queued(tmp_path, monkeypatch):
     _clear_systemctl(monkeypatch)
     home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
