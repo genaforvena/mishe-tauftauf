@@ -25,8 +25,11 @@ sampler reading as `ok`. So a `phones` row says nothing by itself about which pa
 `note3` with `ok` counts is a sampler-only hour, not a dark hour. Note3's rows cannot carry
 `lux_mean` at all — the collector records its light as `light_raw` and never as a `lux` value,
 so an absent `lux_mean` for note3 is the channel's permanent state, not a dark room and not
-a stopped sampler. Redmi10's row does carry `lux_mean`, because its stream log reports a
-`lux` value directly. The `note3-body-app` duty
+a stopped sampler. The separate discovery reading `sense.space.light.adb-sampler`, added 2026-12-18,
+reports channel 0 of the same sampler as verified lux only inside the calibrated 0-14 lux band
+(bound 0.2 lux); above or below that band it stays UNKNOWN with the named reason, and the collector's
+hourly row still stores raw channels only. Redmi10's row does carry `lux_mean`, because its stream
+log reports a `lux` value directly. The `note3-body-app` duty
 reports the other path and goes RED when its own receipts are older than an hour; on RED its line
 also names the host-side delivery chain's unit-file states (a masked `android-body-usb` keeper was
 the Dec-2026 silent-stream cause, named `UNSTARTABLE`; unreadable systemctl reads unobserved, and

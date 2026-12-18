@@ -555,9 +555,12 @@ explained in [the mesh overview](mesh.md#signals-and-recovery).
 The `NOTE3 sampler` line in the `senses` window counts rows from the local sampler, not receipts
 from the phone's body app. When the `household-phones` detail says that body-app stream is silent,
 the line prints that reason beside the raw sample age; an unreadable detail reads `body app validity
-UNKNOWN` instead of implying live sensing. Fresh raw light is not verified lux: the same detail
-marks the lux channel unverified and says the raw values come from the sampler only. The line names
-what was sampled; it claims no presence or live phone link.
+UNKNOWN` instead of implying live sensing. Fresh raw light in this line is not verified lux: the same
+detail marks the lux channel unverified and says the raw values come from the sampler only. The
+separate discovery reading `sense.space.light.adb-sampler` reports channel 0 as verified lux only
+inside the calibrated 0-14 lux band (bound 0.2 lux); outside the band it stays UNKNOWN with a named
+reason (see [Household features](household-features.md)). The line names what was sampled; it
+claims no presence or live phone link.
 
 The `phone bodies` line answers the joint question the two separate rows leave open: how many
 phones can supply a current body reading. A note3 collector row marked `ok` is a sampler reading,
