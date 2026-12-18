@@ -6407,3 +6407,37 @@ Standing question: `first_line` (5.15% self, 310.1M) is now the largest single
 role-view cost that is not memchr-bound; 10.238 refuted a memchr rewrite of
 it, so a cut needs a different shape (e.g. a vectorized early-exit scan) and a
 differential first.
+### 10.240 `first_line` scans ASCII with a break table: 53% less self cost (2026-12-18)
+
+10.239's standing question, and the second shape after 10.238 refuted the
+memchr3 rewrite. `first_line` (`main.rs`) is called once per entry from
+`addressed` (and from the seed receipt path) and scanned each body with
+`str::find(char predicate)`, which decodes every byte as a char. The new scan
+indexes a 256-entry `ASCII_BREAK` table per byte and decodes only at non-ASCII
+(one scalar, skipped by `len_utf8`). The break set is unchanged: the table holds
+exactly the ASCII members of `is_line_break`, and everything else goes through
+the same `is_line_break`, still pinned to Python by
+`natural_prose_matches_python` and `unicode_addressing_matches_python`.
+
+Evidence: the six crate unit tests pass. Paired callgrind on the same
+exact-input snapshot and argv shape as 10.238/10.239: 5,936.6M to 5,768.3M
+instructions (-2.8% of the run); `first_line` self 310.1M to 145.7M (-53%), and
+the old scan's `CharSearcher::next_match` 134.2M to 56.0M. `--view` output is
+byte-identical on the snapshot (sha256 `a3f8cf68…`). Six paired CPU runs:
+old 0.56-0.67 user / 0.35-0.40 sys, new 0.55-0.67 / 0.37-0.44; the spread
+exceeds the share, so the instruction cut is claimed, not a CPU win.
+
+Delivered: commit `733508153`, installed to `$SITE/bin/mishe-role-view`
+(sha256 `75b6c437…`, record names `733508153`, 16:26Z) by
+`tools/install-rust-binaries.sh`; the previous binary is kept at
+`$SITE/bin/mishe-role-view.prev-20261218T1626Z`. Live caller observed through
+the install: `Feed(...).role_entries('rust-plan', _force_full=True)` returns
+2,178 entries, digest `dc8598bc…`, child 0.62 user + 0.40 sys, 1.27 s wall;
+the same caller with the previous binary returns the same digest (2,178
+entries, 0.60+0.37, 0.99 s wall). `rust-measurement`'s next hourly row is the
+external confirmation.
+
+Standing question: the remaining top self costs are memchr-bound
+(`Lines::next`/`memchr3`), the store's lookup, and memcpy/allocator spread over
+many owners. The next candidate needs a profile that ranks one stable seam
+above the re-open bar.
