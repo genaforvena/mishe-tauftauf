@@ -3471,6 +3471,18 @@ def test_vantage_freshness_unavailable_is_dead_not_a_fresh_source(tmp_path):
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert "redmi10 current 55s" in line, line
 
+
+def test_vantage_with_only_hour_old_dead_polls_renders_no_share(tmp_path):
+    # len(ages) on a vantage whose usable rows all sit outside the hour: ages is
+    # None while a dead poll in the hour keeps the latest_aged verdict reachable.
+    # It raised TypeError and the whole vantages line vanished from the map.
+    t = NOW.timestamp()
+    rows = [_rssi_row(t - 7200, 30, 100)]            # usable, but 2 h old
+    rows += [_rssi_row(t - 60 * k - 30, None, None) for k in range(3)]  # dead polls in the hour
+    _write_rssi_history(tmp_path, rows)
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "redmi10 UNKNOWN; no usable poll for 2 h; fresh share UNKNOWN (no numeric ages; 3 rows with no value)" in line, line
+
 def test_vantage_dead_verdict_carries_no_median_or_hole(tmp_path):
     # Live 2026-12-15 16:00Z: redmi10 read "UNKNOWN; no usable poll for
     # 58 min (60s bound): 1% last hour, 5% fresh (16 no value), median
