@@ -201,11 +201,17 @@ def _percentile(sorted_waits: list[float], q: float) -> float:
 
 
 def _wake_spans(events: list[dict], now: float, window_s: float = WINDOW_S) -> list[tuple[float, float]]:
-    """[first-select, outcome] spans of every wake that ran in the window.
+    """[key epoch, outcome] spans of every wake that ran in the window.
 
-    The slot is held from the first ``select``/``none`` row to the ``outcome``
-    row. A missing outcome is evidence of a running wake only within the
-    engine's 30-minute hard cap; older unpaired selects are incomplete history.
+    A wake holds its supervisor slot from its key epoch, not from its first
+    ``select``: the start claims the slot before the router picks a candidate,
+    which is exactly the pre-select wait this check measures. Spanning from the
+    select instead hid the queued wakes that had not selected yet and undercounted
+    occupancy by their whole wait (measured 2026-12-18: mean 1.31 of 5 from
+    select spans against 1.95 from key spans; slot-full wakes at key 25 against
+    78). The slot is held to the ``outcome`` row. A missing outcome is evidence
+    of a running wake only within the engine's 30-minute hard cap; older
+    unpaired starts are incomplete history.
     """
     first: dict[str, float] = {}
     outcome_at: dict[str, float] = {}
@@ -215,12 +221,13 @@ def _wake_spans(events: list[dict], now: float, window_s: float = WINDOW_S) -> l
         wake = row.get("wake")
         event = row.get("event")
         at = _at_seconds(row)
-        if not isinstance(wake, str) or at is None or _epoch(wake) is None:
+        parsed = _epoch(wake) if isinstance(wake, str) else None
+        if parsed is None or at is None:
             continue
         if event == "outcome":
             outcome_at.setdefault(wake, at)
         elif event in ("select", "none"):
-            first.setdefault(wake, at)
+            first.setdefault(wake, parsed[1])
     spans = []
     window_start = now - window_s
     for wake, start in first.items():

@@ -147,3 +147,16 @@ def test_detail_reports_post_select_duration_by_alive_band(pw, tmp_path):
     code, lines = pw.evaluate(home, NOW)
     assert any("post-select duration p50 by alive at key" in ln for ln in lines)
     assert any("wake(s)" in ln for ln in lines if "post-select" in ln)
+
+
+def test_occupancy_spans_from_key_not_select(pw):
+    # A wake that queued for 1000 s holds its slot the whole time it waited: the
+    # start claims the slot before the router selects. Spanning from the select
+    # would count no holder while it waited and report the plant idle.
+    wake = f"wake-docs-{int((NOW - 1100) * 1e9)}"
+    events = [
+        {"event": "select", "wake": wake, "at": _iso(NOW - 100)},
+        {"event": "outcome", "wake": wake, "at": _iso(NOW - 50)},
+    ]
+    spans = pw._wake_spans(events, NOW)
+    assert spans == [(NOW - 1100, NOW - 50)]
