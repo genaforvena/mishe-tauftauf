@@ -318,9 +318,11 @@ only a second consecutive pressure-only reading is RED, so such a RED inside a
 GREEN interval is a sustained burst, not a contradiction; a sustained stretch is
 what turns the interval RED.
 
-Each appended sample records the readings that decided the verdict (after the
-few-second I/O window when that attribution ran, so the retained row agrees with
-the printed verdict) and, on an elevated reading, the holders of the resource
+Each appended sample records the worst pressure seen while it ran (the reading
+before the few-second I/O window and the one after it, per field: the lowest
+MemAvailable and the highest IO and memory PSI; the printed verdict describes
+the end of the window, the row never under-reports it) and, on an elevated
+reading, the holders of the resource
 that was under pressure: the top three units by block I/O when I/O PSI is above
 its limit (a unit below 1 MB is left out, since a quiet service flushing a log
 line is not a holder) and the top three memory units when memory PSI is at

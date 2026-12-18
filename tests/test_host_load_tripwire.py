@@ -493,10 +493,12 @@ def test_samples_record_unreadable_cpu_as_null_not_a_crash(tmp_path):
     assert row["cpu_avg10"] is None and row["cpu_full_avg10"] is None
 
 
-def test_samples_record_the_post_window_reading_that_decided_the_verdict(tmp_path, monkeypatch):
-    # The initial reading is RED, the spike has cleared by the end of the I/O window, and the
-    # verdict is judged on that later moment: the retained row must carry the same readings,
-    # or the interval check would later judge a RED episode as a quiet one.
+def test_samples_keep_the_window_peak_while_the_verdict_describes_the_tail(
+        tmp_path, monkeypatch, capsys):
+    # The initial reading is RED and the spike has cleared by the end of the I/O window: the
+    # verdict is judged on that later moment, but the retained row is what host-load-interval
+    # judges for a quiet stretch, so it must keep the peak. Storing only the tail would let a
+    # RED episode read as a quiet row (review finding on the post-window change).
     proc = fake_proc(tmp_path, 24 * 1024 * 1024, 40.0)
     io_file = tmp_path / "pressure" / "io"
 
@@ -510,8 +512,16 @@ def test_samples_record_the_post_window_reading_that_decided_the_verdict(tmp_pat
     monkeypatch.setattr(tw, "process_io", lambda _proc: next(samples))
     path = tmp_path / "samples.jsonl"
     assert tw.main(["--proc", proc, "--sample", "3", "--samples", str(path)]) == tw.GREEN
+    assert "IO PSI some avg10 1.5" in capsys.readouterr().out
     row = json.loads(path.read_text().splitlines()[0])
-    assert row["io_avg10"] == 1.5
+    assert row["io_avg10"] == 40.0
+
+
+def test_peak_keeps_the_worst_field_and_never_prefers_unreadable():
+    assert tw._peak((24 << 20, (1.0, 0.5), None), (20 << 20, (9.0, 8.0), (3.0, 1.0))) == (
+        20 << 20, (9.0, 8.0), (3.0, 1.0))
+    assert tw._peak((None, None, None), (24 << 20, (2.0, 1.0), (0.5, 0.1))) == (
+        24 << 20, (2.0, 1.0), (0.5, 0.1))
 
 
 def test_io_holders_leaves_out_a_unit_below_one_megabyte(tmp_path):

@@ -213,6 +213,22 @@ def prior_pressure_run(samples_path: str | None, now: float | None = None) -> in
     return run
 
 
+def _peak(*readings) -> tuple:
+    """Per field, the most pressured of several (available, io, mem) readings.
+
+    MemAvailable keeps its lowest value and each PSI pair its highest avg10, with
+    that pair's own avg60 beside it. An unreadable field never wins, so a missing
+    reading is not turned into a quiet zero.
+    """
+    def worst(values, key):
+        seen = [value for value in values if value is not None]
+        return key(seen) if seen else None
+    available = worst([reading[0] for reading in readings], min)
+    io = worst([reading[1] for reading in readings], lambda pairs: max(pairs, key=lambda p: p[0]))
+    mem = worst([reading[2] for reading in readings], lambda pairs: max(pairs, key=lambda p: p[0]))
+    return available, io, mem
+
+
 
 
 def _judge(available: int | None, io: tuple[float, float] | None,
@@ -961,10 +977,10 @@ def main(argv: list[str] | None = None) -> int:
     available = read_available_kb(args.proc)
     io = read_some(args.proc, "io")
     mem = read_some(args.proc, "memory")
+    stored = (available, io, mem)
     holders = ""
     attribution = ""
     code, line = _judge(available, io, mem, proc=args.proc)
-    memory_holders = (mem is not None and mem[0] >= MAX_MEMORY_AVG10)
     if code == RED and args.sample > 0:
         # Sample first, then re-read the pressure: a reading taken before the window
         # describes a moment the named reader may not have been running (the 2026-12-10
@@ -973,20 +989,25 @@ def main(argv: list[str] | None = None) -> int:
         if before:
             time.sleep(args.sample)
             after = process_io(args.proc)
-            # Keep the post-window readings: they are what the verdict is judged on, and
-            # the retained interval sample must agree with it (a spike seen only inside
-            # the window would otherwise be stored as a quiet row).
+            # The verdict describes the end of the window: that is the moment the reader
+            # was measured in. The retained row keeps the worst of the window (below),
+            # because host-load-interval judges those rows for a continuous quiet stretch
+            # and avg10's 10 s half-life can hide a spike by the window's end.
             available, io, mem = (read_available_kb(args.proc), read_some(args.proc, "io"),
                                   read_some(args.proc, "memory"))
             code, line = _judge(available, io, mem, proc=args.proc)
-            memory_holders = (mem is not None and mem[0] >= MAX_MEMORY_AVG10)
             attribution = top_io(args.proc, before, after, args.sample)
+            stored = _peak(stored, (available, io, mem))
             # Record I/O holders only when I/O itself tripped the stored reading: a
             # memory-only RED (2026-12-12 16:18Z, memory avg10 64-90 while IO stayed
             # at 1-7) still samples the I/O window, and unconditionally storing its
             # result suppressed the memory holders below, leaving the spike unexplained.
-            if args.samples and io is not None and io[0] > MAX_IO_AVG10:
+            stored_io = stored[1]
+            if args.samples and stored_io is not None and stored_io[0] > MAX_IO_AVG10:
                 holders = io_holders(args.proc, before, after)
+    if args.samples:
+        available, io, mem = stored
+    memory_holders = (mem is not None and mem[0] >= MAX_MEMORY_AVG10)
     recorded = True
     if args.samples:
         # The holders describe the same moment as the readings stored beside them, so the
