@@ -779,12 +779,14 @@ the affected device.
   gave up" (the 2026-11-18 `iwpriv` experiment read 14.5% attempts against 3.3% PER on 2.4 GHz).
 The driver's PER is shown as the driver's own number, and its averaging window is
 the driver's, not a period this line measured. What it divides is measured: on
-2026-12-18 it matched the since-boot failed-attempt share (fail / (ok + fail)) to
-within 0.1 points on every one of 359 consecutive router reads, both bands, while
-the last-hour share differed from it by up to 30.7 points (2.4 GHz) and 13.1
-points (5 GHz) -- so PER is the driver's lifetime figure, not the hour, and the
-trailing line says `driver TX PER averaging window unknown` instead of inventing
-one (the `since boot` wording of 2026-11-18 was withdrawn the same day). The old
+2026-12-18, across 360 consecutive router reads (47.9 h), it matched the
+since-boot failed-attempt share (fail / (ok + fail)) on both bands to within 0.1
+points at worst and 0.05 points on average, which is the resolution at which the
+driver prints it (one decimal) -- so PER is the driver's lifetime figure, not the
+hour, while the last-hour share differed from it by up to 30.7 points (2.4 GHz)
+and 13.1 points (5 GHz). The trailing line says `driver TX PER averaging window
+unknown` instead of inventing a period finer than that (the `since boot` wording
+of 2026-11-18 was withdrawn the same day). The old
 disagreement with the counters (14.5% attempts against PER 3.4% on 2.4 GHz, 6.2%
 against 0.1% on 5 GHz) came from an hour against a lifetime. The TX PER clause is a number when the
   newest read carries `tx_per` (recorded since the 2026-11-18 05:17Z router read), and `driver TX

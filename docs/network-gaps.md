@@ -99,11 +99,12 @@ Terms used below:
    next to the attempts share as `driver TX PER N%`, from `tx_per` on the newest recorded
    read (the first such read is 2026-11-18 05:17Z; it is UNKNOWN before that field existed). This
    is a transmit metric; received CRC errors are shown separately. The
-   number is the driver's, and its averaging window is the driver's: on 2026-12-18 it
-   matched the since-boot failed-attempt share to within 0.1 points on all 359
-   consecutive router reads, both bands, while the last-hour share differed by up to
-   30.7 points (2.4 GHz) and 13.1 (5 GHz) -- so it divides lifetime attempts, and the
-   2026-11-18 disagreements (14.5% failed attempts against PER 3.4% on 2.4 GHz, 6.2%
+   number is the driver's, and its averaging window is the driver's: on 2026-12-18,
+   across 360 consecutive router reads (47.9 h), it matched the since-boot
+   failed-attempt share on both bands to within 0.1 points at worst and 0.05 on
+   average (the driver prints one decimal), while the last-hour share differed by
+   up to 30.7 points (2.4 GHz) and 13.1 (5 GHz) -- so it divides lifetime attempts,
+   and the 2026-11-18 disagreements (14.5% failed attempts against PER 3.4% on 2.4 GHz, 6.2%
    against 0.1% on 5 GHz, receive-side CRC 15.7% against 0.7%) compared an hour with
    a lifetime. The trailing line still says `driver TX PER averaging window unknown`;
    the "since boot" wording of 2026-11-18 was an inference and was withdrawn. The
