@@ -47,10 +47,16 @@ impl<'a> Iterator for Lines<'a> {
         let mut at = self.start;
         while at < bytes.len() {
             let rest = &bytes[at..];
+            // The three needle sets are disjoint, so the nearest hit of the
+            // first bounds where the other two can matter: search them only
+            // up to it instead of sweeping the whole remaining body three
+            // times per line (the scan was the role read's top self cost).
+            let newline = memchr::memchr3(b'\n', 0x1d, 0x1e, rest);
+            let span = &rest[..newline.unwrap_or(rest.len())];
             let rel = [
-                memchr::memchr3(b'\n', 0x1d, 0x1e, rest),
-                memchr::memchr3(0x0b, 0x0c, 0x1c, rest),
-                memchr::memchr3(b'\r', 0xc2, 0xe2, rest),
+                newline,
+                memchr::memchr3(0x0b, 0x0c, 0x1c, span),
+                memchr::memchr3(b'\r', 0xc2, 0xe2, span),
             ]
             .into_iter()
             .flatten()
