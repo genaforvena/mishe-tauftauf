@@ -6917,7 +6917,7 @@ def _space_light_name_freeze(home: Path, row: dict, now: float) -> dict:
                       + (f" {detail}" if detail else "")
                       + f"; provenance={SPACE_SOURCE}"
                       + "; this is the body-app light stream only, separate from the"
-                        " adb sampler row (raw, lux not verified)")
+                        " adb sampler row (ch0 calibrated 0-14 lux only)")
     _space_light_record_freeze(home, row, previous, now)
     return row
 
