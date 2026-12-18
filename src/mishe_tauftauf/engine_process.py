@@ -362,6 +362,8 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
     start = time.monotonic()
     soft_at = start + timeout
     hard_at = start + hard_timeout
+    # A cap at or below the soft deadline is not a cap: hard_at is then the deadline itself.
+    hard_cap = hard_timeout > timeout
     first_at = start + first_output_s if first_output_s is not None else None
     first_seen = False
     reader = _ProgressReader(watched)
@@ -400,14 +402,22 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
                         **_memory_state(process))
         return None
 
+    def cap_cut(now: float) -> EngineTimeout:
+        # The bound at hard_at is a real cap only when one sits above the soft deadline;
+        # otherwise hard_at is the deadline, and the run is cut there by the deadline.
+        if hard_cap:
+            return _cut("hard_cap", f"exceeded {hard_timeout:g}s (hard cap)",
+                        idle_s=round(now - last_growth, 1),
+                        awaiting_tools=_awaiting_tools(process),
+                        awaiting_job=reader.awaiting_job(now, stall_gap),
+                        jobs=dict(reader.job_states), **_memory_state(process))
+        return _cut("soft_deadline", f"exceeded {timeout:g}s")
+
+
     while True:
         now = time.monotonic()
         if now >= hard_at:
-            raise _cut("hard_cap", f"exceeded {hard_timeout:g}s (hard cap)",
-                       idle_s=round(now - last_growth, 1),
-                       awaiting_tools=_awaiting_tools(process),
-                       awaiting_job=reader.awaiting_job(now, stall_gap),
-                       jobs=dict(reader.job_states), **_memory_state(process))
+            raise cap_cut(now)
         size = reader.poll()
         if size is not None and last_size is not None and size > last_size:
             last_size = size
@@ -476,11 +486,7 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
         if first_at is not None and not first_seen:
             saw_first(size)
         if now >= hard_at:
-            raise _cut("hard_cap", f"exceeded {hard_timeout:g}s (hard cap)",
-                       idle_s=round(now - last_growth, 1),
-                       awaiting_tools=_awaiting_tools(process),
-                       awaiting_job=reader.awaiting_job(now, stall_gap),
-                       jobs=dict(reader.job_states), **_memory_state(process))
+            raise cap_cut(now)
         if first_at is not None and now >= first_at and not saw_first(size):
             raise _cut("first_output", f"no first output within {first_output_s:g}s",
                        elapsed_s=round(now - start, 1), stream_bytes=size,

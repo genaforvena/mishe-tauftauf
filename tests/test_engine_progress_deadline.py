@@ -99,6 +99,21 @@ def test_a_cap_below_the_soft_deadline_changes_nothing(tmp_path: Path):
     assert str(caught.value) == "exceeded 5s"
 
 
+def test_a_first_output_bound_without_a_hard_cap_cuts_at_the_deadline(tmp_path: Path):
+    """The first-output bound must not turn the soft deadline into a "hard cap" cut.
+
+    With ``first_output_s`` and no cap above the soft deadline the progress loop is handed
+    the deadline as its hard cap, so a run still growing at the deadline ended labelled
+    ``hard_cap`` (route-burn then booked it as a hard-cap burn). It is the deadline cut.
+    """
+    out = tmp_path / "stream"
+    with pytest.raises(EngineTimeout) as caught:
+        proc.run_bounded([sys.executable, "-c", GROWING], env=dict(os.environ), cwd=tmp_path,
+                         timeout=1, stdout_to=out, first_output_s=60)
+    assert caught.value.cut == "soft_deadline"
+    assert str(caught.value) == "exceeded 1s"
+
+
 def test_the_hard_cap_holds_within_a_tenth_of_a_second(tmp_path: Path):
     """The cap is the total runtime: the run ends at the cap, not at the next poll.
 
