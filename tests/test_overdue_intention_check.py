@@ -224,6 +224,57 @@ def test_started_then_skipped_wake_does_not_serve_an_intention(tmp_path):
     assert not any(line.startswith("served:") for line in lines)
 
 
+def test_skipped_start_with_pending_replay_is_held_not_red(tmp_path):
+    # 2026-12-18 01:18Z: units queued behind a running pub wake skipped when delivery admission
+    # arrived; wake-replay-ledger kept the trigger for resume_owed. The detector called that a
+    # routing fault ("skipped without work") until the pending replay started.
+    start = NOW - 60
+    home = _site(tmp_path, spontaneous=False, starts={"docs": start}, engine=False)
+    _write(home / "wake-skip-ledger.json", {"docs": start})
+    _write(home / "wake-replay-ledger.json", {"docs": start})
+    code, lines = check.evaluate(home, NOW)
+    assert code == 0
+    assert any(line.startswith("HELD:") and "skipped without work" in line
+               and "replay pending" in line for line in lines)
+    assert not any(line.startswith("RED:") for line in lines)
+    assert not any(line.startswith("served:") for line in lines)
+
+
+def test_skipped_start_with_stale_replay_is_still_red(tmp_path):
+    # A replay entry older than the current skipped start is not a pending owner for that start.
+    start = NOW - 60
+    home = _site(tmp_path, spontaneous=False, starts={"docs": start}, engine=False)
+    _write(home / "wake-skip-ledger.json", {"docs": start})
+    _write(home / "wake-replay-ledger.json", {"docs": start - 10})
+    code, lines = check.evaluate(home, NOW)
+    assert code == 2
+    assert any("skipped without work" in line for line in lines)
+    assert not any(line.startswith("HELD:") for line in lines)
+
+
+def test_pending_replay_names_pressure_recovery_wait(tmp_path):
+    start = NOW - 60
+    home = _site(tmp_path, spontaneous=False,
+                 starts={"docs": start, "_pressure_last": NOW - 30, "_pressure_gate": NOW + 20},
+                 engine=False)
+    _write(home / "wake-skip-ledger.json", {"docs": start})
+    _write(home / "wake-replay-ledger.json", {"docs": start})
+    code, lines = check.evaluate(home, NOW)
+    assert code == 0
+    assert any(line.startswith("HELD:") and "pressure recovery" in line for line in lines)
+
+
+def test_unreadable_replay_ledger_keeps_skipped_start_red(tmp_path):
+    start = NOW - 60
+    home = _site(tmp_path, spontaneous=False, starts={"docs": start}, engine=False)
+    _write(home / "wake-skip-ledger.json", {"docs": start})
+    (home / "wake-replay-ledger.json").write_text("[", encoding="utf-8")
+    code, lines = check.evaluate(home, NOW)
+    assert code == 2
+    assert any("wake-replay-ledger.json unreadable" in line for line in lines)
+    assert any(line.startswith("RED:") and "skipped without work" in line for line in lines)
+
+
 def test_a_later_start_after_a_skipped_one_serves_the_intention(tmp_path):
     start = NOW - 60
     home = _site(tmp_path, spontaneous=False, starts={"docs": start}, engine=False)

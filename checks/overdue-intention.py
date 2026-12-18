@@ -22,7 +22,13 @@ For every intention more than --grace-minutes past its ``due`` time:
     00:04Z: discover/idle-initiative read RED "not woken although budget GREEN" while its unit
     started at 00:04:13 was waiting on the slot held by a running docs wake; normal dispatch
     contention is not a routing fault. A started unit that was skipped (``wake-skip-ledger.json``
-    records that start) or whose dispatch is free is still RED, because no live owner will run it;
+    records that start) whose trigger is still pending in ``wake-replay-ledger.json`` (the
+    delivery admission or hold that skipped it also recorded the replay ``resume_owed`` will
+    start) is HELD, naming pressure recovery/start spacing when visible; a skipped start with no
+    matching pending replay, or a start whose dispatch is free, is still RED, because no live
+    owner will run it. Observed 2026-12-18 01:18Z: units queued behind a running pub wake skipped
+    on delivery admission at 01:17:41Z and read RED "skipped without work" until their pending
+    replay started at 01:18:40Z;
   * anything else (no wake, no hold explanation): RED. A GREEN budget that did not wake the role is a routing fault.
 
 The wake-start ledger is not proof of dispatch by itself: run_wake stamps it when the unit
@@ -53,6 +59,10 @@ from pathlib import Path
 GRACE_S = 900.0
 SIGNAL_FRESH_S = 900.0
 DEFAULT_BUDGET_SIGNAL = "budget"
+# Mirrors wake.START_SPACING_SECONDS and wake.PRESSURE_RECOVERY_SECONDS; the check runs from
+# committed bytes without importing the pinned release, so it names them here for replay detail.
+START_SPACING_S = 150.0
+PRESSURE_RECOVERY_S = 180.0
 
 
 def _read_json(path: Path):
@@ -300,6 +310,20 @@ def _engine_wait(home: Path, role: str, now: float):
     return float(due)
 
 
+def _replay_wait(starts, now: float, started) -> str:
+    """Name the visible start gate holding a pending replay back, or '' when none is visible."""
+    gate = starts.get("_pressure_gate")
+    if isinstance(gate, (int, float)) and not isinstance(gate, bool) and now < gate:
+        return "pressure recovery start spacing"
+    last_pressure = starts.get("_pressure_last")
+    if (isinstance(last_pressure, (int, float)) and not isinstance(last_pressure, bool)
+            and now - last_pressure < PRESSURE_RECOVERY_S):
+        return "pressure recovery window"
+    if isinstance(started, (int, float)) and not isinstance(started, bool) and now - started < START_SPACING_S:
+        return "role start spacing"
+    return ""
+
+
 def evaluate(home: Path, now: float, grace: float = GRACE_S):
     entries, problems = _load_intentions(home)
     try:
@@ -319,6 +343,17 @@ def evaluate(home: Path, now: float, grace: float = GRACE_S):
                 problems.append("wake-skip-ledger.json is not a JSON object")
         except (OSError, ValueError) as exc:
             problems.append(f"wake-skip-ledger.json unreadable: {str(exc)[:100]}")
+    replays = {}
+    replay_path = home / "wake-replay-ledger.json"
+    if replay_path.exists():
+        try:
+            raw = _read_json(replay_path)
+            if isinstance(raw, dict):
+                replays = raw
+            else:
+                problems.append("wake-replay-ledger.json is not a JSON object")
+        except (OSError, ValueError) as exc:
+            problems.append(f"wake-replay-ledger.json unreadable: {str(exc)[:100]}")
     overdue = [(role, item) for role, item in entries
                if isinstance(item.get("due"), (int, float)) and now - item["due"] > grace]
     if starts is None and overdue:
@@ -345,6 +380,9 @@ def evaluate(home: Path, now: float, grace: float = GRACE_S):
         skipped = unserved.get(role)
         if skipped is not None and (isinstance(skipped, bool) or not isinstance(skipped, (int, float))):
             problems.append(f"wake-skip-ledger.json entry for {role} is not numeric")
+        replay = replays.get(role)
+        if replay is not None and (isinstance(replay, bool) or not isinstance(replay, (int, float))):
+            problems.append(f"wake-replay-ledger.json entry for {role} is not numeric")
         if worked_problem:
             unknown.append(f"{role}/{item['id']} overdue {late} min; {worked_problem}")
             continue
@@ -373,6 +411,12 @@ def evaluate(home: Path, now: float, grace: float = GRACE_S):
                 if holder:
                     return "held", (f"{role}/{item['id']} overdue {late} min, queued: wake unit "
                                     f"started {max(0, int(now - started))}s ago behind {holder}")
+            elif (isinstance(replay, (int, float)) and not isinstance(replay, bool)
+                  and replay >= started):
+                why = _replay_wait(starts, now, started)
+                detail = f" ({why})" if why else ""
+                return "held", (f"{role}/{item['id']} overdue {late} min, skipped without work; "
+                                f"replay pending{detail}: resume_owed retries each dispatch arm")
             why = ("wake unit started after due and was skipped without work"
                    if skipped_start else
                    "wake unit started after due but has not begun work and no live dispatch holder "
