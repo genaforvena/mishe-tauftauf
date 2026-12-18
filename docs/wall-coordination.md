@@ -781,3 +781,12 @@ minus first select) by alive-at-key band: pre-select p50 rises with the band
 while post-select p50 does not (291 s / 227 s / 257 s), so the tail is
 queueing before select, not host saturation after it. The split is reporting
 only; the verdict is unchanged.
+
+While a registered host-pressure signal (`plant-cpu-throttle` or
+`host-load-headroom`) is not a fresh GREEN reading, and for 180 s after that
+pressure clears, the shared cap narrows to one and starts are spaced 30 s apart
+across roles. The `wake-pressure-stuck` check (every 120 s, resolver genome)
+turns RED when that mode stays in effect past twice the 180 s window while every
+registered pressure signal reads fresh GREEN. The full rule and why a start
+inside the recovery window does not refresh it are in
+[the mesh overview](mesh.md#what-the-couplings-actually-are).
