@@ -891,6 +891,18 @@ def test_tcp_retrans_restarts_when_a_counter_goes_backwards(tmp_path, monkeypatc
     assert "0.067% of TCP segments sent in the last 20 min" in line
 
 
+def test_tcp_retrans_restarts_when_only_the_retransmission_counter_goes_backwards(tmp_path, monkeypatch):
+    # A corrected retransmission series can fall while OutSegs keeps rising. The step still
+    # mixes two counter scales, so the span must restart there, not be differenced across it.
+    now = 1_000_000.0
+    _write_reads(tmp_path, monkeypatch, [_tcp_read(now - 3000, 100000, 100000, 118000000),
+                                         _tcp_read(now - 1200, 100100, 100100, 700000),
+                                         _tcp_read(now, 101300, 101300, 700400)])
+    line = view.tcp_retrans_line(now)
+    # after the reset: 1200 out, 400 retransmissions
+    assert "25% of TCP segments sent in the last 20 min" in line, line
+
+
 def test_tcp_retrans_is_unknown_without_the_counters(tmp_path, monkeypatch):
     now = 1_000_000.0
     _write_reads(tmp_path, monkeypatch, [_uplink_read(now - 1800, 100000, 1000),
