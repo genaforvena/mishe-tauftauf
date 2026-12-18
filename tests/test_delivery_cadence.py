@@ -723,7 +723,7 @@ def test_aged_replay_still_blocks_while_its_wake_unit_is_live(tmp_path):
     assert "ghost" in reason and "docs" not in reason
 
 
-def test_live_wake_roles_reads_active_and_activating_units(monkeypatch):
+def test_live_wake_roles_reads_active_and_activating_units(monkeypatch, tmp_path):
     lines = "\n".join([
         "mishe-wake@docs.service loaded activating start start Mishe wake docs",
         "mishe-wake@health.service loaded active running running Mishe wake health",
@@ -731,12 +731,48 @@ def test_live_wake_roles_reads_active_and_activating_units(monkeypatch):
         "mishe-wake@broken.service loaded failed failed failed Mishe wake broken",
         "mishe-producer-delivery-cadence.service loaded active running running cadence",
     ])
-    monkeypatch.setattr(cadence.subprocess, "run",
-                        lambda *a, **k: subprocess.CompletedProcess(a, 0, lines, ""))
-    assert cadence._live_wake_roles() == {"docs", "health"}
+    calls = []
+
+    def fake_run(argv, *a, **k):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, lines, "")
+
+    monkeypatch.setattr(cadence.subprocess, "run", fake_run)
+    assert cadence._live_wake_roles(tmp_path) == {"docs", "health"}
+    assert "mishe-wake@*.service" in calls[0], "an unbound site keeps the main plant's prefix"
     monkeypatch.setattr(cadence.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "boom"))
-    assert cadence._live_wake_roles() == set(), "unreadable systemd fails open"
+    assert cadence._live_wake_roles(tmp_path) == set(), "unreadable systemd fails open"
+
+
+def test_live_wake_roles_uses_the_sibling_site_prefix_not_the_main_plant(monkeypatch, tmp_path):
+    """2026-12-18 review of fa27f45d0: the replay gate hardcoded ``mishe-wake@``, so on the
+    tgft plant an aged replay queued in ``tgft-wake@docs.service`` read as stale (another
+    hold fences it), and a same-named main-plant unit wrongly kept it pending."""
+    (tmp_path / "plant.json").write_text(json.dumps({"prefix": "tgft"}))
+    lines = "\n".join([
+        "tgft-wake@docs.service loaded activating start start Tgft wake docs",
+        "tgft-wake@health.service loaded inactive dead dead Tgft wake health",
+        "mishe-wake@docs.service loaded inactive dead dead Mishe wake docs",
+        "mishe-wake@genome.service loaded activating start start Mishe wake genome",
+    ])
+    calls = []
+
+    def fake_run(argv, *a, **k):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, lines, "")
+
+    monkeypatch.setattr(cadence.subprocess, "run", fake_run)
+    assert cadence._live_wake_roles(tmp_path) == {"docs"}
+    assert "tgft-wake@*.service" in calls[0]
+    # The gate decision itself: an aged tgft replay still queued keeps blocking delivery.
+    now = 10000.0
+    (tmp_path / cadence.REPLAY_LEDGER).write_text(json.dumps({
+        "docs": now - cadence.REPLAY_DRAIN_MAX_S - 72,
+        "genome": now - cadence.REPLAY_DRAIN_MAX_S - 72,
+    }))
+    reason = cadence.replay_backlog(tmp_path, now)
+    assert "docs" in reason and "genome" not in reason
 
 
 def test_run_waits_for_a_pending_replay_backlog_then_delivers(monkeypatch, tmp_path, capsys):
@@ -759,7 +795,7 @@ def test_run_waits_for_a_pending_replay_backlog_then_delivers(monkeypatch, tmp_p
     launched = []
     monkeypatch.setattr(cadence.subprocess, "run",
                         lambda *a, **k: launched.append(a) or subprocess.CompletedProcess(a, 0, "started", ""))
-    monkeypatch.setattr(cadence, "_live_wake_roles", lambda: set())
+    monkeypatch.setattr(cadence, "_live_wake_roles", lambda home: set())
     now = 10000.0
     (tmp_path / cadence.REPLAY_LEDGER).write_text(json.dumps({"docs": now - 20}))
     assert cadence.run(tmp_path, tmp_path, now=now) == 0
@@ -772,12 +808,12 @@ def test_run_waits_for_a_pending_replay_backlog_then_delivers(monkeypatch, tmp_p
     # An aged entry whose wake unit is still live keeps blocking (queued replay, not lost).
     (tmp_path / cadence.REPLAY_LEDGER).write_text(
         json.dumps({"ghost": now + 120 - cadence.REPLAY_DRAIN_MAX_S - 1}))
-    monkeypatch.setattr(cadence, "_live_wake_roles", lambda: {"ghost"})
+    monkeypatch.setattr(cadence, "_live_wake_roles", lambda home: {"ghost"})
     assert cadence.run(tmp_path, tmp_path, now=now + 180) == 0
     assert len(launched) == 1
     assert "ghost" in capsys.readouterr().out
     # A stuck entry older than the cap whose wake unit is gone must not wedge delivery forever.
-    monkeypatch.setattr(cadence, "_live_wake_roles", lambda: set())
+    monkeypatch.setattr(cadence, "_live_wake_roles", lambda home: set())
     (tmp_path / "delivery-cadence.last").unlink(missing_ok=True)
     assert cadence.run(tmp_path, tmp_path, now=now + 240) == 0
     assert len(launched) == 2

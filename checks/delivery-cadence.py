@@ -51,6 +51,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from mishe_tauftauf import wake  # noqa: E402
+
 SETTLE_S = 60
 """The newest commit must be at least this old before a promotion starts (minds done with it)."""
 
@@ -80,14 +83,13 @@ HEAD moved every 2-4 min and the 120 s cadence tick launched a promotion as soon
 previous one ended). An age cap alone fails open exactly in the loop when a backlog
 legitimately waits longer than the cap: at 02:55:00Z the five pending roles were 1272 s old
 behind five saturated slots and the cadence launched the next hold. So an entry past the
-cap still blocks while its ``mishe-wake@ROLE.service`` unit is active or activating (the
-replay trigger is queued, not lost); only an entry whose wake unit is no longer live is
+cap still blocks while its ``<site prefix>-wake@ROLE.service`` unit is active or activating
+(the replay trigger is queued, not lost); only an entry whose wake unit is no longer live is
 stale and stops suppressing delivery, keeping a genuinely stuck/dead trigger bounded while
-``wake-starvation`` reports it RED at 30 min.
+``wake-starvation`` reports it RED at 30 min. The prefix is the site's own
+(``wake.wake_prefix(home)``): a sibling plant runs ``tgft-wake@ROLE.service``, and reading
+the main plant's units instead would let an aged sibling replay be fenced again.
 """
-
-WAKE_UNIT_GLOB = "mishe-wake@*.service"
-"""The per-role wake units whose active/activating state marks a queued replay as live."""
 
 
 def should_defer(last_self: float | None, sibling_stamps: list[float]) -> float | None:
@@ -443,18 +445,24 @@ def gate_running(home) -> str:
     return ""
 
 
-def _live_wake_roles() -> set[str]:
-    """Roles whose wake unit is active or activating right now (a replay queued or running).
+def _live_wake_roles(home: Path | str) -> set[str]:
+    """Roles whose wake unit of this site is active or activating right now (a replay queued or running).
 
     A skipped wake's replay can sit queued behind saturated dispatch slots for longer than
     REPLAY_DRAIN_MAX_S; its unit being active/activating proves the trigger is still being
-    served, so the entry is not abandoned. Unreadable systemd output yields no live roles
-    (fail-open toward delivery after the age cap, never a wedge).
+    served, so the entry is not abandoned. Only this site's prefix counts
+    (``wake.wake_prefix(home)``): every plant on the shared user manager runs its own
+    ``<prefix>-wake@ROLE.service``, so reading the main plant's units would miss a sibling's
+    queued replay (fencing it again) and could credit a same-named role of another plant.
+    Unreadable systemd output yields no live roles (fail-open toward delivery after the age
+    cap, never a wedge).
     """
+    prefix = wake.wake_prefix(home)
+    head = f"{prefix}-wake@"
     try:
         done = subprocess.run(
             ["systemctl", "--user", "list-units", "--all", "--no-legend", "--plain",
-             "--no-ask-password", WAKE_UNIT_GLOB],
+             "--no-ask-password", f"{prefix}-wake@*.service"],
             capture_output=True, text=True, timeout=15)
         if done.returncode != 0:
             return set()
@@ -466,11 +474,11 @@ def _live_wake_roles() -> set[str]:
         if len(fields) < 4:
             continue
         unit, state = fields[0], fields[2]
-        if not (unit.startswith("mishe-wake@") and unit.endswith(".service")):
+        if not (unit.startswith(head) and unit.endswith(".service")):
             continue
         if state not in ("active", "activating", "deactivating"):
             continue
-        live.add(unit[len("mishe-wake@"):-len(".service")])
+        live.add(unit[len(head):-len(".service")])
     return live
 
 
@@ -506,7 +514,7 @@ def replay_backlog(home: Path, now: float, *, max_age: float = REPLAY_DRAIN_MAX_
                 aged.append((role, age))
     if aged:
         if live_roles is None:
-            live_roles = _live_wake_roles()
+            live_roles = _live_wake_roles(home)
         for role, age in aged:
             if role in live_roles:
                 pending[role] = age
