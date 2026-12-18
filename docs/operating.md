@@ -107,7 +107,10 @@ resume`), and the next promotion either clears it too while the dispatch
 lock is free, or adopts those exact bytes at its fence and removes them when its block ends
 (the hold's pid must prove the writer is gone; a live writer's hold and a legacy pid-less
 hold are never adopted, and neither is a hold written after the busy poll that led to the
-fence — adoption claims only the exact bytes that poll already saw).
+fence — adoption claims only the exact bytes that poll already saw). Until it is cleared, the
+`overdue-intention` check reports a promotion or root-migration hold whose named writer pid is
+gone as RED rather than an intentional HELD, so an overdue intention is not hidden behind a
+hold no live owner will release.
 
 ## Changing the plant
 
