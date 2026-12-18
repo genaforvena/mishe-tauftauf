@@ -410,6 +410,12 @@ across the paired rows (exact permutation null, with its one-sided p). The basel
 label, so raw agreement flatters the offer. A handful of pairings by a few minds is a small sample to keep growing, not calibration, and a low p
 value is a reason to gather more pairings, not to move the threshold on its own.
 
+That p is still the exact permutation null, but computed from the factorial moments of the agreement
+count instead of by walking every remaining label multiset. The walk's cost grew with the product of
+the label counts and reached 3 m 54 s on the 174 paired rows live on 2026-12-18, past the observer
+runner's 180 s per-check bound, so the entry was cut and read UNKNOWN every cycle; the closed form
+reads the same ledger in under a second. Tests compare it against a brute-force walk of the same null.
+
 Agreement with a mind is not consequence, so the same line now also joins the later fix-or-revert
 outcome to the paired rows and splits them at the same 0.5 and 0.7 cuts: `by fix-or-revert outcome on
 N scored paired row(s) (lower is better): …`, each cut with its own one-sided p on the low side. A row
