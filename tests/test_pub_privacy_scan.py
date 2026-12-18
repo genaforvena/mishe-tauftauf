@@ -202,6 +202,12 @@ def test_the_structural_rules_hold_on_their_own():
     assert "ipv4" not in codes("re-measured with dash 0.5.13.5 and busybox 1.36.1")
     assert "ipv4" in codes("the address is 255.255.255.255")
     assert "ipv4" in codes("release 1.2.3.4")
+    # A longer dotted run must not donate an address-shaped suffix: under a
+    # plain word boundary `256.1.2.3.4` matched `1.2.3.4` and refused a draft
+    # naming a version. The neighbour lookarounds refuse both sides.
+    assert "ipv4" not in codes("the build is 256.1.2.3.4 now")
+    assert "ipv4" not in codes("gcc 300.1.2.3.4 shipped")
+    assert "ipv4" in codes("connect to 1.2.3.4:8080")
     assert "internal-id" in codes("see wake 1794413465868601864")
     assert "wall-marker" in codes("## Plate\nwhat I am doing")
     assert "secret" in codes("the header was api-key: hunter2hunter2")
