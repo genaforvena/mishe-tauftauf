@@ -285,14 +285,17 @@ fn addressed(e: &Entry, role: &str) -> bool {
             }
         }
     }
-    if e.source == role || e.source == format!("mind/{role}") {
+    // The role and `me` comparisons take a slice, never a formatted String:
+    // `addressed` runs once per entry (~315k), so the two `format!`s here were
+    // ~630k alloc/free pairs per fold (callgrind: main -> format_inner 1.59%).
+    if e.source == role || e.source.strip_prefix("mind/") == Some(role) {
         return false;
     }
     let me = e.source.strip_prefix("mind/").unwrap_or(&e.source);
     // feed/wall_text `_dm_recipient_of`: a line that fullmatches `[dm] to=X` is canonical and never falls
     // through to prose; anything else goes to the natural-prose pattern.
     if let Some(recip) = dm_canonical(first) {
-        if recip == me || recip == format!("mind/{me}") {
+        if recip == me || recip.strip_prefix("mind/") == Some(me) {
             return false;
         }
         return valid_slug(recip) && recip == role;
