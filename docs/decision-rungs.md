@@ -455,6 +455,16 @@ and a young row has less time to be followed up, yet matched to the named rows o
 age the split is 4 of 10 against 8 of 131 (exact p 0.005). The confidence mix is the
 confound that matters. Script: `SITE_HOME/work/system1-20261218-outcome-pair/stratify.py`.
 
+The escape label could also be folded into the agreement count itself (count a mind's
+`unclear` as agreeing with an `ordinary` offer, say) instead of only being split out on
+the consequence side. Measured on the 184 paired rows, no fold helps: merging `unclear`
+into `ordinary` gives 130 agree against 79.3 expected, so the excess over chance falls
+from 54.9 to 50.8 (permutation p 0.97), and every other pairwise merge also lowers it
+(best `delivery-path` into `dispatch-path`, -1.4, p 0.85). The labels are already
+maximally separated, and with only 16 escape rows a real fold would move the excess by
+about 8, so this sample could not confirm one either. The escape label's usable signal
+is the consequence split above, not agreement. Script: `SITE_HOME/work/system1-20261218-escape-rows/`.
+
 The second candidate, a path rule that labels a row without a mind so the outcome alone could
 calibrate it, is refuted by the same rows. Of the 174 paired escalations, 99 have one path
 label across all their paths and the rule agrees with the mind on only 18 of them; 81 of the
