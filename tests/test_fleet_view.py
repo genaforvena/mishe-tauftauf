@@ -154,6 +154,14 @@ def test_usage_missing_error_or_stale_is_unknown_never_zero(tmp_path):
         "  usage: UNKNOWN (engine/plant-usage.json missing or unreadable)"]
     errored = _usage_site(tmp_path / "b", {"window": "24h", "observed_at": now, "error": "stats db gone"})
     assert view.usage_rows(errored, "mishe", now) == ["  usage: UNKNOWN (stats db gone)"]
+    # The wake-stream totals are independent of the dead stats database: an errored
+    # database must not hide them (fleet_budget.publish always attaches wake_usage).
+    with_wakes = _usage_site(tmp_path / "d", {
+        "window": "24h", "observed_at": now, "error": "stats db gone",
+        "wake_usage": {"window_h": 1.0, "observed_at": now, "by_plant": {"mishe": {"tokens": 7, "wakes": 1}}}})
+    assert view.usage_rows(with_wakes, "mishe", now) == [
+        "  usage: UNKNOWN (stats db gone)",
+        "  wake usage 1h: mishe 7 tok"]
     stale = _usage_site(tmp_path / "c", {
         "window": "24h", "observed_at": now - 7200,
         "by_plant": {"mishe": {"tokens": 5, "requests": 1}}})
