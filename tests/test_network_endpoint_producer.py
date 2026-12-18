@@ -119,11 +119,19 @@ class TestEndpointState(unittest.TestCase):
             _row("2026-12-11T01:27Z", "144.225.67.36", 199.1),   # retired at rotation
             _row("2026-12-11T01:59Z", "144.225.67.208", 193.4),  # newest batch only
         ]
-        # Judge at 04:59Z: the retired row is 3.5 h old (past the window bound)
-        # but the newest batch is exactly 3 h old, still fresh.
-        code, msg = care.endpoint_state(rows, NOW + 3 * 3600 - 60)
+        # Judge at 03:59Z: the retired row is 2.5 h old (past the window bound)
+        # but the newest batch is exactly 2 h old, still fresh.
+        code, msg = care.endpoint_state(rows, NOW + 2 * 3600)
         self.assertEqual(code, 0)
         self.assertNotIn("144.225.67.36", msg)
+
+    def test_one_missed_run_is_unknown_not_green(self):
+        # The producer runs every 2 h. At the old 3 h bound a batch 4 h old (one
+        # run missed) still read GREEN while the window had already said UNKNOWN.
+        rows = [_row("2026-12-11T01:59Z", "144.225.67.208", 193.4)]
+        code, msg = care.endpoint_state(rows, NOW + 4 * 3600)
+        self.assertEqual(code, 3)
+        self.assertIn("newest reading", msg)
 
 
 class TestDuties(unittest.TestCase):

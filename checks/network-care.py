@@ -714,7 +714,10 @@ def probe(home):
     return code
 
 
-ENDPOINT_MAX_AGE_S = 3 * 3600  # the window's own bound; the producer runs every 2 h
+# 2.5 h: the producer runs every 2 h with up to 120 s timer jitter and a 90 s run
+# timeout, so a healthy batch can be ~2.04 h old; at the old 3 h bound, one missed
+# run still showed GREEN (4 h old) while the window already said UNKNOWN.
+ENDPOINT_MAX_AGE_S = 2.5 * 3600
 
 
 def endpoint_state(rows, now):

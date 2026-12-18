@@ -3399,7 +3399,9 @@ def speed_line(speed_rows, now=None):
 
 
 ENDPOINT_RTT_LOG = SITE / "network" / "endpoint-rtt.jsonl"
-ENDPOINT_RTT_MAX_AGE_S = 3 * 3600
+# 2.5 h, matching checks/network-care.py: the producer runs every 2 h (plus
+# jitter and a 90 s timeout), so anything older than 2.5 h means a run was missed.
+ENDPOINT_RTT_MAX_AGE_S = 2.5 * 3600
 
 
 def endpoint_rtt_rows(path=None):
