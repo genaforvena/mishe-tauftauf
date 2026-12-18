@@ -137,8 +137,13 @@ missing outcome past that bound is named separately as `expired with no outcome`
 without an outcome row (a containment-guard trip or reboot kills it mid-run; the guard signal
 names the event), and it is no longer live concurrency. Both counts stay until the select ages
 out of the window, even if the wake wrote a yield receipt. Finished wakes enter the
-window by outcome time and missing finishes by select time. A duration pairs the first select
+window by outcome time and missing finishes by key minting time. A duration pairs the first select
 with the outcome. This starts after dispatch admission and can include routing fallbacks.
+The `slots busy` line spans each wake from its key epoch to its outcome instead, because a
+start holds its supervisor slot from the moment it is keyed, before the router selects
+anything; a select-based span would count a queued wake as no holder and read the plant
+idle. On 2026-12-18 the same ledger read mean 1.3 of 5 running at once from select spans
+against 1.95 from key spans.
 An outcome with no retained select has an UNKNOWN duration. A candidate key suffixed `[not routed]` is no longer selectable by `engine/routes.json`;
 its retained wakes still count in the report. When the ledger itself is missing or unreadable, or the window holds no outcomes, the whole window reads
 `wake-view: UNKNOWN` with that reason; an empty result set is never shown as a clean zero.
