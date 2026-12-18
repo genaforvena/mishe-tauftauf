@@ -1796,7 +1796,8 @@ at least 20 held-out hours from 20 dates).
 What a refused window keeps is the room's level, not always the constant. The learner
 records `level` (the window's own base rate, its held-out score and the hand-set score)
 whenever that rate beat the hand-set 0.4 on at least 20 held-out hours from 20 dates, and
-the renderer falls back to it for a refused or thin hour. On 2026-12-18 the constant was
+the renderer falls back to it for an hour the window's gate refuses. A thin hour under an
+adopted gate keeps the hand-set 0.4, since the level is read only on a refusal. On 2026-12-18 the constant was
 the worse guess in every window it could be scored for: bedroom day 0.2696 against the
 rate's 0.2479, bedroom night 0.2177 against 0.2085, living room day 0.2657 against 0.2494;
 the living room's night rate (0.2464) did not beat 0.2451, so that window keeps 0.4. A

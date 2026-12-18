@@ -436,7 +436,7 @@ def room_prior(room_key, hour):
 def level_fallback(gate):
     """The window's measured level when the hand-set constant is worse, else the hand-set one.
 
-    A refused or thin hour keeps the hand-set 0.4, but 0.4 is itself a guess and the same
+    A refused hour keeps the hand-set 0.4, but 0.4 is itself a guess and the same
     held-out folds score the window's own base rate better (live 2026-12-18: bedroom day
     0.2479 vs 0.2696, bedroom night 0.2085 vs 0.2177, living day 0.2494 vs 0.2657; the
     living-room night is the near tie the producer refuses to claim). tools/map_priors.py
