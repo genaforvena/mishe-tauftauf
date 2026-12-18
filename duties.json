@@ -1465,7 +1465,7 @@
         3
       ],
       "resolver": "health",
-      "covers": "every omp candidate in engine/routes.json still resolves in the live omp catalogue; a withdrawn model routed for a role is RED, because omp starts, writes only \"Model ... not found\" and no JSON event, so the router records no refusal, cools it for cool_off_s and offers it again (field-review/system1/rust-plan each burned a 116-byte stream on 2026-11-30); an unreadable catalogue, routes file or roles map is UNKNOWN, never GREEN",
+      "covers": "every omp candidate in engine/routes.json still resolves in the live omp catalogue; a withdrawn model routed for a role is RED, because omp starts, writes only \"Model ... not found\" and no JSON event, so the router records no refusal, cools it for cool_off_s and offers it again (field-review/system1/rust-plan each burned a 116-byte stream on 2026-11-30); a free:true candidate the tracked omp price catalogue prices (non-zero cost) is RED naming its roles and price, because the free flag skips account windows and pacing and lets a metered subscription drain unseen (2026-12-18 opencode-go/deepseek-v4.1-flash drained go-a 7d to a 36 h forecast); an unreadable catalogue, routes file or roles map is UNKNOWN, never GREEN, and an unreadable price catalogue with any free candidate is UNKNOWN too",
       "replaces": []
     },
     {

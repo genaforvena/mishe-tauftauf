@@ -26,7 +26,8 @@ def _routes(tmp_path, dead=(), live=("opencode-go/hy4-flash",), retired=("codex:
     return path
 
 
-CATALOGUE = {"opencode-go/hy4-flash", "hy4-flash", "nvidia/stepfun-ai/step-5-preview"}
+CATALOGUE = {"opencode-go/hy4-flash", "hy4-flash", "nvidia/stepfun-ai/step-5-preview",
+             "opencode-go/deepseek-v4.1-flash"}
 
 
 def test_a_withdrawn_name_routed_for_a_role_is_red(tmp_path):
@@ -180,3 +181,57 @@ def test_opportunity_cycle(tmp_path, monkeypatch):
     for changes in ({"checked_at": now-1801}, {"checked_at": now+1}, {"go_free_listings": None}):
         state.write_text(json.dumps({**report, **changes}))
         assert check.main(tmp_path) == 3
+
+
+def _free_routes(tmp_path, model="opencode-go/deepseek-v4.1-flash"):
+    path = tmp_path / "routes.json"
+    path.write_text(json.dumps({
+        "version": 1, "cool_off_s": 1800, "env": {},
+        "roles": {"docs": [{"engine": "omp", "model": model, "account": None, "free": True}],
+                  "health": [{"engine": "omp", "model": model, "account": None, "free": True}]},
+        "retired": [],
+    }), encoding="utf-8")
+    return path
+
+
+def test_free_flag_on_a_catalogue_priced_model_is_red(tmp_path):
+    # 2026-12-18: a metered opencode-go model stayed free:true in all 15 roles, skipped
+    # account windows and pacing, and drained the go-a weekly window to a 36 h forecast.
+    path = _free_routes(tmp_path)
+    prices = {"opencode-go/deepseek-v4.1-flash": {"input": 0.15, "output": 0.6}}
+    code, lines = erh.evaluate(json.loads(path.read_text()), CATALOGUE, prices)
+    assert code == 2 and lines[0].startswith("RED:")
+    assert "opencode-go/deepseek-v4.1-flash" in lines[0] and "2 role(s)" in lines[0]
+    assert "docs, health" in lines[0] and "$0.15/1M" in lines[0]
+
+
+def test_free_flag_on_an_unpriced_model_is_green(tmp_path):
+    path = _free_routes(tmp_path, model="opencode-go/hy4-flash")
+    code, lines = erh.evaluate(json.loads(path.read_text()), CATALOGUE, prices={})
+    assert code == 0
+    assert "2 free candidate(s) checked unmetered" in lines[0]
+
+
+def test_price_catalogue_unreadable_with_free_route_is_unknown(tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise ValueError("price catalogue missing")
+
+    monkeypatch.setattr(erh, "catalogue", lambda *a, **k: set(CATALOGUE))
+    monkeypatch.setattr(erh, "priced_catalogue", boom)
+    code, report = erh.run(_free_routes(tmp_path))
+    assert code == 3 and report["lines"][0].startswith("UNKNOWN:")
+    assert "price" in report["lines"][0] and "cannot be verified" in report["lines"][0]
+
+
+def test_priced_catalogue_keeps_only_positive_costs(tmp_path):
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({
+        "opencode-go": {
+            "paid-model": {"cost": {"input": 0.15, "output": 0.6}},
+            "free-model": {"cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}},
+            "malformed": {"cost": "not-a-dict"},
+        }
+    }), encoding="utf-8")
+    priced = erh.priced_catalogue(path)
+    assert list(priced) == ["opencode-go/paid-model"]
+    assert priced["opencode-go/paid-model"]["input"] == 0.15

@@ -41,6 +41,44 @@ from mishe_tauftauf.router_text import go_free_listings
 GREEN, RED, UNKNOWN = 0, 2, 3
 SCOPE_ENGINE = "omp"
 CATALOGUE_TIMEOUT_S = 60.0
+PRICE_CATALOGUE = (Path(__file__).resolve().parents[1]
+                   / "node_modules" / "@oh-my-pi" / "pi-catalog" / "src" / "models.json")
+
+
+def priced_catalogue(path: Path | None = None) -> dict:
+    """{provider/model: cost} for every catalogue model with a positive per-token price.
+
+    A routed candidate marked ``free: true`` is admitted without reading any account window
+    and is never paced.  The flag is hand-written in the gitignored routes file while the
+    provider's own model catalogue carries the price: on 2026-12-18 a metered opencode-go
+    model (catalogue cost $0.15/$0.60 per 1M) stayed ``free: true`` in all 15 roles, drained
+    the go-a weekly window to a 36 h depletion forecast and no router gate could see it.
+    This source is the repo's tracked price catalogue; an unreadable file raises ValueError
+    so the caller cannot report GREEN by absence.
+    """
+    source = PRICE_CATALOGUE if path is None else Path(path)
+    try:
+        data = json.loads(source.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise ValueError(f"price catalogue {source} does not exist") from exc
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"price catalogue {source} is unreadable: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"price catalogue {source} is not a provider map")
+    priced = {}
+    for provider, models in data.items():
+        if not isinstance(models, dict):
+            continue
+        for name, entry in models.items():
+            if not isinstance(entry, dict):
+                continue
+            cost = entry.get("cost")
+            if not isinstance(cost, dict):
+                continue
+            if any(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
+                   for v in cost.values()):
+                priced[f"{provider}/{name}"] = cost
+    return priced
 
 
 def _is_local(model: str) -> bool:
@@ -60,7 +98,8 @@ def candidates(routes: dict) -> tuple[list[dict], set[str]]:
         for cand in cands:
             if cand.get("engine") != SCOPE_ENGINE:
                 continue
-            live.append({"role": role, "model": cand.get("model")})
+            live.append({"role": role, "model": cand.get("model"),
+                         "free": cand.get("free") is True})
     return live, retired
 
 
@@ -117,8 +156,11 @@ def _sections(stdout: str):
         yield line, provider
 
 
-def evaluate(routes: dict, models: set[str]) -> tuple[int, list]:
-    """(exit code, lines) for the roster's omp candidates against a live catalogue."""
+def evaluate(routes: dict, models: set[str], prices: dict | None = None) -> tuple[int, list]:
+    """(exit code, lines) for the roster's omp candidates against a live catalogue.
+
+    ``prices`` is priced_catalogue()'s {provider/model: cost}; None means the price source
+    was not supplied and no free candidate can be verified GREEN."""
     live, retired = candidates(routes)
     if not live:
         return 3, ["UNKNOWN: no omp candidate in any role; nothing this check can answer for"]
@@ -153,7 +195,32 @@ def evaluate(routes: dict, models: set[str]) -> tuple[int, list]:
                      "Repair: edit SITE_HOME/engine/routes.json (retire the candidate, or "
                      "rename it to a listed model), then retry the routing state. Resolver health.")
         return 2, lines
+    free_candidates = [cand for cand in live if cand.get("free") is True]
+    if prices is None and free_candidates:
+        return 3, ["UNKNOWN: the omp price catalogue is unreadable; "
+                   f"{len(free_candidates)} free candidate(s) cannot be verified as unmetered"]
+    mislabeled: dict[str, list[str]] = {}
+    for cand in free_candidates:
+        model = cand.get("model")
+        if not isinstance(model, str) or not isinstance(prices, dict):
+            continue
+        cost = prices.get(model)
+        if isinstance(cost, dict):
+            mislabeled.setdefault(model, []).append(cand["role"])
+    if mislabeled:
+        lines = []
+        for model, roles in sorted(mislabeled.items()):
+            cost = prices[model]
+            lines.append(
+                f"RED: {model} is routed free:true for {len(roles)} role(s): "
+                f"{', '.join(sorted(roles))}; the omp catalogue prices it "
+                f"(input ${cost.get('input')}/1M, output ${cost.get('output')}/1M). "
+                "A free candidate skips account windows and pacing, so metered quota drains "
+                "unseen. Repair: point it at its account with pace, or retire it. Resolver steward/health.")
+        return 2, lines
     detail = f"{len(live)} omp candidate(s) all resolve in the live omp catalogue"
+    if free_candidates:
+        detail += f"; {len(free_candidates)} free candidate(s) checked unmetered in the price catalogue"
     if local:
         detail += f"; {local} local engine(s) out of catalogue scope"
     if out_of_scope:
@@ -175,11 +242,17 @@ def run(routes_path: Path) -> tuple[int, dict]:
     live, retired = candidates(routes)
     discovery = {}
     models = catalogue(discovery=discovery)
-    code, lines = evaluate(routes, models)
+    prices = None
+    try:
+        prices = priced_catalogue()
+    except ValueError as exc:
+        discovery["price_error"] = str(exc)
+    code, lines = evaluate(routes, models, prices)
     report = {**discovery, "verdict": {0: "GREEN", 2: "RED", 3: "UNKNOWN"}[code],
               "checked_at": time.time(), "routes": str(routes_path),
               "routed": len(live), "retired": sorted(retired),
-              "catalogue_models": len(models), "lines": lines}
+              "catalogue_models": len(models),
+              "priced_models": len(prices) if prices is not None else None, "lines": lines}
     return code, report
 
 
