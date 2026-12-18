@@ -33,30 +33,14 @@ def evaluate(rows, account, *, now):
             return "UNKNOWN", f"budget collection or accounting incomplete: {r['error']}"
     selected = [r for r in rows if r.get("account") == account]
     observed = {r.get("window") for r in selected}
-    missing = [w for w in ("5h", "7d") if w not in observed]
-    if len(selected) != len(observed) or any(r.get("window") not in ("5h", "7d") for r in selected):
+    # Judge the windows the account publishes, not a fixed 5h/7d pair: on 2026-12-18 codex-a came
+    # back on the free plan with one 43200m window, and the fixed pair called a real FRESH reading
+    # "provider windows missing or duplicated". A duplicated label is still incomplete evidence.
+    if len(selected) != len(observed):
         return "UNKNOWN", "provider windows missing or duplicated"
-    if missing:
-        # The windows this account did observe are still read: a missing window is named, and what
-        # remains is evaluated against the same policy (2026-11-30: an idle native five_hour that
-        # reports no reset is genuinely unmeasured, and its absence must not turn the healthy 7d
-        # reading into a bare UNKNOWN with no reading at all).
-        for row in selected:
-            used, reset = row.get("used"), row.get("reset")
-            if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (used, reset)):
-                return "UNKNOWN", "provider quota is malformed"
-            try:
-                valid = math.isfinite(used) and 0 <= used <= 1 and math.isfinite(reset) and reset > now
-            except OverflowError:
-                valid = False
-            if not valid or row.get("state") != "FRESH":
-                return "UNKNOWN", "provider quota is missing, stale or malformed"
-            if row.get("verdict") not in ("ok", "LOW", "RUNS OUT BEFORE RESET"):
-                return "UNKNOWN", "provider forecast is unavailable"
-        holding = [f"{r['window']} {r['verdict']} ({r['used']:.0%} used)"
-                   for r in selected if r["verdict"] != "ok"]
-        return "UNKNOWN", (f"provider window unobserved: {', '.join(missing)}"
-                           + (f"; held: {', '.join(holding)}" if holding else ""))
+    # One window is enough to judge, but an account with no window at all is unmeasured.
+    if not selected:
+        return "UNKNOWN", "provider window unobserved: no window published"
     for row in selected:
         used, reset = row.get("used"), row.get("reset")
         if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (used, reset)):
@@ -73,7 +57,8 @@ def evaluate(rows, account, *, now):
                for r in selected if r["verdict"] != "ok"]
     if holding:
         return "RED", ", ".join(holding)
-    return "GREEN", "both provider windows satisfy the existing budget policy"
+    windows = ", ".join(sorted(str(r["window"]) for r in selected))
+    return "GREEN", f"every provider window satisfies the existing budget policy ({windows})"
 
 
 FRESH_S = 900

@@ -13,10 +13,9 @@ def test_other_provider_forecast_does_not_hold_healthy_claude():
     assert budget.evaluate(evidence, "claude", now=100)[0] == "GREEN"
 
 
-@pytest.mark.parametrize("change", ["missing", "duplicate", "stale", "nan", "unknown", "expired", "accounting"])
-def test_missing_or_broken_provider_evidence_stays_unknown(change):
+@pytest.mark.parametrize("change", ["duplicate", "stale", "nan", "unknown", "expired", "accounting"])
+def test_broken_provider_evidence_stays_unknown(change):
     evidence = rows()
-    if change == "missing": evidence.pop()
     if change == "duplicate": evidence.append(copy.deepcopy(evidence[0]))
     if change == "stale": evidence[0]["state"] = "STALE"
     if change == "nan": evidence[0]["used"] = float("nan")
@@ -24,6 +23,17 @@ def test_missing_or_broken_provider_evidence_stays_unknown(change):
     if change == "expired": evidence[0]["reset"] = 99
     if change == "accounting": evidence.append(dict(error="usage observation incomplete"))
     assert budget.evaluate(evidence, "claude", now=100)[0] == "UNKNOWN"
+
+
+def test_one_published_window_is_enough_to_judge():
+    # 2026-12-18: codex-a came back on the free plan with one 43200m window; the fixed 5h/7d pair
+    # called a real FRESH reading "provider windows missing or duplicated".
+    evidence = [dict(account="codex-a", window="43200m", state="FRESH", used=.05, reset=200, verdict="ok")]
+    assert budget.evaluate(evidence, "codex-a", now=100)[0] == "GREEN"
+
+
+def test_no_published_window_stays_unknown():
+    assert budget.evaluate([], "codex-a", now=100)[0] == "UNKNOWN"
 
 
 @pytest.mark.parametrize("verdict", ["LOW", "RUNS OUT BEFORE RESET"])
@@ -57,7 +67,7 @@ def test_red_and_green_readings_carry_their_cause(tmp_path):
     assert budget.publish(tmp_path, rows(), now=110)["state"] == "GREEN"
     green = signal_store.read(tmp_path, "budget-claude", now=111)
     assert green.value == "GREEN"
-    assert green.reason == "both provider windows satisfy the existing budget policy"
+    assert green.reason == "every provider window satisfies the existing budget policy (5h, 7d)"
 
 
 def _engine_budget(now, **over):

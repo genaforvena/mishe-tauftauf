@@ -49,7 +49,9 @@ verdict and names the window and rule that triggered a RED. The tracked publishe
 that signal with no subscribers, so a site that wants the verdict routed registers its own
 resolver. The codex-a verdict appears in the publisher's result and the household budget
 view. The `budget-codex` duty (`checks/budget-codex.py`, resolver `steward`) judges
-the codex-a 5h and 7d windows every ten minutes. The windows are read from the codex CLI's
+whichever codex-a windows the account publishes every ten minutes (the usual `5h` and
+`7d`, but the free plan reports one `43200m` window), and `provider_budget` reads the
+same set. The windows are read from the codex CLI's
 own rollout files; when the newest reading is 120 s old a producer run starts one tiny
 `codex exec` probe. The trigger is set so the reading cannot expire between probes: it is
 first seen at just under 120 s, and the next producer tick can be a full longest gap later
@@ -67,7 +69,7 @@ when the other window is unmeasured. With no current spent window, missing, malf
 or expired window evidence yields UNKNOWN. An UNKNOWN run leaves the last signal's
 freshness stamp alone so that the previous reading expires on its original schedule.
 The verdict measures current usage. The `signal-coverage` report also shows the
-publisher's Codex verdict, which includes burn forecasts. Both Codex windows can
+publisher's Codex verdict, which includes burn forecasts. A published window can
 be below the spent threshold while the publisher forecasts exhaustion before a
 reset. If `budget-codex` has no signal registration, a fresh RED publisher verdict
 appears as a coverage finding.

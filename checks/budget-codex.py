@@ -2,7 +2,8 @@
 """Detector: the codex-a (openai-codex) allowance windows are measured and not spent.
 
 engine/budget.json is the one budget source; its codex-a account carries the engine's own
-5h and 7d windows. This check re-ages the snapshot and its FRESH windows at check time
+published windows (usually 5h and 7d, one 43200m window on the free plan). This check
+re-ages the snapshot and its FRESH windows at check time
 and applies the same spent-window rule budget-opencode-go and provider_budget use
 (LOW when used > 0.9). Missing, expired or malformed evidence is UNKNOWN. Burn ETAs
 are not judged here: a burn_source of ``history`` with no

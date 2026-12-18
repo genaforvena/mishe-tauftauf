@@ -6,7 +6,8 @@ command that writes the file. A *duty* is a recurring check or producer declared
 `duties.json`, and a *signal* is its latest stored reading. A *wake* is one agent run for
 one role, and a *resolver* is the role a duty's RED verdict wakes to act on it (see
 [getting-started](getting-started.md) for these). A *window* is one quota period of an
-account (`5h` or `7d`). Each window and each account is labelled `FRESH`, `STALE`,
+account, named by its length (`5h`, `7d`, or a provider's own label such as `43200m`
+on the codex free plan). Each window and each account is labelled `FRESH`, `STALE`,
 `UNKNOWN` or `UNREADABLE`; anything other than `FRESH` means the router does not admit
 that account, never that it is empty. A *candidate* is one `engine:model:account` route
 the router may select for a role, and a *steward* is the role that owns budget allocation
