@@ -171,7 +171,9 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   medians, so older good numbers cannot hide a tunnel that just stopped answering. A failed read
   is never a rate: a failed retry keeps the last number but
   marks it `FAILED RETRY` with the age of the last good read, and a reading older than an hour is
-`STALE`. A short or failed request on one path shows that path as UNKNOWN, never zero. While the
+`STALE`. A short or failed request on one path shows that path as UNKNOWN, never zero, and so does
+an HTTP error response: curl reports a speed and a byte count for an error page too, so a line
+counts as a rate only when it is an HTTP 200 with the whole body. While the
 `HOME INTERNET` verdict is DOWN the 15-minute cache cannot tell tunnel from ISP in the moment, so a
 fresh bounded pair is forced at most every 3 min and the line appends `during DOWN checked N s ago:`
 plus what that pair measured: a direct download beside a missing tunnel download names the tunnel

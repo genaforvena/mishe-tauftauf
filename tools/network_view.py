@@ -3443,17 +3443,20 @@ def speed_up_line(up_rows, now=None):
 def transfer_rates(text):
     """(tunnel MB/s, direct MB/s) from one router read of `curl -w` lines, or (None, None).
 
-    The read prints one line per request: `TUNNEL <speed_download> <size_download>` for the normal
-    path and `DIRECT ...` for the same request bound to the WAN interface. A missing, failed or short
-    read is None for that path, never zero, so a dead probe cannot look like a stopped tunnel.
+    The read prints one line per request: `TUNNEL <http_code> <speed_download> <size_download>`
+    for the normal path and `DIRECT ...` for the same request bound to the WAN interface. A line
+    is a rate only when curl got an HTTP 200 and the whole body: an error response still reports
+    a byte count and a speed, so a full-size body alone would turn a 5xx page into a measured
+    rate. A missing, failed or short read is None for that path, never zero, so a dead probe
+    cannot look like a stopped tunnel.
     """
     out = {"TUNNEL": None, "DIRECT": None}
     for line in (text or "").splitlines():
         parts = line.split()
-        if len(parts) != 3 or parts[0] not in out:
+        if len(parts) != 4 or parts[0] not in out or parts[1] != "200":
             continue
         try:
-            speed, size = float(parts[1]), int(parts[2])
+            speed, size = float(parts[2]), int(parts[3])
         except ValueError:
             continue
         if size >= TRANSFER_BYTES:
@@ -3464,8 +3467,8 @@ def transfer_rates(text):
 TRANSFER_CMD = (
     'for mode in TUNNEL DIRECT; do '
     'iface=""; [ $mode = DIRECT ] && iface="--interface eth0"; '
-    'printf "%s " $mode; curl -s $iface --max-time 20 -o /dev/null '
-    '-w "%{speed_download} %{size_download}\\n" '
+    'printf "%s " $mode; curl -s -f $iface --max-time 20 -o /dev/null '
+    '-w "%{http_code} %{speed_download} %{size_download}\\n" '
     f'"https://speed.cloudflare.com/__down?bytes={TRANSFER_BYTES}"; done')
 
 

@@ -17,12 +17,12 @@ NOW = 1_800_000_000.0
 N = view.TRANSFER_BYTES
 
 
-def _read(tunnel=None, direct=None):
+def _read(tunnel=None, direct=None, code=200):
     lines = []
     if tunnel is not None:
-        lines.append(f"TUNNEL {tunnel} {N}")
+        lines.append(f"TUNNEL {code} {tunnel} {N}")
     if direct is not None:
-        lines.append(f"DIRECT {direct} {N}")
+        lines.append(f"DIRECT {code} {direct} {N}")
     return "\n".join(lines) + "\n"
 
 
@@ -32,14 +32,21 @@ def test_rates_from_one_read():
 
 
 def test_short_read_is_none_not_a_rate():
-    text = f"TUNNEL 900000 12000\nDIRECT 20000000 {N}\n"
+    text = f"TUNNEL 200 900000 12000\nDIRECT 200 20000000 {N}\n"
     tunnel, direct = view.transfer_rates(text)
     assert tunnel is None and direct == 20.0
 
 
 def test_failed_request_line_is_ignored():
-    text = f"TUNNEL 0 0\nDIRECT 20000000 {N}\n"
+    text = f"TUNNEL 200 0 0\nDIRECT 200 20000000 {N}\n"
     assert view.transfer_rates(text) == (None, 20.0)
+
+
+def test_error_response_with_a_full_body_is_not_a_rate():
+    # curl -w reports a speed and a byte count for an error page too; only a 200 is a rate.
+    text = f"TUNNEL 503 1500000 {N}\nDIRECT 200 20000000 {N}\n"
+    assert view.transfer_rates(text) == (None, 20.0)
+    assert view.transfer_rates(_read(tunnel=500_000, direct=20_000_000, code=404)) == (None, None)
 
 
 def test_garbage_read_is_unknown():
