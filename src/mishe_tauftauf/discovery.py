@@ -5843,20 +5843,67 @@ def _rebind_links(events: list[dict], checked: list[tuple],
     return links, stats, byte_relations
 
 
-def _owed_recovery(home: Path, event: dict, path: str | None) -> str:
+SITE_COPY_MAX_FILES = 200_000
+"""Entries one bounded site walk visits while looking for an owed row's bytes."""
+
+
+def _site_copies(home: Path, wanted: dict[str, str]) -> dict[str, str]:
+    """``digest -> path`` for bound files whose bytes survive elsewhere on the site.
+
+    ``wanted`` maps each bound file's digest to its name. The bound-bytes store
+    is the publication path's first choice, but a file archived for another
+    reason (the discovery prune kept old scans under ``discovery/archive/``)
+    holds the same bytes without being in that store. One walk of the site
+    visits it, skipping the release, runtime, record, wake and cache trees, and
+    hashes only files whose name is wanted; a same-named but different file is
+    never counted because the whole file is hashed and compared. The walk stops
+    after ``SITE_COPY_MAX_FILES`` visited entries so a huge site cannot make one
+    scan unbounded.
+    """
+    by_name: dict[str, str] = {}
+    for wanted_digest, name in wanted.items():
+        by_name.setdefault(name, wanted_digest)
+    if not by_name:
+        return {}
+    skip = {"runtime", "records", "wakes", "releases", "bound-bytes", "cache",
+            "chat", "__pycache__", "worktrees", "backups", "node_modules"}
+    found: dict[str, str] = {}
+    seen = 0
+    for root, dirs, files in os.walk(home):
+        dirs[:] = [d for d in dirs if d not in skip and d[:1] != "."]
+        seen += len(files) + len(dirs)
+        if seen > SITE_COPY_MAX_FILES:
+            break
+        for name in files:
+            digest = by_name.get(name)
+            if digest is None or digest in found:
+                continue
+            candidate = Path(root) / name
+            try:
+                if _file_digest(candidate) == digest:
+                    found[digest] = str(candidate)
+            except OSError:
+                continue
+    return found
+
+
+def _owed_recovery(home: Path, event: dict, path: str | None, *,
+                   site_copies: dict[str, str] | None = None) -> str:
     """Whether an owed row's bound bytes can still be recovered.
 
     An owed row is work the gate says was lost. Whether it can be repaired
     depends on the bytes, not on the count: ``held`` means the publication
     kept a copy of the bound bytes (``bound-bytes/<sha256>``) and that copy
     still hashes to the recorded digest, so the row can be re-evidenced from
-    bytes the plant holds; ``lost`` means the path exists but the bytes are
-    gone and no copy was kept; ``missing`` means the path does not exist and
-    no copy was kept; ``unknown`` means the recorded digest is not a sha256,
-    the copy is unreadable or does not match, or the path cannot be resolved.
-    Only ``held`` is recoverable work. A row whose path carries the bound
-    bytes again is not owed at all (its class-B defect is gone), so that case
-    is not a value here.
+    bytes the plant holds; ``present`` means no store copy exists but the
+    batched search found the digest elsewhere on the site (``site_copies``);
+    ``lost`` means the path exists but the bytes are gone and no copy was
+    found; ``missing`` means the path does not exist and no copy was found;
+    ``unknown`` means the recorded digest is not a sha256, the copy is
+    unreadable or does not match, or the path cannot be resolved. ``held`` and
+    ``present`` are recoverable work. A row whose path carries the bound bytes
+    again is not owed at all (its class-B defect is gone), so that case is not
+    a value here.
     """
     from .wall import BOUND_BYTES_DIR
 
@@ -5875,6 +5922,8 @@ def _owed_recovery(home: Path, event: dict, path: str | None) -> str:
         return "unknown"
     if path is None:
         return "unknown"
+    if site_copies and digest in site_copies:
+        return "present"
     candidate = Path(path) if os.path.isabs(path) else home / path
     return "lost" if candidate.exists() else "missing"
 
@@ -6292,6 +6341,11 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, 
     band_sequences: dict[str, list[int]] = {name: [] for name in band_counts}
     gate_rows: list[dict] = []
     policy_version_rows = 0
+    # Owed rows are first judged against the bound-bytes store alone; the rows
+    # it cannot hold are then searched for once, batched, so the site is walked
+    # at most one time per scan regardless of how many rows are owed.
+    unresolved_owed: list[tuple[int, str, dict]] = []
+    site_copies: dict[str, str] = {}
     for ts, sequence, role, name, classes in violations:
         event = by_sequence.get(sequence) or {}
         link = links.get(sequence)
@@ -6326,12 +6380,29 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, 
             # work that can fall.
             recovery = _owed_recovery(
                 home, event, (event.get("evidence") or {}).get("path"))
-            owed_recovery[recovery] = owed_recovery.get(recovery, 0) + 1
-            gate_rows.append({"sequence": sequence, "role": role, "classes": classes,
-                              "band": band, "record_sha256": event.get("record_sha256"),
-                              "evidence": name,
-                              "amendment": amendments.get(sequence, "unknown"),
-                              "recovery": recovery})
+            unresolved_owed.append((sequence, recovery, {
+                "sequence": sequence, "role": role, "classes": classes,
+                "band": band, "record_sha256": event.get("record_sha256"),
+                "evidence": name, "amendment": amendments.get(sequence, "unknown"),
+                "recovery": recovery, "_event": event}))
+    wanted = {}
+    for _sequence, recovery, row in unresolved_owed:
+        if recovery in ("lost", "missing"):
+            event = row["_event"]
+            digest = (event.get("evidence") or {}).get("sha256")
+            path = (event.get("evidence") or {}).get("path")
+            if isinstance(digest, str) and len(digest) == 64 and path:
+                wanted[digest] = os.path.basename(path)
+    if wanted:
+        site_copies = _site_copies(home, wanted)
+    for _sequence, _recovery, row in unresolved_owed:
+        event = row.pop("_event")
+        recovery = _owed_recovery(
+            home, event, (event.get("evidence") or {}).get("path"),
+            site_copies=site_copies)
+        row["recovery"] = recovery
+        owed_recovery[recovery] = owed_recovery.get(recovery, 0) + 1
+        gate_rows.append(row)
     recoverable_rows = band_counts["recoverable"]
     gate_roles: dict[str, int] = {}
     for row in gate_rows:
@@ -6529,7 +6600,7 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, 
     # the verdict in the reading's structured fields, so it does not spend the
     # pane's scarce prefix.
     parts = [f"owed={len(gate_rows)} "
-             f"owed_recoverable={owed_recovery.get('held', 0)} "
+             f"owed_recoverable={owed_recovery.get('held', 0) + owed_recovery.get('present', 0)} "
              f"all_bad={len(violations)} "
              f"permanent_loss={permanent_loss} "
              f"latest_bad={len(latest_bad_roles)} latest_bad_roles={named_bad} "
@@ -6569,10 +6640,12 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, 
             "owed_rows": len(gate_rows),
             # The gate's rows by what can still be done: ``owed_recoverable``
             # is the work that can fall (the bound bytes are held in
-            # ``bound-bytes/``) and ``owed_permanent`` the rows no later rule
-            # can repair (bytes gone, no copy). Together with
-            # ``owed_undecided`` they sum to ``owed_rows``.
-            "owed_recoverable": owed_recovery.get("held", 0),
+            # ``bound-bytes/`` or verified elsewhere on the site) and
+            # ``owed_permanent`` the rows no later rule can repair (bytes gone,
+            # no copy). Together with ``owed_undecided`` they sum to
+            # ``owed_rows``.
+            "owed_recoverable": (owed_recovery.get("held", 0)
+                                  + owed_recovery.get("present", 0)),
             "owed_permanent": (owed_recovery.get("lost", 0)
                                + owed_recovery.get("missing", 0)),
             "owed_undecided": owed_recovery.get("unknown", 0),

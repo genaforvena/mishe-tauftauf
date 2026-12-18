@@ -3300,6 +3300,46 @@ def test_evidence_binding_splits_owed_by_recoverable_bytes(tmp_path):
     assert (result["owed_recoverable"] + result["owed_permanent"]
             + result["owed_undecided"]) == result["owed_rows"]
 
+
+def test_evidence_binding_counts_a_verified_copy_outside_the_store(tmp_path):
+    """An owed row's bytes archived elsewhere on the site are recoverable too.
+
+    The publication store is not the only place bound bytes can survive: a
+    prune moved an old file under ``discovery/archive/`` unchanged. The row is
+    owed because its path is gone, but the bytes are held, so the split must
+    count it recoverable; a same-named file with different bytes must not be.
+    """
+    home = tmp_path / "site"
+    (home / "artifacts").mkdir(parents=True)
+    (home / "records").mkdir(parents=True)
+    (home / "bound-bytes").mkdir()
+    archived = home / "discovery" / "archive" / "scan-pruned.json"
+    archived.parent.mkdir(parents=True)
+    archived.write_text("archived bytes\n")
+    pruned = home / "discovery" / "scan-pruned.json"
+    pruned.write_text("archived bytes\n")
+    pruned_digest = _write_evidenced_outcome(home, "alice", pruned)
+    pruned.unlink()
+    decoy = home / "discovery" / "archive" / "old" / "scan-decoy.json"
+    decoy.parent.mkdir(parents=True)
+    decoy.write_text("different bytes\n")
+    gone = home / "discovery" / "scan-decoy.json"
+    gone.write_text("decoy bytes\n")
+    gone_digest = _write_evidenced_outcome(home, "bob", gone)
+    gone.unlink()
+    _binding_tape(home, [
+        (1, "2026-10-06T17:00:00Z", "alice",
+         f"[record] records/{pruned_digest}.json sha256={pruned_digest}\n"),
+        (2, "2026-10-06T17:10:00Z", "bob",
+         f"[record] records/{gone_digest}.json sha256={gone_digest}\n"),
+    ])
+    result = discovery._ledger_evidence_binding(home)
+    by_role = {row["role"]: row["recovery"] for row in result["owed_detail"]}
+    assert by_role == {"alice": "present", "bob": "missing"}
+    assert result["owed_recoverable"] == 1
+    assert result["owed_permanent"] == 1
+    assert result["owed_recovery"] == {"missing": 1, "present": 1}
+
 def test_evidence_binding_flags_outside_artifacts(tmp_path):
     home = tmp_path / "site"
     (home / "artifacts").mkdir(parents=True)
