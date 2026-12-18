@@ -437,6 +437,22 @@ def test_yield_hidden_in_a_bash_tool_call_counts_as_a_yield(wakes):
     assert "long-running wake" not in message
 
 
+def test_the_yield_text_inside_an_edit_argument_is_not_a_yield(wakes):
+    # Review finding on the 7dcc9751 release: every argument was serialized together, so an
+    # edit or search whose old_string/pattern was the literal `mishe yield --result changed`
+    # read as a yield and suppressed RED for a long silent wake with no receipt.
+    module = load()
+    started_ns = str(int((NOW - 46 * 60) * 1_000_000_000))
+    edit = json.dumps({"type": "message_end", "message": {"role": "assistant", "content": [
+        {"type": "toolCall", "name": "edit",
+         "arguments": {"path": "checks/x.py", "old_string": "mishe yield --result changed"}}]}},
+        separators=(",", ":")) + "\n"
+    write_wake(wakes, started_ns, "health", edit, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 2
+    assert "long-running wake" in message
+
+
 def test_wake_prompt_mentioning_yield_is_not_a_yield(wakes):
     # The prompt itself instructs `mishe yield`; only a tool call's parsed arguments count, so a
     # long silent wake that merely re-read its instructions is still warned.

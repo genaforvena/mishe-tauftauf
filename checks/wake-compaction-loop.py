@@ -72,6 +72,8 @@ REPEAT_FRACTION = 0.3
 # prompt itself contains the word `mishe yield`, so a raw-text match would call every wake yielded.
 YIELD_RE = re.compile(r'"command":"[^"]*mishe yield --(?:result|continue|again|when)')
 YIELD_ARG_RE = re.compile(r'mishe yield --(?:result|continue|again|when)')
+# The argument fields that carry a command; other tool arguments are data, not commands.
+COMMAND_FIELDS = ("command",)
 LENGTH_TURN_RE = re.compile(r'^\{"type":"turn_end".*"stopReason":"length"')
 COMPACT_RE = re.compile(r'^\{"type":"auto_compaction_start".*"action":"context-full"')
 HANDOFF_RE = re.compile(r'^\{"type":"auto_compaction_start".*"action":"handoff"')
@@ -105,15 +107,23 @@ def _signature(block):
 
 
 def _calls_yield(block):
-    """Return whether a tool call's parsed arguments run a `mishe yield` command."""
+    """Return whether a tool call's command arguments run a `mishe yield` command.
+
+    Only the fields that are commands are searched: a bash call's ``command`` and a
+    top-level ``command`` field. Every argument serialized together matched an edit or
+    search tool whose old_string/pattern was the literal text `mishe yield --result
+    changed`, suppressing RED for a loop with no receipt (review finding, 2026-12-18).
+    """
     args = block.get("arguments")
     if args is None:
         args = block.get("input")
-    try:
-        text = json.dumps(args)
-    except (TypeError, ValueError):
-        text = repr(args)
-    return bool(YIELD_ARG_RE.search(text))
+    if isinstance(args, str):
+        texts = [args]
+    elif isinstance(args, dict):
+        texts = [args[field] for field in COMMAND_FIELDS if isinstance(args.get(field), str)]
+    else:
+        texts = []
+    return any(YIELD_ARG_RE.search(text) for text in texts)
 
 
 def scan(path):
