@@ -97,17 +97,25 @@ def readings(sessions: Path = SESSIONS, *, limit: int = RECENT_FILES) -> dict | 
     ``{"reading": {"at", "rate_limits"} | None, "refusal": {"at"} | None}``, or None when no
     ``rate_limits`` event exists at all. Only a ``LIMIT_ID`` event carrying windows measures the
     account; a windowless one is the provider refusing a spent account (module docstring) and is
-    never read as a measurement, whatever ``limit_id`` it carries.
+    never read as a measurement, whatever ``limit_id`` it carries. Only a windowless event is a
+    refusal: a newer event that carries windows for another ``limit_id`` says nothing about this
+    account, so it neither refuses it nor holds its probe (review finding on release 75e203dba,
+    2026-12-18; no such event measured in the 40 newest rollouts that day, all 16 non-codex
+    events windowless ``premium`` ones).
     """
     events = _events(sessions, limit)
     if not events:
         return None
-    newest = max(events, key=lambda e: e["at"])
     windowed = [e for e in events
                 if e["rate_limits"].get("limit_id") == LIMIT_ID and _has_windows(e["rate_limits"])]
     reading = max(windowed, key=lambda e: e["at"]) if windowed else None
-    refused = reading is None or newest["at"] > reading["at"]
-    return {"reading": reading, "refusal": {"at": newest["at"]} if refused else None}
+    refusal = None
+    for event in events:
+        if _has_windows(event["rate_limits"]):
+            continue
+        if (refusal is None or event["at"] > refusal["at"]) and (reading is None or event["at"] > reading["at"]):
+            refusal = event
+    return {"reading": reading, "refusal": {"at": refusal["at"]} if refusal is not None else None}
 
 
 def latest_reading(sessions: Path = SESSIONS, *, limit: int = RECENT_FILES) -> dict | None:

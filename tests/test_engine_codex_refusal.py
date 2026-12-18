@@ -58,3 +58,34 @@ def test_refresh_is_held_by_a_refusal_with_the_window_still_ahead(tmp_path, monk
     monkeypatch.setattr(codex_usage, "readings", lambda sessions=None, **k: found)
     assert codex_usage.refresh(now, sessions=tmp_path, run=run) is False
     assert len(calls) == 0
+
+
+def test_a_windowed_event_of_another_limit_is_not_a_refusal(tmp_path, monkeypatch):
+    """Only a windowless event is a refusal; another limit_id's windows say nothing about codex-a."""
+    now = time.time()
+    reading = datetime.fromtimestamp(now - 60, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    other = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    _rollout(tmp_path, "mixed", [_token_count(reading, 100.0, 40.0, now + 3600, now + 86400),
+                                 _token_count(other, 10.0, 5.0, now + 7200, now + 90000, limit="premium")])
+    found = codex_usage.readings(sessions=tmp_path)
+    assert found["reading"]["rate_limits"]["limit_id"] == "codex"
+    assert found["refusal"] is None
+    row = codex_usage.account_row(now, sessions=tmp_path)
+    assert "reason" not in row
+    calls = []
+    monkeypatch.setattr(codex_usage.shutil, "which", lambda name: "/bin/codex")
+    monkeypatch.setattr(codex_usage, "PROBE_AFTER_S", 0.0)
+    assert codex_usage.refresh(now, sessions=tmp_path, run=lambda argv, **kw: calls.append(argv)) is True
+    assert len(calls) == 1
+
+
+def test_a_windowless_event_older_than_the_reading_is_not_a_refusal(tmp_path):
+    now = time.time()
+    refusal = datetime.fromtimestamp(now - 600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    reading = datetime.fromtimestamp(now - 60, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    _rollout(tmp_path, "recovered", [{"timestamp": refusal, "type": "event_msg", "payload": {"type": "token_count",
+                                 "rate_limits": {"limit_id": "premium", "primary": None, "secondary": None}}},
+                                 _token_count(reading, 10.0, 5.0, now + 3600, now + 86400)])
+    found = codex_usage.readings(sessions=tmp_path)
+    assert found["reading"] is not None
+    assert found["refusal"] is None
