@@ -337,6 +337,46 @@ def _dispatch_holder(home: Path):
     return None
 
 
+def _live_wake_units(roles, prefix: str) -> set[str] | None:
+    """Roles whose ``<prefix>-wake@<role>.service`` unit is still alive, or None if unmeasured.
+
+    ``record_wake_start`` writes the start ledger before a unit waits for the dispatch slot,
+    so a unit that died, timed out or failed afterwards leaves a ledger row with no live
+    process. Only systemd's ActiveState proof counts; an unreadable or empty probe is
+    unmeasured and returns None so the reading fails closed to unattended.
+    """
+    units = {f"{prefix}-wake@{role}.service": role for role in roles}
+    if not units:
+        return set()
+    binary = os.environ.get("MISHE_SYSTEMCTL_BIN", "systemctl")
+    try:
+        proc = subprocess.run(
+            [binary, "--user", "show", *sorted(units), "-p", "Id", "-p", "ActiveState"],
+            capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    live = set()
+    seen = False
+    for block in proc.stdout.strip().split("\n\n"):
+        fields = {}
+        for line in block.splitlines():
+            key, sep, value = line.partition("=")
+            if sep:
+                fields[key.strip()] = value.strip()
+        unit = fields.get("Id")
+        if not unit:
+            continue
+        seen = True
+        role = units.get(unit)
+        if role and fields.get("ActiveState") in ("active", "activating", "reloading"):
+            live.add(role)
+    if not seen:
+        return None
+    return live
+
+
 def _queued_owner_wake(home: Path, owners, turn: float, now: float):
     """Describe an owner wake unit queued behind a live dispatch holder, or None.
 
@@ -344,8 +384,9 @@ def _queued_owner_wake(home: Path, owners, turn: float, now: float):
     slot; its prompt file appears only once work begins. An owner unit started at/after the
     RED turn behind a live dispatch holder (and not skipped at/after that start) is already
     scheduled: normal dispatch contention is not an unattended reading. Without a live
-    holder, after a skip, or once the start has waited longer than the wake's lock-wait
-    bound, the start explains nothing and the reading stays unattended.
+    holder, after a skip, once the start has waited longer than the wake's lock-wait bound,
+    or when the unit is no longer alive (unmeasured unit state included), the start explains
+    nothing and the reading stays unattended.
     """
     starts = _read_json(Path(home) / "wake-start-ledger.json")
     if not isinstance(starts, dict):
@@ -359,9 +400,9 @@ def _queued_owner_wake(home: Path, owners, turn: float, now: float):
     for role, start in starts.items():
         if roles and role not in roles:
             continue
-        if isinstance(start, bool) or not isinstance(start, (int, float)) or start < turn:
+        if isinstance(start, bool) or not isinstance(start, (int, float)):
             continue
-        if now - start > QUEUE_WAIT_S:
+        if start < turn or start > now or now - start > QUEUE_WAIT_S:
             continue
         skipped = skips.get(role)
         if isinstance(skipped, bool):
@@ -374,7 +415,13 @@ def _queued_owner_wake(home: Path, owners, turn: float, now: float):
     holder = _dispatch_holder(home)
     if holder is None:
         return None
-    return f"wake unit started for {', '.join(sorted(queued))} is queued behind {holder}"
+    live = _live_wake_units(queued, _unit_prefix(Path(home)))
+    if not live:
+        return None
+    queued = sorted(role for role in queued if role in live)
+    if not queued:
+        return None
+    return f"wake unit started for {', '.join(queued)} is queued behind {holder}"
 
 
 def _turn_at(sigdir: Path, name: str, observed_at: float) -> float:

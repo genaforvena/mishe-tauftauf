@@ -682,9 +682,30 @@ def test_owner_wake_ended_before_the_turn_does_not_attend(tmp_path, monkeypatch)
     assert code == 2
     assert any(c.startswith("unattended-red: doctor") for c in report["causes"])
 
+def _wake_systemctl(monkeypatch, tmp_path, state="activating"):
+    """Fake systemctl: no failed producers, and wake units report the given ActiveState."""
+    fake = tmp_path / "fake-systemctl"
+    fake.write_text(
+        "#!/bin/sh\n"
+        "if [ \"$1\" = \"--user\" ] && [ \"$2\" = \"--failed\" ]; then exit 0; fi\n"
+        "if [ \"$1\" = \"--user\" ] && [ \"$2\" = \"show\" ]; then\n"
+        "  for arg in \"$@\"; do\n"
+        "    case \"$arg\" in\n"
+        "      mishe-wake@*.service)\n"
+        f"        printf 'Id=%s\\nActiveState={state}\\n\\n' \"$arg\"\n"
+        "        ;;\n"
+        "    esac\n"
+        "  done\n"
+        "  exit 0\n"
+        "fi\n"
+        "exit 0\n")
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP)
+    monkeypatch.setenv("MISHE_SYSTEMCTL_BIN", str(fake))
+
+
 def test_queued_owner_wake_behind_live_dispatch_is_pending_not_unattended(tmp_path, monkeypatch):
     """A started unit waiting for the serial dispatch slot is already scheduled, not unattended."""
-    _clear_systemctl(monkeypatch)
+    _wake_systemctl(monkeypatch, tmp_path, "activating")
     home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
     observed(sigdir, "doctor", "RED", at=NOW - 1200, seen=NOW - 60)
     (home / "wakes").mkdir()
@@ -698,6 +719,38 @@ def test_queued_owner_wake_behind_live_dispatch_is_pending_not_unattended(tmp_pa
     assert not any(c.startswith("unattended-red: doctor") for c in report["causes"])
     assert any("doctor: RED pending" in n and "queued behind" in n
                for n in report["counts"]["notes"])
+
+
+def test_dead_queued_owner_unit_is_still_unattended(tmp_path, monkeypatch):
+    """A start row whose unit exited or crashed before dispatch cannot mask the RED."""
+    _wake_systemctl(monkeypatch, tmp_path, "inactive")
+    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
+    observed(sigdir, "doctor", "RED", at=NOW - 1200, seen=NOW - 60)
+    (home / "wakes").mkdir()
+    (home / "dispatch").mkdir()
+    (home / "wake-start-ledger.json").write_text(json.dumps({"health": NOW - 600}))
+    import fcntl
+    with (home / "dispatch" / ".dispatch.run-steward").open("a+") as holder:
+        fcntl.flock(holder.fileno(), fcntl.LOCK_EX)
+        code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("unattended-red: doctor") for c in report["causes"])
+
+
+def test_unmeasured_wake_unit_state_stays_unattended(tmp_path, monkeypatch):
+    """An unreadable unit probe is not proof the wake is alive; the reading stays unattended."""
+    _clear_systemctl(monkeypatch)  # /bin/true exits 0 with empty output: unmeasured
+    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
+    observed(sigdir, "doctor", "RED", at=NOW - 1200, seen=NOW - 60)
+    (home / "wakes").mkdir()
+    (home / "dispatch").mkdir()
+    (home / "wake-start-ledger.json").write_text(json.dumps({"health": NOW - 600}))
+    import fcntl
+    with (home / "dispatch" / ".dispatch.run-steward").open("a+") as holder:
+        fcntl.flock(holder.fileno(), fcntl.LOCK_EX)
+        code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("unattended-red: doctor") for c in report["causes"])
 
 
 def test_started_owner_wake_without_live_dispatch_is_still_unattended(tmp_path, monkeypatch):

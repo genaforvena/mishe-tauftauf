@@ -154,7 +154,9 @@ same way. The full rule for when a reading is settled is in
 The `signal-coverage` check also looks for RED readings left unattended for more
 than 15 minutes. It counts a subscriber's wake if that wake was active at or after
 the RED's turn. A started owner wake unit queued behind a live dispatch holder is
-pending rather than unattended, unless a skip was recorded at or after that start.
+pending rather than unattended, unless a skip was recorded at or after that start, the
+start outlived the wake's 30-minute lock-wait bound, or the unit is no longer active
+(unmeasured unit state counts as not active).
 When no subscriber is registered, any role's wake counts for this measurement only;
 counting it does not subscribe the role or route the original signal to it. A RED or
 UNKNOWN from `signal-coverage` itself wakes health.
