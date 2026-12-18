@@ -204,14 +204,15 @@ def evaluate(home, now: float, unit_states=None) -> tuple[int, str]:
         if by_pending_age:
             # The cause is not the hold: measured 2026-12-18 over the last 24 h of paired
             # wakes, 46 wakes keyed while all 5 slots ran waited p50 340 s (max 2151 s),
-            # and 52 of 226 tail wakes were queued behind a full same-model cap while the
-            # plant ran mean 1.2 of 5 slots. The detail names that, so the resolver does
-            # not spend the wake re-measuring what the detector can already say.
+            # while mean occupancy was only 1.2 of 5. The remaining tail did NOT queue
+            # behind an explicit per-model cap (only 4 of 53 tail wakes name at-capacity);
+            # they sat on a crowded candidate. The detail names the slot queue and leaves
+            # the model choice open, so the resolver does not re-measure either.
             reasons.append(f"pending replay for {oldest_role} aged {oldest_age:.0f}s "
                            f"(>= {PENDING_AGE_RED_S:.0f}s; {len(pending)} pending; wake units: {units_text})")
         return 2, ("wake-starvation RED: " + "; ".join(reasons)
-                   + "; resolver genome: the replay is queued for a dispatch slot behind "
-                     "running wakes and the per-model cap, not behind a hold (2026-12-18)")
+                   + "; resolver genome: the replay is queued for a dispatch slot or a crowded "
+                     "routing candidate, not behind a hold (2026-12-18)")
     pending_text = (f"{len(pending)} pending replay(s), oldest {oldest_role} {oldest_age:.0f}s"
                     + (f"; wake units: {units_text}" if pending else "")
                     if pending else "no pending replays")
