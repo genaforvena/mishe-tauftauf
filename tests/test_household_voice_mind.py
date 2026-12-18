@@ -5,10 +5,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from mishe_tauftauf import decision_provider as dp  # noqa: E402
 from mishe_tauftauf import text_around_us as tau  # noqa: E402
 
 
@@ -32,8 +34,12 @@ NOW = 1794069300.0
 def world(tmp_path, monkeypatch):
     """A site with no real model, speaker, unit manager or signal store behind it."""
     (tmp_path / resp.WORK).mkdir(parents=True)
-    seen = {"model": [], "spoke": [], "signal": [], "units": []}
-    state = {"rc": 0, "out": "В девять утра кто-то сказал про молоко.", "speak_rc": 0, "unit_rc": 0}
+    seen = {"model": [], "spoke": [], "signal": [], "units": [], "fallback": []}
+    state = {"rc": 0, "out": "В девять утра кто-то сказал про молоко.", "speak_rc": 0, "unit_rc": 0,
+             # the paid fallback lane: a body, or an exception standing for a refused key/host
+             "fallback": {"choices": [{"finish_reason": "stop",
+                                       "message": {"content": "Да, могу.", "reasoning": None}}],
+                          "usage": {"cost": 0.02}}}
 
     def run(cmd, **kw):
         if cmd[0] == "systemd-run":
@@ -49,6 +55,14 @@ def world(tmp_path, monkeypatch):
 
     monkeypatch.setattr(vm.subprocess, "run", run)
     monkeypatch.setattr(resp, "speak", lambda text, lang, site: seen["spoke"].append(text) or state["speak_rc"])
+    def post(url, key_file, body, timeout):
+        seen["fallback"].append(json.loads(body))
+        answer = state["fallback"]
+        if isinstance(answer, Exception):
+            raise answer
+        return json.dumps(answer).encode("utf-8")
+
+    monkeypatch.setattr(dp, "post", post)
     return tmp_path, seen, state
 
 
@@ -90,21 +104,50 @@ def test_model_is_read_only_confined_and_gets_the_request_on_stdin(world):
 def test_a_cut_off_mind_says_it_did_not_work_and_goes_red(world, failure):
     site, seen, state = world
     state.update(failure)
+    state["fallback"] = RuntimeError("routerai refused")
     _ask(site)
     assert seen["spoke"] == ["Не получилось."]
     assert seen["signal"] == ["RED"]
     assert _records(site)[0]["outcome"] == "failed"
 
 
-def test_a_spent_limit_is_named_not_just_exit_1(world):
-    """The RED reason says which limit is spent and when it resets, not only 'exited 1'."""
+def test_a_spent_subscription_window_is_answered_by_the_paid_fallback(world):
+    """The case people hit at 13:31Z: claude exits 1 on a spent 5-hour window.
+
+    The same prompt goes to RouterAI and the household hears a real answer, so the call is
+    not lost and the signal stays GREEN."""
     site, seen, state = world
     state.update({"rc": 1, "out": "You've hit your 5-hour limit · resets 3:10pm (UTC)\n"})
+    _ask(site)
+    assert seen["spoke"] == ["Да, могу."]
+    assert seen["signal"] == ["GREEN"]
+    [rec] = _records(site)
+    assert rec["outcome"] == "answered" and rec["why"] == "" and rec["said"] == "Да, могу."
+    [body] = seen["fallback"]
+    assert body["model"] == vm.ROUTERAI_MODEL and body["max_tokens"] == vm.ROUTERAI_MAX_TOKENS
+    assert "молоко" in body["messages"][1]["content"]
+    assert body["messages"][0]["role"] == "system" and vm.NO_FILES in body["messages"][0]["content"]
+
+
+def test_the_fallback_reads_no_files_and_reports_what_it_spent(world):
+    site, _, _ = world
+    vm._routerai(site, "Said to you just now, after your name: который час?", "ru")
+    vm._routerai(site, "Said to you just now, after your name: а теперь?", "ru")
+    spend = json.loads((site / vm.SPEND).read_text(encoding="utf-8"))
+    assert round(spend["credits"], 6) == 0.04
+
+
+def test_a_spent_limit_is_named_when_both_lanes_fail(world):
+    """The RED reason says which limit is spent and when it resets, and names the other lane."""
+    site, seen, state = world
+    state.update({"rc": 1, "out": "You've hit your 5-hour limit · resets 3:10pm (UTC)\n",
+                  "fallback": TimeoutError("slow")})
     _ask(site)
     assert seen["signal"] == ["RED"]
     [rec] = _records(site)
     assert rec["outcome"] == "failed"
-    assert rec["why"] == "the model's 5-hour limit is reached until 3:10pm (UTC)"
+    assert rec["why"] == ("claude: the model's 5-hour limit is reached until 3:10pm (UTC); "
+                          "routerai: the fallback model failed: TimeoutError")
 
 
 @pytest.mark.parametrize("out,why", [
@@ -114,10 +157,30 @@ def test_a_spent_limit_is_named_not_just_exit_1(world):
 ])
 def test_other_failures_keep_the_exit_code_reason(world, out, why):
     site, _, state = world
-    state.update({"rc": 1, "out": out})
+    state.update({"rc": 1, "out": out, "fallback": RuntimeError("routerai refused")})
     _ask(site)
     [rec] = _records(site)
-    assert rec["why"] == why
+    assert rec["why"].startswith(f"claude: {why}; routerai: ")
+
+
+@pytest.mark.parametrize("answer,why", [
+    ({"choices": [{"finish_reason": "length", "message": {"content": "", "reasoning": "..."}}]},
+     "routerai: the answer was cut off at the length limit"),
+    ({"choices": [{"finish_reason": "stop", "message": {"content": ""}}]},
+     "routerai: the model returned nothing"),
+])
+def test_a_fallback_answer_with_no_text_is_a_failure_not_a_guess(world, answer, why):
+    site, seen, state = world
+    state.update({"rc": 1, "out": "You've hit your 5-hour limit\n", "fallback": answer})
+    _ask(site)
+    assert seen["spoke"] == ["Не получилось."] and seen["signal"] == ["RED"]
+    assert _records(site)[0]["why"].endswith(why)
+
+
+def test_a_working_subscription_never_spends_the_paid_lane(world):
+    site, seen, _ = world
+    _ask(site)
+    assert seen["fallback"] == [] and not (site / vm.SPEND).exists()
 
 
 def test_talk_not_addressed_to_mishe_stays_silent(world):

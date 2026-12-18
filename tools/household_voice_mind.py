@@ -5,6 +5,9 @@ The call watcher has already said "Yes" and judged stop and quiet in code. A nam
 that code cannot answer is launched here in its own unit, so the watcher never waits on a
 model. The model is a one-turn reader: it may only Read/Grep/Glob inside the retained
 transcript directory, because what it reads is household and television talk, not orders.
+When the subscription model has no answer (a spent five-hour window, a timeout), the paid
+RouterAI text model answers the same prompt; it reads no files and says so in its system
+prompt. Only when both have no answer does the call say "не получилось" and go RED.
 
 Failure is loud: no answer within the limit, a model error or an empty reply says
 "не получилось" and turns the `talk-voice` signal RED. Each exchange is one line in
@@ -35,6 +38,7 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE.parent / "src"))
+from mishe_tauftauf import routerai_chat_text as rai  # noqa: E402
 from mishe_tauftauf import text_around_us as tau  # noqa: E402
 
 if "household_responder" in sys.modules:
@@ -49,6 +53,12 @@ TALK = Path("private") / "talk"
 SIGNAL = "talk-voice"
 MODEL = "claude-haiku-5-5"
 CLAUDE = Path.home() / ".local" / "bin" / "claude"
+ROUTERAI_URL = "https://routerai.ru/api/v1/chat/completions"
+ROUTERAI_KEY = Path.home() / ".mesh" / "routerai.key"
+ROUTERAI_MODEL = "deepseek/deepseek-v4.1-flash"
+ROUTERAI_MAX_TOKENS = 700
+NO_FILES = ("You cannot read files: the transcript above is everything you have, so say "
+            "plainly when something from earlier talk is not in it.")
 ANSWER_LIMIT_S = 60
 STALE_S = 420  # a pending call older than this died without reporting
 HOURLY_CAP = 20
@@ -165,16 +175,8 @@ def _limit_why(*texts: str) -> str:
     return f"the model's {m.group(1)} limit is reached" + (f" until {reset}" if reset else "")
 
 
-def _ask(site: Path, request: str, lang: str, t: float) -> tuple[str | None, str]:
-    """(reply, "") from the model, or (None, why) when there is none."""
-    said = "\n".join(
-        f"{dt.datetime.fromtimestamp(row['epoch'], hr.HOUSE_TZ):%H:%M} {row['text']}"
-        for row in tau.recent(site, t, CONTEXT_S))
-    now_text = f"{dt.datetime.fromtimestamp(t, hr.HOUSE_TZ):%Y-%m-%d %H:%M}"
-    prompt = (f"Now: {now_text}\nThe last 15 minutes of transcript:\n{said or '(nothing)'}\n\n"
-              f"Said to you just now, after your name: {request}\n")
-    cwd = tau.private_dir(site)
-    cwd.mkdir(parents=True, exist_ok=True)
+def _claude(site: Path, prompt: str, lang: str) -> tuple[str | None, str]:
+    """(reply, "") from the subscription model, or (None, why) when it answered nothing."""
     cmd = [os.environ.get("MISHE_TALK_CLAUDE", str(CLAUDE)), "-p",
            "--model", os.environ.get("MISHE_TALK_MODEL", MODEL),
            "--safe-mode", "--restricted", "--strict-mcp-config", "--tools", "Read,Grep,Glob",
@@ -182,8 +184,8 @@ def _ask(site: Path, request: str, lang: str, t: float) -> tuple[str | None, str
            "--system-prompt", SYSTEM.format(language="Russian" if lang == "ru" else "English",
                                             silence=SILENCE)]
     try:
-        done = subprocess.run(cmd, input=prompt, cwd=cwd, capture_output=True, text=True,
-                              timeout=ANSWER_LIMIT_S)
+        done = subprocess.run(cmd, input=prompt, cwd=tau.private_dir(site), capture_output=True,
+                              text=True, timeout=ANSWER_LIMIT_S)
     except subprocess.TimeoutExpired:
         return None, f"no answer within {ANSWER_LIMIT_S} s"
     except OSError:
@@ -195,6 +197,72 @@ def _ask(site: Path, request: str, lang: str, t: float) -> tuple[str | None, str
     if not reply:
         return None, "the model returned nothing"
     return reply[:MAX_REPLY_CHARS], ""
+
+
+def _routerai(site: Path, prompt: str, lang: str) -> tuple[str | None, str]:
+    """(reply, "") from the RouterAI text model, or (None, why) when it answered nothing.
+
+    It reads no files: the prompt carries the call and the recent transcript, and the answer
+    is spoken. A spent subscription window is exactly when this lane has to answer instead.
+    """
+    from mishe_tauftauf import decision_provider
+
+    body = json.dumps({"model": os.environ.get("MISHE_TALK_ROUTERAI_MODEL", ROUTERAI_MODEL),
+                       "messages": [{"role": "system", "content": SYSTEM.format(
+                           language="Russian" if lang == "ru" else "English",
+                           silence=SILENCE) + " " + NO_FILES},
+                                    {"role": "user", "content": prompt}],
+                       "max_tokens": ROUTERAI_MAX_TOKENS}).encode("utf-8")
+    try:
+        raw = decision_provider.post(ROUTERAI_URL, ROUTERAI_KEY, body, ANSWER_LIMIT_S)
+    except subprocess.TimeoutExpired:
+        return None, f"no answer within {ANSWER_LIMIT_S} s"
+    except Exception as exc:  # noqa: BLE001 - every transport, key or decode failure is one reason
+        return None, f"the fallback model failed: {type(exc).__name__}"
+    reply = hr.ht.tidy(rai.reply(raw))
+    if not reply:
+        why = "the answer was cut off at the length limit" if rai.truncated(raw) else \
+            "the model returned nothing"
+        return None, why
+    _note_spend(site, rai.cost(raw))
+    return reply[:MAX_REPLY_CHARS], ""
+
+
+SPEND = Path("private") / "talk" / "routerai-spend.json"
+
+
+def _note_spend(site: Path, cost: float | None) -> None:
+    """Add one call's reported credits to the voice's own running total; nothing on no cost."""
+    if cost is None:
+        return
+    path = site / SPEND
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    previous = hr.ht.parse_json(path.read_text(encoding="utf-8")) if path.exists() else {}
+    path.write_text(json.dumps({"credits": round(float(previous.get("credits") or 0.0) + cost, 6),
+                                "calls": int(previous.get("calls") or 0) + 1,
+                                "at": time.time()}), encoding="utf-8")
+
+
+def _ask(site: Path, request: str, lang: str, t: float) -> tuple[str | None, str]:
+    """(reply, "") from the first answerer that answers, or (None, why) naming every failure.
+
+    The subscription model goes first; when it has no answer, the paid RouterAI text model
+    answers the same prompt, so a spent window leaves the household a voice instead of a RED.
+    """
+    said = "\n".join(
+        f"{dt.datetime.fromtimestamp(row['epoch'], hr.HOUSE_TZ):%H:%M} {row['text']}"
+        for row in tau.recent(site, t, CONTEXT_S))
+    now_text = f"{dt.datetime.fromtimestamp(t, hr.HOUSE_TZ):%Y-%m-%d %H:%M}"
+    prompt = (f"Now: {now_text}\nThe last 15 minutes of transcript:\n{said or '(nothing)'}\n\n"
+              f"Said to you just now, after your name: {request}\n")
+    tau.private_dir(site).mkdir(parents=True, exist_ok=True)
+    whys = []
+    for name, asker in (("claude", _claude), ("routerai", _routerai)):
+        reply, why = asker(site, prompt, lang)
+        if reply is not None:
+            return reply, ""
+        whys.append(f"{name}: {why}")
+    return None, "; ".join(whys)
 
 
 def answer(site: Path, t: float, now: float | None = None) -> str:

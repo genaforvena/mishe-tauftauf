@@ -247,6 +247,15 @@ def fetch(url: str, key_file: pathlib.Path, timeout: float) -> bytes:
     return _post(url, None, key, timeout)
 
 
+def post(url: str, key_file: pathlib.Path, body: bytes, timeout: float) -> bytes:
+    """POST a JSON body with the provider key (same key reader and transport as decisions);
+    raises on a missing or unsafe key and on any refused or oversized response."""
+    key = read_key(key_file)
+    if key is None:
+        raise KeyFileError("key file missing or empty")
+    return _post(url, body, key, timeout)
+
+
 def _private_regular(fd: int) -> bool:
     info = os.fstat(fd)
     return stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600 and info.st_uid == os.getuid()
