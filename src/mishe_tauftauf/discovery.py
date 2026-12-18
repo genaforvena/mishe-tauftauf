@@ -72,7 +72,7 @@ from .outcome_events import (blocking_gaps, classify_outcomes,
                              non_blocking_gaps)
 from .outcome_publication import (EVIDENCE_REMEDY_SUFFIX, _contained_location,
                                    _eligible_parts, contained_evidence_path,
-                                   remedy_stem)
+                                   decode_timestamp, remedy_stem)
 from .observations import literal_site_home_name, reserved_home_name
 from .remediation_bands import (EVIDENCE_BAND_NAMES, EVIDENCE_BAND_RELATIONS,
                                 EVIDENCE_BYTE_RELATION_NA, EVIDENCE_BYTE_RELATIONS,
@@ -6012,14 +6012,20 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, 
     # scan's shared snapshot) hands them over, and the digests are the same
     # set because a digest is a function of the body that names it.
     named_records: set[str] = set()
+    tape_start: list = []
     tape = home / "chat.log"
     report("stage:evidence:named-records:start")
     if entries is None:
-        entries = (store_census.tape_entries(tape, home, named_records)
+        entries = (store_census.tape_entries(tape, home, named_records, tape_start)
                    if tape.exists() else None)
     else:
         entries = list(entries)
         store_census.collect_named(entries, named_records)
+        if entries:
+            try:
+                tape_start.append(decode_timestamp(entries[0].timestamp))
+            except (ValueError, TypeError):
+                pass
     report("stage:evidence:named-records:done")
     coverage = classify_outcomes(home, EVIDENCE_BINDING_CLAUSE_TIME, entries=entries)
     read_at = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
@@ -6037,12 +6043,16 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, 
                 "coverage_incomplete": 0, "incomplete": []}
     # The population this reading audited, and the one it cannot see. The
     # audited population is the post-clause outcome publications the current
-    # tape names; the store holds outcome records the tape does not name, and
-    # a record carries no publication instant, so how many of them are
-    # outside the clause window and how many lost their tape entry cannot be
-    # told from the store.
+    # tape names; the store holds outcome records the tape does not name. A
+    # record's content carries no publication instant, so the census also
+    # splits that population by the store file's mtime proxy: older than the
+    # clause, between the clause and the tape's start, or newer than the tape
+    # start (where the tape covers the time, so a record it does not name lost
+    # its entry). The split is published as a proxy beside the whole count.
     report("stage:evidence:census:start")
-    census = store_census.store_census(home, named_records)
+    eras = ({"clause": EVIDENCE_BINDING_CLAUSE_TIME, "tape_start": tape_start[0]}
+            if tape_start else None)
+    census = store_census.store_census(home, named_records, eras=eras)
     report("stage:evidence:census:done")
     audited_population = {
         "source": "the current chat tape (chat.log)",
@@ -6061,10 +6071,11 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, 
         "tape_named_records": census.get("tape_named_records"),
         "state": census.get("state"),
         "measured_at": census.get("measured_at"),
-        "limit": "the store record carries no publication instant, so how many "
-                 "of these records are outside the clause window and how many "
-                 "lost their tape entry cannot be told from the store",
+        "limit": "a record's content carries no publication instant, so the "
+                 "era split rests on the store file's mtime proxy",
     }
+    if census.get("eras"):
+        unaudited_population["eras"] = census["eras"]
     if census.get("reason"):
         unaudited_population["reason"] = census["reason"]
     path_counts: dict[str, int] = {}
