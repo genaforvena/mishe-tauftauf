@@ -698,8 +698,9 @@ counts decisions that choose a different label. Commits covered by a current sub
 votes unresolved if another file still lacks a rule or has a conflicting label.
 
 The check reads one more input that a path rule itself cannot see: the diff shape. For each candidate it counts the votes touching that path whose
-commit removed lines (or whose diff cannot be read), and excludes the candidate when any exist, because the same rule would also label a future
-removal. This is the line-count reason below, decided by code instead of re-judged each wake.
+diff removed lines in that same path (or whose diff for it cannot be read), and excludes the candidate when any exist, because the same rule
+would also label a future removal. A removal in another file of the same commit does not exclude: the rule decides by path, and the shape is read
+per path (`non_additive_votes` in the check). This is the line-count reason below, decided by code instead of re-judged each wake.
 On 2026-12-11 the check found three remaining candidates, and every one was excluded only
 by a non-additive vote: `.github/workflows/ci.yml` (also a below-threshold proposal
 conflict), `src/mishe_tauftauf/commit_risk.py` (also two escape refusals) and
