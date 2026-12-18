@@ -37,6 +37,14 @@ def checked_reviewer_model(model: object, source: str) -> str:
     return text
 
 
+def configured_model_text(value: object) -> str | None:
+    """Return a non-empty, trimmed model id from an environment/config value."""
+    if isinstance(value, str):
+        text = value.strip()
+        return text or None
+    return None
+
+
 def is_peer_copy(notes: str, peer_wall: bytes) -> bool:
     """Report whether ``notes`` are another role's wall document.
 

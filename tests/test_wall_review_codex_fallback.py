@@ -87,9 +87,9 @@ def test_codex_fallback_names_its_model_never_the_cli_default(tmp_path, monkeypa
 
     monkeypatch.setattr(codex_review, "review", fake_review)
     wall_review.codex_fallback(REQUEST, tmp_path, FAILURE)
-    (tmp_path / "patch-review.json").write_text(json.dumps({"codex_model": "gpt-6-luna"}))
+    (tmp_path / "patch-review.json").write_text(json.dumps({"codex_model": " gpt-6-luna \n"}))
     wall_review.codex_fallback(REQUEST, tmp_path, FAILURE)
-    monkeypatch.setenv("MISHE_WALL_CODEX_MODEL", "codex-auto-review")
+    monkeypatch.setenv("MISHE_WALL_CODEX_MODEL", " codex-auto-review \n")
     wall_review.codex_fallback(REQUEST, tmp_path, FAILURE)
     assert seen == [codex_review.REVIEW_MODEL, "gpt-6-luna", "codex-auto-review"]
     assert codex_review.REVIEW_MODEL != "gpt-6.2-sol"

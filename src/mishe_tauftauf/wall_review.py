@@ -16,7 +16,8 @@ import subprocess
 import shutil
 import tempfile
 
-from .wall_text import checked_reviewer_model
+from .wall_text import checked_reviewer_model, configured_model_text
+from .state_files import read_json
 
 DEFAULT_MODEL = "claude-haiku-5-5"
 DEFAULT_TIMEOUT = 240
@@ -31,17 +32,18 @@ def codex_model(home: Path | None = None) -> str:
     fallback fail (16 archived review results, 2026-12-18).
     """
     from .codex_review import REVIEW_MODEL
-    if os.environ.get("MISHE_WALL_CODEX_MODEL"):
-        return os.environ["MISHE_WALL_CODEX_MODEL"].strip()
+    override = configured_model_text(os.environ.get("MISHE_WALL_CODEX_MODEL"))
+    if override:
+        return override
     if home is not None:
-        config = home / "patch-review.json"
-        if config.exists():
-            try:
-                value = json.loads(config.read_text()).get("codex_model")
-            except (OSError, ValueError):
-                value = None
-            if isinstance(value, str) and value.strip():
-                return value.strip()
+        try:
+            config = read_json(home / "patch-review.json")
+        except (OSError, ValueError):
+            config = None
+        if isinstance(config, dict):
+            override = configured_model_text(config.get("codex_model"))
+            if override:
+                return override
     return REVIEW_MODEL
 
 
