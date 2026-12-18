@@ -399,9 +399,10 @@ reports what is still owed: `mishe: commit-risk: … N escalation(s) still unpai
 (`pairing_debt` in `commit_risk.py`, which counts escalation rows with `label: null` and a
 `proposed_label` but no `final_label`). Legacy rows without a proposal are not counted; nothing
 can pair them. The count and age are a fact for a reader, not a verdict: the duty stays GREEN
-with a backlog, because an unpaired row costs calibration, not work. Re-read 2026-12-18: 35 owed,
-oldest 94 h, while the newest escalation was minutes old, so the pairing input lags by days unless
-a mind sweeps the backlog.
+with a backlog, because an unpaired row costs calibration, not work. The backlog was swept on
+2026-12-18 and the duty read 0 owed with all 174 post-cutoff escalations paired; the 312
+older escalations that carry no proposal can never pair. The input now grows only as new
+commits escalate, and each one waits for a mind until someone sweeps again.
 
 Mind-settled escalations are still few. The live count is the
 `checks/commit-risk-escalation-evidence.py` line, which reads the ledger rather than repeating a copy here: how many paired rows matched the
@@ -430,6 +431,33 @@ this sample cannot tell that direction from chance. Read together with the decid
 392 for the escalated rows, the gate does not order consequence by confidence; the decided label does
 more of that (`dispatch-path` 26 of 93 followed, `ordinary` 24 of 281), which is a label-order
 question, not a reason to move the threshold.
+
+The 72 h outcome cannot replace that mind label. It is the obvious cheap pairing (it fills
+by itself) and it fails on the same rows: on the 148 scored paired rows the follow-up rate is
+13 of 104 followed where a mind kept the offer and 4 of 44 where it overrode the offer, so
+agreeing with the model does not predict a worse consequence at all (two-sided p 0.78); if
+anything it predicts the opposite of what a calibration would need. The mind's label does
+carry one consequence split the model does not:
+minds that recorded the escape label `unclear` saw a later fix or revert on 4 of 10 rows
+against 13 of 138 for every named label (p 0.017), while by the model's own offer `unclear`
+is 1 of 1 and every named offer sits between 1 and 9 of 14-83. So an escalation a mind
+cannot classify is the one group that predicts follow-up work, and `unclear` pairs are worth
+counting apart in the line rather than pooled into the named-label agreement.
+
+The second candidate, a path rule that labels a row without a mind so the outcome alone could
+calibrate it, is refuted by the same rows. Of the 174 paired escalations, 99 have one path
+label across all their paths and the rule agrees with the mind on only 18 of them; 81 of the
+disagreements are the `routine` family rule (`^(docs/|tests/|checks/|.*\.md\Z)`) claiming a
+commit that changed a behaviour path elsewhere, and minds called 69 of those `ordinary`. The
+other three live rules a mind contradicted are single rows: `tools/delivery_view.py` on a
+commit whose subject is "view: attribute fence holders" (delivery-path against the mind's
+ordinary), `src/mishe_tauftauf/plant_view_boundary.py` (ordinary against dispatch-path) and
+`src/mishe_tauftauf/wall_patch.py` (ordinary against dispatch-path); all three commits are
+clean on their outcome, so nothing there changes a consequence. Replaying today's `RULES`
+over the paired rows settles 36 and agrees with the mind on 30, so the rule table is not the
+weak link on the residual; the mixed-class rows the previous reading found stay the reason a
+model or a mind is still needed there. Scripts and the path cache:
+`SITE_HOME/work/system1-20261218-outcome-pair/`.
 
 On 2026-12-11 a mind paired every post-cutoff escalation (75 rows): 56 agree with the offer, 36.2 expected by chance (exact p 3.7e-06). The
 agreement is not uniform across the offer, and the check line now prints it per offer
