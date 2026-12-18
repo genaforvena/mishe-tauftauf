@@ -364,3 +364,20 @@ def test_unreadable_ledger_makes_no_occupancy_claim(tmp_path):
     assert code == 2
     assert "dispatch occupancy at the replay stamps" not in text
     assert "queued for a dispatch slot or a crowded routing candidate" in text
+
+
+def test_spans_covering_no_whole_second_are_unknown_load_not_a_full_slot_set(tmp_path):
+    """Review finding on 9fabe6b75: [] occupancy read as 0 == 0 and claimed a full queue.
+
+    ``occupancy_at`` drops a span unless it covers a whole second; a fast wake whose
+    select and outcome share one second yields []. The old code then took
+    ``full == len(held)`` (0 == 0) and returned "every one of the 0 pending replay(s)
+    started with all 2 slots held" with True, so the cause blamed the queue.
+    """
+    _ledger(tmp_path, _span("wake-a-1", NOW - 2600, NOW - 2600)
+            + _span("wake-b-2", NOW - 2500, NOW - 2500))
+    code, text = _stamped_red(tmp_path)
+    assert code == 2
+    assert "every one of the 0 pending replay(s)" not in text
+    assert "dispatch occupancy at the replay stamps is unknown" in text
+    assert "queued for a dispatch slot" in text

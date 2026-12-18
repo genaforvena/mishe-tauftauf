@@ -230,9 +230,11 @@ def _slots_note(home: Path, now: float, pending: dict[str, float]) -> tuple[str,
     resolver can tell a full queue from a routing delay without opening the ledger.
     Closed select spans only: a selected wake with no outcome row has no known end
     and is counted as unknown, never as load. ``("", None)`` when the ledger cannot
-    be read -- that is UNKNOWN, never a claim that a slot was free. The flag is
-    True only when every stamp saw a full set, so the cause can stop calling a
-    measured free slot a queue.
+    be read -- that is UNKNOWN, never a claim that a slot was free. So is a stamp no
+    closed span covers for a whole second (``occupancy_at`` drops it): the count is
+    reported as unknown, not as 0 of N held. The flag is True only when every stamp
+    saw a full set and False only when the count is known, so the cause can stop
+    calling a measured free slot a queue.
     """
     if not pending:
         return "", None
@@ -245,6 +247,16 @@ def _slots_note(home: Path, now: float, pending: dict[str, float]) -> tuple[str,
     # No closed span in the window is a measured zero, not missing evidence: the
     # ledger was read and no selected wake covers the stamp.
     held = routing_occupancy.occupancy_at(stamps, spans) if spans else [0] * len(stamps)
+    # ``occupancy_at`` also returns [] when spans exist but none covers a whole
+    # second (a fast wake whose select and outcome share one second, dropped by the
+    # span rule). That is UNKNOWN, not a measured zero: reading it as a zero made
+    # ``full == len(held)`` true at 0 == 0 and claimed "every one of the 0 pending
+    # replay(s) started with all N slots held" with the full-queue verdict.
+    if len(held) != len(stamps):
+        unknown = (f"; {open_ended} selected wake(s) with no outcome row are not counted"
+                   if open_ended else "")
+        return (f"dispatch occupancy at the replay stamps is unknown: no closed select span "
+                f"covers a whole second at {len(stamps)} pending replay stamp(s){unknown}"), None
     cap = routing_occupancy.slot_max(home)
     full = sum(1 for count in held if count >= cap)
     if full == len(held):
