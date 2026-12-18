@@ -117,6 +117,24 @@ def test_each_band_is_its_own_line_and_carries_the_drivers_frame_loss(tmp_path, 
     assert line.count("driver TX PER UNKNOWN") == 2, line
 
 
+def test_the_caveat_names_the_lifetime_share_only_when_the_per_matches_it(tmp_path, monkeypatch):
+    # The PER is the driver's own number; the tail may only say what it divides when every read
+    # agrees with the since-boot share to the printed resolution. Two matching reads: named.
+    rows = [router_row(NOW - 3000, 5000, {"tx_ok": 100000, "tx_fail": 3000, "tx_per": 2.9},
+                       {"tx_ok": 5000, "tx_fail": 200, "tx_per": 3.8}),
+            router_row(NOW - 60, 7940, {"tx_ok": 103000, "tx_fail": 3100, "tx_per": 2.9},
+                       {"tx_ok": 5200, "tx_fail": 208, "tx_per": 3.8})]
+    write_rows(tmp_path, monkeypatch, rows)
+    tail = view.wifi_quality_line(now=NOW).split("\n")[2]
+    assert "rests on lifetime attempts" in tail and "2 reads" in tail, tail
+    assert "averaging window unknown" in tail, tail
+    # One read a point off (4.0 printed against a 3.0 share): the PER is some shorter window,
+    # so the tail keeps the plain unknown rather than claiming a lifetime it does not match.
+    rows[-1]["radios"][0]["stats"]["tx_per"] = 4.0
+    write_rows(tmp_path, monkeypatch, rows)
+    tail = view.wifi_quality_line(now=NOW).split("\n")[2]
+    assert tail.endswith("driver TX PER averaging window unknown; read 60 s ago"), tail
+
 
 def test_line_is_unknown_when_the_counters_are_missing(tmp_path, monkeypatch):
     log = tmp_path / "router.jsonl"

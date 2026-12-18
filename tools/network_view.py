@@ -2003,6 +2003,31 @@ def _radio_crc_window(reads, band, lo, hi):
         return None
     return delta_crc, delta_crc + delta_ok, span
 
+PER_AGREE_POINTS = 0.1  # the driver prints PER to one decimal, so half a step each way
+
+
+def _per_rests_on_lifetime(reads, band):
+    """How the driver's PER compares with the since-boot failed-attempt share across `reads`.
+
+    Returns (reads_compared, worst_gap_points), or None when fewer than two reads carry both
+    the PER and the counters. The PER is the driver's own figure with its own averaging window;
+    this only measures what it divides: a gap no wider than the printed resolution on every read
+    means it is the lifetime share, a wider one means it is some shorter window.
+    """
+    gaps = []
+    for r in reads:
+        stats = _radio_stats(r, band)
+        if not isinstance(stats, dict):
+            continue
+        total, per = _radio_sends(stats), stats.get("tx_per")
+        if not total or not isinstance(per, (int, float)):
+            continue
+        gaps.append(abs(100.0 * stats["tx_fail"] / total - per))
+    if len(gaps) < 2:
+        return None
+    return len(gaps), max(gaps)
+
+
 def _hour_rates(reads, band, now, window, hours=WIFI_USUAL_HOURS):
     """A band's share in each completed clock hour, newest first; partial hours skipped.
 
@@ -2174,12 +2199,15 @@ def wifi_quality_line(now=None):
         return f"UNKNOWN (newest Wi-Fi transmission counters are {ago / 60:.0f} min old)  STALE"
     parts = []
     per_seen = False
+    per_worst: tuple[int, float] | None = None  # the least-matching band's (reads, worst gap)
     for radio in last["radios"]:
         if not isinstance(radio, dict):
             continue
         band = radio.get("band", "?")
         stats = radio.get("stats")
         total = _radio_sends(stats) if isinstance(stats, dict) else None
+        per = stats.get("tx_per") if isinstance(stats, dict) else None
+        per_check: tuple[int, float] | None = None
         if not total:
             parts.append(f"{band} GHz transmission counters UNKNOWN (missing from the newest read)")
             continue
@@ -2206,7 +2234,7 @@ def wifi_quality_line(now=None):
         # since boot" (21) fits beside a short verdict; "% failed" still
         # names the attempts the rate counts.
         text += f", {lifetime:.1f}% failed since boot"
-        per = stats.get("tx_per")
+
         garbled = _radio_crc_window(reads, band, now - 3600, now)
         if garbled is None:
             text += "; RX with CRC UNKNOWN"
@@ -2220,6 +2248,9 @@ def wifi_quality_line(now=None):
         if isinstance(per, (int, float)):
             text += f"; driver TX PER {per:.1f}%"
             per_seen = True
+            per_check = _per_rests_on_lifetime(reads, band)
+            if per_check is not None and (per_worst is None or per_check[1] > per_worst[1]):
+                per_worst = per_check
         else:
             text += "; driver TX PER UNKNOWN"
         parts.append(text)
@@ -2233,7 +2264,12 @@ def wifi_quality_line(now=None):
     temps = [t for t in temps if isinstance(t, int)]
     tail = [f"radio {max(temps)} C" if temps else "radio temperature UNKNOWN"]
     if per_seen:
-        tail.append("driver TX PER averaging window unknown")
+        if per_worst is not None and per_worst[1] <= PER_AGREE_POINTS:
+            tail.append(f"driver TX PER rests on lifetime attempts (within {PER_AGREE_POINTS:g} "
+                        f"pt of the since-boot share on {per_worst[0]} reads), its averaging "
+                        f"window unknown")
+        else:
+            tail.append("driver TX PER averaging window unknown")
     tail.append(f"read {ago:.0f} s ago")
     return "\n".join(parts + ["; ".join(tail)])
 
