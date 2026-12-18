@@ -27,6 +27,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -148,6 +149,22 @@ def launch(site: Path, t: float, request: str, lang: str, now: float | None = No
     return "failed"
 
 
+LIMIT_RE = re.compile(r"(?:hit|reached) your (\S+) limit(?:\s*[·-]\s*resets\s*([^\n·]+))?", re.I)
+
+
+def _limit_why(*texts: str) -> str:
+    """The model's own usage-limit line, as a reason, or "" when the output carries none.
+
+    A spent subscription is not a broken program: the caller needs to know which window is
+    empty and when it refills, or the RED signal says only "exited 1" and invites a wrong fix.
+    """
+    m = LIMIT_RE.search(" ".join(texts))
+    if not m:
+        return ""
+    reset = (m.group(2) or "").strip()
+    return f"the model's {m.group(1)} limit is reached" + (f" until {reset}" if reset else "")
+
+
 def _ask(site: Path, request: str, lang: str, t: float) -> tuple[str | None, str]:
     """(reply, "") from the model, or (None, why) when there is none."""
     said = "\n".join(
@@ -172,7 +189,8 @@ def _ask(site: Path, request: str, lang: str, t: float) -> tuple[str | None, str
     except OSError:
         return None, "the model program would not start"
     if done.returncode != 0:
-        return None, f"the model exited {done.returncode}"
+        limit = _limit_why(done.stdout, done.stderr)
+        return None, limit or f"the model exited {done.returncode}"
     reply = hr.ht.tidy(done.stdout)
     if not reply:
         return None, "the model returned nothing"

@@ -96,6 +96,30 @@ def test_a_cut_off_mind_says_it_did_not_work_and_goes_red(world, failure):
     assert _records(site)[0]["outcome"] == "failed"
 
 
+def test_a_spent_limit_is_named_not_just_exit_1(world):
+    """The RED reason says which limit is spent and when it resets, not only 'exited 1'."""
+    site, seen, state = world
+    state.update({"rc": 1, "out": "You've hit your 5-hour limit · resets 3:10pm (UTC)\n"})
+    _ask(site)
+    assert seen["signal"] == ["RED"]
+    [rec] = _records(site)
+    assert rec["outcome"] == "failed"
+    assert rec["why"] == "the model's 5-hour limit is reached until 3:10pm (UTC)"
+
+
+@pytest.mark.parametrize("out,why", [
+    ("", "the model exited 1"),
+    ("some other error\n", "the model exited 1"),
+    ("You've hit your 5-hour limit\n", "the model's 5-hour limit is reached"),
+])
+def test_other_failures_keep_the_exit_code_reason(world, out, why):
+    site, _, state = world
+    state.update({"rc": 1, "out": out})
+    _ask(site)
+    [rec] = _records(site)
+    assert rec["why"] == why
+
+
 def test_talk_not_addressed_to_mishe_stays_silent(world):
     site, seen, state = world
     state["out"] = "SILENCE\n"

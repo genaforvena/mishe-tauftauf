@@ -77,7 +77,9 @@ private transcript folder. It answers aloud, or replies `SILENCE` when the words
 addressed to it, which is logged and not spoken. A bare name wakes nothing. At most 20
 such calls run per hour and one at a time; quiet is honoured. A failure or a call with no
 result after 7 minutes turns the `talk-voice` signal RED, and a failed call says
-"Не получилось". Each exchange is one private record in `private/talk/exchanges.jsonl`.
+"Не получилось". A spent model limit is named in the RED reason and in the exchange's `why`
+("the model's 5-hour limit is reached until 3:10pm (UTC)"), not reduced to an exit code.
+Each exchange is one private record in `private/talk/exchanges.jsonl`.
 `python3 tools/household_voice_mind.py score --site SITE_HOME` then judges the talk in the
 minute after each spoken answer: a correction or a follow-up call sets `corrected` or
 `took_up`, "не то" or "ты не слышала" sets `brushed_off`, and silence, mixed talk or a
