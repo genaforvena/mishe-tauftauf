@@ -89,65 +89,120 @@ def test_corrupt_ledger_or_state_is_unknown(tmp_path):
     assert code == 3 and "state" in text
 
 
+def _evidence(**rows):
+    """``role -> {"state", "started_at"}`` as the check's systemd reader returns it."""
+    return lambda roles: {role: rows[role] for role in roles}
+
+
 def test_pending_replay_detail_names_live_and_dead_wake_units(tmp_path):
     _write(tmp_path / "wake-replay-ledger.json", {"pub": NOW - 900, "rust-plan": NOW - 1801})
-    states = {"pub": "activating", "rust-plan": "not-live:inactive"}
-    code, text = check.evaluate(tmp_path, NOW, unit_states=lambda roles: states)
+    evidence = _evidence(pub={"state": "activating", "started_at": "unknown"},
+                         **{"rust-plan": {"state": "not-live:inactive", "started_at": "unknown"}})
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence, boot_epoch=NOW - 5000)
     assert code == 2
     assert "wake units: pub=activating, rust-plan=not-live:inactive" in text
-    # rust-plan's unit never started, so it cannot be queued for a dispatch slot.
-    assert "rust-plan did not start" in text
+    # Its state alone cannot establish whether it ran before systemd collected it.
+    assert "retained start history for rust-plan is unknown" in text
 
 
-def test_pending_replay_with_a_dead_unit_names_the_start_path_not_the_slot_queue(tmp_path):
-    """A replay whose unit is not live was never queued for a slot.
+def test_pending_replay_with_only_an_older_unit_start_names_no_post_stamp_start(tmp_path):
+    """An older last run means no post-stamp start is recorded at this sample.
 
     Genome measured the slot queue as the cause of the 2026-12-18 RED, and the detail
-    named it unconditionally. For a unit that did not start that cause is already refuted
-    by the signal's own unit state, so the resolver must be sent to the start path.
+    named it unconditionally. A unit with no process is not live in that queue, while its
+    old retained timestamp does not prove a new start after this replay stamp.
     """
     _write(tmp_path / "wake-replay-ledger.json", {"novice": NOW - 1900})
-    code, text = check.evaluate(tmp_path, NOW, unit_states=lambda roles: {"novice": "not-live:inactive"})
+    evidence = _evidence(novice={"state": "not-live:inactive", "started_at": str(2_500_000_000)})
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence, boot_epoch=NOW - 5000)
     assert code == 2
-    assert "novice did not start" in text
+    assert "no post-stamp start is recorded for wake unit(s) novice" in text
     assert "nothing is queued for a slot" in text
     assert "crowded routing candidate" not in text
 
 
+def test_a_unit_that_started_after_its_stamp_and_left_points_to_its_journal(tmp_path):
+    """2026-12-18 08:03Z: novice's replay aged 3121 s was read as "did not start".
+
+    systemd's journal shows the start at 08:03:55 and completion at 08:04:27. Unit state
+    after completion has lost its timestamps, so a retained start cannot prove whether it
+    completed or was refused.
+    """
+    _write(tmp_path / "wake-replay-ledger.json", {"novice": NOW - 3121})
+    boot = NOW - 5000.0
+    evidence = _evidence(novice={"state": "not-live:no-process", "started_at": str(1_909_000_000)})
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence, boot_epoch=boot)
+    assert code == 2
+    assert "novice started after the stamp but is no longer live" in text
+    assert "inspect its journal for completion or admission refusal" in text
+
+
+def test_a_unit_whose_last_start_precedes_the_stamp_has_no_post_stamp_start(tmp_path):
+    """A retained older run means no post-stamp start is recorded."""
+    _write(tmp_path / "wake-replay-ledger.json", {"novice": NOW - 1900})
+    boot = NOW - 5000.0
+    evidence = _evidence(novice={"state": "not-live:inactive", "started_at": str(2_500_000_000)})
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence, boot_epoch=boot)
+    assert code == 2
+    assert "no post-stamp start is recorded for wake unit(s) novice" in text
+    assert "refused" not in text
+
+
+def test_without_a_boot_epoch_a_dead_unit_is_unknown_not_a_dead_start_path(tmp_path):
+    """A monotonic start time on another clock cannot prove a start, so claim neither."""
+    _write(tmp_path / "wake-replay-ledger.json", {"novice": NOW - 1900})
+    evidence = _evidence(novice={"state": "not-live:inactive", "started_at": "10"})
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence, boot_epoch=0.0)
+    assert code == 2
+    assert "retained start history for novice is unknown" in text
+    assert "did not start" not in text
+
+
+def test_malformed_systemd_start_time_is_unknown(tmp_path):
+    _write(tmp_path / "wake-replay-ledger.json", {"novice": NOW - 1900})
+    evidence = _evidence(novice={"state": "not-live:inactive", "started_at": "broken"})
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence, boot_epoch=NOW - 5000)
+    assert code == 2
+    assert "retained start history for novice is unknown" in text
+    assert "no post-stamp start is recorded" not in text
+
+
 def test_pending_replay_with_a_live_unit_names_the_slot_queue(tmp_path):
     _write(tmp_path / "wake-replay-ledger.json", {"pub": NOW - 1900})
-    code, text = check.evaluate(tmp_path, NOW, unit_states=lambda roles: {"pub": "activating"})
+    evidence = _evidence(pub={"state": "activating", "started_at": str(int(5000 + 100))})
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence, boot_epoch=NOW - 5000)
     assert code == 2
     assert "queued for a dispatch slot or a crowded routing candidate" in text
 
 
 def test_pending_replay_unit_state_failure_is_unknown_not_red(tmp_path):
     _write(tmp_path / "wake-replay-ledger.json", {"health": NOW - 600})
-    code, text = check.evaluate(tmp_path, NOW, unit_states=lambda roles: (_ for _ in ()).throw(RuntimeError("no systemd")))
+    code, text = check.evaluate(tmp_path, NOW, boot_epoch=NOW - 5000,
+                                unit_evidence=lambda roles: (_ for _ in ()).throw(RuntimeError("no systemd")))
     assert code == 0
     assert "oldest health 600s" in text and "wake units: health=unknown" in text
 
 
-def test_wake_unit_states_parse_regardless_of_property_order(tmp_path, monkeypatch):
+def test_wake_unit_evidence_parses_regardless_of_property_order(tmp_path, monkeypatch):
     """systemd prints MainPID before Id; the parser must key each property to its unit."""
     import subprocess
 
     prefix = check.wake.wake_prefix(tmp_path)
     stdout = (
         f"MainPID=4242\nId={prefix}-wake@pub.service\nActiveState=activating\n"
-        f"LoadState=loaded\n\n"
+        f"LoadState=loaded\nInactiveExitTimestampMonotonic=266773579089\n\n"
         f"MainPID=0\nId={prefix}-wake@health.service\nActiveState=activating\n"
-        f"LoadState=loaded\n"
+        f"LoadState=loaded\nInactiveExitTimestampMonotonic=0\n"
     )
     monkeypatch.setattr(check.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout, ""))
-    states = check._wake_unit_states(tmp_path, ["pub", "health", "docs"])
-    assert states["pub"] == "activating"
-    assert states["health"] == "not-live:no-process"
-    assert states["docs"] == "unknown"
+    evidence = check._wake_unit_evidence(tmp_path, ["pub", "health", "docs"])
+    assert evidence["pub"] == {"state": "activating", "started_at": "266773579089"}
+    assert evidence["health"] == {"state": "not-live:no-process", "started_at": "unknown"}
+    assert evidence["docs"] == {"state": "unknown", "started_at": "unknown"}
 
 
-def test_wake_unit_states_report_a_missing_unit_as_unknown(tmp_path, monkeypatch):
+def test_wake_unit_evidence_reports_a_missing_unit_as_unknown(tmp_path, monkeypatch):
     """A prefix naming no unit is an unresolved name, not an inactive unit.
 
     ``systemctl show`` prints Id= for a nonexistent unit (LoadState=not-found, inactive,
@@ -158,12 +213,12 @@ def test_wake_unit_states_report_a_missing_unit_as_unknown(tmp_path, monkeypatch
     prefix = check.wake.wake_prefix(tmp_path)
     stdout = (
         f"MainPID=0\nId={prefix}-wake@pub.service\nActiveState=inactive\n"
-        f"LoadState=not-found\n\n"
+        f"LoadState=not-found\nInactiveExitTimestampMonotonic=0\n\n"
         f"MainPID=0\nId={prefix}-wake@docs.service\nActiveState=inactive\n"
-        f"LoadState=loaded\n"
+        f"LoadState=loaded\nInactiveExitTimestampMonotonic=0\n"
     )
     monkeypatch.setattr(check.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout, ""))
-    states = check._wake_unit_states(tmp_path, ["pub", "docs"])
-    assert states["pub"] == "unknown"
-    assert states["docs"] == "not-live:inactive"
+    evidence = check._wake_unit_evidence(tmp_path, ["pub", "docs"])
+    assert evidence["pub"] == {"state": "unknown", "started_at": "unknown"}
+    assert evidence["docs"] == {"state": "not-live:inactive", "started_at": "unknown"}

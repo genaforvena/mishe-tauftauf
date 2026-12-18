@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import subprocess
 import sys
 import time
@@ -95,8 +96,16 @@ def _write_state(home: Path, state: dict) -> str:
     return ""
 
 
-def _wake_unit_states(home: Path, roles: list[str]) -> dict[str, str]:
-    """``role -> state`` of each role's wake unit; ``unknown`` when systemd cannot be read.
+def _boot_epoch(now: float) -> float:
+    """Wall clock of systemd's monotonic origin; ``0.0`` when the host cannot say."""
+    try:
+        return now - time.monotonic()
+    except (AttributeError, OSError):
+        return 0.0
+
+
+def _wake_unit_evidence(home: Path, roles: list[str]) -> dict[str, dict[str, str]]:
+    """``role -> {"state", "started_at"}`` of each role's wake unit, or ``unknown``.
 
     ``activating*`` needs a running process to mean a queued drain: after a start the unit
     stays ``activating/start`` while it waits for a dispatch slot, but a start that ended
@@ -104,11 +113,18 @@ def _wake_unit_states(home: Path, roles: list[str]) -> dict[str, str]:
     reported a dead trigger as live (2026-12-18). The process is what tells them apart: the
     replay trigger is waiting for a slot only while a MainPID is alive.
 
+    ``started_at`` is systemd's monotonic timestamp in microseconds for the unit's last
+    run. systemd reports zero for completed units after collecting their runtime state
+    (observed 2026-12-18), so zero is
+    unknown history, not proof the unit never ran. A nonzero timestamp may establish that
+    a start happened after the pending replay stamp.
+
     ``LoadState`` must be ``loaded`` too: ``systemctl show`` on a unit name that does not
     exist still prints ``Id=`` with ``LoadState=not-found`` and an ``inactive`` ActiveState,
     so a misresolved prefix read as a confident ``not-live:inactive`` instead of ``unknown``
     (witness, 2026-12-18: the wrong name looked like evidence and hid the wrong prefix).
     """
+    unknown = {"state": "unknown", "started_at": "unknown"}
     if not roles:
         return {}
     prefix = wake.wake_prefix(home)
@@ -116,12 +132,13 @@ def _wake_unit_states(home: Path, roles: list[str]) -> dict[str, str]:
     try:
         done = subprocess.run(
             ["systemctl", "--user", "show", *units, "-p", "Id", "-p", "LoadState",
-             "-p", "ActiveState", "-p", "MainPID", "--no-ask-password"],
+             "-p", "ActiveState", "-p", "MainPID", "-p", "InactiveExitTimestampMonotonic",
+             "--no-ask-password"],
             capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
-        return {role: "unknown" for role in roles}
+        return {role: dict(unknown) for role in roles}
     if done.returncode != 0:
-        return {role: "unknown" for role in roles}
+        return {role: dict(unknown) for role in roles}
     # systemctl separates units with a blank line, but prints MainPID before Id= inside
     # each block, so keying on Id= would give one unit's PID to its predecessor.
     seen: dict[str, dict[str, str]] = {}
@@ -133,58 +150,100 @@ def _wake_unit_states(home: Path, roles: list[str]) -> dict[str, str]:
                 props[prop] = value.strip()
         if props.get("Id"):
             seen[props["Id"]] = props
-    states: dict[str, str] = {}
-    for name, props in seen.items():
-        active = props.get("ActiveState", "")
-        if props.get("LoadState", "") != "loaded":
+    out: dict[str, dict[str, str]] = {}
+    for role in roles:
+        props = seen.get(f"{prefix}-wake@{role}.service")
+        if props is None or props.get("LoadState", "") != "loaded":
             # A name no unit file carries: the prefix is wrong, not the unit inactive.
-            states[name] = "unknown"
+            out[role] = dict(unknown)
+            continue
+        active = props.get("ActiveState", "")
         # MainPID is the process: a start that ended waiting (or never began) has none,
         # whatever ActiveState still says.
-        elif props.get("MainPID", "") == "0" and active in ("active", "activating"):
-            states[name] = "not-live:no-process"
+        if props.get("MainPID", "") == "0" and active in ("active", "activating"):
+            state = "not-live:no-process"
+        elif active in ("active", "activating"):
+            state = active
         else:
-            states[name] = active
-    out: dict[str, str] = {}
-    for role in roles:
-        state = states.get(f"{prefix}-wake@{role}.service", "")
-        if state in ("active", "activating", "unknown"):
-            out[role] = state
-        elif state:
-            out[role] = state if state.startswith("not-live:") else f"not-live:{state}"
-        else:
-            out[role] = "unknown"
+            state = f"not-live:{active}"
+        started = props.get("InactiveExitTimestampMonotonic", "")
+        out[role] = {"state": state, "started_at": started if started not in ("", "0") else "unknown"}
     return out
 
 
-
-def _cause(states: dict[str, str], pending: dict[str, float]) -> str:
+def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
+           boot_epoch: float) -> str:
     """The named cause for a RED, taken from what the units actually say.
 
-    Genome measured the slot queue as the cause (2026-12-18, 46 wakes keyed behind all 5
-    slots waited p50 340 s) and the detail now names it. That holds only while the unit
-    is alive: a replay whose unit is ``not-live`` was never queued for a slot, so naming
-    the queue would send the resolver to measure something the signal already refutes.
-    ``unknown`` (no LoadState, unreadable systemd) claims neither.
+    A live unit has a process and may be waiting on a slot or model selection. A unit
+    without a process is classified only from its retained last-start timestamp: an older
+    one means no post-stamp start is recorded, a newer one means it started then exited,
+    and no timestamp leaves the history unknown. The latter case needs journal evidence
+    to distinguish completion, a hold condition skip, or another admission result.
     """
     if not pending:
         return "the skips in the window exceeded the bound; no replay is pending"
-    dead = sorted(role for role in pending if states.get(role, "unknown").startswith("not-live:"))
-    if dead and len(dead) == len(pending):
-        return (f"the wake unit(s) {', '.join(dead)} did not start, so nothing is queued for a "
-                f"slot; inspect the start path (unit state, start limit) and clear the replay")
-    if dead:
-        return (f"{', '.join(dead)} did not start (not queued for a slot); the rest are queued for a "
-                f"dispatch slot or a crowded routing candidate, not behind a hold (2026-12-18)")
-    if any(states.get(role) == "unknown" for role in pending):
-        return ("wake unit state is unknown, so a queued drain and a dead trigger are "
-                "indistinguishable; resolve the unit state before measuring the slot queue")
+    no_start: list[str] = []
+    started_then_left: list[str] = []
+    unsure: list[str] = []
+    queued: list[str] = []
+    for role in sorted(pending):
+        row = evidence.get(role) or {}
+        state = row.get("state", "unknown")
+        started = row.get("started_at", "unknown")
+        if state == "unknown":
+            unsure.append(role)
+        elif not state.startswith("not-live:"):
+            queued.append(role)
+            continue  # a live process: queued for a slot or choosing a model
+        elif started == "unknown" or not boot_epoch:
+            # No retained start time, or no way to put monotonic time on the stamp's clock.
+            unsure.append(role)
+        else:
+            try:
+                started_wall = boot_epoch + float(started) / 1_000_000.0
+            except (TypeError, ValueError, OverflowError):
+                unsure.append(role)
+                continue
+            if not math.isfinite(started_wall):
+                unsure.append(role)
+                continue
+            (started_then_left if started_wall >= pending[role] else no_start).append(role)
+    if no_start and len(no_start) == len(pending):
+        return (f"no post-stamp start is recorded for wake unit(s) {', '.join(no_start)}, so "
+                f"nothing is queued for a slot; inspect the start/admission path and clear the replay")
+    if no_start or started_then_left:
+        parts = []
+        if no_start:
+            parts.append(f"no post-stamp start is recorded for {', '.join(no_start)}")
+        if started_then_left:
+            parts.append(f"{', '.join(started_then_left)} started after the stamp but is no longer "
+                         "live; inspect its journal for completion or admission refusal")
+        if unsure:
+            parts.append(f"state or retained start history for {', '.join(unsure)} is unknown; inspect "
+                         "the unit and its start/admission journal")
+        if queued:
+            parts.append(f"{', '.join(queued)} is live and waiting on its dispatch/model path")
+        return "; ".join(parts)
+    if unsure:
+        return (f"wake unit state or retained start history for {', '.join(unsure)} is unknown; "
+                "inspect the unit and its start/admission journal before attributing the replay "
+                "to the start path or slot queue")
+    if queued:
+        return ("the replay is queued for a dispatch slot or a crowded routing candidate: "
+                + ", ".join(queued))
     return ("the replay is queued for a dispatch slot or a crowded routing candidate, "
             "not behind a hold (2026-12-18)")
 
 
-def evaluate(home, now: float, unit_states=None) -> tuple[int, str]:
-    """(exit code, detail) for the current sample at ``now``."""
+def evaluate(home, now: float, unit_evidence=None, boot_epoch: float | None = None) -> tuple[int, str]:
+    """(exit code, detail) for the current sample at ``now``.
+
+    ``unit_evidence`` reads ``role -> {"state", "started_at"}`` (``_wake_unit_evidence``
+    when None); ``boot_epoch`` puts a monotonic start time in microseconds on the stamp's
+    wall clock and is read from the host when None. A missing retained start time or epoch is unknown,
+    not evidence that the unit never ran.
+    """
     home = Path(home)
     skips, error = _read_ledger(home, wake.UNSERVED_LEDGER)
     if error:
@@ -207,16 +266,20 @@ def evaluate(home, now: float, unit_states=None) -> tuple[int, str]:
     error = _write_state(home, {"seen": seen, "events": events})
     if error:
         return 3, f"wake-starvation UNKNOWN: {error}"
-    pending = {role: max(0.0, now - stamp) for role, stamp in replays.items() if stamp <= now}
-    oldest_role, oldest_age = max(pending.items(), key=lambda item: item[1]) if pending else (None, 0.0)
-    states: dict[str, str] = {}
+    pending = {role: stamp for role, stamp in replays.items() if stamp <= now}
+    oldest_role, oldest_age = (min(pending, key=pending.get), now - min(pending.values())) \
+        if pending else (None, 0.0)
+    evidence: dict[str, dict[str, str]] = {}
     if pending:
-        reader = (lambda roles: _wake_unit_states(home, roles)) if unit_states is None else unit_states
         try:
-            states = reader(sorted(pending))
+            evidence = (_wake_unit_evidence(home, sorted(pending)) if unit_evidence is None
+                        else unit_evidence(sorted(pending)))
         except Exception:
-            states = {role: "unknown" for role in pending}
-    units_text = ", ".join(f"{role}={states.get(role, 'unknown')}" for role in sorted(pending))
+            evidence = {role: {"state": "unknown", "started_at": "unknown"} for role in pending}
+        if boot_epoch is None:
+            boot_epoch = _boot_epoch(now)
+    units_text = ", ".join(f"{role}={(evidence.get(role) or {}).get('state', 'unknown')}"
+                           for role in sorted(pending))
     counts: dict[str, int] = {}
     for role, _stamp in events:
         counts[role] = counts.get(role, 0) + 1
@@ -236,7 +299,8 @@ def evaluate(home, now: float, unit_states=None) -> tuple[int, str]:
             # the model choice open, so the resolver does not re-measure either.
             reasons.append(f"pending replay for {oldest_role} aged {oldest_age:.0f}s "
                            f"(>= {PENDING_AGE_RED_S:.0f}s; {len(pending)} pending; wake units: {units_text})")
-        return 2, ("wake-starvation RED: " + "; ".join(reasons) + "; resolver genome: " + _cause(states, pending))
+        return 2, ("wake-starvation RED: " + "; ".join(reasons) + "; resolver genome: "
+                   + _cause(evidence, pending, boot_epoch or 0.0))
     pending_text = (f"{len(pending)} pending replay(s), oldest {oldest_role} {oldest_age:.0f}s"
                     + (f"; wake units: {units_text}" if pending else "")
                     if pending else "no pending replays")
