@@ -361,6 +361,17 @@ earlier 2026-12-13 reading that post-select stays
 flat while pre-select rises is not repeated in this sample. At 09:04Z the
 check was RED (p90 844 s, 20% of the last 100 at least 900 s, maximum
 2377 s). Reporting only; the verdict thresholds are unchanged.
+Because the key-span count mixes queued starts with running ones, the detail
+also splits the wait by the number of other wakes between their select and
+outcome at this wake's select -- the wakes actually holding slots (this wake
+holds one itself, so four others against a cap of 5 means every other slot is
+busy). At 2026-12-18 09:58Z (278 paired), pre-select p50 was 223 s with four or
+more others running (81 wakes) against 2 s below that (197 wakes); 32 and 36
+waited at least 300 s. So full slots explain much of the tail but not all of
+it, and the count is a lower bound: starts not yet selected and wakes whose
+outcome row is missing are absent. That is consistent with the remaining tail
+being queueing behind the fair-ticket order rather than slot starvation, but
+this sample does not separate the two.
 Raising the slot count or a per-model cap is a scheduler decision;
 this signal only keeps the tail visible until that decision is evidence-based.
 

@@ -179,3 +179,35 @@ def test_key_span_counts_span_from_key_like_alive(pw):
     detailed = pw.paired_waits_detailed(events, NOW)
     by_role = {role: (holders, alive) for role, _wait, holders, _at, alive, _dur in detailed}
     assert by_role["genome"] == (2.0, 2.0)
+
+
+def test_detail_splits_wait_by_running_spans_not_key_spans(pw, tmp_path):
+    # Five wakes select together and run for an hour; a sixth keys while all
+    # five are running, so four others hold slots at its select (it holds the
+    # fifth). Its long wait must land in the running band even though its
+    # key-span count does not exceed the cap.
+    home = tmp_path / ".mishe-tauftauf"
+    ledger = home / "engine" / "routing-ledger.jsonl"
+    ledger.parent.mkdir(parents=True)
+    rows = []
+    for i in range(5):
+        wake = f"wake-docs-{int((NOW - 4000) * 1e9) - i}"
+        rows.append({"event": "select", "wake": wake, "at": _iso(NOW - 4000)})
+        rows.append({"event": "outcome", "wake": wake, "at": _iso(NOW - 400)})
+    late = f"wake-genome-{int((NOW - 3800) * 1e9)}"
+    rows.append({"event": "select", "wake": late, "at": _iso(NOW - 1000)})
+    rows.append({"event": "outcome", "wake": late, "at": _iso(NOW - 50)})
+    # Filler pairs much earlier and short, so they never run beside the five.
+    for i in range(20):
+        wake = f"wake-docs-{int((NOW - 20000 - i * 100) * 1e9)}"
+        rows.append({"event": "select", "wake": wake, "at": _iso(NOW - 19990 - i * 100)})
+        rows.append({"event": "outcome", "wake": wake, "at": _iso(NOW - 19970 - i * 100)})
+    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    code, lines = pw.evaluate(home, NOW)
+    band = next(ln for ln in lines if "other selected spans at key" in ln)
+    # The late wake waited 2800 s with four others running: it is in the
+    # ">= 4" band, not the "other key spans at key" band (which counts only
+    # spans above the cap and excludes it).
+    assert ">= 4 2800 s (1 wake(s)), 1 waited >= 300 s" in band
+    assert "< 4 10 s (25 wake(s)), 0 waited >= 300 s" in band
+    assert code in (1, 2)

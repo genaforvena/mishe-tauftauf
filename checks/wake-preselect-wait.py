@@ -30,7 +30,16 @@ key epoch, compared with ``wake-concurrency.json`` max. A key span begins before
 the supervisor claims a slot, so this is not a slot-full/slot-free split.
 Measurements from 2026-12-12 and 2026-12-13 reported that count under the old
 slot-full label; those historical counts do not establish slot occupancy or
-causation. The split is reporting only and does not change any verdict threshold.
+causation. Because the key span mixes queued starts with running ones, the
+detail also splits the wait by the count of OTHER wakes between their select
+and outcome at this wake's select: those are the wakes actually holding slots
+(this wake holds one itself, so ``slot_max - 1`` others means every other slot
+is busy). At 2026-12-18 09:58Z (278 paired) pre-select p50 was 223 s with four
+or more others running (81 wakes) against 2 s below that (197 wakes); 32 and 36
+waited at least 300 s, so the running band is a strong but not a complete
+explanation of the tail. That count excludes starts not yet selected and
+wakes whose outcome row is missing, so it is a lower bound on holders. The
+split is reporting only and does not change any verdict threshold.
 
 * GREEN (0): p90 under 300 s, under a quarter of the last 100 paired wakes
   waited at least 300 s, and none waited at least 900 s.
@@ -326,6 +335,14 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     uncrowded = [wait for _role, wait, _holders, _at, alive, _dur in paired if alive < slot_max + 1]
     crowded_dur = sorted(dur for _role, _wait, _holders, _at, alive, dur in paired if alive >= slot_max + 1)
     uncrowded_dur = sorted(dur for _role, _wait, _holders, _at, alive, dur in paired if alive < slot_max + 1)
+    selected = [(at, at + dur, wait) for _role, wait, _holders, at, _alive, dur in paired]
+    running = [(wait, sum(1 for other_at, other_out, _w in selected
+                          if other_at <= at < other_out and other_at != at))
+               for at, _outcome, wait in selected]
+    # This wake holds one slot at its own select, so "all other slots busy" is
+    # slot_max - 1 others; slot_max others would mean the cap was exceeded.
+    holding = sorted(wait for wait, run in running if run >= slot_max - 1)
+    not_holding = sorted(wait for wait, run in running if run < slot_max - 1)
     spans = _wake_spans(events, now)
     busy = _key_span_at_or_above_cap_share(spans, now, slot_max)
     detail = [
@@ -347,6 +364,11 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"post-select duration p50 by other key-span count: <= {slot_max} "
         f"{_percentile(uncrowded_dur, 0.5):.0f} s ({len(uncrowded_dur)} wake(s)); "
         f"> {slot_max} {_percentile(crowded_dur, 0.5):.0f} s ({len(crowded_dur)} wake(s))",
+        f"pre-select wait p50 by other selected spans at key (running, not queued): "
+        f">= {slot_max - 1} {_percentile(holding, 0.5):.0f} s ({len(holding)} wake(s)), "
+        f"{sum(1 for w in holding if w >= LONG_S)} waited >= {LONG_S:.0f} s; "
+        f"< {slot_max - 1} {_percentile(not_holding, 0.5):.0f} s ({len(not_holding)} wake(s)), "
+        f"{sum(1 for w in not_holding if w >= LONG_S)} waited >= {LONG_S:.0f} s",
         f"key-span count >= {slot_max} for {busy:.0%} of the window "
         f"(mean {_mean_concurrent(spans, now):.1f} observed concurrent key spans; "
         f"not a slot occupancy measure)",
