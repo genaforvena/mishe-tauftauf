@@ -231,6 +231,35 @@ def test_paired_detail_reports_the_constant_answer_baseline(tmp_path):
     assert "a constant 'ordinary' would agree 2 (0.67)" in detail
 
 
+def test_escape_label_rows_are_split_from_named_labels_by_outcome(tmp_path):
+    # The escape answer is a partition, not a band: a mind saying "none of these fit"
+    # is not a low-confidence named answer, and pooling it into the agreement count
+    # hides that those rows follow up far more often. Eight escape rows, four of them
+    # followed, against forty named rows, none followed: the split must read that, with
+    # a p small enough to exclude the pooled rate.
+    rows = [_escalation(sha=f"esc{i}", proposed_label="ordinary", final_label="unclear",
+                        outcome="followed" if i < 4 else "clean") for i in range(8)]
+    rows += [_escalation(sha=f"named{i}", proposed_label="ordinary", final_label="ordinary",
+                         outcome="clean") for i in range(40)]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert ("a mind that recorded `unclear` saw 4 of 8 followed against 0 of 40 for every "
+            "named label (two-sided p<0.001)") in detail
+
+
+def test_escape_split_is_absent_when_one_side_is_empty(tmp_path):
+    # "4 of 4 against 0 of 0" would read as a measured split with no comparison behind
+    # it. An unscored window or a single-group sample prints nothing rather than a p of 1.
+    only_named = [_escalation(sha=f"n{i}", proposed_label="ordinary", final_label="ordinary",
+                              outcome="clean") for i in range(3)]
+    code, detail = check.evaluate(_home(tmp_path, *only_named))
+    assert code == 0 and "a mind that recorded" not in detail
+    only_escape = [_escalation(sha="e1", proposed_label="ordinary", final_label="unclear",
+                               outcome="followed")]
+    code, detail = check.evaluate(_home(tmp_path, *only_escape))
+    assert code == 0 and "a mind that recorded" not in detail
+
+
 def test_newest_names_the_last_offer_and_the_last_pairing_separately(tmp_path):
     # The wall decides whether the paired sample moved by comparing "newest paired":
     # an unpaired offer is newer here, so "newest" alone would read as a changed sample.

@@ -60,6 +60,9 @@ CRITERIA_CHANGE = 1797047451.7955167
 # a row. ``followed`` means a later fix or revert touched the same paths.
 SCORED = ("clean", "followed")
 FOLLOWED = "followed"
+# `decision_provider.UNCLEAR`: the escape label a mind records when no criterion fits.
+# Mirrored here so the check stays importable without the package, like ``SCORED``.
+ESCAPE_LABEL = "unclear"
 OK, FAIL, UNKNOWN = 0, 2, 3
 
 def _band_against_gate(aged: list[tuple[float, bool]]) -> str:
@@ -158,6 +161,23 @@ def _constant(pairs: list[tuple[float, bool]], cut: float, majority: str,
     above = sum(1 for (value, _), final in zip(pairs, finals) if value >= cut and final == majority)
     return below, above
 
+
+
+def _fisher(a: int, b: int, c: int, d: int) -> float:
+    """Two-sided Fisher exact p for a 2x2 table, summing outcomes no likelier than observed.
+
+    The agreement bands test an *ordering* by cut; this tests a partition that has no
+    ordering, such as "the mind chose the escape label" against "it chose a named one".
+    A table with an empty margin has no comparison and reads p 1.
+    """
+    n = a + b + c + d
+    if not a + b or not c + d or not a + c or not b + d:
+        return 1.0
+    def mass(x: int) -> float:
+        return math.comb(a + b, x) * math.comb(c + d, a + c - x) / math.comb(n, a + c)
+    observed = mass(a)
+    low = max(0, a + c - (c + d))
+    return min(1.0, sum(mass(x) for x in range(low, min(a + b, a + c) + 1) if mass(x) <= observed * (1 + 1e-9)))
 
 def _gate_cut(pairs: list[tuple[float, bool]], gate: float) -> tuple[int, int, int, int, float]:
     """The same split at the gate's own threshold, where a score would start deciding.
@@ -295,6 +315,11 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     proposed_labels: list[str] = []
     final_labels: list[str] = []
     outcome_bands: list[tuple[float, bool]] = []
+    # The mind's escape label is a partition no confidence band can express: "none of
+    # these fit" is not a low-confidence named answer. Scored paired rows are split on
+    # it directly, [escape followed, escape scored, named followed, named scored], so
+    # the split survives the pooling of the escape answer into the agreement count.
+    escape_outcomes = [0, 0, 0, 0]
     offers: dict[str, list[int]] = {}
     offer_confidences: dict[str, list[float]] = {}
     # Per offer and offer-text era: [paired, agree]. The by-offer line pools the two
@@ -388,6 +413,15 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         outcome = row.get("outcome")
         if final_label is not None and outcome in SCORED and known:
             outcome_bands.append((float(confidence), outcome == FOLLOWED))
+        if final_label is not None and outcome in SCORED:
+            # Independent of ``known``: the escape split is a partition of labels, not
+            # a band by confidence, so a scored paired row without a confidence still
+            # counts on the side its final label names.
+            escape = final_label == ESCAPE_LABEL
+            escape_outcomes[0] += escape and outcome == FOLLOWED
+            escape_outcomes[1] += escape
+            escape_outcomes[2] += not escape and outcome == FOLLOWED
+            escape_outcomes[3] += not escape
 
     # "newest" is the last offer, not the last pairing: the wall reads it to decide
     # whether the paired sample has moved since its last measurement, so it must
@@ -495,6 +529,17 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                         f"{high_n} at or above (one-sided p={band_p:.3f})")
             detail += (f"; by fix-or-revert outcome on {len(outcome_bands)} scored paired row(s) "
                        f"(lower is better): {_outcome_band(BAND_CUT)}; {_outcome_band(GATE_CUT)}")
+        esc_f, esc_n, named_f, named_n = escape_outcomes
+        if esc_n and named_n:
+            # A partition, not a band: the mind's escape answer says no named label fits,
+            # which confidence cannot express. Two-sided, because the claim is that the
+            # two groups differ, not that either is larger. Shown like the chance line's
+            # p, so a split the sample decides reads as small rather than as "0.000".
+            esc_p = _fisher(esc_f, esc_n - esc_f, named_f, named_n - named_f)
+            esc_shown = (f"p={esc_p:.3f}" if esc_p >= 0.01 else
+                         "p<0.001" if esc_p < 0.001 else "p<0.01")
+            detail += (f"; a mind that recorded `{ESCAPE_LABEL}` saw {esc_f} of {esc_n} followed against "
+                       f"{named_f} of {named_n} for every named label (two-sided {esc_shown})")
     return OK, (f"{detail}{band_detail}; newest {newest:.3f}"
                 f"{'' if newest_paired is None else f'; newest paired {newest_paired:.3f}'}")
 

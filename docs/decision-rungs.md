@@ -441,8 +441,13 @@ carry one consequence split the model does not:
 minds that recorded the escape label `unclear` saw a later fix or revert on 4 of 10 rows
 against 13 of 138 for every named label (p 0.017), while by the model's own offer `unclear`
 is 1 of 1 and every named offer sits between 1 and 9 of 14-83. So an escalation a mind
-cannot classify is the one group that predicts follow-up work, and `unclear` pairs are worth
-counting apart in the line rather than pooled into the named-label agreement.
+cannot classify is the one group that predicts follow-up work, and the evidence line now
+prints that split beside the outcome bands, quoted here from the live run:
+"`unclear` saw 4 of 10 followed against 13 of 138 for every named label (two-sided p=0.017)",
+from the paired rows' scored outcomes. It is a partition, not a confidence band, so it is
+computed independently
+of whether a row carries a confidence; it prints nothing while either side is empty, so an
+unscored window or a one-group sample cannot read as a measured split.
 
 The second candidate, a path rule that labels a row without a mind so the outcome alone could
 calibrate it, is refuted by the same rows. Of the 174 paired escalations, 99 have one path
