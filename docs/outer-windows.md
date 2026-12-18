@@ -848,6 +848,11 @@ unreachable-or-blind cause. Unknown producer cause text adds no suffix. A
 stale activity line beside a recent camera-frame line is then read as a
 sensor-floor or bucket-sparsity lag, not a dead camera. A lit bucket with
 too few measurable pairs keeps the sparse wording even when one pair was dim.
+For a dim bucket, the map says how many dates had any dim frame at that UTC
+hour and what share of retained frames were dim, for example `dim on 15/41
+dates at 21Z (22% of 1051 frames)`. The date count describes how widely the
+condition appeared across dates; the frame share describes how much of the
+sampled camera history fell below the motion floor.
 
 A room whose newest usable bucket has a mean luma below 20 is at the sensor
 floor, where motion is unmeasurable by construction: the pane line gains

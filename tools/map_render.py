@@ -218,7 +218,7 @@ def dim_history(room, hour):
 
 
 def dim_history_text(room, hour):
-    """How usual a dim frame is now: (short phrase for the tile pane, full clause, numbers or None)."""
+    """How often the room was dim at this UTC hour: short phrase, full clause, numbers or None."""
     try:
         h = dim_history(room, hour)
     except (OSError, ValueError, UnicodeDecodeError) as exc:
@@ -230,11 +230,10 @@ def dim_history_text(room, hour):
         return ("dim usualness UNKNOWN (no frame history for this hour)",
                 "no frame history for this hour, so how usual that is stays UNKNOWN", None)
     pct = 100.0 * h["dim"] / h["frames"]
-    usual = "ordinary" if pct >= 10 else "unusual"
-    short = "%s here at %02dZ (%.0f%% of %d frames, %d/%d dates)" % (
-        usual, hour, pct, h["frames"], h["dim_dates"], h["dates"])
-    full = "%s for this room at %02dZ: %.0f%% of %d retained frames dim, on %d of %d dates" % (
-        usual, hour, pct, h["frames"], h["dim_dates"], h["dates"])
+    short = "dim on %d/%d dates at %02dZ (%.0f%% of %d frames)" % (
+        h["dim_dates"], h["dates"], hour, pct, h["frames"])
+    full = "dim on %d of %d dates at %02dZ: %.0f%% of %d retained frames" % (
+        h["dim_dates"], h["dates"], hour, pct, h["frames"])
     return short, full, h
 
 

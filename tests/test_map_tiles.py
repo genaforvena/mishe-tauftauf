@@ -468,11 +468,11 @@ def test_activity_line_names_historical_cause_from_producer():
     # With frame history the pane states the share instead of refusing.
     dimroom["living_room"]["dim_history"] = {"hour": 23, "frames": 100, "dim": 16,
                                              "dim_dates": 8, "dates": 41,
-                                             "short": "ordinary here at 23Z (16% of 100 frames, 8/41 dates)"}
+                                             "short": "dim on 8/41 dates at 23Z (16% of 100 frames)"}
     dimline2 = [s for s in _model(_state(FRESH_ILYA, rooms=dimroom))["status"]
                 if s.startswith("activity living")][0]
     assert dimline2.endswith("; frame recent, bucket dim, motion unmeasurable"
-                             "; ordinary here at 23Z (16% of 100 frames, 8/41 dates)")
+                             "; dim on 8/41 dates at 23Z (16% of 100 frames)")
     # Unknown producer cause text is omitted, never echoed or guessed.
     rooms2 = {"living_room": {"last_usable_utc": "2026-11-13T23:15:00+00:00",
                               "activity": 0.01, "state": "historical", "cause": "some novel producer wording"},
