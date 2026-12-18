@@ -45,9 +45,17 @@ its select instant: whether every slot was held at SOME instant between the
 key epoch and the select. At 2026-12-18 17:48Z (105 long paired waits) 32
 never saw a full slot set (p50 599 s) and 73 did (p50 713 s); all 32 of the
 never-full started with a free slot too, so for a third of the tail slots
-were not the visible cause, even under the lower-bound caveat.
+were not the visible cause, even under the lower-bound caveat. A full set
+alone does not show capacity caused the wait, either: at 2026-12-18 18:20Z
+(108 long waits) 76 saw one, but only 23 selected within a minute of the next
+span ending and 31 saw a free slot again after the last full instant, so the
+wait often outlived the crowd. The split also reports long waits whose select
+came within 5 s of ANY other span's end: 104 of 108 long waits against 60 of
+247 short ones, the late-start signature of the dispatch queue (a tight span
+ends, a queued start takes the slot), which the span lower bound cannot
+measure directly.
 
-Both splits are reporting only and do not change any verdict threshold.
+These splits are reporting only and do not change any verdict threshold.
 
 * GREEN (0): p90 under 300 s, under a quarter of the last 100 paired wakes
   waited at least 300 s, and none waited at least 900 s.
@@ -439,6 +447,28 @@ def _wait_slot_split(paired: list, spans: list[tuple[str, float, float]], slot_m
     return sorted(never_full), sorted(was_full), sorted(began_free)
 
 
+def _handoff_share(paired: list, spans: list[tuple[str, float, float]],
+                   slack_s: float = 5.0) -> tuple[int, int]:
+    """(long waits, short waits) whose select came within ``slack_s`` of another span's end.
+
+    A start that takes a slot the instant a wake ends is the late-start
+    signature of the dispatch queue: it was waiting for a slot, not for the
+    engine. The spans are the same closed select spans (a lower bound), so a
+    start that followed an unseen holder is not counted; the share is a floor
+    on handoffs, not a count of queued wakes.
+    """
+    ends = sorted(right for _role, _left, right in spans)
+    long_n = short_n = 0
+    for _role, wait, _held, at, _alive, _dur in paired:
+        index = bisect.bisect_right(ends, at)
+        handoff = index > 0 and at - ends[index - 1] <= slack_s
+        if wait >= LONG_S:
+            long_n += handoff
+        else:
+            short_n += handoff
+    return long_n, short_n
+
+
 def _key_span_at_or_above_cap_share(spans: list[tuple[float, float]], now: float, slot_max: int,
                                     window_s: float = WINDOW_S) -> float:
     """Fraction of the window with at least ``slot_max`` observed key spans."""
@@ -516,6 +546,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     spans = _wake_spans(events, now)
     busy = _key_span_at_or_above_cap_share(spans, now, slot_max)
     never_full, was_full, began_free = _wait_slot_split(paired, closed_spans, slot_max)
+    handoff_long, handoff_short = _handoff_share(paired, closed_spans)
     detail = [
         f"paired wakes in last 24 h: {len(paired)}",
         f"pre-select wait p50 {_percentile(waits, 0.5):.0f} s, "
@@ -549,6 +580,10 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"of the never-full, began with a free slot {len(began_free)} wake(s) p50 "
         f"{_percentile(began_free, 0.5):.0f} s "
         f"(closed select spans only, a lower bound, so 'never full' can overstate free slots)",
+        f"long waits whose select followed another span's end within 5 s: {handoff_long} of "
+        f"{len(never_full) + len(was_full)} (short waits: {handoff_short} of "
+        f"{len(paired) - len(never_full) - len(was_full)}; a handoff means a slot freed just as it "
+        f"started, so it waited in the queue rather than for the engine)",
         f"key-span count >= {slot_max} for {busy:.0%} of the window "
         f"(mean {_mean_concurrent(spans, now):.1f} observed concurrent key spans; "
         f"not a slot occupancy measure)",

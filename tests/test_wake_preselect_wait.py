@@ -317,6 +317,19 @@ def test_wait_slot_split_separates_free_slot_waits(pw):
     assert began_free == [500.0]
 
 
+def test_handoff_share_compares_select_to_a_span_end(pw):
+    # A long wait selects one second after a span ends (a handoff); a long wait
+    # that selects with no recent end is not one; a short wait right after an
+    # end counts in the short class only.
+    spans = [("a", NOW - 5000, NOW - 4000)]
+    paired = [("genome", 900.0, 0.0, NOW - 3999, 0.0, 10.0),
+              ("docs", 700.0, 0.0, NOW - 3000, 0.0, 10.0),
+              ("pub", 10.0, 0.0, NOW - 1000, 0.0, 10.0)]
+    assert pw._handoff_share(paired, spans) == (1, 0)
+    paired.append(("senses", 5.0, 0.0, NOW - 3998, 0.0, 10.0))
+    assert pw._handoff_share(paired, spans) == (1, 1)
+
+
 def test_detail_reports_long_waits_by_slot_fullness(pw, tmp_path):
     home = make_home(tmp_path, [600.0] * 25)
     code, lines = pw.evaluate(home, NOW)
