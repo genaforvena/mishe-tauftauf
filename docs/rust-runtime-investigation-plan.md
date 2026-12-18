@@ -5881,3 +5881,54 @@ measured live-read seam; the 5.0 CPU-s re-open bars stay unchanged.
 Next action: prepare the adaptive lookup change and paired A/B in a
 fresh wake, and read the ~00:17Z hourly row; watch the senses calm
 values.
+
+### 10.228 Point lookup on the covering index replaces the one-digest full scan; live and delivered (2026-12-18)
+
+Closed the 10.227 seam. `Store` in `rust/mishe-records/src/store.rs` now
+answers the first 2,048 distinct digests of a pass with point queries on
+`verified_cover` (`SELECT digest, ino, size, ctime_ns, mtime_ns, verified_at,
+kind FROM verified INDEXED BY verified_cover WHERE digest=?1`), caching hits
+and misses by the digest's raw key; past 2,048 it runs the existing one table
+scan and map. `kind` NULL and any row failing the type rule are per-digest
+misses in both paths (the previous scan aborted on the first malformed row,
+contradicting the contract's per-row rule); a point or scan SQLite error still
+disables the cache for the pass. `Store::insert` refreshes a previously
+looked-up digest in the point cache as well as the full map. Contract version
+0.6 (`CONTRACT.md` "How a pass reads the store"), crate version 0.6.0,
+deleted no paths: the scan remains the long-pass path.
+
+Measurement on a 194,371-row copy of the live store (174,371 live rows plus
+20,000 synthetic matching rows, 548 MB store) driven by framed one-record
+entries, CPU-s from `getrusage(RUSAGE_CHILDREN)` (`artifacts/rust-plan-20261107/point-lookup-20261218/measurements.txt`):
+- old binary, 1 lookup: 0.113-0.116 CPU-s (one full scan);
+- new point path, 1 lookup: 0.0011-0.0015; 2,000 lookups: 0.0188-0.0193;
+- point lookup costs ~5.4 us more than a map hit, so the pure break-even is
+  ~21,000 distinct digests. The 16,384-threshold build measured 0.134-0.136
+  at 16,384 lookups (old 0.155-0.161) but 0.255 at 20,000 (old 0.165-0.175)
+  because it paid 16,384 point lookups and then a scan; lowering the switch
+  to 2,048 gives 8,000 lookups 0.160-0.160 vs old 0.134-0.145 and 20,000
+  lookups 0.184-0.189 vs old 0.169-0.183. That ~20-25 ms long-pass regret is
+  under 2% of a ~1.7 CPU-s hourly role read, while a one-digest live read
+  saves ~0.11 CPU-s.
+- `cargo test --release` for the crate: 6 passed (new
+  `lookups_switch_from_point_to_scan_at_the_limit_and_still_agree`);
+  `tests/test_mishe_records_verify.py` + `tests/test_feed_records.py`:
+  40 passed with the new binary (new malformed-row test proves the other
+  digest's row still serves).
+
+Delivered live through the component path: commit
+`994837ce2c262621f8931b6dd284045a3a89cc48`;
+`mishe component promote mishe-records 994837ce2... --check-file <current
+check argv> --install` (1 job, nice 19, 2G memory scope) promoted from
+`e7dd97405`, verify GREEN, installed sha256 `8238f35e...` over
+`3840f9df...`; `mishe component verify mishe-records` GREEN. Live observation
+on the installed binary against the live home with one record-bearing entry
+already in the store: 0.0013-0.0015 CPU-s and `V 1 observation` against the
+previous release's 0.108-0.110 CPU-s and identical output. The next hourly
+`rust-measurement` row (~04:17Z) is the authoritative consumer observation
+of the installed bytes; it should show no `mishe-records` child scan cost on
+a one-new-record read.
+
+Standing question: no other seam is measured open. Re-open bars unchanged:
+a calm reading over 5.0 CPU-s or 204,800 KB, a calm full-share verify over
+0.9s, or differential evidence of a cheaper safe scan.
