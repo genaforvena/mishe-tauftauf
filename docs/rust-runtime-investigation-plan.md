@@ -6213,3 +6213,26 @@ Standing question: the next measured candidate is `Pass::entry`'s own 7.73%
 self cost (per-reference `format!("{digest}.json")` at `lib.rs:144` plus
 `first_line`/`lstrip` work), which needs a differential of identical
 decisions and error text before any change.
+
+### 10.235 The source pin has the memchr scan; the installed role-view binary does not (2026-12-18)
+
+The current source pin resolves to release `a6900e24`, whose snapshot contains
+`e295169a` and the three `memchr3` searches in `rust/mishe-records/src/pytxt.rs`.
+That is not yet evidence that the actual reader runs the change. `feed.py`
+resolves role-view through `$SITE/bin/mishe-role-view`, checks it against the
+adjacent install record, and invokes that binary for the role fold. The live
+binary's SHA matches its record, but the record names source commit
+`44adf51e`, built at 06:18Z; `e295169a` was committed at 10:08Z and is not an
+ancestor of that build. The 11:08Z read-only rust-plan dashboard returned
+success, but did not report the role-view binary version, so it is not counted
+as a live performance observation. The source change is committed and pinned;
+its consumer delivery remains unobserved, and the previous 3.8% prefix
+instruction reduction is still only a pre-delivery measurement.
+
+Next: perform a capped, low-priority build from the committed `e295169a`
+source outside a wake and outside the checkout, then install it through the
+normal Rust-binary path. Verify the resulting install record and executable
+hash, and run the paired whole-consumer comparison on those delivered bytes
+before advancing to the `Pass::entry` candidate. Do not select another seam
+from the old binary's profile. This changes if the controlled install proves
+the role-view caller is already supplied by another current binary path.
