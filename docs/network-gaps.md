@@ -106,9 +106,11 @@ Terms used below:
    up to 30.7 points (2.4 GHz) and 13.1 (5 GHz) -- so it divides lifetime attempts,
    and the 2026-11-18 disagreements (14.5% failed attempts against PER 3.4% on 2.4 GHz, 6.2%
    against 0.1% on 5 GHz, receive-side CRC 15.7% against 0.7%) compared an hour with
-   a lifetime. The trailing line still says `driver TX PER averaging window unknown`;
-   the "since boot" wording of 2026-11-18 was an inference and was withdrawn. The
-   attempts percentages were read directly from `iwpriv` in that experiment, not from a window
+   a lifetime. The trailing line says `driver TX PER averaging window unknown` when
+   a read disagrees with the since-boot share, and otherwise names that the PER
+   rests on lifetime attempts (the same 0.1-point agreement); the "since boot"
+   wording of 2026-11-18 was an inference and was withdrawn. The attempts
+   percentages were read directly from `iwpriv` in that experiment, not from a window
    reading. The window compares the last hour with the baseline from completed hours before the
    newest sustained bad run; if every completed hour is in that run, it uses the lifetime share
    since boot. At 2× and ten points above the baseline the line says `much worse

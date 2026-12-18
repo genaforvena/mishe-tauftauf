@@ -785,8 +785,11 @@ points at worst and 0.05 points on average, which is the resolution at which the
 driver prints it (one decimal) -- so PER is the driver's lifetime figure, not the
 hour, while the last-hour share differed from it by up to 30.7 points (2.4 GHz)
 and 13.1 points (5 GHz). The trailing line says `driver TX PER averaging window
-unknown` instead of inventing a period finer than that (the `since boot` wording
-of 2026-11-18 was withdrawn the same day). The old
+unknown` when a read disagrees, and otherwise `driver TX PER rests on lifetime
+attempts (within 0.1 pt of the since-boot share on N reads), its averaging window
+unknown` -- it never invents a period finer than the measured agreement (the
+`since boot` wording of 2026-11-18 was withdrawn the same day).
+The old
 disagreement with the counters (14.5% attempts against PER 3.4% on 2.4 GHz, 6.2%
 against 0.1% on 5 GHz) came from an hour against a lifetime. The TX PER clause is a number when the
   newest read carries `tx_per` (recorded since the 2026-11-18 05:17Z router read), and `driver TX
