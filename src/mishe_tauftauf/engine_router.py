@@ -968,27 +968,35 @@ class RoutedEngine:
     def cooling_reset(self, *, now: float) -> float | None:
         """The latest cooling end among this role's candidates, or None.
 
-        A candidate cooling for at most the longest self-computed window
-        (rate-limit doubling, bounded by the route table's
-        ``max_rate_limit_cool_off_s``) is an ordinary retry, so the normal
-        recheck stays. Longer means a provider-stated reset was trusted,
-        and waiting for it is honest. ``wake.py`` calls this through the
+        Only a provider-stated reset is worth waiting for. ``_cool_after_failure``
+        writes its own doubling window (``cool_off_s`` doubled up to four
+        windows, 30 min to 2 h) into the same cooling table, next to the
+        timeout expiry it persisted for exactly that window; such an entry is an
+        ordinary retry, so the normal recheck stays. A remaining entry cooling
+        for at most the longest self-computed rate-limit window is the same
+        case. Every candidate must be out for a stated reset: one ordinary
+        retry is enough to recheck normally. ``wake.py`` calls this through the
         engine object: importing the router from wake would be a cycle,
         and a function-level import there runs under the dispatch lock.
         """
         try:
-            cooling = _load_state(self.home)["cooling"]
+            state = _load_state(self.home)
         except (OSError, ValueError):
             return None
-        ends = []
+        cooling, expiry = state["cooling"], state["timeout_expiry"]
+        ends: list[float] = []
         for cand in self.candidates:
             key = candidate_key(cand)
+            # A cooling end equal to this candidate's timeout expiry is the failure
+            # doubling, not a provider reset, whichever scope it was written under.
             until = max((v for v in (cooling.get(key), cooling.get(role_key(self.role, key)))
-                         if isinstance(v, (int, float))), default=None)
-            ends.append(until)
-        if not ends or any(end is None or end <= now * 1000 for end in ends):
+                         if isinstance(v, (int, float)) and v != expiry.get(key)), default=None)
+            if until is None:
+                return None
+            ends.append(float(until))
+        if not ends or any(end <= now * 1000 for end in ends):
             return None
-        latest = max(end for end in ends if end is not None) / 1000
+        latest = max(ends) / 1000
         if latest - now <= self.rate_limit_cool_off_ms_max / 1000:
             return None
         return latest

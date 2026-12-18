@@ -1779,3 +1779,45 @@ def test_success_started_after_a_cool_off_still_clears_it(routed):
     state = json.loads((routed / "engine" / router.STATE).read_text())
     assert router.candidate_key(GO) not in state["cooling"]
     assert router.candidate_key(GO) not in state["cooled_at"]
+
+def _retry_after_failure(routed, role="health", times=3):
+    """Write the self-computed failure doubling `times` times (30 min, 1 h, 2 h)."""
+    eng = router.for_role(routed, role)
+    for _ in range(times):
+        eng._cool_after_failure(eng.candidates[0], NOW_MS, timed_out=True)
+    return eng
+
+
+def test_a_timeout_doubling_is_not_a_provider_reset(routed):
+    """The 7200 s timeout window is an ordinary retry, not a 2 h engine-wait.
+
+    `_cool_after_failure` doubles up to four windows (30 min..2 h) in the same cooling
+    table as a provider-stated quota reset; `cooling_reset` must wait only for the
+    latter, or a cut candidate parks the role for two hours instead of a recheck.
+    """
+    routes_file(routed, {"health": [GO]})
+    eng = _retry_after_failure(routed)
+    cooling = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
+    # the third failure is the 2 h window, global (repeat >= 2)
+    assert cooling[router.candidate_key(GO)] - NOW_MS == 7_200_000
+    assert eng.cooling_reset(now=NOW_MS / 1000) is None
+
+
+def test_a_provider_stated_daily_cap_is_waiting_reset(routed):
+    # The provider-stated daily free cap cools for the stated reset, not the failure doubling.
+    eng = router.for_role(routed, "health")
+    eng._cool(GO, NOW_MS, off_ms=router.MAX_QUOTA_COOL_OFF_S * 1000, force=True)
+    for cand in eng.candidates[1:]:
+        eng._cool(cand, NOW_MS, off_ms=router.MAX_QUOTA_COOL_OFF_S * 1000, force=True)
+    assert eng.cooling_reset(now=NOW_MS / 1000) == (NOW_MS + router.MAX_QUOTA_COOL_OFF_S * 1000) / 1000
+
+
+def test_cooling_reset_needs_every_candidate_out(routed):
+    # One candidate cooling on a stated reset while another is free is not a wait.
+    eng = router.for_role(routed, "health")
+    eng._cool(GO, NOW_MS, off_ms=router.MAX_QUOTA_COOL_OFF_S * 1000)
+    assert eng.cooling_reset(now=NOW_MS / 1000) is None
+    for cand in eng.candidates[1:]:
+        eng._cool(cand, NOW_MS, off_ms=router.MAX_QUOTA_COOL_OFF_S * 1000, force=True)
+    assert eng.cooling_reset(now=NOW_MS / 1000) == (NOW_MS + router.MAX_QUOTA_COOL_OFF_S * 1000) / 1000
+
