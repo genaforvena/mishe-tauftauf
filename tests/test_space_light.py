@@ -1021,13 +1021,37 @@ def _sampler_home(tmp_path: Path, wall_ts, light=None) -> Path:
     return tmp_path
 
 
-def test_adb_sampler_fresh_row_is_raw_and_never_verified(tmp_path: Path):
-    home = _sampler_home(tmp_path, NOW - 5)
+def test_adb_sampler_fresh_row_in_band_is_calibrated_lux(tmp_path: Path):
+    home = _sampler_home(tmp_path, NOW - 5,
+                         light={"status": "ok", "values": [3.2, 2300.0, 0.0]})
     row = discovery._note3_adb_sampler_read(home, now=NOW)
     assert row["id"] == "sense.space.light.adb-sampler"
+    assert row["state"] == "verified"
+    assert row["reason"] == "ch0-calibrated-lux-0-14"
+    assert row["current_lux"] == 3.2
+    assert row["lux_error_bound"] == 0.2
+    assert row["expires_epoch_s"] == NOW - 5 + discovery.NOTE3_SAMPLER_FRESH_S
+    assert "3.2lux" in row["sample"] and "[3.2,2300,0]" in row["sample"]
+
+
+def test_adb_sampler_band_edges_and_above_band(tmp_path: Path):
+    dark = _sampler_home(tmp_path / "dark", NOW - 5)
+    row = discovery._note3_adb_sampler_read(dark, now=NOW)
+    assert row["state"] == "verified" and row["current_lux"] == 0.0
+    edge = _sampler_home(tmp_path / "edge", NOW - 5,
+                         light={"status": "ok", "values": [14.0, 4000.0, 0.0]})
+    assert discovery._note3_adb_sampler_read(edge, now=NOW)["state"] == "verified"
+    above = _sampler_home(tmp_path / "above", NOW - 5,
+                          light={"status": "ok", "values": [14.1, 4100.0, 0.0]})
+    row = discovery._note3_adb_sampler_read(above, now=NOW)
     assert row["state"] == "unknown"
-    assert row["reason"] == "raw-channels-lux-unverified"
-    assert "[0,2300,0]" in row["sample"] and "lux not verified" in row["sample"]
+    assert row["reason"] == "ch0-above-calibrated-band"
+    assert "14.1" in row["sample"]
+    negative = _sampler_home(tmp_path / "negative", NOW - 5,
+                             light={"status": "ok", "values": [-0.5, 2300.0, 0.0]})
+    row = discovery._note3_adb_sampler_read(negative, now=NOW)
+    assert row["state"] == "unknown"
+    assert row["reason"] == "ch0-below-calibrated-band"
 
 
 def test_adb_sampler_stale_future_and_light_not_ok_stay_unknown(tmp_path: Path):

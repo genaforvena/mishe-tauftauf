@@ -7202,6 +7202,14 @@ def _space_light_read(home: Path) -> dict:
 
 
 NOTE3_SAMPLER_FRESH_S = 900
+# Channel 0 of the Note3 MAX88922 adb sampler was paired with verified
+# body-app lux on 2026-12-18: 1603 pairs over 2026-11-04..12-18, lux
+# 0.0-14.02, r=0.9958, fit ch0 = 0.9934*lux + 0.0117, mean |error| = 0.103
+# lux. Outside that band the response is unverified (unpaired samples reach
+# ch0=19.9), so those rows stay UNKNOWN until bright-light pairs exist.
+NOTE3_ADB_LIGHT_BAND_MIN_LUX = 0.0
+NOTE3_ADB_LIGHT_BAND_MAX_LUX = 14.0
+NOTE3_ADB_LIGHT_BAND_ERROR_LUX = 0.2
 
 
 def _note3_adb_sampler_read(home: Path, now: float | None = None) -> dict:
@@ -7209,8 +7217,9 @@ def _note3_adb_sampler_read(home: Path, now: float | None = None) -> dict:
 
     The queue reading (``sense.space.light``) can freeze while the adb sampler
     keeps writing raw sensor channels. This row shows the sampler's newest light
-    channel with its own age. It never reports lux: the sampler's light channel
-    is raw and unverified, so the state is always UNKNOWN. Absent, malformed or
+    channel with its own age. Channel 0 is reported as lux only inside the
+    calibrated 0-14 lux band (``ch0-calibrated-lux-0-14``); outside that band
+    the row stays UNKNOWN with its raw channels. Absent, malformed or
     older-than-``NOTE3_SAMPLER_FRESH_S`` samples stay UNKNOWN with their reason.
     """
     now = time.time() if now is None else now
@@ -7264,14 +7273,39 @@ def _note3_adb_sampler_read(home: Path, now: float | None = None) -> dict:
             f" age={_space_age(age)}"))
     else:
         try:
-            raw = "[" + ",".join(f"{float(value):g}" for value in channels) + "]"
+            numbers = [float(value) for value in channels]
+            raw = "[" + ",".join(f"{value:g}" for value in numbers) + "]"
         except (ValueError, TypeError):
             row.update(reason="sampler-malformed",
                        sample=f"Note3 adb light UNKNOWN: sampler-malformed; file={path}")
             return row
-        row.update(reason="raw-channels-lux-unverified", sample=(
-            f"Note3 adb light raw {raw} age={_space_age(age)};"
-            " raw channels, lux not verified; provenance=adb dumpsys sensorservice"))
+        if not numbers or not math.isfinite(numbers[0]):
+            row.update(reason="sampler-malformed",
+                       sample=f"Note3 adb light UNKNOWN: sampler-malformed; file={path}")
+            return row
+        channel0 = numbers[0]
+        if NOTE3_ADB_LIGHT_BAND_MIN_LUX <= channel0 <= NOTE3_ADB_LIGHT_BAND_MAX_LUX:
+            row.update(
+                state="verified", reason="ch0-calibrated-lux-0-14",
+                current_lux=channel0,
+                lux_error_bound=NOTE3_ADB_LIGHT_BAND_ERROR_LUX,
+                lux_calibration=("band-0-14; pairs=1603 r=0.9958"
+                                 " mean-abs-error=0.103lux"),
+                expires_epoch_s=wall + NOTE3_SAMPLER_FRESH_S,
+                sample=(f"Note3 adb light {channel0:g}lux"
+                        f" ±{NOTE3_ADB_LIGHT_BAND_ERROR_LUX:g}"
+                        f" age={_space_age(age)}; ch0 calibrated 0-14 lux band;"
+                        f" raw={raw}; provenance=adb dumpsys sensorservice"))
+        elif channel0 > NOTE3_ADB_LIGHT_BAND_MAX_LUX:
+            row.update(reason="ch0-above-calibrated-band", sample=(
+                f"Note3 adb light UNKNOWN: ch0-above-calibrated-band raw={raw}"
+                f" age={_space_age(age)}; channel 0 calibration verified only in"
+                " 0-14 lux; provenance=adb dumpsys sensorservice"))
+        else:
+            row.update(reason="ch0-below-calibrated-band", sample=(
+                f"Note3 adb light UNKNOWN: ch0-below-calibrated-band raw={raw}"
+                f" age={_space_age(age)}; channel 0 calibration verified only in"
+                " 0-14 lux; provenance=adb dumpsys sensorservice"))
     return row
 
 
