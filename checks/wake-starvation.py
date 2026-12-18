@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -34,6 +35,7 @@ STATE_NAME = "wake-starvation.json"
 WINDOW_S = 3600.0
 SKIPS_RED = 10
 PENDING_AGE_RED_S = 1800.0
+"""Per-role wake unit (``<site prefix>-wake@ROLE.service``): a queued replay keeps a pending entry live."""
 
 
 def _state_path(home: Path) -> Path:
@@ -93,7 +95,46 @@ def _write_state(home: Path, state: dict) -> str:
     return ""
 
 
-def evaluate(home, now: float) -> tuple[int, str]:
+def _wake_unit_states(home: Path, roles: list[str]) -> dict[str, str]:
+    """``role -> ActiveState`` of each role's wake unit; ``unknown`` when systemd cannot be read.
+
+    A pending replay whose unit is active/activating is a queued drain (the replay trigger is
+    waiting for a dispatch slot); one whose unit is inactive is a trigger that is not currently
+    scheduled, so unlike the age bound the state tells the resolver which situation it has.
+    """
+    if not roles:
+        return {}
+    prefix = wake.wake_prefix(home)
+    units = [f"{prefix}-wake@{role}.service" for role in roles]
+    try:
+        done = subprocess.run(
+            ["systemctl", "--user", "show", *units, "-p", "Id", "-p", "ActiveState",
+             "--no-ask-password"],
+            capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return {role: "unknown" for role in roles}
+    if done.returncode != 0:
+        return {role: "unknown" for role in roles}
+    states: dict[str, str] = {}
+    unit = None
+    for line in done.stdout.splitlines():
+        if line.startswith("Id="):
+            unit = line[3:].strip()
+        elif line.startswith("ActiveState=") and unit:
+            states[unit] = line[len("ActiveState="):].strip() or "unknown"
+    out: dict[str, str] = {}
+    for role in roles:
+        raw = states.get(f"{prefix}-wake@{role}.service")
+        if raw in ("active", "activating"):
+            out[role] = raw
+        elif raw:
+            out[role] = f"not-live:{raw}"
+        else:
+            out[role] = "unknown"
+    return out
+
+
+def evaluate(home, now: float, unit_states=None) -> tuple[int, str]:
     """(exit code, detail) for the current sample at ``now``."""
     home = Path(home)
     skips, error = _read_ledger(home, wake.UNSERVED_LEDGER)
@@ -119,6 +160,14 @@ def evaluate(home, now: float) -> tuple[int, str]:
         return 3, f"wake-starvation UNKNOWN: {error}"
     pending = {role: max(0.0, now - stamp) for role, stamp in replays.items() if stamp <= now}
     oldest_role, oldest_age = max(pending.items(), key=lambda item: item[1]) if pending else (None, 0.0)
+    states: dict[str, str] = {}
+    if pending:
+        reader = (lambda roles: _wake_unit_states(home, roles)) if unit_states is None else unit_states
+        try:
+            states = reader(sorted(pending))
+        except Exception:
+            states = {role: "unknown" for role in pending}
+    units_text = ", ".join(f"{role}={states.get(role, 'unknown')}" for role in sorted(pending))
     counts: dict[str, int] = {}
     for role, _stamp in events:
         counts[role] = counts.get(role, 0) + 1
@@ -131,10 +180,11 @@ def evaluate(home, now: float) -> tuple[int, str]:
             reasons.append(f"{len(events)} unserved wake skips in the last {int(WINDOW_S)}s ({summary})")
         if by_pending_age:
             reasons.append(f"pending replay for {oldest_role} aged {oldest_age:.0f}s "
-                           f"(>= {PENDING_AGE_RED_S:.0f}s; {len(pending)} pending)")
+                           f"(>= {PENDING_AGE_RED_S:.0f}s; {len(pending)} pending; wake units: {units_text})")
         return 2, ("wake-starvation RED: " + "; ".join(reasons)
                    + "; resolver genome: inspect hold/fence duration and replay drain")
     pending_text = (f"{len(pending)} pending replay(s), oldest {oldest_role} {oldest_age:.0f}s"
+                    + (f"; wake units: {units_text}" if pending else "")
                     if pending else "no pending replays")
     return 0, (f"wake-starvation GREEN: {len(events)} unserved skip(s) in the last {int(WINDOW_S)}s"
                + (f" ({summary})" if summary else "") + f"; {pending_text}")

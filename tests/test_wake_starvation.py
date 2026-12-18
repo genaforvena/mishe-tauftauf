@@ -87,3 +87,18 @@ def test_corrupt_ledger_or_state_is_unknown(tmp_path):
     (tmp_path / "checks" / check.STATE_NAME).write_text("[]", encoding="utf-8")
     code, text = check.evaluate(tmp_path, NOW)
     assert code == 3 and "state" in text
+
+
+def test_pending_replay_detail_names_live_and_dead_wake_units(tmp_path):
+    _write(tmp_path / "wake-replay-ledger.json", {"pub": NOW - 900, "rust-plan": NOW - 1801})
+    states = {"pub": "activating", "rust-plan": "not-live:inactive"}
+    code, text = check.evaluate(tmp_path, NOW, unit_states=lambda roles: states)
+    assert code == 2
+    assert "wake units: pub=activating, rust-plan=not-live:inactive" in text
+
+
+def test_pending_replay_unit_state_failure_is_unknown_not_red(tmp_path):
+    _write(tmp_path / "wake-replay-ledger.json", {"health": NOW - 600})
+    code, text = check.evaluate(tmp_path, NOW, unit_states=lambda roles: (_ for _ in ()).throw(RuntimeError("no systemd")))
+    assert code == 0
+    assert "oldest health 600s" in text and "wake units: health=unknown" in text
