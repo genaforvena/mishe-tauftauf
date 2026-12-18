@@ -790,3 +790,18 @@ turns RED when that mode stays in effect past twice the 180 s window while every
 registered pressure signal reads fresh GREEN. The full rule and why a start
 inside the recovery window does not refresh it are in
 [the mesh overview](mesh.md#what-the-couplings-actually-are).
+
+A promotion's exclusive activation needs the dispatch lock vacant, so while it
+waits it writes a hold that fences new wake starts. A start that reaches the
+hold or delivery admission skips without doing work: it is recorded in
+`wake-skip-ledger.json` and kept as a pending replay in `wake-replay-ledger.json`
+so its trigger is served once admission clears. The replay rule, including when
+the entry is cleared and the pressure/spacing gates it still obeys, is in
+[Start](getting-started.md#5-start). Because a replay only drains when the next
+promotion is not already holding the fence again, the automatic delivery
+cadence skips while a pending replay is younger than 1200 s (older entries are
+stale and do not block; see [the operating reference](operating.md)). The
+`wake-starvation` check (every 120 s, resolver genome) keeps the recurrence
+visible even while `overdue-intention` reports a pending replay as HELD: it
+turns RED when 10 or more unserved skips occur in a trailing hour or a pending
+replay reaches 30 min, naming per-role counts and the oldest pending replay.
