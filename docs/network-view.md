@@ -120,8 +120,12 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
 
 - `last probe` header: the age of the newest probe, the measured cadence, and `STALE` once that age
   passes 5 minutes; `N unreadable log line(s) skipped, not calm` when `probe.jsonl` holds lines the
-  decoder dropped (a torn or NUL-padded append: two such lines were found on 2026-12-18, each a
-  valid row behind a run of NUL bytes). The router (LAN), per-site HTTPS and DNS rows repeat that probe row's age as
+  decoder dropped. Each of the two such lines (found 2026-12-18: rows at 2026-12-11T10:54:03Z and
+  2026-12-15T06:16:32Z) is a run of ~300 NUL bytes followed by a complete, valid row, sits right
+  where the log resumes after a host reboot (boots at 2026-12-11T10:41Z and 2026-12-15T06:08Z), and
+  has a NUL run about as long as the preceding row: the shape of an append at an offset the file
+  did not have, not of a half-written row. The cause is not established; the header makes it
+  visible and dated. The router (LAN), per-site HTTPS and DNS rows repeat that probe row's age as
   `sample N s old` (or `sample age UNKNOWN` if its timestamp cannot be read), so a number remains
   dated even when the header is out of view. Both the repeated age and header say `STALE` after five
   minutes; a dead probe leaves the last numbers on screen, and `failed in last 40: 0` is not calm.
