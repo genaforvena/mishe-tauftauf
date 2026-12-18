@@ -142,3 +142,29 @@ def test_stray_scan_prefixed_file_does_not_defeat_the_index(tmp_path):
         path.write_text("not json", encoding="utf-8")
 
     assert [sample for _, sample in _rows(tmp_path)] == [10, 12], "the stray file is not a receipt, so the index still answers"
+
+
+def test_receipts_that_are_not_objects_are_skipped_not_fatal(tmp_path):
+    _receipt(tmp_path, "2026-11-18T00:00:00Z", {"sense.disk.free": 10}, scan_id="a" * 32)
+    root = tmp_path / "discovery"
+    for scan_id, body in (("b", "[]"), ("c", "7"), ("d", '"text"')):
+        name = root / f"scan-20261118T010000Z-{scan_id * 32}.json"
+        name.write_text(body, encoding="utf-8")
+
+    rows = _rows(tmp_path)
+
+    assert [sample for _, sample in rows] == [10], "a valid-JSON non-object receipt is skipped like an unparseable one"
+    index = (root / feed_module.SCAN_INDEX_NAME).read_text(encoding="utf-8")
+    assert len(index.splitlines()) == 1
+
+
+def test_receipt_whose_observations_are_not_a_list_is_skipped(tmp_path):
+    _receipt(tmp_path, "2026-11-18T00:00:00Z", {"sense.disk.free": 10}, scan_id="a" * 32)
+    bad = tmp_path / "discovery" / f"scan-20261118T010000Z-{'b' * 32}.json"
+    bad.write_text(json.dumps({"created": "2026-11-18T01:00:00Z", "observations": {"x": 1}}), encoding="utf-8")
+
+    rows = _rows(tmp_path)
+
+    assert [sample for _, sample in rows] == [10]
+    index = (tmp_path / "discovery" / feed_module.SCAN_INDEX_NAME).read_text(encoding="utf-8")
+    assert len(index.splitlines()) == 1

@@ -2188,12 +2188,19 @@ def _scan_receipt_rows(receipts: dict[str, Path], sense_id: str):
             doc = json.loads(name.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
+        if not isinstance(doc, dict):
+            continue
         created = doc.get("created")
+        if not isinstance(created, str):
+            continue
         try:
             when = datetime.fromisoformat(created.replace("Z", "+00:00"))
-        except (KeyError, ValueError, TypeError, AttributeError):
+        except ValueError:
             continue
-        samples = _verified_samples(doc.get("observations", []))
+        observations = doc.get("observations", [])
+        if not isinstance(observations, list):
+            continue
+        samples = _verified_samples(observations)
         index.append(_scan_index_line(stem, created, samples))
         if sense_id in samples:
             rows.append((when, samples[sense_id]))
