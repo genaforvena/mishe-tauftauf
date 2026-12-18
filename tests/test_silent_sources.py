@@ -111,6 +111,20 @@ def test_detail_newer_than_seen_says_the_producer_runs(tmp_path, monkeypatch):
     cause = next(c for c in report["causes"] if c.startswith("silent: body-stream"))
     assert "producer runs and the input is missing" in cause
 
+def test_unreadable_reading_with_fresh_stamp_is_never_ok(tmp_path, monkeypatch):
+    # A fresh .seen over a NAME.json that does not parse must not count as a healthy
+    # source: the check cannot see its state, so the verdict is RED, not GREEN.
+    unit_dir = no_units(monkeypatch, tmp_path)
+    home, sigdir = site(tmp_path, {"body-stream": entry()})
+    (sigdir / "body-stream.json").write_text("{not json")
+    (sigdir / "body-stream.seen").touch()
+    os.utime(sigdir / "body-stream.seen", (NOW - 60, NOW - 60))
+    code, report = run(home, sigdir, repo_with(tmp_path, []), unit_dir)
+    assert code == 2
+    assert report["counts"]["ok"] == 0
+    assert report["counts"]["unreadable"] == 1
+    assert any(c.startswith("unreadable: body-stream") for c in report["causes"])
+
 
 def _dispose(home, name, *, created, ttl=10 * DAY, kind="known"):
     from mishe_tauftauf import dispositions

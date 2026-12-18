@@ -247,7 +247,8 @@ def run(home: Path, now: float, *, repo: Path | None = None, sigdir: Path | None
     causes: list[str] = []
     identities: list[str] = []
     notes: list[str] = []
-    counts = {"registered": len(registry), "silent": 0, "unanswered": 0, "operator": 0, "ok": 0}
+    counts = {"registered": len(registry), "silent": 0, "unanswered": 0, "operator": 0,
+              "unreadable": 0, "ok": 0}
 
     for name, entry in sorted(registry.items()):
         if not isinstance(entry, dict):
@@ -315,7 +316,17 @@ def run(home: Path, now: float, *, repo: Path | None = None, sigdir: Path | None
                 notes.append(f"{name}: {value or state} for {age / 3600:.1f} h unanswered, "
                              f"no disposition (signal-coverage owns this bound)")
             continue
-        counts["ok"] += 1
+        if reading is None:
+            # A fresh stamp over an unreadable reading is not evidence. The store
+            # replaces NAME.json atomically, so a missing parse means a corrupt or
+            # foreign file, and counting it ok would make the check GREEN over a
+            # source whose state it cannot see.
+            counts["unreadable"] += 1
+            causes.append(f"unreadable: {name} stamped {(now - seen) / 60:.0f} min ago "
+                          f"but its reading does not parse")
+            identities.append(f"unreadable:{name}")
+        else:
+            counts["ok"] += 1
 
     failed, unit_note = _failing_units(now)
     if unit_note:
@@ -352,6 +363,7 @@ def run(home: Path, now: float, *, repo: Path | None = None, sigdir: Path | None
         f"ok: {counts['ok']}",
         f"silent: {counts['silent']}",
         f"unanswered: {counts['unanswered']}",
+        f"unreadable: {counts['unreadable']}",
         f"operator-escalated: {counts['operator']}",
         "site-only units: " + ("; ".join(f"{u} runs {s}" for u, s in site_only) or "none"),
     ] + notes[:6]
