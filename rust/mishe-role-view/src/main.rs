@@ -98,11 +98,41 @@ fn is_line_break(c: char) -> bool {
         | '\u{2028}' | '\u{2029}')
 }
 
+// The ASCII break set as a 256-entry table: one indexed test per byte, no
+// char decode, for the all-ASCII bodies that dominate the tape. Non-ASCII
+// falls back to `is_line_break` on the decoded char, so the break set is
+// exactly the one the tests pin to Python.
+const ASCII_BREAK: [bool; 256] = {
+    let mut t = [false; 256];
+    t[b'\n' as usize] = true;
+    t[b'\r' as usize] = true;
+    t[0x0b] = true;
+    t[0x0c] = true;
+    t[0x1c] = true;
+    t[0x1d] = true;
+    t[0x1e] = true;
+    t
+};
+
 fn first_line(text: &str) -> &str {
-    match text.find(is_line_break) {
-        Some(i) => &text[..i],
-        None => text,
+    let mut i = 0;
+    while i < text.len() {
+        let b = text.as_bytes()[i];
+        if b < 0x80 {
+            if ASCII_BREAK[b as usize] {
+                return &text[..i];
+            }
+            i += 1;
+        } else {
+            // One non-ASCII scalar: decode at a char boundary and skip its bytes.
+            let c = text[i..].chars().next().expect("valid UTF-8");
+            if is_line_break(c) {
+                return &text[..i];
+            }
+            i += c.len_utf8();
+        }
     }
+    text
 }
 
 // ISO timestamp -> a comparable key, ordering like the aware datetimes Python
