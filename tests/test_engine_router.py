@@ -1803,6 +1803,14 @@ def test_a_timeout_doubling_is_not_a_provider_reset(routed):
     assert eng.cooling_reset(now=NOW_MS / 1000) is None
 
 
+def test_stale_role_timeout_is_not_a_provider_reset_below_timeout_bound(routed):
+    routes_file(routed, {"health": [GO]})
+    eng = _retry_after_failure(routed)
+    # A deployment may configure the provider-reset bound below its timeout window.
+    eng.rate_limit_cool_off_ms_max = 900_000
+    assert eng.cooling_reset(now=NOW_MS / 1000) is None
+
+
 def test_a_provider_stated_daily_cap_is_waiting_reset(routed):
     # The provider-stated daily free cap cools for the stated reset, not the failure doubling.
     eng = router.for_role(routed, "health")

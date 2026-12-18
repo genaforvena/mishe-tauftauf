@@ -987,10 +987,15 @@ class RoutedEngine:
         ends: list[float] = []
         for cand in self.candidates:
             key = candidate_key(cand)
-            # A cooling end equal to this candidate's timeout expiry is the failure
-            # doubling, not a provider reset, whichever scope it was written under.
-            until = max((v for v in (cooling.get(key), cooling.get(role_key(self.role, key)))
-                         if isinstance(v, (int, float)) and v != expiry.get(key)), default=None)
+            timeout_end = expiry.get(key)
+            role_end = cooling.get(role_key(self.role, key))
+            # The first timeout is role-scoped; later timeouts move to the global
+            # key and replace timeout_expiry, leaving that earlier role entry stale.
+            # Do not mistake an older role entry for a provider reset.
+            candidates = (cooling.get(key), role_end)
+            until = max((v for v in candidates if isinstance(v, (int, float))
+                         and v != timeout_end and not (v == role_end and isinstance(timeout_end, (int, float))
+                                                       and v < timeout_end)), default=None)
             if until is None:
                 return None
             ends.append(float(until))
