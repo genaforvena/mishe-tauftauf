@@ -247,6 +247,32 @@ def test_escape_label_rows_are_split_from_named_labels_by_outcome(tmp_path):
             "named label (two-sided p<0.001)") in detail
 
 
+def test_escape_split_prints_the_stratified_reading_when_bands_differ(tmp_path):
+    # Two populated bands. Pooled, escape is 1 of 2 followed against 0 of 2 named; but
+    # inside each band the table is 1 of 1 against 0 of 1, which is no split at all:
+    # the pooled p must not be the only reading printed.
+    rows = [_escalation(sha="esc-hi", proposed_label="ordinary", final_label="unclear",
+                        confidence=0.6, outcome="followed"),
+            _escalation(sha="esc-lo", proposed_label="ordinary", final_label="unclear",
+                        confidence=0.3, outcome="clean")]
+    rows += [_escalation(sha="named-hi", proposed_label="ordinary", final_label="ordinary",
+                         confidence=0.6, outcome="clean"),
+             _escalation(sha="named-lo", proposed_label="ordinary", final_label="ordinary",
+                         confidence=0.3, outcome="clean")]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert "within confidence bands 1 of 2 against 0 of 2 (two-sided p=1.000)" in detail
+
+
+
+def test_stratified_fisher_skips_bands_with_an_empty_margin():
+    # A band with named rows only has no comparison; pooling its margin would read the
+    # escape side as larger than it is. Two real bands, both exactly the observed split.
+    strata = {"a": [1, 2, 1, 2], "b": [1, 2, 1, 2], "c": [0, 0, 5, 5]}
+    assert check._stratified_fisher(strata) == (2, 4, 2, 4, 1.0)
+    assert check._stratified_fisher({"c": [0, 0, 5, 5]}) == (0, 0, 0, 0, 1.0)
+
+
 def test_escape_split_is_absent_when_one_side_is_empty(tmp_path):
     # "4 of 4 against 0 of 0" would read as a measured split with no comparison behind
     # it. An unscored window or a single-group sample prints nothing rather than a p of 1.

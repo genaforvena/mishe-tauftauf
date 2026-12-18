@@ -179,6 +179,41 @@ def _fisher(a: int, b: int, c: int, d: int) -> float:
     low = max(0, a + c - (c + d))
     return min(1.0, sum(mass(x) for x in range(low, min(a + b, a + c) + 1) if mass(x) <= observed * (1 + 1e-9)))
 
+
+def _stratified_fisher(strata: dict[str, list[int]]) -> tuple[int, int, int, int, float]:
+    """(escape followed, escape rows, named followed, named rows, two-sided exact p) within bands.
+
+    ``_fisher`` pools every row into one 2x2 table, which is only valid if the escape
+    and named rows have the same confidence mix. They do not: a mind records
+    ``unclear`` mostly at middling offers, and consequence is band-dependent, so a
+    pooled p can be the mix rather than the label. Each stratum is its own table
+    (escape vs named, followed vs not), and the exact null is the convolution of the
+    per-stratum hypergeometric distributions over the total escape-followed count:
+    the probability of each total under fixed margins within every band. Two-sided,
+    summing totals no likelier than observed, the same rule as ``_fisher``. A table
+    with an empty margin is skipped; with no table left the split has no comparison.
+    """
+    tables = [table for table in strata.values() if table[1] and table[3]]
+    if not tables:
+        return 0, 0, 0, 0, 1.0
+    dist = {0: 1}
+    observed = 0
+    for escape_hit, escape_n, named_hit, named_n in tables:
+        observed += escape_hit
+        total, drawn, hits = escape_n + named_n, escape_n, escape_hit + named_hit
+        ways = {x: math.comb(hits, x) * math.comb(total - hits, drawn - x)
+                for x in range(max(0, hits - named_n), min(hits, drawn) + 1)}
+        next_dist: dict[int, int] = {}
+        for so_far, count in dist.items():
+            for x, w in ways.items():
+                next_dist[so_far + x] = next_dist.get(so_far + x, 0) + count * w
+        dist = next_dist
+    point = dist.get(observed, 0)
+    tail = sum(w for w in dist.values() if w <= point * (1 + 1e-9))
+    return (sum(t[0] for t in tables), sum(t[1] for t in tables),
+            sum(t[2] for t in tables), sum(t[3] for t in tables),
+            min(1.0, tail / sum(dist.values())))
+
 def _gate_cut(pairs: list[tuple[float, bool]], gate: float) -> tuple[int, int, int, int, float]:
     """The same split at the gate's own threshold, where a score would start deciding.
 
@@ -320,6 +355,9 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     # it directly, [escape followed, escape scored, named followed, named scored], so
     # the split survives the pooling of the escape answer into the agreement count.
     escape_outcomes = [0, 0, 0, 0]
+    # Per confidence band: [escape followed, escape rows, named followed, named rows],
+    # for the stratified p beside the pooled one.
+    escape_strata: dict[str, list[int]] = {}
     offers: dict[str, list[int]] = {}
     offer_confidences: dict[str, list[float]] = {}
     # Per offer and offer-text era: [paired, agree]. The by-offer line pools the two
@@ -422,6 +460,21 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             escape_outcomes[1] += escape
             escape_outcomes[2] += not escape and outcome == FOLLOWED
             escape_outcomes[3] += not escape
+            # The same rows, kept apart by offered confidence: the pooled table above
+            # is only valid when escape and named rows share a confidence mix, and a
+            # consequence rate that moves with confidence makes a mix alone look
+            # like a label effect. ``none`` holds rows without a confidence.
+            if not known:
+                band = "none"
+            elif float(confidence) >= GATE_CUT:
+                band = f">={GATE_CUT:g}"
+            elif float(confidence) >= BAND_CUT:
+                band = f"{BAND_CUT:g}-{GATE_CUT:g}"
+            else:
+                band = f"<{BAND_CUT:g}"
+            table = escape_strata.setdefault(band, [0, 0, 0, 0])
+            table[0 if escape else 2] += outcome == FOLLOWED
+            table[1 if escape else 3] += 1
 
     # "newest" is the last offer, not the last pairing: the wall reads it to decide
     # whether the paired sample has moved since its last measurement, so it must
@@ -540,6 +593,13 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                          "p<0.001" if esc_p < 0.001 else "p<0.01")
             detail += (f"; a mind that recorded `{ESCAPE_LABEL}` saw {esc_f} of {esc_n} followed against "
                        f"{named_f} of {named_n} for every named label (two-sided {esc_shown})")
+            # The pooled p assumes one confidence mix. Escape and named rows differ in it,
+            # so on more than one populated band the stratified reading is printed too:
+            # a split that lives only in the mix shows up small pooled and large here.
+            if sum(1 for table in escape_strata.values() if table[1] and table[3]) > 1:
+                s_f, s_n, n_f, n_n, s_p = _stratified_fisher(escape_strata)
+                detail += (f"; within confidence bands {s_f} of {s_n} against {n_f} of {n_n} "
+                           f"(two-sided p={s_p:.3f})")
     return OK, (f"{detail}{band_detail}; newest {newest:.3f}"
                 f"{'' if newest_paired is None else f'; newest paired {newest_paired:.3f}'}")
 

@@ -437,17 +437,23 @@ by itself) and it fails on the same rows: on the 148 scored paired rows the foll
 13 of 104 followed where a mind kept the offer and 4 of 44 where it overrode the offer, so
 agreeing with the model does not predict a worse consequence at all (two-sided p 0.78); if
 anything it predicts the opposite of what a calibration would need. The mind's label does
-carry one consequence split the model does not:
+carry one candidate consequence split the model does not, but the pooled reading overstates it:
 minds that recorded the escape label `unclear` saw a later fix or revert on 4 of 10 rows
-against 13 of 138 for every named label (p 0.017), while by the model's own offer `unclear`
-is 1 of 1 and every named offer sits between 1 and 9 of 14-83. So an escalation a mind
-cannot classify is the one group that predicts follow-up work, and the evidence line now
-prints that split beside the outcome bands, quoted here from the live run:
-"`unclear` saw 4 of 10 followed against 13 of 138 for every named label (two-sided p=0.017)",
-from the paired rows' scored outcomes. It is a partition, not a confidence band, so it is
-computed independently
-of whether a row carries a confidence; it prints nothing while either side is empty, so an
-unscored window or a one-group sample cannot read as a measured split.
+against 13 of 138 for every named label (pooled two-sided p 0.017), while by the model's own offer `unclear`
+is 1 of 1 and every named offer sits between 1 and 9 of 14-83. `unclear` rows are not a
+random slice: they sit at middling offered confidence, where consequence is also higher, so the
+pooled table compares two different mixes. Kept apart by confidence band the same rows read
+3 of 9 against 13 of 138, two-sided p 0.09: a direction, not a measured split. The evidence
+line prints both, quoted from the live run:
+"`unclear` saw 4 of 10 followed against 13 of 138 for every named label (two-sided p=0.017);
+within confidence bands 3 of 9 against 13 of 138 (two-sided p=0.091)".
+The stratified line appears only when more than one band has both groups; it prints nothing
+while either side is empty, so an unscored window or a one-group sample cannot read as a
+measured split. What the reading supports is a hypothesis to test on more pairs, not a gate.
+Age does not explain the pooled split: `unclear` rows are younger (median 92 h against 185 h)
+and a young row has less time to be followed up, yet matched to the named rows of the same
+age the split is 4 of 10 against 8 of 131 (exact p 0.005). The confidence mix is the
+confound that matters. Script: `SITE_HOME/work/system1-20261218-outcome-pair/stratify.py`.
 
 The second candidate, a path rule that labels a row without a mind so the outcome alone could
 calibrate it, is refuted by the same rows. Of the 174 paired escalations, 99 have one path
