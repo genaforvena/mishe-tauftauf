@@ -680,7 +680,7 @@ def _detail_phrases(value, path: str = '', depth: int = 0) -> list[tuple]:
         return [p for index, item in enumerate(value[:8]) for p in _detail_phrases(item, f'{path}{index}', depth + 1)]
     if not isinstance(value, dict):
         return []
-    found = []
+    found: list[tuple] = []
     for field in ('status', *_DETAIL_FIELDS):
         text = value.get(field)
         if not isinstance(text, str) or not text.strip() or _MACHINE_HEAD.search(text):
