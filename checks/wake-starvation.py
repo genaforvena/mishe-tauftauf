@@ -103,6 +103,11 @@ def _wake_unit_states(home: Path, roles: list[str]) -> dict[str, str]:
     waiting on a model leaves the same ``activating`` with no process, so ActiveState alone
     reported a dead trigger as live (2026-12-18). The process is what tells them apart: the
     replay trigger is waiting for a slot only while a MainPID is alive.
+
+    ``LoadState`` must be ``loaded`` too: ``systemctl show`` on a unit name that does not
+    exist still prints ``Id=`` with ``LoadState=not-found`` and an ``inactive`` ActiveState,
+    so a misresolved prefix read as a confident ``not-live:inactive`` instead of ``unknown``
+    (witness, 2026-12-18: the wrong name looked like evidence and hid the wrong prefix).
     """
     if not roles:
         return {}
@@ -110,8 +115,8 @@ def _wake_unit_states(home: Path, roles: list[str]) -> dict[str, str]:
     units = [f"{prefix}-wake@{role}.service" for role in roles]
     try:
         done = subprocess.run(
-            ["systemctl", "--user", "show", *units, "-p", "Id", "-p", "ActiveState",
-             "-p", "MainPID", "--no-ask-password"],
+            ["systemctl", "--user", "show", *units, "-p", "Id", "-p", "LoadState",
+             "-p", "ActiveState", "-p", "MainPID", "--no-ask-password"],
             capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return {role: "unknown" for role in roles}
@@ -131,16 +136,19 @@ def _wake_unit_states(home: Path, roles: list[str]) -> dict[str, str]:
     states: dict[str, str] = {}
     for name, props in seen.items():
         active = props.get("ActiveState", "")
+        if props.get("LoadState", "") != "loaded":
+            # A name no unit file carries: the prefix is wrong, not the unit inactive.
+            states[name] = "unknown"
         # MainPID is the process: a start that ended waiting (or never began) has none,
         # whatever ActiveState still says.
-        if props.get("MainPID", "") == "0" and active in ("active", "activating"):
+        elif props.get("MainPID", "") == "0" and active in ("active", "activating"):
             states[name] = "not-live:no-process"
         else:
             states[name] = active
     out: dict[str, str] = {}
     for role in roles:
         state = states.get(f"{prefix}-wake@{role}.service", "")
-        if state in ("active", "activating"):
+        if state in ("active", "activating", "unknown"):
             out[role] = state
         elif state:
             out[role] = state if state.startswith("not-live:") else f"not-live:{state}"

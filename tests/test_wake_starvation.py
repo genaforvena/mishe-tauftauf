@@ -110,8 +110,10 @@ def test_wake_unit_states_parse_regardless_of_property_order(tmp_path, monkeypat
 
     prefix = check.wake.wake_prefix(tmp_path)
     stdout = (
-        f"MainPID=4242\nId={prefix}-wake@pub.service\nActiveState=activating\n\n"
+        f"MainPID=4242\nId={prefix}-wake@pub.service\nActiveState=activating\n"
+        f"LoadState=loaded\n\n"
         f"MainPID=0\nId={prefix}-wake@health.service\nActiveState=activating\n"
+        f"LoadState=loaded\n"
     )
     monkeypatch.setattr(check.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout, ""))
@@ -119,3 +121,25 @@ def test_wake_unit_states_parse_regardless_of_property_order(tmp_path, monkeypat
     assert states["pub"] == "activating"
     assert states["health"] == "not-live:no-process"
     assert states["docs"] == "unknown"
+
+
+def test_wake_unit_states_report_a_missing_unit_as_unknown(tmp_path, monkeypatch):
+    """A prefix naming no unit is an unresolved name, not an inactive unit.
+
+    ``systemctl show`` prints Id= for a nonexistent unit (LoadState=not-found, inactive,
+    MainPID=0), so without LoadState the misresolved name read as confident evidence.
+    """
+    import subprocess
+
+    prefix = check.wake.wake_prefix(tmp_path)
+    stdout = (
+        f"MainPID=0\nId={prefix}-wake@pub.service\nActiveState=inactive\n"
+        f"LoadState=not-found\n\n"
+        f"MainPID=0\nId={prefix}-wake@docs.service\nActiveState=inactive\n"
+        f"LoadState=loaded\n"
+    )
+    monkeypatch.setattr(check.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout, ""))
+    states = check._wake_unit_states(tmp_path, ["pub", "docs"])
+    assert states["pub"] == "unknown"
+    assert states["docs"] == "not-live:inactive"
