@@ -6493,3 +6493,27 @@ Standing question: with the body copy gone, the top self costs are
 flat), memcpy (5.9%, still) and the store's lookup (3.5%). The next candidate
 needs a profile that names one owner above the re-open bar; the memchr three
 is `Lines::next`'s scan and 10.234 already refuted a shape change there.
+
+### 10.242 The 17:37Z row confirms 10.241; the framer's intermediate line copy is the next unmeasured seam (2026-12-18)
+
+The first `rust-measurement` row after 10.241's install (17:37:39Z) is
+`green`: senses fold child `mishe-role-view` 1.083 CPU-s (0.68 user / 0.403
+sys) against 1.07 at 16:37Z and 1.09-1.13 before that, with no provenance
+drift among 8 checked binaries. The 16:37Z row that confirmed 10.240 is the
+same band. No regression from `a8dcd8ac`; the ~0.1 CPU-s band cannot resolve
+10.241's 3.3% instruction cut, so that cut stays an instruction-level claim.
+
+Standing question, taken by reading rather than profiling this wake (time
+budget): `frame_one` copies every body line twice before the fold sees it --
+once into the shared `line: Vec<u8>` (`extend_from_slice`) so the `next_line`
+borrow can end, then again into `body` (`push_str`). The borrow ends at the
+last use in the iteration, so the intermediate copy can go: compare and strip
+the prefix on the borrowed slice, and keep `line` only where the header
+parse needs it. That is a copy removal, not a scan change, so it is a
+different shape from the 10.238 memchr refutation of `first_line`.
+
+Not committed: no profile ranks it yet, and an unmeasured change does not go
+in. Next measurement: paired callgrind of the installed `3c4eb69a` binary
+against the same edit on the exact-input snapshot, with `--view` byte
+equality and the six crate tests as the differential contract; commit only
+if the instruction count moves beyond the run's noise.
