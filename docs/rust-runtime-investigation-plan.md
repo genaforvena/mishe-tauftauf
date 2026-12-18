@@ -6189,3 +6189,27 @@ without a measured differential.
 Standing question: no safe implementation candidate yet. Re-open bars
 unchanged: a calm reading over 5.0 CPU-s or 204,800 KB, a calm full-share
 verify over 0.9 s, or differential evidence of a cheaper safe scan.
+
+### 10.234 `Lines::next` scans with memchr: 41.5% fewer instructions in the line splitter (2026-12-18)
+
+The retained profile's largest self cost is `pytxt::Lines::next` (12.87%,
+827.9M Ir, called from `Pass::entry` 812,755 times): it split bodies into
+lines one byte at a time. `Lines::next` now runs three `memchr3` searches per
+candidate region (the six single-byte ASCII separators, `\r`, and the
+`0xc2`/`0xe2` lead bytes of `\x85`/`\u2028`/`\u2029`), keeping the exact
+boundary table and the `\r\n` absorption. `memchr` was already in the lock
+through serde_json; it is now an explicit dependency.
+
+Evidence: the 60,648-case CPython `str.splitlines()` differential fuzz
+(`artifacts/rust-plan-20261107/lines-fuzz/fuzz.py`) reports 0 mismatches; the
+library tests pass; a whole-tape role view (`--view`, 280 MB) is
+byte-identical to the pinned binary. Paired callgrind runs on an identical
+19,999,539-byte tape prefix show 1,492.1M to 1,435.5M Ir (3.8% of the whole
+run) with `Lines::next` itself 136.1M to 79.6M (41.5% fewer), identical view
+output. User time (0.57-0.64 s) is within noise at the shell clock's
+resolution; the instruction count is the measurement.
+
+Standing question: the next measured candidate is `Pass::entry`'s own 7.73%
+self cost (per-reference `format!("{digest}.json")` at `lib.rs:144` plus
+`first_line`/`lstrip` work), which needs a differential of identical
+decisions and error text before any change.
