@@ -199,13 +199,14 @@ reference page defines how a turn is started, bounded and closed.
 
 For example, Genome publishes `main`; Docs keeps this book. Each mind's shared status page is its
 *wall*.
-A wake's *dispatch* is its recorded start, and its *settlement* is its recorded close: the yield, or the
-failure that stands in for a yield when none was written. Before a wake starts, the engine router (the
-step that picks which model runner may take a wake) must have at least one admitted candidate: a model
-runner it may pick for this wake.
+A wake's *dispatch* is its recorded start, and its *settlement* is its recorded close: the yield, or
+the failure that stands in for a yield when none was written.
+Before a wake starts, the engine router (the step that picks which model runner may take a wake)
+must have at least one *admitted* candidate: a runner that is in the route table, not retired,
+not cooling off after a failure, under its parallel limit and backed by a fresh account
+reading and a usable provider credential.
 If none is available, no model is called and no dispatch is created: the owed work
-stays open with a durable retry until any candidate with a usable provider
-credential becomes available.
+stays open with a durable retry until one becomes available.
 
 The exact rules for how a turn is started, bounded and closed are in [its reference](reference-turns.md).
 

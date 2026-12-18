@@ -198,7 +198,10 @@ not re-started every few minutes just to fail again (2026-12-12: a weekly-limit 
 was re-dispatched every ~2.5 min while the router had already cooled it for the trusted
 reset). Only a stated reset qualifies. A failure backoff is written into the same cooling
 table — the timeout case doubles its own window, 30 min up to 2 h, next to the timeout
-expiry it persisted for exactly that window — so a second or third cut on one candidate
+expiry it persisted for exactly that window. The first timeout is written under the
+role-scoped key, and later ones under the candidate's global key, which replaces the
+expiry; a leftover role entry older than the expiry is therefore not a provider reset
+and does not arm the long wait. A second or third cut on one candidate
 is an ordinary retry, and one candidate in that state is enough to keep the normal
 recheck (before 2026-12-18 such an end was waited for, parking a role 1-2 h; the routing
 ledger then held 265 cooling entries above 1800 s, mostly hard-cap, no-first-output and
