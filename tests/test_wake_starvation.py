@@ -95,6 +95,30 @@ def test_pending_replay_detail_names_live_and_dead_wake_units(tmp_path):
     code, text = check.evaluate(tmp_path, NOW, unit_states=lambda roles: states)
     assert code == 2
     assert "wake units: pub=activating, rust-plan=not-live:inactive" in text
+    # rust-plan's unit never started, so it cannot be queued for a dispatch slot.
+    assert "rust-plan did not start" in text
+
+
+def test_pending_replay_with_a_dead_unit_names_the_start_path_not_the_slot_queue(tmp_path):
+    """A replay whose unit is not live was never queued for a slot.
+
+    Genome measured the slot queue as the cause of the 2026-12-18 RED, and the detail
+    named it unconditionally. For a unit that did not start that cause is already refuted
+    by the signal's own unit state, so the resolver must be sent to the start path.
+    """
+    _write(tmp_path / "wake-replay-ledger.json", {"novice": NOW - 1900})
+    code, text = check.evaluate(tmp_path, NOW, unit_states=lambda roles: {"novice": "not-live:inactive"})
+    assert code == 2
+    assert "novice did not start" in text
+    assert "nothing is queued for a slot" in text
+    assert "crowded routing candidate" not in text
+
+
+def test_pending_replay_with_a_live_unit_names_the_slot_queue(tmp_path):
+    _write(tmp_path / "wake-replay-ledger.json", {"pub": NOW - 1900})
+    code, text = check.evaluate(tmp_path, NOW, unit_states=lambda roles: {"pub": "activating"})
+    assert code == 2
+    assert "queued for a dispatch slot or a crowded routing candidate" in text
 
 
 def test_pending_replay_unit_state_failure_is_unknown_not_red(tmp_path):

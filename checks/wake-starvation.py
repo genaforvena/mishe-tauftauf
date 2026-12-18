@@ -157,6 +157,32 @@ def _wake_unit_states(home: Path, roles: list[str]) -> dict[str, str]:
     return out
 
 
+
+def _cause(states: dict[str, str], pending: dict[str, float]) -> str:
+    """The named cause for a RED, taken from what the units actually say.
+
+    Genome measured the slot queue as the cause (2026-12-18, 46 wakes keyed behind all 5
+    slots waited p50 340 s) and the detail now names it. That holds only while the unit
+    is alive: a replay whose unit is ``not-live`` was never queued for a slot, so naming
+    the queue would send the resolver to measure something the signal already refutes.
+    ``unknown`` (no LoadState, unreadable systemd) claims neither.
+    """
+    if not pending:
+        return "the skips in the window exceeded the bound; no replay is pending"
+    dead = sorted(role for role in pending if states.get(role, "unknown").startswith("not-live:"))
+    if dead and len(dead) == len(pending):
+        return (f"the wake unit(s) {', '.join(dead)} did not start, so nothing is queued for a "
+                f"slot; inspect the start path (unit state, start limit) and clear the replay")
+    if dead:
+        return (f"{', '.join(dead)} did not start (not queued for a slot); the rest are queued for a "
+                f"dispatch slot or a crowded routing candidate, not behind a hold (2026-12-18)")
+    if any(states.get(role) == "unknown" for role in pending):
+        return ("wake unit state is unknown, so a queued drain and a dead trigger are "
+                "indistinguishable; resolve the unit state before measuring the slot queue")
+    return ("the replay is queued for a dispatch slot or a crowded routing candidate, "
+            "not behind a hold (2026-12-18)")
+
+
 def evaluate(home, now: float, unit_states=None) -> tuple[int, str]:
     """(exit code, detail) for the current sample at ``now``."""
     home = Path(home)
@@ -210,9 +236,7 @@ def evaluate(home, now: float, unit_states=None) -> tuple[int, str]:
             # the model choice open, so the resolver does not re-measure either.
             reasons.append(f"pending replay for {oldest_role} aged {oldest_age:.0f}s "
                            f"(>= {PENDING_AGE_RED_S:.0f}s; {len(pending)} pending; wake units: {units_text})")
-        return 2, ("wake-starvation RED: " + "; ".join(reasons)
-                   + "; resolver genome: the replay is queued for a dispatch slot or a crowded "
-                     "routing candidate, not behind a hold (2026-12-18)")
+        return 2, ("wake-starvation RED: " + "; ".join(reasons) + "; resolver genome: " + _cause(states, pending))
     pending_text = (f"{len(pending)} pending replay(s), oldest {oldest_role} {oldest_age:.0f}s"
                     + (f"; wake units: {units_text}" if pending else "")
                     if pending else "no pending replays")
