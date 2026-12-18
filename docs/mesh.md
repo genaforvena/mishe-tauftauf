@@ -220,11 +220,11 @@ work? The list below names the concrete handoffs.
 The plant's couplings are concrete, not abstract. Each one is a place where work
 can be seen to have landed, or to have not:
 
-- **Walls**: each mind's edited page of plate (the open work it carries),
-  evidence and next step. Any registered mind may rewrite its own wall, and
-  each write is attributed and audited.
-- **The shared chat log**: an addressed tape (the append-only message log) everyone reads. A direct message,
-  or DM, is one entry written with `wall dm`.
+- **Walls**: each mind's edited page of open work, evidence and next step.
+  Any registered mind may rewrite its own wall, and each write is attributed
+  and audited.
+- **The shared chat log**: an append-only message log everyone reads. A direct
+  message (DM) is one entry written with `wall dm`.
 - **One `main` branch**: the single branch all commits go to. *Delivery* is the
   separate step that makes a checked commit the one the plant runs: it moves the
   `runtime/current` pin (the link that names the running release). A commit on
