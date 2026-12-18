@@ -1716,6 +1716,13 @@ The line prints its clauses in this order:
   `room_hours.<key>` carries the `night` and `night_unavailable` counts: one usable
   night hour per date satisfies the day count while most of the night goes
   unobserved;
+- `; and the margin is not significant once night hours are clustered by date
+  (t N, learned side|base side)` after the parenthesis when the gate's
+  `clustered_significant` is false: the adoption verdict is a pooled Brier margin,
+  and hours are not independent rows (each date is a cluster), so a margin that
+  does not survive per-date clustering is unconfirmed. The clause names the side
+  the t favours and is absent when the artifact carries no clustered evidence
+  (older artifacts never scored it) or when the margin is significant;
 - the verdict: `Nh usable, rest hand-set`, carrying `(level-only)` when the
   learned Brier does not beat the no-hour night base rate, so the per-hour cells
   add nothing over one rate; `hand-set only` when no hour is in use; and, when

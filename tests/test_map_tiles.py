@@ -1957,6 +1957,29 @@ def test_learned_prior_line_needs_a_numeric_base_rate_to_mark_level_only(tmp_pat
     assert mt.learned_prior_line(site, NOW).endswith("— 1h usable, rest hand-set")
 
 
+def test_learned_prior_line_names_an_unconfirmed_clustered_margin(tmp_path):
+    """An "adopted" verdict rests on a pooled margin; say when day clustering undercuts it.
+
+    Live 2026-12-18: the bedroom night gate was adopted (Brier 0.1905 vs hand-set
+    0.2198) while the paired per-date margin was t -1.16 (se 0.0153), not
+    significant. The count line read "adopted ... none in use" with no hint that
+    the adoption itself is unconfirmed. The clause names the night window and the
+    margin's side; a gate without clustered evidence keeps the older wording.
+    """
+    site, path = _priors_site(tmp_path, largest=25, days=25, adopted=True, aggregate=97)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["bedroom"]["night_gate"].update(
+        clustered_mean=-0.0177, clustered_se=0.0153, clustered_t=-1.16,
+        clustered_significant=False)
+    path.write_text(json.dumps(doc))
+    line = mt.learned_prior_line(site, NOW)
+    assert "not significant once night hours are clustered by date (t -1.16, learned side)" in line
+    assert line.endswith("— 1h usable, rest hand-set")
+    doc["rooms"]["bedroom"]["night_gate"].pop("clustered_significant")
+    path.write_text(json.dumps(doc))
+    assert "clustered" not in mt.learned_prior_line(site, NOW)
+
+
 def test_learned_prior_line_pairs_largest_hour_count_with_its_day_count(tmp_path):
     site, path = _priors_site(tmp_path, largest=25, days=5, adopted=True, aggregate=30)
     doc = json.loads(path.read_text())

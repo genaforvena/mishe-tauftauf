@@ -2874,10 +2874,13 @@ def learned_prior_line(site, now):
     best = ("" if ceiling else
             "best %dh/%d %dd/%d, " % (largest, LEARNED_PRIOR_MIN_HELDOUT,
                                      largest_days, LEARNED_PRIOR_MIN_HELDOUT_DAYS))
-    return ("%s: %s; %snight %dh/%dd (%s%s) — %s"
+    # The aggregate's Brier margin is a pooled score, and the line says "adopted"
+    # from it: a margin that does not survive day clustering must not read as a
+    # confirmed prior. Joined with "; and" because the line already uses ", ".
+    return ("%s: %s; %snight %dh/%dd (%s%s)%s — %s"
             % (prefix, adopted_text, best,
                aggregate, aggregate_days, gate_text,
-               ceiling, verdict))
+               ceiling, _clustered_clause(night, "night", connector="; and"), verdict))
 
 
 def _supply_ceiling(doc, aggregate_days):
