@@ -73,6 +73,28 @@ def test_codex_fallback_names_the_installed_cli_when_path_lacks_it(tmp_path, mon
     assert seen["kwargs"]["cli"] == str(installed)
 
 
+def test_codex_fallback_names_its_model_never_the_cli_default(tmp_path, monkeypatch):
+    """The installed codex default (`gpt-6.2-sol`) is refused by the ChatGPT
+    account, so the fallback must pass an explicit served model: the shipped
+    default, or the site's `codex_model`, or `MISHE_WALL_CODEX_MODEL`."""
+    monkeypatch.setenv("MISHE_WALL_CODEX_PROBE", "/p/probe.json")
+    monkeypatch.delenv("MISHE_WALL_CODEX_MODEL", raising=False)
+    seen = []
+
+    def fake_review(request, **_):
+        seen.append(_.get("model"))
+        return {"version": 1, "input_hash": "h1", "results": [{"id": "PATCH", "verdict": "clear", "reason": "ok", "evidence": []}]}
+
+    monkeypatch.setattr(codex_review, "review", fake_review)
+    wall_review.codex_fallback(REQUEST, tmp_path, FAILURE)
+    (tmp_path / "patch-review.json").write_text(json.dumps({"codex_model": "gpt-6-luna"}))
+    wall_review.codex_fallback(REQUEST, tmp_path, FAILURE)
+    monkeypatch.setenv("MISHE_WALL_CODEX_MODEL", "codex-auto-review")
+    wall_review.codex_fallback(REQUEST, tmp_path, FAILURE)
+    assert seen == [codex_review.REVIEW_MODEL, "gpt-6-luna", "codex-auto-review"]
+    assert codex_review.REVIEW_MODEL != "gpt-6.2-sol"
+
+
 def test_oversize_request_fails_closed_with_budget_reason(tmp_path, monkeypatch):
     from mishe_tauftauf.wall_patch import MAX_REVIEW_REQUEST_BYTES
     monkeypatch.setenv("MISHE_WALL_CODEX_PROBE", "/p/probe.json")

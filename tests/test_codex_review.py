@@ -56,6 +56,17 @@ def fake_probe(tmp_path):
     return cli,probe
 
 
+def test_command_names_an_explicit_served_model_not_the_cli_default(tmp_path):
+    # The installed config.toml default is a mind route (`gpt-6.2-sol` here),
+    # which the ChatGPT account refuses with "The 'gpt-6.2-sol' model is not
+    # supported when using Codex with a ChatGPT account" (16 archived review
+    # results, 2026-12-18). The reader must never inherit that default.
+    argv = codex_review.command(tmp_path/'schema', tmp_path, tmp_path/'instructions', 'codex')
+    assert argv[argv.index('-m')+1] == codex_review.REVIEW_MODEL
+    assert codex_review.REVIEW_MODEL != 'gpt-6.2-sol'
+    assert codex_review.command(tmp_path/'schema', tmp_path, tmp_path/'instructions', 'codex', 'gpt-6-luna')[argv.index('-m')+1] == 'gpt-6-luna'
+
+
 def clear_output(req):
     import json
     answer={'version':1,'input_hash':req['input_hash'],'results':[{'id':q['id'],'verdict':'clear','reason':'fixture','evidence':[]} for q in req['questions']]}

@@ -172,7 +172,14 @@ has its own retry ladder and is not a cause of `delivery-busy`. When the site's
 `patch-review.json` names a `codex_probe_report` (or `MISHE_WALL_CODEX_PROBE` is
 set), `wall_review` retries that one patch through the codex reader after the
 claude reader fails; a complete codex answer counts, while any `unknown` row
-re-raises the claude failure and the record stays `review_pending`. Draft-review requests retain the 120000-byte Codex checker limit. Patch
+re-raises the claude failure and the record stays `review_pending`. The reader always names
+its model explicitly (`-m`): `codex-auto-review` by default, or `codex_model` in
+`patch-review.json`, or `MISHE_WALL_CODEX_MODEL`. It never inherits the installed CLI
+default, which is a mind route (`gpt-6.2-sol` here) that the ChatGPT account refuses
+("The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account",
+measured 2026-12-18 on 16 archived review results); with an inherited default every
+fallback failed exactly when Claude's window was spent. `codex debug models` lists what
+this account serves. Draft-review requests retain the 120000-byte Codex checker limit. Patch
 fallback uses the patch request's separate 1,750,000-byte bound. It passes the
 complete request to the Codex reader without truncation; a request over that
 bound re-raises the Claude failure with its byte count and budget. The CLI also

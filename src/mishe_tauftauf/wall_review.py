@@ -23,6 +23,28 @@ DEFAULT_TIMEOUT = 240
 MAX_EMPTY_RETRIES = 3
 
 
+def codex_model(home: Path | None = None) -> str:
+    """The model the codex fallback reader names.
+
+    Never the installed CLI default: that is a mind route (`gpt-6.2-sol` here)
+    which the ChatGPT account refuses, so an inherited default made every
+    fallback fail (16 archived review results, 2026-12-18).
+    """
+    from .codex_review import REVIEW_MODEL
+    if os.environ.get("MISHE_WALL_CODEX_MODEL"):
+        return os.environ["MISHE_WALL_CODEX_MODEL"].strip()
+    if home is not None:
+        config = home / "patch-review.json"
+        if config.exists():
+            try:
+                value = json.loads(config.read_text()).get("codex_model")
+            except (OSError, ValueError):
+                value = None
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return REVIEW_MODEL
+
+
 def reviewer_model(home: Path | None = None) -> str:
     if os.environ.get("MISHE_WALL_REVIEW_MODEL"):
         return checked_reviewer_model(os.environ["MISHE_WALL_REVIEW_MODEL"], "MISHE_WALL_REVIEW_MODEL")
@@ -136,6 +158,7 @@ def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict
     suspicious verdict.
     """
     probe = os.environ.get("MISHE_WALL_CODEX_PROBE")
+    model = codex_model(home)
     if not probe and home is not None and (home / "patch-review.json").exists():
         try:
             from .state_files import read_json
@@ -176,7 +199,7 @@ def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict
         allow_incomplete = True
     answer = codex_review(request, probe_path=Path(probe), instruction_text=PATCH_INSTRUCTIONS,
                           max_input_bytes=MAX_REVIEW_REQUEST_BYTES,
-                          allow_incomplete_context=allow_incomplete, cli=cli)
+                          allow_incomplete_context=allow_incomplete, cli=cli, model=model)
     unknown = [row for row in answer.get("results", []) if row.get("verdict") == "unknown"]
     if unknown:
         raise RuntimeError(f"{failure}; codex fallback unknown: "

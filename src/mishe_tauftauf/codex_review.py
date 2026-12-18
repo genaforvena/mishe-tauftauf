@@ -32,6 +32,13 @@ multibyte prose can land on either side), so both bounds are checked.
 """
 MAX_TRANSPORT_BYTES = 2_000_000
 MAX_OUTPUT_BYTES = 2_000_000
+
+
+REVIEW_MODEL = 'codex-auto-review'
+"""The model the review reader names. `codex-auto-review` is what the account
+serves for review work; the installed default (`gpt-6.2-sol`) is refused on a
+ChatGPT account. Overridable by the caller (`MISHE_WALL_CODEX_MODEL` or
+`codex_model` in `patch-review.json`, read by `wall_review.codex_fallback`)."""
 DISABLED_FEATURES = ('shell_tool','unified_exec','apps','plugins','remote_plugin','hooks','multi_agent','goals','computer_use','browser_use','browser_use_external','in_app_browser','image_generation','view_image','shell_snapshot','memories','skill_search','skill_mcp_dependency_install','tool_suggest','sleep_tool','code_mode_host')
 INSTRUCTIONS = """You review proposed coordination drafts against supplied structured evidence.
 You have no authority to perform actions. Do not call any tools, inspect files,
@@ -86,8 +93,14 @@ def validate_response(request, result):
     return result
 
 
-def command(schema, directory, instructions, cli='codex'):
-    argv=[cli,'exec','--sandbox','read-only','--ephemeral','--skip-git-repo-check','--ignore-rules','--output-schema',str(schema),'--json','--color','never','-C',str(directory),'-c','approval_policy="never"','-c','web_search="disabled"','-c','project_doc_max_bytes=0','-c','notify=[]','-c','mcp_servers={}','-c','model_instructions_file='+json.dumps(str(instructions))]
+def command(schema, directory, instructions, cli='codex', model=REVIEW_MODEL):
+    # The installed config.toml default is a mind route (`gpt-6.2-sol` on this
+    # plant), and the ChatGPT account refuses it: "The 'gpt-6.2-sol' model is
+    # not supported when using Codex with a ChatGPT account" (measured
+    # 2026-12-18 on 16 archived review results). A reader that inherits the
+    # default therefore fails exactly when it is needed. Name a model the
+    # account serves, explicitly.
+    argv=[cli,'exec','--sandbox','read-only','--ephemeral','--skip-git-repo-check','--ignore-rules','--output-schema',str(schema),'--json','--color','never','-C',str(directory),'-m',model,'-c','approval_policy="never"','-c','web_search="disabled"','-c','project_doc_max_bytes=0','-c','notify=[]','-c','mcp_servers={}','-c','model_instructions_file='+json.dumps(str(instructions))]
     for feature in DISABLED_FEATURES:
         argv.extend(['--disable',feature])
     return argv+['-']
@@ -172,7 +185,7 @@ def _capability(probe_path, cli):
     return {'cli_sha256':probe['cli_sha256'],'probe_sha256':hashlib.sha256(Path(probe_path).read_bytes()).hexdigest(),'boundary':'read-only OS sandbox and disabled execution host, not empty tool catalog'}
 
 
-def review(request, probe_path=None, timeout=180, cli='codex', instruction_text=INSTRUCTIONS, max_input_bytes=MAX_INPUT_BYTES, max_input_chars=MAX_INPUT_CHARS, allow_incomplete_context=False):
+def review(request, probe_path=None, timeout=180, cli='codex', instruction_text=INSTRUCTIONS, max_input_bytes=MAX_INPUT_BYTES, max_input_chars=MAX_INPUT_CHARS, allow_incomplete_context=False, model=REVIEW_MODEL):
     unknown={'version':1,'input_hash':request.get('input_hash',''),'results':[{'id':q['id'],'verdict':'unknown','reason':'Checker unavailable.','evidence':[]} for q in request.get('questions',[])]}
     try:
         encoded=json.dumps(request,ensure_ascii=False,allow_nan=False).encode()
@@ -214,7 +227,7 @@ def review(request, probe_path=None, timeout=180, cli='codex', instruction_text=
             directory=Path(temporary)
             schema=directory/'response-schema.json';schema.write_text(json.dumps(response_schema(request)))
             instructions=directory/'review-instructions.txt';instructions.write_text(instruction_text)
-            stdout,stderr=_invoke(command(schema,directory,instructions,cli),encoded,timeout)
+            stdout,stderr=_invoke(command(schema,directory,instructions,cli,model),encoded,timeout)
         stderr_lines = stderr.splitlines()
         disabled_host_errors = [line for line in stderr_lines if line.endswith(DISABLED_HOST_STDERR)]
         if (
@@ -261,7 +274,7 @@ def review(request, probe_path=None, timeout=180, cli='codex', instruction_text=
         if disabled_host_errors and len(disabled_host_errors)!=initialization_notice_count:
             raise ValueError('CLI disabled-host stderr did not match its exact pre-turn notice')
         result=validate_response(request,answer)
-        result['model']={'checker':'installed Codex CLI default model','capability':capability,'adapter_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
+        result['model']={'checker':'Codex CLI model '+model,'capability':capability,'adapter_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
         return result
     except (OSError,ValueError,TypeError,KeyError,AttributeError,subprocess.SubprocessError) as exc:
         for row in unknown['results']:row['reason']=str(exc)
