@@ -10,7 +10,9 @@ whose tape entry is gone cannot be told from the store either.
 
 The census reads the store's record names and opens only the records no tape
 entry names, so its cost follows the population it measures rather than the
-whole archive.
+whole archive. It counts that population whole: a cap would publish a floor as
+if it were the population, and the records past the cap are exactly the ones no
+reading of the tape can audit.
 """
 from __future__ import annotations
 
@@ -30,9 +32,6 @@ RECORD_MARKER = "[record] records/"
 #: The hex alphabet a record digest is written in.
 _HEX = frozenset("0123456789abcdef")
 
-#: How many store records the census opens at most. A census that cannot
-#: finish is published as partial, never as a complete count.
-CENSUS_FILE_LIMIT = 100000
 
 
 
@@ -97,7 +96,7 @@ def store_census(home: Path, named: set[str]) -> dict:
         return {"state": "unknown", "reason": "outcome store unreadable: " + str(exc)}
     index = records.KindIndex(home)
     try:
-        for digest in complement[:CENSUS_FILE_LIMIT]:
+        for digest in complement:
             kind = index.kind(directory, digest)
             if kind is None:
                 # The index answers None for an unreadable record and for a head
@@ -114,8 +113,7 @@ def store_census(home: Path, named: set[str]) -> dict:
     finally:
         os.close(directory)
         index.close()
-    complete = (len(complement) <= CENSUS_FILE_LIMIT and unreadable == 0
-                and unclassified == 0)
+    complete = unreadable == 0 and unclassified == 0
     return {
         "state": "verified" if complete else "partial",
         "store_records": len(digests),
