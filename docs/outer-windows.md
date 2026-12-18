@@ -344,7 +344,7 @@ select) p50 by alive-at-key band: wakes with more than the slot cap alive at
 their key epoch against the rest (the boundary is `wake-concurrency.json`
 max + 1, five slots by default). The band includes only paired wakes with a
 first select and matching outcome; wakes missing an outcome are excluded. At
-2026-12-18 08:58Z (256 paired), pre-select p50 was 369 s in the crowded band
+2026-12-18 08:52Z (256 paired), pre-select p50 was 369 s in the crowded band
 against 3 s outside it, and post-select p50 550 s against 353 s. The separate
 key-span peak was 13 against a cap of 5. That peak includes starts with a
 select but no outcome for up to the 30-minute hard cap, so a missing outcome
