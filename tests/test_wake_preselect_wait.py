@@ -204,7 +204,7 @@ def test_detail_splits_wait_by_running_spans_not_key_spans(pw, tmp_path):
         rows.append({"event": "outcome", "wake": wake, "at": _iso(NOW - 19970 - i * 100)})
     ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
     code, lines = pw.evaluate(home, NOW)
-    band = next(ln for ln in lines if "other selected spans at key" in ln)
+    band = next(ln for ln in lines if "other selected spans at first select" in ln)
     # The late wake waited 2800 s with four others running: it is in the
     # ">= 4" band, not the "other key spans at key" band (which counts only
     # spans above the cap and excludes it).

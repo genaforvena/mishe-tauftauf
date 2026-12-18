@@ -364,7 +364,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"post-select duration p50 by other key-span count: <= {slot_max} "
         f"{_percentile(uncrowded_dur, 0.5):.0f} s ({len(uncrowded_dur)} wake(s)); "
         f"> {slot_max} {_percentile(crowded_dur, 0.5):.0f} s ({len(crowded_dur)} wake(s))",
-        f"pre-select wait p50 by other selected spans at key (running, not queued): "
+        f"pre-select wait p50 by other selected spans at first select (running, not queued): "
         f">= {slot_max - 1} {_percentile(holding, 0.5):.0f} s ({len(holding)} wake(s)), "
         f"{sum(1 for w in holding if w >= LONG_S)} waited >= {LONG_S:.0f} s; "
         f"< {slot_max - 1} {_percentile(not_holding, 0.5):.0f} s ({len(not_holding)} wake(s)), "
