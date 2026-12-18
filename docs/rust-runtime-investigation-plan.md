@@ -6363,6 +6363,12 @@ inside `Pass::entry` (12.98% inclusive, memchr-bound) --- already at its bench
 floor (10.200), and the stat floor (10.231) closes the sys side. The allocator
 family (17.5%) is spread over many small owners, not one seam. No further
 candidate is justified by this profile alone; the re-open bars are unchanged.
-Next: `12a9d6aef` needs its ordinary delivery (rebuild, install record, live
-observation) before it is a consumer-observed change; until then it is
-committed and profiled only.
+Delivered (14:17Z): `12a9d6aef` rebuilt at HEAD into
+`$SITE/bin/mishe-role-view` (sha256 `67114afb…`, install record names commit
+`57746a4e`), paired A/B on the live 293 MB tape byte-identical
+(sha256 `0e151031…`, 7,107 lines; old 0.59+0.36 CPU-s / 44,820 KB, new
+0.56+0.36 / 44,948 KB), and the live caller path observed through the install:
+`Feed.role_entries('rust-plan', _force_full=True)` returns 2,180 entries,
+digest `a56e4fd0…`, 0.65+0.45 CPU-s, 44,940 KB peak; the warm read gives the
+same digest. The pin does not carry the binary (site install, not a release
+file), so `rust-measurement`'s next hourly row is the external confirmation.
