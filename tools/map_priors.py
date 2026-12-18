@@ -198,11 +198,43 @@ def _clustered_block(held):
     clustered_mean = sum(day_means) / len(day_means)
     clustered_se = statistics.stdev(day_means) / len(day_means) ** 0.5
     clustered_t = clustered_mean / clustered_se if clustered_se else None
+    # "significant" is the confirmed win: the mean on the learned side and |t|
+    # clearing 2 (every date agreeing exactly is perfect separation, so the sign
+    # decides). "confirmed" is the weaker fact a reader needs beside a pooled
+    # adoption: the mean itself is on the learned side, significant or not.
     return {"clustered_mean": round(clustered_mean, 4),
             "clustered_se": round(clustered_se, 4),
             "clustered_t": round(clustered_t, 2) if clustered_t is not None else None,
             "clustered_significant": bool(
-                clustered_mean < 0 and (clustered_t is None or abs(clustered_t) >= 2))}
+                clustered_mean < 0 and (clustered_t is None or abs(clustered_t) >= 2)),
+            "clustered_confirmed": bool(clustered_mean < 0)}
+
+def _clustered_text(block):
+    """The clustered margin in words for a refusal reason: t and the side it favours."""
+    if not block:
+        return "no clustered margin"
+    t = block.get("clustered_t")
+    side = "learned side" if (block.get("clustered_mean") or 0) < 0 else "base side"
+    return "no t recorded" if t is None else "t %s, %s" % (t, side)
+
+def _clustered_adoption(pooled, block):
+    """Whether the per-date clustered margin confirms the pooled win, and why not.
+
+    Returns (adopted, reason): adopted is the pooled win when the clustered mean
+    is on the learned side (significant, or no t because every date agrees
+    exactly), False when the mean flips to the base side, and the pooled verdict
+    unchanged when no clustered block could be scored (fewer than two dates).
+    """
+    if not pooled or not block:
+        return pooled, ""
+    if block.get("clustered_significant") is True:
+        return True, ""
+    if block.get("clustered_confirmed") is True:
+        return True, ("pooled win; not significant once hours are clustered by date (%s)"
+                      % _clustered_text(block))
+    return False, ("beats hand-set pooled, but the margin does not survive clustering "
+                   "by date (%s)" % _clustered_text(block))
+
 
 def _learn_room(series, now):
     """Per-hour learned priors and leave-one-day-out held-out scores for one room series.
@@ -309,9 +341,9 @@ def _learn_room(series, now):
                 "held-out %s hours %d/%d or days %d/%d below gate: hand-set %.1f kept"
                 % (window, n, MIN_HELDOUT, days, MIN_HELDOUT_DAYS, HAND_NIGHT))
         else:
-            adopted = b_learn < b_hand
-            doc["adopted"] = adopted
-            if not adopted:
+            pooled = b_learn < b_hand
+            doc["adopted"] = pooled
+            if not pooled:
                 doc["reason"] = (
                     "learned hour prior does not beat hand-set %.1f on held-out %s hours; hand-set kept"
                     % (HAND_NIGHT, window))
@@ -324,9 +356,21 @@ def _learn_room(series, now):
                     "learned prior %.4f beats hand-set %.1f but not the %s base rate %.4f: "
                     "the win is the level, not the hour shape" % (b_learn, HAND_NIGHT, window, b_base))
             else:
-                doc["reason"] = (
-                    "learned hour prior beats hand-set %.1f and the %s base rate on held-out %s hours"
-                    % (HAND_NIGHT, window, window))
+                # The shape beats both pooled competitors, but hours cluster by date
+                # and the margin can ride on a few of them: a per-date mean that
+                # flips to the base side is not adopted (live 2026-12-18: the
+                # living-room day gate was adopted with clustered t +0.34, base side).
+                clustered = _clustered_block(held)
+                pooled, clustered_reason = _clustered_adoption(True, clustered)
+                doc["adopted"] = pooled
+                if pooled:
+                    doc["reason"] = (
+                        "learned hour prior beats hand-set %.1f and the %s base rate on held-out %s hours%s"
+                        % (HAND_NIGHT, window, window,
+                           "" if not clustered_reason else "; " + clustered_reason))
+                else:
+                    doc["reason"] = ("learned prior %.4f %s: hand-set %.1f kept"
+                                     % (b_learn, clustered_reason, HAND_NIGHT))
         # A pooled Brier margin can be carried by a few high-residual days, and hours
         # are not independent rows in either window: each date contributes a cluster.
         # Each window's margin is scored against its own window's base rate, so the

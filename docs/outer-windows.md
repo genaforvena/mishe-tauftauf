@@ -1831,10 +1831,15 @@ living-room night hour actually drives a guess — the same line also cites the
 night gate's t for the night hours it consumes. Citing the night t *as* the
 day verdict would judge daytime hours against the night rate; naming it
 separately for the driving night hours does not. A gate without the fields
-keeps the older wording, since its margin was never clustered. The check is recorded
-evidence, not an adoption rule: adoption still uses the pooled Brier
-comparison, so a reader who sees the clause knows the win is possible but
-unconfirmed, not proven.
+keeps the older wording, since its margin was never clustered. The check is an
+adoption rule for a shape win: a prior that beats both the hand-set constant and its
+window's base rate pooled is adopted only when the per-date mean is on the learned
+side (significant, or every date agreeing exactly). A mean on the base side refuses
+it (`learned prior 0.2440 beats hand-set pooled, but the margin does not survive
+clustering by date (t 0.34, base side): hand-set 0.4 kept`); a learned-side mean that
+is merely not significant keeps the adoption and says so (`pooled win; not
+significant once hours are clustered by date (t -1.25, learned side)`). A win that is
+only the level (does not beat the base rate) is decided before this check, as above.
 
 The existing `household-features` duty refreshes `priors.json` after every successful hourly
 store update, using the same clock. A learner failure fails that producer with `priors_error`

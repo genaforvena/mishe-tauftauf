@@ -179,10 +179,10 @@ def test_living_room_learned_from_its_own_camera_channel(tmp_path):
     rows = []
     for day in range(20):
         base = NOW.replace(minute=0, second=0, microsecond=0)
-        for h in (21, 22):
+        for h, motion in ((21, 0.9), (22, 0.1)):
             t = int((base - datetime.timedelta(days=day)).replace(hour=h).timestamp())
             rows.append({"t": t, "v": 1,
-                         "camera": {"living room": {"motion": 0.9, "n": 14, "unavailable": 0}}})
+                         "camera": {"living room": {"motion": motion, "n": 14, "unavailable": 0}}})
     out = _build(tmp_path, rows)
     assert "living_room" in out["rooms"] and "bedroom" not in out["rooms"]
     night = out["rooms"]["living_room"]["night_gate"]
@@ -265,6 +265,10 @@ def test_night_base_rate_is_scored_so_a_level_win_is_not_an_hour_shape(tmp_path)
     rows = [_row(day, h, 0.9) for day in range(20) for h in (21, 22, 23, 0)]
     out = _build(tmp_path, rows)
     night = out["rooms"]["bedroom"]["night_gate"]
+    # A level win is still a win over the constant the renderer would otherwise
+    # use, so it is adopted; only the reason must not claim an hour shape, and
+    # the clustered check (which governs a shape win over the base rate) is not
+    # what refuses it.
     assert night["adopted"] is True
     assert night["brier_learned"] == night["brier_night_base"] == 0.0
     assert night["brier_learned"] < night["brier_hand_set"]
@@ -377,12 +381,16 @@ def test_clustered_margin_is_recorded_and_a_level_win_is_not_significant(tmp_pat
     rows = [_row(day, h, 0.9) for day in range(20) for h in (21, 22, 23, 0)]
     out = _build(tmp_path, rows)
     night = out["rooms"]["bedroom"]["night_gate"]
-    assert night["adopted"] is True
     # The learned and base predictions coincide here, so every paired difference
     # is 0: the mean is recorded, the spread is 0 and no t can claim a win.
     assert night["clustered_mean"] == 0.0 and night["clustered_se"] == 0.0
     assert night["clustered_t"] is None
     assert night["clustered_significant"] is False
+    # The clustered check governs a shape win over the base rate; this prior ties
+    # the base rate, so the earlier level-only refusal stands and adoption does
+    # not hinge on the clustered block.
+    assert night["adopted"] is True
+    assert "the win is the level" in night["reason"]
 
 
 def test_clustered_margin_reads_significant_for_a_real_hour_shape(tmp_path):
@@ -425,3 +433,27 @@ def test_day_gate_clustered_margin_uses_the_day_base_rate(tmp_path):
     assert day_gate["brier_learned"] < day_gate["brier_day_base"]
     assert "day base rate" in day_gate["reason"]
     assert "not the night base rate" in night["reason"]
+
+
+def test_clustered_adoption_refuses_a_margin_that_flips_to_the_base_side():
+    # Live 2026-12-18: the living-room day gate was adopted on a pooled win whose
+    # per-date mean was +0.34, base side. The decision is one function so it can
+    # be read directly: a pooled win is kept only when the clustered mean is on
+    # the learned side (significant, or every date agreeing exactly).
+    flipped = {"clustered_mean": 0.004, "clustered_t": 0.34,
+               "clustered_significant": False, "clustered_confirmed": False}
+    adopted, reason = mp._clustered_adoption(True, flipped)
+    assert adopted is False
+    assert "does not survive clustering by date (t 0.34, base side)" in reason
+    unconfirmed = {"clustered_mean": -0.01, "clustered_t": -1.3,
+                   "clustered_significant": False, "clustered_confirmed": True}
+    adopted, reason = mp._clustered_adoption(True, unconfirmed)
+    assert adopted is True
+    assert "not significant once hours are clustered by date (t -1.3, learned side)" in reason
+    confirmed = {"clustered_mean": -0.02, "clustered_t": -2.4,
+                 "clustered_significant": True, "clustered_confirmed": True}
+    assert mp._clustered_adoption(True, confirmed) == (True, "")
+    # A pooled loss is not rescued by a clustered win, and no block (one date)
+    # leaves the pooled verdict alone.
+    assert mp._clustered_adoption(False, confirmed) == (False, "")
+    assert mp._clustered_adoption(True, {}) == (True, "")
