@@ -2352,6 +2352,7 @@ def _fit_pane(out, logical):
     # The phone-history demotion (core -> derived) funds this row.
     audio_at = next((i for i, r in enumerate(rest)
                      if r.startswith("audio livingroom")), None)
+    represented_audio = []
     if audio_at is not None and room > 0:
         block = _block_at(rest, audio_at)
         first = block[0]
@@ -2360,6 +2361,12 @@ def _fit_pane(out, logical):
             whole = _clause_prefix(full, MAX_WIDTH)
             if whole:
                 first = whole
+                if whole == full:
+                    # The reserved row now contains the complete wrapped
+                    # audio block. Keep the original rows out of cut-note
+                    # classification; comparing them to this rewritten row
+                    # falsely reports audio as cut.
+                    represented_audio = block
         shown.append(first)
         room -= 1
         rest = rest[:audio_at] + rest[audio_at + len(block):]
@@ -2444,6 +2451,9 @@ def _fit_pane(out, logical):
         ("activity age", ("activity age",)),
     )
     _unshown = list(derived)
+    for _row in represented_audio:
+        if _row in _unshown:
+            _unshown.remove(_row)
     for _row in shown:
         if _row in _unshown:
             _unshown.remove(_row)

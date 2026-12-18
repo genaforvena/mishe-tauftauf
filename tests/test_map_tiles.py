@@ -4469,3 +4469,22 @@ def test_fit_pane_trims_attempt_to_fund_night_verdict_row():
         assert name in joined, (name, fitted)
     assert any("unheard 84 min of the last 24 h" in l for l in fitted), fitted
     assert any("derived rows cut" in l and "night prior" in l for l in fitted), fitted
+
+
+def test_fit_pane_does_not_name_fully_rewritten_audio_row_as_cut():
+    # A wrapped audio block is joined into one reserved verdict row. When all
+    # clauses fit that row, the cut note must not claim the audio was omitted.
+    head = ["SENSES MAP  apartment, best guess (2026-12-18 23:00Z)",
+            "+-- status " + "-" * 60] + ["core %d" % i for i in range(22)]
+    tail = ["+-- legend " + "-" * 60] + ["legend %d" % i for i in range(8)]
+    audio = ["audio livingroom: NO_SPEECH; row 0s;",
+             "    unheard 84m/24h; dropped gate;",
+             "    analysed 2m; hints 58/7d"]
+    derived = (["rssi vantages: redmi10 stale; router-station current 234s"] + audio
+               + ["phone outages: test detail %d" % i for i in range(10)])
+    fitted = mt._fit_pane(head + derived + tail, head + derived + tail)
+    assert len(fitted) <= mt.PANE_ROWS, fitted
+    audio_row = next(line for line in fitted if line.startswith("audio livingroom"))
+    assert "hints 58/7d" in audio_row, fitted
+    cut_note = next(line for line in fitted if "derived rows cut" in line)
+    assert "audio" not in cut_note, fitted
