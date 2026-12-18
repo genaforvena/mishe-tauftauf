@@ -86,6 +86,19 @@ def test_fix_on_other_path_or_outside_window_does_not_count():
     assert results[0]["status"] == "clean"
 
 
+def test_area_prefixed_fix_counts_but_a_bare_area_does_not():
+    # `health: fix ...` repairs a path just as `fix: ...` does; `health: ...` alone is not a fix.
+    commits = [
+        _commit("a", NOW - 200 * H, "feat", ["src/x.py"]),
+        _commit("b", NOW - 200 * H, "feat2", ["src/z.py"]),
+        _commit("f", NOW - 200 * H + 10 * H, "health: fix session-watch false RED", ["src/x.py"]),
+        _commit("g", NOW - 200 * H + 10 * H, "health: raise probe budget", ["src/z.py"]),
+    ]
+    results = cro.follow_ups([{"sha": "a"}, {"sha": "b"}], commits, NOW)
+    assert [r["status"] for r in results] == ["followed", "clean"]
+    assert results[0]["fix"] == "f"
+
+
 def test_revert_counts_as_follow_up_and_mixed_rows_report_both():
     commits = [
         _commit("a", NOW - 200 * H, "feat", ["src/x.py"]),

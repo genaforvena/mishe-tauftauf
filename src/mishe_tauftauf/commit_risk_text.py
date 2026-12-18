@@ -383,11 +383,21 @@ def load_rows(ledger: pathlib.Path) -> list[dict]:
 
 _MARK = "COMMIT\x00"
 FIX_PREFIXES = ("fix", "revert")
+#: One leading `area: ` token, as in `health: fix session-watch ...`. A fix is often
+#: filed under the area it repairs, and matching only a bare prefix missed it
+#: (measured 2026-12-18: 153 aged ledger rows flip clean -> followed).
+_AREA_PREFIX = re.compile(r"[a-z][a-z0-9_-]*:\s*", re.IGNORECASE)
 
 
 def is_fix(subject: str) -> bool:
-    """True when a commit subject is a fix or a revert."""
-    return subject.lower().startswith(FIX_PREFIXES)
+    """True when a commit subject is a fix or a revert, bare or after one `area: ` prefix."""
+    lowered = subject.lower()
+    if lowered.startswith(FIX_PREFIXES):
+        return True
+    match = _AREA_PREFIX.match(lowered)
+    if match is None:
+        return False
+    return lowered[match.end():].startswith(FIX_PREFIXES)
 
 
 def parse_git_log(text: str) -> list[dict]:

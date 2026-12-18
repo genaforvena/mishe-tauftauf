@@ -191,6 +191,15 @@ introduced no path a later fix could touch — while a young one stays `unscored
 `commit-risk-outcomes --repo … --ledger … --write`
 remains an opt-in standalone backfill for an existing ledger. On 2026-11-29,
 1528 of 1616 rows were paired (140 followed); a second run filled none.
+A fix is matched by `is_fix` in `commit_risk_text.py`: a subject that starts with `fix` or
+`revert`, bare or after one `area: ` prefix (`health: fix session-watch false RED` counts,
+`health: raise probe budget` does not). Before 2026-12-18 only the bare prefix counted, so
+area-filed fixes were invisible. Replayed 2026-12-18 06:25Z on the live ledger (4,836 rows,
+8,989 commits; script `SITE_HOME/artifacts/commit-risk-fixmatch-20261218.py`): followed aged
+rows rise 465 to 618 of 4,312, and `rules.rung_strata` z moves -1.76 to -2.38 (the model's
+rows followed less than path-rule rows of the same path count). Counts drift as commits
+land; the artifact's output is the reading above. Of the 618, 298 share only `docs/` paths
+with their fix, so the docs-churn caveat below applies more strongly, not less.
 `system1_savings` only pools the named same-path basis in `rules.outcomes`,
 `rules.rung_strata` and `rules.offer_strata`; its `rules.outcome_bases` counts
 other and missing bases separately. Hunk overlap is read as its own stratum below,
