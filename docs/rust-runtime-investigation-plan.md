@@ -6276,3 +6276,43 @@ the observation that the authoritative reader now runs this build.
 Standing question: unchanged. The next measured candidate is still
 `Pass::entry`'s 7.73% self cost (10.234), and it needs a differential of
 identical decisions and error text first. Re-open bars unchanged.
+
+### 10.237 The `format!` in `Pass::entry` is refuted statically; the 10.234 profile is stale for the seam (2026-12-18)
+
+The candidate 10.236 left open was `Pass::entry`'s 7.73% self cost, with the
+per-reference `format!("{digest}.json")` (`lib.rs:144`) as the obvious suspect.
+Reading the code refutes that suspect before any measurement is spent on it:
+`pytxt::parse_reference` returns the digest as a `&str` slice of the reference
+line (`pytxt.rs:103`, `split_at_checked(64)`), and `String::push_str` into an
+exact-capacity buffer is one `copy_from_slice` of 69 bytes. Over the 812,755
+calls that is well under callgrind noise, and removing the `format!` would only
+move the file name into `fdops::fstatat_nofollow` while `store.lookup` keeps
+the digest key, so the string survives either way.
+
+The static read does name one unmeasured cost: a verified store hit clones the
+payload twice, `held.payload.clone()` at `lib.rs:152` and the miss path's
+`payload.clone()` at `lib.rs:180`, before `main.rs:67` passes `last_payload` to
+`write_payload`, which adds no further copy. That path runs only for
+`--payload` reads; the role fold uses `--view`, so it is not the fold's hot
+path and needs a profile of its own before any edit.
+
+Also recorded: the 10.234 percentages are from the pre-memchr binary.
+`Lines::next` changed by 41.5% after that profile, so its shares cannot be used
+to rank the remaining seams. The next ranking must come from a callgrind
+profile of the binary installed at 11:42Z (source `7be2456d`, sha256
+`1d22c2da`).
+
+Measurement gap in this wake: two manual `rust-measurement` runs returned
+UNKNOWN, correctly. 12:32Z read "slice cpu pressure full avg10 59.99 above the
+10 bar" (host `some avg10=83` at the same moment); 12:39Z read "slice memory
+pressure some avg10 31.03 above the 10 bar" while the plant slice held 11.0 GB
+of `MemoryCurrent` against `MemoryHigh` 16 GiB, with memory `full avg10` 28.7.
+That is slice-internal reclaim, not a transient. The 11:31Z RED is stale by one
+rebuild rather than disproved: `git merge-base --is-ancestor 5433265a 7be2456d`
+holds, so the release source the check named is already inside the installed
+source, and the next scheduled producer run (13:33Z) publishes the fresh
+verdict.
+
+Standing question: no `Pass::entry` change is justified yet. Next is one
+callgrind profile of the installed 11:42Z binary in a quiet window, then the
+payload-copy A/B only if that profile still ranks it.
