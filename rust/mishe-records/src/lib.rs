@@ -40,6 +40,7 @@ pub struct Entry {
     pub body: String,
 }
 
+
 /// A payload verified in this pass, waiting to be stored and served to a repeat
 /// reference: `records.cached_payload`'s `pending[digest]`.
 pub struct Held {
@@ -96,15 +97,19 @@ impl Pass {
     /// stdout writes and without the bookkeeping: the caller writes the
     /// decision line first and then calls [`Pass::advance`], exactly as the
     /// binary does, so a flush fault surfaces after the last decision.
-    pub fn entry(&mut self, entry: &Entry) -> Result<(Decision, Option<String>), Fault> {
+    ///
+    /// The body is borrowed, never moved or copied: the binary keeps one body
+    /// buffer for the whole stream, and the role view hands over the body of
+    /// the entry it just framed, so neither pays a per-entry `String`.
+    pub fn entry(&mut self, body: &str) -> Result<(Decision, Option<String>), Fault> {
         // A line can match only after `lstrip` when the body holds the literal
         // prefix somewhere, so one substring scan skips the per-line boundary
         // scan for bodies with no reference at all (measured: 40% of the scan
         // on a 61k-entry sample, ~24% of the verify pass's user CPU).
-        if !entry.body.contains("[record]") {
+        if !body.contains("[record]") {
             return Ok((Decision::Skip, None));
         }
-        let mut lines = pytxt::Lines::new(&entry.body);
+        let mut lines = pytxt::Lines::new(body);
         let first = lines.next();
         let second = lines.next();
         // Every line that `lstrip`s to a `[record]` prefix, in order; the pass

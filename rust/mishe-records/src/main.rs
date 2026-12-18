@@ -6,7 +6,7 @@
 //! through a pipe. The verification logic itself lives in `lib.rs` (`Pass`) so
 //! `mishe-role-view` can run it in-process on the same entries it folds.
 
-use mishe_records::{Decision, Entry, Fault, Pass};
+use mishe_records::{Decision, Fault, Pass};
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::os::unix::io::RawFd;
 
@@ -43,12 +43,14 @@ fn main() {
     // largest seen so far sizes the next allocation, not each entry's own.
     let mut body = Vec::new();
     loop {
-        let entry = match read_entry(&mut reader, &mut body) {
+        // The entry's body is borrowed from `body`, which is reused for the next
+        // entry: the pass reads it in place, so no entry is ever copied.
+        let (sequence, text) = match read_entry(&mut reader, &mut body) {
             Ok(Some(entry)) => entry,
             Ok(None) => break,
             Err(fault) => exit_with(&mut out, fault),
         };
-        let decision = match pass.entry(&entry) {
+        let decision = match pass.entry(text) {
             Ok(decision) => decision,
             Err(fault) => exit_with(&mut out, fault),
         };
@@ -56,7 +58,7 @@ fn main() {
         // did both inside `Pass::entry`, so a flush fault is reported after the last
         // decision line, not before it.
         let written = match decision {
-            (Decision::Skip, _) => write_out(&mut out, &format!("S {}\n", entry.sequence)),
+            (Decision::Skip, _) => write_out(&mut out, &format!("S {sequence}\n")),
             (decision, Some(kind)) => {
                 let head = match decision {
                     Decision::Verified => 'V',
@@ -65,9 +67,9 @@ fn main() {
                 };
                 if args.payloads {
                     let payload = pass.last_payload();
-                    write_payload(&mut out, entry.sequence, head, &kind, payload)
+                    write_payload(&mut out, sequence, head, &kind, payload)
                 } else {
-                    write_out(&mut out, &format!("{head} {} {kind}\n", entry.sequence))
+                    write_out(&mut out, &format!("{head} {sequence} {kind}\n"))
                 }
             }
             (_, None) => unreachable!(),
@@ -132,7 +134,7 @@ fn parse_args(argv: Vec<String>) -> Result<Args, String> {
 
 /// Read one `mishe-tape frames` entry: `E <sequence> <timestamp> <source> <body-bytes>`,
 /// the body bytes, and the newline the framer writes after them.
-fn read_entry(reader: &mut impl BufRead, body: &mut Vec<u8>) -> Result<Option<Entry>, Fault> {
+fn read_entry<'a>(reader: &mut impl BufRead, body: &'a mut Vec<u8>) -> Result<Option<(u64, &'a str)>, Fault> {
     let mut header = Vec::new();
     let read = reader
         .read_until(b'\n', &mut header)
@@ -177,9 +179,9 @@ fn read_entry(reader: &mut impl BufRead, body: &mut Vec<u8>) -> Result<Option<En
     if terminator[0] != b'\n' {
         return Err(Fault::Unknown("mishe-records input body length disagrees with header".to_string()));
     }
-    let body = std::str::from_utf8(body)
+    let text = std::str::from_utf8(body)
         .map_err(|_| Fault::Unknown("mishe-records input body is not UTF-8".to_string()))?;
-    Ok(Some(Entry { sequence, body: body.to_string() }))
+    Ok(Some((sequence, text)))
 }
 
 fn write_out(out: &mut impl Write, text: &str) -> Result<(), Fault> {

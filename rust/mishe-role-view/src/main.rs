@@ -956,9 +956,7 @@ fn main() -> io::Result<()> {
                 let index = (start - 1) as usize + count;
                 if let Some(pass) = pass.as_mut() {
                     let t = timings.then(std::time::Instant::now);
-                    let (decision, _) = pass
-                        .entry(&mishe_records::Entry { sequence: e.sequence, body: e.body.clone() })
-                        .map_err(records_error)?;
+                    let (decision, _) = pass.entry(&e.body).map_err(records_error)?;
                     let slot = match decision {
                         mishe_records::Decision::Verified => 0,
                         mishe_records::Decision::New => 1,
