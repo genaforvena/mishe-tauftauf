@@ -116,6 +116,34 @@ def test_a_select_with_no_outcome_is_in_flight_not_finished():
     assert "in flight 1" in view.render(Path("/nope"), 86400, NOW, events, s)
 
 
+def test_an_open_select_past_its_ceiling_is_expired_not_in_flight():
+    expired = ev("select", NOW - 5000, "expired")
+    expired["ceiling_s"] = 2100.0
+    live = ev("select", NOW - 60, "live")
+    live["ceiling_s"] = 2100.0
+    events = [expired, live, ev("outcome", NOW - 120, "old", "yielded")]
+    s = view.evaluate(events, NOW, 86400)
+    assert s["in_flight"] == 1
+    assert s["expired_no_outcome"] == 1
+    text = view.render(Path("/nope"), 86400, NOW, events, s)
+    assert "in flight 1; expired with no outcome 1" in text
+
+
+def test_open_select_expiry_uses_the_last_selects_ceiling():
+    # A fallthrough to a candidate with a longer ceiling extends the attempt.
+    first = ev("select", NOW - 1000, "w")
+    first["ceiling_s"] = 60.0
+    second = ev("select", NOW - 900, "w")
+    second["ceiling_s"] = 2100.0
+    s = view.evaluate([first, second], NOW, 86400)
+    assert s["in_flight"] == 1
+    assert s["expired_no_outcome"] == 0
+    # With no recorded ceiling, the site horizon applies rather than guessing zero.
+    bare = ev("select", NOW - view.DEFAULT_HORIZON_S - view.EXPIRY_GRACE_S - 1, "w2")
+    s = view.evaluate([bare], NOW, 86400)
+    assert s["expired_no_outcome"] == 1
+
+
 def test_summary_is_nearest_rank_and_empty_without_samples():
     assert view.summarize([]) == {}
     s = view.summarize([float(i * 10) for i in range(1, 11)])

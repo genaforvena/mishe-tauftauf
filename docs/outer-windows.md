@@ -129,10 +129,14 @@ record that declares a non-promotion `kind` (such as a reviewer's
 record with no usable creation time is unreadable and makes the total UNKNOWN.
 Any wrong-pin failures confirmed by readable records still appear below it.
 
-The `wake-view` window's `in flight` count is not a count of engines running now. It counts
-distinct wakes whose first `select` is inside the seven-day outcome window and whose id has no
-`outcome` anywhere in the retained 40000-line ledger tail. A missing outcome stays in the count
-until its select ages out, even if the wake wrote a yield receipt. Finished wakes enter the
+The `wake-view` window's `in flight` count names wakes whose first `select` is inside the
+seven-day outcome window, whose id has no `outcome` anywhere in the retained 40000-line ledger
+tail, and whose last select is still inside its own ceiling (or the 4200 s site horizon when
+the row records none) plus 120 s grace — the same bound `engine-unexplained-selects` uses. A
+missing outcome past that bound is named separately as `expired with no outcome`: the wake died
+without an outcome row (a containment-guard trip or reboot kills it mid-run; the guard signal
+names the event), and it is no longer live concurrency. Both counts stay until the select ages
+out of the window, even if the wake wrote a yield receipt. Finished wakes enter the
 window by outcome time and missing finishes by select time. A duration pairs the first select
 with the outcome. This starts after dispatch admission and can include routing fallbacks.
 An outcome with no retained select has an UNKNOWN duration. A candidate key suffixed `[not routed]` is no longer selectable by `engine/routes.json`;

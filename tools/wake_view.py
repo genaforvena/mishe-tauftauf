@@ -42,6 +42,11 @@ DEFAULT_HOME = Path(os.environ.get("MISHE_TAUFTAUF_HOME") or os.environ.get("MIS
 DEFAULT_WINDOW_S = 7 * 86400.0
 #: Recording slack allowed over a recorded ceiling before an attempt is an overrun.
 CAP_SLACK_S = 5.0
+#: An open select past its own ceiling plus this grace is expired, not in flight.
+#: Aligned with checks/engine-unexplained-selects.py (GRACE_S with the same bound).
+EXPIRY_GRACE_S = 120.0
+#: Horizon for an open select with no recorded ceiling (engine-unexplained-selects.py).
+DEFAULT_HORIZON_S = 4200.0
 LEDGER_TAIL_LINES = 40000
 LEDGER_READ_BLOCK = 64 * 1024
 
@@ -217,11 +222,35 @@ def evaluate(events: list[dict], now: float, window_s: float) -> dict:
             by_key[r["key"]].append(r["duration_s"])
             by_class[r["class"]].append(r["duration_s"])
     finished = {ev["wake"] for ev in events if ev["event"] == "outcome"}
-    in_flight = len({w for w, at in starts.items()
-                     if w not in finished and now - window_s <= at <= now + 5})
+    # An open select is in flight only while its attempt can still be running: the
+    # last select's own ceiling (or the site horizon when the row has none) plus the
+    # same grace engine-unexplained-selects uses. Older opens are expired: the wake
+    # wrote no outcome, e.g. killed by a containment trip or reboot.
+    latest = {}
+    for ev in events:
+        if ev["event"] == "select" and ev.get("wake") in starts:
+            wake = ev["wake"]
+            if wake not in latest or ev["at"] >= latest[wake]["at"]:
+                latest[wake] = ev
+    in_flight = 0
+    expired = 0
+    for wake, at in starts.items():
+        if wake in finished or not (now - window_s <= at <= now + 5):
+            continue
+        select = latest.get(wake)
+        bound = select.get("ceiling_s") if select else None
+        if (not isinstance(bound, (int, float)) or isinstance(bound, bool)
+                or bound <= 0):
+            bound = DEFAULT_HORIZON_S
+        opened = select["at"] if select else at
+        if now > opened + bound + EXPIRY_GRACE_S:
+            expired += 1
+        else:
+            in_flight += 1
     return {"outcomes": len(rows),
             "durations": summarize([m[0] for m in measured], [m[1] for m in measured]),
             "unpaired": len(rows) - len(measured), "in_flight": in_flight,
+            "expired_no_outcome": expired,
             "by_role": {k: summarize(v) for k, v in by_role.items()},
             "by_key": {k: summarize(v) for k, v in by_key.items()},
             "by_class": {k: summarize(v) for k, v in by_class.items()},
@@ -268,7 +297,9 @@ def render(home: Path, window_s: float, now: float,
     lines = [f"Wake-time report  {stamp}",
              f"window: last {int(window_s)} s of outcomes",
              f"finished wakes: {s['outcomes']}; durations measured {d.get('n', 0)}, "
-             f"UNKNOWN {s['unpaired']}; in flight {s['in_flight']}"]
+             f"UNKNOWN {s['unpaired']}; in flight {s['in_flight']}"
+             + (f"; expired with no outcome {s['expired_no_outcome']}"
+                if s.get("expired_no_outcome") else "")]
     if d:
         lines.append(f"  wake duration  mean {fmt_s(d['mean'])}  p50 {fmt_s(d['p50'])}  "
                      f"p90 {fmt_s(d['p90'])}  max {fmt_s(d['max'])}  (n={d['n']})")
