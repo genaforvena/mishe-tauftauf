@@ -290,3 +290,77 @@ def test_wake_unit_evidence_reports_a_missing_unit_as_unknown(tmp_path, monkeypa
     evidence = check._wake_unit_evidence(tmp_path, ["pub", "docs"])
     assert evidence["pub"] == {"state": "unknown", "started_at": "unknown"}
     assert evidence["docs"] == {"state": "not-live:inactive", "started_at": "unknown"}
+
+
+def _ledger(home: Path, rows) -> None:
+    path = home / "engine" / "routing-ledger.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+
+def _span(wake: str, start: float, end: float | None) -> list[dict]:
+    rows = [{"event": "select", "wake": wake, "at": start}]
+    if end is not None:
+        rows.append({"event": "outcome", "wake": wake, "at": end})
+    return rows
+
+
+def _stamped_red(tmp_path, role="pub"):
+    """A RED on an aged replay whose unit is live, so the cause ends on the queue sentence."""
+    _write(tmp_path / "wake-replay-ledger.json", {role: NOW - 1900})
+    _write(tmp_path / "wake-concurrency.json", {"max": 2})
+    return check.evaluate(tmp_path, NOW,
+                          unit_evidence=_evidence(**{role: {"state": "activating",
+                                                          "started_at": "unknown"}}),
+                          boot_epoch=NOW - 5000)
+
+
+def test_cause_names_every_slot_held_at_the_replay_stamp(tmp_path):
+    """The old sentence guessed; the ledger shows both slots busy when the replay was stamped."""
+    _ledger(tmp_path, _span("wake-a-1", NOW - 2600, NOW - 100)
+            + _span("wake-b-2", NOW - 2500, NOW - 50))
+    code, text = _stamped_red(tmp_path)
+    assert code == 2
+    assert "every one of the 1 pending replay(s) started with all 2 slots held" in text
+    assert "queued for a dispatch slot or a crowded routing candidate" in text
+
+
+def test_cause_says_a_slot_was_open_when_the_stamp_had_one(tmp_path):
+    """A free slot at the stamp means the queue alone does not explain the replay.
+
+    The queue sentence is replaced rather than kept beside the number: a resolver
+    who reads "queued for a dispatch slot" after "0 of 2 held" would size the wrong
+    thing.
+    """
+    _ledger(tmp_path, _span("wake-a-1", NOW - 2600, NOW - 2300))
+    code, text = _stamped_red(tmp_path)
+    assert code == 2
+    assert "a slot was open when each pending replay started" in text
+    assert "the oldest saw 0 of 2 held" in text
+    assert "a routing or model choice, not the queue, is the candidate" in text
+    assert "queued for a dispatch slot" not in text
+
+
+def test_missing_outcome_is_unknown_load_not_a_full_slot_set(tmp_path):
+    """A selected wake with no outcome has no known end; it must not inflate the count."""
+    _ledger(tmp_path, _span("wake-a-1", NOW - 2600, None))
+    code, text = _stamped_red(tmp_path)
+    assert code == 2
+    assert "a slot was open when each pending replay started" in text
+    assert "1 selected wake(s) with no outcome row are not counted" in text
+
+
+def test_a_closed_span_that_ended_before_the_stamp_is_no_load(tmp_path):
+    """The measured count is the span rule, not "a ledger exists": an idle hour reads 0 of 2."""
+    _ledger(tmp_path, _span("wake-a-1", NOW - 3000, NOW - 2900))
+    code, text = _stamped_red(tmp_path)
+    assert code == 2
+    assert "the oldest saw 0 of 2 held" in text
+
+
+def test_unreadable_ledger_makes_no_occupancy_claim(tmp_path):
+    """No ledger is UNKNOWN: the cause keeps the old sentence and asserts nothing about slots."""
+    code, text = _stamped_red(tmp_path)
+    assert code == 2
+    assert "dispatch occupancy at the replay stamps" not in text
+    assert "queued for a dispatch slot or a crowded routing candidate" in text

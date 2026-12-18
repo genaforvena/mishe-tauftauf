@@ -28,6 +28,7 @@ Exit: 0 GREEN (skip rate and pending replay age under the bounds)
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import math
 import subprocess
@@ -37,6 +38,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from mishe_tauftauf import hold_text, wake  # noqa: E402
+
+_SPEC = importlib.util.spec_from_file_location(
+    "routing_occupancy", Path(__file__).parent / "routing-occupancy.py")
+routing_occupancy = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(routing_occupancy)
 
 STATE_NAME = "wake-starvation.json"
 WINDOW_S = 3600.0
@@ -213,9 +219,50 @@ def _hold_note(home: Path, now: float) -> str:
             "skips and pending replays under it are the hold's doing, not a slot or routing refusal")
 
 
+def _slots_note(home: Path, now: float, pending: dict[str, float]) -> tuple[str, bool | None]:
+    """(how full the dispatch slots were at each pending replay's stamp, every one full?).
+
+    The RED used to end on the unmeasured phrase "queued for a dispatch slot or a
+    crowded routing candidate". Genome measured the same ledger on 2026-12-18
+    (``wake-preselect-wait``): long waits saw p50 5 of 5 slots held 30 s before
+    their select, short waits p50 0. This names the number at the replay stamp
+    itself, with the whole-second span rule the preselect check reports with, so a
+    resolver can tell a full queue from a routing delay without opening the ledger.
+    Closed select spans only: a selected wake with no outcome row has no known end
+    and is counted as unknown, never as load. ``("", None)`` when the ledger cannot
+    be read -- that is UNKNOWN, never a claim that a slot was free. The flag is
+    True only when every stamp saw a full set, so the cause can stop calling a
+    measured free slot a queue.
+    """
+    if not pending:
+        return "", None
+    events = routing_occupancy.read_events(Path(home) / "engine" / "routing-ledger.jsonl")
+    if not events:
+        return "", None
+    spans, open_ended = routing_occupancy.select_spans(
+        events, now, routing_occupancy.DEFAULT_WINDOW_S)
+    stamps = sorted(pending.values())
+    # No closed span in the window is a measured zero, not missing evidence: the
+    # ledger was read and no selected wake covers the stamp.
+    held = routing_occupancy.occupancy_at(stamps, spans) if spans else [0] * len(stamps)
+    cap = routing_occupancy.slot_max(home)
+    full = sum(1 for count in held if count >= cap)
+    if full == len(held):
+        shape = f"every one of the {len(held)} pending replay(s) started with all {cap} slots held"
+    elif full:
+        shape = (f"{full} of {len(held)} pending replay(s) started with all {cap} slots held; "
+                 f"the oldest replay saw {held[0]} held")
+    else:
+        shape = (f"a slot was open when each pending replay started (the oldest saw {held[0]} of "
+                 f"{cap} held), so the queue alone does not explain it")
+    unknown = (f"; {open_ended} selected wake(s) with no outcome row are not counted"
+               if open_ended else "")
+    return f"dispatch occupancy at the replay stamps: {shape}{unknown}", full == len(held)
+
+
 def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
            boot_epoch: float, start_ledger: dict[str, float] | None = None,
-           hold: str = "") -> str:
+           hold: str = "", slots: str = "", slots_full: bool | None = None) -> str:
     """The named cause for a RED, taken from what the units actually say.
 
     A live unit has a process and may be waiting on a slot or model selection. A unit
@@ -229,6 +276,9 @@ def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
     timestamp. The unknown case needs journal evidence to distinguish completion, a hold
     condition skip, or another admission result. ``hold`` is ``_hold_note``'s decoded
     sentence for a hold fencing starts now, named beside the queue it stands in front of.
+    ``slots``/``slots_full`` are ``_slots_note``'s measured sentence and verdict: a
+    measured free slot replaces the queue claim with the routing candidate alone, and
+    an unreadable ledger leaves the old sentence without a count.
     """
     if not pending:
         return "the skips in the window exceeded the bound; no replay is pending"
@@ -293,8 +343,12 @@ def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
                 "inspect the unit and its start/admission journal before attributing the replay "
                 "to the start path or slot queue"
                 + (f"; {hold}" if hold else ""))
-    return ("the replay is queued for a dispatch slot or a crowded routing candidate: "
-            + ", ".join(queued) + (f"; {hold}" if hold else ""))
+    if slots_full is False:
+        lead = "the replay waits while a slot was open at its stamp, so a routing or model choice, not the queue, is the candidate"
+    else:
+        lead = "the replay is queued for a dispatch slot or a crowded routing candidate"
+    return (f"{lead}: " + ", ".join(queued)
+            + (f"; {slots}" if slots else "") + (f"; {hold}" if hold else ""))
 
 
 def evaluate(home, now: float, unit_evidence=None, boot_epoch: float | None = None,
@@ -366,8 +420,10 @@ def evaluate(home, now: float, unit_evidence=None, boot_epoch: float | None = No
             reasons.append(f"pending replay for {oldest_role} aged {oldest_age:.0f}s "
                            f"(>= {PENDING_AGE_RED_S:.0f}s; {len(pending)} pending; wake units: {units_text})")
         hold = _hold_note(home, now)
+        slots, slots_full = _slots_note(home, now, pending)
         return 2, ("wake-starvation RED: " + "; ".join(reasons) + "; resolver genome: "
-                   + _cause(evidence, pending, boot_epoch or 0.0, start_ledger or {}, hold))
+                   + _cause(evidence, pending, boot_epoch or 0.0, start_ledger or {}, hold,
+                            slots, slots_full))
     pending_text = (f"{len(pending)} pending replay(s), oldest {oldest_role} {oldest_age:.0f}s"
                     + (f"; wake units: {units_text}" if pending else "")
                     if pending else "no pending replays")

@@ -77,15 +77,24 @@ from __future__ import annotations
 import argparse
 import bisect
 import heapq
+import importlib.util
 import json
-import re
 import time
-from datetime import datetime, timezone
 from pathlib import Path
+
+_SPEC = importlib.util.spec_from_file_location(
+    "routing_occupancy", Path(__file__).parent / "routing-occupancy.py")
+routing_occupancy = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(routing_occupancy)
+_at_seconds = routing_occupancy.at_seconds
+_epoch = routing_occupancy.epoch
+_occupancy_at = routing_occupancy.occupancy_at
+_select_spans = routing_occupancy.select_spans
+_slot_max = routing_occupancy.slot_max
+_tail_lines = routing_occupancy.tail_lines
 
 WINDOW_S = 24 * 3600.0
 WAKE_HARD_CAP_S = 30 * 60
-TAIL_BYTES = 8_000_000
 MIN_PAIRED = 20
 RECENT_N = 100
 LONG_S = 300.0
@@ -93,42 +102,6 @@ RED_S = 900.0
 RED_MAX_S = 1800.0
 RED_SHARE = 0.10
 AMBER_SHARE = 0.25
-KEY_RE = re.compile(r"^wake-(.+)-(\d+)$")
-
-
-def _tail_lines(path: Path) -> list[str]:
-    """The last TAIL_BYTES of the ledger as lines, without reading it all."""
-    with path.open("rb") as fh:
-        fh.seek(0, 2)
-        size = fh.tell()
-        fh.seek(max(0, size - TAIL_BYTES))
-        raw = fh.read(TAIL_BYTES)
-    lines = raw.decode("utf-8", "replace").splitlines()
-    # The first line may be cut mid-row by the tail bound.
-    return lines[1:] if size > TAIL_BYTES and lines else lines
-
-
-def _epoch(wake: str) -> tuple[str, float] | None:
-    """(role, key epoch seconds) for a wake key, or None if it does not parse."""
-    match = KEY_RE.match(wake)
-    if not match:
-        return None
-    return match.group(1), int(match.group(2)) / 1e9
-
-
-def _at_seconds(row: dict) -> float | None:
-    """The ledger row's ``at`` timestamp as epoch seconds, or None."""
-    at = row.get("at")
-    if isinstance(at, (int, float)):
-        return float(at) / 1000.0 if at > 1e12 else float(at)
-    if isinstance(at, str):
-        try:
-            parsed = datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ")
-        except ValueError:
-            return None
-        return parsed.replace(tzinfo=timezone.utc).timestamp()
-    return None
-
 
 def _peak_concurrent(spans: list[tuple[float, float]]) -> int:
     """Most spans covering one instant (a slot is held by one wake at a time)."""
@@ -270,31 +243,6 @@ def _occupancy_peak(spans: list[tuple[str, float, float]]) -> int:
     return max((count for _at, count in _occupancy_counts(spans)), default=0)
 
 
-def _occupancy_at(seconds: list[float], spans: list[tuple[str, float, float]]) -> list[int]:
-    """Selected wakes provably running at each instant in ``seconds`` (closed spans only).
-
-    Same whole-second rule as ``_occupancy_counts``: a span counts at a second
-    only when its select is at or before it and its outcome after it, so a
-    missing end is UNKNOWN and never counted. This is a lower bound: a running
-    wake whose outcome row is missing does not show.
-    """
-    valid = sorted((start, end) for _role, start, end in spans if end > start)
-    if not valid or not seconds:
-        return []
-    lo, hi = int(min(seconds)), int(max(seconds))
-    # sweep the spans once over the whole queried range instead of per instant
-    counts: dict[int, int] = {}
-    pending = 0
-    active: list[float] = []
-    for second in range(lo, hi + 1):
-        while pending < len(valid) and valid[pending][0] <= second:
-            heapq.heappush(active, valid[pending][1])
-            pending += 1
-        while active and active[0] < second + 1:
-            heapq.heappop(active)
-        counts[second] = len(active)
-    return [counts[int(at)] for at in seconds]
-
 
 def _occupancy_when_waiting(paired: list, closed_spans: list[tuple[str, float, float]],
                             slot_max: int, lead_s: float = 30.0) -> tuple[list[int], list[int]]:
@@ -312,61 +260,6 @@ def _occupancy_when_waiting(paired: list, closed_spans: list[tuple[str, float, f
     shorts = [at - lead_s for _role, wait, _holders, at, _alive, _dur in paired if wait < LONG_S]
     return _occupancy_at(longs, closed_spans), _occupancy_at(shorts, closed_spans)
 
-
-
-def _select_spans(events: list[dict], now: float, window_s: float = WINDOW_S) -> tuple[
-        list[tuple[str, float, float]], int]:
-    """(closed select spans, count of selected wakes with unknown ends) in the window.
-
-    Unlike ``paired_waits_detailed`` this does not require the key to parse. A
-    closed span is (role, first select, outcome); a selected wake whose outcome
-    row is missing, malformed by time ordering, or still in the future has no
-    known end and is reported only as a count. Its end is UNKNOWN, not ``now``:
-    folding it into an occupancy peak turns missing receipts into phantom load.
-    """
-    first: dict[str, tuple[str, float]] = {}
-    outcome_at: dict[str, float] = {}
-    for row in events:
-        if not isinstance(row, dict):
-            continue
-        wake = row.get("wake")
-        if not isinstance(wake, str):
-            continue
-        at = _at_seconds(row)
-        if at is None:
-            continue
-        event = row.get("event")
-        if event == "outcome":
-            outcome_at.setdefault(wake, at)
-        elif event == "select" and wake not in first:
-            parsed = _epoch(wake)
-            role = parsed[0] if parsed is not None else str(row.get("role") or "?")
-            first[wake] = (role, at)
-    closed, open_ended = [], 0
-    for wake, (role, at) in first.items():
-        if at <= now - window_s:
-            continue
-        end = outcome_at.get(wake)
-        if end is None or end < at or end > now:
-            open_ended += 1
-        else:
-            closed.append((role, at, end))
-    return closed, open_ended
-
-
-def _slot_max(home: Path) -> int:
-    """Supervisor slot cap from ``wake-concurrency.json``; absent/malformed reads 5.
-
-    Mirrors ``DispatchStore.max_concurrent``'s range (1..8) but defaults to the
-    measured site value (5 on 2026-12-12) rather than the store's fail-closed 1:
-    this is a reporting split of an observed tail, not an admission decision, so
-    a missing file should not reclassify every wait as crowded.
-    """
-    try:
-        value = json.loads((home / "wake-concurrency.json").read_text(encoding="utf-8")).get("max")
-    except (OSError, ValueError, AttributeError):
-        return 5
-    return value if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 8 else 5
 
 
 def _percentile(sorted_waits: list[float], q: float) -> float:
