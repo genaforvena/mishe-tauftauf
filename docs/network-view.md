@@ -205,8 +205,11 @@ also refreshes the cached line; a failed one keeps the older number.
   `from`, `avg_ms`, `loss`, `packets`). Only the newest batch is shown — the same batch the
   detector judges — so after an endpoint rotation a retired address drops off the line instead
   of reading UNKNOWN (last reading N h old) forever. Each address in that batch shows its
-  average, loss and age; an address that did not answer, a batch older than 3 h, or no reading
-  at all is UNKNOWN, never a calm number. If a reading is older than 3 h while the host guard
+  average, loss and age; an address that did not answer, a batch older than 2.5 h, or no
+  reading at all is UNKNOWN, never a calm number. The 2.5 h bound sits above the producer's
+  2 h period (plus timer jitter and a 90 s run timeout, so a healthy batch can be ~2.04 h
+  old) and below one missed run: at the older 3 h bound a batch 4 h old still read GREEN
+  while this line already said UNKNOWN (2026-12-18). If a reading is older than 2.5 h while the host guard
   reports a trip, the UNKNOWN line says the reading was held back by the host guard; it remains
   UNKNOWN rather than implying a current endpoint failure. When a target reports loss above
   zero and its row carries the ping count, the share is followed by that count (`loss 12% (1
@@ -216,7 +219,7 @@ also refreshes the cached line; a failed one keeps the older number.
   writes it: every 2 h it reads the sing-box outbound server addresses from the router's own
   config and pings each one via eth0, so an endpoint rotation is followed automatically. The
   `network-endpoint` detector (`checks/network-care.py`, subcommand `endpoint`) judges only the
-  newest batch: GREEN when it is under 3 h old and every target in it answered, UNKNOWN otherwise.
+  newest batch: GREEN when it is under 2.5 h old and every target in it answered, UNKNOWN otherwise.
 - `EXIT NODE`: each client's exit-node state from that client's `egress-<client>` duty file with the file's age
   (`oldest N min old`), the clients that are not GREEN named first (a narrow pane cuts the row at a clause and keeps the head, so a
   green client listed first would push the one client that is not GREEN off the pane). The short age tail matters at 80 columns: the longer

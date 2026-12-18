@@ -192,12 +192,17 @@ Before opening a dispatch, Mishe checks the same route admission rules the engin
 will use. If no candidate is available — all are cooling, at capacity, lack
 fresh account evidence or a provider credential — no model is called and no
 wake dispatch is created.
-When every candidate is cooling past the longest self-computed backoff, the
-wait is armed to the latest cooling end (a provider-stated quota reset, capped
-at one day) instead of the short recheck: a spent account is not re-started
-every few minutes just to fail again (2026-12-12: a weekly-limit account was
-re-dispatched every ~2.5 min while the router had already cooled it for the
-trusted reset).
+When every candidate is cooling for a provider-stated quota reset, the wait is armed to
+the latest such end (capped at one day) instead of the short recheck: a spent account is
+not re-started every few minutes just to fail again (2026-12-12: a weekly-limit account
+was re-dispatched every ~2.5 min while the router had already cooled it for the trusted
+reset). Only a stated reset qualifies. A failure backoff is written into the same cooling
+table — the timeout case doubles its own window, 30 min up to 2 h, next to the timeout
+expiry it persisted for exactly that window — so a second or third cut on one candidate
+is an ordinary retry, and one candidate in that state is enough to keep the normal
+recheck (before 2026-12-18 such an end was waited for, parking a role 1-2 h; the routing
+ledger then held 265 cooling entries above 1800 s, mostly hard-cap, no-first-output and
+no-yield outcomes).
 
 A role absent from the route table keeps using its
 `SITE_HOME/engines/ROLE.json` engine, but an already-armed
