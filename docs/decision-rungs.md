@@ -464,6 +464,14 @@ from 54.9 to 50.8 (permutation p 0.97), and every other pairwise merge also lowe
 maximally separated, and with only 16 escape rows a real fold would move the excess by
 about 8, so this sample could not confirm one either. The escape label's usable signal
 is the consequence split above, not agreement. Script: `SITE_HOME/work/system1-20261218-escape-rows/`.
+Nothing logged predicts the escape label either, so it cannot be pre-screened. On the same
+paired rows the model's own `unclear` probability does not rank it: 10 of 109 rows above 0.05
+are escape finals (label-shuffle p 0.50), 2 of 41 above 0.1 (p 0.90), 1 of 7 above 0.2
+(p 0.48), and the single offer whose argmax was `unclear` (0.88) is the one escape final a
+mind agreed with. Mean `unclear` probability is 0.106 on escape finals against 0.069 on named
+finals (one-sided p 0.079), and normalized max probability is 0.609 against 0.550 for named
+overrides (+0.059, one-sided p 0.054): both are directions, neither separates. Scripts:
+`SITE_HOME/work/system1-20261218-escape-predictor/`.
 
 The second candidate, a path rule that labels a row without a mind so the outcome alone could
 calibrate it, is refuted by the same rows. Of the 174 paired escalations, 99 have one path
