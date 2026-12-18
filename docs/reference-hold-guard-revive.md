@@ -11,6 +11,10 @@ off. The guard's drop-in makes producer starts conditional on the absence of the
 the HOST GUARD line in the operator's top pane (a text area of the live terminal view, see [roles and live views](mesh.md#roles-and-live-views)) names the
 trip. A guard trip's silence does not itself owe a wake: an age-out the trip explains does not wake the role, and neither does the next reading
 that recovers to the same OK value after the latch clears. The stored signal still reads UNKNOWN while skipped, and any other edge owes as usual.
+A producer refused while the latch is held still records its incident, but it raises
+no RED signal and no hourly re-offer: the latch gates every unit including the wake,
+so a wake raised now could not run, and its RED would outlive the latch. The signal
+keeps its previous reading, so the next real fault is still an edge.
 
 At boot the guard's external check stays quiet for its first 180 seconds: a
 status written before this boot, or no status while the user manager and the
