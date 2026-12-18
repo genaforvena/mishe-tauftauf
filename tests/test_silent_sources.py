@@ -224,6 +224,33 @@ def test_disposition_before_the_last_observation_does_not_annotate_silence(tmp_p
     cause = next(c for c in report["causes"] if c.startswith("silent: camera"))
     assert "dispositioned" not in cause
 
+
+
+def test_declared_unknown_ages_by_its_reading_not_its_stamp(tmp_path, monkeypatch):
+    """A producer that declares its input UNKNOWN leaves .seen alone; that is not silence.
+
+    Live 2026-12-17: household-phones read UNKNOWN with observed_at 10 h old while its
+    stamp was 35 h old, and the cause said "last observed 35.0 h ago" — overstating the
+    silence by 25 h and pointing a reader at the wrong failure.
+    """
+    unit_dir = no_units(monkeypatch, tmp_path)
+    home, sigdir = site(tmp_path, {"phones": entry(max_age=3600)})
+    observed(sigdir, "phones", value="UNKNOWN", state="UNKNOWN", at=NOW - 3600, seen=NOW - 2 * DAY)
+    code, report = run(home, sigdir, repo_with(tmp_path, []), unit_dir)
+    assert not any(c.startswith("silent: phones") for c in report["causes"])
+    assert report["counts"]["silent"] == 0
+    assert any("stamp is 48.0 h old but its reading was observed 1.0 h ago" in n
+               for n in report["detail"].splitlines())
+
+
+def test_declared_unknown_past_its_own_age_is_still_silent(tmp_path, monkeypatch):
+    unit_dir = no_units(monkeypatch, tmp_path)
+    home, sigdir = site(tmp_path, {"phones": entry(max_age=3600)})
+    observed(sigdir, "phones", value="UNKNOWN", state="UNKNOWN", at=NOW - 2 * DAY, seen=NOW - 3 * DAY)
+    code, report = run(home, sigdir, repo_with(tmp_path, []), unit_dir)
+    cause = next(c for c in report["causes"] if c.startswith("silent: phones"))
+    assert "48.0 h ago" in cause and "72.0 h old" in cause
+
 def test_site_only_unit_script_is_listed(tmp_path, monkeypatch):
     unit_dir = no_units(monkeypatch, tmp_path)
     home, sigdir = site(tmp_path, {"body-stream": entry()})

@@ -49,8 +49,8 @@ UNIT_PREFIX = "mishe-"
 UNANSWERED_S = 3 * 24 * 3600
 OPERATOR_S = 7 * 24 * 3600
 UNIT_BOUND_S = 24 * 3600
-EVENT_MARK = "signal-event: "
 SIDE_FILE_SUFFIXES = (".memory.json", "-cursors.json")
+STAMP_SLACK_S = 60      # a stamp this much older than the reading was left alone, not missed
 RESERVED_FILES = ("registry.json",)
 
 
@@ -274,18 +274,34 @@ def run(home: Path, now: float, *, repo: Path | None = None, sigdir: Path | None
                 notes.append(f"{name}: never observed, inside grace")
             continue
         if now - seen > max_age:
-            counts["silent"] += 1
+            observed = (reading.get("observed_at") if isinstance(reading, dict) else None)
+            observed = observed if isinstance(observed, (int, float)) else None
+            # observe-unknown deliberately leaves NAME.seen alone (a failure is not fresh evidence),
+            # so a producer declaring its input UNKNOWN reads older by the stamp than by its own
+            # observed_at (household-phones: stamp 35 h, reading 10 h). The newer of the two is
+            # when this source last said anything; naming only the stamp overstates the silence.
+            last = max(seen, observed) if observed is not None else seen
+            state = reading.get("state") if isinstance(reading, dict) else None
+            value = reading.get("value") if isinstance(reading, dict) else None
+            owners = ", ".join(o for o in entry.get("subscribers", []) if isinstance(o, str)) or "health"
             detail = _detail_at(sigdir, name)
             evidence = (f"; producer last wrote its detail {(now - detail) / 60:.0f} min ago, so the "
                         f"producer runs and the input is missing" if detail is not None
                         and now - detail < max_age else "")
-            state = reading.get("state") if isinstance(reading, dict) else None
-            value = reading.get("value") if isinstance(reading, dict) else None
-            owners = ", ".join(o for o in entry.get("subscribers", []) if isinstance(o, str)) or "health"
-            held = _silent_answer(home, name, now, seen)
-            causes.append(f"silent: {name} last observed {(now - seen) / 3600:.1f} h ago "
-                          f"(bound {max_age / 3600:.1f} h), reading {value or state}, owner {owners}{evidence}{held}")
-            identities.append(f"silent:{name}")
+            held = _silent_answer(home, name, now, last)
+            if now - last > max_age:
+                counts["silent"] += 1
+                stamp = (f"; its freshness stamp is {(now - seen) / 3600:.1f} h old because a "
+                         f"declared-UNKNOWN observation leaves the stamp alone"
+                         if last > seen + STAMP_SLACK_S else "")
+                causes.append(f"silent: {name} last observed {(now - last) / 3600:.1f} h ago "
+                              f"(bound {max_age / 3600:.1f} h), reading {value or state}, owner {owners}"
+                              f"{evidence}{stamp}{held}")
+                identities.append(f"silent:{name}")
+            else:
+                notes.append(f"{name}: its stamp is {(now - seen) / 3600:.1f} h old but its reading was "
+                             f"observed {(now - last) / 3600:.1f} h ago; a declared-UNKNOWN observation "
+                             f"leaves the stamp alone")
         value = reading.get("value") if isinstance(reading, dict) else None
         state = reading.get("state") if isinstance(reading, dict) else None
         observed_at = reading.get("observed_at") if isinstance(reading, dict) else None
