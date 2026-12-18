@@ -63,11 +63,15 @@ def test_a_live_latch_covers_a_gap_after_it(tmp_path):
 
 
 def test_a_leading_coverage_gap_is_judged_against_its_own_span(tmp_path):
-    # The window starts before the first retained sample: the missing span is
-    # window start .. first sample, not first sample .. newest.
+    # An older file with a leading hole wider than MAX_GAP_S: the missing span is
+    # window start .. first in-window sample, not first sample .. newest. (A file
+    # that begins inside the window is a different branch, named as such.)
     stopped = NOW - 1750
-    archive(tmp_path, cleared=NOW - 1300, stopped=stopped)
-    code, line = interval.judge(samples(first=NOW - 1400, skip=(NOW, NOW)), 0, NOW, state=tmp_path)
+    # Cleared after the window start but before the first in-window sample: only
+    # the window-start span admits this trip, so the test fails if the span
+    # starts at the first sample instead.
+    archive(tmp_path, cleared=NOW - 1500, stopped=stopped)
+    code, line = interval.judge(samples(first=NOW - 2100, skip=(NOW - 1850, NOW - 1400)), 0, NOW, state=tmp_path)
     assert code == interval.UNKNOWN and "samples cover only" in line, line
     assert "(explicit stop) covers the gap" in line, line
 
