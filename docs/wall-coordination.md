@@ -782,22 +782,20 @@ waited minutes in activating); the next pass takes a fresh, later number, so it
 cannot overtake a start genuinely waiting behind earlier tickets.
 `checks/wake-preselect-wait.py`
 keeps the wait tail visible, and also reports post-select duration (outcome
-minus first select) by other-key-span band: paired key-to-outcome spans above
-the configured slot cap at the wake's key epoch against the rest. The key epoch
-comes from CLI startup time, before the later slot claim. The band is concurrent-
-start context, not a slot-occupancy measure. It includes only paired
-wakes with a first select and matching outcome; wakes missing an outcome are excluded. At
-2026-12-18 08:52Z (256 paired) pre-select p50 was 369 s in the crowded band
-against 3 s outside it, and post-select p50 550 s against 353 s. The band does
-not explain the post-select tail: outside it, wakes with no other start alive
-at their key still had post-select p50 337 s (65 wakes), those with 1-5 alive
-376 s (137) and the crowded band 550 s (56). These bands do not establish
-whether duration is engine output time, host load or per-model latency. The separate
-key-span peak read 13 against a cap of 5; at that instant only 5 starts had
-selected. It includes starts not yet selected, so it is not 13 running minds.
-At 09:04Z the check was RED (p90 844 s, 20% of the last 100 at least
-900 s, maximum 2377 s). The split is reporting only; the verdict thresholds
-are unchanged.
+minus first select) by the number of other selected spans at that wake's
+first select. A wake has already taken its slot before it is selected, so
+`slot_max - 1` other spans means all other slots are represented; the old
+`> slot_max` band described an impossible normal load. On 2026-12-18 12:45Z,
+335 paired wakes showed p50 282 s in the all-other-slots band (115 wakes) and
+2 s below it (220); post-select p50 was 508 s and 391 s respectively. The
+detector separately reports a cap breach only when more than `slot_max`
+selected spans are known to cover the same whole ledger second. The peak was
+5 of 5, with no proved breach. Twenty-six selected wakes had no usable outcome, so
+their end and occupancy remain UNKNOWN and they were excluded. Key-span peak
+13 still describes concurrent starts, including queued starts, not running
+minds. The check was RED on its existing wait-tail thresholds (p90 935 s,
+16% of the last 100 at least 900 s, maximum 2377 s); the occupancy detail does
+not alter those thresholds.
 
 While a registered host-pressure signal (`plant-cpu-throttle` or
 `host-load-headroom`) is not a fresh GREEN reading, and for 180 s after that

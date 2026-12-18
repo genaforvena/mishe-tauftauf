@@ -36,7 +36,10 @@ def make_home(tmp_path, waits, *, outcome=True, select_offset=0.0, window_age=36
                      "at": _iso(select_at + select_offset)})
         if outcome:
             rows.append({"event": "outcome", "role": "genome", "wake": wake,
-                         "at": _iso(select_at + 60)})
+                         # These cases exercise wait thresholds; keep their
+                         # selected spans adjacent so they do not imply an
+                         # artificial violation of the configured slot cap.
+                         "at": _iso(select_at + 1)})
     ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
     return home
 
@@ -142,13 +145,11 @@ def test_key_span_split_counts_other_spans_at_key(pw):
 
 
 def test_detail_reports_post_select_duration_by_select_span_band(pw, tmp_path):
-    # The detail must show pre-select and post-select halves side by side so a
-    # reader can tell queueing from host saturation. The band label names
-    # selected spans at first select, not slot occupancy: a span starts at its
-    # own select, before the wake is necessarily holding a slot.
+    # The detail shows pre-select and post-select halves by the other selected
+    # spans at first select. A wake has already taken its slot at that point.
     home = make_home(tmp_path, [10.0] * 29 + [1000.0])
     code, lines = pw.evaluate(home, NOW)
-    assert any("post-select duration p50 by selected spans at first select" in ln for ln in lines)
+    assert any("post-select duration p50 by running band" in ln for ln in lines)
     assert any("wake(s)" in ln for ln in lines if "post-select" in ln)
 
 
@@ -214,3 +215,65 @@ def test_detail_splits_wait_by_running_spans_not_key_spans(pw, tmp_path):
     assert ">= 4 2800 s (1 wake(s)), 1 waited >= 300 s" in band
     assert "< 4 10 s (25 wake(s)), 0 waited >= 300 s" in band
     assert code in (1, 2)
+
+
+def _occupancy_rows(now, *, breach=False):
+    rows = []
+    base = now - 100
+    for index in range(20):
+        if breach and index < 3:
+            start, duration, key_at = base, 10, base - 10 + index
+        else:
+            start = base + (15 * (index - 2) if breach else 5 * index)
+            duration = 5 if breach else 2
+            key_at = start - 1
+        wake = f"wake-field-review-{int(key_at * 1_000_000_000) + index}"
+        rows.extend([
+            {"wake": wake, "event": "select", "at": int(start * 1000)},
+            {"wake": wake, "event": "outcome", "at": int((start + duration) * 1000)},
+        ])
+    return rows
+
+
+def _write_occupancy_ledger(home, rows, slot_max=2):
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "wake-concurrency.json").write_text(json.dumps({"max": slot_max}) + "\n")
+    ledger = home / "engine" / "routing-ledger.jsonl"
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+
+def test_subsecond_overlap_is_not_a_proved_occupancy_or_negative_peak(pw):
+    spans = [("a", 100.0, 100.8), ("b", 100.1, 100.9), ("c", 100.2, 100.7)]
+    assert pw._occupancy_peak(spans) == 0
+    assert pw._occupancy_violations(spans, 2) == []
+
+
+def test_proved_whole_second_cap_breach_routes_red(pw, tmp_path):
+    home = tmp_path / "site"
+    _write_occupancy_ledger(home, _occupancy_rows(NOW, breach=True))
+    code, lines = pw.evaluate(home, NOW)
+    assert code == 2
+    assert "slot cap breach" in lines[0]
+    assert any("peak 3 of cap 2" in line for line in lines)
+
+
+def test_missing_outcome_stays_unknown_and_is_excluded_from_peak(pw, tmp_path):
+    home = tmp_path / "site"
+    rows = _occupancy_rows(NOW)
+    rows.append({"wake": "wake-field-review-999999999000000000", "event": "select",
+                 "at": int((NOW - 20) * 1000)})
+    _write_occupancy_ledger(home, rows)
+    _code, lines = pw.evaluate(home, NOW)
+    assert any("1 selected wake(s) have missing or unusable outcomes" in line for line in lines)
+
+
+@pytest.mark.parametrize("ledger_text", ["", "{broken\nnot-json\n"])
+def test_empty_or_broken_ledger_remains_unknown(pw, tmp_path, ledger_text):
+    home = tmp_path / "site"
+    ledger = home / "engine" / "routing-ledger.jsonl"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(ledger_text)
+    code, lines = pw.evaluate(home, NOW)
+    assert code == 3
+    assert "UNKNOWN" in lines[0]

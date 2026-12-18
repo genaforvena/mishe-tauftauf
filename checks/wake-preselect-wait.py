@@ -54,6 +54,8 @@ split is reporting only and does not change any verdict threshold.
 from __future__ import annotations
 
 import argparse
+import bisect
+import heapq
 import json
 import re
 import time
@@ -143,8 +145,8 @@ def paired_waits_detailed(
     ``other_key_spans`` counts the same paired wakes, but by [first select,
     outcome) spans active at this wake's first select: a span only starts when
     its wake has been selected, so a start still queued at that instant is not
-    counted. Neither span set bounds actual slot occupancy throughout the
-    wait.
+    counted. The supervisor selects only after taking a slot; this is a
+    point-in-time, paired lower bound on other running wakes.
 
     The span end is the outcome row, which a ledger can lose (a wake killed
     before it reports), and the start is the key epoch, before the wake has a
@@ -156,18 +158,15 @@ def paired_waits_detailed(
     queued starts and limited by missing history), not a count of running minds;
     ``evaluate`` reports it next to the cap for that reading.
 
-    ``post_select_duration_s`` is outcome minus first select. The band is
-    other paired selected spans above the slot cap at this wake's first select
-    against the rest. It is not a slot-occupancy band. At 2026-12-18
-    09:04Z (260 paired) pre-select p50 was 369 s in the crowded band against
-    3 s outside it, and post-select p50 550 s against 357 s. The band does not
-    explain the post-select tail: outside it, wakes with no other start alive
-    at their key still had post-select p50 337 s. Because the band counts only
-    paired wakes, it is a lower bound on how many were alive. The earlier
-    2026-12-13 reading that post-select stays flat while pre-select rises is
-    not repeated here, and this sample does not establish which cause the
-    difference. The evaluate() detail reports the split so a change stays
-    visible; it is reporting only and changes no verdict.
+    ``post_select_duration_s`` is outcome minus first select. The detail bands
+    it by whether the wake had at least ``slot_max - 1`` other paired selected
+    spans at its own first select, meaning all other configured slots were
+    represented by a known selected span. The former ``> slot_max`` band was
+    structurally beyond the cap. A separate occupancy check counts only spans
+    known to cover a whole ledger second, avoiding false breaches when events
+    share a second; missing outcome rows stay UNKNOWN and are excluded from
+    that check. These are conservative ledger observations, not proof that
+    every instant of actual slot occupancy was recorded.
     """
     first: dict[str, tuple[str, float]] = {}
     outcome_at: dict[str, float] = {}
@@ -210,6 +209,85 @@ def paired_waits_detailed(
         detailed.append((role, wait, float(holders), at, float(alive), max(0.0, outcome - at)))
     detailed.sort(key=lambda item: item[3])
     return detailed
+
+
+def _occupancy_counts(spans: list[tuple[str, float, float]]) -> list[tuple[float, int]]:
+    """(whole-second instant, count) where closed select spans are known active.
+
+    Ledger timestamps may share a second. Count a span only if its select is at
+    or before the second and its outcome is at or after the next second. A
+    sweep keeps starts and ends paired, so a short span that began later in the
+    same second cannot make the count negative or create a false overlap.
+    """
+    valid = sorted((start, end) for _role, start, end in spans if end > start)
+    if not valid:
+        return []
+    first_second = int(valid[0][0])
+    last_second = int(max(end for _start, end in valid))
+    starts = iter(valid)
+    pending = next(starts, None)
+    active_ends: list[float] = []
+    counts = []
+    for second in range(first_second, last_second + 1):
+        while pending is not None and pending[0] <= second:
+            heapq.heappush(active_ends, pending[1])
+            pending = next(starts, None)
+        while active_ends and active_ends[0] < second + 1:
+            heapq.heappop(active_ends)
+        if active_ends:
+            counts.append((float(second), len(active_ends)))
+    return counts
+
+
+def _occupancy_violations(spans: list[tuple[str, float, float]], slot_max: int) -> list[tuple[float, int]]:
+    """(whole-second instant, count) where selected spans prove a cap breach."""
+    return [(at, count) for at, count in _occupancy_counts(spans) if count > slot_max]
+
+
+def _occupancy_peak(spans: list[tuple[str, float, float]]) -> int:
+    """Strict whole-second occupancy peak from paired select/outcome spans."""
+    return max((count for _at, count in _occupancy_counts(spans)), default=0)
+
+
+def _select_spans(events: list[dict], now: float, window_s: float = WINDOW_S) -> tuple[
+        list[tuple[str, float, float]], int]:
+    """(closed select spans, count of selected wakes with unknown ends) in the window.
+
+    Unlike ``paired_waits_detailed`` this does not require the key to parse. A
+    closed span is (role, first select, outcome); a selected wake whose outcome
+    row is missing, malformed by time ordering, or still in the future has no
+    known end and is reported only as a count. Its end is UNKNOWN, not ``now``:
+    folding it into an occupancy peak turns missing receipts into phantom load.
+    """
+    first: dict[str, tuple[str, float]] = {}
+    outcome_at: dict[str, float] = {}
+    for row in events:
+        if not isinstance(row, dict):
+            continue
+        wake = row.get("wake")
+        if not isinstance(wake, str):
+            continue
+        at = _at_seconds(row)
+        if at is None:
+            continue
+        event = row.get("event")
+        if event == "outcome":
+            outcome_at.setdefault(wake, at)
+        elif event == "select" and wake not in first:
+            parsed = _epoch(wake)
+            role = parsed[0] if parsed is not None else str(row.get("role") or "?")
+            first[wake] = (role, at)
+    closed, open_ended = [], 0
+    for wake, (role, at) in first.items():
+        if at <= now - window_s:
+            continue
+        end = outcome_at.get(wake)
+        if end is None or end < at or end > now:
+            open_ended += 1
+        else:
+            closed.append((role, at, end))
+    return closed, open_ended
+
 
 def _slot_max(home: Path) -> int:
     """Supervisor slot cap from ``wake-concurrency.json``; absent/malformed reads 5.
@@ -336,14 +414,20 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     slot_max = _slot_max(home)
     full = [wait for _role, wait, holders, _at, _alive, _dur in paired if holders >= slot_max]
     free = [wait for _role, wait, holders, _at, _alive, _dur in paired if holders < slot_max]
-    crowded = [wait for _role, wait, _holders, _at, alive, _dur in paired if alive >= slot_max + 1]
-    uncrowded = [wait for _role, wait, _holders, _at, alive, _dur in paired if alive < slot_max + 1]
-    crowded_dur = sorted(dur for _role, _wait, _holders, _at, alive, dur in paired if alive >= slot_max + 1)
-    uncrowded_dur = sorted(dur for _role, _wait, _holders, _at, alive, dur in paired if alive < slot_max + 1)
-    # This wake holds one slot at its own select, so "all other slots busy" is
-    # slot_max - 1 others; slot_max others would mean the cap was exceeded.
+    # This wake holds one slot at its own select, so all other slots busy is
+    # slot_max - 1 other selected spans. A strict whole-second occupancy check
+    # below separately detects only cap breaches the ledger can prove.
     holding = sorted(wait for _role, wait, _holders, _at, alive, _dur in paired if alive >= slot_max - 1)
     not_holding = sorted(wait for _role, wait, _holders, _at, alive, _dur in paired if alive < slot_max - 1)
+    holding_dur = sorted(dur for _role, _wait, _holders, _at, alive, dur in paired if alive >= slot_max - 1)
+    not_holding_dur = sorted(dur for _role, _wait, _holders, _at, alive, dur in paired if alive < slot_max - 1)
+    # The supervisor claims a slot before routing selects. The new occupancy
+    # line measures provable whole-second occupancy breaches; the per-wake
+    # band below is instead the meaningful comparison to at least all other
+    # slots busy.
+    closed_spans, open_ended = _select_spans(events, now)
+    occupancy_peak = _occupancy_peak(closed_spans)
+    breaches = _occupancy_violations(closed_spans, slot_max)
     spans = _wake_spans(events, now)
     busy = _key_span_at_or_above_cap_share(spans, now, slot_max)
     detail = [
@@ -356,26 +440,30 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"{sum(1 for w in full if w >= LONG_S)} waited >= {LONG_S:.0f} s; "
         f"below {slot_max}: {len(free)} wake(s), "
         f"{sum(1 for w in free if w >= LONG_S)} waited >= {LONG_S:.0f} s",
-        f"selected spans at first select (> {slot_max}): {len(crowded)} wake(s), "
-        f"p50 {_percentile(sorted(crowded), 0.5):.0f} s, "
-        f"{sum(1 for w in crowded if w >= LONG_S)} waited >= {LONG_S:.0f} s; "
-        f"<= {slot_max}: {len(uncrowded)} wake(s), "
-        f"p50 {_percentile(sorted(uncrowded), 0.5):.0f} s, "
-        f"{sum(1 for w in uncrowded if w >= LONG_S)} waited >= {LONG_S:.0f} s",
-        f"post-select duration p50 by selected spans at first select: <= {slot_max} "
-        f"{_percentile(uncrowded_dur, 0.5):.0f} s ({len(uncrowded_dur)} wake(s)); "
-        f"> {slot_max} {_percentile(crowded_dur, 0.5):.0f} s ({len(crowded_dur)} wake(s))",
+        f"selected span occupancy: peak {occupancy_peak} of cap {slot_max} over {len(closed_spans)} "
+        f"closed select span(s); "
+        + (f"{len(breaches)} instant(s) above the cap, worst {max(count for _at, count in breaches)}"
+           if breaches else "no instant above the cap")
+        + (f"; {open_ended} selected wake(s) have missing or unusable outcomes, so their end is "
+           f"UNKNOWN and they are not counted" if open_ended else ""),
         f"pre-select wait p50 by other selected spans at first select (running, not queued): "
         f">= {slot_max - 1} {_percentile(holding, 0.5):.0f} s ({len(holding)} wake(s)), "
         f"{sum(1 for w in holding if w >= LONG_S)} waited >= {LONG_S:.0f} s; "
         f"< {slot_max - 1} {_percentile(not_holding, 0.5):.0f} s ({len(not_holding)} wake(s)), "
         f"{sum(1 for w in not_holding if w >= LONG_S)} waited >= {LONG_S:.0f} s",
+        f"post-select duration p50 by running band: >= {slot_max - 1} others "
+        f"{_percentile(holding_dur, 0.5):.0f} s ({len(holding_dur)} wake(s)); "
+        f"< {slot_max - 1} {_percentile(not_holding_dur, 0.5):.0f} s ({len(not_holding_dur)} wake(s))",
         f"key-span count >= {slot_max} for {busy:.0%} of the window "
         f"(mean {_mean_concurrent(spans, now):.1f} observed concurrent key spans; "
         f"not a slot occupancy measure)",
         f"peak concurrent key spans: {_peak_concurrent(spans)} "
         f"(slot cap {slot_max}; includes starts not yet selected, so this is not a running-wake count)",
     ]
+    if breaches:
+        return 2, [f"wake-preselect-wait RED: {len(breaches)} instant(s) with more than "
+                   f"{slot_max} selected wakes (slot cap breach)"] + detail
+
     if waits[-1] >= RED_MAX_S or p90 >= RED_S or red_share >= RED_SHARE:
         return 2, ["wake-preselect-wait RED: pre-select waits worsened past the 2026-12-12 baseline"] + detail
     if waits[-1] >= RED_S or p90 >= LONG_S or share >= AMBER_SHARE:

@@ -343,57 +343,21 @@ when p90 is under 300 s, under a quarter of the last 100 paired waited at least
 measured baseline tail; RED only on worsening past it — any wait at least 1800 s,
 p90 at least 900 s, or a tenth of the last 100 paired waiting at least 900 s;
 UNKNOWN when the ledger cannot be read or fewer than 20 paired wakes fall in the
-window. Its detail also reports post-select duration (outcome minus first
-select) p50 by other-key-span band: paired key-to-outcome spans above the
-configured slot cap at the wake's key epoch against the rest. The band is
-concurrent-start context, not a slot-occupancy measure, and includes only paired
-wakes with a first select and matching outcome; wakes missing an outcome are excluded. At
-2026-12-18 08:52Z (256 paired), pre-select p50 was 369 s in the crowded band
-against 3 s outside it, and post-select p50 550 s against 353 s. The band does
-not explain the post-select tail: outside it, wakes with no other start alive
-at their key still had post-select p50 337 s (65 wakes), those with 1-5 alive
-376 s (137) and the crowded band 550 s (56). These bands do not establish
-whether the duration is engine output time, host load or per-model latency. The
-separate key-span peak read 13 against a cap of 5; at that instant only 5
-starts had selected. The count includes starts not yet selected and starts with
-no outcome for up to the 30-minute hard cap; it is not 13 running minds. The
-earlier 2026-12-13 reading that post-select stays
-flat while pre-select rises is not repeated in this sample. At 09:04Z the
-check was RED (p90 844 s, 20% of the last 100 at least 900 s, maximum
-2377 s). Reporting only; the verdict thresholds are unchanged.
-Because the key-span count mixes queued starts with running ones, the detail
-also splits the wait by the number of other wakes between their select and
-outcome at this wake's select -- the wakes actually holding slots (this wake
-holds one itself, so four others against a cap of 5 means every other slot is
-busy). At 2026-12-18 09:58Z (278 paired), pre-select p50 was 223 s with four or
-more others running (81 wakes) against 2 s below that (197 wakes); 32 and 36
-waited at least 300 s. So full slots explain much of the tail but not all of
-it, and the count is a lower bound: starts not yet selected and wakes whose
-outcome row is missing are absent. That is consistent with the remaining tail
-being queueing behind the fair-ticket order rather than slot starvation, but
-this sample does not separate the two.
-Measured again at 2026-12-18 10:25Z over every select in the window (323,
-paired or not; holders counted from select to outcome of the other wakes): with
-four or more other wakes running, p50 pre-select was 87 s (144 selects); with
-fewer, p50 2 s but p90 523 s and 32 of 179 still waited 300 s, 10 of them 900 s.
-Over the longest waits (p50 31 s for the 51 that the key-span band called
-slot-full while real holders said fewer than four) the holder count during the
-wait ran between 1 and 5, never pinned: half-full slots are enough for some
-multi-minute waits. In the paired split, waits of 300 s or more are 22 of 179
-below four holders against 25 of 87 at four or more, so the free band's tail is
-not a thin edge. One unmeasured cause is the per-role run lock: a start keyed
-while its own role's previous wake still runs cannot take a slot whatever the
-holder count says, and the ledger has no event for it. The 10:25Z sample could
-not test that -- only 8 selects had their own role running, all with waits near
-zero -- so the next step is to count starts whose own role was busy at their key
-epoch over a longer window, and, if that tail is large, to split it out in the
-detail beside the holder band.
-At 2026-12-18 11:43Z, the paired 24-hour sample had 312 wakes: pre-select p50
-4 s, p90 740 s and maximum 2377 s. Of the last 100, 35 waited at least
-300 s and 17 at least 900 s, so the detector was RED on the latter fraction
-although p90 remained below its 900 s RED threshold. This reports the current
-tail; it does not identify whether the remaining waits come from ticket order,
-per-role run locks or another cause.
+window. Its detail reports post-select duration (outcome minus first select)
+by whether at least `slot_max - 1` other paired selected spans were active at
+this wake's first select. The supervisor claims a slot before routing selects,
+so this means all other configured slots are represented; the former `>
+slot_max` band described an impossible normal load. On 2026-12-18 12:45Z, 335
+paired wakes showed pre-select p50 282 s in that band (115 wakes) against 2 s
+below it (220), and post-select p50 508 s against 391 s. The checker separately
+reports a cap breach only when more than `slot_max` selected spans are known to
+cover the same whole ledger second. The peak was 5 of 5, with no proved breach;
+26 selected wakes had no usable outcome, so their end and occupancy remain UNKNOWN
+and they were excluded. Key-span peak 13 still means concurrent starts,
+including queued starts, not running minds. The detector was RED on existing
+wait-tail thresholds (p90 935 s, 16% of the last 100 waited at least 900 s,
+maximum 2377 s). These occupancy details do not change the verdict thresholds
+or identify the cause of long waits.
 Raising the slot count or a per-model cap is a scheduler decision;
 this signal only keeps the tail visible until that decision is evidence-based.
 
