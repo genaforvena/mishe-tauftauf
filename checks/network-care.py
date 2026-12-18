@@ -646,22 +646,20 @@ def newest_probe_row(home):
 
     The probe appends concurrently, so the last line can be a partial row mid-write; walk back to
     the newest line that parses (the previous row is still fresh) instead of failing the detector.
-    Decode as utf-8 explicitly: json.loads on raw bytes guesses the encoding, and a partial
-    row's first bytes can make it misdetect utf-32 and raise a codec error instead of JSONDecodeError.
+    A line can also start with a NUL run and carry a whole row behind it (a row allocated at a
+    shutdown whose bytes never reached disk, overwritten by the next append). network_boundary
+    strips that run and keeps the row, so this detector reads the same row the window shows; a
+    line with no row behind it is still passed over.
     """
     with open(home / "network" / "probe.jsonl", "rb") as fh:
         fh.seek(0, os.SEEK_END)
         size = fh.tell()
         fh.seek(max(0, size - 65536))
-        lines = [ln for ln in fh.read().decode("utf-8", "replace").splitlines() if ln.strip()]
+        lines = fh.read().decode("utf-8", "replace").splitlines()
     if size > 65536 and lines:
         lines = lines[1:]  # the first line in the tail window may be cut mid-row
-    for line in reversed(lines):
-        try:
-            return json.loads(line)
-        except ValueError:
-            continue
-    return None
+    rows = nb.decode_json_lines("\n".join(lines))
+    return rows[-1] if rows else None
 
 
 def probe_state(row, now):

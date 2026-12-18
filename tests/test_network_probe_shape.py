@@ -97,6 +97,18 @@ class ProbeStateTests(unittest.TestCase):
             (home / "network" / "probe.jsonl").write_text("\n".join(lines) + "\n" + lines[-1][:40])
             self.assertEqual(care.newest_probe_row(home)["at"], AT)
 
+    def test_nul_padded_newest_row_is_kept_not_walked_past(self):
+        # At a host boot a row allocated at the earlier shutdown is overwritten by the next
+        # append: the line begins with a run of NUL bytes and carries a whole valid row.
+        # (probe.jsonl, 2026-12-11T10:54:03Z and 2026-12-15T06:16:32Z). Walking back to the
+        # previous row would report an older reading as the newest.
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "network").mkdir()
+            older = json.dumps(row(at="2026-11-25T20:40:00Z", host=None))
+            (home / "network" / "probe.jsonl").write_text(older + "\n" + "\x00" * 300 + json.dumps(row()) + "\n")
+            self.assertEqual(care.newest_probe_row(home)["at"], AT)
+
 
 if __name__ == "__main__":
     unittest.main()
