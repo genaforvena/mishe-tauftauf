@@ -5,6 +5,13 @@ rollouts under ``~/.codex/sessions``. Those readings are the only account eviden
 no credential is read, copied or refreshed here. A window is FRESH only when the newest
 reading is recent and its reset is still ahead (the producer's one freshness rule), so a
 codex account that has not run lately is STALE and the router skips it.
+
+While an allowance window is spent the provider refuses the call and the CLI then stamps
+``rate_limits`` with no windows at all (measured 2026-12-18 04:27Z and 12:52Z: ``limit_id``
+changes to ``premium``, ``primary``/``secondary`` are null, the session ends with "You've
+hit your usage limit"). Such an event is a refusal, not a measurement: the last measured
+windows are kept, the account carries a ``reason`` naming the refusal, and no probe is paid
+for while a measured window's reset is still ahead.
 """
 from __future__ import annotations
 
@@ -53,13 +60,13 @@ def _tail_lines(path: Path) -> list[str]:
     return codex_text.tail_lines(data, cut=size > TAIL_BYTES)  # the first line may be cut mid-record
 
 
-def latest_reading(sessions: Path = SESSIONS, *, limit: int = RECENT_FILES) -> dict | None:
-    """The newest ``rate_limits`` reading of the codex limit, as ``{"at", "rate_limits"}``, or None."""
+def _events(sessions: Path, limit: int) -> list[dict]:
+    """Every ``rate_limits`` event of the newest ``limit`` rollouts."""
     if not sessions.is_dir():
-        return None
+        return []
     files = sorted(sessions.rglob("rollout-*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)[:limit]
+    events = []
     for path in files:
-        best = None
         try:
             lines = _tail_lines(path)
         except OSError:
@@ -70,16 +77,43 @@ def latest_reading(sessions: Path = SESSIONS, *, limit: int = RECENT_FILES) -> d
             event = codex_text.json_line(line)
             if event is None:
                 continue
-            payload = event.get("payload") if isinstance(event, dict) else None
+            payload = event.get("payload")
             limits = payload.get("rate_limits") if isinstance(payload, dict) else None
-            if not isinstance(limits, dict) or limits.get("limit_id") != LIMIT_ID:
+            if not isinstance(limits, dict):
                 continue
             at = codex_text.parse_timestamp(event.get("timestamp"))
             if at is not None:
-                best = {"at": at, "rate_limits": limits}
-        if best is not None:
-            return best
-    return None
+                events.append({"at": at, "rate_limits": limits})
+    return events
+
+
+def _has_windows(limits: dict) -> bool:
+    return any(isinstance(limits.get(key), dict) for key in ("primary", "secondary"))
+
+
+def readings(sessions: Path = SESSIONS, *, limit: int = RECENT_FILES) -> dict | None:
+    """The newest windowed reading and, when a later event has no windows, that refusal.
+
+    ``{"reading": {"at", "rate_limits"} | None, "refusal": {"at"} | None}``, or None when no
+    ``rate_limits`` event exists at all. Only a ``LIMIT_ID`` event carrying windows measures the
+    account; a windowless one is the provider refusing a spent account (module docstring) and is
+    never read as a measurement, whatever ``limit_id`` it carries.
+    """
+    events = _events(sessions, limit)
+    if not events:
+        return None
+    newest = max(events, key=lambda e: e["at"])
+    windowed = [e for e in events
+                if e["rate_limits"].get("limit_id") == LIMIT_ID and _has_windows(e["rate_limits"])]
+    reading = max(windowed, key=lambda e: e["at"]) if windowed else None
+    refused = reading is None or newest["at"] > reading["at"]
+    return {"reading": reading, "refusal": {"at": newest["at"]} if refused else None}
+
+
+def latest_reading(sessions: Path = SESSIONS, *, limit: int = RECENT_FILES) -> dict | None:
+    """The newest ``rate_limits`` reading that carries windows, as ``{"at", "rate_limits"}``, or None."""
+    found = readings(sessions, limit=limit)
+    return found["reading"] if found else None
 
 
 def _label(minutes) -> str | None:
@@ -92,11 +126,7 @@ def _label(minutes) -> str | None:
     return f"{int(minutes)}m"
 
 
-def account_row(now: float, sessions: Path = SESSIONS) -> dict | None:
-    """The engine-status account row for codex-a (budget producer shape), or None when no reading exists."""
-    reading = latest_reading(sessions)
-    if reading is None:
-        return None
+def _windows(reading: dict, now: float) -> dict:
     windows = {}
     for key in ("primary", "secondary"):
         w = reading["rate_limits"].get(key)
@@ -113,10 +143,45 @@ def account_row(now: float, sessions: Path = SESSIONS) -> dict | None:
             "observed_at": observed,
             "state": "FRESH" if budget_producer.window_fresh_at(observed, reset_at, now) else "STALE",
         }
+    return windows
+
+
+def _refused_window(found: dict) -> dict | None:
+    """The earliest measured window whose reset is still ahead of a refusal newer than its reading.
+
+    That window is the one the provider refused on: the account is known out of quota until its
+    reset. None when there is no newer refusal or every measured window has already reset.
+    """
+    reading, refusal = found["reading"], found["refusal"]
+    if reading is None or refusal is None or refusal["at"] <= reading["at"]:
+        return None
+    ahead = [w for w in _windows(reading, refusal["at"]).values() if w["reset_at"] > refusal["at"]]
+    return min(ahead, key=lambda w: w["reset_at"]) if ahead else None
+
+
+def account_row(now: float, sessions: Path = SESSIONS) -> dict | None:
+    """The engine-status account row for codex-a (budget producer shape), or None when no reading exists.
+
+    A refusal newer than the last measured reading keeps the account STALE and names the cause in
+    ``reason`` (budget-codex prints it), so a spent account reads "refused until <reset>", not the
+    bare "unmeasured" of a missing probe.
+    """
+    found = readings(sessions)
+    if found is None or found["reading"] is None:
+        return None
+    reading = found["reading"]
+    windows = _windows(reading, now)
     if not windows:
         return None
     state = "FRESH" if all(v["state"] == "FRESH" for v in windows.values()) else "STALE"
-    return {"provider": "openai-codex", "state": state, "observed_at": reading["at"], "windows": windows}
+    row = {"provider": "openai-codex", "state": state, "observed_at": reading["at"], "windows": windows}
+    refused = _refused_window(found)
+    if refused is not None:
+        row["state"] = "STALE"
+        row["reason"] = (f"provider refused at {codex_text.stamp(found['refusal']['at'])} (usage limit), "
+                         f"measured {codex_text.stamp(reading['at'])}; that window resets "
+                         f"{codex_text.stamp(refused['reset_at'])}")
+    return row
 
 
 PROBE_MODEL = "gpt-6-luna"
@@ -177,9 +242,16 @@ def refresh(now: float, sessions: Path = SESSIONS, *, run=subprocess.run, home: 
     A probe that produced no reading starts a cooldown, so a probe that keeps failing cannot become a
     stream of model calls. The cooldown is remembered in the site home, because the producer exits after
     each tick and the next tick is a new process.
+
+    A refusal newer than the last reading whose window has not reset also blocks the probe: the
+    provider just answered "usage limit", so another call now is a refused call paid for nothing
+    (measured 2026-12-18: one refused probe every 30-minute cooldown through a spent 5h window).
     """
-    reading = latest_reading(sessions)
+    found = readings(sessions)
+    reading = found["reading"] if found else None
     if reading is not None and now - reading["at"] < PROBE_AFTER_S:
+        return False
+    if found is not None and _refused_window(found) is not None:
         return False
     if home is not None:
         last_failed = _last_failed_probe(home)

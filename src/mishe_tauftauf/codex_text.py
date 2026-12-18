@@ -24,6 +24,13 @@ def parse_timestamp(stamp) -> float | None:
         return None
 
 
+def stamp(epoch) -> str:
+    """The UTC ``HH:MMZ`` form a person reads for an epoch, or ``?`` for a value that is not a number."""
+    if not isinstance(epoch, (int, float)) or isinstance(epoch, bool):
+        return "?"
+    return datetime.fromtimestamp(epoch, timezone.utc).strftime("%H:%MZ")
+
+
 def tail_lines(data: bytes, *, cut: bool) -> list[str]:
     """Lines of a byte tail; when ``cut`` the first line may be a fragment and is dropped."""
     lines = data.decode("utf-8", errors="replace").splitlines()

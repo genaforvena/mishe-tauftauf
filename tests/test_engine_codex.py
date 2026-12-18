@@ -127,7 +127,7 @@ def test_refresh_probes_only_when_the_reading_is_old(tmp_path, monkeypatch):
     cmd, kw = calls[0]
     assert cmd[:2] == ["/bin/codex", "exec"] and "read-only" in cmd and cmd[cmd.index("-m") + 1] == "gpt-6-luna"
     assert kw["input"] and kw["timeout"] == codex_usage.PROBE_TIMEOUT_S
-    monkeypatch.setattr(codex_usage, "latest_reading", lambda sessions=None, **k: {"at": 999_900.0, "rate_limits": {}})
+    monkeypatch.setattr(codex_usage, "readings", lambda sessions=None, **k: {"reading": {"at": 999_900.0, "rate_limits": {}}, "refusal": None})
     assert codex_usage.refresh(1_000_000.0, sessions=tmp_path, run=run) is False  # fresh enough
     monkeypatch.setattr(codex_usage.shutil, "which", lambda name: None)
     assert codex_usage.refresh(2_000_000.0, sessions=tmp_path, run=run) is False  # no CLI: nothing runs
@@ -143,7 +143,7 @@ def test_a_probe_that_yields_no_reading_does_not_repeat_within_the_cooldown(tmp_
     calls = []
     monkeypatch.setattr(codex_usage.shutil, "which", lambda name: "/bin/codex")
     run = lambda argv, **kw: calls.append((argv, kw))
-    monkeypatch.setattr(codex_usage, "latest_reading", lambda sessions=None, **k: None)
+    monkeypatch.setattr(codex_usage, "readings", lambda sessions=None, **k: None)
     home = tmp_path / "site"
     home.mkdir()
     now = 1_000_000.0
@@ -163,7 +163,7 @@ def test_a_probe_that_yields_a_reading_is_not_held_by_the_cooldown(tmp_path, mon
     run = lambda argv, **kw: calls.append((argv, kw))
     now = 1_000_000.0
     readings = [{"at": now - 10_000.0, "rate_limits": {}}]   # old enough to probe
-    monkeypatch.setattr(codex_usage, "latest_reading", lambda sessions=None, **k: readings[0])
+    monkeypatch.setattr(codex_usage, "readings", lambda sessions=None, **k: {"reading": readings[0], "refusal": None})
     home = tmp_path / "site"
     home.mkdir()
 
@@ -187,7 +187,7 @@ def test_a_successful_probe_does_not_hold_back_the_next_one(tmp_path, monkeypatc
     run = lambda argv, **kw: calls.append((argv, kw))
     now = 1_000_000.0
     readings = [{"at": now - 10_000.0, "rate_limits": {}}]
-    monkeypatch.setattr(codex_usage, "latest_reading", lambda sessions=None, **k: readings[0])
+    monkeypatch.setattr(codex_usage, "readings", lambda sessions=None, **k: {"reading": readings[0], "refusal": None})
     home = tmp_path / "site"
     home.mkdir()
 
@@ -226,7 +226,7 @@ def test_the_cooldown_state_survives_the_producer_process(tmp_path, monkeypatch)
     calls = []
     monkeypatch.setattr(codex_usage.shutil, "which", lambda name: "/bin/codex")
     run = lambda argv, **kw: calls.append((argv, kw))
-    monkeypatch.setattr(codex_usage, "latest_reading", lambda sessions=None, **k: None)
+    monkeypatch.setattr(codex_usage, "readings", lambda sessions=None, **k: None)
     home = tmp_path / "site"
     home.mkdir()
     now = 1_000_000.0
@@ -246,7 +246,7 @@ def test_a_failed_probe_still_starts_the_cooldown(tmp_path, monkeypatch):
         raise OSError("codex is not installed")
 
     monkeypatch.setattr(codex_usage.shutil, "which", lambda name: "/bin/codex")
-    monkeypatch.setattr(codex_usage, "latest_reading", lambda sessions=None, **k: None)
+    monkeypatch.setattr(codex_usage, "readings", lambda sessions=None, **k: None)
     home = tmp_path / "site"
     home.mkdir()
     now = 1_000_000.0
