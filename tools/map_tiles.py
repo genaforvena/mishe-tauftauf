@@ -592,6 +592,11 @@ def vantage_freshness_clause(site, now, window_s=None):
                         latest[v] = (ts, age)
                 elif v not in latest_aged or ts >= latest_aged[v][0]:
                     latest_aged[v] = (ts, age, vt.get("rssi"))
+    if not per_vantage and not latest and latest_aged:
+        # A readable history with polls but no numeric RSSI is not an empty
+        # history. Keep that distinction visible without expanding the map's
+        # short status line into one clause per failed vantage.
+        return prefix + " UNKNOWN (no usable RSSI in 7d; polls present)"
     if not per_vantage and not latest:
         return prefix + " UNKNOWN (no vantage rows in 7d)"
     parts = []

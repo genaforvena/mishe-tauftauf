@@ -1441,7 +1441,8 @@ coverage hour (every poll in that hour dead: no age, or aged `UNKNOWN`/`UNAVAILA
 `UNAVAILABLE` for the word when the newest dead row is phone-reported — where N is
 that hour's dead-poll count, not the seven-day scan's; when
 the file is readable but holds no vantage rows at all in the seven days, the whole line reads
-`rssi vantages UNKNOWN (no vantage rows in 7d)`; a missing or unreadable `rssi-history.jsonl`
+`rssi vantages UNKNOWN (no vantage rows in 7d)`. If polls are present but none has a usable RSSI,
+it reads `rssi vantages UNKNOWN (no usable RSSI in 7d; polls present)`. A missing or unreadable `rssi-history.jsonl`
 reads `rssi vantages UNKNOWN (rssi-history unreadable)`, never silence. It is
 derived from history only and reads no sensor.
 The `phone Redmi10 acceleration` line names a gap the stream-fresh `status ok` hides: the

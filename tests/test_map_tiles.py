@@ -3434,7 +3434,7 @@ def test_vantage_freshness_aged_unknown_is_not_current(tmp_path):
     rows = [station(t - 60, 449500, "UNKNOWN", "newest RSSI row is 449473.2 s old")]
     _write_rssi_history(tmp_path, rows)
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "0% fresh" not in line and "no vantage rows in 7d" in line, line
+    assert "0% fresh" not in line and "no usable RSSI in 7d; polls present" in line, line
 
 def test_vantage_freshness_unavailable_is_dead_not_a_fresh_source(tmp_path):
     # Live 2026-12-15 12:13-13:01Z: 26 redmi10 polls carried rssi
@@ -3544,6 +3544,16 @@ def test_vantage_freshness_clause_fails_closed(tmp_path):
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("not json\n", encoding="utf-8")
     assert "UNKNOWN" in mt.vantage_freshness_clause(str(tmp_path), NOW)
+
+
+def test_vantage_freshness_distinguishes_failed_polls_from_no_rows(tmp_path):
+    t = NOW.timestamp()
+    at = datetime.datetime.fromtimestamp(t - 60, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _write_rssi_history(tmp_path, [{"at": at, "vantages": [
+        {"vantage": "redmi10", "rssi": "UNKNOWN", "rssi_age_s": 30},
+        {"vantage": "router-station", "rssi": "UNKNOWN", "rssi_age_s": None}]}])
+    assert mt.vantage_freshness_clause(str(tmp_path), NOW) == \
+        "rssi vantages UNKNOWN (no usable RSSI in 7d; polls present)"
 
 
 def test_vantage_freshness_clause_missing_vantage_is_unknown(tmp_path):
