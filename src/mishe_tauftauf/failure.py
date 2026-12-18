@@ -233,15 +233,19 @@ def report(home, unit: str, *, now: float, notify=None, signature="unit-failed",
     name, role = units.signal_name(unit), resolver_role(home, unit)
     # A producer refused while the host guard is tripped was not refused by a fault anybody can
     # repair through a wake: the guard's ConditionPathExists and ExecCondition admit guards the
-    # resolver may not touch, and the latch clears through the guard's own rearm. Recording the
-    # failure still writes the incident and the RED signal below, but the resolver is not woken
-    # for a condition that clears itself (2026-12-12: gpu-free condition-killed at 06:28Z during
-    # a trip DM'd operator, then self-recovered; operator wakes kept re-investigating transients).
+    # resolver may not touch, and the latch clears through the guard's own rearm. The latch also
+    # gates the wake unit itself (the containment drop-in applies to every mishe-* unit), so a
+    # resolver woken now could not run before the latch clears -- and the RED would outlive the
+    # latch and wake it then. Recording the failure still writes the incident, but no RED signal
+    # and no re-offer are raised for a condition that clears itself (2026-12-12: gpu-free
+    # condition-killed at 06:28Z during a trip DM'd operator, then self-recovered; operator wakes
+    # kept re-investigating transients. 2026-12-18 review 8ce77aee: the earlier version skipped
+    # only the DM, and owed.check still named the RED the moment it was written).
     # ``guard_tripped`` is injectable for tests; the default reads the latch beside the guard.
     if guard_tripped is None:
         from .plant_boot import TRIPPED_STATE
         guard_tripped = TRIPPED_STATE.exists()
-    suppress_notice = bool(guard_tripped)
+    guard_held = bool(guard_tripped)
     from . import work_state, dispositions
     incident_path = home / "work/incidents" / f"{name}.json"
     accounting_error = None
@@ -295,12 +299,16 @@ def report(home, unit: str, *, now: float, notify=None, signature="unit-failed",
         known = dispositions.active(home, name, now=now)
         if current.state == signal_store.OK and current.value == "RED" and not unseen and (pending or acknowledged or (known and known["kind"] == "known")):
             return role
+    if guard_held:
+        # The latch held the producer; a RED here would owe a wake no wake unit can run while the
+        # latch gates it, and would outlive the latch. The incident and its count above are the
+        # evidence; the signal stays as it was so the next real fault is still an edge.
+        return role
     signal_store.observe(home, name, "RED", now=now, source="mishe-failed",
                          reason=f"{unit} failed ({signature})")
     intentions.add(home, role, f"reoffer-{name}", note=f"{unit} is still failing; investigate or clear signal {name}",
                    due=now + REOFFER_SECONDS)
-    if not suppress_notice:
-        text = wall_text.FAILURE_NOTICE.format(unit=unit, name=name)
-        (notify or (lambda r, t: default_notify(home, r, t)))(role, text)
-        owed.touch_inbox(home, role)
+    text = wall_text.FAILURE_NOTICE.format(unit=unit, name=name)
+    (notify or (lambda r, t: default_notify(home, r, t)))(role, text)
+    owed.touch_inbox(home, role)
     return role

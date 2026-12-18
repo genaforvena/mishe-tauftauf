@@ -22,15 +22,17 @@ def test_failed_wake_reading_carries_its_cause(tmp_path):
 
 def test_guard_tripped_failure_records_but_does_not_wake_the_resolver(tmp_path):
     # 2026-12-12: gpu-free was condition-killed while the host guard was tripped and DM'd
-    # operator, then self-recovered. The RED signal and incident are still recorded (evidence
-    # is not narrowed); only the resolver wake is suppressed, because the guard's condition
-    # clears through its own rearm, not through any mind's repair.
+    # operator, then self-recovered. The incident is still recorded (evidence is not narrowed),
+    # but no resolver wake is owed, because the guard's condition clears through its own rearm,
+    # not through any mind's repair -- and the latch gates the wake unit itself.
+    # 2026-12-18 review 8ce77aee: the RED signal was still written and owed.check named it, so
+    # the earlier version only suppressed the DM; this test now asserts the whole owed result.
     sent = []
     failure.report(tmp_path, "mishe-producer-gpu-free.service", now=NOW,
                    notify=lambda *a: sent.append(a), guard_tripped=True)
-    sig = store.read(tmp_path, "failed-mishe-producer-gpu-free-service", now=NOW)
-    assert (sig.state, sig.value) == ("OK", "RED")
     assert sent == []
+    assert owed.check(tmp_path, "health", now=NOW).reasons == []
+    assert owed.check(tmp_path, "health", now=NOW + 2 * 3600).reasons == []
     assert (tmp_path / "work/incidents/failed-mishe-producer-gpu-free-service.json").is_file()
 
 
