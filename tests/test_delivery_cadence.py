@@ -698,11 +698,45 @@ def test_replay_backlog_names_fresh_entries_and_ignores_stale_or_unreadable(tmp_
         "docs": now - 30, "health": now - 5, "stale-role": now - cadence.REPLAY_DRAIN_MAX_S - 1,
         "flag": True, "text": "yesterday",
     }))
-    reason = cadence.replay_backlog(tmp_path, now)
+    reason = cadence.replay_backlog(tmp_path, now, live_roles=set())
     assert "2 wake replay(s) pending" in reason
     assert "docs" in reason and "health" in reason
     assert "stale-role" not in reason, "an entry past the cap is stale and must not block delivery"
     assert "flag" not in reason and "text" not in reason, "non-numeric stamps are ignored"
+
+
+def test_aged_replay_still_blocks_while_its_wake_unit_is_live(tmp_path):
+    """2026-12-18 02:55Z: the 1200 s cap expired on five roles queued behind five saturated
+    slots (1272 s old), so the cadence launched another hold that fenced them again."""
+    now = 10000.0
+    (tmp_path / cadence.REPLAY_LEDGER).write_text(json.dumps({
+        "docs": now - cadence.REPLAY_DRAIN_MAX_S - 72,
+        "health": now - 5,
+        "ghost": now - cadence.REPLAY_DRAIN_MAX_S - 500,
+    }))
+    reason = cadence.replay_backlog(tmp_path, now, live_roles={"docs"})
+    assert "2 wake replay(s) pending" in reason
+    assert "docs" in reason and "health" in reason
+    assert "ghost" not in reason, "an aged entry with no live unit is stale"
+    reason = cadence.replay_backlog(tmp_path, now, live_roles={"ghost"})
+    assert "2 wake replay(s) pending" in reason
+    assert "ghost" in reason and "docs" not in reason
+
+
+def test_live_wake_roles_reads_active_and_activating_units(monkeypatch):
+    lines = "\n".join([
+        "mishe-wake@docs.service loaded activating start start Mishe wake docs",
+        "mishe-wake@health.service loaded active running running Mishe wake health",
+        "mishe-wake@ghost.service loaded inactive dead dead Mishe wake ghost",
+        "mishe-wake@broken.service loaded failed failed failed Mishe wake broken",
+        "mishe-producer-delivery-cadence.service loaded active running running cadence",
+    ])
+    monkeypatch.setattr(cadence.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, lines, ""))
+    assert cadence._live_wake_roles() == {"docs", "health"}
+    monkeypatch.setattr(cadence.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "boom"))
+    assert cadence._live_wake_roles() == set(), "unreadable systemd fails open"
 
 
 def test_run_waits_for_a_pending_replay_backlog_then_delivers(monkeypatch, tmp_path, capsys):
@@ -725,6 +759,7 @@ def test_run_waits_for_a_pending_replay_backlog_then_delivers(monkeypatch, tmp_p
     launched = []
     monkeypatch.setattr(cadence.subprocess, "run",
                         lambda *a, **k: launched.append(a) or subprocess.CompletedProcess(a, 0, "started", ""))
+    monkeypatch.setattr(cadence, "_live_wake_roles", lambda: set())
     now = 10000.0
     (tmp_path / cadence.REPLAY_LEDGER).write_text(json.dumps({"docs": now - 20}))
     assert cadence.run(tmp_path, tmp_path, now=now) == 0
@@ -734,9 +769,15 @@ def test_run_waits_for_a_pending_replay_backlog_then_delivers(monkeypatch, tmp_p
     (tmp_path / cadence.REPLAY_LEDGER).write_text("{}")
     assert cadence.run(tmp_path, tmp_path, now=now + 120) == 0
     assert len(launched) == 1
-    # A stuck entry older than the cap must not wedge delivery forever.
+    # An aged entry whose wake unit is still live keeps blocking (queued replay, not lost).
     (tmp_path / cadence.REPLAY_LEDGER).write_text(
         json.dumps({"ghost": now + 120 - cadence.REPLAY_DRAIN_MAX_S - 1}))
+    monkeypatch.setattr(cadence, "_live_wake_roles", lambda: {"ghost"})
+    assert cadence.run(tmp_path, tmp_path, now=now + 180) == 0
+    assert len(launched) == 1
+    assert "ghost" in capsys.readouterr().out
+    # A stuck entry older than the cap whose wake unit is gone must not wedge delivery forever.
+    monkeypatch.setattr(cadence, "_live_wake_roles", lambda: set())
     (tmp_path / "delivery-cadence.last").unlink(missing_ok=True)
     assert cadence.run(tmp_path, tmp_path, now=now + 240) == 0
     assert len(launched) == 2

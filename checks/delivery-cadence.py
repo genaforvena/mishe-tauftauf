@@ -12,8 +12,9 @@ the ``delivery-cadence`` signal ages to UNKNOWN if the cadence stops running.
 Starts one promotion when all hold:
   - no promotion, heal or patch gate is already running;
   - no wake skipped by an earlier hold is still awaiting replay (``wake-replay-ledger.json``
-    has an entry younger than REPLAY_DRAIN_MAX_S), so the replay burst drains instead of
-    being fenced by the next promotion;
+    has an entry younger than REPLAY_DRAIN_MAX_S, or an older entry whose wake unit is still
+    active/activating, i.e. queued behind saturated slots), so the replay burst drains instead
+    of being fenced by the next promotion;
   - the pin trails HEAD and the newest commit is older than SETTLE_S (minds done);
   - HEAD is outside the retry bound, or the latest outcome for it authorizes a retry:
     a delivery-busy launch (no effect), a check-failed promotion older than the bound,
@@ -68,7 +69,7 @@ REPLAY_LEDGER = "wake-replay-ledger.json"
 """Skipped wake starts (``wake.record_wake_unserved``) whose trigger still awaits replay."""
 
 REPLAY_DRAIN_MAX_S = 1200
-"""Longest a pending replay backlog may defer the next promotion before delivery proceeds.
+"""Longest an abandoned pending replay may defer the next promotion before delivery proceeds.
 
 A promotion hold fences queued wakes; each skipped start leaves a replay entry that clears
 when the replayed wake actually starts. Launching the next promotion immediately while that
@@ -76,9 +77,17 @@ backlog is pending writes another hold and fences the replay burst, so the plant
 its whole time in a skip/replay loop with almost no wake completing (operator measurement
 2026-12-18 00:00-02:40Z: 13 core roles skipped 9-17 times each, only 1-3 completed wakes;
 HEAD moved every 2-4 min and the 120 s cadence tick launched a promotion as soon as the
-previous one ended). The age cap keeps a stuck entry (for a role no longer declared, or a
-wedged replay) from suppressing delivery forever.
+previous one ended). An age cap alone fails open exactly in the loop when a backlog
+legitimately waits longer than the cap: at 02:55:00Z the five pending roles were 1272 s old
+behind five saturated slots and the cadence launched the next hold. So an entry past the
+cap still blocks while its ``mishe-wake@ROLE.service`` unit is active or activating (the
+replay trigger is queued, not lost); only an entry whose wake unit is no longer live is
+stale and stops suppressing delivery, keeping a genuinely stuck/dead trigger bounded while
+``wake-starvation`` reports it RED at 30 min.
 """
+
+WAKE_UNIT_GLOB = "mishe-wake@*.service"
+"""The per-role wake units whose active/activating state marks a queued replay as live."""
 
 
 def should_defer(last_self: float | None, sibling_stamps: list[float]) -> float | None:
@@ -434,14 +443,49 @@ def gate_running(home) -> str:
     return ""
 
 
-def replay_backlog(home: Path, now: float, *, max_age: float = REPLAY_DRAIN_MAX_S) -> str:
+def _live_wake_roles() -> set[str]:
+    """Roles whose wake unit is active or activating right now (a replay queued or running).
+
+    A skipped wake's replay can sit queued behind saturated dispatch slots for longer than
+    REPLAY_DRAIN_MAX_S; its unit being active/activating proves the trigger is still being
+    served, so the entry is not abandoned. Unreadable systemd output yields no live roles
+    (fail-open toward delivery after the age cap, never a wedge).
+    """
+    try:
+        done = subprocess.run(
+            ["systemctl", "--user", "list-units", "--all", "--no-legend", "--plain",
+             "--no-ask-password", WAKE_UNIT_GLOB],
+            capture_output=True, text=True, timeout=15)
+        if done.returncode != 0:
+            return set()
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    live: set[str] = set()
+    for line in done.stdout.splitlines():
+        fields = line.split()
+        if len(fields) < 4:
+            continue
+        unit, state = fields[0], fields[2]
+        if not (unit.startswith("mishe-wake@") and unit.endswith(".service")):
+            continue
+        if state not in ("active", "activating", "deactivating"):
+            continue
+        live.add(unit[len("mishe-wake@"):-len(".service")])
+    return live
+
+
+def replay_backlog(home: Path, now: float, *, max_age: float = REPLAY_DRAIN_MAX_S,
+                   live_roles: set[str] | None = None) -> str:
     """Why the cadence must wait for skipped wakes to replay, or "" when none is pending.
 
     A pending entry younger than ``max_age`` is wake service still being restored after a
     hold: starting another promotion now would write the next hold and fence the replayed
-    wakes again. Older entries are stale evidence and do not block delivery. A missing,
-    unreadable or malformed ledger never blocks (same fail-open reading as
-    ``wake.pending_replays``: corrupt state must not wedge the pin).
+    wakes again. An entry at or past ``max_age`` still blocks while its wake unit is live
+    (queued behind saturated slots); only entries whose unit is gone are stale and stop
+    blocking delivery. ``live_roles`` is injectable for tests; when None the live units are
+    read only if an aged entry needs the check. A missing, unreadable or malformed ledger
+    never blocks (same fail-open reading as ``wake.pending_replays``: corrupt state must not
+    wedge the pin).
     """
     try:
         data = json.loads((Path(home) / REPLAY_LEDGER).read_text(encoding="utf-8"))
@@ -451,11 +495,20 @@ def replay_backlog(home: Path, now: float, *, max_age: float = REPLAY_DRAIN_MAX_
         return ""
     if not isinstance(data, dict):
         return ""
-    pending = {}
+    pending: dict[str, float] = {}
+    aged: list[tuple[str, float]] = []
     for role, stamp in data.items():
         if isinstance(role, str) and isinstance(stamp, (int, float)) and not isinstance(stamp, bool):
             age = max(0.0, now - float(stamp))
             if age < max_age:
+                pending[role] = age
+            else:
+                aged.append((role, age))
+    if aged:
+        if live_roles is None:
+            live_roles = _live_wake_roles()
+        for role, age in aged:
+            if role in live_roles:
                 pending[role] = age
     if not pending:
         return ""
