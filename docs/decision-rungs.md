@@ -180,6 +180,19 @@ never escalated, so no mind is prompted to pair it and its agreement stays 0
 until someone chooses to run `commit-risk-final` on it. The outcome count is the
 measure that fills without a mind, which is why it remains the one to watch for this
 band; the 47-of-49 sample and the band's own rows are not the same population.
+Read 2026-12-18 06:40Z: the band is now 10 rows, all paired, 9 of 10 agree (by offer
+`ordinary` 9/10), still 0 of 0 followed. The two newly paired rows were
+`a82a2ec` (`ordinary` at 0.65, read `delivery-path`: it changes
+`root-migration-verify-*.sh`, the helpers `root-migration-flip.sh` sha256-gates before
+cutover, and the copy helper already carries a delivery rule) and `2beedad`
+(`ordinary` at 0.57, read `ordinary`: a resolve-once refactor in `discovery.py`,
+`outcome_publication.py` and `post_check.py` with identical labels and passing tests).
+The one disagreement is `a82a2ec`, so agreement is 0.90, above the roughly 80% floor,
+and the gate stays at 0.50. A rule was measured for the uncovered
+`tools/root-migration-verify-scoped.sh` and not added: it would settle one escalation
+with 0 System 0 flips, but its only vote is non-additive and the model had offered
+`ordinary` there, so it fails the replay bar above.
+
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
 proxy (a later fix or revert on the same paths within 72 h). The hourly
 `commit-risk` duty calls that measurement on its own ledger and fills scored
