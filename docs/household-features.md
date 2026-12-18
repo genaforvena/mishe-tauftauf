@@ -28,7 +28,9 @@ so an absent `lux_mean` for note3 is the channel's permanent state, not a dark r
 a stopped sampler. The separate discovery reading `sense.space.light.adb-sampler`, added 2026-12-18,
 reports channel 0 of the same sampler as verified lux only inside the calibrated 0-14 lux band
 (bound 0.2 lux); above or below that band it stays UNKNOWN with the named reason, and the collector's
-hourly row still stores raw channels only. When a fresh body-app light sample is also available within
+hourly row still stores raw channels only. The collector's phones summary carries the same band in its
+`light_note`: channel 0 inside 0-14 lux is named as calibrated lux, outside it the note keeps the raw
+channels and says lux is UNKNOWN, so a reader never has to know the band by heart. When a fresh body-app light sample is also available within
 5 s of the sampler row's host wall time, the row cross-checks channel 0 against it; if the single
 current receipt misses that 5 s window, the retained Note3 observation log supplies light rows around
 the sampler wall, aligned with host time by the measured phone-to-host span (receipt minus phone

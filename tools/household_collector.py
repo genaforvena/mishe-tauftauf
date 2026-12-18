@@ -361,9 +361,24 @@ def note3_summary(site: str, now: float) -> dict:
     sensors = row.get("sensors", {})
     light = sensors.get("light", {})
     accel = sensors.get("accelerometer", {})
+    light_raw = light.get("values") if light.get("status") == "ok" else None
+    # Channel 0 is the same MAX88922 sensor the adb-sampler reading calibrates:
+    # verified lux only inside 0-14 lux (bound 0.2), UNKNOWN outside it. Below
+    # the band a bare "raw channels; lux channel not verified" told a reader
+    # nothing, though this is the only Note3 light the phones row carries.
+    light_note = "raw channels; lux channel not verified"
+    if isinstance(light_raw, list) and light_raw and isinstance(light_raw[0], (int, float)):
+        from mishe_tauftauf.discovery import (NOTE3_ADB_LIGHT_BAND_MAX_LUX,
+                                             NOTE3_ADB_LIGHT_BAND_MIN_LUX)
+        if NOTE3_ADB_LIGHT_BAND_MIN_LUX <= light_raw[0] <= NOTE3_ADB_LIGHT_BAND_MAX_LUX:
+            light_note = (f"raw channels; ch0 {light_raw[0]:g}lux inside the calibrated "
+                          f"{NOTE3_ADB_LIGHT_BAND_MIN_LUX:g}-{NOTE3_ADB_LIGHT_BAND_MAX_LUX:g} lux band")
+        else:
+            light_note = (f"raw channels; ch0 {light_raw[0]:g} outside the calibrated "
+                          f"{NOTE3_ADB_LIGHT_BAND_MIN_LUX:g}-{NOTE3_ADB_LIGHT_BAND_MAX_LUX:g} lux band, lux UNKNOWN")
     out = {"status": "ok" if age <= NOTE3_MAX_AGE_S else "stale", "age_s": round(age, 1),
-           "light_raw": light.get("values") if light.get("status") == "ok" else None,
-           "light_note": "raw channels; lux channel not verified",
+           "light_raw": light_raw,
+           "light_note": light_note,
            "accel": accel.get("values") if accel.get("status") == "ok" else None,
            "battery_pct": (row.get("battery") or {}).get("level_pct"),
            "wifi_rssi_dbm": (row.get("wifi") or {}).get("rssi_dbm") if (row.get("wifi") or {}).get("status") == "ok" else None,

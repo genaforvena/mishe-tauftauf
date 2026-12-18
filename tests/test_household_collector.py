@@ -142,17 +142,24 @@ def test_fresh_note3_with_inactive_light_is_not_ok(tmp_path):
     assert out["status"] == "unknown" and "light" in out["reason"]
 
 
-def test_fresh_note3_reports_raw_light(tmp_path):
+def test_fresh_note3_reports_raw_light_with_its_calibrated_band(tmp_path):
     f = tmp_path / "spatial/work/household/note3_samples_run1.jsonl"
     f.parent.mkdir(parents=True)
     now = time.time()
-    row = {"wall_ts": now - 5, "battery": {"level_pct": 48},
-           "sensors": {"light": {"status": "ok", "values": [0.0, 2300.0, 0.0]},
-                       "accelerometer": {"status": "ok", "values": [-0.1, 0.1, 10.2]}}}
-    f.write_text(json.dumps(row) + "\n")
-    out = hc.note3_summary(str(tmp_path), now)
-    assert out["status"] == "ok" and out["light_raw"] == [0.0, 2300.0, 0.0]
-    assert "not verified" in out["light_note"]
+    # Channel 0 is calibrated lux only inside 0-14 lux (bound 0.2): a value in
+    # the band is named as lux, one above it stays raw with lux UNKNOWN. The
+    # old note said "not verified" for both, so a reader could not tell which.
+    for ch0, inside in ((7.5, True), (2300.0, False)):
+        row = {"wall_ts": now - 5, "battery": {"level_pct": 48},
+               "sensors": {"light": {"status": "ok", "values": [ch0, 2300.0, 0.0]},
+                           "accelerometer": {"status": "ok", "values": [-0.1, 0.1, 10.2]}}}
+        f.write_text(json.dumps(row) + "\n")
+        out = hc.note3_summary(str(tmp_path), now)
+        assert out["status"] == "ok" and out["light_raw"] == [ch0, 2300.0, 0.0]
+        if inside:
+            assert "inside the calibrated 0-14 lux band" in out["light_note"]
+        else:
+            assert "outside the calibrated 0-14 lux band, lux UNKNOWN" in out["light_note"]
 
 
 def _redmi_log(tmp_path, rows):
