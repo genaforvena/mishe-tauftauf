@@ -363,6 +363,12 @@ window (2.49 of the cap 5 at 2026-12-18 16:18Z): the overlap integral of the clo
 select spans divided by the window, a lower bound on slot use. A mean far below the cap
 while waits are long points at serialization (a pressure or hold cap, or few ready
 wakes) rather than slot saturation. The line is reporting only.
+The long-wait split goes further: for each wait of 300 s or more it checks whether
+every slot was held at some instant between the wake's key epoch and its first select.
+At 2026-12-18 16:54Z, 31 of 99 long waits never saw a full slot set (p50 540 s) while
+68 did (p50 713 s): a third of the tail waited while a slot was free, so neither slot
+saturation nor the pressure cap explains it alone. Both counts are lower bounds over
+closed select spans only, and the line is reporting only.
 Raising the slot count or a per-model cap is a scheduler decision;
 this signal only keeps the tail visible until that decision is evidence-based.
 

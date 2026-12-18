@@ -38,8 +38,16 @@ is busy). At 2026-12-18 09:58Z (278 paired) pre-select p50 was 223 s with four
 or more others running (81 wakes) against 2 s below that (197 wakes); 32 and 36
 waited at least 300 s, so the running band is a strong but not a complete
 explanation of the tail. That count excludes starts not yet selected and
-wakes whose outcome row is missing, so it is a lower bound on holders. The
-split is reporting only and does not change any verdict threshold.
+wakes whose outcome row is missing, so it is a lower bound on holders.
+
+The long-wait split asks the same question over the whole wait rather than at
+its select instant: whether every slot was held at SOME instant between the
+key epoch and the select. At 2026-12-18 16:54Z (349 paired) 31 of 99 waits of
+300 s or more never saw a full slot set (p50 540 s) and 68 did (p50 713 s), so
+a third of the tail cannot be explained by slots being full while it waited,
+even under the lower-bound caveat: it waited while a slot was free.
+
+Both splits are reporting only and do not change any verdict threshold.
 
 * GREEN (0): p90 under 300 s, under a quarter of the last 100 paired wakes
   waited at least 300 s, and none waited at least 900 s.
@@ -382,6 +390,44 @@ def _mean_span_concurrent(spans: list[tuple[str, float, float]], now: float,
     return busy / window_s
 
 
+def _wait_slot_split(paired: list, spans: list[tuple[str, float, float]], slot_max: int,
+                     long_s: float = LONG_S) -> tuple[list[float], list[float]]:
+    """(long waits whose whole wait never saw every slot held, long waits that did).
+
+    ``paired`` rows carry (role, wait, key spans, select at, other key spans,
+    post-select duration) and do not name the wake, so a wait is matched to its
+    select instant in ``spans`` (first select, outcome). For each long wait the
+    closed select spans of other wakes are swept over [key epoch, select); at
+    least ``slot_max`` of them at one instant means every slot was held. The
+    spans exclude starts not yet selected and wakes with a missing outcome, so
+    "never full" is only as good as the lower bound: it is the case worth
+    separating, because there the wake waited while a slot was free.
+    """
+    by_select: dict[float, list[tuple[float, float]]] = {}
+    for _role, left, right in spans:
+        by_select.setdefault(left, []).append((left, right))
+    never_full: list[float] = []
+    was_full: list[float] = []
+    for _role, wait, _held, at, _alive, _dur in paired:
+        if wait < long_s:
+            continue
+        start = at - wait
+        points = []
+        for other_at, others in by_select.items():
+            for left, right in others:
+                if other_at == at or right <= start or left >= at:
+                    continue
+                points.append((max(left, start), 1))
+                points.append((min(right, at), -1))
+        points.sort()
+        running = peak = 0
+        for _instant, delta in points:
+            running += delta
+            peak = max(peak, running)
+        (was_full if peak >= slot_max else never_full).append(wait)
+    return sorted(never_full), sorted(was_full)
+
+
 def _key_span_at_or_above_cap_share(spans: list[tuple[float, float]], now: float, slot_max: int,
                                     window_s: float = WINDOW_S) -> float:
     """Fraction of the window with at least ``slot_max`` observed key spans."""
@@ -458,6 +504,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     breaches = _occupancy_violations(closed_spans, slot_max)
     spans = _wake_spans(events, now)
     busy = _key_span_at_or_above_cap_share(spans, now, slot_max)
+    never_full, was_full = _wait_slot_split(paired, closed_spans, slot_max)
     detail = [
         f"paired wakes in last 24 h: {len(paired)}",
         f"pre-select wait p50 {_percentile(waits, 0.5):.0f} s, "
@@ -485,6 +532,10 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"post-select duration p50 by running band: >= {slot_max - 1} others "
         f"{_percentile(holding_dur, 0.5):.0f} s ({len(holding_dur)} wake(s)); "
         f"< {slot_max - 1} {_percentile(not_holding_dur, 0.5):.0f} s ({len(not_holding_dur)} wake(s))",
+        f"long waits ({LONG_S:.0f} s+) by whether every slot was held at some instant during the "
+        f"wait: never full {len(never_full)} wake(s) p50 {_percentile(never_full, 0.5):.0f} s; "
+        f"full at some instant {len(was_full)} wake(s) p50 {_percentile(was_full, 0.5):.0f} s "
+        f"(closed select spans only, a lower bound, so 'never full' can overstate free slots)",
         f"key-span count >= {slot_max} for {busy:.0%} of the window "
         f"(mean {_mean_concurrent(spans, now):.1f} observed concurrent key spans; "
         f"not a slot occupancy measure)",

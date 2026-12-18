@@ -298,3 +298,27 @@ def test_mean_span_concurrent_clips_to_window(pw):
     spans = [("old", NOW - 4000, NOW - 3400), ("edge", NOW - 200, NOW + 200),
              ("inside", NOW - 1000, NOW - 400)]
     assert pw._mean_span_concurrent(spans, NOW, window) == pytest.approx(1000 / window)
+
+
+def test_wait_slot_split_separates_free_slot_waits(pw):
+    # Five other select spans are running throughout the first wake's wait, so
+    # every slot was held; the second wait runs with only one other span.
+    spans = [("a", NOW - 5000, NOW - 4000), ("b", NOW - 5000, NOW - 4000),
+             ("c", NOW - 5000, NOW - 4000), ("d", NOW - 5000, NOW - 4000),
+             ("e", NOW - 5000, NOW - 4000), ("f", NOW - 900, NOW - 100)]
+    paired = [("genome", 600.0, 5.0, NOW - 4400, 5.0, 10.0),
+              ("docs", 500.0, 1.0, NOW - 400, 1.0, 10.0),
+              ("pub", 100.0, 0.0, NOW - 300, 0.0, 10.0)]
+    never_full, was_full = pw._wait_slot_split(paired, spans, slot_max=5)
+    assert was_full == [600.0]
+    assert never_full == [500.0]
+
+
+def test_detail_reports_long_waits_by_slot_fullness(pw, tmp_path):
+    home = make_home(tmp_path, [600.0] * 25)
+    code, lines = pw.evaluate(home, NOW)
+    assert code != 3
+    line = next(line for line in lines if line.startswith("long waits"))
+    # Each wake's outcome is one second after its select, so no two spans overlap.
+    assert "never full 25 wake(s)" in line
+    assert "full at some instant 0 wake(s)" in line
