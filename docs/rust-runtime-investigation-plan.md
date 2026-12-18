@@ -6236,3 +6236,43 @@ hash, and run the paired whole-consumer comparison on those delivered bytes
 before advancing to the `Pass::entry` candidate. Do not select another seam
 from the old binary's profile. This changes if the controlled install proves
 the role-view caller is already supplied by another current binary path.
+
+### 10.236 The rebuilt role-view is installed and observed: digest-identical, no measured CPU win (2026-12-18)
+
+10.235's next step is done. The RED was real positive drift: the site's
+`mishe-role-view` (source `44adf51e`, 06:18Z) links `mishe-records`, while the
+`mishe-records` install is the promoted component release `994837ce` whose
+point-lookup change landed after that build. The measurement's 11:31Z history
+row recorded exactly that: `mishe-role-view: mishe-role-view/mishe-records
+source differs between install 44adf51e and release 5433265a`.
+
+Rebuilt from the shared checkout at HEAD `7be2456d` with
+`tools/install-rust-binaries.sh`'s own caps (`systemd-run --user --scope
+-p MemoryMax=2G nice -n 19`, `--jobs 2`, target dir
+`/mnt/mishe-scratch/mishe-cargo-target`, 2.2 s, host quiet at the time:
+memory `some avg10` 0.00, 22 GB available). Installed to
+`$SITE/bin/mishe-role-view` with the old binary and record kept as
+`.prev-20261218T1142Z`; the new record names sha256 `1d22c2da`, source
+`7be2456d`, built 11:42Z.
+
+Differential: a paired harness (`/var/tmp/rust-plan-verify/run_pair.py`,
+scratch, not committed) spawns each binary exactly as `feed._spawn_role_view`
+does (`/proc/self/fd/N` of the locked tape, `--view --start 1 --offset 0
+--size`, `--home`) over the live 293 MB tape. Old and new produce
+byte-identical output for senses and genome: same fold line
+(`view_digest=72d57d8dbc48fa3e`, `decisions=198730/0/116656`) and the same
+119,203 / 94,625 streamed-entry digest.
+
+Performance: no win is measurable at this resolution. Pair CPU (user+sys),
+mean of repeats: genome old 1.172 s vs new 1.098 s, senses old 1.032 s vs
+new 1.066 s; repeat spreads overlap (genome pairs 1.261/1.686, 1.205/1.099,
+1.109/1.081, 1.049/1.115). Peak RSS is unchanged within 1 MB. The 10.234
+callgrind instruction reduction is real at the instruction level but does not
+show as a CPU-time difference on this host. The live `rust-measurement` check
+then ran GREEN on the delivered bytes (senses 0.273 + 1.175 children, genome
+0.207 + 1.159, view equal, cache hit, 8 binaries checked, no drift), which is
+the observation that the authoritative reader now runs this build.
+
+Standing question: unchanged. The next measured candidate is still
+`Pass::entry`'s 7.73% self cost (10.234), and it needs a differential of
+identical decisions and error text first. Re-open bars unchanged.
