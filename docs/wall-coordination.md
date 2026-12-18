@@ -786,14 +786,17 @@ minus first select) by alive-at-key band: more than the slot cap alive at the
 key epoch against the rest. The band includes only paired wakes with a first
 select and matching outcome; wakes missing an outcome are excluded. At
 2026-12-18 08:52Z (256 paired) pre-select p50 was 369 s in the crowded band
-against 3 s outside it, and post-select p50 550 s against 353 s. The separate
-key-span peak was 13 against a cap of 5. That peak includes starts with a
-select but no outcome for up to the 30-minute hard cap, so a missing outcome
-can inflate the peak; it neither qualifies the paired band nor means 13 minds
-ran. This sample does not establish whether the post-select difference is
-queueing or host load. At 08:58Z the check was RED (p90 844 s, 20% of the last
-100 at least 900 s, maximum 2377 s). The split is reporting only; the verdict
-thresholds are unchanged.
+against 3 s outside it, and post-select p50 550 s against 353 s. The band does
+not explain the post-select tail: outside it, wakes with no other start alive
+at their key still had post-select p50 337 s (65 wakes), those with 1-5 alive
+376 s (137) and the crowded band 550 s (56). Most of the time between select
+and outcome is spent with a slot held, and I have not established whether
+that is engine output time, host load or per-model latency. The separate
+key-span peak read 13 against a cap of 5; at that instant only 5 starts had
+selected and 8 were still queued, so it counts waiting demand, not 13 running
+minds. At 09:04Z the check was RED (p90 844 s, 20% of the last 100 at least
+900 s, maximum 2377 s). The split is reporting only; the verdict thresholds
+are unchanged.
 
 While a registered host-pressure signal (`plant-cpu-throttle` or
 `host-load-headroom`) is not a fresh GREEN reading, and for 180 s after that

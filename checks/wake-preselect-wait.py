@@ -141,23 +141,26 @@ def paired_waits_detailed(
     (2026-12-18); the selected-only count under-reports contention.
 
     The span end is the outcome row, which a ledger can lose (a wake killed
-    before it reports). Measured 2026-12-18 on the site ledger, the key-span
-    set peaks at 13 at once against a cap of 5, so a missing outcome holds a
-    phantom slot for as long as its span lasts. ``evaluate`` reports that peak
-    next to the cap; a peak far above the cap means the span set overcounts
-    and the holders split should be read with that in mind, not that the plant
-    ran 13 wakes.
+    before it reports), and the start is the key epoch, before the wake has a
+    slot: the key-span set therefore counts running wakes plus starts still
+    waiting. Measured 2026-12-18 on the site ledger it peaked at 13 against a
+    cap of 5, while the select-to-outcome spans of the same wakes peaked at
+    exactly 5, and at the key-span peak only 5 starts had selected and 8 were
+    still queued. So the peak is waiting demand (inflated by missing outcomes
+    up to the hard cap), not a count of running minds; ``evaluate`` reports it
+    next to the cap for that reading.
 
     ``post_select_duration_s`` is outcome minus first select. The band is
     more than the slot cap alive at the key against the rest. At 2026-12-18
-    08:41Z (253 paired) pre-select p50 was 369 s in the crowded band against
-    3 s outside it, and post-select p50 550 s against 357 s; the key-span set
-    peaked at 13 against a cap of 5, so lost outcome rows inflate the band and
-    it is an upper bound on contention. The earlier 2026-12-13 reading that
-    post-select stays flat while pre-select rises is not repeated here, and
-    this sample does not establish which cause the difference. The evaluate()
-    detail reports the split so a change stays visible; it is reporting only
-    and changes no verdict.
+    09:04Z (260 paired) pre-select p50 was 369 s in the crowded band against
+    3 s outside it, and post-select p50 550 s against 357 s. The band does not
+    explain the post-select tail: outside it, wakes with no other start alive
+    at their key still had post-select p50 337 s. Because the band counts only
+    paired wakes, it is a lower bound on how many were alive. The earlier
+    2026-12-13 reading that post-select stays flat while pre-select rises is
+    not repeated here, and this sample does not establish which cause the
+    difference. The evaluate() detail reports the split so a change stays
+    visible; it is reporting only and changes no verdict.
     """
     first: dict[str, tuple[str, float]] = {}
     outcome_at: dict[str, float] = {}
@@ -358,7 +361,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"slots busy {busy:.0%} of the window (mean {_mean_concurrent(spans, now):.1f} "
         f"of {slot_max} running at once)",
         f"peak concurrent wakes from key spans: {_peak_concurrent(spans)} "
-        f"(slot cap {slot_max}; a peak far above it means lost outcome rows, not that many minds)",
+        f"(slot cap {slot_max}; counts running wakes plus starts still queued, so a peak above it is waiting demand)",
     ]
     if waits[-1] >= RED_MAX_S or p90 >= RED_S or red_share >= RED_SHARE:
         return 2, ["wake-preselect-wait RED: pre-select waits worsened past the 2026-12-12 baseline"] + detail
