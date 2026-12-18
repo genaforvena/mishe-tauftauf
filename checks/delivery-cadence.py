@@ -11,6 +11,9 @@ the ``delivery-cadence`` signal ages to UNKNOWN if the cadence stops running.
 
 Starts one promotion when all hold:
   - no promotion, heal or patch gate is already running;
+  - no wake skipped by an earlier hold is still awaiting replay (``wake-replay-ledger.json``
+    has an entry younger than REPLAY_DRAIN_MAX_S), so the replay burst drains instead of
+    being fenced by the next promotion;
   - the pin trails HEAD and the newest commit is older than SETTLE_S (minds done);
   - HEAD is outside the retry bound, or the latest outcome for it authorizes a retry:
     a delivery-busy launch (no effect), a check-failed promotion older than the bound,
@@ -60,6 +63,22 @@ FAIR_STATE = "delivery-cadence.fair"
 
 SIBLING_CADENCE_UNITS = ("*-producer-delivery-cadence.service",)
 """Producer cadence units of every plant on the shared user manager."""
+
+REPLAY_LEDGER = "wake-replay-ledger.json"
+"""Skipped wake starts (``wake.record_wake_unserved``) whose trigger still awaits replay."""
+
+REPLAY_DRAIN_MAX_S = 1200
+"""Longest a pending replay backlog may defer the next promotion before delivery proceeds.
+
+A promotion hold fences queued wakes; each skipped start leaves a replay entry that clears
+when the replayed wake actually starts. Launching the next promotion immediately while that
+backlog is pending writes another hold and fences the replay burst, so the plant spends
+its whole time in a skip/replay loop with almost no wake completing (operator measurement
+2026-12-18 00:00-02:40Z: 13 core roles skipped 9-17 times each, only 1-3 completed wakes;
+HEAD moved every 2-4 min and the 120 s cadence tick launched a promotion as soon as the
+previous one ended). The age cap keeps a stuck entry (for a role no longer declared, or a
+wedged replay) from suppressing delivery forever.
+"""
 
 
 def should_defer(last_self: float | None, sibling_stamps: list[float]) -> float | None:
@@ -415,6 +434,36 @@ def gate_running(home) -> str:
     return ""
 
 
+def replay_backlog(home: Path, now: float, *, max_age: float = REPLAY_DRAIN_MAX_S) -> str:
+    """Why the cadence must wait for skipped wakes to replay, or "" when none is pending.
+
+    A pending entry younger than ``max_age`` is wake service still being restored after a
+    hold: starting another promotion now would write the next hold and fence the replayed
+    wakes again. Older entries are stale evidence and do not block delivery. A missing,
+    unreadable or malformed ledger never blocks (same fail-open reading as
+    ``wake.pending_replays``: corrupt state must not wedge the pin).
+    """
+    try:
+        data = json.loads((Path(home) / REPLAY_LEDGER).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return ""
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    pending = {}
+    for role, stamp in data.items():
+        if isinstance(role, str) and isinstance(stamp, (int, float)) and not isinstance(stamp, bool):
+            age = max(0.0, now - float(stamp))
+            if age < max_age:
+                pending[role] = age
+    if not pending:
+        return ""
+    oldest = max(pending.values())
+    roles = ", ".join(sorted(pending))
+    return f"{len(pending)} wake replay(s) pending ({roles}; oldest {int(oldest)}s)"
+
+
 def should_start(pin: str, head: str, newest_at: float, last: tuple | None, now: float,
                  *, settle: int = SETTLE_S, retry: int = RETRY_S, refused: bool = False) -> tuple:
     """``(start, reason)`` for the pure timing gate, so the decision is testable without a delivery.
@@ -472,6 +521,10 @@ def run(home: Path, repo: Path, *, now: float | None = None, source_override: Pa
     held = gate_running(home)
     if held:
         _log(f"a delivery, request promotion or gate is running ({held}): skip")
+        return 0
+    backlog = replay_backlog(home, tick_at)
+    if backlog:
+        _log(f"wake replay backlog still draining ({backlog}): skip until wakes replay")
         return 0
     src_repo = source_repo(home, repo, source_override)
     pin = pin_sha(home)

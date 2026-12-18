@@ -263,6 +263,9 @@ hold no live owner will release.
   (2026-12-15 10:17Z: a second promotion of the pin sat activating while HEAD
   had moved five commits past it, and the lag read GREEN for a lag that run
   could not explain).
+  The cadence also skips while `SITE_HOME/wake-replay-ledger.json` holds a pending replay
+  younger than `REPLAY_DRAIN_MAX_S` (1200 s), so wakes skipped by an earlier promotion hold
+  replay before the next hold fences them; older entries are stale and do not block delivery.
   A sibling plant's promotion running on the shared user manager explains the lag the same way (the cadence skips
   while any plant's delivery unit runs, and defers exactly one tick to a
   longer-waiting trailing sibling (its pin behind the HEAD its own cadence

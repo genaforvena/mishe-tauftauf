@@ -685,3 +685,58 @@ def test_source_repo_derives_the_pin_clone_from_its_common_dir(monkeypatch, tmp_
         return subprocess.CompletedProcess(args, 0, "", "")
     monkeypatch.setattr(cadence, "_git", fake_git)
     assert cadence.source_repo(home, site) == tmp_path / "main"
+
+
+def test_replay_backlog_names_fresh_entries_and_ignores_stale_or_unreadable(tmp_path):
+    now = 10000.0
+    assert cadence.replay_backlog(tmp_path, now) == "", "no ledger: nothing pending"
+    (tmp_path / cadence.REPLAY_LEDGER).write_text("not json")
+    assert cadence.replay_backlog(tmp_path, now) == "", "corrupt ledger never wedges delivery"
+    (tmp_path / cadence.REPLAY_LEDGER).write_text("[]")
+    assert cadence.replay_backlog(tmp_path, now) == ""
+    (tmp_path / cadence.REPLAY_LEDGER).write_text(json.dumps({
+        "docs": now - 30, "health": now - 5, "stale-role": now - cadence.REPLAY_DRAIN_MAX_S - 1,
+        "flag": True, "text": "yesterday",
+    }))
+    reason = cadence.replay_backlog(tmp_path, now)
+    assert "2 wake replay(s) pending" in reason
+    assert "docs" in reason and "health" in reason
+    assert "stale-role" not in reason, "an entry past the cap is stale and must not block delivery"
+    assert "flag" not in reason and "text" not in reason, "non-numeric stamps are ignored"
+
+
+def test_run_waits_for_a_pending_replay_backlog_then_delivers(monkeypatch, tmp_path, capsys):
+    """2026-12-18: the 120 s cadence relaunched a promotion as soon as the previous one
+    ended, while the wakes it fenced were still pending replay, so the replay burst was
+    fenced again and the plant skipped endlessly. Let the backlog drain first."""
+    monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
+    monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
+    monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
+    monkeypatch.setattr(cadence, "_sibling_last_served", lambda home: [])
+
+    def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
+        out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+    monkeypatch.setattr(cadence, "_git", fake_git)
+    launched = []
+    monkeypatch.setattr(cadence.subprocess, "run",
+                        lambda *a, **k: launched.append(a) or subprocess.CompletedProcess(a, 0, "started", ""))
+    now = 10000.0
+    (tmp_path / cadence.REPLAY_LEDGER).write_text(json.dumps({"docs": now - 20}))
+    assert cadence.run(tmp_path, tmp_path, now=now) == 0
+    assert launched == [], "a promotion while replays are pending would fence them again"
+    assert "wake replay backlog" in capsys.readouterr().out
+    # Once the replayed wakes clear their entries, the next tick delivers.
+    (tmp_path / cadence.REPLAY_LEDGER).write_text("{}")
+    assert cadence.run(tmp_path, tmp_path, now=now + 120) == 0
+    assert len(launched) == 1
+    # A stuck entry older than the cap must not wedge delivery forever.
+    (tmp_path / cadence.REPLAY_LEDGER).write_text(
+        json.dumps({"ghost": now + 120 - cadence.REPLAY_DRAIN_MAX_S - 1}))
+    (tmp_path / "delivery-cadence.last").unlink(missing_ok=True)
+    assert cadence.run(tmp_path, tmp_path, now=now + 240) == 0
+    assert len(launched) == 2

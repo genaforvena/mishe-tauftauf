@@ -2634,7 +2634,7 @@
       "red_codes": [],
       "unknown_codes": [3],
       "resolver": "genome",
-      "covers": "the automatic moving-pin cadence runs: it starts one promotion when the pin trails a settled HEAD, skips while a delivery, heal or patch gate is running, and honours the settle and retry bounds (a dead RUNNING record past its hold bound with no live promotion process authorizes an immediate retry instead of waiting out RETRY_S); the signal is GREEN while the cadence keeps running and ages to UNKNOWN if it stops, so a stalled cadence is observed rather than silent",
+      "covers": "the automatic moving-pin cadence runs: it starts one promotion when the pin trails a settled HEAD, skips while a delivery, heal or patch gate is running, waits out a pending wake-replay backlog younger than REPLAY_DRAIN_MAX_S so skipped wakes drain before the next hold, and honours the settle and retry bounds (a dead RUNNING record past its hold bound with no live promotion process authorizes an immediate retry instead of waiting out RETRY_S); the signal is GREEN while the cadence keeps running and ages to UNKNOWN if it stops, so a stalled cadence is observed rather than silent",
       "replaces": []
     },
     {
