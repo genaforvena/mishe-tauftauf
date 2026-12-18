@@ -1124,10 +1124,13 @@ only those eligible starts inside the window, and that is the number to read
 against the window's other counts (`skip_eligible` is a lifetime figure and grows
 with the ledger). `skip_forced` is likewise lifetime; `skip_forced_in_window` counts
 the forced wakes inside the window, so a window whose escapes are all old does not
-hide behind a large lifetime count. `skip_eligible_unsettled` is likewise a lifetime
-count: it counts every eligible wake in the ledger whose end row never settled (state not
-`yielded`, or no known result), so the rates can be re-read over settled wakes instead of
-trusting the raw denominator. `settled_changed_rate_skip_eligible_in_window` and
+hide behind a large lifetime count. Both rates count settled ends only in their
+numerator: an eligible wake whose end row never settled (state not `yielded`, or no known
+result) is not work a skip could have lost, even when it retained a `changed` receipt, so
+it stays out of the numerator as well as being the gap between the rate's denominator and
+the settled one. `skip_eligible_unsettled` is likewise a lifetime count of those ends, so
+the raw rates can be re-read over settled wakes instead of trusting the raw denominator.
+`settled_changed_rate_skip_eligible_in_window` and
 `settled_lost_rate_skip_eligible_in_window` do exactly that for the window,
 `skip_eligible_settled_in_window` is their denominator, and both rates are
 `None` (not `0.0`) when the window has no settled eligible wake, so an empty sample

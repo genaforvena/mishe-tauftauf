@@ -198,6 +198,32 @@ def test_settled_window_rate_is_none_without_a_settled_eligible_wake(tmp_path):
     assert out["settled_changed_rate_skip_eligible_in_window"] is None
     assert out["settled_lost_rate_skip_eligible_in_window"] is None
 
+def test_unsettled_end_keeps_its_changed_receipt_out_of_the_raw_numerators(tmp_path):
+    # An UNKNOWN end can retain result="changed" (the engine wrote a receipt, then
+    # failed). The raw skip-eligible rates must not credit it: it is not settled work,
+    # and counting it in the numerator while subtracting it from the denominator makes
+    # "raw rate x eligible - unsettled" disagree with the settled window rate.
+    rows = _wake("first", NOW - 500, "intention:again", False, "verified")
+    rows += _wake("second", NOW - 400, "intention:again", True, "changed")
+    rows += _wake("third", NOW - 300, "intention:again", True, "verified")
+    rows += [
+        {"kind": "start", "key": "failed", "role": "x", "ts": NOW - 200,
+         "trigger": "intention:again", "same_dossier_as_last": True},
+        {"kind": "end", "key": "failed", "role": "x", "ts": NOW - 195, "state": "unknown",
+         "result": "changed"},
+    ]
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    out = s.measure(tmp_path, now=NOW)
+    assert out["skip_eligible"] == 3
+    assert out["skip_eligible_unsettled"] == 1
+    # One settled changed of three eligible: the unsettled receipt is not a second.
+    assert out["changed_rate_skip_eligible"] == round(1 / 3, 4)
+    assert out["lost_rate_skip_eligible"] == round(1 / 3, 4)
+    # The settled window rate is over the two settled ends only.
+    assert out["skip_eligible_settled_in_window"] == 2
+    assert out["settled_changed_rate_skip_eligible_in_window"] == 0.5
+
 
 def test_forced_in_window_counts_only_forced_wakes_inside_the_window(tmp_path):
     rows = _wake("old", NOW - 2 * 86400 - 20000, "intention:again", False, "verified")

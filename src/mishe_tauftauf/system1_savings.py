@@ -567,14 +567,18 @@ def measure(home, *, now: float, window_s: float = WINDOW_S, repo: Path | None =
     skip_eligible, skip_forced, skip_forced_in_window = _projected_skip(history, since=since)
     changed_all = sum(1 for _, e in ended if e.get("result") == "changed")
     changed_same = sum(1 for _, e in same if e.get("result") == "changed")
-    changed_eligible = sum(1 for _, e in skip_eligible if e.get("result") == "changed")
+    # A skip-eligible end that never settled (state not yielded, or no known result)
+    # can still carry result="changed" -- an UNKNOWN end keeps the receipt it wrote
+    # (test_deep_run_settled_rate_excludes_unsettled_and_splits_by_trigger). No settled
+    # wake could have done that work, so it is excluded here rather than counted in
+    # the numerator and subtracted again from the denominator by a reader.
+    settled = [(s, e) for s, e in skip_eligible
+               if e.get("state") == "yielded" and e.get("result") in yielding.RESULTS]
+    changed_eligible = sum(1 for _, e in settled if e.get("result") == "changed")
     # A skipped wake that would have blocked also loses work: blocked is a yielded result
     # with real evidence behind it, and a gate that reads only changed would skip it.
-    lost_eligible = sum(1 for _, e in skip_eligible if e.get("result") in ("changed", "blocked"))
-    settled_eligible_in_window = [
-        (s, e) for s, e in skip_eligible
-        if s.get("ts", 0) >= since and e.get("state") == "yielded" and e.get("result") in yielding.RESULTS
-    ]
+    lost_eligible = sum(1 for _, e in settled if e.get("result") in ("changed", "blocked"))
+    settled_eligible_in_window = [(s, e) for s, e in settled if s.get("ts", 0) >= since]
 
     live_path = home / LIVE_LOG
     live_rows = state_files.read_json_lines(live_path) if live_path.exists() else []
@@ -610,13 +614,13 @@ def measure(home, *, now: float, window_s: float = WINDOW_S, repo: Path | None =
         "skip_forced_in_window": skip_forced_in_window,
         "changed_rate_skip_eligible": _rate(changed_eligible, len(skip_eligible)),
         "lost_rate_skip_eligible": _rate(lost_eligible, len(skip_eligible)),
-        # The rates above keep an end row that never settled in their denominator, which
-        # understates them: no unsettled wake could have done work. These re-read the same
-        # rates over settled ends only, and are None when a window has no settled eligible
-        # wake, so an empty sample stays visibly empty instead of reading as a zero rate.
-        # The denominator is reported beside them: skip_eligible_in_window counts the
-        # unsettled ends too, so a reader pairing a settled rate with it would divide by
-        # the wrong sample.
+        # The denominators above count every eligible start (skip_eligible is lifetime,
+        # skip_eligible_in_window the window), and the numerators count settled ends only,
+        # so a rate is over settled work and never credits an unsettled receipt. These
+        # window rates re-read the same thing restricted to the window, and are None when
+        # it has no settled eligible wake, so an empty sample stays visibly empty instead
+        # of reading as a zero rate. Read them against skip_eligible_settled_in_window,
+        # not skip_eligible_in_window: the two differ by the window's unsettled ends.
         "skip_eligible_settled_in_window": len(settled_eligible_in_window),
         "settled_changed_rate_skip_eligible_in_window": _rate(
             sum(1 for s, e in settled_eligible_in_window if e.get("result") == "changed"),
