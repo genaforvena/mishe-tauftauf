@@ -35,18 +35,37 @@ pub struct Store {
     /// The connection, kept for writes. Reads come from `rows`; `None` disables
     /// the cache for the pass, exactly as a missing or corrupt store does.
     connection: Option<Connection>,
-    /// The store's index columns, loaded by one table scan on the first lookup
-    /// of a pass. 198k random digest lookups cost ~4x this one scan (plan
-    /// 10.135), and the index-only map is 18.3 MiB on a 173,945-row store,
-    /// inside the role view's 204,800 KB bound (CONTRACT.md). The payload BLOB
-    /// is never loaded here: reading it would add ~130 MiB and 0.4 CPU-s, and
-    /// only a payload reader needs it, so `lookup` reads that one row on demand.
-    /// A row is a candidate only while its four identity columns are integers,
-    /// `verified_at` is a number and the kind is TEXT; `verified_at`'s age and
-    /// the file identity are still checked per reference, and a row rewritten
-    /// by a flush later in the pass is refreshed by `insert`.
+    /// The store's index columns once a pass has looked up enough distinct
+    /// digests to make one table scan cheaper than point lookups (plan 10.228).
+    /// 198k random digest lookups cost ~4x this one scan (plan 10.135), and the
+    /// index-only map is 18.3 MiB on a 173,945-row store, inside the role view's
+    /// 204,800 KB bound (CONTRACT.md). The payload BLOB is never loaded here:
+    /// reading it would add ~130 MiB and 0.4 CPU-s, and only a payload reader
+    /// needs it, so `lookup` reads that one row on demand. A row is a candidate
+    /// only while its four identity columns are integers, `verified_at` is a
+    /// number and the kind is TEXT; `verified_at`'s age and the file identity
+    /// are still checked per reference, and a row rewritten by a flush later in
+    /// the pass is refreshed by `insert`.
     rows: Option<HashMap<[u8; 32], Raw>>,
+    /// Point-lookup results cached by digest until the pass switches to `rows`:
+    /// `None` is a cached miss. Each miss must be cached too, or a pass with one
+    /// new record would query the store once per reference to the same digest.
+    points: HashMap<[u8; 32], Option<Raw>>,
+    /// Whether `verified_cover` exists, so the point query can name it with
+    /// `INDEXED BY`: without it SQLite reads the table row (and its payload
+    /// pages) for every lookup. Creation failure keeps the point query on the
+    /// primary key instead of disabling the store.
+    cover: bool,
 }
+
+/// Point lookups a pass may run before one full index scan is cheaper. Measured
+/// on a live store copy with 194,371 rows (2026-12-18): one scan costs
+/// 0.113-0.116 CPU-s, one point lookup costs ~5.4 us extra over a map hit, so
+/// point lookups win until ~21,000 distinct digests. Switching at 2,048 bounds
+/// the worst case (a long pass already paid 2,048 point lookups and then scans)
+/// to ~12 ms while a one-digest pass drops from ~114 ms to ~1.3 ms; see
+/// CONTRACT.md "How a pass reads the store".
+const POINT_LOOKUP_LIMIT: usize = 2_048;
 
 /// One row's index columns before the type rules are applied: a 32-byte digest
 /// (hex, as stored), four identity integers, `verified_at` and the kind. The
@@ -85,16 +104,26 @@ impl Store {
                 [],
             )
             .ok();
-            Some(c)
+            let cover = c
+                .query_row(
+                    "SELECT 1 FROM sqlite_master WHERE type='index' AND name='verified_cover'",
+                    [],
+                    |_| Ok(()),
+                )
+                .is_ok();
+            Some((c, cover))
         });
-        Store { connection, rows: None }
+        let (connection, cover) = match connection {
+            Some((c, cover)) => (Some(c), cover),
+            None => (None, false),
+        };
+        Store { connection, rows: None, points: HashMap::new(), cover }
     }
 
-    /// One table scan fills `rows`; each lookup is then a map hit. The column
-    /// classification is the per-row rule the query used to apply: the four
-    /// identity fields must be SQLite INTEGERs, `verified_at` a number and the
-    /// kind TEXT. A row that fails it stays in the map with its failing fields
-    /// `None`, so `lookup` rejects it exactly as the per-digest query did.
+    /// One table scan fills `rows`; each later lookup is then a map hit. Used
+    /// only once a pass has looked up more than `POINT_LOOKUP_LIMIT` distinct
+    /// digests: below that, point lookups on the covering index cost less than
+    /// scanning the whole store.
     fn load(&mut self) -> Option<&HashMap<[u8; 32], Raw>> {
         if self.rows.is_some() {
             return self.rows.as_ref();
@@ -115,34 +144,19 @@ impl Store {
                     .ok()?;
                 let mut query = statement.query([]).ok()?;
                 while let Some(row) = query.next().ok()? {
-                    let Some(ValueRef::Text(digest)) = row.get_ref(0).ok() else {
-                        continue;
-                    };
-                    let Ok(digest) = key(digest) else {
-                        continue;
-                    };
-                    let raw = Raw {
-                        identity: (
-                            int_col(row.get_ref(1).ok()?)?,
-                            int_col(row.get_ref(2).ok()?)?,
-                            int_col(row.get_ref(3).ok()?)?,
-                            int_col(row.get_ref(4).ok()?)?,
-                        ),
-                        verified_at: number_col(row.get_ref(5).ok()?)?,
-                        kind: match row.get_ref(6).ok()? {
-                            ValueRef::Text(bytes) => {
-                                std::str::from_utf8(bytes).ok().map(Box::from)
-                            }
-                            _ => None,
-                        },
-                    };
-                    rows.insert(digest, raw);
+                    // A row that fails the type rule is a miss for its digest,
+                    // not a store-wide fault (CONTRACT.md): skip it and keep
+                    // serving the other rows, exactly as point lookups do.
+                    if let Some((digest, raw)) = classify(row).ok()? {
+                        rows.insert(digest, raw);
+                    }
                 }
                 Some(rows)
             })()
         };
         match scanned {
             Some(rows) => {
+                self.points.clear();
                 self.rows = Some(rows);
                 self.rows.as_ref()
             }
@@ -150,13 +164,63 @@ impl Store {
                 // A scan that fails is a broken store: disable the cache for the
                 // pass, exactly as a missing or corrupt store does.
                 self.connection = None;
+                self.points.clear();
                 None
             }
         }
     }
 
+    /// One point lookup on the covering index (or the primary key when the
+    /// covering index could not be created). `Err` is a broken store: the
+    /// caller disables the cache for the pass. A malformed matching row is
+    /// `Ok(None)`, a miss for this digest only.
+    fn point(&self, digest: &str) -> Result<Option<Raw>, ()> {
+        let connection = self.connection.as_ref().ok_or(())?;
+        let sql = if self.cover {
+            "SELECT digest, ino, size, ctime_ns, mtime_ns, verified_at, kind \
+             FROM verified INDEXED BY verified_cover WHERE digest=?1"
+        } else {
+            "SELECT digest, ino, size, ctime_ns, mtime_ns, verified_at, kind \
+             FROM verified WHERE digest=?1"
+        };
+        let mut statement = connection.prepare_cached(sql).map_err(|_| ())?;
+        let mut query = statement.query([digest]).map_err(|_| ())?;
+        match query.next().map_err(|_| ())? {
+            Some(row) => Ok(classify(row).map_err(|_| ())?.map(|(_, raw)| raw)),
+            None => Ok(None),
+        }
+    }
+
+    /// The row for one digest: cached point result first, then one point query,
+    /// then (past the measured break-even) one full index scan.
+    fn row(&mut self, digest: &str, key: &[u8; 32]) -> Option<&Raw> {
+        if self.connection.is_none() {
+            return None;
+        }
+        if self.rows.is_none() {
+            if !self.points.contains_key(key) {
+                if self.points.len() >= POINT_LOOKUP_LIMIT {
+                    return self.load()?.get(key);
+                }
+                match self.point(digest) {
+                    Ok(raw) => {
+                        self.points.insert(*key, raw);
+                    }
+                    Err(()) => {
+                        self.connection = None;
+                        self.points.clear();
+                        return None;
+                    }
+                }
+            }
+            return self.points.get(key).and_then(|raw| raw.as_ref());
+        }
+        self.rows.as_ref()?.get(key)
+    }
+
     pub fn lookup(&mut self, digest: &str, want_payload: bool) -> Option<Hit> {
-        let row = self.load()?.get(&key(digest.as_bytes()).ok()?)?;
+        let key = key(digest.as_bytes()).ok()?;
+        let row = self.row(digest, &key)?;
         let identity = row.identity;
         let verified_at = row.verified_at;
         let kind = row.kind.as_deref()?.to_string();
@@ -215,9 +279,10 @@ impl Store {
         if written.is_err() {
             self.connection = None;
             self.rows = None;
+            self.points.clear();
             return;
         }
-        // The map is the read path: a committed row must be visible to a later
+        // The cache is the read path: a committed row must be visible to a later
         // reference in this pass, or the pass re-verifies what it just stored.
         if let Some(index) = self.rows.as_mut() {
             for row in rows {
@@ -233,8 +298,57 @@ impl Store {
                     },
                 );
             }
+        } else {
+            for row in rows {
+                let Ok(digest) = key(row.digest.as_bytes()) else {
+                    continue;
+                };
+                // Only refresh digests this pass already looked up; an unseen
+                // digest is answered by the next point query from the store.
+                if let Some(slot) = self.points.get_mut(&digest) {
+                    *slot = Some(Raw {
+                        identity: row.identity,
+                        verified_at: row.verified_at,
+                        kind: Some(Box::from(row.kind.as_str())),
+                    });
+                }
+            }
         }
     }
+}
+
+/// One row's digest key and index columns under the store's type rule: the
+/// digest is a 64-character hex TEXT, the four identity columns are SQLite
+/// INTEGERs, `verified_at` is a number and `kind` is TEXT (anything else means
+/// no kind, a miss). `None` is a row that fails the rule, a miss for that
+/// digest; a SQLite read error stays `Err` and disables the cache.
+fn classify(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<([u8; 32], Raw)>> {
+    let digest = match row.get_ref(0)? {
+        ValueRef::Text(bytes) => bytes,
+        _ => return Ok(None),
+    };
+    let Ok(key) = key(digest) else {
+        return Ok(None);
+    };
+    let (Some(ino), Some(size), Some(ctime_ns), Some(mtime_ns)) = (
+        int_col(row.get_ref(1)?),
+        int_col(row.get_ref(2)?),
+        int_col(row.get_ref(3)?),
+        int_col(row.get_ref(4)?),
+    ) else {
+        return Ok(None);
+    };
+    let Some(verified_at) = number_col(row.get_ref(5)?) else {
+        return Ok(None);
+    };
+    let kind = match row.get_ref(6)? {
+        ValueRef::Text(bytes) => std::str::from_utf8(bytes).ok().map(Box::from),
+        _ => None,
+    };
+    Ok(Some((
+        key,
+        Raw { identity: (ino, size, ctime_ns, mtime_ns), verified_at, kind },
+    )))
 }
 
 /// A column that must be a SQLite INTEGER, as `type(value) is int` requires.
@@ -268,4 +382,40 @@ fn key(text: &[u8]) -> Result<[u8; 32], ()> {
         out[i] = (high * 16 + low) as u8;
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lookups_switch_from_point_to_scan_at_the_limit_and_still_agree() {
+        let path = std::env::temp_dir()
+            .join(format!("mishe-records-store-switch-{}.sqlite3", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let path_str = path.to_str().unwrap().to_string();
+        let mut store = Store::open(&path_str);
+        let digest = "ab".repeat(32);
+        store.insert(&[InsertRow {
+            digest: digest.clone(),
+            identity: (1, 2, 3, 4),
+            verified_at: 100.0,
+            payload: vec![1],
+            kind: "probe".to_string(),
+        }]);
+        let hit = store.lookup(&digest, false).expect("point lookup hit");
+        assert_eq!((hit.identity, hit.kind.as_str()), ((1, 2, 3, 4), "probe"));
+        // Fill the point cache to the switch, then a new digest forces one scan.
+        for i in 0..POINT_LOOKUP_LIMIT {
+            let mut key = [0u8; 32];
+            key[..4].copy_from_slice(&(i as u32).to_be_bytes());
+            store.points.entry(key).or_insert(None);
+        }
+        let absent = "cd".repeat(32);
+        assert!(store.lookup(&absent, false).is_none());
+        assert!(store.rows.is_some(), "the limit switches to the one table scan");
+        let hit = store.lookup(&digest, false).expect("scan lookup hit");
+        assert_eq!((hit.identity, hit.kind.as_str()), ((1, 2, 3, 4), "probe"));
+        let _ = std::fs::remove_file(&path);
+    }
 }

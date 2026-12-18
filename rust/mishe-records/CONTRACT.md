@@ -1,4 +1,4 @@
-# mishe-records contract (version 0.5, responsibility: record verification and the verified store)
+# mishe-records contract (version 0.6, responsibility: record verification and the verified store)
 
 Template: `rust/mishe-tape/CONTRACT.md`. The contract lives next to the code and
 is the thing a differential test checks. A caller depends on this file, not on
@@ -39,6 +39,17 @@ keyed by the digest's 32 raw bytes instead of one SQL query per reference
 0.07-0.08 for the hits). The schema, the output format, the exit meanings and
 the fault texts are unchanged; the payload BLOB is read per digest only by a
 payload reader. See "How a pass reads the store".
+
+Version 0.6 (2026-12-18): a small pass looks each digest up point-wise on the
+covering index (`WHERE digest=?1`, cached per digest including misses) instead
+of scanning every row; past 2,048 distinct digests it falls back to the one
+scan from 0.5. Measured on a 194,371-row live-store copy: a one-digest pass
+costs 0.0011-0.0014 CPU-s against 0.113-0.116 for the scan alone, a point
+lookup costs ~5.4 us more than a map hit (break-even ~21,000 distinct
+digests), and the 2,048 switch bounds the worst case at ~12 ms. The schema,
+the output format, the exit meanings and the fault texts are unchanged. A row
+that fails the type rule is a miss for its digest in both paths and does not
+disable the cache for other rows. See "How a pass reads the store".
 
 ## Scope
 
@@ -159,22 +170,44 @@ The structural faults and their texts (`feed.py`/`records.py`):
 
 ### How a pass reads the store
 
-- The first lookup of a pass loads the index columns (`digest`, the four
-  identity fields, `verified_at`, `kind`) with one table scan into a map keyed
-  by the digest's 32 raw bytes; each later lookup is a map hit. Measured
-  (2026-12-11, live store copy, 173,945 rows): 198,283 random lookups 1.0-1.2
-  CPU-s versus one scan of the same columns 0.77-0.83, then map hits 0.07-0.08.
+- A pass starts with point lookups on the covering index: one
+  `SELECT digest, ino, size, ctime_ns, mtime_ns, verified_at, kind FROM verified
+  INDEXED BY verified_cover WHERE digest=?1` per distinct digest, cached in a
+  map keyed by the digest's 32 raw bytes (a miss is cached too). If the
+  covering index could not be created, the query uses the primary key instead.
+- After 2,048 distinct digests the pass falls back to one table scan of the
+  same columns into the digest-keyed map; each later lookup is a map hit. The
+  threshold is not the break-even: measured on a 194,371-row copy of the live
+  store (2026-12-18), the scan costs 0.113-0.116 CPU-s, a point lookup costs
+  ~5.4 us more than a map hit, and the break-even is ~21,000 distinct digests.
+  Switching at 2,048 bounds the wasted point-lookup work of a long pass to
+  ~11-12 ms (measured total regret ~20-25 ms including scan) while a
+  one-digest pass drops from ~114 ms to ~1.4 ms. Measured (same copy, distinct
+  digest entries, threshold 2,048): 1 lookup 0.0014-0.0015; 2,000 lookups
+  0.0188-0.0193; 8,000 lookups 0.160-0.160 vs old scan 0.134-0.145; 20,000
+  lookups 0.184-0.189 vs old 0.169-0.183. Under the earlier 16,384 threshold
+  the 20,000-entry pass paid 0.255 (scan plus 16,384 point lookups), which is
+  why the switch is at 2,048.
+- The earlier scan-only measurement (2026-12-11, 173,945 rows, before the
+  covering index): 198,283 random lookups 1.0-1.2 CPU-s versus one scan
+  0.77-0.83 CPU-s, then map hits 0.07-0.08.
+- A row that fails the type rule (digest not a 64-hex TEXT, an identity
+  column not an INTEGER, `verified_at` not a number) is a miss for its digest
+  only; it never disables the store for other rows. `kind` NULL is a miss as
+  above. A SQLite read or scan error disables the cache for the pass.
 - The map holds no payload. A `--payloads` reader reads that one row's blob on
   demand, so a typed but corrupt blob is a miss there and a `V` in a verify-only
   pass, exactly as above.
-- Bound: the map is 18.3 MiB of row data on that store and measured 44 MB RSS
-  for a full role read (versus 9 MB before), inside `mishe-role-view`'s
-  204,800 KB bound. A store that grows 10x grows it 10x; the role view's bound
-  is the limit that must be re-checked then.
+- Bound: the full map is 18.3 MiB of row data on a 173,945-row store and
+  measured 44 MB RSS for a full role read (versus 9 MB before), inside
+  `mishe-role-view`'s 204,800 KB bound; the point cache is at most 2,048
+  entries (tens of KiB). A store that grows 10x grows the map 10x; the role
+  view's bound is the limit that must be re-checked then.
 - A row a flush writes later in the pass is refreshed in the map after the
-  transaction commits, so a repeat reference is still served, never re-read.
-- A scan that fails part-way disables the cache for the pass (never a partial
-  map), as a missing or corrupt store does.
+  transaction commits (and in the point cache if that digest was looked up),
+  so a repeat reference is still served, never re-read.
+- A scan or point query that fails disables the cache for the pass (never a
+  partial map), as a missing or corrupt store does.
 
 ## Known differences from the Python path
 

@@ -359,6 +359,32 @@ def test_the_decision_line_carries_the_cited_kind_and_a_kindless_row_is_a_miss(t
     assert decision_rows(stdout) == [("V", 1, "wall-outcome")], "the rewritten row heals"
 
 
+def test_a_row_with_wrong_column_types_is_a_miss_for_its_digest_only(tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    first = records.prepare(site, {"text": "one"}, kind="probe")
+    second = records.prepare(site, {"text": "two"}, kind="probe")
+    entries = [(1, first), (2, second)]
+    stdout, status, stderr = run_verify(site, entries)
+    assert status == 0, stderr
+    assert decisions(stdout) == [(1, "N"), (2, "N")]
+
+    connection = sqlite3.connect(site / STORE_NAME)
+    try:
+        with connection:
+            # A non-number verified_at fails the store's type rule for this row.
+            connection.execute("UPDATE verified SET verified_at = ? WHERE digest = ?",
+                               ("not-a-number", digest_of(first)))
+    finally:
+        connection.close()
+
+    stdout, status, stderr = run_verify(site, entries)
+    assert status == 0, stderr
+    # The malformed row is a miss for its digest (re-verified and rewritten);
+    # the other digest's row is still served, never disabled by the bad row.
+    assert decisions(stdout) == [(1, "N"), (2, "V")]
+
+
 def test_records_directory_swap_before_a_flush_fails_closed(tmp_path):
     site, _, entries = fixtures(tmp_path)
     reference = entries[0][1]
