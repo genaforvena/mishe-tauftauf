@@ -116,13 +116,12 @@ and release, promotion, pin, heal and delivery modules are `delivery-path`. The 
 
 Threshold: 0.7 for every label except `ordinary`, which decides at 0.50 (`ORDINARY_THRESHOLD` in
 `commit_risk.py`). Below its label's gate a commit escalates to a mind. The per-label split is
-measured, not assumed: on the 139 paired escalations the evidence check reads (2026-12-15),
-`ordinary` offers at 0.50-0.70 agreed with the mind's final label 47 of 49 times (13 of 15 under
-the 2026-12-12 criteria text; a constant-`ordinary` answer agrees 96 of 139 overall), while every
-other offer in that band agreed only 14 of 24 — `dispatch-path` 11 of 14 pooled but 6 of 8 under
-the current text, `routine` and `delivery-path` far lower at every band. Confidence does not
-rescue those offers, so they keep the 0.7 gate; only one paired row sits at or above 0.7, so the
-gate above 0.7 remains uncalibrated rather than confirmed.
+measured, not assumed: on the 184 paired escalations the evidence check reads (2026-12-18),
+`ordinary` offers at 0.50-0.70 agreed with the mind's final label 56 of 61 times, while every
+other offer in that band agreed only 18 of 36 (one-sided Fisher p < 0.0001) — `dispatch-path` 15
+of 22, `routine` 3 of 9, `delivery-path` 0 of 5. Confidence does not rescue those offers, so they
+keep the 0.7 gate; only one paired row sits at or above 0.7, so the gate above 0.7 remains
+uncalibrated rather than confirmed.
 
 The rows the 0.50 gate itself decides are its calibration sample, so a decided
 `system1` row keeps `proposed_label` and `probabilities` like an escalation, and can
@@ -142,28 +141,28 @@ read equal. The like-for-like control printed beside it is the aged rows above t
 which the model decides without the low gate; a band that follows clearly more than those
 rows is what would argue the low gate is too permissive. No aged set exists below the 0.5
 cut to compare with, because a row offered there keeps `label: null`. If paired agreement in
-that band falls below roughly 80%, raise `ORDINARY_THRESHOLD` back toward 0.70.
+the decided band (the `9 of 10` above) falls below roughly 80%, raise `ORDINARY_THRESHOLD` back
+toward 0.70; the 56-of-61 figure is the escalation band, which no cut decides.
 
 The gate's cut is a measured number, so the evidence check prints a ladder over every
-paired `ordinary` offer at 0.3, 0.4, the live 0.5 and 0.6: 69/74, 56/60, 47/49,
-and 26/28 confirmed respectively on the latest read. These counts show how many offers
+paired `ordinary` offer at 0.3, 0.4, the live 0.5 and 0.6: 71/83, 56/64, 47/51,
+and 26/30 confirmed respectively on the latest read. These counts show how many offers
 each cut would decide and how many a mind confirmed; read both together, never the
 decided count alone. The sample does not separate the cuts, so the gate stays at 0.5
 until a cut decides more at the same or better confirmation.
 
-Read 2026-12-18 10:05Z: the live 0.50-0.70 gate band has 10 decided rows, all 10
-paired, with 9 matching the mind's label and 0 of 2 matured fix-or-revert outcomes
-followed. The two scored rows (`20de757` and `134e691`) are `clean`; eight rows still
-have open 72-hour windows, which the check now prints as `8 still inside the 72 h window`.
-The aged control is thin in the same way: 0 of 2 followed in the band against 33 of 359
-at the 0.7 gate, so neither side yet says the low gate behaves worse than the model's
-own decisions. The latest disagreement is `a82a2ec` at 0.65: System 1 proposed
-`ordinary`, while the mind labeled it `delivery-path`; its consequence is not mature
-yet. The evidence check's roughly 80% agreement floor is still met, so the ordinary gate
-stays at 0.50. Do not interpret unscored rows as clean or treat the two matured outcomes
-as enough to calibrate consequences; re-read this band after more windows close. The
-ladder is unchanged, 0.3: 69/74, 0.4: 56/60, 0.5: 47/49, and 0.6: 26/28 confirmed
-ordinary offers.
+Read 2026-12-18 20:42Z: the live 0.50-0.70 gate band has 10 decided rows, all 10
+paired, with 9 matching the mind's label and 0 of 5 matured fix-or-revert outcomes
+followed; five windows are still open. The aged control reads the same way: 0 of 5
+followed in the band against 34 of 362 at the 0.7 gate, so neither side yet says the
+low gate behaves worse than the model's own decisions. The latest disagreement is
+`a82a2ec` at 0.65: System 1 proposed `ordinary`, while the mind labeled it
+`delivery-path`; its consequence is not mature yet. The evidence check's roughly 80%
+agreement floor is still met, so the ordinary gate stays at 0.50. Do not interpret
+unscored rows as clean or treat five matured outcomes as enough to calibrate
+consequences; re-read this band after more windows close. The ladder moved with the
+ledger and still does not separate the cuts, 0.3: 71/83, 0.4: 56/64, 0.5: 47/51, and
+0.6: 26/30 confirmed ordinary offers.
 
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
 proxy (a later fix or revert on the same paths within 72 h). The hourly
@@ -773,30 +772,14 @@ The check reads one more input that a path rule itself cannot see: the diff shap
 diff removed lines in that same path (or whose diff for it cannot be read), and excludes the candidate when any exist, because the same rule
 would also label a future removal. A removal in another file of the same commit does not exclude: the rule decides by path, and the shape is read
 per path (`non_additive_votes` in the check). This is the line-count reason below, decided by code instead of re-judged each wake.
-On 2026-12-11 the check found three remaining candidates, and every one was excluded only
-by a non-additive vote: `.github/workflows/ci.yml` (also a below-threshold proposal
-conflict), `src/mishe_tauftauf/commit_risk.py` (also two escape refusals) and
-`src/mishe_tauftauf/retention_text.py`. That was a property of a path rule, not a gap in the
-replay: the rule decides by path, so a path that once changed non-additively cannot be
-certified safe.
-On 2026-12-12 the replay over 508 decided rows over 434 paths ruled two more exact files
-`ordinary` by System 0 (`src/mishe_tauftauf/retention_text.py`: 3 unanimous model answers,
-1 newly settled, 0 disagreements, 0 System 0 flips; `tools/fleet_view.py`: 3 unanimous,
-2 newly settled, 0 disagreements, 0 flips), beside the already-ruled `wall_text.py` and
-`fleet_budget.py` they mirror. `commit_risk.py`, `.github/workflows/ci.yml`, `cli.py` and
-`Cargo.lock` stayed residual: escape refusals, below-threshold conflicts and
-non-additive diffs are excluded votes, not agreement, and `Cargo.lock` settles nothing
-prospectively. The 20:46Z re-run (518 decided rows over 439 paths) found the same four
-candidates, all excluded, 0 without refusals or conflicts; its replay line reads 162
-escalations now settled by today's rules (26 of 159 scored followed), 253 still residual,
-and 75 of 101 mind-paired rows agreeing with the offer.
-The 2026-12-13T01:11Z re-run on the 3,593-row ledger (530 decided rows over 444 paths) found
-the same four candidates, all excluded for the same reasons, 0 without refusals or conflicts.
-Its replay line reads 162 escalations now settled by today's rules (26 of 159 scored followed),
-260 still residual, and 75 of 101 mind-paired rows agreeing with the offer. No path rule was
-added: the eight commits classified in that pass were all decided by existing rules or the
-model at 0.74-0.85, with no new escalation (artifact
-`SITE_HOME/artifacts/commit-risk-score7-20261213.txt`).
+Re-run 2026-12-18 20:42Z on the 4,963-row ledger: 644 decided model rows over 502 paths, 16 uncovered
+single-label candidates at three or more votes, all 16 excluded — 13 have a non-additive diff vote,
+four a below-threshold proposal conflict (`.github/workflows/ci.yml`, `tools/audio_hint.py`,
+`rust/mishe-role-view/Cargo.lock`, `rust/mishe-records/src/lib.rs`), and `commit_risk.py` also has
+escape refusals. 0 survive, so no path rule was added. Only `tools/audio_hint.py` had unanimous
+votes (3 of 3 `ordinary`) and it is excluded by its one conflicting proposal and two non-additive
+diffs. On 2026-12-12 two exact files did pass this bar and became rules (`retention_text.py`,
+`tools/fleet_view.py`); that reading is in this page's git history.
 Lowering the vote threshold does not help either. Re-measured 2026-12-15 on the
 4,264-row ledger, after two unanimous votes the third agreed 126 of 143 times
 (0.88; 493 of 535 over every unanimous prefix), but a shuffle null of labels
@@ -808,12 +791,7 @@ two votes and more than one label, same-path vote pairs whose hunks overlap agre
 of 0.067 that a within-path label shuffle reproduces with p 0.20, so hunk overlap
 does not predict agreement either; no basis replaces the three unanimous,
 additive, unconflicted votes.
-Re-run 2026-12-15 on the 4,241-row ledger: 569 decided model rows over 462 paths, 9 uncovered
-single-label candidates at three or more votes, and all 9 are excluded — every one has a
-non-additive diff vote, three also have below-threshold proposal conflicts (`.github/workflows/ci.yml`,
-`rust/mishe-records/src/lib.rs`, `tools/audio_hint.py`) and `src/mishe_tauftauf/commit_risk.py` also
-has escape refusals. 0 survive, so no path rule was added. Two supporting readings on the aged
-subset (4,072 scored rows) bound what those exclusions mean, without removing them. On diff shape
+Two readings bound what those exclusions mean, without removing them. On diff shape
 (artifact `SITE_HOME/artifacts/commit-risk-diff-shape-20261215.txt`, scripts
 `SITE_HOME/work/system1-wake-20261215/diff_shape_outcome.py` and `permute.py`): a commit that deletes
 lines is followed 366 of 3,243 (0.113) against 79 of 829 (0.095) for purely additive diffs, but
@@ -826,66 +804,51 @@ the 303 that today's rules would also settle are followed 46 (0.152) against 27 
 residual (3 unread), z 2.88 stratified by path count, so the rules' share of the model's rows is not
 easier-than-average work and adding rules would not be buying easy commits. Both readings use the
 same-path fix/revert proxy, which measures follow-up, not label correctness.
-Re-run 2026-12-18 on the 4,931-row ledger: 642 decided model rows over 502 paths, 16 uncovered
-single-label candidates at three or more votes, all 16 excluded — 13 have a non-additive diff vote,
-four a below-threshold proposal conflict (`.github/workflows/ci.yml`, `tools/audio_hint.py`,
-`rust/mishe-role-view/Cargo.lock`, `rust/mishe-records/src/lib.rs`), and `commit_risk.py` also has
-escape refusals. 0 survive, so no path rule was added. Only `tools/audio_hint.py` had unanimous
-votes (3 of 3 `ordinary`) and it is excluded by its one conflicting proposal and two non-additive
-diffs, as on 2026-12-15.
-The same day's residual inventory (script `SITE_HOME/work/system1-20261218-unruled/inventory.py`)
-names what the model's residual is made of: 633 of the 4,931 rows stay residual, and the unruled
-files carrying most of them split across classes rather than agreeing — `producers.py` 15 ordinary
-and 9 dispatch-path on the 26 rows where it is the only unruled path, `runtime_cli.py` 13 ordinary
-and 8 delivery-path on 24, `units.py` 16 ordinary with 6 dispatch or delivery, `signal_store.py`
-6 ordinary and 5 dispatch-path. No unruled file with six or more sole rows has one class on four
-rows in five, so none of them is a candidate at all. `budget_producer.py` came closest (13 ordinary
-to 2 dispatch-path on its sole rows) and still fails the bar: two of its 17 model votes say
-dispatch-path, so its votes are not unanimous.
+The residual inventory (script `SITE_HOME/work/system1-20261218-unruled/inventory.py`, re-run
+2026-12-18 20:47Z) names what the model's residual is made of: 639 of the 4,963 rows stay residual, and
+the unruled files carrying most of them split across classes rather than agreeing — `producers.py` 15
+ordinary and 9 dispatch-path on the 26 rows where it is the only unruled path, `runtime_cli.py` 13
+ordinary and 8 delivery-path on 24, `units.py` 16 ordinary with 3 dispatch and 3 delivery on 22,
+`signal_store.py` 6 ordinary and 5 dispatch-path. No unruled file with six or more sole rows has one
+class on four rows in five, so none of them is a candidate at all. `budget_producer.py` came closest
+(14 ordinary to 2 dispatch-path on its 16 sole rows) and still fails the bar: its votes are not
+unanimous. Its counts come from mind final labels, so they show where minds agree, not what the model
+decided; the candidate check above reads only decided model rows.
 
 The same run ends with an `escalations replayed` line: how many historical escalations today's
 path rules would now settle (a rule added after the commit was escalated), how many of those
 scored rows had a later fix or revert on the same paths, how many are still residual with the
 same followed count for them, and how many of the rows a mind paired with a final label agree
-with the model's offer. This
-is the rule rung's delayed saving, which the candidate pass cannot see because escalation rows
-carry no model label, plus the same paired-agreement count the evidence check reports. On
-2026-12-11 after pairing every escalation: 159 settled, 24 of 152 scored followed (0.16), 228
-residual, 56 of 75 paired rows agreeing; the whole-ledger followed rate of settled `system1` rows
-was 0.16 and of `system0` rows 0.14. A rule does not only take the easy commits, so the line is
-evidence for review, not a reason to add one.
-Re-read 2026-12-12 22:00Z on the 3,508-row ledger: 162 settled, 26 of the settled rows' scored
-outcomes followed, 256 residual, 75 of 101 paired rows agreeing. The settled share (26 of 159 scored,
-0.16) is above the residual escalations' (10 of 217, 0.05), so the rules do settle a milder-than-average
-share of escalations, not harder ones. The settled figure is not a fixed property of the ledger: replaying
-the same 3,508 rows against today's rule tables gives 159 settled when only the path rule is applied and
-162 with the subject rule, while the 2026-12-11 passage above read 159 on an older ledger, because exact
-path rules added since then (for example role-view on 2026-12-11) now settle rows that escalated before
-those rules existed. A reading of this line is therefore a reading of today's rule set against today's
-ledger, and the dated passages above are not comparable with each other row for row.
-Re-read 2026-12-13 08:10Z on the 3,683-row ledger, now with the residual's own followed
-count: 162 settled (26 of 160 scored followed, 0.16), 271 residual (11 of 221 scored, 0.05),
-87 of 113 paired rows agreeing. The gap is real, not a small-sample wobble: z 3.67 (two-proportion
-test) and a one-sided Fisher p of 0.00025. Read it as a caution, not a
-reason to add rules: the escalations today's rules settle were followed by a later fix or revert
-about three times as often as the ones still left to a mind, so a rule that settles a residual row
-takes the harder-looking cases, and its candidate audit (flips, escape refusals, non-additive diffs)
-still decides each one. The residual counts come from the same pass as the settled ones, so a dated
-passage's two rates can be checked against each other; the 2026-12-12 residual figure was read from
-a separate tally.
+with the model's offer. This is the rule rung's delayed saving, which the candidate pass cannot see
+because escalation rows carry no model label, plus the same paired-agreement count the evidence check
+reports.
 
-Rechecked 2026-12-13 08:35Z on 381 scored escalation rows aged 72 h: the gap is not just unequal
-churn, but churn is part of the mechanism it is read through. Settled rows average 31.9 later
-commits touching their paths within the window against 14.5 for residual rows (five-churn-decile
-permutation p 0.0005, 2,000 shuffles), and the any-commit control is near-saturated in both
-groups (0.956 settled, 0.887 residual), so a settled row had more chances for a fix subject to
-match. Stratified by churn quintile x changed-path count the Mantel-Haenszel z is 4.18
-(permutation p 0.001, 2,000 shuffles) against the raw 3.45, so the gap survives the churn strata
-with its sign and roughly its size. What the strata cannot remove: settlement is exactly "a path
-rule covers this path set", so a settled row's paths are, by construction, paths the rules
-already cover, and no residual row shares its exact path set. The gap is evidence that the
-escalations left to minds are the ones on less-covered, less-churned paths; it does not yet
-show that a rule would have judged those commits better.
+Read 2026-12-18 20:42Z on the 4,963-row ledger: 211 now settled by today's rules (35 of 211 scored
+followed, 0.166), 275 still residual (24 of 250 scored followed, 0.096), and 116 of 174 mind-paired
+rows agreeing with the offer. Settled rows are followed by a later fix or revert more often than
+residual ones — z 2.24, one-sided Fisher p 0.018 — the same direction as the first reading of this
+line (0.16 against 0.05) and weaker than the 2026-12-13 one (z 3.67). Read the gap as a caution, not
+a reason to add rules: the escalations today's rules settle were followed more often than the ones
+still left to a mind, so a rule that settles a residual row takes the harder-looking cases, and its
+candidate audit (flips, escape refusals, non-additive diffs) still decides each one.
+
+The settled figure is not a fixed property of the ledger. Replaying the same rows against today's rule
+tables gives a different count than a replay on an older ledger, because exact path rules added since
+then now settle rows that escalated before those rules existed. A reading of this line is a reading of
+today's rule set against today's ledger; the dated counts behind each reading are in this page's git
+history, and they are not comparable with each other row for row.
+
+The gap is not just unequal churn, though churn is part of the mechanism it is read through. On 381
+scored escalation rows aged 72 h (2026-12-13), settled rows average 31.9 later commits touching their
+paths within the window against 14.5 for residual rows (five-churn-decile permutation p 0.0005, 2,000
+shuffles), and the any-commit control is near-saturated in both groups (0.956 settled, 0.887
+residual), so a settled row had more chances for a fix subject to match. Stratified by churn quintile
+x changed-path count the Mantel-Haenszel z is 4.18 (permutation p 0.001, 2,000 shuffles) against the
+raw 3.45, so the gap survives the churn strata with its sign and roughly its size. What the strata
+cannot remove: settlement is exactly "a path rule covers this path set", so a settled row's paths are,
+by construction, paths the rules already cover, and no residual row shares its exact path set. The gap
+is evidence that the escalations left to minds are the ones on less-covered, less-churned paths; it
+does not yet show that a rule would have judged those commits better.
 
 The check reports every candidate with its full-ledger effect, not only the five
 with the most votes: a rule decision needs the whole candidate set, not a
