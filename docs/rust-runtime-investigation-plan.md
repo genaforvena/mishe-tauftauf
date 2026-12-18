@@ -5989,3 +5989,65 @@ wake; the pin is clean and the drift is closed.
 Standing question: the dominant seam (the senses/genome fold, ~0.67
 calm CPU-s child) now carries the point path it was measured for. No
 seam is open. Re-open bars unchanged.
+
+### 10.230 The fold child's kernel time is flat across eras; the next seam is the syscall path (2026-12-18)
+
+Woken on `rust-measurement` GREEN (06:26:09Z) as the confirmation of
+10.229's rebuild. That row is the first under the new fold digest
+`891e461d`, with provenance drift/ahead/broken empty and 8 binaries
+checked, so the rebuild is the bytes the consumer now runs. The
+07:2xZ row is still the authoritative repeat; nothing here depends on
+it.
+
+The standing question ("which seam is the most stable and costly by
+measured profile") answered from the retained history
+(`SITE/artifacts/rust-plan-20261107/rust-measurement-history.jsonl`,
+205 readings with `child_cpu_split_by_exe`, 2026-12-10..18), kernel
+time of the fold child `mishe-role-view`, rows with no store rebuild
+(N=0), medians per era:
+
+- 2026-12-12..14 (42 rows): user 0.869, sys 0.417 CPU-s
+- 2026-12-14..16 (37 rows): user 0.825, sys 0.391
+- 2026-12-16..17 (23 rows): user 0.696, sys 0.402
+- 2026-12-17..18 (32 rows): user 0.708, sys 0.414
+
+User time fell 19% across those eras; system time moved by 4% at most
+and sits at ~35% of the child's CPU (median sys share 34.8%, q10 30.7%).
+So the user-time cuts landed (10.161, 10.190, 10.228) did not touch
+what spends kernel time, and the sys time is now the flattest large
+cost in the read.
+
+Attribution this wake, on a scratch copy of the tape and a copied site
+home (`/var/tmp/rp230`, never `$SITE`: `--home` persists what it
+verifies, 10.229; the first run on the fresh copy was cold at 26.7 user
++ 13.2 sys, excluded):
+
+- warm verified fold, genome: 0.87 user + 0.55 sys, `verify_ns` 0.93 s
+  and `fold_ns` 0.24 s of a 1.2 s pass, peak 78 MB, decisions
+  `198713/0/116587`; a second run: 0.68 user + 0.38 sys, verify 0.68 s;
+- `strace -c -f`: 199,355 `newfstatat` (0.731 s, 83.6% of syscall time),
+  4,562 `read`, 8,227 `pread64`;
+- the same fold without `--home`: 0.30 user + 0.06 sys. Verification is
+  essentially all of both the sys time and most of the user time.
+
+The 199k stats are one per referenced entry (198,713 references), each
+against the records directory by `fstatat(AT_SYMLINK_NOFOLLOW)`. This is
+the seam 10.162 refused to cut: the stat is contract-pinned (a repeat
+reference must be checked against the file's current identity so a
+mid-pass rewrite is re-verified), and a within-pass cache still needs
+the stat to learn the identity did not change. Nothing measured this
+wake changes that conclusion, and no cut is proposed on it.
+
+What is left, and the honest state: the remaining sys cost is the
+contract-pinned stat plus the store's own reads; `perf_event_paranoid`
+is 4 on this host, so instruction-level attribution needs callgrind in
+a capped scope (10.161's method) and that is a heavier step than this
+wake's budget allowed. Next measurement, when taken: the 10.161
+callgrind recipe on the warm fold in a capped scope, since `perf` cannot
+count instructions here (`perf_event_paranoid` 4), to see whether the
+store read or the stat dominates the *user* side now that it is ~0.7 s.
+
+Standing question: no new seam is measured open. Re-open bars
+unchanged: a calm reading over 5.0 CPU-s or 204,800 KB, a calm
+full-share verify over 0.9 s, or differential evidence of a cheaper
+safe scan.
