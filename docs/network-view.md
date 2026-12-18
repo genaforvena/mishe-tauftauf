@@ -445,6 +445,11 @@ overflows the 192-column row, the compact tier drops the median and shortens lon
 bands and a median fell back to `0/2% loss`; the pane now keeps `0% burst/2% spaced loss` and
 `85% burst/75% spaced loss` in the same width.
 In the 192-column compact row the band survives as `2.4GHz-24dBm` while the wordier figures go.
+A narrower pane drops the band, then the millisecond values, before giving up the labels: the
+labelled pair with all four names, the read age and `(trend cut)` fits from about 137 columns.
+Below that (down to the 120-column row cut) the short unlabeled pair stays, because otherwise
+every device name, both losses and the age cannot all fit; at 120 columns the four names, both
+losses and the age still show.
 
 The line shows UNKNOWN when a device did not answer on either pass or its result is unreadable, and names
 the affected device.

@@ -4512,7 +4512,7 @@ def _device_ping_one_row(row, max_cols, suffix=""):
         s = _strip_label(clause)
         return s.split(" ")[0] if s else ""
     def _compact(clause, short_problem=False, bare=False, label_loss=False,
-                 include_median=True, short_name=False):
+                 include_median=True, short_name=False, no_place=False):
         s = _strip_label(clause)
         full_name = s.split(" ")[0] if s else ""
         if not full_name:
@@ -4562,7 +4562,8 @@ def _device_ping_one_row(row, max_cols, suffix=""):
             median = re.search(r"(\d+)% median spaced loss", rest)
             hist = f" med {median.group(1)}%/24h" if median and label_loss and include_median else ""
             return ((f"{name} {m.group(1)}% burst/{m.group(2)}% spaced loss" if label_loss
-                     else f"{name} {m.group(1)}/{m.group(2)}% loss") + ("" if bare else place) + hist)
+                     else f"{name} {m.group(1)}/{m.group(2)}% loss")
+                    + ("" if bare or no_place else place) + hist)
         if "loss" in rest:
             m = re.search(r"(\d+)% loss", rest)
             head = re.match(r"(\d+ ms)", rest)
@@ -4570,7 +4571,7 @@ def _device_ping_one_row(row, max_cols, suffix=""):
             bits = [name] + ([] if bare else ([head.group(1)] if head else []))
             if m and int(m.group(1)):
                 bits.append(f"{m.group(1)}% loss")
-            if band and not bare:
+            if band and not bare and not no_place:
                 bits.append(f"{band.group(1)}GHz{band.group(2)}dBm")
             return " ".join(bits)
         words = rest.split("(", 1)[0].split(",")[0].split()
@@ -4581,8 +4582,10 @@ def _device_ping_one_row(row, max_cols, suffix=""):
              label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False) for h in heads),
              label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, short_name=True) for h in heads),
              label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True) for h in heads),
+             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True, no_place=True) for h in heads),
              label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h) for h in heads),
              label + "; ".join(_compact(h, short_problem=True) for h in heads),
+             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True, no_place=True, bare=True) for h in heads),
              label + "; ".join(_compact(h, bare=True) for h in heads)]
     def _prefix_tiers(make):
         out = []
@@ -4596,7 +4599,7 @@ def _device_ping_one_row(row, max_cols, suffix=""):
     if heads:
         second = _name(heads[1]) if len(heads) > 1 else ""
         tiers.append(label + _compact(heads[0], short_problem=True) + (f"; {second}" if second else ""))
-    named = tiers[:8]  # every all-device tier; a 2-device prefix must not outrank the bare all-device row
+    named = tiers[:10]  # every all-device tier; a 2-device prefix must not outrank the bare all-device row
     # All-device tiers first (age, then bare marker): naming every device
     # beats a prefix that keeps the age tail (live 2026-12-15 test: a
     # 1-device prefix with "; read 3 min ago" hid iPad's 40/60% loss).

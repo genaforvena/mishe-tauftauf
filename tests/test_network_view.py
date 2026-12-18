@@ -3045,6 +3045,19 @@ def test_fit_pane_wide_device_ping_keeps_pass_labels_with_four_devices():
     assert "read 1 min ago" in line, line
     for frag in ("Redmi-10", "android-", "iMac-Roz", "iPad-Roz"):
         assert frag in line, line
+    # A 150-column pane has room for the labelled pair once the band place is
+    # dropped; below 137 columns the labels need more room than the four names,
+    # losses, read age and trend-cut marker together, so the short pair stays.
+    medium = view._fit_pane([row], max_rows=10, max_cols=150)
+    assert len(medium) == 1 and len(medium[0]) <= 150, medium
+    assert "0% burst/2% spaced loss" in medium[0] and "85% burst/75% spaced loss" in medium[0], medium
+    assert "read 1 min ago" in medium[0], medium
+    narrow = view._fit_pane([row], max_rows=10, max_cols=120)
+    assert len(narrow) == 1 and len(narrow[0]) <= 120, narrow
+    assert "0/2% loss" in narrow[0] and "85/75% loss" in narrow[0], narrow
+    assert "read 1 min ago" in narrow[0], narrow
+    for frag in ("Redmi-10", "android-", "iMac-Roz", "iPad-Roz"):
+        assert frag in narrow[0], narrow
 
 def test_fit_pane_narrow_device_ping_keeps_other_devices_and_loss():
     # Live 2026-12-15 00:27Z at 80 cols: one silent device's 100+ char first
