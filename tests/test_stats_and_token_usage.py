@@ -253,9 +253,15 @@ def test_fresh_mtime_with_a_frozen_newest_row_is_stale(tmp_path):
     rep = token_usage.report(home, window="all", now_ms=now_ms, db_path=db)
     assert rep["state"] == "STALE"
     assert rep["newest_row_age_seconds"] > 53 * 3600
-    # A row inside the TTL is fresh.
+    # The rendered header names the age, so a frozen zero is not read as an idle window.
+    header = token_usage.render(rep).splitlines()[0]
+    assert "frozen snapshot, not idleness" in header
+    assert "54.0 h" in header
+    # A row inside the TTL is fresh, and the parenthetical goes away.
     insert_row(db, timestamp=now_ms - 60_000, total_tokens=10, input_tokens=10, cost_total=0.01)
-    assert token_usage.report(home, window="all", now_ms=now_ms, db_path=db)["state"] == "FRESH"
+    fresh = token_usage.report(home, window="all", now_ms=now_ms, db_path=db)
+    assert fresh["state"] == "FRESH"
+    assert "frozen snapshot" not in token_usage.render(fresh).splitlines()[0]
 
 
 def test_empty_db_is_unknown_not_fresh(tmp_path):
@@ -264,7 +270,10 @@ def test_empty_db_is_unknown_not_fresh(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
     # No row is nothing measured yet, never a fresh reading.
-    assert token_usage.report(home, window="all", now_ms=NOW, db_path=db)["state"] == "UNKNOWN"
+    rep = token_usage.report(home, window="all", now_ms=NOW, db_path=db)
+    assert rep["state"] == "UNKNOWN"
+    # An unmeasured window says so; it never renders as a calm zero.
+    assert "not a measurement" in token_usage.render(rep).splitlines()[0]
 
 
 def test_missing_db_unknown(tmp_path):

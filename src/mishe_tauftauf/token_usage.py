@@ -323,7 +323,17 @@ def render(report):
     state = report.get("state")
     window = report.get("window")
     observed = report.get("observed_at")
-    lines.append(f"stats {state}  window {window}  observed {observed}")
+    # A STALE or UNKNOWN reading is not an idle plant: rows below it are a frozen snapshot,
+    # and a zero total means "not measured", not "nothing spent". Name the age so a reader
+    # cannot take the frozen window for a quiet one (the ingest writer has been dead since
+    # 2026-12-12: the retired stats-refresh duty, recorded in duties.json).
+    age = report.get("newest_row_age_seconds")
+    why = ""
+    if state == "STALE" and isinstance(age, (int, float)):
+        why = f"  (newest row {age / 3600:.1f} h old: totals below are a frozen snapshot, not idleness)"
+    elif state == "UNKNOWN":
+        why = "  (no readable row: totals below are not a measurement)"
+    lines.append(f"stats {state}  window {window}  observed {observed}{why}")
     if report.get("error"):
         lines.append(f"error: {report['error']}")
     cost_str = _format_cost(totals.get("cost_total", 0), totals.get("unpriced_requests", 0))
