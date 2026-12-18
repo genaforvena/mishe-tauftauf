@@ -70,7 +70,11 @@ FUTURE_SLACK_S = 60          # a bucket this far past NOW is future-dated, rejec
 # say how usual it is. Measured 2026-12-18 over 33,959 frames/42 days: the living room is dim in
 # 12-16% of 18-21Z frames but 8 of 41 evenings were dim from ~20Z on, so a frame share alone
 # understates how ordinary a dim evening is; the date count is printed beside it.
-SIGNATURES_TAIL_BYTES = 24_000_000  # ~42 days of frames today; bounded so the renderer stays cheap
+# The same join answers the near-black question on the bedroom attempt line: measured the same day,
+# near-black (mean luma under DARK_LUMA) bedroom frames are 5% of 21Z, 12% of 00Z and 49% of 04Z
+# (on 3 of 33, 2 of 16 and 5 of 10 dates), and the living room never goes under it, so a dark
+# bedroom frame at night is the room, not a broken camera.
+DARK_LUMA = 4.0  # mirrors map_priors.DARK_LUMA / map_tiles.DARK_LUMA: no usable ok frame exists under it
 DIM_HISTORY_MIN_FRAMES = 20  # fewer frames than this in the hour: no share is claimed
 
 
@@ -205,57 +209,12 @@ def _room_frame_age(stamp):
 
 
 def dim_history(room, hour):
-    """How usual a dim frame is in this room at this UTC hour, from the retained frame store.
+    """How usual a frame too dark to show motion is in this room at this UTC hour, or None (UNKNOWN).
 
-    Returns ``{"frames": n, "dim": d, "dim_dates": k, "dates": m}`` for frames whose capture time
-    falls in ``hour``, where ``dim`` counts frames with mean luma below DIM_LUMA and ``dim_dates``
-    counts UTC dates on which this hour had at least one dim frame. None when the store is missing
-    or the hour holds fewer than DIM_HISTORY_MIN_FRAMES frames: a share over a handful of frames is
-    not evidence and must read as "no history", never as "unusual".
-
-    Only a bounded tail of the store is read (SIGNATURES_TAIL_BYTES); the oldest rows drop off
-    silently, so the numbers describe the recent weeks, which is the question a person asks about
-    tonight. Rows without a numeric capture time or luma are skipped, not counted as lit.
+    Delegates to map_tiles.luma_history, which owns the bounded frame-store read; kept here because
+    the renderer's state and tests read this name.
     """
-    path = os.path.join(HH, "signatures.jsonl")
-    frames, dim, dates, dim_dates = 0, 0, set(), set()
-    try:
-        with open(path, "rb") as fh:
-            fh.seek(0, os.SEEK_END)
-            size = fh.tell()
-            offset = max(0, size - SIGNATURES_TAIL_BYTES)
-            fh.seek(offset)
-            payload = fh.read(SIGNATURES_TAIL_BYTES)
-    except OSError:
-        return None
-    lines = payload.splitlines()
-    if offset and lines:
-        lines = lines[1:]  # the tail may start mid-row
-    for line in lines:
-        try:
-            row = json.loads(line)
-        except (ValueError, UnicodeDecodeError):
-            continue
-        if not isinstance(row, dict) or row.get("room") != room:
-            continue
-        when, luma = row.get("captured_at_epoch_s"), row.get("mean_luma")
-        if not isinstance(when, (int, float)) or not isinstance(luma, (int, float)):
-            continue
-        try:
-            t = datetime.datetime.fromtimestamp(when, datetime.timezone.utc)
-        except (OverflowError, OSError, ValueError):
-            continue  # an absurd epoch is a corrupt row, not a reading
-        if t.hour != hour:
-            continue
-        day = t.date()
-        frames += 1
-        dates.add(day)
-        if luma < DIM_LUMA:
-            dim += 1
-            dim_dates.add(day)
-    if frames < DIM_HISTORY_MIN_FRAMES:
-        return None
-    return {"frames": frames, "dim": dim, "dim_dates": len(dim_dates), "dates": len(dates)}
+    return map_tiles.luma_history(HH, room, hour, DIM_LUMA, DIM_HISTORY_MIN_FRAMES)
 
 
 def dim_history_text(room, hour):

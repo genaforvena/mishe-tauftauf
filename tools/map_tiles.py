@@ -55,6 +55,13 @@ PHONE_OUTAGE_LONG_S = 3600   # an outage run longer than an hour is worth naming
 CAMERA_ATTEMPT_FRESH_S = 900  # the bedroom capture duty's max_age
 UNREACHABLE_STREAK_NAMED_S = 1800  # half an hour of failed attempts: past that the attempt age hides the unseen span
 CAMERA_ATTEMPT_TAIL_BYTES = 262144  # ~20 h at the measured ~12.4 KB/h signature intake; blind-run and failure-streak ages past this read as lower bounds, never shrunk
+# How usual a dark frame is: the share of this room's retained frames at the same UTC hour below a
+# luma floor, read from a bounded tail of the same store. Measured 2026-12-18 (42 days): near-black
+# bedroom frames are 5% of 21Z and 12% of 00Z, on 3 of 33 and 2 of 16 dates, and the living room never
+# goes under DARK_LUMA, so a dark bedroom frame at night is the room, not a broken camera.
+LUMA_HISTORY_TAIL_BYTES = 24_000_000  # ~42 days of frames today; bounded so a render stays cheap
+LUMA_HISTORY_MIN_FRAMES = 20  # fewer frames than this in the hour: no share is claimed
+DARK_HISTORY_MIN_DATES = 10   # near-black arrives in runs on a few nights; fewer dates is no basis
 # The living-room audio hint is a sensor the map otherwise says nothing about.
 AUDIO_FRESH_S = 150        # the listener duty's max_age: an older row is not an observation
 AUDIO_CADENCE_MIN_AGE_S = 60  # below this an age is ordinary jitter; above, name the measured row spacing
@@ -936,6 +943,87 @@ def _arp_answer(ip, timeout_s=1.0):
     return None
 
 
+def luma_history(hh, room, hour, below, min_frames=LUMA_HISTORY_MIN_FRAMES):
+    """Share of one room's retained frames at one UTC hour whose mean luma is under ``below``.
+
+    ``hh`` is the household input directory (the store's parent). Returns
+    ``{"frames", "dim", "dim_dates", "dates"}``, or None when the store is unreadable or the hour
+    holds fewer than ``min_frames`` frames: a share over a handful of frames is not evidence and must
+    read as "no history", never as "unusual". Only a bounded tail is read, so the numbers describe
+    the recent weeks, which is the question a person asks about tonight. Rows without a numeric
+    capture time or luma are skipped, not counted as lit.
+    """
+    try:
+        with open(os.path.join(hh, "signatures.jsonl"), "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            offset = max(0, fh.tell() - LUMA_HISTORY_TAIL_BYTES)
+            fh.seek(offset)
+            payload = fh.read(LUMA_HISTORY_TAIL_BYTES)
+    except OSError:
+        return None
+    lines = payload.splitlines()
+    if offset and lines:
+        lines = lines[1:]  # the tail may start mid-row
+    frames, dark, dates, dark_dates = 0, 0, set(), set()
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if not isinstance(row, dict) or row.get("room") != room:
+            continue
+        when, luma = row.get("captured_at_epoch_s"), row.get("mean_luma")
+        if not _num(when) or not _num(luma):
+            continue
+        try:
+            t = datetime.datetime.fromtimestamp(float(when), datetime.timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            continue  # an absurd epoch is a corrupt row, not a reading
+        if t.hour != hour:
+            continue
+        day = t.date()
+        frames += 1
+        dates.add(day)
+        if float(luma) < below:
+            dark += 1
+            dark_dates.add(day)
+    if frames < min_frames:
+        return None
+    return {"frames": frames, "dim": dark, "dim_dates": len(dark_dates), "dates": len(dates)}
+
+
+def _dark_usualness(room, stamp, site):
+    """How usual a near-black frame at ``stamp`` is for ``room``: (phrase, numbers or None).
+
+    The count is frames per date, not a frame share: near-black arrives in short runs (2026-12-18:
+    three bedroom frames in 9 min), so a share would mostly measure the capture cadence. The night
+    window is the published NIGHT_UTC one; a dark bedroom frame at night is the room being dark, one
+    by day is the camera seeing nothing.
+    """
+    hour = datetime.datetime.fromtimestamp(float(stamp), datetime.timezone.utc).hour
+    hh = os.path.join(site, "spatial", "work", "household")
+    try:
+        h = luma_history(hh, room, hour, DARK_LUMA)
+    except (OSError, ValueError, UnicodeDecodeError) as exc:
+        return "near-black usualness UNKNOWN (frame store unreadable: %s)" % type(exc).__name__, None
+    if h is None or h["dates"] < DARK_HISTORY_MIN_DATES:
+        return "near-black usualness UNKNOWN (too little frame history for this hour)", None
+    per_date = 1.0 * h["dim"] / h["dates"]
+    start, end = ASSUMED_NIGHT_UTC
+    in_night = hour >= start or hour <= end
+    if h["dim_dates"] == 0:
+        phrase = "never near-black in this hour"
+    elif not in_night:
+        phrase = "not ordinary: near-black here on only %d of %d dates" % (h["dim_dates"], h["dates"])
+    elif h["dim_dates"] * 2 <= h["dates"]:
+        phrase = "near-black here at %02dZ on %d of %d dates (%.1f frames a date)" % (
+            hour, h["dim_dates"], h["dates"], per_date)
+    else:
+        phrase = "ordinary: near-black here at %02dZ on %d of %d dates (%.1f frames a date)" % (
+            hour, h["dim_dates"], h["dates"], per_date)
+    return phrase, h
+
+
 def camera_attempt_line(site, now):
     """Show the latest bedroom attempt separately from the last usable frame age.
 
@@ -1014,7 +1102,11 @@ def camera_attempt_line(site, now):
     if status == "ok" and not _near_black_ok(row):
         return "latest bedroom camera attempt %s ago: image captured" % age_text
     if status == "ok":
-        text = "latest bedroom camera attempt %s ago: dark frame (not a usable image)" % age_text
+        # "Not a usable image" alone reads as a broken camera; say whether a near-black bedroom
+        # frame is ordinary for this hour, or refuse to say.
+        usual, _ = _dark_usualness("bedroom", stamp, site)
+        text = ("latest bedroom camera attempt %s ago: dark frame (not a usable image); %s"
+                % (age_text, usual))
         run_age, run_truncated = _blind_run_age(lines, (row_idx + 1) if row_idx is not None else len(lines), now)
         if run_age is not None:
             text += " for %s%s" % (">" if run_truncated else "", _age_text(run_age))

@@ -638,8 +638,49 @@ def test_camera_attempt_line_dark_ok_frame_is_not_an_image_captured(tmp_path):
     ]
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     line = mt.camera_attempt_line(str(tmp_path), now)
-    assert line == ("latest bedroom camera attempt 2 min ago: dark frame (not a usable image) "
+    assert line == ("latest bedroom camera attempt 2 min ago: dark frame (not a usable image); "
+                    "near-black usualness UNKNOWN (too little frame history for this hour) "
                     "for 2 min; last usable image 60 min ago"), line
+
+
+def _dark_history_rows(hour, dates=12, dark_dates=8, room="bedroom"):
+    """Retained frames for one room at one UTC hour: 4 a date, the first near-black on ``dark_dates``."""
+    rows = []
+    start = datetime.date(2026, 11, 20)
+    for d in range(dates):
+        day = start + datetime.timedelta(days=d)
+        for i in range(4):
+            t = datetime.datetime(day.year, day.month, day.day, hour, tzinfo=UTC) + datetime.timedelta(seconds=30 * i)
+            rows.append({"room": room, "status": "ok", "mean_luma": 0.2 if (i == 0 and d < dark_dates) else 40.0,
+                         "captured_at_epoch_s": t.timestamp()})
+    return rows
+
+
+def test_camera_attempt_line_says_a_night_dark_frame_is_ordinary(tmp_path):
+    # A dark bedroom frame at 23Z is the room being dark, not a broken camera: near-black was
+    # seen at that hour on 8 of 12 retained dates, so the line must say so.
+    import json
+    now = datetime.datetime(2026, 12, 5, 23, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    rows = _dark_history_rows(23)
+    rows.append({"room": "bedroom", "status": "ok", "dark_flat": True, "captured_at_epoch_s": now.timestamp() - 120})
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    line = mt.camera_attempt_line(str(tmp_path), now)
+    assert "ordinary: near-black here at 23Z on 8 of 12 dates" in line, line
+
+
+def test_camera_attempt_line_calls_a_daytime_dark_frame_unusual(tmp_path):
+    # Same evidence at 07Z is not ordinary: a dark frame by day means the camera saw nothing.
+    import json
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    rows = _dark_history_rows(7)
+    rows.append({"room": "bedroom", "status": "ok", "dark_flat": True, "captured_at_epoch_s": now.timestamp() - 120})
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    line = mt.camera_attempt_line(str(tmp_path), now)
+    assert "not ordinary: near-black here on only 8 of 12 dates" in line, line
 
 def test_camera_attempt_line_near_black_ok_frame_is_not_a_usable_image(tmp_path):
     # Live 2026-12-13 06:19Z: a bedroom dawn frame at mean luma 2.29 with grid
