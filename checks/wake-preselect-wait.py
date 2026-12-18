@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Detector: wakes spend a long time before their first engine is selected.
 
-A wake's key is minted in ``wake.py:708`` from the ``now`` the CLI read at
-startup (``runtime_cli.py:263``). From there the wake claims a supervisor
-slot (at most ``max`` concurrent wakes, ``wake-concurrency.json``) and only
-then does the router select a candidate and write the first ``select`` row
-to ``engine/routing-ledger.jsonl``. The gap between the key epoch and that
-first select is therefore the pre-select wait: slot contention plus
-candidate capacity, before any engine time is spent.
+A wake key's epoch comes from the ``now`` read at CLI startup
+(``runtime_cli.py``). The supervisor later claims a slot, then the router
+selects a candidate and writes the first ``select`` row to
+``engine/routing-ledger.jsonl``. The key-to-select gap is pre-select time;
+the ledger has no event that splits slot admission from routing delay.
 
 Measured 2026-12-12 over the most recent 800 wakes that both selected and
 reported an outcome (31.8 h): p50 59 s, p90 514 s, max 1577 s; 181 of 800
@@ -27,17 +25,12 @@ worsening past the 2026-12-12 baseline (above), not on the baseline itself:
 the baseline tail is a standing condition awaiting a scheduler decision, and
 re-waking its resolver hourly for it would hide a real worsening.
 
-The detail also splits the tail by whether the wake queued slot-full: a wake
-whose key epoch fell inside at least ``wake-concurrency.json`` max other
-wakes' [select, outcome) spans.
-Measurement 2026-12-12 13:35Z (586 paired): slot-full wakes were 310 with 105
-waiting >= 300 s; slot-free wakes were 276 with 21 waiting >= 300 s (those
-named at-capacity/cooling in their trail). Remeasured 2026-12-13 02:50Z (718
-paired): slot-full 379 with 81 >= 300 s (p50 129 s), slot-free 339 with 29
->= 300 s (p50 ~2 s, max 1001 s -- a wake keyed while no other wake ran still
-waited 1001 s with an eligible candidate named), so full slots still hold
-most of the long tail but not all of it.
-The split is reporting only; it does not change any verdict threshold.
+The detail also splits the tail by concurrent key-span count at the wake's
+key epoch, compared with ``wake-concurrency.json`` max. A key span begins before
+the supervisor claims a slot, so this is not a slot-full/slot-free split.
+Measurements from 2026-12-12 and 2026-12-13 reported that count under the old
+slot-full label; those historical counts do not establish slot occupancy or
+causation. The split is reporting only and does not change any verdict threshold.
 
 * GREEN (0): p90 under 300 s, under a quarter of the last 100 paired wakes
   waited at least 300 s, and none waited at least 900 s.
@@ -126,34 +119,33 @@ def paired_waits(events: list[dict], now: float, window_s: float = WINDOW_S) -> 
 def paired_waits_detailed(
     events: list[dict], now: float, window_s: float = WINDOW_S
 ) -> list[tuple[str, float, float, float, float, float]]:
-    """(role, wait, slot_holders_at_key, select_at, alive_at_key, post_select_duration_s) for paired wakes in the window.
+    """(role, wait, key_spans_at_key, select_at, other_key_spans, post_select_duration_s).
 
     A wake pairs when its first ``select``/``none`` row and an ``outcome``
     row share its key; the wait is first-select time minus the key epoch.
     Negative waits (clock skew of a second or two) clamp to zero.
 
-    ``slot_holders_at_key`` and ``alive_at_key`` both count paired wakes of
-    the window whose [key epoch, outcome) span covers this wake's key epoch,
-    so they agree by construction: a wake holds its supervisor slot from its
-    key epoch (the start claims the slot before the router selects), and a
-    wake that is alive but has not selected still counts. A holders count at
-    the site's ``wake-concurrency.json`` max means the wait began slot-full.
-    Counting holders from [select, outcome) instead read 36 slot-full wakes
-    against 88 and called 33 wakes slot-free whose p50 wait was 163 s
-    (2026-12-18); the selected-only count under-reports contention.
+    ``key_spans_at_key`` and ``other_key_spans`` count paired wakes whose
+    [key epoch, outcome) span covers this wake's key epoch, so they agree by
+    construction. This is concurrent-start context, not a slot-holder count:
+    the key epoch comes from CLI startup time, before ``Supervisor._running``
+    claims a slot, so a queued start is counted before it holds one. Paired wakes also omit starts
+    without a matching outcome. Selected spans omit starts not yet selected.
+    Neither span set bounds actual slot occupancy throughout the wait.
 
     The span end is the outcome row, which a ledger can lose (a wake killed
     before it reports), and the start is the key epoch, before the wake has a
-    slot: the key-span set therefore counts running wakes plus starts still
+    slot. The set therefore counts observed starts, including starts still
     waiting. Measured 2026-12-18 on the site ledger it peaked at 13 against a
     cap of 5, while the select-to-outcome spans of the same wakes peaked at
     exactly 5, and at the key-span peak only 5 starts had selected and 8 were
-    still queued. So the peak is waiting demand (inflated by missing outcomes
-    up to the hard cap), not a count of running minds; ``evaluate`` reports it
-    next to the cap for that reading.
+    not yet selected. So the peak is observed pre-select demand (inflated by
+    queued starts and limited by missing history), not a count of running minds;
+    ``evaluate`` reports it next to the cap for that reading.
 
     ``post_select_duration_s`` is outcome minus first select. The band is
-    more than the slot cap alive at the key against the rest. At 2026-12-18
+    other paired key spans above the slot cap at this key against the rest.
+    It is not a slot-occupancy band. At 2026-12-18
     09:04Z (260 paired) pre-select p50 was 369 s in the crowded band against
     3 s outside it, and post-select p50 550 s against 357 s. The band does not
     explain the post-select tail: outside it, wakes with no other start alive
@@ -194,11 +186,10 @@ def paired_waits_detailed(
     lives = [(wake, epoch, outcome) for wake, _role, _wait, epoch, _at, outcome in paired]
     detailed = []
     for wake, role, wait, epoch, at, outcome in paired:
-        # Both counts span the same [key epoch, outcome) set and leave out the
-        # wake itself (its own span starts at its key, so it would always
-        # count): a slot is held from the key epoch. Counting holders from
-        # [select, outcome) instead reported 36 slot-full wakes against 88
-        # (2026-12-18) and called 33 wakes slot-free whose p50 wait was 163 s.
+        # Both counts span the same paired [key epoch, outcome) set and leave
+        # out this wake itself. These are concurrent-start counts: the key
+        # precedes slot claim, and unpaired starts are absent, so they do not
+        # estimate actual slot occupancy.
         others = [(start, end) for other, start, end in lives if other != wake]
         holders = sum(1 for start, end in others if start <= epoch < end)
         alive = sum(1 for start, end in others if start <= epoch < end)
@@ -229,17 +220,13 @@ def _percentile(sorted_waits: list[float], q: float) -> float:
 
 
 def _wake_spans(events: list[dict], now: float, window_s: float = WINDOW_S) -> list[tuple[float, float]]:
-    """[key epoch, outcome] spans of every wake that ran in the window.
+    """Observed [key epoch, outcome] spans, used as concurrent-start context.
 
-    A wake holds its supervisor slot from its key epoch, not from its first
-    ``select``: the start claims the slot before the router picks a candidate,
-    which is exactly the pre-select wait this check measures. Spanning from the
-    select instead hid the queued wakes that had not selected yet and undercounted
-    occupancy by their whole wait (measured 2026-12-18: mean 1.31 of 5 from
-    select spans against 1.95 from key spans; slot-full wakes at key 25 against
-    78). The slot is held to the ``outcome`` row. A missing outcome is evidence
-    of a running wake only within the engine's 30-minute hard cap; older
-    unpaired starts are incomplete history.
+    These are not slot occupancy spans. The key epoch comes from CLI startup
+    time; ``Supervisor._running`` claims a slot later, so queued starts count
+    before they hold one. Starts with no first select are absent; starts without an outcome
+    are included only up to the engine's 30-minute hard cap. The result
+    describes observed concurrent-start context, not running minds or slot use.
     """
     first: dict[str, float] = {}
     outcome_at: dict[str, float] = {}
@@ -271,13 +258,13 @@ def _wake_spans(events: list[dict], now: float, window_s: float = WINDOW_S) -> l
 
 def _mean_concurrent(spans: list[tuple[float, float]], now: float,
                      window_s: float = WINDOW_S) -> float:
-    """Mean number of wakes running at once over the whole window."""
+    """Mean observed concurrent key spans over the whole window."""
     return sum(end - start for start, end in spans) / window_s
 
 
-def _slot_busy_share(spans: list[tuple[float, float]], now: float, slot_max: int,
-                     window_s: float = WINDOW_S) -> float:
-    """Fraction of the window with all ``slot_max`` slots held."""
+def _key_span_at_or_above_cap_share(spans: list[tuple[float, float]], now: float, slot_max: int,
+                                    window_s: float = WINDOW_S) -> float:
+    """Fraction of the window with at least ``slot_max`` observed key spans."""
     start = now - window_s
     points = sorted((at, delta) for left, right in spans
                     for at, delta in ((left, 1), (right, -1)))
@@ -340,30 +327,31 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     crowded_dur = sorted(dur for _role, _wait, _holders, _at, alive, dur in paired if alive >= slot_max + 1)
     uncrowded_dur = sorted(dur for _role, _wait, _holders, _at, alive, dur in paired if alive < slot_max + 1)
     spans = _wake_spans(events, now)
-    busy = _slot_busy_share(spans, now, slot_max)
+    busy = _key_span_at_or_above_cap_share(spans, now, slot_max)
     detail = [
         f"paired wakes in last 24 h: {len(paired)}",
         f"pre-select wait p50 {_percentile(waits, 0.5):.0f} s, "
         f"p90 {p90:.0f} s, max {waits[-1]:.0f} s ({worst_role})",
         f"last {len(recent_waits)} paired: {long_recent} waited >= {LONG_S:.0f} s ({share:.0%}), "
         f"{red_recent} waited >= {RED_S:.0f} s ({red_share:.0%})",
-        f"slot-full at key (max {slot_max}): {len(full)} wake(s), "
+        f"key-span count at least {slot_max} at key: {len(full)} wake(s), "
         f"{sum(1 for w in full if w >= LONG_S)} waited >= {LONG_S:.0f} s; "
-        f"slot-free: {len(free)} wake(s), "
+        f"below {slot_max}: {len(free)} wake(s), "
         f"{sum(1 for w in free if w >= LONG_S)} waited >= {LONG_S:.0f} s",
-        f"alive at key (> {slot_max}): {len(crowded)} wake(s), "
+        f"other key spans at key (> {slot_max}): {len(crowded)} wake(s), "
         f"p50 {_percentile(sorted(crowded), 0.5):.0f} s, "
         f"{sum(1 for w in crowded if w >= LONG_S)} waited >= {LONG_S:.0f} s; "
         f"<= {slot_max}: {len(uncrowded)} wake(s), "
         f"p50 {_percentile(sorted(uncrowded), 0.5):.0f} s, "
         f"{sum(1 for w in uncrowded if w >= LONG_S)} waited >= {LONG_S:.0f} s",
-        f"post-select duration p50 by alive at key: <= {slot_max} "
+        f"post-select duration p50 by other key-span count: <= {slot_max} "
         f"{_percentile(uncrowded_dur, 0.5):.0f} s ({len(uncrowded_dur)} wake(s)); "
         f"> {slot_max} {_percentile(crowded_dur, 0.5):.0f} s ({len(crowded_dur)} wake(s))",
-        f"slots busy {busy:.0%} of the window (mean {_mean_concurrent(spans, now):.1f} "
-        f"of {slot_max} running at once)",
+        f"key-span count >= {slot_max} for {busy:.0%} of the window "
+        f"(mean {_mean_concurrent(spans, now):.1f} observed concurrent key spans; "
+        f"not a slot occupancy measure)",
         f"peak concurrent wakes from key spans: {_peak_concurrent(spans)} "
-        f"(slot cap {slot_max}; counts running wakes plus starts still queued, so a peak above it is waiting demand)",
+        f"(slot cap {slot_max}; includes starts not yet selected, so this is not a running-wake count)",
     ]
     if waits[-1] >= RED_MAX_S or p90 >= RED_S or red_share >= RED_SHARE:
         return 2, ["wake-preselect-wait RED: pre-select waits worsened past the 2026-12-12 baseline"] + detail

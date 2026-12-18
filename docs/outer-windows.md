@@ -139,11 +139,12 @@ names the event), and it is no longer live concurrency. Both counts stay until t
 out of the window, even if the wake wrote a yield receipt. Finished wakes enter the
 window by outcome time and missing finishes by key minting time. A duration pairs the first select
 with the outcome. This starts after dispatch admission and can include routing fallbacks.
-The `slots busy` line spans each wake from its key epoch to its outcome instead, because a
-start holds its supervisor slot from the moment it is keyed, before the router selects
-anything; a select-based span would count a queued wake as no holder and read the plant
-idle. On 2026-12-18 the same ledger read mean 1.3 of 5 running at once from select spans
-against 1.95 from key spans.
+The `key-span count` line spans a wake from its key epoch to its outcome as concurrent-start
+context. It is not slot occupancy: the key epoch comes from the CLI startup time, while
+`Supervisor._running` claims a slot later. A queued wake is therefore counted before it holds
+one. Starts with no first select are absent, and starts with no outcome are included only up to
+the 30-minute hard cap. The count can include queued starts and miss other starts; it does not
+bound slot use.
 An outcome with no retained select has an UNKNOWN duration. A candidate key suffixed `[not routed]` is no longer selectable by `engine/routes.json`;
 its retained wakes still count in the report. When the ledger itself is missing or unreadable, or the window holds no outcomes, the whole window reads
 `wake-view: UNKNOWN` with that reason; an empty result set is never shown as a clean zero.
@@ -342,21 +343,20 @@ measured baseline tail; RED only on worsening past it — any wait at least 1800
 p90 at least 900 s, or a tenth of the last 100 paired waiting at least 900 s;
 UNKNOWN when the ledger cannot be read or fewer than 20 paired wakes fall in the
 window. Its detail also reports post-select duration (outcome minus first
-select) p50 by alive-at-key band: wakes with more than the slot cap alive at
-their key epoch against the rest (the boundary is `wake-concurrency.json`
-max + 1, five slots by default). The band includes only paired wakes with a
-first select and matching outcome; wakes missing an outcome are excluded. At
+select) p50 by other-key-span band: paired key-to-outcome spans above the
+configured slot cap at the wake's key epoch against the rest. The band is
+concurrent-start context, not a slot-occupancy measure, and includes only paired
+wakes with a first select and matching outcome; wakes missing an outcome are excluded. At
 2026-12-18 08:52Z (256 paired), pre-select p50 was 369 s in the crowded band
 against 3 s outside it, and post-select p50 550 s against 353 s. The band does
 not explain the post-select tail: outside it, wakes with no other start alive
 at their key still had post-select p50 337 s (65 wakes), those with 1-5 alive
-376 s (137) and the crowded band 550 s (56), so most of the time between
-select and outcome is spent with a slot held, and I have not established
-whether that is engine output time, host load or per-model latency. The
+376 s (137) and the crowded band 550 s (56). These bands do not establish
+whether the duration is engine output time, host load or per-model latency. The
 separate key-span peak read 13 against a cap of 5; at that instant only 5
-starts had selected and 8 were still queued for a slot, so it counts waiting
-demand (including starts with no outcome for up to the 30-minute hard cap),
-not 13 running minds. The earlier 2026-12-13 reading that post-select stays
+starts had selected. The count includes starts not yet selected and starts with
+no outcome for up to the 30-minute hard cap; it is not 13 running minds. The
+earlier 2026-12-13 reading that post-select stays
 flat while pre-select rises is not repeated in this sample. At 09:04Z the
 check was RED (p90 844 s, 20% of the last 100 at least 900 s, maximum
 2377 s). Reporting only; the verdict thresholds are unchanged.

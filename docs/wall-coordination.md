@@ -782,19 +782,20 @@ waited minutes in activating); the next pass takes a fresh, later number, so it
 cannot overtake a start genuinely waiting behind earlier tickets.
 `checks/wake-preselect-wait.py`
 keeps the wait tail visible, and also reports post-select duration (outcome
-minus first select) by alive-at-key band: more than the slot cap alive at the
-key epoch against the rest. The band includes only paired wakes with a first
-select and matching outcome; wakes missing an outcome are excluded. At
+minus first select) by other-key-span band: paired key-to-outcome spans above
+the configured slot cap at the wake's key epoch against the rest. The key epoch
+comes from CLI startup time, before the later slot claim. The band is concurrent-
+start context, not a slot-occupancy measure. It includes only paired
+wakes with a first select and matching outcome; wakes missing an outcome are excluded. At
 2026-12-18 08:52Z (256 paired) pre-select p50 was 369 s in the crowded band
 against 3 s outside it, and post-select p50 550 s against 353 s. The band does
 not explain the post-select tail: outside it, wakes with no other start alive
 at their key still had post-select p50 337 s (65 wakes), those with 1-5 alive
-376 s (137) and the crowded band 550 s (56). Most of the time between select
-and outcome is spent with a slot held, and I have not established whether
-that is engine output time, host load or per-model latency. The separate
+376 s (137) and the crowded band 550 s (56). These bands do not establish
+whether duration is engine output time, host load or per-model latency. The separate
 key-span peak read 13 against a cap of 5; at that instant only 5 starts had
-selected and 8 were still queued, so it counts waiting demand, not 13 running
-minds. At 09:04Z the check was RED (p90 844 s, 20% of the last 100 at least
+selected. It includes starts not yet selected, so it is not 13 running minds.
+At 09:04Z the check was RED (p90 844 s, 20% of the last 100 at least
 900 s, maximum 2377 s). The split is reporting only; the verdict thresholds
 are unchanged.
 
