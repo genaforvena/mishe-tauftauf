@@ -6131,8 +6131,8 @@ fold read, with self cost in parentheses:
   `pytxt::Lines::next` — the byte-wise line-boundary scan.
 - `Store::lookup` 17.1% (3.0%), which includes the one-time
   `classify` 6.9% (2.6%) over 176,424 rows. `from_utf8` accounts for
-  6.5% inclusive cost; source inspection locates its use in `classify`'s
-  conversion of the optional `kind` text (`store.rs:345`). Digest text is
+  6.5% inclusive cost (refuted below: 10.233 shows it is mostly the tape
+  parse, not `classify`). Digest text is
   read as raw bytes and hex-decoded by `key()` (`store.rs:326-331, 371-385).
 - `mishe_role_view::addressed` 8.5% (1.9%), `memcpy` 7.4%,
   `format_inner` 7.2% inclusive (1.1% self), `RawVec::reserve` 5.1%,
@@ -6149,10 +6149,9 @@ Two readings from that:
   not show that the row scan can be removed. The digest key is already
   derived from raw SQLite text bytes by `key()`; a SQL predicate on
   `typeof` and `length` would neither establish the existing ASCII-hex
-  rule nor remove the current hex decode. The 6.5% `from_utf8` cost is the
-  `kind` conversion. Deferring that conversion could preserve lazy behavior
-  for unused rows, but this profile does not show a saving or prove the
-  tradeoff; leave it unqueued pending a focused differential A/B.
+  rule nor remove the current hex decode. The 6.5% `from_utf8` cost was
+  first read as the `kind` conversion; 10.233 refutes that (0.26% is
+  `classify`), so no lazy-kind A/B is queued.
 
 The other named costs (`addressed`, `memcpy`, `format_inner`, and
 `RawVec::reserve`) remain unattributed to a safe source-level cut by this
@@ -6160,9 +6159,9 @@ profile alone. No implementation candidate is selected from them.
 
 Standing question: the sys seam is closed (10.231). The user profile names
 line scanning, kind conversion and map work, but does not yet support a safe
-implementation candidate. Keep the re-open bars unchanged; next measure a
-focused lazy-kind A/B only if it can prove identical decisions on malformed
-kind rows and a material warm full-read saving.
+implementation candidate. Keep the re-open bars unchanged; the lazy-kind
+A/B is dropped by 10.233.
+
 ### 10.233 The 6.5% `from_utf8` is the tape parse's per-line conversion, not the store's kind (2026-12-18)
 
 10.232 attributed the `from_utf8` share to `classify`'s optional `kind`
