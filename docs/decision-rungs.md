@@ -54,6 +54,19 @@ when a full-ledger replay with it shows zero System 0 flips, zero stale rows tou
 missing commits, no model escape choice counted as agreement, no
 below-threshold proposal that contradicts the label, and no vote on that path whose diff is not purely additive (a rule decides by path, so it would
 also label a future removal; see the diff-shape reason below). A rule names one exact file, never a directory family.
+That bar reads decided model rows only, so an escalated path can never become a rule however
+consistently minds label it. Measured 2026-12-18 20:49Z (scripts
+`SITE_HOME/work/system1-20261218-mind-consensus/measure.py` and `vetoes.py`, 184 paired escalations):
+15 paths carry three or more unanimous mind labels on escalated rows; nine of them are already
+covered by a System 0 rule, and all six uncovered ones — `wall_review.py` and `unit_cpu.py`
+`ordinary`, `signal_store.py` and `tend_wakes.py` `dispatch-path`, `tmux_restore.py` and
+`audio_hint.py` `ordinary` — have zero System 0 flips, zero stale rows, no escape refusal and no
+mind conflict, yet every one has commits whose diff removes lines in it: 12 of 12 rows for
+`wall_review.py`, 22 of 27 for `signal_store.py`, and 5 of 6, 5 of 6, 5 of 5 and 3 of 3 for
+`tmux_restore.py`, `audio_hint.py`, `unit_cpu.py` and `tend_wakes.py`. So the mind-consensus bar
+adds no rule today: the same non-additive-diff caution that
+excludes the model's candidates excludes these, and it is a structural property of hot files, not a
+gap in the measurement.
 The rules in force are the `RULES`
 table in `src/mishe_tauftauf/commit_risk_text.py`, which is the authority; the dated replay counts behind each rule are in this file's git history
 (`git log -- docs/decision-rungs.md`), not here.
