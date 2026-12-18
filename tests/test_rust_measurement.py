@@ -934,6 +934,30 @@ def test_promoted_component_provenance_uses_its_pointer_not_runtime_pin(tmp_path
     assert len(facts["drift"]) == 1 and "promoted component" in facts["drift"][0]
 
 
+@pytest.mark.parametrize("manifest_text", ["null", "[]", '"mishe-tape"'])
+def test_non_object_component_manifest_reads_unknown_instead_of_crashing(tmp_path, manifest_text):
+    # A manifest that decodes to null or an array has no .get: before the guard this
+    # raised AttributeError out of binary_provenance, which the caller's except tuple
+    # does not catch, so the whole check crashed instead of reporting UNKNOWN.
+
+    mod = check_module()
+    repo = _rust_release(tmp_path)
+    home = tmp_path / "site"
+    _install_all(home, repo)
+    body = home / "bin" / "mishe-tape"
+    source_commit = json.loads((home / "bin" / "mishe-tape.install.json").read_text())["source_commit"]
+    release = home / "components" / "mishe-tape" / "releases" / source_commit
+    (release / "bin").mkdir(parents=True)
+    (release / "bin" / "mishe-tape").write_bytes(body.read_bytes())
+    (release / "manifest.json").write_text(manifest_text)
+    (release.parent.parent / "current").symlink_to(release)
+
+    facts = mod.binary_provenance(home, repo)
+    assert facts["checked"] == len(mod.CRATES)
+    assert facts["drift"] == [] and facts["broken"] == []
+    assert "mishe-tape: promoted component provenance unreadable" in facts["unknown"]
+    assert "not an object" in facts["unknown"]
+
 def test_binary_provenance_flags_crate_source_newer_than_the_installed_bytes(tmp_path):
     # The plan's 10.46 gap: $SITE/bin is not refreshed by a pin move, so a release
     # can carry crate source newer than the bytes the consumer execs.

@@ -940,6 +940,11 @@ def binary_provenance(home: Path, repo: Path) -> dict:
                 component_release.relative_to(releases_root)
                 manifest = json.loads((component_release / "manifest.json").read_text())
                 component_sha = component_release.name
+                # A manifest of null or a JSON array decodes fine but has no .get: without
+                # this guard it raised AttributeError, which the except below does not
+                # catch, so the check crashed instead of reporting the UNKNOWN verdict.
+                if not isinstance(manifest, dict):
+                    raise ValueError(f"component manifest is {type(manifest).__name__}, not an object")
                 if (manifest.get("name") != binary or manifest.get("sha") != component_sha
                         or not isinstance(manifest.get("bin_sha256"), str)):
                     raise ValueError("component manifest does not match its release pointer")
