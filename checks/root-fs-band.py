@@ -236,12 +236,14 @@ def reclaim_swap_detail(records: list[dict], now: float) -> str:
     counted_left = [r for r in left_all if any(k in r for k in VMSTAT_KEYS)]
     left = counted_left if counted_left else left_all
     right = [r for r in swaps if r["at"] <= hi]
-    newest = right[-1] if right else None
+    # The freshness limit is the right-edge invariant of the *reading*: a counter-less row
+    # (another plant's probe) may be the newest row, but it cannot stand in for a stale
+    # counted sample. Choose the counted row first, then test its age.
+    counted = [r for r in right if any(k in r for k in VMSTAT_KEYS)]
+    newest = counted[-1] if counted else (right[-1] if right else None)
     if not left_all or newest is None or left[-1]["at"] < lo - stall.SWAP_BRACKET_S \
             or now - newest["at"] > RECLAIM_RIGHT_BRACKET_S:
         return "; reclaim across band: unmeasured (no bracketing samples)"
-    counted = [r for r in right if any(k in r for k in VMSTAT_KEYS)]
-    newest = counted[-1] if counted else newest
     if not any(k in left[-1] or k in newest for k in VMSTAT_KEYS):
         return "; reclaim across band: unmeasured (samples carry no vmstat counters)"
     d = _vmstat_delta(left[-1], newest)

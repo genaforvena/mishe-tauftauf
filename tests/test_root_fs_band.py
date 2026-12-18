@@ -656,6 +656,18 @@ def test_reclaim_right_bracket_still_refuses_a_stale_newest_sample():
     assert "reclaim across band: unmeasured (no bracketing samples)" in lines[0]
 
 
+def test_reclaim_right_bracket_freshness_uses_the_counted_sample():
+    # 2026-12-18 review of 1f4457d1: the freshness check ran on the newest row *before*
+    # it was replaced by the newest counted row. A counter-less row at NOW-2 then made a
+    # stale counted sample at NOW-400 look fresh and the reclaim delta spanned 1400 s.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    swaps = [_swap(NOW - W - 10, pgscan_direct=100), _swap(NOW - 400, pgscan_direct=160),
+             _swap(NOW - 2)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + swaps, NOW)
+    assert "reclaim across band: unmeasured (no bracketing samples)" in lines[0]
+
+
+
 def test_reclaim_at_probes_prints_the_direct_scan_rate_bracketing_each_probe():
     # 2026-12-11: the band's reclaim total could not say whether reclaim caused the probes.
     # Each 1 s+ probe is now bracketed by its nearest counted swap samples.
