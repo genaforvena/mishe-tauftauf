@@ -1,7 +1,10 @@
 """The escalation-evidence detector must fail on lost calibration data, not on legacy rows."""
 
 import importlib.util
+import itertools
 import json
+import random
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -160,6 +163,50 @@ def test_chance_agreement_is_exact_under_the_permutation_null():
     # Four finals, four matching offers: 4! = 24 assignments, only one agrees fully.
     expected, p_value = check._chance_agreement(["a", "b", "c", "d"], ["a", "b", "c", "d"])
     assert expected == 1.0 and p_value == 1 / 24
+
+
+def _brute_null(proposed, finals):
+    """The same null by walking every distinct permutation of the finals."""
+    assignments = set(itertools.permutations(finals))
+    observed = sum(1 for p, f in zip(proposed, finals) if p == f)
+    hits = [sum(1 for p, f in zip(proposed, perm) if p == f) for perm in assignments]
+    return sum(hits) / len(hits), sum(1 for h in hits if h >= observed) / len(hits)
+
+
+def test_chance_agreement_matches_a_brute_force_walk_of_the_same_null():
+    # The closed form replaced a walk over every remaining label multiset, which grew
+    # past the observer runner's 180 s bound at 174 paired rows (2026-12-18). It must
+    # still be the same exact null, so every small mix is checked against the walk.
+    generator = random.Random(7)
+    for _ in range(60):
+        rows = generator.randint(1, 6)
+        labels = ["a", "b", "c"][:generator.randint(1, 3)]
+        finals = [generator.choice(labels) for _ in range(rows)]
+        proposed = [generator.choice(labels) for _ in range(rows)]
+        expected, p_value = check._chance_agreement(proposed, finals)
+        brute_expected, brute_p = _brute_null(proposed, finals)
+        assert abs(expected - brute_expected) < 1e-9
+        assert abs(p_value - brute_p) < 1e-9
+
+
+def test_chance_agreement_with_no_shared_label_is_certain():
+    # No shuffled final can ever equal an offer, so the observation is not surprising.
+    assert check._chance_agreement(["a", "b"], ["c", "c"]) == (0.0, 1.0)
+
+
+def test_chance_agreement_stays_far_inside_the_runner_bound_on_a_grown_ledger():
+    # 174 paired rows over five labels took 3 m 54 s as a multiset walk, so the runner
+    # cut it at 180 s every cycle and the entry read UNKNOWN. The closed form must stay
+    # far inside that bound and must not grow with the label mix.
+    generator = random.Random(11)
+    finals = [generator.choice(["ordinary"] * 102 + ["dispatch-path"] * 37 + ["unclear"] * 16
+                               + ["routine"] * 10 + ["delivery-path"] * 9) for _ in range(174)]
+    proposed = [generator.choice(["ordinary", "dispatch-path", "unclear", "routine"])
+                for _ in range(174)]
+    started = time.monotonic()
+    expected, p_value = check._chance_agreement(proposed, finals)
+    assert time.monotonic() - started < 2.0
+    assert 0.0 <= p_value <= 1.0 and expected > 0
 
 
 def test_paired_detail_reports_the_chance_baseline(tmp_path):

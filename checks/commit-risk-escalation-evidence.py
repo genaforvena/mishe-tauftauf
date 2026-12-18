@@ -23,6 +23,7 @@ import collections
 import json
 import math
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 LEDGER = "decision-log/commit-risk.jsonl"
@@ -174,36 +175,59 @@ def _chance_agreement(proposed: list[str], finals: list[str]) -> tuple[float, fl
     """(expected agreements, one-sided p) if ``finals`` were shuffled across rows.
 
     Exact permutation null: every assignment of the final-label multiset to the
-    paired rows is equally likely. The DP walks the rows carrying the remaining
-    label counts and, per state, the number of assignments by agreement count.
-    The p-value is P(agreements >= observed), so a small value is what would
-    argue the model's offer separates from the paired minds' labels. Nothing
-    decides from these numbers; they are the calibration evidence.
+    paired rows is equally likely. The null is computed from its factorial
+    moments in closed form (see below), not by walking assignments, so the cost
+    is quadratic in the paired rows and a growing ledger cannot push the check
+    past the runner's per-check bound. The p-value is P(agreements >= observed),
+    so a small value is what would argue the model's offer separates from the
+    paired minds' labels. Nothing decides from these numbers; they are the
+    calibration evidence.
     """
     observed = sum(1 for p, f in zip(proposed, finals) if p == f)
     remaining = collections.Counter(finals)
     labels = sorted(remaining)
-    # state -> polynomial: index k is the number of assignments with k agreements
-    states: dict[tuple[int, ...], list[int]] = {tuple(remaining[l] for l in labels): [1]}
-    for offer in proposed:
-        nxt: dict[tuple[int, ...], list[int]] = {}
-        for counts, ways in states.items():
-            for i, label in enumerate(labels):
-                if not counts[i]:
-                    continue
-                hit = 1 if label == offer else 0
-                left = list(counts)
-                left[i] -= 1
-                key = tuple(left)
-                target = nxt.setdefault(key, [0] * (len(ways) + 1))
-                for k, w in enumerate(ways):
-                    target[k + hit] += w
-        states = nxt
-    ways = next(iter(states.values()))
-    total = sum(ways)
-    expected = sum(k * w for k, w in enumerate(ways)) / total
-    tail = sum(w for k, w in enumerate(ways) if k >= observed)
-    return expected, tail / total
+    # Exact, without enumerating assignments.  S is the number of rows whose
+    # shuffled final label equals that row's offer; its j-th factorial moment is
+    # E[C(S, j)] = B_j (N-j)! / N!, where B_j sums over the ways to pick j rows
+    # and the labels they are matched to (a rencontres count for repeated
+    # labels: t_i of label i, weight C(o_i, t_i) C(c_i, t_i) t_i!).  B is the
+    # product of one polynomial per label, so the cost is O(m N^2) -- the earlier
+    # walk over every remaining multiset cost prod(c_i + 1) states and grew
+    # superquadratically: 62k states at 38 s on the 2026-12-18 ledger, 3 m 54 s
+    # for 174 rows, past the observer runner's 180 s per-check bound, so the
+    # entry read UNKNOWN every cycle.  The tail is then exact:
+    # P(S >= s) = sum_{j >= s} (-1)^(j-s) C(j-1, s-1) E[C(S, j)].
+    offers = collections.Counter(proposed)
+    moments = [1]
+    for label in sorted(set(labels) | set(offers)):
+        o_i, c_i = offers.get(label, 0), remaining.get(label, 0)
+        degree = min(o_i, c_i)
+        weight = [math.comb(o_i, t) * math.comb(c_i, t) * math.factorial(t)
+                  for t in range(degree + 1)]
+        grown = [0] * (len(moments) + degree)
+        for power, ways in enumerate(moments):
+            if ways:
+                for t, w in enumerate(weight):
+                    if w:
+                        grown[power + t] += ways * w
+        moments = grown
+    rows = len(proposed)
+    if len(moments) < 2:
+        # No offer can ever match a shuffled final: one row, or disjoint labels.
+        return 0.0, (1.0 if observed == 0 else 0.0)
+    expected = moments[1] / rows
+    if observed <= 0:
+        return float(expected), 1.0
+    # Exact rationals: B_j reaches N!-scale, so a float ratio overflows the numerator
+    # long before the tail itself does (a 174-row ledger gave -2.4e7 under floats).
+    total = math.factorial(rows)
+    tail = Fraction(0)
+    for j in range(observed, len(moments)):
+        if moments[j]:
+            term = Fraction(math.comb(j - 1, observed - 1) * moments[j]
+                            * math.factorial(rows - j), total)
+            tail += term if (j - observed) % 2 == 0 else -term
+    return float(expected), float(tail)
 
 def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     """(code, verdict) for the logging contract, without raising."""
