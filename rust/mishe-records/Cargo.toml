@@ -12,6 +12,7 @@ rusqlite = { version = "0.31", features = ["bundled"] }
 serde_json = "1"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 libc = "0.2"
+memchr = "2"
 
 [profile.release]
 debug = false

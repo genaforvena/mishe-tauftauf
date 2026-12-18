@@ -17,9 +17,10 @@ pub fn splitlines(s: &str) -> Vec<&str> {
 /// the `[record]`-selected lines of each body, so materialising every line is
 /// wasted work (58% of the warm pass's instructions, plan 10.161).
 ///
-/// The scan is byte-wise: a line boundary is always ASCII except `\x85`,
-/// `\u2028` and `\u2029`, so only those three need a UTF-8 lookahead, and a body
-/// without them costs one pass with no per-character decode.
+/// The scan is byte-wise over a SIMD search for the ASCII separators, and a
+/// line boundary is always ASCII except `\x85`, `\u2028` and `\u2029`: only a
+/// `0xc2`/`0xe2` lead byte needs the UTF-8 lookahead, and a body without them
+/// costs one memchr pass with no per-character decode.
 pub struct Lines<'a> {
     text: &'a str,
     start: usize,
@@ -39,11 +40,24 @@ impl<'a> Iterator for Lines<'a> {
         if self.start >= bytes.len() {
             return None;
         }
-        let mut end = self.start;
-        while end < bytes.len() {
-            let byte = bytes[end];
-            // `\n` and the ASCII separators are single bytes; `\r` may absorb a `\n`.
-            let boundary = match byte {
+        // A line boundary is one of six single-byte ASCII separators, `\r\n`,
+        // or one of three UTF-8 sequences (`\x85`, `\u2028`, `\u2029`) whose
+        // lead bytes are 0xc2/0xe2. Three SIMD searches cover every candidate
+        // byte; a candidate that is only a lead byte is tested in place.
+        let mut at = self.start;
+        while at < bytes.len() {
+            let rest = &bytes[at..];
+            let rel = [
+                memchr::memchr3(b'\n', 0x1d, 0x1e, rest),
+                memchr::memchr3(0x0b, 0x0c, 0x1c, rest),
+                memchr::memchr3(b'\r', 0xc2, 0xe2, rest),
+            ]
+            .into_iter()
+            .flatten()
+            .min();
+            let Some(rel) = rel else { break };
+            let end = at + rel;
+            let width = match bytes[end] {
                 b'\n' | 0x0b | 0x0c | 0x1c | 0x1d | 0x1e => Some(1),
                 b'\r' => Some(if bytes.get(end + 1) == Some(&b'\n') { 2 } else { 1 }),
                 // A UTF-8 lead byte for `\x85` (0xc2 0x85), `\u2028` (0xe2 0x80 0xa8)
@@ -56,12 +70,12 @@ impl<'a> Iterator for Lines<'a> {
                 }
                 _ => None,
             };
-            if let Some(width) = boundary {
+            if let Some(width) = width {
                 let line = &self.text[self.start..end];
                 self.start = end + width;
                 return Some(line);
             }
-            end += 1;
+            at = end + 1;
         }
         let line = &self.text[self.start..];
         self.start = bytes.len();
