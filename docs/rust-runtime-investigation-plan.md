@@ -6316,3 +6316,53 @@ verdict.
 Standing question: no `Pass::entry` change is justified yet. Next is one
 callgrind profile of the installed 11:42Z binary in a quiet window, then the
 payload-copy A/B only if that profile still ranks it.
+
+### 10.238 The profile ranks `addressed`'s per-entry allocations; one cut committed, one refuted (2026-12-18)
+
+This is 10.237's named next measurement: one callgrind profile of the warm
+verified fold on the installed 11:42Z `mishe-role-view` (`1d22c2da`, source
+`7be2456d`), in a capped scope (2G/1G cgroup, `CPUQuota=200%`, nice 19), on an
+exact-input snapshot under `/var/tmp` on the spare NVMe: the 193,878 records and
+the 292,988,683-byte tape copied from `/home/mesh-home/rp231/site`, the store's
+existing backed-up copy. Warm runs of the installed binary: 0.62-0.65 user +
+0.37-0.46 sys, verify 0.64-0.69 s, fold 0.11 s, peak 45 MB; the profile:
+6,230,419,780 instructions.
+
+Inclusive shares (self in parentheses), folded by summing the call edges:
+
+- `Pass::entry` 45.1% (7.98%), of which `Store::lookup` 17.67% (3.10%,
+  `classify` 7.15% under it) and `pytxt::Lines::next` 12.98% --- which is
+  11.56% memchr3 inside (`find_raw_avx2` 10.29%).
+- `addressed` 8.81% (1.99%), `from_utf8` 6.42%, `FastLines::next_line` 4.78%,
+  `format_inner` 1.59% under `main` and 2.95% under `addressed`.
+- The allocator/memcpy family is 17.5% of the run (`__memcpy` 7.63%, `_int_free`
+  2.91%, malloc family ~6%).
+
+Two candidates were priced in the same profile:
+
+- **Refuted: a memchr rewrite of `first_line`.** `first_line` is 4.98% self
+  (549,896 calls), scanning whole bodies for a Python line break. A version
+  built on three `memchr3` searches (the same scan `pytxt::Lines` uses) passed
+  the six unit tests and produced a byte-identical view, but the profile was
+  *worse*: 6,270,037,952 instructions (+0.64%), with `first_line`'s self cost
+  moving into `memchr3` (93.5M more) and no CPU change in six paired runs
+  (old 0.60-0.64 user, new 0.58-0.66). Reverted; bodies here are short and the
+  byte loop's early exit wins, as 10.167 found for `Lines`.
+- **Kept: `addressed` compares role and `me` as slices.** `main.rs:288,295`
+  built `format!("mind/{role}")` and `format!("mind/{me}")` once per entry
+  (~630k alloc/free pairs per fold). `strip_prefix("mind/") == Some(...)` is
+  the same predicate with no allocation (`12a9d6aef`). Profile:
+  6,021,799,025 instructions, 3.35% fewer than the installed binary; the
+  view output is byte-identical (sha256 of the full `--view` text), and six
+  paired runs are CPU-neutral to noisy (old 0.59-0.64 user / 0.37-0.44 sys,
+  new 0.58-0.66 / 0.34-0.43). The instruction cut is real; a CPU win is not
+  claimed because the run spread is larger than the expected share.
+
+Standing question: the largest remaining *stable* single cost is `Lines::next`
+inside `Pass::entry` (12.98% inclusive, memchr-bound) --- already at its bench
+floor (10.200), and the stat floor (10.231) closes the sys side. The allocator
+family (17.5%) is spread over many small owners, not one seam. No further
+candidate is justified by this profile alone; the re-open bars are unchanged.
+Next: `12a9d6aef` needs its ordinary delivery (rebuild, install record, live
+observation) before it is a consumer-observed change; until then it is
+committed and profiled only.
