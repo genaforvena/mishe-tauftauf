@@ -6543,3 +6543,41 @@ Standing question: with both copies gone, the remaining top self costs from
 the callgrind run are the memchr scan (`Lines::next`), the store lookup and
 `Pass::entry`. The next seam needs a profile that ranks one of them above
 the re-open bar.
+
+### 10.244 `pytxt::Lines` searches each needle set only up to the first hit: 8.1% of instructions, delivered (2026-12-18)
+
+10.243's standing question, profiled. The steady verified role read (the
+2026-12-14 exact-input snapshot, `--view --home`) was 5,301.9M instructions
+in callgrind, and the top self cost was the line-boundary scan
+(`<memchr::...::Three>::find_raw_avx2` 549.6M, 10.4%, called 1.89M times
+from `pytxt::Lines::next`). Each line searched the whole remaining body three
+times, once per needle set.
+
+The three needle sets (`\n \x1d \x1e`, `\x0b \x0c \x1c`, `\r \xc2 \xe2`) are
+disjoint, so the nearest hit of the first bounds where the other two can
+matter. The scan now searches them only up to it.
+
+Evidence: paired callgrind on the same snapshot and argv: 5,301.9M to
+4,873.3M instructions (-8.1%); the scan leaves the top rank and `Pass::entry`
+(492.3M) is first. `--view` output byte-identical on the snapshot with
+`--home` (sha256 `9bd08ffa…`, fold `decisions=198565/0/114878`) and without
+(`4c390f55…`). `cargo test` passes in both crates (records 6, role-view 6).
+Commit `f7af142df`.
+
+Delivered: `tools/install-rust-binaries.sh` installed `mishe-role-view`
+(sha256 `868b7583…`, record source `f7af142df`, 20:54Z). Live caller
+observed: `Feed(...).role_entries('rust-plan', _force_full=True)` returns
+2,177 entries, child 0.918-0.924 CPU-s over three reads, maxrss 44,916 KB.
+
+Measurement note: the snapshot's `home/records.verified.sqlite3` pointed at
+`store.work`, which the first run of the old binary mutated (a 61 MB WAL), so
+its fold line showed `decisions=192899/5666/114878` once; rerun against the
+untouched `store.sqlite3` copy both sides print `198565/0/114878`. The
+instruction counts are from the same pair of runs and are unaffected by the
+fold's counter, but a future snapshot should point the store path at a
+per-run copy.
+
+Standing question: `Pass::entry`'s 492.3M is now the top self cost; its
+largest callee-heavy parts are the store lookup and the `from_utf8` in
+`pytxt::lstrip`'s callers. Both need a differential of identical decisions
+and error text; the re-open bars are unchanged.
