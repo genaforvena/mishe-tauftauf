@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -41,8 +42,29 @@ from mishe_tauftauf.router_text import go_free_listings
 GREEN, RED, UNKNOWN = 0, 2, 3
 SCOPE_ENGINE = "omp"
 CATALOGUE_TIMEOUT_S = 60.0
-PRICE_CATALOGUE = (Path(__file__).resolve().parents[1]
-                   / "node_modules" / "@oh-my-pi" / "pi-catalog" / "src" / "models.json")
+
+
+def price_catalogue_path() -> Path:
+    """The tracked omp price catalogue in the checkout, however this check was started.
+
+    A running release holds only committed source, so ``parents[1]/node_modules`` inside
+    ``SITE_HOME/releases/<sha>`` never exists and the guard read UNKNOWN from receipt: on
+    2026-12-18 the live signal was UNKNOWN "the omp price catalogue is unreadable" while the
+    same bytes checked GREEN from the checkout, and the steward initiative whose acceptance
+    reads that report (review-go-free-listings) exited 3 for the same reason.
+    ``node_modules`` is gitignored, so it lives in the installed checkout: name it by
+    ``MISHE_REPO`` (set in every generated unit), else the directory holding the site home,
+    else the script's own checkout when it runs from one. A path that does not exist is
+    still an error the caller reports UNKNOWN, never GREEN.
+    """
+    relative = Path("node_modules") / "@oh-my-pi" / "pi-catalog" / "src" / "models.json"
+    repo = os.environ.get("MISHE_REPO")
+    if repo:
+        return Path(repo) / relative
+    home = os.environ.get("MISHE_SEED_HOME") or os.environ.get("MISHE_TAUFTAUF_HOME")
+    if home:
+        return Path(home).resolve().parent / relative
+    return Path(__file__).resolve().parents[1] / relative
 
 
 def priced_catalogue(path: Path | None = None) -> dict:
@@ -56,7 +78,7 @@ def priced_catalogue(path: Path | None = None) -> dict:
     This source is the repo's tracked price catalogue; an unreadable file raises ValueError
     so the caller cannot report GREEN by absence.
     """
-    source = PRICE_CATALOGUE if path is None else Path(path)
+    source = price_catalogue_path() if path is None else Path(path)
     try:
         data = json.loads(source.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:

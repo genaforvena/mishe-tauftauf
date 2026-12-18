@@ -235,3 +235,17 @@ def test_priced_catalogue_keeps_only_positive_costs(tmp_path):
     priced = erh.priced_catalogue(path)
     assert list(priced) == ["opencode-go/paid-model"]
     assert priced["opencode-go/paid-model"]["input"] == 0.15
+
+
+def test_price_catalogue_resolves_from_the_checkout_not_the_running_release(tmp_path, monkeypatch):
+    # A release holds only committed source: node_modules is gitignored, so a path under
+    # SITE_HOME/releases/<sha> never exists and the guard read UNKNOWN from receipt
+    # (2026-12-18: live signal UNKNOWN while the same bytes were GREEN from the checkout).
+    repo = tmp_path / "checkout"
+    monkeypatch.setenv("MISHE_REPO", str(repo))
+    assert erh.price_catalogue_path() == (
+        repo / "node_modules" / "@oh-my-pi" / "pi-catalog" / "src" / "models.json")
+    monkeypatch.delenv("MISHE_REPO")
+    monkeypatch.setenv("MISHE_SEED_HOME", str(tmp_path / "plant" / ".mishe-tauftauf"))
+    assert erh.price_catalogue_path() == (
+        tmp_path / "plant" / "node_modules" / "@oh-my-pi" / "pi-catalog" / "src" / "models.json")
