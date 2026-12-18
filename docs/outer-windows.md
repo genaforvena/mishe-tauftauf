@@ -388,6 +388,12 @@ not test that -- only 8 selects had their own role running, all with waits near
 zero -- so the next step is to count starts whose own role was busy at their key
 epoch over a longer window, and, if that tail is large, to split it out in the
 detail beside the holder band.
+At 2026-12-18 11:43Z, the paired 24-hour sample had 312 wakes: pre-select p50
+4 s, p90 740 s and maximum 2377 s. Of the last 100, 35 waited at least
+300 s and 17 at least 900 s, so the detector was RED on the latter fraction
+although p90 remained below its 900 s RED threshold. This reports the current
+tail; it does not identify whether the remaining waits come from ticket order,
+per-role run locks or another cause.
 Raising the slot count or a per-model cap is a scheduler decision;
 this signal only keeps the tail visible until that decision is evidence-based.
 
