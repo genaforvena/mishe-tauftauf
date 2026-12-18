@@ -28,8 +28,6 @@ from .interfaces import (COMPLETED, FAILED, RECONCILED, SKIPPED, STARTED,
                          UNKNOWN, Dispatch, Observation, RoleRegistry, Worker)
 from .registry import check_registry
 from .state import DispatchRecord, DispatchStore
-TICKET_STALE_S = 60.0
-"""A ticket holder that died leaves its file behind; the next start removes it."""
 TICKET_HANDLES: list = []
 """Open ticket handles, kept for the life of the process so their flock stays held."""
 TICKET_CAP_REFUSALS: list = []
