@@ -832,19 +832,19 @@ fn frame_one<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>) -> io::
     }
     let mut body = String::with_capacity(1024);
     loop {
+        // The body line is compared and stripped on the borrow: `bl` is used
+        // for the last time in this iteration, so no copy into `line` is owed.
         let Some(bl) = r.next_line()? else {
             return Err(bad("bad body line prefix"));
         };
-        line.clear();
-        line.extend_from_slice(bl);
-        if line == b"    .\n" {
+        if bl == b"    .\n" {
             break;
         }
-        if line == b"    .-\n" {
+        if bl == b"    .-\n" {
             body.pop();
             break;
         }
-        let text = line.strip_prefix(b"    | ").ok_or_else(|| bad("bad body line prefix"))?;
+        let text = bl.strip_prefix(b"    | ").ok_or_else(|| bad("bad body line prefix"))?;
         body.push_str(
             simdutf8::compat::from_utf8(text)
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?,
