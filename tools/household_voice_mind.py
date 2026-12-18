@@ -13,6 +13,12 @@ SITE/private/talk/exchanges.jsonl with reaction `unknown` until something judges
 Subcommands:
   answer --site SITE --t T          answer the pending call recorded at T (run by the unit)
   try    --site SITE --text TEXT    ask the model and print the reply: no sound, no record
+  score  --site SITE               judge each unjudged exchange by the transcript after it
+
+The reaction is a guess from text, so it is only made when the evidence is one-sided: a
+correction or a follow-up call soon after means `corrected` or `took_up`, "не то" or
+"ты не слышала" in the window means `brushed_off`, and silence, mixed talk or a window the
+transcript does not cover stays `unknown` (never success). A judged exchange is never changed.
 """
 from __future__ import annotations
 
@@ -210,6 +216,67 @@ def try_answer(site: Path, text: str, lang: str, now: float | None = None) -> st
     return said if said is not None else f"no reply: {why}"
 
 
+REACTION_S = 60.0
+CORRECTED = ("нет", "не так", "неправильно", "ошибся", "ошиблась", "не то", "ты не поняла",
+             "ты не понял", "я не про это", "неверно")
+BRUSHED = ("ты не слышала", "ты не услышала", "ты не слышишь", "я не это говорил", "я не это говорила")
+FOLLOW_UP = ("ещё", "еще", "а теперь", "повтори", "подожди", "а как", "а что")
+
+
+def _said_after(site: Path, t: float, now: float) -> list[dict]:
+    """Transcript rows in (t, t + REACTION_S]; empty when the transcript has not reached past it."""
+    if now <= t + REACTION_S:
+        return []
+    return tau.recent(site, t + REACTION_S, REACTION_S)
+
+
+def judge_reaction(rows: list[dict], said: str | None) -> str:
+    """Guess one reaction from the talk that followed: "corrected", "brushed_off", "took_up" or "unknown".
+
+    Only one-sided evidence counts. Several kinds at once, silence, or a reply that was
+    nothing but silence all stay `unknown`: an unjudged exchange is never counted as success.
+    """
+    if said is None or not rows:
+        return "unknown"
+    text = " ".join(str(r.get("text") or "").lower() for r in rows)
+    kinds = set()
+    if any(w in text for w in BRUSHED):
+        kinds.add("brushed_off")
+    elif any(w in text for w in CORRECTED):
+        kinds.add("corrected")
+    if any(w in text for w in tau.HINT_WORDS) or any(w in text for w in FOLLOW_UP):
+        kinds.add("took_up")
+    return kinds.pop() if len(kinds) == 1 else "unknown"
+
+
+def score(site: Path, now: float | None = None) -> list[dict]:
+    """Judge every unjudged exchange whose window the transcript has passed; rewrite the file once.
+
+    Returns the exchanges it judged. A row whose window is not covered yet, or whose guess is
+    `unknown`, is left byte-for-byte as it was.
+    """
+    now = time.time() if now is None else now
+    path = site / TALK / "exchanges.jsonl"
+    if not path.exists():
+        return []
+    out, judged = [], []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        row = hr.ht.parse_json(line)
+        spoken = row.get("outcome") == "answered" and bool(row.get("said"))
+        if row.get("reaction", "unknown") == "unknown" and spoken and isinstance(row.get("t"), (int, float)):
+            rows = _said_after(site, float(row["t"]), now)
+            reaction = judge_reaction(rows, row.get("said"))
+            if reaction != "unknown":
+                row = {**row, "reaction": reaction}
+                judged.append(row)
+        out.append(json.dumps(row, ensure_ascii=False))
+    if judged:
+        path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    return judged
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -220,9 +287,13 @@ def main(argv: list[str] | None = None) -> int:
     tp.add_argument("--site", required=True)
     tp.add_argument("--text", required=True)
     tp.add_argument("--lang", choices=("ru", "en"), default="ru")
+    sp = sub.add_parser("score")
+    sp.add_argument("--site", required=True)
     args = p.parse_args(argv)
     if args.cmd == "answer":
         print(answer(Path(args.site), args.t))
+    elif args.cmd == "score":
+        print(json.dumps(score(Path(args.site)), ensure_ascii=False))
     else:
         print(try_answer(Path(args.site), args.text, args.lang))
     return 0

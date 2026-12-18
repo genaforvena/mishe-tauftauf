@@ -9,6 +9,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from mishe_tauftauf import text_around_us as tau  # noqa: E402
 
 
 def _load(name):
@@ -145,3 +146,68 @@ def test_dry_run_answers_without_sound_signal_or_record(world, capsys):
     assert out == "В девять утра кто-то сказал про молоко."
     assert seen["spoke"] == [] and seen["signal"] == []
     assert not (site / vm.TALK).exists()
+
+
+def _exchange(site, t, said, reaction="unknown", outcome="answered"):
+    path = site / vm.TALK / "exchanges.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    row = {"t": t, "lang": "ru", "heard": "который час", "said": said, "delay_s": 3.0,
+           "outcome": outcome, "why": "", "reaction": reaction}
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def _rows(site, base, texts):
+    """Write transcript rows just after `base`, one second apart: inside that exchange's window."""
+    d = site / "private" / "text-around-us"
+    d.mkdir(parents=True, exist_ok=True)
+    for i, text in enumerate(texts):
+        t = base + 10 + i
+        day = tau.day_of(t)
+        with (d / f"{day}.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"epoch": t, "t": tau.hhmmss(t), "text": text}, ensure_ascii=False) + "\n")
+
+
+@pytest.mark.parametrize("texts,expected", [
+    (["нет, я про другое"], "corrected"),
+    (["ты не слышала, что я сказала"], "brushed_off"),
+    (["Миша, а ещё когда"], "took_up"),
+    (["телевизор говорит сам с собой"], "unknown"),
+    (["нет, не так", "Миша, повтори"], "unknown"),
+])
+def test_reaction_is_judged_only_from_one_sided_talk(world, texts, expected):
+    site, _, _ = world
+    now = NOW + 300
+    _exchange(site, NOW, "Сейчас девять.")
+    _rows(site, NOW, texts)
+    judged = vm.score(site, now=now)
+    assert [r["reaction"] for r in judged] == ([expected] if expected != "unknown" else [])
+    assert _records(site)[0]["reaction"] == expected
+
+
+def test_a_silent_or_uncovered_reaction_stays_unknown_and_is_never_success(world):
+    site, _, _ = world
+    _exchange(site, NOW, None)  # nothing was said: silence cannot prove uptake
+    _exchange(site, NOW + 1, "Сейчас девять.")
+    assert vm.score(site, now=NOW + 2) == []  # window not passed yet
+    _rows(site, NOW + 1, ["нет, не так"])
+    assert [r["t"] for r in vm.score(site, now=NOW + 500)] == [NOW + 1]
+    assert [r["reaction"] for r in _records(site)] == ["unknown", "corrected"]
+
+
+def test_a_judged_exchange_is_not_changed_by_a_later_pass(world):
+    site, _, _ = world
+    now = NOW + 300
+    _exchange(site, NOW, "Сейчас девять.", reaction="took_up")
+    _rows(site, NOW, ["нет, не так"])
+    assert vm.score(site, now=now) == []
+    assert _records(site)[0]["reaction"] == "took_up"
+
+
+@pytest.mark.parametrize("outcome,said", [("failed", "Не получилось."), ("silent", None)])
+def test_no_reaction_is_judged_when_nothing_was_answered(world, outcome, said):
+    site, _, _ = world
+    _exchange(site, NOW, said, outcome=outcome)
+    _rows(site, NOW, ["Миша, а что такое не получилось?"])
+    assert vm.score(site, now=NOW + 300) == []
+    assert _records(site)[0]["reaction"] == "unknown"

@@ -77,8 +77,12 @@ private transcript folder. It answers aloud, or replies `SILENCE` when the words
 addressed to it, which is logged and not spoken. A bare name wakes nothing. At most 20
 such calls run per hour and one at a time; quiet is honoured. A failure or a call with no
 result after 7 minutes turns the `talk-voice` signal RED, and a failed call says
-"Не получилось". Each exchange is one private record in `private/talk/exchanges.jsonl`;
-its `reaction` stays `unknown`, since nothing scores reactions yet. To check the model
+"Не получилось". Each exchange is one private record in `private/talk/exchanges.jsonl`.
+`python3 tools/household_voice_mind.py score --site SITE_HOME` then judges the talk in the
+minute after each spoken answer: a correction or a follow-up call sets `corrected` or
+`took_up`, "не то" or "ты не слышала" sets `brushed_off`, and silence, mixed talk or a
+window the transcript does not cover stays `unknown` — never success. An exchange that was
+not answered, or was already judged, is not scored. To check the model
 without sound: `python3 tools/household_voice_mind.py try --site SITE_HOME --text "..."`.
 
 The rows those tools read live in `SITE_HOME/spatial/work/household/audio.jsonl`,
