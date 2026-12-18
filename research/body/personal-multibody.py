@@ -1321,8 +1321,9 @@ def _delivered_lane(body: Path, node: str) -> dict:
                 "reason": f"the clock-bound instrument could not be loaded: {error}"}
     queues = body / "queues"
     try:
-        rows_text = (queues / f"{node}.observations.log").read_text(
-            encoding="utf-8", errors="replace")
+        with (queues / f"{node}.observations.log").open(
+                encoding="utf-8", errors="replace") as rows_file:
+            rows = module.parse_row_lines(rows_file)
         writes_text = (queues / "writes.jsonl").read_text(
             encoding="utf-8", errors="replace")
     except OSError as error:
@@ -1330,7 +1331,6 @@ def _delivered_lane(body: Path, node: str) -> dict:
                 "reason": f"the delivered lane could not be read: {error}"}
     read_at = time.time()
 
-    rows = module.parse_rows(rows_text)
     receipts = [receipt for receipt in module.parse_receipts(writes_text)
                 if receipt.node == node and receipt.kind == "observations"]
     pairing = module.pair_lane(rows, receipts)

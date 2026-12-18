@@ -14,6 +14,7 @@ a two-sided offset, and a reboot must not be read as a clock step.
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import sys
 import tempfile
@@ -927,6 +928,16 @@ class ByteWitnessTests(unittest.TestCase):
         self.assertTrue(witness["repaired"])
         summary = clock_bound.render_summary("redmi10", measurement)
         self.assertIn("repair: unplaceable", summary)
+
+    def test_the_line_stream_yields_the_same_rows_as_the_joined_text(self):
+        text = _rows([
+            _hello(1, 1000),
+            _light(2, 1005, 5000),
+            (3, 1010, "not a delivered row"),
+            _light(4, 1015, 15000),
+        ])
+        self.assertEqual(clock_bound.parse_row_lines(io.StringIO(text)),
+                         clock_bound.parse_rows(text))
 
 
 if __name__ == "__main__":

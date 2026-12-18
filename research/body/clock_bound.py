@@ -96,6 +96,7 @@ import statistics
 import sys
 import tempfile
 from dataclasses import dataclass, field
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -672,6 +673,23 @@ def parse_rows(text: str) -> list[Row]:
     """The delivered rows, in file order."""
     rows: list[Row] = []
     for line in text.splitlines():
+        match = ROW_RE.match(line)
+        if not match:
+            continue
+        rows.append(Row(int(match.group(1)), int(match.group(2)), match.group(3)))
+    return rows
+
+
+def parse_row_lines(lines: Iterable[str]) -> list[Row]:
+    """The delivered rows of a line stream, in file order.
+
+    Same rows as ``parse_rows`` on the joined text, but never holds the whole
+    delivered lane: the observations log is hundreds of MB and a whole-file
+    read plus 2.6 M Row objects peaks near 1.5 GB, which the wake's memory
+    budget cannot afford.
+    """
+    rows: list[Row] = []
+    for line in lines:
         match = ROW_RE.match(line)
         if not match:
             continue
@@ -1691,13 +1709,13 @@ def main(argv: list[str] | None = None) -> int:
     rows_path = queues / f"{arguments.node}.observations.log"
     writes_path = queues / "writes.jsonl"
     try:
-        rows_text = rows_path.read_text(encoding="utf-8", errors="replace")
+        with rows_path.open(encoding="utf-8", errors="replace") as rows_file:
+            rows = parse_row_lines(rows_file)
         writes_text = writes_path.read_text(encoding="utf-8", errors="replace")
     except OSError as error:
         print(f"cannot read the delivered lane: {error}", file=sys.stderr)
         return 2
 
-    rows = parse_rows(rows_text)
     receipts = [receipt for receipt in parse_receipts(writes_text)
                 if receipt.node == arguments.node and receipt.kind == "observations"]
     measurement = measure(rows, receipts)
