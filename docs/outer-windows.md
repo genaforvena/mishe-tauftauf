@@ -1793,6 +1793,17 @@ fails closed to the hand-set 0.4 by day. The learner scores both gates with
 the same pooled rule (beat hand-set 0.4 and the window's own base rate, on
 at least 20 held-out hours from 20 dates).
 
+What a refused window keeps is the room's level, not always the constant. The learner
+records `level` (the window's own base rate, its held-out score and the hand-set score)
+whenever that rate beat the hand-set 0.4 on at least 20 held-out hours from 20 dates, and
+the renderer falls back to it for a refused or thin hour. On 2026-12-18 the constant was
+the worse guess in every window it could be scored for: bedroom day 0.2696 against the
+rate's 0.2479, bedroom night 0.2177 against 0.2085, living room day 0.2657 against 0.2494;
+the living room's night rate (0.2464) did not beat 0.2451, so that window keeps 0.4. A
+refused hour reads `room level prior 0.53 (… room level 0.530 kept)` instead of
+`hand-set prior 0.4 (…)`. A level without the day floor, a non-numeric value or an
+artifact written before this block still keeps the constant.
+
 Those two lines name their room because a third line borrows the other one. Both
 windows read both rooms: Ilya's and Rozalia's guesses take the higher of the
 bedroom and living-room hour priors, each room under its own window's gate

@@ -373,7 +373,8 @@ def room_prior(room_key, hour):
     outside it — neither window's verdict licenses the other's hours, and an artifact
     without the window's gate fails closed); and this hour's held-out evidence beats the
     hand-set constant with at least MIN_HELDOUT hours from MIN_HELDOUT_DAYS distinct dates.
-    Anything else (missing, stale, thin, legacy, not adopted) keeps NIGHT_BEDROOM.
+    Anything else (missing, stale, thin, legacy, not adopted) keeps the window's measured
+    level when the producer recorded one that beat the hand-set constant, else NIGHT_BEDROOM.
     """
     try:
         with open(os.path.join(SITE, "senses", "map", "priors.json"), encoding="utf-8") as fh:
@@ -425,9 +426,26 @@ def room_prior(room_key, hour):
         if isinstance(night, dict) and night.get("adopted") is not True:
             reason = night.get("reason")
             if isinstance(reason, str) and reason:
-                return NIGHT_BEDROOM, "hand-set prior %.1f (%s)" % (NIGHT_BEDROOM, reason)
+                prior, label = level_fallback(night)
+                return prior, "%s (%s)" % (label, reason)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
+    return NIGHT_BEDROOM, "hand-set prior %.1f" % NIGHT_BEDROOM
+
+
+def level_fallback(gate):
+    """The window's measured level when the hand-set constant is worse, else the hand-set one.
+
+    A refused or thin hour keeps the hand-set 0.4, but 0.4 is itself a guess and the same
+    held-out folds score the window's own base rate better (live 2026-12-18: bedroom day
+    0.2479 vs 0.2696, bedroom night 0.2085 vs 0.2177, living day 0.2494 vs 0.2657; the
+    living-room night is the near tie the producer refuses to claim). tools/map_priors.py
+    records that rate as ``level`` only when it beat 0.4 on the held-out hours, so a
+    missing or non-object block keeps the hand-set constant.
+    """
+    level = gate.get("level") if isinstance(gate, dict) else None
+    if isinstance(level, dict) and isinstance(level.get("p_level"), (int, float)):
+        return float(level["p_level"]), "room level prior %.2f" % level["p_level"]
     return NIGHT_BEDROOM, "hand-set prior %.1f" % NIGHT_BEDROOM
 
 

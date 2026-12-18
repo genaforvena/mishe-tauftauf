@@ -457,3 +457,38 @@ def test_clustered_adoption_refuses_a_margin_that_flips_to_the_base_side():
     # leaves the pooled verdict alone.
     assert mp._clustered_adoption(False, confirmed) == (False, "")
     assert mp._clustered_adoption(True, {}) == (True, "")
+
+
+def test_level_is_recorded_only_on_a_clearing_win_over_the_hand_set():
+    # Live 2026-12-18: every window's base rate scored better than the hand-set 0.4 on
+    # held-out hours (living-room night the near tie, 0.2464 vs 0.2451). The level rides
+    # beside a refusal only when it won, so the renderer never keeps a worse constant.
+    day = datetime.date(2026, 11, 1)
+    win = [(datetime.datetime.combine(day + datetime.timedelta(days=d), datetime.time(12),
+                                      tzinfo=UTC), 0.9, 0.6, 1 if d < 16 else 0) for d in range(20)]
+    block = mp._level_block(win)
+    assert block["p_level"] == 0.6
+    assert (block["brier_level"], block["brier_hand_set"]) == (0.2, 0.32)
+    # A rate worse than the constant is not a level worth keeping.
+    assert mp._level_block([(t, 0.9, 0.6, 0) for t, _, _, _ in win]) is None
+    # A level needs the same independent-day floor as a shape: two dates of one flat
+    # rate score a perfect level and would replace a known guess with an unvalidated one.
+    assert mp._level_block(win[:10]) is None
+    assert mp._level_block([]) is None
+
+
+def test_level_only_win_is_recorded_beside_its_shape_caveat(tmp_path):
+    # A flat level with no hour shape: every day is all-active or all-quiet, so the
+    # per-hour prior is the room's level. The gate keeps its pooled adoption (the docs'
+    # tile calls it "level, not hour shape") and the level it scores is recorded, so a
+    # refusal of the same window can fall back to a rate better than the hand-set 0.26.
+    rows = []
+    for day in range(24):
+        motion = 0.9 if day < 12 else 0.1
+        rows += [_row(day, 12, motion), _row(day, 13, motion), _row(day, 14, motion)]
+    out = _build(tmp_path, rows)
+    day_gate = out["rooms"]["bedroom"]["day_gate"]
+    assert "the win is the level, not the hour shape; room level %.3f kept" % (
+        day_gate["level"]["p_level"]) in day_gate["reason"]
+    assert day_gate["level"]["brier_level"] == day_gate["brier_day_base"]
+    assert day_gate["level"]["heldout_days"] >= mp.MIN_HELDOUT_DAYS

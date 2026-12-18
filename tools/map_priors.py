@@ -336,17 +336,23 @@ def _learn_room(series, now):
                "brier_hand_set": round(b_hand, 4) if b_hand is not None else None,
                "brier_%s_base" % window: round(b_base, 4) if b_base is not None else None,
                "reason": "not evaluated"}
+        level = _level_block(held)
+        if level:
+            doc["level"] = level
+        # A refusal keeps whatever the renderer falls back to: the window's own
+        # measured level when it beat the hand-set constant, else the constant.
+        kept = ("room level %.3f" % level["p_level"]) if level else ("hand-set %.1f" % HAND_NIGHT)
         if n < MIN_HELDOUT or days < MIN_HELDOUT_DAYS:
             doc["reason"] = (
-                "held-out %s hours %d/%d or days %d/%d below gate: hand-set %.1f kept"
-                % (window, n, MIN_HELDOUT, days, MIN_HELDOUT_DAYS, HAND_NIGHT))
+                "held-out %s hours %d/%d or days %d/%d below gate: %s kept"
+                % (window, n, MIN_HELDOUT, days, MIN_HELDOUT_DAYS, kept))
         else:
             pooled = b_learn < b_hand
             doc["adopted"] = pooled
             if not pooled:
                 doc["reason"] = (
-                    "learned hour prior does not beat hand-set %.1f on held-out %s hours; hand-set kept"
-                    % (HAND_NIGHT, window))
+                    "learned hour prior does not beat hand-set %.1f on held-out %s hours; %s kept"
+                    % (HAND_NIGHT, window, kept))
             elif b_base is not None and b_learn >= b_base:
                 # Adoption answers "better than the constant the renderer would otherwise
                 # use"; the base rate asks whether the per-hour shape adds anything. A win
@@ -354,7 +360,8 @@ def _learn_room(series, now):
                 # An equal score is not a win: the shape must be strictly better.
                 doc["reason"] = (
                     "learned prior %.4f beats hand-set %.1f but not the %s base rate %.4f: "
-                    "the win is the level, not the hour shape" % (b_learn, HAND_NIGHT, window, b_base))
+                    "the win is the level, not the hour shape; %s kept"
+                    % (b_learn, HAND_NIGHT, window, b_base, kept))
             else:
                 # The shape beats both pooled competitors, but hours cluster by date
                 # and the margin can ride on a few of them: a per-date mean that
@@ -369,8 +376,8 @@ def _learn_room(series, now):
                         % (HAND_NIGHT, window, window,
                            "" if not clustered_reason else "; " + clustered_reason))
                 else:
-                    doc["reason"] = ("learned prior %.4f %s: hand-set %.1f kept"
-                                     % (b_learn, clustered_reason, HAND_NIGHT))
+                    doc["reason"] = ("learned prior %.4f %s: %s kept"
+                                     % (b_learn, clustered_reason, kept))
         # A pooled Brier margin can be carried by a few high-residual days, and hours
         # are not independent rows in either window: each date contributes a cluster.
         # Each window's margin is scored against its own window's base rate, so the
@@ -379,11 +386,40 @@ def _learn_room(series, now):
         doc.update(_clustered_block(held))
         return doc
 
+
     held = [(t, pred, base, y) for t, pred, base, _, y in predictions
             if in_night(t.hour) and base is not None]
     day_held = [(t, pred, dbase, y) for t, pred, _, dbase, y in predictions
                 if not in_night(t.hour) and dbase is not None]
     return room, _gate(held, "night"), stats, _gate(day_held, "day")
+
+
+def _level_block(held):
+    """The no-hour-shape level a refused window falls back to, or None when 0.4 is better.
+
+    A refused window still has a measured level: its own base rate, one rate per fold
+    fitted on that fold's training hours. Live 2026-12-18, leave-one-day-out: the base
+    rate scores better than the hand-set 0.4 in every window (bedroom day 0.2479 vs
+    0.2696, bedroom night 0.2085 vs 0.2177, living day 0.2494 vs 0.2657, living night
+    0.2464 vs 0.2451 — the one near tie), so a refused hour that kept 0.4 was using the
+    worse constant. A level still needs the same held-out floor as a shape: two dates of
+    one flat rate score a perfect level for that sample, and keeping it would replace a
+    known guess with an unvalidated one. No hour shape is carried, so no date-clustering
+    gate applies, and the renderer fails closed when the block is absent.
+    """
+    n = len(held)
+    days = len({t.date() for t, _, _, _ in held})
+    if n < MIN_HELDOUT or days < MIN_HELDOUT_DAYS:
+        return None
+    b_base = sum((base - y) ** 2 for _, _, base, y in held) / n
+    b_hand = sum((HAND_NIGHT - y) ** 2 for _, _, _, y in held) / n
+    if not b_base < b_hand:
+        return None
+    return {"p_level": round(sum(base for _, _, base, _ in held) / n, 3),
+            "brier_level": round(b_base, 4),
+            "brier_hand_set": round(b_hand, 4),
+            "heldout_n": n,
+            "heldout_days": days}
 
 
 def build(site, now):

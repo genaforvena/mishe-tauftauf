@@ -1349,3 +1349,32 @@ def test_loo_majority_baseline_counts_a_held_out_leader_as_a_hit():
     res = fp.loo(moments)
     # folds c/d/e tie 2:2, each worth 1/2; folds a/b miss (kitchen leads 3:1)
     assert res["majority_baseline_accuracy"] == round(1.5 / 5, 2)
+
+
+def test_refused_night_gate_keeps_the_rooms_measured_level(tmp_path):
+    # Live 2026-12-18: a refused window's base rate scored better than the hand-set 0.4
+    # (bedroom day 0.2479 vs 0.2696, bedroom night 0.2085 vs 0.2177). A refusal that
+    # carries the producer's level uses it; one without a level keeps the hand-set prior.
+    now = datetime.datetime(2026, 11, 30, 23, 0, tzinfo=UTC)
+    site = Path(_site(tmp_path, _activity({})))
+    mr.configure(str(site), now)
+    priors = site / "senses/map/priors.json"
+    priors.parent.mkdir(parents=True, exist_ok=True)
+    doc = _night_prior_doc(now)
+    gate = doc["rooms"]["bedroom"]["night_gate"]
+    gate["adopted"] = False
+    gate["reason"] = "learned prior 0.21 beats hand-set 0.4 but not the night base rate 0.20"
+    priors.write_text(json.dumps(doc))
+    assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
+
+    gate["level"] = {"p_level": 0.29, "brier_level": 0.2085, "brier_hand_set": 0.2177,
+                     "heldout_n": 97, "heldout_days": 29}
+    priors.write_text(json.dumps(doc))
+    value, note = mr.night_bedroom_prior(23)
+    assert value == 0.29
+    assert note.startswith("room level prior 0.29 (") and "not the night base rate" in note
+
+    # A non-numeric level is not a level: the hand-set constant stays.
+    gate["level"] = {"p_level": "0.29"}
+    priors.write_text(json.dumps(doc))
+    assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
