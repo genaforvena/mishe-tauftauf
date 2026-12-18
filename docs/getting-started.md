@@ -475,6 +475,9 @@ cursor (`owed.check`). To create work by hand, for example:
 ```sh
 mishe wall dm --source docs --to genome --text "Please read the README and tell me what is unclear."
 ```
+It prints one number: the sequence of the tape entry it just appended, so the
+first message on a fresh site prints `1`. Use it to find the message again in
+`mishe view ROLE` or the role's wall, where the same sequence prefixes each addressed entry.
 
 `--source` must name a role this site has registered (`init` installed `docs`),
 or the command is refused with `role '...' is not registered for site home ...`

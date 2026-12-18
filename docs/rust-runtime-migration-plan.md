@@ -1907,7 +1907,8 @@ the strong path (deterministic activation, revert and reapply, plus a fresh
 review after delivery) and needs one measurement first — how fast the readings'
 inputs actually change, so that a longer interval does not age a reading into
 UNKNOWN. `readings` is registered `every=600, timeout=600, max_age=1320`; 600+600 leaves
-120 s under the bound, so any `every` up to 720 keeps that slack and a larger one has to raise `max_age` with
+120 s under the bound, so an `every` up to 720 keeps `every + timeout` within `max_age`
+(at exactly 720 the slack is zero), and a larger one has to raise `max_age` with
 it, which changes what subscribers may treat as fresh.
 
 **The site-local install record.** It said "Not yet consumed by a live caller"
@@ -1960,11 +1961,12 @@ the readings a coarser sample blurs. **S2.3 abandoned; no `duties.json` or unit
 change was made.** Limits: 1200 s bounds the loss from above (900 s loses less);
 the test counts any word ever seen, so a lost word can be a single
 low-consequence 10-minute excursion; the series is 24 h, so how often the
-excursions occur is not settled by it. Separately the registration has no slack —
-`every + timeout = 600 + 600` leaves 120 s under `max_age` 1320 (the 300/900 pair this
-paragraph was first written from had no slack at all; `f7a678895` raised both on 2026-12-05) — so any larger
-`every` must either raise `max_age`, widening what `readings` subscribers may
-treat as fresh, or open a periodic UNKNOWN window one run long.
+excursions occur is not settled by it. Separately the registration has 120 s of slack,
+not none: `every + timeout = 600 + 600` leaves 120 s under `max_age` 1320 (the 300/900
+pair this paragraph was first written from had no slack at all; `f7a678895` raised both
+on 2026-12-05), so an `every` up to 720 still fits the bound and any larger one must
+either raise `max_age`, widening what `readings` subscribers may treat as fresh, or
+open a periodic UNKNOWN window one run long.
 
 **The next Rust candidate, and the measurement it needs first.** The scan's
 framing and per-record verification are already Rust (§10.20, §10.22). What
