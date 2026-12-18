@@ -51,6 +51,16 @@ The built-in signals are easy to misread from their names alone:
   role, listed in [Roles](roles.md)) for changes outside docs, tests and checks, and System 1 (the `system1` role, which judges the residual that
   deterministic System 0 rules cannot settle) for changes to source, tools or duties. The exact routing rules, and what each System level is, are in
   [Decision rungs](decision-rungs.md). A failed read is UNKNOWN with its cause, never GREEN.
+- `silent-sources` names every declared source that went quiet: a registered signal or generated
+  `mishe-*` unit whose last observation or journal activity is older than its bound (a signal's
+  `max_age`, a unit's timer cadence or 24 h) is listed with its age, owner and, when the producer
+  still runs, the fact that the input is missing, not the producer. A source's last observation is
+  the newer of its freshness stamp (`signals/NAME.seen`) and its reading's own `observed_at`: a
+  producer that declares its input UNKNOWN on purpose leaves the stamp alone (a failure is not
+  fresh evidence), so judging by the stamp alone would overstate the silence, and when the two
+  disagree the cause says so. A RED or UNKNOWN reading unanswered for three days with no
+  unexpired disposition becomes a cause of its own, and past seven days it names the operator
+  escalation. It is UNKNOWN, never GREEN, when the registry is unreadable.
 - `disk-budget` is GREEN while the disks Mishe needs have room and what it owns is within its limits. Every *producer* run (a timer-run command that
   writes its file) reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm,
   not the reclaim trigger. A pending review normally protects its tree, but a dead lane

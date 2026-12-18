@@ -548,8 +548,12 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
 - **Age**: every window and every ledger-derived number carries its own `observed_at` /
   `at`. A number older than its max age is shown `STALE`/`UNKNOWN`, never fresh.
   The mirrored signals beside the budget are the exception to read carefully: the
-  freshness stamp (`signals/NAME.seen`) is touched on every observation, but
+  freshness stamp (`signals/NAME.seen`) is touched on every successful observation, but
   `NAME.json` is rewritten only on an edge, so its `reason` is the cause of that edge.
+  A declared-UNKNOWN observation (`observe_unknown`) deliberately leaves the stamp alone,
+  since a failure is not fresh evidence; the `silent-sources` check therefore judges such a
+  source by the newer of its stamp and its reading's `observed_at`
+  ([built-in signals](reference-signals.md)), never by the stamp alone.
   A mirror can therefore read fresh while the text beside its value is old: at tgft
   on 2026-12-13 `budget-free` showed the 06:53Z reason "7 of 7 free routes admit
   work" with a 01:15Z stamp while the live reading was "6 of 7". The `.cause`
