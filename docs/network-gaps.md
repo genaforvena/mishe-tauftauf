@@ -102,7 +102,7 @@ Terms used below:
    number is the driver's, and its averaging window is not measured: it cannot be reproduced from
    the counters printed beside it, so no single denominator or factor explains it (2026-11-18:
    2.4 GHz read 14.5% failed attempts against PER 3.4%, 5 GHz 6.2% against 0.1%, receive-side CRC
-   15.7% against 0.7%). The trailing line therefore says `driver TX PER window not measured`;
+   15.7% against 0.7%). The trailing line therefore says `driver TX PER averaging window unknown`;
    the "since boot" wording of 2026-11-18 was an inference and was withdrawn the same day. The
    attempts percentages were read directly from `iwpriv` in that experiment, not from a window
    reading. The window compares the last hour with the baseline from completed hours before the

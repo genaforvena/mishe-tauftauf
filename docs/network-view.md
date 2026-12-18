@@ -767,9 +767,9 @@ the affected device.
   The driver's PER is shown as the driver's own number because it cannot be reproduced from the
   counters printed beside it — 14.5% failed attempts against PER 3.4% on 2.4 GHz, 6.2% against 0.1%
   on 5 GHz, and on the receive side 15.7% CRC errors against PER 0.7% — so its averaging window is
-  the driver's, not a period this line measured; the trailing line says `driver TX PER window
-  not measured` instead of inventing one (the `since boot` wording of 2026-11-18 was withdrawn the
-  same day for that reason). The TX PER clause is a number when the
+  the driver's, not a period this line measured; the trailing line says `driver TX PER
+  averaging window unknown` instead of inventing one (the `since boot` wording of 2026-11-18 was
+  withdrawn the same day for that reason). The TX PER clause is a number when the
   newest read carries `tx_per` (recorded since the 2026-11-18 05:17Z router read), and `driver TX
   PER UNKNOWN` when the newest read has no `tx_per` — a read written before that field
   existed, or a driver that stopped printing it, is never shown as a quiet radio. UNKNOWN when the

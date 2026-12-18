@@ -2155,8 +2155,8 @@ def wifi_quality_line(now=None):
     frame-error number next to it to tell a retrying radio from a broken one. That PER cannot be
     reproduced from the counters printed beside it (2.4 GHz: 14.5% failed attempts against PER 3.4%;
     receive side 15.7% CRC against PER 0.7%), so its population and averaging window are the driver's
-    own and are not measured here: the trailing clause says the window is not measured instead of
-    claiming a period. When the newest read carries no PER the clause says UNKNOWN instead of
+    own and are not measured here: the trailing clause says the averaging window is unknown instead
+    of claiming a period. When the newest read carries no PER the clause says UNKNOWN instead of
     vanishing: an absent number must not read as a quiet radio. A band the router has
     (``nb.EXPECTED_BANDS``) but the newest read does not carry is named UNKNOWN for the same reason:
     a silent radio must not leave a calm one-band line behind.
@@ -2233,7 +2233,7 @@ def wifi_quality_line(now=None):
     temps = [t for t in temps if isinstance(t, int)]
     tail = [f"radio {max(temps)} C" if temps else "radio temperature UNKNOWN"]
     if per_seen:
-        tail.append("driver TX PER window not measured")
+        tail.append("driver TX PER averaging window unknown")
     tail.append(f"read {ago:.0f} s ago")
     return "\n".join(parts + ["; ".join(tail)])
 
