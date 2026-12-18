@@ -6372,3 +6372,38 @@ Delivered (14:17Z): `12a9d6aef` rebuilt at HEAD into
 digest `a56e4fd0…`, 0.65+0.45 CPU-s, 44,940 KB peak; the warm read gives the
 same digest. The pin does not carry the binary (site install, not a release
 file), so `rust-measurement`'s next hourly row is the external confirmation.
+
+### 10.239 The tape's per-line UTF-8 validation goes to SIMD: 54% fewer instructions in the scan (2026-12-18)
+
+10.233 closed the `from_utf8` share as the tape parse's per-line validation and
+left it unqueued for want of a differential. The cut is a validator swap, not a
+skipped check: `simdutf8::compat::from_utf8` returns the identical
+`core::str::Utf8Error` on rejection, so the accept/reject contract (and the
+`InvalidData` error text) is unchanged, and it is used at the three conversion
+sites in `frame_one`: the header sequence, the timestamp/source via `utf8()`,
+and every body line. `simdutf8` was already in the local cargo cache
+(`0.1.5`), so the lock resolves offline.
+
+Evidence: the six crate unit tests pass (they include the malformed-body and
+truncated-header rejections). A paired callgrind profile on the same
+exact-input snapshot and argv shape as 10.238 shows 6,021.8M to 5,936.6M
+instructions (-1.4% of the run); `core::str::converts::from_utf8` falls
+416.8M to 191.8M (-54%), of which 140.7M is now
+`simdutf8::implementation::x86::avx2::validate_utf8_compat`. The remaining
+191.8M is the store's `classify` (16.6M) plus other `from_utf8` callers, not
+the tape parse. `--view` output is byte-identical to the previous binary on
+the snapshot (sha256 `a3f8cf68…`) and on the live tape. Paired CPU on the
+snapshot, six runs each: old 0.61-0.71 user / 0.39-0.45 sys, new 0.56-0.65 /
+0.40-0.45; the spread is larger than the instruction share, so no CPU win is
+claimed, only the instruction cut.
+
+Delivered: commit `e61fc422e`, installed to `$SITE/bin/mishe-role-view`
+(sha256 `9a45115d…`, record names `e61fc422e`, 15:32Z) by
+`tools/install-rust-binaries.sh`. Live caller observed through the install:
+`Feed(...).role_entries('rust-plan', _force_full=True)` returns 2,179 entries,
+digest `3b5f37fd…`, child 0.56 user + 0.40 sys, 0.99 s wall.
+
+Standing question: `first_line` (5.15% self, 310.1M) is now the largest single
+role-view cost that is not memchr-bound; 10.238 refuted a memchr rewrite of
+it, so a cut needs a different shape (e.g. a vectorized early-exit scan) and a
+differential first.
