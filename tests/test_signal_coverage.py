@@ -682,6 +682,52 @@ def test_owner_wake_ended_before_the_turn_does_not_attend(tmp_path, monkeypatch)
     assert code == 2
     assert any(c.startswith("unattended-red: doctor") for c in report["causes"])
 
+def test_queued_owner_wake_behind_live_dispatch_is_pending_not_unattended(tmp_path, monkeypatch):
+    """A started unit waiting for the serial dispatch slot is already scheduled, not unattended."""
+    _clear_systemctl(monkeypatch)
+    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
+    observed(sigdir, "doctor", "RED", at=NOW - 1200, seen=NOW - 60)
+    (home / "wakes").mkdir()
+    (home / "dispatch").mkdir()
+    (home / "wake-start-ledger.json").write_text(json.dumps({"health": NOW - 600}))
+    import fcntl
+    with (home / "dispatch" / ".dispatch.run-steward").open("a+") as holder:
+        fcntl.flock(holder.fileno(), fcntl.LOCK_EX)
+        code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 0
+    assert not any(c.startswith("unattended-red: doctor") for c in report["causes"])
+    assert any("doctor: RED pending" in n and "queued behind" in n
+               for n in report["counts"]["notes"])
+
+
+def test_started_owner_wake_without_live_dispatch_is_still_unattended(tmp_path, monkeypatch):
+    _clear_systemctl(monkeypatch)
+    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
+    observed(sigdir, "doctor", "RED", at=NOW - 1200, seen=NOW - 60)
+    (home / "wakes").mkdir()
+    (home / "dispatch").mkdir()
+    (home / "wake-start-ledger.json").write_text(json.dumps({"health": NOW - 600}))
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("unattended-red: doctor") for c in report["causes"])
+
+
+def test_skipped_owner_start_does_not_count_as_queued(tmp_path, monkeypatch):
+    _clear_systemctl(monkeypatch)
+    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
+    observed(sigdir, "doctor", "RED", at=NOW - 1200, seen=NOW - 60)
+    (home / "wakes").mkdir()
+    (home / "dispatch").mkdir()
+    (home / "wake-start-ledger.json").write_text(json.dumps({"health": NOW - 600}))
+    (home / "wake-skip-ledger.json").write_text(json.dumps({"health": NOW - 500}))
+    import fcntl
+    with (home / "dispatch" / ".dispatch.run-steward").open("a+") as holder:
+        fcntl.flock(holder.fileno(), fcntl.LOCK_EX)
+        code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("unattended-red: doctor") for c in report["causes"])
+
+
 def test_owner_wake_across_incident_turn_attends_later_red_edge(tmp_path, monkeypatch):
     """A RED run split by an UNKNOWN gap is one incident: a wake that crossed the
     first RED attends the later re-observation too (turn_at), it is not unattended

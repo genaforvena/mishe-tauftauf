@@ -291,6 +291,88 @@ def _attended(intervals: dict[str, list[tuple[float, float]]] | None,
     return any(end >= turn for role in roles for _, end in intervals.get(role, ()))
 
 
+def _lock_taken(path: Path, mode: int):
+    """Whether another open file description holds ``path`` (flock probe), or None if unreadable."""
+    import fcntl
+    try:
+        with path.open("a+") as handle:
+            try:
+                fcntl.flock(handle.fileno(), mode | fcntl.LOCK_NB)
+            except OSError:
+                return True
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            return False
+    except OSError:
+        return None
+
+
+def _dispatch_holder(home: Path):
+    """Name the live dispatch holder a started-but-unbegun owner wake waits behind, or None.
+
+    Mirrors overdue-intention._dispatch_holder: a running wake holds its role lock
+    exclusively and a slot lock exclusively; a delivery holds the quiet lock exclusively.
+    """
+    import fcntl
+    dispatch = Path(home) / "dispatch"
+    if not dispatch.is_dir():
+        return None
+    try:
+        role_locks = sorted(dispatch.glob(".dispatch.run-*"))
+    except OSError:
+        role_locks = []
+    for path in role_locks:
+        role = path.name[len(".dispatch.run-"):]
+        if role and _lock_taken(path, fcntl.LOCK_SH):
+            return f"running wake {role}"
+    try:
+        slots = sorted(dispatch.glob(".dispatch.slot-*"))
+    except OSError:
+        slots = []
+    if any(_lock_taken(path, fcntl.LOCK_EX) for path in slots):
+        return "the dispatch lock (holder role unknown)"
+    quiet = dispatch / ".dispatch.lock"
+    if quiet.exists() and _lock_taken(quiet, fcntl.LOCK_EX):
+        return "the dispatch lock (holder role unknown)"
+    return None
+
+
+def _queued_owner_wake(home: Path, owners, turn: float):
+    """Describe an owner wake unit queued behind a live dispatch holder, or None.
+
+    A wake unit writes its ``wake-start-ledger.json`` entry before waiting for the dispatch
+    slot; its prompt file appears only once work begins. An owner unit started at/after the
+    RED turn behind a live dispatch holder (and not skipped at/after that start) is already
+    scheduled: normal dispatch contention is not an unattended reading. Without a live
+    holder, or after a skip, the start explains nothing and the reading stays unattended.
+    """
+    starts = _read_json(Path(home) / "wake-start-ledger.json")
+    if not isinstance(starts, dict):
+        return None
+    skip_path = Path(home) / "wake-skip-ledger.json"
+    skips = _read_json(skip_path) if skip_path.exists() else {}
+    if not isinstance(skips, dict):
+        return None
+    roles = set(owners)
+    queued = []
+    for role, start in starts.items():
+        if roles and role not in roles:
+            continue
+        if isinstance(start, bool) or not isinstance(start, (int, float)) or start < turn:
+            continue
+        skipped = skips.get(role)
+        if isinstance(skipped, bool):
+            return None
+        if isinstance(skipped, (int, float)) and skipped >= start:
+            continue
+        queued.append(role)
+    if not queued:
+        return None
+    holder = _dispatch_holder(home)
+    if holder is None:
+        return None
+    return f"wake unit started for {', '.join(sorted(queued))} is queued behind {holder}"
+
+
 def _turn_at(sigdir: Path, name: str, observed_at: float) -> float:
     """When the current reading turned: the newest edge of ``name`` at or before it.
 
@@ -570,6 +652,10 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                     counts["notes"].append(f"{name}: wake evidence unmeasured, "
                                            "attendance unknown")
                 elif not attended:
+                    queued = _queued_owner_wake(Path(home), owners, turn)
+                    if queued:
+                        counts["notes"].append(f"{name}: {value or state} pending — {queued}")
+                        continue
                     counts["unattended"] += 1
                     named = ", ".join(owners) or "health"
                     causes.append(f"unattended-red: {name} RED "
