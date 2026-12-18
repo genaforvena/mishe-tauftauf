@@ -92,7 +92,8 @@ def decode(line):
         at = calendar.timegm(time.strptime(ev["at"], "%Y-%m-%dT%H:%M:%SZ"))
         return {"event": ev["event"], "outcome": str(ev.get("outcome", "")), "reason": str(ev.get("reason", "")),
                 "cut": ev.get("cut"), "role": ev.get("role", "?"), "key": ev.get("key", "?"),
-                "wake": ev.get("wake", ""), "at": at}
+                "wake": ev.get("wake", ""), "at": at,
+                "local_startup": ev.get("local_startup") is True}
     except (ValueError, KeyError, TypeError):
         return None
 
@@ -213,6 +214,8 @@ def _timeout_label(key, slot, share, now):
     """One timeout row as a reader sees it: share, roles, newest, bound mix, shared, other."""
     bounds = ",".join(f"{name} {count}" for name, count in
                       sorted(slot["bounds"].items(), key=lambda item: (-item[1], item[0])))
+    if slot["local_startup"]:
+        bounds += f" ({slot['local_startup']} local-startup)"
     own = own_timeout_share(slot)
     return (f"{key}: {slot['timeouts']} timeout(s) of {slot['timeouts'] + slot['yielded']} wake(s) "
             f"({share:.0%}) for {','.join(sorted(slot['roles']))}"
@@ -239,7 +242,8 @@ def tally_timeouts(events, now, window):
     """
     shared = shared_timeout_rows(events, now, window)
     stats = defaultdict(lambda: {"timeouts": 0, "yielded": 0, "other": 0, "roles": set(),
-                                 "newest": 0.0, "bounds": defaultdict(int), "shared": 0})
+                                 "newest": 0.0, "bounds": defaultdict(int), "shared": 0,
+                                 "local_startup": 0})
     for ev in events:
         if ev is None or ev["event"] != "outcome" or not 0 <= now - ev["at"] <= window:
             continue
@@ -249,6 +253,8 @@ def tally_timeouts(events, now, window):
         elif ev["outcome"] == "timeout":
             slot["timeouts"] += 1
             slot["bounds"][timeout_bound(ev)] += 1
+            if ev.get("local_startup") is True:
+                slot["local_startup"] += 1
             if id(ev) in shared:
                 slot["shared"] += 1
             slot["roles"].add(ev["role"])

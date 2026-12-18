@@ -227,7 +227,11 @@ the last seven days, at least ten timeout-or-yield outcomes, at least five timeo
 at least half of timeout-plus-yield. Any `timeout` outcome counts there, whatever bound ended it
 (first-output, no-output or hard cap); a candidate already named by the hard-cap rule is not named
 twice. `route-burn` may therefore name timeout-dominant candidates with no hard-cap burn, and its
-GREEN only claims both rules are quiet.
+GREEN only claims both rules are quiet. A first-output cut that the router classified as local
+startup (its own startup timing used at least half the 120 s bound, so no cool-off was applied) is
+still counted in the bounds, and the row names the subset as `N local-startup`; `wake-waste` names
+the same rows as `local startup (no cool-off)` rather than leaving them looking like missing
+cool-off metadata.
 A candidate in `routes.json`'s `retired` list is never selected by the router
 (`engine_router.choose` skips it), so its historical rows cannot recur: it is
 excluded from both RED rules and named in the GREEN text instead as a retired

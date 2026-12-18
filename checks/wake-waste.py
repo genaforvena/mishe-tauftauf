@@ -68,13 +68,16 @@ def decode(line):
                 "cut": ev.get("cut"),
                 "role": ev.get("role", "?"), "key": ev.get("key", "?"), "wake": ev.get("wake", ""), "at": at,
                 "scope": ev.get("scope"), "cool_off_s": ev.get("cool_off_s"), "repeats": ev.get("repeats"),
-                "first_output_s": ev.get("first_output_s"), "idle_s": ev.get("idle_s")}
+                "first_output_s": ev.get("first_output_s"), "idle_s": ev.get("idle_s"),
+                "local_startup": ev.get("local_startup") is True}
     except (ValueError, KeyError, TypeError):
         return None
 
 
 def recovery_note(ev):
     """Router cool-off recorded with a discard: scope, duration and repeat count, or empty."""
+    if ev.get("local_startup") is True:
+        return "local startup (no cool-off)"
     scope = ev.get("scope")
     off = ev.get("cool_off_s")
     if scope not in ("role", "all", "account") or isinstance(off, bool) or not isinstance(off, (int, float)) or off <= 0:

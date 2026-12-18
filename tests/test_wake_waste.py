@@ -275,6 +275,15 @@ def test_first_role_scoped_cool_off_is_named(tmp_path):
     assert "recovery: cooled role docs for 1800s (repeat 1)" in msg
     assert "cooled all" not in msg
 
+def test_local_startup_cut_names_why_no_cool_off_was_recorded(tmp_path):
+    # The router skips cool-off when a first-output cut's own timing shows local startup used
+    # half the bound; without a note the row reads like missing cool-off metadata.
+    loss = ev(cut="first_output", reason="no first output within 120s", local_startup=True)
+    code, msg, _ = mod.evaluate([loss], tmp_path, NOW)
+    assert code == 2
+    assert "recovery: local startup (no cool-off)" in msg
+
+
 def test_mixed_role_and_global_cools_are_both_named(tmp_path):
     # 2026-12-15 09:00-09:59Z on subq-savant: system1 and genome hard-capped with role-scoped
     # cools, then network ended without yielding and cooled every role. Naming only the newest

@@ -279,6 +279,25 @@ def test_the_timeout_report_names_the_bound_mix():
     assert "omp:x/never:-" in message and "bounds first-output 8" in message
     assert "omp:x/stalled:-" in message and "bounds stall 8" in message
 
+def test_the_timeout_report_names_local_startup_first_output_cuts():
+    """A first-output cut whose timing showed local startup is not evidence of provider
+    silence; the bound mix names how many rows the router classified that way."""
+    at = 900_000.0
+    rows = []
+    for i in range(8):
+        row = json.loads(outcome(at + i, "omp:x/startup:-", "docs", "timeout",
+                                 "no first output within 120s"))
+        row["cut"] = "first_output"
+        row["local_startup"] = i < 3
+        rows.append(json.dumps(row))
+    rows += _timeout_rows(at + 100, "omp:x/startup:-", "docs", yielded=2)
+    code, message, _digest = _evaluate(rows, at + 200, window=24 * 3600,
+                                       timeout_window=7 * 24 * 3600)
+    assert code == 2
+    assert "omp:x/startup:-" in message
+    assert "bounds first-output 8 (3 local-startup)" in message
+
+
 def test_the_silent_stall_watchdog_wording_is_a_stall_not_an_unknown_bound():
     """``silent 600s before the 1800s deadline (no live child)`` is the pre-deadline stall cut
     (engine_process ``_cut("stall", ...)``). The prose test knew only "no output"/"tool wait",
