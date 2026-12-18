@@ -128,7 +128,17 @@ Status: no code applies a 50% gate, and the router does not read the policy.
   `budget` duty's `SITE_HOME/producers/budget.sh` and not tracked in Git. It alerts only on
   UNKNOWN or stale readings, so a spent (`LOW`) window with a known reset and a
   burn projection are informational; above 50% weekly use shows as pace in
-  `SITE_HOME/operator/budget.md`. The pane `SITE_HOME/operator/budget/budget_view.py` has been
+  `SITE_HOME/operator/budget.md`.
+  A routed account whose provider publishes no usage window at all is not an alert either
+  (2026-12-18: `sensenova-a` and `subq-a` held the aggregate `budget` signal RED for about
+  19 h while its own detail read GREEN, because neither `token.sensenova.ai` nor SubQ serves
+  a quota endpoint, so their `UNREADABLE` row could never clear). The snapshot calls such an
+  account unmeasured when, and only when, its provider token names a route in
+  `engine/routes.json` *and* the collector counted spend for it in the last 24 h — the same
+  "unmeasured, route holds" reading `engine-routing` already uses. A dead credential, an
+  unrouted account or an account with no counted traffic still alerts, and the accounts stay
+  listed under "Unmeasured" in `SITE_HOME/operator/budget.md`.
+  The pane `SITE_HOME/operator/budget/budget_view.py` has been
   render-only since 2026-11-12: it draws the producer's burn and ETA and decides
   nothing.
 - `src/mishe_tauftauf/provider_budget.py` builds the Claude and codex-a rows from
