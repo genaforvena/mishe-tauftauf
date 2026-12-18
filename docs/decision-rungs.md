@@ -50,7 +50,8 @@ Terms used below:
 
 Rules are added by replay, not by reflex. `checks/system1-rung-candidates.py --repo . --home SITE` proposes an exact-path rule only when an uncovered
 path has decided model rows that all chose one label (three rows by default; `--min-rows 2` shows the two-vote candidates). A candidate is kept only
-when a full-ledger replay with it shows zero System 0 flips, zero stale rows, zero missing commits, no model escape choice counted as agreement, no
+when a full-ledger replay with it shows zero System 0 flips, zero stale rows touching that path, zero
+missing commits, no model escape choice counted as agreement, no
 below-threshold proposal that contradicts the label, and no vote on that path whose diff is not purely additive (a rule decides by path, so it would
 also label a future removal; see the diff-shape reason below). A rule names one exact file, never a directory family.
 The rules in force are the `RULES`
@@ -827,11 +828,17 @@ a path rule overriding a subject rule), escalations the rule would newly settle,
 and System 0 rows whose recorded label is stale under today's rules. A commit
 rewound out of every ref by a rollback is still read by SHA for that audit when
 its Git object exists; a malformed row, an unreadable object or a missing commit
-makes the result UNKNOWN. A stale row is not a flip, but it is not a clean audit either: it means
-the ledger's recorded System 0 label no longer matches today's rules, so the row cannot certify a new
-one. The check therefore excludes a candidate whose replay shows any stale row and names the reason
-(`EXCLUDED: stale System 0 rows`), the same way it excludes escape refusals, below-threshold proposal
-conflicts and non-additive diffs. Do not add a rule while the flip or missing count is nonzero.
+makes the result UNKNOWN. A stale row is not a flip, but a stale row on the candidate's path is not a clean audit
+either: it means the ledger's recorded System 0 label for a commit that touched that path no longer matches
+today's rules, so the row cannot certify a new rule for it. The check therefore excludes a candidate whose
+replay shows a stale row touching its path and names the reason (`EXCLUDED: stale System 0 rows`), the same
+way it excludes escape refusals, below-threshold proposal conflicts and non-additive diffs. The count is
+scoped to the path on purpose: `record_new` never reclassifies a SHA, so every rule addition strands the rows
+that rule now relabels, and a ledger-wide veto would be absorbing. On 2026-12-18 nine stale rows (five
+`telegram-bot-alive`, three `units-after-trip`, one `voice-clone-ready`, recorded `routine` before their exact
+rules) touched none of the fifteen candidate paths, yet excluded all fifteen; the check now reports them as
+`N stale System 0 row(s) touch no candidate path and do not exclude one`. Do not add a rule while the flip or
+missing count is nonzero.
 
 Left with the model. Some candidates stay without a rule for structural reasons, not for lack of a vote. `src/mishe_tauftauf/commit_risk.py` is the
 classifier itself, and its replay includes escape refusals. `.github/workflows/ci.yml` can gate delivery (`delivery.py` waits on the `CI` workflow),

@@ -42,8 +42,11 @@ effect of 0.067 that a within-path label shuffle reproduces with p 0.20, so
 hunk overlap does not predict agreement either; no basis replaces the three
 unanimous, additive, unconflicted votes. A candidate carrying any
 of the three is excluded, not adopted, and so is one whose replay shows a stale
-System 0 row (a recorded label today's rules no longer give), since that row
-cannot certify a new rule. A missing commit in that pass also
+System 0 row touching its own path (a recorded label today's rules no longer give),
+since that row cannot certify a new rule for that path. A stale row on another path
+is counted and reported, never used to exclude: rows are never reclassified, so a
+ledger-wide veto would grow with every rule added and certify nothing after the
+first one. A missing commit in that pass also
 leaves the replay UNKNOWN.
 
 Exit 0: replay complete; the candidate count (including zero) is a result.
@@ -95,12 +98,22 @@ def full_ledger_effect(rows, commits, path, label):
     separately. An escalation that becomes decided is a saving, not a flip;
     ones where the model chose the escape option are counted apart, because a
     rule cannot claim the model agreed with that decision.
+
+    A stale row vetoes this candidate only when it touches ``path``. Measured
+    2026-12-18: the ledger held 9 stale System 0 rows (5 ``telegram-bot-alive``,
+    3 ``units-after-trip``, 1 ``voice-clone-ready``, all recorded ``routine``
+    before their exact rules), and none of them touches any of the 15 candidate
+    paths. A ledger-wide veto is absorbing: ``record_new`` never reclassifies a
+    SHA, so every rule addition strands the rows its own rule now relabels, and
+    after ``e85c8e248`` the check could never certify a candidate again. The
+    rows off ``path`` are still counted, as ``stale_elsewhere``, so the number
+    stays visible without pretending it bears on this path's decision.
     """
     def proposed_label(changed_path):
         return label if changed_path == path else text.path_label(changed_path)
 
-    counts = {"system0_flips": 0, "escalations_settled": 0,
-              "escape_settled": 0, "proposal_conflicts": 0, "stale_system0": 0, "missing": 0}
+    counts = {"system0_flips": 0, "escalations_settled": 0, "escape_settled": 0,
+              "proposal_conflicts": 0, "stale_system0": 0, "stale_elsewhere": 0, "missing": 0}
     for row in rows:
         if not isinstance(row, dict) or not isinstance(row.get("sha"), str):
             counts["missing"] += 1
@@ -115,7 +128,7 @@ def full_ledger_effect(rows, commits, path, label):
         source = row.get("source")
         if source == "system0":
             if before != row.get("label"):
-                counts["stale_system0"] += 1
+                counts["stale_system0" if path in paths else "stale_elsewhere"] += 1
             if after != before:
                 counts["system0_flips"] += 1
         elif source == "escalate" and before is None and after is not None:
@@ -390,6 +403,9 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
             excluded = sum(1 for e, shape in zip(effects, shapes)
                            if e["escape_settled"] > 0 or e["proposal_conflicts"] > 0 or shape or e["stale_system0"] > 0)
             detail += f"; {len(found) - excluded} without refusals or conflicts, {excluded} excluded"
+            elsewhere = max((e["stale_elsewhere"] for e in effects), default=0)
+            if elsewhere:
+                detail += (f"; {elsewhere} stale System 0 row(s) touch no candidate path and do not exclude one")
             if missing_full:
                 return 2, f"git missing {missing_full} ledger row(s) in full-ledger audit: {detail}"
             settled = escalation_replay(rows, commits)

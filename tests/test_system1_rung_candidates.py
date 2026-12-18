@@ -167,7 +167,7 @@ def test_full_ledger_audit_counts_a_subject_rule_flip():
     rows = [{"sha": "s", "source": "system0", "label": "delivery-path"}]
     effect = check.full_ledger_effect(rows, commits, "tools/new_tool.py", "ordinary")
     assert effect == {"system0_flips": 1, "escalations_settled": 0, "escape_settled": 0,
-                      "proposal_conflicts": 0, "stale_system0": 0, "missing": 0}
+                      "proposal_conflicts": 0, "stale_system0": 0, "stale_elsewhere": 0, "missing": 0}
 
 
 def test_full_ledger_audit_counts_newly_settled_escalation():
@@ -290,6 +290,27 @@ def test_evaluate_excludes_candidate_when_a_system0_row_is_stale(monkeypatch, tm
     assert "0 without refusals or conflicts, 1 excluded" in reason
 
 
+def test_evaluate_does_not_exclude_on_a_stale_row_off_the_candidate_path(monkeypatch, tmp_path):
+    """A ledger-wide stale count is absorbing: it would veto every future candidate.
+
+    ``record_new`` never reclassifies a SHA, so each rule addition strands the rows its
+    own rule now relabels, and those rows touch other paths. 2026-12-18: 9 such rows
+    (telegram-bot-alive, units-after-trip, voice-clone-ready) touched none of the 15
+    candidate paths, so the veto excluded all 15 on a count saying nothing about them.
+    """
+    triples = [(f"s{i}", "ordinary", ["tools/new_tool.py"]) for i in range(3)]
+    stale_sha, stale_label, stale_paths = "s9", "routine", ["checks/telegram-bot-alive.py"]
+    _paths(monkeypatch, triples + [(stale_sha, stale_label, stale_paths)])
+    rows = _rows(*triples) + [{"sha": stale_sha, "source": "system0", "label": stale_label}]
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    status, reason = check.evaluate(tmp_path, ledger)
+    assert status == 0
+    assert "0 stale, 0 missing" in reason
+    assert "1 stale System 0 row(s) touch no candidate path and do not exclude one" in reason
+    assert "1 without refusals or conflicts, 0 excluded" in reason
+
+
 def test_diff_shapes_reads_numstat_per_sha_and_marks_a_missing_path_absent(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -313,7 +334,17 @@ def test_full_ledger_audit_separates_stale_labels_from_flips():
     commits = {"s": ("fixture", ["docs/old.md"])}
     rows = [{"sha": "s", "source": "system0", "label": "delivery-path"}]
     effect = check.full_ledger_effect(rows, commits, "tools/new_tool.py", "ordinary")
-    assert effect["stale_system0"] == 1 and effect["system0_flips"] == 0
+    assert effect["stale_elsewhere"] == 1 and effect["stale_system0"] == 0
+    assert effect["system0_flips"] == 0
+
+
+def test_full_ledger_audit_counts_a_stale_row_on_the_path_as_this_paths_evidence():
+    """A stale row touching the candidate path does bear on the candidate."""
+    commits = {"s": ("fixture", ["tools/new_tool.py"])}
+    rows = [{"sha": "s", "source": "system0", "label": "delivery-path"}]
+    effect = check.full_ledger_effect(rows, commits, "tools/new_tool.py", "ordinary")
+    assert effect["stale_system0"] == 1 and effect["stale_elsewhere"] == 0
+    assert effect["system0_flips"] == 1
 
 
 def test_full_ledger_audit_reports_missing_and_malformed_rows():
