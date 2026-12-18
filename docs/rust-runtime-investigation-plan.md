@@ -6108,3 +6108,58 @@ reopen this: a host or filesystem where a stat of a records file costs
 materially under 1 us (a cache-resident in-memory or tmpfs records tree
 is the only shape that would), which the contract's directory-identity
 check does not currently contemplate.
+
+### 10.232 The warm verify's user time: profile and attribution limits (2026-12-18)
+
+This is the callgrind measurement 10.230 queued and 10.231 left open, taken
+in the same wake on a scratch home built on the same device as the live
+records tree: `/home/mesh-home/rp231/site` holds the 193,878 records
+hardlinked (so their bytes and inode numbers are the live ones), the live
+tape, and the store copied with the SQLite backup API. One cold pass built
+the store's identities for the scratch tree (343 s, 28.6 user + 12.3 sys,
+peak 86 MB, same decisions as the live read); the live records' ctime and
+mtime were the same before and after it. Warm runs on the installed
+`891e461d`: 0.68 user + 0.41 sys, verify decisions `198714/0/116608`, view
+digest `7fb3d3da2b34caef`, RSS 78 MB. The sys figure is 1.98 us per
+reference, inside the floor 10.231 measured on the real binary.
+
+The profile: `valgrind --tool=callgrind` under a 2G/1G cgroup scope on the
+same warm verify, 6,434,232,111 instructions. Inclusive shares of the
+fold read, with self cost in parentheses:
+
+- `Pass::entry` 44.1% (7.7%), and 12.9% of the whole run is
+  `pytxt::Lines::next` — the byte-wise line-boundary scan.
+- `Store::lookup` 17.1% (3.0%), which includes the one-time
+  `classify` 6.9% (2.6%) over 176,424 rows. `from_utf8` accounts for
+  6.5% inclusive cost; source inspection locates its use in `classify`'s
+  conversion of the optional `kind` text (`store.rs:345`). Digest text is
+  read as raw bytes and hex-decoded by `key()` (`store.rs:326-331, 371-385).
+- `mishe_role_view::addressed` 8.5% (1.9%), `memcpy` 7.4%,
+  `format_inner` 7.2% inclusive (1.1% self), `RawVec::reserve` 5.1%,
+  `FastLines::next_line` 1.9%.
+
+Two readings from that:
+
+- **The line scan is not reopened.** The obvious cut (memchr for the
+  next candidate byte) was benched and refused at 10.167 and again at
+  10.192/10.199; the byte loop still wins, so the 12.9% stands as the
+  price of exact `splitlines` boundaries and is not queued again.
+- **No store-map cut is established by this profile.** The 17.1% inclusive
+  `Store::lookup` share includes map construction and lookups, but it does
+  not show that the row scan can be removed. The digest key is already
+  derived from raw SQLite text bytes by `key()`; a SQL predicate on
+  `typeof` and `length` would neither establish the existing ASCII-hex
+  rule nor remove the current hex decode. The 6.5% `from_utf8` cost is the
+  `kind` conversion. Deferring that conversion could preserve lazy behavior
+  for unused rows, but this profile does not show a saving or prove the
+  tradeoff; leave it unqueued pending a focused differential A/B.
+
+The other named costs (`addressed`, `memcpy`, `format_inner`, and
+`RawVec::reserve`) remain unattributed to a safe source-level cut by this
+profile alone. No implementation candidate is selected from them.
+
+Standing question: the sys seam is closed (10.231). The user profile names
+line scanning, kind conversion and map work, but does not yet support a safe
+implementation candidate. Keep the re-open bars unchanged; next measure a
+focused lazy-kind A/B only if it can prove identical decisions on malformed
+kind rows and a material warm full-read saving.
