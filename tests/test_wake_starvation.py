@@ -206,6 +206,43 @@ def test_pending_replay_with_a_live_unit_names_the_slot_queue(tmp_path):
     assert "pub (activating, unit up since" in text
 
 
+def test_pending_replay_behind_a_promotion_hold_names_the_hold(tmp_path):
+    """2026-12-18 19:41:41Z: seven units skipped on a promotion hold written 19:15:31Z.
+
+    The cause line named only the slot queue, so a resolver would size the queue or the
+    router and never the fence that held every start back for 26 min.
+    """
+    _write(tmp_path / "wake-replay-ledger.json", {"docs": NOW - 1900})
+    evidence = _evidence(docs={"state": "not-live:inactive", "started_at": "unknown"})
+    (tmp_path / "hold").write_text(
+        "promotion: short activation hold; wakes resume automatically\n"
+        "pid=2878032 started=1797621331\n", encoding="utf-8")
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence)
+    assert code == 2
+    assert "a promotion hold written" in text and "writer pid 2878032" in text
+    assert "not a slot or routing refusal" in text
+
+
+def test_a_manual_hold_is_named_as_such_not_as_a_promotion(tmp_path):
+    """Only the prefix separates an auto-cleared promotion hold from an indefinite one."""
+    _write(tmp_path / "wake-replay-ledger.json", {"docs": NOW - 1900})
+    evidence = _evidence(docs={"state": "not-live:inactive", "started_at": "unknown"})
+    (tmp_path / "hold").write_text("operator pause\n", encoding="utf-8")
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence)
+    assert code == 2
+    assert "a manual or boot-guard hold written" in text and "no named writer" in text
+
+
+def test_no_hold_file_adds_no_hold_claim(tmp_path):
+    """The old fallback asserted "not behind a hold" without reading one; now it is silent."""
+    _write(tmp_path / "wake-replay-ledger.json", {"pub": NOW - 1900})
+    evidence = _evidence(pub={"state": "activating", "started_at": "unknown"})
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence)
+    assert code == 2
+    assert "hold" not in text
+    assert "queued for a dispatch slot or a crowded routing candidate" in text
+
+
 def test_pending_replay_unit_state_failure_is_unknown_not_red(tmp_path):
     _write(tmp_path / "wake-replay-ledger.json", {"health": NOW - 600})
     code, text = check.evaluate(tmp_path, NOW, boot_epoch=NOW - 5000,

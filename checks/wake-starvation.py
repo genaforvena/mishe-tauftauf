@@ -14,6 +14,12 @@ when unserved skips occur repeatedly (>= SKIPS_RED in a trailing hour, counted f
 per-role stamps in ``wake-skip-ledger.json`` as they advance between samples) or when a
 pending replay in ``wake-replay-ledger.json`` has aged past PENDING_AGE_RED_S.
 
+The RED's cause line names each pending role's unit state and, when the site's ``hold``
+exists, that hold (kind, writer pid, age) beside the slot queue: a fence in front of the
+queue is what a resolver lifts or waits out. It is not read as a slot or routing refusal.
+2026-12-18 19:15-19:41Z: a promotion hold fenced seven waiting units, which skipped in
+the same second at 19:41:41Z, while the cause named only the slot queue.
+
 Exit: 0 GREEN (skip rate and pending replay age under the bounds)
       2 RED (>= SKIPS_RED unserved skips in the trailing WINDOW_S, or a pending replay
              aged >= PENDING_AGE_RED_S: wake starvation; resolver genome)
@@ -30,7 +36,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from mishe_tauftauf import wake  # noqa: E402
+from mishe_tauftauf import hold_text, wake  # noqa: E402
 
 STATE_NAME = "wake-starvation.json"
 WINDOW_S = 3600.0
@@ -184,8 +190,32 @@ def _age_text(started: str, boot_epoch: float) -> str:
     return f"{max(0.0, time.time() - stamp):.0f}s ago"
 
 
+def _hold_note(home: Path, now: float) -> str:
+    """What the site's ``hold`` file says, decoded, or "" when no hold fences starts.
+
+    2026-12-18 19:15:31Z a promotion wrote ``hold`` (``pid=2878032``) and every new wake
+    start was fenced for 26 min; at 19:41:41Z seven waiting units skipped on it. The
+    cause line then named only the slot queue, so a resolver would size the queue or the
+    router, never the fence. The hold is read here through the same decoder promotion
+    writes with, so a fence in front of the queue is named with it.
+    """
+    path = Path(home) / "hold"
+    try:
+        text = path.read_text(encoding="utf-8")
+        written = path.stat().st_mtime
+    except (OSError, UnicodeDecodeError):
+        return ""
+    kind = "promotion" if hold_text.is_promotion_hold(text) else "manual or boot-guard"
+    pid = hold_text.owner_pid(text)
+    age = max(0.0, now - written)
+    writer = f"writer pid {pid}" if pid is not None else "no named writer"
+    return (f"a {kind} hold written {age:.0f}s ago ({writer}) fences every new wake start; "
+            "skips and pending replays under it are the hold's doing, not a slot or routing refusal")
+
+
 def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
-           boot_epoch: float, start_ledger: dict[str, float] | None = None) -> str:
+           boot_epoch: float, start_ledger: dict[str, float] | None = None,
+           hold: str = "") -> str:
     """The named cause for a RED, taken from what the units actually say.
 
     A live unit has a process and may be waiting on a slot or model selection. A unit
@@ -197,7 +227,8 @@ def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
     older one or none leaves the history unknown. The ledger value may be a write-ahead
     reservation, so it is only read as "a start was requested", never over an exact systemd
     timestamp. The unknown case needs journal evidence to distinguish completion, a hold
-    condition skip, or another admission result.
+    condition skip, or another admission result. ``hold`` is ``_hold_note``'s decoded
+    sentence for a hold fencing starts now, named beside the queue it stands in front of.
     """
     if not pending:
         return "the skips in the window exceeded the bound; no replay is pending"
@@ -240,7 +271,8 @@ def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
             (started_then_left if started_wall >= pending[role] else no_start).append(role)
     if no_start and len(no_start) == len(pending):
         return (f"no post-stamp start is recorded for wake unit(s) {', '.join(no_start)}, so "
-                f"nothing is queued for a slot; inspect the start/admission path and clear the replay")
+                f"nothing is queued for a slot; inspect the start/admission path and clear the replay"
+                + (f"; {hold}" if hold else ""))
     if no_start or started_then_left:
         parts = []
         if no_start:
@@ -253,16 +285,16 @@ def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
                          "the unit and its start/admission journal")
         if queued:
             parts.append(f"{', '.join(queued)} is live and waiting on its dispatch/model path")
+        if hold:
+            parts.append(hold)
         return "; ".join(parts)
     if unsure:
         return (f"wake unit state or retained start history for {', '.join(unsure)} is unknown; "
                 "inspect the unit and its start/admission journal before attributing the replay "
-                "to the start path or slot queue")
-    if queued:
-        return ("the replay is queued for a dispatch slot or a crowded routing candidate: "
-                + ", ".join(queued))
-    return ("the replay is queued for a dispatch slot or a crowded routing candidate, "
-            "not behind a hold (2026-12-18)")
+                "to the start path or slot queue"
+                + (f"; {hold}" if hold else ""))
+    return ("the replay is queued for a dispatch slot or a crowded routing candidate: "
+            + ", ".join(queued) + (f"; {hold}" if hold else ""))
 
 
 def evaluate(home, now: float, unit_evidence=None, boot_epoch: float | None = None,
@@ -326,16 +358,16 @@ def evaluate(home, now: float, unit_evidence=None, boot_epoch: float | None = No
         if by_skip_rate:
             reasons.append(f"{len(events)} unserved wake skips in the last {int(WINDOW_S)}s ({summary})")
         if by_pending_age:
-            # The cause is not the hold: measured 2026-12-18 over the last 24 h of paired
-            # wakes, 46 wakes keyed while all 5 slots ran waited p50 340 s (max 2151 s),
-            # while mean occupancy was only 1.2 of 5. The remaining tail did NOT queue
-            # behind an explicit per-model cap (only 4 of 53 tail wakes name at-capacity);
-            # they sat on a crowded candidate. The detail names the slot queue and leaves
-            # the model choice open, so the resolver does not re-measure either.
+            # Genome's 24 h sample (46 wakes keyed while all 5 slots ran waited p50 340 s,
+            # max 2151 s, mean occupancy 1.2 of 5; only 4 of 53 tail wakes named an
+            # at-capacity cap) showed the slot queue is a real tail, so it stays named and
+            # the model choice stays open. It is not the only gate: a promotion hold fences
+            # every start outright, so ``_hold_note`` names it when one is present.
             reasons.append(f"pending replay for {oldest_role} aged {oldest_age:.0f}s "
                            f"(>= {PENDING_AGE_RED_S:.0f}s; {len(pending)} pending; wake units: {units_text})")
+        hold = _hold_note(home, now)
         return 2, ("wake-starvation RED: " + "; ".join(reasons) + "; resolver genome: "
-                   + _cause(evidence, pending, boot_epoch or 0.0, start_ledger or {}))
+                   + _cause(evidence, pending, boot_epoch or 0.0, start_ledger or {}, hold))
     pending_text = (f"{len(pending)} pending replay(s), oldest {oldest_role} {oldest_age:.0f}s"
                     + (f"; wake units: {units_text}" if pending else "")
                     if pending else "no pending replays")
