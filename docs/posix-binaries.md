@@ -38,7 +38,10 @@ A Mishe binary owns exactly one responsibility and meets all of these:
    named `...Unknown` error. There is no silent default to Python.
 8. **Locked build.** `Cargo.lock` and `rust-toolchain.toml` are committed. The
    build runs outside a wake, outside the checkout, with a memory cap and low
-   parallelism (see the host-health rule in the rust-plan charter).
+   parallelism (see the host-health rule in the rust-plan charter). A lock left
+   behind by a version bump fails the build, so `checks/rust-lock-drift.py`
+   (CI runs it before any cargo step) compares each crate lock with the
+   versions its path dependencies declare and names the drifted crate.
 
 Not every responsibility should become a binary. Keep Python where it is
 simpler. The role fold's full read was cut to Rust (`mishe-role-view`) and then
