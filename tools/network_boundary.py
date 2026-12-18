@@ -14,12 +14,26 @@ from pathlib import Path
 
 PAUSE_POOL_MAX = 8  # the journal (a subprocess doing file I/O) bounds pause-lookup concurrency, not the run count; see device_outage_phrase
 
+# Unreadable lines the decoders below skipped. Each decoder call resets it and counts its own
+# skips, so a caller reading one log can say a reading is missing instead of drawing the rest as
+# if the log were whole (probe.jsonl held two lines of NUL bytes before a valid row, 2026-12-18).
+SKIPPED_LINES = [0]
+
+
 def decode_rows(text, limit=1440):
+    """Decoded rows of the newest `limit` lines, oldest first; an unreadable line is skipped.
+
+    The skipped count is left in `SKIPPED_LINES` for the caller.
+    """
     out = []
+    SKIPPED_LINES[0] = 0
     for line in text.splitlines()[-limit:]:
+        if not line.strip():
+            continue
         try:
             row = json.loads(line)
         except ValueError:
+            SKIPPED_LINES[0] += 1
             continue
         if isinstance(row, dict):
             out.append(row)
@@ -27,18 +41,23 @@ def decode_rows(text, limit=1440):
 
 
 def decode_json_lines(text, limit=None):
-    """Decoded rows of a JSON-lines log, oldest first. Malformed lines are skipped.
+    """Decoded rows of a JSON-lines log, oldest first. Malformed lines are skipped and counted.
 
-    Same shape as :func:`decode_rows` without the age filter, for the speed log.
+    Same shape as :func:`decode_rows` without the age filter, for the speed and device logs.
+    The skipped count is left in `SKIPPED_LINES` for the caller.
     """
     lines = text.splitlines()
     if limit is not None:
         lines = lines[-limit:]
     out = []
+    SKIPPED_LINES[0] = 0
     for line in lines:
+        if not line.strip():
+            continue
         try:
             row = json.loads(line)
         except ValueError:
+            SKIPPED_LINES[0] += 1
             continue
         if isinstance(row, dict):
             out.append(row)

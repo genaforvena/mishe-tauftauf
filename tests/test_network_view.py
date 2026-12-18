@@ -1550,6 +1550,26 @@ def test_probe_header_with_no_timestamp_is_unknown_not_stale_calm():
     assert "STALE" not in line
 
 
+def test_probe_header_names_unreadable_log_lines_as_not_calm():
+    # A line the decoder drops is invisible in every row after it; the header is the one place
+    # that says the log is not whole. Live 2026-12-18: two NUL-padded lines in probe.jsonl.
+    rows = [{"at": "2026-11-20T01:00:00Z"}] * 5
+    line = view.probe_age_line(rows, 20, 40, skipped=2)
+    assert "2 unreadable log lines skipped, not calm" in line
+    assert "unreadable" not in view.probe_age_line(rows, 20, 40)
+    assert "1 unreadable log line skipped" in view.probe_age_line(rows, 20, 40, skipped=1)
+
+
+def test_decoder_counts_the_lines_it_skips():
+    good = '{"at": "2026-12-18T00:00:00Z"}'
+    text = "\n".join([good, "\x00" * 20 + good, "", good])
+    rows = view.nb.decode_rows(text)
+    assert len(rows) == 2 and view.nb.SKIPPED_LINES[0] == 1
+    view.nb.decode_json_lines(good + "\nnot json\n")
+    assert view.nb.SKIPPED_LINES[0] == 1
+    view.nb.decode_rows(good)
+    assert view.nb.SKIPPED_LINES[0] == 0  # each call counts only its own skips
+
 def _phase_rows(count, connect, tls, hour, day=10):
     """Probes at a fixed UTC clock hour carrying all three phases; baselines read the hour from `at`."""
     at = f"2026-11-{day:02d}T{hour:02d}:00:00Z"
