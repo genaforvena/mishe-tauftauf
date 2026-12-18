@@ -7210,6 +7210,60 @@ NOTE3_SAMPLER_FRESH_S = 900
 NOTE3_ADB_LIGHT_BAND_MIN_LUX = 0.0
 NOTE3_ADB_LIGHT_BAND_MAX_LUX = 14.0
 NOTE3_ADB_LIGHT_BAND_ERROR_LUX = 0.2
+# The two Note3 light paths read the same MAX88922 sensor; agreement validates
+# calibration and transport, not the room. Pair on host receipt time within this
+# window (the body-app phone stamp sits behind host receipt by design) and skip
+# pairs whose sampler wall is within the window of a reported light transition,
+# where the two paths can lag one sampler tick across a step.
+NOTE3_ADB_BODY_PAIR_WINDOW_S = 5.0
+NOTE3_ADB_DISAGREEMENT_LUX = 0.5
+
+
+def _note3_adb_body_light_check(home: Path, wall: float, channel0: float,
+                                now: float) -> tuple[str, dict[str, float] | None]:
+    """Compare calibrated channel 0 with a fresh, time-paired body-app lux row.
+
+    Returns ``(status, detail)``. ``agrees`` carries the body-app lux, residual
+    and receipt; ``ch0-body-app-disagreement`` carries them too. The other
+    statuses mean the cross-check could not score this pair (the body-app stream
+    is stale, absent, outside the pairing window, or the pair sits at a
+    transition), so the historical calibration stands alone.
+    """
+    path = home / "body" / "space.json"
+    text = _read(path, 65536)
+    if text is None:
+        return "body-app-absent", None
+    data = space_text.decode_space_boundary(text)
+    if not isinstance(data, dict):
+        return "body-app-unreadable", None
+    row = _space_light(data, now)
+    if row.get("state") != "verified":
+        return "body-app-not-fresh", None
+    nodes = (row.get("boundary") or {}).get("nodes") or []
+    node = nodes[0] if nodes else {}
+    light = node.get("light") or {}
+    receipt = light.get("consumer_receipt_epoch_s")
+    if not _space_number(receipt):
+        return "body-app-unreadable", None
+    receipt = float(receipt)
+    if abs(wall - receipt) > NOTE3_ADB_BODY_PAIR_WINDOW_S:
+        return "body-app-outside-pair-window", None
+    transition = node.get("last_light_transition")
+    if isinstance(transition, dict):
+        for key in ("from", "to"):
+            point = transition.get(key)
+            if (isinstance(point, dict)
+                    and _space_number(point.get("consumer_receipt_epoch_s"))
+                    and abs(wall - float(point["consumer_receipt_epoch_s"]))
+                    <= NOTE3_ADB_BODY_PAIR_WINDOW_S):
+                return "transition-pair-excluded", None
+    body_lux = float(row["current_lux"])
+    delta = abs(channel0 - body_lux)
+    detail = {"body_lux": body_lux, "delta_lux": delta,
+              "body_receipt_epoch_s": receipt}
+    if delta > NOTE3_ADB_DISAGREEMENT_LUX:
+        return "ch0-body-app-disagreement", detail
+    return "agrees", detail
 
 
 def _note3_adb_sampler_read(home: Path, now: float | None = None) -> dict:
@@ -7225,9 +7279,9 @@ def _note3_adb_sampler_read(home: Path, now: float | None = None) -> dict:
     now = time.time() if now is None else now
     identity = "sense.space.light.adb-sampler"
     path = home / "spatial" / "work" / "household" / "note3_samples_run_unit.jsonl"
-    row = {"id": identity, "kind": "read", "state": "unknown",
-           "reason": "sampler-absent",
-           "sample": f"Note3 adb light UNKNOWN: sampler-absent; file={path}"}
+    row: dict[str, object] = {"id": identity, "kind": "read", "state": "unknown",
+                              "reason": "sampler-absent",
+                              "sample": f"Note3 adb light UNKNOWN: sampler-absent; file={path}"}
     try:
         with path.open("rb") as handle:
             handle.seek(0, os.SEEK_END)
@@ -7285,17 +7339,39 @@ def _note3_adb_sampler_read(home: Path, now: float | None = None) -> dict:
             return row
         channel0 = numbers[0]
         if NOTE3_ADB_LIGHT_BAND_MIN_LUX <= channel0 <= NOTE3_ADB_LIGHT_BAND_MAX_LUX:
+            check, detail = _note3_adb_body_light_check(home, wall, channel0, now)
+            if check == "ch0-body-app-disagreement" and detail is not None:
+                row.update(
+                    state="unknown", reason="ch0-body-app-disagreement",
+                    current_lux=None,
+                    lux_cross_check=check,
+                    lux_body_app=detail["body_lux"],
+                    lux_disagreement_lux=detail["delta_lux"],
+                    sample=(f"Note3 adb light UNKNOWN: ch0-body-app-disagreement"
+                            f" ch0={channel0:g}lux body-app={detail['body_lux']:g}lux"
+                            f" delta={detail['delta_lux']:g}lux; both fresh within"
+                            f" {NOTE3_ADB_BODY_PAIR_WINDOW_S:g}s; raw={raw};"
+                            " provenance=adb dumpsys sensorservice"))
+                return row
+            if check == "agrees" and detail is not None:
+                check_clause = (
+                    f"cross-check agrees with body-app {detail['body_lux']:g}lux"
+                    f" (delta {detail['delta_lux']:g}lux)")
+            else:
+                check_clause = f"cross-check unavailable ({check})"
             row.update(
                 state="verified", reason="ch0-calibrated-lux-0-14",
                 current_lux=channel0,
                 lux_error_bound=NOTE3_ADB_LIGHT_BAND_ERROR_LUX,
                 lux_calibration=("band-0-14; pairs=1603 r=0.9958"
                                  " mean-abs-error=0.103lux"),
+                lux_cross_check=check,
                 expires_epoch_s=wall + NOTE3_SAMPLER_FRESH_S,
                 sample=(f"Note3 adb light {channel0:g}lux"
                         f" ±{NOTE3_ADB_LIGHT_BAND_ERROR_LUX:g}"
                         f" age={_space_age(age)}; ch0 calibrated 0-14 lux band;"
-                        f" raw={raw}; provenance=adb dumpsys sensorservice"))
+                        f" {check_clause}; raw={raw};"
+                        " provenance=adb dumpsys sensorservice"))
         elif channel0 > NOTE3_ADB_LIGHT_BAND_MAX_LUX:
             row.update(reason="ch0-above-calibrated-band", sample=(
                 f"Note3 adb light UNKNOWN: ch0-above-calibrated-band raw={raw}"

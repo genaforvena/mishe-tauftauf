@@ -566,8 +566,9 @@ the line prints that reason beside the raw sample age; an unreadable detail read
 UNKNOWN` instead of implying live sensing. Fresh raw light in this line is not verified lux: the same
 detail marks the lux channel unverified and says the raw values come from the sampler only. The
 separate discovery reading `sense.space.light.adb-sampler` reports channel 0 as verified lux only
-inside the calibrated 0-14 lux band (bound 0.2 lux); outside the band it stays UNKNOWN with a named
-reason (see [Household features](household-features.md)). The line names what was sampled; it
+inside the calibrated 0-14 lux band (bound 0.2 lux); outside the band, and when a fresh time-paired
+body-app sample disagrees by more than 0.5 lux outside a named transition pair, it stays UNKNOWN with
+a named reason (see [Household features](household-features.md)). The line names what was sampled; it
 claims no presence or live phone link.
 
 The `phone bodies` line answers the joint question the two separate rows leave open: how many

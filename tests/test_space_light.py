@@ -1101,3 +1101,70 @@ def test_adb_sampler_absent_and_malformed_are_unknown(tmp_path: Path):
     (folder / "note3_samples_run_unit.jsonl").write_text("{not json\n")
     row = discovery._note3_adb_sampler_read(tmp_path, now=NOW)
     assert row["state"] == "unknown" and row["reason"] == "sampler-malformed"
+
+
+def _write_body_space(home: Path, lux: float, receipt: float, *,
+                      transition=None, phone: float | None = None) -> None:
+    data = boundary()
+    node = data["nodes"][0]
+    node["light"].update(lux=lux, consumer_receipt_epoch_s=receipt,
+                         phone_sample_epoch_s=receipt - 18 if phone is None else phone)
+    node["last_light_transition"] = transition
+    (home / "body").mkdir(parents=True, exist_ok=True)
+    (home / "body" / "space.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_adb_sampler_cross_check_agrees_with_fresh_host_paired_body_app(tmp_path: Path):
+    home = _sampler_home(tmp_path, NOW - 5,
+                         light={"status": "ok", "values": [3.0, 2300.0, 0.0]})
+    # The phone stamp is far behind host receipt by design; pairing uses receipt.
+    _write_body_space(home, 3.1, NOW - 4, phone=NOW - 34)
+    row = discovery._note3_adb_sampler_read(home, now=NOW)
+    assert row["state"] == "verified"
+    assert row["reason"] == "ch0-calibrated-lux-0-14"
+    assert row["lux_cross_check"] == "agrees"
+    assert "cross-check agrees with body-app 3.1lux (delta 0.1lux)" in row["sample"]
+
+
+@pytest.mark.parametrize("body_lux", [8.0, 31.0])
+def test_adb_sampler_cross_check_disagreement_is_unknown_not_verified(tmp_path: Path, body_lux):
+    home = _sampler_home(tmp_path, NOW - 5,
+                         light={"status": "ok", "values": [3.0, 2300.0, 0.0]})
+    _write_body_space(home, body_lux, NOW - 4)
+    row = discovery._note3_adb_sampler_read(home, now=NOW)
+    assert row["state"] == "unknown"
+    assert row["reason"] == "ch0-body-app-disagreement"
+    assert row["current_lux"] is None
+    assert row["lux_body_app"] == body_lux
+    assert f"body-app={body_lux:g}lux" in row["sample"]
+
+
+def test_adb_sampler_cross_check_excludes_named_transition_pair(tmp_path: Path):
+    home = _sampler_home(tmp_path, NOW - 4,
+                         light={"status": "ok", "values": [3.0, 2300.0, 0.0]})
+    transition = {"from": {"consumer_receipt_epoch_s": NOW - 5},
+                  "to": {"consumer_receipt_epoch_s": NOW - 3}}
+    _write_body_space(home, 9.0, NOW - 4, transition=transition)
+    row = discovery._note3_adb_sampler_read(home, now=NOW)
+    assert row["state"] == "verified"
+    assert row["lux_cross_check"] == "transition-pair-excluded"
+    assert "cross-check unavailable (transition-pair-excluded)" in row["sample"]
+
+
+def test_adb_sampler_stale_or_unpaired_body_app_keeps_calibrated_reading(tmp_path: Path):
+    # The sampler row exists to give lux when the body-app stream freezes, so a
+    # stale body-app sample must not remove the historical-band reading.
+    frozen = _sampler_home(tmp_path / "stale", NOW - 5,
+                           light={"status": "ok", "values": [0.0, 2300.0, 0.0]})
+    _write_body_space(frozen, 0.0, NOW - 100)
+    row = discovery._note3_adb_sampler_read(frozen, now=NOW)
+    assert row["state"] == "verified"
+    assert row["reason"] == "ch0-calibrated-lux-0-14"
+    assert row["lux_cross_check"] == "body-app-not-fresh"
+
+    unpaired = _sampler_home(tmp_path / "unpaired", NOW - 5,
+                             light={"status": "ok", "values": [0.0, 2300.0, 0.0]})
+    _write_body_space(unpaired, 0.0, NOW - 11)
+    row = discovery._note3_adb_sampler_read(unpaired, now=NOW)
+    assert row["state"] == "verified"
+    assert row["lux_cross_check"] == "body-app-outside-pair-window"
