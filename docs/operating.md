@@ -175,6 +175,18 @@ hold no live owner will release.
   `mishe view ROLE` and read its `Signals` section: `mishe signal show NAME` prints only
   the reading, not the subscribers.
 
+  A subscriber is woken on an edge according to the signal's `wake_on` rule, which
+  `mishe signal register` does not set from the command line (it writes the default,
+  `change`): `change` wakes on any new value, which suits a signal whose value is a
+  state word like GREEN/RED; `state` wakes only on an actionable reading (not OK, or a
+  fresh RED/UNKNOWN verdict) and is for a reading that drifts every sample, so it never
+  wakes its resolver in a storm. A duty in `duties.json` declares its own `wake_on`
+  under `signal`; the stored registration is the record, and
+  [Signal reference](reference-signals.md) explains the two rules in full. For a check
+  that only flips between GREEN and RED, the default `change` is right: the RED edge
+  wakes. Choose `state` when the value drifts every sample and only a bad reading should
+  wake.
+
   By default, a producer exit of 0 means GREEN and 2 means RED; `--red-codes` can
   declare a different RED exit, as in the example. An exit not listed under RED,
   GREEN or `unknown_codes` (a crash, an undeclared code, a missing binary, a timeout)
