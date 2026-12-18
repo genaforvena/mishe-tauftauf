@@ -219,3 +219,32 @@ def test_releasing_a_ticket_survives_a_peer_removal_during_close(tmp_path):
         release_ticket_handle(mine)                # already released: a no-op, not an error
     finally:
         TICKET_HANDLES[:] = saved
+
+
+def test_a_start_at_the_slot_cap_does_not_hold_its_ticket(tmp_path):
+    """A start that cannot get a slot gives its ticket back instead of queueing forever.
+
+    Tickets are taken once per start and kept until it runs, so a start polling
+    behind a saturated cap held its number for its whole lock timeout, and every
+    later start queued behind it (measured 2026-12-18 05:36Z: 17 live tickets for
+    8 slots). At the cap nobody behind waits for this start, only for the running
+    wakes, so it releases the ticket and takes a fresh one on its next pass.
+    """
+    from mishe_tauftauf.core.supervisor import TICKET_CAP_REFUSALS, TICKET_HANDLES
+
+    limit(tmp_path, 1)
+    sup = make(tmp_path, Gate(), timeout=0.3)
+    errors = []
+    first = run_in_thread(sup, "genome", "k1", errors)
+    sup.worker.started.acquire()
+    second = run_in_thread(sup, "health", "k2", errors)   # waits for the only slot
+    second.join(10)                                      # it times out while first runs
+    try:
+        assert any(isinstance(exc, DispatchBusy) for exc in errors)  # it timed out, honestly
+        assert TICKET_CAP_REFUSALS                                # and it hit the cap while trying
+        # The running wake dropped its own ticket when it got its slot, so nothing
+        # is left: the loser gave its number back instead of holding the queue.
+        assert TICKET_HANDLES == []
+    finally:
+        sup.worker.release.set()
+        first.join(10)

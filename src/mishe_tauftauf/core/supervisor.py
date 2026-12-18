@@ -32,6 +32,8 @@ TICKET_STALE_S = 60.0
 """A ticket holder that died leaves its file behind; the next start removes it."""
 TICKET_HANDLES: list = []
 """Open ticket handles, kept for the life of the process so their flock stays held."""
+TICKET_CAP_REFUSALS: list = []
+"""Test seam: appends one entry each time a start gives up its ticket at the slot cap."""
 
 
 def _ticket_number(ticket: Path) -> int | None:
@@ -233,7 +235,18 @@ class Supervisor:
                             handles.append(("slot", handle))
                             break
                         else:
+                            # Slots are saturated, so this start cannot run this pass. Keep
+                            # the ticket only while the queue ahead could still drain; at
+                            # the cap the tickets behind wait for running wakes, not for
+                            # this start, and holding one would block every later start
+                            # until this one's own lock timeout (measured 2026-12-18 05:36Z:
+                            # 17 live tickets for 8 slots). The next pass takes a new,
+                            # later number, so it cannot overtake a genuinely waiting wake.
                             why = f"all {limit} wake slot(s) are busy"
+                            if ticket is not None:
+                                release_ticket_handle(ticket)
+                                TICKET_CAP_REFUSALS.append(why)
+                                ticket = None
                 if not why:
                     break
             except BaseException:
