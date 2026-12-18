@@ -90,10 +90,16 @@ def _time(row, path):
 def _bands(pairs: list[tuple[float, bool]], cut: float = BAND_CUT) -> tuple[int, int, int, int, float]:
     """(low rows, low agreements, high rows, high agreements, one-sided p) at ``cut``.
 
-    The p is exact under the same shuffle null as ``_chance_agreement``: given the
-    total agreements, how often the high band agrees at least this much when the
-    final labels are dealt at random. It says the ordering is not noise, not that
-    a band is calibrated; a tiny sample stays tiny whatever the p.
+    The p is exact under the same shuffle null as ``_chance_agreement`` applied to
+    the agreement indicators: given the total agreements, how often the high band
+    agrees at least this much when the rows are dealt at random. It says the
+    ordering is not noise, not that a band is calibrated; a tiny sample stays tiny
+    whatever the p. The two nulls are not the same test: ``_chance_agreement``
+    permutes final labels, so the agreement probability depends on the offered
+    label and final-label frequencies, while this hypergeometric one treats the
+    indicators as exchangeable. When offered labels differ across bands the
+    exchangeability is an approximation, so read the p as a band-ordering signal,
+    not as that permutation null.
     """
     low = [(value, hit) for value, hit in pairs if value < cut]
     high = [(value, hit) for value, hit in pairs if value >= cut]
