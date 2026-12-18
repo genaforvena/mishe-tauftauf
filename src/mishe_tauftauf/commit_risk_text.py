@@ -381,6 +381,26 @@ def load_rows(ledger: pathlib.Path) -> list[dict]:
     return rows
 
 
+def pairing_owed(rows: list[dict], now: float) -> list[float]:
+    """Ages in seconds of the escalation rows a mind can still pair.
+
+    An escalation keeps ``label: null``; it is pairable when it also kept a non-empty
+    ``proposed_label``, and owed while it carries no ``final_label``. Legacy rows written
+    before proposal retention cannot be paired at all and are not owed.
+    """
+    ages = []
+    for row in rows:
+        if row.get("source") != "escalate" or row.get("label") is not None:
+            continue
+        proposed = row.get("proposed_label")
+        at = row.get("at")
+        if not isinstance(proposed, str) or not proposed.strip() or row.get("final_label") is not None:
+            continue
+        if isinstance(at, (int, float)) and not isinstance(at, bool):
+            ages.append(now - at)
+    return ages
+
+
 _MARK = "COMMIT\x00"
 FIX_PREFIXES = ("fix", "revert")
 #: One leading `area: ` token, as in `health: fix session-watch ...`. A fix is often

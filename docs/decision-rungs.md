@@ -394,6 +394,15 @@ later outcome. `checks/commit-risk-escalation-evidence.py` reports how many esca
 are now `paired with a mind's final label`; while that count is zero the per-label gates stay
 uncalibrated above their measured bands, and a row without the proposal cannot be paired.
 
+Pairing is the one calibration input only a mind can supply, so the hourly commit-risk duty
+reports what is still owed: `mishe: commit-risk: … N escalation(s) still unpaired, oldest H h`
+(`pairing_debt` in `commit_risk.py`, which counts escalation rows with `label: null` and a
+`proposed_label` but no `final_label`). Legacy rows without a proposal are not counted; nothing
+can pair them. The count and age are a fact for a reader, not a verdict: the duty stays GREEN
+with a backlog, because an unpaired row costs calibration, not work. Re-read 2026-12-18: 35 owed,
+oldest 94 h, while the newest escalation was minutes old, so the pairing input lags by days unless
+a mind sweeps the backlog.
+
 Mind-settled escalations are still few. The live count is the
 `checks/commit-risk-escalation-evidence.py` line, which reads the ledger rather than repeating a copy here: how many paired rows matched the
 offered answer, how many did not, at which offered confidences the disagreements sat, and the agreement expected if the final labels were shuffled
