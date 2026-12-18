@@ -53,3 +53,19 @@ def test_a_store_that_cannot_be_read_is_unknown(tmp_path):
     assert census["state"] == "unknown"
     assert census["reason"]
     assert "wall_outcome" not in census
+
+
+def test_a_head_naming_no_kind_is_unclassified_not_unreadable(tmp_path):
+    home = tmp_path / "site"
+    store = home / "records"
+    store.mkdir(parents=True)
+    _record(store, "a" * 64, "wall-outcome")
+    (store / ("b" * 64 + ".json")).write_bytes(b'{"payload":{}}')
+
+    for _ in range(2):  # the kind index answers the second pass too
+        census = store_census.store_census(home, set())
+
+        assert census["state"] == "partial"
+        assert census["kinds"] == {"wall-outcome": 1}
+        assert census["unclassified"] == 1
+        assert census["unreadable"] == 0

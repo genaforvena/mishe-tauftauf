@@ -14,6 +14,7 @@ whole archive.
 """
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -32,6 +33,7 @@ _HEX = frozenset("0123456789abcdef")
 #: How many store records the census opens at most. A census that cannot
 #: finish is published as partial, never as a complete count.
 CENSUS_FILE_LIMIT = 100000
+
 
 
 def _add_named(body: str, named: set[str]) -> None:
@@ -89,16 +91,29 @@ def store_census(home: Path, named: set[str]) -> dict:
     kinds: dict[str, int] = {}
     unreadable = 0
     unclassified = 0
-    for digest in complement[:CENSUS_FILE_LIMIT]:
-        head = records.record_head(home, digest)
-        if head is None:
-            unreadable += 1
-            continue
-        kind = records.record_kind(head)
-        if kind is None:
-            unclassified += 1
-            continue
-        kinds[kind] = kinds.get(kind, 0) + 1
+    try:
+        directory = records._directory(home)
+    except OSError as exc:
+        return {"state": "unknown", "reason": "outcome store unreadable: " + str(exc)}
+    index = records.KindIndex(home)
+    try:
+        for digest in complement[:CENSUS_FILE_LIMIT]:
+            kind = index.kind(directory, digest)
+            if kind is None:
+                # The index answers None for an unreadable record and for a head
+                # that names no kind alike; one direct read tells them apart.
+                head = records.record_head(home, digest, directory)
+                if head is None:
+                    unreadable += 1
+                    continue
+                kind = records.record_kind(head)
+                if kind is None:
+                    unclassified += 1
+                    continue
+            kinds[kind] = kinds.get(kind, 0) + 1
+    finally:
+        os.close(directory)
+        index.close()
     complete = (len(complement) <= CENSUS_FILE_LIMIT and unreadable == 0
                 and unclassified == 0)
     return {
