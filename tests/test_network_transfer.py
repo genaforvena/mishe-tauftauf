@@ -1,5 +1,6 @@
 """Tunnel transfer line: a dead or short read is UNKNOWN, never a calm rate, and the cache bounds the reads."""
 import importlib.util
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -13,6 +14,10 @@ def _load_view():
 
 
 view = _load_view()
+# The loaded module resolves the site home from the shell, so a test that let it write the run
+# file would write the live window's history. Keep every run under a disposable temp dir.
+_RUN_DIR = tempfile.TemporaryDirectory(prefix="transfer-run-")
+view.TRANSFER_RUN_FILE = Path(_RUN_DIR.name) / "transfer-run.json"
 NOW = 1_800_000_000.0
 N = view.TRANSFER_BYTES
 
@@ -256,3 +261,32 @@ def test_the_run_is_bounded_to_recent_pairs():
     for i in range(view.TRANSFER_SAMPLES + 3):
         view._store_transfer(view._transfer, 500_000, 20_000_000, NOW + i)
     assert len(view._transfer["pairs"]) == view.TRANSFER_SAMPLES
+
+
+def test_the_run_survives_a_restart_with_its_age():
+    # A re-exec onto a new pin must not wipe the run: COLLAPSE needs three pairs and a restarted
+    # view used to start at zero, so a steadily slow tunnel almost never showed the marker.
+    _reset()
+    view.TRANSFER_RUN_FILE.unlink(missing_ok=True)
+    for i, (t, d) in enumerate([(0.6, 5.8), (0.7, 5.9), (0.5, 5.7)]):
+        view._store_transfer(view._transfer, t, d, NOW + i, persist=True)
+    view._transfer.update(at=NOW, text=None, read_at=NOW + 2, failed_at=None, pairs=[])
+    view._transfer_attempted_at[0] = NOW + 2
+    line = view.transfer_line(NOW + 2)
+    assert "COLLAPSE" in line and "median of 3 pairs" in line, line
+    assert "(0 s ago)" in line  # the loaded run's own read time, not "now"
+
+
+def test_a_malformed_run_file_is_no_run():
+    _reset()
+    view.TRANSFER_RUN_FILE.write_text('{"read_at": 1, "pairs": [[0.5, 20.0], [true, 3], ["x", 4], [1]]}')
+    pairs, read_at = view._transfer_run_load()
+    assert pairs == [(0.5, 20.0)] and read_at == 1.0
+
+
+def test_the_down_copy_does_not_persist_a_duplicate():
+    _reset()
+    view.TRANSFER_RUN_FILE.unlink(missing_ok=True)
+    view.transfer_line(NOW, text_fn=lambda cmd: _read(tunnel=500_000, direct=20_000_000), down=True)
+    stored = view._transfer_run_load()[0]
+    assert stored == [(0.5, 20.0)], stored

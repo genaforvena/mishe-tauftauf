@@ -61,6 +61,11 @@ TRANSFER_COLLAPSE_RATIO = 4  # the tunnel this many times slower than the direct
 TRANSFER_SAMPLES = 6  # measured pairs kept for the median: one noisy pair moves it at most one rank
 TRANSFER_COLLAPSE_PAIRS = 3  # fewer pairs than this: the marker needs a run, not one sample
 _transfer_down = {"at": 0.0, "text": None, "read_at": 0.0, "failed_at": None, "tunnel": None, "direct": None, "clause": None, "pairs": []}
+# The run of transfer pairs survives a re-exec onto a new pin or a release restart: kept only in
+# the process, every restart reset it and COLLAPSE (three pairs) almost never showed even when the
+# tunnel was steadily slow. The file is the run, oldest first, so the marker is the same verdict
+# across restarts and the pair spread can be read back.
+TRANSFER_RUN_FILE = SITE / "network" / "transfer-run.json"
 WEAK_WIFI_DBM = -75
 WEAK_WIFI_NAMES = 3      # at most this many weak devices are named on the WI-FI line
 REPO = Path(__file__).resolve().parent.parent
@@ -3585,8 +3590,45 @@ def transfer_run_text(pairs):
     return text
 
 
-def _store_transfer(store, tunnel, direct, now):
-    """Record one transfer attempt in `store`: a measured pair joins the run, a total failure only marks it."""
+def _transfer_run_load():
+    """(pairs, read_at) of the persisted transfer run, oldest pair first; a missing or malformed file is no run.
+
+    Only measured pairs are stored (each leg a number), so a loaded pair is as trustworthy as a
+    fresh one: a bad line is dropped, never read as a rate or as a missing leg. The read time is
+    what lets a restarted view show the run's median with its real age instead of as freshly read.
+    """
+    try:
+        data = json.loads(TRANSFER_RUN_FILE.read_text())
+    except (OSError, ValueError):
+        return [], 0.0
+    pairs, read_at = [], 0.0
+    if isinstance(data, dict):
+        at = data.get("read_at")
+        read_at = float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else 0.0
+        for item in data.get("pairs") or []:
+            if (isinstance(item, list) and len(item) == 2
+                    and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in item)):
+                pairs.append((float(item[0]), float(item[1])))
+    return pairs[-TRANSFER_SAMPLES:], read_at
+
+
+def _transfer_run_store(pairs, read_at):
+    """Write the run back, best-effort: a failed write loses only the marker's memory across restarts."""
+    try:
+        TRANSFER_RUN_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = TRANSFER_RUN_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"read_at": read_at, "pairs": [[t, d] for t, d in pairs]}))
+        tmp.replace(TRANSFER_RUN_FILE)
+    except OSError:
+        pass
+
+
+def _store_transfer(store, tunnel, direct, now, persist=False):
+    """Record one transfer attempt in `store`: a measured pair joins the run, a total failure only marks it.
+
+    `persist` writes the run to TRANSFER_RUN_FILE. Only the canonical `_transfer` run is stored:
+    the DOWN-verdict copy keeps its own attempt's clause and would otherwise duplicate each pair.
+    """
     if tunnel is None and direct is None:
         store["failed_at"] = now
     else:
@@ -3594,6 +3636,8 @@ def _store_transfer(store, tunnel, direct, now):
         pairs.append((tunnel, direct))
         del pairs[:-TRANSFER_SAMPLES]
         store["text"], store["read_at"], store["failed_at"] = transfer_run_text(pairs), now, None
+        if persist:
+            _transfer_run_store(pairs, now)
 
 
 def down_check_clause(tunnel, direct):
@@ -3633,6 +3677,14 @@ def transfer_line(now=None, text_fn=None, down=False):
     expired cache must not turn each redraw into a fresh ssh wait.
     """
     now = time.time() if now is None else now
+    if not _transfer["pairs"]:
+        # A restarted view starts from the persisted run, so the median and COLLAPSE are judged
+        # on the same history a re-exec onto a new pin would otherwise wipe. Its read time is
+        # kept too: a loaded run shows with its real age, never as freshly measured.
+        pairs, read_at = _transfer_run_load()
+        if pairs:
+            _transfer["pairs"], _transfer["read_at"] = pairs, read_at
+            _transfer["text"] = transfer_run_text(pairs)
     if now - _transfer_attempted_at[0] < TRANSFER_REDRAW_MIN_S:
         pass  # reuse the last attempt's numbers and DOWN clause; their ages say how old
     elif down and now - _transfer_down["at"] >= TRANSFER_DOWN_EVERY_S:
@@ -3644,12 +3696,12 @@ def transfer_line(now=None, text_fn=None, down=False):
         _transfer_down["clause"] = down_check_clause(tunnel, direct)
         if tunnel is not None or direct is not None:
             _transfer["at"] = now
-            _store_transfer(_transfer, tunnel, direct, now)
+            _store_transfer(_transfer, tunnel, direct, now, persist=True)
     elif not down and now - _transfer["at"] >= TRANSFER_EVERY_S:
         _transfer_attempted_at[0] = now
         _transfer["at"] = now
         tunnel, direct = _run_transfer(text_fn)
-        _store_transfer(_transfer, tunnel, direct, now)
+        _store_transfer(_transfer, tunnel, direct, now, persist=True)
     if _transfer["text"] is None:
         base = "UNKNOWN (no transfer measured)"
     else:
