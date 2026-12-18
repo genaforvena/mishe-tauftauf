@@ -782,11 +782,13 @@ waited minutes in activating); the next pass takes a fresh, later number, so it
 cannot overtake a start genuinely waiting behind earlier tickets.
 `checks/wake-preselect-wait.py`
 keeps the wait tail visible, and also reports post-select duration (outcome
-minus first select) by alive-at-key band: pre-select p50 rises with the band
-(0.5 s at 5 or fewer, 86 s at 6-7, 248 s at 8+, 884 paired at 2026-12-13 14:05Z)
-while post-select p50 does not (291 s / 227 s / 257 s), so the tail is
-queueing before select, not host saturation after it. The split is reporting
-only; the verdict is unchanged.
+minus first select) by alive-at-key band: more than the slot cap alive at the
+key epoch against the rest. At 2026-12-18 08:41Z (253 paired) pre-select p50
+was 369 s in the crowded band against 3 s outside it, and post-select p50 550 s
+against 357 s. The key-span peak was 13 against a cap of 5, so lost outcome
+rows inflate the band and it is an upper bound: the sample does not establish
+whether the post-select difference is queueing or host load. The split is
+reporting only; the verdict is unchanged.
 
 While a registered host-pressure signal (`plant-cpu-throttle` or
 `host-load-headroom`) is not a fresh GREEN reading, and for 180 s after that

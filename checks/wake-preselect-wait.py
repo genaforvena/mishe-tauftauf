@@ -148,14 +148,16 @@ def paired_waits_detailed(
     and the holders split should be read with that in mind, not that the plant
     ran 13 wakes.
 
-    ``post_select_duration_s`` is outcome minus first select. Remeasured
-    2026-12-13 14:05Z (884 paired): pre-select p50 rises 0.5 s (alive<=5) ->
-    86 s (6-7) -> 248 s (8+), but post-select p50 does not rise (291 s / 227 s
-    / 257 s) and timeout share does not rise with the band, so the tail is
-    queueing before select, not host saturation after it. The evaluate()
-    detail reports those durations by band so a future regression where
-    crowded wakes also run slower stays visible; the split is reporting
-    only and changes no verdict.
+    ``post_select_duration_s`` is outcome minus first select. The band is
+    more than the slot cap alive at the key against the rest. At 2026-12-18
+    08:41Z (253 paired) pre-select p50 was 369 s in the crowded band against
+    3 s outside it, and post-select p50 550 s against 357 s; the key-span set
+    peaked at 13 against a cap of 5, so lost outcome rows inflate the band and
+    it is an upper bound on contention. The earlier 2026-12-13 reading that
+    post-select stays flat while pre-select rises is not repeated here, and
+    this sample does not establish which cause the difference. The evaluate()
+    detail reports the split so a change stays visible; it is reporting only
+    and changes no verdict.
     """
     first: dict[str, tuple[str, float]] = {}
     outcome_at: dict[str, float] = {}

@@ -340,11 +340,16 @@ measured baseline tail; RED only on worsening past it — any wait at least 1800
 p90 at least 900 s, or a tenth of the last 100 paired waiting at least 900 s;
 UNKNOWN when the ledger cannot be read or fewer than 20 paired wakes fall in the
 window. Its detail also reports post-select duration (outcome minus first
-select) p50 by alive-at-key band (5 or fewer versus more than 5): at
-2026-12-13 14:05Z the pre-select p50 rose 0.5 s -> 86 s -> 248 s across
-the bands while post-select p50 did not rise (291 s / 227 s / 257 s), so the
-tail is queueing, not host saturation. Reporting only; the verdict is
-unchanged. Raising the slot count or a per-model cap is a scheduler decision;
+select) p50 by alive-at-key band: wakes with more than the slot cap alive at
+their key epoch against the rest (the boundary is `wake-concurrency.json`
+max + 1, five slots by default). At 2026-12-18 08:41Z (253 paired) pre-select
+p50 was 369 s in the crowded band against 3 s outside it, and post-select p50
+550 s against 357 s. The key-span set peaked at 13 concurrent against a cap of
+5, so lost outcome rows inflate the band and it is an upper bound on
+contention; this sample neither repeats the 2026-12-13 reading that
+post-select stays flat nor establishes the opposite. Reporting only; the
+verdict is unchanged.
+Raising the slot count or a per-model cap is a scheduler decision;
 this signal only keeps the tail visible until that decision is evidence-based.
 
 When the retained routing ledger has a malformed row, `wake-waste` reports UNKNOWN
