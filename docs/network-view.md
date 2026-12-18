@@ -439,7 +439,11 @@ A device that lost echoes also carries its 24 h median spaced loss when the day 
 one pass says the device is lossy now, the median says whether that is a moment or a day-long
 condition (iPad-Rozalia, 2026-12-15: 75-85% in the latest passes, 60% over the day). A
 healthy-median device gets no such token; the compact 192-column tier keeps it as `med N%/24h`
-only beside the labelled loss pair.
+only beside the labelled loss pair. When the labelled pair with full names and the median
+overflows the 192-column row, the compact tier drops the median and shortens long device names
+(`android-…`) before it would leave the pair unlabeled: live 2026-12-18 02:36Z four devices with
+bands and a median fell back to `0/2% loss`; the pane now keeps `0% burst/2% spaced loss` and
+`85% burst/75% spaced loss` in the same width.
 In the 192-column compact row the band survives as `2.4GHz-24dBm` while the wordier figures go.
 
 The line shows UNKNOWN when a device did not answer on either pass or its result is unreadable, and names

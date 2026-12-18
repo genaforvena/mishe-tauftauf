@@ -3016,9 +3016,35 @@ def test_fit_pane_wide_device_ping_labels_each_loss_pass():
            "20% loss burst, 74% loss spaced out; Redmi-10 4 ms burst avg, "
            "8 ms spaced avg, 0% loss; read 1 min ago")
     wide = view._fit_pane([row], max_rows=10, max_cols=192)
-    assert "20% burst/74% spaced loss" in wide[0], wide
+    # At 192 columns the row may fit whole (both passes spelled out with
+    # "loss") or be compacted; either way each pass must be named.
+    assert ("20% burst/74% spaced loss" in wide[0]
+            or ("20% loss burst" in wide[0] and "74% loss spaced out" in wide[0])), wide
     narrow = view._fit_pane([row], max_rows=10, max_cols=80)
     assert len(narrow[0]) <= 80 and "20/74% loss" in narrow[0], narrow
+
+
+def test_fit_pane_wide_device_ping_keeps_pass_labels_with_four_devices():
+    # Live 2026-12-18 02:36Z at 192 cols: four devices, two with band + day
+    # median, overflowed the labelled tier and fell back to the unlabelled
+    # pair "0/2% loss" / "85/75% loss"; the pane must keep naming each pass
+    # (dropping the median and shortening long names is preferable).
+    row = ("  DEVICE PING   Redmi-10 176 ms burst avg, 95 ms spaced avg, "
+           "0% loss burst, 2% loss spaced out (5 GHz -32 dBm from router); "
+           "android-c8555260fe2d8f99 71 ms burst avg, 45 ms spaced avg, 0% loss; "
+           "iMac-Rozalia 41 ms burst avg, 19 ms spaced avg, 0% loss; "
+           "iPad-Rozalia 5 ms burst avg, 77 ms spaced avg, 85% loss burst, "
+           "75% loss spaced out (2.4 GHz -31 dBm from router), "
+           "67% median spaced loss over 23 h; spaced trend x; day trend y; "
+           "read 1 min ago")
+    fitted = view._fit_pane([row], max_rows=10, max_cols=192)
+    assert len(fitted) == 1 and len(fitted[0]) <= 192, fitted
+    line = fitted[0]
+    assert "0% burst/2% spaced loss" in line and "85% burst/75% spaced loss" in line, line
+    assert "0/2% loss" not in line and "85/75% loss" not in line, line
+    assert "read 1 min ago" in line, line
+    for frag in ("Redmi-10", "android-", "iMac-Roz", "iPad-Roz"):
+        assert frag in line, line
 
 def test_fit_pane_narrow_device_ping_keeps_other_devices_and_loss():
     # Live 2026-12-15 00:27Z at 80 cols: one silent device's 100+ char first

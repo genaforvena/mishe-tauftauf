@@ -4445,8 +4445,11 @@ def _one_row(row, max_cols):
         return row[:max(0, limit)].rstrip() + marker + stale
     return row[:cut_at + 1].rstrip() + marker + stale
 
-def _device_ping_one_row(row, max_cols):
+def _device_ping_one_row(row, max_cols, suffix=""):
     """A narrow DEVICE PING row: every device named, losses kept, one row.
+
+    `suffix` is appended by the wide-pane cut (e.g. " (trend cut)") and counts
+    against max_cols, so the chosen tier never overflows once it is added.
 
     The generic narrow cut keeps leading clauses, so one silent device's
     100+ char first clause ("UNKNOWN: iMac-Rozalia not answering the LAN
@@ -4508,13 +4511,14 @@ def _device_ping_one_row(row, max_cols):
     def _name(clause):
         s = _strip_label(clause)
         return s.split(" ")[0] if s else ""
-    def _compact(clause, short_problem=False, bare=False, label_loss=False):
+    def _compact(clause, short_problem=False, bare=False, label_loss=False,
+                 include_median=True, short_name=False):
         s = _strip_label(clause)
         full_name = s.split(" ")[0] if s else ""
         if not full_name:
             return s
         rest = s[len(full_name):].strip()
-        name = full_name[:8] + "…" if bare and len(full_name) > 11 else full_name
+        name = full_name[:8] + "…" if (bare or short_name) and len(full_name) > 11 else full_name
         if "spaced pass answered" in rest:
             # A burst failure with a spaced reply is answered badly, not silent
             # (live 2026-12-15 10:02Z: the compact tier said "no reply" while
@@ -4556,7 +4560,7 @@ def _device_ping_one_row(row, max_cols):
             # labelled tier, whose figures are already words, so the 80-column tier keeps
             # every device's name.
             median = re.search(r"(\d+)% median spaced loss", rest)
-            hist = f" med {median.group(1)}%/24h" if median and label_loss else ""
+            hist = f" med {median.group(1)}%/24h" if median and label_loss and include_median else ""
             return ((f"{name} {m.group(1)}% burst/{m.group(2)}% spaced loss" if label_loss
                      else f"{name} {m.group(1)}/{m.group(2)}% loss") + ("" if bare else place) + hist)
         if "loss" in rest:
@@ -4574,6 +4578,9 @@ def _device_ping_one_row(row, max_cols):
     bare_heads = [_strip_label(h) for h in heads]
     tiers = [label + ("UNKNOWN: " if unknown else "") + "; ".join(bare_heads),
              label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True) for h in heads),
+             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False) for h in heads),
+             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, short_name=True) for h in heads),
+             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True) for h in heads),
              label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h) for h in heads),
              label + "; ".join(_compact(h, short_problem=True) for h in heads),
              label + "; ".join(_compact(h, bare=True) for h in heads)]
@@ -4589,24 +4596,24 @@ def _device_ping_one_row(row, max_cols):
     if heads:
         second = _name(heads[1]) if len(heads) > 1 else ""
         tiers.append(label + _compact(heads[0], short_problem=True) + (f"; {second}" if second else ""))
-    named = tiers[:5]  # every all-device tier; a 2-device prefix must not outrank the bare all-device row
+    named = tiers[:8]  # every all-device tier; a 2-device prefix must not outrank the bare all-device row
     # All-device tiers first (age, then bare marker): naming every device
     # beats a prefix that keeps the age tail (live 2026-12-15 test: a
     # 1-device prefix with "; read 3 min ago" hid iPad's 40/60% loss).
     for marker in (marker_age, " …"):
         for text in named:
-            if len(text) + len(marker) <= max_cols:
-                return text + marker
+            if len(text) + len(marker) + len(suffix) <= max_cols:
+                return text + marker + suffix
     for marker in (marker_age, " …"):
         for text in tiers:
-            if len(text) + len(marker) <= max_cols:
-                return text + marker
+            if len(text) + len(marker) + len(suffix) <= max_cols:
+                return text + marker + suffix
     text = tiers[-1]
-    room = max_cols - len(" …")
-    cut = text[:room].rstrip()
+    room = max_cols - len(" …") - len(suffix)
+    cut = text[:max(0, room)].rstrip()
     if " " in cut:
         cut = cut[:cut.rfind(" ")]
-    return (cut.rstrip(";,") + " …")[:max_cols].rstrip()
+    return (cut.rstrip(";,") + " …" + suffix)[:max_cols].rstrip()
 
 
 _LABEL_MAX = 24  # a cut-note name is a glance, not a title
@@ -4834,8 +4841,8 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                     # Take the summary whenever it is not worse than the cut (a
                     # tier may itself cut its last device to " …", so a strict
                     # fit test would keep the single-device head instead).
-                    summary = _device_ping_one_row(row, max_cols - len(marker))
-                    row = summary.rstrip() + (" (trend cut)" if "(trend cut)" in marker else "")
+                    suffix = " (trend cut)" if "(trend cut)" in marker else ""
+                    row = _device_ping_one_row(row, max_cols, suffix=suffix).rstrip()
                 else:
                     row = head + marker
             if len(row) <= max_cols:
