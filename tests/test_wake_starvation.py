@@ -157,6 +157,33 @@ def test_without_a_boot_epoch_a_dead_unit_is_unknown_not_a_dead_start_path(tmp_p
     assert "retained start history for novice is unknown" in text
     assert "did not start" not in text
 
+def test_a_start_ledger_stamp_after_the_replay_fills_in_collected_start_history(tmp_path):
+    """systemd zeroes the timestamp once it collects a completed unit's state.
+
+    2026-12-18 11:39Z: field-review and system1 had pending replays from 11:18:5xZ, units
+    inactive with ``InactiveExitTimestampMonotonic=0``, and fresh starts at 11:41:10Z in
+    wake-start-ledger.json while their units were activating again. Without the ledger the
+    detail called the history unknown; a stamp newer than the replay proves a start was
+    requested after the skip and routes the resolver to the unit's journal.
+    """
+    _write(tmp_path / "wake-replay-ledger.json", {"novice": NOW - 1900})
+    evidence = _evidence(novice={"state": "not-live:inactive", "started_at": "unknown"})
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence, boot_epoch=NOW - 5000,
+                               start_ledger={"novice": NOW - 60})
+    assert code == 2
+    assert "novice started after the stamp but is no longer live" in text
+    assert "retained start history for novice is unknown" not in text
+
+
+def test_a_start_ledger_stamp_before_the_replay_leaves_the_history_unknown(tmp_path):
+    _write(tmp_path / "wake-replay-ledger.json", {"novice": NOW - 1900})
+    evidence = _evidence(novice={"state": "not-live:inactive", "started_at": "unknown"})
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence, boot_epoch=NOW - 5000,
+                               start_ledger={"novice": NOW - 2500})
+    assert code == 2
+    assert "retained start history for novice is unknown" in text
+    assert "started after the stamp" not in text
+
 
 def test_malformed_systemd_start_time_is_unknown(tmp_path):
     _write(tmp_path / "wake-replay-ledger.json", {"novice": NOW - 1900})

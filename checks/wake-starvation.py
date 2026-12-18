@@ -172,17 +172,23 @@ def _wake_unit_evidence(home: Path, roles: list[str]) -> dict[str, dict[str, str
 
 
 def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
-           boot_epoch: float) -> str:
+           boot_epoch: float, start_ledger: dict[str, float] | None = None) -> str:
     """The named cause for a RED, taken from what the units actually say.
 
     A live unit has a process and may be waiting on a slot or model selection. A unit
     without a process is classified only from its retained last-start timestamp: an older
     one means no post-stamp start is recorded, a newer one means it started then exited,
-    and no timestamp leaves the history unknown. The latter case needs journal evidence
-    to distinguish completion, a hold condition skip, or another admission result.
+    and no timestamp leaves the history unknown. systemd collects that timestamp when a
+    unit completes, so ``start_ledger`` (``wake-start-ledger.json``) is the fallback: a
+    role stamp newer than the replay proves a start was requested after the skip, while an
+    older one or none leaves the history unknown. The ledger value may be a write-ahead
+    reservation, so it is only read as "a start was requested", never over an exact systemd
+    timestamp. The unknown case needs journal evidence to distinguish completion, a hold
+    condition skip, or another admission result.
     """
     if not pending:
         return "the skips in the window exceeded the bound; no replay is pending"
+    start_ledger = start_ledger or {}
     no_start: list[str] = []
     started_then_left: list[str] = []
     unsure: list[str] = []
@@ -198,7 +204,11 @@ def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
             continue  # a live process: queued for a slot or choosing a model
         elif started == "unknown" or not boot_epoch:
             # No retained start time, or no way to put monotonic time on the stamp's clock.
-            unsure.append(role)
+            recorded = start_ledger.get(role)
+            if recorded is not None and recorded > pending[role]:
+                started_then_left.append(role)
+            else:
+                unsure.append(role)
         else:
             try:
                 started_wall = boot_epoch + float(started) / 1_000_000.0
@@ -236,13 +246,15 @@ def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
             "not behind a hold (2026-12-18)")
 
 
-def evaluate(home, now: float, unit_evidence=None, boot_epoch: float | None = None) -> tuple[int, str]:
+def evaluate(home, now: float, unit_evidence=None, boot_epoch: float | None = None,
+             start_ledger: dict[str, float] | None = None) -> tuple[int, str]:
     """(exit code, detail) for the current sample at ``now``.
 
     ``unit_evidence`` reads ``role -> {"state", "started_at"}`` (``_wake_unit_evidence``
     when None); ``boot_epoch`` puts a monotonic start time in microseconds on the stamp's
     wall clock and is read from the host when None. A missing retained start time or epoch is unknown,
-    not evidence that the unit never ran.
+    not evidence that the unit never ran; ``start_ledger`` (read from the site when None)
+    then only proves a start was requested after the replay, never that it completed.
     """
     home = Path(home)
     skips, error = _read_ledger(home, wake.UNSERVED_LEDGER)
@@ -287,6 +299,10 @@ def evaluate(home, now: float, unit_evidence=None, boot_epoch: float | None = No
     by_skip_rate = len(events) >= SKIPS_RED
     by_pending_age = oldest_age >= PENDING_AGE_RED_S
     if by_skip_rate or by_pending_age:
+        if pending and start_ledger is None:
+            start_ledger, error = _read_ledger(home, wake.START_LEDGER)
+            if error:
+                start_ledger = {}
         reasons = []
         if by_skip_rate:
             reasons.append(f"{len(events)} unserved wake skips in the last {int(WINDOW_S)}s ({summary})")
@@ -300,7 +316,7 @@ def evaluate(home, now: float, unit_evidence=None, boot_epoch: float | None = No
             reasons.append(f"pending replay for {oldest_role} aged {oldest_age:.0f}s "
                            f"(>= {PENDING_AGE_RED_S:.0f}s; {len(pending)} pending; wake units: {units_text})")
         return 2, ("wake-starvation RED: " + "; ".join(reasons) + "; resolver genome: "
-                   + _cause(evidence, pending, boot_epoch or 0.0))
+                   + _cause(evidence, pending, boot_epoch or 0.0, start_ledger or {}))
     pending_text = (f"{len(pending)} pending replay(s), oldest {oldest_role} {oldest_age:.0f}s"
                     + (f"; wake units: {units_text}" if pending else "")
                     if pending else "no pending replays")
