@@ -7217,53 +7217,102 @@ NOTE3_ADB_LIGHT_BAND_ERROR_LUX = 0.2
 # where the two paths can lag one sampler tick across a step.
 NOTE3_ADB_BODY_PAIR_WINDOW_S = 5.0
 NOTE3_ADB_DISAGREEMENT_LUX = 0.5
+NOTE3_OBSERVATIONS_TAIL_BYTES = 1024 * 1024
+
+
+def _note3_adb_compare_lux(channel0: float, body_lux: float,
+                           body_receipt: float) -> tuple[str, dict[str, float]]:
+    """Score one paired body-app lux against calibrated channel 0."""
+    delta = abs(channel0 - body_lux)
+    detail = {"body_lux": body_lux, "delta_lux": delta,
+              "body_receipt_epoch_s": body_receipt}
+    if delta > NOTE3_ADB_DISAGREEMENT_LUX:
+        return "ch0-body-app-disagreement", detail
+    return "agrees", detail
 
 
 def _note3_adb_body_light_check(home: Path, wall: float, channel0: float,
                                 now: float) -> tuple[str, dict[str, float] | None]:
-    """Compare calibrated channel 0 with a fresh, time-paired body-app lux row.
+    """Compare calibrated channel 0 with a time-paired body-app lux row.
 
     Returns ``(status, detail)``. ``agrees`` carries the body-app lux, residual
     and receipt; ``ch0-body-app-disagreement`` carries them too. The other
     statuses mean the cross-check could not score this pair (the body-app stream
     is stale, absent, outside the pairing window, or the pair sits at a
     transition), so the historical calibration stands alone.
+
+    The single current receipt in ``body/space.json`` only lands within the
+    pairing window when a scan coincides with a fresh sample. When it does not,
+    the retained Note3 observation log supplies samples written around the
+    sampler's wall time. Its rows carry the phone's own clock stamp, so they are
+    aligned with host time using the phone-to-host span measured on the shared
+    boundary (receipt minus phone stamp); without that span the log is not used.
     """
     path = home / "body" / "space.json"
+    boundary_reason = "body-app-absent"
+    offset: float | None = None
     text = _read(path, 65536)
-    if text is None:
-        return "body-app-absent", None
-    data = space_text.decode_space_boundary(text)
-    if not isinstance(data, dict):
-        return "body-app-unreadable", None
-    row = _space_light(data, now)
-    if row.get("state") != "verified":
-        return "body-app-not-fresh", None
-    nodes = (row.get("boundary") or {}).get("nodes") or []
-    node = nodes[0] if nodes else {}
-    light = node.get("light") or {}
-    receipt = light.get("consumer_receipt_epoch_s")
-    if not _space_number(receipt):
-        return "body-app-unreadable", None
-    receipt = float(receipt)
-    if abs(wall - receipt) > NOTE3_ADB_BODY_PAIR_WINDOW_S:
-        return "body-app-outside-pair-window", None
-    transition = node.get("last_light_transition")
-    if isinstance(transition, dict):
-        for key in ("from", "to"):
-            point = transition.get(key)
-            if (isinstance(point, dict)
-                    and _space_number(point.get("consumer_receipt_epoch_s"))
-                    and abs(wall - float(point["consumer_receipt_epoch_s"]))
-                    <= NOTE3_ADB_BODY_PAIR_WINDOW_S):
+    if text is not None:
+        data = space_text.decode_space_boundary(text)
+        if not isinstance(data, dict):
+            boundary_reason = "body-app-unreadable"
+        else:
+            row = _space_light(data, now)
+            nodes = (row.get("boundary") or {}).get("nodes") or []
+            node = nodes[0] if nodes else {}
+            light = node.get("light") or {}
+            raw_receipt = light.get("consumer_receipt_epoch_s")
+            raw_phone = light.get("phone_sample_epoch_s")
+            if _space_number(raw_receipt) and _space_number(raw_phone):
+                offset = float(raw_receipt) - float(raw_phone)
+            if row.get("state") != "verified":
+                boundary_reason = "body-app-not-fresh"
+            elif not _space_number(raw_receipt):
+                boundary_reason = "body-app-unreadable"
+            else:
+                receipt = float(raw_receipt)
+                if abs(wall - receipt) <= NOTE3_ADB_BODY_PAIR_WINDOW_S:
+                    transition = node.get("last_light_transition")
+                    if isinstance(transition, dict):
+                        for key in ("from", "to"):
+                            point = transition.get(key)
+                            if (isinstance(point, dict)
+                                    and _space_number(point.get("consumer_receipt_epoch_s"))
+                                    and abs(wall - float(point["consumer_receipt_epoch_s"]))
+                                    <= NOTE3_ADB_BODY_PAIR_WINDOW_S):
+                                return "transition-pair-excluded", None
+                    return _note3_adb_compare_lux(
+                        channel0, float(row["current_lux"]), receipt)
+                boundary_reason = "body-app-outside-pair-window"
+    if offset is None:
+        return boundary_reason, None
+    log_path = path.resolve().parent / "queues" / "note3.observations.log"
+    try:
+        with log_path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            start = max(0, size - NOTE3_OBSERVATIONS_TAIL_BYTES)
+            handle.seek(start)
+            raw = handle.read()
+    except OSError:
+        return boundary_reason, None
+    samples = space_text.decode_note3_light_samples(raw, at_file_start=start == 0)
+    if not samples:
+        return boundary_reason, None
+    samples.sort(key=lambda item: item[0])
+    nearest = min(range(len(samples)),
+                  key=lambda index: abs(samples[index][0] + offset - wall))
+    epoch, body_lux = samples[nearest]
+    host_epoch = epoch + offset
+    if abs(host_epoch - wall) > NOTE3_ADB_BODY_PAIR_WINDOW_S:
+        return boundary_reason, None
+    for neighbour in (nearest - 1, nearest + 1):
+        if 0 <= neighbour < len(samples):
+            other_epoch, other_lux = samples[neighbour]
+            if (abs(other_epoch + offset - wall) <= NOTE3_ADB_BODY_PAIR_WINDOW_S
+                    and abs(other_lux - body_lux) > NOTE3_ADB_DISAGREEMENT_LUX):
                 return "transition-pair-excluded", None
-    body_lux = float(row["current_lux"])
-    delta = abs(channel0 - body_lux)
-    detail = {"body_lux": body_lux, "delta_lux": delta,
-              "body_receipt_epoch_s": receipt}
-    if delta > NOTE3_ADB_DISAGREEMENT_LUX:
-        return "ch0-body-app-disagreement", detail
-    return "agrees", detail
+    return _note3_adb_compare_lux(channel0, body_lux, host_epoch)
 
 
 def _note3_adb_sampler_read(home: Path, now: float | None = None) -> dict:

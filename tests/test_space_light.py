@@ -1168,3 +1168,48 @@ def test_adb_sampler_stale_or_unpaired_body_app_keeps_calibrated_reading(tmp_pat
     row = discovery._note3_adb_sampler_read(unpaired, now=NOW)
     assert row["state"] == "verified"
     assert row["lux_cross_check"] == "body-app-outside-pair-window"
+
+
+def _write_note3_light_log(home: Path, rows) -> None:
+    queues = home / "body" / "queues"
+    queues.mkdir(parents=True, exist_ok=True)
+    lines = ["not-a-row"]
+    for sequence, (epoch, lux) in enumerate(rows, start=1):
+        lines.append(f"{sequence} {epoch:.0f} light lux={lux} accuracy=3 age_ms=100")
+    (queues / "note3.observations.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_adb_sampler_cross_check_uses_retained_log_when_current_receipt_misses_window(tmp_path: Path):
+    # Current receipt is 6s from the sampler wall (outside 5s), but the phone-stamped
+    # observation log holds a light row 1s away once aligned by the measured offset.
+    home = _sampler_home(tmp_path, NOW - 5,
+                         light={"status": "ok", "values": [3.0, 2300.0, 0.0]})
+    _write_body_space(home, 3.1, NOW - 11)  # phone stamp = receipt - 18 => offset 18s
+    _write_note3_light_log(home, [(NOW - 24, 3.1)])  # host aligned NOW - 6
+    row = discovery._note3_adb_sampler_read(home, now=NOW)
+    assert row["state"] == "verified"
+    assert row["lux_cross_check"] == "agrees"
+    assert "cross-check agrees with body-app 3.1lux (delta 0.1lux)" in row["sample"]
+
+
+def test_adb_sampler_retained_log_disagreement_is_unknown(tmp_path: Path):
+    home = _sampler_home(tmp_path, NOW - 5,
+                         light={"status": "ok", "values": [9.0, 3000.0, 0.0]})
+    _write_body_space(home, 0.0, NOW - 11)
+    _write_note3_light_log(home, [(NOW - 24, 0.0)])
+    row = discovery._note3_adb_sampler_read(home, now=NOW)
+    assert row["state"] == "unknown"
+    assert row["reason"] == "ch0-body-app-disagreement"
+    assert row["lux_body_app"] == 0.0
+
+
+def test_adb_sampler_retained_log_pair_near_transition_is_excluded(tmp_path: Path):
+    home = _sampler_home(tmp_path, NOW - 5,
+                         light={"status": "ok", "values": [3.0, 2300.0, 0.0]})
+    _write_body_space(home, 0.0, NOW - 11)
+    # Host-aligned rows at NOW-7 (0 lux) and NOW-3 (3 lux): the pair straddles a step.
+    _write_note3_light_log(home, [(NOW - 25, 0.0), (NOW - 21, 3.0)])
+    row = discovery._note3_adb_sampler_read(home, now=NOW)
+    assert row["state"] == "verified"
+    assert row["lux_cross_check"] == "transition-pair-excluded"
+    assert "cross-check unavailable (transition-pair-excluded)" in row["sample"]

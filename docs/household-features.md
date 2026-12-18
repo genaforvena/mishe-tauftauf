@@ -29,10 +29,13 @@ a stopped sampler. The separate discovery reading `sense.space.light.adb-sampler
 reports channel 0 of the same sampler as verified lux only inside the calibrated 0-14 lux band
 (bound 0.2 lux); above or below that band it stays UNKNOWN with the named reason, and the collector's
 hourly row still stores raw channels only. When a fresh body-app light sample is also available within
-5 s of the sampler row's host wall time, the row cross-checks channel 0 against it: a residual over
-0.5 lux (outside a reported light transition, which is excluded by name) makes the row UNKNOWN with
-`ch0-body-app-disagreement` instead of verified; when the body-app stream is stale or unpaired the
-historical band calibration stands alone. Redmi10's row does carry `lux_mean`, because its stream
+5 s of the sampler row's host wall time, the row cross-checks channel 0 against it; if the single
+current receipt misses that 5 s window, the retained Note3 observation log supplies light rows around
+the sampler wall, aligned with host time by the measured phone-to-host span (receipt minus phone
+stamp) and read from a bounded tail. A residual over 0.5 lux (outside a light transition, which is
+excluded by name) makes the row UNKNOWN with `ch0-body-app-disagreement` instead of verified; when the
+body-app stream is stale or unpaired the historical band calibration stands alone. Redmi10's row does
+carry `lux_mean`, because its stream
 log reports a `lux` value directly. The `note3-body-app` duty
 reports the other path and goes RED when its own receipts are older than an hour; on RED its line
 also names the host-side delivery chain's unit-file states (a masked `android-body-usb` keeper was

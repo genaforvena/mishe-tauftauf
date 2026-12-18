@@ -251,3 +251,47 @@ def last_jsonl_object(tail: bytes) -> dict | None:
     if not lines:
         return None
     return json.loads(lines[-1])
+
+
+def decode_note3_light_samples(data: bytes, *, at_file_start: bool) -> list[tuple[float, float]]:
+    """Decode ``(phone_epoch_s, lux)`` light rows from a Note3 body-app observation-log tail.
+
+    Each row is ``<seq> <phone_epoch_s> light lux=<value> ...``. The epoch is the
+    phone's own stamp, not host receipt time; a caller pairing it with host time
+    must apply a phone-to-host clock offset. A trailing partial line is the
+    writer's unfinished append and is dropped, and a partial first line is
+    dropped unless the read began at the file start. Unreadable or non-light
+    rows are skipped individually.
+    """
+    pieces = data.decode("utf-8", errors="replace").split("\n")
+    lines = [piece.rstrip("\r") for piece in pieces[:-1]]
+    if not at_file_start and lines:
+        lines = lines[1:]
+    samples: list[tuple[float, float]] = []
+    for line in lines:
+        parts = line.split(" ", 2)
+        if len(parts) < 3 or not parts[0].isdigit():
+            continue
+        try:
+            epoch = float(parts[1])
+        except ValueError:
+            continue
+        if not math.isfinite(epoch):
+            continue
+        tokens = parts[2].split(" ")
+        if not tokens or tokens[0] != "light":
+            continue
+        lux: float | None = None
+        for token in tokens[1:]:
+            key, sep, value = token.partition("=")
+            if sep and key == "lux":
+                try:
+                    parsed = float(value)
+                except ValueError:
+                    parsed = None
+                if parsed is not None and math.isfinite(parsed):
+                    lux = parsed
+                break
+        if lux is not None:
+            samples.append((epoch, lux))
+    return samples
