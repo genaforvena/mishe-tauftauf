@@ -23,7 +23,6 @@ from mishe_tauftauf import budget_producer, state_files
 
 GREEN, RED, UNKNOWN = 0, 2, 3
 ACCOUNT = "codex-a"
-WINDOWS = ("5h", "7d")
 USED_LOW = 0.9  # spent window (provider_budget's LOW rule)
 
 
@@ -71,8 +70,10 @@ def evaluate(budget: dict, *, now: float) -> tuple[int, str]:
     if not isinstance(windows, dict):
         windows = {}
     parts, spent, unmeasured = [], False, False
-    for name in WINDOWS:
-        w = windows.get(name)
+    # Judge the windows the account actually publishes, not a fixed 5h/7d pair: on 2026-12-18
+    # codex-a returned after a spent 5h window as the free plan with one 43200m window, and a
+    # fixed pair reported "5h unmeasured; 7d unmeasured" for a real, FRESH 30-day reading.
+    for name, w in windows.items():
         if (not isinstance(w, dict) or w.get("state") != "FRESH"
                 or not all(_num(w.get(field)) for field in ("used", "observed_at", "reset_at"))
                 or not 0 <= w["used"] <= 1
@@ -85,6 +86,9 @@ def evaluate(budget: dict, *, now: float) -> tuple[int, str]:
         if used > USED_LOW:
             parts.append(f"{name} LOW (spent window)")
             spent = True
+    if not windows:
+        parts.append("no window published")
+        unmeasured = True
     # A measured spent window is a real reading: RED outranks an unmeasured sibling.
     verdict = RED if spent else UNKNOWN if unmeasured else GREEN
     head = f"{ACCOUNT}: " + "; ".join(parts)

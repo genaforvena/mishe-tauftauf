@@ -47,8 +47,11 @@ def test_stale_window_is_unknown_not_green():
 
 
 def test_missing_window_is_unknown():
-    code, _ = mod.evaluate(budget(w5=0.0), now=NOW)
+    # A published 7d window that is stale is still judged by its own fields (the stale test above);
+    # a window the account does not publish at all is judged only when it is the whole reading.
+    code, detail = mod.evaluate(budget(), now=NOW)
     assert code == mod.UNKNOWN
+    assert "no window published" in detail
 
 
 def test_absent_account_is_unknown():
@@ -74,9 +77,20 @@ def test_malformed_accounts_or_windows_are_unknown(accounts):
 
 
 def test_measured_spent_window_is_red_even_when_sibling_unmeasured():
-    code, detail = mod.evaluate(budget(w5=0.95), now=NOW)
+    code, detail = mod.evaluate(budget(w5=0.95, w7=(0.1, "STALE")), now=NOW)
     assert code == mod.RED
     assert "5h LOW" in detail and "7d unmeasured" in detail
+
+
+def test_the_windows_the_account_publishes_are_judged_by_name():
+    # 2026-12-18: codex-a came back on the free plan with one 43200m window; the fixed 5h/7d
+    # pair reported "5h unmeasured; 7d unmeasured" for a real FRESH reading.
+    report = budget()
+    report["accounts"]["codex-a"]["windows"] = {
+        "43200m": {"state": "FRESH", "used": 0.05, "observed_at": NOW - 60, "reset_at": NOW + 86400}}
+    code, detail = mod.evaluate(report, now=NOW)
+    assert code == mod.GREEN
+    assert "43200m 5% used" in detail
 
 
 def test_run_non_object_budget_is_unknown(tmp_path):
