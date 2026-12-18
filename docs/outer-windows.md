@@ -981,6 +981,19 @@ for a blind frame, or `UNKNOWN` with a sanitized reason such as
 `Mac connection unavailable` for a failure; raw log text like addresses or
 paths never reaches the pane.
 
+A sustained near-black flat run is recorded as night-dark rather than blind when the
+room's own retained nights (14-day lookback from a bounded 6 MiB tail) show at least two
+earlier dates that went near-black before UTC 07 and were lit (mean luma >= 10) again
+the same morning before UTC 12, and the current time is inside the dark side of the
+night (UTC 21-07). A bedroom lights-out night reads like a covered lens frame by frame;
+the recurring dark-then-lit mornings separate them. Such a row stays `ok` with
+`dark_flat` and `night_dark`: the camera observed a dark room, so the signal stays an
+observation, activity excludes the frame, and the attempt line reads
+`dark frame (not a usable image)` rather than `camera marked blind`. A persistent
+near-black run in daytime hours, or in a room without that recovered-night history,
+still goes `blind` (RED). The thresholds are the assumed UTC night window and the
+household's own morning light; the dark rows themselves stay on record.
+
 A dark frame names its run age and `last usable image` exactly as a blind one
 does. The retained failure row names the stage and the exit (or timeout), with
 the host address where the stage reached it (`scp exited 255 to

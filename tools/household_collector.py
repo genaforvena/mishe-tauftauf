@@ -4,7 +4,9 @@
   camera --room NAME --source webcam|mac [--target HOST] --site SITE
       Captures one camera frame through tools/camera_signature.py, keeps only the
       derived grid, classifies a blind camera (lens covered, dark or flat image)
-      and appends one row to spatial/work/household/signatures.jsonl.
+      and appends one row to spatial/work/household/signatures.jsonl. A
+      sustained night-dark run in a room whose retained nights recovered to
+      light by morning stays ok+dark_flat with night_dark (not blind RED).
 
   phones --site SITE
       Reads the newest Note3 sensor sample and the live Redmi10 stream log,
@@ -43,6 +45,13 @@ BLIND_RUN_SAMPLES = 5           # the dark-and-flat condition must hold for this
 BLIND_RUN_MIN_S = 300.0         # ... spanning at least this long
 BLIND_MAX_GAP_S = 180.0         # floor for a gap that means the run was not observed continuously
 BLIND_GAP_PERIODS = 2           # ... but a room sampled every 240 s steps 240 s between frames
+NIGHT_DARK_LOOKBACK_S = 14 * 86400.0   # retained room history used to learn recurring dark nights
+NIGHT_DARK_MAX_BYTES = 6 * 1024 * 1024  # bounded tail (~15 days at the measured 380 KB/day)
+NIGHT_DARK_MIN_NIGHTS = 2       # earlier dates that went near-black before dawn and lit again
+NIGHT_DARK_START_HOUR = 21      # UTC dark side of the night: bedroom blind runs observed 21:42-06:24Z
+NIGHT_DARK_END_HOUR = 7
+NIGHT_DARK_RECOVERY_LUMA = 10.0  # a lit frame after the dark hours (bedroom daytime reads ~70)
+NIGHT_DARK_RECOVERY_HOUR = 12    # recovery counts only on the same morning date before noon
 
 
 def load_camsig():
@@ -106,6 +115,82 @@ def decide_blind(history: list[dict], t: float, grid: list[int], mean_luma: floa
     return False, ""
 
 
+def _row_near_black(row: dict) -> bool:
+    if row.get("status") == "unavailable":
+        return False
+    if row.get("status") == "blind" or row.get("dark_flat") is True:
+        return True
+    luma = row.get("mean_luma")
+    return isinstance(luma, (int, float)) and math.isfinite(luma) and luma < BLIND_DARK_LUMA
+
+
+def night_dark_routine(history: list[dict], t: float) -> bool:
+    """True when this room's retained nights went dark then lit again, and t is at night.
+
+    A covered lens and an unlit room read alike frame to frame: both are near-black and
+    flat. The room's own retained history separates them: a room that went near-black
+    before dawn and was lit again later the same morning on at least
+    NIGHT_DARK_MIN_NIGHTS earlier dates is dark at night, not blind. A near-black run in
+    daytime hours (outside UTC 21-07) still goes blind: darkness is not routine there.
+    """
+    if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t):
+        return False
+    hour = time.gmtime(t).tm_hour
+    if not (hour >= NIGHT_DARK_START_HOUR or hour < NIGHT_DARK_END_HOUR):
+        return False
+    cutoff = t - NIGHT_DARK_LOOKBACK_S
+    dark_at: dict[str, float] = {}
+    recovered: set[str] = set()
+    for row in history:
+        rt = row.get("captured_at_epoch_s")
+        if isinstance(rt, bool) or not isinstance(rt, (int, float)) or not math.isfinite(rt):
+            continue
+        if rt >= t or rt < cutoff:
+            continue
+        status = row.get("status")
+        if status not in ("ok", "blind"):
+            continue
+        when = time.gmtime(rt)
+        day = time.strftime("%Y-%m-%d", when)
+        if _row_near_black(row):
+            if when.tm_hour < NIGHT_DARK_END_HOUR:
+                if day not in dark_at or rt < dark_at[day]:
+                    dark_at[day] = rt
+        elif status == "ok" and when.tm_hour < NIGHT_DARK_RECOVERY_HOUR:
+            luma = row.get("mean_luma")
+            if (isinstance(luma, (int, float)) and math.isfinite(luma)
+                    and luma >= NIGHT_DARK_RECOVERY_LUMA and day in dark_at
+                    and rt > dark_at[day]):
+                recovered.add(day)
+    return len(recovered) >= NIGHT_DARK_MIN_NIGHTS
+
+
+def load_room_history_long(site: str, room: str, max_bytes: int = NIGHT_DARK_MAX_BYTES) -> list[dict]:
+    """One room's retained rows from a bounded tail of signatures.jsonl (oldest first)."""
+    path = site_path(site, "spatial/work/household/signatures.jsonl")
+    try:
+        with path.open("rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            offset = max(0, size - max_bytes)
+            fh.seek(offset)
+            payload = fh.read(max_bytes)
+    except OSError:
+        return []
+    lines = payload.splitlines()
+    if offset and lines:
+        lines = lines[1:]
+    rows = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if isinstance(row, dict) and row.get("room") == room:
+            rows.append(row)
+    return rows
+
+
 def load_room_history(site: str, room: str, limit: int = 60) -> list[dict]:
     path = site_path(site, "spatial/work/household/signatures.jsonl")
     try:
@@ -159,8 +244,14 @@ def cmd_camera(args) -> int:
             blind, reason = decide_blind(history, row["captured_at_epoch_s"], row["grid"],
                                          row["mean_luma"], continuity_gap(history))
             if blind:
-                row = {k: v for k, v in row.items() if k not in ("grid",)}
-                row.update(status="blind", reason=reason)
+                if night_dark_routine(load_room_history_long(args.site, args.room),
+                                      row["captured_at_epoch_s"]):
+                    # An unlit room at night is not a blind camera: keep the frame as a
+                    # dark candidate (ok + dark_flat) so the signal stays an observation.
+                    row["night_dark"] = True
+                else:
+                    row = {k: v for k, v in row.items() if k not in ("grid",)}
+                    row.update(status="blind", reason=reason)
     append(site_path(args.site, "spatial/work/household/signatures.jsonl"), row)
     print(json.dumps({k: v for k, v in row.items() if k != "grid"}, sort_keys=True))
     # 0 = ok observation (GREEN); 2 = observed blind camera (RED, recorded, not a crash);

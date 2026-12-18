@@ -326,6 +326,72 @@ def test_blind_camera_is_recorded_red_not_a_crash(tmp_path, monkeypatch):
     assert row["status"] == "blind" and row["dark_flat"] is True
 
 
+def _utc_hour(y, m, d, h):
+    import datetime
+    return datetime.datetime(y, m, d, h, tzinfo=datetime.timezone.utc).timestamp()
+
+
+def test_night_dark_routine_requires_recovered_mornings_and_night_hours():
+    hist = []
+    for day in (13, 14, 15):
+        hist.append({"room": "bedroom", "status": "ok", "dark_flat": True, "mean_luma": 0.4,
+                     "captured_at_epoch_s": _utc_hour(2026, 12, day, 3)})
+        hist.append({"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 70.0,
+                     "captured_at_epoch_s": _utc_hour(2026, 12, day, 6)})
+    t = _utc_hour(2026, 12, 17, 23)
+    assert hc.night_dark_routine(hist, t) is True
+    # daytime near-black stays blind even when earlier nights recovered
+    assert hc.night_dark_routine(hist, _utc_hour(2026, 12, 16, 13)) is False
+    # one recovered morning is not a habit yet
+    assert hc.night_dark_routine(hist[:2], t) is False
+    # a dark night with no lit morning is not routine darkness (a covered lens)
+    covered = [{"room": "bedroom", "status": "blind", "dark_flat": True, "mean_luma": 0.2,
+                "captured_at_epoch_s": _utc_hour(2026, 12, d, 3)} for d in (13, 14, 15)]
+    assert hc.night_dark_routine(covered, t) is False
+    # light before dark on the same date is not a recovery
+    reverse = []
+    for day in (13, 14, 15):
+        reverse.append({"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 70.0,
+                        "captured_at_epoch_s": _utc_hour(2026, 12, day, 1)})
+        reverse.append({"room": "bedroom", "status": "ok", "dark_flat": True, "mean_luma": 0.4,
+                        "captured_at_epoch_s": _utc_hour(2026, 12, day, 3)})
+    assert hc.night_dark_routine(reverse, t) is False
+
+
+def _bedroom_dark_exit(monkeypatch, tmp_path, t):
+    hist = []
+    for day in (15, 16):
+        hist.append({"room": "bedroom", "status": "ok", "dark_flat": True, "mean_luma": 0.4,
+                     "captured_at_epoch_s": _utc_hour(2026, 12, day, 3)})
+        hist.append({"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 70.0,
+                     "captured_at_epoch_s": _utc_hour(2026, 12, day, 6)})
+    for i in range(6):
+        hist.append({"room": "bedroom", "status": "ok", "dark_flat": True, "mean_luma": 0.0,
+                     "captured_at_epoch_s": t - 260.0 * (6 - i)})
+    sig = tmp_path / "spatial/work/household/signatures.jsonl"
+    sig.parent.mkdir(parents=True, exist_ok=True)
+    sig.write_text("".join(json.dumps(r) + "\n" for r in hist))
+    (tmp_path / "spatial/work/household/rooms.json").write_text(
+        json.dumps([{"name": "bedroom", "source": "mac"}]))
+    monkeypatch.setattr(hc, "load_camsig", lambda: _FakeCamsig([1] * 48, 0.0, t))
+    code = hc.main(["camera", "--room", "bedroom", "--source", "mac", "--site", str(tmp_path)])
+    return code, json.loads(sig.read_text().splitlines()[-1])
+
+
+def test_night_dark_bedroom_is_recorded_dark_not_blind_red(tmp_path, monkeypatch):
+    t = _utc_hour(2026, 12, 18, 2)
+    code, row = _bedroom_dark_exit(monkeypatch, tmp_path, t)
+    assert code == 0
+    assert row["status"] == "ok" and row["dark_flat"] is True and row["night_dark"] is True
+
+
+def test_daytime_persistent_dark_after_dark_nights_stays_blind_red(tmp_path, monkeypatch):
+    t = _utc_hour(2026, 12, 18, 13)
+    code, row = _bedroom_dark_exit(monkeypatch, tmp_path, t)
+    assert code == 2
+    assert row["status"] == "blind" and "near-black and flat" in row["reason"]
+
+
 def test_first_dark_frame_exits_green_not_red(tmp_path, monkeypatch):
     assert _camera_exit(monkeypatch, tmp_path, [1] * 48, 1.0, t=1000.0) == 0
 
