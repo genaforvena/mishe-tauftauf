@@ -171,6 +171,19 @@ def _wake_unit_evidence(home: Path, roles: list[str]) -> dict[str, dict[str, str
     return out
 
 
+def _age_text(started: str, boot_epoch: float) -> str:
+    """How long ago a monotonic microsecond stamp was, or ``unknown`` when it cannot be placed."""
+    if started == "unknown" or not boot_epoch:
+        return "unknown"
+    try:
+        stamp = boot_epoch + float(started) / 1_000_000.0
+    except (TypeError, ValueError, OverflowError):
+        return "unknown"
+    if not math.isfinite(stamp):
+        return "unknown"
+    return f"{max(0.0, time.time() - stamp):.0f}s ago"
+
+
 def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
            boot_epoch: float, start_ledger: dict[str, float] | None = None) -> str:
     """The named cause for a RED, taken from what the units actually say.
@@ -200,7 +213,13 @@ def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
         if state == "unknown":
             unsure.append(role)
         elif not state.startswith("not-live:"):
-            queued.append(role)
+            # A live unit is a process that has not been admitted: the replay started and is
+            # still waiting inside the start path (dispatch slot, ticket queue or model choice).
+            # Measured 2026-12-18 12:22Z: docs and health units activating/start with live
+            # MainPIDs 20 min after their 11:41-11:46Z replay stamps, each later spawning an
+            # engine, while both had recorded starts at 12:20Z.
+            queued.append(f"{role} ({state}, unit up since {_age_text(started, boot_epoch)})"
+                          if started != "unknown" else f"{role} ({state})")
             continue  # a live process: queued for a slot or choosing a model
         elif started == "unknown" or not boot_epoch:
             # No retained start time, or no way to put monotonic time on the stamp's clock.

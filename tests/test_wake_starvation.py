@@ -200,6 +200,10 @@ def test_pending_replay_with_a_live_unit_names_the_slot_queue(tmp_path):
     code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence, boot_epoch=NOW - 5000)
     assert code == 2
     assert "queued for a dispatch slot or a crowded routing candidate" in text
+    # The recorded state and how long the unit has been up distinguish a merely old
+    # start from a genuinely stuck wait (docs/health 2026-12-18 12:22Z: live 20 min
+    # while their start-ledger entries were 12 min newer).
+    assert "pub (activating, unit up since" in text
 
 
 def test_pending_replay_unit_state_failure_is_unknown_not_red(tmp_path):
