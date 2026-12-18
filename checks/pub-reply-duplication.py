@@ -155,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--comments is required (or --self-test)")
     try:
         report = json.loads(open(args.comments, encoding="utf-8").read())
-        if not isinstance(report, dict) or "threads" not in report:
+        if not isinstance(report, dict) or not isinstance(report.get("threads"), list):
             raise ValueError("the report carries no threads")
     except (OSError, ValueError) as error:
         print("UNKNOWN: the comments report could not be read (%s)" % error)

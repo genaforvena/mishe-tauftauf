@@ -72,6 +72,15 @@ def test_unreadable_report_is_unknown(tmp_path):
     assert mod.main(["--comments", str(path)]) == 3
 
 
+def test_null_threads_is_unknown_not_green(tmp_path):
+    # A report with "threads": null carries no evidence; reading it as an empty
+    # list would print GREEN for a detector that saw nothing.
+    mod = _module()
+    path = tmp_path / "comments.json"
+    path.write_text('{"threads": null}')
+    assert mod.main(["--comments", str(path)]) == 3
+
+
 def test_self_test_catches_its_controlled_repeat():
     assert _module()._self_test() == 0
 
