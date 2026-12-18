@@ -583,6 +583,9 @@ def test_elapsed_window_burn_is_not_used_when_history_or_window_length_is_missin
     assert bp.elapsed_window_burn(0.6, reset, "9h", NOW) is None          # unknown window length
     assert bp.elapsed_window_burn(0.6, NOW + 4.9 * 3600, "5h", NOW) is None  # under 1 h elapsed
     assert bp.elapsed_window_burn(0.6, None, "5h", NOW) is None
+    # The engine names a monthly window 30d; without its length the elapsed fallback and the
+    # router's pacing both skipped a real 720 h window (codex-a free plan).
+    assert bp.elapsed_window_burn(0.6, NOW + 20 * 86400, "30d", NOW) == pytest.approx(0.6 / (10 * 24))
 
 
 def test_twenty_minutes_into_a_five_hour_window_is_not_a_burn_forecast():
