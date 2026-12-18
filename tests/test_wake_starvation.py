@@ -102,3 +102,20 @@ def test_pending_replay_unit_state_failure_is_unknown_not_red(tmp_path):
     code, text = check.evaluate(tmp_path, NOW, unit_states=lambda roles: (_ for _ in ()).throw(RuntimeError("no systemd")))
     assert code == 0
     assert "oldest health 600s" in text and "wake units: health=unknown" in text
+
+
+def test_wake_unit_states_parse_regardless_of_property_order(tmp_path, monkeypatch):
+    """systemd prints MainPID before Id; the parser must key each property to its unit."""
+    import subprocess
+
+    prefix = check.wake.wake_prefix(tmp_path)
+    stdout = (
+        f"MainPID=4242\nId={prefix}-wake@pub.service\nActiveState=activating\n\n"
+        f"MainPID=0\nId={prefix}-wake@health.service\nActiveState=activating\n"
+    )
+    monkeypatch.setattr(check.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout, ""))
+    states = check._wake_unit_states(tmp_path, ["pub", "health", "docs"])
+    assert states["pub"] == "activating"
+    assert states["health"] == "not-live:no-process"
+    assert states["docs"] == "unknown"

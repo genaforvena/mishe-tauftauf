@@ -96,11 +96,13 @@ def _write_state(home: Path, state: dict) -> str:
 
 
 def _wake_unit_states(home: Path, roles: list[str]) -> dict[str, str]:
-    """``role -> ActiveState`` of each role's wake unit; ``unknown`` when systemd cannot be read.
+    """``role -> state`` of each role's wake unit; ``unknown`` when systemd cannot be read.
 
-    A pending replay whose unit is active/activating is a queued drain (the replay trigger is
-    waiting for a dispatch slot); one whose unit is inactive is a trigger that is not currently
-    scheduled, so unlike the age bound the state tells the resolver which situation it has.
+    ``activating*`` needs a running process to mean a queued drain: after a start the unit
+    stays ``activating/start`` while it waits for a dispatch slot, but a start that ended
+    waiting on a model leaves the same ``activating`` with no process, so ActiveState alone
+    reported a dead trigger as live (2026-12-18). The process is what tells them apart: the
+    replay trigger is waiting for a slot only while a MainPID is alive.
     """
     if not roles:
         return {}
@@ -109,26 +111,39 @@ def _wake_unit_states(home: Path, roles: list[str]) -> dict[str, str]:
     try:
         done = subprocess.run(
             ["systemctl", "--user", "show", *units, "-p", "Id", "-p", "ActiveState",
-             "--no-ask-password"],
+             "-p", "MainPID", "--no-ask-password"],
             capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return {role: "unknown" for role in roles}
     if done.returncode != 0:
         return {role: "unknown" for role in roles}
+    # systemctl separates units with a blank line, but prints MainPID before Id= inside
+    # each block, so keying on Id= would give one unit's PID to its predecessor.
+    seen: dict[str, dict[str, str]] = {}
+    for chunk in done.stdout.split("\n\n"):
+        props: dict[str, str] = {}
+        for line in chunk.splitlines():
+            if "=" in line:
+                prop, value = line.split("=", 1)
+                props[prop] = value.strip()
+        if props.get("Id"):
+            seen[props["Id"]] = props
     states: dict[str, str] = {}
-    unit = None
-    for line in done.stdout.splitlines():
-        if line.startswith("Id="):
-            unit = line[3:].strip()
-        elif line.startswith("ActiveState=") and unit:
-            states[unit] = line[len("ActiveState="):].strip() or "unknown"
+    for name, props in seen.items():
+        active = props.get("ActiveState", "")
+        # MainPID is the process: a start that ended waiting (or never began) has none,
+        # whatever ActiveState still says.
+        if props.get("MainPID", "") == "0" and active in ("active", "activating"):
+            states[name] = "not-live:no-process"
+        else:
+            states[name] = active
     out: dict[str, str] = {}
     for role in roles:
-        raw = states.get(f"{prefix}-wake@{role}.service")
-        if raw in ("active", "activating"):
-            out[role] = raw
-        elif raw:
-            out[role] = f"not-live:{raw}"
+        state = states.get(f"{prefix}-wake@{role}.service", "")
+        if state in ("active", "activating"):
+            out[role] = state
+        elif state:
+            out[role] = state if state.startswith("not-live:") else f"not-live:{state}"
         else:
             out[role] = "unknown"
     return out
