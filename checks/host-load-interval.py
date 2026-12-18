@@ -8,7 +8,10 @@ a continuous stretch of retained samples, all below the trip thresholds. The
 `health/host-load-samples.jsonl` (6 h kept), and this check judges that file.
 
 The interval is GREEN only when:
-  * samples cover at least WINDOW_S of continuous time ending within STALE_S of now,
+  * the retained series reaches the window start (a sample at or before it, and the first
+    sample inside it no more than MAX_GAP_S after it: a file that begins inside the window
+    never observed its beginning), so samples cover at least WINDOW_S of continuous time
+    ending within STALE_S of now,
   * no two consecutive samples are further apart than MAX_GAP_S (a gap is missing
     evidence, not a quiet stretch; when a containment trip's records cover the gap
     it is named on the line, so a guard stop is not rediscovered by hand),
@@ -344,6 +347,14 @@ def judge(rows: list[dict], torn: int, now: float, state: str = CONTAINMENT_STAT
     if now - newest > STALE_S:
         return UNKNOWN, f"newest sample is {now - newest:.0f} s old"
     start = newest - WINDOW_S
+    # The retained series must reach the window start. A file that begins inside the
+    # window has never observed the stretch before its first line, so its "one gap"
+    # tolerance would admit a window with minutes of history missing entirely (a
+    # 26-minute-old file read GREEN for a 30-minute gate). MAX_GAP_S still covers a
+    # leading hole in an older file, judged below like any other gap.
+    if rows[0]["at"] > start:
+        return UNKNOWN, (f"samples begin {rows[0]['at'] - start:.0f} s into the "
+                         f"{WINDOW_S} s window" + _trip_note(start, rows[0]["at"], state))
     window = [row for row in rows if row["at"] >= start]
     if window[0]["at"] > start + MAX_GAP_S:
         return UNKNOWN, (f"samples cover only {newest - window[0]['at']:.0f} s of the "

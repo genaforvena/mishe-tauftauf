@@ -168,6 +168,22 @@ def test_gap_in_samples_is_unknown():
     assert code == interval.UNKNOWN and "gap" in line
 
 
+def test_a_file_that_begins_inside_the_window_is_unknown_even_without_gaps():
+    # 11 healthy samples 120 s apart ending now: no gap over MAX_GAP_S, but the file is
+    # only 20 min old. It never observed the first 10 min of the window, so it is UNKNOWN.
+    code, line = interval.judge(rows(count=11, step=120), 0, NOW)
+    assert code == interval.UNKNOWN and "begin" in line, line
+
+
+def test_a_window_starting_with_one_max_gap_is_still_judged():
+    # A file older than the window with a leading hole of exactly MAX_GAP_S keeps the
+    # old tolerance: the hole is a gap like any other, not an unobserved window.
+    sample = rows(count=50, step=60)
+    del sample[-25:-20]  # a 5-minute hole just after the window start
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.UNKNOWN and "gap of 360 s" in line, line
+
+
 def test_stale_file_is_unknown():
     code, line = interval.judge(rows(), 0, NOW + interval.STALE_S + 1)
     assert code == interval.UNKNOWN and "old" in line
