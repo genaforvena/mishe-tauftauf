@@ -6924,3 +6924,38 @@ kind (`let (decision, _) = pass.entry(...)`), so a pass configured without
 kind could skip `classify`'s `from_utf8`+`Arc`/`Box` for the kind column
 entirely. Measure it the same way; what would change the verdict is a paired
 run where the drop exceeds the spread.
+
+### 10.255 The view pass skips the stored kind it discards: 68.7M Ir, 6.7% (2026-12-19)
+
+10.254's refutation left the next design: the role view discards the decision kind
+(`let (decision, _) = pass.entry(...)` on every entry), so never materialise it on
+that path. `Store::open` now takes `want_kind`; `classify` still applies the exact
+type rule (a `kind` column that is not valid UTF-8 TEXT is still a miss, so the
+row is re-verified) but stores `Kind::Present` without allocating a `Box<str>` per
+store row, and `lookup` returns `Hit.kind: None` without the per-hit `String`
+clone. `Pass::open` takes the same flag; `mishe-records` (the binary) passes
+`true`, preserving its `V`/`N` kind output, and `mishe-role-view` passes `false`.
+`Held` still keeps the verified kind because `flush` writes it to the shared
+store.
+
+Evidence: paired callgrind on `--view --home --size 20000000` over the same
+reflinked store layout as 10.254 (`/mnt/mishe-scratch/rp-kindview-pair-20261219/`,
+both homes warmed once): the old installed 10.253 binary is 1,028,974,649 Ir
+against the installed 10.255 binary's 960,294,167 Ir, **68.7M Ir (6.67%) less**
+(the commit build measured 960,294,467). The views are byte-identical in all
+three (sha256 `f78c7e40…`). `cargo test --release --locked` passes 9 tests in
+`mishe-records` (the new `kindless_store_matches_kind_store_and_keeps_the_type_rule`
+covers hit/None, a NULL-kind row as a miss on both point and scan paths, and the
+typed store over the same file) and 10 in `mishe-role-view`. Installed via
+`tools/install-rust-binaries.sh`: `SITE_HOME/bin/mishe-role-view` sha256
+`9683f16b…`, install record `source_commit` 84bfd691f. Live check on the real
+site home completes in 0.86 s (`fold entries=315831 view=2180 verified=198778
+decisions=198778/0/117053`), and `mishe pain read rust-plan --launcher dashboard`
+exits 0 through the installed binary.
+
+Standing question: the remaining top self costs are `sqlite3VdbeExec` (175.7M),
+`classify` (97.1M), `main` (73.0M), `Pass::entry` (52.9M), the sqlite column
+accessors (`sqlite3_column_type` 48.1M + `rusqlite Statement::value_ref` 42.3M +
+`sqlite3_column_int64` 27.5M), `lookup` (24.8M), the map insert (20.0M) and
+`from_utf8` in `classify` (17.1M). The next seam to test is the per-column
+accessor and type dispatch in `classify` on the store scan (~193k rows).
