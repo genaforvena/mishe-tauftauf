@@ -324,3 +324,43 @@ def test_inconclusive_commit_presence_uses_one_batched_git_call(monkeypatch, tmp
     assert backlog._rematerializable(repo / '.site', records) == [True] * 158
     assert len(calls) == 1
     assert calls[0][4] == '--batch-check=%(objecttype)'
+
+
+def test_rerunnable_split_names_the_answers_that_lacked_context(tmp_path):
+    """A re-runnable verdict whose answer names absent context needs a wider request, not a retry.
+
+    Measured 2026-12-19: of 258 delivered inconclusive records, 191 carry an
+    unknown row whose reason names context that was never supplied, so the
+    capped re-run scanner would spend its attempts asking the same question.
+    A record with no answer body is not counted as missing evidence.
+    """
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    def run(*argv):
+        return subprocess.run(['git', '-C', str(repo), '-c', 'user.name=x', '-c', 'user.email=x@x', *argv],
+                              capture_output=True, text=True, check=True)
+    run('init', '-q')
+    run('commit', '-q', '--allow-empty', '-m', 'base')
+    base = run('rev-parse', 'HEAD').stdout.strip()
+    home = repo / '.site'
+    home.mkdir()
+    reviews = home / 'work' / 'reviews'
+    reviews.mkdir(parents=True)
+    for sha, reason in ((base, 'the engine router is not in the supplied context'),
+                        ('d' * 40, None)):
+        record(home, sha=sha, pending=False, name=f'{sha}-1.json')
+        path = home / 'work' / 'releases' / f'{sha}-1.json'
+        body = json.loads(path.read_text())
+        body['review_state'] = 'inconclusive'
+        body['previous'] = base
+        path.write_text(json.dumps(body))
+        if reason is not None:
+            answer = {'id': body['id'], 'merged': True,
+                      'result': {'review': {'response': {'results': [
+                          {'id': 'q1', 'verdict': 'unknown', 'reason': reason, 'evidence': ''}]}}}}
+            (reviews / f"{body['id']}.result.json").write_text(json.dumps(answer))
+    code, lines = backlog.evaluate(home, NOW)
+    assert code == 2
+    assert any('1 release(s) still name commits' in line for line in lines), lines
+    assert any("of those, 1 release(s) answered unknown because the reviewer's context was missing" in line
+               for line in lines), lines

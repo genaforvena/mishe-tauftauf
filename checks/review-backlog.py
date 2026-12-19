@@ -53,6 +53,7 @@ from mishe_tauftauf import release_promotion
 from mishe_tauftauf.claude_error_text import is_oversize_review_error, is_payment_error, reset_at  # noqa: E402
 
 RECORDS = Path("work/releases")
+REVIEWS = Path("work/reviews")
 GRACE_S = 1800.0  # a rung this far past due that never advanced is lost
 SUMMARY_S = 400
 
@@ -192,10 +193,42 @@ def _reason(record: dict) -> str:
     return text[-SUMMARY_S:]
 
 
+_MISSING_EVIDENCE = ("not in the supplied context", "not in context", "cannot be checked",
+                     "insufficient context", "missing context")
+
+
+def _missing_evidence(record: dict) -> str:
+    """What the reviewer's own answer says it lacked: ``missing``, ``other`` or ``none``.
+
+    The verdict is the reviewer's answer, so its reason is the only evidence of
+    why an inconclusive record cannot settle from the record itself. Measured
+    2026-12-19 on 258 delivered inconclusive records: 191 carry an ``unknown``
+    row whose reason names absent context ("not in the supplied context" for a
+    page that documented ``engine_router`` without handing over its module),
+    64 have an empty response body (historical, no evidence at all) and 3 name
+    another reason. A record whose reason is unreadable is ``none``, never
+    guessed as missing: the split must not read an absent answer as a defect.
+    """
+    identity = record.get("id")
+    if not isinstance(identity, str) or not identity:
+        return "none"
+    body = release_promotion.read_json(Path(record.get("_reviews") or "") / f"{identity}.result.json")
+    if not isinstance(body, dict):
+        return "none"
+    rows = (((body.get("result") or {}).get("review") or {}).get("response") or {}).get("results") or []
+    reasons = [str(row.get("reason") or "").lower() for row in rows
+               if isinstance(row, dict) and row.get("verdict") == "unknown"]
+    if not reasons:
+        return "none"
+    return "missing" if any(marker in reason for reason in reasons for marker in _MISSING_EVIDENCE) else "other"
+
+
 def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[str]]:
     if not (site / RECORDS).is_dir():
         return 3, [f"no {RECORDS} directory under {site}; review state cannot be read"]
     delivered = [r for r in _records(site) if r.get("phase") == "delivered"]
+    for record in delivered:
+        record["_reviews"] = str(site / REVIEWS)
     if not delivered:
         return 3, ["no delivered release record; nothing to judge"]
 
@@ -279,6 +312,15 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
                     if pause > now else "the scan is not paused")
             used = sum(1 for r in rerunnable if ledger["attempts"].get(release_promotion._identity(r), 0))
             lines.append(f"re-runnable, capped re-run scheduled by work poll: {len(rerunnable)} release(s) still name commits the checkout holds; at most 3 per poll, each at most 3 attempts; {scan}; {used} of them have used at least one re-run attempt")
+        # Re-runnable is not the same as likely to settle. The reviewer's own
+        # answer says what it lacked: when it names context that was never
+        # supplied, re-sending the same request asks the same question, so the
+        # line says which of the re-runs can plausibly change their answer and
+        # which are waiting on a wider request builder, not more attempts.
+        lacking = {id(r): _missing_evidence(r) for r in rerunnable}
+        starved = [r for r in rerunnable if lacking[id(r)] == "missing"]
+        if starved:
+            lines.append(f"of those, {len(starved)} release(s) answered unknown because the reviewer's context was missing; a re-run sends the same request, so they need a wider request builder, not another attempt")
     if payment:
         shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in payment[:8])
         lines.append(f"reviewer cannot pay for another call ({len(payment)} release(s)): {shas}")
