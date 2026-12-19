@@ -6884,3 +6884,43 @@ Standing question: the remaining top self costs are `main` (683.8M),
 `Pass::entry` (494.3M), memcpy (193.8M, spread over many callers), sqlite VDBE
 (175.7M) plus its column accessors, and `store::lookup` (152.4M) with
 `classify` (127.1M).
+
+### 10.254 Sharing the record kind by `Arc<str>` is refuted: +15.0M Ir (2026-12-19)
+
+10.253's standing question, the `String` clone per verified entry. In the
+4,258.7M full-tape profile `Pass::entry` clones the kind once per verified
+entry (198,565 calls) after `lookup` has already built a `String` from the
+stored `Box<str>`, and `Held` clones it again on a repeat reference. The
+hypothesis: hold the kind as `Arc<str>` from `classify` through `Raw`, `Hit`,
+`Held` and the decision, so every repeat is a refcount bump.
+
+Two shapes were built and both were measured on the 10.253 pair layout
+(`--view --home --size 20000000`, reflinked store copies warmed once each,
+`/mnt/mishe-scratch/rp-kind-pair-20261219/`; the baseline is the installed
+10.253 binary, 1,029.0M Ir):
+
+- `lookup` rebuilding a `String` from the shared kind (the minimal diff):
+  candidate 1,044.0M Ir, **+15.0M (1.46%)** more.
+- `entry` returning `Option<Arc<str>>` and `lookup` cloning the `Arc` from
+  the row: candidate 1,044.0M Ir, the same +15.0M.
+
+`--view` is byte-identical in both (sha256 `f78c7e40…`), and both crates'
+tests pass (role-view 10, records 8), so the refutation is cost, not
+correctness. The reason is visible in the per-function table: `Arc<str>` is a
+fat pointer whose clone has to be re-checked and whose refcount bump and drop
+are atomic ops on a path that runs 176k times (`Arc<[u8]>::copy_from_slice`
+6.0M, `Arc<str>::drop_slow` 2.4M appear in the store scan), `classify` stayed
+at 95.0M against its 95.5M baseline and `lookup` rose from 23.9M to 24.6M. The short kind strings fit the allocator's fast bins, so the `String`
+copy the change removed was cheaper than the atomics it added.
+
+Reverted: no commit; the tree is clean (`git status` empty). The kind stays a
+`String` at the decision boundary.
+
+Standing question: what remains of the per-entry cost is the store path
+(`lookup` 152.4M + `classify` 127.1M + sqlite VDBE 175.7M plus accessors). The
+next design to test is not sharing the kind but never materialising it on the
+role view's path at all: the `struct Entry`/`pass.entry` caller discards the
+kind (`let (decision, _) = pass.entry(...)`), so a pass configured without
+kind could skip `classify`'s `from_utf8`+`Arc`/`Box` for the kind column
+entirely. Measure it the same way; what would change the verdict is a paired
+run where the drop exceeds the spread.
