@@ -1814,18 +1814,36 @@ def test_stale_role_timeout_is_not_a_provider_reset_below_timeout_bound(routed):
 def test_a_provider_stated_daily_cap_is_waiting_reset(routed):
     # The provider-stated daily free cap cools for the stated reset, not the failure doubling.
     eng = router.for_role(routed, "health")
-    eng._cool(GO, NOW_MS, off_ms=router.MAX_QUOTA_COOL_OFF_S * 1000, force=True)
+    eng._cool(GO, NOW_MS, off_ms=router.MAX_QUOTA_COOL_OFF_S * 1000, force=True, stated=True)
     for cand in eng.candidates[1:]:
-        eng._cool(cand, NOW_MS, off_ms=router.MAX_QUOTA_COOL_OFF_S * 1000, force=True)
+        eng._cool(cand, NOW_MS, off_ms=router.MAX_QUOTA_COOL_OFF_S * 1000, force=True, stated=True)
     assert eng.cooling_reset(now=NOW_MS / 1000) == (NOW_MS + router.MAX_QUOTA_COOL_OFF_S * 1000) / 1000
 
 
 def test_cooling_reset_needs_every_candidate_out(routed):
     # One candidate cooling on a stated reset while another is free is not a wait.
     eng = router.for_role(routed, "health")
-    eng._cool(GO, NOW_MS, off_ms=router.MAX_QUOTA_COOL_OFF_S * 1000)
+    eng._cool(GO, NOW_MS, off_ms=router.MAX_QUOTA_COOL_OFF_S * 1000, stated=True)
     assert eng.cooling_reset(now=NOW_MS / 1000) is None
     for cand in eng.candidates[1:]:
-        eng._cool(cand, NOW_MS, off_ms=router.MAX_QUOTA_COOL_OFF_S * 1000, force=True)
+        eng._cool(cand, NOW_MS, off_ms=router.MAX_QUOTA_COOL_OFF_S * 1000, force=True, stated=True)
     assert eng.cooling_reset(now=NOW_MS / 1000) == (NOW_MS + router.MAX_QUOTA_COOL_OFF_S * 1000) / 1000
 
+
+
+def test_legacy_record_without_marker_is_read_and_written(routed):
+    """A state written before ``self_cooling`` existed: its timeout doubling is still no reset,
+    and the first write after the upgrade must not fail on the missing marker table."""
+    routes_file(routed, {"health": [GO]})
+    eng = router.for_role(routed, "health")
+    key = router.candidate_key(GO)
+    path = routed / "engine" / router.STATE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({
+        "cooling": {key: NOW_MS + 7_200_000}, "cooled_at": {key: NOW_MS},
+        "timeouts": {key: 3}, "timeout_expiry": {key: NOW_MS + 7_200_000},
+    }), encoding="utf-8")
+    assert eng.cooling_reset(now=NOW_MS / 1000) is None
+    eng._cool(GO, NOW_MS, force=True)
+    eng._cool(GO, NOW_MS, off_ms=router.MAX_QUOTA_COOL_OFF_S * 1000, force=True, stated=True)
+    assert eng.cooling_reset(now=NOW_MS / 1000) == (NOW_MS + router.MAX_QUOTA_COOL_OFF_S * 1000) / 1000

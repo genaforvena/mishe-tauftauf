@@ -259,14 +259,27 @@ def _load_state(home, now_ms: float | None = None) -> dict:
     free routes were held out). ``timeout_expiry``/``rate_limit_expiry`` record the end of the
     window each count bought; the rate-limit window is the jittered wait actually applied, so a
     refusal after that wait is a new attempt, not a repeat.
+
+    ``self_cooling`` marks the cooling entries the router computed for itself (a timeout or
+    refusal doubling, a rate-limit backoff, a plain rejection cool-off). ``cooling_reset`` must
+    not wait for one of those: it is an ordinary retry, and a provider-stated reset is written
+    only by ``_cool(stated=True)``. Before the marker existed the distinction was inferred by
+    comparing values, which failed whenever ``timeout_expiry`` was absent: a success clears
+    ``timeout_expiry`` for every start time but keeps a newer cooling entry (``_clear``), so a
+    role timeout survived as an entry with nothing left to compare it to and parked the wake on
+    its own 30 min doubling (review finding on release 9fabe6b75f0e, 2026-12-18).
     """
     path = _dir(home) / STATE
     if not path.is_file():
-        return {"cooling": {}, "cooled_at": {}, "rate_limits": {}, "rate_limit_expiry": {},
-                "timeouts": {}, "timeout_expiry": {}}
+        return {"cooling": {}, "cooled_at": {}, "self_cooling": {}, "rate_limits": {},
+                "rate_limit_expiry": {}, "timeouts": {}, "timeout_expiry": {}}
     value = load_json(path)
     cooling = value.get("cooling") if isinstance(value, dict) else None
     cooled_at = value.get("cooled_at") if isinstance(value, dict) else None
+    # None (not {}) when the record has no marker: ``cooling_reset`` reads a record
+    # written before the marker by the old rule instead of trusting an absent mark.
+    self_cooling = value.get("self_cooling") if isinstance(value, dict) else None
+    self_cooling = self_cooling if isinstance(self_cooling, dict) else None
     rate_limits = value.get("rate_limits") if isinstance(value, dict) else None
     rate_expiry = value.get("rate_limit_expiry") if isinstance(value, dict) else None
     timeouts = value.get("timeouts") if isinstance(value, dict) else None
@@ -282,10 +295,22 @@ def _load_state(home, now_ms: float | None = None) -> dict:
         rate_expiry = {key: until for key, until in rate_expiry.items() if key in rate_limits}
     return {"cooling": cooling if isinstance(cooling, dict) else {},
             "cooled_at": cooled_at if isinstance(cooled_at, dict) else {},
+            "self_cooling": self_cooling,
             "rate_limits": rate_limits,
             "rate_limit_expiry": rate_expiry,
             "timeouts": timeouts,
             "timeout_expiry": expiry}
+
+
+def _marks(state: dict) -> dict:
+    """The ``self_cooling`` marks of a loaded state, created on the first write.
+
+    A record that never had the marker loads with ``self_cooling`` None (``cooling_reset``
+    reads it by the old rule); the first write gives it an empty mark table.
+    """
+    if state.get("self_cooling") is None:
+        state["self_cooling"] = {}
+    return state["self_cooling"]
 
 
 def _save_state(home, state: dict) -> None:
@@ -966,39 +991,54 @@ class RoutedEngine:
         return report
 
     def cooling_reset(self, *, now: float) -> float | None:
-        """The latest cooling end among this role's candidates, or None.
+        """The latest provider-stated cooling end among this role's candidates, or None.
 
-        Only a provider-stated reset is worth waiting for. ``_cool_after_failure``
-        writes its own doubling window (``cool_off_s`` doubled up to four
-        windows, 30 min to 2 h) into the same cooling table, next to the
-        timeout expiry it persisted for exactly that window; such an entry is an
-        ordinary retry, so the normal recheck stays. A remaining entry cooling
-        for at most the longest self-computed rate-limit window is the same
-        case. Every candidate must be out for a stated reset: one ordinary
-        retry is enough to recheck normally. ``wake.py`` calls this through the
-        engine object: importing the router from wake would be a cycle,
-        and a function-level import there runs under the dispatch lock.
+        Only a provider-stated reset is worth waiting for: a quota exhaustion, the
+        free-models daily cap or a ``Retry-After``. ``_cool(stated=True)`` is the only
+        writer of such an entry. The router's own backoff (the timeout doubling,
+        a rate-limit backoff, a plain rejection) is an ordinary retry, so the normal
+        recheck stays; ``_cool`` marks each of those in ``self_cooling`` at the write,
+        and this reads the mark rather than inferring it from values. Inference was
+        the defect the review named on 9fabe6b75f0e: a success clears
+        ``timeout_expiry`` for every start time but keeps a cooling entry newer than
+        its start (``_clear``), so one overlapping success left a role timeout with
+        no expiry to compare against and the wake waited out its own 30 min window
+        as if the provider had stated it. Every candidate must be out for a stated
+        reset: one ordinary retry is enough to recheck normally. ``wake.py`` calls
+        this through the engine object: importing the router from wake would be a
+        cycle, and a function-level import there runs under the dispatch lock.
+
+        Entries written before the marker existed carry none: they are read the old
+        way (one equal to its candidate's ``timeout_expiry``, or inside the longest
+        self-computed rate-limit window) so an upgrade does not start waiting out
+        the backoff it used to ignore.
         """
         try:
             state = _load_state(self.home)
         except (OSError, ValueError):
             return None
         cooling, expiry = state["cooling"], state["timeout_expiry"]
+        # None: a record written before the marker existed, read by the old value rule.
+        legacy = state["self_cooling"] is None
+        marks = state["self_cooling"] or {}
         ends: list[float] = []
         for cand in self.candidates:
             key = candidate_key(cand)
-            timeout_end = expiry.get(key)
             role_end = cooling.get(role_key(self.role, key))
-            # The first timeout is role-scoped; later timeouts move to the global
-            # key and replace timeout_expiry, leaving that earlier role entry stale.
-            # Do not mistake an older role entry for a provider reset.
-            candidates = (cooling.get(key), role_end)
-            until = max((v for v in candidates if isinstance(v, (int, float))
-                         and v != timeout_end and not (v == role_end and isinstance(timeout_end, (int, float))
-                                                       and v < timeout_end)), default=None)
-            if until is None:
+            ends_for_candidate = []
+            for entry_key, end in ((key, cooling.get(key)), (role_key(self.role, key), role_end)):
+                if not isinstance(end, (int, float)):
+                    continue
+                if entry_key in marks:
+                    continue
+                if legacy and expiry:
+                    if end == expiry.get(key) or (end == role_end and isinstance(expiry.get(key), (int, float))
+                                                   and end < expiry[key]):
+                        continue
+                ends_for_candidate.append(float(end))
+            if not ends_for_candidate:
                 return None
-            ends.append(float(until))
+            ends.append(max(ends_for_candidate))
         if not ends or any(end <= now * 1000 for end in ends):
             return None
         latest = max(ends) / 1000
@@ -1032,11 +1072,16 @@ class RoutedEngine:
         return [cand] + free
 
     def _cool(self, cand: dict, now_ms: float, *, role_only: bool = False, off_ms: float | None = None,
-              force: bool = False) -> None:
+              force: bool = False, stated: bool = False) -> None:
         # The Claude safety net is never cooled: a cooled last candidate leaves the role with no engine.
         # A quota exhaustion is the one exception. The account is demonstrably spent, so leaving the net
         # first in the roster only makes every wake pay the same failure before it falls through.
         # The cool-off is bounded, so the net returns when the provider says the window resets.
+        #
+        # ``stated`` says the window is the provider's own (a quota reset, a daily cap or a
+        # Retry-After). Every other call is the router's own backoff and is marked in
+        # ``self_cooling`` so ``cooling_reset`` never waits for it; the mark is written here,
+        # at the single place that writes ``cooling``, rather than inferred later.
         if _is_safety_net(cand) and not force:
             return
         key = candidate_key(cand)
@@ -1045,6 +1090,10 @@ class RoutedEngine:
             cooling_key = role_key(self.role, key) if role_only else key
             state["cooling"][cooling_key] = now_ms + (off_ms or self.cool_off_ms)
             state["cooled_at"][cooling_key] = now_ms
+            if stated:
+                _marks(state).pop(cooling_key, None)
+            else:
+                _marks(state)[cooling_key] = True
             _save_state(self.home, state)
 
     def quota_cool_off_ms(self, engine, now_ms: float) -> float:
@@ -1073,6 +1122,7 @@ class RoutedEngine:
                 if k in state["cooling"] and (since_ms is None or state["cooled_at"].get(k, 0) <= since_ms):
                     hit.append(state["cooling"].pop(k))
                     state["cooled_at"].pop(k, None)
+                    _marks(state).pop(k, None)
             # A candidate that worked resets both its timeout and the role's rate-limit backoff.
             count = state["rate_limits"].pop(role_key(self.role, key), None)
             state["rate_limit_expiry"].pop(role_key(self.role, key), None)
@@ -1127,6 +1177,7 @@ class RoutedEngine:
                 cooling_key = role_key(self.role, key) if (timed_out and past == 0 and not silent) else key
                 state["cooling"][cooling_key] = now_ms + off
                 state["cooled_at"][cooling_key] = now_ms
+                _marks(state)[cooling_key] = True
                 written = off
             _save_state(self.home, state)
         return written, past + 1
@@ -1221,7 +1272,7 @@ class RoutedEngine:
                 record(self.home, {**attempt, "event": "fallback",
                                    "reason": f"quota: {exc}", "scope": "account",
                                    "cool_off_s": off / 1000}, now_ms=now)
-                self._cool(cand, now, off_ms=off, force=_is_safety_net(cand))
+                self._cool(cand, now, off_ms=off, force=_is_safety_net(cand), stated=True)
                 tried.add(key)
                 continue
             except EngineRateLimited as exc:
@@ -1238,7 +1289,7 @@ class RoutedEngine:
                                        "reason": f"rate limited (daily free cap): {exc}", "scope": "account",
                                        "cool_off_s": off / 1000}, now_ms=now)
                     for sibling in self._daily_cap_siblings(cand):
-                        self._cool(sibling, now, off_ms=off, force=True)
+                        self._cool(sibling, now, off_ms=off, force=True, stated=True)
                     tried.add(key)
                     continue
                 if parsed is not None:
@@ -1250,7 +1301,7 @@ class RoutedEngine:
                 record(self.home, {**attempt, "event": "fallback",
                                    "reason": f"rate limited: {exc}", "scope": "role" if role_only else "account",
                                    "cool_off_s": off / 1000}, now_ms=now)
-                self._cool(cand, now, role_only=role_only, off_ms=off)
+                self._cool(cand, now, role_only=role_only, off_ms=off, stated=parsed is not None)
                 tried.add(key)
                 continue
             except EngineRejected as exc:
