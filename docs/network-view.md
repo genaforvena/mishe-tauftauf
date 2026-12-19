@@ -3,6 +3,18 @@
 The network view (`tools/network_view.py`, outer window `plants:network`) shows the home
 connection in plain words. Every number carries its age, and anything unmeasured says UNKNOWN.
 
+## Start here
+
+- Read the window top to bottom: `HOME INTERNET` gives the verdict (OK, DEGRADED, DOWN or
+  UNKNOWN), and the lines under it say what that verdict rests on.
+- UNKNOWN means the view could not measure it, not that all is well. A stale probe
+  (`STALE` after 5 minutes) keeps its last numbers on screen, so check the age before trusting them.
+- Speed and upload run only once a night, 02:00–04:59 local, so an old speed number is expected.
+- A question about one household device (is it lossy, is it silent, is it on 2.4 or 5 GHz)
+  is answered by the `DEVICE PING` line under "What the view says about it", not by the router table.
+- The router log fields below are for whoever reads `network/router.jsonl` directly. You can skip
+  them on a first read and go to "What the view says about it".
+
 ## Router log: `network/router.jsonl`
 
 Written by `tools/network_router.py` every 300 s (duty `network-router`, timeout 30 s).
