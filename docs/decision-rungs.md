@@ -1348,7 +1348,7 @@ The signal is broad on purpose: the saving must come from a cheaper way to answe
 plate", not from a narrower wake set.
 
 A cheaper answer from a decision model was measured the same day and does not carry the gate either. Read
-2026-12-19 14:45Z (script `SITE_HOME/work/system1-20261219-rung-wake/measure.py`, answers in its
+2026-12-19 14:37Z (script `SITE_HOME/work/system1-20261219-rung-wake/measure.py`, answers in its
 `answers.jsonl`, summary artifact `SITE_HOME/artifacts/system1-rung-wake-20261219.txt`), over all 373
 settled `repo-change-system1` wakes with a readable triggering commit (373 distinct commits: 135 changed or
 blocked, 238 verified): typesafe/jev-1.14 was asked the choice `rung-wake-need` with criteria `rung-review`
