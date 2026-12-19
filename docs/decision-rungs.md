@@ -1386,10 +1386,26 @@ tests), and 3 landed on `src/mishe_tauftauf/token_usage.py`, `checks/pub-privacy
 `codex_review.py`/`wall_review.py`. Sixteen skipped work wakes have no attributed commit at all,
 so their work is not visible in git trailers (artifact, ignored note, or wall-only work). Idle
 initiative wakes already carry the same standing calibration files (93 settled idle wakes, 26
-changed, 20 commits touching `docs/decision-rungs.md`). The path filter therefore still fails the
-bar above on two counts: the 16 no-commit wakes are unmeasured, and 3 skipped wakes fixed code
-outside the standing set. Inspect those wakes' receipts before shipping any wake-admission
-change; a gate is not yet justified.
+changed, 20 commits touching `docs/decision-rungs.md`).
+
+Re-reading those 16 at 16:53Z with the trailer key matched in both forms (`wake-system1-…` and
+the older `system1-…`) moves 4 into attributed: three are standing `docs/decision-rungs.md`
+commits and one is `commit_risk_text.py` with its test. The remaining 12 were inspected from
+saved prompt outputs and work receipts: 9 carried only standing calibration work in ignored site
+files (commit-risk duty pairing rows, an adjudication note, rung-replay and skip-marker
+artifacts, and a `docs/decision-rungs.md` passage picked up by docs commit `d2598d654`), and 3
+changed only their wall (delivery observation, reconciliation, acknowledgement). All 3
+off-standing commits were checked too: `checks/pub-privacy-scan.py` (review-finding fix) was on
+a wake that also carried an `inbox` reason, so an independent trigger remains;
+`src/mishe_tauftauf/token_usage.py` (stats freshness) and
+`src/mishe_tauftauf/codex_review.py`/`wall_review.py` (codex reader model) were plate-driven
+fixes on wakes triggered solely by repo-change commits touching unrelated paths
+(`tools/fleet_view.py`, `tools/map_tiles.py`). None of the 3 was reactive to the triggering
+diff, so no trigger-path predicate can recover the two sole-trigger fixes; only idle-initiative
+wakes could carry them, and idle coverage is measured for the standing calibration files, not
+for these two fixes. The wake gate therefore still fails the bar: the next move is a trigger or
+duty for those plate failures (stats-refresh RED, codex review model refusal) or a measurement
+of idle-wake coverage, not a repo-change path filter.
 
 The wake dossier carries the registered ack command for each signal the wake saw. Running it
 advances only the named subscriber's cursor to the current HEAD; a subscriber that reads the
