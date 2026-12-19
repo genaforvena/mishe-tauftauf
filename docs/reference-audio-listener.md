@@ -54,13 +54,24 @@ that it made nothing out. Template replies are unchanged; room talk, multi-claus
 collisions, stop words and quiet keep skipping or refusing exactly as before. A stop word
 sets the quiet flag for the whole room. Ordinary conversation and media otherwise are
 marked handled and left alone, and the responder's own gates (quiet flag, the speaking
-lock, playback on the Note3) still decide whether a reply is spoken. The
-default `speak` path plays on the Note3; `python3 tools/household_responder.py
-speak --text "..." --lang ru --target bose` instead synthesizes in the clone
-voice (piper fallback), converts to raw 48 kHz stereo s16le and streams to the
-Bose speaker through the goluboytooth hub (`netaudio send 127.0.0.1 47990`,
-overridable with `MESH_BOSE_HOST`/`MESH_BOSE_PORT`), with the same quiet-flag
-and speaking-lock gates; the exchange log records the target. Its
+lock, the room output) still decide whether a reply is spoken.
+
+The mouth is the Bose speaker, and the Note3 is only its fallback (Ilya, 2026-12-19: the
+speaker should be mostly available, so Mishe should talk through it and keep the phone for
+when it is not). `speak()` reads the bridge's own link word in gbt's
+`~/.config/goluboytooth/link-status`; while it says `connected` the line is synthesized in
+the clone voice (piper fallback), converted to raw 48 kHz stereo s16le and streamed to the
+goluboytooth hub (`netaudio send 127.0.0.1 47990`, overridable with
+`MESH_BOSE_HOST`/`MESH_BOSE_PORT`). A failed send is retried once on the Note3, and an
+unreadable or disconnected link word goes straight to the Note3, so a line is never
+silently lost. The exchange log records the `target` that actually played it, and
+`checks/household-mouth.py` (duty `household-mouth`) reads those targets against the
+speaker path's own reading: RED when the voice plays only on the fallback while the speaker
+path is RED, or when the fallback fires although the speaker path reads GREEN. The ears do
+not change with the mouth: the Bose card's own microphone path is silent (below), so the
+listener keeps the USB camera in the living room.
+`python3 tools/household_responder.py speak --text "..." --lang ru [--target note3|bose]`
+speaks one line by hand; without `--target` it follows the same routing. Its
 `replay --text TEXT [--window-minutes 15] [--dry-run]` judges invented text as a fresh
 call by the same rules, with the last window of the real transcript appended as context
 and no sound; it never writes the handled state, so a replayed row cannot retire a live
@@ -76,7 +87,8 @@ onto the default S/PDIF sink (the same startup-race fallback, detected by
 `checks/gbt-speaker-usage.py`); restart that service after any manual profile change.
 
 Before any judgement, that pass acknowledges a live call: `household_responder.ack()` plays
-the pre-recorded clip `SITE_HOME/spatial/work/household/ack-yes.mp3` on the Note3, with no
+the pre-recorded clip `SITE_HOME/spatial/work/household/ack-yes.mp3` on the speaker (the same
+routing as a line: the Note3 only when the speaker is down or the send fails), with no
 model or synthesis involved. Only then is the transcript checked for an answerable request.
 There is no ack for a stop word, while quiet is set, with no clip present, while Mishe is
 speaking, or for a second window of the same call. A bare name counts as a call when GigaAM
@@ -100,6 +112,15 @@ minute after each spoken answer: a correction or a follow-up call sets `correcte
 window the transcript does not cover stays `unknown` — never success. An exchange that was
 not answered, or was already judged, is not scored. To check the model
 without sound: `python3 tools/household_voice_mind.py try --site SITE_HOME --text "..."`.
+
+Feedback can be given by talking to Mishe (Ilya, 2026-12-19). "Миша, передай ..." or
+"Миша, запиши ..." puts the person's own words on the plant's chat tape as a DM to the
+operator (`--source household-talk`) and answers "Записала."; a correction within five
+minutes of an answer — "не то", "ты не слышала" — is carried the same way and answered with
+a short sentence that names the answer being corrected, instead of a new free-form call.
+The words go to the tape once per utterance; a failed append says "Не получилось" and turns
+`talk-voice` RED rather than recording the feedback as delivered. Forwarding makes no sound,
+so it also happens while the room is quiet; the spoken acknowledgement does not.
 
 The rows those tools read live in `SITE_HOME/spatial/work/household/audio.jsonl`,
 one row per listen loop. `audio_hint.py` bounds it: once the file reaches twice

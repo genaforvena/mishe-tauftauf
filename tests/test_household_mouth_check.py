@@ -1,0 +1,102 @@
+"""checks/household-mouth.py: did a spoken line reach the room, and on which output?
+
+The routing lives in tools/household_responder.py; this check reads what its runs left behind
+(responder.jsonl rows with their ``target``) against the speaker path's own reading, so the two
+facts Ilya asked to keep apart stay apart: the bridge carries audio, and Mishe's voice plays on it.
+"""
+import importlib.util
+import json
+import os
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("household_mouth", REPO / "checks/household-mouth.py")
+hm = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hm)
+
+NOW = 1_794_000_000.0
+
+
+def _site(tmp_path, *, speaker="GREEN", speaker_age=0.0, rows=()):
+    (tmp_path / "signals").mkdir(parents=True, exist_ok=True)
+    if speaker is not None:
+        (tmp_path / "signals" / "gbt-speaker-usage.json").write_text(
+            json.dumps({"value": speaker, "reason": "audio is routed to alsa_output.x"}), encoding="utf-8")
+        seen = tmp_path / "signals" / "gbt-speaker-usage.seen"
+        seen.write_text("", encoding="utf-8")
+        os.utime(seen, (NOW - speaker_age, NOW - speaker_age))
+    path = tmp_path / hm.RESPONDER
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    return tmp_path
+
+
+def _row(t, kind="spoken", target="bose"):
+    row = {"t": t, "lang": "ru", "reply": "x", "kind": kind}
+    if target is not None:
+        row["target"] = target
+    return row
+
+
+def test_a_line_on_a_healthy_speaker_is_green(tmp_path):
+    site = _site(tmp_path, rows=[_row(NOW - 60), _row(NOW - 30, kind="ack")])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.GREEN and r["bose"] == 2 and r["note3"] == 0
+
+
+def test_a_fallback_line_while_the_speaker_is_red_is_red_and_names_why(tmp_path):
+    site = _site(tmp_path, speaker="RED", rows=[_row(NOW - 60, target="note3")])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.RED
+    assert "Note3 fallback" in r["why"] and "RED" in r["why"] and "alsa_output" in r["why"]
+
+
+def test_a_fallback_line_while_the_speaker_reads_green_is_red(tmp_path):
+    """The fallback firing although the speaker was available: the routing is not doing its job."""
+    site = _site(tmp_path, rows=[_row(NOW - 60, target="note3")])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.RED and "speaker path reads GREEN" in r["why"]
+
+
+def test_a_speaker_line_while_the_speaker_path_is_red_is_red(tmp_path):
+    site = _site(tmp_path, speaker="RED", rows=[_row(NOW - 60)])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.RED and "went to the speaker" in r["why"]
+
+
+def test_a_quiet_window_is_unknown_never_red(tmp_path):
+    site = _site(tmp_path, rows=[_row(NOW - hm.WINDOW_S - 10)])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.UNKNOWN and "no line spoken" in r["why"]
+
+
+def test_a_stale_or_missing_speaker_reading_cannot_judge_a_fallback(tmp_path):
+    stale = _site(tmp_path / "a", speaker_age=hm.READING_MAX_AGE_S + 5, rows=[_row(NOW - 60, target="note3")])
+    assert hm.measure(stale, now=NOW)["verdict"] == hm.UNKNOWN
+    missing = _site(tmp_path / "b", speaker=None, rows=[_row(NOW - 60, target="note3")])
+    assert hm.measure(missing, now=NOW)["verdict"] == hm.UNKNOWN
+
+
+def test_a_row_from_before_the_speaker_was_the_mouth_carries_no_output(tmp_path):
+    """Older rows have no target; the newest line's output is unknown rather than guessed."""
+    site = _site(tmp_path, rows=[_row(NOW - 30, target=None), _row(NOW - 10, target=None)])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.UNKNOWN and "no output tag" in r["why"]
+
+
+def test_an_unreadable_responder_log_is_unknown(tmp_path):
+    site = _site(tmp_path)
+    (site / hm.RESPONDER).unlink()
+    assert hm.measure(site, now=NOW)["verdict"] == hm.UNKNOWN
+
+
+def test_exit_codes_and_the_signal_reading(tmp_path, monkeypatch):
+    import time
+    site = _site(tmp_path, speaker="RED", rows=[_row(time.time() - 60, target="note3")])
+    seen = site / "signals" / "gbt-speaker-usage.seen"
+    os.utime(seen, (time.time(), time.time()))
+    monkeypatch.setenv("MISHE_SEED_HOME", str(site))
+    published = []
+    monkeypatch.setattr(hm, "publish", lambda home, reading, detail: published.append((reading["verdict"], detail)))
+    assert hm.main(["--home", str(site)]) == hm.RED
+    assert published and published[0][0] == hm.RED

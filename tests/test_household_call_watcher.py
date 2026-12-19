@@ -58,7 +58,7 @@ def test_media_conversation_is_left_to_the_mind_which_may_stay_silent(tmp_path, 
     site = _site(tmp_path)
     _write_rows(site, [_hint(NOW - 5, "Миша, мы с тобой смотрим футбол.")])
     spoke = []
-    monkeypatch.setattr(resp, "speak", lambda *a, **k: spoke.append(a) or 0)
+    monkeypatch.setattr(resp, "speak", lambda *a, **k: spoke.append(a) or (0, "bose"))
     out = cw.once(site, now=NOW)
     assert spoke == [] and out == [{"t": NOW - 5, "action": "mind", "result": "launched"}]
     assert woken == ["мы с тобой смотрим футбол."]
@@ -69,7 +69,7 @@ def test_answerable_call_speaks_once(tmp_path, monkeypatch):
     site = _site(tmp_path)
     _write_rows(site, [_hint(NOW - 5, "Миша, который час?")])
     spoke = []
-    monkeypatch.setattr(resp, "speak", lambda text, lang, s: spoke.append((text, lang)) or 0)
+    monkeypatch.setattr(resp, "speak", lambda text, lang, s: spoke.append((text, lang)) or (0, "bose"))
     cw.once(site, now=NOW)
     cw.once(site, now=NOW + 1)  # same row again: must not repeat
     assert len(spoke) == 1 and spoke[0][1] == "ru" and "Сейчас" in spoke[0][0]
@@ -79,7 +79,7 @@ def test_stale_call_is_dropped(tmp_path, monkeypatch):
     site = _site(tmp_path)
     _write_rows(site, [_hint(NOW - cw.CALL_MAX_AGE_S - 30, "Миша, который час?")])
     spoke = []
-    monkeypatch.setattr(resp, "speak", lambda *a, **k: spoke.append(a) or 0)
+    monkeypatch.setattr(resp, "speak", lambda *a, **k: spoke.append(a) or (0, "bose"))
     assert cw.once(site, now=NOW) == []
     assert spoke == []
 
@@ -99,7 +99,7 @@ def test_busy_lock_keeps_call_for_retry(tmp_path, monkeypatch):
     site = _site(tmp_path)
     (site / resp.WORK / "speaking.lock").write_text(str(NOW + 50))
     _write_rows(site, [_hint(NOW - 5, "Миша, который час?")])
-    monkeypatch.setattr(resp, "speak", lambda *a, **k: 4)
+    monkeypatch.setattr(resp, "speak", lambda *a, **k: (4, "bose"))
     out = cw.once(site, now=NOW)
     assert out[0]["rc"] == 4
     assert cw.load_state(site)["handled"] == []
@@ -134,7 +134,7 @@ def test_stop_word_sets_room_quiet_and_answers_nothing(tmp_path, monkeypatch):
     site = _site(tmp_path)
     _write_rows(site, [_hint(NOW - 3, "Миша, стоп.")])
     spoke = []
-    monkeypatch.setattr(resp, "speak", lambda *a, **k: spoke.append(a) or 0)
+    monkeypatch.setattr(resp, "speak", lambda *a, **k: spoke.append(a) or (0, "bose"))
     out = cw.once(site, now=NOW)
     flag = site / resp.WORK / "speech-quiet.json"
     assert spoke == [] and flag.exists() and out[0]["action"] == "quiet"
@@ -155,7 +155,7 @@ def test_quiet_flag_is_respected_by_a_chained_pass(tmp_path, monkeypatch):
     (site / resp.WORK / "speech-quiet.json").write_text('{"by": "test"}\n')
     _write_rows(site, [_hint(NOW - 2, "Миша, который час?")])
     spoke = []
-    monkeypatch.setattr(resp.subprocess, "run", lambda *a, **k: spoke.append(a) or 0)
+    monkeypatch.setattr(resp.subprocess, "run", lambda *a, **k: spoke.append(a) or (0, "bose"))
     out = cw.once(site, now=NOW)
     assert spoke == [] and out[0]["action"] == "refused"
 
@@ -165,7 +165,7 @@ def test_overlapping_pass_is_skipped_while_lock_is_held(tmp_path, monkeypatch):
     site = _site(tmp_path)
     _write_rows(site, [_hint(NOW - 5, "Миша, который час?")])
     spoke = []
-    monkeypatch.setattr(resp, "speak", lambda *a, **k: spoke.append(a) or 0)
+    monkeypatch.setattr(resp, "speak", lambda *a, **k: spoke.append(a) or (0, "bose"))
     held = (site / resp.WORK / cw.LOCK).open("a")
     fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
     try:
@@ -195,7 +195,7 @@ def test_replay_judges_invented_text_without_state(tmp_path, monkeypatch):
     # the replay path: invented text enters as a fresh call; the handled state is never written
     site = _site(tmp_path)
     spoke = []
-    monkeypatch.setattr(resp, "speak", lambda text, lang, s: spoke.append((text, lang)) or 0)
+    monkeypatch.setattr(resp, "speak", lambda text, lang, s: spoke.append((text, lang)) or (0, "bose"))
     out = cw.replay_text(site, "Миша, который час?", now=NOW)
     assert out[0]["action"] == "spoke" and spoke[0][1] == "ru" and "Сейчас" in spoke[0][0]
     assert not (site / resp.WORK / cw.STATE).exists()
@@ -268,7 +268,7 @@ def test_contextual_invitation_quotes_recent_transcript(tmp_path, monkeypatch):
         json.dumps({"epoch": NOW - 60, "t": tau.hhmmss(NOW - 60), "text": "мы смотрели футбол вчера"}, ensure_ascii=False) + "\n",
         encoding="utf-8")
     spoke = []
-    monkeypatch.setattr(resp, "speak", lambda text, lang, s: spoke.append((text, lang)) or 0)
+    monkeypatch.setattr(resp, "speak", lambda text, lang, s: spoke.append((text, lang)) or (0, "bose"))
     out = cw.replay_text(site, "Миша, а что это было про футбол?", now=NOW)
     assert out[0]["intent"] == "context" and out[0]["action"] == "spoke"
     assert "футбол" in spoke[0][0] and "кто это сказал" in spoke[0][0]
@@ -308,7 +308,11 @@ def _ack_site(tmp_path, monkeypatch):
         return resp.subprocess.CompletedProcess(cmd, 0, "Starting: Intent", "")
 
     monkeypatch.setattr(resp.subprocess, "run", run)
-    monkeypatch.setattr(resp, "speak", lambda text, lang, s: events.append(("speak", text)) or 0)
+    monkeypatch.setattr(resp, "speak", lambda text, lang, s: events.append(("speak", text)) or (0, "bose"))
+    # no speaker in this fixture: the ack takes the Note3 fallback through the recorded adb calls
+    links = tmp_path / "link-status"
+    links.write_text("disconnected\n", encoding="utf-8")
+    monkeypatch.setattr(resp, "BOSE_LINK_STATUS", links)
     return site, events
 
 

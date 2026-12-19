@@ -6,7 +6,8 @@ household_validate.py call these functions and never parse text themselves. Malf
 None, or raises the same exception the stdlib would, so callers keep their UNKNOWN handling.
 
 Input : labels.tsv rows (UTC stamp, tab, key=value fields), stated blind spans (HH:MMZ),
-        ISO timestamps, JSON lines, transcript text from audio_hint, and CLI argv.
+        ISO timestamps, JSON lines, transcript text from audio_hint, goluboytooth's
+        link-status word, and CLI argv.
 Output: typed values. Nothing here decides a state; it only reads one.
 """
 from __future__ import annotations
@@ -99,6 +100,20 @@ def iso_epoch(text) -> float | None:
 def stamp_utc(epoch: float) -> str:
     """Epoch seconds -> 'HH:MM' UTC."""
     return dt.datetime.fromtimestamp(epoch, dt.timezone.utc).strftime("%H:%M")
+
+
+GBL_CONNECTED = "connected"
+GBL_DISCONNECTED = "disconnected"
+
+
+def link_state(text: str) -> str:
+    """goluboytooth's link-status body -> 'connected', 'disconnected' or 'unknown'.
+
+    The bridge's loop writes one state word. Anything else is 'unknown': an empty or malformed
+    file says nothing about the link, and the speaker routing treats that as its fallback.
+    """
+    word = text.strip().lower()
+    return word if word in (GBL_CONNECTED, GBL_DISCONNECTED) else "unknown"
 
 
 def blind_span_end(to_utc: str, label_at: float) -> float | None:

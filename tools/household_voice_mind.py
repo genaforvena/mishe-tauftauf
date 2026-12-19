@@ -13,6 +13,15 @@ Failure is loud: no answer within the limit, a model error or an empty reply say
 "не получилось" and turns the `talk-voice` signal RED. Each exchange is one line in
 SITE/private/talk/exchanges.jsonl with reaction `unknown` until something judges it.
 
+Feedback by voice (Ilya, 2026-12-19): "Миша, передай ..." or "запиши ..." puts the person's own
+words on the operator tape as a DM (source household-talk) and answers "Записала."; "не то",
+"ты не слышала" and the like within five minutes of an answer are feedback too, carried the
+same way, and answered with a short correction-aware sentence. A failed append says
+"не получилось" and goes RED; it is never recorded as delivered.
+
+Every spoken line goes to the Bose speaker through the gbt hub, with the Note3 as the
+responder's fallback; each exchange row names the output it reached (`target`).
+
 Subcommands:
   answer --site SITE --t T          answer the pending call recorded at T (run by the unit)
   try    --site SITE --text TEXT    ask the model and print the reply: no sound, no record
@@ -100,14 +109,114 @@ def _record(site: Path, row: dict) -> None:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
-def _say(text: str, lang: str, site: Path) -> int:
-    """Speak through the responder's own gates, waiting out a line already in flight."""
+def _say(text: str, lang: str, site: Path) -> tuple[int, str]:
+    """Speak through the responder's own gates, waiting out a line already in flight.
+
+    Returns (rc, the room output the line reached: "bose" or the "note3" fallback).
+    """
     for _ in range(BUSY_RETRIES):
-        rc = hr.speak(text, lang, site)
+        rc, target = hr.speak(text, lang, site)
         if rc != 4:
-            return rc
+            return rc, target
         time.sleep(BUSY_WAIT_S)
-    return 4
+    return 4, ""
+
+
+#: How a person says the last answer was wrong; it is feedback on Mishe itself, so the words
+#: are carried to the operator tape and the mind answers the correction itself.
+FEEDBACK_CORRECTION = ("не то", "ты не слышала", "ты не услышала", "я не это говорил",
+                       "я не это говорила", "ты не поняла", "ты не понял")
+#: Explicit feedback to carry ("Миша, передай: ..."): the person states it for the owner.
+FEEDBACK_REQUEST = ("передай", "запиши", "скажи илье", "сообщи илье")
+#: How long after an answer a correction still points at it (the reaction window).
+FEEDBACK_AFTER_S = 300.0
+FEEDBACK_ANCHOR = Path("private") / "talk" / "feedback-anchor.json"
+FEEDBACK_SOURCE = "household-talk"
+
+
+def _norm(text: str) -> str:
+    """Lowercase with one space between words, so a spoken phrase matches whatever the ear wrote."""
+    return " ".join(hr.ht.tidy(text).lower().split())
+
+
+def _read_json(path: Path) -> object:
+    try:
+        return hr.ht.parse_json(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def feedback_kind(request: str, site: Path, now: float | None = None) -> str | None:
+    """``"correction"``, ``"feedback"`` or None for one spoken request after the name.
+
+    A correction is recognised only while it can point at an answer (the anchor written by
+    ``answer()`` is younger than FEEDBACK_AFTER_S); later it is ordinary talk. A request that
+    asks for words to be passed on is feedback whenever it is addressed to Mishe.
+    """
+    now = time.time() if now is None else now
+    said = _norm(request)
+    if any(_norm(w) in said for w in FEEDBACK_REQUEST):
+        return "feedback"
+    anchor = _read_json(site / FEEDBACK_ANCHOR)
+    if isinstance(anchor, dict) and 0 <= now - float(anchor.get("t") or 0) <= FEEDBACK_AFTER_S:
+        if any(_norm(w) in said for w in FEEDBACK_CORRECTION):
+            return "correction"
+    return None
+
+
+def forward_feedback(site: Path, text: str, t: float, now: float) -> str:
+    """Put the person's words on the operator tape as a DM, once per utterance.
+
+    The tape is the plant's canonical chat, and an addressed DM touches the operator's inbox
+    (the same path ``mishe append`` takes), so the words reach the human owner without a relay
+    fault. A failed append is reported as "failed" and never claimed as delivered.
+    """
+    marker = site / TALK / "forwarded" / f"{int(t)}.json"
+    if marker.exists():
+        return "forwarded"
+    stamp = dt.datetime.fromtimestamp(t, hr.HOUSE_TZ).strftime("%H:%M")
+    body = f"[dm] to=operator\nHousehold feedback, said aloud at {stamp} (local): {hr.ht.tidy(text)}"
+    try:
+        done = subprocess.run([str(site / "bin" / "mishe"), "append", "--source", FEEDBACK_SOURCE, body],
+                              capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return "failed"
+    if done.returncode != 0:
+        return "failed"
+    marker.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    marker.write_text(json.dumps({"t": t, "at": now, "text": text}, ensure_ascii=False) + "\n",
+                      encoding="utf-8")
+    return "forwarded"
+
+
+def anchor_answer(site: Path, t: float, said: str, now: float) -> None:
+    """Remember the answer a correction may point at (one file, replaced by the next answer)."""
+    path = site / FEEDBACK_ANCHOR
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.write_text(json.dumps({"t": t, "at": now, "said": said}, ensure_ascii=False) + "\n",
+                    encoding="utf-8")
+
+
+CORRECTION_PROMPT = (
+    "The person in the room says the answer below was wrong. You already said it aloud, so do not\n"
+    "repeat it. Answer the correction aloud: one short sentence in {language}, saying briefly what\n"
+    "you heard and asking for the right thing. Your words are also carried to the human owner as\n"
+    "feedback on you, so be honest about what you got wrong.\n\n"
+    "Your previous answer: {said}\n"
+    "Now said, after your name: {request}\n")
+
+
+def answer_correction(site: Path, said: str, request: str, lang: str) -> tuple[str | None, str]:
+    """A short reply to a correction: the same two answerers as a free-form call, no files read."""
+    prompt = CORRECTION_PROMPT.format(language="Russian" if lang == "ru" else "English",
+                                      said=said, request=request)
+    whys = []
+    for name, asker in (("claude", _claude), ("routerai", _routerai)):
+        reply, why = asker(site, prompt, lang)
+        if reply is not None:
+            return reply, ""
+        whys.append(f"{name}: {why}")
+    return None, "; ".join(whys)
 
 
 def _pending(site: Path, t: float) -> Path:
@@ -243,18 +352,12 @@ def _note_spend(site: Path, cost: float | None) -> None:
                                 "at": time.time()}), encoding="utf-8")
 
 
-def _ask(site: Path, request: str, lang: str, t: float) -> tuple[str | None, str]:
+def _from_answerers(site: Path, prompt: str, lang: str) -> tuple[str | None, str]:
     """(reply, "") from the first answerer that answers, or (None, why) naming every failure.
 
     The subscription model goes first; when it has no answer, the paid RouterAI text model
     answers the same prompt, so a spent window leaves the household a voice instead of a RED.
     """
-    said = "\n".join(
-        f"{dt.datetime.fromtimestamp(row['epoch'], hr.HOUSE_TZ):%H:%M} {row['text']}"
-        for row in tau.recent(site, t, CONTEXT_S))
-    now_text = f"{dt.datetime.fromtimestamp(t, hr.HOUSE_TZ):%Y-%m-%d %H:%M}"
-    prompt = (f"Now: {now_text}\nThe last 15 minutes of transcript:\n{said or '(nothing)'}\n\n"
-              f"Said to you just now, after your name: {request}\n")
     tau.private_dir(site).mkdir(parents=True, exist_ok=True)
     whys = []
     for name, asker in (("claude", _claude), ("routerai", _routerai)):
@@ -265,24 +368,58 @@ def _ask(site: Path, request: str, lang: str, t: float) -> tuple[str | None, str
     return None, "; ".join(whys)
 
 
+def _ask(site: Path, request: str, lang: str, t: float) -> tuple[str | None, str]:
+    """(reply, "") for one free-form call, with the last 15 minutes of transcript as context."""
+    said = "\n".join(
+        f"{dt.datetime.fromtimestamp(row['epoch'], hr.HOUSE_TZ):%H:%M} {row['text']}"
+        for row in tau.recent(site, t, CONTEXT_S))
+    now_text = f"{dt.datetime.fromtimestamp(t, hr.HOUSE_TZ):%Y-%m-%d %H:%M}"
+    prompt = (f"Now: {now_text}\nThe last 15 minutes of transcript:\n{said or '(nothing)'}\n\n"
+              f"Said to you just now, after your name: {request}\n")
+    return _from_answerers(site, prompt, lang)
+
+
 def answer(site: Path, t: float, now: float | None = None) -> str:
-    """Answer the pending call at `t`: "answered", "silent", "quiet", "unspoken" or "failed"."""
+    """Answer the pending call at `t`: "answered", "silent", "quiet", "unspoken" or "failed".
+
+    A correction of the last answer is carried to the operator tape like any feedback, and the
+    answer to it is a short sentence from the same two answerers instead of a new free-form
+    call; an explicit "pass this on" request is carried and acknowledged without a model.
+    """
+    now = time.time() if now is None else now
     pending = _pending(site, t)
     call = hr.ht.parse_json(pending.read_text(encoding="utf-8"))
     lang = call["lang"] if call["lang"] in FAILED_LINE else "ru"
-    said, why = None, ""
+    request = call["request"]
+    kind = feedback_kind(request, site, now)
+    anchor = _read_json(site / FEEDBACK_ANCHOR) if kind == "correction" else None
+    said, why, carried = None, "", ""
+    if kind is not None:
+        # the person's own words reach the owner even in a quiet room: forwarding makes no sound
+        carried = forward_feedback(site, request, t, now)
     if hr.quiet(site):
         outcome = "quiet"
+    elif kind == "feedback":
+        if carried == "forwarded":
+            said, outcome = ("Записала.", "answered") if lang == "ru" else ("Noted.", "answered")
+        else:
+            said, why, outcome = FAILED_LINE[lang], "the feedback could not reach the operator tape", "failed"
+    elif kind == "correction":
+        said, why = answer_correction(site, str(anchor.get("said") or ""), request, lang)
+        if said is None:
+            said, outcome = FAILED_LINE[lang], "failed"
+        else:
+            outcome = "answered"
     else:
-        said, why = _ask(site, call["request"], lang, t)
+        said, why = _ask(site, request, lang, t)
         if said is None:
             said, outcome = FAILED_LINE[lang], "failed"
         elif said == SILENCE:
             said, outcome = None, "silent"
         else:
             outcome = "answered"
-    delay = round((time.time() if now is None else now) - t, 1)
-    rc = _say(said, lang, site) if said else 0
+    delay = round(now - t, 1)
+    rc, target = _say(said, lang, site) if said else (0, "")
     if outcome == "failed":
         _observe(site, "RED", why)
     elif rc not in (0, 3):
@@ -291,8 +428,18 @@ def answer(site: Path, t: float, now: float | None = None) -> str:
     elif outcome != "quiet":
         outcome = "quiet" if rc == 3 else outcome
         _observe(site, "GREEN")
-    _record(site, {"t": round(t, 1), "lang": lang, "heard": call["request"], "said": said,
-                   "delay_s": delay, "outcome": outcome, "why": why, "reaction": "unknown"})
+    spoken = said
+    if kind == "correction" and isinstance(anchor, dict):
+        said = f"{said} (after «{str(anchor.get('said') or '')[:160]}»)" if said else said
+    row = {"t": round(t, 1), "lang": lang, "heard": request, "said": said,
+           "delay_s": delay, "outcome": outcome, "why": why, "reaction": "unknown"}
+    if kind is not None:
+        row.update(feedback=kind, feedback_carried=carried)
+    if target:
+        row["target"] = target
+    _record(site, row)
+    if outcome == "answered" and kind is None:
+        anchor_answer(site, t, spoken or "", now)
     pending.unlink(missing_ok=True)
     return outcome
 

@@ -10,8 +10,9 @@ its time and asking who said that). Any other named request wakes the voice mind
 (household_voice_mind.py); a bare name gets only the "Yes".
 
 The responder's own gates still apply inside household_responder.speak():
-quiet flags (quiet.flag, speech-quiet.json), the speaking lock, and the Note3
-playback. This watcher adds no bypass.
+quiet flags (quiet.flag, speech-quiet.json), the speaking lock, and the room
+output — the Bose speaker, with the Note3 as its fallback. This watcher adds no
+bypass.
 
 Subcommands:
   once   [--site SITE] [--dry-run]     one pass over new rows
@@ -276,9 +277,9 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
         if dry_run:
             decisions.append({"t": t, "action": "dry-run", "intent": kind, "reply": answer})
             continue
-        rc = hr.speak(answer, lang, site)
+        rc, target = hr.speak(answer, lang, site)
         decisions.append({"t": t, "action": "spoke" if rc == 0 else "refused", "intent": kind,
-                          "reply": answer, "rc": rc})
+                          "reply": answer, "rc": rc, "target": target})
         if rc == 4:
             # a line was in flight: keep the call for a retry while it is still fresh
             continue
@@ -327,9 +328,9 @@ def replay_text(site: Path, text: str, now: float | None = None, window_s: float
             if dry_run:
                 decisions = [{"t": now, "action": "dry-run", "intent": kind, "reply": answer}]
             else:
-                rc = hr.speak(answer, "ru", site)
+                rc, target = hr.speak(answer, "ru", site)
                 decisions = [{"t": now, "action": "spoke" if rc == 0 else "refused", "intent": kind,
-                              "reply": answer, "rc": rc}]
+                              "reply": answer, "rc": rc, "target": target}]
         if acked:
             decisions.insert(0, acked)
     for d in decisions:

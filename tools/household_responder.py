@@ -14,16 +14,19 @@ Gates, in order, before any spoken line:
      the until-time; audio_hint must not record while it is present).
 
 Hearing the name is acknowledged first, with the pre-recorded clip SITE/spatial/work/household/
-ack-yes.mp3 ("Yes!"): no model and no synthesis, only a copy to the Note3 and playback. The same
+ack-yes.mp3 ("Yes!"): no model and no synthesis, only a copy to the speaker and playback. The same
 quiet flags apply. The transcript is judged after that.
+
+Both the ack and every spoken line go to the Bose speaker through the goluboytooth hub; the Note3
+plays only as the fallback when the speaker's link is down or its send fails (Ilya, 2026-12-19).
 
 Subcommands:
   reply  --text "..." --lang ru|en [--site SITE]     print reply text only (silent)
   test   [--site SITE]                               run stored phrases, no audio
-  speak  --text "..." --lang ru|en [--site SITE] [--target note3|bose]
-                                                     synth in the clone voice, play via Note3
-                                                     (default) or the Bose speaker through the
-                                                     goluboytooth hub (refused while quiet.flag exists)
+  speak  --text "..." --lang ru|en [--site SITE] [--target bose|note3]
+                                                     synth in the clone voice, play via the Bose
+                                                     speaker (default) or, explicitly, the Note3;
+                                                     refused while quiet.flag exists
 
 Every exchange is appended to SITE/spatial/work/household/responder.jsonl and
 pruned to 24 hours. The transcript stored there is the same text audio_hint
@@ -76,7 +79,30 @@ BOSE_SEND = Path.home() / ".local/bin/netaudio"
 BOSE_HOST = os.environ.get("MESH_BOSE_HOST", "127.0.0.1")
 BOSE_PORT = os.environ.get("MESH_BOSE_PORT", "47990")
 BOSE_RATE = "48000"
-SPEAK_TARGETS = ("note3", "bose")
+SPEAK_TARGETS = ("bose", "note3")
+#: The speaker's own transport: gbt's bridge receives on this port and plays to the speaker sink only.
+BOSE_LINK_STATUS = Path.home() / ".config" / "goluboytooth" / "link-status"
+
+
+def speak_target() -> str:
+    """Which room output a line is meant for now: ``bose``, or ``note3`` when the speaker is gone.
+
+    Ilya, 2026-12-19: the Bose speaker is Mishe's mouth and the Note3 is only its fallback. The
+    bridge's own word (``connected`` in gbt's link-status) is the cheapest usable evidence and is
+    the file the speaker-usage duty reads; an unreadable file is UNKNOWN, which falls back too.
+    The word cannot tell a misrouted bridge from a healthy one, so ``speak()`` falls back once
+    more when the send itself fails. ``MESH_SPEAK_TARGET=note3`` pins the fallback on purpose.
+    """
+    if os.environ.get("MESH_SPEAK_TARGET", "").casefold() == "note3":
+        return "note3"
+    try:
+        linked = ht.link_state(BOSE_LINK_STATUS.read_text(encoding="utf-8")) == ht.GBL_CONNECTED
+    except OSError:
+        linked = False
+    if linked:
+        return "bose"
+    print("bose link is not connected: speaking on note3", file=sys.stderr)
+    return "note3"
 
 PEOPLE = {
     "ilya": ["ilya", "илья", "илюша"],
@@ -258,8 +284,49 @@ def _adb(*args: str) -> subprocess.CompletedProcess:
                           timeout=20, stdin=subprocess.DEVNULL)
 
 
+def _play_clip_bose(clip: Path) -> int:
+    """Play a pre-recorded clip on the Bose speaker through the hub: no synthesis, the clip's own audio."""
+    if not BOSE_SEND.exists():
+        print(f"bose send missing: {BOSE_SEND}", file=sys.stderr)
+        return 5
+    pcm = subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-i", str(clip), "-f", "s16le",
+         "-ar", BOSE_RATE, "-ac", "2", "-"],
+        capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+    if pcm.returncode != 0 or not pcm.stdout:
+        print(f"ack pcm conversion failed rc={pcm.returncode}: {pcm.stderr[:200]!r}", file=sys.stderr)
+        return 5
+    sent = subprocess.run([str(BOSE_SEND), "send", BOSE_HOST, BOSE_PORT], input=pcm.stdout,
+                          capture_output=True, timeout=240)
+    if sent.returncode != 0:
+        print(f"ack bose send rc={sent.returncode}: {sent.stderr[:200]!r}", file=sys.stderr)
+        return 5
+    return 0
+
+
+def _play_clip_note3(site: Path, now: float) -> bool:
+    """The Note3 fallback: push the clip under a rotating name and start it with a media intent.
+
+    A rotating name matters: the phone's player does not restart a file it already has open.
+    """
+    remote = f"/sdcard/mesh-ack-{int(now) % 10}.mp3"
+    try:
+        done = _adb("push", str(site / WORK / ACK_CLIP), remote)
+        if done.returncode == 0:
+            done = _adb("shell", f"am start -a android.intent.action.VIEW -d file://{remote}"
+                                 " -t audio/mpeg; input keyevent 126")
+        return done.returncode == 0 and "Starting" in done.stdout + done.stderr
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"ack playback failed: {exc}", file=sys.stderr)
+        return False
+
+
 def ack(site: Path, heard_t: float, now: float | None = None, dry_run: bool = False) -> dict | None:
-    """Play the pre-recorded "Yes" for a heard name. Returns the decision, or None when refused."""
+    """Play the pre-recorded "Yes" for a heard name. Returns the decision, or None when refused.
+
+    The clip plays on the Bose speaker like every line; the Note3 plays it when the speaker's
+    link is down or the send fails, and the log records the output that actually played it.
+    """
     now = time.time() if now is None else now
     refusal = _ack_refusal(site, heard_t, now)
     if refusal is not None:
@@ -267,19 +334,14 @@ def ack(site: Path, heard_t: float, now: float | None = None, dry_run: bool = Fa
         return None
     if dry_run:
         return {"t": heard_t, "action": "ack", "clip": ACK_CLIP}
-    # a rotating name: the phone's player does not restart a file it already has open
-    remote = f"/sdcard/mesh-ack-{int(now) % 10}.mp3"
-    try:
-        done = _adb("push", str(site / WORK / ACK_CLIP), remote)
-        if done.returncode == 0:
-            done = _adb("shell", f"am start -a android.intent.action.VIEW -d file://{remote}"
-                                 " -t audio/mpeg; input keyevent 126")
-        played = done.returncode == 0 and "Starting" in done.stdout + done.stderr
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        print(f"ack playback failed: {exc}", file=sys.stderr)
-        played = False
-    log_exchange(site, {"t": round(now, 1), "heard": heard_t, "kind": "ack" if played else "ack-failed"}, now)
-    return {"t": heard_t, "action": "ack" if played else "ack-failed", "clip": ACK_CLIP}
+    target = speak_target()
+    if target == "bose" and _play_clip_bose(site / WORK / ACK_CLIP) != 0:
+        print("ack send failed: playing on note3 instead", file=sys.stderr)
+        target = "note3"
+    played = True if target == "bose" else _play_clip_note3(site, now)
+    log_exchange(site, {"t": round(now, 1), "heard": heard_t, "kind": "ack" if played else "ack-failed",
+                        "target": target}, now)
+    return {"t": heard_t, "action": "ack" if played else "ack-failed", "clip": ACK_CLIP, "target": target}
 
 
 def _piper_voice() -> Path | None:
@@ -343,46 +405,57 @@ def _play_bose(text: str) -> int:
     return 0
 
 
-def speak(text: str, lang: str, site: Path, target: str = "note3") -> int:
-    """Quiet check, lock, synth in the clone voice, play. Returns a process rc.
+def _play_note3(text: str) -> int:
+    """Speak on the Note3 through mesh-note3-say: clone voice (piper fallback) pushed by adb."""
+    play = subprocess.run([str(NOTE3_SAY), text], capture_output=True, text=True, timeout=240,
+                          stdin=subprocess.DEVNULL)
+    if play.returncode != 0:
+        print(f"note3 speak rc={play.returncode}: {ht.tidy(play.stderr)[:200]}", file=sys.stderr)
+        return 5
+    return 0
 
-    ``target`` selects the room output: ``note3`` (default) plays through mesh-note3-say,
-    ``bose`` streams raw PCM to the goluboytooth hub (netaudio send) for the Bose speaker.
-    Both share the quiet-flag and speaking-lock gates.
+
+def _play(target: str, text: str) -> int:
+    """One line on one output: ``bose`` through the gbt hub, ``note3`` through adb."""
+    return _play_bose(text) if target == "bose" else _play_note3(text)
+
+
+def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[int, str]:
+    """Quiet check, lock, synth in the clone voice, play. Returns (process rc, target used).
+
+    ``target`` None picks the room output through ``speak_target()``: the Bose speaker, with the
+    Note3 only as its fallback. A failed send on the speaker is retried once on the Note3 and
+    the log records the output the line actually reached. Both outputs share the quiet-flag and
+    speaking-lock gates.
     """
-    if target not in SPEAK_TARGETS:
+    if target is not None and target not in SPEAK_TARGETS:
         print(f"unknown speak target: {target}", file=sys.stderr)
-        return 2
+        return 2, target
     if quiet(site):
         print("refused: quiet.flag present", file=sys.stderr)
-        return 3
+        return 3, target or speak_target()
     lock = site / WORK / SPEAK_LOCK
     now = time.time()
     if lock.exists():
         until = ht.epoch_text(lock.read_text())
         if until is not None and until > now:
             print("refused: a line is already in flight", file=sys.stderr)
-            return 4
+            return 4, target or speak_target()
     # suspend the listener for the speaking window plus the follow-up window
     lock.write_text(str(now + 60 + FOLLOWUP_S))
+    used = target or speak_target()
     try:
-        if target == "bose":
-            rc = _play_bose(text)
-            if rc != 0:
-                return rc
-        else:
-            # mesh-note3-say synthesizes in the cloned voice and plays it on the Note3 itself
-            play = subprocess.run([str(NOTE3_SAY), text], capture_output=True, text=True, timeout=240,
-                                  stdin=subprocess.DEVNULL)
-            if play.returncode != 0:
-                print(f"note3 speak rc={play.returncode}: {ht.tidy(play.stderr)[:200]}", file=sys.stderr)
-                return 5
-        return 0
+        rc = _play(used, text)
+        if rc != 0 and used == "bose":
+            print("bose send failed: speaking on note3 instead", file=sys.stderr)
+            used = "note3"
+            rc = _play(used, text)
+        return rc, used
     finally:
         # the follow-up window stays open for FOLLOWUP_S after the line
         lock.write_text(str(time.time() + FOLLOWUP_S))
         log_exchange(site, {"t": round(now, 1), "lang": lang, "reply": text, "kind": "spoken",
-                           "target": target, "end": round(time.time(), 1)}, now)
+                           "target": used, "end": round(time.time(), 1)}, now)
 
 
 def test(site: Path) -> int:
@@ -413,7 +486,7 @@ def main(argv: list[str] | None = None) -> int:
             sp.add_argument("--text", required=True)
             sp.add_argument("--lang", choices=["ru", "en"], default="ru")
         if name == "speak":
-            sp.add_argument("--target", choices=list(SPEAK_TARGETS), default="note3")
+            sp.add_argument("--target", choices=list(SPEAK_TARGETS), default=None)
     a = ht.parse_argv(p, argv)
     site = site_root(a.site)
     if a.cmd == "test":
@@ -426,7 +499,9 @@ def main(argv: list[str] | None = None) -> int:
     # Routing it through `reply` first answered with a model-generated line instead, so a
     # requested line was never the one spoken (measured 2026-12-19: --target bose logged
     # "Повтори, пожалуйста" while rc was 0).
-    return speak(a.text, a.lang, site, target=a.target)
+    rc, used = speak(a.text, a.lang, site, target=a.target)
+    print(f"{'spoke' if rc == 0 else f'refused rc={rc}'} on {used}", file=sys.stderr)
+    return rc
 
 
 if __name__ == "__main__":

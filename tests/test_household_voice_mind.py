@@ -42,6 +42,10 @@ def world(tmp_path, monkeypatch):
                           "usage": {"cost": 0.02}}}
 
     def run(cmd, **kw):
+        if str(cmd[0]) == str(tmp_path / "bin" / "mishe") and cmd[1] == "append":
+            # the feedback path appends to the operator tape through the site's own CLI
+            seen.setdefault("tape", []).append(cmd)
+            return subprocess.CompletedProcess(cmd, state.get("tape_rc", 0), "", "")
         if cmd[0] == "systemd-run":
             seen["units"].append(cmd)
             return subprocess.CompletedProcess(cmd, state["unit_rc"], "", "")
@@ -54,7 +58,8 @@ def world(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(cmd, state["rc"], state["out"], "")
 
     monkeypatch.setattr(vm.subprocess, "run", run)
-    monkeypatch.setattr(resp, "speak", lambda text, lang, site: seen["spoke"].append(text) or state["speak_rc"])
+    monkeypatch.setattr(resp, "speak",
+                        lambda text, lang, site: seen["spoke"].append(text) or (state["speak_rc"], "bose"))
     def post(url, key_file, body, timeout):
         seen["fallback"].append(json.loads(body))
         answer = state["fallback"]
@@ -298,3 +303,69 @@ def test_no_reaction_is_judged_when_nothing_was_answered(world, outcome, said):
     _rows(site, NOW, ["Миша, а что такое не получилось?"])
     assert vm.score(site, now=NOW + 300) == []
     assert _records(site)[0]["reaction"] == "unknown"
+
+
+def _tape(site):
+    """The site's own CLI, as a stub that only records what the feedback path appends."""
+    path = site / "bin" / "mishe"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\n", encoding="utf-8")
+    return path
+
+
+def test_an_explicit_feedback_request_is_carried_to_the_operator_tape(world):
+    """Ilya, 2026-12-19: feedback given by talking to Mishe must reach the human owner."""
+    site, seen, _ = world
+    _tape(site)
+    assert vm.launch(site, NOW, "передай Илье: колонка тихая, а ответ идёт с телефона", "ru", now=NOW) == "launched"
+    assert vm.answer(site, NOW, now=NOW + 3) == "answered"
+    [cmd] = seen["tape"]
+    assert cmd[1:4] == ["append", "--source", "household-talk"]
+    assert cmd[4].startswith("[dm] to=operator\n") and "колонка тихая" in cmd[4]
+    [rec] = _records(site)
+    assert rec["feedback"] == "feedback" and rec["feedback_carried"] == "forwarded"
+    assert rec["said"] == "Записала." and rec["target"] == "bose"
+
+
+def test_a_failed_tape_append_is_a_loud_failure_not_delivered(world):
+    site, seen, state = world
+    _tape(site)
+    state["tape_rc"] = 1
+    vm.launch(site, NOW, "передай Илье: всё хорошо", "ru", now=NOW)
+    assert vm.answer(site, NOW, now=NOW + 3) == "failed"
+    assert seen["spoke"] == ["Не получилось."] and seen["signal"] == ["RED"]
+    assert _records(site)[0]["feedback_carried"] == "failed"
+
+
+def test_a_correction_after_an_answer_is_feedback_and_is_answered(world):
+    site, seen, state = world
+    _tape(site)
+    _ask(site)  # an answer, anchored for corrections
+    state["out"] = "Понял, ответила не то. Скажи, пожалуйста, ещё раз."
+    later = NOW + 60
+    vm.launch(site, later, "не то, ты не слышала", "ru", now=later)
+    assert vm.answer(site, later, now=later + 3) == "answered"
+    [rec] = _records(site)[1:]
+    assert rec["feedback"] == "correction" and rec["feedback_carried"] == "forwarded"
+    assert rec["said"].startswith("Понял, ответила не то.")
+    assert "В девять утра кто-то сказал про молоко." in rec["said"]  # what it was correcting
+    prompt = seen["model"][-1][1]["input"]
+    assert "В девять утра кто-то сказал про молоко." in prompt and "не то, ты не слышала" in prompt
+    assert len(seen["tape"]) == 1
+
+
+def test_a_correction_long_after_an_answer_is_ordinary_talk(world):
+    site, seen, state = world
+    _tape(site)
+    _ask(site)
+    late = NOW + vm.FEEDBACK_AFTER_S + 1
+    vm.launch(site, late, "не то, ты не слышала", "ru", now=late)
+    vm.answer(site, late, now=late + 3)
+    assert "feedback" not in _records(site)[1] and not seen.get("tape")
+
+
+def test_the_exchange_names_the_output_it_reached(world):
+    site, seen, state = world
+    state["speak_rc"] = 5  # a failed playback, not the busy retry (which waits out 12 x 5 s)
+    _ask(site)
+    assert _records(site)[0]["outcome"] == "unspoken" and _records(site)[0]["target"] == "bose"

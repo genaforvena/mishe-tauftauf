@@ -1,5 +1,6 @@
-"""The responder never speaks while any quiet flag exists, and plays through the Note3 script."""
+"""The responder never speaks while any quiet flag exists, and its mouth is the Bose speaker with the Note3 only as fallback."""
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -19,47 +20,30 @@ def _site(tmp_path):
     return tmp_path, work
 
 
-def test_human_quiet_flag_blocks_speech(tmp_path, monkeypatch):
-    site, work = _site(tmp_path)
-    assert resp.quiet(site) is False
-    (work / "speech-quiet.json").write_text("{}\n")
-    assert resp.quiet(site) is True
-    called = []
-    monkeypatch.setattr(resp.subprocess, "run", lambda *a, **k: called.append(a))
-    assert resp.speak("hello", "en", site) == 3 and not called
+def _links(tmp_path, monkeypatch, word):
+    """Point the speaker's link word at a tmp file holding `word` (None: the file does not exist)."""
+    path = tmp_path / "link-status"
+    if word is not None:
+        path.write_text(word + "\n", encoding="utf-8")
+    monkeypatch.setattr(resp, "BOSE_LINK_STATUS", path)
 
 
-def test_speak_plays_through_note3_and_logs(tmp_path, monkeypatch):
-    site, work = _site(tmp_path)
-    seen = []
-
-    class Done:
-        returncode = 0
-        stdout = ""
-        stderr = ""
-
-    monkeypatch.setattr(resp.subprocess, "run", lambda cmd, **k: seen.append(cmd) or Done())
-    assert resp.speak("привет", "ru", site) == 0
-    assert str(resp.NOTE3_SAY) == seen[0][0] and seen[0][1] == "привет"
-    assert (work / "responder.jsonl").exists()
+class Done:
+    def __init__(self, returncode=0, stdout="", stderr=""):
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
 
 
-def test_bose_target_streams_raw_pcm_through_hub(tmp_path, monkeypatch):
-    site, work = _site(tmp_path)
-    calls = []
-    # The synth and send binaries live under the operator's home on the plant and
-    # are absent on a CI runner, so point both at tmp files the fake run handles.
+def _binaries(tmp_path, monkeypatch):
+    """The synth and send binaries live under the operator's home and are absent on a CI runner."""
     monkeypatch.setattr(resp, "VOICE_SAY", tmp_path / "mesh-voice-say")
     (tmp_path / "mesh-voice-say").touch()
     monkeypatch.setattr(resp, "BOSE_SEND", tmp_path / "netaudio")
     (tmp_path / "netaudio").touch()
 
-    class Done:
-        def __init__(self, returncode=0, stdout=b"", stderr=b""):
-            self.returncode = returncode
-            self.stdout = stdout
-            self.stderr = stderr
 
+def _bose_runner(calls, send_rc=0):
     def fake_run(cmd, **k):
         calls.append((cmd, k))
         if str(cmd[0]) == str(resp.VOICE_SAY):
@@ -67,30 +51,130 @@ def test_bose_target_streams_raw_pcm_through_hub(tmp_path, monkeypatch):
             return Done()
         if cmd[0] == "ffmpeg":
             return Done(stdout=b"\x00\x01pcm")
+        if str(cmd[0]) == str(resp.BOSE_SEND):
+            return Done(send_rc)
         return Done()
+    return fake_run
 
-    monkeypatch.setattr(resp.subprocess, "run", fake_run)
-    assert resp.speak("привет", "ru", site, target="bose") == 0
+
+def _log(site):
+    path = site / resp.WORK / resp.EXCHANGES
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def test_human_quiet_flag_blocks_speech(tmp_path, monkeypatch):
+    site, work = _site(tmp_path)
+    assert resp.quiet(site) is False
+    (work / "speech-quiet.json").write_text("{}\n")
+    assert resp.quiet(site) is True
+    called = []
+    monkeypatch.setattr(resp.subprocess, "run", lambda *a, **k: called.append(a))
+    rc, target = resp.speak("hello", "en", site)
+    assert rc == 3 and target == "bose" and not called
+
+
+def test_a_connected_speaker_is_the_mouth(tmp_path, monkeypatch):
+    """Ilya 2026-12-19: talk through the speaker; the Note3 is only the fallback."""
+    site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
+    _links(tmp_path, monkeypatch, "connected")
+    calls = []
+    monkeypatch.setattr(resp.subprocess, "run", _bose_runner(calls))
+    assert resp.speak("привет", "ru", site) == (0, "bose")
     assert str(calls[0][0][0]) == str(resp.VOICE_SAY)
-    assert str(calls[0][0][1]) == "привет"
+    assert calls[0][0][1] == "привет"
     ffmpeg = calls[1][0]
-    assert ffmpeg[0] == "ffmpeg" and "-ar" in ffmpeg and ffmpeg[ffmpeg.index("-ar") + 1] == "48000"
-    assert "s16le" in ffmpeg
-    send_cmd = calls[2][0]
-    assert send_cmd == [str(resp.BOSE_SEND), "send", resp.BOSE_HOST, resp.BOSE_PORT]
+    assert ffmpeg[0] == "ffmpeg" and ffmpeg[ffmpeg.index("-ar") + 1] == "48000" and "s16le" in ffmpeg
+    assert calls[2][0] == [str(resp.BOSE_SEND), "send", resp.BOSE_HOST, resp.BOSE_PORT]
     assert calls[2][1]["input"] == b"\x00\x01pcm"
-    assert (work / "responder.jsonl").exists()
+    assert [r["target"] for r in _log(site)] == ["bose"]
 
 
-def test_bose_target_respects_quiet_and_lock(tmp_path, monkeypatch):
+def test_a_disconnected_speaker_falls_back_to_the_note3(tmp_path, monkeypatch):
+    site, work = _site(tmp_path)
+    _links(tmp_path, monkeypatch, "disconnected")
+    seen = []
+    monkeypatch.setattr(resp.subprocess, "run", lambda cmd, **k: seen.append(cmd) or Done())
+    assert resp.speak("привет", "ru", site) == (0, "note3")
+    assert str(resp.NOTE3_SAY) == seen[0][0] and seen[0][1] == "привет"
+    assert [r["target"] for r in _log(site)] == ["note3"]
+
+
+def test_an_unreadable_link_word_is_unknown_and_falls_back(tmp_path, monkeypatch):
+    site, work = _site(tmp_path)
+    _links(tmp_path, monkeypatch, None)
+    seen = []
+    monkeypatch.setattr(resp.subprocess, "run", lambda cmd, **k: seen.append(cmd) or Done())
+    assert resp.speak("привет", "ru", site) == (0, "note3")
+    assert str(resp.NOTE3_SAY) == seen[0][0]
+
+
+def test_a_failed_speaker_send_is_retried_on_the_note3(tmp_path, monkeypatch):
+    site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
+    _links(tmp_path, monkeypatch, "connected")
+    calls = []
+    fake = _bose_runner(calls, send_rc=1)
+    monkeypatch.setattr(resp.subprocess, "run", fake)
+    assert resp.speak("привет", "ru", site) == (0, "note3")
+    assert str(calls[-1][0][0]) == str(resp.NOTE3_SAY)
+    assert [r["target"] for r in _log(site)] == ["note3"]
+
+
+def test_an_explicit_target_is_honoured(tmp_path, monkeypatch):
+    site, work = _site(tmp_path)
+    _links(tmp_path, monkeypatch, "connected")
+    seen = []
+    monkeypatch.setattr(resp.subprocess, "run", lambda cmd, **k: seen.append(cmd) or Done())
+    assert resp.speak("привет", "ru", site, target="note3") == (0, "note3")
+    assert str(resp.NOTE3_SAY) == seen[0][0]
+
+
+def test_speak_respects_quiet_and_lock(tmp_path, monkeypatch):
     site, work = _site(tmp_path)
     called = []
     monkeypatch.setattr(resp.subprocess, "run", lambda *a, **k: called.append(a))
     (work / "quiet.flag").write_text("1\n")
-    assert resp.speak("hello", "en", site, target="bose") == 3 and not called
+    assert resp.speak("hello", "en", site) == (3, "bose") and not called
     (work / "quiet.flag").unlink()
     (work / resp.SPEAK_LOCK).write_text(str(resp.time.time() + 30))
-    assert resp.speak("hello", "en", site, target="bose") == 4 and not called
+    assert resp.speak("hello", "en", site) == (4, "bose") and not called
+
+
+def test_the_ack_clip_plays_on_the_speaker(tmp_path, monkeypatch):
+    site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
+    _links(tmp_path, monkeypatch, "connected")
+    (work / resp.ACK_CLIP).write_bytes(b"ID3")
+    calls = []
+    monkeypatch.setattr(resp.subprocess, "run", _bose_runner(calls))
+    out = resp.ack(site, 1000.0, now=1000.0)
+    assert out["action"] == "ack" and out["target"] == "bose"
+    assert calls[0][0][:3] == ["ffmpeg", "-nostdin", "-v"]
+    assert calls[1][0] == [str(resp.BOSE_SEND), "send", resp.BOSE_HOST, resp.BOSE_PORT]
+    assert [(r["kind"], r["target"]) for r in _log(site)] == [("ack", "bose")]
+
+
+def test_the_ack_clip_falls_back_to_the_note3(tmp_path, monkeypatch):
+    site, work = _site(tmp_path)
+    _links(tmp_path, monkeypatch, "connected")
+    (work / resp.ACK_CLIP).write_bytes(b"ID3")
+    pushed = []
+
+    def fake_run(cmd, **k):
+        if cmd[0] == "ffmpeg":
+            return Done(stdout=b"\x00\x01pcm")
+        pushed.append(cmd)
+        if "am start" in " ".join(cmd):
+            return Done(stdout="Starting: Intent")
+        return Done()
+
+    monkeypatch.setattr(resp, "BOSE_SEND", tmp_path / "missing-netaudio")
+    monkeypatch.setattr(resp.subprocess, "run", fake_run)
+    out = resp.ack(site, 1000.0, now=1000.0)
+    assert out["action"] == "ack" and out["target"] == "note3"
+    assert pushed[0][:2] == ["adb", "-s"]
+    assert [(r["kind"], r["target"]) for r in _log(site)] == [("ack", "note3")]
 
 
 def test_the_speak_command_speaks_the_text_it_is_given(tmp_path, monkeypatch):
@@ -102,7 +186,26 @@ def test_the_speak_command_speaks_the_text_it_is_given(tmp_path, monkeypatch):
     site, _work = _site(tmp_path)
     spoken = []
     monkeypatch.setattr(resp, "speak",
-                        lambda text, lang, s, target="note3": spoken.append((text, target)) or 0)
+                        lambda text, lang, s, target=None: spoken.append((text, target)) or (0, "bose"))
     monkeypatch.setattr(resp, "reply", lambda text, lang, s: "a model answer")
-    assert resp.main(["speak", "--site", str(site), "--text", "проверка", "--target", "bose"]) == 0
-    assert spoken == [("проверка", "bose")]
+    assert resp.main(["speak", "--site", str(site), "--text", "проверка"]) == 0
+    assert spoken == [("проверка", None)]
+
+
+def test_the_link_word_is_decoded_by_the_household_boundary(tmp_path, monkeypatch):
+    """gbt's link-status is a textual boundary: household_text reads it, the responder only routes."""
+    assert resp.ht.link_state(" connected\n") == resp.ht.GBL_CONNECTED
+    assert resp.ht.link_state("disconnected\n") == resp.ht.GBL_DISCONNECTED
+    for junk in ("", "\n", "connecting", "CONNECT\n"):
+        assert resp.ht.link_state(junk) == "unknown"
+    site, work = _site(tmp_path)
+    _links(tmp_path, monkeypatch, "connected")
+    assert resp.speak_target() == "bose"
+    _links(tmp_path, monkeypatch, "connecting")
+    assert resp.speak_target() == "note3"
+
+
+def test_the_fallback_can_be_pinned_on_purpose(tmp_path, monkeypatch):
+    _links(tmp_path, monkeypatch, "connected")
+    monkeypatch.setenv("MESH_SPEAK_TARGET", "note3")
+    assert resp.speak_target() == "note3"
