@@ -36,7 +36,11 @@ This reads those records (no writes) and reports the queue:
            their own line with owner counts and the oldest date, and keep the
            check RED. Measured 2026-12-19, 230 records carried such a verdict
            and the check counted every one as merged, so a queue of named
-           defects read as done.
+           defects read as done; and 24 of those carried only ``unknown`` rows,
+           because the merge that wrote them collapsed every non-clear answer
+           into ``action-needed`` before 2026-11-18. Those alleged nothing, so
+           they are counted as missing evidence (``inconclusive``), the debt
+           they actually owe, not as a fix-or-revert duty on an owner.
   UNKNOWN  there is no ``work/releases`` directory, or it holds no delivered
            record at all (nothing to judge is not GREEN)
 
@@ -94,16 +98,25 @@ def classify(record: dict, now: float, grace: float = GRACE_S) -> str:
     not a clear review, so it stays owed; the ladder does not retry it because the
     answer was received, so only a re-run with the missing evidence can settle it.
 
-    ``finding`` is a merged ``action-needed`` verdict: the reviewer named a concrete
-    defect and the merge opened a six-hour fix-or-revert intention on the owner.
-    Counting it as ``merged`` hid it: measured 2026-12-19, 230 delivered records
-    carried ``action-needed`` and only 4 had a disposition, so an owner who decided
-    one had nowhere to record the decision and this check never named it.
+    ``finding`` is a merged ``action-needed`` verdict whose reviewer rows name a
+    concrete defect (``_alleges_defect``): the merge opened a six-hour
+    fix-or-revert intention on the owner. Counting it as ``merged`` hid it:
+    measured 2026-12-19, 230 delivered records carried ``action-needed`` and
+    only 4 had a disposition, so an owner who decided one had nowhere to record
+    the decision and this check never named it.
+
+    An ``action-needed`` record whose rows allege no defect is not a finding:
+    the merge that wrote it collapsed a ``unknown`` answer into the same state
+    (``merged_review_state`` before 2026-11-18), so it is missing evidence and
+    settles the way any inconclusive verdict does (measured 2026-12-19: 24 of
+    230).
     """
     if record.get("review_pending") is not True:
         if record.get("review_state") == "inconclusive":
             return "inconclusive"
-        return "finding" if record.get("review_state") == "action-needed" else "merged"
+        if record.get("review_state") != "action-needed":
+            return "merged"
+        return "finding" if _alleges_defect(record) else "inconclusive"
     if record.get("review_retry_state") == "exhausted":
         return "exhausted"
     # A past-due subscription is a dead lane, not a lost rung: the ladder has
@@ -187,6 +200,26 @@ def _decided(site: Path, record: dict, now: float) -> bool:
     """
     from mishe_tauftauf import dispositions
     return dispositions.active(site, "review-" + str(record.get("sha"))[:12], now=now) is not None
+
+
+def _alleges_defect(record: dict) -> bool:
+    """Whether the reviewer's own rows name a concrete defect, re-read from the stored body.
+
+    ``review_state`` is the merge's word, and the merge that wrote most of these
+    records collapsed every non-clear answer into ``action-needed`` before
+    ``merged_review_state`` was fixed to raise that state only on a
+    ``suspicious`` row (2026-11-18). The stored rows are still the reviewer's
+    answer, so a record whose rows carry no ``suspicious`` verdict alleged
+    nothing and owes missing evidence, not a fix or a revert. Measured
+    2026-12-19: 24 of 230 merged ``action-needed`` records carried only
+    ``unknown`` rows, all reviewed 2026-11-15..18, and were counted as named
+    defects. A record with no readable body keeps its merge word: an absent
+    answer must not settle a finding.
+    """
+    rows = (((record.get("review") or {}).get("response") or {}).get("results")) or []
+    if not any(isinstance(row, dict) for row in rows):
+        return True
+    return any(isinstance(row, dict) and row.get("verdict") == "suspicious" for row in rows)
 
 
 def _quota_window(records: list[dict], now: float) -> tuple[int, float | None]:

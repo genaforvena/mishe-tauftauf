@@ -119,6 +119,33 @@ def test_undecided_finding_is_named_and_red_not_counted_as_merged(tmp_path):
     assert not any('newest unreviewed' in line for line in lines)
 
 
+def test_finding_whose_rows_allege_no_defect_is_missing_evidence_not_a_duty(tmp_path):
+    """Measured 2026-12-19: 24 of 230 merged action-needed records carried only `unknown` rows.
+
+    The merge collapsed every non-clear answer into action-needed before
+    `merged_review_state` raised that state only on a `suspicious` row
+    (2026-11-18). Those records alleged nothing, so they owe the missing
+    evidence an inconclusive verdict owes, never a fix or a revert.
+    """
+    _finding(tmp_path)
+    path = tmp_path / 'work' / 'releases' / f'{SHA}-1.json'
+    body = json.loads(path.read_text())
+    body['review'] = {'clear': False, 'response': {'results': [
+        {'id': 'PATCH', 'verdict': 'unknown', 'reason': 'context absent'}]}}
+    path.write_text(json.dumps(body))
+    code, lines = backlog.evaluate(tmp_path, NOW)
+    assert code == 2
+    assert not any('no decision recorded' in line for line in lines), lines
+    assert any('no clear verdict (1 release' in line and SHA[:12] in line for line in lines), lines
+
+
+def test_finding_whose_body_is_unreadable_keeps_its_merge_word(tmp_path):
+    """An absent answer must not settle a finding: no rows means the merge's word stands."""
+    _finding(tmp_path)
+    code, lines = backlog.evaluate(tmp_path, NOW)
+    assert any('no decision recorded (1 release(s)' in line for line in lines), lines
+
+
 def test_finding_with_a_live_disposition_is_not_named(tmp_path):
     _finding(tmp_path)
     _disposition(tmp_path, recheck_at=NOW + 3600)
