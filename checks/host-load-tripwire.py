@@ -985,6 +985,7 @@ def main(argv: list[str] | None = None) -> int:
     mem = read_some(args.proc, "memory")
     stored = (available, io, mem)
     holders = ""
+    io_holder_str = ""
     attribution = ""
     code, line = _judge(available, io, mem, proc=args.proc)
     if code == RED and args.sample > 0:
@@ -1009,8 +1010,9 @@ def main(argv: list[str] | None = None) -> int:
             # at 1-7) still samples the I/O window, and unconditionally storing its
             # result suppressed the memory holders below, leaving the spike unexplained.
             stored_io = stored[1]
-            if args.samples and stored_io is not None and stored_io[0] > MAX_IO_AVG10:
-                holders = io_holders(args.proc, before, after)
+            if stored_io is not None and stored_io[0] > MAX_IO_AVG10:
+                io_holder_str = io_holders(args.proc, before, after)
+                holders = io_holder_str
     if args.samples:
         available, io, mem = stored
     memory_holders = (mem is not None and mem[0] >= MAX_MEMORY_AVG10)
@@ -1076,6 +1078,11 @@ def main(argv: list[str] | None = None) -> int:
                                   cpu=read_cpu(args.proc), swap=read_swap(args.proc))
     if memory_holders:
         attribution = stalling_slice(args.cgroup_root) + attribution
+    if io_holder_str:
+        # Name the sustained IO units and any site-home scan in the signal line itself,
+        # not only in the retained sample row: at 2026-12-19 12:44Z the printed top pid
+        # was a transient neighbour gate while our own wake scanned the site home.
+        attribution += f"; {io_holder_str}"
     neighbour = neighbour_only_memory(args.cgroup_root) if memory_holders else None
     if (code == RED and neighbour is not None and available is not None
             and available >= MIN_AVAILABLE_KB and io is not None

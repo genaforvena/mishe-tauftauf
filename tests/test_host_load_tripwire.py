@@ -460,6 +460,31 @@ def test_samples_record_io_holders_when_a_red_reading_is_attributed(tmp_path, mo
     assert rows[0]["holders"] == "io mishe-wake@a.service 200 MB"
 
 
+def test_printed_io_trip_names_the_site_home_scan_not_only_the_sample(tmp_path, monkeypatch, capsys):
+    # 2026-12-19 12:44Z: the printed RED named a transient neighbour top pid while
+    # our own wake grepped the site home; the site-home scan tag lived only in the
+    # retained sample row. The live signal line must carry the sustained IO holders.
+    home = tmp_path / "site"
+    home.mkdir()
+    (home / "wakes").mkdir()
+    (home / "wakes" / "a.json").write_text("x" * 2048)
+    proc = fake_proc(tmp_path / "proc", 24 * 1024 * 1024, 40.0, mem_avg10=0.5)
+    monkeypatch.setenv("MISHE_SEED_HOME", str(home))
+    argv = ["grep", "-rln", "engine-routing", "--include=*.json", str(home)]
+    fake_pid(proc, 10, 0, start=50, command="grep", argv=argv,
+             cgroup="/mishe.slice/mishe-wake@field-review.service")
+    before_io = tw.process_io(proc)
+    fake_pid(proc, 10, 200 << 20, start=50, command="grep", argv=argv,
+             cgroup="/mishe.slice/mishe-wake@field-review.service")
+    samples = iter([before_io, tw.process_io(proc)])
+    monkeypatch.setattr(tw, "process_io", lambda _proc: next(samples))
+    monkeypatch.setattr(tw.time, "sleep", lambda _seconds: None)
+    assert tw.main(["--proc", proc, "--sample", "3"]) == tw.GREEN  # first burst
+    out = capsys.readouterr().out
+    assert ("io mishe-wake@field-review.service 200 MB "
+            f"[site-home scan: {home}, 1 files 0.0 MiB]") in out
+
+
 def test_samples_append_one_line_per_run_with_the_readings(tmp_path):
     proc = fake_proc(tmp_path, 24 * 1024 * 1024, 12.0, mem_avg10=3.5)
     path = tmp_path / "samples.jsonl"
