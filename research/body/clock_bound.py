@@ -89,6 +89,7 @@ Sources (read-only)
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import os
 import re
@@ -971,15 +972,26 @@ def _windows_by_bytes(rows: list[Row], position: int, count: int,
     if prefix is None:
         prefix = body_bytes_prefix(rows)
     matches: list[tuple[int, int]] = []
+    # A window of ``count`` rows starting at ``first`` sums to
+    # ``prefix[first + count] - prefix[first]``.  Row bodies are non-negative,
+    # so no shorter window at ``first`` can reach a larger sum: when the full
+    # window is under ``want`` the start is skipped without scanning.  (The
+    # full-window sum is not monotone in ``first`` - rows vary in size - so
+    # this is a per-start test, not a bisecable one.)  Where it passes, the
+    # matching length is found by a bisect on the monotone prefix instead of
+    # a scan of up to ``count`` rows.
+    #
+    # This loop is where the live lane spends its pairing time: 100k
+    # receipts, ~70k with no window at all, each searched 256 starts deep.
+    rows_len = len(rows)
     for first in range(low, max(low, first_limit)):
-        base = prefix[first]
-        for last in range(first, min(len(rows), first + count)):
-            running = prefix[last + 1] - base
-            if running == want:
-                matches.append((first, last))
-                break
-            if running > want:
-                break
+        if prefix[min(first + count, rows_len)] - prefix[first] < want:
+            continue
+        target = prefix[first] + want
+        stop = min(rows_len, first + count)
+        last = bisect.bisect_left(prefix, target, first + 1, stop + 1)
+        if last <= stop and prefix[last] == target:
+            matches.append((first, last - 1))
     return matches
 
 

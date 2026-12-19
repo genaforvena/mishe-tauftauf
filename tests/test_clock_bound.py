@@ -737,6 +737,21 @@ class ByteWitnessTests(unittest.TestCase):
         self.assertEqual(pairing.paired_rows + pairing.unpaired_rows,
                          len(rows))
 
+
+    def test_a_matching_window_is_found_even_when_the_full_window_is_too_big(self):
+        # Rows grow by one byte each, so at the search's low edge the full
+        # two-row window is already larger than the wanted sum - but a match
+        # starts later, where the shorter window fits exactly.  A scan that
+        # only looked at the full window, or that stopped at the first
+        # oversized one, would miss it.
+        rows = clock_bound.parse_rows(_rows([
+            (seq, 1000, chr(96 + seq) * seq) for seq in range(1, 8)
+        ]))
+        prefix = clock_bound.body_bytes_prefix(rows)
+        want = sum(clock_bound.post_body_bytes(row) for row in rows[3:5])
+        matches = clock_bound._windows_by_bytes(rows, 6, 2, want, 8, prefix=prefix)
+        self.assertEqual(matches, [(3, 4)])
+
     def test_a_journal_line_padded_with_nul_is_recovered_and_counted(self):
         # A damaged line can arrive with its beginning overwritten by NULs
         # and the JSON object behind it still intact.  The object is the
