@@ -374,3 +374,24 @@ def test_detail_names_a_long_wait_that_had_a_slot_open(pw, tmp_path):
     band = next(line for line in lines if line.startswith("selected wakes running 30 s before"))
     assert "had a slot open at that instant" in band
     assert "of 10 long wait(s)" in band
+
+
+def test_detail_reports_slot_hours_per_candidate(pw, tmp_path):
+    # One 900 s attempt and one 100 s attempt on the same key: the band names the
+    # key with their total hold in hours, so a queue reader sees who took the slots.
+    home = tmp_path / ".mishe-tauftauf"
+    ledger = home / "engine" / "routing-ledger.jsonl"
+    ledger.parent.mkdir(parents=True)
+    rows = []
+    for i in range(20):
+        select_at = NOW - 3600 + i
+        wake = f"wake-genome-{int(select_at * 1e9)}"
+        rows.append({"event": "select", "role": "genome", "wake": wake, "key": "omp:free:-",
+                     "at": _iso(select_at)})
+        rows.append({"event": "outcome", "role": "genome", "wake": wake, "key": "omp:free:-",
+                     "outcome": "yielded", "at": _iso(select_at + (900 if i == 0 else 100))})
+    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    code, lines = pw.evaluate(home, NOW)
+    assert code != 3
+    band = next(line for line in lines if line.startswith("slot-hours by candidate"))
+    assert "omp:free:- 0.8 h" in band

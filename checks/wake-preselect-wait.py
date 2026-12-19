@@ -549,6 +549,12 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
            or "none")
         + (f"; {unclosed_attempts} selected attempt(s) remain open/unknown" if unclosed_attempts else "")
     )
+    by_candidate = "; ".join(
+        f"{key} {slot['seconds'] / 3600:.1f} h"
+        for key, slot in sorted(attempt_seconds.items(), key=lambda item: -item[1]["seconds"])
+        if slot["seconds"] > 0)
+    slot_line = (f"slot-hours by candidate in last 24 h: {by_candidate}" if by_candidate
+                 else "slot-hours by candidate in last 24 h: none")
     detail = [
         f"paired wakes in last 24 h: {len(paired)}",
         f"pre-select wait p50 {_percentile(waits, 0.5):.0f} s, "
@@ -582,6 +588,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"{_percentile(holding_dur, 0.5):.0f} s ({len(holding_dur)} wake(s)); "
         f"< {slot_max - 1} {_percentile(not_holding_dur, 0.5):.0f} s ({len(not_holding_dur)} wake(s))",
         timeout_line,
+        slot_line,
         f"long waits ({LONG_S:.0f} s+) by whether every slot was held at some instant during the "
         f"wait: never full {len(never_full)} wake(s) p50 {_percentile(never_full, 0.5):.0f} s; "
         f"full at some instant {len(was_full)} wake(s) p50 {_percentile(was_full, 0.5):.0f} s; "
