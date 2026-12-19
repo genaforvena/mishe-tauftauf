@@ -813,7 +813,23 @@ months-old release misses scheduler/budget fixes it cannot see, so age is judged
 """
 
 
-def _pin_problem(home, now: float | None = None, *, runner=None) -> str | None:
+def _promoter_units(unit_dir, name: str) -> list[str]:
+    """Promotion units installed for ``name``: a cadence that starts promotions, or a pin-delivery watcher.
+
+    A plant whose pin trails needs something in its own unit prefix that moves the pin. Only
+    this plant's ``mishe`` prefix carries ``producer-delivery-cadence``; a sibling's
+    ``producer-release`` publishes its own GitHub release and never promotes a pin (checked
+    2026-12-19: gbt/rtail/tgft have no promotion unit at all, and bssh's release.sh exits 0
+    while its pin stays put). Naming that distinction keeps a reader from hunting a stalled
+    promoter in a plant that has none.
+    """
+    directory = Path(unit_dir or (Path.home() / ".config" / "systemd" / "user"))
+    wanted = (f"{name}-producer-delivery-cadence.timer", f"{name}-producer-pin-delivery.timer")
+    return [unit for unit in wanted if (directory / unit).exists()]
+
+
+def _pin_problem(home, now: float | None = None, *, runner=None, name: str | None = None,
+                 unit_dir=None) -> str | None:
     """A finding when the pin pointer is dangling, its record disagrees, or it is stale.
 
     Mirrors tools/fleet_view.pin_rows: ``runtime/current`` is the authority and
@@ -829,6 +845,10 @@ def _pin_problem(home, now: float | None = None, *, runner=None) -> str | None:
     is judged against PIN_LAG_RED_S (pin-lag's red_age). An unreadable git read or
     a pin that is not an ancestor of HEAD yields no age finding — pin-lag (UNKNOWN)
     and the legs above own those shapes; this leg must never invent a lag it cannot read.
+
+    A stale pin whose plant has no promotion unit in ``unit_dir`` says so: that pin
+    cannot move by any timer of its own, so the finding names the missing promoter
+    instead of leaving a resolver to look for a stalled one.
     """
     home = Path(home)
     record = read_json(home / "health" / "runtime-release.json")
@@ -875,8 +895,13 @@ def _pin_problem(home, now: float | None = None, *, runner=None) -> str | None:
     age = now - times[0]
     if age <= PIN_LAG_RED_S:
         return None
-    return (f"pin stale (pin {pin[:9]}, {len(times)} commit(s) behind HEAD, "
-            f"oldest unreleased {_age_phrase(age)} old, limit {_age_phrase(PIN_LAG_RED_S)})")
+    behind = (f"pin stale (pin {pin[:9]}, {len(times)} commit(s) behind HEAD, "
+              f"oldest unreleased {_age_phrase(age)} old, limit {_age_phrase(PIN_LAG_RED_S)})")
+    if name and not _promoter_units(unit_dir, name):
+        return (f"{behind}; no promotion unit ({name}-producer-delivery-cadence.timer or "
+                f"{name}-producer-pin-delivery.timer) installed for {name}: "
+                f"this pin cannot move until one is")
+    return behind
 
 
 def _probe_problem(home, name: str, now: float, fields: dict) -> str | None:
@@ -1161,7 +1186,7 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
                     findings.append(f"{name}: UNKNOWN (wake starts unreadable: {unanswered_error})")
                 elif unanswered:
                     findings.append(f"{name}: {_unanswered_text(unanswered)}")
-        problem = _pin_problem(home, now, runner=runner)
+        problem = _pin_problem(home, now, runner=runner, name=name, unit_dir=unit_dir)
         if problem:
             findings.append(f"{name}: {problem}")
         if not probe_error:

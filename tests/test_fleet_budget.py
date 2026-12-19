@@ -852,6 +852,39 @@ def test_fleet_findings_pin_within_the_red_age_is_not_named(tmp_path):
     assert not any("pin stale" in f for f in findings), findings
 
 
+def test_fleet_findings_name_a_stale_pin_whose_plant_has_no_promoter(tmp_path):
+    # 2026-12-19: gbt/rtail/tgft pins froze 2026-12-16 when their cadence units went away,
+    # and every fleet tick named them "pin stale" like a stalled promoter. A plant with no
+    # promotion unit in its prefix says so, so a resolver knows no timer there can move it.
+    now = NOW
+    home = _fleet_home(tmp_path, "gbt", yields=[now - 60])
+    (home / "health").mkdir()
+    (home / "runtime").mkdir()
+    pin = "b5b75a3eae833e0f6f794af16167f8f5811a606e"
+    (home / "health" / "runtime-release.json").write_text(json.dumps({"sha": pin}))
+    target = tmp_path / "gbt" / ".mishe-tauftauf" / "releases" / pin
+    target.mkdir(parents=True)
+    (home / "runtime" / "current").symlink_to(target)
+    head = "e9eabfc399a87b5152df3d533460904975cf905b"
+    units = tmp_path / "units"
+    units.mkdir()
+    # gbt's own release producer publishes a GitHub release; it never promotes a pin.
+    (units / "gbt-producer-release.timer").write_text("")
+    runner = _git_or_fake(_fake_systemctl(""), head, [int(now - 20 * 86400)])
+    findings = fleet_budget.fleet_findings(now, plants={"gbt": str(home)}, runner=runner,
+                                          unit_dir=str(units))
+    row = next(f for f in findings if "gbt: pin stale" in f)
+    assert "no promotion unit (gbt-producer-delivery-cadence.timer" in row, findings
+    assert "cannot move until one is" in row, findings
+    # The same stale pin with a cadence installed is the plain stall finding.
+    (units / "gbt-producer-delivery-cadence.timer").write_text("")
+    findings = fleet_budget.fleet_findings(now, plants={"gbt": str(home)}, runner=runner,
+                                          unit_dir=str(units))
+    row = next(f for f in findings if "gbt: pin stale" in f)
+    assert "no promotion unit" not in row, findings
+    assert "cannot move until one is" not in row, findings
+
+
 def test_fleet_findings_pin_age_reads_one_log_entry_per_line(tmp_path):
     # a real `git log --format=%ct` body puts one time per line; the read must not
     # collapse lines into one token, and the sha's trailing newline must not hide it
