@@ -64,6 +64,7 @@ def _log(site):
 
 def test_human_quiet_flag_blocks_speech(tmp_path, monkeypatch):
     site, work = _site(tmp_path)
+    _links(tmp_path, monkeypatch, "connected")  # these assert the gate's answer, not target selection
     assert resp.quiet(site) is False
     (work / "speech-quiet.json").write_text("{}\n")
     assert resp.quiet(site) is True
@@ -132,6 +133,7 @@ def test_an_explicit_target_is_honoured(tmp_path, monkeypatch):
 
 def test_speak_respects_quiet_and_lock(tmp_path, monkeypatch):
     site, work = _site(tmp_path)
+    _links(tmp_path, monkeypatch, "connected")
     called = []
     monkeypatch.setattr(resp.subprocess, "run", lambda *a, **k: called.append(a))
     (work / "quiet.flag").write_text("1\n")
