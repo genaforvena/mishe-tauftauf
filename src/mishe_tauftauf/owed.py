@@ -366,7 +366,23 @@ def _guard_expiry_absorb(home, name: str, entry: dict, since: int, through: int,
     return None
 
 
-def check(home, role: str, *, now: float, guard_state=None) -> Snapshot:
+def _clear_reoffer(home, intention_id: str, *, now: float) -> bool:
+    """Whether a met ``reoffer-NAME`` intention names a currently clear signal.
+
+    A re-offer is a level check: it exists while its signal is not clear. If the signal
+    recovered between the due time and the owed check (or while the wake waited in the
+    queue), the intention is residue and must not buy a wake that can only read GREEN.
+    Missing, unregistered, expired or RED readings stay owed.
+    """
+    name = intention_id[len("reoffer-"):]
+    try:
+        reading = signal_store.read(home, name, now=now)
+    except (OSError, ValueError):
+        return False
+    return reading.state == signal_store.OK and not _actionable(reading)
+
+
+def check(home, role: str, *, now: float, guard_state=None, prune: bool = True) -> Snapshot:
     from . import engine_router
 
     cursor = _cursor(home, role)
@@ -480,6 +496,12 @@ def check(home, role: str, *, now: float, guard_state=None) -> Snapshot:
     spontaneous_count = 0
     for item in intentions.list_(home, role):
         if not intentions.is_met(home, item, now=now):
+            continue
+        if item["id"][:8] == "reoffer-" and _clear_reoffer(home, item["id"], now=now):
+            # A re-offer queued behind a recovery must not spend a wake on a clear signal.
+            # Preview is read-only (prune=False); the active dispatch paths retire the file.
+            if prune:
+                intentions.remove(home, role, item["id"])
             continue
         tag = f"intention:{item['id']}"
         if item.get("spontaneous"):

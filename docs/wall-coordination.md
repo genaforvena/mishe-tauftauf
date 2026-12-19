@@ -624,8 +624,10 @@ the wake ran past it — keeps its due instead of sliding another full interval 
 consumed reoffer is re-armed from this yield. A known
 disposition replaces it — its recheck deadline arms `disposition-NAME` and any pending
 reoffer is removed — and a signal that reads clear again has the leftover reoffer removed
-too. Resolve or disposition the standing fault, or acknowledge its incident wait, instead
-of re-yielding on the same condition.
+too. A reoffer is a level check: if its signal reads clear when the owed check evaluates
+the due intention, the intention is retired without starting a wake. Resolve or
+disposition the standing fault, or acknowledge its incident wait, instead of re-yielding
+on the same condition.
 
 The disposition's `owner` names the person or role accountable for the finding. The
 subscriber arms the recheck at settlement while the known disposition is still active.

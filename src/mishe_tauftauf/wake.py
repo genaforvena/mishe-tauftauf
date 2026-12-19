@@ -203,7 +203,7 @@ def preview(home, role: str, *, engine, now: float, repo: Path | None = None) ->
     if (home / "hold").exists():
         result.update(held="hold file present", would="held", detail="the plant is held")
         return result
-    snap = owed.check(home, role, now=now)
+    snap = owed.check(home, role, now=now, prune=False)
     result["owed"] = list(snap.reasons)
     if not snap.reasons:
         return result

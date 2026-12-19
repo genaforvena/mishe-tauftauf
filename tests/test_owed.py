@@ -99,6 +99,45 @@ def test_due_intention_owes_and_is_consumed_on_advance(home):
     assert intentions.list_(home, "genome") == []
 
 
+def test_due_reoffer_for_a_recovered_signal_is_retired_without_a_wake(tmp_path):
+    # The 2026-12-19 12:14Z steward reoffer-signal-coverage came due while the signal was
+    # RED, then the signal turned GREEN before the queued wake started. A reoffer is a
+    # level check: once the signal reads clear, the pending intention is residue.
+    store.register(tmp_path, "coverage", max_age=600, subscribers=["steward"], reoffer=3600,
+                   wake_on="state")
+    store.observe(tmp_path, "coverage", "RED", now=100.0, source="t")
+    intentions.add(tmp_path, "steward", "reoffer-coverage", note="still red", due=150.0)
+    store.observe(tmp_path, "coverage", "GREEN", now=140.0, source="t")
+    snap = owed.check(tmp_path, "steward", now=151.0)
+    assert snap.reasons == []
+    assert [i["id"] for i in intentions.list_(tmp_path, "steward")] == []
+
+
+def test_due_reoffer_stays_owed_while_the_signal_is_red_or_stale(tmp_path):
+    store.register(tmp_path, "coverage", max_age=600, subscribers=["steward"], reoffer=3600,
+                   wake_on="state")
+    store.observe(tmp_path, "coverage", "RED", now=100.0, source="t")
+    intentions.add(tmp_path, "steward", "reoffer-coverage", note="still red", due=150.0)
+    snap = owed.check(tmp_path, "steward", now=151.0)
+    assert "intention:reoffer-coverage" in snap.reasons
+    assert "reoffer-coverage" in [i["id"] for i in intentions.list_(tmp_path, "steward")]
+    # A stale or unreadable sample is not recovery either.
+    store.observe(tmp_path, "coverage", "GREEN", now=140.0, source="t")
+    stale = owed.check(tmp_path, "steward", now=900.0)
+    assert "intention:reoffer-coverage" in stale.reasons
+    assert "reoffer-coverage" in [i["id"] for i in intentions.list_(tmp_path, "steward")]
+
+
+def test_read_only_reoffer_check_does_not_delete_the_intention(tmp_path):
+    store.register(tmp_path, "coverage", max_age=600, subscribers=["steward"], reoffer=3600,
+                   wake_on="state")
+    store.observe(tmp_path, "coverage", "GREEN", now=100.0, source="t")
+    intentions.add(tmp_path, "steward", "reoffer-coverage", note="still red", due=150.0)
+    snap = owed.check(tmp_path, "steward", now=151.0, prune=False)
+    assert snap.reasons == []
+    assert "reoffer-coverage" in [i["id"] for i in intentions.list_(tmp_path, "steward")]
+
+
 def test_future_intention_survives_advance(home):
     intentions.add(home, "genome", "later", note="n", due=500.0)
     intentions.add(home, "genome", "now", note="n", due=10.0)
