@@ -259,8 +259,8 @@ def _one(name: str, value, args, output: str, root: Path) -> tuple[bool, str]:
     if name == "wake_would":
         if value not in ("held", "run", "skip", "wait"):
             raise ValueError("wake_would accepts held, run, skip or wait")
-        got = novice_text.plan_would(output)
-        return got == value, f"expected the dry run to say {value!r}, it said {got or 'nothing'}"
+        would = novice_text.plan_would(output)
+        return would == value, f"expected the dry run to say {value!r}, it said {would or 'nothing'}"
     if name == "doctor_all_explained":
         if value is not True:
             raise ValueError("doctor_all_explained accepts only true")
@@ -550,7 +550,8 @@ def add_finding(home, *, kind: str | None = None, text: str | None = None, statu
     version = prior.get("set") if prior else None
     if not isinstance(version, str):
         try:
-            version = set_version(load_set(home))
+            data = load_set(home)
+            version = set_version(data) if data is not None else None
         except (ValueError, KeyError):
             version = None
     if version:

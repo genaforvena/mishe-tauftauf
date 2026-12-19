@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from mishe_tauftauf import novice, novice_text
+from mishe_tauftauf import novice
 
 
 def _set(tmp_path, *tasks, goals=("do it",)):

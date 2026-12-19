@@ -5,9 +5,6 @@ reading ``launch: failed``, ``exit: 127``, ``No such file or directory``: the ch
 in PATH only. ``signal run`` already resolved a relative program; ``check`` now does too, and a
 bare name that exists in the cwd is made absolute.
 """
-import os
-from pathlib import Path
-
 from mishe_tauftauf.checks import resolve_program, run_check
 
 
