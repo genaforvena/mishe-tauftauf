@@ -259,6 +259,11 @@ def _probe_device(home, name, address, mac, now):
 
 def run(home, now=None):
     now = time.time() if now is None else now
+    # The deadline is measured on the monotonic clock from this point.  It used
+    # to be RUN_DEADLINE_S - (time.time() - now), mixing the real clock with
+    # the caller's ``now``: with a supplied clock hours old the timeout was
+    # clamped to 0 and healthy probes were recorded as timeouts (2026-12-19).
+    started = time.monotonic()
     result = {}
     pool = ThreadPoolExecutor(max_workers=len(DEVICES))
     try:
@@ -266,7 +271,8 @@ def run(home, now=None):
                    for name, address, mac in DEVICES}
         for name, future in futures.items():
             try:
-                result[name] = future.result(timeout=max(0.0, RUN_DEADLINE_S - (time.time() - now)))
+                result[name] = future.result(
+                    timeout=max(0.0, RUN_DEADLINE_S - (time.monotonic() - started)))
             except Exception as exc:  # a probe that cannot finish in the deadline is a failed row, never a missing one
                 result[name] = {"ok": False, "why": f"ping did not finish: {type(exc).__name__}"}
     finally:

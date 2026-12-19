@@ -214,6 +214,32 @@ class DeviceDetector(unittest.TestCase):
         self.assertEqual(set(out["devices"]), {n for n, _, _ in devices.DEVICES})
         self.assertFalse(out["devices"]["Redmi-10"]["ok"])
 
+    def test_run_with_a_past_now_still_probes_every_device(self):
+        """A caller-supplied clock is not a deadline.
+
+        run() measured its per-device timeout as RUN_DEADLINE_S minus the real
+        clock's distance from ``now``; a ``now`` hours old clamped it to 0 and
+        healthy probes were recorded as timeouts without running (2026-12-19).
+        """
+        import tempfile
+
+        seen = []
+
+        def instant_ping(address, *a, **k):
+            seen.append(address)
+            return {"ok": True, "avg_ms": 1.0, "loss_pct": 0.0}
+
+        original_ping, original_wifi = devices.ping, devices.wifi_state
+        devices.ping, devices.wifi_state = instant_ping, lambda *a, **k: "ASSOCIATED"
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                out = devices.run(Path(tmp), now=NOW - 6 * 3600)
+        finally:
+            devices.ping, devices.wifi_state = original_ping, original_wifi
+        self.assertEqual(set(seen), {address for _, address, _ in devices.DEVICES})
+        self.assertTrue(all(r["ok"] for r in out["devices"].values()),
+                        {n: r for n, r in out["devices"].items() if not r["ok"]})
+
 
 class NeighbourStateTest(unittest.TestCase):
     """The IPv4 neighbour entry tells 'left the Wi-Fi' (FAILED) from 'associated, silent to ping'."""
