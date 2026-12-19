@@ -84,3 +84,23 @@ def test_recorded_line_names_the_frozen_client(monkeypatch):
     line = view.recorded_clients_line(now=1000 + view.FROZEN_READS)
     assert "unchanged over the last" in line
     assert "iMac-Rozalia" in line
+
+
+def test_recorded_line_says_steady_instead_of_a_flat_sparkline(monkeypatch):
+    # Live 2026-12-19 07:41Z: every read of the last hour listed 7 clients, so the bars were
+    # eleven identical full blocks. A reader has to compare bars that cannot differ.
+    rows = [read(1000 + i, [client("imac", 144.0 + i, 130.0, -29) for _ in range(7)])
+            for i in range(12)]
+    monkeypatch.setattr(view, "router_rows", lambda: rows)
+    line = view.recorded_clients_line(now=1000 + 11)
+    assert "clients over the last hour: steady at 7 clients over 12 reads" in line
+
+
+def test_recorded_line_keeps_bars_when_the_count_changed(monkeypatch):
+    counts = [7, 7, 8, 8, 6, 7, 7, 8, 8, 7, 7, 6]
+    rows = [read(1000 + i, [client(f"d{j}", 10.0 + j, 5.0, -40) for j in range(n)])
+            for i, n in enumerate(counts)]
+    monkeypatch.setattr(view, "router_rows", lambda: rows)
+    line = view.recorded_clients_line(now=1000 + 11)
+    assert "steady at" not in line
+    assert view.spark(counts) in line

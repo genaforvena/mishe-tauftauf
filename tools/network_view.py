@@ -1099,6 +1099,25 @@ def frozen_clients(rows_, reads=FROZEN_READS, require_moving_other=True):
     moving = [n for n, ks in seen.items() if len(set(ks)) > 1]
     return sorted(same) if moving else []
 
+def client_trend(hour):
+    """The last hour's client count as a sparkline, or the count in words when it never moved.
+
+    A sparkline is a bar per read scaled between the hour's lowest and highest count, so a house
+    that held the same number of clients all hour draws a full-height flat bar whatever that number
+    is (live 2026-12-19 07:41Z: 12 reads, every one 7 clients, drawn as eleven solid blocks).
+    The reader then has to compare bars that cannot differ. Say "steady at N" instead and reserve
+    the bars for an hour where the count actually changed. A count can also be the wrong question
+    for a shorter hour: say how many reads it is over.
+    """
+    if not hour:
+        return "(no data)"
+    counts = [len(r.get("clients", [])) for r in hour]
+    if len(set(counts)) == 1:
+        noun = "client" if counts[0] == 1 else "clients"
+        return f"steady at {counts[0]} {noun} over {len(counts)} read{'s' if len(counts) != 1 else ''}"
+    return spark(counts)
+
+
 
 def recorded_clients_line(now=None):
     """Client count, weakest device and last-hour trend from the recorded router reads."""
@@ -1131,7 +1150,7 @@ def recorded_clients_line(now=None):
     weakest = min(clients, key=lambda c: c.get("dbm", 0)) if clients else None
     weak_txt = f", weakest {weakest.get('name', '?')} {weakest.get('dbm')} dBm" if weakest else ""
     hour = [r for r in rows_ if now - r["ts"] <= 3600 and r.get("ok")]
-    trend = spark([len(r.get("clients", [])) for r in hour]) if hour else "(no data)"
+    trend = client_trend(hour)
     stale = "  STALE" if ago > STALE_ROUTER_S else ""
     frozen = frozen_clients(rows_)
     frozen_txt = (f"\n                    unchanged over the last {FROZEN_READS} reads (rates and signal): "
