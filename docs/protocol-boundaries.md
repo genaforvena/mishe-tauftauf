@@ -278,15 +278,18 @@ router consumes:
   `opencode-go`) that the engine router uses to cool a provider. The `wake-waste`
   decoder also preserves the optional `first_output_s` from outcome rows as-is; an
   absent or null value decodes as `None`. Its current incident classes do not use
-  that latency field. It also reads the last terminal assistant error from a
-  bounded tail of an OMP stream, so `wake-waste` can name a terminal provider failure
-  on any OMP candidate: a missing OpenCode Go API key, a missing OpenCode Go
+  that latency field. It also reads the last terminal error from a bounded tail of an
+  OMP stream or a codex CLI stream, so `wake-waste` can name a terminal provider failure
+  on any candidate: for OMP, a missing OpenCode Go API key, a missing OpenCode Go
   subscription, HTTP 429, or an upstream 5xx (named `upstream HTTP NNN`, with its
-  `retry-after-ms` hint when the error prints one). One `_terminal_error` rule over
-  the same bounded tail now backs both `ends_on_provider_error` (the flag, for the
-  fleet budget's `errored@cap` split: a failed `auto_retry_end`, or a final assistant
-  message with `stopReason: error` carrying an error field, is a provider ending; a
-  missing or undecodable tail reads as one too, so no tail earns `@cap`) and
+  `retry-after-ms` hint when the error prints one); for codex, the final `error` or
+  `turn.failed` event decoded by `codex_text.error_message` (such as a spent usage
+  limit). One `_terminal_error` rule over the same bounded tail now backs both
+  `ends_on_provider_error` (the flag, for the fleet budget's `errored@cap` split: a
+  failed `auto_retry_end`, a final assistant message with `stopReason: error` carrying
+  an error field, or a codex CLI stream's final `error`/`turn.failed` event, is a
+  provider ending; a missing or undecodable tail reads as one too, so no tail earns
+  `@cap`) and
   `terminal_error_label`/`provider_class` (the label and its short class, for the
   fleet finding's `errored (HTTP 429)` rows), so the flag and the label cannot disagree.
   When the tail cannot be read, the wake still counts as a yield-less wake
