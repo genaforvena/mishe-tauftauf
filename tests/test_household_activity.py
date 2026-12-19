@@ -164,6 +164,19 @@ def test_main_writes_activity_json_atomically_and_exits_zero(tmp_path):
     assert not (base / "activity.json.tmp").exists()
 
 
+def test_main_prints_the_rhythm_line_with_its_age(tmp_path, monkeypatch, capsys):
+    from datetime import datetime, timezone
+    now = datetime(2026, 11, 20, 4, 11, tzinfo=timezone.utc).timestamp()
+    summary = {"lights_out_utc": "02:44Z", "lights_out_iso": "2026-11-10T02:44:41+00:00",
+               "first_activity_after_lights_out_utc": "08:53Z"}
+    monkeypatch.setattr(ha.time, "time", lambda: now)
+    monkeypatch.setattr(ha, "build", lambda *a, **k: {"summary": summary})
+    site = tmp_path / "site"
+    site.mkdir()
+    assert ha.main(["--site", str(site)]) == 0
+    assert "lights out 02:44Z on 2026-11-10 (10d ago, not last night)" in capsys.readouterr().out
+
+
 def test_household_activity_duty_is_declared_with_bounded_timing():
     manifest = json.loads((ROOT / "duties.json").read_text())
     item = next(d for d in manifest["duties"] if d["name"] == "household-activity")

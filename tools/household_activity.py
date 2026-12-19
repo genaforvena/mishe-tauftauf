@@ -690,13 +690,14 @@ def main(argv=None) -> int:
         raise SystemExit(f"site does not exist: {args.site}")
     base = args.site / HOUSEHOLD
     cleaning, cleaning_status = cleaning_windows(base)
-    report = build(read_jsonl(base / "signatures.jsonl"), read_jsonl(base / "audio.jsonl"), time.time(),
-                   operator_blind(base), visit_window(base, time.time()), cleaning, cleaning_status)
+    now = time.time()
+    report = build(read_jsonl(base / "signatures.jsonl"), read_jsonl(base / "audio.jsonl"), now,
+                   operator_blind(base), visit_window(base, now), cleaning, cleaning_status)
     if report is None:
         print("activity: no ok signature rows for any room: UNKNOWN", file=sys.stderr)
         return 1
     write_atomic(base / "activity.json", report)
-    print(rhythm_line(report["summary"]))
+    print(rhythm_line(report["summary"], now))
     return 0
 
 
