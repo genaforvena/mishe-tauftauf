@@ -33,6 +33,7 @@ import fcntl
 import importlib.util
 import json
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -192,7 +193,8 @@ def load_state(site: Path) -> dict:
         except (KeyError, TypeError, ValueError):
             continue
         lang = item.get("lang") if item.get("lang") in ("ru", "en") else "ru"
-        opened.append({"t": t, "lang": lang, "until": until, "last": last})
+        opened.append({"t": t, "lang": lang, "until": until, "last": last,
+                       "started": float(item.get("started", t)), "spoke": item.get("spoke") is True})
     return {"handled": handled, "open": opened}
 
 
@@ -259,6 +261,29 @@ def followup_text(site: Path, call: dict, now: float) -> tuple[str, float] | Non
             text = rest
         return text, float(epoch)
     return None
+
+
+CONVERSATION_SIGNAL = "talk-conversation"
+
+
+def _conversation_signal(site: Path, call: dict, now: float, ended: str, mins: int) -> None:
+    """Tell the speaker mind the exchange ended, so it can review the talk afterwards.
+
+    The value carries what the speaker role needs in the dossier alone: the exchange's start
+    and end, how long it ran, how it ended and how many sentences were answered. The full
+    transcript stays in the site home, which the charter points the mind to. A failed write is
+    said, never swallowed: an unrecorded end would leave the review unasked.
+    """
+    value = (f"ended {ended}: from {ht.stamp_utc(float(call.get('started', call['t'])))}Z "
+             f"to {ht.stamp_utc(now)}Z, {mins} min, {int(call.get('turns', 0))} answered")
+    try:
+        done = subprocess.run([str(site / "bin" / "mishe"), "signal", "observe", CONVERSATION_SIGNAL,
+                               value, "--source", "household_call_watcher", "--reason", ended],
+                              capture_output=True, text=True, timeout=30)
+        if done.returncode != 0:
+            print(f"conversation signal not recorded: {ht.tidy(done.stderr)[:200]}", file=sys.stderr)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"conversation signal not recorded: {type(exc).__name__}", file=sys.stderr)
 
 
 TAIL_BYTES = 1 << 20
@@ -386,8 +411,13 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
             # a line was in flight: keep the call for a retry while it is still fresh
             continue
         handled.add(t)
+        # The exchange stays open after the answer: the next sentence in the window is part of
+        # the same conversation, and its end is what the speaker mind reviews.
+        opened.append({"t": float(t), "lang": lang, "last": float(t),
+                       "until": now + FOLLOWUP_CALL_S, "started": float(t), "spoke": True})
     # the sentence that follows a bare name ("Миша" ... "с тобой можно поговорить?")
     still_open: list[dict] = []
+    stop_said = False  # a stop word ends the exchange now, even without the name
     for call in opened:
         if hr.quiet(site):
             decisions.append({"t": call["t"], "action": "skip", "reason": "quiet", "followup": True})
@@ -405,6 +435,7 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
                     json.dumps({"t": now, "by": "call-watcher stop word", "text": rest_text[:60]}) + "\n",
                     encoding="utf-8")
                 decisions.append({"t": t0, "action": "quiet", "reason": "stop word", "followup": True})
+                stop_said = True
                 continue
             context = tau.recent(site, t0, 900.0)
             kind = intent(text, context)
@@ -420,16 +451,31 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
                     still_open.append(call)
                     continue
             # the exchange stays open: the next utterance in the window is part of it too
-            still_open.append({**call, "last": heard_t, "until": now + FOLLOWUP_CALL_S})
+            still_open.append({**call, "last": heard_t, "until": now + FOLLOWUP_CALL_S,
+                               "spoke": bool(call.get("spoke")) or kind is not None})
         elif now <= call["until"]:
             still_open.append(call)
-        elif dry_run:
-            decisions.append({"t": call["t"], "action": "dry-run", "intent": "name-only"})
         else:
-            # the caller said only the name: record the closure so talk-unanswered can tell it
-            # apart from an acked call that was dropped without a spoken line
-            hr.log_exchange(site, {"t": round(now, 1), "heard": call["t"], "kind": "name-only"}, now)
-            decisions.append({"t": call["t"], "action": "skip", "reason": "bare name, no follow-up heard"})
+            # The exchange is over (stop word, quiet, or a window with no new sentence).
+            # talk-conversation is how the speaker mind learns of it and reviews the talk
+            # afterwards; a bare name with nothing after it is a separate, named case.
+            ended = "stop word" if stop_said else (
+                "quiet flag" if hr.quiet(site) else "no new sentence in the window")
+            started = call.get("started", call["t"])
+            mins = max(1, round((now - float(started)) / 60))
+            if dry_run:
+                decisions.append({"t": call["t"], "action": "dry-run", "intent": "conversation-ended",
+                                  "reason": ended})
+            else:
+                _conversation_signal(site, call, now, ended, mins)
+                if not call.get("spoke"):
+                    # the caller said only the name: record the closure so talk-unanswered can
+                    # tell it apart from an acked call that was dropped without a spoken line
+                    hr.log_exchange(site, {"t": round(now, 1), "heard": call["t"], "kind": "name-only"}, now)
+                    decisions.append({"t": call["t"], "action": "skip",
+                                      "reason": "bare name, no follow-up heard"})
+                else:
+                    decisions.append({"t": call["t"], "action": "conversation-ended", "reason": ended})
     if not dry_run:
         state["handled"] = list(handled)
         state["open"] = still_open

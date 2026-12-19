@@ -1348,6 +1348,32 @@
       "replaces": []
     },
     {
+      "name": "talk-conversation",
+      "command": [
+        "{python}",
+        "{repo}/checks/talk-conversation.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 300,
+      "timeout": 30,
+      "max_age": 7200,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "speaker",
+      "signal": {
+        "subscribers": [
+          "speaker"
+        ]
+      },
+      "covers": "whether a spoken conversation that ended reached the speaker mind for review (Ilya 2026-12-19: the speaker mind should have a signal after a conversation ends so it analyzes the conversation and improves). The call watcher records talk-conversation when an exchange closes (stop word, quiet flag, or a window with no new sentence), carrying the exchange's start, end, minutes and answered sentences; the full talk stays in the site home that the speaker charter names. GREEN when the newest record is younger than max_age, UNKNOWN when none was recorded. It is a review prompt, not a fault detector: RED means the review is overdue or the watcher stopped recording ends.",
+      "replaces": []
+    },
+    {
       "name": "voice-clone-ready",
       "command": [
         "{python}",
