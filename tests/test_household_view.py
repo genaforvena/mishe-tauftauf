@@ -1163,7 +1163,8 @@ def test_audio_listener_line_reports_process_state(tmp_path, monkeypatch):
     now = 1795194160.0
     path = tmp_path / "audio-listener-status.json"
     path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "WARMING", "wall_s": 240.4,
-                                "suspended_s": 1800.0}))
+                                "suspended_s": 1800.0, "suspended_stop_s": 1800.0,
+                                "suspended_speaking_s": 0.0}))
     os.utime(path, (now - 5, now - 5))
     monkeypatch.setattr(hv, "AUDIO_STATUS", path)
     line = hv.audio_listener_line(now)
@@ -1262,13 +1263,29 @@ def test_audio_listener_line_does_not_show_green_while_suspended(tmp_path, monke
     import os
     now = 1795194160.0
     path = tmp_path / "audio-listener-status.json"
-    path.write_text(json.dumps({"state": "SUSPENDED", "coverage_state": "GREEN", "coverage": 0.9,
-                                "suspended_s": 1800.0}))
+    path.write_text(json.dumps({"state": "SUSPENDED", "suspend_cause": "household_stop",
+                                "coverage_state": "GREEN", "coverage": 0.9,
+                                "suspended_s": 1800.0, "suspended_stop_s": 1800.0,
+                                "suspended_speaking_s": 0.0}))
     os.utime(path, (now - 5, now - 5))
     monkeypatch.setattr(hv, "AUDIO_STATUS", path)
     line = hv.audio_listener_line(now)
     assert "UNKNOWN" in line and "suspended by a household stop" in line
     assert "coverage GREEN" not in line
+    # A speaking-lock snapshot is Mishe's own voice: coverage stands and the pause is named.
+    path.write_text(json.dumps({"state": "SUSPENDED", "suspend_cause": "speaking",
+                                "coverage_state": "GREEN", "coverage": 0.9,
+                                "suspended_s": 120.0, "suspended_stop_s": 0.0,
+                                "suspended_speaking_s": 120.0}))
+    os.utime(path, (now - 5, now - 5))
+    line = hv.audio_listener_line(now)
+    assert "UNKNOWN" not in line and "coverage GREEN" in line and "paused while Mishe spoke" in line
+    # An old snapshot with no cause does not claim a household stop.
+    path.write_text(json.dumps({"state": "SUSPENDED", "coverage_state": "GREEN", "coverage": 0.9,
+                                "suspended_s": 1800.0}))
+    os.utime(path, (now - 5, now - 5))
+    line = hv.audio_listener_line(now)
+    assert "UNKNOWN" in line and "household stop" not in line
 
 
 def test_audio_listener_line_fails_closed(tmp_path, monkeypatch):

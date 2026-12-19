@@ -260,7 +260,8 @@ class Ledger:
                     sums[kind] += value
                 counts[kind] += 1
             return {"wall": sums["wall"], "captured": sums["captured"], "analysed": sums["analysed"],
-                    "suspended": sums["suspended"], "hints": hints, "drops": self.drops,
+                    "suspended": sums["suspended"], "suspended_stop": sums["suspended_stop"],
+                    "suspended_speaking": sums["suspended_speaking"], "hints": hints, "drops": self.drops,
                     "segments": self.segments, "restarts": self.restarts,
                     "analysed_n": counts["analysed"], "text_n": counts["text"],
                     "passed_n": counts["gate_passed"], "loud_n": counts["loud"],
@@ -318,7 +319,8 @@ def code_state(site: Path, started: float | None, now: float) -> dict:
             "started_s_ago": round(max(0.0, now - started)) if started is not None else None}
 
 
-def status_doc(ledger: Ledger, state: str, site: Path | None = None, started: float | None = None) -> dict:
+def status_doc(ledger: Ledger, state: str, site: Path | None = None, started: float | None = None,
+               cause: str | None = None) -> dict:
     s = ledger.summary()
     wall, ana, cap, susp = s["wall"], s["analysed"], s["captured"], s["suspended"]
     if wall >= MIN_WALL_S:
@@ -333,10 +335,17 @@ def status_doc(ledger: Ledger, state: str, site: Path | None = None, started: fl
         coverage_state = "WARMING"
     return {
         "t": round(time.time(), 1), "pid": os.getpid(), "state": state,
+        # A SUSPENDED state has two causes: a household stop (audio-suspend.json) and the
+        # mouth holding speaking.lock so the listener does not transcribe Mishe's own voice.
+        # Calling every SUSPENDED snapshot a household stop made the 23:19Z coverage reading
+        # claim a stop that never happened; the cause is recorded so callers name the real one.
+        "suspend_cause": cause if state == "SUSPENDED" else None,
         "window_s": WINDOW_S, "wall_s": round(wall, 1), "analysed_s": round(ana, 1),
         "captured_s": round(cap, 1), "coverage": cov, "coverage_captured": cov_cap,
         "warming_need_s": round(max(0.0, MIN_WALL_S - wall), 1) if coverage_state == "WARMING" else None,
         "suspended_s": round(susp, 1),
+        "suspended_stop_s": round(s["suspended_stop"], 1),
+        "suspended_speaking_s": round(s["suspended_speaking"], 1),
         "coverage_state": coverage_state, "segments": s["segments"], "drops": s["drops"],
         # How many analysed segments returned any text in the window. Coverage alone can be
         # GREEN with a silent transcriber; this share is the counter-observation beside it.
@@ -625,26 +634,30 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
     seg = None
     last = time.monotonic()
     last_status = 0.0
+    cause = None
     try:
         while not stop.is_set():
             mono = time.monotonic()
             delta = mono - last
             last = mono
-            until = ah.is_suspended(site, time.time())
-            if until is None:
-                # The mouth holds speaking.lock while a line plays: do not transcribe Mishe's
-                # own voice into the text-around-us stream and wake the watcher on it.
-                until = ah.speaking_until(site, time.time())
-            if until is not None:
+            stop_until = ah.is_suspended(site, time.time())
+            # The mouth holds speaking.lock while a line plays: do not transcribe Mishe's
+            # own voice into the text-around-us stream and wake the watcher on it.
+            speak_until = None if stop_until is not None else ah.speaking_until(site, time.time())
+            if stop_until is not None or speak_until is not None:
                 stop_proc(proc)
                 proc = None
                 state = "SUSPENDED"
+                cause = "household_stop" if stop_until is not None else "speaking"
                 waited = time.monotonic()
                 stop.wait(5)
-                ledger.add("suspended", time.monotonic() - waited)  # excluded from wall; explains WARMING
+                paused = time.monotonic() - waited
+                ledger.add("suspended", paused)  # excluded from wall; explains WARMING
+                ledger.add("suspended_stop" if cause == "household_stop" else "suspended_speaking", paused)
                 last = time.monotonic()
             else:
                 state = "LISTENING"
+                cause = None
                 ledger.add("wall", delta)
                 if proc is None:
                     err = tempfile.TemporaryFile()
@@ -673,7 +686,7 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                 # the level changed meanwhile, so keeping the old value would label new RMS
                 # with a gain that did not produce it.
                 ledger.gain = capture_gain()
-                write_status(site, status_doc(ledger, state))
+                write_status(site, status_doc(ledger, state, cause=cause))
                 last_status = time.monotonic()
     finally:
         stop_proc(proc)
@@ -720,16 +733,21 @@ def reading(doc: dict | None, now: float) -> tuple[str, str]:
     if age > STALE_S:
         return "UNKNOWN", f"status stale: {round(age)} s old"
     state = doc.get("state")
+    cause = doc.get("suspend_cause")
     if state == "SUSPENDED":
-        return "UNKNOWN", "suspended by a household stop: not observed"
-    if state != "LISTENING":
+        # Only a household stop is a missing observation. A speaking-lock snapshot is the
+        # listener avoiding Mishe's own voice; the rolling hour's coverage still stands, so
+        # it reads through instead of flapping UNKNOWN on a stop that never happened.
+        if cause != "speaking":
+            return "UNKNOWN", ("suspended by a household stop: not observed"
+                               if cause == "household_stop" else "suspended: not observed")
+    elif state != "LISTENING":
         return "UNKNOWN", f"listener state {state}"
     cov_state = doc.get("coverage_state")
-    susp = doc.get("suspended_s")
-    # A stop explains the missing share; without it, coverage reads like an unexplained gap
-    # (2026-12-10: 9 h of the day suspended, and a GREEN 0.992 covered only 16 min of the hour).
-    stopped = (f" ({round(susp / 60)} min of the hour suspended by a household stop)"
-               if isinstance(susp, (int, float)) and susp >= 60 else "")
+    # A stop or speaking pause explains the missing share; without it, coverage reads like an
+    # unexplained gap (2026-12-10: 9 h of the day suspended, GREEN 0.992 covered 16 min).
+    reasons = suspended_reasons(doc)
+    stopped = f" ({'; '.join(reasons)})" if reasons else ""
     # The yield/code clauses are built below for GREEN/RED; build them before the WARMING
     # return too, or the ~10 min after every restart is blind to a silent transcriber and to
     # a listener restarted onto the wrong release (2026-12-14 22:07Z restart: the WARMING
@@ -747,7 +765,7 @@ def reading(doc: dict | None, now: float) -> tuple[str, str]:
     if cov_state == "WARMING":
         need = doc.get("warming_need_s")
         more = f"{round(need)} s more listening needed" if isinstance(need, (int, float)) else ""
-        why = "; ".join(x for x in (stopped.strip(" ()"), more) if x)
+        why = "; ".join([*reasons, *([more] if more else [])])
         return "UNKNOWN", "warming up: " + (why or "coverage not yet measured") + heard + code
     # The transcriber's yield sits beside coverage in the same reason: on 2026-12-14 coverage
     # stayed GREEN 0.99 while text share fell to 5% (12-14 of ~4500 segments), so a GREEN
@@ -757,6 +775,29 @@ def reading(doc: dict | None, now: float) -> tuple[str, str]:
     if cov_state == "GREEN":
         return "GREEN", f"coverage {doc.get('coverage')}{stopped}{heard}{code}"
     return "UNKNOWN", f"coverage_state {cov_state}{code}"
+
+
+def suspended_reasons(doc: dict) -> list[str]:
+    """Minutes of the rolling hour lost to a stop or to Mishe's speaking, split by cause.
+
+    Status written before the split carries only ``suspended_s``; name it without a cause
+    rather than blaming a household stop that may never have happened.
+    """
+    def sec(key: str) -> float | None:
+        v = doc.get(key)
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    stop, speak = sec("suspended_stop_s"), sec("suspended_speaking_s")
+    parts = []
+    if stop is not None or speak is not None:
+        if (stop or 0) >= 60:
+            parts.append(f"{round((stop or 0) / 60)} min of the hour suspended by a household stop")
+        if (speak or 0) >= 60:
+            parts.append(f"{round((speak or 0) / 60)} min of the hour paused while Mishe spoke")
+    else:
+        susp = sec("suspended_s")
+        if susp is not None and susp >= 60:
+            parts.append(f"{round(susp / 60)} min of the hour suspended")
+    return parts
 
 
 def code_clause(doc: dict) -> str:

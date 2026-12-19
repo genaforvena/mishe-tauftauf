@@ -1312,22 +1312,43 @@ def audio_listener_line(now):
     if age > 120:
         return "  LISTENER: UNKNOWN (heartbeat %d min old — not reporting)" % (age // 60)
     state = data.get("state", "?")
-    if state != "LISTENING":
-        reason = "suspended by a household stop" if state == "SUSPENDED" else "listener state %s" % state
+    cause = data.get("suspend_cause")
+    speaking = state == "SUSPENDED" and cause == "speaking"
+    if state != "LISTENING" and not speaking:
+        reason = ("suspended by a household stop" if state == "SUSPENDED" and cause == "household_stop"
+                  else "suspended" if state == "SUSPENDED" else "listener state %s" % state)
         return "  LISTENER: UNKNOWN (%s; heartbeat %ds old)" % (reason, age)
+    label = "SUSPENDED (paused while Mishe spoke)" if speaking else state
     cov_state = data.get("coverage_state", "?")
     if cov_state == "WARMING":
         # WARMING means under 600 s of listening inside the hour. Name the cause: a household stop
         # suspends capture (excluded from wall), so wall alone reads like a slow restart.
         wall = data.get("wall_s")
-        susp = data.get("suspended_s")
         progress = ("; %d of 600 s listened" % wall) if isinstance(wall, (int, float)) else ""
-        stopped = (" (%d min suspended by a household stop)" % (susp // 60)
-                   if isinstance(susp, (int, float)) and susp >= 60 else "")
+        stopped = _suspended_clause(data)
         return "  LISTENER: %s, coverage warming up%s%s%s%s (heartbeat %ds old)" % (
-            data.get("state", "?"), progress, stopped, _text_share_clause(data), _code_clause(data), age)
+            label, progress, stopped, _text_share_clause(data), _code_clause(data), age)
     return "  LISTENER: %s, coverage %s%s%s (heartbeat %ds old)" % (
-        data.get("state", "?"), cov_state, _text_share_clause(data), _code_clause(data), age)
+        label, cov_state, _text_share_clause(data), _code_clause(data), age)
+
+
+def _suspended_clause(data):
+    """Minutes of the hour lost to a stop or to Mishe's speaking, split by cause when recorded."""
+    def sec(key):
+        v = data.get(key)
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    stop, speak = sec("suspended_stop_s"), sec("suspended_speaking_s")
+    parts = []
+    if stop is not None or speak is not None:
+        if (stop or 0) >= 60:
+            parts.append("%d min suspended by a household stop" % round((stop or 0) / 60))
+        if (speak or 0) >= 60:
+            parts.append("%d min paused while Mishe spoke" % round((speak or 0) / 60))
+    else:
+        susp = sec("suspended_s")
+        if susp is not None and susp >= 60:
+            parts.append("%d min suspended" % round(susp / 60))
+    return (" (" + "; ".join(parts) + ")") if parts else ""
 
 
 def containment_trip_line(now, heartbeat_mtime):

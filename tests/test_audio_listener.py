@@ -68,6 +68,19 @@ def test_coverage_is_analysed_over_wall_and_reads_red_under_50():
     assert al.status_doc(ledger, "LISTENING")["coverage_state"] == "GREEN"
 
 
+def test_status_doc_records_suspend_cause_and_splits_paused_seconds():
+    ledger = al.Ledger()
+    ledger.add("wall", 700.0)
+    ledger.add("suspended", 180.0)
+    ledger.add("suspended_stop", 60.0)
+    ledger.add("suspended_speaking", 120.0)
+    doc = al.status_doc(ledger, "SUSPENDED", cause="speaking")
+    assert doc["suspend_cause"] == "speaking"
+    assert doc["suspended_s"] == 180.0
+    assert doc["suspended_stop_s"] == 60.0 and doc["suspended_speaking_s"] == 120.0
+    assert al.status_doc(ledger, "LISTENING", cause="speaking")["suspend_cause"] is None
+
+
 def test_heartbeat_reading_is_green_red_or_unknown_never_green_when_stale():
     now = 1_000_000.0
     fresh = {"t": now - 10, "state": "LISTENING", "coverage_state": "GREEN", "coverage": 0.9}
@@ -78,35 +91,46 @@ def test_heartbeat_reading_is_green_red_or_unknown_never_green_when_stale():
     assert al.reading(None, now)[0] == "UNKNOWN"  # missing
     assert al.reading(dict(fresh, state="RESTARTING"), now)[0] == "UNKNOWN"
     assert al.reading(dict(fresh, state="SUSPENDED"), now)[0] == "UNKNOWN"
+    assert al.reading(dict(fresh, state="SUSPENDED", suspend_cause="household_stop"), now) == (
+        "UNKNOWN", "suspended by a household stop: not observed")
+    # A speaking-lock snapshot is Mishe's own voice, not a missing observation: coverage stands.
+    assert al.reading(dict(fresh, state="SUSPENDED", suspend_cause="speaking"), now) == ("GREEN", "coverage 0.9")
     assert al.reading(dict(fresh, state="STOPPED"), now)[0] == "UNKNOWN"
     assert al.reading(dict(fresh, coverage_state="WARMING", coverage=None), now)[0] == "UNKNOWN"
+    # Status written before the cause split names the suspension without blaming a stop.
+    legacy = dict(fresh, state="SUSPENDED")
+    assert al.reading(legacy, now) == ("UNKNOWN", "suspended: not observed")
 
 
 def test_warming_reason_names_the_suspension_and_what_is_still_needed():
     now = 1_000_000.0
     doc = {"t": now - 10, "state": "LISTENING", "coverage_state": "WARMING", "coverage": None,
-           "suspended_s": 3050.1, "warming_need_s": 48.7}
+           "suspended_s": 3050.1, "suspended_stop_s": 3050.1, "suspended_speaking_s": 0.0,
+           "warming_need_s": 48.7}
     value, why = al.reading(doc, now)
     assert value == "UNKNOWN"
     assert "51 min of the hour suspended by a household stop" in why and "49 s more listening needed" in why
     # Counterexample: a slow restart (no suspension) must not claim a stop.
-    _, why = al.reading(dict(doc, suspended_s=0.0), now)
+    _, why = al.reading(dict(doc, suspended_s=0.0, suspended_stop_s=0.0), now)
     assert "suspended" not in why and "49 s more listening needed" in why
+    # Speaking pauses are named separately, never as a household stop.
+    _, why = al.reading(dict(doc, suspended_s=1800.0, suspended_stop_s=0.0, suspended_speaking_s=1800.0), now)
+    assert "30 min of the hour paused while Mishe spoke" in why and "household stop" not in why
     # An old status without the fields keeps the plain reason.
     _, why = al.reading({"t": now - 10, "state": "LISTENING", "coverage_state": "WARMING"}, now)
     assert why == "warming up: coverage not yet measured"
     # GREEN and RED carry the same clause: a high coverage over a mostly suspended hour is not a full hour.
     green = {"t": now - 10, "state": "LISTENING", "coverage_state": "GREEN", "coverage": 0.992,
-             "suspended_s": 2620.1}
+             "suspended_s": 2620.1, "suspended_stop_s": 2620.1, "suspended_speaking_s": 0.0}
     assert al.reading(green, now) == ("GREEN", "coverage 0.992 (44 min of the hour suspended by a household stop)")
     _, why = al.reading(dict(green, coverage_state="RED", coverage=0.3), now)
     assert why == "coverage 0.3 under 0.5 (44 min of the hour suspended by a household stop)"
     # A short suspension (under a minute) is noise and stays out.
-    _, why = al.reading(dict(green, suspended_s=12.0), now)
+    _, why = al.reading(dict(green, suspended_s=12.0, suspended_stop_s=12.0), now)
     assert why == "coverage 0.992"
     # WARMING keeps the verdict UNKNOWN but no longer hides yield or a stale release: the
     # ~10 min after a restart must not be blind to a silent transcriber or wrong-release bytes.
-    warm = dict(doc, suspended_s=0.0, text_share_passed=0.0, loud_1h=3, text_loud_1h=0,
+    warm = dict(doc, suspended_s=0.0, suspended_stop_s=0.0, text_share_passed=0.0, loud_1h=3, text_loud_1h=0,
                 very_loud_1h=2, text_very_loud_1h=0, code_state="stale",
                 code_release="384e1559e349", pin_release="abc123456789")
     value, why = al.reading(dict(warm, started_s_ago=372), now)
@@ -129,7 +153,8 @@ def test_reading_names_transcriber_yield_beside_green_coverage():
     # (the listener did hear the hour), but the line must not read as if speech was recognised.
     assert al.reading(doc, now) == ("GREEN", "coverage 0.994; 3% of the segments transcribed returned text")
     # RED and a suspension keep the clauses in a fixed order.
-    red = dict(doc, coverage_state="RED", coverage=0.3, suspended_s=2620.1)
+    red = dict(doc, coverage_state="RED", coverage=0.3, suspended_s=2620.1,
+               suspended_stop_s=2620.1, suspended_speaking_s=0.0)
     assert al.reading(red, now) == (
         "RED", "coverage 0.3 under 0.5 (44 min of the hour suspended by a household stop)"
         "; 3% of the segments transcribed returned text")
