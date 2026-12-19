@@ -38,10 +38,35 @@ def loaded_commit(home: Path) -> str:
     return name if is_sha else "unknown"
 
 
+def resolve_program(argv: list[str]) -> list[str]:
+    """The program a check runs, with a script in the caller's directory found by name.
+
+    ``signal run`` already resolves a relative path-like program against the caller's cwd; a
+    bare name was PATH-only, so ``mishe check SLUG weeds-check.sh`` with the script sitting in
+    the current directory wrote ``launch: failed``, ``exit: 127`` (novice round 6, 2026-12-19:
+    a newcomer following the book got 127 for a file they could see). A bare name that exists
+    in the cwd is made absolute; anything else keeps PATH lookup, and nothing is ever searched
+    recursively. A bare name found nowhere is left alone, so the failure still names what was
+    asked for.
+    """
+    if not argv:
+        return argv
+    name = argv[0]
+    if os.sep in name:
+        if os.path.isabs(name) or not os.path.exists(name):
+            return argv
+        return [os.path.abspath(name), *argv[1:]]
+    local = Path(name)
+    if local.is_file() and os.access(local, os.X_OK):
+        return [os.path.abspath(name), *argv[1:]]
+    return argv
+
+
 def run_check(home: Path, slug: str, argv: list[str]) -> Path:
     validate_slug(slug)
     if not argv:
         raise ValueError("check requires a program after --")
+    argv = resolve_program(argv)
     started = stamp()
     commit = loaded_commit(home)
     try:
