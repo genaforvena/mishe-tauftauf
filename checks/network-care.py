@@ -481,17 +481,18 @@ def wifi_state(rows, now):
         except (KeyError, TypeError, ValueError):
             continue
         if 0 <= now - ts <= WIFI_WINDOW_S and ts <= now + START_SLACK_S:
-            fresh.append((ts, radios))
+            fresh.append((ts, radios, row.get("channel_crowd")))
     if not fresh:
         return 3, "network-care: no Wi-Fi channel/noise reading in the last 30 minutes"
     fresh.sort(key=lambda item: item[0])
-    ts, radios = fresh[-1]
+    ts, radios, crowd = fresh[-1]
     ago = now - ts
     if ago > WIFI_MAX_AGE_S:
         return 3, stale_message("Wi-Fi radio", ts, now)
     parts = []
     missing = []
     missing_per = []
+
     for radio in radios:
         if not isinstance(radio, dict):
             return 3, "network-care: Wi-Fi radio reading unreadable"
@@ -523,6 +524,15 @@ def wifi_state(rows, now):
         return 3, ("network-care: Wi-Fi frame-loss rate missing on "
                    + ", ".join(f"{band} GHz" for band in missing_per)
                    + " in the newest router read (no PER in the driver's own line)")
+    # The channel survey is a separate sub-read of the same pass: a crowded channel is a fact the
+    # window shows, but a survey that yielded nothing is UNKNOWN, never "no neighbours".
+    if not isinstance(crowd, dict):
+        return 3, "network-care: channel survey missing from the newest router read"
+    survey_missing = [band for band in nb.EXPECTED_BANDS
+                      if not isinstance((crowd.get(band) or {}).get("others"), int)]
+    if survey_missing:
+        return 3, ("network-care: channel survey returned no neighbour count on "
+                   + ", ".join(f"{band} GHz" for band in survey_missing))
     return 0, "network-care: Wi-Fi radio GREEN (" + "; ".join(parts) + ")"
 
 

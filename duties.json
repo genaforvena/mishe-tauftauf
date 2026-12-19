@@ -1863,7 +1863,7 @@
         3
       ],
       "resolver": "network",
-      "covers": "the Wi-Fi channel, noise-floor and transmit-counter sub-reading from the router's read-only iwinfo and iwpriv passes in network/router.jsonl: RED when a fresh reading carries impossible channel or noise values, UNKNOWN when no fresh reading carries the sub-reading, a field is missing, or any radio's transmit counters are missing (one dead iwpriv must not look like a quiet band), GREEN when both bands report plausible numbers and counters",
+      "covers": "the Wi-Fi channel, noise-floor, transmit-counter and channel-survey sub-reading from the router's read-only iwinfo, iwpriv and get_site_survey passes in network/router.jsonl: RED when a fresh reading carries impossible channel or noise values, UNKNOWN when no fresh reading carries the sub-reading, a field is missing, any radio's transmit counters are missing (one dead iwpriv must not look like a quiet band), or the survey carries no neighbour count for a band (an unmeasured channel is never 'no neighbours'), GREEN when both bands report plausible numbers and counters and the survey counted each band's channel",
       "replaces": []
     },
     {

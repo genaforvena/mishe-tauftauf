@@ -157,12 +157,15 @@ care_spec.loader.exec_module(care)
 NOW = 1_800_000_000.0
 
 
-def wifi_row(ts, radios=None, ok=True):
+def wifi_row(ts, radios=None, ok=True, crowd=True):
     stats = {"tx_ok": 5000, "tx_fail": 50, "temp_c": 60, "tx_per": 3.3}
     radios = [{"band": "2.4", "channel": 13, "freq_ghz": 2.472, "noise_dbm": -55, "stats": stats},
               {"band": "5", "channel": 40, "freq_ghz": 5.2, "noise_dbm": -55, "stats": stats}] \
         if radios is None else radios
-    return {"ts": ts, "ok": ok, "radios": radios}
+    row = {"ts": ts, "ok": ok, "radios": radios}
+    if crowd:
+        row["channel_crowd"] = {"2.4": {"channel": 13, "others": 9}, "5": {"channel": 40, "others": 3}}
+    return row
 
 
 def test_detector_unknown_when_one_bands_counters_are_missing():
@@ -244,3 +247,40 @@ def test_network_wifi_duty_is_registered():
     assert duty["resolver"] == "network" and duty["max_age"] == 900
     assert duty["unknown_codes"] == [3] and duty["red_codes"] == [2]
     assert "wifi" in duty["command"]
+
+
+def test_channel_crowd_counts_the_survey_rows_on_our_channel():
+    # Live survey 2026-12-19: rax0 on ch 40 saw 4 APs there and ra0 on ch 4 saw 16. The
+    # CRC counter counts frames from all of them, so the count is what a reader weighs.
+    lines = ["ra0 4 16", "rax0 40 4"]
+    assert boundary.decode_channel_crowd(lines) == {
+        "2.4": {"channel": 4, "others": 16}, "5": {"channel": 40, "others": 4}}
+
+
+def test_channel_crowd_keeps_an_unmeasured_band_unknown_not_zero():
+    assert boundary.decode_channel_crowd(["rax0 40"]) == {"5": {"channel": 40, "others": None}}
+    assert boundary.decode_channel_crowd([]) is None
+
+
+def test_detector_unknown_when_the_channel_survey_is_missing():
+    # A dead survey must not read as "no neighbours": the count is unmeasured, so UNKNOWN.
+    code, message = care.wifi_state([wifi_row(NOW - 60, crowd=False)], NOW)
+    assert code == 3, message
+    assert "survey" in message
+    row = wifi_row(NOW - 60)
+    row["channel_crowd"] = {"2.4": {"channel": 13, "others": 9}}  # 5 GHz survey yielded nothing
+    code, message = care.wifi_state([row], NOW)
+    assert code == 3 and "5 GHz" in message, message
+
+
+def test_view_radio_line_names_the_neighbour_count(tmp_path, monkeypatch):
+    log = tmp_path / "router.jsonl"
+    row = {"ts": 1000.0, "ok": True, "radios": [
+        {"band": "2.4", "channel": 4, "freq_ghz": 2.427, "noise_dbm": -52},
+        {"band": "5", "channel": 40, "freq_ghz": 5.2, "noise_dbm": -52},
+    ], "channel_crowd": {"2.4": {"channel": 4, "others": 16}, "5": {"channel": 40, "others": None}}}
+    log.write_text(json.dumps(row) + "\n")
+    monkeypatch.setattr(view, "ROUTER_LOG", log)
+    line = view.wifi_radio_line(now=1060.0)
+    assert "2.4 GHz 16 APs on ch 4" in line, line
+    assert "5 GHz neighbours UNKNOWN" in line, line

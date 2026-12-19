@@ -774,6 +774,13 @@ the affected device.
   one figure, not per band)`; two inline per-band clauses would read as two measurements and could
   make a reader blame a band's own noise for its garbled frames. Only when the two bands report
   different numbers does each band keep its own `noise N dBm` beside it.
+  How crowded the channel is comes from the router's own survey (`iwpriv <radio> get_site_survey`):
+  the row counts the access points it lists on our channel, per band, as `2.4 GHz 16 APs on ch 4,
+  5 GHz 4 APs on ch 40`. This is the population the CRC counter also receives frames from, so it
+  is the number to read beside a high `RX with CRC` share; it does not prove which network caused
+  a garbled frame, and our own AP may be counted among them. A band whose survey yielded nothing
+  reads `neighbours UNKNOWN` (never 0), and `network-wifi` turns UNKNOWN when the survey carries
+  no count for a band.
 - `WI-FI QUALITY`: one line per radio — the share of transmit attempts that failed over the last
   hour (the difference between two recorded counter reads, at least 10 minutes apart) with its
   usual comparison, the share that failed since the router booted as the trailing context, and

@@ -359,7 +359,7 @@ def decode_router_output(stdout, bands, client_id):
         if line.startswith("UPTIME "):
             uptime_line = line.split(None, 1)[1]
             current = None
-        elif line in ("LEASES", "WAN", "LOAD", "TOP", "LINKS", "VPN", "TCP", "PHY") or line.startswith("RADIO "):
+        elif line in ("LEASES", "WAN", "LOAD", "TOP", "LINKS", "VPN", "TCP", "PHY", "SURVEY") or line.startswith("RADIO "):
             current = line
             sections.setdefault(current, [])
         elif current is not None:
@@ -419,7 +419,8 @@ def decode_router_output(stdout, bands, client_id):
             "router_top": decode_router_top(sections.get("TOP", [])),
             "vpn": decode_router_vpn(sections.get("VPN", [])),
             "tcp": decode_router_tcp(sections.get("TCP", [])),
-            "wan_link": decode_wan_link(sections.get("PHY", []))}
+            "wan_link": decode_wan_link(sections.get("PHY", [])),
+            "channel_crowd": decode_channel_crowd(sections.get("SURVEY", []))}
 
 
 def decode_router_tcp(lines):
@@ -470,6 +471,27 @@ def decode_wan_link(lines):
             "carrier_up": number("carrier_up_count"), "carrier_down": number("carrier_down_count"),
             "rx_packets": number("rx_packets"), "rx_dropped": number("rx_dropped")}
 
+
+def decode_channel_crowd(lines):
+    """Other access points sharing each radio's channel: {"<band>": {"channel", "others"}}, or None.
+
+    The router's own survey sees every AP around the house, and this counts those on the
+    channel our radio sits on -- the population the receive-CRC counter also counts frames
+    from. ``others`` is the survey's AP count on that channel, our own AP included when the
+    survey lists it, so it is "other networks" only as the survey sees them, not a proof
+    any one of them caused a garbled frame. A band whose survey did not run keeps a channel
+    (when iwinfo named one) and ``others`` None: unmeasured, never zero.
+    """
+    bands = dict(RADIO_BANDS)
+    out = {}
+    for line in lines:
+        parts = line.split()
+        if not parts or parts[0] not in bands:
+            continue
+        channel = parts[1] if len(parts) > 1 and parts[1].isdigit() else None
+        others = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else None
+        out[bands[parts[0]]] = {"channel": int(channel) if channel else None, "others": others}
+    return out or None
 
 def decode_router_vpn(lines):
     """Router VPN state: {"ps_ok", "sing_box", "tun0", "tun0_rx_bytes", "tun0_tx_bytes"}. Read-only;

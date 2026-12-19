@@ -1932,6 +1932,21 @@ def wifi_radio_line(now=None):
             parts.append(f"{band} GHz UNKNOWN (missing from the newest read)")
     if shared is not None:
         parts.append(f"noise {shared} dBm on every radio (the driver's one figure, not per band)")
+    crowd = last.get("channel_crowd") if isinstance(last.get("channel_crowd"), dict) else {}
+    if crowd:
+        seen = []
+        for band in nb.EXPECTED_BANDS:
+            entry = crowd.get(band)
+            if not isinstance(entry, dict):
+                continue
+            n = entry.get("others")
+            if n is None:
+                seen.append(f"{band} GHz neighbours UNKNOWN")
+            else:
+                noun = "AP" if n == 1 else "APs"
+                seen.append(f"{band} GHz {n} {noun} on ch {entry.get('channel')}")
+        if seen:  # the survey sees neighbours of every network; our AP may be counted among them
+            parts.append("survey sees " + ", ".join(seen))
     stale = "  STALE" if ago > STALE_ROUTER_S else ""
     return f"{'; '.join(parts)}; read {ago:.0f} s ago{stale}"
 
