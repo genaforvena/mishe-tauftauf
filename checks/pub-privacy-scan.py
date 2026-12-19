@@ -354,8 +354,8 @@ _API_PARTS = urllib.parse.urlsplit(API)
 _CONNECTION: dict = {"conn": None}
 
 
-def _fetch(path: str, headers: dict) -> bytes:
-    """One GET over a kept-alive HTTPS connection.
+def _fetch_path(path: str, headers: dict) -> bytes:
+    """One GET on the kept-alive dev.to connection, for a root-relative path.
 
     2026-11-24: every request paid a fresh TLS handshake (1-5 s each to dev.to
     from this host), and the scan makes some 300 sequential requests, so a run
@@ -369,7 +369,7 @@ def _fetch(path: str, headers: dict) -> bytes:
         conn = http.client.HTTPSConnection(_API_PARTS.netloc, timeout=25)
         _CONNECTION["conn"] = conn
     try:
-        conn.request("GET", _API_PARTS.path + path, headers=headers)
+        conn.request("GET", path, headers=headers)
         resp = conn.getresponse()
         body = resp.read()
     except (OSError, http.client.HTTPException) as err:
@@ -379,6 +379,42 @@ def _fetch(path: str, headers: dict) -> bytes:
     if resp.status >= 400:
         raise urllib.error.HTTPError(API + path, resp.status, resp.reason, resp.headers, None)
     return body
+
+
+def _fetch(path: str, headers: dict) -> bytes:
+    return _fetch_path(_API_PARTS.path + path, headers)
+
+
+def read_page(url: str) -> str:
+    """Read a rendered public article page as text, never the API.
+
+    The comment list endpoint can 404 for a live thread that the rendered page
+    carries in full (measured 2026-12-19 on article 5310502: the list and its
+    paged retry both 404 while /api/comments/<id_code> and the page answer).
+    The read is the same public page a reader sees, read-only and without the
+    account key.
+    """
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.netloc != _API_PARTS.netloc:
+        raise ValueError("article url is not on the DEV host")
+    path = parts.path + ("?" + parts.query if parts.query else "")
+    headers = {"User-Agent": "mesh-pub/1.0"}
+    delays = (2, 5, 30, 65)
+    for attempt in range(len(delays) + 1):
+        try:
+            body = _fetch_path(path, headers)
+        except urllib.error.HTTPError as err:
+            if err.code == 429 and attempt < len(delays):
+                time.sleep(delays[attempt])
+                continue
+            raise
+        except urllib.error.URLError:
+            if attempt == len(delays):
+                raise
+            time.sleep(delays[attempt])
+        else:
+            time.sleep(REQUEST_PACE_S)
+            return body.decode("utf-8", "replace")
 
 
 def get(path: str, key: str | None = None):
@@ -551,6 +587,69 @@ def recover_tail(comments: list, key: str) -> list:
     return comments
 
 
+#: A rendered article page carries every comment of the thread in a div that
+#: names its id_code (data-path) and its reply depth (comment--deep-N).  Same
+#: markup devto-watch uses to recover a thread the comment API withholds.
+PAGE_DIV_RE = re.compile(r'<div\b[^>]*id="comment-node-[^"]*"[^>]*>', re.S)
+COMMENT_PATH_RE = re.compile(r'data-path="[^"]*/comments/([0-9a-z]+)"')
+DEPTH_RE = re.compile(r'comment--deep-(\d+)')
+
+
+def page_comment_nodes(html_text: str) -> list[tuple[str, str | None]]:
+    """Return (id_code, parent_id_code or None) for comments on a rendered page."""
+    nodes: list[tuple[str, str | None]] = []
+    open_by_depth: dict[int, str] = {}
+    for tag in PAGE_DIV_RE.findall(html_text or ""):
+        path = COMMENT_PATH_RE.search(tag)
+        if path is None:
+            continue
+        depth = DEPTH_RE.search(tag)
+        code = path.group(1)
+        level = int(depth.group(1)) if depth else 0
+        parent = open_by_depth.get(level - 1)
+        nodes.append((code, parent))
+        open_by_depth[level] = code
+        for deeper in [key for key in open_by_depth if key > level]:
+            del open_by_depth[deeper]
+    return nodes
+
+
+def recover_from_page(comments: list, url, key: str) -> list:
+    """Add comments the comment APIs could not reach, then read each node.
+
+    When the list endpoint 404s for a live thread with a claimed comment count,
+    the rendered page still carries it.  Each missing comment is read through
+    ``/api/comments/<id_code>`` so the scan text and tree shape match every
+    other comment.
+    """
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.netloc != _API_PARTS.netloc:
+        return comments
+    index: dict[str, dict] = {}
+
+    def collect(nodes: list) -> None:
+        for node in nodes or []:
+            code = node.get("id_code")
+            if code:
+                index[code] = node
+            collect(node.get("children") or [])
+
+    collect(comments)
+    for code, parent in page_comment_nodes(read_page(url)):
+        if code in index:
+            continue
+        node = get(f"/comments/{code}", key)
+        if not isinstance(node, dict):
+            continue
+        node.setdefault("children", [])
+        if parent and parent in index:
+            index[parent].setdefault("children", []).append(node)
+        else:
+            comments.append(node)
+        collect([node])
+    return comments
+
+
 #: The profile fields DEV publishes next to every article.  Each one is shown
 #: to a reader: the name and the summary are the byline under the title, the
 #: website and the social handles are the links in the byline, and the location
@@ -609,6 +708,7 @@ def read_item(item: dict, key: str, owner: str = "") -> dict:
     """
     fields: dict[str, object] = {}
     expected = None
+    article_url = None
     try:
         if "row" in item:
             art = item["row"]
@@ -643,6 +743,7 @@ def read_item(item: dict, key: str, owner: str = "") -> dict:
         # 2026-11-14, so a private term inside one reached every reader of
         # that article while the lane read GREEN on it.
         fields["canonical_url"] = art.get("canonical_url")
+        article_url = art.get("url")
         # The cover image is published too, and it is read as its URL: DEV
         # serves the image from that address and shows it above the title, so a
         # term inside the address (a device name in a filename, a private host
@@ -708,6 +809,14 @@ def read_item(item: dict, key: str, owner: str = "") -> dict:
         every = flatten_comments(tree)
         if expected is not None and len(every) < expected:
             tree = recover_tail(tree, key)
+            every = flatten_comments(tree)
+        if expected is not None and len(every) < expected and item.get("state") != "draft" and article_url:
+            # A live thread whose list endpoint 404s (measured 2026-12-19 on
+            # 5310502: list and paged retry 404, /api/comments/<id_code> and
+            # the rendered page answer) is recovered from the page before the
+            # shortfall is recorded, so the scan can read the comments and
+            # rule them out instead of staying UNKNOWN forever.
+            tree = recover_from_page(tree, article_url, key)
             every = flatten_comments(tree)
         for comment in every:
             text = html.unescape(re.sub(r"<[^>]+>", " ", comment.get("body_html") or ""))

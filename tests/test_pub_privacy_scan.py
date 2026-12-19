@@ -892,6 +892,39 @@ def test_a_bare_404_thread_read_retries_paged(monkeypatch):
     assert verdict == "GREEN" and not violations
 
 
+def test_a_thread_the_list_endpoint_404s_is_recovered_from_the_page(monkeypatch):
+    """Measured 2026-12-19: article 5310502s list endpoint 404s (both bare and
+    paged) while its rendered page and /api/comments/<id_code> answer. The
+    scanner read the empty list as a permanent _reply_shortfall UNKNOWN; the
+    page fallback reads the comments so the scan can rule them out.
+    """
+    scan = load_scan()
+    page = ('<div id="comment-node-1" data-path="/u/a/comments/c1" class="comment--deep-0">'
+            '<div id="comment-node-2" data-path="/u/a/comments/c2" class="comment--deep-1">')
+
+    def get(path, key=None):
+        if path.startswith("/comments?"):
+            raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
+        if path == "/comments/c1":
+            return comment("reader", "A question.", id_code="c1")
+        if path == "/comments/c2":
+            return comment("owner", "A clean reply.", id_code="c2")
+        return {"title": "A post", "body_markdown": "A clean body.",
+                "tag_list": ["one"], "description": None, "canonical_url": None,
+                "cover_image": None, "comments_count": 2,
+                "url": "https://dev.to/u/a"}
+
+    scan.get = get
+    scan.read_page = lambda url: page
+    monkeypatch.setattr(scan.time, "sleep", lambda seconds: None)
+    fields = scan.read_item({"id": 11, "state": "live"}, "key", "owner")
+    assert fields.get("_reply_error") is None
+    assert fields.get("_reply_shortfall") is None
+    assert [text.strip() for text in fields["replies"]] == ["A clean reply."]
+    verdict, violations = scan.verdict_for(fields, **NO_TERMS)
+    assert verdict == "GREEN" and not violations
+
+
 def test_a_draft_whose_thread_cannot_be_read_names_the_cause(monkeypatch):
     """Measured 2026-12-09: draft 4615648's listing row claims 2 comments.
 
