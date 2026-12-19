@@ -6817,3 +6817,36 @@ the script's own gate was passed with `ALLOW_LOADED=1` after the plant's
 Standing question: `Pass::entry` (494.3M), `main` (683.8M), memcpy (201.2M),
 sqlite (175.7M) and `store::lookup` (152.4M) are now the top self costs; the
 store scan remains 10.246's open seam.
+
+### 10.252 The store's hex digest decode reads a 256-byte table: 36.1M Ir, 3.36% (2026-12-19)
+
+The seam 10.246/10.251 left open: `key()`, the hex-to-`[u8; 32]` decoder the
+store runs on every row it classifies and every digest a pass looks up, matched
+each byte through two range arms. It is inlined into both `Store::lookup`
+(152.4M self in the full-tape profile, ~198k lookups) and `classify` (127.1M
+over the store's rows), so both paid the per-byte branch chain. `key()` now
+reads a const `HEX` table (0..=15 for `0-9a-fA-F`, 0xff otherwise) and rejects
+either half with one `(high | low) & 0xf0` test; `nibble()` is gone.
+
+Evidence: bounded paired callgrind on `--view --home` with `--size 20000000`
+(same retained home/tape and store copy, a reflinked store per side warmed once),
+`/mnt/mishe-scratch/rp-hex-pair-20261219/`: `cg.old.out` 1,074.4M Ir against
+`cg.new.out` 1,038.3M Ir, 36.1M (3.36%) less. `classify` self 127.09M to
+95.54M (-31.55M) and `lookup` self 28.44M to 23.89M (-4.56M), the whole drop
+accounted for. Both views are byte-identical (sha256 `f78c7e40…`). `cargo test
+--release --locked` in `rust/mishe-records` passes 8 tests; the new
+`key_decodes_valid_hex_and_rejects_every_other_byte` keeps the old per-byte
+match as its oracle over every valid pair, every byte value in one position,
+all invalid positions and all short lengths.
+
+Installed via `tools/install-rust-binaries.sh`: `SITE_HOME/bin/mishe-role-view`
+sha256 `a3824973…`, install record `source_commit` f5ef2a338. Live check on the
+real site home (`--view --home .mishe-tauftauf`) completes in 1.01 s with the
+latest entry `V 315782 … health 408`. A full-tape callgrind pair was not run
+this wake (the 20 MB range is the differential; extrapolated saving is ~130M Ir
+on the full tape, UNKNOWN until measured).
+
+Standing question: the next self costs are `main` (683.8M), `Pass::entry`
+(494.3M), sqlite VDBE ~293M and the allocator ~292M; `lookup`'s remaining cost
+includes a per-hit `kind.to_string()` plus `Pass::entry`'s clone (two
+allocations per verified entry) and the map's hash/lookup.
