@@ -62,7 +62,13 @@ def _run(cmd, cwd, timeout=TOOL_TIMEOUT, *, env=None):
     except FileNotFoundError as exc:
         raise Unknown(f"{cmd[0]} not found") from exc
     except subprocess.TimeoutExpired as exc:
-        raise Unknown(f"{' '.join(cmd[:3])} timed out after {timeout}s") from exc
+        # Keep the tail the run had printed: on a unit timeout it is the only record
+        # of what the suite was doing (2026-12-19: three cuts, all tail lost).
+        out = exc.stdout or b""
+        out = out.decode(errors="replace") if isinstance(out, bytes) else out
+        tail = " ".join(out.splitlines()[-3:])[-400:]
+        raise Unknown(f"{' '.join(cmd[:3])} timed out after {timeout}s"
+                      + (f": {tail}" if tail else "")) from exc
 
 
 def export_committed_tree(repo, dest):

@@ -111,6 +111,17 @@ def test_a_failing_suite_keeps_the_failure_tail_in_its_unknown(tmp_path):
     assert "the real failure" in str(caught.value)
     assert not (tmp_path / "coverage.json").exists()
 
+def test_a_timed_out_run_keeps_the_tail_it_had_printed():
+    # The cut is a subprocess.TimeoutExpired, not an exit code: it carries the output so far
+    # as bytes. Dropping it left "timed out after Ns" with no cause for each unit-timeout cut.
+    with pytest.raises(check.Unknown) as caught:
+        check._run([sys.executable, "-c",
+                    "print('setup done', flush=True); print('MARKER still running', flush=True); "
+                    "import time; time.sleep(30)"], Path("."), timeout=1)
+    assert "timed out after 1s" in str(caught.value)
+    assert "MARKER still running" in str(caught.value)
+
+
 
 def test_missing_tool_is_unknown_not_green(tmp_path, capsys):
     (tmp_path / check.BASELINE).write_text(json.dumps({"lint": {}}))
