@@ -138,10 +138,89 @@ def test_a_set_that_cannot_run_is_named_not_silently_skipped(tmp_path):
     assert any("not T01..T99" in problem for problem in problems)
 
 
-def test_an_unreadable_command_is_a_finding_not_an_execution():
-    assert novice_text.decode_command("") is None
-    assert novice_text.decode_command("mishe view 'gardener") is None
-    assert novice_text.decode_command("./bin/mishe view gardener") == ["./bin/mishe", "view", "gardener"]
+def test_a_validated_run_step_keeps_its_command():
+    """A repair once dropped out["run"], and every step ran as a bare condition (round 4)."""
+    step = novice.validate_step({"run": "./bin/mishe view gardener", "timeout": 60, "view_role": "gardener"}, "s1")
+    assert step["run"] == "./bin/mishe view gardener" and step["expect"]["exit"] == 0
+
+
+def test_a_misspelt_condition_is_refused_instead_of_silently_dropped():
+    """A 'contians' typo once left a step passing on its exit code alone (review 2026-12-19)."""
+    with pytest.raises(ValueError, match="contians"):
+        novice.validate_step({"run": "true", "timeout": 5, "contians": "x"}, "s1")
+
+
+def test_a_check_report_names_the_childs_exit_so_a_check_that_never_ran_is_stuck():
+    step = novice.validate_step({"run": "./bin/mishe check x y", "timeout": 60, "check_exit": 2}, "s1")
+    ran = "check: x y\nlaunch: ok\nexit: 2\n"
+    never = "check: x y\nlaunch: failed\nexit: 127\n"
+    assert novice.check(step["expect"], args=0, output=ran, root="/tmp", what="s1") == (True, "")
+    ok, why = novice.check(step["expect"], args=0, output=never, root="/tmp", what="s1")
+    assert not ok and "127" in why
+
+
+def test_wake_would_reads_the_plans_field_not_any_held_in_the_text():
+    step = novice.validate_step({"run": "mishe wake r --dry-run", "timeout": 60, "wake_would": "held"}, "s1")
+    plan = '{\n  "held": null,\n  "would": "run"\n}\n'
+    assert novice.check(step["expect"], args=0, output=plan, root="/tmp", what="s1")[0] is False
+
+
+def test_an_unreadable_task_set_reads_unknown_and_show_does_not_crash(tmp_path):
+    home = tmp_path / "site"
+    (home / "novice").mkdir(parents=True)
+    (home / "novice" / "set.json").write_bytes(b'\xff\xfe{"tasks": []}')
+    assert novice.unaided_read(home, now=1.0)["verdict"] == "UNKNOWN"
+    assert "UNKNOWN" in novice.summary(home, now=1.0)
+
+
+def test_an_open_finding_with_no_date_reads_red(tmp_path):
+    home = _set(tmp_path)
+    path = home / "novice" / "findings.jsonl"
+    path.write_text(json.dumps({"id": "f-001", "at": 1000.0, "kind": "docs", "status": "open",
+                                "resolver": "docs", "text": "undated"}) + "\n", encoding="utf-8")
+    read = novice.findings_read(home, now=1001.0)
+    assert read["verdict"] == "RED" and "no check_by date" in read["why"]
+
+
+def test_a_retest_on_a_reworded_set_does_not_close_the_fix(tmp_path):
+    """A pass on a new version answers a different question than the fix it was made for.
+
+    The fix is bound to the version current when it was recorded; a reworded set is a new
+    version, and a pass there leaves the fix ``fixed`` (and the reading RED) until its own
+    version passes, so a reworded task cannot quietly close it.
+    """
+    home = _set(tmp_path)
+    old_version = novice.set_version(novice.load_set(home))
+    row = novice.add_finding(home, kind="docs", task="T01", text="old wording", now=1000.0)
+    fixed = novice.add_finding(home, finding=row["id"], status="fixed", commit="abc", now=1001.0)
+    assert fixed["set"] == old_version
+    data = novice.load_set(home)
+    data["tasks"][0]["goal"] = "reworded"
+    (home / "novice" / "set.json").write_text(json.dumps(data), encoding="utf-8")
+    new_version = novice.set_version(data)
+    assert new_version != old_version
+    novice._retest(home, {"T01": {"verdict": "PASS"}}, new_version, 1100.0)
+    assert novice.latest_findings(home)[row["id"]]["status"] == "fixed"
+    assert novice.findings_read(home, now=1100.0)["verdict"] == "RED"
+    novice._retest(home, {"T01": {"verdict": "PASS"}}, old_version, 1200.0)
+    assert novice.latest_findings(home)[row["id"]]["status"] == "retested"
+
+
+@pytest.mark.parametrize("sequence,expected", [
+    (["STUCK", "PASS"], "UNKNOWN"),      # one pass after a failure is not two in a row
+    (["STUCK", "PASS", "PASS"], "GREEN"),
+    (["PASS", "PASS"], "GREEN"),
+    (["STUCK", "STUCK"], "RED"),
+    (["PASS", "STUCK"], "RED"),
+])
+def test_the_unaided_streak_is_a_trailing_run_of_passes(tmp_path, sequence, expected):
+    home = _set(tmp_path)
+    version = novice.set_version(novice.load_set(home))
+    for number, verdict in enumerate(sequence, 1):
+        novice._append(home, novice.ROUNDS, {"round": number, "at": 1000.0, "set": version,
+                                             "sandbox": {"state": "ready"},
+                                             "results": {"T01": _result(verdict, stuck="step 1")}})
+    assert novice.unaided_read(home, now=1000.0)["verdict"] == expected
 
 
 def test_run_round_marks_the_first_round_after_a_fix_in_the_row_it_persists(tmp_path, monkeypatch):

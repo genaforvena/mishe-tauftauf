@@ -42,7 +42,7 @@ def reading(home: Path, *, now: float) -> dict:
     row = novice.latest_round(home)
     if row is not None and row.get("sandbox", {}).get("state") not in (None, "ready"):
         why = row.get("sandbox", {}).get("why") or "the sandbox could not be made"
-        return {"verdict": RED, "value": "the round ran nothing",
+        return {"verdict": "RED", "value": "the round ran nothing",
                 "why": f"round {row.get('round')} could not make its sandbox: {why}"[:1200]}
     return novice.unaided_read(home, now=now)
 
@@ -66,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--home", type=Path, default=None, help="site home; defaults to MISHE_SEED_HOME")
     args = parser.parse_args(argv)
-    raw = args.home or os.environ.get("MISHE_SEED_HOME") or os.environ.get("MISHE_TAUFAUF_HOME")
+    raw = args.home or os.environ.get("MISHE_SEED_HOME") or os.environ.get("MISHE_TAUFTAUF_HOME")
     if not raw:
         print("UNKNOWN novice-unaided: no site home", file=sys.stderr)
         return UNKNOWN

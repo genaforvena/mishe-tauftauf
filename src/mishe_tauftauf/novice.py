@@ -51,10 +51,11 @@ FINDING_STATES = ("open", "sent", "fixed", "retested", "disputed")
 OPENING = ("open", "sent")
 KINDS = ("docs", "program")
 RESOLVERS = {"docs": "docs", "program": "genome"}
-VERIFY_EXPECT = frozenset({"exit", "contains", "lacks", "file", "absent", "view_role", "view_model",
-                           "unread", "signal_state", "wake_would", "doctor_all_explained"})
+VERIFY_EXPECT = frozenset({"exit", "check_exit", "contains", "lacks", "file", "absent", "view_role",
+                           "view_model", "unread", "signal_state", "wake_would", "doctor_all_explained"})
 AUTH_ENV = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_API_KEY", "OPENAI_API_KEY",
             "GEMINI_API_KEY", "HF_TOKEN")
+"""Vendor credential variables outside the engine's provider map (its map is read at run time)."""
 PROGRAM_WORDS = ("No such file or directory", "not found", "unrecognized arguments",
                  "invalid choice", "unknown role", "Error:", "Traceback (most recent call last)")
 OUTPUT_KEEP = 400
@@ -134,6 +135,12 @@ def validate_step(step, what: str) -> dict:
             raise ValueError(f"{what}: run needs a timeout in seconds (up to 900)")
         out["run"] = step["run"]
         out["timeout"] = float(timeout)
+    known = {"run", "timeout", "expect_exit", "expect"} | VERIFY_EXPECT
+    unknown = sorted(set(step) - known)
+    if unknown:
+        # A misspelt condition would otherwise be dropped and the step would pass on its exit
+        # code alone (a 'contians' typo turned a RED/GREEN check into an exit-0-only assertion).
+        raise ValueError(f"{what}: unknown step key(s) {', '.join(unknown)}")
     expect = {name: step[name] for name in step if name in VERIFY_EXPECT}
     if "run" in out:
         code = step.get("expect_exit")
@@ -157,6 +164,8 @@ def describe(expect: dict) -> str:
     parts = []
     if "exit" in expect:
         parts.append(f"exit {expect['exit']}")
+    if "check_exit" in expect:
+        parts.append(f"a check report whose child exited {expect['check_exit']}")
     if "contains" in expect:
         parts.append(f"output containing {expect['contains']!r}")
     if "lacks" in expect:
@@ -212,6 +221,13 @@ def _one(name: str, value, args, output: str, root: Path) -> tuple[bool, str]:
         if args is None:
             return False, "the command did not run"
         return (args == value), f"expected exit {value}, got {args}"
+    if name == "check_exit":
+        # A `mishe check` report carries the child's own exit: this tells "the check said RED"
+        # from "the check never ran" (an exec failure still prints a report, with exit 127).
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"check_exit must be an integer, not {value!r}")
+        got = novice_text.report_exit(output)
+        return got == value, f"expected the check report's exit to be {value}, it was {got if got is not None else 'absent'}"
     if name in ("contains", "lacks"):
         if not novice_text.text_ok(value):
             raise ValueError(f"{name} must be a non-empty string")
@@ -223,7 +239,7 @@ def _one(name: str, value, args, output: str, root: Path) -> tuple[bool, str]:
         if not isinstance(names, list) or not all(novice_text.text_ok(x) for x in names):
             raise ValueError(f"{name} must be a path or a list of paths")
         for item in names:
-            found = (Path(root) / item).exists() if name == "file" else item in output
+            found = (Path(root) / item).exists()
             if found != (name == "file"):
                 return False, (f"expected file {item!r}" if name == "file" else f"expected {item!r} gone")
         return True, ""
@@ -241,9 +257,10 @@ def _one(name: str, value, args, output: str, root: Path) -> tuple[bool, str]:
         got = novice_text.signal_states(output).get(signal)
         return got == state, f"expected {value!r}, the view says {got or 'nothing'}"
     if name == "wake_would":
-        if value != "held":
-            raise ValueError("wake_would accepts only 'held'")
-        return '"held"' in output, "expected the dry run to report a held wake"
+        if value not in ("held", "run", "skip", "wait"):
+            raise ValueError("wake_would accepts held, run, skip or wait")
+        got = novice_text.plan_would(output)
+        return got == value, f"expected the dry run to say {value!r}, it said {got or 'nothing'}"
     if name == "doctor_all_explained":
         if value is not True:
             raise ValueError("doctor_all_explained accepts only true")
@@ -263,6 +280,18 @@ def _env(site: Path) -> dict:
     env = {key: value for key, value in os.environ.items() if not novice_text.plant_variable(key)}
     for key in AUTH_ENV:
         env.pop(key, None)
+    # The engine's own provider map is the list of credential variables it reads: deriving the
+    # scrub from it keeps the two from drifting (a new provider is scrubbed without an edit here).
+    try:
+        from .engine_omp import _API_KEY_ENV
+    except (ImportError, AttributeError):
+        _API_KEY_ENV = {}
+    for key in novice_text.credential_variables(_API_KEY_ENV):
+        env.pop(key, None)
+    # HOME points inside the sandbox, so a command that walks ~ reaches no ~/.mesh, ~/.omp or
+    # ~/.claude credential file; PATH stays, because the book's own commands need the tools.
+    env["HOME"] = str(site.parent / ".home")
+    (site.parent / ".home").mkdir(parents=True, exist_ok=True)
     env["MISHE_SEED_HOME"] = str(site)
     return env
 
@@ -433,12 +462,17 @@ def _write_brief(home, record: dict, data: dict, number: int) -> str:
 
 
 def _retest(home, results: dict, version: str, now: float) -> None:
-    """A task that passes after its own fix retests that finding: ``fixed`` -> ``retested``."""
+    """A task that passes retests its fix, but only on the task-set version the fix was made on.
+
+    A reworded task is a different question: a pass on a new version says nothing about a fix to
+    the old wording, so the finding stays ``fixed`` (and ``novice-findings`` stays RED) until a
+    round on its own version passes it, or its owner disputes it with evidence.
+    """
     for tid, result in results.items():
         if result["verdict"] != "PASS":
             continue
         for row in latest_findings(home).values():
-            if row.get("task") == tid and row.get("status") == "fixed":
+            if row.get("task") == tid and row.get("status") == "fixed" and row.get("set") == version:
                 _append(home, FINDINGS, dict(row, status="retested", retested_on=version, retested_at=now))
 
 
@@ -511,6 +545,16 @@ def add_finding(home, *, kind: str | None = None, text: str | None = None, statu
     row = {"id": finding or finding_id(home), "at": now, "kind": kind,
            "resolver": resolver or (prior.get("resolver") if prior else None) or RESOLVERS[kind],
            "status": status, "text": text, "source": "cli", "check_by": check_by}
+    # The set version this finding is about: a retest must pass the task on that same version,
+    # so a fix recorded by hand is bound to the version current when it is recorded.
+    version = prior.get("set") if prior else None
+    if not isinstance(version, str):
+        try:
+            version = set_version(load_set(home))
+        except (ValueError, KeyError):
+            version = None
+    if version:
+        row["set"] = version
     task = task or (prior.get("task") if prior else None)
     if task:
         row["task"] = task
@@ -530,11 +574,18 @@ def findings_read(home, *, now: float) -> dict:
         return {"verdict": "UNKNOWN", "value": None,
                 "why": "no finding recorded yet (a round records one for every step it got stuck on)"}
     stale = sorted((row for row in rows if row.get("status") == "fixed"), key=lambda r: r.get("at", 0))
+    undated = sorted((row for row in rows if row.get("status") in OPENING
+                      and not isinstance(row.get("check_by"), (int, float))), key=lambda r: r.get("at", 0))
     late = sorted((row for row in rows if row.get("status") in OPENING
                    and isinstance(row.get("check_by"), (int, float)) and row["check_by"] < now),
                   key=lambda r: r["check_by"])
-    if stale or late:
+    if stale or late or undated:
         parts = []
+        if undated:
+            # An open finding nobody can date would otherwise stay GREEN forever: the reader's
+            # contract is UNKNOWN-never-a-pass, so an undatable open finding is a problem to name.
+            parts.append(f"{len(undated)} open with no check_by date: " + ", ".join(
+                f"{row['id']} {row.get('task', '')} {row.get('kind')}" for row in undated[:5]))
         if stale:
             parts.append(f"{len(stale)} fix(es) never retested: " + ", ".join(
                 f"{row['id']} {row.get('task', '')} {row.get('kind')} (fixed {row.get('fixed_commit') or 'no commit'})"
@@ -542,7 +593,7 @@ def findings_read(home, *, now: float) -> dict:
         if late:
             parts.append(f"{len(late)} open past its stated date: " + ", ".join(
                 f"{row['id']} by {time.strftime('%Y-%m-%d', time.gmtime(row['check_by']))}" for row in late[:5]))
-        return {"verdict": "RED", "value": f"{len(stale) + len(late)} finding(s) owe an answer",
+        return {"verdict": "RED", "value": f"{len(stale) + len(late) + len(undated)} finding(s) owe an answer",
                 "why": "; ".join(parts)[:1200]}
     return {"verdict": "GREEN", "value": "all answered",
             "why": f"{len(rows)} finding(s): none fixed-but-untested, none open past its date"}
@@ -570,7 +621,10 @@ def unaided_read(home, *, now: float, runs: int = RUNS, max_age: float = MAX_AGE
     round that stops running must not leave its last GREEN standing (measured 2026-12-19: a stale
     record read GREEN indefinitely).
     """
-    data = load_set(home)
+    try:
+        data = load_set(home)
+    except ValueError as exc:
+        return {"verdict": "UNKNOWN", "value": None, "why": f"the task set cannot be read: {exc}"}
     if data is None:
         return {"verdict": "UNKNOWN", "value": None,
                 "why": "no task set committed (novice/set.json); the score has no baseline"}
@@ -591,6 +645,8 @@ def unaided_read(home, *, now: float, runs: int = RUNS, max_age: float = MAX_AGE
     if todo:
         return {"verdict": "UNKNOWN", "value": f"{len(ids) - len(todo)} of {len(ids)} tasks",
                 "why": "still to do: " + ", ".join(todo)}
+    # Per task, the newest-first results of this version, stopping at a gap or at a round that
+    # followed the task's own fix (that round may show a fix works, not that the book teaches).
     streak = {}
     for tid in ids:
         seen = []
@@ -600,23 +656,35 @@ def unaided_read(home, *, now: float, runs: int = RUNS, max_age: float = MAX_AGE
                 break
             seen.append(item)
         streak[tid] = seen
-    regressed, repeated = [], []
+    regressed, repeated, fresh = [], [], []
     for tid in ids:
-        tail = streak[tid][:runs]
+        tail = streak[tid]
         if not tail:
+            fresh.append(tid)
             continue
         failing = tail[0].get("stuck") or "a step failed"
-        if len(tail) >= 2 and any(item.get("verdict") == "PASS" for item in tail[1:]) and tail[0].get("verdict") != "PASS":
+        if tail[0].get("verdict") == "PASS":
+            # GREEN needs a *trailing* run of passes: a pass after a failure is one pass, not two.
+            trailing = 0
+            for item in tail:
+                if item.get("verdict") != "PASS":
+                    break
+                trailing += 1
+            if trailing < runs:
+                fresh.append(tid)
+            continue
+        if any(item.get("verdict") == "PASS" for item in tail[1:]):
             regressed.append(f"{tid} passed and now fails: {failing}")
-        elif len(tail) >= runs and all(item.get("verdict") != "PASS" for item in tail):
+        elif len(tail) >= runs:
             repeated.append(f"{tid} failed the last {len(tail)} rounds: {failing}")
+        else:
+            fresh.append(tid)
     if regressed or repeated:
         return {"verdict": "RED", "value": f"{len(regressed) + len(repeated)} task(s) failing",
                 "why": "; ".join(regressed + repeated)[:1200]}
-    short = [tid for tid in ids if len(streak[tid]) < runs]
-    if short:
+    if fresh:
         return {"verdict": "UNKNOWN", "value": f"set {version[:12]}",
-                "why": f"needs {runs} unaided passes in a row; not yet for " + ", ".join(short)}
+                "why": f"needs {runs} unaided passes in a row; not yet for " + ", ".join(fresh)}
     return {"verdict": "GREEN", "value": f"{len(ids)} of {len(ids)} unaided x{runs}",
             "why": f"every task on set {version[:12]} passed unaided in its last {runs} rounds"}
 
@@ -645,6 +713,12 @@ def summary(home, *, now: float) -> str:
         for tid, result in row.get("results", {}).items():
             out.append(f"  {tid}: {result.get('verdict')}" + (f" — {result.get('stuck')}" if result.get("stuck") else ""))
         out.append(f"brief: {row.get('brief')}")
-    for name, read in (("unaided", unaided_read(home, now=now)), ("findings", findings_read(home, now=now))):
+    try:
+        reads = (("unaided", unaided_read(home, now=now)), ("findings", findings_read(home, now=now)))
+    except ValueError as exc:
+        # The display path never crashes on the input its reader calls UNKNOWN.
+        out.append(f"readings: UNKNOWN — {exc}")
+        return "\n".join(out)
+    for name, read in reads:
         out.append(f"{name}: {read['verdict']} {read.get('value') or ''} — {read.get('why')}")
     return "\n".join(out)

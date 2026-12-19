@@ -17,15 +17,21 @@ and what the two signals mean.
   initialises a site (`.mishe-novice/`), builds the Rust binaries into that site, holds it
   (`hold on`: no wake may run in a sandbox) and renders its units into a scratch directory
   with `sync --no-systemctl --no-slices --no-enable`. The round's commands run with the live
-  plant's `MISHE_*` variables and vendor credential variables removed, so a command a model
-  writes cannot reach the live checkout or an account.
+  plant's `MISHE_*` variables removed, every provider credential variable the engine reads
+  unset, and `HOME` pointing inside the sandbox, so a command a model writes cannot pick up a
+  credential from the environment or from `~`. This is a scrub, not a namespace: an absolute
+  path outside the sandbox is still readable by the same user. The task set is site data
+  written by minds, not an untrusted author, so that residual reach is accepted, not sealed.
 - **the task set** is `SITE_HOME/novice/set.json`. Each task has a `goal`, a `done_when` and
   `steps`. A step is either a `run` (the exact line a newcomer would type, its `timeout` and
   its expected exit) or an `expect` (a condition), and either kind may carry `contains`,
-  `lacks`, `file`, `absent`, `view_role`, `view_model`, `unread`, `signal_state`,
+  `lacks`, `check_exit`, `file`, `absent`, `view_role`, `view_model`, `unread`, `signal_state`,
   `wake_would` or `doctor_all_explained`. A `run` line goes to a shell, because the book's
   lines include redirects. The conditions are checked by the plant, not by the model: a step
-  passes when the plant's own output says so.
+  passes when the plant's own output says so. `check_exit` reads the child's exit from a
+  `mishe check` report, so a check that never ran (an exec failure, still reported as exit 127)
+  is a STUCK step rather than a pass. An unknown key in a step is refused when the set loads:
+  a misspelt condition can never silently reduce a step to its exit code.
 - **the record** is `SITE_HOME/novice/rounds.jsonl` (one row per round, with each step's
   result and kept output for evidence) and a readable brief at `SITE_HOME/novice/round-NNN/brief.md`.
   `mishe novice show` prints the set, the newest round and both readings; `mishe novice latest`
@@ -64,6 +70,9 @@ mishe novice finding add --kind program --task T04 --text "check refuses a progr
 mishe novice finding add --id f-001 --status fixed --commit 6d0925894 --text "page now says ..."
 ```
 
-The next round that passes the task retests the fix automatically. `novice-findings` names
-every fix nobody has shown to work, which is the check that stops a "fixed" answer from
-quietly standing in for a working one.
+The next round that passes the task *on the task-set version the fix was made on* retests the
+fix automatically; a reworded task is a different question, so a pass on a new version leaves
+the finding `fixed` until its own version passes it or its owner disputes it. `novice-findings`
+names every fix nobody has shown to work, and every open finding whose `check_by` date is past
+or missing, which is the check that stops a "fixed" answer from quietly standing in for a
+working one.

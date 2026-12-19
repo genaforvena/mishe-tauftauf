@@ -1,21 +1,16 @@
-"""Literal boundary for the novice harness: its task set, model-authored command lines and CLI text.
+"""Literal boundary for the novice harness: its task set and the CLI text its steps assert on.
 
 The novice round runs the steps a committed task set declares (``novice/set.json``) and decides
-each result from what the plant's own commands printed. Decoding the set, the model's command
-line and the few view lines the steps assert on is text interpretation, so it lives here:
-callers get plain values (an argv list, an exit code, a decoded set, a line field) and act on
-those.
-
-A command that does not decode to an argv is a finding about the answer, never a crash:
-``decode_command`` returns ``None`` and the caller records STUCK. A task set that does not
-decode is refused by ``decode_set`` with its reason, so a malformed set never runs as an empty
-one.
+each result from what the plant's own commands printed. Decoding the set and the few lines the
+steps assert on (a view header, a signal line, a check report's exit, a dry-run plan) is text
+interpretation, so it lives here: callers get plain values (an exit code, a decoded set, a field)
+and act on them. A task set that does not decode is refused by ``decode_set`` with its reason,
+so a malformed set never runs as an empty one.
 """
 from __future__ import annotations
 
 import json
 import re
-import shlex
 
 # ``mishe view ROLE`` opens with ``ROLE — model MODEL (configured, ENGINE engine; ...) — ...``.
 _HEADER = re.compile(r"^(?P<role>[a-z0-9][a-z0-9-]{0,63}) — model (?P<model>.+?) \((?P<how>[^)]*)\)")
@@ -24,21 +19,40 @@ _SIGNAL_LINE = re.compile(r"^(?P<name>[a-z0-9][a-z0-9-_]*) — (?P<state>RED|UNK
 _TASK_ID = re.compile(r"T[0-9]{2}")
 
 
-def decode_command(text: str) -> list[str] | None:
-    """The argv a model's answer names: one shell-style line, quotes honoured, nothing executed.
+#: A ``mishe check`` observation report carries the child's exit on a ``exit: N`` line.
+_REPORT_EXIT = re.compile(r"^exit:\s*(?P<code>-?[0-9]+)\s*$")
+#: ``mishe wake ROLE --dry-run`` prints a JSON plan; ``would`` is what the wake would do.
+_PLAN_WOULD = re.compile(r'^\s*"would":\s*"(?P<would>[a-z]+)"', re.MULTILINE)
+_API_KEY = re.compile(r"^[A-Z0-9_]+_API_KEY$")
 
-    ``None`` when the text is empty or cannot be split (an unbalanced quote), so an unreadable
-    answer is recorded as a finding instead of being run.
+
+def report_exit(text: str) -> int | None:
+    """The child's exit code from a ``mishe check`` report's text, or None when it printed none.
+
+    A check that could not launch writes ``launch: failed`` and still carries its exit, so the
+    caller can tell "the check said RED" from "the check never ran".
     """
-    line = " ".join(part for part in (text or "").splitlines() if part.strip()).strip()
-    if not line:
-        return None
-    try:
-        argv = shlex.split(line)
-    except ValueError:
-        return None
-    return argv or None
+    for line in (text or "").splitlines():
+        match = _REPORT_EXIT.match(line.strip())
+        if match:
+            return int(match.group("code"))
+    return None
 
+
+def plan_would(text: str) -> str | None:
+    """The ``would`` value of a ``mishe wake --dry-run`` plan (``run``, ``skip``, ``wait``, ``held``)."""
+    match = _PLAN_WOULD.search(text or "")
+    return match.group("would") if match else None
+
+
+def credential_variables(names) -> frozenset:
+    """Every provider API-key variable name in a provider map (``{provider: VAR}``), plus the vendors.
+
+    Derived from the engine's own map so the sandbox's scrub cannot drift from the list the engine
+    reads; an unreadable map leaves the caller with what it already had.
+    """
+    out = {name for name in (names or {}).values() if isinstance(name, str) and _API_KEY.match(name)}
+    return frozenset(out)
 
 def task_id_ok(value) -> bool:
     """Whether ``value`` is a task id (``T01`` .. ``T99``)."""
