@@ -160,7 +160,9 @@ the RED's turn. A started owner wake unit queued behind a live dispatch holder (
 or a delivery holding the plant's dispatch lock) is
 pending rather than unattended, unless a skip was recorded at or after that start, the
 start outlived the wake's 30-minute lock-wait bound, or the unit is no longer active
-(unmeasured unit state counts as not active).
+(unmeasured unit state counts as not active). An active verdict-coverage known
+disposition for a `state` signal counts as attended when the same RED word repeats,
+so this check does not wake the owner and defeat the damping that answer asked for.
 When no subscriber is registered, any role's wake counts for this measurement only;
 counting it does not subscribe the role or route the original signal to it. A RED or
 UNKNOWN from `signal-coverage` itself wakes health.
