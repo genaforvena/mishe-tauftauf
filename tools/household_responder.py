@@ -422,7 +422,11 @@ def main(argv: list[str] | None = None) -> int:
         out = reply(a.text, a.lang, site)
         print(out)
         return 0
-    return speak(reply(a.text, a.lang, site), a.lang, site, target=a.target)
+    # `speak` speaks the text it is given, as its usage line and every in-process caller do.
+    # Routing it through `reply` first answered with a model-generated line instead, so a
+    # requested line was never the one spoken (measured 2026-12-19: --target bose logged
+    # "Повтори, пожалуйста" while rc was 0).
+    return speak(a.text, a.lang, site, target=a.target)
 
 
 if __name__ == "__main__":

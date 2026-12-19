@@ -85,3 +85,18 @@ def test_bose_target_respects_quiet_and_lock(tmp_path, monkeypatch):
     (work / "quiet.flag").unlink()
     (work / resp.SPEAK_LOCK).write_text(str(resp.time.time() + 30))
     assert resp.speak("hello", "en", site, target="bose") == 4 and not called
+
+
+def test_the_speak_command_speaks_the_text_it_is_given(tmp_path, monkeypatch):
+    """`speak --text X` speaks X; it must not answer X through the model first.
+
+    Measured 2026-12-19 with --target bose: the command returned 0 and logged a model
+    fallback line ("Повтори, пожалуйста"), so the requested line was never the one played.
+    """
+    site, _work = _site(tmp_path)
+    spoken = []
+    monkeypatch.setattr(resp, "speak",
+                        lambda text, lang, s, target="note3": spoken.append((text, target)) or 0)
+    monkeypatch.setattr(resp, "reply", lambda text, lang, s: "a model answer")
+    assert resp.main(["speak", "--site", str(site), "--text", "проверка", "--target", "bose"]) == 0
+    assert spoken == [("проверка", "bose")]
