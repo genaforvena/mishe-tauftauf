@@ -411,7 +411,15 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
                         awaiting_tools=_awaiting_tools(process),
                         awaiting_job=reader.awaiting_job(now, stall_gap),
                         jobs=dict(reader.job_states), **_memory_state(process))
-        return _cut("soft_deadline", f"exceeded {timeout:g}s")
+        # The deadline cut records the same state as the cap: the ledger copies these fields,
+        # and a row without idle_s cannot tell a wake cut while still producing from one cut
+        # after a long silence (all four soft_deadline rows in the live ledger carried none,
+        # 2026-12-19, so the biggest slot-seconds consumer could not be read from the ledger).
+        return _cut("soft_deadline", f"exceeded {timeout:g}s",
+                    idle_s=round(now - last_growth, 1),
+                    awaiting_tools=_awaiting_tools(process),
+                    awaiting_job=reader.awaiting_job(now, stall_gap),
+                    jobs=dict(reader.job_states), **_memory_state(process))
 
 
     while True:

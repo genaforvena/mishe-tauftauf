@@ -114,6 +114,24 @@ def test_a_first_output_bound_without_a_hard_cap_cuts_at_the_deadline(tmp_path: 
     assert str(caught.value) == "exceeded 1s"
 
 
+def test_a_deadline_cut_records_the_state_that_decided_it(tmp_path: Path):
+    """The ledger copies idle_s/awaiting_* from the cut detail, so the deadline cut must carry it.
+
+    Without it a soft_deadline row cannot be told from a wake cut while still producing
+    (idle_s 0) or after a long silence, and the longest wakes could not be read from the ledger
+    (all four live soft_deadline rows had no idle_s, 2026-12-19).
+    """
+    out = tmp_path / "stream"
+    with pytest.raises(EngineTimeout) as caught:
+        proc.run_bounded([sys.executable, "-c", GROWING], env=dict(os.environ), cwd=tmp_path,
+                         timeout=1, stdout_to=out, first_output_s=60)
+    detail = caught.value.detail
+    assert detail["idle_s"] >= 0
+    assert detail["awaiting_tools"] in (True, False, None)
+    assert detail["awaiting_job"] in (True, False)
+    assert isinstance(detail["jobs"], dict)
+
+
 def test_the_hard_cap_holds_within_a_tenth_of_a_second(tmp_path: Path):
     """The cap is the total runtime: the run ends at the cap, not at the next poll.
 
