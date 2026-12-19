@@ -287,13 +287,11 @@ def _slots_note(home: Path, now: float, pending: dict[str, float],
     named with the time it held a slot.
 
     Only the part of a wait inside the window ``select_spans`` pairs spans in is
-    measured. A stamp older than that window has no span to pair, and its seconds
-    before the window read 0 from ``occupancy_at`` however busy dispatch was: a
-    25 h-old replay reported "the replay waits while a slot was open at its stamp"
-    off a ledger whose oldest row was 24 h newer (reproduced 2026-12-19). Such a
-    wait is measured from the window's start, the clipped minutes are named as
-    outside the measurement, and the free-slot verdict is withheld: the unmeasured
-    part may have held every slot.
+    measured. A stamp older than that window is measured from the window's start,
+    and the clipped minutes are named as outside the measurement. Spans selected
+    before the window but still running inside it are paired, so load crossing the
+    boundary is counted; the free-slot verdict is withheld for a clipped wait: the
+    unmeasured part may have held every slot.
 
     """
     if not pending:
@@ -307,8 +305,7 @@ def _slots_note(home: Path, now: float, pending: dict[str, float],
     cap = routing_occupancy.slot_max(home)
     unknown = (f"; {open_ended} selected wake(s) with no outcome row are not counted"
                if open_ended else "")
-    # The oldest instant a span in the window can cover; ``select_spans`` pairs only
-    # a select newer than this.
+    # The oldest instant inside the measured window.
     oldest_measured = now - window
     waits: list[tuple[str, float, float, list[int], bool]] = []
     uncovered = clipped = outside = 0

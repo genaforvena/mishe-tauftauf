@@ -21,7 +21,10 @@ TAIL_BYTES = 8_000_000
 """How much of the ledger tail the detectors read; older spans are not needed."""
 
 DEFAULT_WINDOW_S = 24 * 3600.0
-"""Spans older than this are not paired; both detectors read a day of ledger."""
+"""Spans with no overlap inside this window are not paired; both detectors read a day of ledger."""
+
+WAKE_HARD_CAP_S = 4200.0
+"""Fallback life of a select row without ``ceiling_s`` (route caps here reach 4200 s)."""
 
 
 def tail_lines(path: Path, limit: int = TAIL_BYTES) -> list[str]:
@@ -95,14 +98,21 @@ def slot_max(home: Path) -> int:
 
 def select_spans(events: list[dict], now: float, window_s: float = DEFAULT_WINDOW_S) -> tuple[
         list[tuple[str, float, float]], int]:
-    """(closed select spans, count of selected wakes with unknown ends) in the window.
+    """(closed select spans, count of selected wakes with unknown ends) overlapping the window.
 
     A closed span is (role, first select, outcome); a selected wake whose outcome
     row is missing, malformed by time ordering, or still in the future has no
     known end and is reported only as a count. Its end is UNKNOWN, not ``now``:
     folding it into an occupancy peak turns missing receipts into phantom load.
+
+    A span is kept when it overlaps the window: either its select is inside it or
+    its outcome is after the window's start. Dropping a wake selected just before
+    the boundary read 0 for the minutes it still held a slot inside the window.
+    A select before the window with no usable outcome counts open-ended only
+    while the cut it can reach (its ``ceiling_s``, else ``WAKE_HARD_CAP_S``)
+    could still extend past the window's start.
     """
-    first: dict[str, tuple[str, float]] = {}
+    first: dict[str, tuple[str, float, float | None]] = {}
     outcome_at: dict[str, float] = {}
     for row in events:
         if not isinstance(row, dict):
@@ -119,16 +129,19 @@ def select_spans(events: list[dict], now: float, window_s: float = DEFAULT_WINDO
         elif event == "select" and wake not in first:
             parsed = epoch(wake)
             role = parsed[0] if parsed is not None else str(row.get("role") or "?")
-            first[wake] = (role, at)
+            ceiling = row.get("ceiling_s")
+            if not (isinstance(ceiling, (int, float)) and not isinstance(ceiling, bool) and ceiling > 0):
+                ceiling = None
+            first[wake] = (role, at, float(ceiling) if ceiling is not None else None)
+    cutoff = now - window_s
     closed, open_ended = [], 0
-    for wake, (role, at) in first.items():
-        if at <= now - window_s:
-            continue
+    for wake, (role, at, ceiling) in first.items():
         end = outcome_at.get(wake)
-        if end is None or end < at or end > now:
+        if end is not None and at <= end <= now:
+            if end > cutoff:
+                closed.append((role, at, end))
+        elif at > cutoff or at + (ceiling if ceiling is not None else WAKE_HARD_CAP_S) > cutoff:
             open_ended += 1
-        else:
-            closed.append((role, at, end))
     return closed, open_ended
 
 

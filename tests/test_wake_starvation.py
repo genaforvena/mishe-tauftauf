@@ -527,6 +527,31 @@ def test_a_wait_inside_the_window_still_reports_a_measured_free_span(tmp_path):
     assert "not the queue, is the candidate" in text
 
 
+def test_a_span_selected_before_the_window_still_counts_while_running_inside_it(tmp_path):
+    """A wake selected just before the 24 h boundary was dropped even while running into the window.
+
+    ``select_spans`` skipped any select at or before the boundary, so a replay
+    stamped minutes after it read 0 of 2 held while two wakes that crossed the
+    boundary still held both slots (live ledger 2026-12-19: 5 spans crossed the
+    boundary, the longest running 20 min into the window). Its wait read as a
+    measured free span and replaced the queue claim.
+    """
+    boundary = NOW - 24 * 3600
+    stamp = boundary + 300
+    _write(tmp_path / "wake-replay-ledger.json", {"pub": stamp})
+    _write(tmp_path / "wake-concurrency.json", {"max": 2})
+    _ledger(tmp_path, _span("wake-a-1", boundary - 100, boundary + 600)
+            + _span("wake-b-2", boundary - 50, boundary + 400))
+    code, text = check.evaluate(tmp_path, NOW,
+                                unit_evidence=_evidence(pub={"state": "activating",
+                                                             "started_at": "unknown"}),
+                                boot_epoch=NOW - 5000)
+    assert code == 2
+    assert "1 of 1 waited with all 2 slots held at some instant" in text
+    assert "no pending replay waited with a full slot set" not in text
+    assert "not the queue, is the candidate" not in text
+
+
 def test_a_wait_that_ended_before_the_window_is_unmeasured_not_a_zero(tmp_path):
     """A unit started 25.5 h ago, a stamp 26 h ago: the wait lies wholly outside the window.
 
