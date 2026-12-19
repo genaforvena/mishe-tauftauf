@@ -192,7 +192,7 @@ def test_a_new_named_call_supersedes_an_open_bare_name(tmp_path, monkeypatch, wo
     monkeypatch.setattr(resp, "ack", lambda *a, **k: None)
     cw.once(site, now=NOW)
     assert woken == ["почему небо синее?"]
-    assert cw.load_state(site)["open"] == []
+    assert [c["t"] for c in cw.load_state(site)["open"]] == [NOW - 2]  # only the new call stays open
 
 
 def test_greeting_plus_room_talk_is_not_a_call():
@@ -439,3 +439,15 @@ def test_volume_request_with_asr_comma_is_a_volume_intent():
     assert cw.intent("можешь сделать потише, колонку все равно очень громко", []) == "volume"
     # talk after a greeting, with no volume word, stays unanswered
     assert cw.intent("добрый день, мы смотрим футбол", []) is None
+
+
+def test_a_free_form_request_leaves_an_open_exchange_that_records_its_end(tmp_path, monkeypatch, woken):
+    # the mind answers a free-form request later; the exchange must still close with a conversation-ended record
+    site = _site(tmp_path)
+    _write_rows(site, [_hint(NOW - 5, "Миша, мы с тобой смотрим футбол.")])
+    ended = []
+    monkeypatch.setattr(cw, "_conversation_signal", lambda site, call, now, why, mins: ended.append(why))
+    cw.once(site, now=NOW)
+    assert woken == ["мы с тобой смотрим футбол."] and ended == []
+    cw.once(site, now=NOW + 1 + cw.FOLLOWUP_CALL_S)  # the window closes with no new sentence
+    assert ended == ["no new sentence in the window"]

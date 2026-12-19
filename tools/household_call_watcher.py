@@ -397,6 +397,10 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
                 opened = [c for c in opened if c["t"] > t]
                 handled.add(t)
                 decisions.append({"t": t, "action": "mind", "result": vm.launch(site, t, rest, lang, now=now)})
+                # the mind answers later, so the exchange stays open for its follow-ups; without this
+                # the call closes silently and no talk-conversation record is ever written
+                opened.append({"t": float(t), "lang": lang, "last": float(t),
+                               "until": now + FOLLOWUP_CALL_S, "started": float(t), "spoke": True})
             continue
         if had and rest:
             opened = [c for c in opened if c["t"] > t]  # a new named call supersedes an open bare name
