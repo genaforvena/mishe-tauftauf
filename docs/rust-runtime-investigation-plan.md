@@ -6741,3 +6741,44 @@ Standing question: what remains is `Pass::entry` (494.3M, unchanged), `main`
 scan (10.246). Next: read `main`'s inlined self cost in the new profile to see
 whether the ASCII test itself is cheap or whether the fast path should test
 only the body lines, then decide between that and the store scan.
+### 10.250 The header timestamp check reads bytes, not str slices: 24.3M Ir, 0.58% (2026-12-19)
+
+10.249's standing question, answered by the retained profile rather than a
+guess: in `/mnt/mishe-scratch/rp-diff-20261219d/cg.new.out` the two header
+stamp checks were `timestamp_in_range` 85.6M self (2.0%) and
+`timestamp_shape`'s index `.all` 56.1M plus `timestamp_shape` 31.3M, 173.0M
+together (4.1%), each run once per entry (313,443). `timestamp_in_range`
+sliced `main[i..i+2].parse()` six times per entry, and `timestamp_shape`
+iterated a 14-index list, testing one byte at a time.
+
+Now `timestamp_shape` tests exactly 19 bytes with the five separator
+positions fixed and every other byte a digit, and `timestamp_in_range` reads
+each fixed-width field through `digits`, a bounded byte reader that keeps
+`u32::from_str`'s verdicts (ASCII digits, one optional leading `+`) and
+returns None instead of panicking on a short, non-digit or non-boundary
+slice. A field that does not parse still reads as 0, exactly as the old
+`parse().unwrap_or(0)` did.
+
+Evidence: paired callgrind on the same argv and retained home, base the
+installed 10.249 binary (`8b2985ff…`, `860cf917b`) and candidate the new build,
+a fresh reflinked store copy per side warmed once first:
+`/mnt/mishe-scratch/rp-diff-20261219e/cg.base2.out` 4,166.6M Ir against
+`cg.cand2.out` 4,142.4M (a second candidate run measured 4,142.4M, 50k apart),
+24.3M (0.58%) less. `timestamp_in_range` 85.6M to 92.5M (the digits loop
+inlined into it), but the shape's 87.4M fell to 47.0M and the total fell.
+`--view` byte-identical on the warm pair (sha256 `dd17494f…`; the retained
+baseline view is `9bd08ffa…`, which differs only because the store copy is
+now warm). `cargo test --release` passes (role-view 8); the new differential
+test keeps the old slicing bodies as the oracle and walks every one-byte
+substitution and prefix of a stamp over a mixed alphabet, requiring equal
+verdicts wherever the old slices did not panic and no panic anywhere. It
+caught two defects in the first drafts: a two-byte year read and a missing
+`+` sign.
+
+Measurement note: the first pair used `/mnt/mishe-scratch/cargo-target-rp-new`'s
+binary, which predates 10.249, so it mixed two changes (the 10.249 ASCII test
+was part of that 115.7M difference, `from_utf8` 197.7M there against 18.6M
+here); only the same-source pair above is the differential.
+
+Standing question: `Pass::entry` (494.3M) and `main` (686.1M) still dominate;
+the store scan is 10.246's open seam.
