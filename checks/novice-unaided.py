@@ -34,7 +34,7 @@ from mishe_tauftauf import novice  # noqa: E402
 
 GREEN, RED, UNKNOWN = 0, 2, 3
 SIGNAL = "novice-unaided"
-EVERY, TIMEOUT, MAX_AGE = 1800, 60, 10800
+EVERY, TIMEOUT, MAX_AGE = 1800, 60, int(novice.MAX_AGE)
 
 
 def reading(home: Path, *, now: float) -> dict:

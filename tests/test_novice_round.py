@@ -167,3 +167,13 @@ def test_run_round_marks_the_first_round_after_a_fix_in_the_row_it_persists(tmp_
     assert "first round after a fix" in (home / stored["brief"]).read_text(encoding="utf-8")
     read = novice.unaided_read(home, now=2000.0)
     assert read["verdict"] == "UNKNOWN"
+
+
+def test_a_round_that_stops_running_does_not_leave_its_green_standing(tmp_path):
+    """Measured 2026-12-19: with no age bound, two PASS rounds read GREEN forever after the round stopped."""
+    home = _set(tmp_path)
+    for _ in range(2):
+        _round(home, {"T01": _result("PASS")})
+    assert novice.unaided_read(home, now=1000.0)["verdict"] == "GREEN"
+    stale = novice.unaided_read(home, now=1000.0 + novice.MAX_AGE + 1)
+    assert stale["verdict"] == "UNKNOWN" and "is not evidence" in stale["why"]

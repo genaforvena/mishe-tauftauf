@@ -43,6 +43,8 @@ SET_FILE = "set.json"
 ROUNDS = "rounds.jsonl"
 FINDINGS = "findings.jsonl"
 RUNS = 2
+MAX_AGE = 3 * 3600.0
+"""How old the newest round may be before the score reads UNKNOWN (the duty's signal max_age)."""
 RUN_TIMEOUT = 180.0
 CHECK_BY_DAYS = 7
 FINDING_STATES = ("open", "sent", "fixed", "retested", "disputed")
@@ -557,14 +559,16 @@ def latest_round(home) -> dict | None:
     return rows[-1] if rows else None
 
 
-def unaided_read(home, *, now: float, runs: int = RUNS) -> dict:
+def unaided_read(home, *, now: float, runs: int = RUNS, max_age: float = MAX_AGE) -> dict:
     """The ``novice-unaided`` verdict for the current task-set version.
 
     Each task needs ``runs`` PASS in a row on this version, not counting a round that followed
     its own fix (a retest may show a fix works; it does not show the book teaches the way).
     GREEN when every task has them, RED when a task that passed in the recent streak now fails
     or has failed the last ``runs`` rounds, UNKNOWN while a task is still to do, the set has no
-    version, or no round is recorded yet.
+    version, or no round is recorded yet. A newest round older than ``max_age`` is UNKNOWN too: a
+    round that stops running must not leave its last GREEN standing (measured 2026-12-19: a stale
+    record read GREEN indefinitely).
     """
     data = load_set(home)
     if data is None:
@@ -575,6 +579,12 @@ def unaided_read(home, *, now: float, runs: int = RUNS) -> dict:
     if not mine:
         return {"verdict": "UNKNOWN", "value": f"set {version[:12]}",
                 "why": f"no round recorded on task set {version[:12]} (the first round starts it)"}
+    newest_at = mine[-1].get("at")
+    if not isinstance(newest_at, (int, float)) or now - newest_at > max_age:
+        age = "no timestamp" if not isinstance(newest_at, (int, float)) else f"{now - newest_at:.0f}s old"
+        return {"verdict": "UNKNOWN", "value": f"set {version[:12]}",
+                "why": f"the newest round on task set {version[:12]} is {age} (bound {max_age:.0f}s): "
+                       "nothing has run, so the last score is not evidence"}
     ids = [task["id"] for task in data["tasks"]]
     latest = mine[-1].get("results", {})
     todo = [tid for tid in ids if tid not in latest]
