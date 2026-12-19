@@ -362,6 +362,14 @@ def test_registry_accepts_a_runcomputer_account(tmp_path):
     assert registry['runcomputer-a']['provider'] == 'runcomputer'
 
 
+def test_registry_accepts_a_tokenrouter_account(tmp_path):
+    """tokenrouter joined the provider registry; its free candidate needs no window
+    and TOKENROUTER_API_KEY admits it from the route env (same shape as runcomputer)."""
+    home = make_site(tmp_path, {'tokenrouter-a': {'provider': 'tokenrouter', 'state': 'configured'}})
+    _, registry = boundary.load_registry(home)
+    assert registry['tokenrouter-a']['provider'] == 'tokenrouter'
+
+
 def test_accounts_view_reads_no_provider_quota(tmp_path):
     home = make_site(tmp_path, {'go-a': go('a', 8)}, [(8, 'opencode-go', None)])
     view = usage.accounts(home, now_ms=NOW)

@@ -58,6 +58,7 @@ _API_KEY_ENV = {
     "subq": "SUBQ_API_KEY",
     "sensenova": "SENSENOVA_API_KEY",
     "runcomputer": "RUNCOMPUTER_API_KEY",
+    "tokenrouter": "TOKENROUTER_API_KEY",
 }
 
 
