@@ -348,8 +348,8 @@ def test_a_sign_flip_is_the_same_unknown_cause(home):
     assert producers.run(home, "devto", [PY, "-c", later], now=NOW + 5300, timeout=10, unknown_codes=(4,)) == 0
     assert (home / "signals" / "devto.json").read_bytes() == before
     # A sign that is not in front of a number stays part of the cause.
-    assert producers._cause_key("took -1 min") == producers._cause_key("took 2 min")
-    assert producers._cause_key("x - y") != producers._cause_key("x - z")
+    assert producers.cause_key("took -1 min") == producers.cause_key("took 2 min")
+    assert producers.cause_key("x - y") != producers.cause_key("x - z")
 
 
 def test_declared_unknown_code_logs_its_reason_to_the_journal(home, capsys):

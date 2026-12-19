@@ -191,15 +191,28 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def publish(home: Path, reading: dict, detail: str) -> None:
-    """Record the reading as the ``household-mouth`` signal; an UNKNOWN keeps the stamp fresh."""
+    """Record the reading as the ``household-mouth`` signal; an UNKNOWN keeps the stamp fresh.
+
+    A quiet UNKNOWN repeats every producer run with only the age ("37 min ago") changing. The
+    producer runner treats numbers as non-cause (``producers.cause_key``), but writing the bare
+    ``detail`` here while the runner would write the printed ``UNKNOWN household-mouth: ...``
+    line made the two writers alternate and mint two edges (and two wakes) every run. Store the
+    printed line and apply the same number-blind comparison, so each cause change is one edge
+    and a quiet period is silent.
+    """
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
     from mishe_tauftauf import signal_store
+    from mishe_tauftauf.producers import cause_key
 
     now = time.time()
     signal_store.register(home, SIGNAL, max_age=1200.0, subscribers=("senses", "speaker"), wake_on="state", now=now)
     if reading["verdict"] == UNKNOWN:
-        signal_store.observe_unknown(home, SIGNAL, now=now, source="checks/household-mouth.py",
-                                     reason=detail)
+        line = f"UNKNOWN {SIGNAL}: {detail}"
+        current = signal_store.recorded(home, SIGNAL)
+        if (current is None or current.get("state") != signal_store.UNKNOWN
+                or cause_key(line) != cause_key(str(current.get("reason") or ""))):
+            signal_store.observe_unknown(home, SIGNAL, now=now, source="checks/household-mouth.py",
+                                         reason=line)
         signal_store.refresh(home, SIGNAL, now=now)
     else:
         value = "GREEN" if reading["verdict"] == GREEN else "RED"

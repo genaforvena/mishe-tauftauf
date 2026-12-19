@@ -67,7 +67,7 @@ def _restore_memory_floor(home, name: str) -> dict:
     return record
 
 
-def _cause_key(text: str) -> str:
+def cause_key(text: str) -> str:
     """A reason with its numbers removed: the same cause at a later age or count compares equal.
 
     A number is an optional sign and one or more digit runs, so "age 9m" and "age 12m" compare
@@ -75,6 +75,9 @@ def _cause_key(text: str) -> str:
     it behind made household-phones alternate between "accel [-#.#, ...]" and "accel [#.#, ...]"
     on every sample whose sign flipped, so a by-design UNKNOWN kept rewriting its signal and
     waking every subscriber, and no disposition of it could answer the current reading.
+
+    Public so a check that records its own UNKNOWN edge (``checks/household-mouth.py``) can apply
+    the same rule the producer runner applies before writing a second edge for the same cause.
     """
     out, in_number = [], False
     pending_sign = None
@@ -250,7 +253,7 @@ def _run(home, name: str, command: list, *, now: float, timeout: float, red_code
         if current and current.get("state") == signal_store.UNKNOWN:
             reason = detail_brief(detail, REASON_MAX) or f"check exit {code}"
             # Numbers (ages, counters) change every run; only a change in the cause itself is an edge.
-            if _cause_key(reason) != _cause_key(str(current.get("reason") or "")):
+            if cause_key(reason) != cause_key(str(current.get("reason") or "")):
                 signal_store.observe_unknown(home, name, now=now, source=f"run:{command[0]}", reason=reason)
         return 0
     if code != 0 and code not in red_codes:

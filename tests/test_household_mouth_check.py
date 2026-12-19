@@ -159,3 +159,30 @@ def test_exit_codes_and_the_signal_reading(tmp_path, monkeypatch):
     monkeypatch.setattr(hm, "publish", lambda home, reading, detail: published.append((reading["verdict"], detail)))
     assert hm.main(["--home", str(site)]) == hm.RED
     assert published and published[0][0] == hm.RED
+
+
+def test_a_quiet_run_does_not_mint_a_new_edge_when_only_the_age_changes(tmp_path):
+    """Quiet repeats are not an edge: the cause lives in the text, the number in the age.
+
+    Live 2026-12-19: household-mouth UNKNOWN rewrote its signal and woke senses every 5-min
+    run once the reason carried "N min ago" (and the check's unprefixed reason alternated with
+    the runner's printed line). Both writers now store the printed line and compare numbers as
+    non-cause, so the quiet period is one edge and no wake.
+    """
+    site = _site(tmp_path)
+    first_why = "no line spoken in the last 15 min (last at 20:50Z on the speaker, 26 min ago)"
+    hm.publish(site, {"verdict": hm.UNKNOWN, "why": first_why}, first_why)
+    first = json.loads((site / "signals" / "household-mouth.json").read_text(encoding="utf-8"))
+    assert first["state"] == "UNKNOWN"
+    assert first["reason"] == f"UNKNOWN household-mouth: {first_why}"
+
+    later_why = "no line spoken in the last 15 min (last at 20:50Z on the speaker, 37 min ago)"
+    hm.publish(site, {"verdict": hm.UNKNOWN, "why": later_why}, later_why)
+    second = json.loads((site / "signals" / "household-mouth.json").read_text(encoding="utf-8"))
+    assert second["rev"] == first["rev"] and second["reason"] == first["reason"]
+
+    changed_why = "no line spoken in the last 15 min (no line in the retained log)"
+    hm.publish(site, {"verdict": hm.UNKNOWN, "why": changed_why}, changed_why)
+    third = json.loads((site / "signals" / "household-mouth.json").read_text(encoding="utf-8"))
+    assert third["rev"] == first["rev"] + 1
+    assert third["reason"] == f"UNKNOWN household-mouth: {changed_why}"
