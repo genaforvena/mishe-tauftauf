@@ -97,7 +97,10 @@ nothing else:
   warning is printed when `near_miss_dm` finds such a first line; an ordinary
   plain-chat entry is silent. It warns rather than
   addresses because the token is not exactly a valid role slug, so the recipient
-  it names is not woken. `mishe wall dm` is the canonical writer.
+  it names is not woken. A canonical `[dm] to=ROLE` that parses but names no role
+  the site declares is recorded too, without touching an inbox; `mishe append` and
+  `mishe wall dm` warn through `undeclared_recipient_warning` that no wake here
+  serves that recipient. `mishe wall dm` is the canonical writer.
   `first_line` returns that line alone and `sender_role` strips a `mind/` prefix
   from a feed source. The System 0 `dm_triage` classifier and the
   `record_tag`/`message_subject`/`failure_notice` readers it used were retired on

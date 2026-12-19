@@ -166,6 +166,21 @@ def dm_recipient(text: str, source: str, roles=()) -> str | None:
     return _dm_recipient_of(first_line(text), source, roles)
 
 
+def undeclared_recipient_warning(recipient: str, roles) -> str | None:
+    """Warning for a canonical ``[dm] to=ROLE`` naming no role this plant declares.
+
+    The tape is per site: a canonical DM to another plant's role is recorded on this
+    tape and touches an inbox no wake will serve, so the sender must be told at send
+    time instead of assuming delivery (2026-12-19: senses' report to ``builder`` was
+    read by nobody on the tauftauf tape).
+    """
+    if recipient in set(roles):
+        return None
+    return (f"warning: [dm] to={recipient} wakes nobody: {recipient} is not a declared "
+            f"role in this plant; the message is recorded as evidence on this tape only. "
+            f"Cross-plant roles are reached through that plant's own site CLI.")
+
+
 FAILURE_NOTICE = ("{unit} failed. Signal {name} is RED. Find the cause "
                   "(journalctl --user -u {unit}), fix or disposition it, "
                   "then `mishe signal observe {name} GREEN`.")

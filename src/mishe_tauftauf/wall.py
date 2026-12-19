@@ -905,7 +905,13 @@ def message(home: Path, source: str, recipient: str, text: str, *, wait: float |
     with publication_lock(home, wait=wait, on_wait=on_wait):
         entry = Feed(home).append(source, f"[dm] to={recipient}\n{text}")
     from .owed import touch_inbox
-    touch_inbox(home, recipient)         # the tape is the record; this is only the trigger
+    from .roles import declared
+    from .wall_text import undeclared_recipient_warning
+    if warning := undeclared_recipient_warning(recipient, declared(home)):
+        import sys
+        print(warning, file=sys.stderr)
+    else:
+        touch_inbox(home, recipient)         # the tape is the record; this is only the trigger
     return entry
 
 

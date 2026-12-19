@@ -143,7 +143,11 @@ A message reaches a mind only in one of two forms:
 
 - The canonical form: the first line is exactly `[dm] to=ROLE`, and the text
   starts on the following lines. A first line such as `[dm] to=ROLE some text`
-  is not addressed; it is chat that nobody is woken for.
+  is not addressed; it is chat that nobody is woken for. A canonical DM naming a
+  role this plant does not declare (another plant's role, such as `builder` on the
+  tauftauf tape) is recorded as evidence but wakes nobody here; `mishe append` and
+  `mishe wall dm` warn and touch no inbox. Reach another plant's role through that
+  plant's own site CLI.
 - Natural prose: the first line starts `to ROLE`, `to=ROLE` or `SENDER to ROLE`,
   as in `health to genome: ...`. This wakes ROLE only when ROLE is a declared role
   other than the sender. Other prose is chat.

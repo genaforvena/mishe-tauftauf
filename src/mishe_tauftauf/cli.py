@@ -89,10 +89,14 @@ def cmd_append(args) -> int:
                 raise ValueError("managed task completion requires task finish with checked result and evidence")
     entry = Feed(args.home).append(args.source, text)
     from .owed import touch_inbox
-    from .wall_text import dm_recipient
+    from .wall_text import dm_recipient, undeclared_recipient_warning
     from .roles import declared
-    if recipient := dm_recipient(text, args.source, declared(args.home)):
-        touch_inbox(args.home, recipient)     # an addressed DM owes its recipient a wake, as wall dm does
+    roles = declared(args.home)
+    if recipient := dm_recipient(text, args.source, roles):
+        if warning := undeclared_recipient_warning(recipient, roles):
+            print(warning, file=sys.stderr)
+        else:
+            touch_inbox(args.home, recipient)     # an addressed DM owes its recipient a wake, as wall dm does
     else:
         from .wall_text import near_miss_dm
         if (missed := near_miss_dm(text)):

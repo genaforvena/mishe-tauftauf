@@ -119,3 +119,18 @@ def test_a_bracketless_or_colon_dm_first_line_also_warns(site, line):
                           capture_output=True, text=True)
     assert done.returncode == 0 and "not an addressed DM" in done.stderr
     assert owed.check(site, "senses", now=1.0).reasons == []
+
+
+def test_a_canonical_dm_to_an_undeclared_role_warns_that_it_wakes_nobody(site):
+    # 2026-12-19: senses' report to builder landed on the tauftauf tape; builder is declared in bssh/gbt, not here.
+    done = subprocess.run([sys.executable, "-m", "mishe_tauftauf", "--home", str(site), "append", "--source", "senses",
+                           "[dm] to=builder\naudio defect report"], capture_output=True, text=True)
+    assert done.returncode == 0 and "wakes nobody" in done.stderr and "builder" in done.stderr
+    assert not (site / "inbox" / "builder").exists()
+    sent = subprocess.run([sys.executable, "-m", "mishe_tauftauf", "--home", str(site), "wall", "dm", "--source", "senses",
+                           "--to", "builder", "--text", "audio defect report"], capture_output=True, text=True)
+    assert sent.returncode == 0 and "wakes nobody" in sent.stderr and not (site / "inbox" / "builder").exists()
+    ok = subprocess.run([sys.executable, "-m", "mishe_tauftauf", "--home", str(site), "append", "--source", "senses",
+                         "[dm] to=health\nreal recipient"], capture_output=True, text=True)
+    assert ok.returncode == 0 and ok.stderr == ""
+    assert (site / "inbox" / "health").exists()
