@@ -153,14 +153,37 @@ def _dark_row(r: dict) -> bool:
     return r.get("dark_flat") is True or (isinstance(luma, (int, float)) and float(luma) < DARK_LUMA)
 
 
+def _row_cause(r: dict) -> str:
+    """Why a delivered row is not a usable frame, from the row itself.
+
+    "dark": an ok frame too dark to use (the camera works, the room is dark).
+    "blind": the camera answered and judged its own view blind (status blind).
+    "unreachable": the camera host could not be reached (mac_unreachable, mac_no_camera).
+    "failed": any other delivered row that is not a usable frame (a failed capture or upload).
+    """
+    if r.get("status") == "ok":
+        return "dark" if _dark_row(r) else "usable"
+    if r.get("status") == "blind":
+        return "blind"
+    if r.get("reason_code") in ("mac_unreachable", "mac_no_camera"):
+        return "unreachable"
+    return "failed"
+
+
+ATTEMPTED_CAUSES = ("blind", "unreachable", "failed")
+
+
 def gap_class(a: float, b: float, arrived: list[dict]) -> tuple[str, int]:
     """What the camera did inside a span with no usable frame, from the rows it delivered.
 
     Usable rows never classify a gap (the frame closing a closed gap sits on its edge), so only
     rows the reading cannot use count: "dark" when every one is an ok frame too dark to use (the
-    camera delivered, the room was dark); "attempted" when a row arrived that was not a usable
-    frame (blind, or an upload that failed); "silent" when none arrived at all, where
-    unreachable-or-blind stays the honest UNKNOWN. Returns (class, rows that count).
+    camera delivered, the room was dark); "blind" when a blind row arrived and none of the
+    attempted causes disagree (the camera answered and saw nothing); "unreachable" when the
+    camera host could not be reached; "failed" for other failed captures/uploads; "silent" when
+    none arrived at all, where unreachable-or-blind stays the honest UNKNOWN. A span with more
+    than one attempted cause reads "attempted": the row causes are listed in `causes` instead
+    of picking one. Returns (class, rows that count).
     """
     inside = [r for r in arrived
               if a < float(r["captured_at_epoch_s"]) <= b
@@ -169,6 +192,9 @@ def gap_class(a: float, b: float, arrived: list[dict]) -> tuple[str, int]:
         return "silent", 0
     if all(r.get("status") == "ok" and _dark_row(r) for r in inside):
         return "dark", len(inside)
+    causes = {_row_cause(r) for r in inside} & set(ATTEMPTED_CAUSES)
+    if len(causes) == 1:
+        return causes.pop(), len(inside)
     return "attempted", len(inside)
 
 
@@ -261,22 +287,63 @@ def _in_cleaning(t: float, windows: list[dict]) -> bool:
     return any(w["start"] <= t <= w["end"] for w in windows)
 
 
-def _interval(a: float, b: float, cls: str = "silent", arrived: int = 0, open_ended: bool = False) -> dict:
+def _interval(a: float, b: float, cls: str = "silent", arrived: int = 0, open_ended: bool = False,
+              causes: tuple[str, ...] = ()) -> dict:
     """A span with no usable frame. `cls` comes from the rows that arrived inside it, so a
-    camera that delivered dark frames is never called unreachable. `open_ended` marks the
+    camera that delivered dark frames is never called unreachable. `causes` names each row
+    cause in order when the class is "attempted" (the span mixes them). `open_ended` marks the
     span still running to now: its end is the reading time, not a return of usable frames."""
     reason = {"dark": "camera delivered %d frame(s), all too dark to use (dark, not unreachable)" % arrived,
-              "attempted": "camera delivered %d row(s) in the span, none a usable frame (blind or failed upload)" % arrived,
+              "blind": "camera answered and saw nothing: %d blind row(s) (lens covered or too dark for it)" % arrived,
+              "unreachable": "camera host unreachable: %d row(s) could not reach it (ssh/scp failed, no frame)" % arrived,
+              "failed": "camera delivered %d row(s) whose capture or upload failed (no frame)" % arrived,
+              "attempted": "camera delivered %d row(s) in the span, none a usable frame (%s)"
+                           % (arrived, " then ".join(causes) or "mixed causes"),
               "silent": "no frame arrived for over 300 s: camera unreachable or blind"}[cls]
     out = {"from_utc": hhmm(a), "to_utc": hhmm(b), "minutes": round((b - a) / 60), "reason": reason,
            "class": cls, "arrived": arrived}
+    if causes:
+        out["causes"] = list(causes)
     if open_ended:
         out["open"] = True
     return out
 
 
+def span_segments(a: float, b: float, arrived: list[dict]) -> list[dict]:
+    """One gap split at the boundaries where the delivered rows' cause changes.
+
+    A night can deliver dark frames, then blind rows, then unreachable ones; one class for the
+    whole span would name only one of them. Each stretch is classified by the rows inside it
+    (gap_class), so the same rules apply per stretch as per span.
+    """
+    inside = [r for r in arrived
+              if a < float(r["captured_at_epoch_s"]) <= b
+              and not (r.get("status") == "ok" and not _dark_row(r))]
+    if not inside:
+        return [_interval(a, b, "silent", 0)]
+    breaks = [a]
+    prev = None
+    for r in inside:
+        c = _row_cause(r)
+        if prev is not None and c != prev:
+            # gap_class counts rows a < t <= b, so the row that starts the new cause must
+            # fall in the later stretch only: end the earlier one just before it.
+            breaks.append(float(r["captured_at_epoch_s"]) - 1e-6)
+        prev = c
+    breaks.append(b)
+    out = []
+    for lo, hi in zip(breaks, breaks[1:]):
+        cls, n = gap_class(lo, hi, arrived)
+        causes = ()
+        if cls == "attempted":
+            causes = tuple(dict.fromkeys(_row_cause(r) for r in inside
+                                         if lo < float(r["captured_at_epoch_s"]) <= hi))
+        out.append(_interval(lo, hi, cls, n, causes=causes))
+    return out
+
+
 def _spans(times: list[float], arrived: list[dict]) -> list[dict]:
-    return [_interval(a, b, *gap_class(a, b, arrived)) for a, b in unobserved_gaps(times)]
+    return [seg for a, b in unobserved_gaps(times) for seg in span_segments(a, b, arrived)]
 
 
 def trailing_spans(times: list[float], arrived: list[dict], now: float) -> list[dict]:
@@ -297,8 +364,10 @@ def trailing_spans(times: list[float], arrived: list[dict], now: float) -> list[
         return [dict(_interval(a, now, "silent"), open=True)]
     last = max(delivered)
     if now - last > PAIR_MAX_GAP:
-        return [_interval(a, last, *gap_class(a, last, arrived)), dict(_interval(last, now, "silent"), open=True)]
-    return [dict(_interval(a, now, *gap_class(a, now, arrived)), open=True)]
+        return span_segments(a, last, arrived) + [dict(_interval(last, now, "silent"), open=True)]
+    tail = span_segments(a, now, arrived)
+    tail[-1]["open"] = True
+    return tail
 
 
 def night_lights_out(lights: list[dict], data_end: float | None = None) -> float | None:
@@ -454,16 +523,15 @@ def gap_text(summary: dict) -> str:
     for room, spans in unknown.items():
         if not spans:
             continue
-        counts = {"dark": 0, "attempted": 0, "silent": 0}
+        counts = {}
         for s in spans:
             counts[s.get("class", "silent")] = counts.get(s.get("class", "silent"), 0) + 1
-        detail = []
-        if counts["dark"]:
-            detail.append("%d dark" % counts["dark"])
-        if counts["attempted"]:
-            detail.append("%d delivered no usable frame" % counts["attempted"])
-        if counts["silent"]:
-            detail.append("%d camera unreachable or blind" % counts["silent"])
+        labels = (("dark", "%d dark"), ("blind", "%d camera answered, blind"),
+                  ("unreachable", "%d camera host unreachable"),
+                  ("failed", "%d capture/upload failed"),
+                  ("attempted", "%d delivered no usable frame (mixed causes)"),
+                  ("silent", "%d camera unreachable or blind"))
+        detail = [fmt % counts[cls] for cls, fmt in labels if counts.get(cls)]
         parts.append("%s %d UNKNOWN gap(s) (%s)" % (room, len(spans), ", ".join(detail)))
     return ("UNKNOWN, no usable frame: " + "; ".join(parts) + ". ") if parts else ""
 

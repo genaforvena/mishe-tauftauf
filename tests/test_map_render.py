@@ -1506,18 +1506,43 @@ def test_historical_room_with_silent_interval_still_names_unreachable(tmp_path):
     state, _ = _render(site)
     assert state["room_activity"]["bedroom"]["cause"] == "camera unreachable or blind"
 
-def test_historical_room_with_attempted_interval_says_camera_answers(tmp_path):
-    # Rows arrived the whole span, none usable (blind/failed upload): the camera answers, so
-    # "unreachable" would be wrong. Live 2026-12-19: 67 such bedroom spans in retained rows.
+def test_historical_room_with_attempted_interval_keeps_mixed_causes(tmp_path):
+    # An attempted span mixes row causes (unreachable and blind rows): name it as mixed
+    # rather than picking one. Live 2026-12-19: 16 such bedroom spans after the split.
     now = _now()
     yesterday = now - datetime.timedelta(days=1)
     activity = _activity({"bedroom": [_bucket(yesterday, 0.2)]})
     activity["summary"] = {"unknown_intervals": {"bedroom": [
         {"from_utc": "21:19Z", "to_utc": "05:35Z", "minutes": 496, "class": "attempted", "arrived": 110,
+         "causes": ["unreachable", "blind"],
          "reason": "camera delivered 110 row(s) in the span, none a usable frame"}]}}
     site = _site(tmp_path, activity)
     state, _ = _render(site)
-    assert state["room_activity"]["bedroom"]["cause"] == "camera answering but no usable frame (blind or failed upload)"
+    assert state["room_activity"]["bedroom"]["cause"] == "camera delivered rows with no usable frame (mixed causes)"
+
+def test_historical_room_with_unreachable_interval_names_the_host(tmp_path):
+    # The commonest bedroom cause is the Mac host failing ssh/scp, not a blind camera;
+    # "camera answering" would be false for it (5,408 retained rows say mac_unreachable).
+    now = _now()
+    yesterday = now - datetime.timedelta(days=1)
+    activity = _activity({"bedroom": [_bucket(yesterday, 0.2)]})
+    activity["summary"] = {"unknown_intervals": {"bedroom": [
+        {"from_utc": "21:19Z", "to_utc": "05:35Z", "minutes": 496, "class": "unreachable", "arrived": 110,
+         "reason": "camera host unreachable: 110 row(s) could not reach it"}]}}
+    site = _site(tmp_path, activity)
+    state, _ = _render(site)
+    assert state["room_activity"]["bedroom"]["cause"] == "camera host unreachable (ssh/scp failed, no frame)"
+
+def test_historical_room_with_blind_interval_says_the_camera_answered(tmp_path):
+    now = _now()
+    yesterday = now - datetime.timedelta(days=1)
+    activity = _activity({"bedroom": [_bucket(yesterday, 0.2)]})
+    activity["summary"] = {"unknown_intervals": {"bedroom": [
+        {"from_utc": "21:19Z", "to_utc": "05:35Z", "minutes": 496, "class": "blind", "arrived": 110,
+         "reason": "camera answered and saw nothing"}]}}
+    site = _site(tmp_path, activity)
+    state, _ = _render(site)
+    assert state["room_activity"]["bedroom"]["cause"] == "camera answering but blind (lens covered or too dark for it)"
 
 def test_open_span_outranks_a_later_looking_closed_label(tmp_path):
     # Live shape 2026-12-19: the closed 21:19-05:35Z span sorts after the open 21:03-02:26Z

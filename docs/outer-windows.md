@@ -844,8 +844,11 @@ producer's threshold are kept, so "sparse" does not read as silence),
 `; frame recent, bucket dim, motion unmeasurable` when the newest bucket's
 frames fell below the luma floor (frames kept arriving; the room went dark),
 `; frames arriving, too dark to use` when rows kept arriving but every
-frame sat below the motion floor, and `; camera answering, no usable frame`
-when rows arrived with no usable frame at all (blind or failed upload);
+frame sat below the motion floor, `; camera answering, blind` when the camera
+answered and judged its own view blind, `; camera host unreachable` when the
+delivered rows all failed to reach the camera host (ssh/scp), `; rows
+delivered, capture/upload failed` for other failed captures, and `; rows
+delivered, no usable frame (mixed causes)` when one span mixed them;
 `; camera unreachable/blind` is kept only for a span with no row. Unknown
 producer cause text adds no suffix. A
 stale activity line beside a recent camera-frame line is then read as a
@@ -874,9 +877,15 @@ cause appends `(newest buckets have only 2 measurable pairs, need 3)`, so a
 sparse-but-alive camera is not read as a dead one. A retained unknown interval
 is named for what the camera did inside it, from the rows it delivered: frames
 arriving too dark to use read `camera frames arriving too dark to use (dark, not
-unreachable)`, rows arriving with no usable frame read `camera answering but no
-usable frame (blind or failed upload)`, and only a span with no row at all reads
-`camera unreachable or blind`. The span from a room's newest usable frame to
+unreachable)`, a camera that answered and saw nothing reads `camera answering
+but blind (lens covered or too dark for it)`, rows that never reached the
+camera host read `camera host unreachable (ssh/scp failed, no frame)`, other
+failed captures read `camera delivered rows whose capture or upload failed (no
+frame)`, and only a span with no row at all reads `camera unreachable or
+blind`. A span whose rows change cause is split at those boundaries and each
+stretch is named separately; a stretch that still mixes them reads `camera
+delivered rows with no usable frame (mixed causes)`. The span from a room's
+newest usable frame to
 the reading time is always listed and marked open, split where the camera
 went quiet: a camera that delivered dark frames and then stopped gives two
 spans, so the later silent stretch is not folded into the earlier dark one,

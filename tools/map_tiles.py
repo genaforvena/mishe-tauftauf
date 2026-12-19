@@ -1667,8 +1667,14 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
             # The camera delivered the whole span; the room was too dark to use it. Saying
             # "unreachable" here hid a working camera (live 2026-12-19 bedroom from 21:03Z).
             cause_suffix = "; frames arriving, too dark to use"
-        elif cause.startswith("camera answering but no usable frame"):
-            cause_suffix = "; camera answering, no usable frame"
+        elif cause.startswith("camera answering but blind"):
+            cause_suffix = "; camera answering, blind"
+        elif cause.startswith("camera host unreachable"):
+            cause_suffix = "; camera host unreachable"
+        elif cause.startswith("camera delivered rows whose capture or upload failed"):
+            cause_suffix = "; rows delivered, capture/upload failed"
+        elif cause.startswith("camera delivered rows with no usable frame"):
+            cause_suffix = "; rows delivered, no usable frame (mixed causes)"
         else:
             cause_suffix = ""
         act_lines.append("activity %-7s [%s] %s%s%s%s" % (

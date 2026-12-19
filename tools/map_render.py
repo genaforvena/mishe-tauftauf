@@ -371,10 +371,18 @@ def room_activity():
                 # The camera delivered frames the whole span; the room was dark. Calling that
                 # "unreachable" hid a working camera (live 2026-12-19: bedroom dark from 21:03Z).
                 cause = "camera frames arriving too dark to use (dark, not unreachable)"
+            elif newest_gap_class(unknown.get(original_room)) == "blind":
+                # The camera answered and judged its own view blind: a covered lens or a room
+                # darker than the camera can use. Unreachable is the wrong word for that.
+                cause = "camera answering but blind (lens covered or too dark for it)"
+            elif newest_gap_class(unknown.get(original_room)) == "unreachable":
+                # Rows were delivered but every attempt failed to reach the camera host.
+                cause = "camera host unreachable (ssh/scp failed, no frame)"
+            elif newest_gap_class(unknown.get(original_room)) == "failed":
+                cause = "camera delivered rows whose capture or upload failed (no frame)"
             elif newest_gap_class(unknown.get(original_room)) == "attempted":
-                # Rows arrived the whole span, none a usable frame: the camera answers but the
-                # image is blind or the upload fails. Unreachable is the wrong word for that.
-                cause = "camera answering but no usable frame (blind or failed upload)"
+                # Mixed causes in one span: name them rather than picking one.
+                cause = "camera delivered rows with no usable frame (mixed causes)"
             elif unknown.get(original_room):
                 cause = "camera unreachable or blind"
             if cause:

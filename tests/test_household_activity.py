@@ -389,7 +389,11 @@ def test_gap_class_reads_the_rows_the_camera_delivered():
     arrived = ha.arrived_rows(rows, "bedroom")
     assert ha.gap_class(T0 + 600, T0 + 3000, arrived) == ("silent", 0)
     assert ha.gap_class(T0 + 3600, T0 + 7200, arrived) == ("dark", 11)  # rows at 3900..6900
-    assert ha.gap_class(T0 + 7200, T0 + 9000, arrived) == ("attempted", 1)
+    assert ha.gap_class(T0 + 7200, T0 + 9000, arrived) == ("unreachable", 1)  # the row says mac_unreachable
+    # A blind row is named blind, not lumped with a failed upload.
+    blind = [{"room": "bedroom", "status": "blind", "captured_at_epoch_s": float(T0 + 9500)}]
+    assert ha.gap_class(T0 + 8900, T0 + 9900, arrived + blind) == ("attempted", 2)
+    assert ha.gap_class(T0 + 9200, T0 + 9900, arrived + blind) == ("blind", 1)
     # A row outside the span never classifies it, and another room's rows are ignored.
     assert ha.gap_class(T0 + 7200, T0 + 8000, arrived) == ("silent", 0)
     assert ha.arrived_rows(rows, "living room") == []
