@@ -390,6 +390,11 @@ ages out, no confirmed incident remains and the reading goes GREEN.
 A lower count can still hide an unclassified arrival; compare the ledger and producer journal
 before treating a falling count as recovery.
 
+A RED line may end with `; fleet 24 h: N timeout/no-yield row(s) across all candidates (Nx class, ...)`.
+That suffix totals every timeout and quota-spent no-yield in the last 24 hours across all keys, so a day
+of timeouts spread over several keys is visible even when no single key reaches the two-loss line. It is
+output only: the exit code and the two-hour incident reading do not change.
+
 The RED message names a cause for each timeout or discard: `timeout after yield receipt` identifies
 an older router timeout row whose retained yield receipt proves the hand-back settled; `hard cap`
 (the recorded cap), `silent stall` (a
