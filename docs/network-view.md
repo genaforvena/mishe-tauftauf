@@ -783,7 +783,12 @@ the affected device.
   leave only the lifetime share visible. This is a driver counter, not a diagnosis of interference
   or proof of client impact. The router's station rows carry device name, band, signal and RX/TX
   rates, but no per-client CRC or retry counters; this radio-wide share cannot identify which
-  device drove it.
+  device drove it. The receive counter rejects every frame the radio receives, neighbours'
+  networks on the same channel included, so a high share is not by itself our retry rate
+  (2026-12-19 00:45Z: 5 GHz read 85% while its clients answered with 0% loss). When the newest
+  device read places clients on that band and every one of them answered at 5% loss or less, the
+  line adds `, but this band's clients answer`; a missing read, no client on the band, or one
+  lossy or silent client adds nothing.
   The CRC share gets the same usual comparison as the attempts share (the median of the last
   24 completed clock hours, or the lifetime receive share when no calm hour is left), so a noisy
   hour reads `worse 3h+ (usual 26.4%)` instead of a bare number that
