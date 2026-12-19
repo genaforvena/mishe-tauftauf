@@ -69,7 +69,10 @@ them or a field is missing, RED only on impossible values (channel outside 1–1
 outside -120…0 dBm), GREEN when both known radios report plausible numbers. It is also UNKNOWN
 when a band's transmission counters are there but the driver's own `PER` is not: the frame-loss
 reading is part of what the window promises, and a driver that stops printing it must not leave
-a GREEN on the strength of the attempts share alone.
+a GREEN on the strength of the attempts share alone. The channel survey is judged the same way:
+the duty is UNKNOWN when the newest read carries no survey at all or no neighbour count for a
+band, so a survey that yielded nothing never reads as "no neighbours" (the `WI-FI RADIO` row says
+`neighbours UNKNOWN` in that case).
 
 The `network-router-load` duty (same checker, subcommand `load`, every 300 s, `max_age` 900 s,
 resolver `network`) watches the router's own self-limit — the same 5-minute load above 1.0 or
