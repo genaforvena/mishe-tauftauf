@@ -77,7 +77,10 @@ reads RED, when the voice plays only on the fallback while the speaker path is R
 the fallback fires although the speaker path reads GREEN. A quiet window, a missing or
 older-than-15-minute speaker reading, or a speaker reading that is itself UNKNOWN (no
 verdict) stays UNKNOWN, so a bridge nobody could read never blames the fallback or speaker
-line. A row with no output tag (for example one written before the speaker became the mouth)
+line. On a quiet window the reason names when and where the last line in the retained log
+played (UTC time, dated when not today, target and age), or says there is no line in the
+retained log, so a quiet evening does not read as a dead mouth. A row with no output tag
+(for example one written before the speaker became the mouth)
 is skipped, so it cannot hide the newest tagged line. The ears do not change with the mouth:
 the Bose card's own microphone path is silent (below), so the listener keeps the USB camera
 in the living room.
