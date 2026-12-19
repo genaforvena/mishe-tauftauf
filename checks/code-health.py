@@ -41,6 +41,12 @@ LINT_PATHS = ["src", "tools", "checks", "tests", "conftest.py"]
 TYPE_PATHS = ["src"]
 COVERAGE_TOLERANCE = 0.5  # percentage points of noise before a drop is RED
 TOOL_TIMEOUT = 120
+COVERAGE_TIMEOUT = 3300
+"""Bound for the coverage suite run: the code-health-coverage duty's TimeoutStartSec (3300 s).
+
+The inner bound must sit below the unit's own, or systemd SIGTERMs the whole unit at the
+same moment this would cut the run: the record then says only "timed out" with no tail.
+"""
 FACETS = ("lint", "types", "coverage")
 # Paths exported for --committed: everything a lint/types run reads, nothing else.
 COMMITTED_PATHS = [*LINT_PATHS, "pyproject.toml", BASELINE]
@@ -149,11 +155,14 @@ def measure_coverage(python, repo, out):
     # the checkout it is measuring, even when those are different trees.
     env = {**os.environ, "PYTHONPATH": str(Path(repo).resolve() / "src")}
     done = _run([python, "-m", "coverage", "run", "--source=src", f"--data-file={data}", "-m", "pytest", "-q"],
-                repo, timeout=3000, env=env)
+                repo, timeout=COVERAGE_TIMEOUT, env=env)
     if "No module named" in done.stderr:
         raise Unknown("coverage is not installed for " + python)
     if done.returncode != 0:
-        raise Unknown(f"the suite failed under coverage (exit {done.returncode}); no report is written")
+        # Keep the tail: the first lines are pytest's collection banner, the
+        # failure that ended the run is last (a 3300 s timeout cut lost it all).
+        tail = " ".join((done.stdout or "").splitlines()[-3:])[-400:] or done.stderr.strip()[:200]
+        raise Unknown(f"the suite failed under coverage (exit {done.returncode}): {tail}; no report is written")
     done = _run([python, "-m", "coverage", "json", f"--data-file={data}", "-o", str(out)], repo)
     if done.returncode != 0:
         raise Unknown("coverage json failed: " + done.stderr.strip()[:200])

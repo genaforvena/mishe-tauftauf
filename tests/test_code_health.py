@@ -94,6 +94,23 @@ def test_coverage_measures_the_requested_checkout_under_a_pinned_pythonpath(tmp_
 
     assert check.read_coverage(report, time.time(), 9) == {"percent": 100.0}
 
+FAILING_SUITE = "def test_fails():\n    assert 1 == 2, 'the real failure'\n"
+
+
+def test_a_failing_suite_keeps_the_failure_tail_in_its_unknown(tmp_path):
+    # A coverage run cut by the unit timeout left only "the suite failed under coverage
+    # (exit N)" with no cause. The tail is where pytest puts the failure.
+    pytest.importorskip("coverage")
+    package = tmp_path / "src" / "mishe_tauftauf"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("")
+    (tmp_path / "conftest.py").write_bytes((REPO / "conftest.py").read_bytes())
+    (tmp_path / "test_fails.py").write_text(FAILING_SUITE)
+    with pytest.raises(check.Unknown) as caught:
+        check.measure_coverage(sys.executable, tmp_path, tmp_path / "coverage.json")
+    assert "the real failure" in str(caught.value)
+    assert not (tmp_path / "coverage.json").exists()
+
 
 def test_missing_tool_is_unknown_not_green(tmp_path, capsys):
     (tmp_path / check.BASELINE).write_text(json.dumps({"lint": {}}))
