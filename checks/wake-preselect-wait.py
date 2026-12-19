@@ -261,6 +261,42 @@ def _occupancy_when_waiting(paired: list, closed_spans: list[tuple[str, float, f
     return _occupancy_at(longs, closed_spans), _occupancy_at(shorts, closed_spans)
 
 
+def _attempt_slot_seconds(events: list[dict], now: float, window_s: float = WINDOW_S) -> tuple[dict, int]:
+    """Return per-candidate observed timeout/total attempt seconds and unclosed count.
+
+    Fallback and outcome rows close the selected candidate attempt with the same
+    wake, role, and key. Unclosed and malformed intervals are not estimated.
+    """
+    opened: dict[tuple[str, str, str], float] = {}
+    totals: dict[str, dict[str, float]] = {}
+    for row in events:
+        if not isinstance(row, dict):
+            continue
+        wake, role, key = row.get("wake"), row.get("role"), row.get("key")
+        if not all(isinstance(value, str) and value for value in (wake, role, key)):
+            continue
+        at = _at_seconds(row)
+        if at is None:
+            continue
+        ident = (wake, role, key)
+        event = row.get("event")
+        if event == "select":
+            if now - window_s - 4200 <= at <= now:
+                opened[ident] = at
+        elif event in ("fallback", "outcome"):
+            start = opened.pop(ident, None)
+            if start is None or at < start or at > now or at < now - window_s:
+                continue
+            slot = totals.setdefault(key, {"seconds": 0.0, "timeout_seconds": 0.0, "timeouts": 0})
+            seconds = at - start
+            slot["seconds"] += seconds
+            if event == "outcome" and row.get("outcome") == "timeout":
+                slot["timeout_seconds"] += seconds
+                slot["timeouts"] += 1
+    unclosed = sum(1 for start in opened.values() if now - window_s <= start <= now)
+    return totals, unclosed
+
+
 
 def _percentile(sorted_waits: list[float], q: float) -> float:
     if not sorted_waits:
@@ -455,6 +491,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
             continue
         if isinstance(row, dict):
             events.append(row)
+    attempt_seconds, unclosed_attempts = _attempt_slot_seconds(events, now)
     paired = paired_waits_detailed(events, now)
     if len(paired) < MIN_PAIRED:
         return 3, [
@@ -499,6 +536,19 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     # select, with 576 of 1,253 long waits below the cap there).
     long_occ, short_occ = _occupancy_when_waiting(paired, closed_spans, slot_max)
     long_idle = sum(1 for count in long_occ if count < slot_max)
+    observed_attempt_s = sum(slot["seconds"] for slot in attempt_seconds.values())
+    timeout_attempt_s = sum(slot["timeout_seconds"] for slot in attempt_seconds.values())
+    timeout_candidates = sorted(attempt_seconds.items(),
+                                key=lambda item: (-item[1]["timeout_seconds"], item[0]))
+    timeout_share = timeout_attempt_s / observed_attempt_s if observed_attempt_s else 0.0
+    timeout_line = (
+        f"timeout slot-seconds by candidate in last 24 h: {timeout_attempt_s:.0f} of "
+        f"{observed_attempt_s:.0f} observed attempt s ({timeout_share:.0%}): "
+        + ("; ".join(f"{key} {slot['timeout_seconds']:.0f} s ({slot['timeouts']} timeout(s))"
+                     for key, slot in timeout_candidates if slot["timeout_seconds"] > 0)[:1200]
+           or "none")
+        + (f"; {unclosed_attempts} selected attempt(s) remain open/unknown" if unclosed_attempts else "")
+    )
     detail = [
         f"paired wakes in last 24 h: {len(paired)}",
         f"pre-select wait p50 {_percentile(waits, 0.5):.0f} s, "
@@ -531,6 +581,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"post-select duration p50 by running band: >= {slot_max - 1} others "
         f"{_percentile(holding_dur, 0.5):.0f} s ({len(holding_dur)} wake(s)); "
         f"< {slot_max - 1} {_percentile(not_holding_dur, 0.5):.0f} s ({len(not_holding_dur)} wake(s))",
+        timeout_line,
         f"long waits ({LONG_S:.0f} s+) by whether every slot was held at some instant during the "
         f"wait: never full {len(never_full)} wake(s) p50 {_percentile(never_full, 0.5):.0f} s; "
         f"full at some instant {len(was_full)} wake(s) p50 {_percentile(was_full, 0.5):.0f} s; "
