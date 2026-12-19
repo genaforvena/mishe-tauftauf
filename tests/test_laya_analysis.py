@@ -26,3 +26,22 @@ def test_file_sha256_streams_across_chunk_boundaries(tmp_path):
     path = tmp_path / 'weights.bin'
     path.write_bytes(data)
     assert file_sha256(path) == hashlib.sha256(data).hexdigest()
+
+
+def test_checkpoint_hashes_reuses_weights_digest(tmp_path, monkeypatch):
+    from mishe_tauftauf import laya_analysis
+    checkpoint = tmp_path / 'checkpoint'
+    (checkpoint / 'encoder').mkdir(parents=True)
+    (checkpoint / 'model.safetensors').write_bytes(b'weights')
+    (checkpoint / 'encoder' / 'config.json').write_text('{}')
+    calls = []
+
+    def fake_sha256(path):
+        calls.append(path.name)
+        return 'digest-' + path.name
+
+    monkeypatch.setattr(laya_analysis, 'file_sha256', fake_sha256)
+    hashes = laya_analysis.checkpoint_hashes(checkpoint, 'pinned-weights')
+    assert hashes['model.safetensors'] == 'pinned-weights'
+    assert hashes['encoder/config.json'] == 'digest-config.json'
+    assert calls == ['config.json']

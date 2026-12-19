@@ -40,8 +40,9 @@ charter and the full log.
 The worker hashes its checkpoint by streaming 1 MiB chunks, never by reading a
 file whole: the 842 MB weights read whole cost about 840 MB RSS and 14 s on this
 host, and that spike plus the model load is what pushed the 120 s timeout under
-load. A timeout is still reported as-is; the hash change only removes avoidable
-cost before the model runs.
+load. The weights are hashed once for the pinned check and that digest is reused
+in the checkpoint map instead of reading them a second time. A timeout is still
+reported as-is; the hash change only removes avoidable cost before the model runs.
 
 Use `env PYTHONPATH=src python3 -m mishe_tauftauf.witness_analysis --home SITE --wake NUMBER` on an
 actual canonical witness wake. Repeated calls return that wake's original advice;

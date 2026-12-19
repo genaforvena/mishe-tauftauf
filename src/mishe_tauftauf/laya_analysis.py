@@ -22,6 +22,17 @@ def file_sha256(path):
     return digest.hexdigest()
 
 
+def checkpoint_hashes(checkpoint, weights_digest):
+    """Hash each checkpoint file once, reusing the already checked weights digest."""
+    hashes = {}
+    for path in checkpoint.rglob('*'):
+        if not path.is_file():
+            continue
+        relative = str(path.relative_to(checkpoint))
+        hashes[relative] = weights_digest if relative == 'model.safetensors' else file_sha256(path)
+    return hashes
+
+
 def model_state(state):
     previous = state.get('previous_context')
     return {'meaning': 'Suggest focus only. Prior context is an author report, not independent acceptance. Read full evidence.',
@@ -71,8 +82,7 @@ def main():
     digest = file_sha256(weights)
     if digest != WEIGHTS_SHA256 or checkpoint.name != 'typed-decisions':
         raise ValueError('local checkpoint differs from pinned Laya weights/layout')
-    hashes = {str(p.relative_to(checkpoint)): file_sha256(p)
-              for p in checkpoint.rglob('*') if p.is_file()}
+    hashes = checkpoint_hashes(checkpoint, digest)
     import torch
     import laya
     import laya.common as common
