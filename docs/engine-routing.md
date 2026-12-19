@@ -54,6 +54,19 @@ untested), so the site moved sensenova to tier 2; its cut-penalised score puts
 it last in that tier and the ranker chooses the overflow instead. Revert to
 `routes.json.pre-20261219T1655Z-field-review-sensenova-tier.json` if the
 replacement candidates fail.
+Measured later 2026-12-19: `nvidia/qwen/qwen4-35b-a3b`, also at tier 1,
+hard-capped in all three overflow wakes it took in 2 h 41 min (health, pub,
+senses; 3 of 6 seven-day outcomes, the other 3 yielded on 18 Dec and earlier).
+The three cuts spent 2100 s each and 5.1 MB of streams: health 16:18Z (203 tool
+starts, 128 distinct keys, 43 exact repeats of one command, no prose), pub
+17:01Z (91 tools, still producing at the cap), senses 18:18Z (29 tools, idle
+69.9 s at the cap). The router's 30-minute role-scoped cool-off expired before
+the next role hit it, so the timeout count stayed at 1 and each role paid its
+own first hard cap instead of the candidate cooling globally. The site moved
+qwen4 to tier 2 for all 15 roles; its cut-penalised score (0.31) puts it last
+in that tier, behind the Claude safety net, inkling-2-mini, tokenrouter and
+sensenova. Revert to `routes.json.pre-qwen4-tier2-20261219T183333Z.json` if
+that replacement fails.
 `mishe engine router choose ROLE` dry-runs the choice and `mishe engine router
 ledger` shows the most recent routing events (selections, fallbacks and outcomes).
 
