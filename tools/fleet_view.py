@@ -148,7 +148,7 @@ def usage_rows(home: Path, name: str, now: float) -> list[str]:
     if usage.get("error"):
         rows = [f"  usage: UNKNOWN ({str(usage['error'])[:100]})"]
         wake = wake_usage_row(usage.get("wake_usage"), now)
-        return rows + [wake] if wake else rows
+        return rows + wake.splitlines() if wake else rows
     observed = usage.get("observed_at")
     if not isinstance(observed, (int, float)) or not 0 <= now - observed <= STALE_S:
         return ["  usage: UNKNOWN (per-plant usage stale or unobserved)"]
@@ -209,7 +209,7 @@ def usage_rows(home: Path, name: str, now: float) -> list[str]:
     rows = [f"  usage {window}: " + "; ".join(bits)]
     wake = wake_usage_row(usage.get("wake_usage"), now)
     if wake:
-        rows.append(wake)
+        rows.extend(wake.splitlines())
     return rows
 
 

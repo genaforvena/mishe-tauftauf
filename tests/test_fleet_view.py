@@ -377,6 +377,24 @@ def test_wake_usage_row_names_the_roles_whose_wakes_never_settled():
         "  wakes with no yield, 24h by role: bssh 110 (builder 62, novice 34, breaker 7, docs 6, +1 role(s)); gk 1 (oracle 1)"
 
 
+def test_usage_rows_keeps_the_no_yield_line_as_its_own_row(tmp_path):
+    # main() runs every row through line(), which replaces newlines with '?' and truncates:
+    # a multi-line wake_usage_row folded into one list item lost the second line on screen.
+    now = 1_800_000_060
+    home = _usage_site(tmp_path, {
+        "window": "24h", "observed_at": now,
+        "by_plant": {"mishe": {"tokens": 0, "requests": 0}},
+        "wake_usage": {"window_h": 1.0, "observed_at": now, "by_plant": {
+            "mishe": {"tokens": 500, "wakes": 2, "no_yield_by_role": {"health": 2}}}}})
+    rows = view.usage_rows(home, "mishe", now)
+    assert rows == [
+        "  usage 24h: mishe 0 tok / 0 req",
+        "  wake usage 1h: mishe 500 tok",
+        "  wakes with no yield, 24h by role: mishe 2 (health 2)",
+    ]
+    assert all("\n" not in row for row in rows)
+
+
 def _site_with_release(tmp_path, release_tools):
     releases = tmp_path / "releases" / ("a" * 40)
     (releases / "tools").mkdir(parents=True)
