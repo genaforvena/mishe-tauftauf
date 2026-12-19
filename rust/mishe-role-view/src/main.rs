@@ -56,34 +56,6 @@ struct Entry {
 // The tape header grammar mishe-tape's framer enforces: the timestamp shape
 // `\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z` and the calendar/clock
 // ranges `datetime.fromisoformat` rejects (Feb 30, hour 24, leap second).
-fn timestamp_shape(ts: &str) -> bool {
-    let core = match ts.strip_suffix('Z') {
-        Some(core) => core,
-        None => return false,
-    };
-    let main = match core.split_once('.') {
-        Some((main, fraction)) => {
-            if fraction.is_empty()
-                || fraction.len() > 6
-                || !fraction.bytes().all(|b| b.is_ascii_digit())
-            {
-                return false;
-            }
-            main
-        }
-        None => core,
-    };
-    // Exactly 19 bytes with the separators fixed and every other byte a
-    // digit: the index list is the complement of the five separator positions.
-    main.len() == 19
-        && main.as_bytes().iter().enumerate().all(|(i, &c)| match i {
-            4 | 7 => c == b'-',
-            10 => c == b'T',
-            13 | 16 => c == b':',
-            _ => c.is_ascii_digit(),
-        })
-}
-
 fn days_in_month(year: u32, month: u32) -> u32 {
     match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
@@ -95,43 +67,48 @@ fn days_in_month(year: u32, month: u32) -> u32 {
     }
 }
 
-// The `width` bytes at `i` read as `u32::from_str` reads them (ASCII digits
-// with at most one leading `+`), or None: the byte form of
-// `s[i..i+width].parse()`, without the panic a non-digit or out-of-bounds
-// slice could raise.
-fn digits(b: &[u8], i: usize, width: usize) -> Option<u32> {
-    let field = b.get(i..i.checked_add(width)?)?;
-    let field = field.strip_prefix(b"+").unwrap_or(field);
-    if field.is_empty() {
+// One pass over the grammar: `None` for a malformed stamp, otherwise whether
+// the calendar/clock fields are in range. Once the shape holds, every field is
+// ASCII digits at a fixed offset, so the fields are read without parsing.
+fn stamp_verdict(ts: &str) -> Option<bool> {
+    let core = ts.as_bytes().strip_suffix(b"Z")?;
+    let main = match core.iter().position(|&c| c == b'.') {
+        Some(dot) => {
+            let frac = &core[dot + 1..];
+            if frac.is_empty() || frac.len() > 6 || !frac.iter().all(u8::is_ascii_digit) {
+                return None;
+            }
+            &core[..dot]
+        }
+        None => core,
+    };
+    if main.len() != 19 {
         return None;
     }
-    let mut value = 0u32;
-    for &c in field {
-        if !c.is_ascii_digit() {
+    for (i, &c) in main.iter().enumerate() {
+        let ok = match i {
+            4 | 7 => c == b'-',
+            10 => c == b'T',
+            13 | 16 => c == b':',
+            _ => c.is_ascii_digit(),
+        };
+        if !ok {
             return None;
         }
-        value = value * 10 + (c - b'0') as u32;
     }
-    Some(value)
-}
-
-fn timestamp_in_range(ts: &str) -> bool {
-    let core = ts.strip_suffix('Z').unwrap_or(ts);
-    let main = core.split('.').next().unwrap_or(core);
-    // The old code sliced `main[range]` and parsed it; on a short or non-ASCII
-    // stamp that could panic or read an unparsable field as 0. Reading the
-    // bytes with bounds checks keeps every verdict it returned and drops the
-    // panic; a field that does not parse still reads as 0, as it did there.
-    let b = main.as_bytes();
-    let field = |i: usize, width: usize| digits(b, i, width).unwrap_or(0);
+    let field = |i: usize, width: usize| {
+        main[i..i + width].iter().fold(0u32, |v, &c| v * 10 + (c - b'0') as u32)
+    };
     let (year, month, day) = (field(0, 4), field(5, 2), field(8, 2));
     let (hour, minute, second) = (field(11, 2), field(14, 2), field(17, 2));
-    (1..=12).contains(&month)
-        && day >= 1
-        && day <= days_in_month(year, month)
-        && hour <= 23
-        && minute <= 59
-        && second <= 59
+    Some(
+        (1..=12).contains(&month)
+            && day >= 1
+            && day <= days_in_month(year, month)
+            && hour <= 23
+            && minute <= 59
+            && second <= 59,
+    )
 }
 
 fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
@@ -897,14 +874,15 @@ fn frame_one<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>) -> io::
         .ok_or_else(|| bad("missing source space"))?;
     let ts = utf8(&stamp_and_source[..sp])?;
     let src = utf8(&stamp_and_source[sp + 1..])?;
-    if !timestamp_shape(&ts) {
-        return Err(bad("malformed header"));
-    }
-    if !timestamp_in_range(&ts) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("invalid timestamp at sequence {seq}"),
-        ));
+    match stamp_verdict(&ts) {
+        None => return Err(bad("malformed header")),
+        Some(true) => {}
+        Some(false) => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("invalid timestamp at sequence {seq}"),
+            ))
+        }
     }
     let mut body = String::with_capacity(1024);
     loop {
@@ -1249,6 +1227,34 @@ mod tests {
     // fields it sliced read as 0 when they did not parse, and a slice that
     // left a char boundary panicked. The rewrite must keep every verdict for
     // the inputs that did not panic, and never panic itself.
+    fn old_timestamp_shape(ts: &str) -> bool {
+        let core = match ts.strip_suffix('Z') {
+            Some(core) => core,
+            None => return false,
+        };
+        let main = match core.split_once('.') {
+            Some((main, fraction)) => {
+                if fraction.is_empty()
+                    || fraction.len() > 6
+                    || !fraction.bytes().all(|b| b.is_ascii_digit())
+                {
+                    return false;
+                }
+                main
+            }
+            None => core,
+        };
+        // Exactly 19 bytes with the separators fixed and every other byte a
+        // digit: the index list is the complement of the five separator positions.
+        main.len() == 19
+            && main.as_bytes().iter().enumerate().all(|(i, &c)| match i {
+                4 | 7 => c == b'-',
+                10 => c == b'T',
+                13 | 16 => c == b':',
+                _ => c.is_ascii_digit(),
+            })
+    }
+
     fn old_timestamp_in_range(ts: &str) -> bool {
         let core = ts.strip_suffix('Z').unwrap_or(ts);
         let main = core.split('.').next().unwrap_or(core);
@@ -1311,11 +1317,17 @@ mod tests {
                 && [0, 4, 5, 7, 8, 10, 11, 13, 14, 16, 17, 19]
                     .iter()
                     .all(|&i| main.is_char_boundary(i));
-            let old = std::panic::catch_unwind(|| old_timestamp_in_range(&ts));
-            let got = std::panic::catch_unwind(|| timestamp_in_range(&ts));
+            let got = std::panic::catch_unwind(|| stamp_verdict(&ts));
             assert!(got.is_ok(), "new code panicked on {ts:?}");
-            if fields_ok {
-                assert_eq!(got.unwrap(), old.unwrap(), "range on {ts:?}");
+            let got = got.unwrap();
+            // The fused verdict is the old shape check, then the old range.
+            if old_timestamp_shape(&ts) {
+                let old = std::panic::catch_unwind(|| old_timestamp_in_range(&ts));
+                if fields_ok {
+                    assert_eq!(got, Some(old.unwrap()), "verdict on {ts:?}");
+                }
+            } else {
+                assert_eq!(got, None, "malformed shape accepted {ts:?}");
             }
         }
     }
