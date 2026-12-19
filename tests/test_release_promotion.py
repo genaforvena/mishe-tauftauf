@@ -1088,6 +1088,25 @@ def test_merged_inconclusive_rerun_consumes_the_claim(tree, monkeypatch):
     assert p._inconclusive_rerun_ledger(home)["attempts"] == {"inc-merge": 1}
 
 
+def test_inconclusive_rerun_scan_skips_an_answer_that_named_the_budget(tree, monkeypatch):
+    # A re-run rebuilds the same request, so an answer that says the budget
+    # dropped context cannot change; the scan must not pay for it again.
+    repo, home, old, sha = tree
+    monkeypatch.setattr(p.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, "", ""))
+    _inconclusive_record(home, "inc-starved", sha, old, at=100.0)
+    _inconclusive_record(home, "inc-vague", sha, old, at=200.0)
+    write_json(home / "work/reviews" / "inc-starved.result.json", dict(
+        id="inc-starved", merged=True, result=dict(review=dict(clear=False, response=dict(results=[
+            dict(id="PATCH", verdict="unknown",
+                 reason="context_complete is false; the caller module is not in the supplied context")])))))
+    write_json(home / "work/reviews" / "inc-vague.result.json", dict(
+        id="inc-vague", merged=True, result=dict(review=dict(clear=False, response=dict(results=[
+            dict(id="PATCH", verdict="unknown", reason="the rationale is not in the supplied context")])))))
+    assert p.schedule_inconclusive_reruns(home, clock=lambda: 5_000.0, live_units={}) == ["inc-vague"]
+    assert "review_rerun" not in read_json(p.record_path(home, "inc-starved"))
+    assert read_json(p.record_path(home, "inc-vague"))["review_rerun"]["attempt"] == 1
+
+
 def test_errored_inconclusive_rerun_is_counted_and_releases_the_claim(tree, monkeypatch):
     # Measured 2026-12-12: nine armed re-runs answered with the reviewer quota
     # error, merge_review recorded the error but left review_rerun set and the

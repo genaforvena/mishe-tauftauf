@@ -1686,6 +1686,8 @@ def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_u
             continue
         if _rerun_claim_live(record, clock(), live):
             continue
+        if _answer_named_budget(home, identity):
+            continue
         if ledger["attempts"].get(identity, 0) >= max_attempts:
             continue
         if (record.get("sha") or "")[:12] in live:
@@ -1710,6 +1712,8 @@ def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_u
                 if isinstance(current.get("review_rerun"), dict) and \
                         _rerun_claim_live(current, clock(), live):
                     continue
+                if _answer_named_budget(home, identity):
+                    continue
                 current = dict(current)
                 current["review_rerun"] = {"scheduled_at": clock(),
                                            "attempt": ledger["attempts"].get(identity, 0) + 1}
@@ -1723,6 +1727,37 @@ def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_u
             continue
         armed.append(identity)
     return armed
+
+
+_BUDGET_EVIDENCE = ("context_complete", "omitted_over_limit", "truncat")
+"""Words in a reviewer's unknown reason that name the request budget itself.
+
+The same markers ``checks/review-backlog.py`` reads to split re-runnable
+answers: ``context_complete`` false, ``omitted_over_limit`` or a truncation.
+"""
+
+
+def _answer_named_budget(home, identity):
+    """Whether the stored review answer says the request budget dropped context.
+
+    A re-run rebuilds the same request, so an answer that names context the
+    budget dropped cannot change on another attempt: only a wider request
+    builder can settle it. Measured 2026-12-19 by ``review-backlog``: 99 of
+    the 285 re-armable inconclusive records named the budget, and the scan
+    kept paying for them (at most 3 per poll) until two unknown answers
+    paused it for a day. An unreadable answer is not evidence: it returns
+    False and the record keeps its ordinary retry.
+    """
+    try:
+        body = read_json(Path(home) / "work" / "reviews" / f"{identity}.result.json")
+    except (OSError, ValueError):
+        return False
+    if not isinstance(body, dict):
+        return False
+    rows = (((body.get("result") or {}).get("review") or {}).get("response") or {}).get("results") or []
+    reasons = [str(row.get("reason") or "").lower() for row in rows
+               if isinstance(row, dict) and row.get("verdict") == "unknown"]
+    return any(word in reason for reason in reasons for word in _BUDGET_EVIDENCE)
 
 
 def _stop_timers(names):
