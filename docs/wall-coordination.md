@@ -294,7 +294,10 @@ records that cannot recover on their own, and counts the inconclusive ones
 `work poll` re-runs on a capped schedule (see below): the re-runnable line
 names the scan's actual pause state (its deadline, or not paused) and how
 many records have used a re-run attempt, read from the re-run ledger, because the ladder that
-keeps an outage survivable otherwise hides it. The signal layer has no intermediate code:
+keeps an outage survivable otherwise hides it. A merged verdict that named a concrete
+defect is counted apart: findings with no live `review-<sha12>` disposition are
+named with owner counts and keep the check RED, because the six-hour
+fix-or-revert duty has no other place to record a decision. The signal layer has no intermediate code:
 a check that exits 1 publishes UNKNOWN with the reason "check exit 1" and fails
 its producer unit, so an owed review is RED. The exception is declared: a duty
 may list `green_codes` in `duties.json` for a live, non-fault state. `dispatch-wait`

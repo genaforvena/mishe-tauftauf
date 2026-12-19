@@ -372,11 +372,13 @@ hold no live owner will release.
   debt, the rest as re-runnable now. The re-runnable line also names the
   scan's own state, read from the re-run ledger rather than restated as a
   rule: `the scan is paused until <time> after two consecutive unknown
-  answers`, or `the scan is not paused`, plus how many of the re-runnable
-  records have already used at least one re-run attempt — so a paused scan
-  never reads as a re-run in progress. `work poll` is the consumer that
-  re-runs those records: `schedule_inconclusive_reruns` arms at most three
-  per poll, oldest first, each record at most three scheduled attempts in
+  answers`, or `the scan is not paused`, how many of the re-runnable
+  records have already used at least one re-run attempt, and how many are
+  still re-armable versus at the attempt cap (a capped record will never be
+  armed again) — so a paused scan never reads as a re-run in progress.
+  `work poll` is the consumer that re-runs those records:
+  `schedule_inconclusive_reruns` arms at most three per poll, oldest first,
+  each record at most three scheduled attempts in
   total, and pauses for a day after two consecutive `unknown` answers (an
   errored re-run counts as one: the reviewer refused rather than judged), so a
   reviewer that keeps lacking evidence is not paid for repeatedly; a manual
@@ -388,6 +390,17 @@ hold no live owner will release.
   the reason "check exit 1" and fails the producer unit (measured 22:29Z). A
   record that never delivered
   (`check-failed`, `rolled-back`) owes no review and is not counted.
+  A merged verdict that named a concrete defect (`review_state` `action-needed`)
+  is a *finding*, not review debt: the answer arrived, so it is not in the count,
+  but the merge opened a six-hour fix-or-revert intention on the owner and
+  nothing writes the decision back to the record. The check therefore names
+  findings with no live disposition in their own line, with owner counts and
+  the oldest date, and keeps RED. The durable record of a decision is a
+  disposition on the key the duty carries, `review-<sha12>`, which `owed` reads
+  to damp the re-offer; `review_state` keeps the reviewer's verdict so history
+  is preserved. Measured 2026-12-19: 230 delivered records carried
+  `action-needed` and the check counted every one as merged, so a queue of
+  named defects read as done; 7 had a live disposition, 225 did not.
 - **Linked sites:** `checks/linked-sites.py` (duty `linked-sites`, hourly) watches cross-plant
   message reciprocity. A cross-plant DM (`wall dm --source <site>/<role>`) is accepted only when
   `<site>` appears in the target site's `health/linked-sites.json` registry; without that entry

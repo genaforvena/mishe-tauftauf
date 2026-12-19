@@ -12,7 +12,8 @@ every signal on the dashboard read GREEN, so the only way to see it was to read
 
 This reads those records (no writes) and reports the queue:
 
-  GREEN    every delivered record's review merged
+  GREEN    every delivered record's review merged clear, or a merged finding
+           carries a live decision (a disposition on ``review-<sha12>``)
   RED      delivered records owe a review. While the retry ladder is carrying
            them the detail names the count, the next rung and the newest failure
            reason (the quota message, verbatim); a record that cannot recover on
@@ -28,7 +29,14 @@ This reads those records (no writes) and reports the queue:
            names context the request budget dropped needs a wider request, not
            another attempt, and one that names absent context without a budget
            word is reported apart because the answer cannot say which side
-           lacked it
+           lacked it. A merged ``action-needed`` verdict is a *finding*: the
+           review arrived, so it is not counted as review debt, but the merge
+           opened a six-hour fix-or-revert duty and nothing writes the decision
+           back to the record. Findings with no live disposition are named in
+           their own line with owner counts and the oldest date, and keep the
+           check RED. Measured 2026-12-19, 230 records carried such a verdict
+           and the check counted every one as merged, so a queue of named
+           defects read as done.
   UNKNOWN  there is no ``work/releases`` directory, or it holds no delivered
            record at all (nothing to judge is not GREEN)
 
@@ -52,6 +60,7 @@ import re
 import subprocess
 import sys
 import time
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -78,15 +87,23 @@ def _records(site: Path) -> list[dict]:
 
 
 def classify(record: dict, now: float, grace: float = GRACE_S) -> str:
-    """One of merged, inconclusive, payment, oversize, rung, overdue, stranded or exhausted for a delivered record.
+    """One of merged, finding, inconclusive, payment, oversize, rung, overdue, stranded or exhausted.
 
     ``inconclusive`` is a review that merged with an ``unknown`` verdict: the reviewer
     lacked the evidence to clear the patch (2026-12-06: 116 delivered records). It is
     not a clear review, so it stays owed; the ladder does not retry it because the
     answer was received, so only a re-run with the missing evidence can settle it.
+
+    ``finding`` is a merged ``action-needed`` verdict: the reviewer named a concrete
+    defect and the merge opened a six-hour fix-or-revert intention on the owner.
+    Counting it as ``merged`` hid it: measured 2026-12-19, 230 delivered records
+    carried ``action-needed`` and only 4 had a disposition, so an owner who decided
+    one had nowhere to record the decision and this check never named it.
     """
     if record.get("review_pending") is not True:
-        return "inconclusive" if record.get("review_state") == "inconclusive" else "merged"
+        if record.get("review_state") == "inconclusive":
+            return "inconclusive"
+        return "finding" if record.get("review_state") == "action-needed" else "merged"
     if record.get("review_retry_state") == "exhausted":
         return "exhausted"
     # A past-due subscription is a dead lane, not a lost rung: the ladder has
@@ -158,6 +175,18 @@ def _rematerializable(site: Path, records: list[dict]) -> list[bool]:
 
 def _when(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
+
+
+def _decided(site: Path, record: dict, now: float) -> bool:
+    """Whether an owner recorded a decision for this merged finding.
+
+    ``dispositions.active`` is the same reader ``owed.check`` uses to damp the
+    re-offer of the duty, so a decision counted here is one the duty already
+    honours: the record's state stays the reviewer's verdict (history is kept),
+    and the answer lives on the key the duty carries, ``review-<sha12>``.
+    """
+    from mishe_tauftauf import dispositions
+    return dispositions.active(site, "review-" + str(record.get("sha"))[:12], now=now) is not None
 
 
 def _quota_window(records: list[dict], now: float) -> tuple[int, float | None]:
@@ -251,10 +280,16 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
     if not delivered:
         return 3, ["no delivered release record; nothing to judge"]
 
-    pending, broken, payment, oversize, inconclusive = [], [], [], [], []
+    pending, broken, payment, oversize, inconclusive, findings = [], [], [], [], [], []
     for record in delivered:
         state = classify(record, now, grace)
         if state == "merged":
+            continue
+        if state == "finding":
+            # Not a review debt: the review merged and named a concrete defect. It
+            # stays apart so the count below keeps meaning "no verdict yet", and
+            # still reaches the verdict line because nobody recorded a decision.
+            findings.append(record)
             continue
         pending.append(record)
         if state == "inconclusive":
@@ -277,6 +312,22 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
     pending_shas = {r.get("sha") for r in pending}
     delivered_shas = {r.get("sha") for r in delivered}
     lines = [f"{len(pending_shas)} of {len(delivered_shas)} delivered release(s) owe a review"]
+    # A merged verdict that named a concrete defect is not a review debt (the
+    # answer arrived) and not settled either: the merge opened a six-hour
+    # fix-or-revert intention on the owner, and nothing writes a decision back
+    # to the record. The one durable record of a decision is a disposition on
+    # the duty's own key, ``review-<sha12>`` (measured 2026-12-19: 7 of 230 had
+    # one; the other 223 were counted as merged and named nowhere).
+    decided = [r for r in findings if _decided(site, r, now)]
+    open_findings = [r for r in findings if r not in decided]
+    if open_findings:
+        owners = Counter(str(r.get("owner")) for r in open_findings)
+        oldest = min(r.get("delivered_at") or r.get("created_at") or now for r in open_findings)
+        lines.append(
+            f"review named a concrete defect, no decision recorded ({len(open_findings)} release(s),"
+            f" oldest {_when(oldest)}): "
+            + ", ".join(f"{owner} {count}" for owner, count in owners.most_common())
+            + "; record the fix-or-revert as a disposition on review-<sha12>, the key the duty carries")
     # The newest failure reason describes a failed call; an inconclusive record's
     # error is stale (its call succeeded), so it is named in its own line below.
     unmerged = [r for r in pending if r not in inconclusive]
@@ -325,12 +376,22 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
             # Whether the scan is running now is the ledger's fact, read by its
             # owner rather than re-derived here: a paused scan armed nothing,
             # and "scheduled by work poll" read as progress while it waited.
+            # The attempt cap is the ledger's per-record limit, so a record at
+            # it will never be armed again however long the scan runs: naming
+            # only the total read as a queue that would drain. Measured
+            # 2026-12-19: 258 re-runnable, 4 at the cap, 248 never attempted.
             ledger = release_promotion._inconclusive_rerun_ledger(site)
             pause = ledger["paused_until"]
             scan = (f"the scan is paused until {_when(pause)} after two consecutive unknown answers"
                     if pause > now else "the scan is not paused")
+            cap = release_promotion.INCONCLUSIVE_RERUN_MAX_ATTEMPTS
             used = sum(1 for r in rerunnable if ledger["attempts"].get(release_promotion._identity(r), 0))
-            lines.append(f"re-runnable, capped re-run scheduled by work poll: {len(rerunnable)} release(s) still name commits the checkout holds; at most 3 per poll, each at most 3 attempts; {scan}; {used} of them have used at least one re-run attempt")
+            capped = sum(1 for r in rerunnable
+                         if ledger["attempts"].get(release_promotion._identity(r), 0) >= cap)
+            head = len(rerunnable) - capped
+            lines.append(f"re-runnable, capped re-run scheduled by work poll: {head} release(s) still re-armable,"
+                         f" {capped} at the {cap}-attempt cap; at most 3 per poll; {scan};"
+                         f" {used} of them have used at least one re-run attempt")
         # Re-runnable is not the same as likely to settle. The reviewer's own
         # answer says what it lacked: when it names context the request budget
         # dropped, re-sending the same request asks the same question, so that
@@ -354,7 +415,11 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
     if broken:
         shas = ", ".join(f"{str(r.get('sha'))[:12]} ({state})" for state, r in broken[:8])
         lines.append(f"cannot recover without a fix or an operator: {shas}")
-    return (2 if pending else 0), lines
+    # An open finding is a named defect with no recorded decision: not a review
+    # debt, so it does not enter the count above, but not evidence anyone
+    # answered either. It keeps the check RED so the queue cannot read green
+    # while 223 named defects sit undecided (measured 2026-12-19).
+    return (2 if pending or open_findings else 0), lines
 
 
 def main(argv: list[str] | None = None) -> int:

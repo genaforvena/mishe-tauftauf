@@ -85,6 +85,57 @@ def test_clear_review_is_still_green(tmp_path):
     assert code == 0
 
 
+
+def _finding(home, *, owner='docs'):
+    """A merged review that named a concrete defect, as release_promotion writes it."""
+    record(home, pending=False, name=f'{SHA}-1.json')
+    path = home / 'work' / 'releases' / f'{SHA}-1.json'
+    body = json.loads(path.read_text())
+    body['review_state'] = 'action-needed'
+    body['owner'] = owner
+    body['delivered_at'] = NOW - 7 * 86400
+    path.write_text(json.dumps(body))
+
+
+def _disposition(home, *, recheck_at):
+    root = home / 'dispositions'
+    root.mkdir(parents=True, exist_ok=True)
+    (root / f'review-{SHA[:12]}.json').write_text(json.dumps({
+        'key': f'review-{SHA[:12]}', 'kind': 'known', 'owner': 'docs',
+        'evidence': 'fixed in abc1234, no revert needed', 'created': NOW - 60,
+        'recheck_at': recheck_at}))
+
+
+def test_undecided_finding_is_named_and_red_not_counted_as_merged(tmp_path):
+    """Measured 2026-12-19: 230 merged action-needed verdicts were counted as merged, so the queue read as done."""
+    _finding(tmp_path)
+    code, lines = backlog.evaluate(tmp_path, NOW)
+    assert code == 2
+    # The review arrived, so it is not review debt: the count keeps meaning "no verdict yet".
+    assert '0 of 1' in lines[0]
+    named = next(line for line in lines if 'no decision recorded' in line)
+    assert '(1 release(s)' in named and 'docs 1' in named
+    assert '2027-01-08 08:00:00Z' in named  # NOW minus the seven days _finding sets
+    assert not any('newest unreviewed' in line for line in lines)
+
+
+def test_finding_with_a_live_disposition_is_not_named(tmp_path):
+    _finding(tmp_path)
+    _disposition(tmp_path, recheck_at=NOW + 3600)
+    code, lines = backlog.evaluate(tmp_path, NOW)
+    assert code == 0, lines
+    assert not any('no decision recorded' in line for line in lines)
+
+
+def test_finding_whose_disposition_expired_is_named_again(tmp_path):
+    """A decision expires like any disposition: a stale judgement must not hide the finding."""
+    _finding(tmp_path)
+    _disposition(tmp_path, recheck_at=NOW - 1)
+    code, lines = backlog.evaluate(tmp_path, NOW)
+    assert code == 2
+    assert any('no decision recorded (1 release(s)' in line for line in lines)
+
+
 def test_live_rung_is_red_and_names_the_reason_and_next_rung(tmp_path):
     record(tmp_path, due=NOW + 3600, state='scheduled in 3600s',
            error="Command '['python', '-m', 'mishe_tauftauf.wall_review']' returned non-zero exit "
@@ -258,7 +309,8 @@ def test_inconclusive_split_reads_commit_presence_not_the_tree(tmp_path):
         path.write_text(json.dumps(body))
     code, lines = backlog.evaluate(home, NOW)
     assert code == 2
-    assert any('re-runnable, capped re-run scheduled by work poll: 1 release(s)' in line for line in lines), lines
+    assert any('re-runnable, capped re-run scheduled by work poll: 1 release(s) still re-armable, 0 at the 3-attempt cap'
+               in line for line in lines), lines
     assert any('the scan is not paused' in line for line in lines), lines
     assert any('evidence debt, verdict final: 1 release(s)' in line for line in lines), lines
     # The scan's pause is the ledger's fact: a paused scan arms nothing, so the
@@ -271,6 +323,11 @@ def test_inconclusive_split_reads_commit_presence_not_the_tree(tmp_path):
     assert code == 2
     assert any('the scan is paused until 2027-01-15 09:00:00Z' in line for line in lines), lines
     assert any('1 of them have used at least one re-run attempt' in line for line in lines), lines
+    # A record at the attempt cap will never be armed again; the line must not
+    # count it as queue that can drain (measured 2026-12-19: 4 of 258).
+    ledger.write_text(json.dumps({'attempts': {f'{kept_sha}-1': 3}, 'unknown_streak': 0, 'paused_until': 0}))
+    code, lines = backlog.evaluate(home, NOW)
+    assert any('0 release(s) still re-armable, 1 at the 3-attempt cap' in line for line in lines), lines
 
 
 def test_inconclusive_records_name_the_spent_window_and_its_reset(tmp_path):
@@ -370,7 +427,7 @@ def test_rerunnable_split_names_the_answers_that_lacked_context(tmp_path):
             (reviews / f"{body['id']}.result.json").write_text(json.dumps(answer))
     code, lines = backlog.evaluate(home, NOW)
     assert code == 2
-    assert any('3 release(s) still name commits' in line for line in lines), lines
+    assert any('3 release(s) still re-armable, 0 at the 3-attempt cap' in line for line in lines), lines
     assert any("of those, 1 release(s) answered unknown because the request budget dropped context" in line
                for line in lines), lines
     assert any('and 1 release(s) answered unknown naming absent context without a budget word' in line
