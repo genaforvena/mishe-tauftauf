@@ -490,3 +490,38 @@ def test_the_named_wait_is_the_longest_not_the_first_role(tmp_path):
     assert code == 2
     assert "zzz waited 33 min" in text
     assert "aaa waited" not in text
+
+
+def test_a_wait_older_than_the_ledger_window_is_not_called_a_free_span(tmp_path):
+    """A 25 h-old stamp had no span to pair, and its seconds read 0 from the ledger window.
+
+    ``select_spans`` drops a select older than 24 h without counting it open-ended, and
+    ``occupancy_at`` reads 0 for any second before that window, so a wait whose whole
+    span sat outside the window reported "the replay waits while a slot was open at its
+    stamp" off a ledger whose oldest row was 24 h newer (reproduced 2026-12-19).
+    """
+    _write(tmp_path / "wake-replay-ledger.json", {"pub": NOW - 25 * 3600})
+    _write(tmp_path / "wake-concurrency.json", {"max": 2})
+    _ledger(tmp_path, _span("wake-a-1", NOW - 27 * 3600, NOW - 26 * 3600))
+    code, text = check.evaluate(tmp_path, NOW,
+                                unit_evidence=_evidence(pub={"state": "activating",
+                                                             "started_at": "unknown"}),
+                                boot_epoch=NOW - 5000)
+    assert code == 2
+    assert "1 wait(s) started before the 24 h ledger window" in text
+    assert "not the queue, is the candidate" not in text
+    assert "the queue alone does not explain it" not in text
+
+
+def test_a_wait_inside_the_window_still_reports_a_measured_free_span(tmp_path):
+    """The window guard must not swallow the ordinary case: a 40 min wait is fully measured."""
+    _write(tmp_path / "wake-replay-ledger.json", {"pub": NOW - 2400})
+    _write(tmp_path / "wake-concurrency.json", {"max": 2})
+    _ledger(tmp_path, _span("wake-a-1", NOW - 2600, NOW - 2400))
+    code, text = check.evaluate(tmp_path, NOW,
+                                unit_evidence=_evidence(pub={"state": "activating",
+                                                             "started_at": "unknown"}),
+                                boot_epoch=NOW - 5000)
+    assert code == 2
+    assert "ledger window" not in text
+    assert "not the queue, is the candidate" in text

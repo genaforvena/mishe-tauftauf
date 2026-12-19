@@ -285,20 +285,33 @@ def _slots_note(home: Path, now: float, pending: dict[str, float],
     stop calling a measured free span a queue, but never on a count that may miss a
     holder. When the ledger covers it, the holder that made the replayed unit wait is
     named with the time it held a slot.
+
+    Only the part of a wait inside the window ``select_spans`` pairs spans in is
+    measured. A stamp older than that window has no span to pair, and its seconds
+    before the window read 0 from ``occupancy_at`` however busy dispatch was: a
+    25 h-old replay reported "the replay waits while a slot was open at its stamp"
+    off a ledger whose oldest row was 24 h newer (reproduced 2026-12-19). Such a
+    wait is measured from the window's start, the clipped minutes are named as
+    outside the measurement, and the free-slot verdict is withheld: the unmeasured
+    part may have held every slot.
+
     """
     if not pending:
         return "", None
     events = routing_occupancy.read_events(Path(home) / "engine" / "routing-ledger.jsonl")
     if not events:
         return "", None
-    spans, open_ended = routing_occupancy.select_spans(
-        events, now, routing_occupancy.DEFAULT_WINDOW_S)
+    window = routing_occupancy.DEFAULT_WINDOW_S
+    spans, open_ended = routing_occupancy.select_spans(events, now, window)
     end = min(now, time.time())
     cap = routing_occupancy.slot_max(home)
     unknown = (f"; {open_ended} selected wake(s) with no outcome row are not counted"
                if open_ended else "")
+    # The oldest instant a span in the window can cover; ``select_spans`` pairs only
+    # a select newer than this.
+    oldest_measured = now - window
     waits: list[tuple[str, float, float, list[int], bool]] = []
-    uncovered = 0
+    uncovered = clipped = 0
     for role, stamp in sorted(pending.items()):
         # A live unit's own start ends the wait for a slot; a stamp without one is
         # measured to now, because the replay has still not begun.
@@ -307,7 +320,11 @@ def _slots_note(home: Path, now: float, pending: dict[str, float],
                  if boot_epoch else None)
         began = start is not None and stamp < start <= end
         stop = start if began else end
-        seconds = list(range(int(stamp), int(stop), int(SPAN_STEP_S))) + [stop]
+        from_stamp = stamp
+        if stamp < oldest_measured < stop:
+            clipped += 1
+            from_stamp = oldest_measured
+        seconds = list(range(int(from_stamp), int(stop), int(SPAN_STEP_S))) + [stop]
         # No closed span with no uncounted wake is a measured zero: the ledger was
         # read and no selected wake covers the wait (92ab7889d; 0860bad9b dropped it).
         held = (routing_occupancy.occupancy_at(seconds, spans) if spans
@@ -315,7 +332,7 @@ def _slots_note(home: Path, now: float, pending: dict[str, float],
         if len(held) != len(seconds):
             uncovered += 1
             continue
-        waits.append((role, stamp, stop, held, began))
+        waits.append((role, from_stamp, stop, held, began))
     # ``occupancy_at`` returns [] when spans exist but none covers a whole second (a
     # fast wake whose select and outcome share one second, dropped by the span rule).
     # That is UNKNOWN, not a measured zero: reading it as a zero made ``full ==
@@ -338,12 +355,19 @@ def _slots_note(home: Path, now: float, pending: dict[str, float],
             holders = _wait_holders(spans, role, stamp, stop) if began else ""
             if holders:
                 shape += f"; {holders}"
+    if clipped:
+        shape += (f"; {clipped} wait(s) started before the {window / 3600:.0f} h ledger "
+                  f"window and are measured only from it")
     if uncovered:
         shape += f"; {uncovered} wait(s) are not covered by a closed span"
     if open_ended:
         # The count is a lower bound: an uncounted wake may have held every slot, so no free
         # span verdict is complete and the queue claim stays, neither confirmed nor replaced.
         return shape + unknown, None
+    if clipped:
+        # The wait before the window was not measured, so a free span inside it is not
+        # proof the queue was free: the queue claim stays, neither confirmed nor replaced.
+        return shape, None
     if not waits:
         return shape, None
     if full == len(waits):
