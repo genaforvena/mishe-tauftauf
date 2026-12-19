@@ -170,7 +170,7 @@ def publish(home: Path, reading: dict, detail: str) -> None:
     from mishe_tauftauf import signal_store
 
     now = time.time()
-    signal_store.register(home, SIGNAL, max_age=1200.0, subscribers=("senses",), wake_on="state", now=now)
+    signal_store.register(home, SIGNAL, max_age=1200.0, subscribers=("senses", "speaker"), wake_on="state", now=now)
     if reading["verdict"] == UNKNOWN:
         signal_store.observe_unknown(home, SIGNAL, now=now, source="checks/household-mouth.py",
                                      reason=detail)

@@ -117,10 +117,72 @@ def test_dry_run_speaks_nothing_and_keeps_state(tmp_path, monkeypatch):
 def test_a_bare_name_gets_no_mind_and_dry_run_wakes_none(tmp_path, woken):
     site = _site(tmp_path)
     _write_rows(site, [_hint(NOW - 5, "Миша.")])
-    assert cw.once(site, now=NOW)[-1]["action"] == "skip"
+    out = cw.once(site, now=NOW)
+    assert out[-1]["action"] == "followup" and out[-1]["reason"] == "listening for the request"
+    assert woken == []
     _write_rows(site, [_hint(NOW - 4, "Миша, почему небо синее?")])
     assert cw.once(site, dry_run=True, now=NOW)[-1]["intent"] == "mind"
     assert woken == []
+
+
+def _day(site, rows):
+    tau.ensure_private_dir(site)
+    path = tau._day_path(site, tau.day_of(NOW))
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+
+
+def _row(epoch, text):
+    return {"epoch": epoch, "t": tau.hhmmss(epoch), "text": text}
+
+
+def test_the_sentence_after_a_bare_name_is_answered_without_a_second_ack(tmp_path, monkeypatch, woken):
+    """Миша [Yes] ... с тобой можно сейчас поговорить? — the request in the next window is the call."""
+    site = _site(tmp_path)
+    # hint at NOW-10; ack plays at NOW; the next transcript window ends at NOW+7
+    _write_rows(site, [_hint(NOW - 10, "Мише")])
+    _day(site, [_row(NOW + 7, "с тобой можно сейчас поговорить или нет")])
+    monkeypatch.setattr(resp, "ack", lambda *a, **k: {"t": NOW - 10, "action": "ack", "target": "bose"})
+    spoke = []
+    monkeypatch.setattr(resp, "speak", lambda *a, **k: spoke.append(a) or (0, "bose"))
+    cw.once(site, now=NOW)
+    assert woken == []
+    cw.once(site, now=NOW + 8)
+    assert woken == ["с тобой можно сейчас поговорить или нет"]
+    state = cw.load_state(site)
+    assert state["open"] == []
+
+
+def test_a_bare_name_with_nothing_after_is_closed_as_name_only(tmp_path, monkeypatch):
+    site = _site(tmp_path)
+    _write_rows(site, [_hint(NOW - 30, "Миша")])
+    monkeypatch.setattr(resp, "ack", lambda *a, **k: {"t": NOW - 30, "action": "ack", "target": "bose"})
+    cw.once(site, now=NOW - 29)
+    out = cw.once(site, now=NOW + 1)  # follow-up window (24 s) has closed
+    assert out[-1]["action"] == "skip" and "no follow-up" in out[-1]["reason"]
+    rows = resp._exchanges(site)
+    assert [r["kind"] for r in rows if r["kind"] != "ack"] == ["name-only"]
+    assert cw.load_state(site)["open"] == []
+
+
+def test_the_follow_up_does_not_take_mishe_own_voice_for_a_request(tmp_path, monkeypatch, woken):
+    site = _site(tmp_path)
+    _write_rows(site, [_hint(NOW - 10, "Миша")])
+    _day(site, [_row(NOW + 1, "да я вас слышу")])  # inside the ack clip's span
+    monkeypatch.setattr(resp, "ack", lambda *a, **k: resp.log_exchange(
+        site, {"t": round(NOW, 1), "heard": NOW - 10, "kind": "ack", "target": "bose", "end": round(NOW + 2, 1)}, NOW) or None)
+    cw.once(site, now=NOW)
+    cw.once(site, now=NOW + 8)
+    assert woken == []
+
+
+def test_a_new_named_call_supersedes_an_open_bare_name(tmp_path, monkeypatch, woken):
+    site = _site(tmp_path)
+    _write_rows(site, [_hint(NOW - 10, "Миша"), _hint(NOW - 2, "Миша, почему небо синее?")])
+    _day(site, [_row(NOW + 1, "почему небо синее")])
+    monkeypatch.setattr(resp, "ack", lambda *a, **k: None)
+    cw.once(site, now=NOW)
+    assert woken == ["почему небо синее?"]
+    assert cw.load_state(site)["open"] == []
 
 
 def test_greeting_plus_room_talk_is_not_a_call():

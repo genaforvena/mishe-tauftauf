@@ -98,6 +98,13 @@ heard it; the bare-name rejection applies only to the prompted fallback recogniz
 can echo the name it was primed with. The ack arrives after the 8 s window closes and is
 transcribed, not the instant the name is said. Replace the clip to change the word.
 
+A bare name ("Миша", "Mishe") gets the "Yes" clip and opens a follow-up window of 24 s (three
+~7 s listen windows): the next transcript row after that is not Mishe's own voice is taken as
+the request and answered by the same template or voice-mind path. If no row arrives, the call
+watcher records a `name-only` closure in `responder.jsonl`; a bare name that the caller never
+followed up is not a fault. The follow-up is how the two-utterance call (name, pause, request)
+reaches Mishe (measured 2026-12-19: "мише" at 16:35:31Z, the request at 16:35:38Z).
+
 A call that names Mishe and says something the code cannot answer itself goes to
 `household_voice_mind.py`. It runs in its own unit and asks `claude-haiku-5-5` once, with
 the call and the last 15 minutes of transcript; the model may only read files under the
@@ -108,6 +115,17 @@ result after 7 minutes turns the `talk-voice` signal RED, and a failed call says
 "Не получилось". A spent model limit is named in the RED reason and in the exchange's `why`
 ("the model's 5-hour limit is reached until 3:10pm (UTC)"), not reduced to an exit code.
 Each exchange is one private record in `private/talk/exchanges.jsonl`.
+The `speaker` role owns this area: its window and wall show the voice signals (`talk-voice`,
+`talk-unanswered`, `household-mouth`, `gbt-speaker-usage`) and the latest exchanges, and it
+promotes frequent phrasings into deterministic replies and tunes the per-call prompt. The duty
+`talk-unanswered` (`checks/talk-unanswered.py`, every 300 s, resolver `speaker`) reads the
+responder log, `private/talk/exchanges.jsonl` and `private/talk/pending-*.json`: GREEN when
+every acknowledged call older than 150 s in the 15 min window got a spoken line or a recorded
+decision (exchange row, `name-only` closure, or a pending answer younger than 7 min), RED when
+one did not or a pending answer is older than 7 min, UNKNOWN on a quiet window or unreadable
+logs. It wakes `speaker` on RED or UNKNOWN; the mouth detector `household-mouth` also lists
+`speaker` as a subscriber.
+
 `python3 tools/household_voice_mind.py score --site SITE_HOME` then judges the talk in the
 minute after each spoken answer: a correction or a follow-up call sets `corrected` or
 `took_up`, "не то" or "ты не слышала" sets `brushed_off`, and silence, mixed talk or a

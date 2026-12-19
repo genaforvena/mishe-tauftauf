@@ -317,13 +317,13 @@ model): its wake state, its signals, what its last wake changed and its unread m
 `--launcher` flag is accepted for compatibility but does not change the output: both its forms
 (`headless`, the default, and `dashboard`) print the same plain-text view (see [Operating](operating.md)).
 
-This plant starts with eight durable areas. (A fresh site's starter set differs; see [Getting started](getting-started.md).) A durable area is a
+This plant starts with nine durable areas. (A fresh site's starter set differs; see [Getting started](getting-started.md).) A durable area is a
 standing responsibility, such as
 releases or reader docs, that one mind carries over time. A release is one committed snapshot of the
 code that the plant can run; delivery makes it the live one. Each area carries initiatives (one
 piece of work, followed from investigation to an observed result) through checks, delivery and
 observation — see [Longer work and its checks](wall-coordination.md#longer-work-and-its-checks).
-The eight are:
+The nine are:
 
 - **Genome** owns the runtime (the code the plant is running now) and releases.
 - **Health** owns reliability and recovery.
@@ -333,6 +333,7 @@ The eight are:
 - **Field Review** owns external ideas and useful experiments.
 - **Steward** owns cross-area priorities and budget allocation.
 - **Network** owns seeing the home network clearly.
+- **Speaker** owns Mishe's voice in the room: the spoken call path from its name to an answer, and the mouth.
 
 Seven more roles are not areas. `rust-plan` is a migration mind that carries the Rust runtime move
 alongside the areas. `operator` is the human owner's standing delegate: it answers the requests
@@ -398,8 +399,8 @@ changes it.
 Each role named in `presentation.json` has one window in that session, with the three shared
 windows below them (`chat`, `git`, `wakes`); `tmux -S <socket> list-windows` shows the actual set.
 The `budget` window lives in the outer `plants` session, and [Outer windows](outer-windows.md)
-describes that session's windows. At the time of writing there are fifteen role windows: one for
-each of the eight durable areas plus `rust-plan`, `operator`, `system1`, `witness`, `discover`,
+describes that session's windows. At the time of writing there are sixteen role windows: one for
+each of the nine durable areas plus `rust-plan`, `operator`, `system1`, `witness`, `discover`,
 `research-methods` and `novice`. That list changes when a site seats or drops a role, so prefer
 the session's own window list. A resting role still has its window; it simply shows no running
 wake.

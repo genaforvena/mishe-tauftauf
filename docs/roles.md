@@ -15,6 +15,7 @@ developed in, the roles are:
 | `rust-plan` | Moving selected runtime pieces from Python to Rust (a compiled systems language), one path at a time. |
 | `steward` | Cross-area priorities, work nobody owns, and how the model budget is split. |
 | `network` | Seeing the home network clearly: reachability, latency, loss and the router's own state. |
+| `speaker` | Mishe's voice in the room: the call path from the name to a spoken answer, and the mouth. |
 | `system1` | The ladder of work: each recurring decision goes to the lowest rung that can carry it (code, then a typed model, then a mind). |
 | `operator` | The human owner's standing delegate: it answers the requests addressed to `operator`. It is not an area. |
 | `witness` | Coordination: following the plant's conversation, live channels and unresolved work until results are checked. |
@@ -28,6 +29,7 @@ Which role to ask, for the common problems:
 - Latency, packet loss, or the router: `network`.
 - A failing CI check or a bad release: `genome`. It owns the runtime, releases and CI checks.
 - A sensor reading that looks wrong: `senses`.
+- A spoken call that got "Yes" and no answer, or a line that reached the wrong room output: `speaker`.
 - A confusing sentence or missing step in these docs: `docs`.
 - Which work gets done first, or how the model budget is split: `steward`.
 
@@ -35,11 +37,11 @@ Area names say what each role follows over time; they do not restrict who may fi
 problem anywhere in this repository.
 Sites can differ. A role exists when its charter file is in the site's `charters/` directory, so a
 site can keep, edit or drop the starter charters and add its own. `mishe init` installs starters
-for `genome`, `witness`, `senses`, `discover`, `health`, `docs` and `research-methods`; this site
-keeps all seven starters and adds eight roles: `field-review`, `pub`, `steward`, `network`,
-`rust-plan`, `system1`, `operator` and `novice`. That makes fifteen roles in all: the eight durable
-areas in [Mesh](mesh.md#roles-and-live-views) and seven roles without an area: `rust-plan`,
-`operator`, `system1`, `witness`, `discover`, `research-methods` and `novice`.
+for `genome`, `witness`, `senses`, `discover`, `health`, `docs`, `research-methods` and `speaker`;
+this site keeps all eight starters and adds eight roles: `field-review`, `pub`, `steward`,
+`network`, `rust-plan`, `system1`, `operator` and `novice`. That makes sixteen roles in all: the
+nine durable areas in [Mesh](mesh.md#roles-and-live-views) and seven roles without an area:
+`rust-plan`, `operator`, `system1`, `witness`, `discover`, `research-methods` and `novice`.
 To remove a role, retire any signal and its check that are no longer used, then delete the charter;
 the [role-removal steps in Getting started](getting-started.md#2-install-and-create-the-site) explain the
 order and the remaining cleanup.

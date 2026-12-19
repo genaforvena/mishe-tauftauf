@@ -62,6 +62,10 @@ STATE = "call-watcher.json"
 LOCK = "call-watcher.lock"
 CALL_MAX_AGE_S = 120
 HANDLED_KEEP = 300
+#: How long after a bare-name call the next utterance is taken as its request. The listener
+#: writes one row per ~7 s window, so three windows cover a name, the short "Yes" clip and the
+#: sentence that follows it (measured 2026-12-19: "Миша" at 16:35:31, request row at 16:35:38).
+FOLLOWUP_CALL_S = 24.0
 
 # The hint word that opens the transcript. The listener already keeps text from the hint word on.
 HINT_WORDS = ("mishe", "миша", "мише", "мишка", "misha", "meshie", "mishi")
@@ -165,17 +169,80 @@ def load_state(site: Path) -> dict:
     p = site / WORK / STATE
     try:
         doc = json.loads(p.read_text(encoding="utf-8"))
-        return {"handled": [float(x) for x in doc.get("handled", [])]}
+        handled = [float(x) for x in doc.get("handled", [])]
     except (OSError, ValueError, TypeError):
-        return {"handled": []}
+        return {"handled": [], "open": []}
+    opened = []
+    for item in doc.get("open", []) if isinstance(doc.get("open"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            t = float(item["t"])
+            until = float(item.get("until", t + FOLLOWUP_CALL_S))
+        except (KeyError, TypeError, ValueError):
+            continue
+        lang = item.get("lang") if item.get("lang") in ("ru", "en") else "ru"
+        opened.append({"t": t, "lang": lang, "until": until})
+    return {"handled": handled, "open": opened}
 
 
 def save_state(site: Path, state: dict) -> None:
     p = site / WORK / STATE
     state["handled"] = sorted(state["handled"])[-HANDLED_KEEP:]
+    state["open"] = [c for c in state.get("open", []) if isinstance(c, dict)][-HANDLED_KEEP:]
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(state) + "\n", encoding="utf-8")
     tmp.replace(p)
+
+
+def _own_spans(site: Path) -> list[tuple[float, float]]:
+    """Intervals when Mishe's own voice played (ack clips and spoken lines), from the responder log.
+
+    The listener is suspended only while a spoken line plays; the pre-recorded ack clip does not
+    take the speaking lock, so a bare-name follow-up must not mistake the ack or an earlier answer
+    that came back through the microphone for the caller's next sentence.
+    """
+    spans = []
+    for row in hr._exchanges(site):
+        t = row.get("t")
+        if not isinstance(t, (int, float)):
+            continue
+        end = row.get("end")
+        if row.get("kind") == "ack":
+            # older ack rows carry no end; the clip is one short word, so a start we cannot read
+            # (or an end wildly after the call) stays a short span around the ack
+            tail = float(end) if isinstance(end, (int, float)) and float(t) <= float(end) <= float(t) + 10 else float(t) + 3.0
+            spans.append((float(t) - 1.0, tail + 2.0))
+        else:
+            tail = float(end) if isinstance(end, (int, float)) and float(t) <= float(end) <= float(t) + 600 else float(t)
+            spans.append((float(t) - 1.0, tail + 1.0))
+    return spans
+
+
+def followup_text(site: Path, call: dict, now: float) -> str | None:
+    """The first transcript row after a bare-name call that is not Mishe's own voice, if any."""
+    t0, until = float(call["t"]), float(call["until"])
+    edge = min(now, until)
+    if edge <= t0 + 0.5:
+        return None
+    spans = _own_spans(site)
+    for row in tau.recent(site, edge, edge - t0):
+        epoch = row.get("epoch")
+        if not isinstance(epoch, (int, float)) or epoch <= t0 + 0.5 or epoch > until:
+            continue
+        if any(a <= epoch <= b for a, b in spans):
+            continue
+        text = str(row.get("text") or "").strip()
+        if not text:
+            continue
+        rest, had = strip_hint(text)
+        if had:
+            # another name in the follow-up is a new call, not the request of this one
+            if not rest:
+                continue
+            text = rest
+        return text
+    return None
 
 
 TAIL_BYTES = 1 << 20
@@ -234,6 +301,7 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
     now = time.time() if now is None else now
     state = load_state(site)
     handled = set(state["handled"])
+    opened = list(state["open"])
     decisions: list[dict] = []
     for row in rows(site):
         if row.get("status") != "HINT":
@@ -249,6 +317,7 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
         lang = row.get("lang") if row.get("lang") in ("ru", "en") else "ru"
         if had and is_stop(rest):
             # the room asked for quiet: the humans' own flag stops every speaking path
+            opened = [c for c in opened if c["t"] > t]
             if not dry_run:
                 (site / WORK / "speech-quiet.json").write_text(
                     json.dumps({"t": now, "by": "call-watcher stop word", "text": rest[:60]}) + "\n",
@@ -264,15 +333,32 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
         kind = intent(rest, context) if had else None
         if kind is None:
             if not (had and rest):
-                handled.add(t)
-                decisions.append({"t": t, "action": "skip", "reason": "not an answerable call"})
+                if had:
+                    if hr.quiet(site):
+                        handled.add(t)
+                        decisions.append({"t": t, "action": "skip", "reason": "quiet"})
+                    else:
+                        # a bare name opens a short window for the sentence that follows it
+                        opened = [c for c in opened if c["t"] < t]
+                        if dry_run:
+                            decisions.append({"t": t, "action": "dry-run", "intent": "followup"})
+                        else:
+                            handled.add(t)
+                            opened.append({"t": float(t), "lang": lang, "until": float(t) + FOLLOWUP_CALL_S})
+                            decisions.append({"t": t, "action": "followup", "reason": "listening for the request"})
+                else:
+                    handled.add(t)
+                    decisions.append({"t": t, "action": "skip", "reason": "not an answerable call"})
             elif dry_run:
                 decisions.append({"t": t, "action": "dry-run", "intent": "mind"})
             else:
                 # a free-form request: the mind answers in its own unit, this pass never waits
+                opened = [c for c in opened if c["t"] > t]
                 handled.add(t)
                 decisions.append({"t": t, "action": "mind", "result": vm.launch(site, t, rest, lang, now=now)})
             continue
+        if had and rest:
+            opened = [c for c in opened if c["t"] > t]  # a new named call supersedes an open bare name
         answer = hr.reply(rest, lang, site, now, context)
         if dry_run:
             decisions.append({"t": t, "action": "dry-run", "intent": kind, "reply": answer})
@@ -284,8 +370,49 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
             # a line was in flight: keep the call for a retry while it is still fresh
             continue
         handled.add(t)
+    # the sentence that follows a bare name ("Миша" ... "с тобой можно поговорить?")
+    still_open: list[dict] = []
+    for call in opened:
+        if hr.quiet(site):
+            decisions.append({"t": call["t"], "action": "skip", "reason": "quiet", "followup": True})
+            continue
+        text = followup_text(site, call, now)
+        if text is not None:
+            t0, lang = call["t"], call["lang"]
+            if dry_run:
+                decisions.append({"t": t0, "action": "dry-run", "intent": "followup", "heard": text})
+                continue
+            rest_text, had = strip_hint(text)
+            if had and is_stop(rest_text):
+                (site / WORK / "speech-quiet.json").write_text(
+                    json.dumps({"t": now, "by": "call-watcher stop word", "text": rest_text[:60]}) + "\n",
+                    encoding="utf-8")
+                decisions.append({"t": t0, "action": "quiet", "reason": "stop word", "followup": True})
+                continue
+            context = tau.recent(site, t0, 900.0)
+            kind = intent(text, context)
+            if kind is None:
+                result = vm.launch(site, t0, text, lang, now=now)
+                decisions.append({"t": t0, "action": "mind", "result": result, "followup": True})
+            else:
+                answer = hr.reply(text, lang, site, now, context)
+                rc, target = hr.speak(answer, lang, site)
+                decisions.append({"t": t0, "action": "spoke" if rc == 0 else "refused", "intent": kind,
+                                  "reply": answer, "rc": rc, "target": target, "followup": True})
+                if rc == 4:
+                    still_open.append(call)
+        elif now <= call["until"]:
+            still_open.append(call)
+        elif dry_run:
+            decisions.append({"t": call["t"], "action": "dry-run", "intent": "name-only"})
+        else:
+            # the caller said only the name: record the closure so talk-unanswered can tell it
+            # apart from an acked call that was dropped without a spoken line
+            hr.log_exchange(site, {"t": round(now, 1), "heard": call["t"], "kind": "name-only"}, now)
+            decisions.append({"t": call["t"], "action": "skip", "reason": "bare name, no follow-up heard"})
     if not dry_run:
         state["handled"] = list(handled)
+        state["open"] = still_open
         save_state(site, state)
     for d in decisions:
         print(json.dumps(d, ensure_ascii=False))

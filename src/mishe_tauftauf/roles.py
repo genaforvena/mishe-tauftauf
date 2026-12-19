@@ -11,7 +11,7 @@ def declared(home) -> frozenset[str]:
         return frozenset()
 
 
-DEFAULT = ("genome", "witness", "senses", "discover", "health", "docs", "research-methods")
+DEFAULT = ("genome", "witness", "senses", "discover", "health", "docs", "research-methods", "speaker")
 
 
 def install_defaults(home) -> list[str]:

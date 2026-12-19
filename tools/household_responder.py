@@ -340,7 +340,7 @@ def ack(site: Path, heard_t: float, now: float | None = None, dry_run: bool = Fa
         target = "note3"
     played = True if target == "bose" else _play_clip_note3(site, now)
     log_exchange(site, {"t": round(now, 1), "heard": heard_t, "kind": "ack" if played else "ack-failed",
-                        "target": target}, now)
+                        "target": target, "end": round(time.time(), 1)}, now)
     return {"t": heard_t, "action": "ack" if played else "ack-failed", "clip": ACK_CLIP, "target": target}
 
 

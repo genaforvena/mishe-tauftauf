@@ -1317,10 +1317,34 @@
       "resolver": "senses",
       "signal": {
         "subscribers": [
-          "senses"
+          "speaker"
         ]
       },
       "covers": "whether Mishe's voice reaches the room, and on which output (Ilya 2026-12-19: talk through the Bose speaker and keep the Note3 only as a fallback). Reads the target each spoken line and ack recorded in spatial/work/household/responder.jsonl against the speaker path's own gbt-speaker-usage reading: GREEN when a line in the last 15 min went to the speaker while that path reads GREEN; RED when the voice played only on the Note3 fallback while the speaker path reads RED, when a line fell back although the speaker path reads GREEN, or when a speaker line went out while the speaker path reads RED; UNKNOWN when no line was spoken, the speaker reading is missing or older than 15 min, or the newest line carries no output tag (rows from before the speaker became the mouth). A quiet window is never RED",
+      "replaces": []
+    },
+    {
+      "name": "talk-unanswered",
+      "command": [
+        "{python}",
+        "{repo}/checks/talk-unanswered.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 300,
+      "timeout": 30,
+      "max_age": 1200,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "speaker",
+      "signal": {
+        "wake_on": "state"
+      },
+      "covers": "whether an acknowledged spoken call got an answer or a recorded decision (Ilya 2026-12-19: Mishe reacted to calls with the pre-recorded Yes but then did not talk). Reads spatial/work/household/responder.jsonl (acks, spoken lines, name-only closures), private/talk/exchanges.jsonl (the voice unit's per-call decisions) and private/talk/pending-*.json against the responder log: GREEN when every ack older than 150 s in the 15 min window got a spoken line or a recorded decision (exchange row, name-only closure, or a pending answer younger than 7 min); RED when an ack older than 150 s has none (a bare name with no follow-up is recorded as name-only and not a fault; a mind launch that returned busy or capped leaves an ack with no line and no decision, which is RED), or a pending answer is older than 7 min; UNKNOWN when no acknowledged call older than 150 s is in the window (a quiet room is not a fault) or the logs cannot be read. Wakes the speaker mind when the reading is RED or UNKNOWN.",
       "replaces": []
     },
     {
