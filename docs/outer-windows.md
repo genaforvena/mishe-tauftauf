@@ -544,9 +544,11 @@ those keys falls back to the analysed denominator — `; text in N of M analysed
 `; nothing analysed in the last hour` when the window is empty — and a status predating both adds
 nothing. The gate-passed denominator separates a quiet room (nothing passed) from a dead
 transcriber (passed segments, no text), which the analysed denominator mixes together, so GREEN
-coverage with a silent transcriber does not read healthy. Only `LISTENING`
-reports coverage: a fresh heartbeat in `SUSPENDED` state reads `UNKNOWN` with “suspended by a
-household stop,” and any other non-listening state also reads `UNKNOWN`. A missing, malformed
+coverage with a silent transcriber does not read healthy. A fresh heartbeat in `SUSPENDED`
+state reads `UNKNOWN` when its `suspend_cause` is `household_stop` (“suspended by a household
+stop”) or absent in an older snapshot (“suspended”); a speaking-lock pause (`suspend_cause`
+`speaking`) still reports the hour's coverage, labelled `SUSPENDED (paused while Mishe spoke)`.
+Any other non-listening state reads `UNKNOWN`. A missing, malformed
 or more than two minutes old heartbeat reads `UNKNOWN` with the reason. Read that line separately
 from the `SOUND` rows below it: a stale sound row can mean a dead microphone or a listener that
 never started, and the `LISTENER` line tells the two apart. It carries derived state only, never

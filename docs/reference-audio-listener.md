@@ -196,18 +196,26 @@ and the restart that follows it take a moment: `; code <running> for N min, pin
 checkout run or a missing pin reads `unknown` and adds nothing: neither is
 evidence about the pinned code. Coverage alone cannot tell these apart.
 
-Time when a spoken stop phrase has suspended capture is excluded from that wall time, so a
-stopped listener is never counted as listening. The status file reports the suspended seconds
-separately. For fresh listening status, the household line includes how many minutes a stop held
-capture when the suspended time is at least one minute; this appears with WARMING, RED and GREEN
-coverage reasons. Until ten minutes of listening have been observed within the hour the state is
-WARMING rather than RED or GREEN, and the reason gives the seconds still needed when available.
-The warming reason also carries the same yield and code clauses as GREEN and RED — without them
-the ~10 min after every restart was blind to a silent transcriber and to a listener restarted
-onto the wrong release (2026-12-14 22:07Z restart: the WARMING signal hid both, readable only
-in the raw status JSON).
-WARMING with a long suspended total means repeated household stops, not a slow restart. Two
-analysis workers run. The 2026-12-06 measurement that
+Time when capture is suspended is excluded from that wall time, so a suspended listener is never
+counted as listening. There are two causes: a spoken stop phrase (`audio-suspend.json`) and the
+mouth holding `speaking.lock` so Mishe does not transcribe its own voice. The status file reports
+the suspended seconds both in total (`suspended_s`) and split by cause (`suspended_stop_s`,
+`suspended_speaking_s`), and a `SUSPENDED` snapshot names its cause in `suspend_cause`
+(`household_stop` or `speaking`; an older snapshot has no cause). Only a household stop is a
+missing observation: that snapshot, and an older one without a cause, reads `UNKNOWN`. A speaking
+pause reads through the hour's coverage instead of flapping `UNKNOWN`, and the household line
+labels it `SUSPENDED (paused while Mishe spoke)`. For fresh listening status, the household line
+includes how many minutes a cause held capture when that cause's suspended time is at least one
+minute, naming the cause (`suspended by a household stop` or `paused while Mishe spoke`); an
+older snapshot with only `suspended_s` says `suspended` without blaming a stop. This appears with
+WARMING, RED and GREEN coverage reasons. Until ten minutes of listening have been observed within
+the hour the state is WARMING rather than RED or GREEN, and the reason gives the seconds still
+needed when available. The warming reason also carries the same yield and code clauses as GREEN
+and RED — without them the ~10 min after every restart was blind to a silent transcriber and to
+a listener restarted onto the wrong release (2026-12-14 22:07Z restart: the WARMING signal hid
+both, readable only in the raw status JSON). WARMING with a long suspended-by-stop total means
+repeated household stops, not a slow restart; a long speaking-pause total means the mouth was
+talking, not a slow restart. Two analysis workers run. The 2026-12-06 measurement that
 set that number (median 12.7 s per segment against the 7-second hop) was taken while Whisper did
 every segment, before GigaAM; the current median has not been re-measured.
 
