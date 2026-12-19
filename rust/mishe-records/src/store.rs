@@ -7,8 +7,9 @@
 //! cache; it never substitutes a stale payload and never fails the pass.
 
 use rusqlite::types::ValueRef;
-use std::collections::HashMap;
 use rusqlite::Connection;
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::time::Duration;
 
 pub struct InsertRow {
@@ -46,11 +47,11 @@ pub struct Store {
     /// number and the kind is TEXT; `verified_at`'s age and the file identity
     /// are still checked per reference, and a row rewritten by a flush later in
     /// the pass is refreshed by `insert`.
-    rows: Option<HashMap<[u8; 32], Raw>>,
+    rows: Option<HashMap<[u8; 32], Raw, KeyHasher>>,
     /// Point-lookup results cached by digest until the pass switches to `rows`:
     /// `None` is a cached miss. Each miss must be cached too, or a pass with one
     /// new record would query the store once per reference to the same digest.
-    points: HashMap<[u8; 32], Option<Raw>>,
+    points: HashMap<[u8; 32], Option<Raw>, KeyHasher>,
     /// Whether `verified_cover` exists, so the point query can name it with
     /// `INDEXED BY`: without it SQLite reads the table row (and its payload
     /// pages) for every lookup. Creation failure keeps the point query on the
@@ -75,6 +76,44 @@ struct Raw {
     identity: (i64, i64, i64, i64),
     verified_at: f64,
     kind: Option<Box<str>>,
+}
+
+/// The maps key on `[u8; 32]`, a digest already derived from SHA-256: the key
+/// is uniformly distributed, so the table needs only a cheap mixer, not
+/// SipHash's keyed cryptographic hash (which cost 163M Ir, 3.3% of the steady
+/// role read, on the 176k-row scan plus its lookups; plan 10.246). One multiply
+/// per 8-byte word spreads the bytes over all 64 hash bits, and hashbrown uses
+/// the high 7 bits for its control byte, so the top bits must depend on every
+/// word (they do: the final rotate puts the last product's low bits up high).
+type KeyHasher = BuildHasherDefault<DigestHasher>;
+
+#[derive(Default)]
+struct DigestHasher(u64);
+
+impl Hasher for DigestHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        // A digest key is 32 bytes; a longer write is still handled correctly,
+        // just without the fixed-stride tail, so no input is ever ignored.
+        let mut state = self.0;
+        let mut rest = bytes;
+        while rest.len() >= 8 {
+            let word = u64::from_le_bytes(rest[..8].try_into().expect("eight bytes"));
+            state = (state.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+            rest = &rest[8..];
+        }
+        for &byte in rest {
+            state = (state.rotate_left(5) ^ byte as u64).wrapping_mul(0x517c_c1b7_2722_0a95);
+        }
+        // Length in the state too: a short write must not collide with a
+        // zero-padded longer one.
+        self.0 = state ^ (bytes.len() as u64);
+    }
+
+    fn finish(&self) -> u64 {
+        // The final mix: without it the low bits of the last multiply are weak.
+        let state = self.0;
+        (state ^ (state >> 32)).wrapping_mul(0xd6e8_feb8_6659_fd93).rotate_left(27)
+    }
 }
 
 impl Store {
@@ -117,14 +156,14 @@ impl Store {
             Some((c, cover)) => (Some(c), cover),
             None => (None, false),
         };
-        Store { connection, rows: None, points: HashMap::new(), cover }
+        Store { connection, rows: None, points: HashMap::default(), cover }
     }
 
     /// One table scan fills `rows`; each later lookup is then a map hit. Used
     /// only once a pass has looked up more than `POINT_LOOKUP_LIMIT` distinct
     /// digests: below that, point lookups on the covering index cost less than
     /// scanning the whole store.
-    fn load(&mut self) -> Option<&HashMap<[u8; 32], Raw>> {
+    fn load(&mut self) -> Option<&HashMap<[u8; 32], Raw, KeyHasher>> {
         if self.rows.is_some() {
             return self.rows.as_ref();
         }
@@ -134,8 +173,8 @@ impl Store {
             let Some(connection) = self.connection.as_ref() else {
                 return None;
             };
-            (|| -> Option<HashMap<[u8; 32], Raw>> {
-                let mut rows = HashMap::new();
+            (|| -> Option<HashMap<[u8; 32], Raw, KeyHasher>> {
+                let mut rows = HashMap::default();
                 let mut statement = connection
                     .prepare(
                         "SELECT digest, ino, size, ctime_ns, mtime_ns, verified_at, kind \
@@ -428,5 +467,30 @@ mod tests {
         let hit = store.lookup(&digest, false).expect("scan lookup hit");
         assert_eq!((hit.identity, hit.kind.as_str()), ((1, 2, 3, 4), "probe"));
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn digest_hasher_spreads_every_word_and_length() {
+        let hash = |bytes: &[u8]| {
+            let mut hasher = DigestHasher::default();
+            hasher.write(bytes);
+            hasher.finish()
+        };
+        let base = [7u8; 32];
+        // A change in any 8-byte word, including the last, moves the hash: the
+        // rotate/multiply chain must not leave a word unread.
+        for word in 0..4 {
+            let mut changed = base;
+            changed[word * 8 + 3] ^= 1;
+            assert_ne!(hash(&base), hash(&changed), "word {word} ignored");
+        }
+        // Length is part of the hash: a prefix is not a zero-padded extension.
+        assert_ne!(hash(&base[..24]), hash(&base));
+        // The high bits (hashbrown's control byte) depend on the last word, not
+        // only the low bits of the first.
+        let top = |bytes: &[u8]| hash(bytes) >> 57;
+        let mut last = base;
+        last[31] ^= 0x80;
+        assert_ne!(top(&base), top(&last));
     }
 }
