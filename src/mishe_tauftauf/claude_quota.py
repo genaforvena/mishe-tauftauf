@@ -10,7 +10,7 @@ import subprocess
 import time
 import uuid
 
-from .claude_quota_text import (CLAUDE_HISTORY, NO_WINDOW_LINES, append_history,
+from .claude_quota_text import (CLAUDE_HISTORY, FIVE_HOUR_PENDING, NO_WINDOW_LINES, append_history,
                                 read_rate_limit_event, read_usage)
 from .state_files import read_json, write_json
 
@@ -40,19 +40,38 @@ def collect(home, *, now=None, runner=subprocess.run):
             evidence.update(code=completed.returncode, stdout=completed.stdout, stderr=completed.stderr)
             if completed.returncode:
                 raise ValueError("native usage command failed")
+            pending = None
             try:
                 result = read_usage(completed.stdout, now=at)
             except ValueError as exc:
                 if str(exc) != NO_WINDOW_LINES:
                     raise
+                probe_needed = True
+            else:
+                # Right after a 5h reset /usage prints "0% used" with no reset clause. Do not
+                # trust it as 0%; one minimal stream-json call reports the server's rate-limit
+                # window (the same probe used when the window lines are absent). Without it the
+                # account stays STALE until the first routed call, holding budget RED and
+                # blocking claude routing for 10-40 min at every reset boundary.
+                probe_needed = (result.get("state") == "UNKNOWN"
+                                and result.get("error") == FIVE_HOUR_PENDING)
+                if probe_needed:
+                    pending = result
+            if probe_needed:
                 probe = ["claude", "-p", "Reply: ok", *command[3:]]
                 probe[probe.index("json")] = "stream-json"
-                probed = runner([*probe, "--verbose"], env=env, capture_output=True, text=True,
-                                timeout=45, cwd=Path(home).parent)
-                evidence.update(probe_code=probed.returncode, probe_stdout=probed.stdout,
-                                probe_stderr=probed.stderr)
-                # A refused call still reports its windows, so the exit code is not required.
-                result = read_rate_limit_event(probed.stdout, now=at)
+                try:
+                    probed = runner([*probe, "--verbose"], env=env, capture_output=True, text=True,
+                                    timeout=45, cwd=Path(home).parent)
+                    evidence.update(probe_code=probed.returncode, probe_stdout=probed.stdout,
+                                    probe_stderr=probed.stderr)
+                    # A refused call still reports its windows, so the exit code is not required.
+                    result = read_rate_limit_event(probed.stdout, now=at)
+                except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                    if pending is None:
+                        raise
+                    evidence["probe_error"] = str(exc)
+                    result = pending
             if result["state"] == "FRESH":
                 # An UNKNOWN sample (window just reset) has no five_hour value to log.
                 append_history(root / CLAUDE_HISTORY, result)

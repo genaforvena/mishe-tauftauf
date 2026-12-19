@@ -171,6 +171,25 @@ def test_reset_instant_collect_is_unknown_and_writes_no_rate_history(tmp_path):
     assert not (tmp_path / "operator" / "budget" / CLAUDE_HISTORY).exists()
 
 
+def test_reset_instant_collect_probes_rate_limit_event_into_fresh(tmp_path):
+    from mishe_tauftauf.claude_quota import collect
+    from mishe_tauftauf.claude_quota_text import CLAUDE_HISTORY
+    import subprocess
+    calls = []
+    def runner(command, **kwargs):
+        calls.append(command)
+        out = (stream(five_hour=dict(utilization=0.02, resetsAt=RESET_INSTANT_NOW + 3600),
+                      seven_day=dict(utilization=0.5, resetsAt=RESET_INSTANT_NOW + 86400))
+               if "stream-json" in command else json.dumps(reset_instant_report()))
+        return subprocess.CompletedProcess(command, 0, out, "")
+    row = collect(tmp_path, now=RESET_INSTANT_NOW, runner=runner)
+    assert row["state"] == "FRESH" and row["method"] == "rate_limit_event"
+    assert row["five_hour"]["used_percentage"] == 2
+    assert row["seven_day"]["used_percentage"] == 50
+    assert len(calls) == 2 and "/usage" not in calls[1] and "claude-haiku-5-5" in calls[1]
+    assert (tmp_path / "operator" / "budget" / CLAUDE_HISTORY).exists()
+
+
 def test_session_without_reset_is_rejected_unless_zero_percent():
     from mishe_tauftauf.claude_quota_text import read_usage
     bad = RESET_INSTANT_TEXT.replace("Current session: 0% used", "Current session: 20% used")

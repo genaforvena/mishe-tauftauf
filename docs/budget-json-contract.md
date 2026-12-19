@@ -278,10 +278,12 @@ blocked until a date, carried from the engine status). `tools/fleet_view.py` sho
 the account state, cut to 90 characters.
   Two native-tap `UNKNOWN` shapes are single-tick blips, not accounting failures:
   (1) `five_hour reset not yet reported; sample not trusted` (native `/usage` prints
-  `0% used` with no reset just after a reset), and (2) `quota reset is expired or outside its window`
-  (the minute-rounded reset stamp falls just outside the 60 s tolerance). Both clear on the next
-  sample. The third shape, (3) `native quota windows not reported; the report carries no window
-  lines`, is NOT a blip: it has been observed continuously since 2026-11-30, when the native report
+  `0% used` with no reset just after a reset; the collector now probes one minimal Haiku
+  call for its `rate_limit_event` and stays UNKNOWN only if that probe fails), and
+  (2) `quota reset is expired or outside its window` (the minute-rounded reset stamp falls
+  just outside the 60 s tolerance). Both clear on the next sample. The third shape,
+  (3) `native quota windows not reported; the report carries no window lines`, is NOT a blip:
+  it has been observed continuously since 2026-11-30, when the native report
   returns only the subscription header and an approximate activity panel like "Last 7d · 2105
   requests", with no "Current session" or "Current week" window lines. It persists across
   samples and must be read as a standing upstream condition that keeps the affected windows

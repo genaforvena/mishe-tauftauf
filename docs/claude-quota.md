@@ -197,7 +197,11 @@ a live Haiku call succeeded before it was restored. `claude-opus-5-5` remains
 retired. When the native `/usage` report carries no window lines, the collector makes
 one minimal Haiku call (a small real spend, about every ten minutes) and reads
 both windows from its `rate_limit_event`; if that is missing or malformed the
-account stays UNKNOWN. A Claude candidate has `account: null`, so the router
+account stays UNKNOWN. The same probe runs when `/usage` prints `0% used` for
+the session just after a 5-hour reset with no reset clause: the 0% value is
+still not trusted, but the rate-limit event supplies the server's current
+session reset and usage. If the probe fails, the collector keeps the report's
+validated weekly window and the account remains STALE/UNKNOWN as before. A Claude candidate has `account: null`, so the router
 admits it without reading a window: the weekly limit below is measured but not
 enforced by the router. If Claude refuses calls again, the routing ledger
 shows the refusal and the route should be retired again.

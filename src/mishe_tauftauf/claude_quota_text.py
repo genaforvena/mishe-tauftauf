@@ -27,6 +27,7 @@ CLAUDE_HISTORY = "claude-native-rate-history.jsonl"
 
 
 NO_WINDOW_LINES = "native quota windows not reported; the report carries no window lines"
+FIVE_HOUR_PENDING = "five_hour reset not yet reported; sample not trusted"
 
 
 def read_rate_limit_event(raw, *, now):
@@ -121,7 +122,7 @@ def read_usage(raw, *, now):
         raise ValueError("both native quota windows are required")
     if pending:
         # Keep the valid window from this sample, publish no five_hour value.
-        result.update(state="UNKNOWN", error="five_hour reset not yet reported; sample not trusted")
+        result.update(state="UNKNOWN", error=FIVE_HOUR_PENDING)
     return result
 
 
