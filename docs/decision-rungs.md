@@ -181,23 +181,26 @@ each cut would decide and how many a mind confirmed; read both together, never t
 decided count alone. The sample does not separate the cuts, so the gate stays at 0.5
 until a cut decides more at the same or better confirmation.
 
-Read 2026-12-19 08:50Z (latest; supersedes the 20:42Z, 06:48Z and 07:43Z reads):
-the 0.50-0.70 gate band has 12 decided rows, now all 12 paired, 11 of 12 matching
-the mind's label (by offer `ordinary` 11 of 12), and 0 of 8 matured fix-or-revert
-outcomes followed, with four windows still inside the 72 h window. The aged
+Read 2026-12-19 13:19Z (latest; supersedes the 08:50Z, 20:42Z, 06:48Z and 07:43Z reads):
+the 0.50-0.70 gate band has 13 decided rows, now all 13 paired, 12 of 13 matching
+the mind's label (by offer `ordinary` 12 of 13), and 0 of 8 matured fix-or-revert
+outcomes followed, with five windows still inside the 72 h window. The aged
 control reads 0 of 8 followed in the band against 36 of 377 at the 0.7 gate, so
 nothing yet says the low gate behaves worse than the model's own decisions. Across
-the post-cutoff escalations 178 are paired, 118 agreeing with the offer (64.7
+the post-cutoff escalations 180 are paired, 119 agreeing with the offer (65.7
 expected by chance, one-sided p<0.001). Pairing is still a mind's job: only
 `commit-risk-final` writes a `final_label`, so the duty reports
 `N escalation(s) still unpaired` as a fact and a sweep is the whole repair; this
-wake paired the last one (`6d0925894`, offered `dispatch-path` at 0.37, a CLI
-argument fix, labeled `ordinary`), and the debt now reads zero. The ladder is
-0.3: 71/83, 0.4: 56/64, 0.5: 47/51, 0.6: 26/30 confirmed ordinary offers, unchanged
-and still not separating the cuts. The 0.50 gate stays. What would move it: a
-sweep with, say, 0 of 20 matured band outcomes followed against a materially
-better aged 0.7-gate rate (the gate is too permissive), or paired agreement under
-80% (move it directly).
+wake paired the two new escalations (`b162fda30`, offered `ordinary` at 0.41, a
+Claude quota probe, labeled `ordinary`; `6641056a8`, offered `dispatch-path` at
+0.56, an authorized foreign-unit placement in a drift signal, labeled `ordinary`)
+and the one new decided-band row (`48d30f80b`, offered `ordinary` at 0.62, a DM
+warning for undeclared roles, labeled `ordinary`), and the debt reads zero. The
+ladder is 0.3: 72/84, 0.4: 57/65, 0.5: 47/51, 0.6: 26/30 confirmed ordinary
+offers, unchanged and still not separating the cuts. The 0.50 gate stays. What
+would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
+a materially better aged 0.7-gate rate (the gate is too permissive), or paired
+agreement under 80% (move it directly).
 
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
 proxy (a later fix or revert on the same paths within 72 h). The hourly
