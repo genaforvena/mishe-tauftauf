@@ -291,7 +291,9 @@ span, naming the signals, edge age and persistence. The `wake-starvation` check
 (every 120 s, resolver genome) keeps repeated hold fencing visible even while
 `overdue-intention` reads a pending replay as HELD: it turns RED when 10 or more unserved
 wake skips occur in a trailing hour or a pending replay reaches 30 min, naming per-role
-counts and the oldest pending replay. See [wake queueing](wall-coordination.md#wake-queueing).
+counts, the oldest pending replay and, when the routing ledger covers it, which wakes
+held the slots it waited for and for how long. See
+[wake queueing](wall-coordination.md#wake-queueing).
 
 Concentration (who holds the stewardship share, meaning which mind carries each standing area of
 work, and how that is measured) is in [Mesh measures](mesh-measures.md). The plant publishes no
