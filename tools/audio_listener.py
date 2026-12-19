@@ -82,6 +82,11 @@ STARTED = time.time()  # process start, so a status can age a code/pin mismatch
 # moves, so resolving __file__ at status time names the pin's release however long this process has
 # run - the very mismatch code_state exists to report would read as current forever.
 START_FILE = Path(__file__).absolute()
+# Resolved once, at import: the symlinks along START_FILE are followed now, while the pin still
+# names the release this process was loaded from. Resolving later follows runtime/current, which
+# the pin moves, so a stale process would report the new pin as its own code (2026-12-19: the
+# listener started 22:55Z on the pre-fix release reported code_state current after the pin moved).
+LOADED_FILE = START_FILE.resolve()
 
 MIC_CARD = "Camera"  # the USB camera's mic; the capture device's own card, so a level read is its level
 MIC_CONTROL = "Mic"
@@ -282,11 +287,11 @@ def loaded_release() -> str | None:
 
     A resident consumer keeps the code it started from; a pin move does not restart it
     (2026-12-14: the listener ran 2h on pre-fix code while runtime/current already had the fix).
-    The path is resolved as imported (START_FILE), not now: runtime/current is the symlink the pin
+    The path is resolved once at import (LOADED_FILE), not now: runtime/current is the symlink the pin
     moves, so resolving __file__ here renames this process after every promotion.
     """
     try:
-        rel = START_FILE.resolve().relative_to(site_root() / "releases")
+        rel = LOADED_FILE.relative_to(site_root().resolve() / "releases")
     except ValueError:
         return None
     return rel.parts[0] if len(rel.parts) >= 2 else None

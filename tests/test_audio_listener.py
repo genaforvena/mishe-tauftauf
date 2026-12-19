@@ -194,10 +194,23 @@ def test_code_state_separates_a_pin_move_from_a_stale_process(tmp_path, monkeypa
     # listener reported code_state current while its status lacked the very_loud clause).
     site = tmp_path
     monkeypatch.setattr(al, "site_root", lambda: site)
-    monkeypatch.setattr(al, "START_FILE", site / "releases" / "older" / "tools" / "audio_listener.py")
+    monkeypatch.setattr(al, "LOADED_FILE", site / "releases" / "older" / "tools" / "audio_listener.py")
     assert al.loaded_release() == "older"
     assert al.code_state(site, now - 30, now) == {
         "code_release": "older", "pin_release": "newer", "code_state": "moved", "started_s_ago": 30}
+    # The release is fixed when the process loads: a symlink followed later must not rename it.
+    # Reproduces 2026-12-19: runtime/current moved under a process loaded from the older release.
+    old_rel, new_rel = site / "releases" / "older", site / "releases" / "newer"
+    (old_rel / "tools").mkdir(parents=True)
+    (old_rel / "tools" / "audio_listener.py").write_text("")
+    (site / "runtime" / "current").unlink()
+    (site / "runtime" / "current").symlink_to(old_rel)
+    loaded = (site / "runtime" / "current" / "tools" / "audio_listener.py").resolve()
+    monkeypatch.setattr(al, "LOADED_FILE", loaded)
+    (site / "runtime" / "current").unlink()
+    (site / "runtime" / "current").symlink_to(new_rel)
+    assert al.loaded_release() == "older"
+    assert al.code_state(site, now - 30, now)["code_release"] == "older"
     monkeypatch.setattr(al, "loaded_release", lambda: "older")
     assert al.code_state(tmp_path, now - 30, now)["code_state"] == "moved"
     assert al.code_state(tmp_path, now - al.CODE_STALE_S, now)["code_state"] == "stale"
