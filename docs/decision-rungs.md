@@ -1347,6 +1347,30 @@ reads a peer's change and finds its own area unaffected is part of the work a ru
 The signal is broad on purpose: the saving must come from a cheaper way to answer "does this commit move my
 plate", not from a narrower wake set.
 
+A cheaper answer from a decision model was measured the same day and does not carry the gate either. Read
+2026-12-19 14:45Z (script `SITE_HOME/work/system1-20261219-rung-wake/measure.py`, answers in its
+`answers.jsonl`, summary artifact `SITE_HOME/artifacts/system1-rung-wake-20261219.txt`), over all 373
+settled `repo-change-system1` wakes with a readable triggering commit (373 distinct commits: 135 changed or
+blocked, 238 verified): typesafe/jev-1.14 was asked the choice `rung-wake-need` with criteria `rung-review`
+(the commit changes decision rules, path-rule tables, a decision model, the registry, wake/dispatch/delivery/
+review/signal behaviour or another mind's rung-relevant area) and `verify-only`, from the triggering
+commit's subject and changed paths only. P(`rung-review`) separates work from verified at AUC 0.543 (mean
+0.391 on work rows against 0.332 on verified); the argmax `rung-review` rows were 55 work of 134 (0.41)
+against 79 work of 238 (0.33) for `verify-only`; confidence does not order them (0.9-1.0: 35 of 99 work;
+0.0-0.4: 23 of 58). Waking at P>=0.5 would keep 123 of 373 wakes (0.33), waste 72 of them and skip 84 of
+135 work wakes (0.62 of the work); at P>=0.7 it keeps 79 wakes, wastes 44 and skips 100 (0.74). The
+decision-code path filter remains less wasteful there (16 wakes) but skips 93% of the work. The reason is
+in the same wakes: only 9 of the 135 changed or blocked wakes were triggered by a commit touching decision
+code at all, and the other 126 produced attributed commits mostly in system1's own standing files
+(`docs/decision-rungs.md` on 94 commits, the commit-risk evidence check and its tests,
+`system1_savings.py`) — work on system1's plate, not work the triggering commit caused. A model reading one
+commit's subject and paths cannot predict that plate, and the state is weaker than the full dossier delta in
+any case. The next rung move is therefore not a wake gate over commit content: it is to separate system1's
+standing work (pairing commit-risk rows, refreshing the readings) from the repo-change wake, so that wake
+carries only commits whose diff can move a rung. That is a wake-admission change, so it needs its own
+separately reviewed change and measurement; what would change this reading is a gate whose skipped wakes are
+shown to carry no standing work.
+
 The wake dossier carries the registered ack command for each signal the wake saw. Running it
 advances only the named subscriber's cursor to the current HEAD; a subscriber that reads the
 detail but never acks keeps receiving the same commit tail. A resolver watch that is not a
