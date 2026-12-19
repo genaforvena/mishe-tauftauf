@@ -365,3 +365,78 @@ def test_a_non_404_thread_error_is_not_retried_as_empty(monkeypatch):
         check.read_threads(
             "https://dev.to", "key",
             [{"id": 42, "comments_count": 1}], {"owner"})
+
+
+PAGE_HTML = (
+    '<div id="comment-node-1" data-path="/u/a/comments/c1" '
+    'class="comment single-comment-node root comment--deep-0">'
+    '<div id="comment-node-2" data-path="/u/a/comments/c2" '
+    'class="comment single-comment-node child comment--deep-1">'
+)
+
+
+def test_a_list_404_thread_is_recovered_from_the_rendered_page(monkeypatch):
+    """Measured 2026-12-19 on 5310502: list and paged list 404, page answers.
+
+    The reader share and total come from the page's nodes and each node's
+    by-id payload, with replies nested under their parent exactly once.
+    """
+    comments = {
+        "c1": {"id_code": "c1", "user": {"username": "reader1"}, "children": []},
+        "c2": {"id_code": "c2", "user": {"username": "owner"}, "children": []},
+    }
+
+    def fake_open(request, timeout=30):
+        url = request.full_url
+        if "/api/comments?a_id=" in url:
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        if url == "https://dev.to/u/a-post":
+            return PAGE_HTML.encode()
+        for code, payload in comments.items():
+            if url.endswith("/api/comments/" + code):
+                return json.dumps(dict(payload)).encode()
+        raise AssertionError("unexpected read: " + url)
+
+    monkeypatch.setattr(check, "_open", fake_open)
+    threads, total, readers, people = check.read_threads(
+        "https://dev.to", "key",
+        [{"id": 42, "comments_count": 2, "url": "https://dev.to/u/a-post"}],
+        {"owner"})
+    assert threads == {"42": 1}
+    assert (total, readers, people) == (2, 1, 1)
+
+
+def test_a_page_fallback_with_no_comment_nodes_stays_unknown(monkeypatch):
+    """A page carrying no nodes is an unreadable thread, never an empty pass."""
+    def fake_open(request, timeout=30):
+        url = request.full_url
+        if "/api/comments?a_id=" in url:
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        return b"<html><body>no comments</body></html>"
+
+    monkeypatch.setattr(check, "_open", fake_open)
+    with pytest.raises(ValueError, match="no comments"):
+        check.read_threads(
+            "https://dev.to", "key",
+            [{"id": 42, "comments_count": 1, "url": "https://dev.to/u/a-post"}],
+            {"owner"})
+
+
+def test_a_page_fallback_short_of_the_claimed_count_stays_unknown(monkeypatch):
+    """The page fallback is still held against comments_count, not trusted."""
+    def fake_open(request, timeout=30):
+        url = request.full_url
+        if "/api/comments?a_id=" in url:
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        if url == "https://dev.to/u/a-post":
+            return PAGE_HTML.encode()
+        return json.dumps({"id_code": "c1",
+                           "user": {"username": "reader1"},
+                           "children": []}).encode()
+
+    monkeypatch.setattr(check, "_open", fake_open)
+    with pytest.raises(ValueError, match="short"):
+        check.read_threads(
+            "https://dev.to", "key",
+            [{"id": 42, "comments_count": 3, "url": "https://dev.to/u/a-post"}],
+            {"owner"})

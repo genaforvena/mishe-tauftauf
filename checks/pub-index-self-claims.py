@@ -304,16 +304,97 @@ def check(index_body: str, published: list[dict], bodies: dict[str, str],
     return failures
 
 
-def read_thread_page(base: str, key: str, article_id: int) -> list:
+PAGE_DIV_RE = re.compile(r'<div\b[^>]*id="comment-node-[^"]*"[^>]*>', re.S)
+COMMENT_PATH_RE = re.compile(r'data-path="[^"]*/comments/([0-9a-z]+)"')
+DEPTH_RE = re.compile(r'comment--deep-(\d+)')
+
+
+def page_comment_nodes(html_text: str) -> list[tuple[str, str | None]]:
+    """Return (id_code, parent_id_code or None) for comments on a rendered page.
+
+    Same markup the privacy scan and devto-watch read: each comment sits in a
+    div whose data-path ends in its id_code and whose class names its depth.
+    """
+    nodes: list[tuple[str, str | None]] = []
+    open_by_depth: dict[int, str] = {}
+    for tag in PAGE_DIV_RE.findall(html_text or ""):
+        path = COMMENT_PATH_RE.search(tag)
+        if path is None:
+            continue
+        depth = DEPTH_RE.search(tag)
+        code = path.group(1)
+        level = int(depth.group(1)) if depth else 0
+        parent = open_by_depth.get(level - 1)
+        nodes.append((code, parent))
+        open_by_depth[level] = code
+        for deeper in [key for key in open_by_depth if key > level]:
+            del open_by_depth[deeper]
+    return nodes
+
+
+def read_page(url: str) -> str:
+    """Read a rendered public article page as text, never the API.
+
+    The comment list endpoint can 404 for a live thread that the rendered page
+    carries in full (measured 2026-12-19 on article 5310502: the list and its
+    paged retry both 404 while /api/comments/<id_code> and the page answer).
+    The read is the same public page a reader sees, without the account key.
+    """
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.netloc != "dev.to":
+        raise ValueError("article url is not on the DEV host")
+    request = urllib.request.Request(url, headers={"User-Agent": "mesh-pub/1.0"})
+    return _open(request).decode("utf-8", "replace")
+
+
+def read_thread_from_page(base: str, key: str, url: str) -> list:
+    """Rebuild a thread the comment list 404s from its rendered article page.
+
+    Each node named on the page is fetched through ``/api/comments/<id_code>``
+    so the user and text fields match what the list endpoint returns, then the
+    tree is rebuilt from the page's own depth order.  A page with no comment
+    nodes raises rather than reading as an empty thread: an unreadable thread
+    stays UNKNOWN.
+    """
+    page_nodes = page_comment_nodes(read_page(url))
+    if not page_nodes:
+        raise ValueError("the rendered page carries no comments for %r" % url)
+    fetched: dict[str, dict] = {}
+    for code, _parent in page_nodes:
+        if code in fetched:
+            continue
+        request = urllib.request.Request(
+            base + "/api/comments/%s" % code,
+            headers={"api-key": key, "User-Agent": "mesh-pub/1.0"})
+        payload = json.loads(_open(request))
+        if not isinstance(payload, dict):
+            raise ValueError("comment %r is not an object" % code)
+        payload["children"] = []
+        fetched[code] = payload
+    roots: list[dict] = []
+    for code, parent in page_nodes:
+        node = fetched[code]
+        if parent and parent in fetched:
+            fetched[parent]["children"].append(node)
+        else:
+            roots.append(node)
+    return roots
+
+
+def read_thread_page(base: str, key: str, article_id: int,
+                     article_url: str | None = None) -> list:
     """One thread's first page of comments.
 
     DEV answers 404 for the bare ``/api/comments?a_id=`` on a live article
     that has comments, while the same URL with ``&page=1`` answers (measured
     2026-12-16: 5273466 bare 404, page=1 returns its comment; 5273066 bare
     404, page=1 returns []).  The privacy scan records the same shape.  A
-    404 bare read therefore retries paged before the thread is given up;
-    any other failure, and a paged 404, still raises and stays UNKNOWN.
+    404 bare read therefore retries paged.  When both 404 as well and the
+    article's public URL is known, the thread is rebuilt from the rendered
+    page (measured 2026-12-19 on 5310502); any other failure still raises
+    and stays UNKNOWN.
     """
+    last_404: urllib.error.HTTPError | None = None
     for suffix in ("", "&page=1"):
         request = urllib.request.Request(
             base + "/api/comments?a_id=%d%s" % (article_id, suffix),
@@ -321,13 +402,20 @@ def read_thread_page(base: str, key: str, article_id: int) -> list:
         try:
             payload = json.loads(_open(request))
         except urllib.error.HTTPError as err:
-            if err.code == 404 and not suffix:
-                continue
+            if err.code == 404:
+                last_404 = err
+                if not suffix:
+                    continue
+                break
             raise
         if not isinstance(payload, list):
             raise ValueError("the comments of article %r are not a list"
                              % article_id)
         return payload
+    if article_url:
+        return read_thread_from_page(base, key, article_url)
+    if last_404 is not None:
+        raise last_404
     raise ValueError("the comments of article %r are not a list" % article_id)
 
 
@@ -358,7 +446,7 @@ def read_threads(base: str, key: str, published: list[dict],
     for article in published:
         if not article.get("comments_count"):
             continue
-        comments = read_thread_page(base, key, article["id"])
+        comments = read_thread_page(base, key, article["id"], article.get("url"))
         expected = article.get("comments_count") or 0
         if len(flat(comments)) < expected:
             comments = _recover_tail(base, key, comments)
