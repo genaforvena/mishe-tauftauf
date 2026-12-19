@@ -76,6 +76,12 @@ qwen4 to tier 2 for all 15 roles; its cut-penalised score (0.31) puts it last
 in that tier, behind the Claude safety net, inkling-2-mini, tokenrouter and
 sensenova. Revert to `routes.json.pre-qwen4-tier2-20261219T183333Z.json` if
 that replacement fails.
+Measured 2026-12-19 from the ledger's `idle_s` (recorded on cut rows since 15
+Dec): of 37 hard-cap rows, 31 were cut within 60 s of their last progress and the
+median was 9.8 s. Only the three `inkling-2-mini` stall rows show 600 s of real
+silence. A hard cap therefore almost always ends a wake that was still working,
+not one that had hung: the cost of a cut route is the slot it spends while
+producing, which is why the cut share, not the timeout count alone, ranks it.
 `mishe engine router choose ROLE` dry-runs the choice and `mishe engine router
 ledger` shows the most recent routing events (selections, fallbacks and outcomes).
 
