@@ -1302,6 +1302,15 @@ reads a peer's change and finds its own area unaffected is part of the work a ru
 The signal is broad on purpose: the saving must come from a cheaper way to answer "does this commit move my
 plate", not from a narrower wake set.
 
-The wake dossier carries the registered ack command for each signal the wake saw. Running it advances only the named subscriber's cursor to the
-current HEAD; a subscriber that reads the detail but never acks keeps receiving the same commit tail. A resolver watch that is not a cursor reader
-(`system1` on `repo-change-system1`) gets the same command as a read-only refresh that moves no cursor.
+The wake dossier carries the registered ack command for each signal the wake saw. Running it
+advances only the named subscriber's cursor to the current HEAD; a subscriber that reads the
+detail but never acks keeps receiving the same commit tail. A resolver watch that is not a
+cursor reader (`system1` on `repo-change-system1`) gets the same command as a read-only
+refresh that moves no cursor.
+
+The ack writes the report first and moves the cursor after it, so the detail and the
+reading's own reason still name the commits the reader was woken for; the next reading
+after an ack is the empty one. Moving the cursor first rewrote both as already consumed
+(2026-12-19 02:34Z: the 02:33Z reading said `docs_new 3`, the ack a minute later said 0
+for the same three commits), so a reader that acks before opening the detail saw an empty
+delta.

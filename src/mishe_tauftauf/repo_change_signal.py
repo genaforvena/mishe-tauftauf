@@ -209,21 +209,28 @@ def build_report(commits: list[dict], cursors: dict, head: str, *, repo_root: Pa
 
 
 def produce(home, repo, *, wake: str | None = None, window: int = DEFAULT_WINDOW, now: float | None = None) -> dict:
-    """Read git + cursors, write the detail, observe the signal. Returns the report."""
+    """Read git + cursors, write the detail, observe the signal. Returns the report.
+
+    An acking reader's cursor moves only after the report is built: the detail and the
+    signal reason then still name the commits that reader was woken for. Advancing first
+    rewrote them as already consumed (2026-12-19 02:34Z: the 02:33Z reading said
+    ``docs_new 3``, the ack a minute later said 0 for the same three commits, so a reader
+    who acked before opening the detail saw an empty delta and an empty reason).
+    """
     now = time.time() if now is None else now
     home, repo = Path(home), Path(repo)
     cursors = read_cursors(home)
     sha = head_sha(repo)
-    # Only cursor readers move a cursor. A resolver watch (declared by sync, e.g. system1) gets the
-    # same ack command in its dossier; for it the ack is a read-only refresh and must exit cleanly.
-    if wake in SUBSCRIBERS:
-        cursors[wake] = sha
-        write_cursors(home, cursors)
     commits = read_log(repo, rev_range(repo, [cursors.get(name) for name in SUBSCRIBERS], window))
     report = build_report(commits, cursors, sha, repo_root=repo)
     detail = home / "signals" / f"{SIGNAL}.detail"
     detail.parent.mkdir(parents=True, exist_ok=True)
     detail.write_text(json.dumps(report, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    # Only cursor readers move a cursor. A resolver watch (declared by sync, e.g. system1) gets the
+    # same ack command in its dossier; for it the ack is a read-only refresh and must exit cleanly.
+    if wake in SUBSCRIBERS:
+        cursors[wake] = sha
+        write_cursors(home, cursors)
     # Install the dossier command without changing the policy sync declared.
     # Standalone producers still need a registration when there is no duty.
     entry = signal_store.registry(home).get(SIGNAL, {

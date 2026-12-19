@@ -109,6 +109,31 @@ def test_registered_ack_command_advances_the_subscriber_cursor(tmp_path, repo):
     assert rcs.main(shlex.split(command)[5:]) == 0
     assert rcs.read_cursors(home) == {"docs": rcs.head_sha(repo)}
 
+
+def test_ack_keeps_the_delta_the_reader_was_woken_for(tmp_path, repo):
+    """The ack runs before the reader opens the detail; it must not rewrite that delta as consumed.
+
+    2026-12-19 02:33Z the reading said ``docs_new 3``; the 02:34Z ack of the same commits said 0
+    in both the detail and the reason, so the woken reader saw an empty delta.
+    """
+    from mishe_tauftauf import signal_store
+    home = tmp_path / "home"
+    (home / "signals").mkdir(parents=True)
+    rcs.write_cursors(home, {"docs": _git(repo, "rev-parse", "HEAD")})
+    _commit(repo, "src/mishe_tauftauf/beta.py", "add beta")
+    _commit(repo, "docs/recovery.md", "docs: add recovery note")
+    rcs.produce(home, repo, now=1_000_000.0)
+    before = signal_store.recorded(home, rcs.SIGNAL)["reason"]
+    assert before["docs_new"] == 2
+    rcs.produce(home, repo, wake="docs", now=1_000_060.0)
+    detail = json.loads((home / "signals" / "repo-change.detail").read_text(encoding="utf-8"))
+    assert [c["subject"] for c in detail["subscribers"]["docs"]["new"]] == [
+        "add beta", "docs: add recovery note"]
+    assert signal_store.recorded(home, rcs.SIGNAL)["reason"]["docs_new"] == 2
+    rcs.produce(home, repo, now=1_000_120.0)                        # consumed: the next delta is empty
+    detail = json.loads((home / "signals" / "repo-change.detail").read_text(encoding="utf-8"))
+    assert detail["summary"]["docs_new"] == 0
+
 def test_resolver_ack_exits_cleanly_and_moves_no_cursor(tmp_path, repo):
     """A declared resolver (system1) receives the same ack command; it must not fail or move a cursor."""
     import shlex
