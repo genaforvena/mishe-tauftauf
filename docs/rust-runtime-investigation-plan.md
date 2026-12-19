@@ -6982,7 +6982,14 @@ the commit build's 880,646,090 Ir, **79.6M Ir (8.29%) less**, well above the
 (the new `raw_scan_matches_safe_reader_on_the_type_rule` covers REAL/TEXT/NULL
 identity columns, INTEGER/REAL verified_at, NULL/empty/invalid-UTF-8-TEXT/BLOB
 kind, wrong-length and non-hex digest, BLOB/NULL digest, and both `want_kind`
-values on point and scan paths) and 10 in `mishe-role-view`.
+values on point and scan paths) and 10 in `mishe-role-view`. Installed via
+`tools/install-rust-binaries.sh` from commit 921aaf0: `SITE_HOME/bin/mishe-role-view`
+sha256 `09b6f75a…`, install record `source_commit` 921aaf0; the live read on the
+real site home completes in 0.72 s (`fold entries=36827 view=251 verified=25462
+decisions=25462/0/11365`, `view_digest=8c557df5460b1b92`) and
+`mishe pain read rust-plan --launcher dashboard` exits 0. `mishe-records` is
+component-managed and skipped by that script; promoting its component is
+follow-up.
 
 Standing question: the remaining store pass still pays `sqlite3VdbeExec` and
 the map insert; `classify`'s `from_utf8` (17.1M Ir) and the point-path
