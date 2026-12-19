@@ -121,10 +121,10 @@ quota exhaustion cools that shared account key for the reset the provider stated
 For a rate limit with no interval stated, the short doubling backoff applies and stays
 role-scoped (`rate_limit_cool_off_s`, five minutes by default, doubling on
 repeats within one window, ceiling `max_rate_limit_cool_off_s`), so a peer role may still select
-the route. A count also expires with the window it bought (the jittered wait actually
+the route. A rate-limit count expires with the window it bought (the jittered wait actually
 applied): a candidate refused again after its full wait is a new attempt, not a repeat, so
-one bad burst does not leave it at the cap for the rest of the day — the same rule as timeout
-counts above. The wait is jittered between half that value and the value itself by
+one bad burst does not leave it at the cap for the rest of the day. This differs from the
+no-yield cut count above, which counts cuts inside six hours (`CUT_HISTORY_S`). The wait is jittered between half that value and the value itself by
 a hash of the wake key, so roles refused by one shared account do not retry
 together. The herd that motivated the spread was measured on the routing
 ledger before the provider path took its current shape (2026-11-09..12-14:
