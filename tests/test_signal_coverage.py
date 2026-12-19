@@ -682,6 +682,59 @@ def test_owner_wake_ended_before_the_turn_does_not_attend(tmp_path, monkeypatch)
     assert code == 2
     assert any(c.startswith("unattended-red: doctor") for c in report["causes"])
 
+
+def test_verdict_coverage_answer_is_not_called_unattended(tmp_path, monkeypatch):
+    """owed.verdict_covered damps the owner's repeat RED; signal-coverage must not call that
+    RED unattended and wake the owner through its own edge, defeating the answer."""
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
+    observed(sigdir, "doctor", "RED", at=NOW - 1200, seen=NOW - 60)
+    (home / "wakes").mkdir()
+    (home / "cursors").mkdir()
+    (home / "cursors" / "health.json").write_text(json.dumps(
+        {"owed_at": {"doctor": [NOW - 7200, "RED", "old reason"]}}))
+    dispositions.set_disposition(home, "doctor", "known", "health", "repeat RED",
+                                 ttl=7200, now=NOW - 3600, coverage="verdict")
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 0, report["causes"]
+    assert not any(c.startswith("unattended-red: doctor") for c in report["causes"])
+    assert any("doctor: RED dispositioned known by health (verdict coverage)" in n
+               for n in report["counts"]["notes"])
+
+
+def test_expired_verdict_coverage_answer_stays_unattended(tmp_path, monkeypatch):
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
+    observed(sigdir, "doctor", "RED", at=NOW - 1200, seen=NOW - 60)
+    (home / "wakes").mkdir()
+    (home / "cursors").mkdir()
+    (home / "cursors" / "health.json").write_text(json.dumps(
+        {"owed_at": {"doctor": [NOW - 7200, "RED", "old reason"]}}))
+    dispositions.set_disposition(home, "doctor", "known", "health", "short answer",
+                                 ttl=600, now=NOW - 3600, coverage="verdict")
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("unattended-red: doctor") for c in report["causes"])
+
+
+def test_incident_only_disposition_does_not_hide_unattended_red(tmp_path, monkeypatch):
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
+    observed(sigdir, "doctor", "RED", at=NOW - 1200, seen=NOW - 60)
+    (home / "wakes").mkdir()
+    (home / "cursors").mkdir()
+    (home / "cursors" / "health.json").write_text(json.dumps(
+        {"owed_at": {"doctor": [NOW - 7200, "RED", "old reason"]}}))
+    dispositions.set_disposition(home, "doctor", "known", "health", "one incident",
+                                 ttl=7200, now=NOW - 3600)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("unattended-red: doctor") for c in report["causes"])
+
+
 def _wake_systemctl(monkeypatch, tmp_path, state="activating"):
     """Fake systemctl: no failed producers, and wake units report the given ActiveState."""
     fake = tmp_path / "fake-systemctl"

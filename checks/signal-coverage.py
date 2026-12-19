@@ -469,6 +469,42 @@ def _dispositioned(home: Path, repo: Path, name: str, now: float, observed_at=No
         return None
 
 
+def _verdict_covered(home: Path, name: str, reading, owners, now: float):
+    """The active verdict-coverage known answer that already damps this RED, else None.
+
+    ``owed.verdict_covered`` refuses to wake the owner for a same-word repeat while a
+    ``coverage="verdict"`` known answer is active. Signal-coverage must not call that same
+    reading unattended: its RED edge wakes the owner through the owner's subscription to
+    signal-coverage and defeats the damping the resolver opted into. The word compared is
+    the owner's last owed anchor, the same one owed.py compares.
+    """
+    try:
+        src = str(Path(__file__).resolve().parents[1] / "src")
+        if src not in sys.path:
+            sys.path.insert(0, src)
+        from types import SimpleNamespace
+        from mishe_tauftauf import dispositions, owed
+    except Exception:  # noqa: BLE001 - an unreadable answer must not mute a finding
+        return None
+    try:
+        record = dispositions.active(Path(home), name, now=now)
+    except Exception:  # noqa: BLE001
+        return None
+    if not (record and record.get("kind") == "known" and record.get("coverage") == "verdict"):
+        return None
+    candidates = list(owners)
+    owner = record.get("owner")
+    if isinstance(owner, str) and owner and owner not in candidates:
+        candidates.append(owner)
+    for role in candidates:
+        cursor = _read_json(Path(home) / "cursors" / f"{role}.json")
+        last = (cursor.get("owed_at") or {}).get(name) if isinstance(cursor, dict) else None
+        sig = SimpleNamespace(value=reading.get("value"), state=reading.get("state"))
+        if last is not None and owed.verdict_covered(Path(home), name, sig, last, now=now):
+            return record
+    return None
+
+
 def _inactive_known_disposition(home: Path, repo: Path, name: str, now: float, observed_at):
     """A known disposition for ``name`` that cannot answer the current reading.
 
@@ -703,6 +739,12 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                     counts["notes"].append(f"{name}: wake evidence unmeasured, "
                                            "attendance unknown")
                 elif not attended:
+                    covered = _verdict_covered(home, name, reading, owners, now)
+                    if covered is not None:
+                        counts["notes"].append(
+                            f"{name}: {value or state} dispositioned known by "
+                            f"{covered.get('owner')} (verdict coverage)")
+                        continue
                     queued = _queued_owner_wake(Path(home), owners, turn, now)
                     if queued:
                         counts["notes"].append(f"{name}: {value or state} pending — {queued}")
