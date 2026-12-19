@@ -90,15 +90,18 @@ PRE_GATE_TESTS = (
     "tests/test_shipped_book_paths.py::test_the_committed_tree_of_this_repository_has_no_missing_reference",
     "tests/test_shipped_book_links.py::test_the_committed_tree_of_this_repository_has_no_dangling_link",
     "tests/test_shipped_book_commands.py::test_this_repository_satisfies_the_check_it_ships",
+    "tests/test_shipped_book_program_paths.py::test_this_repository_satisfies_the_check_it_ships",
 )
 """Repository-wide consistency tests run first, alone, before the build and the suite.
 
-These four are cheap (3 s together, measured 2026-12-16) and each judges the whole committed
-tree, so they fail for exactly the class of mistake a delivery must never promote. Of the 115
-retained failed promotions with a FAILED line (2026-12-16), 37 were one of these gates, and
-each burned the full suite first -- median 597 s, max 974 s. Run first with ``-x``, a gate
-failure fails the delivery in seconds and names the gate; the full suite still runs (and
-still owns every other failure) when they pass.
+These five are cheap (17 s together, 2026-12-19: program-paths alone is 13 s) and each judges
+the whole committed tree, so they fail for exactly the class of mistake a delivery must never
+promote. Of the 115 retained failed promotions with a FAILED line (2026-12-16), 37 were one
+of these gates, and each burned the full suite first -- median 597 s, max 974 s; two more on
+2026-12-19 (6f32a4ae, 921aaf0f) burned about 210 s of suite each on the program-paths gate
+before it was added here. Run first with ``-x``, a gate failure fails the delivery in
+seconds and names the gate; the full suite still runs (and still owns every other failure)
+when they pass.
 """
 
 
