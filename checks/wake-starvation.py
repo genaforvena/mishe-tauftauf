@@ -219,23 +219,72 @@ def _hold_note(home: Path, now: float) -> str:
             "skips and pending replays under it are the hold's doing, not a slot or routing refusal")
 
 
-def _slots_note(home: Path, now: float, pending: dict[str, float]) -> tuple[str, bool | None]:
-    """(how full the dispatch slots were at each pending replay's stamp, every one full?).
+def _stamp_wall(started: str, boot_epoch: float) -> float | None:
+    """The live unit's monotonic start on the wall clock, or None when it cannot be placed."""
+    try:
+        value = boot_epoch + float(started) / 1_000_000.0
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _fmt_clock(stamp: float) -> str:
+    """UTC wall-clock ``HH:MM:SS`` for a reader, not an epoch."""
+    return time.strftime("%H:%M:%SZ", time.gmtime(stamp))
+
+
+def _wait_holders(spans: list[tuple[str, float, float]], role: str,
+                  start: float, stop: float) -> str:
+    """The wakes that held a slot for most of ``role``'s wait, with their durations.
+
+    A named holder is the unit a resolver would look at (2026-12-19: the ``senses``
+    replay waited from its stamp at 5 of 5, with ``health`` holding one slot through
+    most of it). The names are evidence for the hour, not identity.
+    """
+    if stop - start < 60:
+        return ""
+    holders = sorted(((other, min(end, stop) - max(begin, start)) for other, begin, end in spans
+                      if other != role and min(end, stop) - max(begin, start) >= 0.25 * (stop - start)),
+                     key=lambda kv: -kv[1])[:3]
+    if not holders:
+        return ""
+    return ("the slots it waited for were held by "
+            + ", ".join(f"{other} ({seconds / 60:.0f} min)" for other, seconds in holders))
+
+
+SPAN_STEP_S = 30.0
+"""Resolution of the wait-span occupancy below: a slot boundary finer than this is noise."""
+
+
+def _slots_note(home: Path, now: float, pending: dict[str, float],
+                evidence: dict[str, dict[str, str]] | None = None,
+                boot_epoch: float | None = None) -> tuple[str, bool | None]:
+    """(how full the dispatch slots were while each pending replay waited, every wait full?).
 
     The RED used to end on the unmeasured phrase "queued for a dispatch slot or a
     crowded routing candidate". Genome measured the same ledger on 2026-12-18
     (``wake-preselect-wait``): long waits saw p50 5 of 5 slots held 30 s before
-    their select, short waits p50 0. This names the number at the replay stamp
-    itself, with the whole-second span rule the preselect check reports with, so a
-    resolver can tell a full queue from a routing delay without opening the ledger.
+    their select, short waits p50 0. This names the number while the replay waits,
+    with the whole-second span rule the preselect check reports with, so a resolver
+    can tell a full queue from a routing delay without opening the ledger.
+
+    The measurement starts at the replay stamp, not at the replayed unit's start:
+    2026-12-19 02:05Z a RED on ``senses`` reported "at most 0 of 1 pending replay(s)
+    saw all 5 slots held (the oldest saw at least 2)" because the stamp sat inside the
+    earlier unit's pre-hold wait, when two wakes ran; the replay itself then waited
+    30 min at 5 of 5 and named nothing. The stamp is where the trigger went unserved,
+    and the span is the whole time it stayed so.
+
     Closed select spans only: a selected wake with no outcome row has no known end
     and is counted as unknown, never as load. ``("", None)`` when the ledger cannot
-    be read -- that is UNKNOWN, never a claim that a slot was free. So is a stamp no
-    closed span covers for a whole second (``occupancy_at`` drops it): the count is
+    be read -- that is UNKNOWN, never a claim that a slot was free. So is a wait span
+    no closed span covers for a whole second (``occupancy_at`` drops it): the count is
     reported as unknown, not as 0 of N held. The count is a lower bound while an
-    uncounted wake exists, so the flag is True only when every stamp saw a full set
-    and False only when no wake is uncounted: the cause can stop calling a measured
-    free slot a queue, but never on a count that may miss a holder.
+    uncounted wake exists, so the flag is True only when every wait held the whole
+    slot set at some instant and False only when no wake is uncounted: the cause can
+    stop calling a measured free span a queue, but never on a count that may miss a
+    holder. When the ledger covers it, the holder that made the replayed unit wait is
+    named with the time it held a slot.
     """
     if not pending:
         return "", None
@@ -244,41 +293,59 @@ def _slots_note(home: Path, now: float, pending: dict[str, float]) -> tuple[str,
         return "", None
     spans, open_ended = routing_occupancy.select_spans(
         events, now, routing_occupancy.DEFAULT_WINDOW_S)
-    stamps = sorted(pending.values())
-    # No closed span in the window with no uncounted wake is a measured zero, not
-    # missing evidence: the ledger was read and no selected wake covers the stamp.
-    # An open-ended (uncounted) wake may cover it, so then the count is not known.
-    held = (routing_occupancy.occupancy_at(stamps, spans) if spans
-            else ([] if open_ended else [0] * len(stamps)))
-    # ``occupancy_at`` also returns [] when spans exist but none covers a whole
-    # second (a fast wake whose select and outcome share one second, dropped by the
-    # span rule). That is UNKNOWN, not a measured zero: reading it as a zero made
-    # ``full == len(held)`` true at 0 == 0 and claimed "every one of the 0 pending
-    # replay(s) started with all N slots held" with the full-queue verdict.
-    if len(held) != len(stamps):
-        unknown = (f"; {open_ended} selected wake(s) with no outcome row are not counted"
-                   if open_ended else "")
-        return (f"dispatch occupancy at the replay stamps is unknown: no closed select span "
-                f"covers a whole second at {len(stamps)} pending replay stamp(s){unknown}"), None
+    end = min(now, time.time())
     cap = routing_occupancy.slot_max(home)
-    full = sum(1 for count in held if count >= cap)
     unknown = (f"; {open_ended} selected wake(s) with no outcome row are not counted"
                if open_ended else "")
+    waits: list[tuple[str, float, float, list[int], bool]] = []
+    uncovered = 0
+    for role, stamp in sorted(pending.items()):
+        # A live unit's own start ends the wait for a slot; a stamp without one is
+        # measured to now, because the replay has still not begun.
+        row = (evidence or {}).get(role) or {}
+        start = (_stamp_wall(row.get("started_at", "unknown"), boot_epoch or 0.0)
+                 if boot_epoch else None)
+        began = start is not None and stamp < start <= end
+        stop = start if began else end
+        seconds = list(range(int(stamp), int(stop), int(SPAN_STEP_S))) + [stop]
+        held = routing_occupancy.occupancy_at(seconds, spans) if spans else []
+        if len(held) != len(seconds):
+            uncovered += 1
+            continue
+        waits.append((role, stamp, stop, held, began))
+    # ``occupancy_at`` returns [] when spans exist but none covers a whole second (a
+    # fast wake whose select and outcome share one second, dropped by the span rule).
+    # That is UNKNOWN, not a measured zero: reading it as a zero made ``full ==
+    # len(held)`` true at 0 == 0 and claimed "every one of the 0 pending replay(s)
+    # started with all N slots held" with the full-queue verdict.
+    if uncovered == len(pending) and pending:
+        return (f"dispatch occupancy while the {len(pending)} pending replay(s) waited is "
+                f"unknown: no closed select span covers a whole second of their wait{unknown}"), None
+    full = sum(1 for wait in waits if max(wait[3]) >= cap)
+    shape = (f"dispatch occupancy while each pending replay waited: "
+             f"{full} of {len(waits)} waited with all {cap} slots held at some instant")
+    if waits:
+        role, stamp, stop, held, began = waits[0]
+        waited = max(0.0, stop - stamp)
+        if waited >= 60:
+            shape += (f"; {role} waited {waited / 60:.0f} min (max {max(held)} of {cap} held)"
+                      + (f" and then started at {_fmt_clock(stop)}" if began else ""))
+            holders = _wait_holders(spans, role, stamp, stop) if began else ""
+            if holders:
+                shape += f"; {holders}"
+    if uncovered:
+        shape += f"; {uncovered} wait(s) are not covered by a closed span"
     if open_ended:
         # The count is a lower bound: an uncounted wake may have held every slot, so no free
-        # slot verdict is complete and the queue claim stays, neither confirmed nor replaced.
-        return (f"dispatch occupancy at the replay stamps: at most {full} of {len(held)} pending "
-                f"replay(s) saw all {cap} slots held (the oldest saw at least {held[0]}){unknown}"), None
-    if full == len(held):
-        return (f"dispatch occupancy at the replay stamps: every one of the {len(held)} pending "
-                f"replay(s) started with all {cap} slots held"), True
-    if full:
-        shape = (f"{full} of {len(held)} pending replay(s) started with all {cap} slots held; "
-                 f"the oldest replay saw {held[0]} held")
-    else:
-        shape = (f"a slot was open when each pending replay started (the oldest saw {held[0]} of "
-                 f"{cap} held), so the queue alone does not explain it")
-    return f"dispatch occupancy at the replay stamps: {shape}", False
+        # span verdict is complete and the queue claim stays, neither confirmed nor replaced.
+        return shape + unknown, None
+    if not waits:
+        return shape, None
+    if full == len(waits):
+        return shape, True
+    if not full:
+        shape += "; no pending replay waited with a full slot set, so the queue alone does not explain it"
+    return shape, False
 
 
 def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
@@ -441,7 +508,7 @@ def evaluate(home, now: float, unit_evidence=None, boot_epoch: float | None = No
             reasons.append(f"pending replay for {oldest_role} aged {oldest_age:.0f}s "
                            f"(>= {PENDING_AGE_RED_S:.0f}s; {len(pending)} pending; wake units: {units_text})")
         hold = _hold_note(home, now)
-        slots, slots_full = _slots_note(home, now, pending)
+        slots, slots_full = _slots_note(home, now, pending, evidence, boot_epoch)
         return 2, ("wake-starvation RED: " + "; ".join(reasons) + "; resolver genome: "
                    + _cause(evidence, pending, boot_epoch or 0.0, start_ledger or {}, hold,
                             slots, slots_full))

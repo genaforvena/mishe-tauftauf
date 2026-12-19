@@ -315,28 +315,27 @@ def _stamped_red(tmp_path, role="pub"):
                           boot_epoch=NOW - 5000)
 
 
-def test_cause_names_every_slot_held_at_the_replay_stamp(tmp_path):
-    """The old sentence guessed; the ledger shows both slots busy when the replay was stamped."""
+def test_a_wait_behind_a_full_slot_set_is_named_from_the_stamp_to_the_start(tmp_path):
+    """Both slots busy for the whole wait: the queue is confirmed, not merely the stamp."""
     _ledger(tmp_path, _span("wake-a-1", NOW - 2600, NOW - 100)
             + _span("wake-b-2", NOW - 2500, NOW - 50))
     code, text = _stamped_red(tmp_path)
     assert code == 2
-    assert "every one of the 1 pending replay(s) started with all 2 slots held" in text
+    assert "1 of 1 waited with all 2 slots held at some instant" in text
     assert "queued for a dispatch slot or a crowded routing candidate" in text
 
 
-def test_cause_says_a_slot_was_open_when_the_stamp_had_one(tmp_path):
-    """A free slot at the stamp means the queue alone does not explain the replay.
+def test_a_free_span_replaces_the_queue_claim(tmp_path):
+    """No slot was held while the replay waited, so the queue alone does not explain it.
 
     The queue sentence is replaced rather than kept beside the number: a resolver
-    who reads "queued for a dispatch slot" after "0 of 2 held" would size the wrong
+    who reads "queued for a dispatch slot" after "0 of 1" would size the wrong
     thing.
     """
     _ledger(tmp_path, _span("wake-a-1", NOW - 2600, NOW - 2300))
     code, text = _stamped_red(tmp_path)
     assert code == 2
-    assert "a slot was open when each pending replay started" in text
-    assert "the oldest saw 0 of 2 held" in text
+    assert "0 of 1 waited with all 2 slots held" in text
     assert "a routing or model choice, not the queue, is the candidate" in text
     assert "queued for a dispatch slot" not in text
 
@@ -345,14 +344,13 @@ def test_missing_outcome_is_unknown_load_not_a_full_slot_set(tmp_path):
     """A selected wake with no outcome has no known end; it must not inflate the count.
 
     The count is a lower bound: an uncounted wake may have held the slot, so with one
-    open-ended wake and no closed span the occupancy is unknown, not "a slot was open",
+    open-ended wake and no closed span the occupancy is unknown, not "a free span",
     and no full-queue verdict is returned either.
     """
     _ledger(tmp_path, _span("wake-a-1", NOW - 2600, None))
     code, text = _stamped_red(tmp_path)
     assert code == 2
-    assert "a slot was open when each pending replay started" not in text
-    assert "dispatch occupancy at the replay stamps is unknown" in text
+    assert "dispatch occupancy while the 1 pending replay(s) waited is unknown" in text
     assert "1 selected wake(s) with no outcome row are not counted" in text
     assert "queued for a dispatch slot" in text
 
@@ -362,14 +360,14 @@ def test_a_closed_span_that_ended_before_the_stamp_is_no_load(tmp_path):
     _ledger(tmp_path, _span("wake-a-1", NOW - 3000, NOW - 2900))
     code, text = _stamped_red(tmp_path)
     assert code == 2
-    assert "the oldest saw 0 of 2 held" in text
+    assert "0 of 1 waited with all 2 slots held" in text
 
 
 def test_unreadable_ledger_makes_no_occupancy_claim(tmp_path):
     """No ledger is UNKNOWN: the cause keeps the old sentence and asserts nothing about slots."""
     code, text = _stamped_red(tmp_path)
     assert code == 2
-    assert "dispatch occupancy at the replay stamps" not in text
+    assert "dispatch occupancy while" not in text
     assert "queued for a dispatch slot or a crowded routing candidate" in text
 
 
@@ -386,12 +384,12 @@ def test_spans_covering_no_whole_second_are_unknown_load_not_a_full_slot_set(tmp
     code, text = _stamped_red(tmp_path)
     assert code == 2
     assert "every one of the 0 pending replay(s)" not in text
-    assert "dispatch occupancy at the replay stamps is unknown" in text
+    assert "dispatch occupancy while the 1 pending replay(s) waited is unknown" in text
     assert "queued for a dispatch slot" in text
 
 
-def test_open_ended_wake_with_a_closed_span_is_no_free_slot_verdict(tmp_path):
-    """One closed span plus one uncounted wake: the count is a lower bound, not a free slot.
+def test_open_ended_wake_with_a_closed_span_is_no_free_span_verdict(tmp_path):
+    """One closed span plus one uncounted wake: the count is a lower bound, not a free span.
 
     ``occupancy_at`` counts closed spans only, so with wake-a closed at 0 held and wake-b
     open-ended the old code returned "a slot was open" and False, replacing the queue claim
@@ -401,9 +399,8 @@ def test_open_ended_wake_with_a_closed_span_is_no_free_slot_verdict(tmp_path):
             + _span("wake-b-2", NOW - 2500, None))
     code, text = _stamped_red(tmp_path)
     assert code == 2
-    assert "a slot was open when each pending replay started" not in text
     assert "a routing or model choice, not the queue, is the candidate" not in text
-    assert "at most 0 of 1 pending replay(s) saw all 2 slots held (the oldest saw at least 0)" in text
+    assert "0 of 1 waited with all 2 slots held at some instant" in text
     assert "1 selected wake(s) with no outcome row are not counted" in text
     assert "queued for a dispatch slot" in text
 
@@ -415,7 +412,33 @@ def test_open_ended_wake_keeps_even_full_closed_occupancy_unknown(tmp_path):
             + _span("wake-c-3", NOW - 1950, None))
     code, text = _stamped_red(tmp_path)
     assert code == 2
-    assert "every one of the 1 pending replay(s) started with all 2 slots held" not in text
-    assert "at most 1 of 1 pending replay(s) saw all 2 slots held" in text
+    assert "1 of 1 waited with all 2 slots held at some instant" in text
     assert "1 selected wake(s) with no outcome row are not counted" in text
     assert "queued for a dispatch slot" in text
+    # The full closed set must not stand alone as a free-span verdict either way.
+    assert "no pending replay waited with a full slot set" not in text
+
+
+def test_the_measured_wait_ends_at_the_replayed_units_own_start(tmp_path):
+    """2026-12-19 02:05Z: a stamp inside a pre-hold wait read 2 of 5 held, naming nothing.
+
+    The stamp was the earlier unit's start (01:09:36); the replay actually waited
+    01:41:10 -> 02:11:32 at 5 of 5. Measured from the stamp to the replayed unit's own
+    start, the full span is named with the holder that ran through it.
+    """
+    stamp = NOW - 1900
+    _write(tmp_path / "wake-replay-ledger.json", {"senses": stamp})
+    _write(tmp_path / "wake-concurrency.json", {"max": 2})
+    _ledger(tmp_path, _span("wake-health-1797642000000000000", stamp + 100, stamp + 1700)
+            + _span("wake-other-1797642001000000000", stamp + 120, stamp + 300))
+    boot = NOW - 5000
+    started = int((stamp + 1800 - boot) * 1_000_000)
+    code, text = check.evaluate(
+        tmp_path, NOW,
+        unit_evidence=lambda roles: {r: {"state": "activating", "started_at": str(started)}
+                                     for r in roles},
+        boot_epoch=boot)
+    assert code == 2
+    assert "senses waited 30 min (max 2 of 2 held)" in text
+    assert "held by health (27 min)" in text
+    assert f"started at {check._fmt_clock(stamp + 1800)}" in text
