@@ -205,6 +205,18 @@ has, say, 0 of 20 matured band outcomes followed against a materially better
 aged 0.7-gate rate would argue the 0.50 gate is too permissive; agreement under
 80% would argue it directly.
 
+Read 2026-12-19 07:43Z, after a sweep paired the 68 rows the ledger still owed
+(all commits present, oldest 95 h): the band has 12 decided rows, now all 12
+paired, 11 of 12 matching the mind's label, and 0 of 8 matured outcomes followed
+against 0 of 8 in the band and 35 of 376 at the 0.7 gate on the aged control; four
+windows remain open. The backlog had grown because nothing pairs a row
+automatically: only a mind runs `commit-risk-final`, so the duty's
+`N escalation(s) still unpaired` line reports it as a fact and a sweep is the
+whole repair. Across the post-cutoff escalations 177 are now paired, 118
+agreeing with the offer (64.3 expected by chance, one-sided p<0.001). The ladder
+is 0.3: 71/83, 0.4: 56/64, 0.5: 47/51, 0.6: 26/30 confirmed ordinary offers,
+unchanged and still not separating the cuts. The 0.50 gate stays.
+
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
 proxy (a later fix or revert on the same paths within 72 h). The hourly
 `commit-risk` duty calls that measurement on its own ledger and fills scored
