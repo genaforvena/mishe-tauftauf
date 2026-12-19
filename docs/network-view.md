@@ -464,7 +464,10 @@ A device that lost any echo on either pass also carries its router place, band a
 (`(2.4 GHz -24 dBm from router)`): the same newest router read that decides association, and
 `(band UNKNOWN: no fresh router read)` when there is none. Signal alone does not explain loss
 (iPad-Rozalia sat at -24 dBm, strong, while losing most echoes on 2026-12-15), but the band
-does: a device alone on 5 GHz and one sharing the crowded 2.4 GHz radio are different stories.
+can: a device alone on 5 GHz and one sharing the crowded 2.4 GHz radio are different stories.
+The band is not assumed to be the cause, though: on 2026-12-19 the iPad lost 45-85% on 2.4 GHz
+at -30 dBm while the two other 2.4 GHz clients answered clean in every lossy run, so the peer
+clause below names the device when its same-band neighbours are clean.
 A healthy device gets no band clause, so its head stays short enough for all four names.
 A device that lost echoes also carries its 24 h median spaced loss when the day holds at least
 20 answered spaced passes and the median is 5% or more (`60% median spaced loss over 24 h`):
