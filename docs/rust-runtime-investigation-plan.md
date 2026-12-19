@@ -6994,3 +6994,33 @@ follow-up.
 Standing question: the remaining store pass still pays `sqlite3VdbeExec` and
 the map insert; `classify`'s `from_utf8` (17.1M Ir) and the point-path
 `rusqlite` accessors are the next candidates.
+
+### 10.257 The records component is promoted to the scan commit, with a check that crosses the scan limit (2026-12-19)
+
+10.256's binary was already live in `mishe-role-view` (bootstrap install), but
+`mishe-records` is component-managed and stayed at its 2026-12-16 release
+`994837ce`. Promoted it at `921aaf0` (includes the raw sqlite3_stmt scan
+`976bdb7`; `rust/mishe-records` did not change after that commit). The old
+promotion check (`records-check.json`) exercised only a one-row store, which
+never crosses `POINT_LOOKUP_LIMIT` (2048) and so never entered the raw scan. The
+new check (`SITE_HOME/artifacts/rust-plan-20261107/records-check-scan-20261219.json`)
+keeps the old single-record N/P/V, bad-digest and warm assertions and adds a
+2050-entry warm store, so the second verify pass crosses the limit into the scan
+and serves the last lookups from the raw-accessor map; tested against the old
+installed binary: exit 0 in 0.65 s.
+
+Delivered: the promotion ran the new check against the new release bytes and
+passed; `components/mishe-records/current` moved `994837ce` ->
+`921aaf0`; `mishe component install` updated `SITE_HOME/bin/mishe-records` from
+sha256 `8238f35e…` to `ec31d039…` (install record `source_commit` 921aaf0);
+`mishe component verify mishe-records` is GREEN. `mishe pain read rust-plan
+--launcher dashboard` through the live site exits 0 in 0.44 s. The build ran
+through a capped cargo wrapper (`systemd-run --user --scope -p MemoryMax=2G nice
+-n 19`, `CARGO_BUILD_JOBS=1`) given the 23:12Z host restore.
+
+Standing question: unchanged; the next profile (paired callgrind on the same
+reflinked store) is the `sqlite3VdbeExec` / map-insert cost, then the point-path
+`rusqlite` accessors and `from_utf8`. Skipped this wake because host CPU
+pressure sat near 9 avg10 after the restore; safe trigger is a quiet host
+(memory and CPU pressure near zero) with the same bounded `--size 20000000`
+pair.
