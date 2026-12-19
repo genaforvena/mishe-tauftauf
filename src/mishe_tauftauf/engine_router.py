@@ -32,12 +32,16 @@ timing shows local startup used at least half of that bound is not cooled: the
 provider never got half the budget, so the cut is not evidence of provider
 silence, and its ledger row records ``local_startup: true`` with ``scope: none``. An exit without a yield
 also cools the candidate globally, and a repeat of either doubles the wait (up
-A yield clears the repeat count, and a count whose cool-off
-expired starts over: the next cut after a full wait is a new attempt, not a repeat.
+to four base windows). A yield clears the repeat count. A no-yield cut count is
+kept while the cool-off it bought is running or a cut inside ``CUT_HISTORY_S``
+is recorded, so a cut after only its cool-off expired is still a repeat inside
+that window and starts over once the six hours pass. A rate-limit count is kept
+only while its own window runs and starts over when that window expires.
 A provider rate limit (HTTP 429) before any tool call is refusal-class: the wake
 falls through at once and the candidate cools off
 for that role only, for ``rate_limit_cool_off_s`` (doubling on repeats within one
-window; a count whose window expired starts over, as timeout counts do), because
+window; a count whose window expired starts over, unlike a no-yield cut count kept
+for ``CUT_HISTORY_S``), because
 a rate limit is a transient provider condition and not a quota window. A 429 that arrives after the
 wake already acted is not retried inside the wake, but when the provider states a retry-after the
 account is cooled for it (capped at ``max_retry_after_cool_off_s``) instead of the ordinary no-yield
@@ -1180,9 +1184,11 @@ class RoutedEngine:
 
         The first rate limit waits a few minutes, the next waits twice as long: a provider that
         keeps answering 429 for the same role is backing off, and a role that waits longer than
-        the site-wide window would idle for half an hour over one refusal. A count whose window
-        expired starts over (as timeout counts do): the refusal after a full wait is a new
-        attempt, not a repeat, so a Nov burst cannot leave the next single refusal at the cap.
+        the site-wide window would idle for half an hour over one refusal. A rate-limit count is
+        kept only while its window runs, so a count whose window expired starts over (unlike a
+        no-yield cut count, which stays a repeat for ``CUT_HISTORY_S``): the refusal after a full
+        wait is a new attempt, not a repeat, so a Nov burst cannot leave the next single refusal
+        at the cap.
 
         The wait is jittered between half the doubling value and the value itself, keyed by the
         wake: roles refused by one shared account leave cool-off together, and without a spread
