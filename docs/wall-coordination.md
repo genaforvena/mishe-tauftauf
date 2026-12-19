@@ -797,6 +797,11 @@ ticket stays held while the start waits, including at the slot cap, so the
 oldest live ticket takes the next free slot, bounded by its own lock timeout.
 It is released when the start holds its slot or gives up, and cleared first so
 a second release cannot close a later waiter's ticket that reused the number.
+A start that fails the role lock also drops its ticket even while it was
+waiting at the cap: its sibling already runs that role, so holding the head of
+the queue would stall later starts behind it even with a free slot. Failing the
+claim or quiet lock keeps the ticket, because that start is still in line for a
+slot.
 Releasing the ticket at the cap (2026-12-18) made every waiter retake ticket
 #1 each pass, so a freed slot went to whichever poller asked first: on
 2026-12-19 docs waited 10:44->11:21 then 11:26->11:56 (1800 s lock wait) while
