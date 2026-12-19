@@ -597,6 +597,16 @@ def test_compacted_pane_row_says_left_wifi_not_just_not_answering():
     line = next(r for r in fitted if r.startswith("  DEVICE PING"))
     assert "Redmi-10 left Wi-Fi" in line, line
     assert "iMac-Rozalia not answering" in line, line
+    # Live 2026-12-19 12:33Z at 192 columns: the compact row said "iPad-Rozalia left
+    # Wi-Fi" with no start time even though the full clause carried "since 12:12Z",
+    # so a reader could not tell a device that just dropped off from one gone a day.
+    assert "Redmi-10 left Wi-Fi since 16:07Z" in line, line
+    assert "iMac-Rozalia not answering since 15:02Z" in line, line
+    # A 100-column pane cannot keep both timestamps: it falls back to the same words
+    # without them, not to the bare "silent" tiers that hide that the device left.
+    narrow = view._device_ping_one_row(row, 100)
+    assert "left Wi-Fi" in narrow and "not answering" in narrow, narrow
+    assert "since" not in narrow, narrow
 
 
 def test_lossy_device_without_a_router_read_says_band_unknown(monkeypatch, tmp_path):

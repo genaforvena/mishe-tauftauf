@@ -4813,7 +4813,8 @@ def _device_ping_one_row(row, max_cols, suffix=""):
         s = _strip_label(clause)
         return s.split(" ")[0] if s else ""
     def _compact(clause, short_problem=False, bare=False, label_loss=False,
-                 include_median=True, short_name=False, no_place=False, short_peer=False):
+                 include_median=True, short_name=False, no_place=False, short_peer=False,
+                 keep_since=False):
         s = _strip_label(clause)
         full_name = s.split(" ")[0] if s else ""
         if not full_name:
@@ -4846,7 +4847,16 @@ def _device_ping_one_row(row, max_cols, suffix=""):
                 word = "left Wi-Fi"
             else:
                 word = "not answering" if "not answering" in rest else "no reply"
-            return f"{name} {word}"
+            # How long the device has been gone is what separates "left the Wi-Fi" from
+            # "silent since ...". The compact tiers drop the full clause's "since HH:MMZ",
+            # so a roomy 192-column pane kept the shorter word and lost the age; carry
+            # it when this tier has room (shorter tiers may omit it and still name all).
+            since = ""
+            if keep_since and not short_problem:
+                m = re.search(r"since ([0-9]{2}:[0-9]{2}Z)", rest)
+                if m:
+                    since = f" since {m.group(1)}"
+            return f"{name} {word}{since}"
         if "loss burst" in rest:
             m = re.search(r"(\d+)% loss burst, (\d+)% loss spaced out", rest)
             if not m:
@@ -4887,19 +4897,31 @@ def _device_ping_one_row(row, max_cols, suffix=""):
     # first-fit, so a shorter peerless tier listed earlier would always win and
     # the peer evidence would never reach the pane. Without peer evidence the
     # twin pair is identical text and the second is simply never reached.
-    tiers = [label + ("UNKNOWN: " if unknown else "") + "; ".join(bare_heads),
-             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, short_peer=True) for h in heads),
-             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True) for h in heads),
-             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_peer=True) for h in heads),
-             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False) for h in heads),
-             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, short_name=True, short_peer=True) for h in heads),
-             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, short_name=True) for h in heads),
-             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True, short_peer=True) for h in heads),
-             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True) for h in heads),
-             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h) for h in heads),
-             label + "; ".join(_compact(h, short_problem=True) for h in heads),
-             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True, no_place=True, bare=True) for h in heads),
-             label + "; ".join(_compact(h, bare=True) for h in heads)]
+    compact_specs = [
+        dict(label_loss=True, short_peer=True),
+        dict(label_loss=True),
+        dict(label_loss=True, include_median=False, short_peer=True),
+        dict(label_loss=True, include_median=False),
+        dict(label_loss=True, short_name=True, short_peer=True),
+        dict(label_loss=True, short_name=True),
+        dict(label_loss=True, include_median=False, short_name=True, short_peer=True),
+        dict(label_loss=True, include_median=False, short_name=True),
+        dict(),
+    ]
+    prefix = label + ("UNKNOWN: " if unknown else "")
+    tiers = [prefix + "; ".join(bare_heads)]
+    # A since-bearing twin sits directly before each shorter tier: a roomy pane keeps
+    # "left Wi-Fi since HH:MMZ", a narrow one falls back to the same words without it
+    # rather than dropping to the bare "silent" tiers.
+    for spec in compact_specs:
+        tiers.append(prefix + "; ".join(_compact(h, keep_since=True, **spec) for h in heads))
+    for spec in compact_specs:
+        tiers.append(prefix + "; ".join(_compact(h, **spec) for h in heads))
+    tiers += [
+        label + "; ".join(_compact(h, short_problem=True) for h in heads),
+        label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True, no_place=True, bare=True) for h in heads),
+        label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, bare=True) for h in heads),
+    ]
     named_count = len(tiers)
     def _prefix_tiers(make):
         out = []
