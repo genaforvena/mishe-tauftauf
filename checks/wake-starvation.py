@@ -311,7 +311,7 @@ def _slots_note(home: Path, now: float, pending: dict[str, float],
     # a select newer than this.
     oldest_measured = now - window
     waits: list[tuple[str, float, float, list[int], bool]] = []
-    uncovered = clipped = 0
+    uncovered = clipped = outside = 0
     for role, stamp in sorted(pending.items()):
         # A live unit's own start ends the wait for a slot; a stamp without one is
         # measured to now, because the replay has still not begun.
@@ -321,7 +321,12 @@ def _slots_note(home: Path, now: float, pending: dict[str, float],
         began = start is not None and stamp < start <= end
         stop = start if began else end
         from_stamp = stamp
-        if stamp < oldest_measured < stop:
+        if stamp < oldest_measured:
+            # A wait that ended before the window has no measurable second at all: it is
+            # UNKNOWN, never a measured zero (a unit started 25 h ago read "0 of 2 held").
+            if stop <= oldest_measured:
+                outside += 1
+                continue
             clipped += 1
             from_stamp = oldest_measured
         seconds = list(range(int(from_stamp), int(stop), int(SPAN_STEP_S))) + [stop]
@@ -358,13 +363,16 @@ def _slots_note(home: Path, now: float, pending: dict[str, float],
     if clipped:
         shape += (f"; {clipped} wait(s) started before the {window / 3600:.0f} h ledger "
                   f"window and are measured only from it")
+    if outside:
+        shape += (f"; {outside} wait(s) ended before the {window / 3600:.0f} h ledger window "
+                  f"and are not measured")
     if uncovered:
         shape += f"; {uncovered} wait(s) are not covered by a closed span"
     if open_ended:
         # The count is a lower bound: an uncounted wake may have held every slot, so no free
         # span verdict is complete and the queue claim stays, neither confirmed nor replaced.
         return shape + unknown, None
-    if clipped:
+    if clipped or outside:
         # The wait before the window was not measured, so a free span inside it is not
         # proof the queue was free: the queue claim stays, neither confirmed nor replaced.
         return shape, None

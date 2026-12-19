@@ -525,3 +525,26 @@ def test_a_wait_inside_the_window_still_reports_a_measured_free_span(tmp_path):
     assert code == 2
     assert "ledger window" not in text
     assert "not the queue, is the candidate" in text
+
+
+def test_a_wait_that_ended_before_the_window_is_unmeasured_not_a_zero(tmp_path):
+    """A unit started 25.5 h ago, a stamp 26 h ago: the wait lies wholly outside the window.
+
+    Its seconds all read 0 from ``occupancy_at``, so it must not be reported as a measured
+    zero, a routing candidate, or a free-slot verdict.
+    """
+    boot = NOW - 200000
+    _write(tmp_path / "wake-replay-ledger.json", {"pub": NOW - 26 * 3600})
+    _write(tmp_path / "wake-concurrency.json", {"max": 2})
+    _ledger(tmp_path, _span("wake-a-1", NOW - 27 * 3600, NOW - 26.8 * 3600)
+            + _span("wake-b-1", NOW - 3600, NOW - 1800))
+    mono = str(int((NOW - 25.5 * 3600 - boot) * 1e6))
+    code, text = check.evaluate(tmp_path, NOW,
+                                unit_evidence=_evidence(pub={"state": "active",
+                                                             "started_at": mono}),
+                                boot_epoch=boot)
+    assert "0 of 2 held" not in text
+    assert "pub waited" not in text
+    assert "1 wait(s) ended before the 24 h ledger window and are not measured" in text
+    assert "the replay waits while a slot was open" not in text
+    assert "the queue alone does not explain it" not in text
