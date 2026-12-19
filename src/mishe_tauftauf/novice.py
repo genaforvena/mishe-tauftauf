@@ -360,10 +360,11 @@ def run_round(home, *, now: float, workspace_dir=None, timeout: float = RUN_TIME
         if only and task["id"] not in only:
             continue
         record["results"][task["id"]] = _run_task(task, clone, site)
-    record["brief"] = _write_brief(home, record, data, number)
-    _append(home, ROUNDS, record)
+    # Mark the round before it is written: the persisted row and the brief both read after_fix.
     for tid, result in record["results"].items():
         result["after_fix"] = any(row.get("status") == "fixed" and row.get("task") == tid for row in prior)
+    record["brief"] = _write_brief(home, record, data, number)
+    _append(home, ROUNDS, record)
     _retest(home, record["results"], version, now)
     _record_stuck(home, record["results"], version, now)
     return record

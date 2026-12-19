@@ -142,3 +142,28 @@ def test_an_unreadable_command_is_a_finding_not_an_execution():
     assert novice_text.decode_command("") is None
     assert novice_text.decode_command("mishe view 'gardener") is None
     assert novice_text.decode_command("./bin/mishe view gardener") == ["./bin/mishe", "view", "gardener"]
+
+
+def test_run_round_marks_the_first_round_after_a_fix_in_the_row_it_persists(tmp_path, monkeypatch):
+    """The round after a task's own fix must be marked in the stored row, or it counts as unaided.
+
+    Runs ``run_round`` itself (sandbox and task runner stubbed), so the persisted row and the
+    streak reader are what the duty reads, not hand-written rows.
+    """
+    home = _set(tmp_path)
+    novice._append(home, novice.FINDINGS, {"id": "F001", "at": 1.0, "task": "T01", "step": 1,
+                                           "kind": "docs", "status": "fixed",
+                                           "set": novice.set_version(novice.load_set(home))})
+    clone, site = tmp_path / "clone", tmp_path / "site-run"
+    clone.mkdir()
+    site.mkdir()
+    monkeypatch.setattr(novice, "sandbox", lambda *a, **k: {"state": "ready", "head": "h", "steps": [],
+                                                           "clone": clone, "site": site})
+    monkeypatch.setattr(novice, "_run_task", lambda task, c, s: _result("PASS"))
+    record = novice.run_round(home, now=2000.0, workspace_dir=tmp_path, refresh=True)
+    assert record["results"]["T01"]["after_fix"] is True
+    stored = novice.rounds(home)[-1]
+    assert stored["results"]["T01"]["after_fix"] is True
+    assert "first round after a fix" in (home / stored["brief"]).read_text(encoding="utf-8")
+    read = novice.unaided_read(home, now=2000.0)
+    assert read["verdict"] == "UNKNOWN"
