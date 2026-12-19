@@ -71,6 +71,11 @@ HANDLED_KEEP = 300
 #: window passes with no new row; every answer reopens it.
 FOLLOWUP_CALL_S = 60.0
 
+#: An exchange is bounded so room talk cannot keep it alive forever: at most this many taken
+#: rows, and at most this long from its first call. The cap ends it like silence does.
+MAX_TURNS = 12
+MAX_EXCHANGE_S = 15 * 60.0
+
 # The hint word that opens the transcript. The listener already keeps text from the hint word on.
 HINT_WORDS = ("mishe", "миша", "мише", "мишка", "misha", "meshie", "mishi")
 _LEAD = re.compile(r"^\s*([^\s,.!?;:]+)[\s,.!?;:]*", re.UNICODE)
@@ -130,13 +135,22 @@ def strip_hint(text: str) -> tuple[str, bool]:
 
 
 # Stop words end the visit for the whole room (brief: "stop means stop, for the whole room").
+# The stem list catches the forms the household actually says ("остановитесь", "перестань"),
+# which the exact words missed on 2026-12-19 while the exchange kept answering.
 STOP_WORDS = ("стоп", "stop", "хватит")
+STOP_STEMS = ("останов", "перестан", "замолч", "прекрат")
 _CLAUSE_END = re.compile(r"[,.!?;:]+")
 
 
 def is_stop(rest: str) -> bool:
-    first = _CLAUSE_END.split(rest.strip(), maxsplit=1)[0].strip().lower()
-    return first in STOP_WORDS or first.split(" ", 1)[0] in STOP_WORDS
+    """Whether this utterance tells Mishe to stop: a stop word or a halt word in it.
+
+    The household says it in many shapes -- "Миша, остановитесь", "перестаньте, пожалуйста",
+    "вы застряли, остановитесь" -- and the name or a complaint before it must not hide it.
+    Words are matched whole (a prefix for the halt stems), so "хватить" is not "хватит".
+    """
+    words = re.findall(r"\w+", rest.lower())
+    return any(w in STOP_WORDS or w.startswith(STOP_STEMS) for w in words)
 
 
 def single_clause(rest: str) -> bool:
@@ -194,7 +208,8 @@ def load_state(site: Path) -> dict:
             continue
         lang = item.get("lang") if item.get("lang") in ("ru", "en") else "ru"
         opened.append({"t": t, "lang": lang, "until": until, "last": last,
-                       "started": float(item.get("started", t)), "spoke": item.get("spoke") is True})
+                       "started": float(item.get("started", t)), "spoke": item.get("spoke") is True,
+                       "turns": int(item.get("turns", 0))})
     return {"handled": handled, "open": opened}
 
 
@@ -284,6 +299,29 @@ def _conversation_signal(site: Path, call: dict, now: float, ended: str, mins: i
             print(f"conversation signal not recorded: {ht.tidy(done.stderr)[:200]}", file=sys.stderr)
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"conversation signal not recorded: {type(exc).__name__}", file=sys.stderr)
+
+
+def _close_exchange(site: Path, call: dict, now: float, ended: str,
+                    decisions: list[dict], dry_run: bool) -> None:
+    """End one exchange: record the signal for review, or the bare-name closure.
+
+    One path for every end -- stop word, quiet, silence, or room talk that addresses nobody --
+    so the signal's value and the name-only record cannot drift between them.
+    """
+    started = call.get("started", call["t"])
+    mins = max(1, round((now - float(started)) / 60))
+    if dry_run:
+        decisions.append({"t": call["t"], "action": "dry-run", "intent": "conversation-ended",
+                          "reason": ended})
+        return
+    _conversation_signal(site, call, now, ended, mins)
+    if not call.get("spoke"):
+        # the caller said only the name: record the closure so talk-unanswered can tell it
+        # apart from an acked call that was dropped without a spoken line
+        hr.log_exchange(site, {"t": round(now, 1), "heard": call["t"], "kind": "name-only"}, now)
+        decisions.append({"t": call["t"], "action": "skip", "reason": "bare name, no follow-up heard"})
+    else:
+        decisions.append({"t": call["t"], "action": "conversation-ended", "reason": ended})
 
 
 TAIL_BYTES = 1 << 20
@@ -454,9 +492,18 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
                 if rc == 4:
                     still_open.append(call)
                     continue
-            # the exchange stays open: the next utterance in the window is part of it too
-            still_open.append({**call, "last": heard_t, "until": now + FOLLOWUP_CALL_S,
-                               "spoke": bool(call.get("spoke")) or kind is not None})
+            # The exchange stays open for the rest of the conversation, but bounded: room talk
+            # (TV, people, words the ear made up around our own voice) used to reopen the window
+            # forever and the volume intent kept answering itself (2026-12-19). At the cap it
+            # ends on the same closure path as silence.
+            turns = int(call.get("turns", 0)) + 1
+            started = float(call.get("started", call["t"]))
+            if turns > MAX_TURNS or now - started > MAX_EXCHANGE_S:
+                _close_exchange(site, call, now, "exchange limit reached", decisions, dry_run)
+            else:
+                still_open.append({**call, "last": heard_t, "until": now + FOLLOWUP_CALL_S,
+                                   "turns": turns,
+                                   "spoke": bool(call.get("spoke")) or kind is not None})
         elif now <= call["until"]:
             still_open.append(call)
         else:
@@ -465,21 +512,7 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
             # afterwards; a bare name with nothing after it is a separate, named case.
             ended = "stop word" if stop_said else (
                 "quiet flag" if hr.quiet(site) else "no new sentence in the window")
-            started = call.get("started", call["t"])
-            mins = max(1, round((now - float(started)) / 60))
-            if dry_run:
-                decisions.append({"t": call["t"], "action": "dry-run", "intent": "conversation-ended",
-                                  "reason": ended})
-            else:
-                _conversation_signal(site, call, now, ended, mins)
-                if not call.get("spoke"):
-                    # the caller said only the name: record the closure so talk-unanswered can
-                    # tell it apart from an acked call that was dropped without a spoken line
-                    hr.log_exchange(site, {"t": round(now, 1), "heard": call["t"], "kind": "name-only"}, now)
-                    decisions.append({"t": call["t"], "action": "skip",
-                                      "reason": "bare name, no follow-up heard"})
-                else:
-                    decisions.append({"t": call["t"], "action": "conversation-ended", "reason": ended})
+            _close_exchange(site, call, now, ended, decisions, dry_run)
     if not dry_run:
         state["handled"] = list(handled)
         state["open"] = still_open

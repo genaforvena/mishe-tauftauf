@@ -214,6 +214,30 @@ def test_stop_word_sets_room_quiet_and_answers_nothing(tmp_path, monkeypatch):
     flag.unlink()
 
 
+def test_halt_words_are_stops_too():
+    """The household says "остановитесь"/"перестань", not only "стоп" (missed live 2026-12-19)."""
+    assert cw.is_stop("остановитесь")
+    assert cw.is_stop("перестаньте, пожалуйста")
+    assert cw.is_stop("Миша, замолчи")
+    assert cw.is_stop("стоп")
+    assert not cw.is_stop("что случилось")
+
+
+def test_an_exchange_is_bounded_so_room_talk_cannot_keep_it_open(tmp_path, monkeypatch):
+    """One call, then endless room talk: the exchange ends at the turn cap, not never."""
+    site = _site(tmp_path)
+    _write_rows(site, [_hint(NOW - 5, "Миша, который час?")])
+    monkeypatch.setattr(resp, "speak", lambda *a, **k: (0, "bose"))
+    monkeypatch.setattr(cw, "_conversation_signal", lambda *a: None)
+    cw.once(site, now=NOW)
+    t = NOW
+    for _ in range(cw.MAX_TURNS + 2):
+        t += 10
+        _day(site, [_row(t, "мы смотрим футбол")])
+        cw.once(site, now=t + 1)
+    assert cw.load_state(site)["open"] == []
+
+
 def test_dry_run_writes_no_quiet_flag(tmp_path):
     site = _site(tmp_path)
     _write_rows(site, [_hint(NOW - 3, "Миша, стоп.")])
