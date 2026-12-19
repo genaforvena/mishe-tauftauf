@@ -3252,6 +3252,35 @@ def test_audio_line_newest_dropped_names_last_analysed(tmp_path):
     assert "last analysed 5 min ago" in line
 
 
+def test_frame_audio_reserve_keeps_last_analysed_when_newest_dropped(tmp_path):
+    # Live 2026-12-19 15:44Z: speech 15 min ago, listener row 4 s old, newest
+    # segment dropped at the energy gate. Those three clauses filled MAX_WIDTH
+    # exactly (100 chars) and the reserved pane row cut "last analysed 46 s
+    # ago" -- the fact that separates a working listener from a stalled one.
+    t = NOW.timestamp()
+    rows = [{"t": x, "room": "livingroom", "status": "NO_SPEECH"}
+            for x in range(int(t) - 24 * 3600, int(t) - 60, 30)]
+    rows.append({"t": t - 900, "room": "livingroom", "status": "NO_HINT"})
+    rows.append({"t": t - 46, "room": "livingroom", "status": "NO_SPEECH"})
+    rows.append({"t": t - 20, "room": "livingroom", "status": "SILENT_OR_DROPPED", "rms": 220})
+    rows.append({"t": t - 4, "room": "livingroom", "status": "SILENT_OR_DROPPED", "rms": 216})
+    rows.sort(key=lambda r: r["t"])
+    line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
+    assert "last analysed 46 s ago" in line
+    assert "unheard" not in line
+    head = ["SENSES MAP  apartment, best guess (2026-12-19 15:44Z)",
+            "+-- status " + "-" * 60] + ["core %d" % i for i in range(22)]
+    tail = ["+-- legend " + "-" * 60] + ["legend %d" % i for i in range(8)]
+    derived = (["rssi vantages: redmi10 UNKNOWN; no usable poll for 2.9d",
+                *textwrap.wrap(line, mt.MAX_WIDTH - 4, subsequent_indent="    ")]
+               + ["derived filler %d" % i for i in range(10)])
+    fitted = mt._fit_pane(head + derived + tail, head + derived + tail)
+    audio_rows = [l for l in fitted if l.startswith("audio livingroom")]
+    assert audio_rows, fitted
+    assert "last analysed 46 s ago" in audio_rows[0], fitted
+    assert all(len(l) <= mt.MAX_WIDTH for l in fitted), fitted
+
+
 def test_audio_line_dropped_only_tail_says_no_analysed_audio(tmp_path):
     t = NOW.timestamp()
     rows = [{"t": t - 60, "room": "livingroom", "status": "SILENT_OR_DROPPED"},
