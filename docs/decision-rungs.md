@@ -1371,6 +1371,26 @@ carries only commits whose diff can move a rung. That is a wake-admission change
 separately reviewed change and measurement; what would change this reading is a gate whose skipped wakes are
 shown to carry no standing work.
 
+A wider rung-surface replay was read on 2026-12-19 16:50Z over the same 375 settled
+`repo-change-system1` wakes with a readable trigger. The predicate marks a path as rung-surface
+when it is decision/rung code (`commit_risk*`, `system1_*`, `decision_provider.py`,
+`repo_change_signal.py`, `checks/system1-*`, `checks/commit-risk*`, `docs/decision-rungs.md`)
+or wake/dispatch/delivery/review/signal behaviour (`wake*`, `yielding.py`, `signal_store.py`,
+`intentions.py`, `engine_router.py`, `owed.py`, `units.py`, `release_promotion.py`,
+`codex_review.py`, `wall_review.py`, `core/supervisor.py`, `checks/overdue-intention.py`,
+`tools/delivery_check.py`, `duties.json`). It would wake 100 of 375 (52 work), skip 275
+(84 work). Of the 84 skipped work wakes, 68 committed with system1 trailers: 65 landed only
+on the standing calibration files (`docs/decision-rungs.md`, `checks/commit-risk-escalation-evidence.py`,
+`src/mishe_tauftauf/commit_risk*`, `src/mishe_tauftauf/system1_*`, `checks/system1-*` and their
+tests), and 3 landed on `src/mishe_tauftauf/token_usage.py`, `checks/pub-privacy-scan.py`, and
+`codex_review.py`/`wall_review.py`. Sixteen skipped work wakes have no attributed commit at all,
+so their work is not visible in git trailers (artifact, ignored note, or wall-only work). Idle
+initiative wakes already carry the same standing calibration files (93 settled idle wakes, 26
+changed, 20 commits touching `docs/decision-rungs.md`). The path filter therefore still fails the
+bar above on two counts: the 16 no-commit wakes are unmeasured, and 3 skipped wakes fixed code
+outside the standing set. Inspect those wakes' receipts before shipping any wake-admission
+change; a gate is not yet justified.
+
 The wake dossier carries the registered ack command for each signal the wake saw. Running it
 advances only the named subscriber's cursor to the current HEAD; a subscriber that reads the
 detail but never acks keeps receiving the same commit tail. A resolver watch that is not a
