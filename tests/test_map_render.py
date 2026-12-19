@@ -952,6 +952,35 @@ def test_night_prior_uses_exact_twenty_hour_and_day_cell_only_when_adopted(tmp_p
     priors.write_text(json.dumps(doc))
     assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
 
+def test_adopted_gate_without_a_usable_hour_names_the_refusal(tmp_path):
+    # An adopted gate with a thin hour cell keeps the hand-set constant (the hour is
+    # not evidence), but the note must say which gate made that call, and a malformed
+    # p_active must be named rather than silently falling through.
+    now = datetime.datetime(2026, 11, 30, 23, 0, tzinfo=UTC)
+    site = Path(_site(tmp_path, _activity({})))
+    mr.configure(str(site), now)
+    priors = site / "senses/map/priors.json"
+    priors.parent.mkdir(parents=True, exist_ok=True)
+    doc = _night_prior_doc(now)
+    cell = doc["rooms"]["bedroom"]["by_hour_utc"]["23"]
+    cell.update(heldout_n=5, heldout_days=5)
+    priors.write_text(json.dumps(doc))
+    value, note = mr.night_bedroom_prior(23)
+    assert value == mr.NIGHT_BEDROOM and "5 held-out hours < 20" in note
+    # No cell at all for this hour inside an adopted gate: the level fallback, when recorded.
+    del doc["rooms"]["bedroom"]["by_hour_utc"]["23"]
+    doc["rooms"]["bedroom"]["night_gate"]["level"] = {"p_level": 0.31, "heldout_n": 20,
+                                                     "heldout_days": 20}
+    priors.write_text(json.dumps(doc))
+    value, note = mr.room_prior("bedroom", 23)
+    assert value == 0.31 and "room level prior 0.31" in note and "adopted gate" in note
+    # A malformed p_active is named rather than silently falling through.
+    doc["rooms"]["bedroom"]["by_hour_utc"]["23"] = dict(
+        cell, heldout_n=20, heldout_days=20, beats_hand_set=True, p_active="0.9")
+    priors.write_text(json.dumps(doc))
+    value, note = mr.night_bedroom_prior(23)
+    assert value == mr.NIGHT_BEDROOM and "no numeric p_active" in note
+
 def test_night_prior_tie_names_both_rooms_and_keeps_the_bedroom(tmp_path):
     # Live 23Z: bedroom hand-set 0.4 and living-room learned 0.4 tie; max() over
     # (bedroom, living_room) kept the bedroom and printed only its hand-set

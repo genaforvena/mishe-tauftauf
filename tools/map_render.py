@@ -504,6 +504,14 @@ def room_prior(room_key, hour):
             if isinstance(cell.get("p_active"), (int, float)):
                 return float(cell["p_active"]), "learned prior %.2f (n=%d, heldout_n=%d, heldout_days=%d)" % (
                     cell["p_active"], cell.get("n", 0), heldout_n, heldout_days)
+            return NIGHT_BEDROOM, (
+                "hand-set prior %.1f (learned hour withheld: no numeric p_active)" % NIGHT_BEDROOM)
+        if isinstance(night, dict) and night.get("adopted") is True:
+            # The gate is adopted but this hour's cell cannot supply a value (absent,
+            # thin or malformed): the hours are not the question, so the window's
+            # measured level is the same fallback a refused window keeps.
+            prior, label = level_fallback(night)
+            return prior, "%s (adopted gate, no usable prior for this hour)" % label
         if isinstance(night, dict) and night.get("adopted") is not True:
             reason = night.get("reason")
             if isinstance(reason, str) and reason:
