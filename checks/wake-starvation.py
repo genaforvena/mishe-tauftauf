@@ -328,7 +328,9 @@ def _slots_note(home: Path, now: float, pending: dict[str, float],
     shape = (f"dispatch occupancy while each pending replay waited: "
              f"{full} of {len(waits)} waited with all {cap} slots held at some instant")
     if waits:
-        role, stamp, stop, held, began = waits[0]
+        # Longest wait first: the pending map is iterated in role order, so waits[0] was
+        # whichever role sorts first, not the oldest replay the RED is about.
+        role, stamp, stop, held, began = max(waits, key=lambda wait: wait[2] - wait[1])
         waited = max(0.0, stop - stamp)
         if waited >= 60:
             shape += (f"; {role} waited {waited / 60:.0f} min (max {max(held)} of {cap} held)"

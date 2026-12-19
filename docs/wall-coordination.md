@@ -830,13 +830,15 @@ turns RED when 10 or more unserved skips occur in a trailing hour or a pending
 replay reaches 30 min, naming per-role counts and the oldest pending replay.
 Its cause line also measures the dispatch slots over that replay's whole wait,
 not one instant: from the replay stamp to the replayed unit's own start, or to
-the reading time while it has none. It reads how many pending replays waited
-with every slot held at some moment, then the oldest wait's length, the most
-slots it saw, and, when a start is known, the wakes that held a slot for at
-least a quarter of that wait with how long each did (`senses waited 30 min
-(max 5 of 5 held); the slots it waited for were held by health (27 min)`). The
-names are the units that held slots during the hour, not identities, so a
-resolver reads them as evidence of who to wait out or ask, not as blame.
+the reading time while it has none. It reads how many of those waits had
+every slot held at some moment (a wait no closed span covers for a whole
+second is left out of that count and reported separately), then the longest
+wait's length, the most slots it saw, and, when a start is known, the wakes
+that held a slot for at least a quarter of that wait with how long each did
+(`senses waited 30 min (max 5 of 5 held); the slots it waited for were held
+by health (27 min)`). The names are the units that held slots during the
+hour, not identities, so a resolver reads them as evidence of who to wait
+out or ask, not as blame.
 Measured 2026-12-19 02:05Z: the stamp sits inside the fenced unit's own
 pre-hold wait, where two wakes ran, so a single stamp read "at least 2 of 5
 held" while the replay itself then waited 30 min at 5 of 5 and named nothing.

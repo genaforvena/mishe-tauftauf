@@ -470,3 +470,23 @@ def test_no_closed_span_with_an_open_ended_wake_is_unknown_not_a_measured_zero(t
     assert "dispatch occupancy while the 1 pending replay(s) waited is unknown" in text
     assert "1 selected wake(s) with no outcome row are not counted" in text
     assert "queued for a dispatch slot" in text
+
+
+def test_the_named_wait_is_the_longest_not_the_first_role(tmp_path):
+    """The pending map is iterated in role order, so waits[0] was whichever role sorts first.
+
+    ``aaa`` is younger than ``zzz`` but sorts first; the sentence is meant to describe
+    the oldest wait the RED is about, so it must name ``zzz``.
+    """
+    _write(tmp_path / "wake-replay-ledger.json", {"aaa": NOW - 1850, "zzz": NOW - 1980})
+    _write(tmp_path / "wake-concurrency.json", {"max": 5})
+    _ledger(tmp_path, _span("wake-a-1", NOW - 2600, NOW - 400))
+    code, text = check.evaluate(tmp_path, NOW,
+                                unit_evidence=_evidence(aaa={"state": "activating",
+                                                             "started_at": "unknown"},
+                                                        zzz={"state": "activating",
+                                                             "started_at": "unknown"}),
+                                boot_epoch=NOW - 5000)
+    assert code == 2
+    assert "zzz waited 33 min" in text
+    assert "aaa waited" not in text
