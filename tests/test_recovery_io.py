@@ -420,6 +420,47 @@ def test_probe_cannot_notify_its_parent_services_watchdog(monkeypatch):
     assert row["ok"] is True and row["stdout"].strip() == "[]"
 
 
+def test_deliberate_stall_stops_the_watchdog_keepalive(tmp_path, monkeypatch):
+    """Wedged work must not look live: the keepalive follows a completed pass, not a timer."""
+    passes = []
+    started = []
+
+    def check(home, cfg):
+        passes.append(time.monotonic())
+        if len(passes) == 2:
+            started.append(True)
+            time.sleep(5)
+        return {"state": "GREEN"}
+
+    def notify():
+        assert not started, "the watchdog was notified during a stalled pass"
+        sent.append(time.monotonic())
+
+    sent = []
+    monkeypatch.setattr(recovery, "check", check)
+    monkeypatch.setattr(recovery, "notify_watchdog", notify)
+
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({**config(), "interval": 0.05}))
+    argv = ["recovery", "--home", str(tmp_path), "--config", str(config_path), "watch"]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(recovery, "validate_config", lambda cfg: cfg)
+
+    def stop(_frame, _signum):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGALRM, stop)
+    signal.setitimer(signal.ITIMER_REAL, 2.0)
+    try:
+        with pytest.raises(SystemExit) as ended:
+            recovery.main()
+        assert ended.value.code in (0, None)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+    # The first pass finished and notified; the stalled second pass never did.
+    assert len(passes) == 2 and len(sent) == 1
+
+
 def test_fresh_host_emergency_precedes_unattempted_historical_outbox(tmp_path, monkeypatch):
     root = tmp_path / "recovery"
     for name, payload in [("0" * 64, {"host_capacity": {"state": "UNKNOWN", "action_error": "historical failure", "checked_at": 50}}), ("f" * 64, {"host_capacity": {"state": "CRITICAL", "oom_delta": 1, "checked_at": 100}})]:
