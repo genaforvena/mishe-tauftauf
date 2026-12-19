@@ -74,12 +74,15 @@ candidate paths, 82 of 150 historical commits remove lines (0.547), so a removal
 forgo about half of what a path rule could decide. The exclusion also has little to do with
 agreement: on already-covered paths, the model matched the rule on 5 of 19 additive-only commits
 (0.26) and 13 of 32 commits with a removal (0.41). A rule conditioned on shape — it fires only when
-every changed path on that file gained lines — would decide 15 rows the ledger carries a mind label
-or an escape for: 11 agree with the proposed label, 3 have no mind label yet, and the one
-disagreement is `rust/mishe-records/src/lib.rs` `b509314a2`, a mind's `dispatch-path` final label
-over the model's own `dispatch-path` offer at 0.49 confidence. That condition is a new rule shape,
-so it would need the same full-ledger replay (flips, stale rows, missing commits) before any rule
-uses it; it is measured, not adopted.
+the commit's changes to that one file are purely additions — was replayed on 2026-12-19 00:39Z
+(`SITE_HOME/work/system1-20261219-shape/shape_replay.py`): with the guard disabled it reproduces the
+unconditional counts exactly (16 escalations settled, 2 escape choices, 5 below-threshold proposal
+conflicts, 0 flips, 0 stale rows, 0 missing commits), and with the guard on it settles 5. Two of
+those 5 are escape refusals the bar never counts as agreement and two are proposals that contradict
+the label (`ci.yml`, `mishe-records/src/lib.rs`), so the shape condition buys one agreeing
+escalation across 17 paths while making the rule's decision depend on the diff it is reading. It is
+measured and not adopted: the plain path rule keeps its bar, and the remaining candidates stay with
+the model, which decides them inside its own threshold.
 The rules in force are the `RULES`
 table in `src/mishe_tauftauf/commit_risk_text.py`, which is the authority; the dated replay counts behind each rule are in this file's git history
 (`git log -- docs/decision-rungs.md`), not here.
