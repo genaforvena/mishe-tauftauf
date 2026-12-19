@@ -206,6 +206,18 @@ def test_stale_redmi_reason_says_when_the_phone_last_sent(tmp_path):
     assert "7.8 h ago" in out["reason"] and "row 7 h old" in out["reason"]
 
 
+def test_stale_redmi_reason_dates_a_row_from_an_earlier_day(tmp_path):
+    # same-day rows keep the clock; an earlier calendar day adds the date, else
+    # "at 19:06:01Z (72.7 h ago)" on Dec 19 reads like 41 min ago.
+    now = 1797709620.0  # 2026-12-19T19:47:00Z
+    last = int(now - 261720)  # 2026-12-16T19:05:00Z
+    log = _redmi_log(tmp_path, [(last, "light lux=4.0 accuracy=3")])
+    out = hc.redmi_summary(str(tmp_path), now, log_path=log)
+    assert out["status"] == "stale"
+    assert "last sent a row at Dec 16 19:05Z" in out["reason"]
+    assert "72.7 h ago" in out["reason"]
+
+
 def _network_devices(tmp_path, at_epoch, redmi):
     d = tmp_path / "network"
     d.mkdir(parents=True, exist_ok=True)

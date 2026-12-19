@@ -488,7 +488,15 @@ def redmi_summary(site: str, now: float, log_path: str | None = None) -> dict:
         # The reader's 120 s gate decides freshness first; 900 s only labels a long outage as stale.
         # Naming both keeps phones.jsonl from implying that a 900 s old row was acceptable.
         effective_last = row.get("last_row_effective_epoch", last)
-        last_utc = datetime.datetime.fromtimestamp(float(effective_last), datetime.timezone.utc).strftime("%H:%M:%SZ")
+        last_when = datetime.datetime.fromtimestamp(float(effective_last), datetime.timezone.utc)
+        now_day = datetime.datetime.fromtimestamp(float(now), datetime.timezone.utc).date()
+        # A clock time alone reads as today when a phone has been silent across midnight:
+        # at 19:47Z "last sent a row at 19:06:01Z (72.7 h ago)" hides that the row is from
+        # Dec 16. Name the day whenever it is not today; same-day keeps the exact seconds.
+        if last_when.date() == now_day:
+            last_utc = last_when.strftime("%H:%M:%SZ")
+        else:
+            last_utc = last_when.strftime("%b %d %H:%MZ")
         out["reason"] = (f"Redmi10 phone last sent a row at {last_utc} ({age / 3600:.1f} h ago; "
                          f"row {_age_text(age)} old, reader requires <={_age_text(MAX_ROW_AGE_S)}, stale beyond {_age_text(REDMI_MAX_AGE_S)})"
                          + redmi_network_clause(site, now))
