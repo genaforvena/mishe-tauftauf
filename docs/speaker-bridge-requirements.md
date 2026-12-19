@@ -1,15 +1,19 @@
 # Requirements on the goluboytooth bridge
 
-Mishe uses the goluboytooth (gbt) plant's bridge as its voice in the house: every spoken line and
-the pre-recorded "Yes" clip go through the gbt network-audio hub to the Bose speaker, and the
-Note3 is only the fallback. This page states what Mishe (the `speaker` role, `tauftauf` plant)
-needs the bridge to do, so gbt can hold it under its own acceptance rows in gbt's
-`docs/acceptance.md`. Measurements are from 2026-12-19 UTC; no device address, household speech
-or audio is written here.
+Mishe's voice in the house goes through the goluboytooth (gbt) bridge: every spoken line and the
+pre-recorded "Yes" clip are streamed to the Bose speaker through the gbt hub, with the Note3 only
+as the fallback. The household's goal for now (Ilya, 2026-12-19) is the Bose speaker as **both
+the primary microphone and the voice, operated through gbt**. The `speaker` role in the
+`tauftauf` plant is the main driver of these requirements. This page states what Mishe needs the
+bridge to do, so gbt can hold it under its own acceptance rows in gbt's `docs/acceptance.md`.
+Measurements are from 2026-12-19 UTC; no device address, household speech or audio is written
+here.
 
 Mishe's own side is in `checks/gbt-speaker-usage.py` (the `speaker-usage` reading written into
-gbt's site home), `checks/household-mouth.py` (which output a line actually reached) and
-`tools/household_responder.py` (Bose first, Note3 fallback).
+gbt's site home), `checks/household-mouth.py` (which output a line actually reached),
+`tools/household_responder.py` (the mouth: Bose first, Note3 fallback) and
+`tools/household_call_watcher.py` (a call wakes the `speaker` mind with the text-around-us
+stream).
 
 ## R1 — Volume is controllable and stays where it was set
 
@@ -39,16 +43,11 @@ installed netaudio had no `volume` subcommand and the installed bridge forced 10
 fresh builds the journal reads `audio: speaker sink found; volume 40%` and a set to 35% reached
 the sink within one verify pass.
 
-Mishe's side: a named request like "Миша, сделай потише" or "Миша, громкость на 30" is a
-deterministic `volume` intent (`tools/household_text.py` reads the phrase, `tools/household_responder.py`
-writes the level through `netaudio volume` and answers the new level, `tools/household_call_watcher.py`
-dispatches it). Requests are clamped to 5..50% so a voice request never silences the speaker or
-goes too loud: 50 is half the sink range, the household's ceiling since 2026-12-19. A dry run only
-says the level it would set. A bare number is read as a level only with percent words
-or a volume word, so "20 минут" is not a level. ASR commas do not lose the request: the first clause
-with a volume word decides ("потише, колонку все равно громко"), and a request with no direction
-word ("поменяй громкость") asks for a level instead of guessing louder. A volume request that still
-reaches the voice mind is told not to answer that it cannot change the volume.
+Mishe's side: a spoken request reaches the `speaker` mind like any other call (the call watcher
+wakes it with the text-around-us stream); the mind sets the level with `netaudio volume N`, and
+a live set reaches the sink within one verify pass. The household's loudness ceiling is 50% of
+the sink range: the Bose at 100 is far too loud here, so the speaker mind keeps a spoken request
+at 50 or below unless the person explicitly asks otherwise.
 
 ## R2 — Truthful stream status, not only the BlueZ link word
 
@@ -94,6 +93,33 @@ the resolver when hardware access is needed.
 ## R5 — Acceptance rows and reply
 
 Add these requirements as rows in gbt's `docs/acceptance.md` (or point to the row that carries
-each), implement them with no-radio tests under gbt's `tools/gate.sh`, and tell the tauftauf plant when
-each is landed/verified by a DM on gbt's tape (`[dm] to=operator`, naming the commit ids). Mishe's
-`speaker` role reads the gbt tape and its `speaker-usage` reading to confirm the live result.
+each), implement them with no-radio tests under gbt's `tools/gate.sh`, and tell the tauftauf plant
+when each is landed/verified by a DM on gbt's tape (`[dm] to=speaker`, naming the commit ids).
+Mishe's `speaker` role is the main driver of these requirements for now; it reads the gbt tape,
+the `speaker-usage` reading and the bridge status to confirm the live result, and files each
+loose requirement as a bounded follow-up.
+
+## R6 — The Bose is both the primary microphone and the voice, through gbt
+
+Goal (Ilya, 2026-12-19): the household wants to talk to Mishe and hear it through the Bose
+speaker alone, operating it through the goluboytooth bridge. Today the mouth already goes to the
+Bose through the gbt hub (R1–R3), but the ears do not: the listener captures the USB camera
+microphone (`plughw:CARD=Camera,DEV=0`), while the Bose card's HFP microphone source delivers only
+a short profile-switch transient and then digital silence (measured 2026-12-19; the details are in
+`docs/reference-audio-listener.md`). Switching the card to an HFP profile also pulls the live
+playback stream off the A2DP sink unless the bridge handles it.
+
+Required:
+- The bridge keeps the Bose playable (A2DP sink, R1–R3) while also providing the Bose's microphone
+  as a usable host capture path — through the gbt hub or a documented device/profile switch the
+  bridge owns. The path must carry speech at ordinary distance with levels and a device name the
+  listener can select, and must not drop the speaker playback when selected.
+- A documented listener device/target for the Bose microphone (for example via an environment
+  variable or a path the listener resolves through gbt) so `speaker` can make the Bose the primary
+  microphone; the USB camera stays as the fallback until this lands.
+- The host-side path is observable: the bridge status names the capture device/target and whether
+  it is flowing or failed, so a failed microphone reads UNKNOWN/RED rather than silent audio.
+- Acceptance without radio: fake capture/playback harness tests show the Bose capture path
+  selected, audio flowing from it into the listener, and the A2DP speaker playback intact across
+  sink loss and reconnect.
+

@@ -628,6 +628,10 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
             delta = mono - last
             last = mono
             until = ah.is_suspended(site, time.time())
+            if until is None:
+                # The mouth holds speaking.lock while a line plays: do not transcribe Mishe's
+                # own voice into the text-around-us stream and wake the watcher on it.
+                until = ah.speaking_until(site, time.time())
             if until is not None:
                 stop_proc(proc)
                 proc = None

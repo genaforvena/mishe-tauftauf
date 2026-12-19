@@ -670,7 +670,7 @@ remain valid across incidents because they describe continuing absence, not a
 one-incident answer. Yield settlement applies the same rule (`signal_store.turn_at`)
 before replacing a fresh reoffer with a disposition recheck.
 A current disposition answers a stale reading too, not only an ignored RED or UNKNOWN: an
-event-driven signal with no periodic producer (such as `talk-voice` in human silence) ages its
+event-driven signal with no periodic producer (such as a call-event signal in human silence) ages its
 freshness stamp by design, so a resolver's recorded answer is a coverage note instead of a
 missed-cadence finding until it expires. A known answer with no servable recheck wake is still
 counted as `unserveable-disposition`, and expiry returns the stale finding.

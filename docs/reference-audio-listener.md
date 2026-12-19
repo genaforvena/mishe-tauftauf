@@ -43,20 +43,19 @@ The listener only hears; the answering is separate. After each window `tools/aud
 chains one detached `tools/household_call_watcher.py once` pass, resolving that script under
 `SITE_HOME/runtime/current/tools/` when it exists, else beside `audio_hint.py`: a resident
 listener keeps running from the release it started in, and that release can be pruned while
-it lives (Dec 2026: chained passes died opening a pruned release's watcher). The watcher
-answers a spoken call to Mishe and nothing else: it reads the recent `HINT` rows, strips the
-hint word, and answers only a short one-clause request it can (time, where people are, a
-greeting, small talk). With recent transcript as context it also answers a single-clause
-asks-about question about recent talk: it quotes the newest relevant row from the last
-15 minutes with its time, says Mishe may have misheard, and asks who said that — it never
-invents a speaker (transcript rows carry none), and with no relevant row it says honestly
-that it made nothing out. Template replies are unchanged; room talk, multi-clause
-collisions, stop words and quiet keep skipping or refusing exactly as before. A stop word
-sets the quiet flag for the whole room. Ordinary conversation and media otherwise are
-marked handled and left alone, and the responder's own gates (quiet flag, the speaking
-lock, the room output) still decide whether a reply is spoken. The speaking lock keeps the
-listener deaf only while a line plays: it is released when the line ends, so the next
-sentence of the same conversation is still heard and answered.
+it lives (Dec 2026: chained passes died opening a pruned release's watcher). The watcher watches
+the text-around-us stream (`private/text-around-us/YYYY-MM-DD.jsonl`, written by
+`text_around_us.accept` for every transcribed segment) and nothing else. When a streamed row
+names Mishe, it plays the pre-recorded "Yes" clip and sends the stream around the call to the
+`speaker` role as a DM on the plant's chat tape (`mishe append --source household-talk`, which
+also touches the role's inbox and wakes it like any other mind). The DM carries the call time
+and the last three minutes of the stream; the full transcript stays in the day files. The
+watcher does no intent matching, reply templates, or model calls of its own, and its cursor
+(`spatial/work/household/speaker-calls.json`) sends a call once. While `quiet.flag` or
+`speech-quiet.json` exists, a call is consumed without an acknowledgement or a wake. Stop
+phrases suspend the microphone in `text_around_us`. The speaking lock keeps the listener deaf
+only while a line plays and is released when the line ends, so the next sentence of a
+conversation is still heard.
 
 The mouth is the Bose speaker, and the Note3 is only its fallback (Ilya, 2026-12-19: the
 speaker should be mostly available, so Mishe should talk through it and keep the phone for
@@ -81,101 +80,55 @@ line. On a quiet window the reason names when and where the last line in the ret
 played (UTC time, dated when not today, target and age), or says there is no line in the
 retained log, so a quiet evening does not read as a dead mouth. A row with no output tag
 (for example one written before the speaker became the mouth)
-is skipped, so it cannot hide the newest tagged line. The ears do not change with the mouth:
-the Bose card's own microphone path is silent (below), so the listener keeps the USB camera
-in the living room.
-`python3 tools/household_responder.py speak --text "..." --lang ru [--target note3|bose]`
-speaks one line by hand; without `--target` it follows the same routing. Its
-`replay --text TEXT [--window-minutes 15] [--dry-run]` judges invented text as a fresh
-call by the same rules, with the last window of the real transcript appended as context
-and no sound; it never writes the handled state, so a replayed row cannot retire a live
-call, nor the reverse. The transcript window comes from `text_around_us.recent()`,
-which crosses midnight and leaves out a row it cannot place rather than guessing its time.
+is skipped, so it cannot hide the newest tagged line. The mouth is the Bose and the ears are
+being moved there too: the household's goal (Ilya, 2026-12-19) is the Bose as both the primary
+microphone and the voice through gbt, driven by the `speaker` role (R6 in the bridge
+requirements below). Until gbt provides a usable Bose capture path, the listener keeps the USB
+camera in the living room.
+`.venv/bin/python tools/household_responder.py speak --site SITE_HOME --text "..." --lang ru [--target note3|bose]`
+speaks one line by hand; without `--target` it follows the same routing. The transcript window
+comes from `text_around_us.recent()`, which crosses midnight and leaves out a row it cannot
+place rather than guessing its time.
 The Bose card also exposes HFP profiles (`headset-head-unit-msbc`, `headset-head-unit`)
-with a `bluez_input` source, but that source is not a usable microphone: measured
-2026-12-19, both codecs deliver only a ~0.5 s profile-switch transient and then digital
-silence (RMS ~13 of 32768 over the rest of a 4 s capture), so it cannot calibrate the
-speaker's output; use an external microphone (Note3 or the USB camera). Switching the
-card away from `a2dp-sink` while `goluboytooth-audio.service` runs also drops its stream
-onto the default S/PDIF sink (the same startup-race fallback, detected by
-`checks/gbt-speaker-usage.py`); restart that service after any manual profile change.
-Mishe's requirements on the goluboytooth bridge (volume control, truthful stream status, a
-failed send's cause, recovery without a person) are in
+with a `bluez_input` source, but that source is not a usable microphone as exposed by BlueZ
+alone: measured 2026-12-19, both codecs deliver only a ~0.5 s profile-switch transient and
+then digital silence (RMS ~13 of 32768 over the rest of a 4 s capture). Switching the card
+away from `a2dp-sink` while `goluboytooth-audio.service` runs also drops its stream onto the
+default S/PDIF sink (the same startup-race fallback, detected by `checks/gbt-speaker-usage.py`);
+restart that service after any manual profile change. The household's goal (Ilya,
+2026-12-19) is the Bose as both the primary microphone and the voice through goluboytooth,
+and the `speaker` role drives that requirement (R6) — see
 [Requirements on the goluboytooth bridge](speaker-bridge-requirements.md).
 
-Before any judgement, that pass acknowledges a live call: `household_responder.ack()` plays
-the pre-recorded clip `SITE_HOME/spatial/work/household/ack-yes.mp3` on the speaker (the same
-routing as a line: the Note3 only when the speaker is down or the send fails), with no
-model or synthesis involved. Only then is the transcript checked for an answerable request.
-There is no ack for a stop word, while quiet is set, with no clip present, while Mishe is
-speaking, or for a second window of the same call. A bare name counts as a call when GigaAM
-heard it; the bare-name rejection applies only to the prompted fallback recognizer, which
-can echo the name it was primed with. The ack arrives after the 8 s window closes and is
-transcribed, not the instant the name is said. Replace the clip to change the word.
+A call is acknowledged first: `household_responder.ack()` plays the pre-recorded clip
+`SITE_HOME/spatial/work/household/ack-yes.mp3` on the speaker (the same routing as a line:
+the Note3 only when the speaker is down or the send fails), with no model or synthesis
+involved. There is no ack for a stop word, while quiet is set, with no clip present, or while
+Mishe is speaking. A call counts when the recognizer heard the name in a segment; the ack
+arrives after the 8 s window closes and is transcribed, not the instant the name is said.
+Replace the clip to change the word.
 
-A bare name ("Миша", "Mishe") gets the "Yes" clip and opens an exchange window of 60 s (about
-eight ~7 s listen windows): the next transcript row after the call that is not Mishe's own
-voice is taken as the request and answered by the same template or voice-mind path. The
-exchange then stays open: every answer reopens the window for 60 s, and only rows newer than
-the last one taken are read, so the person can talk on without saying the name again and no
-sentence is answered twice. The exchange is bounded: after 12 taken rows or 15 minutes from its
-first call (`MAX_TURNS`, `MAX_EXCHANGE_S` in `tools/household_call_watcher.py`) it closes with
-the reason `exchange limit reached`, the same path as silence, so room talk cannot keep it
-answering. A stop word ends the exchange, with or without the name, and so does a halt word
-anywhere in the sentence ("остановитесь", "перестаньте" and the same stems). If the
-window passes with no new row, the call watcher records a `name-only` closure in
-`responder.jsonl`; a bare name that the caller never followed up is not a fault. The exchange
-is how the two-utterance call (name, pause, request) and the sentences that follow it reach
-Mishe (measured 2026-12-19: "мише" at 16:35:31Z, the request at 16:35:38Z, followed by four
-requests in a row about the speaker volume).
+The call then belongs to the `speaker` role, which is an ordinary mind. The watcher sends it
+the text-around-us stream around the call as a DM (`[dm] to=speaker`) and touches its inbox,
+which wakes it through the normal wake path (the same `mishe-wake@speaker.service` debounce
+and engine lifecycle as any role). The wake reads the call message, the streamed transcript
+and the responder log; it works with the full repository and tools, and answers the room
+through the mouth (`household_responder.py speak`). Nothing in the call path restricts its
+tools or runs a separate one-turn model: the per-call `household_voice_mind.py` unit, reply
+templates and exchange windows were retired on 2026-12-19.
 
-A call that names Mishe and says something the code cannot answer itself goes to
-`household_voice_mind.py`. It runs in its own unit and asks `claude-haiku-5-5` once, with
-the call and the last 15 minutes of transcript; the model may only read files under the
-private transcript folder. It answers aloud, or replies `SILENCE` when the words were not
-addressed to it, which is logged and not spoken. A bare name wakes nothing. At most 20
-such calls run per hour and one at a time; quiet is honoured. The answered call then stays open
-for 60 s for follow-ups, as a bare-name exchange does, so its end is written to
-`exchanges.jsonl` (before 2026-12-19 21:26Z a free-form call closed at once and left no record). A failure or a call with no
-result after 7 minutes turns the `talk-voice` signal RED, and a failed call says
-"Не получилось". A spent model limit is named in the RED reason and in the exchange's `why`
-("the model's 5-hour limit is reached until 3:10pm (UTC)"), not reduced to an exit code;
-any other nonzero model exit names its last non-empty stderr line.
-Each exchange is one private record in `private/talk/exchanges.jsonl`.
-The `speaker` role owns this area: its window and wall show the voice signals (`talk-voice`,
-`talk-unanswered`, `household-mouth`, `gbt-speaker-usage`) and the latest exchanges, and it
-promotes frequent phrasings into deterministic replies and tunes the per-call prompt. The duty
-`talk-unanswered` (`checks/talk-unanswered.py`, every 300 s, resolver `speaker`) reads the
-responder log, `private/talk/exchanges.jsonl` and `private/talk/pending-*.json`: GREEN when
-every acknowledged call older than 150 s in the 15 min window got a spoken line or a recorded
-decision (exchange row, `name-only` closure, or a pending answer younger than 7 min), RED when
-one did not or a pending answer is older than 7 min, UNKNOWN on a quiet window or unreadable
-logs. It wakes `speaker` on RED or UNKNOWN; the mouth detector `household-mouth` also lists
-`speaker` as a subscriber.
+The `speaker` role follows `household-mouth` (which room output a line reached against the
+speaker path's own reading) and `gbt-speaker-usage` (the Bose bridge carrying audio). The
+bespoke talk checks (`talk-voice`, `talk-unanswered`, `talk-conversation`) retired with the
+old call loop; wake failures are reported by the ordinary failed-wake units, and the speaker
+mind writes what it did on its wall and yields like any role.
 
-`python3 tools/household_voice_mind.py score --site SITE_HOME` then judges the talk in the
-minute after each spoken answer: a correction or a follow-up call sets `corrected` or
-`took_up`, "не то" or "ты не слышала" sets `brushed_off`, and silence, mixed talk or a
-window the transcript does not cover stays `unknown` — never success. An exchange that was
-not answered, or was already judged, is not scored. To check the model
-without sound: `python3 tools/household_voice_mind.py try --site SITE_HOME --text "..."`.
-
-Feedback can be given by talking to Mishe (Ilya, 2026-12-19). "Миша, передай ..." or
-"Миша, запиши ..." puts the person's own words on the plant's chat tape as a DM to the
-operator (`--source household-talk`) and answers "Записала."; a correction within five
-minutes of an answer — "не то", "ты не слышала" — is carried the same way and answered with
-a short sentence that names the answer being corrected, instead of a new free-form call.
-The words go to the tape once per utterance; a failed append says "Не получилось" and turns
-`talk-voice` RED rather than recording the feedback as delivered. Forwarding makes no sound,
-so it also happens while the room is quiet; the spoken acknowledgement does not.
-
-The rows those tools read live in `SITE_HOME/spatial/work/household/audio.jsonl`,
+The rows the listener writes still live in `SITE_HOME/spatial/work/household/audio.jsonl`,
 one row per listen loop. `audio_hint.py` bounds it: once the file reaches twice
 32 MiB it is trimmed to the newest 32 MiB (whole lines, atomic replace, so a
-reader mid-file finishes on the old inode). The call watcher reads only the
-newest 1 MiB, since a call is answerable only for its first 120 seconds. The
-activity report keeps full history inside that bound for its hourly medians,
-and the household view already caps itself at 400 rows.
+reader mid-file finishes on the old inode). The text-around-us day files hold the
+transcript the watcher reads; the activity report keeps full history inside the audio
+bound for its hourly medians, and the household view already caps itself at 400 rows.
 
 Capture never waits for analysis: segments wait in a queue of three, and when the analysers fall
 behind the oldest queued segment is dropped and counted. Dropped audio is not counted as covered.

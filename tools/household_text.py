@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Household text adapter: the only household file that parses labels, times, JSON, phrases and argv.
+"""Household text adapter: the only household file that parses labels, times, JSON, argv and the wake name.
 
-Approved boundary (listed in parsing-policy.json). Consumers such as household_responder.py and
-household_validate.py call these functions and never parse text themselves. Malformed input returns
-None, or raises the same exception the stdlib would, so callers keep their UNKNOWN handling.
+Approved boundary (listed in parsing-policy.json). Consumers such as household_responder.py,
+household_call_watcher.py and household_validate.py call these functions and never parse text
+themselves. Malformed input returns None, or raises the same exception the stdlib would, so
+callers keep their UNKNOWN handling.
 
 Input : labels.tsv rows (UTC stamp, tab, key=value fields), stated blind spans (HH:MMZ),
-        ISO timestamps, JSON lines, transcript text from audio_hint, goluboytooth's
+        ISO timestamps, JSON lines, transcript text from the audio listener, goluboytooth's
         link-status word, and CLI argv.
 Output: typed values. Nothing here decides a state; it only reads one.
 """
@@ -19,22 +20,15 @@ import re
 import time
 
 STAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-ASK_TIME_RE = re.compile(r"который час|сколько (времени|часов)|what time|time is it", re.I)
-ASK_WHERE_RE = re.compile(
-    r"где (ты|ilya|илья|розалия|rozalia|бруно|bruno)|where (are|is)|кто (дома|здесь)|who('s| is) (home|here)",
-    re.I,
-)
-GREET_RE = re.compile(r"^\W*(привет|здравствуй|добрый (?:день|вечер|утро)|доброе утро|hi|hello|hey|good (?:morning|evening|afternoon))\b", re.I)
-SMALL_TALK_RE = re.compile(r"как дела|how are you", re.I)
-HEARING_RE = re.compile(r"\b(?:вы|ты) (?:меня )?слыш\w*|слышите меня|слышишь меня|can you hear|do you hear me", re.I)
-ASK_ABOUT_RE = re.compile(r"\b(а что|что это|что было|кто сказал|кто это сказал|выясн|разбер|помог\w* разобр|объясн|расскажи о|what (?:was|about)|who said|explain|help me understand)", re.I)
-VOLUME_RE = re.compile(
-    r"громк|громче|потише|тише|volume|louder|quieter|turn (?:it |the sound )?(?:up|down)", re.I)
-LEVEL_RE = re.compile(r"(?<![\d-])(\d{1,3})\s*(?:%|процент\w*|percent)?", re.I)
 OCCUPIED_RE = re.compile(r"\b(?:ilya|rozalia)=living[_ ]room")
 EMPTY_RE = re.compile(r"living_room=empty")
 AWAY_RE = re.compile(r"\bilya=(?:outdoors|bedroom|balcony)")
 ROZ_BED_RE = re.compile(r"\brozalia=bedroom")
+
+#: The wake name, matching hint_vocabulary.json's hint_words; Latin forms also match one edit away.
+HINT_WORDS = ("mishe", "миша", "мише", "мишка", "мишей", "мишу", "misha", "meshie", "mishi")
+_LATIN_HINTS = tuple(w for w in HINT_WORDS if w.isascii())
+_WORD_RE = re.compile(r"[\w']+", re.UNICODE)
 
 
 # --- plain text ----------------------------------------------------------------------------------
@@ -78,14 +72,6 @@ def record_time(line: str) -> float:
 
 # --- times ---------------------------------------------------------------------------------------
 
-def utc_epoch(stamp: str) -> float | None:
-    """'2026-11-07T09:05:04Z' -> epoch seconds, or None when the stamp is not exactly that form."""
-    try:
-        return float(calendar.timegm(time.strptime(stamp, STAMP_FORMAT)))
-    except ValueError:
-        return None
-
-
 def label_epoch(stamp: str) -> float | None:
     """Epoch of a label stamp; only the first 19 characters (YYYY-MM-DDTHH:MM:SS) are read."""
     try:
@@ -94,16 +80,9 @@ def label_epoch(stamp: str) -> float | None:
         return None
 
 
-def iso_epoch(text) -> float | None:
-    try:
-        return dt.datetime.fromisoformat(text).timestamp()
-    except (TypeError, ValueError):
-        return None
-
-
 def stamp_utc(epoch: float) -> str:
-    """Epoch seconds -> 'HH:MM' UTC."""
-    return dt.datetime.fromtimestamp(epoch, dt.timezone.utc).strftime("%H:%M")
+    """Epoch seconds -> 'HH:MM:SS' UTC."""
+    return dt.datetime.fromtimestamp(epoch, dt.timezone.utc).strftime("%H:%M:%S")
 
 
 GBL_CONNECTED = "connected"
@@ -126,22 +105,50 @@ def blind_span_end(to_utc: str, label_at: float) -> float | None:
     return label_epoch(f"{day}T{to_utc.rstrip('Z')}:00Z")
 
 
+# --- the wake name -------------------------------------------------------------------------------
+
+def _within_one_edit(a: str, b: str) -> bool:
+    """True when a and b differ by at most one substitution, insertion or deletion."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    i = j = edits = 0
+    while i < len(a) and j < len(b):
+        if a[i] == b[j]:
+            i += 1
+            j += 1
+            continue
+        edits += 1
+        if edits > 1:
+            return False
+        if len(a) == len(b):
+            i += 1
+            j += 1
+        elif len(a) > len(b):
+            i += 1
+        else:
+            j += 1
+    return edits + (len(a) - i) + (len(b) - j) <= 1
+
+
+def is_hint_word(word: str) -> bool:
+    """Exact wake word, or a Latin transcriber variant one edit away ('meshe', 'mishy').
+    Latin only and five letters or more, so Cyrillic Маша never matches Миша."""
+    if word in HINT_WORDS:
+        return True
+    if not re.fullmatch(r"[a-z]{5,}", word):
+        return False
+    return any(_within_one_edit(word, h) for h in _LATIN_HINTS)
+
+
+def names_mishe(text: str) -> bool:
+    """Whether a transcript row calls Mishe: any word in it is a wake word."""
+    for word in _WORD_RE.findall(text.lower()):
+        if is_hint_word(word):
+            return True
+    return False
+
+
 # --- labels.tsv ----------------------------------------------------------------------------------
-
-def split_label_row(row: str) -> tuple[str, str]:
-    """'stamp<TAB>rest' -> (stamp, rest). A row with no tab gives an empty rest."""
-    stamp, _, rest = row.partition("\t")
-    return stamp, rest
-
-
-def label_fields(rest: str) -> list[tuple[str, str]]:
-    """Tab-separated key=value fields as (normalised key, value); keys lower-case, spaces as '_'."""
-    out = []
-    for field in rest.split("\t"):
-        key, _, value = field.partition("=")
-        out.append((key.strip().lower().replace(" ", "_"), value))
-    return out
-
 
 def parse_label(line: str) -> tuple[str, str] | None:
     parts = line.rstrip("\n").split("\t")
@@ -162,93 +169,4 @@ def label_truth(text: str) -> bool | None:
         return True
     if empty and not occupied:
         return False
-    return None
-
-
-# --- spoken-reply phrase matching ----------------------------------------------------------------
-
-def asks_time(text: str) -> bool:
-    return bool(ASK_TIME_RE.search(text))
-
-
-def asks_where(text: str) -> bool:
-    return bool(ASK_WHERE_RE.search(text))
-
-
-def greets(text: str) -> bool:
-    return bool(GREET_RE.search(text))
-
-
-def small_talk(text: str) -> bool:
-    return bool(SMALL_TALK_RE.search(text))
-
-
-def hearing_check(text: str) -> bool:
-    """'Вы меня слышите?': a presence check, answered with a template, never a model call."""
-    # "ты не слышишь меня" is a complaint (brushed off), not a presence check
-    return bool(HEARING_RE.search(text)) and not re.search(r"\bне\s+слыш", text, re.I)
-
-def asks_about(text: str) -> bool:
-    return bool(ASK_ABOUT_RE.search(text))
-
-def asks_volume(text: str) -> bool:
-    return bool(VOLUME_RE.search(text))
-
-
-def volume_level(text: str) -> int | None:
-    """The requested level 0..100 in a volume request, or None when none or an impossible one is said.
-
-    A bare number is a level only beside percent words or a volume word; otherwise a phrase like
-    "20 минут" would be read as a level.
-    """
-    t = tidy(text)
-    if not asks_volume(t):
-        return None
-    m = LEVEL_RE.search(t)
-    if m is None:
-        return None
-    n = int(m.group(1))
-    if n > 100:
-        return None
-    explicit = bool(re.search(r"\d\s*(?:%|процент)", t, re.I))
-    if not explicit and not re.search(r"громк|volume|уровень|level", t, re.I):
-        return None
-    return n
-
-
-def volume_head(text: str) -> str:
-    """The first clause of a request, where the volume words sit: ASR adds commas to a plain
-    "потише, колонку все равно громко", and the talk after the comma is not the request."""
-    parts = [c.strip() for c in re.split(r"[,.!?;:]+", text) if c.strip()]
-    return parts[0] if parts else ""
-
-
-def volume_louder(text: str) -> bool:
-    """Whether a volume request asks to go up ("громче", "погромче", "louder", "up")."""
-    return bool(re.search(r"громче|погромче|louder|\bup\b|прибав", text, re.I))
-
-
-def volume_quieter(text: str) -> bool:
-    """Whether a volume request asks to go down ("потише", "тише", "quieter") rather than up."""
-    return bool(re.search(r"потише|тише|quieter|down", text, re.I))
-
-
-def volume_number(text: str) -> int | None:
-    """netaudio's `volume` output: one integer 0..100, or None for anything else."""
-    s = tidy(text)
-    return int(s) if s.isdigit() and int(s) <= 100 else None
-
-
-def content_words(text: str) -> list[str]:
-    return [w for w in re.findall(r"[\w']+", text.lower(), re.UNICODE) if len(w) > 3]
-
-def newest_relevant(context: list, text: str) -> dict | None:
-    """Newest context row sharing a content word with text, or None (no speaker invented)."""
-    _generic = {"что", "кто", "это", "было", "сказал", "сказала", "said", "what", "about", "was"}
-    keys = set(content_words(text)) - _generic
-    if not keys:
-        return None
-    for row in reversed(context or []):
-        if isinstance(row, dict) and keys.intersection(content_words(str(row.get("text") or ""))):
-            return row
     return None

@@ -651,8 +651,8 @@ def run(home: Path, now: float, *, repo: Path | None = None,
             answer = _dispositioned(home, repo, name, now, observed_at, sigdir)
             if answer is not None:
                 # A resolver's recorded answer covers a stale producer too, not only an
-                # ignored reading (event-driven signals such as talk-voice have no cadence
-                # of their own; silence ages their stamp by design). It still expires.
+                # ignored reading: event-driven signals have no cadence of their own, and
+                # silence ages their stamp by design. It still expires.
                 counts["notes"].append(f"{name}: stale dispositioned "
                                        f"{answer.get('kind')} by {answer.get('owner')}")
                 if answer.get("kind") == "known" and not _recheck_servable(entry):

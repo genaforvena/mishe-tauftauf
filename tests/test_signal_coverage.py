@@ -94,7 +94,7 @@ def test_stale_freshness_stamp_is_red(tmp_path, monkeypatch):
 
 
 def test_stale_signal_with_unexpired_disposition_is_a_note(tmp_path, monkeypatch):
-    """An event-driven signal ages its freshness stamp in silence (talk-voice after 24 h
+    """An event-driven signal ages its freshness stamp in silence (a call event after a day
     without a call); a resolver's recorded answer answers the stale finding too."""
     _clear_systemctl(monkeypatch)
     from mishe_tauftauf import dispositions
