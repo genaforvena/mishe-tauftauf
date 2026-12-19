@@ -181,41 +181,23 @@ each cut would decide and how many a mind confirmed; read both together, never t
 decided count alone. The sample does not separate the cuts, so the gate stays at 0.5
 until a cut decides more at the same or better confirmation.
 
-Read 2026-12-18 20:42Z: the live 0.50-0.70 gate band has 10 decided rows, all 10
-paired, with 9 matching the mind's label and 0 of 5 matured fix-or-revert outcomes
-followed; five windows are still open. The aged control reads the same way: 0 of 5
-followed in the band against 34 of 362 at the 0.7 gate, so neither side yet says the
-low gate behaves worse than the model's own decisions. The latest disagreement is
-`a82a2ec` at 0.65: System 1 proposed `ordinary`, while the mind labeled it
-`delivery-path`; its consequence is not mature yet. The evidence check's roughly 80%
-agreement floor is still met, so the ordinary gate stays at 0.50. Do not interpret
-unscored rows as clean or treat five matured outcomes as enough to calibrate
-consequences; re-read this band after more windows close. The ladder moved with the
-ledger and still does not separate the cuts, 0.3: 71/83, 0.4: 56/64, 0.5: 47/51, and
-0.6: 26/30 confirmed ordinary offers.
-
-Read 2026-12-19 06:48Z: the band has 12 decided rows, 10 paired, 9 of 10 still
-matching the mind's label, and 0 of 8 matured outcomes followed against 0 of 8 in
-the band and 34 of 375 at the 0.7 gate on the aged control; four windows remain
-open. One more row matured and two more were written since 2026-12-18 20:42Z, and
-nothing separates the low gate from the model's own decisions, so it stays at
-0.50. The ladder is 0.3: 71/83, 0.4: 56/64, 0.5: 47/51, 0.6: 26/30 confirmed
-ordinary offers, unchanged and still not separating the cuts. A later sweep that
-has, say, 0 of 20 matured band outcomes followed against a materially better
-aged 0.7-gate rate would argue the 0.50 gate is too permissive; agreement under
-80% would argue it directly.
-
-Read 2026-12-19 07:43Z, after a sweep paired the 68 rows the ledger still owed
-(all commits present, oldest 95 h): the band has 12 decided rows, now all 12
-paired, 11 of 12 matching the mind's label, and 0 of 8 matured outcomes followed
-against 0 of 8 in the band and 35 of 376 at the 0.7 gate on the aged control; four
-windows remain open. The backlog had grown because nothing pairs a row
-automatically: only a mind runs `commit-risk-final`, so the duty's
-`N escalation(s) still unpaired` line reports it as a fact and a sweep is the
-whole repair. Across the post-cutoff escalations 177 are now paired, 118
-agreeing with the offer (64.3 expected by chance, one-sided p<0.001). The ladder
-is 0.3: 71/83, 0.4: 56/64, 0.5: 47/51, 0.6: 26/30 confirmed ordinary offers,
-unchanged and still not separating the cuts. The 0.50 gate stays.
+Read 2026-12-19 08:50Z (latest; supersedes the 20:42Z, 06:48Z and 07:43Z reads):
+the 0.50-0.70 gate band has 12 decided rows, now all 12 paired, 11 of 12 matching
+the mind's label (by offer `ordinary` 11 of 12), and 0 of 8 matured fix-or-revert
+outcomes followed, with four windows still inside the 72 h window. The aged
+control reads 0 of 8 followed in the band against 36 of 377 at the 0.7 gate, so
+nothing yet says the low gate behaves worse than the model's own decisions. Across
+the post-cutoff escalations 178 are paired, 118 agreeing with the offer (64.7
+expected by chance, one-sided p<0.001). Pairing is still a mind's job: only
+`commit-risk-final` writes a `final_label`, so the duty reports
+`N escalation(s) still unpaired` as a fact and a sweep is the whole repair; this
+wake paired the last one (`6d0925894`, offered `dispatch-path` at 0.37, a CLI
+argument fix, labeled `ordinary`), and the debt now reads zero. The ladder is
+0.3: 71/83, 0.4: 56/64, 0.5: 47/51, 0.6: 26/30 confirmed ordinary offers, unchanged
+and still not separating the cuts. The 0.50 gate stays. What would move it: a
+sweep with, say, 0 of 20 matured band outcomes followed against a materially
+better aged 0.7-gate rate (the gate is too permissive), or paired agreement under
+80% (move it directly).
 
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
 proxy (a later fix or revert on the same paths within 72 h). The hourly
