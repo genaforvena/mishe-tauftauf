@@ -394,3 +394,21 @@ def test_aoi_summary_unfolds_transport_term_per_kaul_yates_eq4(tmp_path) -> None
     assert aoi["t_max"] == pytest.approx(40.0)
     assert aoi["t_min"] == pytest.approx(40.0)
 
+
+def test_aoi_transport_pairs_each_interval_with_the_earlier_update() -> None:
+    """Eq. 4 is Q_n = D_n·T_{n-1} + D_n²/2: the age at the earlier receipt.
+
+    With constant lags every alignment agrees, so this uses varying ones.
+    Intervals [100, 300] s, lags [10, 30, 50] s at stamps 0/1/2:
+      correct Σ(X·T_{i-1}) = 100·10 + 300·30 = 10000, ΣX = 400 → 25 s
+      shifted Σ(X·T_i)     = 100·30 + 300·50 = 18000 → 45 s
+    """
+    t0 = datetime(2026, 11, 1, 0, 0, tzinfo=timezone.utc)
+    stamps = [t0, t0 + timedelta(seconds=100), t0 + timedelta(seconds=400)]
+    now = t0 + timedelta(seconds=405)
+    summary = freshness.aoi_summary(stamps, now=now, lags=[10.0, 30.0, 50.0])
+    assert summary is not None
+    # Folded: ΣD²/(2ΣD) = (100² + 300²)/(2·400) = 125 s.
+    assert summary["mean_age"] == pytest.approx(125.0)
+    assert summary["mean_transport"] == pytest.approx(25.0)
+    assert summary["mean_age_unfolded"] == pytest.approx(150.0)

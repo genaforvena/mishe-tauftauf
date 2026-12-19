@@ -310,11 +310,12 @@ def aoi_summary(stamps: list, *, now, lags: list[float] | None = None) -> dict |
         "window_seconds": float(window_seconds),
     }
     if norm_lags is not None:
-        # Eq. 4 unfolded: Q_i = X_i·T_i + X_i²/2 where T_i is age at receipt
-        # of the later update (interval i between stamps[i-1] and stamps[i]).
+        # Eq. 4 unfolded: Q_i = X_i·T_{i-1} + X_i²/2 where X_i is the interval
+        # between stamps[i-1] and stamps[i] and T_{i-1} is the age at receipt of
+        # the earlier update (Kaul-Yates 2012: Q_n = D_n·T_{n-1} + D_n²/2).
         sum_xt = 0.0
         for i in range(len(peaks)):
-            sum_xt += peaks[i] * norm_lags[i + 1]
+            sum_xt += peaks[i] * norm_lags[i]
         mean_age_unfolded = (sum_d2 / 2.0 + sum_xt) / sum_d
         mean_transport = sum_xt / sum_d
         # T statistics over the window's receipts (all aligned lags)
