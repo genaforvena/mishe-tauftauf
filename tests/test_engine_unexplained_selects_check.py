@@ -53,13 +53,15 @@ def test_explained_selects_are_green(tmp_path):
         {"at": "2026-12-13T06:05:00Z", "event": "outcome", "key": "omp:a:-",
          "wake": "closed", "role": "docs"},
     ]
-    code, _ = check.evaluate(_site(tmp_path, rows), NOW)
+    code, _ = check.evaluate(_site(tmp_path, rows), NOW,
+                             containment_state=tmp_path / "absent", reboots=[])
     assert code == 0
 
 
 def test_still_live_select_is_green(tmp_path):
     rows = [_select("live", "2026-12-13T08:10:00Z")]
-    code, _ = check.evaluate(_site(tmp_path, rows), NOW)
+    code, _ = check.evaluate(_site(tmp_path, rows), NOW,
+                             containment_state=tmp_path / "absent", reboots=[])
     assert code == 0
 
 
