@@ -271,3 +271,22 @@ def test_a_start_at_the_slot_cap_keeps_its_ticket_and_goes_first(tmp_path):
     assert worker.roles == ["genome", "health", "docs"]
     # Queue position ends with the waits; no ticket is left behind.
     assert len(TICKET_HANDLES) == baseline
+
+
+def test_a_start_that_times_out_at_the_slot_cap_releases_its_ticket(tmp_path):
+    """Giving up at the cap drops the queue ticket; a leaked live ticket would block later starts."""
+    from mishe_tauftauf.core.supervisor import TICKET_HANDLES
+
+    limit(tmp_path, 1)
+    gate = Gate()
+    sup = make(tmp_path, gate, timeout=0.3)
+    errors = []
+    baseline = len(TICKET_HANDLES)
+    first = run_in_thread(sup, "genome", "k1", errors)
+    assert gate.started.acquire(timeout=5)
+    with pytest.raises(DispatchBusy):
+        sup.dispatch("health", "k2")   # times out while genome holds the only slot
+    assert len(TICKET_HANDLES) == baseline, "a timed-out start must not keep its ticket"
+    gate.release.set()
+    first.join(10)
+    assert not errors

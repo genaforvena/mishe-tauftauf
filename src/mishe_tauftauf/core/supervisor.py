@@ -195,6 +195,15 @@ class Supervisor:
         deadline = time.monotonic() + self.lock_timeout
         ticket = None
         """This start's queue number, taken under the claim on its first attempt."""
+        def drop_ticket() -> None:
+            # Clear first: the handle is removed by path name, and once this
+            # start released it another start may reuse the same ticket number.
+            # Releasing twice (claim release, then the generator's finally after
+            # the worker ran) must not close the successor's ticket.
+            nonlocal ticket
+            if ticket is not None:
+                mine, ticket = ticket, None
+                release_ticket_handle(mine)
         while True:
             handles = []
             why = ""
@@ -246,22 +255,15 @@ class Supervisor:
             except BaseException:
                 for _, handle in handles:
                     handle.close()
+                drop_ticket()
                 raise
             for _, handle in handles:
                 handle.close()
             if time.monotonic() >= deadline:
+                drop_ticket()
                 raise DispatchBusy(f"{why}; at most {limit} mind(s) run at a time")
             time.sleep(0.02)
         claim = dict(handles)["claim"]
-        def release_ticket() -> None:
-            # Clear first: the handle is removed by path name, and once this
-            # start released it another start may reuse the same ticket number.
-            # Releasing twice (claim release, then the generator's finally after
-            # the worker ran) must not close the successor's ticket.
-            nonlocal ticket
-            if ticket is not None:
-                mine, ticket = ticket, None
-                release_ticket_handle(mine)
         released = []
 
         def release_claim() -> None:
@@ -270,11 +272,11 @@ class Supervisor:
                 fcntl.flock(claim.fileno(), fcntl.LOCK_UN)
                 # Fairness binds only until this start holds its slot: later starts
                 # must not queue behind a wake that is already running.
-                release_ticket()
+                drop_ticket()
         try:
             yield release_claim
         finally:
-            release_ticket()
+            drop_ticket()
             for _, handle in handles:
                 handle.close()    # closing drops the flock
 
