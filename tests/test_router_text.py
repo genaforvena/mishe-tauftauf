@@ -130,3 +130,29 @@ def test_unresolved_model_error_is_none_for_an_unmatcheed_stream(tmp_path):
 
 def test_unresolved_model_error_is_none_for_a_missing_file(tmp_path):
     assert unresolved_model_error(tmp_path / "absent.jsonl") is None
+
+
+def test_codex_turn_failed_is_a_terminal_provider_error_with_its_text(tmp_path):
+    # rtail, 2026-12-19: its spent codex window wrote the CLI's own error/turn.failed
+    # events; the OMP-only terminal rule read that tail as no error, so fleet-budget's
+    # 76 wasted wakes stayed bare "errored" with no cause.
+    stream = tmp_path / "wake.out.jsonl"
+    stream.write_text("\n".join([
+        json.dumps({"type": "thread.started", "thread_id": "t"}),
+        json.dumps({"type": "turn.started"}),
+        json.dumps({"type": "error", "message": "You've hit your usage limit. Try again at 3:08 PM."}),
+        json.dumps({"type": "turn.failed", "error": {"message": "You've hit your usage limit. Try again at 3:08 PM."}}),
+    ]) + "\n")
+    assert router_text.ends_on_provider_error(stream) is True
+    assert router_text.terminal_error_label(stream) == "You've hit your usage limit. Try again at 3:08 PM."
+    assert router_text.provider_class(stream) == "You've hit your usage limit. Try again at 3:08 PM."[:60]
+
+
+def test_codex_completed_turn_is_not_a_terminal_provider_error(tmp_path):
+    stream = tmp_path / "wake.out.jsonl"
+    stream.write_text("\n".join([
+        json.dumps({"type": "thread.started", "thread_id": "t"}),
+        json.dumps({"type": "turn.completed"}),
+    ]) + "\n")
+    assert router_text.ends_on_provider_error(stream) is False
+    assert router_text.terminal_error_label(stream) is None

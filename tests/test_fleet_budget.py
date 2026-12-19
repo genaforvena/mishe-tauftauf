@@ -1051,3 +1051,22 @@ def test_fleet_findings_name_a_missing_or_stale_budget_mirror(tmp_path):
         {"value": "GREEN", "state": "OK", "observed_at": now - 60, "source": "fleet-budget", "rev": 3}))
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, **kw)
     assert findings == [], findings
+
+
+def test_fleet_findings_name_codex_usage_limit_on_no_yield_wake(tmp_path):
+    # rtail, 2026-12-19: 76 started wakes in 24 h ended on codex's turn.failed usage-limit
+    # text; the no-yield split called each bare "errored" instead of naming the cause.
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    key = f"wake-operator-{int((now - 7000) * 1e9)}"
+    (home / "wakes" / f"{key}.prompt.md").write_text("")
+    (home / "wakes" / f"{key}.work.json").write_text(json.dumps(
+        {"cut": {"kind": "none"}, "claimed_result": None}))
+    (home / "wakes" / f"{key}.prompt.out.jsonl").write_text("\n".join([
+        '{"type":"thread.started","thread_id":"t"}',
+        '{"type":"error","message":"You\'ve hit your usage limit. Try again at Jan 17th, 2027 3:08 PM."}',
+        '{"type":"turn.failed","error":{"message":"You\'ve hit your usage limit. Try again at Jan 17th, 2027 3:08 PM."}}',
+    ]) + "\n")
+    counts, error = fleet_budget._unanswered_starts(home, now)
+    assert error is None, error
+    assert counts == {"errored (You've hit your usage limit. Try again at Jan 17th, 2027 3:0)": 1}, counts

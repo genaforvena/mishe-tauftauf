@@ -193,10 +193,13 @@ def _terminal_error(path: Path) -> tuple[bool, str | None]:
     ``terminal_error_label`` the label, so they can never disagree about whether a tail
     is terminal. A failed ``auto_retry_end``, or a final assistant message with
     ``stopReason: error`` carrying an error field (``message`` on a
-    ``message_end``/``turn_end``, or the last entry of ``messages`` on an ``agent_end``).
-    A missing or undecodable tail is terminal with no label: no tail, no claim the work
-    was still live. The label is the error text of the newest record that carries one,
-    preferring an HTTP status from :func:`opencode_go_terminal_error`.
+    ``message_end``/``turn_end``, or the last entry of ``messages`` on an ``agent_end``),
+    or a codex CLI stream's final ``error``/``turn.failed`` event (decoded by
+    :func:`codex_text.error_message`: rtail's spent-window wakes of 2026-12-19 ended
+    ``You've hit your usage limit`` and previously read as a plain ``errored`` with no
+    cause). A missing or undecodable tail is terminal with no label: no tail, no claim the
+    work was still live. The label is the error text of the newest record that carries
+    one, preferring an HTTP status from :func:`opencode_go_terminal_error`.
     """
     from . import codex_text
     events = _tail_events(path)
@@ -204,6 +207,8 @@ def _terminal_error(path: Path) -> tuple[bool, str | None]:
         return True, None
     event = events[-1]
     terminal = (event.get("type") == "auto_retry_end" and event.get("success") is False)
+    if codex_text.error_message(event) is not None:
+        terminal = True
     message = event.get("message")
     if not isinstance(message, dict):
         messages = event.get("messages")
