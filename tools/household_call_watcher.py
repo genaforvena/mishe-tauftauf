@@ -160,6 +160,8 @@ def intent(rest: str, context: list | None = None) -> str | None:
         return "greet"
     if ht.small_talk(t):
         return "small_talk"
+    if ht.asks_volume(t):
+        return "volume"
     if context is not None and ht.asks_about(t):
         return "context"
     return None
@@ -359,7 +361,7 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
             continue
         if had and rest:
             opened = [c for c in opened if c["t"] > t]  # a new named call supersedes an open bare name
-        answer = hr.reply(rest, lang, site, now, context)
+        answer = hr.reply(rest, lang, site, now, context, dry_run=dry_run)
         if dry_run:
             decisions.append({"t": t, "action": "dry-run", "intent": kind, "reply": answer})
             continue
@@ -451,7 +453,7 @@ def replay_text(site: Path, text: str, now: float | None = None, window_s: float
         elif kind is None:
             decisions = [{"t": now, "action": "skip", "reason": "not an answerable call"}]
         else:
-            answer = hr.reply(rest, "ru", site, now, context)
+            answer = hr.reply(rest, "ru", site, now, context, dry_run=dry_run)
             if dry_run:
                 decisions = [{"t": now, "action": "dry-run", "intent": kind, "reply": answer}]
             else:

@@ -27,6 +27,9 @@ ASK_WHERE_RE = re.compile(
 GREET_RE = re.compile(r"^\W*(привет|здравствуй|добрый (?:день|вечер|утро)|доброе утро|hi|hello|hey|good (?:morning|evening|afternoon))\b", re.I)
 SMALL_TALK_RE = re.compile(r"как дела|how are you", re.I)
 ASK_ABOUT_RE = re.compile(r"\b(а что|что это|что было|кто сказал|кто это сказал|выясн|разбер|помог\w* разобр|объясн|расскажи о|what (?:was|about)|who said|explain|help me understand)", re.I)
+VOLUME_RE = re.compile(
+    r"громк|громче|потише|тише|volume|louder|quieter|turn (?:it |the sound )?(?:up|down)", re.I)
+LEVEL_RE = re.compile(r"(?<![\d-])(\d{1,3})\s*(?:%|процент\w*|percent)?", re.I)
 OCCUPIED_RE = re.compile(r"\b(?:ilya|rozalia)=living[_ ]room")
 EMPTY_RE = re.compile(r"living_room=empty")
 AWAY_RE = re.compile(r"\bilya=(?:outdoors|bedroom|balcony)")
@@ -180,6 +183,42 @@ def small_talk(text: str) -> bool:
 
 def asks_about(text: str) -> bool:
     return bool(ASK_ABOUT_RE.search(text))
+
+def asks_volume(text: str) -> bool:
+    return bool(VOLUME_RE.search(text))
+
+
+def volume_level(text: str) -> int | None:
+    """The requested level 0..100 in a volume request, or None when none or an impossible one is said.
+
+    A bare number is a level only beside percent words or a volume word; otherwise a phrase like
+    "20 минут" would be read as a level.
+    """
+    t = tidy(text)
+    if not asks_volume(t):
+        return None
+    m = LEVEL_RE.search(t)
+    if m is None:
+        return None
+    n = int(m.group(1))
+    if n > 100:
+        return None
+    explicit = bool(re.search(r"\d\s*(?:%|процент)", t, re.I))
+    if not explicit and not re.search(r"громк|volume|уровень|level", t, re.I):
+        return None
+    return n
+
+
+def volume_quieter(text: str) -> bool:
+    """Whether a volume request asks to go down ("потише", "тише", "quieter") rather than up."""
+    return bool(re.search(r"потише|тише|quieter|down", text, re.I))
+
+
+def volume_number(text: str) -> int | None:
+    """netaudio's `volume` output: one integer 0..100, or None for anything else."""
+    s = tidy(text)
+    return int(s) if s.isdigit() and int(s) <= 100 else None
+
 
 def content_words(text: str) -> list[str]:
     return [w for w in re.findall(r"[\w']+", text.lower(), re.UNICODE) if len(w) > 3]

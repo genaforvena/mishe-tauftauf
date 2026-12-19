@@ -211,3 +211,64 @@ def test_the_fallback_can_be_pinned_on_purpose(tmp_path, monkeypatch):
     _links(tmp_path, monkeypatch, "connected")
     monkeypatch.setenv("MESH_SPEAK_TARGET", "note3")
     assert resp.speak_target() == "note3"
+
+
+def _volume_bin(tmp_path, monkeypatch, level=40, fail=False):
+    """A fake netaudio: `volume` prints the level, `volume N` records N and returns it."""
+    path = tmp_path / "netaudio"
+    state = tmp_path / "volume"
+    state.write_text(str(level), encoding="utf-8")
+    set_levels = []
+
+    def run(cmd, **k):
+        if cmd[1:] == ["volume"]:
+            return Done(0, state.read_text(encoding="utf-8") + "\n")
+        if cmd[1] == "volume" and len(cmd) == 3:
+            if fail:
+                return Done(2)
+            set_levels.append(int(cmd[2]))
+            state.write_text(cmd[2], encoding="utf-8")
+            return Done(0, cmd[2] + "\n")
+        raise AssertionError(cmd)
+
+    monkeypatch.setattr(resp, "VOLUME_BIN", path)
+    monkeypatch.setattr(resp.subprocess, "run", run)
+    return set_levels
+
+
+def test_a_spoken_request_sets_the_speaker_volume(tmp_path, monkeypatch):
+    site, _work = _site(tmp_path)
+    levels = _volume_bin(tmp_path, monkeypatch, level=40)
+    assert resp.reply("громкость на 30", "ru", site) == "Громкость 30 процентов."
+    assert levels == [30]
+    assert resp.reply("сделай потише", "ru", site) == "Громкость 10 процентов."
+    assert resp.reply("громче", "ru", site) == "Громкость 30 процентов."
+    assert levels == [30, 10, 30]
+    assert resp.reply("volume 30", "en", site) == "Speaker volume 30 percent."
+
+
+def test_a_volume_request_never_silences_the_speaker(tmp_path, monkeypatch):
+    site, _work = _site(tmp_path)
+    levels = _volume_bin(tmp_path, monkeypatch, level=10)
+    assert resp.reply("громкость на 0", "ru", site) == "Громкость 5 процентов."
+    assert levels == [5]
+
+
+def test_a_dry_run_says_the_level_and_changes_nothing(tmp_path, monkeypatch):
+    site, _work = _site(tmp_path)
+    levels = _volume_bin(tmp_path, monkeypatch, level=40)
+    assert resp.reply("громкость на 30", "ru", site, dry_run=True) == "Громкость будет 30 процентов."
+    assert levels == []
+
+
+def test_an_unwritable_volume_is_refused_honestly(tmp_path, monkeypatch):
+    site, _work = _site(tmp_path)
+    _volume_bin(tmp_path, monkeypatch, fail=True)
+    assert resp.reply("громкость на 30", "ru", site) == "Не смогла изменить громкость."
+
+
+def test_volume_phrases_are_read_by_the_household_boundary():
+    assert resp.ht.asks_volume("сделай потише") and not resp.ht.asks_volume("который час")
+    assert resp.ht.volume_level("громкость на 30") == 30
+    assert resp.ht.volume_level("сделай потише") is None
+    assert resp.ht.volume_level("20 минут") is None

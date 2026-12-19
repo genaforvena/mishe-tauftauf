@@ -104,6 +104,61 @@ def speak_target() -> str:
     print("bose link is not connected: speaking on note3", file=sys.stderr)
     return "note3"
 
+#: Spoken volume control: the goluboytooth bridge's persisted desired volume (netaudio volume).
+VOLUME_BIN = Path.home() / ".local/bin/netaudio"
+VOLUME_STEP = 20  # "тише"/"громче" without a number moves by this much
+VOLUME_MIN, VOLUME_MAX = 5, 100  # never silence the speaker entirely from a voice request
+
+def get_volume() -> int | None:
+    """The speaker's persisted desired volume 0..100, or None when it cannot be read."""
+    try:
+        done = subprocess.run([str(VOLUME_BIN), "volume"], capture_output=True, text=True,
+                              timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return ht.volume_number(done.stdout) if done.returncode == 0 else None
+
+
+def set_volume(level: int) -> int | None:
+    """Persist a new speaker volume and return it, or None when the write failed."""
+    level = max(VOLUME_MIN, min(VOLUME_MAX, int(level)))
+    try:
+        done = subprocess.run([str(VOLUME_BIN), "volume", str(level)], capture_output=True,
+                              text=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return level if done.returncode == 0 else None
+
+
+def requested_volume(text: str) -> int | None:
+    """The level a volume request asks for: an explicit number, else one step quieter/louder."""
+    level = ht.volume_level(text)
+    if level is not None:
+        return level
+    now = get_volume()
+    if now is None:
+        return None
+    if ht.volume_quieter(text):
+        return max(VOLUME_MIN, now - VOLUME_STEP)
+    return min(VOLUME_MAX, now + VOLUME_STEP)
+
+
+def volume_reply(text: str, lang: str, dry_run: bool = False) -> str:
+    """Set the speaker volume from a request and say the result; the bridge applies it live.
+
+    With ``dry_run`` the level is only worked out and said, never written (the watcher's
+    dry-run path and the replay judge no side effect).
+    """
+    level = requested_volume(text)
+    if level is None:
+        return "Не смогла прочитать громкость." if lang == "ru" else "I could not read the speaker volume."
+    if dry_run:
+        return f"Громкость будет {level} процентов." if lang == "ru" else f"Speaker volume would be {level} percent."
+    done = set_volume(level)
+    if done is None:
+        return "Не смогла изменить громкость." if lang == "ru" else "I could not change the speaker volume."
+    return f"Громкость {done} процентов." if lang == "ru" else f"Speaker volume {done} percent."
+
 PEOPLE = {
     "ilya": ["ilya", "илья", "илюша"],
     "rozalia": ["rozalia", "розалия"],
@@ -205,11 +260,13 @@ def contextual_reply(text: str, lang: str, context: list | None, now: float) -> 
     return "I'm here and listening. I could not make that out in the last 15 minutes — who said that?"
 
 
-def reply(text: str, lang: str, site: Path, now: float | None = None, context: list | None = None) -> str:
+def reply(text: str, lang: str, site: Path, now: float | None = None, context: list | None = None,
+          dry_run: bool = False) -> str:
     """Compose a short reply from house facts. Deterministic; no model call.
 
     With ``context`` (recent transcript rows), an asks-about invitation gets a contextual
-    answer; template intents (time/where/greet/small-talk) keep their exact replies.
+    answer; template intents (time/where/greet/small-talk/volume) keep their exact replies.
+    A volume request changes the speaker level unless ``dry_run``.
     """
     now = time.time() if now is None else now
     t = ht.tidy(text)
@@ -222,6 +279,8 @@ def reply(text: str, lang: str, site: Path, now: float | None = None, context: l
         return "Привет. Я здесь." if lang == "ru" else "Hi. I'm here."
     if ht.small_talk(t):
         return "Всё тихо и в порядке." if lang == "ru" else "All quiet and fine."
+    if ht.asks_volume(t):
+        return volume_reply(t, lang, dry_run)
     if context is not None and ht.asks_about(t):
         return contextual_reply(t, lang, context, now)
     return "Повтори, пожалуйста, я не поняла." if lang == "ru" else "Sorry, please say that again."

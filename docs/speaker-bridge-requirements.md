@@ -31,6 +31,21 @@ Acceptance without radio: fake `pactl`/`pw-play` tests show the configured volum
 start, a changed volume kept across a forced pipeline restart/reconnect, and the logged value
 matching the sink.
 
+Landed and observed 2026-12-19 (gbt `main`, acceptance row 4.2 verified): the bridge reads the
+persisted level (`~/.config/goluboytooth/volume`, default 60), applies it at start and keeps it
+across the run; `netaudio volume [0..100]` sets it live without a restart. Deployed here after
+`~/.local/bin/netaudio` and `~/.local/bin/gbt-audio` were found older than their sources: the
+installed netaudio had no `volume` subcommand and the installed bridge forced 100%. With the
+fresh builds the journal reads `audio: speaker sink found; volume 40%` and a set to 35% reached
+the sink within one verify pass.
+
+Mishe's side: a named request like "Миша, сделай потише" or "Миша, громкость на 30" is now a
+deterministic `volume` intent (`tools/household_text.py` reads the phrase, `tools/household_responder.py`
+writes the level through `netaudio volume` and answers the new level, `tools/household_call_watcher.py`
+dispatches it). Requests are clamped to 5..100% so a voice request never silences the speaker, and a
+dry run only says the level it would set. A bare number is read as a level only with percent words
+or a volume word, so "20 минут" is not a level.
+
 ## R2 — Truthful stream status, not only the BlueZ link word
 
 Observed: `~/.config/goluboytooth/link-status` read `connected` while the inner `pw-play` fed the

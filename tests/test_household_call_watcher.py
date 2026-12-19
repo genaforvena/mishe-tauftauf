@@ -52,6 +52,8 @@ def test_strip_hint_and_intent():
     assert cw.strip_hint("Mishe, what time is it?") == ("what time is it?", True)
     assert cw.intent(cw.strip_hint("Миша, который час?")[0]) == "time"
     assert cw.intent(cw.strip_hint("Миша, мы смотрим футбол.")[0]) is None
+    assert cw.intent("сделай потише") == "volume"
+    assert cw.intent("громкость на 30 процентов") == "volume"
 
 
 def test_media_conversation_is_left_to_the_mind_which_may_stay_silent(tmp_path, monkeypatch, woken):
