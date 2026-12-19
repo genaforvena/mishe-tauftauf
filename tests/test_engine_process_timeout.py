@@ -176,3 +176,37 @@ def test_a_flagged_tool_loop_is_cut_after_the_loop_stall_gap(tmp_path: Path, mon
     assert caught.value.cut == "stall"
     assert "(tool loop)" in str(caught.value)
     assert time.monotonic() - started < 20, "the loop gap cut, not the 30 s ordinary stall gap"
+
+
+def test_a_deferred_idle_check_keeps_the_silence_clock(tmp_path: Path, monkeypatch):
+    """A hard cap after deferred idle checks must report the real silence, not one idle gap.
+
+    2026-12-19 discover: a flagged loop ran 29+ minutes with the OMP worker daemon as a live
+    child, every post-deadline idle check deferred, and the hard-cap record carried idle_s 297.4
+    because each deferred check reset the growth clock. checks/wake-waste.py reads a cap under
+    one idle gap as "busy at cutoff", so the ledger could not tell this from a producing wake.
+    """
+    import sys
+    import time
+    from mishe_tauftauf import engine_process
+
+    monkeypatch.setattr(engine_process, "POLL_S", 0.2)
+    code = (
+        "import subprocess, time\n"
+        "print('real output', flush=True)\n"
+        "subprocess.Popen(['sleep', '60'])\n"
+        "time.sleep(60)\n"
+    )
+    idle_gap = 1.0
+    started = time.monotonic()
+    with pytest.raises(EngineTimeout) as caught:
+        engine_process.run_bounded([sys.executable, "-c", code], env=dict(os.environ),
+                                    cwd=tmp_path, timeout=1, stall_gap=600,
+                                    hard_timeout=5, idle_gap=idle_gap,
+                                    stdout_to=tmp_path / "out.log")
+    assert caught.value.cut == "hard_cap"
+    detail = caught.value.detail
+    assert detail["awaiting_tools"] is True, "the live child deferred the idle cut in this run"
+    silence = time.monotonic() - started
+    assert detail["idle_s"] > idle_gap + 1, (
+        f"idle_s {detail['idle_s']} is one idle gap, not the {silence:.1f}s of silence")
