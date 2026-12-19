@@ -843,8 +843,11 @@ buckets have too few measurable pairs for a median (the count and the
 producer's threshold are kept, so "sparse" does not read as silence),
 `; frame recent, bucket dim, motion unmeasurable` when the newest bucket's
 frames fell below the luma floor (frames kept arriving; the room went dark),
-and `; camera unreachable/blind` for the
-unreachable-or-blind cause. Unknown producer cause text adds no suffix. A
+`; frames arriving, too dark to use` when rows kept arriving but every
+frame sat below the motion floor, and `; camera answering, no usable frame`
+when rows arrived with no usable frame at all (blind or failed upload);
+`; camera unreachable/blind` is kept only for a span with no row. Unknown
+producer cause text adds no suffix. A
 stale activity line beside a recent camera-frame line is then read as a
 sensor-floor or bucket-sparsity lag, not a dead camera. A lit bucket with
 too few measurable pairs keeps the sparse wording even when one pair was dim.
@@ -873,9 +876,12 @@ is named for what the camera did inside it, from the rows it delivered: frames
 arriving too dark to use read `camera frames arriving too dark to use (dark, not
 unreachable)`, rows arriving with no usable frame read `camera answering but no
 usable frame (blind or failed upload)`, and only a span with no row at all reads
-`camera unreachable or blind`; a span still open at the reading time wins over
-the closed ones. Without that split a working camera in a dark room read as an
-unreachable one.
+`camera unreachable or blind`. The span from a room's newest usable frame to
+the reading time is always listed and marked open, split where the camera
+went quiet: a camera that delivered dark frames and then stopped gives two
+spans, so the later silent stretch is not folded into the earlier dark one,
+and the open span wins the naming. Without that split a working camera in a
+dark room read as an unreachable one.
 An UNKNOWN room's reason carries the same cause, though its footer line only
 says `activity UNKNOWN`. So `historical` means "no recent usable camera data",
 never "the room is empty".
