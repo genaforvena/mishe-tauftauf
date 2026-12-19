@@ -43,10 +43,13 @@ from mishe_tauftauf.router_text import opencode_go_terminal_error, stream_events
 WINDOW_S = 2 * 3600
 MIN_STREAM_BYTES = 1_000_000
 BUSY_IDLE_S = 300.0
-"""Below this idle_s a hard cap counts as busy: it is the post-deadline idle gap (engine_process.IDLE_GAP_S).
+"""Below this idle_s a cut counts as busy: it is the post-deadline idle gap (engine_process.IDLE_GAP_S).
 
 The no-output watchdog cuts a run that has not grown for that long, so a cap reached with less
 silence than this could not have been a silent engine: it was still producing when the ceiling hit.
+A soft deadline records idle_s too (engine_process.cap_cut), so the same threshold reads the
+deadline's shape: witness 2026-12-19 05:14Z was cut at its 1800 s deadline with idle 9.8 s, still
+producing, while a deadline reached after minutes of silence is a quiet engine out of time.
 """
 
 RECURRENCE_S = 24 * 3600
@@ -534,20 +537,23 @@ def evaluate(events, home, now):
             if not worked:
                 continue
         cause = classify(ev)
-        if cause == "hard cap":
+        if cause in ("hard cap", "soft deadline"):
+            bound = "hard cap" if cause == "hard cap" else "deadline"
             held = live_job_at_cut(stream)
             if held:
-                cause = f"hard cap over a live job ({held} still running)"
+                cause = f"{cause} over a live job ({held} still running)"
             elif isinstance(ev.get("idle_s"), (int, float)) and not isinstance(ev.get("idle_s"), bool):
-                # The router records idle_s (seconds since the output last grew) on a hard cap,
-                # so the cap's shape is in the ledger even when the stream is gone: a cap hit
-                # while the engine was still producing is a busy wake out of time, while one
-                # hit long after the last growth is a silent engine (2026-12-15 17:41Z genome:
-                # idle_s 24.8, jobs {}; 2026-12-12 rust-plan: idle_s 0 with five jobs running).
+                # The router records idle_s (seconds since the output last grew) on a cap and
+                # on the deadline, so the cut's shape is in the ledger even when the stream is
+                # gone: a cut hit while the engine was still producing is a busy wake out of
+                # time, while one hit long after the last growth is a silent engine (2026-12-15
+                # 17:41Z genome: idle_s 24.8, jobs {}; 2026-12-12 rust-plan: idle_s 0 with five
+                # jobs running; 2026-12-19 05:14Z witness: a 1800 s soft deadline at idle 9.8 s,
+                # which read as a bare "soft deadline" with no way to tell it from a hang).
                 # The busy threshold is the post-deadline idle gap: below it the watchdog would
-                # have cut the run as no-output before the cap, so the engine was producing.
-                shape = ("hard cap busy at cutoff" if ev["idle_s"] < BUSY_IDLE_S
-                         else f"hard cap after {ev['idle_s']:g}s of silence")
+                # have cut the run as no-output before the bound, so the engine was producing.
+                shape = (f"{bound} busy at cutoff" if ev["idle_s"] < BUSY_IDLE_S
+                         else f"{bound} after {ev['idle_s']:g}s of silence")
                 cause = f"{shape} (idle {ev['idle_s']:g}s)"
                 # Named only when a measurement exists; a row without it keeps the plain class.
         if cause == "no yield" and stream is not None and isinstance(key, str) and key.startswith("omp:"):

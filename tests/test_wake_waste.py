@@ -154,6 +154,18 @@ def test_a_live_job_outranks_the_idle_shape(tmp_path):
     assert "hard cap over a live job (bg_7 still running)" in msg and "of silence" not in msg
 
 
+def test_soft_deadline_shape_is_named_from_the_recorded_idle_seconds(tmp_path):
+    # 2026-12-19 05:14Z witness: cut at its 1800 s soft deadline with idle 9.8 s (still producing;
+    # first output at 10 s), and 04:32Z health: the same cut at idle 19.9 s. Both read as a bare
+    # "soft deadline", indistinguishable from a deadline reached after a long silence.
+    _, busy, _ = mod.evaluate([ev(cut="soft_deadline", reason="exceeded 1800s", idle_s=9.8)], tmp_path, NOW)
+    assert "1x deadline busy at cutoff (idle 9.8s)" in busy
+    _, quiet, _ = mod.evaluate([ev(cut="soft_deadline", reason="exceeded 1800s", idle_s=400)], tmp_path, NOW)
+    assert "1x deadline after 400s of silence (idle 400s)" in quiet
+    _, unmeasured, _ = mod.evaluate([ev(cut="soft_deadline", reason="exceeded 1800s")], tmp_path, NOW)
+    assert "1x soft deadline" in unmeasured and "idle" not in unmeasured
+
+
 def test_pre_deadline_silent_stall_is_named_distinctly(tmp_path):
     # A 2026-11-30 docs wake lost its slot to a silent engine; the generic timeout class hid the cut boundary.
     reason = "engine timed out: silent 600s before the 1800s deadline (no live child)"
