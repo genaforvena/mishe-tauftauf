@@ -623,6 +623,18 @@ those 18 rescues are the label `ordinary`, which a constant answer already gets:
 the constant, not 18. Script `SITE_HOME/work/system1-20261212-rank/measure.py`, artifact
 `SITE_HOME/artifacts/commit-risk-rank-20261212.txt` (the top-2 null above is not in that artifact: it was recomputed for
 this passage, seed 0, finals shuffled across rows with each row keeping its own probability vector).
+Re-read 2026-12-19 on all 177 paired escalation rows now in the ledger (script
+`SITE_HOME/work/system1-20261219-top2/measure.py`, artifact
+`SITE_HOME/artifacts/commit-risk-top2-20261219.txt`, 5,000 permutations, seed 0): the mind's final
+label is the model's first choice on 118 rows, second on 33, third on 13, fourth on 10 and fifth on 3.
+The mind's `unclear` is the exception: 15 of its 16 finals rank third or fourth with a median
+`unclear` probability of 0.06 and only one of them was offered `unclear`, so "none of these fit" is
+mostly a judgment the option list cannot express, not a low score on a listed option. Excluding
+those finals, top-2 contains the mind's label on 150 of 161 (shuffled finals mean 116.5,
+p<0.0001), so rank is still informative; and the implementable rule "second choice if it is
+`ordinary`, else top-1" now agrees 111 of 177 against top-1's 118, losing on the 62 rows where they
+differ (rule wins 23, top-1 wins 30). The 2-row gain measured on 101 rows did not hold on the wider
+set, so no rule built on the second choice is justified.
 
 Direction, not just agreement, was measured on 2026-12-13 over the same 101 paired rows (script
 `SITE_HOME/work/system1-20261213-correction-direction/measure.py`, artifact
