@@ -817,10 +817,27 @@ impl<R: std::io::Read> FastLines<R> {
     }
 }
 
+// The tape is overwhelmingly ASCII (3.345% of its lines carry any non-ASCII
+// byte, plan 10.248), so an ASCII test answers most validations without
+// entering the decoder: it compares whole words, not a branchy byte loop.
 fn utf8(bytes: &[u8]) -> io::Result<String> {
+    if bytes.is_ascii() {
+        // Safe by the check just made: every byte is ASCII, which is UTF-8.
+        return Ok(unsafe { std::str::from_utf8_unchecked(bytes) }.to_owned());
+    }
     simdutf8::compat::from_utf8(bytes)
         .map(str::to_owned)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// One tape slice as `&str`: the cheap ASCII test first, the full decoder only
+/// for the 3.3% of lines that can need it.
+fn text(bytes: &[u8]) -> io::Result<&str> {
+    if bytes.is_ascii() {
+        // Safe by the check just made: every byte is ASCII, which is UTF-8.
+        return Ok(unsafe { std::str::from_utf8_unchecked(bytes) });
+    }
+    simdutf8::compat::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 // Frame one entry from `r`: the header line plus the body lines up to the
@@ -840,8 +857,7 @@ fn frame_one<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>) -> io::
     if rest.len() < 20 {
         return Err(bad("truncated header"));
     }
-    let seq: u64 = simdutf8::compat::from_utf8(&rest[..20])
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
+    let seq: u64 = text(&rest[..20])?
         .parse()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let rest = &rest[20..];
@@ -880,11 +896,8 @@ fn frame_one<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>) -> io::
             body.pop();
             break;
         }
-        let text = bl.strip_prefix(b"    | ").ok_or_else(|| bad("bad body line prefix"))?;
-        body.push_str(
-            simdutf8::compat::from_utf8(text)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?,
-        );
+        let line_text = bl.strip_prefix(b"    | ").ok_or_else(|| bad("bad body line prefix"))?;
+        body.push_str(text(line_text)?);
     }
     Ok(Some(Entry { sequence: seq, timestamp: ts, source: src, body }))
 }
