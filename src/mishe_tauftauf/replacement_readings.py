@@ -391,6 +391,7 @@ DRIFT_SITES_RETRIES = 1
 DRIFT_EXPECTED_FOREIGN_PLACEMENTS = {
     "android-body-perception.service": "mishe-plants-android.slice",
     "android-body-rendezvous.service": "mishe-plants-android.slice",
+    "android-body-usb.service": "mishe-plants-android.slice",
     "light-cycle-monitor.service": "mishe-plants.slice",
 }
 

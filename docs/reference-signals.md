@@ -113,10 +113,11 @@ The built-in signals are easy to misread from their names alone:
   `ExecStart`/`WorkingDirectory`) together with its live processes' homes
   (working directory and argv). A unit naming more than one site home reads
   `drift`, as does a unit whose homes never include this plant's site home —
-  a foreign-site service placed in this plant's slice — except for three
+  a foreign-site service placed in this plant's slice — except for four
   authorized service/immediate-slice pairs:
-  `android-body-perception.service` and `android-body-rendezvous.service` in
-  `mishe-plants-android.slice`, and `light-cycle-monitor.service` in
+  `android-body-perception.service`, `android-body-rendezvous.service` and
+  `android-body-usb.service` in `mishe-plants-android.slice`, and
+  `light-cycle-monitor.service` in
   `mishe-plants.slice`. The same service in any other immediate slice is
   drift again, and the line names both slices (`expected … found …`) so a
   moved unit is not read as a newly foreign one; the exception never covers

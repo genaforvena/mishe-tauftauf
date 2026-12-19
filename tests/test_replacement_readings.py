@@ -503,12 +503,13 @@ def test_only_named_foreign_services_in_their_approved_slices_are_expected():
     expected = {
         "android-body-perception.service": "mishe-plants-android.slice",
         "android-body-rendezvous.service": "mishe-plants-android.slice",
+        "android-body-usb.service": "mishe-plants-android.slice",
         "light-cycle-monitor.service": "mishe-plants.slice",
     }
     rows = {name: {**_row([FOREIGN], [FOREIGN]), "slice": slice_name}
             for name, slice_name in expected.items()}
     ok = judge_drift_across_sites(rows, OURS)
-    assert ok["state"] == "verified" and ok["attributed"] == 3
+    assert ok["state"] == "verified" and ok["attributed"] == 4
 
     wrong_slice = {**rows, "light-cycle-monitor.service": {
         **rows["light-cycle-monitor.service"], "slice": "mishe-plants-android.slice"}}
@@ -581,6 +582,7 @@ def test_probe_carries_exact_approved_slice_context_into_the_judge(tmp_path):
     expected = {
         "android-body-perception.service": "mishe-plants-android.slice",
         "android-body-rendezvous.service": "mishe-plants-android.slice",
+        "android-body-usb.service": "mishe-plants-android.slice",
         "light-cycle-monitor.service": "mishe-plants.slice",
     }
     declared = {}
@@ -599,7 +601,7 @@ def test_probe_carries_exact_approved_slice_context_into_the_judge(tmp_path):
     result = read_drift_across_sites(
         OURS, proc_root=tmp_path, declared=lambda unit: declared.get(unit),
         cgroup_of=lambda pid: cgroups.get(pid))
-    assert result["state"] == "verified" and result["attributed"] == 3
+    assert result["state"] == "verified" and result["attributed"] == 4
 
 def test_probe_batches_the_unit_shows_into_one_call(tmp_path, monkeypatch):
     """The default probe asks systemctl once for every unit, not once per unit.
