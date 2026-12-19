@@ -90,6 +90,24 @@ def test_an_unreadable_responder_log_is_unknown(tmp_path):
     assert hm.measure(site, now=NOW)["verdict"] == hm.UNKNOWN
 
 
+def _unknown_verdict_site(tmp_path, rows):
+    site = _site(tmp_path, rows=rows)
+    (site / "signals" / "gbt-speaker-usage.json").write_text(
+        json.dumps({"value": None, "state": "UNKNOWN",
+                    "reason": "the player's links cannot be read"}),
+        encoding="utf-8")
+    return site
+
+
+def test_a_line_while_the_speaker_verdict_is_unknown_stays_unknown(tmp_path):
+    """A fresh UNKNOWN speaker reading is not evidence that the speaker is down."""
+    for target in ("bose", "note3"):
+        site = _unknown_verdict_site(tmp_path / target, [_row(NOW - 60, target=target)])
+        r = hm.measure(site, now=NOW)
+        assert r["verdict"] == hm.UNKNOWN, (target, r)
+        assert "no verdict" in r["why"] and "links cannot be read" in r["why"]
+
+
 def test_exit_codes_and_the_signal_reading(tmp_path, monkeypatch):
     import time
     site = _site(tmp_path, speaker="RED", rows=[_row(time.time() - 60, target="note3")])

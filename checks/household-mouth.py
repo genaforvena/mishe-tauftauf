@@ -17,6 +17,8 @@ Readings, all from files a run leaves behind:
 Verdicts:
   GREEN    a line spoken in the window reached the speaker while the speaker path reads GREEN.
   UNKNOWN  nobody spoke in the window (no evidence either way), the speaker reading is missing or
+           older than 15 min, or that reading itself is UNKNOWN (no verdict), so neither a
+           speaker line nor a fallback can be judged GREEN or RED.
   RED      the voice is lost in the room: the speaker path reads RED and a line in the window
            played only on the Note3 fallback, or a line fell back to the Note3 while the speaker
            path read GREEN (the fallback fired although the speaker was available).
@@ -116,6 +118,13 @@ def measure(home: Path, now: float | None = None, window_s: float = WINDOW_S) ->
     if age is None or age > READING_MAX_AGE_S:
         reading.update(verdict=UNKNOWN,
                        why="the speaker path has no fresh reading, so a fallback line cannot be judged")
+        return reading
+    if value not in ("GREEN", "RED"):
+        # A fresh reading that is UNKNOWN (address/player unreadable, state UNKNOWN with value
+        # null) is not a verdict that the speaker is down: calling it RED would blame a fallback
+        # or speaker line on a bridge nobody could read (signal contract: missing stay UNKNOWN).
+        reading.update(verdict=UNKNOWN,
+                       why=f"the speaker path has no verdict ({value or 'nothing'}): {reason[:200]}")
         return reading
     if on_bose:
         if value == "GREEN":
