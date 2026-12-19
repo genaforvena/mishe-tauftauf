@@ -73,16 +73,15 @@ fn timestamp_shape(ts: &str) -> bool {
         }
         None => core,
     };
-    let b = main.as_bytes();
-    b.len() == 19
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && b[10] == b'T'
-        && b[13] == b':'
-        && b[16] == b':'
-        && [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18]
-            .iter()
-            .all(|&i| b[i].is_ascii_digit())
+    // Exactly 19 bytes with the separators fixed and every other byte a
+    // digit: the index list is the complement of the five separator positions.
+    main.len() == 19
+        && main.as_bytes().iter().enumerate().all(|(i, &c)| match i {
+            4 | 7 => c == b'-',
+            10 => c == b'T',
+            13 | 16 => c == b':',
+            _ => c.is_ascii_digit(),
+        })
 }
 
 fn days_in_month(year: u32, month: u32) -> u32 {
@@ -96,12 +95,37 @@ fn days_in_month(year: u32, month: u32) -> u32 {
     }
 }
 
+// The `width` bytes at `i` read as `u32::from_str` reads them (ASCII digits
+// with at most one leading `+`), or None: the byte form of
+// `s[i..i+width].parse()`, without the panic a non-digit or out-of-bounds
+// slice could raise.
+fn digits(b: &[u8], i: usize, width: usize) -> Option<u32> {
+    let field = b.get(i..i.checked_add(width)?)?;
+    let field = field.strip_prefix(b"+").unwrap_or(field);
+    if field.is_empty() {
+        return None;
+    }
+    let mut value = 0u32;
+    for &c in field {
+        if !c.is_ascii_digit() {
+            return None;
+        }
+        value = value * 10 + (c - b'0') as u32;
+    }
+    Some(value)
+}
+
 fn timestamp_in_range(ts: &str) -> bool {
     let core = ts.strip_suffix('Z').unwrap_or(ts);
     let main = core.split('.').next().unwrap_or(core);
-    let field = |range: std::ops::Range<usize>| -> u32 { main[range].parse().unwrap_or(0) };
-    let (year, month, day) = (field(0..4), field(5..7), field(8..10));
-    let (hour, minute, second) = (field(11..13), field(14..16), field(17..19));
+    // The old code sliced `main[range]` and parsed it; on a short or non-ASCII
+    // stamp that could panic or read an unparsable field as 0. Reading the
+    // bytes with bounds checks keeps every verdict it returned and drops the
+    // panic; a field that does not parse still reads as 0, as it did there.
+    let b = main.as_bytes();
+    let field = |i: usize, width: usize| digits(b, i, width).unwrap_or(0);
+    let (year, month, day) = (field(0, 4), field(5, 2), field(8, 2));
+    let (hour, minute, second) = (field(11, 2), field(14, 2), field(17, 2));
     (1..=12).contains(&month)
         && day >= 1
         && day <= days_in_month(year, month)
@@ -1218,6 +1242,81 @@ mod tests {
                 frame(entry(ts).as_bytes()).is_ok(),
                 "timestamp must be accepted: {ts}"
             );
+        }
+    }
+
+    // The old bodies, verbatim from the slicing version, are the oracle: the
+    // fields it sliced read as 0 when they did not parse, and a slice that
+    // left a char boundary panicked. The rewrite must keep every verdict for
+    // the inputs that did not panic, and never panic itself.
+    fn old_timestamp_in_range(ts: &str) -> bool {
+        let core = ts.strip_suffix('Z').unwrap_or(ts);
+        let main = core.split('.').next().unwrap_or(core);
+        let field = |range: std::ops::Range<usize>| -> u32 { main[range].parse().unwrap_or(0) };
+        let (year, month, day) = (field(0..4), field(5..7), field(8..10));
+        let (hour, minute, second) = (field(11..13), field(14..16), field(17..19));
+        (1..=12).contains(&month)
+            && day >= 1
+            && day <= days_in_month(year, month)
+            && hour <= 23
+            && minute <= 59
+            && second <= 59
+    }
+
+    #[test]
+    fn timestamp_in_range_matches_the_slicing_version() {
+        let base = "2026-12-19T06:44:00";
+        let mut inputs = vec![
+            base.to_string(), format!("{base}Z"), format!("{base}.5Z"),
+            "2028-02-29T00:00:00Z".to_string(), "2027-02-29T00:00:00Z".to_string(),
+            "2026-01-01T24:00:00Z".to_string(), "2026-13-01T00:00:00Z".to_string(),
+            "2026-00-10T00:00:00Z".to_string(), "2026-04-31T00:00:00Z".to_string(),
+            "2026-02-30T00:00:00Z".to_string(), "2026-01-01T00:00:60Z".to_string(),
+            "2026-01-01T00:60:00Z".to_string(), "2026-01-01T23:59:59Z".to_string(),
+            "2026-01-01T23:59:59+00:00".to_string(), "2026-01-01T23:59:59.123456Z".to_string(),
+            "2026-01-01T23:59:59.123456789Z".to_string(),
+            "0000-01-01T00:00:00Z".to_string(), "9999-12-31T23:59:59Z".to_string(),
+            "2026-1-01T00:00:00Z".to_string(), "2026-01-1T00:00:00Z".to_string(),
+            "2026-01-01T0:00:00Z".to_string(), "2026-01-01T00:0:00Z".to_string(),
+            "2026-01-01T00:00:0Z".to_string(), "2026-01-01".to_string(), "".to_string(),
+            "Z".to_string(), "-".to_string(), "+2026-01-01T00:00:00Z".to_string(),
+            "2026-01-01T00:00:00+01:00".to_string(), "2026-01-01T00:00:00ZZ".to_string(),
+            "2026-01-01T00:00:00z".to_string(), "2026-01-01T00:00:00.é".to_string(),
+            "2026-01-01T00:00:00éZ".to_string(), "2026-é1-01T00:00:00Z".to_string(),
+            "2026-01-01T00:00:00Z ".to_string(),
+        ];
+        // Every one-byte substitution of the base over a mixed alphabet and
+        // every prefix of it: the fields sit at fixed offsets, so a single
+        // wrong byte is the smallest counterexample class.
+        let alphabet = ["0", "1", "2", "9", "-", ":", "T", "Z", ".", "+", " ", "é", "x"];
+        let bytes = base.as_bytes();
+        for i in 0..bytes.len() {
+            for c in alphabet {
+                let mut s = base.to_string();
+                s.replace_range(i..i + 1, c);
+                inputs.push(s);
+            }
+        }
+        for n in 0..bytes.len() {
+            inputs.push(String::from_utf8(bytes[..n].to_vec()).unwrap());
+        }
+        for ts in inputs {
+            let core = ts.strip_suffix('Z').unwrap_or(&ts);
+            let main = core.split('.').next().unwrap_or(core);
+            // A field slice off a char boundary or past the end panicked in
+            // the old code; those inputs are where the rewrite must only be
+            // safer. Every field boundary is 0..4, 5..7, 8..10, 11..13,
+            // 14..16, 17..19, so all of those must be boundaries.
+            let fields_ok = main.len() >= 19
+                && [0, 4, 5, 7, 8, 10, 11, 13, 14, 16, 17, 19]
+                    .iter()
+                    .all(|&i| main.is_char_boundary(i));
+            let old = std::panic::catch_unwind(|| old_timestamp_in_range(&ts));
+            let got = std::panic::catch_unwind(|| timestamp_in_range(&ts));
+            assert!(got.is_ok(), "new code panicked on {ts:?}");
+            if fields_ok {
+                assert_eq!(got.unwrap(), old.unwrap(), "range on {ts:?}");
+            }
         }
     }
     #[test]
