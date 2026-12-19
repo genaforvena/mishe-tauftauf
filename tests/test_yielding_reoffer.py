@@ -377,3 +377,49 @@ def test_verdict_answer_suppresses_the_reoffer_across_a_red_flap(tmp_path):
     ids = _ids(home, "genome")
     assert "reoffer-flapping" not in ids
     assert "disposition-flapping" in ids
+
+
+def test_another_roles_live_answer_is_not_reoffered_to_me(tmp_path):
+    """2026-12-19: budget duties moved to steward (charter 2026-11-20) but the signal kept
+    re-offering to senses, so a senses wake was spent redisposing a spent 5h window steward had
+    answered 3 min earlier. The owner's recheck is the path back; a second re-offer under
+    another subscriber buys only a dossier re-read. Both halves are checked: settle must not
+    re-arm the intention, and owed.check must not owe the wake on the standing edge.
+    """
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "budget-claude", max_age=900, subscribers=["senses", "steward"], reoffer=3600, now=10)
+    signal_store.observe(home, "budget-claude", "RED", now=10, source="test", reason="5h LOW (100% used)")
+    dispositions.set_disposition(home, "budget-claude", "known", "steward", "spent window, resets 06:30Z",
+                                 ttl=7200, now=20)
+    _open(home, "senses", "wake-s-1"); _settle(home, "senses", "wake-s-1", 30)
+    assert "reoffer-budget-claude" not in _ids(home, "senses")
+    snap = owed.check(home, "senses", now=31)
+    assert "signal:budget-claude" not in snap.reasons and "budget-claude" in snap.damped
+
+
+def test_a_turn_after_the_answer_still_owes_and_reoffers(tmp_path):
+    # Counterexample that must stay owed: a new RED after the answer is an incident it never saw.
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "budget-claude", max_age=900, subscribers=["senses", "steward"], reoffer=3600, now=10)
+    signal_store.observe(home, "budget-claude", "RED", now=10, source="test", reason="5h LOW (100% used)")
+    dispositions.set_disposition(home, "budget-claude", "known", "steward", "answered this turn", ttl=7200, now=20)
+    signal_store.observe(home, "budget-claude", "GREEN", now=25, source="test")
+    signal_store.observe(home, "budget-claude", "RED", now=30, source="test", reason="7d LOW (95% used)")
+    snap = owed.check(home, "senses", now=31)
+    assert "signal:budget-claude" in snap.reasons
+    _open(home, "senses", "wake-s-1"); _settle(home, "senses", "wake-s-1", 32)
+    assert "reoffer-budget-claude" in _ids(home, "senses")
+
+
+def test_the_owners_own_recheck_is_never_damped_by_its_answer(tmp_path):
+    # steward answered; its wake at recheck_at is the one that renews or clears the answer.
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "budget-claude", max_age=900, subscribers=["senses", "steward"], reoffer=3600, now=10)
+    signal_store.observe(home, "budget-claude", "RED", now=10, source="test", reason="5h LOW (100% used)")
+    dispositions.set_disposition(home, "budget-claude", "known", "steward", "spent window", ttl=7200, now=20)
+    snap = owed.check(home, "steward", now=21)
+    assert "signal:budget-claude" in snap.reasons
+    _open(home, "steward", "wake-t-1"); _settle(home, "steward", "wake-t-1", 22)
+    due = {e["id"]: e["due"] for e in intentions.list_(home, "steward") if "due" in e}
+    assert due["disposition-budget-claude"] == 20 + 7200
+    assert "reoffer-budget-claude" not in _ids(home, "steward")

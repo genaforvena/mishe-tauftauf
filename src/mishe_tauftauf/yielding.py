@@ -294,7 +294,16 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
             intentions.remove(home, role, f"reoffer-{name}")
         elif sig.state != "OK" or sig.value == "RED":       # level: a standing fault returns
             intentions.remove(home, role, f"disposition-{name}")
-            if not acknowledged:
+            # Another role's live answer is that fault's follow-up: its own recheck intention is
+            # the path back, so a second re-offer under this role only buys a wake that re-reads
+            # the same dossier. Charter 2026-11-20 moved the budget duties to steward, yet
+            # budget-claude kept re-offering to senses hourly until senses had to spend a wake to
+            # redispose it. Only the same turn is covered: a reading that turned after the answer
+            # is a new incident, and an expired answer is not evidence.
+            other_answer = owed.answers_elsewhere(known, role, turn_at)
+            if acknowledged or other_answer:
+                intentions.remove(home, role, f"reoffer-{name}")
+            else:
                 scheduled = _existing_due.get(f"reoffer-{name}")
                 intentions.add(home, role, f"reoffer-{name}",
                                due=scheduled if scheduled is not None else now + entry["reoffer"],

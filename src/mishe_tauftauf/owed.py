@@ -143,6 +143,25 @@ def verdict_covered(home, name, reading, last, *, now: float) -> bool:
     return bool(record and record.get("kind") == "known" and record.get("coverage") == "verdict")
 
 
+def answers_elsewhere(record, role: str, turn: float | None) -> bool:
+    """Whether another role's unexpired known answer already covers this reading's turn.
+
+    A disposition names one owner and arms its recheck wake under that owner, so a second
+    subscriber woken by the same standing reading can only re-read the dossier that answer
+    already answered. 2026-12-19: charter moved the budget duties to steward, steward
+    dispositioned budget-claude at 06:21Z (recheck 08:20Z), and senses still woke at 06:24Z
+    on its own hourly re-offer to redispose the same spent window.
+
+    Two cases stay owed: a reading that turned after the answer (a new incident the answer
+    never saw), and the owner's own recheck, whose wake at ``recheck_at`` is the path that
+    renews or clears the answer. The caller supplies the turn (``signal_store.turn_at``), so
+    one rule serves both the owed check and yield settlement.
+    """
+    if not record or record.get("kind") != "known" or record.get("owner") in (None, role):
+        return False
+    return turn is None or turn <= record["created"]
+
+
 def _same_state_fault(reading, last_value) -> bool:
     """Whether this state-wake reading repeats the fault the last owed edge named.
 
@@ -430,7 +449,17 @@ def check(home, role: str, *, now: float, guard_state=None) -> Snapshot:
             # hidden too, so the resolver who read the signal records that tradeoff itself.
             covered = (state_wake and actionable
                        and verdict_covered(home, name, reading, last, now=now))
-            if actionable and (inside_reoffer and same_fault or covered):
+            # Another role's unexpired answer damps whatever this role would read: its recheck
+            # wake is armed under its owner, so this wake could only re-read the same dossier
+            # (2026-12-19: budget duties moved to steward 2026-11-20, yet senses kept waking
+            # hourly on budget-claude's re-offer under steward's answer). The turn scan runs
+            # only when such an answer exists, so a signal nobody has answered pays nothing.
+            answered = dispositions.active(home, name, now=now)
+            elsewhere = (actionable and answered is not None and answered.get("kind") == "known"
+                         and answered.get("owner") not in (None, role)
+                         and answers_elsewhere(answered, role,
+                                               signal_store.turn_at(home, name, reading.observed_at)))
+            if actionable and (inside_reoffer and same_fault or covered or elsewhere):
                 snap.damped.append(name)
                 if last is not None:
                     snap.owed_at[name] = last
