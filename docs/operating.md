@@ -335,11 +335,18 @@ hold no live owner will release.
   such lane, named apart since 2026-12-14: the identical request is
   rebuilt and refused identically on every retry, so
   `schedule_review_retry_if_needed` marks the record `blocked: oversize`,
-  drops any stale due time and arms nothing (and the scan never re-arms
-  it), and the backlog detail names it `review request exceeds the
+  drops any stale due time and arms nothing, and the backlog detail names
+  it `review request exceeds the
   checker budget, no retry can fit it`, with its stale dues excluded from
-  the armed-rung line — mirroring the payment lane. The record stays
-  `review_pending` and owed: only splitting the release settles it, and
+  the armed-rung line — mirroring the payment lane. A rung armed before
+  that lane existed is settled, not hidden: the re-arm scan treats an
+  overdue rung with no live unit as lost even when its error is oversize,
+  so the record reaches `blocked: oversize` instead of keeping
+  `review_pending` true with a due time that will never fire (measured
+  2026-12-19: seven delivered records with dues from 2026-12-16 and no
+  unit). Once marked, the scan never re-arms it.
+
+  The record stays `review_pending` and owed: only splitting the release settles it, and
   that arrives as a new commit (measured 2026-12-14: release
   `97373defe6f4` carried the budget refusal with a rung 28800s out; the
   live backlog named 9 such releases). Its release tree does not stay

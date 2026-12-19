@@ -1137,8 +1137,15 @@ def _review_retry_lost(current, now, live_units=frozenset(), timer_shas=frozense
     due = current.get("review_retry_due")
     # An oversize request fails identically on every retry (the budget cannot
     # grow to fit it); its lane is "blocked: oversize", armed by
-    # schedule_review_retry_if_needed. Never lost, never re-armed.
-    if current.get("review_retry_state") == "blocked: oversize" or is_oversize_review_error(current.get("review_error")):
+    # schedule_review_retry_if_needed. It never gets a new rung.
+    # But a rung armed BEFORE that lane existed is not a fresh attempt: its due
+    # time is already past and its timer is gone, so it stays "lost" and the
+    # scan settles it into the blocked lane instead of leaving review_pending
+    # true forever (measured 2026-12-19: seven records with an oversize error,
+    # a 2026-12-16 due time and no unit; an oversize exemption on the error
+    # text alone hid them from the scan, and schedule_review_retry_if_needed
+    # then records the blocked lane and drops the stale due).
+    if current.get("review_retry_state") == "blocked: oversize":
         return False
     overdue = isinstance(due, (int, float)) and now >= due + REVIEW_RETRY_REARM_GRACE_S
     # A rung armed months or a year out is misarmed (a stale dated reset advanced

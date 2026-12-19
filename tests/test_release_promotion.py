@@ -1333,6 +1333,32 @@ def test_oversize_review_error_arms_no_retry_rung(tmp_path, monkeypatch):
     assert p._review_retry_lost(current, time.time(), home=tmp_path) is False
 
 
+def test_a_stale_rung_before_the_oversize_lane_is_settled_not_hidden(tmp_path, monkeypatch):
+    # Measured 2026-12-19: seven delivered records carried an oversize error,
+    # a due time from 2026-12-16 and no live unit. The oversize exemption on
+    # the error text alone answered "never lost", so the re-arm scan skipped
+    # them and review_pending stayed true for good. A stale rung is lost (the
+    # scan then records the blocked lane and drops the due); an armed lane is
+    # still never re-armed.
+    (tmp_path / "work/reviews").mkdir(parents=True)
+    now = 1797679021.0
+    oversize = ("complete review request exceeds 1750000-byte budget "
+                "after optional context removal; split the release")
+    stale = dict(id="stale", sha="a" * 40, review_pending=True,
+                 review_retry_state="scheduled in 274172s",
+                 review_retry_due=now - 3600, review_error=oversize)
+    assert p._review_retry_lost(stale, now, home=tmp_path) is True
+    armed = []
+    monkeypatch.setattr(p, "schedule_review_retry", lambda home, record, *, due, runner=None:
+                        armed.append(due) or int(due))
+    assert p.schedule_review_retry_if_needed(tmp_path, stale) is False
+    assert stale["review_retry_state"] == "blocked: oversize"
+    assert "review_retry_due" not in stale
+    assert not armed
+    blocked = dict(stale)
+    assert p._review_retry_lost(blocked, now, home=tmp_path) is False
+
+
 def test_an_ordinary_review_error_still_arms_a_rung(tmp_path, monkeypatch):
     (tmp_path / "work/reviews").mkdir(parents=True)
     armed = []
