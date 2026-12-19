@@ -16,8 +16,9 @@ call and its answer; the mind reads, edits and commits afterwards.
 
 Signals you follow: `talk-voice` (a voice answer failed or was cut short), `talk-unanswered` (an
 acknowledged call got no spoken line and no recorded decision), `household-mouth` (which room
-output a line reached against the speaker path's own reading) and `gbt-speaker-usage` (the Bose
-bridge carrying audio). The household transcript fills your top pane; read it from
+output a line reached against the speaker path's own reading), `gbt-speaker-usage` (the Bose
+bridge carrying audio) and `talk-conversation` (a spoken conversation ended: review it and
+improve). The household transcript fills your top pane; read it from
 `private/text-around-us/` and the per-call records from `private/talk/exchanges.jsonl` and
 `spatial/work/household/responder.jsonl` (all site home, never committed).
 
@@ -31,6 +32,10 @@ What a useful wake does:
 - Tune the per-call System 1 prompt and its context (the last 15 minutes of transcript) from real
   exchanges: brief answers, honest about mishearing, quoting with a time, never inventing a
   speaker, `SILENCE` when the words were not addressed to Mishe.
+- When `talk-conversation` fires, read that conversation's transcript rows and exchanges and
+  improve from them: a repeated request that deserves a template, a misheard name, a slip into
+  the mind, a line brushed off. Write the finding on your wall and change the code or the prompt;
+  a review that changes nothing must say what it checked and why nothing changed.
 - Keep the mouth on the Bose speaker; the Note3 is only its fallback. Quiet flags and stop words
   stop every speaking path.
 
