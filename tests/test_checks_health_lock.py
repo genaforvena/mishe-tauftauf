@@ -9,6 +9,22 @@ from mishe_tauftauf.checks import HealthPublishBusy, run_check
 
 
 
+
+def test_check_uses_the_program_after_the_separator(tmp_path):
+    """`mishe check SLUG -- PROGRAM` (docs/getting-started.md) must run PROGRAM.
+
+    main() splits argv at ``--`` into args.cmd before argparse, so cmd_check saw an
+    empty program list and refused with "check requires a program after --".
+    """
+    from mishe_tauftauf.cli import cmd_check
+
+    args = type("Args", (), {"home": tmp_path, "slug": "probe", "program": [], "cmd": ["sh", "-c", "exit 3"]})
+    assert cmd_check(args) == 0
+    report = (tmp_path / "observations" / "probe").read_text(encoding="utf-8")
+    assert "check: sh -c 'exit 3'" in report
+    assert "exit: 3" in report
+
+
 def test_health_check_publishes_when_lock_free(tmp_path):
     path = run_check(tmp_path, "health", ["true"])
     assert path == tmp_path / "observations" / "health"

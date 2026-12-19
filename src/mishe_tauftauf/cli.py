@@ -409,8 +409,16 @@ def cmd_history(args) -> int:
 
 
 def cmd_check(args) -> int:
+    # main() splits everything after ``--`` into args.cmd before argparse (that is how
+    # ``signal run NAME -- CMD`` gets its command), so a documented
+    # ``mishe check SLUG -- PROGRAM`` arrives with an empty program list and the
+    # program in args.cmd. argparse.REMAINDER alone only sees the ``--`` when the
+    # entry point was called without main()'s split (tests, direct cmd_check calls).
     argv = list(args.program)
-    if argv and argv[0] == "--":
+    tail = list(getattr(args, "cmd", None) or [])
+    if not argv and tail:
+        argv = tail
+    elif argv and argv[0] == "--":
         argv.pop(0)
     try:
         path = run_check(args.home, args.slug, argv)
