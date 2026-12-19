@@ -91,6 +91,9 @@ speaker's output; use an external microphone (Note3 or the USB camera). Switchin
 card away from `a2dp-sink` while `goluboytooth-audio.service` runs also drops its stream
 onto the default S/PDIF sink (the same startup-race fallback, detected by
 `checks/gbt-speaker-usage.py`); restart that service after any manual profile change.
+Mishe's requirements on the goluboytooth bridge (volume control, truthful stream status, a
+failed send's cause, recovery without a person) are in
+[Requirements on the goluboytooth bridge](speaker-bridge-requirements.md).
 
 Before any judgement, that pass acknowledges a live call: `household_responder.ack()` plays
 the pre-recorded clip `SITE_HOME/spatial/work/household/ack-yes.mp3` on the speaker (the same
