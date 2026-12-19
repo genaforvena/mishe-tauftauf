@@ -1123,12 +1123,25 @@ does not reproduce, and the strata printed with it (0/17, 6/52, 12/46 versus 0/9
 compute to z -2.56 on their own, so the positive value was wrong whichever table is used. With all
 roles included the adjusted z is -3.44: role mix changes the size, not the sign. 14 scored ordinary
 rows have no `Mishe-Role` trailer and remain in the unattributed group. No rung change is supported
-by this comparison. The separate
-confidence-band comparison below asks whether follow-up rates rise with confidence. Read 2026-12-11
+by this comparison. The separate confidence-band comparison below asks whether follow-up rates
+rise with confidence. Read 2026-12-11
 over 415 aged decided rows, the decided rows below 0.85 confidence had a follow-up rate of 0.11 and
 those at or above it 0.18, with `dispatch-path` separating most clearly (0.16 vs 0.37) and
 `delivery-path` not at all (0.22 vs 0.18); the exact-confidence buckets hold 6 to 48 rows each, so
 that gap is a weak signal and the 0.7 gate for non-`ordinary` labels stays as it is.
+
+The strata keep the rung comparison honest but not independent: one later fix follows many earlier
+commits. Measured 2026-12-19 (5,023 rows, 667 followed), those 667 rows rest on 54 later commits;
+one pin-delivery fix follows 62 rows and one docs fix 52. `rules.outcome_fixes` reports that
+distinct count and `rules.outcome_fix` names the largest with its row count, and a followed ledger
+row carries `outcome_fix` and `outcome_fix_paths` so the match need not be recomputed.
+Where the `ordinary` deficit sits: within (path count, area) strata it stays z -3.63 on 998 rows, so
+area mix is not it; one file is. `tools/map_tiles.py` carries 65 of the 147 followed `system0`
+`ordinary` rows, and with those rows in their own stratum the `ordinary` comparison is z -0.34
+(+0.26 with them removed) against -3.98 pooled: the deficit is that file's churn history, not the
+rung. `src/` `ordinary` rows are followed at the same rate on both rungs (5/67 rules, 11/144 model).
+So the sign of the `ordinary` comparison is a composition of which files each rung answers, and no
+threshold move follows from it.
 
 Cumulative shares are a sanity check on the 24 h figure, not a second measurement. The commit-risk ledger since 2026-12-01 (read 2026-12-10,
 1,094 rows) is 942 `system0`, 88 `system1` and 64 `escalate`:

@@ -34,38 +34,47 @@ SCORED = ("clean", "followed")
 OUTCOME_BASIS = "fix-or-revert-on-same-paths-within-72h"
 
 def follow_ups(rows: list[dict], commits: list[dict], now: float, *, window: int = WINDOW) -> list[dict]:
-    """Classify each ledger row as ``missing``, ``pending``, ``clean``, ``followed`` or ``unscored``."""
+    """Classify each ledger row as ``missing``, ``pending``, ``clean``, ``followed`` or ``unscored``.
+
+    A followed row also carries ``fix_paths``, the matched fix's changed paths: one later
+    fix can follow many earlier commits, so the paths say which file carried the churn
+    the outcome is measuring (2026-12-19: ``tools/map_tiles.py`` carried 65 of the 147
+    followed ``system0`` ``ordinary`` rows, and the rung comparison flips to z -0.34 from
+    -3.98 once those rows are kept apart).
+    """
     by_sha = {c["sha"]: c for c in commits}
     fixes = [c for c in commits if text.is_fix(c["subject"])]
-    results = []
+    results: list[dict] = []
     for row in rows:
         sha = row.get("sha")
         commit = by_sha.get(sha)
         if commit is None:
-            results.append({"sha": sha, "status": "missing", "fix": None})
+            results.append({"sha": sha, "status": "missing", "fix": None, "fix_paths": []})
             continue
         if not commit["paths"]:
             if now - commit["ct"] < window:
                 # a merge (no per-path diff in git log) cannot be matched to a fix on its paths,
                 # and a young one is not aged either
-                results.append({"sha": sha, "status": "unscored", "fix": None})
+                results.append({"sha": sha, "status": "unscored", "fix": None, "fix_paths": []})
             else:
                 # An aged commit with no changed path introduced nothing a later fix could touch,
                 # so it is clean, not unscored: leaving it null forever made every later fill
                 # rewrite it and kept the summary understating its aged total (2026-12-14).
-                results.append({"sha": sha, "status": "clean", "fix": None})
+                results.append({"sha": sha, "status": "clean", "fix": None, "fix_paths": []})
             continue
         if now - commit["ct"] < window:
-            results.append({"sha": sha, "status": "pending", "fix": None})
+            results.append({"sha": sha, "status": "pending", "fix": None, "fix_paths": []})
             continue
         hit = None
         for fix in fixes:
             if fix["sha"] == sha or not (commit["ct"] < fix["ct"] <= commit["ct"] + window):
                 continue
             if commit["paths"] & fix["paths"]:
-                hit = fix["sha"]
+                hit = fix
                 break
-        results.append({"sha": sha, "status": "followed" if hit else "clean", "fix": hit})
+        results.append({"sha": sha, "status": "followed" if hit else "clean",
+                        "fix": hit["sha"] if hit else None,
+                        "fix_paths": sorted(hit["paths"]) if hit else []})
     return results
 
 def same_commit_measure(rows: list[dict], commits: list[dict], now: float, *, window: int = WINDOW) -> list[dict]:
@@ -104,19 +113,34 @@ def fill_outcomes(rows: list[dict], results: list[dict]) -> tuple[list[dict], in
 
     Pure and idempotent: a second fill of the same rows changes nothing. A row that
     already carries a stronger outcome's basis is left alone. Order and every other
-    field are preserved so the rewrite cannot rewrite history.
+    field are preserved so the rewrite cannot rewrite history, with one recorded
+    exception: a followed row also carries ``outcome_fix`` and ``outcome_fix_paths``,
+    the later commit that followed it and the paths it changed, so a reader can tell
+    one incident (a fix that follows forty rows) from forty independent ones without
+    recomputing the match. A row written before those fields existed, or whose match
+    now names a different fix, is rewritten to the current match and counted once.
     """
-    by_sha = {r["sha"]: r["status"] for r in results if r["status"] in SCORED}
+    by_sha = {r["sha"]: r for r in results if r["status"] in SCORED}
     filled = []
     count = 0
     for row in rows:
-        status = by_sha.get(row.get("sha"))
+        result = by_sha.get(row.get("sha"))
         if row.get("outcome_basis") not in (None, OUTCOME_BASIS):
             filled.append(row)
             continue
-        if status is not None and row.get("outcome") != status:
-            row = dict(row, outcome=status, outcome_basis=OUTCOME_BASIS)
-            count += 1
+        if result is None:
+            filled.append(row)
+            continue
+        status = result["status"]
+        fix, fix_paths = ((result.get("fix"), list(result.get("fix_paths") or []))
+                          if status == "followed" else (None, []))
+        if (row.get("outcome") == status and row.get("outcome_basis") == OUTCOME_BASIS
+                and row.get("outcome_fix") == fix and row.get("outcome_fix_paths") == fix_paths):
+            filled.append(row)
+            continue
+        row = dict(row, outcome=status, outcome_basis=OUTCOME_BASIS,
+                   outcome_fix=fix, outcome_fix_paths=fix_paths)
+        count += 1
         filled.append(row)
     return filled, count
 

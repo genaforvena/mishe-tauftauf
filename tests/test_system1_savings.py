@@ -649,6 +649,7 @@ def test_rules_measure_the_deterministic_share_in_window(tmp_path):
                        "outcome_bases": {},
                        "rung_strata": {"rows": 0, "z": None},
                        "offer_strata": {"rows": 0, "z": None},
+                       "outcome_fixes": 0, "outcome_fix": None,
                        "malformed": 1}
 
 
@@ -771,7 +772,8 @@ def test_missing_commit_ledger_is_unknown_block_without_unknowning_the_duty(tmp_
     assert rules == {"ledger": "missing", "system0": None, "path_rule": None,
                      "subject_rule": None, "system1": None, "escalate": None,
                      "rule_share": None, "outcomes": None, "outcome_bases": None,
-                     "rung_strata": None, "offer_strata": None, "malformed": None}
+                     "rung_strata": None, "offer_strata": None, "outcome_fixes": None,
+                     "outcome_fix": None, "malformed": None}
 
 
 def test_empty_commit_ledger_claims_no_share(tmp_path):
@@ -781,6 +783,28 @@ def test_empty_commit_ledger_claims_no_share(tmp_path):
     rules = s.measure(tmp_path, now=NOW)["rules"]
     assert rules["ledger"] == "ok" and rules["system0"] == 0
     assert rules["rule_share"] is None and rules["malformed"] == 0
+
+
+def test_followed_rows_name_the_later_fix_that_followed_them(tmp_path):
+    # One later fix can follow many earlier commits, so the report names it and counts
+    # the distinct fixes: 6 followed rows from one fix is one incident, not six samples.
+    _write_rows(tmp_path, _wake("a", NOW - 10, "inbox", False, "changed"))
+    _budget(tmp_path)
+    rows = []
+    for i, source in enumerate(("system0", "system0", "system1", "system0")):
+        row = dict(_commit(NOW - 100 - i, source, "path rule" if source == "system0" else "decided",
+                           outcome="followed" if i < 3 else "clean"), n_paths=1)
+        if i < 2:
+            row["outcome_fix"] = "f1"
+        elif i == 2:
+            row["outcome_fix"] = "f2"
+        rows.append(row)
+    # A followed row from a ledger written before the fix was stored is counted apart.
+    rows.append(dict(_commit(NOW - 90, "system0", "path rule", outcome="followed"), n_paths=1))
+    _commit_rows(tmp_path, rows)
+    rules = s.measure(tmp_path, now=NOW)["rules"]
+    assert rules["outcome_fixes"] == 2
+    assert rules["outcome_fix"] == {"sha": "f1", "rows": 2, "unrecorded": 1}
 
 
 @pytest.mark.parametrize("at", [True, "Infinity", "nan", None, NOW + 100])

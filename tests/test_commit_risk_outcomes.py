@@ -164,6 +164,30 @@ def test_fill_outcomes_is_idempotent():
     assert second == 0 and again == filled
 
 
+def test_fill_outcomes_records_the_fix_and_its_paths_once():
+    # A followed row names the later commit that followed it and its paths, so a reader
+    # can see one incident behind many rows; a clean row carries neither.
+    rows = [{"sha": "a", "outcome": None}, {"sha": "b", "outcome": None}]
+    results = [{"sha": "a", "status": "followed", "fix": "f", "fix_paths": ["docs/x.md"]},
+               {"sha": "b", "status": "clean", "fix": None, "fix_paths": []}]
+    filled, count = cro.fill_outcomes(rows, results)
+    assert count == 2
+    assert filled[0]["outcome_fix"] == "f" and filled[0]["outcome_fix_paths"] == ["docs/x.md"]
+    assert filled[1]["outcome_fix"] is None and filled[1]["outcome_fix_paths"] == []
+    again, second = cro.fill_outcomes(filled, results)
+    assert second == 0 and again == filled
+
+
+def test_fill_outcomes_rewrites_a_row_whose_stored_fix_is_stale():
+    # Rows filled before the match was stored, or whose match now names another fix,
+    # are corrected once rather than left with an unrecorded fix forever.
+    rows = [{"sha": "a", "outcome": "followed", "outcome_basis": cro.OUTCOME_BASIS}]
+    results = [{"sha": "a", "status": "followed", "fix": "f", "fix_paths": ["src/x.py"]}]
+    filled, count = cro.fill_outcomes(rows, results)
+    assert count == 1 and filled[0]["outcome_fix"] == "f"
+    assert rows[0].get("outcome_fix") is None
+
+
 def test_write_outcomes_writes_only_when_a_row_scores(tmp_path):
     ledger = tmp_path / "commit-risk.jsonl"
     before = '{"sha": "a", "outcome": null}\n{"sha": "b", "outcome": null}\n'

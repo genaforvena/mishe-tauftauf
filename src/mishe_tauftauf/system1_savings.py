@@ -726,6 +726,18 @@ def _offer_strata(groups: dict) -> dict:
     return _mantel_haenszel(groups, "reliable", "reliable_followed")
 
 
+def _top_fix(counts: Counter[str]) -> dict | None:
+    """The later commit that followed the most scored rows, with its row count.
+
+    ``unrecorded`` rows are counted separately: a ledger filled before the match was
+    stored says how much is still unmeasured rather than naming a fix.
+    """
+    named = [(n, sha) for sha, n in counts.items() if sha != "unrecorded"]
+    if not named:
+        return None
+    n, sha = max(named)
+    return {"sha": sha, "rows": n, "unrecorded": counts["unrecorded"]}
+
 def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
     """Decisions the deterministic rung took in the trailing window, from the advisory ledger.
 
@@ -751,16 +763,26 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
     same scored escalation rows by the label the model *offered* rather than the one a
     mind settled: per-offer agreement says which offer minds reject, and this says
     whether the rejected offers' commits were followed more or less (see ``_offer_strata``).
+
+    ``outcome_fixes`` counts the distinct later commits the scored rows were followed by:
+    the proxy marks every earlier commit sharing a path with one fix, so 606 followed
+    rows can rest on 53 later commits, and a rate read without that count treats one
+    incident as many independent observations. ``outcome_fix`` names the most frequent
+    of those fixes with the rows it followed, which is where the composition sits: on
+    2026-12-19 one file, ``tools/map_tiles.py``, carried 65 of the 147 followed
+    ``system0`` ``ordinary`` rows.
     """
     path = home / COMMIT_LOG
     if not path.exists():
         return {"ledger": "missing", "system0": None, "path_rule": None,
                 "subject_rule": None, "system1": None, "escalate": None,
                 "rule_share": None, "outcomes": None, "outcome_bases": None,
-                "rung_strata": None, "offer_strata": None, "malformed": None}
+                "rung_strata": None, "offer_strata": None, "outcome_fixes": None,
+                "outcome_fix": None, "malformed": None}
     counts: Counter[str] = Counter()
     outcomes: dict[str, dict[str, int]] = {}
     outcome_bases: Counter[str] = Counter()
+    outcome_fixes: Counter[str] = Counter()
     strata: dict[tuple[int, str], dict[str, int]] = {}
     offer_strata: dict[tuple[int, str], dict[str, int]] = {}
     malformed = 0
@@ -797,6 +819,9 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
                                         {"rows": 0, "followed": 0})
             group["rows"] += 1
             group["followed"] += outcome == "followed"
+            if outcome == "followed":
+                fix = row.get("outcome_fix")
+                outcome_fixes[fix if isinstance(fix, str) and fix else "unrecorded"] += 1
             # A settled escalation keeps the label the model offered beside the one a
             # mind chose: per-offer agreement says which offer minds reject, but only
             # the outcome says whether rejecting it mattered, so the offer is tallied
@@ -859,6 +884,8 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
         "outcomes": outcomes,
         "outcome_bases": dict(sorted(outcome_bases.items())),
         "rung_strata": _rung_strata(strata),
+        "outcome_fixes": len([sha for sha in outcome_fixes if sha != "unrecorded"]),
+        "outcome_fix": _top_fix(outcome_fixes),
         "offer_strata": _offer_strata(offer_strata),
         "malformed": malformed,
     }
