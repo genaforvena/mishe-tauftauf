@@ -679,6 +679,14 @@ class ByteWitnessTests(unittest.TestCase):
         self.assertEqual(pairing.unpaired_rows, 5)
         self.assertEqual(pairing.paired_rows + pairing.unpaired_rows,
                          len(rows))
+        # Those rows are an interior gap, not the host-written head: a reader
+        # that saw them under the head's name would read them as warm-up.
+        self.assertEqual(pairing.interior_rows, 1)
+        self.assertEqual(pairing.head_rows, 4)
+        reading = clock_bound.measure_chunks(pairing.chunks,
+                                             pairing.head_rows, pairing=pairing)
+        self.assertEqual(reading["unpaired_head_rows"], 4)
+        self.assertEqual(reading["unpaired_interior_rows"], 1)
 
     def test_the_repair_is_published_with_the_reading(self):
         rows = clock_bound.parse_rows(_rows([

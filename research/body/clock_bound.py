@@ -759,6 +759,14 @@ class Pairing:
     chunks: list[Chunk]
     unpaired_rows: int
     repairs: tuple[dict, ...] = ()
+    #: Rows with no receipt before the first owned row: what the host wrote
+    #: before it started journalling.  The walk is anchored at the live tail,
+    #: so rows after the last receipt are never left unclaimed.
+    head_rows: int = 0
+    #: Rows no receipt owns *between* two owned rows: the rows a missing
+    #: receipt left behind.  They are not head rows, and a reader that calls
+    #: them that cannot tell a queue's warm-up from a hole in its history.
+    interior_rows: int = 0
 
     @property
     def paired_rows(self) -> int:
@@ -933,7 +941,14 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
     # Rows before the first receipt are the ones the host wrote itself: they
     # are unpaired, and they are reported rather than absorbed.
     unpaired_rows += end
-    return Pairing(chunks, unpaired_rows, tuple(repairs))
+    # The rows before the first owned row are the head: the host wrote them
+    # itself, and `end` is exactly that count after the backward walk.  The
+    # walk is anchored at the live tail, so no row after the last receipt is
+    # left unclaimed; every other unpaired row is an interior gap a repair
+    # could not attribute to a receipt.
+    head = end
+    return Pairing(chunks, unpaired_rows, tuple(repairs),
+                   head_rows=head, interior_rows=unpaired_rows - head)
 
 
 def _windows_by_bytes(rows: list[Row], position: int, count: int,
@@ -1455,6 +1470,12 @@ def measure_chunks(chunks: list[Chunk], unpaired_head_rows: int,
         "sessions": [session.summary() for session in sessions],
         "session_objects": sessions,
     }
+    if pairing is not None:
+        # The head count above is the host-written rows before the first
+        # receipt only.  An interior gap - a delivered batch whose receipt is
+        # missing from the journal - is unpaired too, and publishing it under
+        # the head's name would read as queue warm-up.  Both are reported.
+        reading["unpaired_interior_rows"] = pairing.interior_rows
     if pairing is None:
         reading["pairing_witness"] = {
             "status": "unchecked",
