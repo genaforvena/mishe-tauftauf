@@ -327,9 +327,19 @@ def test_a_silent_parked_plant_reads_parked_and_the_read_is_shared(monkeypatch, 
 def test_wake_usage_row_names_the_plants_that_burned():
     now = 1_800_000_060
     wake = {"window_h": 1.0, "observed_at": now, "by_plant": {
-        "mishe": {"tokens": 83304546, "wakes": 33}, "gk": {"tokens": 1200, "wakes": 6},
-        "tgft": {"tokens": 0, "wakes": 3}}}
+        "mishe": {"tokens": 83304546, "wakes": 33}, "gk": {"tokens": 1200, "wakes": 6}}}
     assert view.wake_usage_row(wake, now) == "  wake usage 1h: mishe 83,304,546 tok; gk 1,200 tok"
+
+
+def test_wake_usage_row_names_a_scanned_plant_as_idle_not_missing():
+    # A readable zero is a measured quiet plant (tgft 2026-12-19: 0 wakes in the hour).
+    # Dropped from the line it read the same as a plant that was never scanned.
+    now = 1_800_000_060
+    wake = {"window_h": 1.0, "observed_at": now, "by_plant": {
+        "mishe": {"tokens": 500, "wakes": 2}, "tgft": {"tokens": 0, "wakes": 0},
+        "gbt": {"tokens": 0, "wakes": 1}}}
+    assert view.wake_usage_row(wake, now) == \
+        "  wake usage 1h: mishe 500 tok; idle: gbt 0 tok, tgft 0 tok"
 
 
 def test_wake_usage_row_is_absent_without_the_record():

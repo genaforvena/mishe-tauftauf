@@ -85,7 +85,7 @@ def wake_usage_row(wake, now: float) -> str:
         return "  wake usage: UNKNOWN (no per-plant wake totals)"
     hours = wake.get("window_h")
     span = f"{hours:g}h" if isinstance(hours, (int, float)) else "window"
-    burned, unread = [], []
+    burned, unread, idle = [], [], []
     for plant in sorted(by_plant):
         row = by_plant[plant]
         if not isinstance(row, dict):
@@ -100,10 +100,16 @@ def wake_usage_row(wake, now: float) -> str:
             # Turns in the window carried a usage block that could not be decoded: the
             # plant is not idle, its spend is unknown, so it is never shown as 0.
             unread.append(f"{plant} UNKNOWN ({undecodable} undecodable turn(s))")
+        elif isinstance(tokens, (int, float)) and not isinstance(tokens, bool):
+            # Readable and zero: the plant was scanned and spent nothing. Hidden, it read
+            # as missing; named, the reader can tell a quiet plant from an unread one.
+            idle.append(f"{plant} 0 tok")
     burned.sort(reverse=True)
     bits = [text for _, text in burned]
     if unread:
         bits.extend(unread)
+    if idle:
+        bits.append("idle: " + ", ".join(idle))
     lost = []
     for plant in sorted(by_plant):
         tally = (by_plant[plant] or {}).get("no_yield_by_role") if isinstance(by_plant[plant], dict) else None
