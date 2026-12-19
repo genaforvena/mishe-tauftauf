@@ -1860,7 +1860,12 @@ def _person_line(person, m):
         dated = ("%.1fd old" % (age / 24.0)) if age >= 48 else ("%s h old" % age)
         guess_when = ("%.1fd ago" % (age / 24.0)) if age >= 48 else ("%.1fh ago" % age)
     elif date is not None:
-        dated = guess_when = "on %s" % date
+        dated = "on %s" % date
+        # No "on" in the guess clause, as in the dated branch above: at
+        # MAX_WIDTH that word is the difference between a legend line that
+        # fits one pane row and one that wraps (a wrap cost the RSSI status
+        # line its row in the cut).
+        guess_when = date
     else:
         dated = guess_when = None
 

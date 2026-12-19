@@ -1262,6 +1262,25 @@ def test_person_line_bands_dated_label_age_at_48h():
         assert want in mt._person_line("ilya", m), want
 
 
+def test_person_line_date_only_label_matches_the_dated_guess_wording():
+    # Review of release ba60db70 (minor): the dated branch dropped "on" from
+    # the guess clause, but a marker carrying only label_utc still said
+    # "on <date>". No test had a marker without age_h, so the branch was
+    # unexercised. One legend, one wording; the ghost line keeps "label on".
+    mk = {"room": "bedroom", "confidence": "UNKNOWN",
+          "label_utc": "2026-11-11T13:39Z",
+          "guess": {"room": "bedroom", "confidence": 0.4}}
+    for kind, want, unwant in (
+            ("guess", "last label bedroom 2026-11-11", "on 2026-11-11"),
+            ("ghost", "last known bedroom (label on 2026-11-11)", None)):
+        m = {"person": {"ilya": {"kind": kind, "room": "bedroom",
+                                 "marker": mk, "guess": mk["guess"]}}}
+        line = mt._person_line("ilya", m)
+        assert want in line, line
+        if unwant:
+            assert unwant not in line, line
+
+
 def test_read_peer_delivery_reads_the_document_and_keeps_the_last_match(tmp_path):
     doc = tmp_path / "latest.json"
     doc.write_text(json.dumps({"observations": [
