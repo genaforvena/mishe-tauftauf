@@ -15,7 +15,7 @@ developed in, the roles are:
 | `rust-plan` | Moving selected runtime pieces from Python to Rust (a compiled systems language), one path at a time. |
 | `steward` | Cross-area priorities, work nobody owns, and how the model budget is split. |
 | `network` | Seeing the home network clearly: reachability, latency, loss and the router's own state. |
-| `speaker` | Mishe's voice in the room: the call path from the name to a spoken answer, and the mouth. |
+| `speaker` | Mishe's voice and ears in the room: the call path from the name to a spoken answer, the mouth, and the goluboytooth bridge requirements (the Bose as primary microphone and voice). |
 | `system1` | The ladder of work: each recurring decision goes to the lowest rung that can carry it (code, then a typed model, then a mind). |
 | `operator` | The human owner's standing delegate: it answers the requests addressed to `operator`. It is not an area. |
 | `witness` | Coordination: following the plant's conversation, live channels and unresolved work until results are checked. |
