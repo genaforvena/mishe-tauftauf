@@ -151,6 +151,26 @@ many distinct calls (edits, reads, different commands), so a full window with fe
 reads as a loop. Output while the window is looping is not progress.
 """
 
+_ISO_DATETIME = re.compile(
+    r'\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?')
+_ISO_DATE = re.compile(r'\b\d{4}-\d{2}-\d{2}\b')
+_CLOCK_TIME = re.compile(r'\b\d{1,2}:\d{2}(?::\d{2})?\b')
+
+
+def _loop_key(row):
+    """The repeat key for one tool call, with clock tokens redacted.
+
+    A polling loop that puts the minute in its command (health wake 2026-12-19 16:18Z: 75
+    ``find ... -newermt "<date HH:MM>"`` beside a repeated signal read) changes its arguments
+    every call, so a strict key saw every call as new work. Redacting absolute dates and clock
+    times makes clock-varying polling collapse onto the same key; the command's other bytes
+    still have to repeat.
+    """
+    key = json.dumps([row.get('toolName'), row.get('args')], sort_keys=True, default=str)
+    key = _ISO_DATETIME.sub('<time>', key)
+    key = _ISO_DATE.sub('<date>', key)
+    return _CLOCK_TIME.sub('<time>', key)
+
 
 def note_tool_call(line, repeat):
     """Record one tool call in ``repeat`` and update the loop verdict.
@@ -178,7 +198,7 @@ def note_tool_call(line, repeat):
         return
     if not isinstance(row, dict):
         return
-    key = json.dumps([row.get('toolName'), row.get('args')], sort_keys=True, default=str)
+    key = _loop_key(row)
     window = repeat.setdefault('window', [])
     window.append(key)
     del window[:-REPEAT_WINDOW]
@@ -193,6 +213,13 @@ def note_tool_call(line, repeat):
     if len(window) < REPEAT_WINDOW:
         return
     keys = _cycle(window)
+    if not keys:
+        # A window holding only a few distinct calls is a loop even when their order is not a
+        # short repeating cycle (long-tail accumulation). This was dropped in 58eac3dde when the
+        # cycle rule landed although the docstring kept claiming it.
+        distinct = set(window)
+        if len(distinct) <= REPEAT_KEYS:
+            keys = distinct
     if keys:
         repeat['looping'] = True
         repeat['loop_keys'] = tuple(sorted(keys))

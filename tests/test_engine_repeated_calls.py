@@ -4,6 +4,8 @@ That wake alternated two bash calls for most of its run and its output kept grow
 gap never cut it. A full window of recent calls using few distinct calls is a loop; its output is
 not progress until a new kind of call breaks the window.
 """
+import json
+
 from mishe_tauftauf import engine_boundary as boundary
 from mishe_tauftauf import engine_process as proc
 
@@ -104,3 +106,50 @@ def test_a_loop_stays_a_loop_through_one_more_variation():
     # ... and the calls after it count again.
     after = call("git log -1", "yy")
     assert boundary.progress_bytes(after, repeat=repeat)[0] == len(after)
+
+
+def _compact_call(command: str, call_id: str) -> bytes:
+    row = {"type": "tool_execution_start", "toolCallId": call_id, "toolName": "bash",
+           "args": {"command": command}}
+    return (json.dumps(row, separators=(",", ":")) + "\n").encode()
+
+
+def test_clock_varying_polling_loop_is_not_progress():
+    """The 2026-12-19 health hard cap polled with the current minute in the command.
+
+    75 ``find ... -newermt "<date HH:MM>"`` calls each had a fresh exact key, so the strict key
+    saw varied work. With clock tokens redacted the last window has three distinct calls but no
+    short repeating cycle (30 find-minute variants, then two signal reads), so the distinct-key
+    rule must flag it as a loop too.
+    """
+    repeat: dict = {}
+    find = 'find .mishe-tauftauf -name "*wait-stall*" -newermt "2026-12-19 16:{:02d}"'
+    signal = "mishe signal show signal-coverage"
+    lines = ([_compact_call(find.format(57 + i), f"f{i}") for i in range(30)]
+             + [_compact_call(signal, f"a{i}") for i in range(15)]
+             + [_compact_call(signal + "; ls -la *.json", f"b{i}") for i in range(15)]
+             + [_compact_call(find.format(10 + i), f"g{i}") for i in range(10)])
+    data = b"".join(lines)
+    progress, consumed = boundary.progress_bytes(data, repeat=repeat)
+    assert consumed == len(data)
+    assert repeat["looping"] is True
+    assert progress <= len(b"".join(lines[:boundary.REPEAT_WINDOW - 1]))
+
+
+def test_a_few_distinct_calls_without_a_short_cycle_are_still_a_loop():
+    repeat: dict = {}
+    pattern = ["sed -n 1,5p f", "grep a f", "sed -n 1,5p f", "grep b f"]
+    data = b"".join(_compact_call(pattern[i % 4], f"c{i}")
+                    for i in range(boundary.REPEAT_WINDOW))
+    boundary.progress_bytes(data, repeat=repeat)
+    assert repeat["looping"] is True
+
+
+def test_varied_work_with_timestamps_stays_distinct():
+    repeat: dict = {}
+    data = b"".join(_compact_call(f"run {i} at 2026-12-19 16:{i:02d}", f"c{i}")
+                    for i in range(boundary.REPEAT_WINDOW * 2))
+    progress, consumed = boundary.progress_bytes(data, repeat=repeat)
+    assert consumed == len(data)
+    assert progress == len(data)
+    assert repeat.get("looping") is None
