@@ -1057,6 +1057,9 @@ WIFI_WORSE_RATIO = 1.5      # 50% above the usual share ...
 WIFI_WORSE_PP = 5.0         # ... and at least five points above it
 WIFI_MUCH_RATIO = 2.0       # twice the usual share ...
 WIFI_MUCH_PP = 10.0         # ... and at least ten points above it
+WIFI_CRC_RATE_RATIO = 1.5   # receive-CRC rejected rate: worse at 1.5x its usual per-second rate
+WIFI_CRC_RATE_MUCH = 2.0    # ... and much worse at 2x, no percentage points (a rate, not a share)
+WIFI_CRC_RATE_MIN_S = 1.0   # against a usual of zero, at least one frame per second is real
 WIFI_BASELINE_RUN_MIN = 4    # a run this long can capture a 24 h median; re-base on the earlier hours
 
 
@@ -2122,8 +2125,9 @@ def _per_rests_on_lifetime(reads, band):
     return len(gaps), max(gaps)
 
 
-def _hour_rates(reads, band, now, window, hours=WIFI_USUAL_HOURS):
-    """A band's share in each completed clock hour, newest first; partial hours skipped.
+def _hour_rates(reads, band, now, window, hours=WIFI_USUAL_HOURS, per_span=False):
+    """A band's share (or per-second counter rate with ``per_span``) in each completed clock hour,
+    newest first; partial hours skipped.
 
     ``window`` is the counter pair to read: ``_radio_fail_window`` for failed transmit attempts,
     ``_radio_crc_window`` for received frames that arrived garbled. Preserve holes as None so an
@@ -2140,8 +2144,8 @@ def _hour_rates(reads, band, now, window, hours=WIFI_USUAL_HOURS):
         covered = (got is not None and got[2] >= 3000
                    and all(b["ts"] - a["ts"] <= 900 for a, b in zip(samples, samples[1:])))
         if covered:
-            part, whole, _span = got
-            rates.append(100.0 * part / whole)
+            part, whole, span = got
+            rates.append(part / span if per_span else 100.0 * part / whole)
         else:
             rates.append(None)
     return rates
@@ -2151,8 +2155,8 @@ def _hour_attempt_rates(reads, band, now, hours=WIFI_USUAL_HOURS):
     return _hour_rates(reads, band, now, _radio_fail_window, hours)
 
 
-def _hour_crc_rates(reads, band, now, hours=WIFI_USUAL_HOURS):
-    return _hour_rates(reads, band, now, _radio_crc_window, hours)
+def _hour_crc_reject_rates(reads, band, now, hours=WIFI_USUAL_HOURS):
+    return _hour_rates(reads, band, now, _radio_crc_window, hours, per_span=True)
 
 
 BAND_CLIENT_LOSS_PCT = 5.0  # a band's clients at or under this loss are answering, not failing
@@ -2195,7 +2199,26 @@ def _wifi_severity(rate, usual):
     return 0
 
 
-def _rested_before(older, before):
+def _wifi_crc_rate_severity(rate, usual):
+    """Severity for a rejected-frame rate (frames/s), where the share thresholds cannot apply.
+
+    The RX-CRC share fell as the band's good traffic rose (r = -0.69 over 249 ten-minute buckets:
+    network/wifi-crc-volume-2026-12-19.md), so a quiet hour lifted the share without the radio
+    rejecting more frames. Compare the rejected rate, not the share, to judge whether it got worse.
+    """
+    if rate <= usual:
+        return 0
+    if not usual:
+        return 2 if rate >= WIFI_CRC_RATE_MIN_S else 0
+    ratio = rate / usual
+    if ratio >= WIFI_CRC_RATE_MUCH:
+        return 2
+    if ratio >= WIFI_CRC_RATE_RATIO:
+        return 1
+    return 0
+
+
+def _rested_before(older, before, severity=_wifi_severity):
     """Whether enough of the hours behind a run sat at the baseline to call it the band's normal.
 
     The baseline is the median of those hours, so half of them are at or under it by definition.
@@ -2209,11 +2232,11 @@ def _rested_before(older, before):
     """
     if len(older) < WIFI_USUAL_MIN_HOURS:
         return False
-    near = sum(1 for hour in older if not _wifi_severity(hour, before))
+    near = sum(1 for hour in older if not severity(hour, before))
     return near * 2 >= len(older)
 
 
-def _wifi_run_baseline(earlier, lifetime):
+def _wifi_run_baseline(earlier, lifetime, severity=_wifi_severity):
     """A 'usual' share the newest bad run cannot define, and how long that run is.
 
     A trailing median includes the very hours being flagged: once a bad run fills half the
@@ -2237,15 +2260,15 @@ def _wifi_run_baseline(earlier, lifetime):
     for split in range(n, WIFI_BASELINE_RUN_MIN - 1, -1):
         older = known[split:]
         before = lifetime if split == n else statistics.median(older) if older else None
-        if before is None or not all(_wifi_severity(h, before) for h in known[:split]):
+        if before is None or not all(severity(h, before) for h in known[:split]):
             continue
-        if split < n and not _rested_before(older, before):
+        if split < n and not _rested_before(older, before, severity):
             continue
         return before, split, split == n
     return statistics.median(known), 0, False
 
 
-def wifi_usuality(rate, earlier, lifetime=None):
+def wifi_usuality(rate, earlier, lifetime=None, unit="%", severity=_wifi_severity):
     """Plain words for a band's last-hour failed-attempt share against its own completed hours.
 
     The rate counts retries, so this is a symptom, not a diagnosis: it says the radio is working
@@ -2257,16 +2280,16 @@ def wifi_usuality(rate, earlier, lifetime=None):
     blip. A hole or a quiet hour stops the count; the rolling hour is never counted as a completed
     one.
     """
-    usual, run_hours, used_lifetime = _wifi_run_baseline(earlier, lifetime)
+    usual, run_hours, used_lifetime = _wifi_run_baseline(earlier, lifetime, severity)
     if usual is None:
         return ", no usual yet"
     since_boot = " since boot" if used_lifetime else ""
-    severity = _wifi_severity(rate, usual)
-    if not severity:
+    level = severity(rate, usual)
+    if not level:
         return ", about usual"
     hours = 0
     for past in earlier:  # newest completed hour first
-        if past is None or not _wifi_severity(past, usual):  # a hole or calm hour stops the run
+        if past is None or not severity(past, usual):  # a hole or calm hour stops the run
             break
         hours += 1
     span = f" {hours}h+" if hours else ""
@@ -2276,7 +2299,7 @@ def wifi_usuality(rate, earlier, lifetime=None):
     # wake: "worse than usual 2h+ (usual 12.9%)" (35) is cut, while "worse 2h+
     # (usual 12.9%)" (26) and "much worse 24h+ (usual 12.9%)" (32) survive; the
     # parenthetical keeps the comparison, and "+" means at least (whole hours only).
-    label = "much worse" if severity == 2 else "worse"
+    label = "much worse" if level == 2 else "worse"
     # A baseline found behind a long run is the level the band rested at before it, not a steady
     # state: live 2026-12-13 18:37Z the 5 GHz receive share was 76% against a baseline of one
     # quiet hour (11.8%) while its other 20 hours ran 19-88%, so a reader of "much worse than
@@ -2287,10 +2310,10 @@ def wifi_usuality(rate, earlier, lifetime=None):
         spread = [h for h in earlier if h is not None]
         ran = hours or run_hours  # a hole ends the unbroken claim: never say "at least 10 h" beside "3h+"
         since = (f"; the band has run above it for at least {ran} h, "
-                 f"median of {len(spread)} measured hours {statistics.median(spread):.1f}%")
+                 f"median of {len(spread)} measured hours {statistics.median(spread):.1f}{unit}")
     else:
         since = ""
-    return f", {label}{span} (usual {usual:.1f}%{since_boot}{since})"
+    return f", {label}{span} (usual {usual:.1f}{unit}{since_boot}{since})"
 
 
 def wifi_quality_line(now=None):
@@ -2366,20 +2389,24 @@ def wifi_quality_line(now=None):
         else:
             crc, received, _span = garbled
             share = 100.0 * crc / received
-            lifetime_rx = 100.0 * stats["rx_crc"] / (stats["rx_crc"] + stats["rx_ok"]) \
-                if stats.get("rx_crc") is not None and stats.get("rx_ok") else None
+            boot_s = last.get("uptime_s")
+            lifetime_rx_rate = stats["rx_crc"] / boot_s \
+                if isinstance(stats.get("rx_crc"), (int, float)) \
+                and isinstance(boot_s, (int, float)) and boot_s > 0 else None
             # This counts every frame the radio rejected on receive, neighbours' included, so a
             # high share is not by itself the household's retry rate (network/wifi-crc-5ghz-2026-12-19-0045.md:
             # 5 GHz at 85% while its clients answered cleanly). Say what it counts, and when the
             # band's own clients are answering, that is the evidence a reader should weigh beside it.
             # The share is a ratio and the band's own good traffic moves it: over 249 ten-minute
             # buckets it tracked the received-frames rate (r = -0.69), so the rejected rate rides
-            # beside it and a high share at little traffic reads as that, not as a worse band
-            # (network/wifi-crc-volume-2026-12-19.md).
+            # beside it, and the "worse than usual" judgement compares that rejected rate against
+            # its own hourly rate rather than the share: a quiet hour raises the share without the
+            # radio rejecting more frames (network/wifi-crc-volume-2026-12-19.md).
             rate = crc / _span  # at least 10 min of counters, so this is frames per second
             rate_txt = f"{rate:.1f}" if rate < 1 else f"{rate:.0f}"  # never print a real rate as 0
             text += f"; RX with CRC {share:.1f}% last hour ({rate_txt}/s rejected)"
-            text += wifi_usuality(share, _hour_crc_rates(reads, band, now), lifetime_rx)
+            text += wifi_usuality(rate, _hour_crc_reject_rates(reads, band, now),
+                                  lifetime_rx_rate, unit="/s", severity=_wifi_crc_rate_severity)
             if _band_clients_healthy(band, now):
                 text += ", but this band's clients answer"
         if isinstance(per, (int, float)):

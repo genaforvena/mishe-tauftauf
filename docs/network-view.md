@@ -834,10 +834,11 @@ the affected device.
   device read places clients on that band and every one of them answered at 5% loss or less, the
   line adds `, but this band's clients answer`; a missing read, no client on the band, or one
   lossy or silent client adds nothing.
-  The CRC share gets the same usual comparison as the attempts share (the median of the last
-  24 completed clock hours, or the lifetime receive share when no calm hour is left), so a noisy
-  hour reads `worse 3h+ (usual 26.4%)` instead of a bare number that
-  looks the same every hour,
+  The CRC "worse than usual" verdict compares the rejected rate in frames/s, not the share, against
+  the median rejected rate of the last 24 completed clock hours (or the lifetime rejected rate since
+  boot when no calm hour is left), so a busy radio reads `worse 1h+ (usual 182.0/s)` while a quiet
+  hour whose share jumps only because good traffic stopped stays `about usual`. The share itself is
+  still printed beside the rate.
   and the driver's transmit PER (`driver TX PER N%`, the `PER` the driver prints after its transmit
   fail counter) — then a short trailing line with the highest radio temperature, the caveat
   below and the age of the reading, so no band line overflows the pane. Read from the driver's own

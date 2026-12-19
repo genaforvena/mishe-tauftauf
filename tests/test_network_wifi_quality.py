@@ -406,7 +406,7 @@ def test_sparse_hours_do_not_invent_a_usual(tmp_path, monkeypatch):
 def rx_history(now, hours, share, step=300):
     """Router reads whose 2.4 GHz receive counters arrive `share(t, now)` of frames garbled."""
     rows, rx = [], {"rx_ok": 0, "rx_crc": 0}
-    t, uptime = now - hours * 3600, 100000.0
+    t, uptime = now - hours * 3600, 0.0  # counters start at boot, so uptime dates the lifetime rate
     while t <= now:
         received = 1000
         bad = int(received * share(t, now))
@@ -424,13 +424,39 @@ def test_a_garbled_hour_is_named_against_its_own_usual(tmp_path, monkeypatch):
     write_rows(tmp_path, monkeypatch, rows)
     line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
     assert "RX with CRC 30.0% last hour" in line, line
-    assert "much worse" in line and "(usual 5.0%)" in line, line
+    # compared on the rejected rate (frames/s), not the share: 1.0/s against its 0.2/s usual
+    assert "much worse" in line and "(usual 0.2/s)" in line, line
 
 
 def test_an_ordinary_garbled_hour_says_about_usual(tmp_path, monkeypatch):
     rows = rx_history(USUAL_NOW, 12, lambda t, now: 0.32)
     write_rows(tmp_path, monkeypatch, rows)
     line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
+    assert "about usual" in line.split("RX with CRC")[1], line
+
+
+def test_a_quiet_hour_raises_the_share_without_raising_the_rejected_rate(tmp_path, monkeypatch):
+    # Same rejected-frame rate all day, then the household's good traffic mostly stops for the
+    # last 65 min: the CRC share jumps 5% -> 20%, but the radio is rejecting fewer frames, not
+    # more. The usuality verdict must follow the rejected rate, or a quiet hour reads as a
+    # worse band (network/wifi-crc-volume-2026-12-19.md).
+    import json
+    rows, rx = [], {"rx_ok": 0, "rx_crc": 0}
+    t, uptime = USUAL_NOW - 12 * 3600, 0.0
+    while t <= USUAL_NOW:
+        quiet = t >= USUAL_NOW - 3900
+        received = 100 if quiet else 1000
+        bad = int(received * (0.20 if quiet else 0.05))
+        rx["rx_ok"] += received - bad
+        rx["rx_crc"] += bad
+        rows.append(router_row(t, uptime, dict(rx, tx_ok=100000, tx_fail=100), {"tx_ok": 1000, "tx_fail": 0}))
+        t += 300
+        uptime += 300
+    log = tmp_path / "router.jsonl"
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    monkeypatch.setattr(view, "ROUTER_LOG", log)
+    line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
+    assert "RX with CRC 20.0% last hour" in line, line
     assert "about usual" in line.split("RX with CRC")[1], line
 
 
