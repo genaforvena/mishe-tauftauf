@@ -156,9 +156,10 @@ can also answer a `state` signal for its whole verdict, not one incident, by rec
 `--coverage verdict` on a known disposition: repeats of that word are then damped until the
 answer expires, including a same-word RED whose measurement got worse, while a new word, a
 recovery edge and an expired answer still owe (see [Wall coordination](wall-coordination.md)).
-`signal-coverage`'s unattended-red check honours that same answer: an active verdict-coverage
-known disposition for the signal counts as attended, so the coverage signal's own edge cannot
-wake the owner and defeat the damping. `gpu-free`
+`signal-coverage` honours that same answer in both its unattended-red and ignored-reading checks:
+an active verdict-coverage known disposition counts for a same-word repeated RED even after a
+new RED turn, so the coverage signal's own edge cannot wake the owner and defeat the damping.
+`gpu-free`
 is registered `state` for the same reason (2026-12-12): its reason is a new free-MiB/pid
 measurement on each flap of an on-demand holder, and 17 of the last 40 operator wakes were
 woken on it alone; the composite gate being damped did not help while its component still

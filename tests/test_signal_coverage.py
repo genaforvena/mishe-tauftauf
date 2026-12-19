@@ -735,6 +735,26 @@ def test_incident_only_disposition_does_not_hide_unattended_red(tmp_path, monkey
     assert any(c.startswith("unattended-red: doctor") for c in report["causes"])
 
 
+def test_ignored_red_after_new_turn_honors_verdict_coverage(tmp_path, monkeypatch):
+    """A coverage=verdict answer covers the whole verdict, not only the RED turn it
+    answered: a later same-word RED is neither unattended nor an ignored reading."""
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
+    observed(sigdir, "doctor", "RED", at=NOW - 4000, seen=NOW - 60)
+    wake_file(home, "health", NOW - 200, yield_at=NOW - 60)
+    (home / "cursors").mkdir()
+    (home / "cursors" / "health.json").write_text(json.dumps(
+        {"owed_at": {"doctor": [NOW - 7200, "RED", "old reason"]}}))
+    dispositions.set_disposition(home, "doctor", "known", "health", "repeat RED",
+                                 ttl=7200, now=NOW - 5000, coverage="verdict")
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 0, report["causes"]
+    assert not any(c.startswith("ignored: doctor") for c in report["causes"])
+    assert any("doctor: RED dispositioned known by health (verdict coverage)" in n
+               for n in report["counts"]["notes"])
+
+
 def _wake_systemctl(monkeypatch, tmp_path, state="activating"):
     """Fake systemctl: no failed producers, and wake units report the given ActiveState."""
     fake = tmp_path / "fake-systemctl"

@@ -772,6 +772,14 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                                       f"(yielding.py:220)")
                         identities.append(f"unserveable:{name}:{answer.get('owner')}")
                     continue
+                covered = _verdict_covered(home, name, reading, owners, now)
+                if covered is not None:
+                    # A coverage=verdict answer covers the whole verdict, including a
+                    # same-word RED turn that came after the answer was recorded.
+                    counts["notes"].append(
+                        f"{name}: {value or state} dispositioned known by "
+                        f"{covered.get('owner')} (verdict coverage)")
+                    continue
                 counts["ignored"] += 1
                 cause = (f"ignored: {name} reading {value or state} unchanged "
                          f"{(now - observed_at) / 3600:.1f} h > bound {bound / 3600:.1f} h")
