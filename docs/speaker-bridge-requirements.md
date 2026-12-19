@@ -39,12 +39,15 @@ installed netaudio had no `volume` subcommand and the installed bridge forced 10
 fresh builds the journal reads `audio: speaker sink found; volume 40%` and a set to 35% reached
 the sink within one verify pass.
 
-Mishe's side: a named request like "Миша, сделай потише" or "Миша, громкость на 30" is now a
+Mishe's side: a named request like "Миша, сделай потише" or "Миша, громкость на 30" is a
 deterministic `volume` intent (`tools/household_text.py` reads the phrase, `tools/household_responder.py`
 writes the level through `netaudio volume` and answers the new level, `tools/household_call_watcher.py`
 dispatches it). Requests are clamped to 5..100% so a voice request never silences the speaker, and a
 dry run only says the level it would set. A bare number is read as a level only with percent words
-or a volume word, so "20 минут" is not a level.
+or a volume word, so "20 минут" is not a level. ASR commas do not lose the request: the first clause
+with a volume word decides ("потише, колонку все равно громко"), and a request with no direction
+word ("поменяй громкость") asks for a level instead of guessing louder. A volume request that still
+reaches the voice mind is told not to answer that it cannot change the volume.
 
 ## R2 — Truthful stream status, not only the BlueZ link word
 

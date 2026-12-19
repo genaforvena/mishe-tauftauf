@@ -54,7 +54,9 @@ that it made nothing out. Template replies are unchanged; room talk, multi-claus
 collisions, stop words and quiet keep skipping or refusing exactly as before. A stop word
 sets the quiet flag for the whole room. Ordinary conversation and media otherwise are
 marked handled and left alone, and the responder's own gates (quiet flag, the speaking
-lock, the room output) still decide whether a reply is spoken.
+lock, the room output) still decide whether a reply is spoken. The speaking lock keeps the
+listener deaf only while a line plays: it is released when the line ends, so the next
+sentence of the same conversation is still heard and answered.
 
 The mouth is the Bose speaker, and the Note3 is only its fallback (Ilya, 2026-12-19: the
 speaker should be mostly available, so Mishe should talk through it and keep the phone for

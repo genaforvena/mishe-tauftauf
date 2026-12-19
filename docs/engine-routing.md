@@ -13,8 +13,9 @@ yield (the wake's recorded hand-back, written by `mishe yield`). If the engine t
 wake has written its yield receipt, the wake still settles as yielded and the candidate is not
 cooled. The first timeout without a yield cools the candidate for that role only, unless the
 engine never produced output: a silent stall (a childless engine silent for 600 seconds before
-its soft deadline) or a first-output cut (no output at the first-output bound) cools the
-candidate for every role on the first occurrence, because nothing about the role was exercised.
+its soft deadline, or 120 once its calls are flagged as a loop) or a first-output cut (no output
+at the first-output bound) cools the candidate for every role on the first occurrence, because
+nothing about the role was exercised.
 A first-output cut is not cooled when the engine's recorded local startup time already used at
 least half of the 120-second bound (`startup_s`, `omp_log_first_s`, `omp_log_last_s`, `session_s`
 or `startup_phase_s` ≥ 60 s): the provider had at most half the budget, or none, so the cut is

@@ -17,7 +17,8 @@ collapses onto one call, and once looping the run stays so until a call outside 
 loop's set arrives.
 A run that has written output and then goes quiet for 600 seconds before the deadline is cut as a
 `stall` too, when no child or background job is waiting — a hung engine cannot hold the wake slot
-until the deadline.
+until the deadline. A run whose calls were flagged as a loop (above) gets 120 seconds instead: its
+output no longer counts as progress, so the silence is not a slow turn to wait out.
 A role's *wake slot* is its one running wake: a role never runs two wakes at once.
 A cut run records which bound ended it (`cut: {kind, at}` in its work record: `soft_deadline`, `idle_gap`,
 `tool_wait_grace`, `stall`, `hard_cap` or `first_output`); a hard-cap cut also records why it was held open (idle seconds,
