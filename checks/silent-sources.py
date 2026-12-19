@@ -92,26 +92,30 @@ def _turn_at(sigdir: Path, home: Path, name: str, observed_at: float) -> float:
         return observed_at
 
 
-def _dispositioned(home: Path, name: str, now: float, turn: float):
+def _dispositioned(home: Path, name: str, now: float, turn: float, *, reading=None, owners=()):
     """An unexpired answer for this reading, else None (a broken store is None)."""
     try:
         src = str(Path(__file__).resolve().parents[1] / "src")
         if src not in sys.path:
             sys.path.insert(0, src)
-        from mishe_tauftauf import dispositions
+        from mishe_tauftauf import dispositions, owed
         answer = dispositions.active(home, name, now=now)
         if answer is not None and answer.get("created", 0) >= turn:
             return answer
+        if answer is not None and reading is not None and answer.get("coverage") == "verdict":
+            if owed.verdict_covered_record(home, name, reading, owners, now=now) is not None:
+                return answer
         parked = dispositions.active(home, "parked:" + name, now=now)
         return parked if parked and parked.get("kind") == "parked" else None
     except Exception:  # noqa: BLE001 - a broken store must not hide a finding
         return None
 
 
-def _silent_answer(home: Path, name: str, now: float, last_seen: float, sigdir: Path | None = None):
+def _silent_answer(home: Path, name: str, now: float, last_seen: float, sigdir: Path | None = None,
+                   *, reading=None, owners=()):
     """Disposition answering a silent source, annotated on its cause, never suppressing it."""
     turn = _turn_at(sigdir, home, name, last_seen) if sigdir is not None else last_seen
-    answer = _dispositioned(home, name, now, turn)
+    answer = _dispositioned(home, name, now, turn, reading=reading, owners=owners)
     if answer is None:
         return ""
     due = datetime.fromtimestamp(answer["recheck_at"], timezone.utc)
@@ -262,12 +266,14 @@ def run(home: Path, now: float, *, repo: Path | None = None, sigdir: Path | None
             notes.append(f"{name}: registry entry without max_age")
             continue
         reading = _read_json(sigdir / f"{name}.json")
+        subscribers = [o for o in entry.get("subscribers", []) if isinstance(o, str)]
         seen = _seen_at(sigdir, name)
         if seen is None:
             registered_at = entry.get("registered_at")
             if isinstance(registered_at, (int, float)) and now > registered_at + max_age:
                 counts["silent"] += 1
-                held = _silent_answer(home, name, now, registered_at)
+                held = _silent_answer(home, name, now, registered_at,
+                                      reading=reading, owners=subscribers)
                 causes.append(f"silent: {name} never observed ({(now - registered_at) / 3600:.1f} h "
                               f"since registration, bound {max_age / 3600:.1f} h){held}")
                 identities.append(f"silent:{name}")
@@ -284,12 +290,13 @@ def run(home: Path, now: float, *, repo: Path | None = None, sigdir: Path | None
             last = max(seen, observed) if observed is not None else seen
             state = reading.get("state") if isinstance(reading, dict) else None
             value = reading.get("value") if isinstance(reading, dict) else None
-            owners = ", ".join(o for o in entry.get("subscribers", []) if isinstance(o, str)) or "health"
+            owners = ", ".join(subscribers) or "health"
             detail = _detail_at(sigdir, name)
             evidence = (f"; producer last wrote its detail {(now - detail) / 60:.0f} min ago, so the "
                         f"producer runs and the input is missing" if detail is not None
                         and now - detail < max_age else "")
-            held = _silent_answer(home, name, now, last, sigdir)
+            held = _silent_answer(home, name, now, last, sigdir,
+                                  reading=reading, owners=subscribers)
             if now - last > max_age:
                 counts["silent"] += 1
                 stamp = (f"; its freshness stamp is {(now - seen) / 3600:.1f} h old because a "
@@ -310,8 +317,8 @@ def run(home: Path, now: float, *, repo: Path | None = None, sigdir: Path | None
                 and isinstance(observed_at, (int, float)):
             turn = _turn_at(sigdir, home, name, observed_at)
             age = now - turn
-            owners = ", ".join(o for o in entry.get("subscribers", []) if isinstance(o, str)) or "health"
-            answer = _dispositioned(home, name, now, turn)
+            owners = ", ".join(subscribers) or "health"
+            answer = _dispositioned(home, name, now, turn, reading=reading, owners=subscribers)
             if age > UNANSWERED_S and answer is None:
                 counts["unanswered"] += 1
                 overdue = f"; {age / 86400:.1f} d unanswered, owner {owners}"

@@ -13,6 +13,7 @@ import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 
 from . import dispositions, intentions, signal_store, verdict_text
 from .state_files import read_json, write_json
@@ -141,6 +142,31 @@ def verdict_covered(home, name, reading, last, *, now: float) -> bool:
         return False
     record = dispositions.active(home, name, now=now)
     return bool(record and record.get("kind") == "known" and record.get("coverage") == "verdict")
+
+
+def verdict_covered_record(home, name, reading, owners, *, now: float):
+    """The active verdict-coverage known answer that damps this reading, else None.
+
+    Shared by signal-coverage and silent-sources: both honor the same
+    ``coverage="verdict"`` answer only when the current verdict word repeats an
+    owner's last owed anchor, including a newer RED turn after a GREEN gap
+    (large-load-gate, 2026-12-19).
+    """
+    record = dispositions.active(home, name, now=now)
+    if not (record and record.get("kind") == "known" and record.get("coverage") == "verdict"):
+        return None
+    candidates = list(owners or ())
+    owner = record.get("owner")
+    if isinstance(owner, str) and owner and owner not in candidates:
+        candidates.append(owner)
+    if isinstance(reading, dict):
+        reading = SimpleNamespace(value=reading.get("value"), state=reading.get("state"))
+    for role in candidates:
+        cursor = _cursor(home, role)
+        last = (cursor.get("owed_at") or {}).get(name) if isinstance(cursor, dict) else None
+        if last is not None and verdict_covered(home, name, reading, last, now=now):
+            return record
+    return None
 
 
 def answers_elsewhere(record, role: str, turn: float | None) -> bool:

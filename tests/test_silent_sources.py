@@ -196,6 +196,49 @@ def test_disposition_younger_than_three_days_is_not_called_missing(tmp_path, mon
 
 
 
+def test_verdict_coverage_answers_a_same_word_red_after_a_new_turn(tmp_path, monkeypatch):
+    """A coverage=verdict answer older than the RED turn still answers a repeated word.
+
+    Live 2026-12-19 21:33Z: large-load-gate had an active 12:05Z verdict-coverage
+    answer, but silent-sources compared its original turn and printed "no disposition".
+    """
+    unit_dir = no_units(monkeypatch, tmp_path)
+    home, sigdir = site(tmp_path, {"camera": entry(max_age=MAX_AGE)})
+    observed(sigdir, "camera", value="RED", at=NOW - 2 * DAY, seen=NOW - 60)
+    from mishe_tauftauf import dispositions
+    dispositions.set_disposition(home, "camera", "known", "senses", "repeat RED",
+                                 ttl=10 * DAY, now=NOW - 3 * DAY, coverage="verdict")
+    (home / "cursors").mkdir()
+    (home / "cursors" / "senses.json").write_text(json.dumps(
+        {"owed_at": {"camera": [NOW - 4 * DAY, "RED", "old reason"]}}))
+    code, report = run(home, sigdir, repo_with(tmp_path, []), unit_dir)
+    lines = report["detail"].splitlines()
+    assert not any(n.startswith("camera:") and "no disposition" in n for n in lines)
+    # Past the three-day unanswered bound the same active answer is named instead of the RED cause.
+    observed(sigdir, "camera", value="RED", at=NOW - 4 * DAY, seen=NOW - 60)
+    dispositions.set_disposition(home, "camera", "known", "senses", "repeat RED",
+                                 ttl=10 * DAY, now=NOW - 5 * DAY, coverage="verdict")
+    code, report = run(home, sigdir, repo_with(tmp_path, []), unit_dir)
+    assert not any(c.startswith("unanswered: camera") for c in report["causes"])
+    assert any(n.startswith("camera: RED dispositioned known by senses until")
+               for n in report["detail"].splitlines())
+
+
+def test_verdict_coverage_does_not_answer_a_new_verdict_word(tmp_path, monkeypatch):
+    unit_dir = no_units(monkeypatch, tmp_path)
+    home, sigdir = site(tmp_path, {"camera": entry(max_age=MAX_AGE)})
+    observed(sigdir, "camera", value="UNKNOWN", state="UNKNOWN", at=NOW - 2 * DAY, seen=NOW - 60)
+    from mishe_tauftauf import dispositions
+    dispositions.set_disposition(home, "camera", "known", "senses", "answered RED",
+                                 ttl=10 * DAY, now=NOW - 3 * DAY, coverage="verdict")
+    (home / "cursors").mkdir()
+    (home / "cursors" / "senses.json").write_text(json.dumps(
+        {"owed_at": {"camera": [NOW - 4 * DAY, "RED", "old reason"]}}))
+    code, report = run(home, sigdir, repo_with(tmp_path, []), unit_dir)
+    lines = report["detail"].splitlines()
+    assert any(n.startswith("camera: UNKNOWN") and "no disposition" in n for n in lines)
+
+
 def test_dispositioned_silent_source_stays_a_cause_with_its_answer_named(tmp_path, monkeypatch):
     """Silence is a delivery fact: an answer annotates the silent cause, never suppresses it.
 
