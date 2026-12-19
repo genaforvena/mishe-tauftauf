@@ -423,3 +423,15 @@ def test_the_owners_own_recheck_is_never_damped_by_its_answer(tmp_path):
     due = {e["id"]: e["due"] for e in intentions.list_(home, "steward") if "due" in e}
     assert due["disposition-budget-claude"] == 20 + 7200
     assert "reoffer-budget-claude" not in _ids(home, "steward")
+
+
+def test_a_cooled_free_route_is_no_evidence_for_the_short_idle_pace(tmp_path):
+    # has_free_route(require_slot=False) skipped the cooling check, so a free route in a
+    # provider cool-off (a 429 or a hard-cap penalty) still bought the 30 min idle pace.
+    home = tmp_path / "site"; home.mkdir(); _free_budget(home, 1000); _lane(home, "genome")
+    _open(home, "genome", "w1"); _settle(home, "genome", "w1", 1000)
+    from mishe_tauftauf import engine_router
+    key = "omp:opencode-go/hy4-flash-free:-"
+    write_json(home / "engine" / "routing-state.json", {"cooling": {key: 10_000_000}})
+    assert engine_router.has_free_route(home, "genome", now=1000, require_slot=False) is False
+    assert yielding.idle_delay(home, "genome", 1000, yielding.DEFAULT_IDLE_SECONDS) == yielding.DEFAULT_IDLE_SECONDS

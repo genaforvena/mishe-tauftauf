@@ -577,13 +577,17 @@ def _free_roster(home, role: str, now: float) -> tuple[list, dict]:
 
 
 def has_free_route(home, role: str, *, now: float, require_slot: bool) -> bool:
-    """Check free capacity for admission, or fresh roster evidence for future pacing."""
+    """Check free capacity for admission, or fresh roster evidence for future pacing.
+
+    The cooling table is read in both modes: a free route in a provider cool-off is not
+    capacity, so it must not buy the short idle pace either (2026-12-19).
+    """
     now_ms = now * 1000
     candidates, routes = _free_roster(home, role, now)
     if not candidates:
         return False
     try:
-        cooling = _load_state(home)["cooling"] if require_slot else {}
+        cooling = _load_state(home)["cooling"]
         running = {}
         if require_slot and any(c.get("max_parallel") is not None for c in candidates):
             running = running_candidates(home, now_ms=now_ms, horizon_s=routes["hard_timeout_s"])
