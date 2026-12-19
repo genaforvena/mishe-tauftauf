@@ -25,6 +25,7 @@ from mishe_tauftauf import budget_producer, state_files
 GREEN, RED, UNKNOWN = 0, 2, 3
 ACCOUNT = "codex-a"
 USED_LOW = 0.9  # spent window (provider_budget's LOW rule)
+USED_SPENT = 0.99  # a window measured at nothing left; budget-consistency's exhaustion rule
 
 
 def _num(value) -> bool:
@@ -32,6 +33,28 @@ def _num(value) -> bool:
         return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
     except OverflowError:
         return False
+
+
+def _spent_window(budget: dict, now: float) -> tuple[str, dict] | None:
+    """The codex-a window measured at 100% (or nothing remaining) whose reset is still ahead.
+
+    A spent window is a measurement, not an unmeasured account: the account is STALE precisely
+    because that window is spent, and no successful reading can exist until its reset. Read as
+    UNKNOWN, the hold signal for codex roles never held them (2026-12-19: codex-a refused at 01:31Z
+    with its 43200m window 100% used, reset 17 Jan; budget-codex said UNKNOWN at every tick while
+    the composite budget signal said RED). Re-aged at check time, so a reset that has passed drops
+    back to the ordinary rules.
+    """
+    accounts = budget.get("accounts")
+    account = accounts.get(ACCOUNT) if isinstance(accounts, dict) else None
+    windows = account.get("windows") if isinstance(account, dict) else None
+    if not isinstance(windows, dict):
+        return None
+    for name, w in windows.items():
+        if (isinstance(w, dict) and all(_num(w.get(f)) for f in ("used", "remaining", "reset_at"))
+                and w["reset_at"] > now and (w["used"] >= USED_SPENT or w["remaining"] <= 0)):
+            return name, w
+    return None
 
 
 def _not_fresh_line(budget: dict) -> str | None:
@@ -58,6 +81,17 @@ def evaluate(budget: dict, *, now: float) -> tuple[int, str]:
         return UNKNOWN, f"{ACCOUNT}: engine/budget.json has an unsupported schema"
     not_fresh = _not_fresh_line(budget)
     if not_fresh is not None:
+        produced_at = budget.get("produced_at")
+        fresh_file = _num(produced_at) and now - budget_producer.MAX_AGE_S <= produced_at <= now + 5
+        spent = _spent_window(budget, now)
+        if spent is not None and fresh_file:
+            name, w = spent
+            reason = budget["accounts"][ACCOUNT].get("reason")
+            detail = (f"{ACCOUNT}: {name} LOW (spent window, {w['used'] * 100:.0f}% used, "
+                      f"resets in {(w['reset_at'] - now) / 3600:.0f} h)")
+            if isinstance(reason, str) and reason:
+                detail += f"; {reason}"
+            return RED, detail
         return UNKNOWN, not_fresh
     produced_at = budget.get("produced_at")
     if not _num(produced_at) or not now - budget_producer.MAX_AGE_S <= produced_at <= now + 5:

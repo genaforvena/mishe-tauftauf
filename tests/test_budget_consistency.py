@@ -313,3 +313,31 @@ def test_budget_regression_publishes_red_and_wakes_steward(
     assert f"signal:{name}" in owed.check(home, "steward", now=NOW).reasons
     detail = json.loads((home / "signals" / f"{name}.detail").read_text())
     assert detail["admission"][detail_key][case] == observed
+
+
+def _codex_row(used: float, remaining: float) -> dict:
+    return {"codex-a": {
+        "provider": "openai-codex", "state": "STALE",
+        "reason": "provider refused at 01:31Z (usage limit), measured 00:30Z; that window resets 15:08Z",
+        "source_observed_at": NOW - 5000,
+        "windows": {"43200m": {"used": used, "remaining": remaining, "observed_at": NOW - 5000,
+                               "reset_at": NOW + 30 * 86400, "state": "STALE"}}}}
+
+
+def test_measured_spent_window_is_not_a_silent_source(tmp_path: Path):
+    """2026-12-19: codex-a refused with its 43200m window at 100% used and resetting 17 Jan, so no
+    successful reading could exist and source_observed_at could never age below the bound. The
+    account is measured (spent), not silent; the old rule made budget-consistency RED forever."""
+    budget = {"schema": 1, "produced_at": NOW, "accounts": _codex_row(1.0, 0.0)}
+    code, result = bc.run(_home_with(tmp_path, budget), 900.0, NOW, tmp_path / "engine" / "budget.json")
+    assert code == bc.GREEN, result["problems"]
+    assert result["exhausted_windows"] == ["codex-a.43200m"]
+
+
+def test_unspent_stale_window_with_old_source_is_still_silent(tmp_path: Path):
+    """Counterexample for the rule above: a window with headroom left whose source stopped speaking
+    is a dead producer, and must stay RED."""
+    budget = {"schema": 1, "produced_at": NOW, "accounts": _codex_row(0.5, 0.5)}
+    code, result = bc.run(_home_with(tmp_path, budget), 900.0, NOW, tmp_path / "engine" / "budget.json")
+    assert code == bc.RED
+    assert any("source silent" in p for p in result["problems"])

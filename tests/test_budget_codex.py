@@ -137,3 +137,28 @@ def test_fresh_account_with_expired_publication_still_names_publication():
     code, detail = mod.evaluate(report, now=NOW)
     assert code == mod.UNKNOWN
     assert "publication" in detail
+
+
+def test_measured_spent_window_holds_the_account_red_not_unknown():
+    # 2026-12-19: codex-a refused at 01:31Z with its 43200m window at 100%, resetting 17 Jan.
+    # The account is STALE because that window is spent, and codex roles hold on this signal:
+    # read as UNKNOWN, budget-codex never held them while the composite budget signal said RED.
+    report = budget()
+    account = report["accounts"]["codex-a"]
+    account["state"] = "STALE"
+    account["reason"] = "provider refused at 01:31Z (usage limit), measured 00:30Z"
+    account["windows"] = {"43200m": {"state": "STALE", "used": 1.0, "remaining": 0.0,
+                                     "observed_at": NOW - 5000, "reset_at": NOW + 30 * 86400}}
+    code, detail = mod.evaluate(report, now=NOW)
+    assert code == mod.RED
+    assert "43200m LOW" in detail and "provider refused" in detail
+
+
+def test_spent_window_whose_reset_passed_is_not_held_red():
+    report = budget()
+    account = report["accounts"]["codex-a"]
+    account["state"] = "STALE"
+    account["windows"] = {"43200m": {"state": "STALE", "used": 1.0, "remaining": 0.0,
+                                     "observed_at": NOW - 5000, "reset_at": NOW - 60}}
+    code, _ = mod.evaluate(report, now=NOW)
+    assert code == mod.UNKNOWN

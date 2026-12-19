@@ -151,7 +151,19 @@ def check_accounts(data: dict, produced_at: float, max_age: float) -> tuple[list
         elif state != expect:
             problems.append(f"{account}: state {state} but its windows say {expect}")
         seen = row.get("source_observed_at")
-        if (isinstance(row.get("reason"), str) and row["reason"].strip()
+        # A spent window is a MEASUREMENT, not silence: used 100% (or nothing remaining) with its
+        # reset still ahead explains a non-FRESH account on its own, and no successful reading can
+        # exist until that reset (2026-12-19: codex-a refused at 01:31Z with its 43200m window 100%
+        # used and resetting 17 Jan, so source_observed_at could never age below the bound and the
+        # account read "source silent" at every tick — RED forever, re-offered hourly, though the
+        # spent state was measured, reported and dispositioned). Only an account with no such
+        # window falls through to the silent-source test below.
+        spent_until_reset = any(
+            isinstance(w, dict) and _num(w.get("reset_at")) and w["reset_at"] > produced_at
+            and _num(w.get("used")) and _num(w.get("remaining"))
+            and (w["used"] >= 0.99 or w["remaining"] <= 0)
+            for w in windows.values())
+        if (isinstance(row.get("reason"), str) and row["reason"].strip() and not spent_until_reset
                 and not any(s == "FRESH" for s in shown) and _num(seen)):
             # The account is unmeasured AND its source has said nothing for a full cadence. A reason
             # refreshed every tick (the native tap rewriting an upstream shape change) is not a
