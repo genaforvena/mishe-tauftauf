@@ -3030,6 +3030,29 @@
       "covers": "the Redmi10 typed clock_bound field is present in SITE/body/space.json (symlink to android-body's space.json): GREEN when clock_domain.clock_bound is version 1 with a boolean published, UNKNOWN when the file, node or field is absent or unreadable, RED when the field is present but malformed. Two independent upstream gaps keep it UNKNOWN (verified 2026-12-17): (1) no recurring producer writes clock_bound into android-body body/clock-domain-redmi10.json - the live file is the 2026-10-21 tools/clock_offset.py output with no typed field and no timer invokes research/body/clock_bound.py --emit-document; (2) android-body body/runtime/watch.py read_clock_domain/clock_domain_snapshot rebuild the node field and drop the bound when the document carries it. On UNKNOWN the check reads the sibling clock-domain document through the space.json symlink parent to name which gap is open. Android-body is another site, outside our edit scope; both gaps must close before GREEN."
     },
     {
+      "name": "body-interior-rows",
+      "command": [
+        "{python}",
+        "{repo}/checks/body-interior-rows.py",
+        "--home",
+        "{home}",
+        "--node",
+        "note3"
+      ],
+      "every": 300,
+      "timeout": 60,
+      "max_age": 900,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "discover",
+      "replaces": [],
+      "covers": "the note3 delivered lane has no interior gap: no run of delivered rows whose host receipt is missing from writes.jsonl. GREEN when every delivered row is owned by a receipt or is a host-written head row, RED when an interior gap exists (one per check run, names the count), UNKNOWN when the queue or journal is unreadable."
+    },
+    {
       "name": "novice-unaided",
       "command": [
         "{python}",
