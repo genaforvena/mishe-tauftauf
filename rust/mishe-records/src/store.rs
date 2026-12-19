@@ -416,23 +416,34 @@ fn key(text: &[u8]) -> Result<[u8; 32], ()> {
     }
     let mut out = [0u8; 32];
     for (slot, pair) in out.iter_mut().zip(text.chunks_exact(2)) {
-        let high = nibble(pair[0])?;
-        let low = nibble(pair[1])?;
+        let high = HEX[pair[0] as usize];
+        let low = HEX[pair[1] as usize];
+        // 0xff marks a non-hex byte, whose high nibble is non-zero; every
+        // valid digit is 0..=15, so one test rejects either half.
+        if (high | low) & 0xf0 != 0 {
+            return Err(());
+        }
         *slot = high << 4 | low;
     }
     Ok(out)
 }
 
-/// One hex digit as 0-15, uppercase or lowercase: `char::to_digit(16)`'s rule
-/// without a per-byte `char` conversion.
-fn nibble(byte: u8) -> Result<u8, ()> {
-    match byte {
-        b'0'..=b'9' => Ok(byte - b'0'),
-        b'a'..=b'f' => Ok(byte - b'a' + 10),
-        b'A'..=b'F' => Ok(byte - b'A' + 10),
-        _ => Err(()),
+/// One hex digit as 0-15, uppercase or lowercase, or 0xff for any other byte:
+/// `char::to_digit(16)`'s rule without a per-byte match at each call site.
+const HEX: [u8; 256] = {
+    let mut table = [0xffu8; 256];
+    let mut byte = 0usize;
+    while byte < 256 {
+        table[byte] = match byte as u8 {
+            b'0'..=b'9' => byte as u8 - b'0',
+            b'a'..=b'f' => byte as u8 - b'a' + 10,
+            b'A'..=b'F' => byte as u8 - b'A' + 10,
+            _ => 0xff,
+        };
+        byte += 1;
     }
-}
+    table
+};
 
 #[cfg(test)]
 mod tests {
@@ -467,6 +478,57 @@ mod tests {
         let hit = store.lookup(&digest, false).expect("scan lookup hit");
         assert_eq!((hit.identity, hit.kind.as_str()), ((1, 2, 3, 4), "probe"));
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn key_decodes_valid_hex_and_rejects_every_other_byte() {
+        // The oracle is the per-byte match the table replaced.
+        fn oracle(text: &[u8]) -> Result<[u8; 32], ()> {
+            fn nibble(byte: u8) -> Result<u8, ()> {
+                match byte {
+                    b'0'..=b'9' => Ok(byte - b'0'),
+                    b'a'..=b'f' => Ok(byte - b'a' + 10),
+                    b'A'..=b'F' => Ok(byte - b'A' + 10),
+                    _ => Err(()),
+                }
+            }
+            if text.len() != 64 {
+                return Err(());
+            }
+            let mut out = [0u8; 32];
+            for (slot, pair) in out.iter_mut().zip(text.chunks_exact(2)) {
+                *slot = nibble(pair[0])? << 4 | nibble(pair[1])?;
+            }
+            Ok(out)
+        }
+        let mixed = "0123456789abcdefABCDEF".repeat(3);
+        let valid = &mixed.as_bytes()[..64];
+        assert_eq!(key(valid), oracle(valid));
+        assert!(key(valid).is_ok());
+        for pos in 0..valid.len() {
+            let mut changed = valid.to_vec();
+            changed[pos] = b'g';
+            assert_eq!(key(&changed), oracle(&changed), "position {pos}");
+            assert!(key(&changed).is_err());
+        }
+        // Every byte value in one position must agree with the oracle.
+        for value in 0..=255u8 {
+            let mut changed = valid.to_vec();
+            changed[17] = value;
+            assert_eq!(key(&changed), oracle(&changed), "byte {value}");
+        }
+        for len in 0..valid.len() {
+            assert_eq!(key(&valid[..len]), oracle(&valid[..len]));
+            assert!(key(&valid[..len]).is_err());
+        }
+        assert_eq!(
+            key(valid),
+            Ok([
+                0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xab, 0xcd, 0xef, 0x01,
+                0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xab, 0xcd, 0xef, 0x01, 0x23,
+                0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xab, 0xcd,
+            ])
+        );
     }
 
     #[test]
