@@ -87,6 +87,17 @@ DEFAULT_RATE_LIMIT_COOL_OFF_S = 300   # a rate limit waits minutes, not the site
 RATE_LIMIT_JITTER_FLOOR = 0.5   # a jittered wait keeps at least half the doubling backoff
 MAX_RETRY_AFTER_COOL_OFF_S = 28800   # cap for a provider-stated retry-after, 8 h
 MAX_RATE_LIMIT_COOL_OFF_S = 1800    # ceiling of the self-computed doubling backoff, the site-wide window
+CUT_HISTORY_S = 6 * 3600
+"""How long a no-yield cut counts toward a candidate's repeat count.
+
+Measured 2026-12-19 from the routing ledger: 209 first-cut rows (scope=role, repeats=1) whose
+same candidate had been cut within 6 h, binned by spacing -- 11 under 30 min, 32 at 30-60 min,
+64 at 1-3 h, 102 at 3-6 h. The count used to expire with the 30 min window it bought, so a
+candidate cut every 40-130 min never escalated and every new role paid its own first cut:
+qwen4-35b-a3b health 16:18Z, pub 17:01Z, senses 18:18Z, witness 18:54Z (four 2100 s slots);
+sensenova-6.9-flash 08:00-18:44Z on 18 Dec (eight cuts, ~12 engine-hours). Six hours holds
+both, while a candidate that fails once and then works is unaffected: a yield clears the count.
+"""
 ENGINES = ("claude", "omp", "codex", "qwen")
 STALE_STATES = ("STALE", "UNKNOWN", "UNATTRIBUTED", "UNREADABLE")
 UNREADABLE_STATE = "UNREADABLE"  # registered, but the provider publishes no usage window: known, not missing
@@ -250,15 +261,28 @@ def retired_keys(routes: dict | None) -> frozenset:
     return frozenset(candidate_key(c) for c in routes.get("retired", []))
 
 
-def _load_state(home, now_ms: float | None = None) -> dict:
-    """Read the routing state; with ``now_ms``, a repeat count past its cool-off reads as zero.
+def _row_key(row: dict) -> str:
+    key = row.get("key")
+    return key if isinstance(key, str) else ""
 
-    The repeat count measures a candidate failing again after its cool-off, not a lifetime total:
-    a cool-off that simply expires never cleared it, so one bad burst put a candidate at the 2 h cap
-    on its next single cut (2026-12-15 03:31 and 04:31Z, 57 and 107 min with no dispatch while both
-    free routes were held out). ``timeout_expiry``/``rate_limit_expiry`` record the end of the
-    window each count bought; the rate-limit window is the jittered wait actually applied, so a
-    refusal after that wait is a new attempt, not a repeat.
+
+def _row_at(row: dict) -> float:
+    at = row.get("at")
+    return float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else 0.0
+
+
+def _load_state(home, now_ms: float | None = None) -> dict:
+    """Read the routing state; with ``now_ms``, a repeat count outside ``CUT_HISTORY_S`` reads as zero.
+
+    The repeat count measures a candidate failing again inside ``CUT_HISTORY_S``, not a lifetime
+    total: a cool-off that simply expires never cleared it, so one bad burst put a candidate at
+    the 2 h cap on its next single cut (2026-12-15 03:31 and 04:31Z, 57 and 107 min with no
+    dispatch while both free routes were held out). ``cut_history`` records when each cut
+    happened, so a candidate cut every 40 min escalates while one that failed once and then
+    worked (a yield clears the history) is unaffected. ``timeout_expiry`` still records the end
+    of the cool-off each count bought, so ``cooling_reset`` reads it as before; the count no
+    longer expires with it (measured 2026-12-19: 209 first-cut rows within 6 h of the same
+    candidate's previous cut, because the 30 min window expired before the next role tried).
 
     ``self_cooling`` marks the cooling entries the router computed for itself (a timeout or
     refusal doubling, a rate-limit backoff, a plain rejection cool-off). ``cooling_reset`` must
@@ -272,7 +296,7 @@ def _load_state(home, now_ms: float | None = None) -> dict:
     path = _dir(home) / STATE
     if not path.is_file():
         return {"cooling": {}, "cooled_at": {}, "self_cooling": {}, "rate_limits": {},
-                "rate_limit_expiry": {}, "timeouts": {}, "timeout_expiry": {}}
+                "rate_limit_expiry": {}, "timeouts": {}, "timeout_expiry": {}, "cut_history": []}
     value = load_json(path)
     cooling = value.get("cooling") if isinstance(value, dict) else None
     cooled_at = value.get("cooled_at") if isinstance(value, dict) else None
@@ -284,12 +308,24 @@ def _load_state(home, now_ms: float | None = None) -> dict:
     rate_expiry = value.get("rate_limit_expiry") if isinstance(value, dict) else None
     timeouts = value.get("timeouts") if isinstance(value, dict) else None
     expiry = value.get("timeout_expiry") if isinstance(value, dict) else None
+    history = value.get("cut_history") if isinstance(value, dict) else None
+    legacy_count = not isinstance(history, list)
     timeouts = timeouts if isinstance(timeouts, dict) else {}
     expiry = expiry if isinstance(expiry, dict) else {}
+    history = [row for row in history if isinstance(row, dict)] if isinstance(history, list) else []
     rate_limits = rate_limits if isinstance(rate_limits, dict) else {}
     rate_expiry = rate_expiry if isinstance(rate_expiry, dict) else {}
     if now_ms is not None:
-        timeouts = {key: count for key, count in timeouts.items() if now_ms <= expiry.get(key, 0)}
+        cutoff = now_ms - CUT_HISTORY_S * 1000
+        history = [row for row in history if _row_at(row) > cutoff]
+        if legacy_count:
+            # A record written before ``cut_history`` existed: its count and expiry are all the
+            # evidence there is, and the old rule (count alive while its own cool-off is) is the
+            # narrower of the two. One cut after the upgrade starts the history.
+            timeouts = {key: count for key, count in timeouts.items() if now_ms <= expiry.get(key, 0)}
+        else:
+            timeouts = {key: count for key, count in timeouts.items()
+                        if any(_row_key(row) == key for row in history)}
         expiry = {key: until for key, until in expiry.items() if key in timeouts}
         rate_limits = {key: count for key, count in rate_limits.items() if now_ms <= rate_expiry.get(key, 0)}
         rate_expiry = {key: until for key, until in rate_expiry.items() if key in rate_limits}
@@ -299,7 +335,8 @@ def _load_state(home, now_ms: float | None = None) -> dict:
             "rate_limits": rate_limits,
             "rate_limit_expiry": rate_expiry,
             "timeouts": timeouts,
-            "timeout_expiry": expiry}
+            "timeout_expiry": expiry,
+            "cut_history": history}
 
 
 def _marks(state: dict) -> dict:
@@ -1134,6 +1171,9 @@ class RoutedEngine:
             state["rate_limit_expiry"].pop(role_key(self.role, key), None)
             timeout_count = state["timeouts"].pop(key, None)
             state["timeout_expiry"].pop(key, None)
+            # A candidate that worked resets its cut history too: the count reads the history,
+            # so leaving rows behind would keep a working candidate at the doubled window.
+            state["cut_history"] = [row for row in state["cut_history"] if _row_key(row) != key]
             if any(v is not None for v in hit) or count is not None or timeout_count is not None:
                 _save_state(self.home, state)
 
@@ -1167,9 +1207,15 @@ class RoutedEngine:
         return wait
 
     def _cool_after_failure(self, cand: dict, now_ms: float, *, timed_out: bool, silent: bool = False) -> tuple[float, int]:
-        """Persist the repeat count and corresponding timeout/no-yield cool-off together.
+        """Persist the cut, its repeat count and the matching timeout/no-yield cool-off together.
 
-        Returns the cool-off actually written (0.0 for the safety net, which is never cooled) and the repeat count.
+        Returns the cool-off actually written (0.0 for the safety net, which is never cooled) and
+        the repeat count. The count comes from the candidate's cut history inside
+        ``CUT_HISTORY_S`` (see ``_load_state``), so a candidate cut again by another role inside
+        that window is a repeat: it gets the doubled window under the candidate's global key, and
+        no role may select it. Before the history, a candidate cut every 40-130 min read
+        ``past == 0`` each time and every new role paid its own first cut (qwen4-35b-a3b, four
+        2100 s slots on 2026-12-19; sensenova-6.9-flash, eight cuts on 18 Dec).
         """
         key = candidate_key(cand)
         with _state_lock(self.home):
@@ -1178,6 +1224,8 @@ class RoutedEngine:
             off = self.cool_off_ms * (2 ** min(past, 2))
             state["timeouts"][key] = past + 1
             state["timeout_expiry"][key] = now_ms + off
+            state["cut_history"] = [row for row in state["cut_history"] if _row_key(row) != key] + [
+                {"key": key, "at": now_ms, "role": self.role}]
             written = 0.0
             if not _is_safety_net(cand):
                 cooling_key = role_key(self.role, key) if (timed_out and past == 0 and not silent) else key

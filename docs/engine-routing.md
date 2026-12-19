@@ -36,9 +36,17 @@ plain rate-limit 429 with no stated delay keeps the ordinary doubling wait. A
 yield resets the repeat count. It also clears the candidate's cool-off, but only one written
 before that wake started: a wake that overlaps a peer's failure cannot erase the cool-off the
 failure wrote, so a silently failing candidate stays out of rotation for its window even if an
-older wake on it yields afterwards. A count also expires with the window it bought: a candidate
-cooled for its full wait and then cut again is a new attempt, not a repeat, so one bad burst
-does not leave it at the cap for the rest of the day. Roles absent from that file keep using
+older wake on it yields afterwards. A count measures the candidate's cuts inside six hours
+(`CUT_HISTORY_S`), so a candidate cut again by another role inside that window is a repeat
+even after its 30-minute first cool-off has expired; past six hours it starts over at the base
+window, so one bad burst does not leave it at the cap for the rest of the day. The six-hour
+window replaced an expiry tied to the cool-off each count bought: measured 2026-12-19, 209
+first-cut rows (a role-scoped 30 min cool at repeats 1) followed the same candidate's previous
+cut within six hours — 11 under 30 min, 32 at 30-60 min, 64 at 1-3 h and 102 at 3-6 h — so a
+candidate failing every 40-130 minutes never escalated and each new role paid its own first
+hard cap (`nvidia/qwen/qwen4-35b-a3b`, health 16:18Z, pub 17:01Z, senses 18:18Z, witness 18:54Z,
+four 2100 s slots; `sensenova/sensenova-6.9-flash`, eight cuts between 08:00 and 18:44Z on
+18 Dec). Roles absent from that file keep using
 `SITE_HOME/engines/ROLE.json`.
 Within a tier, the router uses the previous seven days of outcomes to rank
 candidates: it favors candidates that yield, and full-slot cuts without a yield

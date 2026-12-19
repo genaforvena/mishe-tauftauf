@@ -778,11 +778,53 @@ def test_timeout_cool_off_escalation_is_capped_at_four_windows(routed):
     assert offs == [1_800_000, 3_600_000, 7_200_000, 7_200_000, 7_200_000, 7_200_000]
 
 
-def test_an_expired_timeout_count_starts_the_next_cut_at_the_base_window(routed):
+def test_a_cut_inside_the_history_window_still_counts_as_a_repeat(routed):
+    """2026-12-19: qwen4-35b-a3b cut in health 16:18Z, pub 17:01Z, senses 18:18Z, witness 18:54Z.
+
+    Each cut came after the previous 30 min role-scoped cool had expired, so the count read
+    zero and every new role paid its own 2100 s hard cap. The count now measures cuts inside
+    ``CUT_HISTORY_S``, so a cut 43 min after the last one doubles instead of restarting.
+    """
     eng = router.for_role(routed, "health")
     first, _ = eng._cool_after_failure(GO, NOW_MS, timed_out=True)
+    assert eng._cool_after_failure(GO, NOW_MS + 2 * first, timed_out=True)[0] == 2 * first
+
+
+def test_a_cut_outside_the_history_window_starts_over_at_the_base_window(routed):
+    """A count must not stay at the cap for the rest of the day (the 2026-12-15 2 h park)."""
+    eng = router.for_role(routed, "health")
+    first, _ = eng._cool_after_failure(GO, NOW_MS, timed_out=True)
+    later = NOW_MS + router.CUT_HISTORY_S * 1000 + 1
+    assert eng._cool_after_failure(GO, later, timed_out=True)[0] == first
+
+
+def test_a_yield_clears_the_cut_history(routed):
+    eng = router.for_role(routed, "health")
+    key = router.candidate_key(GO)
+    first, _ = eng._cool_after_failure(GO, NOW_MS, timed_out=True)
+    eng._clear(key)
+    assert json.loads((routed / "engine" / router.STATE).read_text())["cut_history"] == []
     assert eng._cool_after_failure(GO, NOW_MS + 2 * first, timed_out=True)[0] == first
 
+
+def test_a_peer_roles_cut_inside_the_window_cools_the_candidate_globally(routed):
+    """The qwen4 shape: role A cuts, then role B would select the same candidate 43 min later.
+
+    Before the history the role-scoped cool of another role was invisible after its 30 min
+    window, so role B read ``past == 0`` and paid a second first cut. Now the count sees the
+    peer's cut, the write goes under the candidate's global key, and no role can select it.
+    """
+    routes_file(routed, {"health": [GO], "senses": [GO]})
+    health = router.for_role(routed, "health")
+    senses = router.for_role(routed, "senses")
+    key = router.candidate_key(GO)
+    first, _ = health._cool_after_failure(GO, NOW_MS, timed_out=True)
+    later = NOW_MS + 43 * 60_000
+    off, repeats = senses._cool_after_failure(GO, later, timed_out=True)
+    assert (off, repeats) == (2 * first, 2)
+    state = json.loads((routed / "engine" / router.STATE).read_text())
+    assert state["cooling"][key] == later + off
+    assert router.choose("senses", [GO], router.live_status(routed), state["cooling"], later)["decision"] == "none"
 
 def test_two_cuts_inside_one_cool_off_still_double(routed):
     eng = router.for_role(routed, "health")
