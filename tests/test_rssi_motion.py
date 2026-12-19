@@ -247,7 +247,14 @@ def test_aggregate_line_names_the_current_router_verdict_with_its_numbers_when_p
     thin = {"vantage": "router-station", "state": "SIGNAL", "newest_rssi_age_s": 100, "house": {"reason": "too few joined buckets"}}
     assert "router-station vantage is current: rssi-motion: UNKNOWN (router-station) too few joined buckets" in \
         m.aggregate_line({"redmi10": phone, "router-station": thin})
-    # A retained router verdict past the map's 330 s freshness bound is history, not current,
+    # One bound past is the ordinary poll race: the router polls about every 5.6 min
+    # against this 330 s bound, so the verdict is still current, named as a race.
+    racing = dict(router, newest_rssi_age_s=331)
+    race_line = m.aggregate_line({"redmi10": phone, "router-station": racing})
+    assert ("router-station vantage is current (newest row 5 min old, ordinary poll race "
+            "past the 5 min bound)") in race_line
+    assert "retained" not in race_line and "not current" not in race_line
+    # A retained router verdict past two bounds is history, not current,
     # even though the 6 h study bound still calls it valid (the live map calls the same vantage stale).
     retained = dict(router, newest_rssi_age_s=3600)
     retained_line = m.aggregate_line({"redmi10": phone, "router-station": retained})

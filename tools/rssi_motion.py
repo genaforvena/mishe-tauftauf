@@ -56,7 +56,7 @@ MIN_ACTIVE = 20
 SHIFT_DAYS = [d for d in range(-12, 13) if d != 0]   # 24 shifts: smallest possible p is 0.04
 AUC_MIN, P_MAX, LEAD_MIN = 0.60, 0.05, 0.03
 STALE_S = 6 * 3600     # newest RSSI row older than this: the log stopped, say so
-ROUTER_FRESH_S = 330   # the map's own router-station freshness bound (map_tiles RSSI_FRESH_S): past it the verdict is retained history, not current, however fresh the 6 h study bound still finds it
+ROUTER_FRESH_S = 330   # the map's own router-station freshness bound (map_tiles RSSI_FRESH_S): past two bounds the verdict is retained history, not current, however fresh the 6 h study bound still finds it; one bound past is the ordinary poll race before the next router poll
 FEATURES = ("rssi_std", "rssi_step", "level_dev")
 DIM_LUMA = 20.0  # mirrors household_activity.QUIET_MIN_LUMA / map_tiles.DIM_LUMA: below this mean luma motion is unmeasurable (sensor floor)
 MIN_HOUR_POS, MIN_HOUR_NEG = 3, 5   # per hour-of-day stratum: active and calm buckets needed
@@ -361,17 +361,23 @@ def aggregate_line(results):
 
     The router-station clause carries its own numbers: the signal keeps only this line as the
     UNKNOWN cause, so without them a reader (or a disposition) sees a verdict with no evidence.
-    "Current" means the map's 330 s router freshness bound, not the 6 h study bound: past it the verdict is retained history and is named so.
+    "Current" means the map's 330 s router freshness bound, not the 6 h study bound; up to two
+    bounds, like map_tiles, is the ordinary race before the next router poll (polls land about
+    every 5.6 min) and stays current; past two bounds the verdict is retained history and is named so.
     """
     phone, router = results["redmi10"], results["router-station"]
     line = summary(phone)
     if phone["state"] == "UNKNOWN" and router["state"] != "UNKNOWN":
         age = router.get("newest_rssi_age_s")
-        fresh = isinstance(age, (int, float)) and not isinstance(age, bool) and age <= ROUTER_FRESH_S
-        if fresh:
+        numeric = isinstance(age, (int, float)) and not isinstance(age, bool)
+        if numeric and age <= ROUTER_FRESH_S:
             line += f" | router-station vantage is current: {summary(router)} (its line follows)"
+        elif numeric and age <= 2 * ROUTER_FRESH_S:
+            line += (f" | router-station vantage is current (newest row {_age_text(age)} old, "
+                     f"ordinary poll race past the {_age_text(ROUTER_FRESH_S)} bound): "
+                     f"{summary(router)} (its line follows)")
         else:
-            age_text = f"{_age_text(age)} old" if isinstance(age, (int, float)) and not isinstance(age, bool) else "age unrecorded"
+            age_text = f"{_age_text(age)} old" if numeric else "age unrecorded"
             line += (f" | router-station verdict retained (newest row {age_text}, past the {_age_text(ROUTER_FRESH_S)} "
                      f"freshness bound; not current): {summary(router)} (its line follows)")
     return line

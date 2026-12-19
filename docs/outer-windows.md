@@ -1537,10 +1537,13 @@ result is separate from the Redmi10 phone-vantage result, which remains UNKNOWN
 when its RSSI row is stale.
 The one aggregate line the duty prints follows the phone vantage, carrying the
 router-station verdict when the phone is `UNKNOWN` and the router is not. That
-clause says "vantage is current" only within the map's 330 s router freshness
-bound; past it (or with no recorded age) it reads "verdict retained (newest row
-60 min old, past the 5 min freshness bound; not current)" and still carries the
-router's numbers, since the hourly producer makes the retained verdict the
+clause says "vantage is current" within the map's 330 s router freshness
+bound, and also within two bounds (the same ordinary poll race the map calls
+"past": the router polls about every 5.6 min), where it says "current (newest
+row 5 min old, ordinary poll race past the 5 min bound)"; past two bounds, or
+with no recorded age, it reads "verdict retained (newest row 60 min old, past
+the 5 min freshness bound; not current)" and still carries
+the router's numbers, since the hourly producer makes the retained verdict the
 common case most of the hour. The 6 h study validity bound is unchanged.
 
 The same form covers a vantage whose study has no usable AUC: it reads
