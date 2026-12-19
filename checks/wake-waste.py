@@ -489,6 +489,31 @@ def short_stream_work(stream, key):
     return False if ended and not malformed else None
 
 
+def fleet_day_note(events, now):
+    """Every timeout and no-yield outcome in 24 h across all candidates, or empty.
+
+    The RED line is per candidate: ``recurrence_note`` names a key only when it has two
+    losses, so ~20 timeouts spread over several keys never reach one line (2026-12-19:
+    the check read "3 losses of 8 outcome(s)" while the ledger held 20 timeouts and 3
+    quota-spent no-yields in 24 h). This adds the fleet total by cut class. It is output
+    only and does not change the exit code.
+    """
+    cuts = defaultdict(int)
+    for ev in events:
+        if ev is None or ev["event"] != "outcome" or ev["outcome"] == "yielded":
+            continue
+        if not 0 <= now - ev["at"] <= RECURRENCE_S:
+            continue
+        if ev["outcome"].startswith("timeout"):
+            cuts[ev.get("cut") or "timeout"] += 1
+        elif ev["outcome"].startswith("no yield"):
+            cuts["no-yield"] += 1
+    if not cuts:
+        return ""
+    parts = ", ".join(f"{n}x {c}" for c, n in sorted(cuts.items(), key=lambda kv: (-kv[1], kv[0])))
+    return f"; fleet 24 h: {sum(cuts.values())} timeout/no-yield row(s) across all candidates ({parts})"
+
+
 def evaluate(events, home, now):
     """Return (exit_code, message, stable incident digest) for decoded ledger events."""
     per_key = defaultdict(lambda: {"count": 0, "classes": defaultdict(int), "roles": set(),
@@ -666,7 +691,8 @@ def evaluate(events, home, now):
         event = hashlib.sha256("\n".join(sorted(arrivals)).encode("utf-8")).hexdigest()[:16]
     else:
         event = None
-    return 2, f"wake-waste: {total} timeout/discard incident(s) in the last 2 h -> " + "; ".join(parts) + missing_detail, event
+    return 2, (f"wake-waste: {total} timeout/discard incident(s) in the last 2 h -> " + "; ".join(parts)
+               + fleet_day_note(events, now) + missing_detail), event
 
 
 def main(argv=None):

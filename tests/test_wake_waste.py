@@ -783,3 +783,15 @@ def test_short_no_yield_without_work_is_not_a_recurrence_loss(tmp_path):
     code, msg, _ = mod.evaluate(events, tmp_path, NOW)
     assert code == 2 and "2 incident(s)" in msg
     assert "2 loss(es) of 2 outcome(s) in 24 h across 1 role(s); classes: 1x hard cap, 1x no yield" in msg
+
+
+def test_fleet_day_line_counts_timeouts_across_candidates_and_keeps_exit(tmp_path):
+    # Two candidates with one loss each: the per-candidate note stays silent, but the fleet
+    # line in 24 h counts both, and the exit code stays the 2 h incident reading.
+    rows = [ev(key=HARD, wake="a"), ev(key=DEAD, wake="b", outcome="timeout", reason="exceeded 1800s",
+                                       cut="soft_deadline", at=NOW - 3 * 3600),
+            ev(key=GO, wake="c", outcome="no yield (exit 1), quota spent after acting", reason="", at=NOW - 5 * 3600)]
+    code, msg, _ = mod.evaluate(rows, tmp_path, NOW)
+    assert code == 2
+    assert "fleet 24 h: 3 timeout/no-yield row(s) across all candidates" in msg
+    assert mod.fleet_day_note([], NOW) == ""
