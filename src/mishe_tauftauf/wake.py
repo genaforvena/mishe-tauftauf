@@ -1085,8 +1085,8 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
         try:
             with supervisor.running(role) as release_claim:      # wait for this role's own live wake and a free slot
                 release_claim()
-        except DispatchBusy:
-            return WakeResult("busy", "another wake is running")
+        except DispatchBusy as exc:
+            return WakeResult("busy", str(exc) or "another wake is running")
         # No second barrier here: a role's own open record is reconciled just below,
         # and the supervisor refuses a replay of an open record (its own, or another
         # role's whose key is still in use) under the claim lock before any dispatch.
@@ -1097,8 +1097,8 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
                 record = supervisor.dispatch(role, _key(role, int(now * 1e9) + os.getpid()),
                                              discard_skipped_poll=True)
                 result = WakeResult(record.state.name, record.detail)
-        except DispatchBusy:
-            return WakeResult("busy", "another wake is running")
+        except DispatchBusy as exc:
+            return WakeResult("busy", str(exc) or "another wake is running")
         except SupervisorError as exc:
             return WakeResult("blocked", str(exc))
         # The slot is released now (dispatch/reconcile returned): if this wake ran under

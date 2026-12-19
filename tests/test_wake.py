@@ -793,8 +793,24 @@ def test_wake_waits_for_a_live_wake_to_release_the_lock(home):
     # The default (no wait) still refuses at once while the lock is held.
     held.clear(); release.clear()
     thread = threading.Thread(target=holder); thread.start(); held.wait(5)
-    assert go(home, "genome", FakeEngine(do_yield)).outcome == "busy"
+    refusal = go(home, "genome", FakeEngine(do_yield))
+    assert refusal.outcome == "busy" and "dispatch lock" in refusal.detail   # not a generic "another wake"
     release.set(); thread.join(5)
+    # A queued start that times out because every slot is busy names the saturated slots, not
+    # "another wake is running": 2026-12-19 field-review queued 30 min for a slot and the
+    # journal only said the generic phrase, hiding that no slot had freed.
+    slot = DispatchStore(home / "dispatch").slot_lock_path(0)
+    slot.parent.mkdir(parents=True, exist_ok=True)
+    held.clear(); release.clear()
+    def slot_holder():
+        with slot.open("a+") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            held.set()
+            release.wait(5)
+    thread = threading.Thread(target=slot_holder); thread.start(); held.wait(5)
+    result = go(home, "genome", FakeEngine(do_yield), lock_wait=0.05)
+    release.set(); thread.join(5)
+    assert result.outcome == "busy" and "all 1 wake slot(s) are busy" in result.detail
 
 
 def test_hold_file_stops_every_wake(home):

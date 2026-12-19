@@ -37,6 +37,15 @@ soft deadline. That first-output timer is checked while the soft deadline remain
 ceiling; for codex only an `item.*` event counts, since
 `thread.started`/`turn.started` are written before the provider answers.
 
+Neither grace defers the hard cap: a run still waiting on a tool at the cap is cut as `hard_cap`,
+and the wake unit's `KillMode=control-group` takes the wait's job down with it (2026-12-19: the
+steward's coveraged pass ran to the 2100 s cap while its own wait heartbeat kept the run live).
+Work that may outlive the remaining wake time — a full coverage pass, a build — is started
+detached instead: a transient user unit outside the wake's cgroup (`systemd-run --user --collect
+--unit=NAME ...`, as `tools/post-commit-push.sh` does) writing its log under the site, read on a
+later wake. A background job inside the wake can only make the wake wait for it until the cap.
+`wake-wait-stall` names a hard-cap wake cut during such a wait.
+
 **Reconcile first.** A wake that ends without a yield (a crash, a timeout, a kill) leaves its
 dispatch record open (`started` or `unknown`) and its cursor where it was, so nothing is
 replayed. The next wake of that role is a reconcile-first wake: its dossier opens with a
