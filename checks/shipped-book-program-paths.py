@@ -35,6 +35,10 @@ The rule this check enforces:
   ``NAME=VALUE`` assignments -- may be a **path**;
 * when that program word is a relative path, the clone must contain it,
   because the clone is what the reader receives;
+* in a **shell fence**, an exact command the reader is handed to run, a file
+  the clone contains must also be executable when the command names it
+  directly (no ``python3`` in front): the reader's shell starts it, and a file
+  without the executable bit answers ``Permission denied`` (exit 126);
 * a program word that is an absolute path, or that carries a shell variable
   or a placeholder segment, is **UNKNOWN**: the reader's own value decides,
   and this check cannot know it.
@@ -69,7 +73,8 @@ Scope and limits, named:
   scope: it names a place outside the clone on purpose.
 * This check says nothing about whether the program *runs* once found; that
   is ``checks/shipped-book-commands.py``'s question for plant code, and the
-  reader's own host's question for everything else.
+  reader's own host's question for everything else.  The executable bit is the
+  one exception, because it is part of "can the reader start this at all".
 
 Exit status:
   0  every command in the shipped book names a program the clone contains
@@ -80,6 +85,7 @@ Exit status:
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shlex
 import shutil
@@ -166,26 +172,28 @@ def _split_env(tokens: list[str]) -> tuple[dict[str, str], list[str]]:
     return assignments, rest
 
 
-def _stated_commands(page: Path) -> list[tuple[str, str]]:
-    """The commands a page hands the reader, as (where, text) pairs.
+def _stated_commands(page: Path) -> list[tuple[str, str, bool]]:
+    """The commands a page hands the reader, as (where, text, exact) triples.
 
-    A shell fence is a command.  An inline span is a command when it reads
-    like one: it carries the words of a command rather than a single path
-    reference.  The program it names is read the same way a shell reads
-    it -- past an ``env`` prefix and past ``NAME=VALUE`` assignments -- so
+    A shell fence is a command -- and it is *exact*: the reader copies the
+    line and runs it.  An inline span is a command when it reads like one: it
+    carries the words of a command rather than a single path reference, and it
+    is quoted into prose, so it is read but not judged for the executable bit.
+    The program it names is read the same way a shell reads it -- past an
+    ``env`` prefix and past ``NAME=VALUE`` assignments -- so
     ``PYTHONPATH=src .venv/bin/pytest -q`` names ``.venv/bin/pytest``.
     """
     try:
         text = page.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         return []
-    found: list[tuple[str, str]] = []
+    found: list[tuple[str, str, bool]] = []
     for match in FENCE.finditer(text):
         language = match.group(1).strip().split()[0] if match.group(1).strip() else ""
         if language.lower() not in SHELL_LANGUAGES:
             continue
         for command in _logical_commands(match.group(2)):
-            found.append((f"{page.name} fence", command))
+            found.append((f"{page.name} fence", command, True))
     for match in INLINE_CODE.finditer(text):
         span = match.group(1).strip()
         if len(span.split()) < 2:
@@ -196,7 +204,7 @@ def _stated_commands(page: Path) -> list[tuple[str, str]]:
         program = _program_word(tokens)
         if program is None or "/" not in program:
             continue
-        found.append((f"{page.name} inline", span))
+        found.append((f"{page.name} inline", span, False))
     return found
 
 
@@ -225,9 +233,12 @@ def _program_word(tokens: list[str]) -> str | None:
     return word
 
 
-def _verdict(program: str, tree: Path, excluded: set[str]) -> tuple[str, str]:
+def _verdict(program: str, tree: Path, excluded: set[str],
+             exact: bool) -> tuple[str, str]:
     """What the clone says about a program word.
 
+    ``exact`` is true for a command copied from a shell fence: the reader runs
+    it as written, so a program the clone contains must also be executable.
     Returns (verdict, detail) where verdict is "present", "finding" or
     "unknown".
     """
@@ -238,7 +249,14 @@ def _verdict(program: str, tree: Path, excluded: set[str]) -> tuple[str, str]:
     segments = [segment for segment in program.split("/") if segment]
     if any(PLACEHOLDER_SEGMENT.match(segment) for segment in segments):
         return "unknown", "a placeholder segment carries the reader's own value"
-    if (tree / program).exists():
+    path = tree / program
+    if path.exists():
+        # A fence names an exact command the reader runs, so a file the
+        # command starts directly must be executable: a reader's shell
+        # answers ``Permission denied`` (126) for a script without its
+        # executable bit, whatever interpreter its first line names.
+        if exact and path.is_file() and not os.access(path, os.X_OK):
+            return "finding", "the clone contains it but it is not executable"
         return "present", "the clone contains it"
     if program in excluded:
         return "finding", "the repository's own ignore rules exclude it"
@@ -328,31 +346,38 @@ def _audit(tree: Path, repo: Path) -> dict:
     # asking ``git`` about them is worse than useless: an absolute path makes
     # ``git check-ignore`` exit 128 ("outside repository"), which would turn a
     # readable set of rules into an undecided one.
+    # exact[(page, program)] is true when a shell fence names it directly: the
+    # reader runs that command as written, so the executable bit counts.
     programs: dict[tuple[str, str], str] = {}
+    exact: dict[tuple[str, str], bool] = {}
     candidates: list[str] = []
     for page in _book_pages(tree):
         relative = page.relative_to(tree).as_posix()
-        for where, command in _stated_commands(page):
+        for where, command, is_exact in _stated_commands(page):
             tokens = _tokens(command)
             if not tokens:
                 continue
             program = _program_word(tokens)
             if program is None or "/" not in program:
                 continue
-            if (relative, program) in programs:
+            key = (relative, program)
+            if key in programs:
+                exact[key] = exact[key] or is_exact
                 continue
-            programs[(relative, program)] = command
+            programs[key] = command
+            exact[key] = is_exact
             if _needs_ignore_rules(program, tree) and program not in candidates:
                 candidates.append(program)
     excluded = _excluded(tree, repo, candidates)
-    for (relative, program), command in programs.items():
+    for key, command in programs.items():
+        relative, program = key
         checked += 1
         if excluded is None:
             # The ignore rules could not be read, so a path the reader lacks
             # cannot be told apart from a path the reader creates.
             verdict, detail = "unknown", "the ignore rules cannot be read"
         else:
-            verdict, detail = _verdict(program, tree, excluded)
+            verdict, detail = _verdict(program, tree, excluded, exact[key])
         if verdict == "present":
             continue
         record = {"file": relative, "command": command, "program": program,
@@ -407,7 +432,7 @@ def main(argv: list[str]) -> int:
     print(f"book pages={pages} path programs checked={result['checked']}")
     for item in result["findings"]:
         print(f"  BOOK vs PROGRAM PATH  {item['file']}: {item['command']}")
-        print(f"    the clone does not contain `{item['program']}`: {item['detail']}")
+        print(f"    `{item['program']}`: {item['detail']}")
     for item in result["unknown"]:
         print(f"  UNKNOWN  {item['file']}: {item['command']} — {item['detail']}")
     if result["checked"] == 0:

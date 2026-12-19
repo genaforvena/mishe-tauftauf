@@ -99,6 +99,56 @@ def test_a_program_the_clone_carries_passes(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_a_fence_command_naming_a_non_executable_file_fails(tmp_path):
+    """A fence is an exact command: the reader's shell starts the program.
+
+    A script the clone contains without its executable bit answers
+    ``Permission denied`` (exit 126), so the command cannot run.
+    """
+    tree = make_tree(tmp_path, {"README.md": """# Host state
+
+```bash
+tools/check.py
+```
+"""})
+    (tree / "tools").mkdir(parents=True, exist_ok=True)
+    (tree / "tools" / "check.py").write_text('"""Check."""\n', encoding="utf-8")
+    result = run_check(tree, repo=REPO)
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "tools/check.py" in result.stdout
+    assert "not executable" in result.stdout
+
+
+def test_a_fence_command_naming_an_executable_file_passes(tmp_path):
+    """The same command with the executable bit is a command the reader can run."""
+    tree = make_tree(tmp_path, {"README.md": """# Host state
+
+```bash
+tools/check.py
+```
+"""})
+    (tree / "tools").mkdir(parents=True, exist_ok=True)
+    program = tree / "tools" / "check.py"
+    program.write_text('"""Check."""\n', encoding="utf-8")
+    program.chmod(0o755)
+    result = run_check(tree, repo=REPO)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_prose_span_naming_a_non_executable_file_is_not_a_finding(tmp_path):
+    """An inline span is quoted into prose, so the executable bit is not judged.
+
+    ``tests/test_feed.py`` names a file to run under an interpreter the prose
+    states; a fence is where the reader copies an exact command.
+    """
+    tree = make_tree(tmp_path, {"README.md": "# Host state\n\nRun `tests/test_feed.py -q` under pytest.\n"})
+    (tree / "tests").mkdir(parents=True, exist_ok=True)
+    (tree / "tests" / "test_feed.py").write_text("# test\n", encoding="utf-8")
+    result = run_check(tree, repo=REPO)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "BOOK vs PROGRAM PATH" not in result.stdout
+
+
 def test_a_reader_supplied_program_is_unknown_not_a_finding(tmp_path):
     """The reader's value for the variable is not knowable here."""
     tree = make_tree(tmp_path, {"README.md": READER_SUPPLIED_PAGE})
