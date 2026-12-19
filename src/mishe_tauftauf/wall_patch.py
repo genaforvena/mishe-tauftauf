@@ -1034,6 +1034,13 @@ def shrink_to_turn_limit(request: dict, limit: int) -> dict | None:
     floor after modules+described was 1,360,678 chars, of which changed
     ``after_text`` was 1,056,248 against 108,597 of diffs — blanking it
     reaches the reader instead of failing closed with nothing left to drop.
+    Re-measured 2026-12-19 on stored request field-review-request-7292
+    (605,338 chars, 8 changed files with both texts): the diff's context and
+    ``+`` lines cover 25,065 of 200,340 after_text chars, so most of it is
+    the untouched rest of each file, not duplication. The order is still
+    right because that rest is optional (the diff carries every changed
+    line) and is restored first: modules and described paths go before the
+    mandatory diffs.
     Unchanged entries stay whole (their ``after_text`` is their only text).
     """
     import copy
