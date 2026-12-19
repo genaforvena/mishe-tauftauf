@@ -21,7 +21,11 @@ This reads those records (no writes) and reports the queue:
            an operator or a fix must re-arm it. A reviewer that cannot pay for
            another call is named apart from those: the ladder has already
            declined to arm a rung for it (``release_promotion`` marks it
-           "blocked: payment"), so it needs a human payment rather than a re-arm
+           "blocked: payment"), so it needs a human payment rather than a re-arm.
+           An inconclusive verdict (merged, ``unknown``) is owed too; the detail
+           splits it by whether Git can still rebuild its trees, and for the
+           re-runnable ones by what the answer itself said it lacked: a reason
+           naming absent context needs a wider request, not another attempt
   UNKNOWN  there is no ``work/releases`` directory, or it holds no delivered
            record at all (nothing to judge is not GREEN)
 
