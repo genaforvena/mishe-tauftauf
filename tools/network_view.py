@@ -4786,7 +4786,7 @@ def _device_ping_one_row(row, max_cols, suffix=""):
         s = _strip_label(clause)
         return s.split(" ")[0] if s else ""
     def _compact(clause, short_problem=False, bare=False, label_loss=False,
-                 include_median=True, short_name=False, no_place=False):
+                 include_median=True, short_name=False, no_place=False, short_peer=False):
         s = _strip_label(clause)
         full_name = s.split(" ")[0] if s else ""
         if not full_name:
@@ -4835,9 +4835,14 @@ def _device_ping_one_row(row, max_cols, suffix=""):
             # every device's name.
             median = re.search(r"(\d+)% median spaced loss", rest)
             hist = f" med {median.group(1)}%/24h" if median and label_loss and include_median else ""
+            # The peer clause says whose link the loss is (device, not band); it is
+            # rebuilt here from the same computed clause, only in a short form, so a
+            # tier can never claim peers are clean unless the full clause's evidence
+            # thresholds held (same_band_peer_text returns None otherwise).
+            peer = " peers clean" if short_peer and "same-band peers clean" in rest else ""
             return ((f"{name} {m.group(1)}% burst/{m.group(2)}% spaced loss" if label_loss
                      else f"{name} {m.group(1)}/{m.group(2)}% loss")
-                    + ("" if bare or no_place else place) + hist)
+                    + ("" if bare or no_place else place) + hist + peer)
         if "loss" in rest:
             m = re.search(r"(\d+)% loss", rest)
             head = re.match(r"(\d+ ms)", rest)
@@ -4851,16 +4856,24 @@ def _device_ping_one_row(row, max_cols, suffix=""):
         words = rest.split("(", 1)[0].split(",")[0].split()
         return name if bare else (f"{name} {' '.join(words[:3])}" if words else name)
     bare_heads = [_strip_label(h) for h in heads]
+    # Each peer variant sits directly before its peerless twin: the tiers are
+    # first-fit, so a shorter peerless tier listed earlier would always win and
+    # the peer evidence would never reach the pane. Without peer evidence the
+    # twin pair is identical text and the second is simply never reached.
     tiers = [label + ("UNKNOWN: " if unknown else "") + "; ".join(bare_heads),
+             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, short_peer=True) for h in heads),
              label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True) for h in heads),
+             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_peer=True) for h in heads),
              label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False) for h in heads),
+             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, short_name=True, short_peer=True) for h in heads),
              label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, short_name=True) for h in heads),
+             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True, short_peer=True) for h in heads),
              label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True) for h in heads),
-             label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True, no_place=True) for h in heads),
              label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h) for h in heads),
              label + "; ".join(_compact(h, short_problem=True) for h in heads),
              label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True, no_place=True, bare=True) for h in heads),
              label + "; ".join(_compact(h, bare=True) for h in heads)]
+    named_count = len(tiers)
     def _prefix_tiers(make):
         out = []
         for n in range(len(heads), 0, -1):
@@ -4873,7 +4886,9 @@ def _device_ping_one_row(row, max_cols, suffix=""):
     if heads:
         second = _name(heads[1]) if len(heads) > 1 else ""
         tiers.append(label + _compact(heads[0], short_problem=True) + (f"; {second}" if second else ""))
-    named = tiers[:10]  # every all-device tier; a 2-device prefix must not outrank the bare all-device row
+    # Counted, not a fixed 10: a hard-coded slice silently dropped the last
+    # all-device tiers (the bare ones) when the peer twins grew the list.
+    named = tiers[:named_count]
     # All-device tiers first (age, then bare marker): naming every device
     # beats a prefix that keeps the age tail (live 2026-12-15 test: a
     # 1-device prefix with "; read 3 min ago" hid iPad's 40/60% loss).

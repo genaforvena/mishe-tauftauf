@@ -485,8 +485,11 @@ and at least 5 answered readings from devices on the same band in those same run
 (live 2026-12-19, iPad-Rozalia: 45-85% loss on 2.4 GHz at -30 dBm while the other 2.4 GHz
 clients answered clean in all 546 lossy runs, worst 5%). One same-band peer losing 30% or more
 in any of those runs stops the claim: a band-wide moment must never be called a device problem.
-The clause rides the wide row; the 192-column compact tier keeps its loss pair, band and
-24 h median instead, which fit the same budget.
+The clause rides the wide row. In the compact tiers it shortens to `peers clean` and is
+listed directly before the tier that would otherwise carry the 24 h median (the peer
+statement answers the band figure beside it); each peer variant precedes its peerless
+twin because the tiers are first-fit, so a shorter peerless tier listed earlier would
+always win and the peer evidence would never reach the pane.
 In the 192-column compact row the band survives as `2.4GHz-24dBm` while the wordier figures go.
 A narrower pane drops the band, then the millisecond values, before giving up the labels: the
 labelled pair with all four names, the read age and `(trend cut)` fits from about 137 columns.

@@ -670,3 +670,33 @@ def test_too_few_lossy_runs_draws_no_peer_phrase(monkeypatch, tmp_path):
     point_at(monkeypatch, tmp_path, _peer_rows(now, runs=5))
     line = view.devices_line(now=now)
     assert "same-band peers" not in line, line
+
+
+def test_compact_tier_keeps_the_peer_evidence_at_192_columns():
+    """Live 2026-12-19: at 192 columns the compact DEVICE PING tier kept the loss
+    pair, band and 24 h median but dropped the peer clause, so the one sentence
+    that says whose link the loss is never reached a reader. The peer variant of
+    each compact tier now precedes its peerless twin and shortens the clause to
+    "peers clean"."""
+    row = ("  DEVICE PING   iPad-Rozalia 42 ms burst avg, 59 ms spaced avg, "
+           "0% loss burst, 42% loss spaced out (2.4 GHz -24 dBm from router), "
+           "30% median spaced loss over 24 h, same-band peers clean in the same runs "
+           "(120 reads, worst 2.0%): the device, not the band; "
+           "iMac-Rozalia 9 ms burst avg, 19 ms spaced avg, 0% loss; read 0 min ago")
+    fitted = view._fit_pane(["  HOME INTERNET: OK", row], max_rows=5, max_cols=192)
+    line = next(r for r in fitted if r.startswith("  DEVICE PING"))
+    assert "peers clean" in line, line
+    assert "same-band peers clean in the same runs" not in line, line
+
+
+def test_compact_tier_never_invents_a_peer_claim():
+    """A row without peer evidence gets no "peers clean" word in any tier: the
+    short form is rebuilt only from the full clause, never from a tier's own
+    guess."""
+    row = ("  DEVICE PING   iPad-Rozalia 42 ms burst avg, 59 ms spaced avg, "
+           "0% loss burst, 42% loss spaced out (2.4 GHz -24 dBm from router), "
+           "30% median spaced loss over 24 h; "
+           "iMac-Rozalia 9 ms burst avg, 19 ms spaced avg, 0% loss; read 0 min ago")
+    for cols in (192, 140, 120, 100, 90):
+        line = view._device_ping_one_row("  DEVICE PING   " + row[len("  DEVICE PING   "):], cols)
+        assert "peers clean" not in line, (cols, line)
