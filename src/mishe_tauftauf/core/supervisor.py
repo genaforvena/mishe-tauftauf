@@ -39,11 +39,12 @@ def _ticket_number(ticket: Path) -> int | None:
 
 
 def _holder_alive(ticket: Path) -> bool:
-    """Whether the process that wrote ``ticket`` still holds it.
+    """Whether any process still holds an exclusive lock on ``ticket``.
 
     A waiting or running start keeps its ticket open with an exclusive lock; a
-    killed holder's lock is released by the kernel, so a locked file is live and
-    an unlocked one is a leftover.
+    child that inherited its descriptor keeps the same lock if its parent exits.
+    The kernel releases the lock when all copies of that open file description
+    close, so a locked file is live and an unlocked one is a leftover.
     """
     try:
         with ticket.open("a+") as handle:
