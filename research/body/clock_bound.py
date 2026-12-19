@@ -1025,13 +1025,19 @@ def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
 
     ``prefix`` is the cumulative byte sum of ``rows`` (see
     :func:`body_bytes_prefix`); without it one is built here.  A window's sum
-    is then two lookups instead of a re-sum, which is what made this walk the
-    whole cost of pairing the live lane.
+    is then two lookups instead of a re-sum.
+
+    The receipts are read by index, never sliced: ``receipts[:receipt_index]``
+    copies the whole list on every call, and on the live journal (416k
+    receipts) that copy - not the walk - was the whole cost of pairing: 4,161
+    walks of one or two steps took 24.6 s, 0.5 s by index, with identical
+    chunks, repairs and unpaired count.
     """
     if prefix is None:
         prefix = body_bytes_prefix(rows)
     end = position
-    for receipt in reversed(receipts[:receipt_index]):
+    for index in range(receipt_index - 1, -1, -1):
+        receipt = receipts[index]
         count = receipt.records
         if count <= 0:
             continue
