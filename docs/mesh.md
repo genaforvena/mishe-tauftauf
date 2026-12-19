@@ -87,7 +87,9 @@ reading turns RED because a test failed on `main`.
 5. Delivery picks up the checked commit: it moves the pin,
    `runtime/current` (the link that names the release the services run),
    restarts the consumers and observes them. A failed
-   observation rolls the pin back on its own.
+   observation rolls the pin back on its own. A leaf tool promoted on its own
+   (see [per-component deploy](component-deploy.md)) is served from
+   `components/NAME/current` and is not moved by the pin.
 6. The next `ci` reading of the new commit decides. GREEN closes the
    incident. If no run has finished yet, the newest finished run still
    decides, and carries its cause either way: the old RED stands with a note
