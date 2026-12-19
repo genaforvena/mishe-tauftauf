@@ -288,6 +288,12 @@ def _env(site: Path) -> dict:
         _API_KEY_ENV = {}
     for key in novice_text.credential_variables(_API_KEY_ENV):
         env.pop(key, None)
+    # rustup's cargo lives in ~/.cargo/bin, which a service environment's PATH often lacks: the
+    # sandbox's install step then reports "cargo not found" (round 8, 2026-12-19). Appended, so a
+    # system cargo on PATH still wins.
+    cargo_home_bin = Path(os.path.expanduser("~")) / ".cargo" / "bin"
+    if cargo_home_bin.is_dir():
+        env["PATH"] = os.pathsep.join(part for part in (env.get("PATH", ""), str(cargo_home_bin)) if part)
     # HOME points inside the sandbox, so a command that walks ~ reaches no ~/.mesh, ~/.omp or
     # ~/.claude credential file; PATH stays, because the book's own commands need the tools.
     env["HOME"] = str(site.parent / ".home")

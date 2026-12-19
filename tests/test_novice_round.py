@@ -256,3 +256,15 @@ def test_a_round_that_stops_running_does_not_leave_its_green_standing(tmp_path):
     assert novice.unaided_read(home, now=1000.0)["verdict"] == "GREEN"
     stale = novice.unaided_read(home, now=1000.0 + novice.MAX_AGE + 1)
     assert stale["verdict"] == "UNKNOWN" and "is not evidence" in stale["why"]
+
+
+def test_the_sandbox_path_reaches_the_users_cargo_bin_after_the_system_path(tmp_path, monkeypatch):
+    # round 8 (2026-12-19): a service PATH without ~/.cargo/bin made the sandbox's rust install
+    # report "cargo not found" although rustup was installed under the user's home.
+    cargo_bin = tmp_path / ".cargo" / "bin"
+    cargo_bin.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    parts = novice._env(tmp_path / "site")["PATH"].split(":")
+    assert parts[:2] == ["/usr/bin", "/bin"]
+    assert parts[-1] == str(cargo_bin)
