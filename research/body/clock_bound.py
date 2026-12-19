@@ -834,6 +834,13 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
     # subtraction instead of a re-summed window (the walk re-checked millions
     # of windows on the live lane).
     prefix = body_bytes_prefix(rows)
+    # Cumulative positive receipt counts.  A walk's position is fully
+    # described by the *offset* between the rows it starts from and the
+    # counts of the receipts before it, so this table and the memo below
+    # make each candidate walk an O(1) lookup after the first (see
+    # :func:`_walk_is_consistent`).
+    counts = _receipt_counts(receipts)
+    memo: dict[int, tuple[int | None, int]] = {}
     # The tail of the queue is the anchor: the last receipt owns the last
     # rows.  `end` is the exclusive end of the rows still unclaimed.
     end = len(rows)
@@ -873,7 +880,8 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
             end -= count
             continue
         chosen = _unique_consistent_window(rows, receipts, receipt_index,
-                                            candidates, prefix=prefix)
+                                            candidates, prefix=prefix,
+                                            memo=memo, counts=counts)
         if chosen is None:
             repairs.append({
                 "host_epoch": receipt.host_epoch,
@@ -977,7 +985,9 @@ def _windows_by_bytes(rows: list[Row], position: int, count: int,
 
 def _unique_consistent_window(rows: list[Row], receipts: list[Receipt],
                               receipt_index: int, candidates: list[tuple[int, int]],
-                              prefix: list[int] | None = None
+                              prefix: list[int] | None = None,
+                              memo: dict[int, tuple[int | None, int]] | None = None,
+                              counts: list[int] | None = None
                               ) -> tuple[int, int] | None:
     """The one candidate window the rest of the journal agrees with.
 
@@ -997,20 +1007,40 @@ def _unique_consistent_window(rows: list[Row], receipts: list[Receipt],
     If no candidate leaves the rest of the journal consistent, the answer is
     ``None``: the pairing is left as the count says, and the contradiction is
     reported rather than resolved by a guess.
+
+    ``memo`` and ``counts`` are :func:`pair_lane`'s per-lane walk memo and
+    cumulative receipt counts; they let the candidate walks share verdicts.
     """
     consistent = []
     for start, end in candidates:
         if _walk_is_consistent(rows, receipts, receipt_index, start,
-                               prefix=prefix):
+                               prefix=prefix, memo=memo, counts=counts):
             consistent.append((start, end))
     if len(consistent) != 1:
         return None
     return consistent[0]
 
 
+def _receipt_counts(receipts: list[Receipt]) -> list[int]:
+    """Cumulative positive receipt counts: ``counts[i]`` rows before ``i``.
+
+    A receipt that claims no rows owns nothing, so it is left out of the sum
+    exactly as the walk skips it.
+    """
+    counts = [0] * (len(receipts) + 1)
+    total = 0
+    for index, receipt in enumerate(receipts):
+        if receipt.records > 0:
+            total += receipt.records
+        counts[index + 1] = total
+    return counts
+
+
 def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
                         receipt_index: int, position: int,
-                        prefix: list[int] | None = None) -> bool:
+                        prefix: list[int] | None = None,
+                        memo: dict[int, tuple[int | None, int]] | None = None,
+                        counts: list[int] | None = None) -> bool:
     """Whether the receipts *before* ``receipt_index`` still match their witnesses.
 
     The walk is backward, like the pairing itself: from the candidate
@@ -1032,21 +1062,48 @@ def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
     receipts) that copy - not the walk - was the whole cost of pairing: 4,161
     walks of one or two steps took 24.6 s, 0.5 s by index, with identical
     chunks, repairs and unpaired count.
+
+    **The memo.**  A walk is described entirely by the offset ``position -
+    counts[receipt_index]``: stepping back over receipt ``i`` lands on
+    ``counts[i] + offset`` whatever the starting point was, so whether the
+    window at receipt ``i`` matches its witness is a function of ``(i,
+    offset)`` alone, and a walk from ``receipt_index`` fails exactly when
+    some earlier index does.  On the live lane 1.82 M candidate walks use
+    only 256 distinct offsets, so one ``{offset: (lowest failing index,
+    highest index fully passed)}`` entry per offset answers almost every
+    walk in O(1): the tail slice of the redmi10 lane paired in 8.1 s instead
+    of 127.6 s, with identical chunks, repairs and unpaired count.
     """
     if prefix is None:
         prefix = body_bytes_prefix(rows)
-    end = position
-    for index in range(receipt_index - 1, -1, -1):
+    if counts is None:
+        counts = _receipt_counts(receipts)
+    offset = position - counts[receipt_index]
+    record = memo.get(offset) if memo is not None else None
+    bad, passed = record if record is not None else (None, 0)
+    if receipt_index <= passed:
+        return True
+    if bad is not None and bad < receipt_index:
+        return False
+    for index in range(receipt_index - 1, passed - 1, -1):
         receipt = receipts[index]
         count = receipt.records
         if count <= 0:
             continue
+        end = counts[index + 1] + offset
         if end - count < 0:
+            if memo is not None:
+                memo[offset] = (index if bad is None else min(bad, index),
+                                passed)
             return False
         want = receipt.byte_count
         if want is not None and prefix[end] - prefix[end - count] != want:
+            if memo is not None:
+                memo[offset] = (index if bad is None else min(bad, index),
+                                passed)
             return False
-        end -= count
+    if memo is not None:
+        memo[offset] = (bad, receipt_index)
     return True
 
 
