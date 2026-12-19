@@ -626,3 +626,47 @@ def test_healthy_device_does_not_carry_a_band_clause(monkeypatch, tmp_path):
     ])
     line = view.devices_line(now=now)
     assert "from router" not in line and "band UNKNOWN" not in line, line
+
+
+def _peer_rows(now, own_loss=80.0, peer_loss=0.0, peer_band="2.4 GHz -10 dBm", runs=24):
+    rows = []
+    for i in range(runs):
+        rows.append({"ts": now - (runs - i) * 300, "devices": {
+            "iPad-Rozalia": {"ok": True, "avg_ms": 60.0, "loss_pct": own_loss,
+                             "neigh": "REACHABLE", "wifi": "ASSOCIATED",
+                             "steady_loss_pct": own_loss, "steady_avg_ms": 50.0,
+                             "steady_max_ms": 90.0, "radio": "2.4 GHz -30 dBm"},
+            "android-c8555260fe2d8f99": {"ok": True, "avg_ms": 60.0, "loss_pct": peer_loss,
+                                         "neigh": "REACHABLE", "wifi": "ASSOCIATED",
+                                         "steady_loss_pct": peer_loss, "steady_avg_ms": 40.0,
+                                         "steady_max_ms": 80.0, "radio": peer_band},
+        }})
+    return rows
+
+
+def test_lossy_device_with_clean_same_band_peers_names_the_device_not_the_band(monkeypatch, tmp_path):
+    """Live 2026-12-19: iPad-Rozalia lost 45-85% on 2.4 GHz at -30 dBm while the other
+    2.4 GHz clients answered 0% in all 546 lossy runs. The head clause says whose link
+    the loss is, so a reader does not read a strong-signal loss as a shared-band moment."""
+    now = 1_000_000.0
+    point_at(monkeypatch, tmp_path, _peer_rows(now))
+    line = view.devices_line(now=now)
+    assert "same-band peers clean in the same runs" in line, line
+    assert "the device, not the band" in line, line
+
+
+def test_a_losing_peer_stops_the_device_not_band_claim(monkeypatch, tmp_path):
+    """One same-band peer losing >= 30% in any run is a band-wide moment signal:
+    the phrase must not appear, because the evidence does not single out the device."""
+    now = 1_000_000.0
+    point_at(monkeypatch, tmp_path, _peer_rows(now, peer_loss=35.0))
+    line = view.devices_line(now=now)
+    assert "same-band peers" not in line, line
+
+
+def test_too_few_lossy_runs_draws_no_peer_phrase(monkeypatch, tmp_path):
+    """Fewer than 20 lossy runs in the last day is not enough evidence for the claim."""
+    now = 1_000_000.0
+    point_at(monkeypatch, tmp_path, _peer_rows(now, runs=5))
+    line = view.devices_line(now=now)
+    assert "same-band peers" not in line, line

@@ -476,6 +476,14 @@ overflows the 192-column row, the compact tier drops the median and shortens lon
 (`android-…`) before it would leave the pair unlabeled: live 2026-12-18 02:36Z four devices with
 bands and a median fell back to `0/2% loss`; the pane now keeps `0% burst/2% spaced loss` and
 `85% burst/75% spaced loss` in the same width.
+A lossy device also carries a peer clause when the last day holds at least 20 lossy runs of it
+and at least 5 answered readings from devices on the same band in those same runs:
+`same-band peers clean in the same runs (N reads, worst M%): the device, not the band`
+(live 2026-12-19, iPad-Rozalia: 45-85% loss on 2.4 GHz at -30 dBm while the other 2.4 GHz
+clients answered clean in all 546 lossy runs, worst 5%). One same-band peer losing 30% or more
+in any of those runs stops the claim: a band-wide moment must never be called a device problem.
+The clause rides the wide row; the 192-column compact tier keeps its loss pair, band and
+24 h median instead, which fit the same budget.
 In the 192-column compact row the band survives as `2.4GHz-24dBm` while the wordier figures go.
 A narrower pane drops the band, then the millisecond values, before giving up the labels: the
 labelled pair with all four names, the read age and `(trend cut)` fits from about 137 columns.

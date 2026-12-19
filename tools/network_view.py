@@ -1563,6 +1563,58 @@ def device_loss_history_text(rows, name, now):
     return f"{median:.0f}% median spaced loss over {_sample_span(stamps)}"
 
 
+def same_band_peer_text(rows, name, result, now):
+    """Same-band peers answering clean in the same runs as a lossy device, in plain words.
+
+    A lossy device at strong signal can read as a shared-band problem; live
+    2026-12-19 the iPad lost 45-85% on 2.4 GHz at -30 dBm while the two other
+    2.4 GHz clients answered 0% in all 546 lossy runs (1091 same-run readings,
+    max 5%; network/ipad-loss-peer-clean-2026-12-19.md). None unless the last
+    day holds >= 20 lossy runs of this device with >= 5 answered same-band
+    peer readings and no peer reached 30% loss: too little evidence draws no
+    phrase. A peer that lost >= 30% somewhere in the runs stops the claim, so
+    a band-wide moment is never called a device problem.
+    """
+    band = result.get("radio")
+    if not isinstance(band, str):
+        return None
+    band = band.split(" ")[0]
+    if band in ("UNKNOWN", "ABSENT"):
+        return None
+    lossy_runs = peer_reads = 0
+    worst = 0.0
+    for row in rows:
+        if not isinstance(row, dict) or not nb._nonnegative_number(row.get("ts")) \
+                or now - row["ts"] > DEVICE_DAY_TREND_S or row["ts"] > now:
+            continue
+        devices = row.get("devices")
+        if not isinstance(devices, dict):
+            continue
+        own = devices.get(name)
+        if not isinstance(own, dict) or not nb._nonnegative_number(own.get("loss_pct")) \
+                or own["loss_pct"] < 30.0:
+            continue
+        lossy_runs += 1
+        for other, other_result in devices.items():
+            if other == name or not isinstance(other_result, dict):
+                continue
+            radio = other_result.get("radio")
+            if not isinstance(radio, str) or not radio.startswith(band + " "):
+                continue
+            loss = other_result.get("loss_pct")
+            if not nb._nonnegative_number(loss):
+                continue
+            peer_reads += 1
+            if loss >= 30.0:
+                return None  # a same-band peer lost too: not a device-only story
+            worst = max(worst, loss)
+    if lossy_runs < 20 or peer_reads < 5:
+        return None
+    worst_txt = f"{worst:.0f}" if worst < 1 else f"{worst:.1f}"
+    return (f"same-band peers clean in the same runs"
+            f" ({peer_reads} reads, worst {worst_txt}%): the device, not the band")
+
+
 def devices_line(now=None):
     """Show the newest per-device average, loss and age, or why the reading is UNKNOWN."""
     now = time.time() if now is None else now
@@ -1662,6 +1714,9 @@ def devices_line(now=None):
                 history = device_loss_history_text(rows, name, now)
                 if history:
                     plain += f", {history}"
+            peer = same_band_peer_text(rows, name, result, now)
+            if peer:
+                plain += f", {peer}"
             # Trends ride after every device's head clause, not inside it: with four
             # named devices the pane cut keeps leading clauses, so one device's
             # hour/day trends must not push the next device's reading off the pane.
