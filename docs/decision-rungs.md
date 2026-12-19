@@ -1403,9 +1403,22 @@ fixes on wakes triggered solely by repo-change commits touching unrelated paths
 (`tools/fleet_view.py`, `tools/map_tiles.py`). None of the 3 was reactive to the triggering
 diff, so no trigger-path predicate can recover the two sole-trigger fixes; only idle-initiative
 wakes could carry them, and idle coverage is measured for the standing calibration files, not
-for these two fixes. The wake gate therefore still fails the bar: the next move is a trigger or
-duty for those plate failures (stats-refresh RED, codex review model refusal) or a measurement
-of idle-wake coverage, not a repo-change path filter.
+for these two fixes. The wake gate therefore still fails the bar, and the two plate failures
+checked at 2026-12-19 17:53Z need no system1 trigger of their own:
+
+- Stats freshness: the `stats-refresh` duty was retired 2026-12-14 (d572760a8) and removed from
+  `duties.json` with its check and tests, so the detector `token_usage.py` fixed no longer runs;
+  `fleet-budget`'s `stats_writer_stale` field (24 h) names the dead writer and the wake streams
+  under `SITE_HOME/wakes/` replace the frozen stats window. Nothing is left to wake system1 for.
+- Codex reader model refusal: the `review-backlog` duty (every 300 s, resolver genome) already
+  reports it — its fresh detail at 17:43Z reads RED, "302 of 1075 delivered release(s) owe a
+  review", with 291 releases "reviewer returned no clear verdict" and the newest reviewer
+  failure reason. The fix `d4bf1133b` is in the live pin `9a3d04252`. A recurring refusal
+  belongs to that signal and its resolver, not to a second system1 trigger.
+
+The standing calibration files stay covered by the idle-initiative wakes and by the `commit-risk`,
+`system1-savings` and `initiatives-system1` duties. No repo-change path filter or new trigger is
+justified; what would change this is a skipped wake carrying work no other signal or duty carries.
 
 The wake dossier carries the registered ack command for each signal the wake saw. Running it
 advances only the named subscriber's cursor to the current HEAD; a subscriber that reads the
