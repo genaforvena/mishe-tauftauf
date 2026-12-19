@@ -6713,3 +6713,31 @@ Standing question: implement the ASCII fast path in both validators, or fold
 the two into one per-body validation (a body line is validated once when the
 body is assembled rather than once per line), and measure which holds the
 byte-identical `--view`.
+
+### 10.249 The UTF-8 validators' ASCII fast path: 87.6M Ir, 2.1% (2026-12-19)
+
+The seam 10.248 ranked: both validators on the tape read now answer an ASCII
+slice with an ASCII test before entering the decoder (`main.rs`, `utf8` and the
+new `text`). `from_utf8` fell from 197.7M to 18.6M self Ir and
+`validate_utf8_compat` from 138.3M to 19.7M; the 297.7M that would be is not
+what the program saved (below), because the ASCII test itself costs.
+
+Evidence: paired callgrind on the same argv as 10.247 (`--view --home`, the
+same retained home and store copy), new side
+`/mnt/mishe-scratch/rp-diff-20261219d/cg.new.out`: 4,171.1M Ir against the
+committed 4,258.7M baseline, 87.6M (2.1%) less. Program total fell less than
+the validators' own saving because `mishe_role_view::main` absorbed the inlined
+ASCII test (490.8M to 686.1M). `--view` is byte-identical (7,029 lines, same
+`view_digest=fff141f645499726`, same `verified=198565`, also under valgrind).
+`cargo test --release` passes (role-view 7, the golden Python-differential tests
+included).
+
+The unsafe is one line per helper, guarded by the `is_ascii` check just made:
+ASCII is UTF-8, so the slice is valid by construction. If that reasoning is
+wrong the golden tests' non-ASCII cases are the counterexample to look for.
+
+Standing question: what remains is `Pass::entry` (494.3M, unchanged), `main`
+(686.1M; the ASCII test is now part of it), `memcpy` (206.0M) and the store
+scan (10.246). Next: read `main`'s inlined self cost in the new profile to see
+whether the ASCII test itself is cheap or whether the fast path should test
+only the body lines, then decide between that and the store scan.
