@@ -113,7 +113,8 @@ exact rules.
 
 A *signal* is a named reading, such as the CI status or the budget. A check
 records a new reading when its value changes; some checks also mark a new incident
-or commit as a change even when the value repeats. A subscribed role is woken according
+or commit as a change even when the value repeats. A subscribed role (named with `--subscribers` when the signal is registered; see
+[getting started](getting-started.md#registering-a-signal)) is woken according
 to the signal's wake rule. The periodic check that writes a signal is a *duty*, declared
 in `duties.json`. That file sits
 at the root of the checkout (the repository, not the site home); it is plain JSON you can

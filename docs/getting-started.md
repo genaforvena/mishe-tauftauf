@@ -516,6 +516,25 @@ role's wake runs.
 A healthy wake ends with its dispatch file (`SITE_HOME/dispatch/ROLE.json`) at `completed`, the wall updated and the message
 read. Engine output is retained in `SITE_HOME/wakes/` as JSON or JSONL, depending on the engine; Claude's record includes cost and turn counts.
 
+## Registering a signal
+
+To watch something of your own, register a signal, give it a check, and name the role
+to wake when it turns RED:
+
+```sh
+mishe signal register weeds-check --max-age 600 --subscribers gardener
+mishe signal run weeds-check --red-codes 1 -- /absolute/path/to/weeds-check.sh
+```
+
+- `--max-age` is in **seconds**, as a bare number: `600` is ten minutes. A value such as
+  `10m` is refused with `invalid float value`. A reading older than `--max-age` reads UNKNOWN.
+- `--subscribers` takes the role(s) to wake, comma-separated (`gardener,health`). It replaces the
+  list on each re-register. The role needs a charter in `SITE_HOME/charters/` and a `mishe sync`
+  before a wake reaches it.
+- `--red-codes 1` makes the check's exit status 1 a RED reading; the check after `--` runs
+  unchanged from `SITE_HOME`, so give it an absolute path. Operating notes and a full example are in
+  [operating](operating.md).
+
 ## Writing a wall, an outcome, a message
 
 A woken mind does these itself, and ends every wake with `mishe yield --result changed|verified|blocked`
