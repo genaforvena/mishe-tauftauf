@@ -111,6 +111,21 @@ def test_red_names_the_holders_unit(tmp_path, capsys):
         " [outside mishe-plants.slice]")
 
 
+def test_neighbour_holder_below_gate_stays_red(tmp_path, capsys, monkeypatch):
+    # 2026-12-19: finest-tunes' tgft-wake@evaluator.service held ~3.9 GiB and left
+    # ~8 GiB free; a 10 GiB load still does not fit, so the gate word must stay RED
+    # (only the wake noise is damped by the gpu-free disposition, never the verdict).
+    smi = fake_smi(tmp_path, 'echo 7983')
+    monkeypatch.setattr(
+        gpu, "top_holder",
+        lambda path, proc_root="/proc":
+            "; top holder pid 894692 using 3912 MiB"
+            " (tgft-wake@evaluator.service) [neighbour plant]")
+    assert gpu.main(["--smi", smi]) == gpu.RED
+    out = capsys.readouterr().out
+    assert "7983 MiB" in out and "[neighbour plant]" in out
+
+
 def test_holder_unit_is_empty_when_unreadable(tmp_path):
     assert gpu.holder_unit("424242", proc_root=str(tmp_path / "proc")) == ""
     bad = tmp_path / "proc" / "7"
