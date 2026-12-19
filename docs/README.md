@@ -24,6 +24,7 @@ second row is for reaching the owner's other home machines once a plant runs.
 | Read the `engine/budget.json` contract | [Budget JSON contract](budget-json-contract.md) |
 | Compare the network window's promises with what is built | [Network gaps](network-gaps.md) |
 | Read network readings and the router-monitoring call | [Network view](network-view.md), [Router traffic monitoring](network-router-monitoring.md) |
+| Find out why a Wi-Fi device reads as lossy (band or its own radio) | [Network view: what the view says about a device](network-view.md#what-the-view-says-about-it) |
 | Read where a slow or cut readings scan got to | [Readings scan stage trace](readings-scan-trace.md) |
 | See the registry of outer tmux windows | [Outer windows](outer-windows.md) |
 | Read the POSIX binary contract and ranking | [Mishe POSIX binaries](posix-binaries.md) |
