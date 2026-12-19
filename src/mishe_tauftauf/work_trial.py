@@ -49,7 +49,13 @@ def tick(home, *, now, notify=None):
                 if notify is None:
                     from .failure import default_notify
                     notify=lambda role,text:default_notify(home,role,text)
-                notify("steward",f"Useful-work {label} checkpoint: {path}. Choose one intervention if loops remain; at 24h record keep/revise/revert. Unknown denominators are not success.")
+                left = record.get("cut_leftovers") or {}
+                notice = (f"Useful-work {label} checkpoint: {path}. Choose one intervention if loops remain; "
+                          f"at 24h record keep/revise/revert. Unknown denominators are not success.")
+                if left.get("lost"):
+                    notice += (f" {len(left['lost'])} cut-wake edits were never committed by any wake "
+                               f"(commits_attributed credits the committer): see cut_leftovers.lost.")
+                notify("steward", notice)
                 write_json(marker,dict(state="sent",at=now,report_digest=report_digest))
             elif (not isinstance(state, dict) or state.get("state") != "sent" or
                   state.get("report_digest") != report_digest):

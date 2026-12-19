@@ -1,6 +1,7 @@
 """Fixed-window work facts; absence of evidence never becomes zero productivity."""
 from __future__ import annotations
 from pathlib import Path
+import hashlib
 import math
 from .state_files import read_json
 
@@ -87,6 +88,36 @@ def report(home, *, start, end):
             old = dirty.get(name)
             dirty[name] = dict(digest=value, first_seen=old["first_seen"] if old and old["digest"] == value else r["started_at"])
     latencies = [item for r in rows.values() for item in r.get("check_latencies", [])]
+    # A cut wake commits nothing, so ``commits_attributed`` stays empty and its work reads as
+    # idle. Its bytes stay in the shared checkout, where the next wake may commit them under its
+    # own ``Mishe-Wake`` trailer and take the credit. ``kept`` counts the digests a later commit
+    # on the same path holds exactly; ``lost`` names the ones no later commit holds, split by
+    # whether any later commit touched the path at all. A digest that is absent, a symlink escape
+    # or unreadable Git is not evidence of a loss: it is not counted.
+    from . import work_boundary
+    repo = Path(home).resolve().parent
+    lost, lost_unknown, kept_pairs = [], [], 0
+    for r in sorted(rows.values(), key=lambda r: r["started_at"]):
+        ended = _time(r, "ended_at")
+        if (r.get("cut") or {}).get("kind") in (None, "none") or ended is None or ended >= end: continue
+        for name, entry in sorted((r.get("dirty_end") or {}).items()):
+            digest = entry.get("working") if isinstance(entry, dict) else None
+            if not isinstance(digest, str) or len(digest) != 64: continue
+            try:
+                shas = work_boundary.commits_since(repo, ended, name)
+                blobs = [work_boundary.commit_file_bytes(repo, sha, name) for sha in shas]
+            except (OSError, ValueError, work_boundary.subprocess.SubprocessError):
+                lost_unknown.append(dict(wake_key=r["wake_key"], role=r.get("role"), path=name)); continue
+            if not shas:
+                lost.append(dict(wake_key=r["wake_key"], role=r.get("role"), cut=r["cut"]["kind"], path=name,
+                                 state="no-later-commit"))
+            elif any(blob is not None and hashlib.sha256(blob).hexdigest() == digest for blob in blobs):
+                kept_pairs += 1
+            else:
+                # Every later commit on this path exists but none holds these bytes: the edit was
+                # rewritten or discarded before landing.
+                lost.append(dict(wake_key=r["wake_key"], role=r.get("role"), cut=r["cut"]["kind"], path=name,
+                                 state="rewritten-uncommitted"))
     fault_facts, recovery_facts = None, None
     try:
         experiment = read_json(Path(home)/"work/experiment/manifest.json") or {}
@@ -148,6 +179,7 @@ def report(home, *, start, end):
                 check_to_commit_seconds=dict(known=len(latencies), lower=sum(x["seconds_lower"] for x in latencies)/len(latencies),
                     upper=sum(x["seconds_upper"] for x in latencies)/len(latencies), precision_seconds=1) if latencies else None,
                 fault_trigger_novelty=fault_facts, reverts_rework=recovery_facts,
-                dirty_paths=dirty, inventory=inventory, unreadable=missing,
+                dirty_paths=dirty, cut_leftovers=dict(kept=kept_pairs, lost=lost, unknown=lost_unknown),
+                inventory=inventory, unreadable=missing,
                 limitations=["Commit presence is not acceptance or usefulness.",
                              "Legacy missing facts and unbound check latency remain UNKNOWN."])

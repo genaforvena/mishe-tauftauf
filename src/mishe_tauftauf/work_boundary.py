@@ -276,6 +276,25 @@ def commit_time(repo, sha):
     return int(git(repo, "show", "-s", "--format=%ct", sha).strip())
 
 
+
+def commits_since(repo, when, path):
+    """SHAs of commits touching ``path`` dated at or after ``when`` (epoch seconds).
+
+    ``git log --since`` compares whole-second commit dates, so widen by one second: a peer can
+    land in the cut's own second, and its caller compares bytes anyway. A bare epoch is not a
+    date Git parses, so format ISO or the filter silently selects nothing.
+    """
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(when - 1))
+    return git(repo, "log", "--format=%h", "--since", since, "--", path).split()
+
+
+def commit_file_bytes(repo, sha, path):
+    """The file's bytes in commit ``sha``, or None when that commit does not hold the path."""
+    out = subprocess.run(["git", "-C", str(repo), "show", f"{sha}:{path}", "--"], capture_output=True, timeout=30)
+    if out.returncode:
+        return None
+    return out.stdout
+
 def dirty(repo):
     # -z preserves spaces and newlines in filenames. Include untracked files.
     unstaged = git(repo, "ls-files", "-z", "--modified", "--others", "--exclude-standard")
