@@ -596,3 +596,58 @@ def test_a_wait_that_ended_before_the_window_is_unmeasured_not_a_zero(tmp_path):
     assert "1 wait(s) ended before the 24 h ledger window and are not measured" in text
     assert "the replay waits while a slot was open" not in text
     assert "the queue alone does not explain it" not in text
+
+
+def _release_hold(tmp_path, *, sha, start, end, name="record.json"):
+    rel = tmp_path / "work" / "releases"
+    rel.mkdir(parents=True, exist_ok=True)
+    path = rel / name
+    _write(path, {
+        "phase": "delivered", "sha": sha, "delivered_at": end,
+        "lock_wait": {"hold_started_at": start, "acquired_at": end - 30},
+    })
+    return path
+
+
+def test_released_promotion_hold_names_the_fence_for_a_queued_replay(tmp_path):
+    """2026-12-19 21:31-21:57Z: promotion 4b2fb8a1 fenced starts 25.7 min for a hard-capped wake.
+
+    The hold file was gone when the check sampled, so the pending replay was reported as a
+    dispatch-slot queue. The record's ``lock_wait`` window still proves the fence.
+    """
+    _write(tmp_path / "wake-replay-ledger.json", {"docs": NOW - 1900})
+    evidence = _evidence(docs={"state": "activating", "started_at": str(int(5100 * 1_000_000))})
+    _release_hold(tmp_path, sha="4b2fb8a172b522d12678ac7c34b5f0d9d365c63f",
+                  start=NOW - 1800, end=NOW - 60)
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence, boot_epoch=NOW - 5000)
+    assert code == 2
+    assert "promotion 4b2fb8a172b5 fenced new wakes" in text
+    assert "29 min" in text
+    assert "the fence, not a dispatch slot or routing refusal, delayed it" in text
+    assert "a promotion activation hold fenced every new wake start while the replay waited" in text
+    assert "queued for a dispatch slot or a crowded routing candidate" not in text
+
+
+def test_promotion_hold_that_ended_before_the_replay_stamp_is_not_named(tmp_path):
+    """Only a hold overlapping the replay's wait explains it; an earlier delivery does not."""
+    _write(tmp_path / "wake-replay-ledger.json", {"docs": NOW - 1900})
+    evidence = _evidence(docs={"state": "activating", "started_at": str(int(5100 * 1_000_000))})
+    _release_hold(tmp_path, sha="4b2fb8a172b522d12678ac7c34b5f0d9d365c63f",
+                  start=NOW - 5000, end=NOW - 2500)
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence, boot_epoch=NOW - 5000)
+    assert code == 2
+    assert "promotion 4b2fb8a172b5" not in text
+    assert "queued for a dispatch slot or a crowded routing candidate" in text
+
+
+def test_malformed_release_record_does_not_hide_the_replay_red(tmp_path):
+    """An unreadable promotion record proves no hold and must not turn the reading UNKNOWN."""
+    _write(tmp_path / "wake-replay-ledger.json", {"docs": NOW - 1900})
+    evidence = _evidence(docs={"state": "activating", "started_at": str(int(5100 * 1_000_000))})
+    rel = tmp_path / "work" / "releases"
+    rel.mkdir(parents=True)
+    (rel / "torn.json").write_text("{not json", encoding="utf-8")
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence, boot_epoch=NOW - 5000)
+    assert code == 2
+    assert "promotion " not in text
+    assert "queued for a dispatch slot or a crowded routing candidate" in text

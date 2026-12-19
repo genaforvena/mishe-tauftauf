@@ -219,6 +219,66 @@ def _hold_note(home: Path, now: float) -> str:
             "skips and pending replays under it are the hold's doing, not a slot or routing refusal")
 
 
+def _promotion_hold_note(home: Path, pending: dict[str, float], now: float) -> tuple[str, bool]:
+    """Name a released promotion activation hold that still explains a pending replay.
+
+    A promotion fences every new wake start with the site ``hold`` file while it waits
+    for running wakes to drain (``release_promotion.held_delivery_lock``), then unlinks
+    the file just before writing ``delivered_at``. A check that samples after the
+    release sees no ``hold`` file and called the 26-minute replay wait a dispatch-slot
+    queue (2026-12-19 21:31-21:57Z: promotion 4b2fb8a1 held new wakes 25.7 min for a
+    discover wake cut at its hard cap). The record keeps the window, so read it: only
+    records modified at or after the oldest pending stamp can have fenced that replay,
+    which keeps the scan small, and an unreadable record proves nothing.
+    """
+    if not pending:
+        return "", False
+    releases = Path(home) / "work" / "releases"
+    try:
+        candidates = sorted(
+            (path for path in releases.glob("*.json")
+             if path.stat().st_mtime >= min(pending.values())),
+            key=lambda path: path.stat().st_mtime, reverse=True)[:32]
+    except OSError:
+        return "", False
+    notes: list[str] = []
+    fenced_any = False
+    for path in candidates:
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, UnicodeDecodeError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        lock_wait = record.get("lock_wait")
+        if not isinstance(lock_wait, dict):
+            continue
+        start = lock_wait.get("hold_started_at")
+        end = record.get("delivered_at")
+        if end is None:
+            end = lock_wait.get("acquired_at")
+        numeric = (isinstance(start, (int, float)) and not isinstance(start, bool)
+                   and isinstance(end, (int, float)) and not isinstance(end, bool)
+                   and math.isfinite(start) and math.isfinite(end))
+        if not numeric or end < start:
+            continue
+        oldest = min(pending.values())
+        if end < oldest or now < start:
+            continue
+        fenced = sorted(role for role, stamp in pending.items() if stamp <= end)
+        if not fenced:
+            continue
+        fenced_any = True
+        name = str(record.get("sha") or record.get("id") or path.stem)[:12]
+        notes.append(
+            f"promotion {name} fenced new wakes {_fmt_clock(start)}-{_fmt_clock(end)} "
+            f"({(end - start) / 60:.0f} min); pending {', '.join(fenced)} overlapped that hold, "
+            "so the fence, not a dispatch slot or routing refusal, delayed it")
+    if not notes:
+        return "", False
+    return ("; ".join(notes), fenced_any)
+
+
 def _stamp_wall(started: str, boot_epoch: float) -> float | None:
     """The live unit's monotonic start on the wall clock, or None when it cannot be placed."""
     try:
@@ -390,7 +450,8 @@ def _slots_note(home: Path, now: float, pending: dict[str, float],
 
 def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
            boot_epoch: float, start_ledger: dict[str, float] | None = None,
-           hold: str = "", slots: str = "", slots_full: bool | None = None) -> str:
+           hold: str = "", slots: str = "", slots_full: bool | None = None,
+           fenced: bool = False) -> str:
     """The named cause for a RED, taken from what the units actually say.
 
     A live unit has a process and may be waiting on a slot or model selection. A unit
@@ -471,7 +532,10 @@ def _cause(evidence: dict[str, dict[str, str]], pending: dict[str, float],
                 "inspect the unit and its start/admission journal before attributing the replay "
                 "to the start path or slot queue"
                 + (f"; {hold}" if hold else ""))
-    if slots_full is False:
+    if fenced:
+        lead = ("a promotion activation hold fenced every new wake start while the replay waited, "
+                "so the hold, not a dispatch slot or routing candidate, is the cause")
+    elif slots_full is False:
         lead = "the replay waits while a slot was open at its stamp, so a routing or model choice, not the queue, is the candidate"
     else:
         lead = "the replay is queued for a dispatch slot or a crowded routing candidate"
@@ -548,10 +612,13 @@ def evaluate(home, now: float, unit_evidence=None, boot_epoch: float | None = No
             reasons.append(f"pending replay for {oldest_role} aged {oldest_age:.0f}s "
                            f"(>= {PENDING_AGE_RED_S:.0f}s; {len(pending)} pending; wake units: {units_text})")
         hold = _hold_note(home, now)
+        promo_hold, fenced = _promotion_hold_note(home, pending, now)
+        if promo_hold:
+            hold = f"{hold}; {promo_hold}" if hold else promo_hold
         slots, slots_full = _slots_note(home, now, pending, evidence, boot_epoch)
         return 2, ("wake-starvation RED: " + "; ".join(reasons) + "; resolver genome: "
                    + _cause(evidence, pending, boot_epoch or 0.0, start_ledger or {}, hold,
-                            slots, slots_full))
+                            slots, slots_full, fenced))
     pending_text = (f"{len(pending)} pending replay(s), oldest {oldest_role} {oldest_age:.0f}s"
                     + (f"; wake units: {units_text}" if pending else "")
                     if pending else "no pending replays")
