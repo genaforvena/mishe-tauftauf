@@ -85,7 +85,7 @@ being moved there too: the household's goal (Ilya, 2026-12-19) is the Bose as bo
 microphone and the voice through gbt, driven by the `speaker` role (R6 in the bridge
 requirements below). Until gbt provides a usable Bose capture path, the listener keeps the USB
 camera in the living room.
-`.venv/bin/python tools/household_responder.py speak --site SITE_HOME --text "..." --lang ru [--target note3|bose]`
+`python3 tools/household_responder.py speak --site SITE_HOME --text "..." --lang ru [--target note3|bose]`
 speaks one line by hand; without `--target` it follows the same routing. The transcript window
 comes from `text_around_us.recent()`, which crosses midnight and leaves out a row it cannot
 place rather than guessing its time.
