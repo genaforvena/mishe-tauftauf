@@ -417,13 +417,14 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   the view prints it as a second line, `wake usage 1h: mishe 81,726,931 tok; bssh ...`,
   naming each plant that burned a shared subscription from its `wakes/*.prompt.out.jsonl`
   `message_end` records (decoded by `omp_usage_text`). A plant whose site cannot be read is
-  named UNKNOWN, never shown as zero; a stale scan is UNKNOWN. A turn the decoder cannot
-  read (a provider error with no response id, a missing counter) is counted as
-  `undecodable` rather than dropped, and a plant with no decoded tokens but such turns is
-  named `PLANT UNKNOWN (N undecodable turn(s))` instead of reading as idle; a plant with
-  decoded tokens keeps its token total (2026-12-15: `bssh` showed 0 tokens while 27
-  assistant turns ran). The budget view itself does
-  not read it.
+  named UNKNOWN, never shown as zero; a stale scan is UNKNOWN. A plant that was scanned and
+  spent nothing is a measured zero, not a missing plant: it is listed after the spenders as
+  `idle: tgft 0 tok`, while a plant with undecodable turns keeps its UNKNOWN text. A turn
+  the decoder cannot read (a provider error with no response id, a missing counter) is
+  counted as `undecodable` rather than dropped, and a plant with no decoded tokens but
+  such turns is named `PLANT UNKNOWN (N undecodable turn(s))` instead of reading as idle;
+  a plant with decoded tokens keeps its token total (2026-12-15: `bssh` showed 0 tokens
+  while 27 assistant turns ran). The budget view itself does not read it.
   A plant can yield inside the 24 h window and still lose most of its wakes, so a second
   line names who lost them: `wakes with no yield, 24h by role: mishe 14 (novice 2, health 2,
   genome 2, +7 role(s))`, counting the starts 1 h–24 h old whose key has neither a yield

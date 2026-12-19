@@ -84,7 +84,8 @@ writer and the wake streams below for usage.) The wake streams under `SITE_HOME/
 `usage` records: `tools/wake_cost_rows.py --hours N` sums them per wake and model
 (turns, tokens, cost, seconds) without the database, and the fleet view's own
 `wake usage 1h:` line (via `fleet_budget.wake_usage`) names each plant that burned a shared
-subscription over the last hour. The budget view does not read them.
+subscription over the last hour, and lists a scanned plant that spent nothing as
+`idle: tgft 0 tok` instead of dropping it. The budget view does not read them.
 
 ## Holding and releasing
 
