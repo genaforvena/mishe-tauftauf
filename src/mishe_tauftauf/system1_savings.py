@@ -47,6 +47,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import random
 import re
 import subprocess
 import time
@@ -72,6 +73,9 @@ STRATA_MAX_PATHS = 8
 #: Offered labels that survived paired agreement above every other offer; the split
 #: ``_offer_strata`` tests. A reading, not a gate: nothing decides from it.
 RELIABLE_OFFERS = ("ordinary", "dispatch-path")
+#: Fixed resample count and seed of ``_clustered_ci``, so one ledger gives one interval.
+CLUSTER_RESAMPLES = 2000
+CLUSTER_SEED = 0
 
 
 def _trigger_class(trigger) -> str:
@@ -689,7 +693,56 @@ def _mantel_haenszel(groups, flagged: str, flagged_followed: str) -> dict:
     return {"rows": rows, "z": round(num / math.sqrt(var), 2)}
 
 
-def _rung_strata(groups: dict) -> dict:
+def _clustered_ci(rows: list[tuple[str, Any, bool, bool]], resamples: int = CLUSTER_RESAMPLES,
+                  seed: int = CLUSTER_SEED) -> dict | None:
+    """Percentile interval of the pooled rung z, resampling one later fix as one unit.
+
+    The hypergeometric variance in ``_mantel_haenszel`` treats every row as an
+    independent observation, but a followed row is one the *same* later fix touched:
+    667 followed rows rest on 54 fixes, and a fix follows every earlier commit sharing
+    one of its paths, so rows sharing a fix are not independent. ``rows`` is one
+    ``(unit, stratum, is_system1, is_followed)`` per scored row; the unit is the
+    matched fix for a followed row and the row itself otherwise. Each resample draws
+    the units with replacement, rebuilds the strata from their rows and recomputes the
+    pooled z, so a fix carrying many rows counts once. The seed and the count are
+    fixed: the same ledger gives the same interval. ``None`` when no resample has a
+    variance: unmeasured, not zero.
+    """
+    units: dict[Any, list[tuple[Any, bool, bool]]] = {}
+    for unit, key, is_system1, is_followed in rows:
+        units.setdefault(unit, []).append((key, is_system1, is_followed))
+    if not units:
+        return None
+    rng = random.Random(seed)
+    names = list(units)
+    zs: list[float] = []
+    for _ in range(resamples):
+        totals: dict[Any, list[int]] = {}
+        for name in rng.choices(names, k=len(names)):
+            for key, is_system1, is_followed in units[name]:
+                bucket = totals.setdefault(key, [0, 0, 0, 0])
+                bucket[0] += 1
+                bucket[1] += is_system1
+                bucket[2] += is_system1 and is_followed
+                bucket[3] += is_followed
+        num = var = 0.0
+        for n, flagged_rows, flagged_followed, followed in totals.values():
+            if n < 2:
+                continue
+            num += flagged_followed - flagged_rows * followed / n
+            var += flagged_rows * (n - flagged_rows) * followed * (n - followed) / (n * n * (n - 1))
+        if var > 0:
+            zs.append(num / math.sqrt(var))
+    if not zs:
+        return None
+    zs.sort()
+    low, high = zs[int(0.025 * (len(zs) - 1))], zs[int(0.975 * (len(zs) - 1))]
+    return {"units": len(units), "resamples": len(zs),
+            "ci95": [round(low, 2), round(high, 2)],
+            "share_negative": round(sum(1 for z in zs if z <= 0) / len(zs), 2)}
+
+
+def _rung_strata(groups: dict, units: list | None = None) -> dict:
     """Pooled ``system1`` versus ``system0`` follow rate, within each path-count *and* label stratum.
 
     The fix/revert proxy needs a later fix on the same paths, so a commit touching more
@@ -708,8 +761,19 @@ def _rung_strata(groups: dict) -> dict:
     is not one stratum with the unlabelled rest. Escalations are excluded: they carry
     no label of their own. ``None`` z when no stratum has both a row of each rung with
     a mixed outcome.
+
+    ``clusters`` is the resampling interval of that same z by later fix (see
+    ``_clustered_ci``): the pooled z assumes every row is an independent observation,
+    and hundreds of followed rows resting on a few dozen fixes are not. Measured on
+    the live ledger 2026-12-19 (`CLUSTER_RESAMPLES` 2,000, seed 0), the pooled z near
+    -3.5 resamples to an interval straddling zero (-7 .. +0.3), negative in 96% of
+    resamples, so the direction holds and the pooled z's size does not. The exact
+    bounds move as the ledger grows; read them from the report, not here. ``None``
+    without ``units``.
     """
-    return _mantel_haenszel(groups, "system1", "system1_followed")
+    strata = _mantel_haenszel(groups, "system1", "system1_followed")
+    strata["clusters"] = _clustered_ci(units) if units else None
+    return strata
 
 
 def _offer_strata(groups: dict) -> dict:
@@ -784,6 +848,10 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
     outcome_bases: Counter[str] = Counter()
     outcome_fixes: Counter[str] = Counter()
     strata: dict[tuple[int, str], dict[str, int]] = {}
+    #: One ``(unit, stratum, is_system1, is_followed)`` per scored rule/model row, so the
+    #: resampled interval counts a later fix once however many rows it followed (see
+    #: ``_clustered_ci``). A followed row's unit is ``("fix", sha)``, a clean row's its position.
+    rung_units: list[tuple[Any, tuple[int, str], bool, bool]] = []
     offer_strata: dict[tuple[int, str], dict[str, int]] = {}
     malformed = 0
     since = now - window_s
@@ -819,9 +887,10 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
                                         {"rows": 0, "followed": 0})
             group["rows"] += 1
             group["followed"] += outcome == "followed"
+            fix = row.get("outcome_fix") if outcome == "followed" else None
+            fix = fix if isinstance(fix, str) and fix else None
             if outcome == "followed":
-                fix = row.get("outcome_fix")
-                outcome_fixes[fix if isinstance(fix, str) and fix else "unrecorded"] += 1
+                outcome_fixes[fix or "unrecorded"] += 1
             # A settled escalation keeps the label the model offered beside the one a
             # mind chose: per-offer agreement says which offer minds reject, but only
             # the outcome says whether rejecting it mattered, so the offer is tallied
@@ -850,6 +919,12 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
                     bucket["system1"] += source == "system1"
                     bucket["system1_followed"] += source == "system1" and outcome == "followed"
                     bucket["followed"] += outcome == "followed"
+                    # A followed row's unit is its matched fix; a clean row is its own, and
+                    # its position in ``rung_units`` is unique to it. The two namespaces are
+                    # distinct, so a fix sha equal to another row's own sha cannot merge units.
+                    unit = (("fix", fix) if fix is not None
+                            else ("row", len(rung_units)))
+                    rung_units.append((unit, key, source == "system1", outcome == "followed"))
         at = row.get("at")
         if isinstance(at, bool):
             malformed += 1
@@ -883,7 +958,7 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
         "rule_share": _rate(counts["system0"], total),
         "outcomes": outcomes,
         "outcome_bases": dict(sorted(outcome_bases.items())),
-        "rung_strata": _rung_strata(strata),
+        "rung_strata": _rung_strata(strata, rung_units),
         "outcome_fixes": len([sha for sha in outcome_fixes if sha != "unrecorded"]),
         "outcome_fix": _top_fix(outcome_fixes),
         "offer_strata": _offer_strata(offer_strata),

@@ -1143,6 +1143,18 @@ rung. `src/` `ordinary` rows are followed at the same rate on both rungs (5/67 r
 So the sign of the `ordinary` comparison is a composition of which files each rung answers, and no
 threshold move follows from it.
 
+The pooled rung z is not the evidence its size suggests, because it counts one later fix once per
+row. Measured 2026-12-19 on the live ledger (`rung_strata.clusters`): resampling that same
+Mantel-Haenszel z with one unit per matched fix and one per clean row (2,000 resamples, seed 0)
+puts a 95% interval straddling zero around the pooled z (roughly -7 to +0.3 for a pooled z near
+-3.5), with 96% of resamples negative. The exact bounds move as the ledger grows; read them from
+the report. So the direction holds and the pooled z's size does not: it is not a 3.5-sigma
+verdict. The report carries `clusters` (`units`, `ci95`, `share_negative`) beside the pooled z; a
+gap between the two means the rows are clustered, not that the rung differs. No threshold move
+follows from either. A first attempt used a sandwich variance at fixed stratum totals and read
+-1.39; it understates because it ignores that the strata totals themselves vary across
+resamples, so the resampling interval is the one kept.
+
 Cumulative shares are a sanity check on the 24 h figure, not a second measurement. The commit-risk ledger since 2026-12-01 (read 2026-12-10,
 1,094 rows) is 942 `system0`, 88 `system1` and 64 `escalate`:
 `rule_share` 0.861. Across the full retained ledger, grouped by week, shares

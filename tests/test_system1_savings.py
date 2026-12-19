@@ -621,9 +621,11 @@ def _commit_rows(tmp_path, rows):
     path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
 
-def _commit(at, source, reason=None, *, label=None, outcome=None, final_label=None):
-    row = {"at": at, "source": source, "reason": reason, "sha": "x", "subject": "x",
-           "label": label, "outcome": outcome, "final_label": final_label}
+def _commit(at, source, reason=None, *, label=None, outcome=None, final_label=None, sha=None):
+    # A ledger has one row per commit, so the default sha is unique per row: the clustered
+    # interval uses it as the unit of a clean row.
+    row = {"at": at, "source": source, "reason": reason, "sha": sha or f"sha-{at}-{source}",
+           "subject": "x", "label": label, "outcome": outcome, "final_label": final_label}
     if outcome is not None:
         row["outcome_basis"] = s.OUTCOME_BASIS
     return row
@@ -647,7 +649,7 @@ def test_rules_measure_the_deterministic_share_in_window(tmp_path):
     assert numbers == {"ledger": "ok", "system0": 3, "path_rule": 2, "subject_rule": 1,
                        "system1": 3, "escalate": 2, "rule_share": 0.375, "outcomes": {},
                        "outcome_bases": {},
-                       "rung_strata": {"rows": 0, "z": None},
+                       "rung_strata": {"rows": 0, "z": None, "clusters": None},
                        "offer_strata": {"rows": 0, "z": None},
                        "outcome_fixes": 0, "outcome_fix": None,
                        "malformed": 1}
@@ -670,7 +672,9 @@ def test_rung_strata_pool_the_two_rungs_by_path_count(tmp_path):
         _commit(NOW - 50, "system1", "decided", outcome="followed"),
     ])
     strata = s.measure(tmp_path, now=NOW)["rules"]["rung_strata"]
-    assert strata == {"rows": 4, "z": -1.0}
+    assert strata == {"rows": 4, "z": -1.0,
+                      "clusters": {"units": 4, "resamples": 820, "ci95": [-1.73, -1.0],
+                                   "share_negative": 1.0}}
 
 
 def test_rung_strata_separate_labels_at_the_same_path_count():
@@ -682,14 +686,30 @@ def test_rung_strata_separate_labels_at_the_same_path_count():
     # not take the same mix of work.
     groups = {(1, "routine"): {"rows": 4, "system1": 2, "system1_followed": 2, "followed": 4},
               (1, "ordinary"): {"rows": 4, "system1": 2, "system1_followed": 0, "followed": 2}}
-    assert s._rung_strata(groups) == {"rows": 8, "z": -1.73}
+    assert s._rung_strata(groups) == {"rows": 8, "z": -1.73, "clusters": None}
     assert s._rung_strata({1: {"rows": 8, "system1": 4, "system1_followed": 2, "followed": 6}}) == {
-        "rows": 8, "z": -1.53}
+        "rows": 8, "z": -1.53, "clusters": None}
 
 
 def test_rung_strata_are_none_without_a_stratum_of_both_rungs():
     assert s._rung_strata({1: {"rows": 3, "system1": 3, "system1_followed": 1, "followed": 1}}) == {
-        "rows": 3, "z": None}
+        "rows": 3, "z": None, "clusters": None}
+
+
+def test_clustered_interval_widens_when_one_fix_follows_many_rows():
+    # One later fix followed eight rule rows and no model row was followed. Pooled over the
+    # sixteen rows the gap is z -3.87 either way, but as independent rows the resampled
+    # interval collapses to that point while, with the fix as one unit, it widens to -6.00
+    # .. -3.87: the eight rows are one observation, so the pooled z overstates it.
+    groups = {(1, "ordinary"): {"rows": 16, "system1": 8, "system1_followed": 0, "followed": 8}}
+    clustered = [("fix1", (1, "ordinary"), False, True)] * 8 + [
+        (f"m{i}", (1, "ordinary"), True, False) for i in range(8)]
+    assert s._rung_strata(groups, clustered)["clusters"] == {
+        "units": 9, "resamples": 1338, "ci95": [-6.0, -3.87], "share_negative": 1.0}
+    independent = [(f"f{i}", (1, "ordinary"), False, True) for i in range(8)] + [
+        (f"m{i}", (1, "ordinary"), True, False) for i in range(8)]
+    assert s._rung_strata(groups, independent)["clusters"] == {
+        "units": 16, "resamples": 2000, "ci95": [-3.87, -3.87], "share_negative": 1.0}
 
 
 def test_offer_strata_flip_the_raw_rate_when_path_count_explains_it():
