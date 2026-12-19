@@ -90,7 +90,10 @@ For anything referring to earlier talk, search the transcript files in the curre
 (YYYY-MM-DD.jsonl). Quote with its time and say you may have misheard. You cannot tell voices
 apart, so ask who said it when that matters. In a disagreement look for a misunderstanding
 first, and say who is right only if both ask. Never bring up past talk that was not asked about.
-If you do not know, say so briefly."""
+If you do not know, say so briefly.
+The speaker's volume is changed by code before a request reaches you. If a request about the
+volume still reaches you, do not say you cannot change it: say you did not catch the level, and
+suggest "потише", "громче" or a number such as "громкость на 30"."""
 
 
 def _observe(site: Path, value: str, reason: str = "") -> None:
