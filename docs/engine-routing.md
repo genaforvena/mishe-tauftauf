@@ -45,6 +45,15 @@ candidates: it favors candidates that yield, and full-slot cuts without a yield
 (hard cap or soft deadline) lower a candidate's score further. A new candidate starts neutral; roster order
 breaks ties. This history only reorders candidates within a tier, so a lower
 tier never outranks a higher one because of its record.
+Measured 2026-12-19: `sensenova/sensenova-6.9-flash` at tier 1 took the fourth
+overflow pick (behind go-a, subq-free and qwen) with a 25.6 min median wake,
+and 28 of 109 wakes in seven days ended on the soft deadline or hard cap
+(15.3 engine-hours inside cut wakes). That tier boundary kept it ahead of the
+faster tier-2 candidates (`inkling-2-mini` 3.4 min, `tokenrouter` deepseek-free
+untested), so the site moved sensenova to tier 2; its cut-penalised score puts
+it last in that tier and the ranker chooses the overflow instead. Revert to
+`routes.json.pre-20261219T1655Z-field-review-sensenova-tier.json` if the
+replacement candidates fail.
 `mishe engine router choose ROLE` dry-runs the choice and `mishe engine router
 ledger` shows the most recent routing events (selections, fallbacks and outcomes).
 
