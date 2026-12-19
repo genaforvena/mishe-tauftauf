@@ -20,8 +20,10 @@ quiet flags apply. The transcript is judged after that.
 Subcommands:
   reply  --text "..." --lang ru|en [--site SITE]     print reply text only (silent)
   test   [--site SITE]                               run stored phrases, no audio
-  speak  --text "..." --lang ru|en [--site SITE]     synth in the clone voice, play via Note3
-                                                     (refused while quiet.flag exists)
+  speak  --text "..." --lang ru|en [--site SITE] [--target note3|bose]
+                                                     synth in the clone voice, play via Note3
+                                                     (default) or the Bose speaker through the
+                                                     goluboytooth hub (refused while quiet.flag exists)
 
 Every exchange is appended to SITE/spatial/work/household/responder.jsonl and
 pruned to 24 hours. The transcript stored there is the same text audio_hint
@@ -40,6 +42,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -67,6 +70,13 @@ ACTIVITY_MAX_AGE_S = 15 * 60
 NOTE3_SAY = Path.home() / ".local/bin/mesh-note3-say"
 VOICE_SAY = Path.home() / ".local/bin/mesh-voice-say"
 NOTE3_PUSH = Path.home() / ".local/bin/mesh-note3-say"  # speaks piper only; see speak()
+PIPER = Path(os.environ.get("MESH_PIPER_BIN", str(Path.home() / ".venv-ai/bin/piper")))
+PIPER_VOICES = Path.home() / ".local/share/piper-voices"
+BOSE_SEND = Path.home() / ".local/bin/netaudio"
+BOSE_HOST = os.environ.get("MESH_BOSE_HOST", "127.0.0.1")
+BOSE_PORT = os.environ.get("MESH_BOSE_PORT", "47990")
+BOSE_RATE = "48000"
+SPEAK_TARGETS = ("note3", "bose")
 
 PEOPLE = {
     "ilya": ["ilya", "илья", "илюша"],
@@ -272,8 +282,77 @@ def ack(site: Path, heard_t: float, now: float | None = None, dry_run: bool = Fa
     return {"t": heard_t, "action": "ack" if played else "ack-failed", "clip": ACK_CLIP}
 
 
-def speak(text: str, lang: str, site: Path) -> int:
-    """Quiet check, lock, synth in the clone voice, play. Returns a process rc."""
+def _piper_voice() -> Path | None:
+    """First usable piper voice: explicit env, then ru voices, then any .onnx."""
+    explicit = os.environ.get("MESH_PIPER_VOICE")
+    if explicit and Path(explicit).is_file():
+        return Path(explicit)
+    for name in ("ru_RU-ruslan-medium.onnx", "ru_RU-dmitri-medium.onnx"):
+        candidate = PIPER_VOICES / name
+        if candidate.is_file():
+            return candidate
+    for candidate in sorted(PIPER_VOICES.glob("*.onnx")):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _synth_wav(text: str, wav: Path) -> tuple[bool, str]:
+    """Synthesize text to wav: clone daemon first, piper fallback (noted, not silent)."""
+    if VOICE_SAY.exists():
+        said = subprocess.run([str(VOICE_SAY), text, str(wav)], capture_output=True, text=True,
+                              timeout=240, stdin=subprocess.DEVNULL)
+        if said.returncode == 0 and wav.exists() and wav.stat().st_size > 0:
+            return True, "clone"
+    voice = _piper_voice()
+    if not PIPER.exists() or voice is None:
+        return False, "no clone and no piper voice model"
+    said = subprocess.run([str(PIPER), "-m", str(voice), "-f", str(wav)], capture_output=True,
+                          text=True, timeout=240, input=text + "\n")
+    if said.returncode != 0 or not wav.exists() or wav.stat().st_size == 0:
+        return False, f"piper rc={said.returncode}: {ht.tidy(said.stderr)[:200]}"
+    return True, "piper"
+
+
+def _play_bose(text: str) -> int:
+    """Speak through the Bose speaker via the goluboytooth hub (raw 48 kHz stereo s16le)."""
+    if not BOSE_SEND.exists():
+        print(f"bose send missing: {BOSE_SEND}", file=sys.stderr)
+        return 5
+    with tempfile.TemporaryDirectory(prefix="mishe-bose-") as tmp:
+        wav = Path(tmp) / "line.wav"
+        ok, note = _synth_wav(text, wav)
+        if not ok:
+            print(f"bose synth failed: {note}", file=sys.stderr)
+            return 5
+        if note == "piper":
+            print("bose synth: clone unavailable, used piper fallback", file=sys.stderr)
+        pcm = subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-i", str(wav), "-f", "s16le",
+             "-ar", BOSE_RATE, "-ac", "2", "-"],
+            capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+        if pcm.returncode != 0 or not pcm.stdout:
+            print(f"bose pcm conversion failed rc={pcm.returncode}: {pcm.stderr[:200]!r}",
+                  file=sys.stderr)
+            return 5
+        sent = subprocess.run([str(BOSE_SEND), "send", BOSE_HOST, BOSE_PORT], input=pcm.stdout,
+                              capture_output=True, timeout=240)
+        if sent.returncode != 0:
+            print(f"bose send rc={sent.returncode}: {sent.stderr[:200]!r}", file=sys.stderr)
+            return 5
+    return 0
+
+
+def speak(text: str, lang: str, site: Path, target: str = "note3") -> int:
+    """Quiet check, lock, synth in the clone voice, play. Returns a process rc.
+
+    ``target`` selects the room output: ``note3`` (default) plays through mesh-note3-say,
+    ``bose`` streams raw PCM to the goluboytooth hub (netaudio send) for the Bose speaker.
+    Both share the quiet-flag and speaking-lock gates.
+    """
+    if target not in SPEAK_TARGETS:
+        print(f"unknown speak target: {target}", file=sys.stderr)
+        return 2
     if quiet(site):
         print("refused: quiet.flag present", file=sys.stderr)
         return 3
@@ -287,18 +366,23 @@ def speak(text: str, lang: str, site: Path) -> int:
     # suspend the listener for the speaking window plus the follow-up window
     lock.write_text(str(now + 60 + FOLLOWUP_S))
     try:
-        # mesh-note3-say synthesizes in the cloned voice and plays it on the Note3 itself
-        play = subprocess.run([str(NOTE3_SAY), text], capture_output=True, text=True, timeout=240,
-                              stdin=subprocess.DEVNULL)
-        if play.returncode != 0:
-            print(f"note3 speak rc={play.returncode}: {ht.tidy(play.stderr)[:200]}", file=sys.stderr)
-            return 5
+        if target == "bose":
+            rc = _play_bose(text)
+            if rc != 0:
+                return rc
+        else:
+            # mesh-note3-say synthesizes in the cloned voice and plays it on the Note3 itself
+            play = subprocess.run([str(NOTE3_SAY), text], capture_output=True, text=True, timeout=240,
+                                  stdin=subprocess.DEVNULL)
+            if play.returncode != 0:
+                print(f"note3 speak rc={play.returncode}: {ht.tidy(play.stderr)[:200]}", file=sys.stderr)
+                return 5
         return 0
     finally:
         # the follow-up window stays open for FOLLOWUP_S after the line
         lock.write_text(str(time.time() + FOLLOWUP_S))
         log_exchange(site, {"t": round(now, 1), "lang": lang, "reply": text, "kind": "spoken",
-                           "end": round(time.time(), 1)}, now)
+                           "target": target, "end": round(time.time(), 1)}, now)
 
 
 def test(site: Path) -> int:
@@ -328,6 +412,8 @@ def main(argv: list[str] | None = None) -> int:
         if name != "test":
             sp.add_argument("--text", required=True)
             sp.add_argument("--lang", choices=["ru", "en"], default="ru")
+        if name == "speak":
+            sp.add_argument("--target", choices=list(SPEAK_TARGETS), default="note3")
     a = ht.parse_argv(p, argv)
     site = site_root(a.site)
     if a.cmd == "test":
@@ -336,7 +422,7 @@ def main(argv: list[str] | None = None) -> int:
         out = reply(a.text, a.lang, site)
         print(out)
         return 0
-    return speak(reply(a.text, a.lang, site), a.lang, site)
+    return speak(reply(a.text, a.lang, site), a.lang, site, target=a.target)
 
 
 if __name__ == "__main__":

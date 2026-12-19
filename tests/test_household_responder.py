@@ -42,3 +42,46 @@ def test_speak_plays_through_note3_and_logs(tmp_path, monkeypatch):
     assert resp.speak("привет", "ru", site) == 0
     assert str(resp.NOTE3_SAY) == seen[0][0] and seen[0][1] == "привет"
     assert (work / "responder.jsonl").exists()
+
+
+def test_bose_target_streams_raw_pcm_through_hub(tmp_path, monkeypatch):
+    site, work = _site(tmp_path)
+    calls = []
+
+    class Done:
+        def __init__(self, returncode=0, stdout=b"", stderr=b""):
+            self.returncode = returncode
+            self.stdout = stdout
+            self.stderr = stderr
+
+    def fake_run(cmd, **k):
+        calls.append((cmd, k))
+        if str(cmd[0]) == str(resp.VOICE_SAY):
+            Path(cmd[2]).write_bytes(b"RIFF")
+            return Done()
+        if cmd[0] == "ffmpeg":
+            return Done(stdout=b"\x00\x01pcm")
+        return Done()
+
+    monkeypatch.setattr(resp.subprocess, "run", fake_run)
+    assert resp.speak("привет", "ru", site, target="bose") == 0
+    assert str(calls[0][0][0]) == str(resp.VOICE_SAY)
+    assert str(calls[0][0][1]) == "привет"
+    ffmpeg = calls[1][0]
+    assert ffmpeg[0] == "ffmpeg" and "-ar" in ffmpeg and ffmpeg[ffmpeg.index("-ar") + 1] == "48000"
+    assert "s16le" in ffmpeg
+    send_cmd = calls[2][0]
+    assert send_cmd == [str(resp.BOSE_SEND), "send", resp.BOSE_HOST, resp.BOSE_PORT]
+    assert calls[2][1]["input"] == b"\x00\x01pcm"
+    assert (work / "responder.jsonl").exists()
+
+
+def test_bose_target_respects_quiet_and_lock(tmp_path, monkeypatch):
+    site, work = _site(tmp_path)
+    called = []
+    monkeypatch.setattr(resp.subprocess, "run", lambda *a, **k: called.append(a))
+    (work / "quiet.flag").write_text("1\n")
+    assert resp.speak("hello", "en", site, target="bose") == 3 and not called
+    (work / "quiet.flag").unlink()
+    (work / resp.SPEAK_LOCK).write_text(str(resp.time.time() + 30))
+    assert resp.speak("hello", "en", site, target="bose") == 4 and not called
