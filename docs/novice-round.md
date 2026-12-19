@@ -19,9 +19,11 @@ and what the two signals mean.
   with `sync --no-systemctl --no-slices --no-enable`. The round's commands run with the live
   plant's `MISHE_*` variables removed, every provider credential variable the engine reads
   unset, and `HOME` pointing inside the sandbox, so a command a model writes cannot pick up a
-  credential from the environment or from `~`. This is a scrub, not a namespace: an absolute
-  path outside the sandbox is still readable by the same user. The task set is site data
-  written by minds, not an untrusted author, so that residual reach is accepted, not sealed.
+  credential from the environment or from `~`. `PATH` is kept, with the user's `~/.cargo/bin`
+  appended when it exists, so the sandbox build finds a rustup `cargo` the service `PATH` lacks.
+  This is a scrub, not a namespace: an absolute path outside the sandbox is still readable by
+  the same user. The task set is site data written by minds, not an untrusted author, so that
+  residual reach is accepted, not sealed.
 - **the task set** is `SITE_HOME/novice/set.json`. Each task has a `goal`, a `done_when` and
   `steps`. A step is either a `run` (the exact line a newcomer would type, its `timeout` and
   its expected exit) or an `expect` (a condition), and either kind may carry `contains`,
