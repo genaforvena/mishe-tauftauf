@@ -55,7 +55,7 @@ def world(tmp_path, monkeypatch):
         seen["model"].append((cmd, kw))
         if state["rc"] == "timeout":
             raise subprocess.TimeoutExpired(cmd, kw["timeout"])
-        return subprocess.CompletedProcess(cmd, state["rc"], state["out"], "")
+        return subprocess.CompletedProcess(cmd, state["rc"], state["out"], state.get("err", ""))
 
     monkeypatch.setattr(vm.subprocess, "run", run)
     monkeypatch.setattr(resp, "speak",
@@ -166,6 +166,15 @@ def test_other_failures_keep_the_exit_code_reason(world, out, why):
     _ask(site)
     [rec] = _records(site)
     assert rec["why"].startswith(f"claude: {why}; routerai: ")
+
+
+def test_a_nonzero_exit_names_the_last_stderr_line(world):
+    site, _, state = world
+    state.update({"rc": 1, "out": "", "err": "warn\nInvalid API key · please login\n",
+                  "fallback": RuntimeError("routerai refused")})
+    _ask(site)
+    [rec] = _records(site)
+    assert rec["why"].startswith("claude: the model exited 1: Invalid API key · please login; ")
 
 
 @pytest.mark.parametrize("answer,why", [

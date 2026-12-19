@@ -301,7 +301,13 @@ def _claude(site: Path, prompt: str, lang: str) -> tuple[str | None, str]:
         return None, "the model program would not start"
     if done.returncode != 0:
         limit = _limit_why(done.stdout, done.stderr)
-        return None, limit or f"the model exited {done.returncode}"
+        if limit:
+            return None, limit
+        # The bare exit code hid the cause on 2026-12-18 (three "exited 1" rows, no reason).
+        # Keep the model's last stderr line so the next failure names itself.
+        tail = next((ln.strip() for ln in reversed((done.stderr or "").splitlines()) if ln.strip()), "")
+        detail = f": {tail[:160]}" if tail else ""
+        return None, f"the model exited {done.returncode}{detail}"
     reply = hr.ht.tidy(done.stdout)
     if not reply:
         return None, "the model returned nothing"
