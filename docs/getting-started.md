@@ -281,9 +281,18 @@ The doctor prints GREEN when every check passes and RED when a check fails.
 UNKNOWN means a reading could not be taken at all; a missing or stale reading is never GREEN.
 Its exit code follows that reading: 0 for GREEN, 1 for RED, and 3 when it cannot read the
 installed units (UNKNOWN), so a script treats anything other than 0 as not ready. The
-stored `doctor` signal is a separate reading: it ages to UNKNOWN when the doctor stops
-running. If the doctor cannot run at all (for example `mishe --home PATH doctor` with a
-PATH that does not exist, which prints `site home does not exist`), it prints the error and exits 2.
+stored `doctor` signal is a separate reading, and only the scheduled doctor timer
+writes it: `mishe sync` registers it (subscribed by `health`) and each timer run
+stores its GREEN or RED with the cause, so it ages to UNKNOWN when the doctor stops
+running. A hand-typed doctor run does not update it: `--no-observe` asks for that
+explicitly, and inside a wake the harness's `MISHE_WAKE_KEY` suppresses the write too
+(a wake's own doctor is a reproduction or recheck, not a liveness probe, and
+publishing from it would flap the signal and wake `health` twice). Read it with
+`mishe signal show doctor`; a run you typed shows its reading only on your terminal.
+On a site whose `sync` never ran, the signal is not registered at all and `signal
+show` says `signal 'doctor' is not registered`. If the doctor cannot run at all (for
+example `mishe --home PATH doctor` with a PATH that does not exist, which prints
+`site home does not exist`), it prints the error and exits 2.
 
 A fresh site is usually RED here, and that is expected. The repository declares duties
 (recurring checks) whose resolver (the role that acts on the check) is a role `init` does

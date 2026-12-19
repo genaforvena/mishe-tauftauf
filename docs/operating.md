@@ -43,8 +43,10 @@ has a resolver role (the role that repairs its failures) with a charter, the tap
 module they name. Any failed check after the unit read is RED; a unit that cannot be
 read at all is UNKNOWN. Missing or unreadable evidence is never GREEN. Each problem
 is printed on its own indented line. When a `doctor` signal is registered, the run
-also refreshes it with its GREEN or RED state; if the doctor stops running, that
-signal ages to UNKNOWN.
+also refreshes it with its GREEN or RED state, unless the run is diagnostic:
+`--no-observe`, or any run inside a wake (the harness sets `MISHE_WAKE_KEY`, so a
+wake's own doctor never flaps the liveness reading `health` subscribes to). If the
+doctor stops running, that signal ages to UNKNOWN.
 
 Doctor also verifies feed record payloads. Each run scans the whole tape for the
 tape-level checks (framing and UTF-8, one entry at a time, so its memory does not
