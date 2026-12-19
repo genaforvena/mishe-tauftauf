@@ -309,7 +309,6 @@ def _load_state(home, now_ms: float | None = None) -> dict:
     timeouts = value.get("timeouts") if isinstance(value, dict) else None
     expiry = value.get("timeout_expiry") if isinstance(value, dict) else None
     history = value.get("cut_history") if isinstance(value, dict) else None
-    legacy_count = not isinstance(history, list)
     timeouts = timeouts if isinstance(timeouts, dict) else {}
     expiry = expiry if isinstance(expiry, dict) else {}
     history = [row for row in history if isinstance(row, dict)] if isinstance(history, list) else []
@@ -318,14 +317,13 @@ def _load_state(home, now_ms: float | None = None) -> dict:
     if now_ms is not None:
         cutoff = now_ms - CUT_HISTORY_S * 1000
         history = [row for row in history if _row_at(row) > cutoff]
-        if legacy_count:
-            # A record written before ``cut_history`` existed: its count and expiry are all the
-            # evidence there is, and the old rule (count alive while its own cool-off is) is the
-            # narrower of the two. One cut after the upgrade starts the history.
-            timeouts = {key: count for key, count in timeouts.items() if now_ms <= expiry.get(key, 0)}
-        else:
-            timeouts = {key: count for key, count in timeouts.items()
-                        if any(_row_key(row) == key for row in history)}
+        # A count is kept while it is in the history or while the cool-off it bought is still
+        # running: a record written before ``cut_history`` existed has no rows, and dropping its
+        # count on the first unrelated save (a rate-limit write, a yield) would forget repeats the
+        # old expiry rule still holds. The union changes nothing for a record with history -- its
+        # cool-off (at most 2 h) always ends inside ``CUT_HISTORY_S`` -- and a cut writes a row.
+        timeouts = {key: count for key, count in timeouts.items()
+                    if now_ms <= expiry.get(key, 0) or any(_row_key(row) == key for row in history)}
         expiry = {key: until for key, until in expiry.items() if key in timeouts}
         rate_limits = {key: count for key, count in rate_limits.items() if now_ms <= rate_expiry.get(key, 0)}
         rate_expiry = {key: until for key, until in rate_expiry.items() if key in rate_limits}

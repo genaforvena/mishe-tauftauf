@@ -832,6 +832,20 @@ def test_two_cuts_inside_one_cool_off_still_double(routed):
     assert eng._cool_after_failure(GO, NOW_MS + 1000, timed_out=True)[0] == 2 * first
 
 
+def test_a_legacy_count_survives_an_unrelated_state_write(routed):
+    """Reviewer defect: a pre-history record loaded with its count, but any unrelated save wrote
+    ``cut_history: []`` and the next load dropped the count -- the upgrade silently forgot a
+    candidate's repeats instead of keeping the old rule until its next cut."""
+    key = router.candidate_key(GO)
+    path = routed / "engine" / router.STATE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"cooling": {}, "timeouts": {key: 2},
+                                "timeout_expiry": {key: NOW_MS + 60_000}}), encoding="utf-8")
+    with router._state_lock(routed):
+        router._save_state(routed, router._load_state(routed, NOW_MS))
+    assert router._load_state(routed, NOW_MS + 1000)["timeouts"] == {key: 2}
+
+
 def test_candidate_timeout_s_caps_the_engine_timeout(routed):
     seen = []
     class Spy(FakeEngine):
