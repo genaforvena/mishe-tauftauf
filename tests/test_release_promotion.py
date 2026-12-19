@@ -1982,6 +1982,25 @@ def test_review_merge_runs_while_a_wake_holds_the_quiet_lock(tree, monkeypatch):
     record=read_json(p.record_path(home,identity))
     assert record["review_pending"] is False and record["review_state"]=="clear"
 
+def test_a_merged_verdict_clears_the_earlier_review_error(tree, monkeypatch):
+    # A record kept its last review_error text after a good verdict merged, so a
+    # reviewed release read as failed, and the oversize/payment classifiers act
+    # on that text. The verdict answers the question the error failed to.
+    repo,home,old,sha=tree
+    source=p.materialize(home,repo,sha); p.materialize(home,repo,old)
+    identity="err-then-clear"
+    write_json(p.record_path(home,identity),dict(id=identity,sha=sha,previous=old,phase="delivered",
+        source=str(source),paths=["docs/page.md"],check=dict(output="pass"),owner="genome",
+        review_pending=True,review_error="reviewer quota spent"))
+    queued=home/"work/reviews"/f"{identity}.result.json"
+    queued.parent.mkdir(parents=True,exist_ok=True)
+    write_json(queued,dict(id=identity,result=dict(review=dict(clear=True)),merged=False))
+    now=[0.0]
+    p.merge_review(home,queued,sleep=lambda s:now.__setitem__(0,now[0]+s),clock=lambda:now[0],retry_s=2.0)
+    record=read_json(p.record_path(home,identity))
+    assert record["review_pending"] is False and record["review_state"]=="clear"
+    assert "review_error" not in record
+
 
 def test_review_merge_defers_to_a_scan_then_merges(tree, monkeypatch):
     # The merge and the re-arm scan read-modify-write the same records, so one

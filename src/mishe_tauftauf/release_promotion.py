@@ -2232,6 +2232,10 @@ def merge_review(home, queued, *, sleep=time.sleep, clock=time.monotonic,
                                                    and _VERDICT_RANK[merged_review_state(result["review"])]
                                                    > _VERDICT_RANK["inconclusive"]))):
                         current.update(result, review_pending=False)
+                        # A verdict answers the question the earlier error failed to:
+                        # keeping the old text made a reviewed release read as failed,
+                        # and the oversize/payment classifiers act on it (2026-12-19).
+                        current.pop("review_error", None)
                         current["reviewed_at"] = time.time()
                         review_state = merged_review_state(result["review"])
                         current["review_state"] = review_state
