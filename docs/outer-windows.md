@@ -898,13 +898,18 @@ never "the room is empty".
 A healthy camera can read an 18-minute-old bucket at a draw just before the
 next bucket completes — bucket cadence, not a camera failure.
 
-The shared `camera frame` timestamp is the newest frame in either room
-(the producer's max over rooms), not room-specific camera health. When the
-producer supplies per-room stamps, their ages ride on that same line as
-`camera frame 10 s old; newest frame: living-room 50 s, bedroom 3 h` (only
+The shared `camera frame` timestamp is the newest usable frame in either room
+(the producer's max over the frames it kept: `ok`, not `dark_flat`, luma at or
+above 4), not room-specific camera health. When the producer supplies per-room
+stamps, their ages ride on that same line as
+`camera frame 10 s old; newest usable frame: living-room 50 s, bedroom 3 h` (only
 stamped rooms are listed; a supplied but undated or malformed room stamp
 reads `UNKNOWN` there, and the line carries no `one room only` label);
 without any room stamps the line reads `one room only; see activity below`.
+"Usable" is the word that matters: a camera that keeps delivering near-black
+frames has a much newer attempt than kept frame (live 2026-12-19 05:22Z: the
+bedroom attempted 2 min ago at luma 4.6 while its newest usable frame was 8 h
+old), and the `latest bedroom camera attempt` line below reports that attempt.
 The shared line reads `camera frame UNKNOWN` when its own timestamp is absent or invalid.
 A core line follows it when a host reboot explains a longer camera age:
 `host rebooted 10 min ago (02:13Z): longer camera ages include downtime, not only
@@ -1024,9 +1029,10 @@ whether the feature places anyone at all; a missing phone table or stale live
 vector reads `rssi UNKNOWN`, never a guess.
 
 The tile map also carries a `latest bedroom camera attempt` line, kept separate
-from the per-room `newest frame` ages on the shared `camera frame` line: those
-ages say when the newest usable picture arrived, the attempt line says how the
-newest capture attempt ended. It reads only a bounded 256 KiB tail of the
+from the per-room ages on the shared `camera frame` line: those ages say when the
+newest usable picture arrived, the attempt line says how the
+newest capture attempt ended.
+It reads only a bounded 256 KiB tail of the
 derived `signatures.jsonl` status log — never frame grids or camera content —
 so a missing, malformed, or unreadable log reads `UNKNOWN`, never a guess.
 Within the 900-second freshness window it prints the attempt's age and result:

@@ -1696,7 +1696,13 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
             if rid in room_ages:
                 a = room_ages[rid]
                 parts.append("%s %s" % (label, "UNKNOWN" if a is None else _age_text(a)))
-        m["status"].append("camera frame %s old; newest frame: %s"
+        # "newest usable frame", not "newest frame": these ages come from the activity
+        # producer's kept frames (ok, not dark_flat, luma at or above DARK_LUMA), so a
+        # dark-but-arriving camera's latest attempt is newer (live 2026-12-19 05:22Z:
+        # the bedroom attempted 2 min ago at luma 4.6 while its kept frame was 8 h old).
+        # The attempt line below names the newest attempt; a bare "newest frame"
+        # contradicted it and read as a stopped camera.
+        m["status"].append("camera frame %s old; newest usable frame: %s"
                            % (_age_text(frame_age), ", ".join(parts)))
     reboot = host_uptime_clause(now, [a for a in room_ages.values()] + [frame_age])
     if reboot:
