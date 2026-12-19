@@ -859,6 +859,14 @@ that held a slot for at least a quarter of that wait with how long each did
 by health (27 min)`). The names are the units that held slots during the
 hour, not identities, so a resolver reads them as evidence of who to wait
 out or ask, not as blame.
+A promotion can hold the fence without any slot being busy: while it waits
+for running wakes to drain, it fences every new wake start with the site
+`hold` file, and the file is removed just before `delivered_at` is written.
+When the released hold overlaps a pending replay's wait, the cause line says
+so instead of blaming a slot: `promotion NAME fenced new wakes HH:MM-HH:MM
+(N min); pending ROLE overlapped that hold, so the fence, not a dispatch slot
+or routing refusal, delayed it`. Read it as the cause; the slot count is then
+not the delay.
 Measured 2026-12-19 02:05Z: the stamp sits inside the fenced unit's own
 pre-hold wait, where two wakes ran, so a single stamp read "at least 2 of 5
 held" while the replay itself then waited 30 min at 5 of 5 and named nothing.
