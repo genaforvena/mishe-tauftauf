@@ -6612,3 +6612,28 @@ Standing question: the remaining store cost is the one-time full scan
 `hashbrown insert` 138.3M, SipHash `hash_one` 53.8M): a cheaper hasher for the
 `[u8; 32]` keys and a scan that classifies without rusqlite's per-column
 `get_ref` are the next seam, each needing the same differential.
+
+### 10.246 The store's digest-key hasher: 3.0% of instructions (2026-12-19)
+
+10.245's standing question, profiled. The two `[u8; 32]`-keyed store maps
+(`rows`, the scan's index, and `points`, its point cache) used the std default
+SipHash. Their key is a digest that has already been through SHA-256, so it is
+uniformly distributed and needs only a cheap mixer. The maps now use
+`DigestHasher` (`store.rs`): a rotate-xor-multiply chain over 8-byte words, the
+length folded in, and a final multiply-rotate. In the 10.245 baseline profile
+the keyed hash cost 163M Ir over 1,221,092 calls (`hash_one::<&[u8;32]>` 58.0M
+plus `DefaultHasher::write` 105.0M), 3.3% of the run.
+
+Evidence: paired callgrind, same argv as 10.245, a fresh store copy per run
+warmed once so both sides read the store. Baseline 4,500.1M and 4,489.2M Ir
+(10.9M apart, this pair's noise), changed 4,362.3M (3.0% below the lower
+baseline). `--view` byte-identical on all runs (sha256 `9bd08ffa…`). `cargo
+test` passes in both crates (records 7, role-view 6); the new test pins that
+every 8-byte word and the length reach the hash and that the top bits move
+with the last word.
+
+Standing question: the scan still dominates (`classify` inclusive 445M,
+`Rows::advance` 238.5M, `sqlite3VdbeExec` 175.7M). The next seam is
+classifying without rusqlite's per-column `get_ref` (`Row::get_ref` 158.6M
+inclusive over 881,375 calls), which needs the bundled ffi statement pointer
+that rusqlite does not expose publicly; that reach is the open decision.

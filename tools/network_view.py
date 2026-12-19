@@ -2066,6 +2066,37 @@ def _hour_crc_rates(reads, band, now, hours=WIFI_USUAL_HOURS):
     return _hour_rates(reads, band, now, _radio_crc_window, hours)
 
 
+BAND_CLIENT_LOSS_PCT = 5.0  # a band's clients at or under this loss are answering, not failing
+
+
+def _band_clients_healthy(band, now):
+    """Whether every household client the newest device read places on `band` answered cleanly.
+
+    True only with a newest device read that names clients on the band and each of them answered
+    with at most BAND_CLIENT_LOSS_PCT loss; False when the read is missing, the band has no client,
+    or any client on it is lossy or silent. It is the evidence a reader weighs beside a high
+    receive-CRC share, which counts frames from every network on the channel, not just ours.
+    """
+    try:
+        rows = nb.read_device_ping_rows(DEVICES_LOG)
+    except (OSError, ValueError):
+        return False
+    devices, _age, problem = nb.device_ping_sample(rows, now)
+    if problem:
+        return False
+    placed = 0
+    for result in devices.values():
+        radio = result.get("radio") if isinstance(result, dict) else None
+        if not isinstance(radio, str) or not radio.startswith(band + " GHz"):
+            continue  # a band UNKNOWN in the router read is not evidence either way
+        placed += 1
+        if (nb.device_ping_plain_problem(result) is not None
+                or not isinstance(result.get("loss_pct"), (int, float))
+                or result["loss_pct"] > BAND_CLIENT_LOSS_PCT):
+            return False
+    return placed > 0
+
+
 def _wifi_severity(rate, usual):
     """0 = about usual, 1 = worse, 2 = much worse; a higher severity also clears a lower bar."""
     if rate >= usual * WIFI_MUCH_RATIO and rate - usual >= WIFI_MUCH_PP:
@@ -2248,8 +2279,14 @@ def wifi_quality_line(now=None):
             share = 100.0 * crc / received
             lifetime_rx = 100.0 * stats["rx_crc"] / (stats["rx_crc"] + stats["rx_ok"]) \
                 if stats.get("rx_crc") is not None and stats.get("rx_ok") else None
+            # This counts every frame the radio rejected on receive, neighbours' included, so a
+            # high share is not by itself the household's retry rate (network/wifi-crc-5ghz-2026-12-19-0045.md:
+            # 5 GHz at 85% while its clients answered cleanly). Say what it counts, and when the
+            # band's own clients are answering, that is the evidence a reader should weigh beside it.
             text += f"; RX with CRC {share:.1f}% last hour"
             text += wifi_usuality(share, _hour_crc_rates(reads, band, now), lifetime_rx)
+            if _band_clients_healthy(band, now):
+                text += ", but this band's clients answer"
         if isinstance(per, (int, float)):
             text += f"; driver TX PER {per:.1f}%"
             per_seen = True

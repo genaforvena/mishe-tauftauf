@@ -430,3 +430,39 @@ def test_an_ordinary_garbled_hour_says_about_usual(tmp_path, monkeypatch):
     write_rows(tmp_path, monkeypatch, rows)
     line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
     assert "about usual" in line.split("RX with CRC")[1], line
+
+
+def test_a_garbled_band_says_its_clients_answer_when_they_do(tmp_path, monkeypatch):
+    # The band arrived 60% garbled all day while the household client on it answered
+    # cleanly: the CRC share counts frames from every network on the channel, so the
+    # band's own client answer is the evidence a reader weighs beside it.
+    rows = rx_history(USUAL_NOW, 12, lambda t, now: 0.60)
+    write_rows(tmp_path, monkeypatch, rows)
+    devices = tmp_path / "devices.jsonl"
+    import json
+    devices.write_text(json.dumps({"ts": USUAL_NOW - 30, "devices": {
+        "iPad-Rozalia": {"ok": True, "avg_ms": 30.0, "loss_pct": 2.0, "radio": "2.4 GHz -30 dBm"}}}) + "\n")
+    monkeypatch.setattr(view, "DEVICES_LOG", devices)
+    line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
+    assert "RX with CRC 60.0% last hour" in line, line
+    assert line.count("but this band's clients answer") == 1, line
+
+
+def test_a_garbled_band_with_a_lossy_client_does_not_claim_its_clients_answer(tmp_path, monkeypatch):
+    rows = rx_history(USUAL_NOW, 12, lambda t, now: 0.60)
+    write_rows(tmp_path, monkeypatch, rows)
+    devices = tmp_path / "devices.jsonl"
+    import json
+    devices.write_text(json.dumps({"ts": USUAL_NOW - 30, "devices": {
+        "iPad-Rozalia": {"ok": True, "avg_ms": 300.0, "loss_pct": 80.0, "radio": "2.4 GHz -30 dBm"}}}) + "\n")
+    monkeypatch.setattr(view, "DEVICES_LOG", devices)
+    line = view.wifi_quality_line(now=USUAL_NOW)
+    assert "but this band's clients answer" not in line, line
+
+
+def test_a_garbled_band_with_no_device_read_makes_no_client_claim(tmp_path, monkeypatch):
+    rows = rx_history(USUAL_NOW, 12, lambda t, now: 0.60)
+    write_rows(tmp_path, monkeypatch, rows)
+    monkeypatch.setattr(view, "DEVICES_LOG", tmp_path / "missing.jsonl")
+    line = view.wifi_quality_line(now=USUAL_NOW)
+    assert "RX with CRC" in line and "clients answer" not in line, line
