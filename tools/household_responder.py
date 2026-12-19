@@ -291,6 +291,8 @@ def reply(text: str, lang: str, site: Path, now: float | None = None, context: l
         return _where_line(lang, latest_locations(site, now))
     if ht.greets(t):
         return "Привет. Я здесь." if lang == "ru" else "Hi. I'm here."
+    if ht.hearing_check(t):
+        return "Да, слышу вас." if lang == "ru" else "Yes, I can hear you."
     if ht.small_talk(t):
         return "Всё тихо и в порядке." if lang == "ru" else "All quiet and fine."
     if ht.asks_volume(t):

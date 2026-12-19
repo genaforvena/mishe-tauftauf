@@ -290,3 +290,13 @@ def test_volume_phrases_are_read_by_the_household_boundary():
     assert resp.ht.volume_level("громкость на 30") == 30
     assert resp.ht.volume_level("сделай потише") is None
     assert resp.ht.volume_level("20 минут") is None
+
+
+def test_a_hearing_check_gets_a_template_yes(tmp_path):
+    # 2026-12-19 20:50Z: "вы меня слышите или нет" went to the model and came back "Да, слышу вас хорошо"
+    for said in ("вы меня слышите или нет", "ты меня слышишь?", "Can you hear me"):
+        assert resp.ht.hearing_check(resp.ht.tidy(said)), said
+    assert not resp.ht.hearing_check("ты не слышала")
+    assert not resp.ht.hearing_check("ты не слышишь меня, я же говорю")
+    assert resp.reply("вы меня слышите или нет", "ru", tmp_path, now=1797713440.0,
+                      context=[], dry_run=True) == "Да, слышу вас."

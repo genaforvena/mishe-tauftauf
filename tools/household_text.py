@@ -26,6 +26,7 @@ ASK_WHERE_RE = re.compile(
 )
 GREET_RE = re.compile(r"^\W*(привет|здравствуй|добрый (?:день|вечер|утро)|доброе утро|hi|hello|hey|good (?:morning|evening|afternoon))\b", re.I)
 SMALL_TALK_RE = re.compile(r"как дела|how are you", re.I)
+HEARING_RE = re.compile(r"\b(?:вы|ты) (?:меня )?слыш\w*|слышите меня|слышишь меня|can you hear|do you hear me", re.I)
 ASK_ABOUT_RE = re.compile(r"\b(а что|что это|что было|кто сказал|кто это сказал|выясн|разбер|помог\w* разобр|объясн|расскажи о|what (?:was|about)|who said|explain|help me understand)", re.I)
 VOLUME_RE = re.compile(
     r"громк|громче|потише|тише|volume|louder|quieter|turn (?:it |the sound )?(?:up|down)", re.I)
@@ -180,6 +181,12 @@ def greets(text: str) -> bool:
 
 def small_talk(text: str) -> bool:
     return bool(SMALL_TALK_RE.search(text))
+
+
+def hearing_check(text: str) -> bool:
+    """'Вы меня слышите?': a presence check, answered with a template, never a model call."""
+    # "ты не слышишь меня" is a complaint (brushed off), not a presence check
+    return bool(HEARING_RE.search(text)) and not re.search(r"\bне\s+слыш", text, re.I)
 
 def asks_about(text: str) -> bool:
     return bool(ASK_ABOUT_RE.search(text))
