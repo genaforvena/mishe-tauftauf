@@ -219,6 +219,14 @@ class Supervisor:
                         why = {"claim": "another start is claiming",
                                "quiet": "a delivery or activation holds the dispatch lock",
                                "role": f"{role} is already running"}[name]
+                        if name == "role":
+                            # A ticket is the queue position only for a start that can take a
+                            # slot. A role-blocked start that kept it would sit at the head of
+                            # the queue (queued_ahead counts its live ticket) while a sibling
+                            # runs, stalling starts behind it even when a slot is free. The
+                            # claim and quiet locks are different: a holder blocked there is
+                            # still in line for a slot, so it keeps its place.
+                            drop_ticket()
                         break
                 else:
                     # Fair queueing: under the claim this start takes a queue number and,
@@ -247,8 +255,8 @@ class Supervisor:
                             # polling race and the oldest waiter starved: 2026-12-19
                             # docs waited 10:44->11:21 then 11:26->11:56 while 17
                             # slots went to younger starts (no docs select row).
-                            # A ticket holder that cannot proceed (role/quiet lock)
-                            # never reached this point; it is bounded by lock_timeout.
+                            # A start that fails the role lock drops its ticket above; one
+                            # waiting on the claim or quiet lock keeps its queue place.
                             why = f"all {limit} wake slot(s) are busy"
                 if not why:
                     break

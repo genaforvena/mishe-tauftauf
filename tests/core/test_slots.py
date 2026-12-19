@@ -273,6 +273,59 @@ def test_a_start_at_the_slot_cap_keeps_its_ticket_and_goes_first(tmp_path):
     assert len(TICKET_HANDLES) == baseline
 
 
+def test_a_start_blocked_on_the_role_lock_drops_its_queue_ticket(tmp_path, monkeypatch):
+    """A ticket holder that hits the role lock must not stall starts behind it."""
+    import fcntl
+    from mishe_tauftauf.core import supervisor as supervisor_module
+
+    limit(tmp_path, 1)
+    gate = Gate()
+    store = DispatchStore(tmp_path / "dispatch")
+    sup = Supervisor(store=store, registry=StaticRoleRegistry(ROLES), worker=gate, lock_timeout=5.0)
+    errors = []
+    first = run_in_thread(sup, "health", "k1", errors)
+    assert gate.started.acquire(timeout=5)
+
+    sibling = store.role_lock_path("genome").open("a+")
+    ticket_taken, sibling_running = threading.Event(), threading.Event()
+
+    def sibling_start():
+        ticket_taken.wait(5)
+        fcntl.flock(sibling.fileno(), fcntl.LOCK_EX)
+        sibling_running.set()
+
+    sibling_thread = threading.Thread(target=sibling_start)
+    sibling_thread.start()
+    try:
+        real_take = supervisor_module.take_ticket
+
+        def take_then_sibling_runs(directory):
+            ticket = real_take(directory)
+            # The same role starts and takes the role lock right after this
+            # start queued at the slot cap.
+            ticket_taken.set()
+            return ticket
+
+        monkeypatch.setattr(supervisor_module, "take_ticket", take_then_sibling_runs)
+        genome = run_in_thread(sup, "genome", "k2", errors)
+        assert sibling_running.wait(5)
+        gate.release.set()                       # the only slot frees; genome is role-blocked
+        first.join(10)
+        docs = run_in_thread(sup, "docs", "k3", errors)
+        docs.join(1.0)
+        assert not docs.is_alive(), "docs must not queue behind a role-blocked ticket holder"
+    finally:
+        ticket_taken.set()
+        sibling_thread.join(5)
+        fcntl.flock(sibling.fileno(), fcntl.LOCK_UN)
+        sibling.close()
+        gate.release.set()
+    for thread in (first, genome, docs if 'docs' in locals() else None):
+        if thread is not None:
+            thread.join(10)
+    assert not errors
+
+
 def test_a_start_that_times_out_at_the_slot_cap_releases_its_ticket(tmp_path):
     """Giving up at the cap drops the queue ticket; a leaked live ticket would block later starts."""
     from mishe_tauftauf.core.supervisor import TICKET_HANDLES
