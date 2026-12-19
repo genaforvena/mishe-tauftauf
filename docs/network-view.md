@@ -788,7 +788,12 @@ the affected device.
   hour (the difference between two recorded counter reads, at least 10 minutes apart) with its
   usual comparison, the share that failed since the router booted as the trailing context, and
   the driver's `Rx with CRC` share over the last hour from the same reads (`RX with CRC N% last
-  hour`, or UNKNOWN when the driver printed no rx counters or a reboot restarted them). The hour
+  hour (N/s rejected)`, or UNKNOWN when the driver printed no rx counters or a reboot restarted
+  them). The share is a ratio and moves with how much good traffic the band carries: over 249
+  ten-minute buckets it tracked the received-frames rate (r = -0.69; median share 74% under 38
+  good frames/s against 12% over 152), so the rejected rate rides beside it and a high share at
+  little traffic reads as that, not as a worse band
+  (`network/wifi-crc-volume-2026-12-19.md`). The hour
   and its verdict come first because a narrow pane keeps the shortest clauses first and used to
   leave only the lifetime share visible. This is a driver counter, not a diagnosis of interference
   or proof of client impact. The router's station rows carry device name, band, signal and RX/TX

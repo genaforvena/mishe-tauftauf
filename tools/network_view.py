@@ -2298,7 +2298,13 @@ def wifi_quality_line(now=None):
             # high share is not by itself the household's retry rate (network/wifi-crc-5ghz-2026-12-19-0045.md:
             # 5 GHz at 85% while its clients answered cleanly). Say what it counts, and when the
             # band's own clients are answering, that is the evidence a reader should weigh beside it.
-            text += f"; RX with CRC {share:.1f}% last hour"
+            # The share is a ratio and the band's own good traffic moves it: over 249 ten-minute
+            # buckets it tracked the received-frames rate (r = -0.69), so the rejected rate rides
+            # beside it and a high share at little traffic reads as that, not as a worse band
+            # (network/wifi-crc-volume-2026-12-19.md).
+            rate = crc / _span  # at least 10 min of counters, so this is frames per second
+            rate_txt = f"{rate:.1f}" if rate < 1 else f"{rate:.0f}"  # never print a real rate as 0
+            text += f"; RX with CRC {share:.1f}% last hour ({rate_txt}/s rejected)"
             text += wifi_usuality(share, _hour_crc_rates(reads, band, now), lifetime_rx)
             if _band_clients_healthy(band, now):
                 text += ", but this band's clients answer"

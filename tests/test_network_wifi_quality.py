@@ -76,7 +76,9 @@ def test_line_shows_received_garbled_share_last_hour(tmp_path, monkeypatch):
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     monkeypatch.setattr(view, "ROUTER_LOG", log)
     line = view.wifi_quality_line(now=NOW)
-    assert "2.4 GHz" in line and "RX with CRC 10.0% last hour" in line, line
+    # 1000 garbled over the 2940 s span is the rejected rate beside the ratio: the share alone
+    # moves with how much good traffic the band carried (network/wifi-crc-volume-2026-12-19.md)
+    assert "2.4 GHz" in line and "RX with CRC 10.0% last hour (0.3/s rejected)" in line, line
     # the 5 GHz fixture band carries no rx counters: named UNKNOWN, never a quiet radio
     assert "5 GHz" in line and "RX with CRC UNKNOWN" in line, line
 
