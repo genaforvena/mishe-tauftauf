@@ -376,15 +376,22 @@ def _synth_wav(text: str, wav: Path) -> tuple[bool, str]:
     return True, "piper"
 
 
+_BOSE_WHY = ""  # cause of the last failed Bose send, kept so the fallback row can name it
+
+
 def _play_bose(text: str) -> int:
     """Speak through the Bose speaker via the goluboytooth hub (raw 48 kHz stereo s16le)."""
+    global _BOSE_WHY
+    _BOSE_WHY = ""
     if not BOSE_SEND.exists():
+        _BOSE_WHY = f"send missing: {BOSE_SEND}"
         print(f"bose send missing: {BOSE_SEND}", file=sys.stderr)
         return 5
     with tempfile.TemporaryDirectory(prefix="mishe-bose-") as tmp:
         wav = Path(tmp) / "line.wav"
         ok, note = _synth_wav(text, wav)
         if not ok:
+            _BOSE_WHY = f"synth failed: {note}"[:200]
             print(f"bose synth failed: {note}", file=sys.stderr)
             return 5
         if note == "piper":
@@ -394,12 +401,14 @@ def _play_bose(text: str) -> int:
              "-ar", BOSE_RATE, "-ac", "2", "-"],
             capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
         if pcm.returncode != 0 or not pcm.stdout:
+            _BOSE_WHY = f"pcm conversion rc={pcm.returncode}: {pcm.stderr[:120]!r}"
             print(f"bose pcm conversion failed rc={pcm.returncode}: {pcm.stderr[:200]!r}",
                   file=sys.stderr)
             return 5
         sent = subprocess.run([str(BOSE_SEND), "send", BOSE_HOST, BOSE_PORT], input=pcm.stdout,
                               capture_output=True, timeout=240)
         if sent.returncode != 0:
+            _BOSE_WHY = f"netaudio send rc={sent.returncode}: {sent.stderr[:160]!r}"
             print(f"bose send rc={sent.returncode}: {sent.stderr[:200]!r}", file=sys.stderr)
             return 5
     return 0
@@ -444,18 +453,23 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
     # suspend the listener for the speaking window plus the follow-up window
     lock.write_text(str(now + 60 + FOLLOWUP_S))
     used = target or speak_target()
+    why = ""
     try:
         rc = _play(used, text)
         if rc != 0 and used == "bose":
-            print("bose send failed: speaking on note3 instead", file=sys.stderr)
+            why = _BOSE_WHY or f"rc={rc}"
+            print(f"bose send failed ({why}): speaking on note3 instead", file=sys.stderr)
             used = "note3"
             rc = _play(used, text)
         return rc, used
     finally:
         # the follow-up window stays open for FOLLOWUP_S after the line
         lock.write_text(str(time.time() + FOLLOWUP_S))
-        log_exchange(site, {"t": round(now, 1), "lang": lang, "reply": text, "kind": "spoken",
-                           "target": used, "end": round(time.time(), 1)}, now)
+        row = {"t": round(now, 1), "lang": lang, "reply": text, "kind": "spoken",
+               "target": used, "end": round(time.time(), 1)}
+        if why:
+            row["bose_why"] = why  # the cause of a fallback to note3, read by talk-unanswered
+        log_exchange(site, row, now)
 
 
 def test(site: Path) -> int:
