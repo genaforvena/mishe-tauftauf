@@ -9,8 +9,12 @@ A wake's *dispatch* is its recorded start, and its *engine* is the model runner 
 start, that no run passes, even while it is still producing output. A hard cap no higher than the soft deadline adds
 no separate ceiling: the soft deadline remains the effective ceiling. The *idle gap* is how long the engine may go without
 producing output, past the soft deadline, before it is cut — even below the hard cap. A run that has gone
-quiet is not allowed to carry on silently. Not all output counts: a window of the last 60 tool calls using
-at most 3 distinct calls reads as a loop, and its output is not progress.
+quiet is not allowed to carry on silently. Not all output counts: the last 60 tool
+calls form a window, and a window that is a repeating cycle of at most 3 calls (covering
+at least half of it) or holds at most 3 distinct calls reads as a loop, so its output is
+not progress. The call key ignores dates and clock times so timestamp-varying polling
+collapses onto one call, and once looping the run stays so until a call outside the
+loop's set arrives.
 A run that has written output and then goes quiet for 600 seconds before the deadline is cut as a
 `stall` too, when no child or background job is waiting — a hung engine cannot hold the wake slot
 until the deadline.
