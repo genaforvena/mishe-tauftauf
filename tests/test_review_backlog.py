@@ -327,12 +327,14 @@ def test_inconclusive_commit_presence_uses_one_batched_git_call(monkeypatch, tmp
 
 
 def test_rerunnable_split_names_the_answers_that_lacked_context(tmp_path):
-    """A re-runnable verdict whose answer names absent context needs a wider request, not a retry.
+    """A re-runnable verdict whose answer names absent context is split by whether it names the budget.
 
     Measured 2026-12-19: of 258 delivered inconclusive records, 191 carry an
-    unknown row whose reason names context that was never supplied, so the
-    capped re-run scanner would spend its attempts asking the same question.
-    A record with no answer body is not counted as missing evidence.
+    unknown row whose reason names context that was never supplied; 93 of those
+    name the request budget (context_complete false, omitted_over_limit or
+    truncation) and the rest do not, so only the first group can be called a
+    wider-request problem from the answer alone. A record with no answer body is
+    neither group.
     """
     repo = tmp_path / 'repo'
     repo.mkdir()
@@ -340,14 +342,21 @@ def test_rerunnable_split_names_the_answers_that_lacked_context(tmp_path):
         return subprocess.run(['git', '-C', str(repo), '-c', 'user.name=x', '-c', 'user.email=x@x', *argv],
                               capture_output=True, text=True, check=True)
     run('init', '-q')
-    run('commit', '-q', '--allow-empty', '-m', 'base')
-    base = run('rev-parse', 'HEAD').stdout.strip()
+    # Every inconclusive record needs both commits in the checkout to stay re-runnable:
+    # the split only reports on those, so each sha here is a real commit.
+    shas = []
+    for _ in range(3):
+        run('commit', '-q', '--allow-empty', '-m', 'base')
+        shas.append(run('rev-parse', 'HEAD').stdout.strip())
+    base, vague, blank = shas
     home = repo / '.site'
     home.mkdir()
     reviews = home / 'work' / 'reviews'
     reviews.mkdir(parents=True)
-    for sha, reason in ((base, 'the engine router is not in the supplied context'),
-                        ('d' * 40, None)):
+    cases = ((base, 'context_complete is false and the caller module is not in the supplied context'),
+             (vague, 'the rationale for the recovery path is not in the supplied context'),
+             (blank, None))
+    for sha, reason in cases:
         record(home, sha=sha, pending=False, name=f'{sha}-1.json')
         path = home / 'work' / 'releases' / f'{sha}-1.json'
         body = json.loads(path.read_text())
@@ -361,6 +370,8 @@ def test_rerunnable_split_names_the_answers_that_lacked_context(tmp_path):
             (reviews / f"{body['id']}.result.json").write_text(json.dumps(answer))
     code, lines = backlog.evaluate(home, NOW)
     assert code == 2
-    assert any('1 release(s) still name commits' in line for line in lines), lines
-    assert any("of those, 1 release(s) answered unknown because the reviewer's context was missing" in line
+    assert any('3 release(s) still name commits' in line for line in lines), lines
+    assert any("of those, 1 release(s) answered unknown because the request budget dropped context" in line
+               for line in lines), lines
+    assert any('and 1 release(s) answered unknown naming absent context without a budget word' in line
                for line in lines), lines

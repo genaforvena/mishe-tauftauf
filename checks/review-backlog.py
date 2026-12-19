@@ -24,8 +24,11 @@ This reads those records (no writes) and reports the queue:
            "blocked: payment"), so it needs a human payment rather than a re-arm.
            An inconclusive verdict (merged, ``unknown``) is owed too; the detail
            splits it by whether Git can still rebuild its trees, and for the
-           re-runnable ones by what the answer itself said it lacked: a reason
-           naming absent context needs a wider request, not another attempt
+           re-runnable ones by what the answer itself said it lacked: one that
+           names context the request budget dropped needs a wider request, not
+           another attempt, and one that names absent context without a budget
+           word is reported apart because the answer cannot say which side
+           lacked it
   UNKNOWN  there is no ``work/releases`` directory, or it holds no delivered
            record at all (nothing to judge is not GREEN)
 
@@ -199,10 +202,11 @@ def _reason(record: dict) -> str:
 
 _MISSING_EVIDENCE = ("not in the supplied context", "not in context", "cannot be checked",
                      "insufficient context", "missing context")
+_BUDGET_EVIDENCE = ("context_complete", "omitted_over_limit", "truncat")
 
 
 def _missing_evidence(record: dict) -> str:
-    """What the reviewer's own answer says it lacked: ``missing``, ``other`` or ``none``.
+    """What the reviewer's own answer says it lacked: why it could not settle.
 
     The verdict is the reviewer's answer, so its reason is the only evidence of
     why an inconclusive record cannot settle from the record itself. Measured
@@ -212,6 +216,14 @@ def _missing_evidence(record: dict) -> str:
     64 have an empty response body (historical, no evidence at all) and 3 name
     another reason. A record whose reason is unreadable is ``none``, never
     guessed as missing: the split must not read an absent answer as a defect.
+
+    Of the 191, 93 name the request budget itself (``context_complete`` false,
+    ``omitted_over_limit`` or truncation): the builder dropped optional context
+    to fit, so only a wider request can settle them. The rest name something
+    the record did not supply without a budget word (the commonest groups are
+    rationale plus test plus recovery path, then rationale plus test), which
+    may be a builder gap or a genuine evidence gap; the answer alone cannot
+    tell which, so they are reported as ``missing`` without the budget claim.
     """
     identity = record.get("id")
     if not isinstance(identity, str) or not identity:
@@ -224,7 +236,10 @@ def _missing_evidence(record: dict) -> str:
                if isinstance(row, dict) and row.get("verdict") == "unknown"]
     if not reasons:
         return "none"
-    return "missing" if any(marker in reason for reason in reasons for marker in _MISSING_EVIDENCE) else "other"
+    if not any(marker in reason for reason in reasons for marker in _MISSING_EVIDENCE):
+        return "other"
+    joined = " ".join(reasons)
+    return "budget" if any(word in joined for word in _BUDGET_EVIDENCE) else "missing"
 
 
 def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[str]]:
@@ -317,14 +332,19 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
             used = sum(1 for r in rerunnable if ledger["attempts"].get(release_promotion._identity(r), 0))
             lines.append(f"re-runnable, capped re-run scheduled by work poll: {len(rerunnable)} release(s) still name commits the checkout holds; at most 3 per poll, each at most 3 attempts; {scan}; {used} of them have used at least one re-run attempt")
         # Re-runnable is not the same as likely to settle. The reviewer's own
-        # answer says what it lacked: when it names context that was never
-        # supplied, re-sending the same request asks the same question, so the
-        # line says which of the re-runs can plausibly change their answer and
-        # which are waiting on a wider request builder, not more attempts.
+        # answer says what it lacked: when it names context the request budget
+        # dropped, re-sending the same request asks the same question, so that
+        # line says which re-runs can plausibly change their answer and which
+        # are waiting on a wider request builder. A reason naming absent
+        # context without a budget word is reported apart: the answer cannot
+        # say whether the builder or the record lacked it.
         lacking = {id(r): _missing_evidence(r) for r in rerunnable}
-        starved = [r for r in rerunnable if lacking[id(r)] == "missing"]
+        starved = [r for r in rerunnable if lacking[id(r)] == "budget"]
         if starved:
-            lines.append(f"of those, {len(starved)} release(s) answered unknown because the reviewer's context was missing; a re-run sends the same request, so they need a wider request builder, not another attempt")
+            lines.append(f"of those, {len(starved)} release(s) answered unknown because the request budget dropped context; a re-run sends the same request, so they need a wider request builder, not another attempt")
+        vague = [r for r in rerunnable if lacking[id(r)] == "missing"]
+        if vague:
+            lines.append(f"and {len(vague)} release(s) answered unknown naming absent context without a budget word; the answer does not say whether the builder or the record lacked it, so read one before re-running")
     if payment:
         shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in payment[:8])
         lines.append(f"reviewer cannot pay for another call ({len(payment)} release(s)): {shas}")
