@@ -262,11 +262,14 @@ def test_a_spoken_request_sets_the_speaker_volume(tmp_path, monkeypatch):
     assert resp.reply("volume 30", "en", site) == "Speaker volume 30 percent."
 
 
-def test_a_volume_request_never_silences_the_speaker(tmp_path, monkeypatch):
+def test_a_volume_request_stays_between_the_floor_and_half(tmp_path, monkeypatch):
+    """Voice never silences the speaker and never goes above half: 100 is far too loud here."""
     site, _work = _site(tmp_path)
     levels = _volume_bin(tmp_path, monkeypatch, level=10)
     assert resp.reply("громкость на 0", "ru", site) == "Громкость 5 процентов."
-    assert levels == [5]
+    assert resp.reply("громкость на 90", "ru", site) == "Громкость 50 процентов."
+    assert resp.reply("громкость на 100", "ru", site) == "Громкость 50 процентов."
+    assert levels == [5, 50, 50]
 
 
 def test_a_dry_run_says_the_level_and_changes_nothing(tmp_path, monkeypatch):

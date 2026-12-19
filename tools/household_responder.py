@@ -107,7 +107,9 @@ def speak_target() -> str:
 #: Spoken volume control: the goluboytooth bridge's persisted desired volume (netaudio volume).
 VOLUME_BIN = Path.home() / ".local/bin/netaudio"
 VOLUME_STEP = 20  # "тише"/"громче" without a number moves by this much
-VOLUME_MIN, VOLUME_MAX = 5, 100  # never silence the speaker entirely from a voice request
+#: Half of the sink's range is the ceiling: the bridge can drive the Bose to 100 and the household
+#: finds that far too loud, so a voice request never goes above 50 (the owner, 2026-12-19).
+VOLUME_MIN, VOLUME_MAX = 5, 50
 
 def get_volume() -> int | None:
     """The speaker's persisted desired volume 0..100, or None when it cannot be read."""
