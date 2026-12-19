@@ -632,6 +632,13 @@ record how they will be reached and when they will recheck. For a shared upstrea
 outage, the subscriber can recheck the signal while the upstream resolver keeps
 their own recovery trigger.
 
+When a signal has several subscribers and one of them records a known answer, the
+other subscribers' re-offers for that reading stop too: `owed` damps them and settle
+removes their `reoffer-NAME`, because the owner's recheck wake is the path back. The
+answer covers only the reading's turn: a newer turn under the same fault owes again,
+an expired answer is no evidence, and the owner's own re-offer is never damped by its
+own answer.
+
 The dossier prints each due recheck's deadline and the exact signal-read, renew and clear
 commands. It derives the signal from the canonical `disposition-NAME` intention id, so a
 legacy note that only says "choose action" is still executable work for the wake that
