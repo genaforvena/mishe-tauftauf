@@ -70,11 +70,11 @@ run step 2 (which needs cargo, above) and the same command works.
 The site (`SITE_HOME`, the directory `$MISHE_SEED_HOME` points to) holds everything
 local (walls, signals, chat, wake files) and is never committed. A *wall* is a role's
 own top-of-page notes file; a *signal* is one producer's latest stored reading. `init` installs starter charters for `genome`, `witness`, `senses`,
-`discover`, `health`, `docs` and `research-methods`. A role exists when its charter
+`discover`, `health`, `docs`, `research-methods` and `speaker`. A role exists when its charter
 is in `SITE_HOME/charters/`, so a site keeps, edits or drops any of them and can add
 its own (the site this repository is developed in also declares `field-review`, `pub`,
 `rust-plan`, `steward`, `network`, `system1`, `operator` and `novice`, and keeps the starter
-`witness`, `discover` and `research-methods` charters).
+`witness`, `discover`, `research-methods` and `speaker` charters).
 A fresh site has no `walls/` directory: `init` creates none, and one appears only when a role first wakes
 and writes its wall, so `ls SITE_HOME/walls/` failing on a new site is expected, not a broken install.
 To add a role of your own, see [Writing a charter](roles.md#writing-a-charter);
