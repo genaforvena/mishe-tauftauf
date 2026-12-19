@@ -64,7 +64,10 @@ the clone voice (piper fallback), converted to raw 48 kHz stereo s16le and strea
 goluboytooth hub (`netaudio send 127.0.0.1 47990`, overridable with
 `MESH_BOSE_HOST`/`MESH_BOSE_PORT`). A failed send is retried once on the Note3, and an
 unreadable or disconnected link word goes straight to the Note3, so a line is never
-silently lost. The exchange log records the `target` that actually played it, and
+silently lost. The exchange log records the `target` that actually played it, and when a
+Bose send fails and the line falls back to the Note3, the row also carries `bose_why`
+naming the failed step (synth, PCM conversion, or the send's exit code and stderr), so
+the cause stays in the log rather than only in a wake's stderr.
 `checks/household-mouth.py` (duty `household-mouth`) reads those targets against the
 speaker path's own reading: GREEN when a line in the last 15 minutes played on the speaker
 while that path reads GREEN; RED when a line went out on the speaker while the speaker path
@@ -120,7 +123,8 @@ addressed to it, which is logged and not spoken. A bare name wakes nothing. At m
 such calls run per hour and one at a time; quiet is honoured. A failure or a call with no
 result after 7 minutes turns the `talk-voice` signal RED, and a failed call says
 "Не получилось". A spent model limit is named in the RED reason and in the exchange's `why`
-("the model's 5-hour limit is reached until 3:10pm (UTC)"), not reduced to an exit code.
+("the model's 5-hour limit is reached until 3:10pm (UTC)"), not reduced to an exit code;
+any other nonzero model exit names its last non-empty stderr line.
 Each exchange is one private record in `private/talk/exchanges.jsonl`.
 The `speaker` role owns this area: its window and wall show the voice signals (`talk-voice`,
 `talk-unanswered`, `household-mouth`, `gbt-speaker-usage`) and the latest exchanges, and it
