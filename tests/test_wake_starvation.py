@@ -435,13 +435,36 @@ def test_the_measured_wait_ends_at_the_replayed_units_own_start(tmp_path):
     started = int((stamp + 1800 - boot) * 1_000_000)
     code, text = check.evaluate(
         tmp_path, NOW,
-        unit_evidence=lambda roles: {r: {"state": "activating", "started_at": str(started)}
+        unit_evidence=lambda roles: {r: {"state": "active", "started_at": str(started)}
                                      for r in roles},
         boot_epoch=boot)
     assert code == 2
     assert "senses waited 30 min (max 2 of 2 held)" in text
     assert "held by health (27 min)" in text
     assert f"started at {check._fmt_clock(stamp + 1800)}" in text
+
+
+def test_a_live_queued_unit_does_not_end_the_wait_at_its_unit_start(tmp_path):
+    """2026-12-19 11:45Z: docs unit activated 11:26:16 and was still waiting for a slot
+    19 min later, but the detail said it had "started at 11:26:16Z" (42 min wait). A
+    live unit with a pending replay has not acquired its slot (the replay clears only
+    after that), so its wait runs to now; only a unit that has left bounds it.
+    """
+    stamp = NOW - 3600
+    _write(tmp_path / "wake-replay-ledger.json", {"docs": stamp})
+    _write(tmp_path / "wake-concurrency.json", {"max": 2})
+    _ledger(tmp_path, _span("wake-health-1797642000000000000", stamp + 100, NOW - 1)
+            + _span("wake-other-1797642001000000000", stamp + 120, NOW - 1))
+    boot = NOW - 5000
+    started = int((stamp + 1800 - boot) * 1_000_000)
+    code, text = check.evaluate(
+        tmp_path, NOW,
+        unit_evidence=lambda roles: {r: {"state": "activating", "started_at": str(started)}
+                                     for r in roles},
+        boot_epoch=boot)
+    assert code == 2
+    assert "docs waited 60 min (max 2 of 2 held)" in text
+    assert "started at" not in text
 
 
 def test_an_idle_window_with_no_closed_span_is_a_measured_zero(tmp_path):

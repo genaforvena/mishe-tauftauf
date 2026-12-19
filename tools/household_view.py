@@ -1948,7 +1948,9 @@ def _fit_lines(lines, max_rows):
         return rows
     # Shrink the expendable middles first, keeping every section header: the
     # transcript body (except its LISTENER/DIGEST/'today:' header rows), then
-    # the SIGNAL VALIDITY detail rows, then the redmi10 daily-shape rows.
+    # the redmi10 daily-shape rows. SIGNAL VALIDITY keeps its header and its
+    # first reading (the verdict-flip line) so the section is never a heading
+    # over an omission note alone; the forecasts go next.
     # Each shrink replaces the dropped span with one named omission line, so
     # a cut is visible in the pane -- and the closing DAYLIGHT..PATTERNS tail
     # survives even when head+tail alone exceed the cap (live frame was ~52
@@ -1980,7 +1982,7 @@ def _fit_lines(lines, max_rows):
         (lambda r: r.startswith("TEXT AROUND US"),
          lambda r: r.startswith("DAYLIGHT, RHYTHM"), "transcript line(s)", 4, 2),
         (lambda r: r.startswith("SIGNAL VALIDITY"),
-         lambda r: r.startswith("SOUND, VOICE"), "signal-validity line(s)", 1, 0),
+         lambda r: r.startswith("SOUND, VOICE"), "signal-validity line(s)", 2, 0),
         (lambda r: "daily shape by UTC hour" in r,
          lambda r: r.startswith("  position of phones"), "daily-shape line(s)", 1, 0),
         (lambda r: r.startswith("  signal"),

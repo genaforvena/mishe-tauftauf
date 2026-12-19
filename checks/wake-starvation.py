@@ -310,12 +310,18 @@ def _slots_note(home: Path, now: float, pending: dict[str, float],
     waits: list[tuple[str, float, float, list[int], bool]] = []
     uncovered = clipped = outside = 0
     for role, stamp in sorted(pending.items()):
-        # A live unit's own start ends the wait for a slot; a stamp without one is
-        # measured to now, because the replay has still not begun.
+        # An ``activating`` unit has NOT ended its wait: the pending replay is
+        # cleared only after the wake acquires a dispatch slot, so its unit start
+        # is when it queued again, not when the wait ended (2026-12-19 11:45Z:
+        # docs unit activated 11:26:16 and was still queued for a slot 19 min
+        # later, while the detail said it "started at 11:26:16Z"). An active
+        # unit is running its engine; a later unit start bounds the wait.
         row = (evidence or {}).get(role) or {}
+        state = str(row.get("state", "unknown"))
+        queued = state == "activating"
         start = (_stamp_wall(row.get("started_at", "unknown"), boot_epoch or 0.0)
                  if boot_epoch else None)
-        began = start is not None and stamp < start <= end
+        began = (not queued) and start is not None and stamp < start <= end
         stop = start if began else end
         from_stamp = stamp
         if stamp < oldest_measured:

@@ -1842,6 +1842,32 @@ def test_draw_fits_the_pane_without_dropping_the_tail(tmp_path, monkeypatch):
     assert any("cut to fit the pane" in l or "not shown to fit the pane" in l for l in lines), lines
 
 
+def test_fit_keeps_the_first_signal_validity_reading_above_its_omission():
+    lines = [
+        "SIGNAL VALIDITY (one verdict is a reading, not a stable state)",
+        "  budget-claude: 3 verdict flips in 7d, GREEN in 50% of 4 verdicts",
+        "  budget-claude 7d: 40% used, forecast reaches reset with 10h spare (burn 1.00%/h)",
+        "  budget-codex 7d forecast: UNKNOWN (no fresh 7d budget row)",
+        "",
+        "",
+        "SOUND, VOICE, SENSOR FEEDS",
+        "  LISTENER: LISTENING",
+        "TEXT AROUND US (host screen only; read-only tail of today's private transcript)",
+        "  tail",
+        "DAYLIGHT, RHYTHM (camera source; all retained days; not validated)",
+        "WHERE IS ILYA: UNKNOWN. Not validated against labels yet.",
+    ]
+    out = hv._fit_lines(lines, 10)
+    assert len(out) <= 10, out
+    assert out[0].startswith("SIGNAL VALIDITY"), out
+    # The section is never a header over an omission note alone: its flip
+    # reading survives, and the cut names the rows actually dropped.
+    assert "verdict flips" in out[1], out
+    assert "4 more signal-validity line(s) cut to fit the pane" in out[2], out
+    assert "budget-codex" not in "\n".join(out), out
+    assert "WHERE IS ILYA" in out[-1], out
+
+
 def test_coverage_line_counts_only_the_trailing_day():
     now = 1_800_000_000.0
     cam = {"rows": [
