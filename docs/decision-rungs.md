@@ -67,6 +67,19 @@ mind conflict, yet every one has commits whose diff removes lines in it: 12 of 1
 adds no rule today: the same non-additive-diff caution that
 excludes the model's candidates excludes these, and it is a structural property of hot files, not a
 gap in the measurement.
+Measured 2026-12-19 00:36Z on the 647-row decided set (throwaway script, artifact
+`SITE_HOME/artifacts/system1-diff-shape-20261219.txt`): the non-additive exclusion is not a rare
+tail. All 17 candidates carry at least one removal, and 14 of them carry removals only; on the 17
+candidate paths, 82 of 150 historical commits remove lines (0.547), so a removal-only rule would
+forgo about half of what a path rule could decide. The exclusion also has little to do with
+agreement: on already-covered paths, the model matched the rule on 5 of 19 additive-only commits
+(0.26) and 13 of 32 commits with a removal (0.41). A rule conditioned on shape — it fires only when
+every changed path on that file gained lines — would decide 15 rows the ledger carries a mind label
+or an escape for: 11 agree with the proposed label, 3 have no mind label yet, and the one
+disagreement is `rust/mishe-records/src/lib.rs` `b509314a2`, a mind's `dispatch-path` final label
+over the model's own `dispatch-path` offer at 0.49 confidence. That condition is a new rule shape,
+so it would need the same full-ledger replay (flips, stale rows, missing commits) before any rule
+uses it; it is measured, not adopted.
 The rules in force are the `RULES`
 table in `src/mishe_tauftauf/commit_risk_text.py`, which is the authority; the dated replay counts behind each rule are in this file's git history
 (`git log -- docs/decision-rungs.md`), not here.
