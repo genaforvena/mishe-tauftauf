@@ -431,7 +431,9 @@ def judge_drift_across_sites(units: dict[str, dict] | None, site: str) -> dict[s
         elif site not in every:
             expected_slice = DRIFT_EXPECTED_FOREIGN_PLACEMENTS.get(name)
             if expected_slice is None or expected_slice != row.get("slice"):
-                drift.append(f"{name} foreign-site={homes} placed in mishe slice")
+                found = row.get("slice") or "no immediate slice"
+                drift.append(f"{name} foreign-site={homes} placed in mishe slice"
+                             + (f" (expected {expected_slice}, found {found})" if expected_slice else ""))
     if drift:
         return {**base, "state": "drift", "drift": len(drift),
                 "sample": "; ".join(drift) + (f"; unreadable={','.join(unreadable)}" if unreadable else "")}

@@ -514,6 +514,7 @@ def test_only_named_foreign_services_in_their_approved_slices_are_expected():
         **rows["light-cycle-monitor.service"], "slice": "mishe-plants-android.slice"}}
     wrong = judge_drift_across_sites(wrong_slice, OURS)
     assert wrong["state"] == "drift" and "light-cycle-monitor.service" in wrong["sample"]
+    assert "expected mishe-plants.slice, found mishe-plants-android.slice" in wrong["sample"]
 
     unlisted = judge_drift_across_sites({"other.service": _row([FOREIGN], [FOREIGN])}, OURS)
     assert unlisted["state"] == "drift" and "other.service" in unlisted["sample"]

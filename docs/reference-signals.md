@@ -118,7 +118,9 @@ The built-in signals are easy to misread from their names alone:
   `android-body-perception.service` and `android-body-rendezvous.service` in
   `mishe-plants-android.slice`, and `light-cycle-monitor.service` in
   `mishe-plants.slice`. The same service in any other immediate slice is
-  drift again, and the exception never covers a unit spanning sites. A unit
+  drift again, and the line names both slices (`expected … found …`) so a
+  moved unit is not read as a newly foreign one; the exception never covers
+  a unit spanning sites. A unit
   naming no site home is not attributable and is left out; when nothing is
   attributable, the mapping is empty, or a unit cannot be read (and no drift
   fact already exists), the reading is UNKNOWN, never verified.
