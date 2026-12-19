@@ -67,7 +67,7 @@ COMMIT_LOG = "decision-log/commit-risk.jsonl"
 #: The outcomes ``commit_risk_outcomes`` scores: a later fix or revert on the same paths, or none.
 OUTCOMES = ("clean", "followed")
 OUTCOME_BASIS = "fix-or-revert-on-same-paths-within-72h"
-#: Path-count strata for ``_rung_strata``: this many changed paths and above share a bucket.
+#: Path-count cap of the (path count, label) stratum: this many changed paths and above share a bucket.
 STRATA_MAX_PATHS = 8
 #: Offered labels that survived paired agreement above every other offer; the split
 #: ``_offer_strata`` tests. A reading, not a gate: nothing decides from it.
@@ -667,58 +667,63 @@ def _json_lines_with_torn(path: Path) -> list:
 
 
 
-def _rung_strata(outcomes: dict[int, dict[str, int]]) -> dict:
-    """Pooled ``system1`` versus ``system0`` follow rate, stratified by changed-path count.
+def _mantel_haenszel(groups, flagged: str, flagged_followed: str) -> dict:
+    """Rows and pooled z over ``groups``, each ``{"rows", <flagged>, <flagged_followed>, "followed"}``.
+
+    A stratum with fewer than two rows, or with every row on one side of the flag
+    or of the outcome, adds no variance, so it is skipped rather than divided by
+    zero. ``None`` z when no stratum contributes variance: unmeasured, not zero.
+    """
+    num = var = 0.0
+    for key in sorted(groups):
+        group = groups[key]
+        n = group["rows"]
+        if n < 2:
+            continue
+        flagged_rows, followed = group[flagged], group["followed"]
+        num += group[flagged_followed] - flagged_rows * followed / n
+        var += flagged_rows * (n - flagged_rows) * followed * (n - followed) / (n * n * (n - 1))
+    rows = sum(group["rows"] for group in groups.values())
+    if var <= 0:
+        return {"rows": rows, "z": None}
+    return {"rows": rows, "z": round(num / math.sqrt(var), 2)}
+
+
+def _rung_strata(groups: dict) -> dict:
+    """Pooled ``system1`` versus ``system0`` follow rate, within each path-count *and* label stratum.
 
     The fix/revert proxy needs a later fix on the same paths, so a commit touching more
     paths is likelier to be followed whatever decided it, and the model only sees the
     mixed-path residual: the raw rates of the two rungs are a composition of their path
-    counts, not a comparison. Each path count is a stratum, and the Mantel-Haenszel
-    statistic sums (observed - expected) and its hypergeometric variance within the
-    strata, so a negative z means the model's rows were followed less than a path rule's
-    rows of the same path count. Counts are bucketed at ``STRATA_MAX_PATHS`` and above so
-    thin high-count strata stay populated. Escalations are excluded: they carry no label
-    of their own. ``None`` z when no stratum has both a row of each rung with a mixed outcome.
+    counts, not a comparison. Path count alone does not remove that composition either:
+    the two rungs do not take the same mix of work (measured 2026-12-19 on the live
+    ledger, pooled over all path counts: ``ordinary`` z -3.84 over 991 rows against
+    ``routine`` -1.51 over 2626, ``dispatch-path`` -0.17 and ``delivery-path`` +0.40),
+    so a label a rule answers and the model also answers would still be summed across
+    strata. The stratum is therefore (path count, label): the Mantel-Haenszel statistic
+    sums (observed - expected) and its hypergeometric variance within them, so a
+    negative z means the model's rows were followed less than a path rule's rows of the
+    same path count *and* label. Counts are bucketed at ``STRATA_MAX_PATHS`` and above
+    so thin high-count strata stay populated. A row without a label is unbucketed: it
+    is not one stratum with the unlabelled rest. Escalations are excluded: they carry
+    no label of their own. ``None`` z when no stratum has both a row of each rung with
+    a mixed outcome.
     """
-    num = var = 0.0
-    for bucket in sorted(outcomes):
-        group = outcomes[bucket]
-        n = group["rows"]
-        if n < 2:
-            continue
-        model, followed = group["system1"], group["followed"]
-        num += group["system1_followed"] - model * followed / n
-        var += model * (n - model) * followed * (n - followed) / (n * n * (n - 1))
-    if var <= 0:
-        return {"rows": sum(group["rows"] for group in outcomes.values()), "z": None}
-    return {"rows": sum(group["rows"] for group in outcomes.values()), "z": round(num / math.sqrt(var), 2)}
+    return _mantel_haenszel(groups, "system1", "system1_followed")
 
 
-def _offer_strata(outcomes: dict[int, dict[str, int]]) -> dict:
-    """Scored escalation rows offered a ``RELIABLE_OFFERS`` label versus the rest, by changed-path count.
+def _offer_strata(groups: dict) -> dict:
+    """Scored escalation rows offered a ``RELIABLE_OFFERS`` label versus the rest, by path count and offer.
 
     Per-offer agreement says the ``routine`` and ``delivery-path`` offers are
     over-called; whether that matters is a question about consequences, so this
-    reads the fix/revert outcome instead. The path-count strata keep the proxy's
-    own composition out of the answer (see ``_rung_strata``): a positive ``z``
-    means the reliable offers' rows were followed *more* than other offers' rows
-    of the same path count, a negative one less. ``None`` z when no stratum has
-    both a reliable and another row with a mixed outcome, and ``None`` rows when
-    no row is scored at all: an empty tally is unmeasured, not zero.
+    reads the fix/revert outcome instead. The path-count-and-offer strata keep the
+    proxy's own composition out of the answer (see ``_rung_strata``): a positive
+    ``z`` means the reliable offers' rows were followed *more* than other offers'
+    rows of the same path count and offer, a negative one less. ``None`` z when no
+    stratum has both a reliable and another row with a mixed outcome.
     """
-    num = var = 0.0
-    for bucket in sorted(outcomes):
-        group = outcomes[bucket]
-        n = group["rows"]
-        if n < 2:
-            continue
-        reliable, followed = group["reliable"], group["followed"]
-        num += group["reliable_followed"] - reliable * followed / n
-        var += reliable * (n - reliable) * followed * (n - followed) / (n * n * (n - 1))
-    rows = sum(group["rows"] for group in outcomes.values())
-    if var <= 0:
-        return {"rows": rows, "z": None}
-    return {"rows": rows, "z": round(num / math.sqrt(var), 2)}
+    return _mantel_haenszel(groups, "reliable", "reliable_followed")
 
 
 def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
@@ -740,8 +745,9 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
     ``unsettled`` while none has: pairing a settled escalation with the bare
     ``escalate:unlabelled`` pool would hide the consequence of the label a mind chose.
     An unscored row is left out, never counted as clean. ``rung_strata`` pools the same
-    scored rows of the two deciding rungs by changed-path count, because the raw rates
-    are not comparable across rungs (see ``_rung_strata``). ``offer_strata`` tests the
+    scored rows of the two deciding rungs by changed-path count *and* label, because the
+    raw rates are not comparable across rungs and path count alone leaves the two rungs'
+    different work mixes in the sum (see ``_rung_strata``). ``offer_strata`` tests the
     same scored escalation rows by the label the model *offered* rather than the one a
     mind settled: per-offer agreement says which offer minds reject, and this says
     whether the rejected offers' commits were followed more or less (see ``_offer_strata``).
@@ -755,8 +761,8 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
     counts: Counter[str] = Counter()
     outcomes: dict[str, dict[str, int]] = {}
     outcome_bases: Counter[str] = Counter()
-    strata: dict[int, dict[str, int]] = {}
-    offer_strata: dict[int, dict[str, int]] = {}
+    strata: dict[tuple[int, str], dict[str, int]] = {}
+    offer_strata: dict[tuple[int, str], dict[str, int]] = {}
     malformed = 0
     since = now - window_s
     for row in _json_lines_with_torn(path):
@@ -799,7 +805,8 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
             paths = row.get("n_paths")
             if (source == "escalate" and isinstance(offered, str)
                     and isinstance(paths, int) and not isinstance(paths, bool) and paths >= 0):
-                bucket = offer_strata.setdefault(min(paths, STRATA_MAX_PATHS),
+                key = (min(paths, STRATA_MAX_PATHS), offered)
+                bucket = offer_strata.setdefault(key,
                                                  {"rows": 0, "reliable": 0, "reliable_followed": 0,
                                                   "followed": 0})
                 reliable = offered in RELIABLE_OFFERS
@@ -810,7 +817,8 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
             if source in ("system0", "system1"):
                 paths = row.get("n_paths")
                 if isinstance(paths, int) and not isinstance(paths, bool) and paths >= 0:
-                    bucket = strata.setdefault(min(paths, STRATA_MAX_PATHS),
+                    key = (min(paths, STRATA_MAX_PATHS), row.get("label") or "unlabelled")
+                    bucket = strata.setdefault(key,
                                                {"rows": 0, "system1": 0, "system1_followed": 0,
                                                 "followed": 0})
                     bucket["rows"] += 1

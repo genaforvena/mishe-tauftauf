@@ -672,6 +672,20 @@ def test_rung_strata_pool_the_two_rungs_by_path_count(tmp_path):
     assert strata == {"rows": 4, "z": -1.0}
 
 
+def test_rung_strata_separate_labels_at_the_same_path_count():
+    # Two labels at one path count: `routine` rows were all followed, so that stratum has
+    # no variance and drops out; `ordinary` rows were followed only when the rule decided
+    # them. Kept apart the model's `ordinary` rows are followed less than the rule's
+    # (z -1.73). Pooled into one path-count stratum the all-followed `routine` rows dilute
+    # the same deficit to -1.53. The label is part of the stratum because the two rungs do
+    # not take the same mix of work.
+    groups = {(1, "routine"): {"rows": 4, "system1": 2, "system1_followed": 2, "followed": 4},
+              (1, "ordinary"): {"rows": 4, "system1": 2, "system1_followed": 0, "followed": 2}}
+    assert s._rung_strata(groups) == {"rows": 8, "z": -1.73}
+    assert s._rung_strata({1: {"rows": 8, "system1": 4, "system1_followed": 2, "followed": 6}}) == {
+        "rows": 8, "z": -1.53}
+
+
 def test_rung_strata_are_none_without_a_stratum_of_both_rungs():
     assert s._rung_strata({1: {"rows": 3, "system1": 3, "system1_followed": 1, "followed": 1}}) == {
         "rows": 3, "z": None}
