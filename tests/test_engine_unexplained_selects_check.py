@@ -35,7 +35,8 @@ def _select(wake, at, key="omp:a:-", role="pub", ceiling=None):
 
 def test_expired_select_with_no_later_row_is_red(tmp_path):
     rows = [_select("dead", "2026-12-13T06:00:00Z")]
-    code, line = check.evaluate(_site(tmp_path, rows), NOW)
+    code, line = check.evaluate(_site(tmp_path, rows), NOW,
+                               containment_state=tmp_path / "absent", reboots=[])
     assert code == 2 and "RED" in line and "dead" in line
 
 
@@ -66,7 +67,8 @@ def test_own_ceiling_bounds_expiry(tmp_path):
     # A 100 s ceiling select from 06:00 is long expired at NOW; a 10000 s one is not.
     rows = [_select("short", "2026-12-13T06:00:00Z", ceiling=100),
             _select("long", "2026-12-13T06:00:00Z", key="omp:c:-", ceiling=10000)]
-    code, line = check.evaluate(_site(tmp_path, rows), NOW)
+    code, line = check.evaluate(_site(tmp_path, rows), NOW,
+                               containment_state=tmp_path / "absent", reboots=[])
     assert code == 2 and "short" in line and "long" not in line.split(":", 3)[-1]
 
 
@@ -100,7 +102,7 @@ def test_select_covered_by_a_trip_is_green_and_named(tmp_path):
     _tripped(state, trip_at)
     rows = [_select("killed", "2026-12-13T02:00:07Z")]
     code, line = check.evaluate(_site(tmp_path / "site", rows), trip_at + 4000,
-                               containment_state=state)
+                               containment_state=state, reboots=[])
     assert code == 0 and "GREEN" in line
     assert "1 explained by a host-stopping event" in line
     assert "killed by trip 2026-12-13T02:05:21Z" in line
@@ -117,7 +119,7 @@ def test_trip_explains_only_the_selects_it_covers(tmp_path):
         _select("after", "2026-12-13T03:30:00Z"),
     ]
     code, line = check.evaluate(_site(tmp_path / "site", rows), NOW,
-                               containment_state=state)
+                               containment_state=state, reboots=[])
     assert code == 2 and "after" in line and "killed by trip" not in line
 
 
@@ -126,14 +128,14 @@ def test_trip_outside_the_select_window_is_not_named(tmp_path):
     _tripped(state, NOW - 60)  # a trip long after the 06:00 select's bound expired
     rows = [_select("unexplained", "2026-12-13T06:00:00Z", ceiling=100)]
     code, line = check.evaluate(_site(tmp_path / "site", rows), NOW,
-                               containment_state=state)
+                               containment_state=state, reboots=[])
     assert code == 2 and "unexplained" in line and "containment trip" not in line
 
 
 def test_missing_containment_state_still_reports_red(tmp_path):
     rows = [_select("dead", "2026-12-13T06:00:00Z")]
     code, line = check.evaluate(_site(tmp_path / "site", rows), NOW,
-                               containment_state=tmp_path / "absent")
+                               containment_state=tmp_path / "absent", reboots=[])
     assert code == 2 and "dead" in line and "containment trip" not in line
 
 
@@ -143,7 +145,7 @@ def test_malformed_trip_record_is_skipped_not_guessed(tmp_path):
     (state / "tripped-bad.json").write_text("{not json")
     rows = [_select("dead", "2026-12-13T06:00:00Z")]
     code, line = check.evaluate(_site(tmp_path / "site", rows), NOW,
-                               containment_state=state)
+                               containment_state=state, reboots=[])
     assert code == 2 and "dead" in line and "containment trip" not in line
 
 

@@ -47,6 +47,12 @@ def test_speak_plays_through_note3_and_logs(tmp_path, monkeypatch):
 def test_bose_target_streams_raw_pcm_through_hub(tmp_path, monkeypatch):
     site, work = _site(tmp_path)
     calls = []
+    # The synth and send binaries live under the operator's home on the plant and
+    # are absent on a CI runner, so point both at tmp files the fake run handles.
+    monkeypatch.setattr(resp, "VOICE_SAY", tmp_path / "mesh-voice-say")
+    (tmp_path / "mesh-voice-say").touch()
+    monkeypatch.setattr(resp, "BOSE_SEND", tmp_path / "netaudio")
+    (tmp_path / "netaudio").touch()
 
     class Done:
         def __init__(self, returncode=0, stdout=b"", stderr=b""):
