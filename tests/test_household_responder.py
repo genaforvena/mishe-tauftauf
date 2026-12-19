@@ -143,6 +143,21 @@ def test_speak_respects_quiet_and_lock(tmp_path, monkeypatch):
     assert resp.speak("hello", "en", site) == (4, "bose") and not called
 
 
+def test_the_listener_is_deaf_only_while_the_line_plays(tmp_path, monkeypatch):
+    """The speaking lock is the listener's deaf window: it must end with the line.
+
+    It used to hold for FOLLOWUP_S (20 s) after the line, so the person's next sentence was
+    never recorded and Mishe answered as if the conversation had stopped.
+    """
+    site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
+    _links(tmp_path, monkeypatch, "connected")
+    monkeypatch.setattr(resp.subprocess, "run", _bose_runner([]))
+    assert resp.speak("привет", "ru", site) == (0, "bose")
+    until = float((work / resp.SPEAK_LOCK).read_text())
+    assert until <= resp.time.time() + 1  # released as soon as the line ended
+
+
 def test_the_ack_clip_plays_on_the_speaker(tmp_path, monkeypatch):
     site, work = _site(tmp_path)
     _binaries(tmp_path, monkeypatch)

@@ -61,7 +61,7 @@ WORK = Path("spatial/work/household")
 QUIET_FLAG = "quiet.flag"
 SPEAK_LOCK = "speaking.lock"
 EXCHANGES = "responder.jsonl"
-FOLLOWUP_S = 20
+FOLLOWUP_S = 5  # the listener is deaf until this window closes, so keep it short
 KEEP_S = 24 * 3600
 ACK_CLIP = "ack-yes.mp3"
 ACK_GAP_S = 15  # one utterance can fall into two overlapping segments
@@ -507,6 +507,11 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
     Note3 only as its fallback. A failed send on the speaker is retried once on the Note3 and
     the log records the output the line actually reached. Both outputs share the quiet-flag and
     speaking-lock gates.
+
+    The lock keeps the listener deaf only while the line is playing. It used to hold for
+    FOLLOWUP_S (20 s) after the line too, so the next sentence of the same conversation was
+    recorded as nothing and Mishe answered as if the person had stopped. The follow-up window
+    for a bare name is the watcher's own state, not this lock.
     """
     if target is not None and target not in SPEAK_TARGETS:
         print(f"unknown speak target: {target}", file=sys.stderr)
@@ -521,8 +526,8 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
         if until is not None and until > now:
             print("refused: a line is already in flight", file=sys.stderr)
             return 4, target or speak_target()
-    # suspend the listener for the speaking window plus the follow-up window
-    lock.write_text(str(now + 60 + FOLLOWUP_S))
+    # the listener records nothing while this holds; the finally clause shortens it to the line
+    lock.write_text(str(now + 60))
     used = target or speak_target()
     why = ""
     try:
@@ -534,8 +539,8 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
             rc = _play(used, text)
         return rc, used
     finally:
-        # the follow-up window stays open for FOLLOWUP_S after the line
-        lock.write_text(str(time.time() + FOLLOWUP_S))
+        # the line has ended: release the listener at once instead of holding a follow-up window
+        lock.write_text(str(time.time()))
         row = {"t": round(now, 1), "lang": lang, "reply": text, "kind": "spoken",
                "target": used, "end": round(time.time(), 1)}
         if why:
