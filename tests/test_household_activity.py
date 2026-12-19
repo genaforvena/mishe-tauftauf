@@ -433,3 +433,18 @@ def test_open_tail_splits_dark_delivery_from_a_later_silence():
     spans = report["summary"]["unknown_intervals"]["bedroom"]
     assert [s["class"] for s in spans] == ["dark", "silent"]
     assert spans[0].get("open") is None and spans[1].get("open") is True
+
+
+def test_a_span_crossing_midnight_carries_the_day_it_ended():
+    # Live 2026-12-19: "17:45Z to 16:39Z" was a 1374-minute unreachable span, but the pair
+    # reverses across midnight and nothing said which day either clock was on.
+    import datetime
+    start = datetime.datetime(2026, 12, 18, 17, 45, tzinfo=datetime.timezone.utc).timestamp()
+    rows = [{"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+             "captured_at_epoch_s": start + 600}]
+    span = ha.span_segments(start, start + 1374 * 60, rows)[0]
+    assert span["from_utc"] == "17:45Z"
+    assert span["to_utc"] == "2026-12-19 16:39Z"
+    assert span["minutes"] == 1374
+    same_day = ha.span_segments(start, start + 600, rows)[0]
+    assert same_day["from_utc"] == "17:45Z" and same_day["to_utc"] == "17:55Z"

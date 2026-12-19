@@ -50,6 +50,23 @@ def hhmm(t):
     return time.strftime("%H:%M", time.gmtime(t)) + "Z" if t is not None else None
 
 
+def span_clock(a: float, b: float) -> tuple[str, str]:
+    """(from_utc, to_utc) for a span; a span crossing midnight carries the date it ends.
+
+    Bare HH:MMZ reverses across midnight: "17:45Z to 16:39Z" is a 1374-minute span, but
+    reads as a negative range, and nothing in the pair says which day either clock is on.
+    Same-day spans keep the short form; the end of a crossing span carries the date it
+    ended on (the only date the span's own end is known to be on), never a guessed one.
+    """
+    if a is None or b is None:
+        return hhmm(a), hhmm(b)
+    da = datetime.datetime.fromtimestamp(a, datetime.timezone.utc)
+    db = datetime.datetime.fromtimestamp(b, datetime.timezone.utc)
+    if da.date() == db.date():
+        return hhmm(a), hhmm(b)
+    return hhmm(a), db.strftime("%Y-%m-%d ") + hhmm(b)
+
+
 def iso_utc(t):
     """Absolute UTC timestamp; a bucket label without its date must never be read as 'today'."""
     if t is None:
@@ -300,7 +317,8 @@ def _interval(a: float, b: float, cls: str = "silent", arrived: int = 0, open_en
               "attempted": "camera delivered %d row(s) in the span, none a usable frame (%s)"
                            % (arrived, " then ".join(causes) or "mixed causes"),
               "silent": "no frame arrived for over 300 s: camera unreachable or blind"}[cls]
-    out = {"from_utc": hhmm(a), "to_utc": hhmm(b), "minutes": round((b - a) / 60), "reason": reason,
+    start, stop = span_clock(a, b)
+    out = {"from_utc": start, "to_utc": stop, "minutes": round((b - a) / 60), "reason": reason,
            "class": cls, "arrived": arrived}
     if causes:
         out["causes"] = list(causes)
