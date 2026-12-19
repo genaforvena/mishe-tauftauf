@@ -530,6 +530,29 @@ def test_the_recorded_cut_names_a_burn_even_when_the_reason_does_not():
     assert "omp:x/y:-" in message
 
 
+def test_a_soft_deadline_cut_counts_as_a_full_slot_burn():
+    """A cap at or below the soft deadline is labelled soft_deadline and still spends the slot."""
+    at = 900_000.0
+    lines = [_cut_row(at + i, "omp:x/y:-", "docs", "soft_deadline", "exceeded 1800s")
+             for i in range(4)]
+    code, message, _digest = _evaluate(lines, at + 500)
+    assert code == 2
+    assert "omp:x/y:-" in message
+
+
+def test_a_mixed_hard_cap_and_soft_deadline_share_counts_together():
+    at = 900_000.0
+    lines = ([_cut_row(at + i, "omp:x/y:-", "docs", "hard_cap", "exceeded 2100s (hard cap)")
+              for i in range(2)]
+             + [_cut_row(at + 10 + i, "omp:x/y:-", "docs", "soft_deadline", "exceeded 1800s")
+                for i in range(2)]
+             + [_cut_row(at + 20 + i, "omp:x/y:-", "docs", "hard_cap", "exceeded 2100s (hard cap)")
+                for i in range(2)])
+    code, message, _digest = _evaluate(lines, at + 500)
+    assert code == 2
+    assert "6 hard cap" in message or "cut(s)" in message
+
+
 def test_a_non_cap_cut_is_not_a_burn_even_when_the_reason_says_hard_cap():
     """A stall or first-output cut did not spend the slot at the ceiling, whatever the text says."""
     at = 900_000.0

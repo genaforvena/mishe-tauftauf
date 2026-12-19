@@ -225,12 +225,16 @@ matched selection time and outcome time; if any timing is missing, the decision 
 wake-count share. RED reports the cut and yield counts, the wake-count share, roles, newest cut age
 (rendered in minutes, then hours, then days, so a stale seven-day cluster does not read as
 live minutes) and non-cap no-yield outcomes, plus the measured-time share and seconds spent on cuts and yields
-when the complete timing is available. The hard-cap rule counts only a cut at the engine hard cap:
-the detector reads
-the `cut` field the routing ledger records on each outcome, and a row written before that field
-existed counts only when its reason contains `hard cap`. A quota exit or an
-aborted request may not have spent the whole slot, and a non-cap cut whose reason text mentions the
-cap is not a burn under this rule.
+when the complete timing is available. The full-slot rule counts a cut that spent the whole wake
+slot without a yield: `hard_cap`, or `soft_deadline` when no hard cap sits above the deadline (a
+cap at or below the soft deadline is recorded as the deadline cut). The detector reads the `cut`
+field the routing ledger records on each outcome, and a row written before that field existed
+counts only when its reason contains `hard cap`. Soft-deadline cuts are full-slot burns too: on
+2026-12-19 sensenova had 7 hard-cap and 8 soft-deadline timeouts of 58 outcomes (27% of wakes,
+36% of measured engine time), and dropping the deadline cuts from the tally hid even the
+near-threshold note. A quota exit or an aborted request may not have spent the whole slot, and an
+early cut (first-output, stall, idle gap, tool-wait grace) whose reason text mentions the cap is
+not a burn under this rule.
 Beside it, a timeout-dominant rule catches a candidate chosen only a few times a day that times
 out on most selections and so never reaches the hard-cap thresholds, yet wastes every wake: over
 the last seven days, at least ten timeout-or-yield outcomes, at least five timeouts, and timeouts

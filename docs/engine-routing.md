@@ -41,8 +41,8 @@ cooled for its full wait and then cut again is a new attempt, not a repeat, so o
 does not leave it at the cap for the rest of the day. Roles absent from that file keep using
 `SITE_HOME/engines/ROLE.json`.
 Within a tier, the router uses the previous seven days of outcomes to rank
-candidates: it favors candidates that yield, and hard-cap cuts without a yield
-lower a candidate's score further. A new candidate starts neutral; roster order
+candidates: it favors candidates that yield, and full-slot cuts without a yield
+(hard cap or soft deadline) lower a candidate's score further. A new candidate starts neutral; roster order
 breaks ties. This history only reorders candidates within a tier, so a lower
 tier never outranks a higher one because of its record.
 `mishe engine router choose ROLE` dry-runs the choice and `mishe engine router

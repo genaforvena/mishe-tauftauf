@@ -1457,6 +1457,18 @@ def test_outcome_tally_counts_hard_cap_timeouts_as_cuts():
     assert router.outcome_tally(rows) == {"omp:m:-": {"yielded": 1, "failed": 3, "cuts": 2}}
 
 
+def test_outcome_tally_counts_soft_deadline_timeouts_as_cuts():
+    rows = [
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout", "cut": "soft_deadline",
+         "reason": "exceeded 1800s"},
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout", "cut": "hard_cap",
+         "reason": "exceeded 2100s (hard cap)"},
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout", "cut": "first_output",
+         "reason": "no first output within 120s"},
+    ]
+    assert router.outcome_tally(rows) == {"omp:m:-": {"yielded": 0, "failed": 3, "cuts": 2}}
+
+
 def test_outcome_tally_prefers_the_recorded_cut_over_the_reason_text():
     rows = [
         {"event": "outcome", "key": "omp:m:-", "outcome": "timeout", "cut": "hard_cap",

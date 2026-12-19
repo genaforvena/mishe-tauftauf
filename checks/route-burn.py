@@ -26,8 +26,8 @@ observations: missing prose or work records do not establish that the wake made 
 shared observed commits are not attributed results. The added detail does not change the RED decision.
 
 A full-span count must use the same cut definition as the detector (:func:`is_cut`): an outcome
-whose recorded ``cut`` is ``hard_cap``, or, for older rows without that field, a reason containing
-``hard cap``. In the retained ledger from 2026-11-26 through 2026-12-02, the candidate
+whose recorded ``cut`` is ``hard_cap`` or ``soft_deadline`` (both spend the whole wake slot at its
+ceiling), or, for older rows without that field, a reason containing ``hard cap``. In the retained ledger from 2026-11-26 through 2026-12-02, the candidate
 had 112 outcomes: 29 hard-cap cuts, 56 yields, and 27 other outcomes. The earlier count of 56 cuts
 misclassified the 56 yields. All 29 cut streams were readable; 28 wrote no assistant prose (median
 **0** text characters per cut wake, with 48 assistant turns per wake at the median). All 56 yielded
@@ -68,6 +68,9 @@ DEFAULT_TIMEOUT_MIN_TIMEOUTS = 5
 TAIL_LINES = 30000
 DEFAULT_TAIL_LINES = 8000
 HARD_CAP_REASON = "hard cap"
+#: Recorded cut kinds that spent the whole wake slot without a yield: the engine hard cap and
+#: the soft deadline when no cap sits above it (engine_process cuts those as soft_deadline).
+FULL_SLOT_CUTS = frozenset({"hard_cap", "soft_deadline"})
 STREAM_SUFFIX = ".prompt.out.jsonl"
 TAIL_BYTES = 4_000_000
 # A handoff is a threshold compaction that carries the wake's goal into a fresh context. Repeated
@@ -107,10 +110,15 @@ def is_cut(ev):
     """Whether one outcome row is a cut at the engine ceiling: a full slot spent without a yield.
 
     The ledger's ``cut`` field names the bound that ended the run, so it is the direct evidence.
-    Rows written before the router recorded it carry only free text; their reason containing the
-    hard-cap literal is the fallback, and an unknown or missing value keeps that old test.
+    Both ``hard_cap`` and ``soft_deadline`` spent the whole wake slot: a cap at or below the soft
+    deadline is labelled the deadline cut (engine_process 22bf168f1), and excluding it would drop
+    full-deadline burns such as sensenova's 8 soft_deadline rows of 2026-12-19 from the tally.
+    Early cuts (first_output, stall, idle_gap, tool_wait_grace) are not slot burns. Rows written
+    before the router recorded the field carry only free text; their reason containing the
+    hard-cap literal is the fallback.
     """
-    return ev.get("cut") == "hard_cap" if ev.get("cut") else HARD_CAP_REASON in ev["reason"]
+    cut = ev.get("cut")
+    return cut in FULL_SLOT_CUTS if cut else HARD_CAP_REASON in ev["reason"]
 
 def _age_label(seconds):
     """Newest-burn age at the size a reader judges: minutes, then hours, then days.

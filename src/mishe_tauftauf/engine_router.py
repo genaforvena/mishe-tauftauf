@@ -602,9 +602,10 @@ def outcome_tally(rows, *, since_ms: float | None = None) -> dict:
 
     With since_ms, only outcome rows stamped at or after that epoch-millisecond time count,
     so an old failure burst stops weighing on the rate once it leaves the window. ``cuts``
-    counts the subset of failures recorded as a hard-cap cut (the row's ``cut`` field, or for
-    rows written before the router recorded it, a reason carrying the hard-cap literal): the
-    slot was spent at the engine ceiling with no yield, the shape route-burn measures.
+    counts the subset of failures recorded as a full-slot cut — ``hard_cap`` or ``soft_deadline``
+    (the row's ``cut`` field, or for rows written before the router recorded it, a reason
+    carrying the hard-cap literal): the slot was spent at the engine ceiling with no yield, the
+    shape route-burn measures.
     """
     tally = {}
     for row in rows:
@@ -624,8 +625,9 @@ def outcome_tally(rows, *, since_ms: float | None = None) -> dict:
             slot["failed"] += 1
             # A row written by a router that records the cut kind carries it; older rows have
             # only the free-text reason, so the literal is the fallback (same rule as
-            # checks/route-burn.py is_cut). A first-output or stall cut is not a slot burn.
-            if (row.get("cut") == "hard_cap") if row.get("cut") else HARD_CAP_REASON in str(row.get("reason") or ""):
+            # checks/route-burn.py is_cut). Both hard_cap and soft_deadline spend the whole slot;
+            # a first-output or stall cut is not a slot burn.
+            if (row.get("cut") in ("hard_cap", "soft_deadline")) if row.get("cut") else HARD_CAP_REASON in str(row.get("reason") or ""):
                 slot["cuts"] += 1
     return tally
 
