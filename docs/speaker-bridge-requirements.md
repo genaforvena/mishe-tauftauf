@@ -123,3 +123,16 @@ Required:
   selected, audio flowing from it into the listener, and the A2DP speaker playback intact across
   sink loss and reconnect.
 
+Filed 2026-12-19 in gbt as acceptance row 4.5 (`todo`); the Windows/other Wi-Fi sender is row
+4.6 (`todo`), and the live mouth path is rows 4.1–4.4 (`verified`). What is established on this
+host: the Bose Revolve has a built-in speakerphone microphone (product specification; the earlier
+note that it has no microphone path was an inference from silent capture, not hardware fact).
+Switching the card to `headset-head-unit-msbc` or `headset-head-unit` exposes a PipeWire
+`bluez_input` source, but capture is a ~0.5 s transient then digital silence (RMS ~7–18 of 32768)
+on both codecs, with and without playback, and the switch drops A2DP until the bridge relinks.
+On 2026-12-19 23:35Z a bounded probe confirmed the silent source and that `gbt-audio` relinked
+the stream to the returning speaker sink after restoring `a2dp-sink`, with the default sink
+unchanged. The cause remains open in the host HFP/SCO path (PipeWire 1.0.5 native HFP AG), not
+in the missing hardware. The `speaker` listener keeps the USB camera until gbt exposes a flowing
+Bose capture target.
+
