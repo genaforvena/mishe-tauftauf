@@ -6637,3 +6637,30 @@ Standing question: the scan still dominates (`classify` inclusive 445M,
 classifying without rusqlite's per-column `get_ref` (`Row::get_ref` 158.6M
 inclusive over 881,375 calls), which needs the bundled ffi statement pointer
 that rusqlite does not expose publicly; that reach is the open decision.
+
+### 10.247 The role view's index maps: 2.1% of instructions (2026-12-19)
+
+The remaining SipHash in the role read: `Row`'s `held` and `refs` maps key on
+the entry's index in the tape, a dense small integer, and used the std
+`RandomState`. In the retained paired profile of the live shape
+(`/mnt/mishe-scratch/rp-diff-20261219c/cg.base.out`, 4,361.0M Ir)
+`hash_one::<&usize>` cost 54.6M and `sip::Hasher::write` 52.1M, 2.4% over
+634,517 hashes.
+
+Both maps now use `IndexMap` (`main.rs`): `BuildHasherDefault<IndexHasher>`, a
+rotate-xor-multiply chain with `write_usize` overridden for the key type,
+finished with an xor-shift multiply. The `sources` map stays on `RandomState`:
+its key is a source name, arbitrary text, not an index.
+
+Evidence: paired callgrind, same argv (`--view --home`), a fresh store copy per
+side warmed once first so both read the store. Baseline 4,351.2M Ir; changed
+4,258.7M (-2.1%). `--view` byte-identical on all runs (7,029 lines, same
+digest). Warm wall time is 0.9 s on both sides, so the instruction drop is
+below wall-clock resolution here; the profile, not the clock, is the measure.
+`cargo test --release` passes (role-view 7); the new test checks 10,000 keys
+are separated and found, removals behave, and a zero-length write differs from
+a one-byte write.
+
+Standing question: the view's `sources` map (14.7M Ir hashing the source
+String) and the framer's per-line work remain; the store scan is still the
+largest seam (10.246).
