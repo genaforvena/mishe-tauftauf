@@ -58,6 +58,45 @@ def children_by_parent(timeout: float = TABLE_TIMEOUT_S) -> dict[int, list[int]]
     return children
 
 
+def cmdline_argv(pid: int) -> list[bytes] | None:
+    """One process's ``/proc/<pid>/cmdline`` argv, or None when it cannot be read."""
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as handle:
+            raw = handle.read()
+    except OSError:
+        return None
+    return [part for part in raw.split(b"\0") if part] or None
+
+
+def stat_ppid(pid: int) -> int | None:
+    """The parent pid decoded from ``/proc/<pid>/stat``, or None when unreadable."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as handle:
+            raw = handle.read()
+    except OSError:
+        return None
+    # comm may contain spaces or ')' itself: the fields after the last ')' are state, ppid, ...
+    tail = raw.rpartition(b")")[2].split()
+    if len(tail) < 2 or not tail[1].isdigit():
+        return None
+    return int(tail[1])
+
+
+def _persistent_omp_worker(pid: int) -> bool:
+    """Whether pid is an OMP engine worker daemon (``omp __omp_worker_*``)."""
+    argv = cmdline_argv(pid)
+    if not argv:
+        return False
+    if argv[0].rsplit(b"/", 1)[-1] != b"omp":
+        return False
+    return any(arg.startswith(b"__omp_worker_") for arg in argv[1:])
+
+
+def persistent_omp_worker(pid: int) -> bool:
+    """Public decoder for the OMP engine-owned worker daemon check."""
+    return _persistent_omp_worker(pid)
+
+
 def pane_pids(raw: bytes | str) -> list[int]:
     """Pids from ``tmux list-panes -F '#{pane_pid}'`` output; junk is skipped."""
     text = raw.decode("ascii", "replace") if isinstance(raw, bytes) else raw

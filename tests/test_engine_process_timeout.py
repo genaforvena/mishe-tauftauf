@@ -110,6 +110,43 @@ def test_memory_state_reads_the_named_cgroup_fields(tmp_path, monkeypatch):
         "mem_mib": 300.0, "mem_max_mib": 2048.0, "procs": 2}
 
 
+def test_persistent_omp_worker_daemon_is_not_a_tool_wait(monkeypatch):
+    """An OMP worker daemon and its children must not defer stall/idle cuts as a tool child.
+
+    2026-12-19 discover wake: an eval call started ``omp __omp_worker_daemon_broker``, which
+    stayed alive for the engine; _awaiting_tools stayed true and the flagged loop ran to the
+    2100 s hard cap instead of the 120 s loop-stall cut.
+    """
+    from mishe_tauftauf import engine_process, proc_table
+
+    cmdlines = {
+        2001: [b"/home/mesh-home/.local/bin/omp", b"__omp_worker_daemon_broker"],
+        2002: [b"/bin/bash", b"-c", b"true"],
+        2003: [b"node", b"/usr/lib/server.js"],
+    }
+    parents = {2001: 1000, 2002: 1000, 2003: 2001}
+    monkeypatch.setattr(proc_table, "cmdline_argv", cmdlines.get)
+    monkeypatch.setattr(proc_table, "stat_ppid", parents.get)
+
+    monkeypatch.setattr(engine_process, "_descendants", lambda pid: {2001})
+    assert engine_process._awaiting_tools(_Process()) is False
+
+    monkeypatch.setattr(engine_process, "_descendants", lambda pid: {2001, 2003})
+    assert engine_process._awaiting_tools(_Process()) is False, "daemon's child is infrastructure"
+
+    monkeypatch.setattr(engine_process, "_descendants", lambda pid: {2001, 2002})
+    assert engine_process._awaiting_tools(_Process()) is True, "a real tool child still defers the cut"
+
+
+def test_unknown_child_cmdline_stays_a_tool_wait(monkeypatch):
+    """An unreadable child identity is treated as a live tool, never silently pruned."""
+    from mishe_tauftauf import engine_process, proc_table
+
+    monkeypatch.setattr(proc_table, "cmdline_argv", lambda pid: None)
+    monkeypatch.setattr(engine_process, "_descendants", lambda pid: {3001})
+    assert engine_process._awaiting_tools(_Process()) is True
+
+
 def test_a_flagged_tool_loop_is_cut_after_the_loop_stall_gap(tmp_path: Path, monkeypatch):
     """A repeated tool call that has been flagged as a loop is cut at LOOP_STALL_GAP_S of silence.
 

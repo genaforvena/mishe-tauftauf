@@ -134,11 +134,23 @@ def _descendants(root: int) -> set[int] | None:
     return found
 
 
+# OMP's per-engine worker daemon (``omp __omp_worker_daemon_broker``) and its children start
+# lazily (an ``eval`` tool call is enough) and stay alive for the engine's lifetime; they are
+# not pending tool calls. Counting one as a live tool child deferred the pre-deadline loop
+# stall cut and the post-deadline idle cut for the rest of the wake: the discover wake of
+# 2026-12-19 21:21-21:56Z looped 125 identical calls (flagged by engine_boundary), ran to the
+# 2100 s hard cap, and its cut detail showed idle_s 297.4, procs 1 (the broker) and
+# awaiting_tools true while rust-plan's broker-less stall cut at 600 s worked.
+_PERSISTENT_OMP_WORKER = proc_table.persistent_omp_worker
+
+
 def _awaiting_tools(process: subprocess.Popen) -> bool | None:
     """Whether the engine has a live child, e.g. a background shell job it is waiting on.
 
     A mind that waits for a tool it started prints nothing meanwhile; that silence is not a
-    stall. The hard cap still bounds such a wait, so this only defers the idle cut.
+    stall. The hard cap still bounds such a wait, so this only defers the idle cut. Persistent
+    OMP worker daemons and their descendants are pruned: they are engine infrastructure, not
+    a tool wait, and would otherwise defer every cut until the hard cap.
 
     None when the process table cannot be read: unknown is not "childless". Cutting on an
     unreadable table discarded a live wake's work (genome 2026-11-17 19:04Z: cut at 600 s of
@@ -150,7 +162,29 @@ def _awaiting_tools(process: subprocess.Popen) -> bool | None:
         # One retry: a single failed table read is not evidence of a childless engine, and the
         # read is one cheap `ps`.
         found = _descendants(process.pid)
-    return None if found is None else bool(found)
+    if found is None:
+        return None
+    workers = {pid for pid in found if _PERSISTENT_OMP_WORKER(pid)}
+    if not workers:
+        return bool(found)
+    for pid in found:
+        if pid in workers:
+            continue
+        current, seen, persistent = pid, set(), False
+        while current not in seen:
+            seen.add(current)
+            parent = proc_table.stat_ppid(current)
+            if parent is None:
+                break
+            if parent in workers:
+                persistent = True
+                break
+            if parent == process.pid or parent <= 1:
+                break
+            current = parent
+        if not persistent:
+            return True
+    return False
 
 
 def _memory_state(process: subprocess.Popen) -> dict:
