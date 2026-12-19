@@ -359,6 +359,24 @@ def test_hint_row_chains_call_watcher_and_silence_does_not(monkeypatch, tmp_path
     assert chained == [tmp_path]
 
 
+def test_a_bare_gigaam_name_is_stored_in_the_transcript_stream(monkeypatch, tmp_path):
+    """A bare 'миша' from GigaAM is real speech, not prompt echo, and the watcher reads this stream."""
+    monkeypatch.setattr(ah, "chain_call_watcher", lambda site: None)
+    emitted = []
+    monkeypatch.setattr(ah, "emit", lambda site, row: emitted.append(row))
+    monkeypatch.setattr(ah, "gate_wav", lambda p: "PASS")
+    monkeypatch.setattr(ah, "text_gate", lambda t: "PASS")
+    monkeypatch.setattr(al.GIGAAM, "transcribe", lambda wav: "миша")
+    v = vocab()
+    v["prompt"] = "Миша, Мише, Мишка"  # the prompt holds the name; GigaAM does not echo it
+    seg = al.Segment(1794069300.0, b"\0" * (al.SEG_S * al.BPS), 7.0)
+    al.process(seg, al.Ledger(), tmp_path, v, "livingroom", "plughw:0,0")
+    assert emitted and emitted[0]["stored"] == "stored" and emitted[0]["status"] == "HINT"
+    sys.path.insert(0, str(TOOLS.parent / "src"))
+    from mishe_tauftauf import text_around_us as tau
+    assert [r["text"] for r in tau.recent(tmp_path, 1794069301.0, 10)] == ["миша"]
+
+
 def test_coverage_just_under_half_reads_red_not_rounded_green():
     ledger = al.Ledger()
     ledger.add("wall", 10000.0)

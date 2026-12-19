@@ -508,7 +508,10 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
             text = transcribe_segment(wav, vocab, row)
             row["words"] = len(text.split())
             if text:
-                row["stored"] = tau.accept(site, seg.t, text, vocab["prompt"])
+                # Whisper's prompted pass can echo the prompt ("Миша"); GigaAM takes no prompt, so
+                # its bare name is real speech and must reach the text-around-us stream.
+                prompt = "" if row.get("engine") == "gigaam" else vocab["prompt"]
+                row["stored"] = tau.accept(site, seg.t, text, prompt)
                 found, reason = hint_match(text, vocab, prompted=row.get("engine") != "gigaam")
                 if found is not None:
                     idx, offset, toks = found

@@ -26,7 +26,7 @@ AWAY_RE = re.compile(r"\bilya=(?:outdoors|bedroom|balcony)")
 ROZ_BED_RE = re.compile(r"\brozalia=bedroom")
 
 #: The wake name, matching hint_vocabulary.json's hint_words; Latin forms also match one edit away.
-HINT_WORDS = ("mishe", "миша", "мише", "мишка", "мишей", "мишу", "misha", "meshie", "mishi")
+HINT_WORDS = ("mishe", "миша", "мише", "мишка", "мишей", "мишу", "миш", "misha", "meshie", "mishi")
 _LATIN_HINTS = tuple(w for w in HINT_WORDS if w.isascii())
 _WORD_RE = re.compile(r"[\w']+", re.UNICODE)
 
