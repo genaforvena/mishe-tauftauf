@@ -297,7 +297,10 @@ many records have used a re-run attempt, read from the re-run ledger, because th
 keeps an outage survivable otherwise hides it. A merged verdict that named a concrete
 defect is counted apart: findings with no live `review-<sha12>` disposition are
 named with owner counts and keep the check RED, because the six-hour
-fix-or-revert duty has no other place to record a decision. The signal layer has no intermediate code:
+fix-or-revert duty has no other place to record a decision. The rows decide that,
+not the merge's word: a merge before 2026-11-18 wrote `action-needed` for every
+non-clear answer, so a record whose rows allege no defect is counted as missing
+evidence instead. The signal layer has no intermediate code:
 a check that exits 1 publishes UNKNOWN with the reason "check exit 1" and fails
 its producer unit, so an owed review is RED. The exception is declared: a duty
 may list `green_codes` in `duties.json` for a live, non-fault state. `dispatch-wait`
