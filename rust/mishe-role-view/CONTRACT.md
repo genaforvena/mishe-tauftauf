@@ -100,6 +100,6 @@ expected value was never recorded.
   checks the binary against `bin/mishe-role-view.install.json` before use and
   fails closed on a missing or mismatched install. Take the provenance from
   the live install record, not this page: on 2026-12-19 it recorded SHA-256
-  `8b2985ff…` from source commit `860cf917b`, built 06:01Z. This establishes
+  `fe0fcc66…` from source commit `7747ab207`, built 06:56Z. This establishes
   caller wiring and install integrity,
   not a current performance sample.
