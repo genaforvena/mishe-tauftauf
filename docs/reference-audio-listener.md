@@ -66,6 +66,14 @@ call by the same rules, with the last window of the real transcript appended as 
 and no sound; it never writes the handled state, so a replayed row cannot retire a live
 call, nor the reverse. The transcript window comes from `text_around_us.recent()`,
 which crosses midnight and leaves out a row it cannot place rather than guessing its time.
+The Bose card also exposes HFP profiles (`headset-head-unit-msbc`, `headset-head-unit`)
+with a `bluez_input` source, but that source is not a usable microphone: measured
+2026-12-19, both codecs deliver only a ~0.5 s profile-switch transient and then digital
+silence (RMS ~13 of 32768 over the rest of a 4 s capture), so it cannot calibrate the
+speaker's output; use an external microphone (Note3 or the USB camera). Switching the
+card away from `a2dp-sink` while `goluboytooth-audio.service` runs also drops its stream
+onto the default S/PDIF sink (the same startup-race fallback, detected by
+`checks/gbt-speaker-usage.py`); restart that service after any manual profile change.
 
 Before any judgement, that pass acknowledges a live call: `household_responder.ack()` plays
 the pre-recorded clip `SITE_HOME/spatial/work/household/ack-yes.mp3` on the Note3, with no
