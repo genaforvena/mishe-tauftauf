@@ -44,6 +44,9 @@ Both are ordinary duties in `duties.json`; a missing record is UNKNOWN there, ne
 | `novice-unaided` | 30 min | every task passed unaided in its last 2 rounds on this version | a task that passed now fails, or a task failed the last 2 rounds; or the round could not make its sandbox |
 | `novice-findings` | 60 min | every finding is retested, disputed, or open within its stated date | a finding marked `fixed` was never retested, or an open or sent finding is past its `check_by` date |
 
+`novice-unaided` reads UNKNOWN, never its last GREEN, when the newest round is older than 3 h
+(`MAX_AGE` in `src/mishe_tauftauf/novice.py`): a round that stops running is not a pass.
+
 A round that follows the task's own fix does not count towards the unaided streak: a retest
 may show a fix works, it does not show the book teaches the way.
 

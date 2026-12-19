@@ -118,7 +118,11 @@ eight ~7 s listen windows): the next transcript row after the call that is not M
 voice is taken as the request and answered by the same template or voice-mind path. The
 exchange then stays open: every answer reopens the window for 60 s, and only rows newer than
 the last one taken are read, so the person can talk on without saying the name again and no
-sentence is answered twice. A stop word ends the exchange, with or without the name. If the
+sentence is answered twice. The exchange is bounded: after 12 taken rows or 15 minutes from its
+first call (`MAX_TURNS`, `MAX_EXCHANGE_S` in `tools/household_call_watcher.py`) it closes with
+the reason `exchange limit reached`, the same path as silence, so room talk cannot keep it
+answering. A stop word ends the exchange, with or without the name, and so does a halt word
+anywhere in the sentence ("остановитесь", "перестаньте" and the same stems). If the
 window passes with no new row, the call watcher records a `name-only` closure in
 `responder.jsonl`; a bare name that the caller never followed up is not a fault. The exchange
 is how the two-utterance call (name, pause, request) and the sentences that follow it reach
