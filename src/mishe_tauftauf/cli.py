@@ -649,6 +649,8 @@ def parser() -> argparse.ArgumentParser:
     register_runtime(sub)
     from .token_usage import register as register_stats
     register_stats(sub)
+    from .novice_cli import register as register_novice
+    register_novice(sub)
     return root
 
 

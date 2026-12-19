@@ -1,35 +1,63 @@
 {
-  "doc": "Committed registry of experiments (AGENTS.md: Mishe carries nothing dead). Each experiment ends as adopted (wired to a consumer or check, with the evidence stated) or retired (deleted, with its tests, docs and boundaries; recoverable from git history). checks/experiments-lifecycle.py reads this file. status: running | adopted | retired. decision_due is an ISO date; a running experiment past it is AMBER, and RED a week later. paths lists the tracked files an experiment owns, so the scan can tell registered artifacts from unregistered ones.",
-  "experiments": [
-    {
-      "id": "code-map-name-candidates",
-      "owner": "steward",
-      "started": "2026-11-16",
-      "decision_due": "2026-11-21",
-      "status": "retired",
-      "decision": "Retired 2026-11-21 with its files, extra, parsing-policy entry and README row. The pilot on src/mishe_tauftauf (2349 definitions, 0 incomplete paths) listed syntactic name candidates; one, is_recursive_c_l_diverse in body_perception.py, had no tracked reference other than its definition. No consumer or check read the list, and the experiment could not gate anything. Recover with: git show f5b1066c:tools/code_map_experiment.py",
-      "consumer_or_evidence": "none: no consumer; pilot evidence recorded on the steward wall",
-      "paths": []
-    },
-    {
-      "id": "agent-step-experiments",
-      "owner": "steward",
-      "started": "2026-10-30",
-      "decision_due": "2026-11-21",
-      "status": "adopted",
-      "decision": "Adopted for the building block, retired for the loop. The internal loop was deleted in 943276d9 and stays deleted. docs_tools.search_docs stays because repo_change_docs.docs_naming calls it (the docs-naming seam of the repo-change initiative). The narrative in docs/agent-step-experiments.md is local and gitignored; its status line now says so.",
-      "consumer_or_evidence": "src/mishe_tauftauf/repo_change_docs.py imports search_docs; tests/test_docs_tools.py covers it",
-      "paths": ["src/mishe_tauftauf/docs_tools.py", "tests/test_docs_tools.py"]
-    },
-    {
-      "id": "rssi-motion",
-      "owner": "senses",
-      "started": "2026-11-25",
-      "decision_due": "2026-12-02",
-      "status": "adopted",
-      "decision": "Adopted 2026-12-05 for the router-station house-level correlation consumer in tools/map_render.py. The fresh retained report generated 2026-12-05T03:40:20Z had 739 joined/83 active buckets, rssi_std AUC 0.639 vs level 0.460, pooled day-shift p=0.048, and hour-stratified p=0.111. The map footer displays both p values and labels the result house-wide correlation only, not room presence or occupancy; focused render tests verify this wording and UNKNOWN on missing/stale input. Bedroom support is UNKNOWN (270 buckets); phone motion was UNKNOWN in all 740 router buckets. The separate Redmi10 phone-vantage report is UNKNOWN because its newest RSSI row was 42043 s old. Live scheduled map observation remains pending promotion and the next render. Resolution limit (2026-12-09, SHIFT_DAYS has 24 shifts): the smallest possible p is 0.04, so p=0.04 is at the floor and cannot show more evidence than 'beat every shift'; the hour-stratified p is also a noisier statistic because each shift keeps a different set of usable hours (observed 18, null 0-21). A deeper null is the bounded improvement if the verdict ever decides something.",
-      "consumer_or_evidence": "tools/map_render.py:rssi_motion_footer is wired into the SVG footer; tests/test_map_render.py verifies the rendered consumer text and missing/stale UNKNOWN behavior; docs/outer-windows.md describes the scope.",
-      "paths": ["tools/rssi_motion.py", "tools/rssi_text.py", "tests/test_rssi_motion.py", "tools/map_render.py", "tests/test_map_render.py", "docs/outer-windows.md"]
-    }
-  ]
+ "doc": "Committed registry of experiments (AGENTS.md: Mishe carries nothing dead). Each experiment ends as adopted (wired to a consumer or check, with the evidence stated) or retired (deleted, with its tests, docs and boundaries; recoverable from git history). checks/experiments-lifecycle.py reads this file. status: running | adopted | retired. decision_due is an ISO date; a running experiment past it is AMBER, and RED a week later. paths lists the tracked files an experiment owns, so the scan can tell registered artifacts from unregistered ones.",
+ "experiments": [
+  {
+   "id": "code-map-name-candidates",
+   "owner": "steward",
+   "started": "2026-11-16",
+   "decision_due": "2026-11-21",
+   "status": "retired",
+   "decision": "Retired 2026-11-21 with its files, extra, parsing-policy entry and README row. The pilot on src/mishe_tauftauf (2349 definitions, 0 incomplete paths) listed syntactic name candidates; one, is_recursive_c_l_diverse in body_perception.py, had no tracked reference other than its definition. No consumer or check read the list, and the experiment could not gate anything. Recover with: git show f5b1066c:tools/code_map_experiment.py",
+   "consumer_or_evidence": "none: no consumer; pilot evidence recorded on the steward wall",
+   "paths": []
+  },
+  {
+   "id": "agent-step-experiments",
+   "owner": "steward",
+   "started": "2026-10-30",
+   "decision_due": "2026-11-21",
+   "status": "adopted",
+   "decision": "Adopted for the building block, retired for the loop. The internal loop was deleted in 943276d9 and stays deleted. docs_tools.search_docs stays because repo_change_docs.docs_naming calls it (the docs-naming seam of the repo-change initiative). The narrative in docs/agent-step-experiments.md is local and gitignored; its status line now says so.",
+   "consumer_or_evidence": "src/mishe_tauftauf/repo_change_docs.py imports search_docs; tests/test_docs_tools.py covers it",
+   "paths": [
+    "src/mishe_tauftauf/docs_tools.py",
+    "tests/test_docs_tools.py"
+   ]
+  },
+  {
+   "id": "rssi-motion",
+   "owner": "senses",
+   "started": "2026-11-25",
+   "decision_due": "2026-12-02",
+   "status": "adopted",
+   "decision": "Adopted 2026-12-05 for the router-station house-level correlation consumer in tools/map_render.py. The fresh retained report generated 2026-12-05T03:40:20Z had 739 joined/83 active buckets, rssi_std AUC 0.639 vs level 0.460, pooled day-shift p=0.048, and hour-stratified p=0.111. The map footer displays both p values and labels the result house-wide correlation only, not room presence or occupancy; focused render tests verify this wording and UNKNOWN on missing/stale input. Bedroom support is UNKNOWN (270 buckets); phone motion was UNKNOWN in all 740 router buckets. The separate Redmi10 phone-vantage report is UNKNOWN because its newest RSSI row was 42043 s old. Live scheduled map observation remains pending promotion and the next render. Resolution limit (2026-12-09, SHIFT_DAYS has 24 shifts): the smallest possible p is 0.04, so p=0.04 is at the floor and cannot show more evidence than 'beat every shift'; the hour-stratified p is also a noisier statistic because each shift keeps a different set of usable hours (observed 18, null 0-21). A deeper null is the bounded improvement if the verdict ever decides something.",
+   "consumer_or_evidence": "tools/map_render.py:rssi_motion_footer is wired into the SVG footer; tests/test_map_render.py verifies the rendered consumer text and missing/stale UNKNOWN behavior; docs/outer-windows.md describes the scope.",
+   "paths": [
+    "tools/rssi_motion.py",
+    "tools/rssi_text.py",
+    "tests/test_rssi_motion.py",
+    "tools/map_render.py",
+    "tests/test_map_render.py",
+    "docs/outer-windows.md"
+   ]
+  },
+  {
+   "id": "novice-round",
+   "owner": "docs",
+   "started": "2026-12-19",
+   "decision_due": "2027-01-19",
+   "status": "running",
+   "decision": "Running from 2026-12-19 (operator: a novice role on a small model that implements from the docs and mishe CLI should make Mishe capable with less model). Its consumers today are checks/novice-unaided.py and checks/novice-findings.py (duties novice-unaided, novice-findings). Decide by 2027-01-19 from the rounds record whether the round is adopted (kept with its task set versioned and both signals GREEN over a week) or retired with its files, tests, duties and docs. The nine tasks pass unaided on the live pin since 2026-12-19, so the next question is whether a failing task leads to a docs or program change within its check_by date.",
+   "consumer_or_evidence": "checks/novice-unaided.py and checks/novice-findings.py; SITE_HOME/novice/rounds.jsonl",
+   "paths": [
+    "src/mishe_tauftauf/novice.py",
+    "src/mishe_tauftauf/novice_text.py",
+    "src/mishe_tauftauf/novice_cli.py",
+    "checks/novice-unaided.py",
+    "checks/novice-findings.py",
+    "tests/test_novice_round.py",
+    "docs/novice-round.md"
+   ]
+  }
+ ]
 }

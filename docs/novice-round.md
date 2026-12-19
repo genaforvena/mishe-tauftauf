@@ -1,0 +1,64 @@
+# The novice round
+
+[Mesh](mesh.md) · [Roles](roles.md)
+
+The `novice` role asks a deliberately weak model to use Mishe the way a person meeting it for
+the first time would: from `README.md` and `docs/` alone, through the `mishe` command. Every
+place it gets stuck is meant to become a change in the book or in the program, so that less
+model is needed next time. This page is the reference for how a round is run, what it records
+and what the two signals mean.
+
+## What a round is
+
+`mishe novice round` makes a sandbox and runs the committed task set in it:
+
+- **the sandbox** is a fresh clone of the live pin (`SITE_HOME/runtime/current`), never of an
+  unpublished `HEAD`, so a failure is in the code the plant runs. Inside it the round
+  initialises a site (`.mishe-novice/`), builds the Rust binaries into that site, holds it
+  (`hold on`: no wake may run in a sandbox) and renders its units into a scratch directory
+  with `sync --no-systemctl --no-slices --no-enable`. The round's commands run with the live
+  plant's `MISHE_*` variables and vendor credential variables removed, so a command a model
+  writes cannot reach the live checkout or an account.
+- **the task set** is `SITE_HOME/novice/set.json`. Each task has a `goal`, a `done_when` and
+  `steps`. A step is either a `run` (the exact line a newcomer would type, its `timeout` and
+  its expected exit) or an `expect` (a condition), and either kind may carry `contains`,
+  `lacks`, `file`, `absent`, `view_role`, `view_model`, `unread`, `signal_state`,
+  `wake_would` or `doctor_all_explained`. A `run` line goes to a shell, because the book's
+  lines include redirects. The conditions are checked by the plant, not by the model: a step
+  passes when the plant's own output says so.
+- **the record** is `SITE_HOME/novice/rounds.jsonl` (one row per round, with every step's
+  output kept for evidence) and a readable brief at `SITE_HOME/novice/round-NNN/brief.md`.
+  `mishe novice show` prints the set, the newest round and both readings; `mishe novice latest`
+  prints the path of the newest brief.
+
+The set is versioned by a hash of its tasks. Editing any task, including its wording, starts
+a new baseline: a rate is only compared within one version, and a reworded task is never
+counted as progress.
+
+## The two signals
+
+Both are ordinary duties in `duties.json`; a missing record is UNKNOWN there, never a pass.
+
+| Signal | Every | GREEN | RED |
+| --- | --- | --- | --- |
+| `novice-unaided` | 30 min | every task passed unaided in its last 2 rounds on this version | a task that passed now fails, or a task failed the last 2 rounds; or the round could not make its sandbox |
+| `novice-findings` | 60 min | every finding is retested, disputed, or open within its stated date | a finding marked `fixed` was never retested, or an open finding is past its `check_by` date |
+
+A round that follows the task's own fix does not count towards the unaided streak: a retest
+may show a fix works, it does not show the book teaches the way.
+
+## Findings
+
+A round records one finding for every step it got stuck on (kind `docs` when the words were
+the obstacle, `program` when a command or its error was). The finding moves `open -> sent ->
+fixed -> retested`, or `disputed` when an owner rejects it with evidence:
+
+```sh
+mishe novice finding list
+mishe novice finding add --kind program --task T04 --text "check refuses a program after --"
+mishe novice finding add --kind docs --status fixed --task T04 --commit 6d0925894 --text "page now says ..."
+```
+
+The next round that passes the task retests the fix automatically. `novice-findings` names
+every fix nobody has shown to work, which is the check that stops a "fixed" answer from
+quietly standing in for a working one.

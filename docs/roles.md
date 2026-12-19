@@ -21,7 +21,7 @@ developed in, the roles are:
 | `witness` | Coordination: following the plant's conversation, live channels and unresolved work until results are checked. |
 | `discover` | The evidence and idea frontier: finding useful new directions and turning them into evidence-backed experiments. |
 | `research-methods` | Decision-relevant experiments and justified methods for the planted project. |
-| `novice` | A deliberately naive user on a small model: knows Mishe only from the README and `docs/`, performs newcomer tasks in a throwaway sandbox clone, and reports where it got stuck to `docs` (words) or `genome` (program or usability). It retests by redoing the whole task. |
+| `novice` | A deliberately naive user on a small model: knows Mishe only from the README and `docs/`. Its round (`mishe novice round`) runs a versioned set of newcomer tasks in a throwaway sandbox cloned from the live pin and checks each step with the plant's own commands; `novice-unaided` and `novice-findings` report regressions and fixes nobody retested. See [the novice round](novice-round.md). |
 
 Which role to ask, for the common problems:
 
@@ -30,7 +30,8 @@ Which role to ask, for the common problems:
 - A failing CI check or a bad release: `genome`. It owns the runtime, releases and CI checks.
 - A sensor reading that looks wrong: `senses`.
 - A spoken call that got "Yes" and no answer, or a line that reached the wrong room output: `speaker`.
-- A confusing sentence or missing step in these docs: `docs`.
+- A confusing sentence or missing step in these docs: `docs`. A newcomer task that no longer
+  passes, or a novice finding nobody retested: `docs` (words) or `genome` (a command or its error).
 - Which work gets done first, or how the model budget is split: `steward`.
 
 Area names say what each role follows over time; they do not restrict who may fix a bounded

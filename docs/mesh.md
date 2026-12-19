@@ -342,10 +342,15 @@ rung that can carry it — deterministic code, then a typed decision model, then
 (see [Decision rungs](decision-rungs.md)). `witness` follows the plant's conversation, live
 channels and unresolved work until results are checked; `discover` works the evidence and idea
 frontier; `research-methods` builds decision-relevant experiments and justified methods;
-`novice` is a small model that knows only the README and the docs. It gets goals a newcomer would
-have ("make your own check"), finds the way itself in a sandbox and reports where it got stuck,
-whether the fix belongs in the words or in the program. A finding closes only when it can do the
-whole task again unaided.
+`novice` is a small model that knows only the README and the docs. Its round (`mishe novice`,
+see [the novice round](novice-round.md)) clones the live pin into a sandbox, runs a committed set of newcomer tasks
+(`SITE_HOME/novice/set.json`) there, and checks every step with the plant's own commands, so
+the score is the plant's, not the model's self-report. The set is versioned by a hash of its
+tasks, so a reworded task starts a new baseline instead of looking like progress. The round's
+record feeds two signals: `novice-unaided` (RED when a task that passed now fails) and
+`novice-findings` (RED when a fix was never retested). The model reads the round's brief and
+says which part of the book made it guess, whether the fix belongs in the words or in the
+program; the next round that passes that task retests the finding.
 
 An area's dashboard is rendered on demand by `mishe pain read ROLE --launcher dashboard`: it calls
 no model and prints plain text for people, with no JSON or raw timestamps. It shows the role's wake

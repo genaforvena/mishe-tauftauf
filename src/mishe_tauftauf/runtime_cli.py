@@ -564,6 +564,9 @@ def run(args) -> int:
         return 0
     if args.command in ("sync", "doctor"):
         return run_units(args, home, now)
+    if args.command == "novice":
+        from . import novice_cli
+        return novice_cli.run(args)
     if args.command == "plants":
         return run_plants(args)
     role = args.role                                   # wake

@@ -3002,6 +3002,53 @@
       "resolver": "discover",
       "replaces": [],
       "covers": "the Redmi10 typed clock_bound field is present in SITE/body/space.json (symlink to android-body's space.json): GREEN when clock_domain.clock_bound is version 1 with a boolean published, UNKNOWN when the file, node or field is absent or unreadable, RED when the field is present but malformed. Two independent upstream gaps keep it UNKNOWN (verified 2026-12-17): (1) no recurring producer writes clock_bound into android-body body/clock-domain-redmi10.json - the live file is the 2026-10-21 tools/clock_offset.py output with no typed field and no timer invokes research/body/clock_bound.py --emit-document; (2) android-body body/runtime/watch.py read_clock_domain/clock_domain_snapshot rebuild the node field and drop the bound when the document carries it. On UNKNOWN the check reads the sibling clock-domain document through the space.json symlink parent to name which gap is open. Android-body is another site, outside our edit scope; both gaps must close before GREEN."
+    },
+    {
+      "name": "novice-unaided",
+      "command": [
+        "{python}",
+        "{repo}/checks/novice-unaided.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 1800,
+      "timeout": 60,
+      "max_age": 10800,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "novice",
+      "replaces": [],
+      "covers": "whether a deliberately naive user on a small model can still do the newcomer tasks from README.md and docs/ alone (operator 2026-12-19). Reads SITE/novice/rounds.jsonl, written by `mishe novice round`: the round clones the live pin (runtime/current) into a sandbox, runs the committed task set's own steps there and checks each step with the plant's own commands (view, signal show, wall show), so the score is not the model's self-report. The task set (novice/set.json) is versioned by a hash of its tasks, so a reworded task starts a new baseline. GREEN when every task passed unaided in its last 2 rounds on the current version, not counting a round that followed its own fix; RED when a task that passed now fails or a task failed the last 2 rounds, or when the round could not make its sandbox (the round ran nothing); UNKNOWN while a task is still to do, the set is missing, or no round is recorded yet. A reworded task set is the new baseline, never progress; a deleted or narrowed task is not accepted as a pass. Signals older than 24 h read UNKNOWN, so a missing record is never a pass."
+    },
+    {
+      "name": "novice-findings",
+      "command": [
+        "{python}",
+        "{repo}/checks/novice-findings.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 3600,
+      "timeout": 60,
+      "max_age": 14400,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "docs",
+      "replaces": [],
+      "covers": "whether every place a novice round got stuck ended with an answer that was checked. Reads SITE/novice/findings.jsonl (one finding per stuck step, kind docs or program, resolver docs or genome; open -> sent -> fixed -> retested, or disputed with evidence). GREEN when every finding is retested, disputed, or open within its stated check_by date; RED when a finding marked fixed has no retest on the same task-set version (a fix nobody showed works) or an open/sent finding is past its check_by date, naming the finding, task and resolver; UNKNOWN when no finding has been recorded yet. The next round that passes the task after its fix retests it automatically; `mishe novice finding add --status fixed --commit SHA` records a fix.",
+      "signal": {
+        "subscribers": [
+          "genome"
+        ]
+      }
     }
   ],
   "retired": [
