@@ -210,3 +210,37 @@ def test_a_deferred_idle_check_keeps_the_silence_clock(tmp_path: Path, monkeypat
     silence = time.monotonic() - started
     assert detail["idle_s"] > idle_gap + 1, (
         f"idle_s {detail['idle_s']} is one idle gap, not the {silence:.1f}s of silence")
+
+
+def test_a_deferred_idle_wait_sleeps_instead_of_spinning(tmp_path: Path, monkeypatch):
+    """A deferred idle check must wait for its next recheck, not poll the process table flat out.
+
+    The silence clock is kept (the test above), so the recheck boundary has to come from the
+    check time; deriving it from the unchanged growth clock put it in the past and the loop
+    spun on process.poll() until the hard cap.
+    """
+    import sys
+    from mishe_tauftauf import engine_process
+
+    monkeypatch.setattr(engine_process, "POLL_S", 0.2)
+    calls = []
+    real = engine_process._awaiting_tools
+
+    def counted(process):
+        calls.append(1)
+        return real(process)
+
+    monkeypatch.setattr(engine_process, "_awaiting_tools", counted)
+    code = (
+        "import subprocess, time\n"
+        "print('real output', flush=True)\n"
+        "subprocess.Popen(['sleep', '60'])\n"
+        "time.sleep(60)\n"
+    )
+    with pytest.raises(EngineTimeout) as caught:
+        engine_process.run_bounded([sys.executable, "-c", code], env=dict(os.environ),
+                                    cwd=tmp_path, timeout=1, stall_gap=600,
+                                    hard_timeout=3, idle_gap=1.0,
+                                    stdout_to=tmp_path / "out.log")
+    assert caught.value.cut == "hard_cap"
+    assert len(calls) < 100, f"{len(calls)} tree reads in 3 s: the deferred wait spun"

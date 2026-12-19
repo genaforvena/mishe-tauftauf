@@ -516,12 +516,13 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
                 cut = idle_cut(size, now)
                 if cut is not None:
                     raise cut
-                # No cut: a live wait is deferring it. Keep the silence clock's silence: resetting
-                # last_growth here made every post-deadline cap report idle_s under one idle gap
-                # (the discover 2026-12-19 21:56Z hard cap: 29+ minutes of a flagged loop, idle_s
-                # 297.4), so the ledger read a capped-after-a-silent-run wake as busy and the
-                # 120 s loop-stall cut looked like it had never been due.
-            boundary = last_growth + idle_gap
+                # No cut: a live wait is deferring it. The silence clock keeps running (a reset
+                # here made every post-deadline cap report idle_s under one idle gap: discover
+                # 2026-12-19 21:56Z, 29+ minutes of a flagged loop, idle_s 297.4, read by
+                # checks/wake-waste.py as "busy at cutoff"); only the recheck moves forward.
+                boundary = now + idle_gap
+            else:
+                boundary = last_growth + idle_gap
         if first_at is not None and not first_seen:
             boundary = min(boundary, first_at)
         target = min(boundary, hard_at)
@@ -554,9 +555,5 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
             cut = idle_cut(size, now)
             if cut is not None:
                 raise cut
-            # No cut: a live wait is deferring it. Keep the idle clock's silence: resetting
-            # last_growth here made every post-deadline cap report idle_s under one idle gap
-            # (the discover 2026-12-19 21:56Z hard cap: 29+ minutes of a flagged loop, idle_s
-            # 297.4), so the ledger read a capped-after-a-silent-run wake as busy and the
-            # 120 s loop-stall cut looked like it had never been due.
-            boundary = last_growth + idle_gap
+            # Same as above: a deferred check must not stop the silence clock.
+            boundary = now + idle_gap
