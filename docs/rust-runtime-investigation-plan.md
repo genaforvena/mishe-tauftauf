@@ -6581,3 +6581,34 @@ Standing question: `Pass::entry`'s 492.3M is now the top self cost; its
 largest callee-heavy parts are the store lookup and the `from_utf8` in
 `pytxt::lstrip`'s callers. Both need a differential of identical decisions
 and error text; the re-open bars are unchanged.
+
+### 10.245 The per-entry record name and hex key: 7.6% of instructions (2026-12-19)
+
+10.244's standing question, profiled. On the same exact-input snapshot and
+argv, the store lookup under `Pass::entry` calls `format!` once per entry for
+`<digest>.json` (`format_inner` 31.8M self), a `CString` for `fstatat`
+(`fstatat_nofollow` 13.5M self, 198,565 calls), and decodes the 64-hex digest
+twice per classify with `char::to_digit`.
+
+The pass now keeps one name buffer (`<digest>.json\0`, rebuilt in place), and
+`fdops::fstatat_nofollow` takes that `&CStr` directly; the `&str` form it
+replaced had no other caller and is gone. The digest key decodes with a nibble
+table instead of a per-byte `char`.
+
+Evidence: paired callgrind, fresh store copy per run (the 10.244 note's
+per-run copy applied): baseline 4,875.3M and 4,858.4M Ir on two runs
+(1.34M apart, the pair's noise), changed 4,505.3M (-7.6% against the lower
+baseline). `--view` output byte-identical on all runs (sha256 `9bd08ffa…`,
+fold `decisions=198565/0/114878`). `cargo test` passes in both crates
+(records 6, role-view 6).
+
+First run on a fresh store copy re-verifies every record once
+(`decisions=24338/174227/114878`) and rewrites the copy; later runs on that copy
+read from the store. The differential profiles each side on a fresh copy, so
+both pay the same one-time scan.
+
+Standing question: the remaining store cost is the one-time full scan
+(`classify` 127.1M self over 176,275 rows, `Rows::advance` 238.5M,
+`hashbrown insert` 138.3M, SipHash `hash_one` 53.8M): a cheaper hasher for the
+`[u8; 32]` keys and a scan that classifies without rusqlite's per-column
+`get_ref` are the next seam, each needing the same differential.

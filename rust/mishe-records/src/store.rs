@@ -376,12 +376,23 @@ fn key(text: &[u8]) -> Result<[u8; 32], ()> {
         return Err(());
     }
     let mut out = [0u8; 32];
-    for (i, pair) in text.chunks_exact(2).enumerate() {
-        let high = (pair[0] as char).to_digit(16).ok_or(())?;
-        let low = (pair[1] as char).to_digit(16).ok_or(())?;
-        out[i] = (high * 16 + low) as u8;
+    for (slot, pair) in out.iter_mut().zip(text.chunks_exact(2)) {
+        let high = nibble(pair[0])?;
+        let low = nibble(pair[1])?;
+        *slot = high << 4 | low;
     }
     Ok(out)
+}
+
+/// One hex digit as 0-15, uppercase or lowercase: `char::to_digit(16)`'s rule
+/// without a per-byte `char` conversion.
+fn nibble(byte: u8) -> Result<u8, ()> {
+    match byte {
+        b'0'..=b'9' => Ok(byte - b'0'),
+        b'a'..=b'f' => Ok(byte - b'a' + 10),
+        b'A'..=b'F' => Ok(byte - b'A' + 10),
+        _ => Err(()),
+    }
 }
 
 #[cfg(test)]

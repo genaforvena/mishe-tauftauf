@@ -63,6 +63,9 @@ pub struct Pass {
     pending: HashMap<String, Held>,
     since_flush: usize,
     last_payload: Vec<u8>,
+    /// `<digest>.json` plus its NUL, rebuilt in place per entry: one reused
+    /// buffer instead of a `format!` `String` and a `CString` allocation.
+    name: Vec<u8>,
 }
 
 /// The decision for one entry: `S` (skipped, no reference), `V` (verified from
@@ -89,6 +92,7 @@ impl Pass {
             pending: HashMap::new(),
             since_flush: 0,
             last_payload: Vec::new(),
+            name: Vec::new(),
         }
     }
 
@@ -146,9 +150,14 @@ impl Pass {
         }
 
         let now = now_secs();
-        let name = format!("{digest}.json");
+        // `<digest>.json\0` in the pass's own buffer: the digest is 64 hex
+        // bytes, so the allocation is paid once per pass, not per entry.
+        self.name.clear();
+        self.name.reserve(64 + 6);
+        self.name.extend_from_slice(digest.as_bytes());
+        self.name.extend_from_slice(b".json\0");
         let dirfd = self.dirfd.expect("context() proved a descriptor is held");
-        let identity = match fdops::fstatat_nofollow(dirfd, &name) {
+        let identity = match fdops::fstatat_nofollow(dirfd, cstr(&self.name)) {
             Ok(stat) if stat.is_reg() => Some(stat.identity()),
             _ => None,
         };
@@ -290,6 +299,12 @@ pub fn under_home(home: &str, name: &str) -> String {
         "." => name.to_string(),
         base => format!("{base}/{name}"),
     }
+}
+
+/// A NUL-terminated buffer as a `CStr`: the pass's name buffer always ends in
+/// the NUL it appended, so the first terminator is the end.
+fn cstr(bytes: &[u8]) -> &std::ffi::CStr {
+    std::ffi::CStr::from_bytes_until_nul(bytes).expect("name buffer ends in NUL")
 }
 
 /// `time.time()`.

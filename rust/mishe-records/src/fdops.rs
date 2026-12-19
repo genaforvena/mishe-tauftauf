@@ -5,7 +5,7 @@
 //! follow_symlinks=False)`), so a swapped path cannot redirect a read and no path is
 //! ever followed. Those are `openat`/`fstatat`/`fstat`, reached through `libc`.
 
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::os::unix::io::RawFd;
 
 pub struct SysErr {
@@ -107,12 +107,15 @@ pub fn openat_nofollow(dirfd: RawFd, name: &str) -> Result<RawFd, SysErr> {
 }
 
 /// `os.stat(name, dir_fd=directory, follow_symlinks=False)` — `lstat` semantics.
-pub fn fstatat_nofollow(dirfd: RawFd, name: &str) -> Result<Stat, SysErr> {
-    let c = CString::new(name).map_err(|_| SysErr { errno: libc::EINVAL, name: name.to_string() })?;
+/// The name is NUL-terminated by the caller, which reuses one buffer for the
+/// whole pass instead of allocating a `CString` per entry. A failure's text is
+/// the name as passed, without its terminator.
+pub fn fstatat_nofollow(dirfd: RawFd, name: &CStr) -> Result<Stat, SysErr> {
     let mut raw: libc::stat = unsafe { std::mem::zeroed() };
-    let rc = unsafe { libc::fstatat(dirfd, c.as_ptr(), &mut raw, libc::AT_SYMLINK_NOFOLLOW) };
+    let rc = unsafe { libc::fstatat(dirfd, name.as_ptr(), &mut raw, libc::AT_SYMLINK_NOFOLLOW) };
     if rc != 0 {
-        return Err(Syscall::fail(name));
+        let display = name.to_string_lossy();
+        return Err(SysErr { errno: Syscall::errno(), name: display.into_owned() });
     }
     Ok(Syscall::stat_of(&raw))
 }
