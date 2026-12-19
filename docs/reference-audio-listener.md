@@ -67,9 +67,11 @@ unreadable or disconnected link word goes straight to the Note3, so a line is ne
 silently lost. The exchange log records the `target` that actually played it, and
 `checks/household-mouth.py` (duty `household-mouth`) reads those targets against the
 speaker path's own reading: RED when the voice plays only on the fallback while the speaker
-path is RED, or when the fallback fires although the speaker path reads GREEN. The ears do
-not change with the mouth: the Bose card's own microphone path is silent (below), so the
-listener keeps the USB camera in the living room.
+path is RED, or when the fallback fires although the speaker path reads GREEN. A quiet
+window, a missing or older-than-15-minute speaker reading, or a speaker reading that is
+itself UNKNOWN (no verdict) stays UNKNOWN, so a bridge nobody could read never blames the
+fallback or speaker line. The ears do not change with the mouth: the Bose card's own
+microphone path is silent (below), so the listener keeps the USB camera in the living room.
 `python3 tools/household_responder.py speak --text "..." --lang ru [--target note3|bose]`
 speaks one line by hand; without `--target` it follows the same routing. Its
 `replay --text TEXT [--window-minutes 15] [--dry-run]` judges invented text as a fresh
