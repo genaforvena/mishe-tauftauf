@@ -3248,7 +3248,7 @@ def test_audio_line_newest_dropped_names_last_analysed(tmp_path):
     line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
     assert "no speech in last 5 min" in line
     assert "listener row 5 s old" in line
-    assert "newest segment dropped at the energy gate" in line
+    assert "dropped at gate" in line
     assert "last analysed 5 min ago" in line
 
 
@@ -3267,6 +3267,7 @@ def test_frame_audio_reserve_keeps_last_analysed_when_newest_dropped(tmp_path):
     rows.sort(key=lambda r: r["t"])
     line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
     assert "last analysed 46 s ago" in line
+    assert "dropped at gate" in line
     assert "unheard" not in line
     head = ["SENSES MAP  apartment, best guess (2026-12-19 15:44Z)",
             "+-- status " + "-" * 60] + ["core %d" % i for i in range(22)]
@@ -3278,6 +3279,7 @@ def test_frame_audio_reserve_keeps_last_analysed_when_newest_dropped(tmp_path):
     audio_rows = [l for l in fitted if l.startswith("audio livingroom")]
     assert audio_rows, fitted
     assert "last analysed 46 s ago" in audio_rows[0], fitted
+    assert "dropped at gate" in audio_rows[0], fitted
     assert all(len(l) <= mt.MAX_WIDTH for l in fitted), fitted
 
 

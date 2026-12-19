@@ -3780,13 +3780,12 @@ def audio_room_line(site, now):
         if newest_analysed is None:
             dropped = "; newest segment dropped at the energy gate, no analysed audio in tail" + level
         else:
-            # Put "last analysed" before the drop status: the map's reserved pane row keeps
-            # whole "; " clauses up to MAX_WIDTH, and the drop clause alone fills the row
-            # (live 2026-12-19 15:44Z: speech 15 min ago + listener row 4 s old + newest
-            # dropped ... = 100 chars, cutting "last analysed 46 s ago" and the median RMS).
-            # The analysed age is what says the listener still works while the newest row
-            # was dropped at the energy gate.
-            dropped = "; last analysed %s ago; newest segment dropped at the energy gate%s" % (
+            # Put "last analysed" before the drop status and keep the drop clause short:
+            # the map's reserved pane row keeps whole "; " clauses up to MAX_WIDTH, and the
+            # earlier wording filled the row before "last analysed" and the drop status both
+            # fit (live 2026-12-19 15:44Z). The analysed age says the listener still works;
+            # "dropped at gate" says why no newer speech appeared.
+            dropped = "; last analysed %s ago; dropped at gate%s" % (
                 _age_text(max(0.0, now.timestamp() - newest_analysed)), level)
     sparse = ""
     if speech is None and len(analysed_stamps) >= 2:

@@ -1580,10 +1580,13 @@ listener row, or `no speech in last X` when no speech row is present;
 `speech X ago` counts a row whose status is `HINT` or `NO_HINT` (`NO_HINT` means
 speech was heard without a hint word), and the line ends `(not a person claim)`.
 A `SILENT_OR_DROPPED` row was never transcribed: the energy gate dropped it
-below RMS 300. When the newest row is one, the line adds `newest segment
-dropped at the energy gate; last analysed Y ago` (or `no analysed audio in
-tail` when the tail is all dropped), the median RMS of the tail's dropped rows
-(`dropped rows here median RMS M (gate 300)`) and bounds `no speech in last X`
+below RMS 300. When the newest row is one and an earlier row was analysed, the
+line adds `last analysed Y ago; dropped at gate` (or `newest segment dropped
+at the energy gate, no analysed audio in tail` when the tail is all dropped).
+The order and short drop clause keep both facts in the map's reserved one-row
+audio cut; the median RMS of the tail's dropped rows
+(`dropped rows here median RMS M (gate 300)`) follows below that row and
+bounds `no speech in last X`
 by the oldest analysed row, not any listener row. The median is there because
 the living-room mic's own floor sits near the gate (tail median 232 over 172
 drops; daily medians 206-270 over 36 days), so a bare "dropped as silence"
