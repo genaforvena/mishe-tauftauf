@@ -14,7 +14,7 @@ gbt's site home), `checks/household-mouth.py` (which output a line actually reac
 ## R1 — Volume is controllable and stays where it was set
 
 Observed: the bridge sets the speaker sink to 100% on every stream start/reconnect
-(`packaging/gbt-audio.sh`, journal `audio: speaker sink found; volume 100%`; sink read 100% at
+(gbt's `packaging/gbt-audio.sh`, journal `audio: speaker sink found; volume 100%`; sink read 100% at
 17:40Z). The household asked for a quieter speaker and Mishe has no way to change it; a manual
 lower level is overwritten at the next pipeline restart.
 
@@ -75,6 +75,6 @@ the resolver when hardware access is needed.
 ## R5 — Acceptance rows and reply
 
 Add these requirements as rows in gbt's `docs/acceptance.md` (or point to the row that carries
-each), implement them with no-radio tests under `tools/gate.sh`, and tell the tauftauf plant when
+each), implement them with no-radio tests under gbt's `tools/gate.sh`, and tell the tauftauf plant when
 each is landed/verified by a DM on gbt's tape (`[dm] to=operator`, naming the commit ids). Mishe's
 `speaker` role reads the gbt tape and its `speaker-usage` reading to confirm the live result.

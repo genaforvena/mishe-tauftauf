@@ -9,6 +9,7 @@ second row is for reaching the owner's other home machines once a plant runs.
 | Understand the culture and its couplings | [Mesh](mesh.md) |
 | Reach the owner's other home machines | [Reaching the other home machines](home-network.md) |
 | Read the exact rules: signals, audio listener, hold and revive, turns | [Signal reference](reference-signals.md), [Audio listener reference](reference-audio-listener.md), [Hold, guard and revive reference](reference-hold-guard-revive.md), [Turn reference](reference-turns.md) |
+| Read what Mishe needs from the goluboytooth voice bridge | [Requirements on the goluboytooth bridge](speaker-bridge-requirements.md) |
 | Read what Mishe thinks a sense is | [New senses](new-senses.md) |
 | See how a wake, a signal and a yield fit together | [Working as a durable mind](wall-coordination.md) |
 | Follow one mind's choice from dossier to yield | [How a mind chooses what to do](how-a-mind-chooses.md) |
