@@ -1332,6 +1332,10 @@ def age_profile(chunks: list[Chunk], now: float, unpaired_head_rows: int = 0,
         "oldest_row_sample_age_s": now - min(epochs),
         "history_span_s": max(epochs) - min(epochs),
     }
+    if pairing is not None:
+        # The head count is the host-written rows before the first receipt
+        # only; an interior gap is unpaired too and gets its own name.
+        profile["unpaired_interior_rows"] = pairing.interior_rows
     profile["pairing_witness"] = (pairing_witness(pairing) if pairing is not None
                                   else {"status": "unchecked", "checked": 0,
                                         "chunks": len(chunks),
@@ -1445,7 +1449,11 @@ def pairing_witness(pairing: Pairing) -> dict:
 def measure(rows: list[Row], receipts: list[Receipt]) -> dict:
     """The full delivered-lane reading for one node."""
     pairing = pair_lane(rows, receipts)
-    return measure_chunks(pairing.chunks, pairing.unpaired_rows,
+    # The head count is the host-written rows *before* the first receipt.  The
+    # pairing's ``unpaired_rows`` also holds every interior gap, and passing
+    # that total here published a lost batch as queue warm-up (note3, 6 rows
+    # at seq 284013-284018).
+    return measure_chunks(pairing.chunks, pairing.head_rows,
                           pairing=pairing)
 
 
@@ -1689,7 +1697,9 @@ def _seconds(value: float | None) -> str:
 def render_summary(node: str, measurement: dict) -> str:
     """The human-readable reading of one measurement."""
     lines = [f"node {node}: paired rows {measurement['paired_rows']}, "
-             f"unpaired head rows {measurement['unpaired_head_rows']}"]
+             f"unpaired head rows {measurement['unpaired_head_rows']}, "
+             f"unpaired interior rows "
+             f"{measurement.get('unpaired_interior_rows', 0)}"]
     witness = measurement.get("pairing_witness") or {}
     if witness.get("status") != "unchecked":
         lines.append(f"  pairing witness: {witness.get('status')} "

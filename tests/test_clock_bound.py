@@ -688,6 +688,22 @@ class ByteWitnessTests(unittest.TestCase):
         self.assertEqual(reading["unpaired_head_rows"], 4)
         self.assertEqual(reading["unpaired_interior_rows"], 1)
 
+    def test_a_full_measurement_counts_an_interior_gap_apart_from_the_head(self):
+        # ``measure`` pairs the lane itself, so it is the entry point a check
+        # uses.  It must not publish the pairing's whole unpaired total under
+        # the head's name: a lost batch would then read as queue warm-up.
+        rows = clock_bound.parse_rows(_rows([
+            (seq, 1000, "x" * seq) for seq in range(1, 10)
+        ]))
+        receipt = clock_bound.Receipt(1005.1, 4, "redmi10", "observations",
+                                      sum(clock_bound.post_body_bytes(row)
+                                          for row in rows[4:8]))
+        reading = clock_bound.measure(rows, [receipt])
+        self.assertEqual(reading["unpaired_head_rows"], 4)
+        self.assertEqual(reading["unpaired_interior_rows"], 1)
+        summary = clock_bound.render_summary("redmi10", reading)
+        self.assertIn("unpaired interior rows 1", summary)
+
     def test_the_repair_is_published_with_the_reading(self):
         rows = clock_bound.parse_rows(_rows([
             (seq, 1000, "x" * seq) for seq in range(1, 10)

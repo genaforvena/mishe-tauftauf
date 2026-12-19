@@ -1335,16 +1335,19 @@ def _delivered_lane(body: Path, node: str) -> dict:
                 if receipt.node == node and receipt.kind == "observations"]
     pairing = module.pair_lane(rows, receipts)
     chunks = pairing.chunks
-    unpaired = pairing.unpaired_rows
+    # The head is the host-written rows before the first receipt only; the
+    # pairing's ``unpaired_rows`` also counts every interior gap, and a reader
+    # given that total would take a lost batch for queue warm-up.
+    head = pairing.head_rows
     return {
         "status": "ok",
         "module": module,
         "chunks": chunks,
-        "unpaired_head_rows": unpaired,
+        "unpaired_head_rows": head,
         "pairing": pairing,
         "read_at": read_at,
         "read_at_utc": _iso(read_at),
-        "measurement": module.measure_chunks(chunks, unpaired, pairing=pairing),
+        "measurement": module.measure_chunks(chunks, head, pairing=pairing),
     }
 
 
@@ -2330,6 +2333,8 @@ def render(report: dict) -> str:
                 lines.append(f"   delivered history: rows={history.get('rows')} "
                              f"posts={history.get('posts')} "
                              f"unpaired_head_rows={history.get('unpaired_head_rows')} "
+                             f"unpaired_interior_rows="
+                             f"{history.get('unpaired_interior_rows', 0)} "
                              f"newest_delivery_age_s="
                              f"{history.get('newest_row_delivery_age_s')} "
                              f"oldest_delivery_age_s="
