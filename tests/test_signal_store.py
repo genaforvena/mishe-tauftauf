@@ -86,6 +86,23 @@ def test_expire_turns_file_unknown_once_and_is_an_edge(home):
     assert store.expire(home, now=1100.0) == []       # already UNKNOWN: no second edge
 
 
+def test_expire_removes_orphaned_producer_scratch_and_keeps_a_live_one(home):
+    signals = home / "signals"
+    old = signals / "ci.abc123.detail.tmp"
+    live = signals / "ci.def456.detail.tmp"
+    kept = signals / "ci.detail"
+    for path in (old, live, kept):
+        path.write_text("captured")
+    now = 100000.0
+    os.utime(old, (now - store.SCRATCH_MAX_AGE_S - 1, now - store.SCRATCH_MAX_AGE_S - 1))
+    os.utime(live, (now - 60, now - 60))
+    store.expire(home, now=now)
+    assert not old.exists()                 # no writer can still hold a scratch this old
+    assert live.exists()                    # a run inside the longest producer timeout keeps its own
+    assert kept.exists()                    # only the scratch suffix is swept
+    assert store.expire(home, now=now) == []  # the sweep does not report signal changes
+
+
 def test_recovery_after_expiry_is_an_edge(home):
     store.observe(home, "ci", "GREEN", now=1000.0, source="t")
     store.expire(home, now=1061.0)

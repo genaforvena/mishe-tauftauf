@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -32,6 +33,13 @@ _RESERVED_VALUES = frozenset({OK, UNKNOWN, STALE})
 # register(), so its mtime and size change whenever the content can, and a stale parse is never
 # served. Readers get the memo's entries shared; the writers' view (_raw_registry) copies them.
 _REGISTRY_MEMO: dict = {}
+
+SCRATCH_MAX_AGE_S = 86400.0
+"""Age after which a ``*.detail.tmp`` in the signals directory has no writer and is removed.
+
+The longest producer run is under an hour (duties timeouts reach 3300 s), so a day is far past any
+live writer while still collecting every leftover on the next sweep.
+"""
 _REGISTRY_LOCK = threading.Lock()
 
 
@@ -562,6 +570,10 @@ def read(home, name: str, *, now: float) -> Signal:
 def expire(home, *, now: float) -> list[str]:
     """Turn every expired OK signal UNKNOWN on disk (an edge), and a never-observed signal past its
     grace (registration + max_age) too, so a missing monitor wakes its subscribers once. Names changed.
+
+    Also removes producer scratch captures older than ``SCRATCH_MAX_AGE_S`` (see
+    :func:`_sweep_scratch`); their names go to the ``expire-scratch`` log line, not the return value,
+    which stays the list of signals that changed.
     """
     changed = []
     reg = _registry_for_write(home)
@@ -592,7 +604,33 @@ def expire(home, *, now: float) -> list[str]:
             changed.append(name)
     if stamped:
         write_json(_dir(home) / "registry.json", reg)
+    removed = _sweep_scratch(home, now=now)
+    if removed:
+        print(f"mishe: expire-scratch: removed {len(removed)} orphaned detail scratch file(s)",
+              file=sys.stderr)
     return changed
+
+
+def _sweep_scratch(home, *, now: float) -> list[str]:
+    """Remove producer scratch captures left behind by a run that died before its unlink.
+
+    ``producers._run`` writes a check's stdout to ``NAME.<random>.detail.tmp`` and renames it onto
+    ``NAME.detail``. A process killed between those steps (a unit timeout, a slice OOM kill) leaves
+    the scratch file, and nothing read or removed it: SITE_HOME/signals held 393 such files from
+    2026-12-04 to 2026-12-19 (the oldest 12 days). A live run's scratch is at most the longest
+    producer run, so one older than a day has no writer; only the age decides, and the suffix is
+    the producer's own, so no other file is matched.
+    """
+    removed = []
+    cutoff = now - SCRATCH_MAX_AGE_S
+    for path in _dir(home).glob("*.detail.tmp"):
+        try:
+            if path.stat().st_mtime <= cutoff:
+                path.unlink()
+                removed.append(path.name)
+        except OSError:
+            continue
+    return removed
 
 
 def next_expiry(home) -> float | None:
