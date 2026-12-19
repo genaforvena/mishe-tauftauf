@@ -2916,6 +2916,20 @@ def test_fit_pane_wifi_quality_rows_survive_a_crowded_pane():
     assert "WI-FI QUALITY" in joined, rows
     assert "5 GHz 10.0% of attempts failed" in joined, rows
 
+def test_fit_pane_keeps_the_wifi_head_when_its_continuations_do_not_fit():
+    # Review of release ba60db70: the last middle-drop pass removed any group
+    # except EXIT NODE and the note, so a wrapped WI-FI block lost its reading row
+    # while less important rows stayed. Its continuations go first, and the head
+    # is shortened with a marked omission, not silently.
+    wifi = "  WI-FI " + "; ".join(f"band{i} detail" for i in range(60))
+    rows = ["MISHE NETWORK", "  HOME INTERNET: OK", wifi, "  DEVICE PING iPad: ok",
+            "  EXIT NODE: x", "  note: end"]
+    fitted = view._fit_pane(rows, max_rows=8, max_cols=200)
+    assert len(fitted) <= 8, fitted
+    head = next(r for r in fitted if r.startswith("  WI-FI "))
+    assert head.rstrip().endswith("…"), head
+    assert "  EXIT NODE" in "\n".join(fitted), fitted
+
 
 def test_fit_pane_outage_cut_leaves_room_for_the_rows_below():
     # Live 2026-12-12 11:32Z: a nine-episode OUTAGES list was trimmed one

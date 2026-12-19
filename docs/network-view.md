@@ -1013,7 +1013,9 @@ against 0.1% on 5 GHz) came from an hour against a lifetime. The TX PER clause i
   first 8 chars plus `…` when longer than 11), keeping every device, the silent marker and any loss pair
   at 80 columns instead of one silent device's whole clause spending the row (live 2026-12-15 00:45Z).
   What is cut is named in one pane line before the closing note. The WI-FI block (a band whose row was cut would look calm
-  only because it was dropped), the DNS lookup row (the charter's name-resolution latency; live
+  only because it was dropped) keeps its head row: its wrapped continuations are trimmed first, and the head is shortened
+  with a marked `…` rather than dropped (review of release ba60db70, 2026-12-19: the fallback drop could remove the whole
+  block while less important rows stayed). The DNS lookup row (the charter's name-resolution latency; live
   2026-12-14 13:30Z at 80x24 the note-making drop cut it while trend rows survived in a synthetic
   frame), the EXIT NODE line and the closing note are never cut, and
   the same holds for the outage list's last reading: the fallback drop after the ranks

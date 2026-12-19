@@ -5304,6 +5304,21 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         while j >= 0 and groups[j][0].startswith(" " * 16):
             j -= 1
         return j >= 0 and groups[j][0].startswith("  WI-FI QUALITY")
+    # The Wi-Fi rows are promised never cut, but this fallback's last pass drops any
+    # middle group except EXIT NODE and the note, so a Wi-Fi block whose wrapped
+    # continuations no longer fit lost its reading row while DEVICE PING stayed
+    # (review of release ba60db70, 2026-12-19). Its continuations are expendable
+    # detail; the head row is the reading, so trim the continuations first and keep
+    # the head until nothing else is left.
+    while rows_left() > max_rows:
+        i = next((i for i, (src, wrapped) in enumerate(groups)
+                  if src.startswith("  WI-FI ") and len(wrapped) > 1), None)
+        if i is None:
+            break
+        # Mark the omission on the head row itself: it may fit max_cols while its
+        # wrapped continuations did not, and the reading must not look complete.
+        head = groups[i][1][0][:max_cols - 2].rstrip() + " …"
+        groups[i] = [groups[i][0], [head]]
     while rows_left() > max_rows and len(groups) > 4:
         i = next((i for i in range(len(groups) - 2, 1, -1)
                   if groups[i][0].strip()
