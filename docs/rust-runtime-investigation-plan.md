@@ -6959,3 +6959,31 @@ accessors (`sqlite3_column_type` 48.1M + `rusqlite Statement::value_ref` 42.3M +
 `sqlite3_column_int64` 27.5M), `lookup` (24.8M), the map insert (20.0M) and
 `from_utf8` in `classify` (17.1M). The next seam to test is the per-column
 accessor and type dispatch in `classify` on the store scan (~193k rows).
+
+### 10.256 The store scan reads each column's storage class once through sqlite3_stmt: 79.6M Ir, 8.3% (2026-12-19)
+
+10.255 left the sqlite column accessors as the largest avoidable store cost:
+each `Row::get_ref` calls `sqlite3_column_type` and then a typed getter, so the
+scan paid `sqlite3_column_type` 48.1M, `rusqlite` value_ref 42.3M and
+`sqlite3_column_int64` 27.5M Ir. `Store` now prepares the same SELECT with
+`sqlite3_prepare_v2` through `Connection::handle()` and reads each column's
+storage class once, calling only the matching getter (`classify_raw`), in the
+same order and with the same type rule as `classify`: a wrong-class row is a
+miss, not a store fault; invalid UTF-8 in `kind` is still a miss; `want_kind`
+still skips the `Box<str>`.
+
+Evidence: paired callgrind on `--view --home --size 20000000` over the same
+reflinked store layout as 10.254 (`/mnt/mishe-scratch/rp-ffi-scan-pair-20261219/`,
+both homes warmed once): the installed 10.255 binary is 960,292,947 Ir against
+the commit build's 880,646,090 Ir, **79.6M Ir (8.29%) less**, well above the
+~2% run spread. The `--view` output is byte-identical (`view_digest=8c557df5460b1b92`,
+`fold entries=36827 view=251 verified=25462 decisions=25462/0/11365`).
+`cargo test --release --locked --offline -j1` passes 10 tests in `mishe-records`
+(the new `raw_scan_matches_safe_reader_on_the_type_rule` covers REAL/TEXT/NULL
+identity columns, INTEGER/REAL verified_at, NULL/empty/invalid-UTF-8-TEXT/BLOB
+kind, wrong-length and non-hex digest, BLOB/NULL digest, and both `want_kind`
+values on point and scan paths) and 10 in `mishe-role-view`.
+
+Standing question: the remaining store pass still pays `sqlite3VdbeExec` and
+the map insert; `classify`'s `from_utf8` (17.1M Ir) and the point-path
+`rusqlite` accessors are the next candidates.
