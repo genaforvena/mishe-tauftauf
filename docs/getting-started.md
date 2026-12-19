@@ -53,6 +53,12 @@ already initialized site in another checkout, set `MISHE_SEED_HOME` to that
 site's absolute path instead and skip `mishe init`; the install script uses
 the selected site's `bin/` directory.
 
+On a site that has already promoted a component, the install script prints
+`skip NAME: served from components/NAME/current; promote a release instead` for
+that binary and leaves it alone. This is expected: the component promotion owns
+those binaries (see [component deployment](component-deploy.md)). A fresh site
+has no such components, so a first run does not print it.
+
 `init` alone is not enough. The *tape* (the shared message log), the records writer and the signal readers
 (the programs that read each producer's stored reading) are Rust binaries. Each one refuses to run
 (it *fails closed*: it stops rather than guesses) until the install script has put it in the site's `bin/`
