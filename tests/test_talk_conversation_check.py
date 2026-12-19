@@ -19,9 +19,21 @@ NOW = 1797713000.0
 
 
 def _record(home, value, at):
+    # the shape signal_store writes: the edge time is observed_at
     (home / "signals").mkdir(parents=True, exist_ok=True)
     (home / "signals" / "talk-conversation.json").write_text(
-        json.dumps({"value": value, "at": at}), encoding="utf-8")
+        json.dumps({"value": value, "state": "OK", "observed_at": at, "source": "household_call_watcher"}),
+        encoding="utf-8")
+
+
+def test_a_store_written_record_is_read_by_its_observed_at(tmp_path):
+    _record(tmp_path, "ended stop word: from 20:00Z to 20:01Z, 1 min, 1 answered", NOW - 60)
+    assert tc.measure(tmp_path, now=NOW)["verdict"] == tc.GREEN
+
+
+def test_its_own_red_does_not_sustain_itself(tmp_path):
+    _record(tmp_path, "RED", NOW - 60)
+    assert tc.measure(tmp_path, now=NOW)["verdict"] == tc.UNKNOWN
 
 
 def test_no_record_is_unknown(tmp_path):

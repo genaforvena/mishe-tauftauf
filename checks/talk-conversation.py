@@ -49,7 +49,13 @@ def measure(home: Path, now: float | None = None, max_age_s: float = MAX_AGE_S) 
     doc = _reading(home)
     if doc is None:
         return {"verdict": UNKNOWN, "why": "no conversation-ended record yet"}
-    value, at = doc.get("value"), doc.get("at")
+    value = doc.get("value")
+    # the signal store writes the edge time as ``observed_at``; ``at`` is accepted for older records
+    at = doc.get("observed_at", doc.get("at"))
+    if value in ("RED", "UNKNOWN"):
+        # this check's own verdict words, republished over the record: not a conversation record,
+        # so the RED does not sustain itself once the cause is gone
+        return {"verdict": UNKNOWN, "why": "no conversation-ended record yet"}
     if not isinstance(value, str) or not value.startswith("ended ") or not isinstance(at, (int, float)):
         return {"verdict": RED, "why": "the conversation-ended record is malformed"}
     age = now - float(at)
