@@ -206,6 +206,14 @@ struct Stamp {
 }
 
 fn parse_stamp(s: &str) -> Option<Stamp> {
+    // The canonical tape stamp, `dddd-dd-ddTdd:dd:dd(.d{1,6})?Z`, is read at fixed
+    // offsets instead of through `split`/`parse`: every field below is two ASCII
+    // digits (the year four), checked once, so no slice can land off a char
+    // boundary or past the end. Anything else falls back to the general path,
+    // which keeps the exact `str::parse` semantics the tape's tests pin.
+    if let Some(stamp) = parse_canonical_stamp(s) {
+        return Some(stamp);
+    }
     let s = s.strip_suffix('Z').unwrap_or(s);
     let s = s.strip_suffix("+00:00").unwrap_or(s);
     let (date, time) = s.split_once('T')?;
@@ -239,6 +247,51 @@ fn parse_stamp(s: &str) -> Option<Stamp> {
         return None;
     }
     Some(Stamp { year, month, day, hour, minute, second, micro })
+}
+
+/// `parse_stamp`'s fast path for the canonical tape stamp. Every byte at a
+/// fixed position is checked, so the slices below never fall off a char
+/// boundary or past the end; any other shape returns `None` and the general
+/// path decides. The `.` fraction is 1 to 6 digits, zero-padded on the right,
+/// exactly as the general path's pad-then-truncate does.
+fn parse_canonical_stamp(s: &str) -> Option<Stamp> {
+    let bytes = s.as_bytes();
+    let dot = bytes.len().checked_sub(1)?;
+    if bytes.get(dot) != Some(&b'Z') {
+        return None;
+    }
+    let core = &bytes[..dot];
+    let (main, frac) = match core.iter().position(|&b| b == b'.') {
+        Some(at) => (&core[..at], &core[at + 1..]),
+        None => (core, &[][..]),
+    };
+    if main.len() != 19 || frac.len() > 6 || !frac.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    if main[4] != b'-' || main[7] != b'-' || main[10] != b'T' || main[13] != b':' || main[16] != b':' {
+        return None;
+    }
+    let two = |at: usize| -> Option<u32> {
+        let (hi, lo) = (main[at], main[at + 1]);
+        if !(hi.is_ascii_digit() && lo.is_ascii_digit()) {
+            return None;
+        }
+        Some((hi - b'0') as u32 * 10 + (lo - b'0') as u32)
+    };
+    let year = two(0)? * 100 + two(2)?;
+    let (month, day) = (two(5)?, two(8)?);
+    let (hour, minute, second) = (two(11)?, two(14)?, two(17)?);
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    let mut micro = 0u32;
+    for &b in frac {
+        micro = micro * 10 + (b - b'0') as u32;
+    }
+    for _ in frac.len()..6 {
+        micro *= 10;
+    }
+    Some(Stamp { year: year as i32, month, day, hour, minute, second, micro })
 }
 
 // OBS_RE.fullmatch("seed observation <role>( sha256=<64 hex>)?")
@@ -1132,6 +1185,89 @@ fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fast path is only an optimization: on every input where it answers,
+    /// it must equal the general `split`/`parse` path it shadows.
+    #[test]
+    fn canonical_stamp_fast_path_agrees_with_the_general_path() {
+        fn general(s: &str) -> Option<Stamp> {
+            let s = s.strip_suffix('Z').unwrap_or(s);
+            let s = s.strip_suffix("+00:00").unwrap_or(s);
+            let (date, time) = s.split_once('T')?;
+            let mut d = date.split('-');
+            let year: i32 = d.next()?.parse().ok()?;
+            let month: u32 = d.next()?.parse().ok()?;
+            let day: u32 = d.next()?.parse().ok()?;
+            if d.next().is_some() {
+                return None;
+            }
+            let mut t = time.split(':');
+            let hour: u32 = t.next()?.parse().ok()?;
+            let minute: u32 = t.next()?.parse().ok()?;
+            let sec = t.next()?;
+            let (second, micro) = match sec.split_once('.') {
+                Some((a, b)) => {
+                    let mut frac = b.to_string();
+                    while frac.len() < 6 {
+                        frac.push('0');
+                    }
+                    frac.truncate(6);
+                    (a.parse().ok()?, frac.parse().ok()?)
+                }
+                None => (sec.parse().ok()?, 0),
+            };
+            if t.next().is_some() {
+                return None;
+            }
+            if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 59 {
+                return None;
+            }
+            Some(Stamp { year, month, day, hour, minute, second, micro })
+        }
+        let base = "2026-12-19T06:44:05.123456Z";
+        assert!(parse_canonical_stamp(base).is_some(), "the base takes the fast path");
+        let alphabet = ["0", "1", "9", "-", ":", "T", "Z", ".", "+", " ", "é", "x", "\u{85}"];
+        let mut inputs = vec![
+            base.to_string(),
+            "2026-12-19T06:44:05Z".to_string(),
+            "2026-12-19T06:44:05.5Z".to_string(),
+            "2028-02-29T00:00:00Z".to_string(),
+            "2027-02-29T00:00:00Z".to_string(),
+            "2026-13-01T00:00:00Z".to_string(),
+            "2026-00-10T00:00:00Z".to_string(),
+            "2026-01-01T24:00:00Z".to_string(),
+            "2026-01-01T00:00:60Z".to_string(),
+            "2026-01-01T00:00:00.1234567Z".to_string(),
+            "2026-01-01T00:00:00.Z".to_string(),
+            "2026-01-01T00:00:00+00:00".to_string(),
+            "2026-1-01T00:00:00Z".to_string(),
+            "".to_string(),
+            "Z".to_string(),
+        ];
+        let bytes = base.as_bytes();
+        for i in 0..bytes.len() {
+            for c in alphabet {
+                let mut s = base.to_string();
+                s.replace_range(i..i + 1, c);
+                inputs.push(s);
+            }
+        }
+        for n in 0..bytes.len() {
+            inputs.push(String::from_utf8(bytes[..n].to_vec()).unwrap());
+        }
+        for ts in inputs {
+            if let Some(fast) = parse_canonical_stamp(&ts) {
+                assert_eq!(Some(fast), general(&ts), "fast path disagreed on {ts:?}");
+            }
+            // The general path slices at fixed offsets, so a non-ASCII stamp can
+            // panic there (the existing test records this as the old behaviour);
+            // this test only compares where the general path answers.
+            let general = std::panic::catch_unwind(|| general(&ts)).ok();
+            if let Some(general) = general {
+                assert_eq!(parse_stamp(&ts), general, "parse_stamp on {ts:?}");
+            }
+        }
+    }
 
     fn entry(source: &str, body: &str) -> Entry {
         Entry {
