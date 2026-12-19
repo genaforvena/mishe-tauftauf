@@ -108,3 +108,34 @@ def test_memory_state_reads_the_named_cgroup_fields(tmp_path, monkeypatch):
     monkeypatch.setattr(engine_process, "_descendants", lambda pid: {pid, pid + 1})
     assert engine_process._memory_state(_Process()) == {
         "mem_mib": 300.0, "mem_max_mib": 2048.0, "procs": 2}
+
+
+def test_a_flagged_tool_loop_is_cut_after_the_loop_stall_gap(tmp_path: Path, monkeypatch):
+    """A repeated tool call that has been flagged as a loop is cut at LOOP_STALL_GAP_S of silence.
+
+    2026-12-19 rust-plan (inkling-2-mini): the same sed ran 134 times, flagged, then waited the
+    full 600 s stall gap before the cut. The engine prints one identical call per line (more
+    than the loop window), then sleeps with no child; with the loop gap shortened the cut must
+    come in seconds, not at the 30 s ordinary stall gap used here.
+    """
+    import sys
+    import time
+    from mishe_tauftauf import engine_boundary, engine_process
+
+    monkeypatch.setattr(engine_process, "LOOP_STALL_GAP_S", 2.0)
+    line = ('{"type":"tool_execution_start","toolCallId":"%s","toolName":"bash",'
+            '"args":{"command":"sed -n 1p x"}}')
+    code = (
+        "import sys, time\n"
+        f"for i in range({engine_boundary.REPEAT_WINDOW + 5}):\n"
+        f"    print({line!r} % ('c%d' % i), flush=True)\n"
+        "time.sleep(600)\n"
+    )
+    started = time.monotonic()
+    with pytest.raises(EngineTimeout) as caught:
+        engine_process.run_bounded([sys.executable, "-c", code], env=dict(os.environ), cwd=tmp_path,
+                                   timeout=40, stall_gap=30, first_output_s=10,
+                                   stdout_to=tmp_path / "out.log")
+    assert caught.value.cut == "stall"
+    assert "(tool loop)" in str(caught.value)
+    assert time.monotonic() - started < 20, "the loop gap cut, not the 30 s ordinary stall gap"

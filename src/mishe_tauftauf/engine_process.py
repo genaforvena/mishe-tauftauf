@@ -33,6 +33,15 @@ Raised from 180 s on 2026-11-28: the inkling-local pub wake wake-pub-17958282994
 about 179 s of silent generation at the normal ~20 tokens/s. Normal turns of ~400 characters take 8-20 s.
 A summary larger than about 5k tokens would still exceed 300 s; watch wake-waste for that case.
 """
+LOOP_STALL_GAP_S = 120.0
+"""Silence allowed once the engine's tool calls are flagged as a loop (``engine_boundary``).
+
+A looping run stops counting as progress when the loop flag is set, so its silence clock is
+already running against it. The 600 s ``STALL_GAP_S`` then keeps a repeated call alive for ten
+more minutes. 2026-12-19 rust-plan (inkling-2-mini): the same ``sed -i`` ran 134 times from
+19:24Z, flagged, and was cut at 19:36:46Z after the 600 s grace. 120 s still outlasts a normal
+slow provider turn (the 2026-11-28 summary took ~179 s, but that was not a loop).
+"""
 STALL_GAP_S = 600.0
 """How long an engine may stay silent *before* the soft deadline before the run is cut.
 
@@ -451,17 +460,21 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
             # hard cap still bound an engine whose children cannot be read.
             # A wait tool's job state defers the cut too: a backgrounded bash job is not an OS
             # descendant, so _awaiting_tools alone cannot see it (genome 2026-11-17 19:04Z).
-            if last_growth > start and now - last_growth >= stall_gap:
+            # A flagged tool loop gets the shorter LOOP_STALL_GAP_S: its output no longer counts
+            # as progress, so the silence it accrues is not a slow turn to wait out.
+            gap = min(stall_gap, LOOP_STALL_GAP_S) if reader.repeat.get('looping') else stall_gap
+            if last_growth > start and now - last_growth >= gap:
                 awaiting = _awaiting_tools(process) is True or reader.awaiting_job(now, stall_gap)
                 if not awaiting and _awaiting_tools(process) is False:
                     code = process.poll()
                     if code is not None:
                         return code
-                    raise _cut("stall", f"silent {stall_gap:g}s before the {timeout:g}s deadline (no live child)",
+                    looped = " (tool loop)" if gap < stall_gap else ""
+                    raise _cut("stall", f"silent {gap:g}s before the {timeout:g}s deadline (no live child){looped}",
                                idle_s=round(now - last_growth, 1), **_memory_state(process))
                 boundary = now + POLL_S
             elif last_growth > start:
-                boundary = last_growth + stall_gap
+                boundary = last_growth + gap
             else:
                 boundary = soft_at
         else:
