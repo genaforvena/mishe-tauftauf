@@ -21,7 +21,7 @@ the hold with `mishe hold off`.
   This is a hard prerequisite, not an optional extra: there is no prebuilt
   download to fall back on, and without `cargo` the install script in step 2
   cannot run at all. Install rustup first on a machine that has none (the
-  script itself says so and exits 1: `cargo not found; install rustup`).
+  script itself says so on stderr and exits 1: `install-rust-binaries: cargo not found; install rustup (toolchain pinned by rust-toolchain.toml)`).
   A sandbox or image with no cargo cannot finish step 2, and the steps below
   that read or write the shared message log fail until it is installed.
 - At least one coding agent with a usable credential: **`claude`** (Claude Code), **`omp`** (oh-my-pi, a
