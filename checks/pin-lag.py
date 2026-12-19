@@ -8,8 +8,11 @@ a promotion is still running (a live work/releases record in a non-terminal phas
 this HEAD, or a sibling plant's such record while its delivery unit holds the shared host):
 then the lag is progress and reads GREEN with the run's stage, up to --red-age.
 
-It also reports the stage and last failure reason of the newest delivery run log, so a lagging pin
-says where it stopped instead of only that it lags. Stages: check, review, apply, verify.
+It also reports the stage and last failure reason of the newest delivery run log, with how long ago
+that run started, so a lagging pin says where it stopped instead of only that it lags. Stages:
+check, review, apply, verify. When nothing is being promoted, it appends the delivery-cadence
+signal's own last decision while that line is fresh (inside the signal's max_age): a lag that waits
+on a gate reads as that gate, not as a stale stage of an earlier run.
 
 Exit status:
   0  GREEN   the pin is main's HEAD, or the oldest unreleased commit is younger than --green-age,
@@ -116,6 +119,56 @@ def source_repo(home: Path, repo: Path) -> Path:
 def newest_run_log(delivery: Path) -> Path | None:
     logs = sorted(delivery.glob("deliver-run-*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
     return logs[0] if logs else None
+
+CADENCE_SIGNAL = "delivery-cadence"
+"""The duty that starts promotions; its ``.detail`` is the last decision it printed."""
+CADENCE_MAX_AGE_S = 600.0
+"""Registration default for that signal (``signals/registry.json``); used when it is unreadable."""
+CADENCE_STAMP = re.compile(r"^\[\d{2}:\d{2}:\d{2}\]\s*")
+
+
+def _log_age(log: Path | None, now: float) -> str:
+    """How long ago the newest run log started, so a finished run's stage is not read as current."""
+    try:
+        age = now - log.stat().st_mtime
+    except (AttributeError, OSError):
+        return ""
+    return f" (run started {age / 60:.0f} min ago)"
+
+
+def cadence_decision(home: Path, now: float) -> str:
+    """The cadence's last printed decision, when that decision is still fresh, else "".
+
+    Only a fresh line is quoted: the cadence runs every few minutes and rewrites its detail, so an
+    old detail is a cadence that stopped (its own signal ages UNKNOWN, and quoting residue would
+    hide that). The bound is the signal's registered ``max_age`` so the quote cannot outlive the
+    reading it belongs to; an unreadable registry falls back to the registration default below.
+    """
+    detail_path = Path(home) / "signals" / f"{CADENCE_SIGNAL}.detail"
+    try:
+        written = detail_path.stat().st_mtime
+        text = detail_path.read_text(errors="replace")
+    except OSError:
+        return ""
+    max_age = CADENCE_MAX_AGE_S
+    try:
+        entry = json.loads((Path(home) / "signals" / "registry.json").read_text(errors="replace"))
+        registered = entry.get(CADENCE_SIGNAL, {}).get("max_age") if isinstance(entry, dict) else None
+        if isinstance(registered, (int, float)) and registered > 0:
+            max_age = float(registered)
+    except (OSError, ValueError, AttributeError):
+        pass
+    if not 0 <= now - written <= max_age:
+        return ""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return ""
+    # The producer stamps the line "[HH:MM:SS] <decision>"; the age computed here is the same fact
+    # in minutes and cannot disagree with it, so the stamp is dropped rather than printed twice.
+    decision = CADENCE_STAMP.sub("", lines[-1]).strip()
+    if not decision:
+        return ""
+    return f"cadence last decision {(now - written) / 60:.0f} min ago: {decision[:200]}"
 
 
 def promote_record(text: str) -> dict | None:
@@ -406,10 +459,11 @@ def evaluate(home: Path, now: float, green_age: float = GREEN_AGE_S, red_age: fl
     if not times:
         return 0, [f"pin {pin[:8]} has no unreleased commit"]
     age = now - times[0]
-    stage, failure = last_stage_and_failure(home, newest_run_log(home / DELIVERY_DIR))
+    log = newest_run_log(home / DELIVERY_DIR)
+    stage, failure = last_stage_and_failure(home, log)
     detail = [
         f"pin {pin[:8]} trails HEAD {head[:8]} by {len(times)} commit(s); oldest unreleased is {age / 60:.0f} min old",
-        f"last delivery stage: {stage}",
+        f"last delivery stage: {stage}{_log_age(log, now)}",
         f"last failure: {failure or 'none in newest run log'}",
     ]
     flight = in_flight(home, now, red_age)
@@ -432,6 +486,13 @@ def evaluate(home: Path, now: float, green_age: float = GREEN_AGE_S, red_age: fl
         else:
             where = " (sibling plant)" if sibling else ""
             detail.insert(1, f"delivery in flight: {fstage} for {fsha[:8]}{where}")
+    if flight is None:
+        # Nothing is being promoted: the lag is a wait, so name what is waiting it. The cadence's
+        # own last decision is the honest answer when it is fresh (2026-12-19: "wake replay backlog
+        # still draining" for 25 min while the stage line quoted a run that had already finished).
+        waited = cadence_decision(home, now)
+        if waited:
+            detail.append(waited)
     if age > red_age:
         # Even a live delivery that has run past --red-age is worth waking a resolver: progress
         # that slow is the fault, not the lag it leaves behind.

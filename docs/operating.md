@@ -313,9 +313,14 @@ hold no live owner will release.
   that sibling record is a live promotion younger than `--red-age`. A sibling
   record older than `--red-age` is a stall on the shared host, not a wait, and
   this pin's lag returns to its own age colour. It also prints the last delivery
-  stage and failure from the newest run log — a check-failed run whose check timed
-  out reads `check timed out after N s (<sha8>)` there, not a plain `check failed`,
-  so a hang at the check's time bound is told apart from a red test at a glance.
+  stage and failure from the newest run log, with how long ago that run started — a
+  check-failed run whose check timed out reads `check timed out after N s (<sha8>)`
+  there, not a plain `check failed`, so a hang at the check's time bound is told
+  apart from a red test at a glance. When nothing is being promoted it also appends
+  the delivery-cadence signal's own last decision while that line is younger than
+  the signal's `max_age`: on 2026-12-19 a 16–25 minute wait on "wake replay backlog
+  still draining" printed beside `last delivery stage: verify` from a run that had
+  already finished, and read as a slow delivery instead of a gate.
 - **Review backlog:** a review runs after delivery, so a delivered record can
   sit with `review_pending` true. `checks/review-backlog.py` counts those
   records: GREEN when every delivered release's review merged, and RED once any

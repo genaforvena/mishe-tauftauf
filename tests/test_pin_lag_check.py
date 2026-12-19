@@ -169,6 +169,49 @@ def test_a_lag_with_no_promotion_in_flight_is_amber(tmp_path):
     assert any('delivery in flight' in ln for ln in detail) is False, detail
 
 
+def cadence_detail(home, text, *, mtime, max_age=600):
+    root = home / 'signals'
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / 'delivery-cadence.detail'
+    log_at(path, text, mtime=mtime)
+    (root / 'registry.json').write_text(json.dumps({'delivery-cadence': {'max_age': max_age}}))
+    return path
+
+
+def test_a_waiting_lag_quotes_the_cadence_decision_that_is_holding_it(tmp_path):
+    # 2026-12-19 00:54-01:17Z: twelve cadence ticks skipped on a pending wake replay while the
+    # stage line named a run that had already finished. A waiting lag must name the gate.
+    _, home, shas = make_repo(tmp_path, [NOW - 3000, NOW - 1800])
+    pin_to(home, shas[0])
+    cadence_detail(home, '[01:17:30] wake replay backlog still draining (1 wake replay(s) pending '
+                         '(pub; oldest 2823s)): skip until wakes replay\n', mtime=NOW - 120)
+    code, detail = lag.evaluate(home, NOW, green_age=600, red_age=10800)
+    assert code == 1, detail
+    assert any(ln.startswith('cadence last decision 2 min ago: wake replay backlog still draining')
+               for ln in detail), detail
+
+
+def test_a_stale_cadence_decision_is_not_quoted(tmp_path):
+    # A cadence that stopped leaves its detail behind; quoting it would hide the stopped producer.
+    _, home, shas = make_repo(tmp_path, [NOW - 3000, NOW - 1800])
+    pin_to(home, shas[0])
+    cadence_detail(home, '[01:17:30] wake replay backlog still draining\n', mtime=NOW - 3600)
+    code, detail = lag.evaluate(home, NOW, green_age=600, red_age=10800)
+    assert code == 1, detail
+    assert any('cadence last decision' in ln for ln in detail) is False, detail
+
+
+def test_a_stale_stage_line_names_the_age_of_its_run(tmp_path):
+    _, home, shas = make_repo(tmp_path, [NOW - 3000, NOW - 1800])
+    pin_to(home, shas[0])
+    delivery = home / 'operator' / 'plans' / 'moving-pin-20261105' / 'delivery'
+    delivery.mkdir(parents=True)
+    log_at(delivery / 'deliver-run-003154.log', record('delivered'), mtime=NOW - 960)
+    code, detail = lag.evaluate(home, NOW, green_age=600, red_age=10800)
+    assert code == 1, detail
+    assert 'last delivery stage: verify (run started 16 min ago)' in detail, detail
+
+
 def test_a_promotion_in_flight_past_red_age_still_reads_red(tmp_path):
     _, home, shas = make_repo(tmp_path, [NOW - 20000, NOW - 19000])  # 5.3 h lag
     pin_to(home, shas[0])
