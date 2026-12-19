@@ -248,6 +248,28 @@ def _self_test() -> int:
     untouched, _ = rebuild(page, articles, counts, "2026-01-05")
     checks.append(page.split("**Conversations")[1]
                   == untouched.split("**Conversations")[1])
+    # The notice counts come from count_notices, the detector's rule, not a
+    # weaker one of this module's own.  2026-12-19: an ad-hoc build script
+    # counted only a body that STARTS with "> **Correction" and published
+    # 19/20 where the detector's rule reads 24/30; a notice after a lead
+    # paragraph is still a notice within the first three lines.
+    lead_then_notice = "\n\n".join(
+        ["> **Correction, 2026-01-01.** A correction at the head.",
+         "A lead paragraph.",
+         "> **Correction, 2026-01-02.** A correction after it."])
+    weak_counts = dict(counts, first=1, three=1)
+    weak_page, _ = rebuild(page, articles, weak_counts, "2026-01-05", threads)
+    checks.append("1 of these posts carry a correction or update notice as the "
+                  "first line of their body, and 1 carry one within their first "
+                  "three lines" in weak_page)
+    detector = _claims()
+    mixed = {"1": lead_then_notice, "2": "> **Correction.** At the head.",
+             "3": "No notice here."}
+    # "1" has a notice on its first line and "2" on its first: two.  "1" also
+    # has one within its first three content lines, so the three-line count is
+    # two as well.
+    checks.append(detector.count_notices(mixed, 1) == 2)
+    checks.append(detector.count_notices(mixed, 3) == 2)
     # Page mode: one notice, prepended, and the rest of the body unchanged.
     refreshed = refresh_page(page, articles, "2026-01-05 00:00Z")
     checks += [
