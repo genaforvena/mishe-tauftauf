@@ -61,6 +61,12 @@ def set_disposition(home, key, kind, owner, evidence, *, ttl, now=None, role=Non
         raise ValueError("coverage must be absent or 'verdict'")
     if coverage is not None and kind != "known":
         raise ValueError("coverage belongs to a known answer: it narrows what a verdict repeat may damp")
+    if coverage is not None and ":" in key:
+        # 2026-12-19: operator recorded gpu-free:voice-clone-2gib-flap with coverage=verdict, but
+        # owed.verdict_covered looks a signal up by its bare name (signal names cannot contain
+        # ':'), so the answer damped nothing and gpu-free re-owed at the reoffer. A suffixed key
+        # is a valid exact-key finding disposition (model-change:<id>), never a signal answer.
+        raise ValueError(f"verdict coverage answers a signal by its bare name, not {key!r}")
     if not (owner and evidence):
         raise ValueError("owner and evidence are required")
     if not 0 < ttl <= 30 * 24 * 3600:

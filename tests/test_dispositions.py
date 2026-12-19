@@ -158,6 +158,16 @@ def test_coverage_is_refused_for_a_parked_record_or_an_unknown_word(tmp_path):
         dispositions.set_disposition(tmp_path, "demo", "parked", "o", "e", ttl=60, role="demo", coverage="verdict")
 
 
+def test_verdict_coverage_refuses_a_suffixed_key(tmp_path):
+    # 2026-12-19: operator recorded gpu-free:voice-clone-2gib-flap with coverage=verdict; owed
+    # looks the signal up by its bare name, so it damped nothing and gpu-free re-owed at the
+    # reoffer. Signal names cannot contain ':', so refuse a key no signal reader looks up.
+    with pytest.raises(ValueError, match="bare name"):
+        dispositions.set_disposition(tmp_path, "gpu-free:voice-clone-2gib-flap", "known", "operator", "e",
+                                     ttl=3600, now=T0, coverage="verdict")
+    assert dispositions.listing(tmp_path) == []
+
+
 def test_unreadable_coverage_field_is_not_an_answer(tmp_path):
     """A record with a coverage word no reader understands must not mute the finding."""
     write_json(tmp_path / "dispositions" / "gate.json",
