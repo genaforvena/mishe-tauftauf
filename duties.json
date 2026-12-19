@@ -3140,6 +3140,17 @@
         "checks/local-engine-probe.py"
       ],
       "why": "qwen4/magnitude local trial abandoned 2026-12-15 (operator): magnitude loads reached 15.7 GiB peak and the guard tripped on pressure; no route uses magnitude-local. Retired with the trial; magnitude-local removed from LOCAL_PROVIDERS. The Nanbeige trial that replaced it ended the same day by owner request: novice roles route to nvidia/thinkingmachines/inkling-2-mini, the check and its tests are deleted and nanbeige-local left LOCAL_PROVIDERS."
+    },
+    {
+      "units": [
+        "talk-unanswered",
+        "talk-conversation"
+      ],
+      "checks": [
+        "checks/talk-unanswered.py",
+        "checks/talk-conversation.py"
+      ],
+      "why": "retired 2026-12-19 with the bespoke call loop (0acc80169): reply templates, exchange windows and the separate household_voice_mind unit went away. A called name in the text-around-us stream now wakes the speaker role as an ordinary mind with the streamed talk, so no ack-grace/pending-answer check or conversation-end record exists to measure. The checks, tests, duties and their talk-* signals were removed; sync prunes the orphaned registrations."
     }
   ],
   "kept": [
