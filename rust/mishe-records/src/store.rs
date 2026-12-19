@@ -6,10 +6,12 @@
 //! younger than `VERIFIED_MAX_AGE`. A missing, unreadable or corrupt store disables the
 //! cache; it never substitutes a stale payload and never fails the pass.
 
+use rusqlite::ffi;
 use rusqlite::types::ValueRef;
 use rusqlite::Connection;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+use std::os::raw::{c_char, c_int};
 use std::time::Duration;
 
 pub struct InsertRow {
@@ -189,25 +191,7 @@ impl Store {
             let Some(connection) = self.connection.as_ref() else {
                 return None;
             };
-            (|| -> Option<HashMap<[u8; 32], Raw, KeyHasher>> {
-                let mut rows = HashMap::default();
-                let mut statement = connection
-                    .prepare(
-                        "SELECT digest, ino, size, ctime_ns, mtime_ns, verified_at, kind \
-                         FROM verified",
-                    )
-                    .ok()?;
-                let mut query = statement.query([]).ok()?;
-                while let Some(row) = query.next().ok()? {
-                    // A row that fails the type rule is a miss for its digest,
-                    // not a store-wide fault (CONTRACT.md): skip it and keep
-                    // serving the other rows, exactly as point lookups do.
-                    if let Some((digest, raw)) = classify(row, want_kind).ok()? {
-                        rows.insert(digest, raw);
-                    }
-                }
-                Some(rows)
-            })()
+            scan(connection, want_kind)
         };
         match scanned {
             Some(rows) => {
@@ -423,6 +407,109 @@ fn classify(row: &rusqlite::Row<'_>, want_kind: bool) -> rusqlite::Result<Option
     )))
 }
 
+/// One table scan read directly from `sqlite3_stmt`: every column's storage
+/// class is read once and only its matching typed getter is called, the same
+/// order of calls `rusqlite`'s `Row::get_ref` makes on the point path. `None`
+/// is a prepare or step error (the caller disables the cache); a row that
+/// fails the type rule is skipped.
+fn scan(connection: &Connection, want_kind: bool) -> Option<HashMap<[u8; 32], Raw, KeyHasher>> {
+    struct Statement(*mut ffi::sqlite3_stmt);
+    impl Drop for Statement {
+        fn drop(&mut self) {
+            unsafe { ffi::sqlite3_finalize(self.0) };
+        }
+    }
+    let sql = b"SELECT digest, ino, size, ctime_ns, mtime_ns, verified_at, kind \
+                FROM verified\0";
+    let mut raw: *mut ffi::sqlite3_stmt = std::ptr::null_mut();
+    let rc = unsafe {
+        ffi::sqlite3_prepare_v2(
+            connection.handle(),
+            sql.as_ptr().cast::<c_char>(),
+            -1,
+            &mut raw,
+            std::ptr::null_mut(),
+        )
+    };
+    if rc != ffi::SQLITE_OK || raw.is_null() {
+        if !raw.is_null() {
+            unsafe { ffi::sqlite3_finalize(raw) };
+        }
+        return None;
+    }
+    let statement = Statement(raw);
+    let mut rows: HashMap<[u8; 32], Raw, KeyHasher> = HashMap::default();
+    loop {
+        let rc = unsafe { ffi::sqlite3_step(statement.0) };
+        if rc == ffi::SQLITE_DONE {
+            return Some(rows);
+        }
+        if rc != ffi::SQLITE_ROW {
+            return None;
+        }
+        // A row that fails the type rule is a miss for its digest, not a
+        // store-wide fault (CONTRACT.md): skip it and keep serving the other
+        // rows, exactly as point lookups do.
+        if let Some((digest, value)) = unsafe { classify_raw(statement.0, want_kind) } {
+            rows.insert(digest, value);
+        }
+    }
+}
+
+/// `classify` over a raw statement row. The accessor order matches `classify`:
+/// read the storage class, then only the getter for a matching class, so no
+/// column is converted by a read it does not pass.
+unsafe fn classify_raw(statement: *mut ffi::sqlite3_stmt, want_kind: bool) -> Option<([u8; 32], Raw)> {
+    let column_type = |index: c_int| unsafe { ffi::sqlite3_column_type(statement, index) };
+    if column_type(0) != ffi::SQLITE_TEXT {
+        return None;
+    }
+    let digest_ptr = unsafe { ffi::sqlite3_column_text(statement, 0) };
+    let digest_len = unsafe { ffi::sqlite3_column_bytes(statement, 0) };
+    if digest_ptr.is_null() || digest_len < 0 {
+        return None;
+    }
+    let digest = unsafe { std::slice::from_raw_parts(digest_ptr, digest_len as usize) };
+    let key = key(digest).ok()?;
+    let mut identity = [0i64; 4];
+    for (offset, slot) in identity.iter_mut().enumerate() {
+        let index = 1 + offset as c_int;
+        if column_type(index) != ffi::SQLITE_INTEGER {
+            return None;
+        }
+        *slot = unsafe { ffi::sqlite3_column_int64(statement, index) };
+    }
+    let verified_at = match column_type(5) {
+        ffi::SQLITE_INTEGER => (unsafe { ffi::sqlite3_column_int64(statement, 5) }) as f64,
+        ffi::SQLITE_FLOAT => unsafe { ffi::sqlite3_column_double(statement, 5) },
+        _ => return None,
+    };
+    let kind = if column_type(6) == ffi::SQLITE_TEXT {
+        let ptr = unsafe { ffi::sqlite3_column_text(statement, 6) };
+        let len = unsafe { ffi::sqlite3_column_bytes(statement, 6) };
+        if ptr.is_null() || len < 0 {
+            Kind::Missing
+        } else {
+            let bytes = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
+            match std::str::from_utf8(bytes) {
+                Ok(text) if want_kind => Kind::Stored(Box::from(text)),
+                Ok(_) => Kind::Present,
+                Err(_) => Kind::Missing,
+            }
+        }
+    } else {
+        Kind::Missing
+    };
+    Some((
+        key,
+        Raw {
+            identity: (identity[0], identity[1], identity[2], identity[3]),
+            verified_at,
+            kind,
+        },
+    ))
+}
+
 /// A column that must be a SQLite INTEGER, as `type(value) is int` requires.
 fn int_col(value: ValueRef<'_>) -> Option<i64> {
     match value {
@@ -606,6 +693,189 @@ mod tests {
                 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xab, 0xcd,
             ])
         );
+    }
+
+    #[test]
+    fn raw_scan_matches_safe_reader_on_the_type_rule() {
+        let path = std::env::temp_dir().join(format!(
+            "mishe-records-store-raw-{}.sqlite3",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let path_str = path.to_str().unwrap().to_string();
+        drop(Store::open(&path_str, true));
+        let connection = Connection::open(&path_str).unwrap();
+        let insert = "INSERT INTO verified \
+                      (digest, ino, size, ctime_ns, mtime_ns, verified_at, payload, kind) \
+                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, x'01', ?7)";
+        let good1 = "ab".repeat(32);
+        let good2 = "cd".repeat(32);
+        let invalid_kind = "ef".repeat(32);
+        let empty_kind = "12".repeat(32);
+        let real_ino = "01".repeat(32);
+        let text_ino = "02".repeat(32);
+        let null_ino = "03".repeat(32);
+        let text_time = "04".repeat(32);
+        let short = "a".repeat(63);
+        let nonhex = "g".repeat(64);
+        let blob_kind = "05".repeat(32);
+        // Fully valid: REAL verified_at, stored kind.
+        connection
+            .execute(
+                insert,
+                rusqlite::params![good1, 1i64, 2i64, 3i64, 4i64, 100.5f64, "probe"],
+            )
+            .unwrap();
+        // Extreme integers and NULL kind (a miss, but a row the type rule reaches).
+        connection
+            .execute(
+                insert,
+                rusqlite::params![
+                    good2,
+                    -1i64,
+                    i64::MAX,
+                    i64::MIN,
+                    0i64,
+                    100i64,
+                    Option::<&str>::None
+                ],
+            )
+            .unwrap();
+        // Invalid UTF-8 in a TEXT kind column: type-valid, a miss.
+        connection
+            .execute(
+                "INSERT INTO verified \
+                 (digest, ino, size, ctime_ns, mtime_ns, verified_at, payload, kind) \
+                 VALUES (?1, 10, 11, 12, 13, 1.5, x'01', CAST(x'80' AS TEXT))",
+                [invalid_kind.as_str()],
+            )
+            .unwrap();
+        // Valid UTF-8 empty kind.
+        connection
+            .execute(
+                insert,
+                rusqlite::params![empty_kind, 1i64, 2i64, 3i64, 4i64, 0.0f64, ""],
+            )
+            .unwrap();
+        // A REAL in an INTEGER identity column is a miss.
+        connection
+            .execute(
+                insert,
+                rusqlite::params![real_ino, 1.5f64, 2i64, 3i64, 4i64, 0.0f64, "k"],
+            )
+            .unwrap();
+        // A TEXT in an INTEGER identity column ("abc" stays TEXT under affinity).
+        connection
+            .execute(
+                insert,
+                rusqlite::params![text_ino, "abc", 2i64, 3i64, 4i64, 0.0f64, "k"],
+            )
+            .unwrap();
+        // NULL identity.
+        connection
+            .execute(
+                insert,
+                rusqlite::params![null_ino, Option::<i64>::None, 2i64, 3i64, 4i64, 0.0f64, "k"],
+            )
+            .unwrap();
+        // TEXT verified_at ("nope" stays TEXT under REAL affinity).
+        connection
+            .execute(
+                insert,
+                rusqlite::params![text_time, 1i64, 2i64, 3i64, 4i64, "nope", "k"],
+            )
+            .unwrap();
+        // Wrong-length and non-hex digests.
+        connection
+            .execute(
+                insert,
+                rusqlite::params![short, 1i64, 2i64, 3i64, 4i64, 0.0f64, "k"],
+            )
+            .unwrap();
+        connection
+            .execute(
+                insert,
+                rusqlite::params![nonhex, 1i64, 2i64, 3i64, 4i64, 0.0f64, "k"],
+            )
+            .unwrap();
+        // A BLOB kind is not TEXT, so it is a miss but still reaches the map.
+        connection
+            .execute(
+                insert,
+                rusqlite::params![blob_kind, 1i64, 2i64, 3i64, 4i64, 0.0f64, vec![0x80u8]],
+            )
+            .unwrap();
+        // Rows with a non-TEXT digest: BLOB and NULL.
+        connection
+            .execute(
+                "INSERT INTO verified \
+                 (digest, ino, size, ctime_ns, mtime_ns, verified_at, payload, kind) \
+                 VALUES (x'00', 1, 2, 3, 4, 5.0, x'01', 'k')",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO verified \
+                 (digest, ino, size, ctime_ns, mtime_ns, verified_at, payload, kind) \
+                 VALUES (NULL, 1, 2, 3, 4, 5.0, x'01', 'k')",
+                [],
+            )
+            .unwrap();
+        drop(connection);
+
+        let digests = [
+            &good1,
+            &good2,
+            &invalid_kind,
+            &empty_kind,
+            &real_ino,
+            &text_ino,
+            &null_ino,
+            &text_time,
+            &short,
+            &nonhex,
+            &blob_kind,
+        ];
+        let outcome = |store: &mut Store, digest: &str| {
+            store
+                .lookup(digest, false)
+                .map(|hit| (hit.identity, hit.verified_at.to_bits(), hit.kind))
+        };
+        for want_kind in [true, false] {
+            // Point path: the safe `classify` over each digest.
+            let mut point = Store::open(&path_str, want_kind);
+            let before: Vec<_> =
+                digests.iter().map(|d| outcome(&mut point, d.as_str())).collect();
+            // Force the scan path, then read the same digests through it.
+            for i in 0..POINT_LOOKUP_LIMIT {
+                let mut dummy = [0u8; 32];
+                dummy[..8].copy_from_slice(&(i as u64).to_be_bytes());
+                point.points.entry(dummy).or_insert(None);
+            }
+            let absent = "ff".repeat(32);
+            assert!(point.lookup(&absent, false).is_none());
+            assert!(point.rows.is_some(), "the limit switches to the scan");
+            let after: Vec<_> =
+                digests.iter().map(|d| outcome(&mut point, d.as_str())).collect();
+            assert_eq!(before, after, "point vs scan, want_kind={want_kind}");
+            // The map holds every valid-digest row that passes the identity and
+            // verified_at rules: five, including the kind misses.
+            let rows = point.rows.as_ref().unwrap();
+            assert_eq!(rows.len(), 5, "want_kind={want_kind}");
+            let kind_of = |digest: &str| &rows[&key(digest.as_bytes()).unwrap()].kind;
+            if want_kind {
+                assert!(matches!(kind_of(&good1), Kind::Stored(text) if &**text == "probe"));
+                assert!(matches!(kind_of(&empty_kind), Kind::Stored(text) if text.is_empty()));
+            } else {
+                assert!(matches!(kind_of(&good1), Kind::Present));
+                assert!(matches!(kind_of(&empty_kind), Kind::Present));
+            }
+            assert!(matches!(kind_of(&good2), Kind::Missing));
+            assert!(matches!(kind_of(&invalid_kind), Kind::Missing));
+            assert!(matches!(kind_of(&blob_kind), Kind::Missing));
+        }
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
