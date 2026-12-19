@@ -130,7 +130,9 @@ A call that names Mishe and says something the code cannot answer itself goes to
 the call and the last 15 minutes of transcript; the model may only read files under the
 private transcript folder. It answers aloud, or replies `SILENCE` when the words were not
 addressed to it, which is logged and not spoken. A bare name wakes nothing. At most 20
-such calls run per hour and one at a time; quiet is honoured. A failure or a call with no
+such calls run per hour and one at a time; quiet is honoured. The answered call then stays open
+for 60 s for follow-ups, as a bare-name exchange does, so its end is written to
+`exchanges.jsonl` (before 2026-12-19 21:26Z a free-form call closed at once and left no record). A failure or a call with no
 result after 7 minutes turns the `talk-voice` signal RED, and a failed call says
 "Не получилось". A spent model limit is named in the RED reason and in the exchange's `why`
 ("the model's 5-hour limit is reached until 3:10pm (UTC)"), not reduced to an exit code;
