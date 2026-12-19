@@ -52,9 +52,10 @@ def measure(home: Path, now: float | None = None, max_age_s: float = MAX_AGE_S) 
     value = doc.get("value")
     # the signal store writes the edge time as ``observed_at``; ``at`` is accepted for older records
     at = doc.get("observed_at", doc.get("at"))
-    if value in ("RED", "UNKNOWN"):
-        # this check's own verdict words, republished over the record: not a conversation record,
-        # so the RED does not sustain itself once the cause is gone
+    if value in ("RED", "UNKNOWN", None) or doc.get("state") == "UNKNOWN":
+        # this check's own verdicts, republished over the record: an UNKNOWN is stored as a null
+        # value and a RED as its word. Neither is a conversation record, and a null read as
+        # "malformed" flipped UNKNOWN <-> RED on every pass (2026-12-19 21:29Z).
         return {"verdict": UNKNOWN, "why": "no conversation-ended record yet"}
     if not isinstance(value, str) or not value.startswith("ended ") or not isinstance(at, (int, float)):
         return {"verdict": RED, "why": "the conversation-ended record is malformed"}

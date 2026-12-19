@@ -36,6 +36,12 @@ def test_its_own_red_does_not_sustain_itself(tmp_path):
     assert tc.measure(tmp_path, now=NOW)["verdict"] == tc.UNKNOWN
 
 
+def test_its_own_unknown_null_does_not_flip_to_red(tmp_path):
+    # observe_unknown stores the UNKNOWN as value null; that must stay UNKNOWN on the next pass
+    _record(tmp_path, None, NOW - 60)
+    assert tc.measure(tmp_path, now=NOW)["verdict"] == tc.UNKNOWN
+
+
 def test_no_record_is_unknown(tmp_path):
     assert tc.measure(tmp_path, now=NOW)["verdict"] == tc.UNKNOWN
 
