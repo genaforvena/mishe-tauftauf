@@ -15,7 +15,7 @@ quality of the conversation, which is the mind's review.
 
 GREEN   a talk-conversation record younger than max_age is readable
 RED     the record is unreadable or its value malformed
-UNKNOWN no record yet, or none in the last 2 h (the signal's max_age)
+UNKNOWN no record yet, or none in the last 30 min (the signal's max_age)
 
 Usage: talk-conversation.py [--home SITE_HOME]
 """
@@ -30,7 +30,7 @@ from pathlib import Path
 
 GREEN, RED, UNKNOWN = 0, 2, 3
 SIGNAL = "talk-conversation"
-MAX_AGE_S = 7200.0
+MAX_AGE_S = 1800.0  # the talk-conversation duty's max_age in duties.json
 
 
 def _reading(home: Path) -> dict | None:

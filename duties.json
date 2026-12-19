@@ -1357,7 +1357,7 @@
       ],
       "every": 300,
       "timeout": 30,
-      "max_age": 7200,
+      "max_age": 1800,
       "red_codes": [
         2
       ],
