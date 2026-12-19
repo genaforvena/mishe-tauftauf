@@ -3065,25 +3065,28 @@ def _bedroom_night_share_pct(doc):
 
 
 def _night_unavailable_share(doc):
-    """Full clause for the learned-prior line: ``, 59% of camera-night hours unavailable`` or "".
+    """Full clause for the learned-prior line: ``, 59% of camera-night hours with no usable frame`` or "".
 
     Silent when the counts are absent, malformed or nothing was unavailable.
     """
     pct = _bedroom_night_share_pct(doc)
-    return "" if pct is None else ", %d%% of camera-night hours unavailable" % pct
+    return "" if pct is None else ", %d%% of camera-night hours with no usable frame" % pct
 
 
 def _bedroom_night_unavailable(doc):
-    """Short share for the pane-reserved line: ``camera 59% unavailable`` or "".
+    """Short share for the pane-reserved line: ``camera 59% no usable frame`` or "".
 
-    The full ``NN% of camera-night hours unavailable`` wraps across the
-    reserved second row at pane width, splitting the fact; the short form
-    lands whole beside the exposure clause and names the camera, since bare
-    ``lost`` beside a bedroom guess read like lost people or prior. Silent
-    when counts are absent, malformed or nothing was lost.
+    The count is an hour with no usable frame: transfer failures, blind frames
+    and dark frames alike (map_priors ``some_frame_ok``). ``unavailable`` alone
+    read as transfer failures, so it said less than the count holds. The full
+    ``NN% of camera-night hours with no usable frame`` wraps across the reserved second row at pane
+    width, splitting the fact; the short form lands whole beside the exposure
+    clause and names the camera, since bare ``lost`` beside a bedroom guess read
+    like lost people or prior. Silent when counts are absent, malformed or
+    nothing was lost.
     """
     pct = _bedroom_night_share_pct(doc)
-    return "" if pct is None else "camera %d%% unavailable" % pct
+    return "" if pct is None else "camera %d%% no usable frame" % pct
 
 
 def _clustered_clause(gate, window=None, connector=", but"):

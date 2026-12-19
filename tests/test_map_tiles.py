@@ -1804,7 +1804,7 @@ def test_night_prior_line_names_bedroom_unavailable_share():
 def test_bedroom_night_unavailable_reads_the_priors_counts():
     assert mt._bedroom_night_unavailable(
         {"room_hours": {"bedroom": {"night": 293, "night_unavailable": 173}}}) == \
-        "camera 59% unavailable"
+        "camera 59% no usable frame"
     assert mt._bedroom_night_unavailable(
         {"room_hours": {"bedroom": {"night": 293, "night_unavailable": 0}}}) == ""
     assert mt._bedroom_night_unavailable({}) == ""
@@ -2207,7 +2207,7 @@ def test_learned_prior_line_names_unavailable_camera_nights_when_days_are_met(tm
     doc = json.loads(path.read_text())
     doc["room_hours"]["bedroom"].update(night=276, night_unavailable=164)
     path.write_text(json.dumps(doc))
-    assert "(days met, Brier not beaten, 59% of camera-night hours unavailable)" in (
+    assert "(days met, Brier not beaten, 59% of camera-night hours with no usable frame)" in (
         mt.learned_prior_line(site, NOW))
 
 

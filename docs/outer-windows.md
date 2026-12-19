@@ -1663,7 +1663,7 @@ number at all, and the mean-luma guard still drops pre-fix floor buckets on disk
 hour rests on fewer than 30 above-dim rows the line adds `only N above-dim rows
 there`: the median is thin evidence, not a rhythm. Dim buckets still count in
 the pooled row exposure. When the newest valid priors artifact has bedroom night counts,
-the line also appends `bedroom camera N% unavailable`: the rounded share of assumed 21-05Z bedroom camera
+the line also appends `bedroom camera N% no usable frame`: the rounded share of assumed 21-05Z bedroom camera
 hours without a usable frame. It sits beside the pooled activity exposure because the
 learned-prior line may be cut from the short terminal pane; absent or malformed counts
 leave the clause out. It prints `timing UNKNOWN` when either hourly curve is missing, older
@@ -1782,7 +1782,7 @@ The line prints its clauses in this order:
   data alone will not close it (`room_hours.<key>.camera_night_dates`, written by
   `tools/map_priors.py`). The `best` clause is dropped when that ceiling rides
   here, to stay inside the pane;
-- `, N% of camera-night hours unavailable` inside the same parenthesis when
+- `, N% of camera-night hours with no usable frame` inside the same parenthesis when
   `room_hours.<key>` carries the `night` and `night_unavailable` counts: one usable
   night hour per date satisfies the day count while most of the night goes
   unobserved;
