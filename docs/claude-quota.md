@@ -171,6 +171,11 @@ Status: no code applies a 50% gate, and the router does not read the policy.
   usual reserve. Priority candidates can use the weekly reserve with an unpaced route, such
   as `gpt-6.2-sol` with `reserve_pct` 0.05. The `budget-consistency` duty probes the pinned
   router every five minutes and alerts Steward if this selection rule fails.
+  Reserve and pace apply together as the stricter test, so a reserve above the pace floor
+  cuts the route off early: measured 2026-12-19, a paced weekly candidate at `reserve_pct`
+  0.5 was held once weekly remaining fell below 50% while 32 h (19% of the window) remained,
+  leaving the rest of the weekly quota unused until reset; the default 0.15 lets pace govern
+  the week and keeps only the last 15% back.
 - A role can use `budget-claude` to admit spontaneous intentions. The owed check
   (`owed.py`: is there an unread message, a moved signal or a due intention for
   this role?) also accepts fresh free-route evidence from the plant's budget snapshot, but only
