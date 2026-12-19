@@ -77,11 +77,25 @@ def test_a_stale_or_missing_speaker_reading_cannot_judge_a_fallback(tmp_path):
     assert hm.measure(missing, now=NOW)["verdict"] == hm.UNKNOWN
 
 
-def test_a_row_from_before_the_speaker_was_the_mouth_carries_no_output(tmp_path):
-    """Older rows have no target; the newest line's output is unknown rather than guessed."""
+def test_an_untagged_row_does_not_hide_the_newest_tagged_line(tmp_path):
+    """Rows from before the speaker was the mouth have no target: they are skipped, not fatal.
+
+    Live 2026-12-19 16:54Z: the newest rows were acks written by the ack path without a
+    target while the last spoken line before them played on the bose speaker; the check
+    read the ack, said "the newest line carries no output tag" and threw the bose line
+    away, so a working speaker could never read GREEN while targetless acks kept coming.
+    """
+    site = _site(tmp_path, rows=[_row(NOW - 40, target="bose"),
+                                 _row(NOW - 20, kind="ack", target=None)])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.GREEN and r["bose"] == 1, r
+
+
+def test_only_untagged_rows_are_no_line(tmp_path):
+    """With no tagged line in the window there is nothing to judge: UNKNOWN, never RED."""
     site = _site(tmp_path, rows=[_row(NOW - 30, target=None), _row(NOW - 10, target=None)])
     r = hm.measure(site, now=NOW)
-    assert r["verdict"] == hm.UNKNOWN and "no output tag" in r["why"]
+    assert r["verdict"] == hm.UNKNOWN and "no line spoken" in r["why"]
 
 
 def test_an_unreadable_responder_log_is_unknown(tmp_path):

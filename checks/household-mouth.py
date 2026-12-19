@@ -89,8 +89,14 @@ def speaker_reading(home: Path, now: float) -> tuple[str, str, float | None]:
 
 
 def lines_in(rows: list[dict]) -> list[dict]:
-    """Spoken lines and acks that actually played (a failed playback is not a line)."""
-    return [r for r in rows if r.get("kind") in ("spoken", "ack")]
+    """Spoken lines and acks that actually played and carry the output they played on.
+
+    An ack row written before the speaker became the mouth (or by any older writer) has no
+    ``target``: it is not a line whose output can be judged, so it neither counts nor hides
+    the newest line that can (2026-12-19: a Note3 ack after the last spoken line read as
+    "the newest line carries no output tag" and threw away the bose line before it).
+    """
+    return [r for r in rows if r.get("kind") in ("spoken", "ack") and r.get("target") in ("bose", "note3")]
 
 
 def measure(home: Path, now: float | None = None, window_s: float = WINDOW_S) -> dict:
@@ -106,14 +112,8 @@ def measure(home: Path, now: float | None = None, window_s: float = WINDOW_S) ->
     if newest is None:
         reading.update(verdict=UNKNOWN, why=f"no line spoken in the last {round(window_s / 60)} min")
         return reading
-    if newest.get("target") not in ("bose", "note3"):
-        # a row written before the speaker became the mouth carries no output; it cannot say where
-        # the newest line went, so the routing state is unknown rather than guessed from an older row
-        reading.update(verdict=UNKNOWN, why="the newest line carries no output tag (spoken before the speaker became the mouth)")
-        return reading
-    tagged = [r for r in spoken if r.get("target") in ("bose", "note3")]
-    on_bose = sum(1 for r in tagged if r["target"] == "bose")
-    on_note3 = len(tagged) - on_bose
+    on_bose = sum(1 for r in spoken if r["target"] == "bose")
+    on_note3 = len(spoken) - on_bose
     reading.update(bose=on_bose, note3=on_note3)
     if age is None or age > READING_MAX_AGE_S:
         reading.update(verdict=UNKNOWN,

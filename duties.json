@@ -1320,7 +1320,7 @@
           "speaker"
         ]
       },
-      "covers": "whether Mishe's voice reaches the room, and on which output (Ilya 2026-12-19: talk through the Bose speaker and keep the Note3 only as a fallback). Reads the target each spoken line and ack recorded in spatial/work/household/responder.jsonl against the speaker path's own gbt-speaker-usage reading: GREEN when a line in the last 15 min went to the speaker while that path reads GREEN; RED when the voice played only on the Note3 fallback while the speaker path reads RED, when a line fell back although the speaker path reads GREEN, or when a speaker line went out while the speaker path reads RED; UNKNOWN when no line was spoken, the speaker reading is missing or older than 15 min, or the newest line carries no output tag (rows from before the speaker became the mouth). A quiet window is never RED",
+      "covers": "whether Mishe's voice reaches the room, and on which output (Ilya 2026-12-19: talk through the Bose speaker and keep the Note3 only as a fallback). Reads the target each spoken line and ack recorded in spatial/work/household/responder.jsonl against the speaker path's own gbt-speaker-usage reading: GREEN when a line in the last 15 min went to the speaker while that path reads GREEN; RED when the voice played only on the Note3 fallback while the speaker path reads RED, when a line fell back although the speaker path reads GREEN, or when a speaker line went out while the speaker path reads RED; UNKNOWN when no tagged line was spoken, the speaker reading is missing or older than 15 min; rows without an output tag (from before the speaker became the mouth) are skipped, not judged. A quiet window is never RED",
       "replaces": []
     },
     {
