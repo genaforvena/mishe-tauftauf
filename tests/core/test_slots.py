@@ -221,30 +221,53 @@ def test_releasing_a_ticket_survives_a_peer_removal_during_close(tmp_path):
         TICKET_HANDLES[:] = saved
 
 
-def test_a_start_at_the_slot_cap_does_not_hold_its_ticket(tmp_path):
-    """A start that cannot get a slot gives its ticket back instead of queueing forever.
+def test_a_start_at_the_slot_cap_keeps_its_ticket_and_goes_first(tmp_path):
+    """A waiter blocked at the slot cap holds its queue ticket, and the older waiter wins.
 
-    Tickets are taken once per start and kept until it runs, so a start polling
-    behind a saturated cap held its number for its whole lock timeout, and every
-    later start queued behind it (measured 2026-12-18 05:36Z: 17 live tickets for
-    8 slots). At the cap nobody behind waits for this start, only for the running
-    wakes, so it releases the ticket and takes a fresh one on its next pass.
+    Releasing the ticket at the cap (44adf51e9) made every waiting start retake
+    ticket #1 on each pass, so slot handoff was a polling race: 2026-12-19 docs
+    waited 26 min with no select while 16 younger starts were given slots.
     """
-    from mishe_tauftauf.core.supervisor import TICKET_CAP_REFUSALS, TICKET_HANDLES
+    import time
+    from mishe_tauftauf.core.supervisor import TICKET_HANDLES
 
     limit(tmp_path, 1)
-    sup = make(tmp_path, Gate(), timeout=0.3)
+
+    class Ordered:
+        def __init__(self):
+            self.roles = []
+            self.holding = threading.Event()
+            self.release = threading.Event()
+
+        def run(self, dispatch):
+            self.roles.append(dispatch.role)
+            if dispatch.role == "genome":
+                self.holding.set()
+                self.release.wait(10)
+            return WorkerResult(outcome="completed", detail="ok")
+
+    worker = Ordered()
+    sup = Supervisor(store=DispatchStore(tmp_path / "dispatch"),
+                     registry=StaticRoleRegistry(ROLES), worker=worker, lock_timeout=5.0)
     errors = []
+    baseline = len(TICKET_HANDLES)
     first = run_in_thread(sup, "genome", "k1", errors)
-    sup.worker.started.acquire()
-    second = run_in_thread(sup, "health", "k2", errors)   # waits for the only slot
-    second.join(10)                                      # it times out while first runs
-    try:
-        assert any(isinstance(exc, DispatchBusy) for exc in errors)  # it timed out, honestly
-        assert TICKET_CAP_REFUSALS                                # and it hit the cap while trying
-        # The running wake dropped its own ticket when it got its slot, so nothing
-        # is left: the loser gave its number back instead of holding the queue.
-        assert TICKET_HANDLES == []
-    finally:
-        sup.worker.release.set()
-        first.join(10)
+    assert worker.holding.wait(5)
+
+    early = run_in_thread(sup, "health", "k2", errors)   # queues behind the full cap
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and len(TICKET_HANDLES) <= baseline:
+        time.sleep(0.01)
+    assert len(TICKET_HANDLES) == baseline + 1, "the waiter at the cap must keep its queue ticket"
+
+    late = run_in_thread(sup, "docs", "k3", errors)      # takes a higher ticket
+    while time.monotonic() < deadline and len(TICKET_HANDLES) < baseline + 2:
+        time.sleep(0.01)
+
+    worker.release.set()                                 # the only slot frees
+    for thread in (first, early, late):
+        thread.join(10)
+    assert not errors
+    assert worker.roles == ["genome", "health", "docs"]
+    # Queue position ends with the waits; no ticket is left behind.
+    assert len(TICKET_HANDLES) == baseline
