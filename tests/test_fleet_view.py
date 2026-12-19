@@ -143,8 +143,30 @@ def test_usage_stale_stats_writer_is_named_over_the_zeros(tmp_path):
         "stats_writer_stale": True,
         "by_plant": {"mishe": {"tokens": 0, "requests": 0}}})
     rows = view.usage_rows(home, "mishe", now)
-    assert rows == ["  usage 24h: mishe 0 tok / 0 req; stats writer STALE (48.0 h ago): "
-                    "token use UNKNOWN, the zeros above are not idle plants"]
+    assert rows == ["  usage 24h: stats writer STALE (48.0 h ago): "
+                    "token use UNKNOWN, zero rows are not idle plants"]
+
+
+def test_usage_stale_stats_writer_survives_the_width_with_six_dead_plants(tmp_path):
+    # Live 2026-12-19: six plants' zero rows plus "last run" ages filled the 170 columns
+    # and pushed the stale-writer warning past line()'s cut, so the view showed calm zeros.
+    now = 1_800_000_060
+    by_plant = {
+        "mishe": {"tokens": 0, "requests": 0, "last_seen_at": int((now - 355263) * 1000)},
+        "gk": {"tokens": 0, "requests": 0, "last_seen_at": int((now - 875000) * 1000)},
+        "rtail": {"tokens": 0, "requests": 0, "last_seen_at": int((now - 1714000) * 1000)},
+        "tgft": {"tokens": 0, "requests": 0, "last_seen_at": int((now - 2830000) * 1000)},
+        "gbt": {"tokens": 0, "requests": 0},
+        "bssh": {"tokens": 0, "requests": 0},
+    }
+    home = _usage_site(tmp_path, {
+        "window": "24h", "observed_at": now, "stats_writer_age_s": 355263,
+        "stats_writer_stale": True, "by_plant": by_plant})
+    rows = [view.line(r) for r in view.usage_rows(home, "mishe", now)]
+    assert "stats writer STALE" in rows[0]
+    assert "zero rows are not idle plants" in rows[0]
+    assert all("last run" not in r for r in rows)
+    assert len(rows[0]) <= view.MAX_COLS
 
 
 def test_usage_missing_error_or_stale_is_unknown_never_zero(tmp_path):

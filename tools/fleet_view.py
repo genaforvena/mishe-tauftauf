@@ -177,6 +177,28 @@ def usage_rows(home: Path, name: str, now: float) -> list[str]:
     own = _fmt(by_plant.get(name))
     if own is None:
         return [f"  usage {window}: UNKNOWN (no row for {name})"]
+    writer_stale = usage.get("stats_writer_stale")
+    writer_age = usage.get("stats_writer_age_s")
+    if writer_stale is True and isinstance(writer_age, (int, float)):
+        # The per-plant zeros and their last-run ages are the dead database's own stale
+        # rows.  Appended after six plants' zero rows the warning sat past MAX_COLS and
+        # line() cut it off, leaving a calm row of zeros (live view, 2026-12-19).  Put the
+        # cause first and drop the dead zero rows; real nonzero totals still show after it.
+        burning = []
+        for plant in sorted(by_plant):
+            row = by_plant[plant]
+            text = _fmt(row)
+            if text and isinstance(row.get("tokens"), (int, float)) and not isinstance(row.get("tokens"), bool) and row["tokens"]:
+                burning.append((row["tokens"], f"{plant} {text}"))
+        burning.sort(key=lambda item: item[0], reverse=True)
+        bits = [f"stats writer STALE ({fmt_age(now, now - writer_age)}): "
+                "token use UNKNOWN, zero rows are not idle plants"]
+        bits.extend(text for _, text in burning)
+        rows = [f"  usage {window}: " + "; ".join(bits)]
+        wake = wake_usage_row(usage.get("wake_usage"), now)
+        if wake:
+            rows.extend(wake.splitlines())
+        return rows
     bits = [f"{name} {own}{_seen(by_plant[name])}"]
     others = []
     for plant in sorted(by_plant):
