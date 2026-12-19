@@ -25,13 +25,14 @@ def register(sub) -> None:
     p = novice.add_parser("latest", help="print the path of the newest round's brief for the model to read")
     finding = novice.add_parser("finding", help="record a finding, or a later state of one").add_subparsers(
         dest="finding_command", required=True)
-    p = finding.add_parser("add", help="record one finding (the model's own words)")
-    p.add_argument("--kind", choices=("docs", "program"), required=True)
-    p.add_argument("--text", required=True)
-    p.add_argument("--status", choices=("open", "sent", "fixed", "retested", "disputed"), default="open")
+    p = finding.add_parser("add", help="record one finding, or a later state of one with --id")
+    p.add_argument("--kind", choices=("docs", "program"))
+    p.add_argument("--text")
+    p.add_argument("--status", choices=("open", "sent", "fixed", "retested", "disputed"))
     p.add_argument("--task")
     p.add_argument("--resolver")
     p.add_argument("--commit")
+    p.add_argument("--id", help="record a later state row for this existing finding id")
     p = finding.add_parser("list", help="every finding's newest row")
 
 
@@ -56,8 +57,12 @@ def _round(args, home: Path) -> int:
 def _finding(args, home: Path) -> int:
     from . import novice
     if args.finding_command == "add":
-        row = novice.add_finding(home, kind=args.kind, text=args.text, status=args.status, task=args.task,
-                                 resolver=args.resolver, commit=args.commit)
+        try:
+            row = novice.add_finding(home, kind=args.kind, text=args.text, status=args.status, task=args.task,
+                                     resolver=args.resolver, commit=args.commit, finding=args.id)
+        except ValueError as exc:
+            print(f"mishe: novice finding: {exc}", file=sys.stderr)
+            return 2
         print(f"{row['id']} {row['kind']} -> {row['resolver']} ({row['status']})")
         return 0
     rows = sorted(novice.latest_findings(home).values(), key=lambda row: row.get("at", 0))

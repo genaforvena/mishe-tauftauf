@@ -960,8 +960,11 @@ reason does not match is kept whole. The pane-fit cut keeps both phones' heads
 instead of dropping the second phone behind the first's second line. A phone
 that is not current gives the reason from the household-phones signal detail
 (for example the Redmi10 row age against its limit, and since commit ffeb860f
-the UTC time the phone last sent a row, such as
-`last sent a row at 09:47:48Z (7.8 h ago)`; when a stale Redmi10 row has a
+the time the phone last sent a row — exact UTC seconds while that row's day is
+today, such as `last sent a row at 09:47:48Z (7.8 h ago)`, and the month, day
+and time when it is from another day, such as `last sent a row at Dec 16 19:06Z
+(72.7 h ago)`, so an old row from a silent phone does not read as today's; when
+a stale Redmi10 row has a
 fresh (within 15 minutes) network-devices reconciliation, the reason also names
 home Wi-Fi presence read from the router: `; on Wi-Fi 5 GHz -31 dBm` when the
 router lists it associated (or `; not on Wi-Fi` when absent), so a silent body

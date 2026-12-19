@@ -26,8 +26,8 @@ and what the two signals mean.
   `wake_would` or `doctor_all_explained`. A `run` line goes to a shell, because the book's
   lines include redirects. The conditions are checked by the plant, not by the model: a step
   passes when the plant's own output says so.
-- **the record** is `SITE_HOME/novice/rounds.jsonl` (one row per round, with every step's
-  output kept for evidence) and a readable brief at `SITE_HOME/novice/round-NNN/brief.md`.
+- **the record** is `SITE_HOME/novice/rounds.jsonl` (one row per round, with each step's
+  result and kept output for evidence) and a readable brief at `SITE_HOME/novice/round-NNN/brief.md`.
   `mishe novice show` prints the set, the newest round and both readings; `mishe novice latest`
   prints the path of the newest brief.
 
@@ -42,7 +42,7 @@ Both are ordinary duties in `duties.json`; a missing record is UNKNOWN there, ne
 | Signal | Every | GREEN | RED |
 | --- | --- | --- | --- |
 | `novice-unaided` | 30 min | every task passed unaided in its last 2 rounds on this version | a task that passed now fails, or a task failed the last 2 rounds; or the round could not make its sandbox |
-| `novice-findings` | 60 min | every finding is retested, disputed, or open within its stated date | a finding marked `fixed` was never retested, or an open finding is past its `check_by` date |
+| `novice-findings` | 60 min | every finding is retested, disputed, or open within its stated date | a finding marked `fixed` was never retested, or an open or sent finding is past its `check_by` date |
 
 A round that follows the task's own fix does not count towards the unaided streak: a retest
 may show a fix works, it does not show the book teaches the way.
@@ -51,12 +51,14 @@ may show a fix works, it does not show the book teaches the way.
 
 A round records one finding for every step it got stuck on (kind `docs` when the words were
 the obstacle, `program` when a command or its error was). The finding moves `open -> sent ->
-fixed -> retested`, or `disputed` when an owner rejects it with evidence:
+fixed -> retested`, or `disputed` when an owner rejects it with evidence. A new finding gets a
+new id; a later state is a row with the same id through `--id`, and its `check_by` date stays
+the date the finding was opened:
 
 ```sh
 mishe novice finding list
 mishe novice finding add --kind program --task T04 --text "check refuses a program after --"
-mishe novice finding add --kind docs --status fixed --task T04 --commit 6d0925894 --text "page now says ..."
+mishe novice finding add --id f-001 --status fixed --commit 6d0925894 --text "page now says ..."
 ```
 
 The next round that passes the task retests the fix automatically. `novice-findings` names

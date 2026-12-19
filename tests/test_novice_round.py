@@ -7,6 +7,8 @@ an answer the boundary cannot decode (a finding, never a run).
 """
 import json
 
+import pytest
+
 from mishe_tauftauf import novice, novice_text
 
 
@@ -98,6 +100,29 @@ def test_an_open_finding_past_its_stated_date_reads_red(tmp_path):
     novice.add_finding(home, kind="program", text="T04: check refuses a program after --", now=1000.0)
     read = novice.findings_read(home, now=1000.0 + novice.CHECK_BY_DAYS * 86400 + 1)
     assert read["verdict"] == "RED" and "open past its stated date" in read["why"]
+
+
+def test_a_later_finding_row_keeps_the_id_and_its_date(tmp_path):
+    home = _set(tmp_path)
+    row = novice.add_finding(home, kind="program", task="T04", text="check refuses a program after --", now=1000.0)
+    fixed = novice.add_finding(home, finding=row["id"], status="fixed", commit="abc1234", now=1100.0)
+    assert fixed["id"] == row["id"] and fixed["kind"] == "program" and fixed["task"] == "T04"
+    assert fixed["check_by"] == row["check_by"] and fixed["text"] == row["text"]
+    assert len(novice.latest_findings(home)) == 1
+    read = novice.findings_read(home, now=1100.0)
+    assert read["verdict"] == "RED" and "never retested" in read["why"] and row["id"] in read["why"]
+    retested = novice.add_finding(home, finding=row["id"], status="retested", now=1200.0)
+    assert retested["id"] == row["id"]
+    assert novice.findings_read(home, now=1200.0)["verdict"] == "GREEN"
+
+
+def test_a_later_row_needs_an_existing_finding_and_a_status(tmp_path):
+    home = _set(tmp_path)
+    with pytest.raises(ValueError):
+        novice.add_finding(home, finding="f-999", status="fixed", text="x")
+    row = novice.add_finding(home, kind="docs", text="x", now=1000.0)
+    with pytest.raises(ValueError):
+        novice.add_finding(home, finding=row["id"], now=1000.0)
 
 
 def test_no_record_is_unknown_never_a_pass(tmp_path):

@@ -342,7 +342,7 @@ rung that can carry it — deterministic code, then a typed decision model, then
 (see [Decision rungs](decision-rungs.md)). `witness` follows the plant's conversation, live
 channels and unresolved work until results are checked; `discover` works the evidence and idea
 frontier; `research-methods` builds decision-relevant experiments and justified methods;
-`novice` is a small model that knows only the README and the docs. Its round (`mishe novice`,
+`novice` is a small model that knows only the README and the docs. Its round (`mishe novice round`,
 see [the novice round](novice-round.md)) clones the live pin into a sandbox, runs a committed set of newcomer tasks
 (`SITE_HOME/novice/set.json`) there, and checks every step with the plant's own commands, so
 the score is the plant's, not the model's self-report. The set is versioned by a hash of its

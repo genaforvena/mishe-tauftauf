@@ -31,6 +31,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from typing import Any
 
 from . import novice_text
 from .state_files import read_json_lines
@@ -343,10 +344,10 @@ def run_round(home, *, now: float, workspace_dir=None, timeout: float = RUN_TIME
         raise ValueError("the task set cannot run: " + "; ".join(problems))
     version = set_version(data)
     work = workspace(workspace_dir)
-    made = sandbox(home, work, timeout=timeout) if refresh else {"state": "blocked",
-                                                                 "why": "refresh=False is not supported yet"}
+    made: dict[str, Any] = (sandbox(home, work, timeout=timeout) if refresh
+                            else {"state": "blocked", "why": "refresh=False is not supported yet"})
     number = len(rounds(home)) + 1
-    record = {"round": number, "at": now, "set": version,
+    record: dict[str, Any] = {"round": number, "at": now, "set": version,
               "sandbox": {"head": made.get("head"), "state": made.get("state"), "why": made.get("why"),
                           "steps": made.get("steps", [])}, "results": {}}
     if made.get("state") != "ready":
@@ -476,24 +477,45 @@ def finding_id(home) -> str:
     return f"f-{len(findings(home)) + 1:03d}"
 
 
-def add_finding(home, *, kind: str, text: str, status: str = "open", task: str | None = None,
-                resolver: str | None = None, commit: str | None = None, now: float | None = None) -> dict:
-    """Record a finding (or a later row for one). The resolver defaults from the kind."""
+def add_finding(home, *, kind: str | None = None, text: str | None = None, status: str | None = None,
+                task: str | None = None, resolver: str | None = None, commit: str | None = None,
+                finding: str | None = None, now: float | None = None) -> dict:
+    """Record a finding, or a later state row for an existing finding id.
+
+    Without ``finding`` a new id is made and the status defaults to ``open``. With ``finding``
+    the row keeps that id and the finding's kind, task, resolver and ``check_by`` date unless
+    given, and a status must be stated. The resolver defaults from the kind.
+    """
+    prior = latest_findings(home).get(finding) if finding else None
+    if finding and prior is None:
+        raise ValueError(f"no finding {finding!r} to update")
+    kind = kind or (prior.get("kind") if prior else None)
     if kind not in KINDS:
         raise ValueError("kind must be docs or program")
+    if status is None:
+        if prior is not None:
+            raise ValueError("a later finding row needs --status")
+        status = "open"
     if status not in FINDING_STATES:
         raise ValueError("status must be one of " + ", ".join(FINDING_STATES))
+    text = text if text is not None else (prior.get("text") if prior else None)
     if not novice_text.text_ok(text):
         raise ValueError("a finding needs its text")
     now = time.time() if now is None else now
-    row = {"id": finding_id(home), "at": now, "kind": kind, "resolver": resolver or RESOLVERS[kind],
-           "status": status, "text": text, "source": "cli",
-           "check_by": now + CHECK_BY_DAYS * 86400}
+    check_by = prior.get("check_by") if prior else None
+    if not isinstance(check_by, (int, float)):
+        check_by = now + CHECK_BY_DAYS * 86400
+    row = {"id": finding or finding_id(home), "at": now, "kind": kind,
+           "resolver": resolver or (prior.get("resolver") if prior else None) or RESOLVERS[kind],
+           "status": status, "text": text, "source": "cli", "check_by": check_by}
+    task = task or (prior.get("task") if prior else None)
     if task:
         row["task"] = task
     if commit:
         row["fixed_commit"] = commit
         row["fixed_at"] = now
+    if prior is not None and status == "retested":
+        row["retested_at"] = now
     _append(home, FINDINGS, row)
     return row
 
