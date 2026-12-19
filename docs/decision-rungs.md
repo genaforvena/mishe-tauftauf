@@ -194,6 +194,17 @@ consequences; re-read this band after more windows close. The ladder moved with 
 ledger and still does not separate the cuts, 0.3: 71/83, 0.4: 56/64, 0.5: 47/51, and
 0.6: 26/30 confirmed ordinary offers.
 
+Read 2026-12-19 06:48Z: the band has 12 decided rows, 10 paired, 9 of 10 still
+matching the mind's label, and 0 of 8 matured outcomes followed against 0 of 8 in
+the band and 34 of 375 at the 0.7 gate on the aged control; four windows remain
+open. One more row matured and two more were written since 2026-12-18 20:42Z, and
+nothing separates the low gate from the model's own decisions, so it stays at
+0.50. The ladder is 0.3: 71/83, 0.4: 56/64, 0.5: 47/51, 0.6: 26/30 confirmed
+ordinary offers, unchanged and still not separating the cuts. A later sweep that
+has, say, 0 of 20 matured band outcomes followed against a materially better
+aged 0.7-gate rate would argue the 0.50 gate is too permissive; agreement under
+80% would argue it directly.
+
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
 proxy (a later fix or revert on the same paths within 72 h). The hourly
 `commit-risk` duty calls that measurement on its own ledger and fills scored
