@@ -85,12 +85,14 @@ def _own_spans(site: Path) -> list[tuple[float, float]]:
     """
     spans = []
     for row in hr._exchanges(site):
+        if row.get("kind") != "spoken":  # an ack starts after the call row and must not mask it
+            continue
         t = row.get("t")
         if not isinstance(t, (int, float)):
             continue
         end = row.get("end")
         tail = float(end) if isinstance(end, (int, float)) and float(t) <= float(end) <= float(t) + 600 else float(t)
-        spans.append((float(t) - 1.0, tail + 1.5))
+        spans.append((float(t), tail + 1.0))
     return spans
 
 

@@ -101,6 +101,16 @@ def test_quiet_consumes_a_call_without_ack_or_wake(tmp_path, monkeypatch):
     assert calls == [] and acks == [] and _cursor(site) == NOW - 5
 
 
+def test_an_ack_clip_row_does_not_mask_the_call_that_triggered_it(tmp_path, monkeypatch):
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 60)
+    # a played ack sits just after the call row; it must not make the call look like own voice
+    resp.log_exchange(site, {"t": NOW - 4.0, "heard": NOW - 5, "kind": "ack", "target": "bose"}, NOW)
+    tau.accept(site, NOW - 5, "миша, слышишь", "")
+    out = cw.once(site, now=NOW)
+    assert out[-1]["action"] == "wake-speaker" and len(calls) == 1
+
+
 def test_mishe_own_spoken_voice_does_not_wake_it(tmp_path, monkeypatch):
     """A transcript row cut while Mishe itself spoke (it contains the name) must not wake it."""
     site, calls, acks = _site(tmp_path, monkeypatch)
