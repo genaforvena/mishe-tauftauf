@@ -35,6 +35,39 @@ def test_no_exit_event_in_journal_stays_unknown(monkeypatch):
     assert work_boundary.unit_last_exit(UNIT, BLANK_EXIT) is None
 
 
+def test_a_busy_refusal_is_not_recovery(monkeypatch):
+    # 2026-12-19 03:34:01Z steward: the restart waited on its own open dispatch and printed "busy"; exit 0,
+    # nothing ran, and the RED cleared to failure-recovered. The finish belongs to a run that did no work.
+    # journalctl prints newest first, as here.
+    _patch(monkeypatch,
+           "1797651241.930000 mesh-home systemd[1145]: Finished mishe-wake@steward.service - Mishe wake steward.\n"
+           "1797651241.922000 mesh-home python[2584320]: wake steward: busy (another wake is running)\n"
+           "1797651241.100240 mesh-home systemd[1145]: Failed to start mishe-wake@steward.service - Mishe wake steward.\n"
+           "1797651241.100240 mesh-home systemd[1145]: mishe-wake@steward.service: Failed with result 'exit-code'.\n")
+    assert work_boundary.unit_last_exit("mishe-wake@steward.service", BLANK_EXIT) == (1797651241.93, False)
+
+
+def test_a_held_start_is_not_recovery(monkeypatch):
+    # 2026-12-19 04:13:05Z discover: a hold was written while the start waited; exit 0, no engine, RED cleared.
+    _patch(monkeypatch,
+           "1797651185.600000 mesh-home systemd[1145]: Finished mishe-wake@discover.service - Mishe wake discover.\n"
+           "1797651185.500000 mesh-home python[3053925]: wake discover: held (hold or delivery admission arrived while waiting)\n"
+           "1797649519.000000 mesh-home systemd[1145]: Starting mishe-wake@discover.service - Mishe wake discover...\n"
+           "1797648117.848357 mesh-home systemd[1145]: Finished mishe-wake@discover.service - Mishe wake discover.\n")
+    assert work_boundary.unit_last_exit("mishe-wake@discover.service", BLANK_EXIT) == (1797651185.6, False)
+
+
+def test_a_previous_busy_does_not_taint_a_later_real_run(monkeypatch):
+    # The outcome line belongs to the invocation before the last start: a run cut without printing an outcome
+    # is judged by its own "Finished", as before.
+    _patch(monkeypatch,
+           "1797657601.000000 mesh-home systemd[1145]: Finished mishe-wake@steward.service - Mishe wake steward.\n"
+           "1797657600.000000 mesh-home python[3022341]: wake steward: reconciled (reconciled by wake-steward-1)\n"
+           "1797651241.930000 mesh-home systemd[1145]: Finished mishe-wake@steward.service - Mishe wake steward.\n"
+           "1797651241.922000 mesh-home python[2584320]: wake steward: busy (another wake is running)\n")
+    assert work_boundary.unit_last_exit("mishe-wake@steward.service", BLANK_EXIT) == (1797657601.0, True)
+
+
 def _git_shallow_boundary(tmp_path):
     # A shallow clone whose boundary is newer than the pin: `pin..HEAD` cannot be walked
     # even though the pin is an ancestor, and git says "Invalid revision range".

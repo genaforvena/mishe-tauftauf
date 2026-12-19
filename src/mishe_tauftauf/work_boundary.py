@@ -152,6 +152,19 @@ def unit_active_since(values):
     return _unit_timestamp(stamp)
 
 
+NO_WORK_WAKE_OUTCOMES = frozenset({"busy", "held", "waiting", "blocked", "skipped"})
+"""``mishe wake`` outcomes that exit 0 without running an engine or settling a record.
+
+A restart that is refused because another wake holds the slot (``busy``), arrives after a hold was written
+(``held``), or defers to a model wait (``waiting``) runs no work, so it is not the unit's recovery. Both live
+cases were within two hours on 2026-12-19: steward printed "wake steward: busy (another wake is running)" at
+03:34:01 and its RED cleared to GREEN ``failure-recovered``; discover printed "wake discover: held (hold or
+delivery admission arrived while waiting)" at 04:13:05 and cleared the same way six seconds later. The
+supervisor was still holding the role's own open dispatch in both, which is why each start waited and then
+found nothing to do. ``unknown``/``failed`` exit 3/4 and are already failures; ``reconciled`` is work.
+"""
+
+
 def _journal_last_exit(unit):
     """``(exited_at, clean)`` from the unit's own journal, for a unit systemd has forgotten.
 
@@ -160,25 +173,49 @@ def _journal_last_exit(unit):
     stayed RED because no timestamp was readable (the failure-recovered path needs one). The journal keeps the exit:
     systemd logs "Finished <unit>" for a clean run and "Failed with result" / "Failed to start" otherwise. The latest
     such event decides. None when journalctl cannot answer or no exit event is retained.
+
+    A wake that printed a no-work outcome (``NO_WORK_WAKE_OUTCOMES``) in the same invocation ran nothing: its
+    "Finished" is not recovery evidence, so the exit reads unclean and the RED stays. Only outcome lines between
+    the two latest exit events count, so a previous run's ``busy`` cannot poison a later real run that printed
+    nothing before it was cut.
     """
+    # ``journalctl -g`` matches the message field, so the wake's own line is matched by ``^wake ``; the
+    # short-unix prefix keeps its epoch second first for the timestamp read below.
     try:
         result = subprocess.run(["journalctl", "--user", "-u", unit, "-o", "short-unix", "--no-pager", "-n", "50",
-                                 "-g", "^Finished |Failed with result|Failed to start"],
+                                 "-g", "^Finished |Failed with result|Failed to start|^wake "],
                                 capture_output=True, text=True, errors="replace", timeout=10)
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
     if result.returncode:
         return None
-    latest = None
+    events = []
     for line in result.stdout.splitlines():
         stamp = line.partition(" ")[0]
         try:
             at = float(stamp)
         except ValueError:
             continue
-        if latest is None or at > latest[0]:
-            latest = (at, "]: Finished " in line)
-    return latest
+        if "]: wake " in line:
+            # "wake <role>: <outcome> (<detail>)": the outcome is the first token after the role's colon.
+            outcome = line.split("]: wake ", 1)[1].partition(":")[2].split(None, 1)
+            events.append((at, "no-work" if outcome and outcome[0] in NO_WORK_WAKE_OUTCOMES else "work"))
+        elif "]: Finished " in line:
+            events.append((at, "finished"))
+        else:
+            events.append((at, "failed"))
+    # journalctl prints newest first; order by the timestamp so the sequence reads chronologically.
+    events.sort(key=lambda event: event[0])
+    exits = [i for i, (_, kind) in enumerate(events) if kind in ("finished", "failed")]
+    if not exits:
+        return None
+    last = exits[-1]
+    at, kind = events[last]
+    if kind != "finished":
+        return at, False
+    previous_exit = exits[-2] if len(exits) > 1 else -1
+    ran_nothing = any(kind == "no-work" for _, kind in events[previous_exit + 1:last])
+    return at, not ran_nothing
 
 
 def failure_signal(name):
