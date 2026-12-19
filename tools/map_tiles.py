@@ -3173,6 +3173,27 @@ def _in_night(hour):
     return hour >= start or hour < end
 
 
+def _other_room_day_gate_clause(rooms):
+    """What a day guess keeps when this room's day gate is not adopted.
+
+    The day guess is the max over both rooms, so the other room's adopted day
+    gate still drives it; only when that is down too does the day prior fall
+    back to the hand-set 0.4. Names the other room's held-out counts so the
+    clause is evidence, not a promise; missing counts stay UNKNOWN.
+    """
+    other_key = next((k for k in ("bedroom", "living_room") if k != DAY_PRIOR_ROOM), None)
+    other = rooms.get(other_key) if isinstance(rooms, dict) and other_key else None
+    gate = other.get("day_gate") if isinstance(other, dict) else None
+    if not (isinstance(gate, dict) and gate.get("adopted") is True):
+        return " — day prior falls back to hand-set 0.4"
+    hours = gate.get("heldout_n")
+    days = gate.get("heldout_days")
+    counts = ("held-out %dh/%dd" % (hours, days)
+              if _num(hours) and _num(days) else "held-out counts UNKNOWN")
+    return ("; %s day gate adopted (%s) still drives day guesses; hand-set 0.4 is the floor"
+            % (ROOM_NAME[other_key], counts))
+
+
 def learned_day_prior_line(site, now):
     """Say which room's learned priors the person guesses actually use.
 
@@ -3182,8 +3203,15 @@ def learned_day_prior_line(site, now):
     ``night_gate`` at night — neither licenses the other's hours). This line
     names the living room as the day line's scope, that window's adoption
     verdict, and its own counts; it reads "not adopted" when the day gate is
-    absent (older artifacts scored no day gate) or not adopted, because every
-    day guess then falls back to the hand-set 0.4.
+    absent (older artifacts scored no day gate) or not adopted.
+
+    Not adopted here is not hand-set only: by day the guess is the max over
+    both rooms, so the bedroom's adopted day gate still drives it (live
+    2026-12-19: living-room day gate not adopted, bedroom's adopted at
+    422h/43d, 11Z bedroom 0.88). The old wording said "guesses use hand-set
+    0.4", which a reader would take as every day guess being the constant.
+    The hand-set 0.4 is only the floor when neither room supplies a higher
+    hour prior. The bedroom's verdict and counts are named, not recounted.
     """
     prefix = "learned day prior (%s)" % ROOM_NAME[DAY_PRIOR_ROOM]
     doc, problem = _priors_artifact(site, now)
@@ -3194,7 +3222,8 @@ def learned_day_prior_line(site, now):
     gate = room.get("day_gate") if isinstance(room, dict) else None
     adopted = gate.get("adopted") if isinstance(gate, dict) else None
     if adopted is not True:
-        return prefix + ": not adopted — guesses use hand-set 0.4"
+        return prefix + ": not adopted" + _other_room_day_gate_clause(rooms)
+
     cells = room.get("by_hour_utc") if isinstance(room, dict) else None
     usable = driving = night_driving = 0
     if isinstance(cells, dict):

@@ -2518,6 +2518,7 @@ def test_learned_day_prior_line_fails_closed(tmp_path):
     assert "not an object" in mt.learned_prior_line(site, NOW)
     doc = json.loads((_priors_site(tmp_path)[1]).read_text())
     doc.pop("generated_utc")
+
     path.write_text(json.dumps(doc))
     assert "undated" in mt.learned_prior_line(site, NOW)
     doc["generated_utc"] = "2026-11-13T23:00:00"
@@ -2532,6 +2533,37 @@ def test_learned_day_prior_line_fails_closed(tmp_path):
     doc["generated_utc"] = "2026-11-14T00:00:00+00:00"
     path.write_text(json.dumps(doc))
     assert "UNKNOWN" in mt.learned_prior_line(site, NOW)
+
+
+def test_learned_day_prior_line_keeps_the_other_rooms_adopted_day_gate(tmp_path):
+    """A refused living-room day gate is not "hand-set only".
+
+    By day the guess is the max over both rooms (map_render._best_hour_prior),
+    and the bedroom's day gate is adopted: live 2026-12-19 11Z the bedroom hour
+    prior 0.88 drove the guess while this line read "guesses use hand-set 0.4".
+    """
+    site, path = _priors_site(tmp_path)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["living_room"] = {
+        "by_hour_utc": {},
+        "night_gate": {"adopted": True},
+        "day_gate": {"adopted": False}}
+    doc["rooms"]["bedroom"]["day_gate"] = {"adopted": True, "heldout_n": 422,
+                                           "heldout_days": 43}
+    path.write_text(json.dumps(doc))
+    line = mt.learned_day_prior_line(site, NOW)
+    assert line.startswith("learned day prior (living room): not adopted;")
+    assert "bedroom day gate adopted (held-out 422h/43d)" in line, line
+    assert "hand-set 0.4 is the floor" in line, line
+    # Neither room adopted by day: the constant really is all that is left.
+    doc["rooms"]["bedroom"]["day_gate"]["adopted"] = False
+    path.write_text(json.dumps(doc))
+    line = mt.learned_day_prior_line(site, NOW)
+    assert line.endswith("not adopted — day prior falls back to hand-set 0.4"), line
+    # Adopted gate with missing counts: the clause says UNKNOWN, never a number.
+    doc["rooms"]["bedroom"]["day_gate"] = {"adopted": True}
+    path.write_text(json.dumps(doc))
+    assert "held-out counts UNKNOWN" in mt.learned_day_prior_line(site, NOW)
 
 
 def test_learned_prior_line_rejects_legacy_validation_and_missing_day_counts(tmp_path):
