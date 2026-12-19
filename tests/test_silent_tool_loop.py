@@ -254,3 +254,40 @@ def test_real_repeat_survives_a_placeholder_message_start(tmp_path):
     assert calls == 25
     assert max_repeat == 25
     assert stl.main(["home", "--file", str(p)]) == 1
+
+
+def _timed(block, ts):
+    return {"type": "message_end", "message": {"role": "assistant", "content": [block],
+                                              "timestamp": ts}}
+
+
+def test_quiet_span_is_the_trailing_run_not_the_whole_wake(tmp_path):
+    """The 2026-12-19 health hard cap: 43x one call over ~21 min inside a 34 min wake.
+
+    Earlier distinct work in the same silent run must not inflate the reported span: the
+    detector fires on the repeat, so the time it reports is the time that repeat took.
+    """
+    p = tmp_path / "s.jsonl"
+    base = 1_797_694_985_199
+    records = [_timed({"type": "toolCall", "id": f"w{n}", "name": "bash",
+                       "arguments": {"command": f"work {n}"}}, base + n * 1000)
+               for n in range(30)]
+    records += [_timed({"type": "toolCall", "id": f"r{n}", "name": "bash",
+                        "arguments": {"command": "true"}}, base + 30_000 + n * 30_000)
+                for n in range(20)]
+    _write(p, records)
+    calls, quiet_s, max_repeat, _ = stl.trailing_loop(str(p))
+    assert calls == 50
+    assert max_repeat == 20
+    assert quiet_s == 19 * 30.0
+
+
+def test_quiet_span_resets_with_prose(tmp_path):
+    p = tmp_path / "s.jsonl"
+    records = [_timed(_call(), 1000), _timed(_call(), 2000),
+               _timed(_text("conclusion"), 2000),
+               _timed(_call(), 5000), _timed(_call(), 6000)]
+    _write(p, records)
+    _, quiet_s, _, _ = stl.trailing_loop(str(p))
+    # The pre-prose calls are dropped: the span is the post-prose run (5000 -> 6000).
+    assert quiet_s == 1000.0

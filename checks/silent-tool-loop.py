@@ -96,7 +96,9 @@ def trailing_loop(path):
     """Return (calls, quiet_s, max_repeat, last_ts) for the run of tool calls since the last prose.
 
     ``calls`` counts assistant tool calls after the last assistant text block;
-    ``quiet_s`` is the age of the oldest of them when a timestamp is present;
+    ``quiet_s`` is the span of the run behind the repeated call (its first to its latest
+    occurrence, when timestamps are present): the time the loop had, not the whole silent run,
+    which also holds earlier distinct work;
     ``max_repeat`` is the highest multiplicity of one exact (tool, arguments)
     call in that run.
 
@@ -116,6 +118,7 @@ def trailing_loop(path):
     """
     calls = 0
     first_call_ts = None
+    last_call_ts = None
     last_ts = None
     seen = {}
     repeats = {}
@@ -170,16 +173,28 @@ def trailing_loop(path):
                         seen[call_id] = key
                         repeats[key] = repeats.get(key, 0) + 1
                         max_repeat = max(repeats.values(), default=0)
+                        if repeats[key] == 1:
+                            first_call_ts = ts
+                        last_call_ts = ts
                         continue
                     seen[call_id] = key
                 calls += 1
                 repeats[key] = repeats.get(key, 0) + 1
                 max_repeat = max(max_repeat, repeats[key])
-                if first_call_ts is None:
+                if repeats[key] == 1:
+                    # A new run of this call begins here. Earlier calls were all distinct
+                    # work, so the span reported with the repeat starts at this one: the
+                    # 2026-12-19 health wake had 30 distinct calls before 43x one call, and
+                    # the loop's own span was ~21 min, not the whole 34 min silent run.
                     first_call_ts = ts
+                last_call_ts = ts
+    # The span of the trailing silent run, so a detector that fires repeat-only is read with
+    # the time the loop had (a 20x loop in 60 s is not the same lead as one over 20 min). It
+    # is the run's own span: a call timestamp missing anywhere leaves it None, and the reset
+    # above drops earlier repeats, so it never reports the whole wake as "quiet".
     quiet_s = None
-    if first_call_ts is not None and last_ts is not None:
-        quiet_s = max(0.0, last_ts - first_call_ts)
+    if first_call_ts is not None and last_call_ts is not None:
+        quiet_s = max(0.0, last_call_ts - first_call_ts)
     return calls, quiet_s, max_repeat, last_ts
 
 
