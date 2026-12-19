@@ -55,6 +55,20 @@ came within 5 s of ANY other span's end: 104 of 108 long waits against 60 of
 ends, a queued start takes the slot), which the span lower bound cannot
 measure directly.
 
+The detail also splits starts by whether the wake key epoch falls within 120 s of
+a delivery hold release (``delivered_at`` of a delivered ``work/releases`` record).
+A promotion fences new wakes with the site ``hold`` file while waiting for the
+dispatch lock and then calls ``resume_owed``, starting every owed role together;
+the hold itself hides starts, so that burst shows up here only as queue wait. On
+2026-12-19 (489 paired wakes, 137 waits >= 300 s) 189 of all starts and 48 of the
+long waits fell in the 120 s after a release, about a quarter of the day worth of
+starts in windows covering roughly a tenth of it; the longest waits include them
+(pub and witness both keyed 2 s after the 02:33:44Z release), while burst starts'
+p90 (817 s) is close to other starts' (883 s): the hold suppresses starts and the
+release drains every owed role at once into the slot queue. That burst and the
+slot cap are scheduler territory, so the split reports the shape and leaves
+thresholds alone.
+
 These splits are reporting only and do not change any verdict threshold. The
 waiting band (occupancy 30 s before each long wait's select) exists because the
 window mean is a clock average: on 2026-12-18 it read 2.79 of 5 while the band
@@ -298,6 +312,60 @@ def _attempt_slot_seconds(events: list[dict], now: float, window_s: float = WIND
 
 
 
+BURST_AFTER_RELEASE_S = 120.0
+"""A delivery hold release resumes every owed role at once; starts inside this window are burst starts."""
+
+
+def _delivery_releases(home: Path, now: float, window_s: float = WINDOW_S) -> list[float]:
+    """Sorted ``delivered_at`` times of releases whose hold released in the window.
+
+    A promotion fences new wakes with the site ``hold`` file while it waits for the
+    dispatch lock, then releases the hold and calls ``resume_owed``, which starts every
+    owed role together. Starts waiting in the queue then show up as pre-select wait
+    although the wake unit did not exist during the hold. These release times let the
+    detail split the tail by that burst; an unreadable release directory is reporting
+    absence only and yields no split (never a verdict input).
+    """
+    try:
+        paths = sorted((home / "work" / "releases").glob("*.json"))
+    except OSError:
+        return []
+    releases = set()
+    for path in paths:
+        try:
+            row = json.loads(path.read_text())
+        except (OSError, ValueError, TypeError):
+            continue
+        if not isinstance(row, dict) or row.get("phase") != "delivered":
+            continue
+        at = row.get("delivered_at")
+        if isinstance(at, (int, float)) and not isinstance(at, bool) and now - window_s <= at <= now:
+            releases.add(float(at))
+    return sorted(releases)
+
+
+def _release_burst_split(paired: list, releases: list[float],
+                         burst_s: float = BURST_AFTER_RELEASE_S) -> tuple[list[float], list[float]]:
+    """(wait seconds of starts inside a release burst, of other starts).
+
+    A wake's key epoch is ``select_at - wait``; a wake counts as a burst start when
+    that epoch falls within ``burst_s`` after a delivery hold release. The split is
+    descriptive: the thresholds stay those of the wait tail overall.
+    """
+    burst: list[float] = []
+    other: list[float] = []
+    if not releases:
+        return burst, other
+    for _role, wait, _held, at, _alive, _dur in paired:
+        epoch = at - wait
+        index = bisect.bisect_right(releases, epoch) - 1
+        if index >= 0 and epoch - releases[index] <= burst_s:
+            burst.append(wait)
+        else:
+            other.append(wait)
+    return sorted(burst), sorted(other)
+
+
 def _percentile(sorted_waits: list[float], q: float) -> float:
     if not sorted_waits:
         return 0.0
@@ -528,6 +596,20 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     busy = _key_span_at_or_above_cap_share(spans, now, slot_max)
     never_full, was_full, began_free = _wait_slot_split(paired, closed_spans, slot_max)
     handoff_long, handoff_short = _handoff_share(paired, closed_spans)
+    releases = _delivery_releases(home, now)
+    burst_waits, other_waits = _release_burst_split(paired, releases)
+    burst_long = sum(1 for wait in burst_waits if wait >= LONG_S)
+    burst_line = (
+        f"starts within {BURST_AFTER_RELEASE_S:.0f} s of a delivery hold release: "
+        f"{len(burst_waits)} of {len(paired)} paired wakes, {burst_long} of "
+        f"{len(never_full) + len(was_full)} long waits; wait p50 "
+        f"{_percentile(burst_waits, 0.5):.0f} s p90 {_percentile(burst_waits, 0.9):.0f} s "
+        f"against other starts p50 {_percentile(other_waits, 0.5):.0f} s "
+        f"p90 {_percentile(other_waits, 0.9):.0f} s "
+        f"(a release resumes every owed role at once; the hold itself suppresses starts, "
+        f"so its burst appears here as queue wait)" if releases else
+        "starts within a delivery hold release burst: no readable delivered release in the window"
+    )
     # The window mean answers how busy the plant is on the clock, not what a
     # waiting wake faced. The waiting band is the discriminating number: a long
     # wait at an instant with a free slot waited for something other than a
@@ -595,6 +677,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"of the never-full, began with a free slot {len(began_free)} wake(s) p50 "
         f"{_percentile(began_free, 0.5):.0f} s "
         f"(closed select spans only, a lower bound, so 'never full' can overstate free slots)",
+        burst_line,
         f"long waits whose select followed another span's end within 5 s: {handoff_long} of "
         f"{len(never_full) + len(was_full)} (short waits: {handoff_short} of "
         f"{len(paired) - len(never_full) - len(was_full)}; a handoff means a slot freed just as it "

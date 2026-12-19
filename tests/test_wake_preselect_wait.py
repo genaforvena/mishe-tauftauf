@@ -376,6 +376,48 @@ def test_detail_names_a_long_wait_that_had_a_slot_open(pw, tmp_path):
     assert "of 10 long wait(s)" in band
 
 
+def test_release_burst_split_counts_only_starts_right_after_a_release(pw):
+    releases = [1000.0, 5000.0]
+    paired = [
+        ("genome", 400.0, 0.0, 1100.0, 0.0, 10.0),   # epoch 700: before the release, other
+        ("docs", 300.0, 0.0, 5300.0, 0.0, 10.0),     # epoch 5000: inside 120 s of 5000, burst
+        ("pub", 10.0, 0.0, 5230.0, 0.0, 10.0),       # epoch 5220: 230 s past release, other
+        ("health", 10.0, 0.0, 1120.0, 0.0, 10.0),    # epoch 1110: 110 s past 1000, burst
+    ]
+    burst, other = pw._release_burst_split(paired, releases)
+    assert burst == [10.0, 300.0]
+    assert other == [10.0, 400.0]
+    assert pw._release_burst_split(paired, []) == ([], [])
+
+
+def test_delivery_releases_reads_only_delivered_records_in_window(pw, tmp_path):
+    home = tmp_path / ".mishe-tauftauf"
+    releases = home / "work" / "releases"
+    releases.mkdir(parents=True)
+    (releases / "a.json").write_text(json.dumps({"phase": "delivered", "delivered_at": NOW - 100}))
+    (releases / "b.json").write_text(json.dumps({"phase": "delivered", "delivered_at": NOW - 200}))
+    (releases / "c.json").write_text(json.dumps({"phase": "check-failed", "delivered_at": NOW - 50}))
+    (releases / "d.json").write_text(json.dumps({"phase": "delivered", "delivered_at": NOW - 90000}))
+    (releases / "bad.json").write_text("{not json")
+    assert pw._delivery_releases(home, NOW) == [NOW - 200, NOW - 100]
+    assert pw._delivery_releases(tmp_path / "missing", NOW) == []
+
+
+def test_detail_reports_release_burst_wait_against_other_starts(pw, tmp_path):
+    home = make_home(tmp_path, [10.0] * 30)
+    releases = home / "work" / "releases"
+    releases.mkdir(parents=True)
+    ledger = (home / "engine" / "routing-ledger.jsonl").read_text().splitlines()
+    last_epoch = json.loads(ledger[-2])["wake"].rsplit("-", 1)[1]
+    release_at = int(last_epoch) / 1e9 - 0.5
+    (releases / "a.json").write_text(json.dumps({"phase": "delivered", "delivered_at": release_at}))
+    code, lines = pw.evaluate(home, NOW)
+    assert code == 0
+    band = next(line for line in lines if line.startswith("starts within 120 s of a delivery"))
+    assert "1 of 30 paired wakes" in band
+    assert "against other starts" in band
+
+
 def test_detail_reports_slot_hours_per_candidate(pw, tmp_path):
     # One 900 s attempt and one 100 s attempt on the same key: the band names the
     # key with their total hold in hours, so a queue reader sees who took the slots.

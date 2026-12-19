@@ -376,6 +376,14 @@ At 2026-12-18 16:54Z, 31 of 99 long waits never saw a full slot set (p50 540 s) 
 68 did (p50 713 s): a third of the tail waited while a slot was free, so neither slot
 saturation nor the pressure cap explains it alone. Both counts are lower bounds over
 closed select spans only, and the line is reporting only.
+The detail also splits starts by whether the key epoch falls within 120 s of a
+delivered promotion's hold release (`work/releases` `delivered_at`). A promotion
+fences new wakes with the `hold` file while it waits for the dispatch lock, then
+`resume_owed` starts every owed role together, so the hold hides starts and its
+release appears here as queue wait. On 2026-12-19 (489 paired wakes, 137 long
+waits) 189 starts and 48 long waits fell in the 120 s after a release; burst
+starts read p50 23 s, p90 817 s against other starts p50 85 s, p90 883 s. The
+line is reporting only.
 Raising the slot count or a per-model cap is a scheduler decision;
 this signal only keeps the tail visible until that decision is evidence-based.
 
