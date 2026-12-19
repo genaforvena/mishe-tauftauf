@@ -239,6 +239,65 @@ def test_status_doc_records_the_code_identity(tmp_path):
     assert doc["code_state"] == "unknown"  # no pin under tmp_path: no claim
 
 
+def test_pin_reload_only_when_the_pinned_copy_differs(tmp_path, monkeypatch):
+    """A pin move with new bytes reloads; identical bytes, a checkout run or no pin do not."""
+    site = tmp_path
+    old_rel, new_rel = site / "releases" / "older", site / "releases" / "newer"
+    for rel, text in ((old_rel, "old"), (new_rel, "new")):
+        (rel / "tools").mkdir(parents=True)
+        (rel / "tools" / "audio_listener.py").write_text(text)
+    (site / "runtime").mkdir()
+    (site / "runtime" / "current").symlink_to(new_rel)
+    monkeypatch.setattr(al, "site_root", lambda: site)
+    monkeypatch.setattr(al, "LOADED_FILE", old_rel / "tools" / "audio_listener.py")
+    assert al.pin_reload_due(site) == site / "runtime" / "current" / "tools" / "audio_listener.py"
+    # Same bytes under the new pin: an unchanged promotion is not a reload.
+    (new_rel / "tools" / "audio_listener.py").write_text("old")
+    assert al.pin_reload_due(site) is None
+    # A checkout run is never moved onto the pin.
+    monkeypatch.setattr(al, "loaded_release", lambda: None)
+    assert al.pin_reload_due(site) is None
+    # Running the pin itself: nothing to follow.
+    monkeypatch.setattr(al, "loaded_release", lambda: "newer")
+    assert al.pin_reload_due(site) is None
+
+
+def test_capture_loop_flags_a_pin_reload_but_a_stop_stays_stopped(monkeypatch, tmp_path):
+    monkeypatch.setattr(al, "start_arecord", lambda device, err: None)
+    monkeypatch.setattr(al, "read_chunk", lambda proc, n=al.BPS, timeout=5.0: None)
+    monkeypatch.setattr(al, "arecord_reason", lambda err: None)
+    monkeypatch.setattr(al, "capture_gain", lambda: None)
+    monkeypatch.setattr(al, "write_status", lambda site, doc: None)
+    monkeypatch.setattr(al, "STATUS_EVERY", 0.0)  # every loop pass is a status tick
+    stop = al.threading.Event()
+    monkeypatch.setattr(stop, "wait", lambda seconds=None: stop.set() or False)  # a stop arrives
+    monkeypatch.setattr(al, "pin_reload_due", lambda site: tmp_path / "pin")
+    assert al.capture_loop(tmp_path, al.Ledger(), queue.Queue(), "plughw:0,0", stop) is True
+    stop2 = al.threading.Event()
+    monkeypatch.setattr(stop2, "wait", lambda seconds=None: stop2.set() or False)
+    monkeypatch.setattr(al, "pin_reload_due", lambda site: None)
+    assert al.capture_loop(tmp_path, al.Ledger(), queue.Queue(), "plughw:0,0", stop2) is False
+
+
+def test_listen_replays_its_arguments_onto_the_pinned_copy(monkeypatch, tmp_path):
+    """The re-exec keeps the invocation: same device, room and site in the new process."""
+    execed = []
+    monkeypatch.setattr(ah, "load_vocabulary", lambda site: {})
+    monkeypatch.setattr(al, "capture_loop", lambda *a: True)
+    monkeypatch.setattr(al, "pin_reload_due", lambda site: tmp_path / "pin" / "tools" / "audio_listener.py")
+    monkeypatch.setattr(al.os, "chdir", lambda p: execed.append(("chdir", str(p))))
+    monkeypatch.setattr(al.os, "execv", lambda exe, argv: execed.append((exe, argv)))
+    monkeypatch.setattr(al, "write_status", lambda site, doc: None)
+    args = al.argparse.Namespace(device="plughw:0,0", room="livingroom", site=str(tmp_path))
+    al.ARGV[:] = ["listen", "--device", "plughw:0,0", "--site", str(tmp_path)]
+    assert al.listen(args) == 0
+    target = tmp_path / "pin" / "tools" / "audio_listener.py"
+    assert execed[0] == ("chdir", str(tmp_path / "pin"))
+    assert execed[1][1] == [al.sys.executable, str(target), "listen", "--device", "plughw:0,0",
+                           "--site", str(tmp_path)]
+
+
+
 def test_restarting_capture_names_arecord_error_and_device():
     ledger = al.Ledger()
     ledger.device = "plughw:CARD=Camera,DEV=0"

@@ -324,6 +324,52 @@ def code_state(site: Path, started: float | None, now: float) -> dict:
             "started_s_ago": round(max(0.0, now - started)) if started is not None else None}
 
 
+def pin_reload_due(site: Path) -> Path | None:
+    """The pinned copy of this script when this process runs a superseded release with different bytes.
+
+    A pin move does not restart a resident consumer (2026-12-14: the listener ran 2 h on
+    pre-fix code), and the status only names the mismatch after CODE_STALE_S. The listener
+    therefore follows the pin itself: when runtime/current names another release whose copy
+    of this script differs, the listen loop stops cleanly and listen() re-execs onto it.
+    A checkout run is never moved onto the pin (its loaded release is None), and a promotion
+    that leaves this file byte-identical is not a reload: the in-memory coverage window and
+    the resident worker keep running. An unreadable pin or copy is no evidence, so no reload.
+    """
+    if loaded_release() is None:
+        return None
+    pinned = pinned_release(site)
+    if pinned is None or pinned == loaded_release():
+        return None
+    target = Path(site, "runtime", "current", "tools", "audio_listener.py")
+    try:
+        if target.read_bytes() == LOADED_FILE.read_bytes():
+            return None
+    except OSError:
+        return None
+    return target
+
+
+ARGV: list[str] = []  # this invocation's arguments, set by main(), replayed by exec_pinned
+
+
+def exec_pinned(script: Path) -> None:
+    """Replace this process with the pinned copy, keeping the pid and the unit's start time.
+
+    The arguments are replayed, so the new copy listens on the same device and site. The
+    working directory moves to the pin first: the unit starts in the site home, but a
+    relative path in ARGV must resolve against the release it now runs.
+    """
+    try:
+        os.chdir(Path(script).parent.parent)
+    except OSError as exc:
+        print(f"reload onto {script} refused: cannot chdir: {exc}", file=sys.stderr)
+        return
+    try:
+        os.execv(sys.executable, [sys.executable, str(script), *ARGV])
+    except OSError as exc:
+        print(f"reload onto {script} refused: {exc}", file=sys.stderr)
+
+
 def status_doc(ledger: Ledger, state: str, site: Path | None = None, started: float | None = None,
                cause: str | None = None) -> dict:
     s = ledger.summary()
@@ -633,7 +679,9 @@ def stop_proc(proc: subprocess.Popen | None) -> None:
         proc.wait()
 
 
-def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: threading.Event) -> None:
+def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: threading.Event) -> bool:
+    """Capture until stopped; True when the stop was a pin reload, False for a real stop."""
+    reload = False
     proc = None
     err = None
     seg = None
@@ -693,10 +741,17 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                 ledger.gain = capture_gain()
                 write_status(site, status_doc(ledger, state, cause=cause))
                 last_status = time.monotonic()
+                # Follow the pin: a promotion with different bytes ends this copy cleanly, and
+                # listen() re-execs onto the pinned one after the shutdown below. Checked on the
+                # status tick, so a reload costs at most one tick of old code.
+                if pin_reload_due(site) is not None:
+                    reload = True
+                    stop.set()
     finally:
         stop_proc(proc)
         if err is not None:
             err.close()
+    return reload
 
 
 def listen(args: argparse.Namespace) -> int:
@@ -717,9 +772,9 @@ def listen(args: argparse.Namespace) -> int:
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     try:
-        capture_loop(site, ledger, q, args.device, stop)
+        reload = capture_loop(site, ledger, q, args.device, stop)
     except KeyboardInterrupt:
-        pass
+        reload = False
     finally:
         for _ in threads:
             offer(q, None, ledger)  # one stop sentinel per worker
@@ -727,6 +782,13 @@ def listen(args: argparse.Namespace) -> int:
             th.join(timeout=60)
         GIGAAM.close()
         write_status(site, status_doc(ledger, "STOPPED"))
+    # After the clean shutdown, not before: the re-exec keeps the pid, so a half-closed
+    # arecord stream or worker would leak into the new copy. Only the pin check sets this,
+    # so a SIGTERM stop stays stopped.
+    if reload:
+        target = pin_reload_due(site)
+        if target is not None:
+            exec_pinned(target)
     return 0
 
 
@@ -1036,6 +1098,7 @@ def main(argv: list[str] | None = None) -> int:
     hn = sub.add_parser("hint")
     hn.add_argument("--site")
     args = ap.parse_args(argv)
+    ARGV[:] = list(sys.argv[1:] if argv is None else argv)
     if args.cmd == "listen":
         return listen(args)
     if args.cmd == "heartbeat":

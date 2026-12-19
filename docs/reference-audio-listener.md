@@ -185,19 +185,29 @@ floor change can be attributed to the room, the device or the gain instead of st
 An unreadable card leaves the field null, never an assumed level: a failed read clears a
 level read earlier, so the field is the last tick's answer and not a remembered one.
 
-A long-running consumer keeps the code it started from: moving the pin does not
-restart it. On 2026-12-14 the pin carried the GigaAM level fix while the
-listener, started before it, ran the unnormalized worker for two hours, and
-every reading stayed GREEN with the same text collapse. The status therefore
-records `code_release` (the release this process was loaded from, read from its
-own script path under `SITE_HOME/releases`), `pin_release` (what
-`runtime/current` names now), `code_state` (`current`, `moved`, `stale` or
-`unknown`) and `started_s_ago`. The household `LISTENER` line appends the
-mismatch only when it is `stale` -- older than ten minutes -- because a pin move
-and the restart that follows it take a moment: `; code <running> for N min, pin
-<pinned> - restart to follow`. A pin that just moved reads `moved`, and a
-checkout run or a missing pin reads `unknown` and adds nothing: neither is
+A long-running consumer keeps the code it started from until it notices the pin
+moved. On 2026-12-14 the pin carried the GigaAM level fix while the listener,
+started before it, ran the unnormalized worker for two hours, and every reading
+stayed GREEN with the same text collapse. The status therefore records
+`code_release` (the release this process was loaded from, read from its own
+script path under `SITE_HOME/releases`), `pin_release` (what `runtime/current`
+names now), `code_state` (`current`, `moved`, `stale` or `unknown`) and
+`started_s_ago`. The household `LISTENER` line appends the mismatch only when it
+is `stale` -- older than ten minutes: `; code <running> for N min, pin <pinned>
+- this process keeps its started release`. A pin that just moved reads `moved`,
+and a checkout run or a missing pin reads `unknown` and adds nothing: neither is
 evidence about the pinned code. Coverage alone cannot tell these apart.
+
+The listener now follows the pin itself instead of waiting for a restart. On
+each status tick (every 30 s) a release-loaded listener compares its own loaded
+copy with `runtime/current`'s copy of this script; when the bytes differ it ends
+capture cleanly (workers joined, arecord closed, the resident GigaAM worker
+stopped) and re-execs onto the pinned copy with the same arguments, keeping the
+pid and so the unit's start time. A `SIGTERM` stop stays stopped: only the pin
+check triggers the re-exec. A promotion that leaves this file byte-identical is
+not a reload -- the in-memory coverage window and the warm worker survive it --
+and a checkout run is never moved onto the pin. A reload costs at most one
+status tick of old code, unlike the manual restart that used to be the only path.
 
 Time when capture is suspended is excluded from that wall time, so a suspended listener is never
 counted as listening. There are two causes: a spoken stop phrase (`audio-suspend.json`) and the
