@@ -409,14 +409,19 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   `tools/fleet_view.py` renders that failure instead of an idle zero: a
   present `last_seen_error` appends `last_seen UNKNOWN (<error>, cut to 80
   characters)` to the usage line, and a sibling with zero in-window tokens
-  but a fresh `last_seen_at` is listed with `last run <age>` rather than hidden.
+  but a fresh `last_seen_at` is listed with `last run <age>` rather than hidden
+  (when the stats writer is fresh — see below).
   `stats_writer_age_s` and `stats_writer_stale` (older than a day) judge the writer itself:
   the omp one-shot engine runs `--no-session`, so omp's stats ingest has no session file to
   read and the database stops receiving rows while wakes keep running (newest row
   2026-12-12 14:46Z, read 2026-12-13 21:29Z). Every per-plant zero is then UNKNOWN, not
-  idle, and the view says `stats writer STALE (<age>): token use UNKNOWN, the zeros above
-  are not idle plants`; no row at all is `stats_writer_error`, rendered as `stats writer
-  UNKNOWN`. Token use is therefore UNKNOWN in this database from the cutover to
+  idle. The zero rows and their `last run` ages are the dead database's own stale rows, so
+  the view leads the usage line with
+  `stats writer STALE (<age>): token use UNKNOWN, zero rows are not idle plants` and drops
+  those zero rows, keeping only nonzero totals after the warning (putting the warning after
+  six plants' zero rows cut it off at 170 columns on the live view, 2026-12-19). No row at
+  all is `stats_writer_error`, rendered as `stats writer UNKNOWN`. Token use is therefore
+  UNKNOWN in this database from the cutover to
   `--no-session`; the wake streams' own `usage` records are summed per wake by
   `tools/wake_cost_rows.py` (per wake and model) and at fleet scale by
   `fleet_budget.wake_usage`: `engine/plant-usage.json` carries it under `wake_usage` and
