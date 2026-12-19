@@ -129,6 +129,49 @@ def unobserved_gaps(times: list[float]) -> list[tuple[float, float]]:
     return [(a, b) for a, b in zip(times, times[1:]) if b - a > PAIR_MAX_GAP]
 
 
+def trailing_gap(times: list[float], now: float) -> tuple[float, float] | None:
+    """The open span from the newest usable frame to now, when it already exceeds PAIR_MAX_GAP.
+
+    The camera keeps delivering into it (tonight: dark rows every ~5 min), so without this the
+    newest frames arriving too dark to use are named by no gap at all.
+    """
+    if not times or now - times[-1] <= PAIR_MAX_GAP:
+        return None
+    return times[-1], now
+
+
+def arrived_rows(rows: list[dict], room: str) -> list[dict]:
+    """Every row the camera delivered for a room, usable or not, sorted by time."""
+    out = [r for r in rows if r.get("room") == room and isinstance(r.get("captured_at_epoch_s"), (int, float))]
+    out.sort(key=lambda r: float(r["captured_at_epoch_s"]))
+    return out
+
+
+def _dark_row(r: dict) -> bool:
+    """An ok frame no one can use: flagged dark_flat, or under DARK_LUMA (load_frames drops both)."""
+    luma = r.get("mean_luma")
+    return r.get("dark_flat") is True or (isinstance(luma, (int, float)) and float(luma) < DARK_LUMA)
+
+
+def gap_class(a: float, b: float, arrived: list[dict]) -> tuple[str, int]:
+    """What the camera did inside a span with no usable frame, from the rows it delivered.
+
+    Usable rows never classify a gap (the frame closing a closed gap sits on its edge), so only
+    rows the reading cannot use count: "dark" when every one is an ok frame too dark to use (the
+    camera delivered, the room was dark); "attempted" when a row arrived that was not a usable
+    frame (blind, or an upload that failed); "silent" when none arrived at all, where
+    unreachable-or-blind stays the honest UNKNOWN. Returns (class, rows that count).
+    """
+    inside = [r for r in arrived
+              if a < float(r["captured_at_epoch_s"]) <= b
+              and not (r.get("status") == "ok" and not _dark_row(r))]
+    if not inside:
+        return "silent", 0
+    if all(r.get("status") == "ok" and _dark_row(r) for r in inside):
+        return "dark", len(inside)
+    return "attempted", len(inside)
+
+
 def has_gap(times: list[float], lo: float, hi: float) -> bool:
     a, b = _span(times, lo, hi)
     seg = times[max(a - 1, 0):b + 1]
@@ -218,9 +261,44 @@ def _in_cleaning(t: float, windows: list[dict]) -> bool:
     return any(w["start"] <= t <= w["end"] for w in windows)
 
 
-def _interval(a: float, b: float) -> dict:
-    return {"from_utc": hhmm(a), "to_utc": hhmm(b), "minutes": round((b - a) / 60),
-            "reason": "no usable frame for over 300 s: camera unreachable or blind, not dark"}
+def _interval(a: float, b: float, cls: str = "silent", arrived: int = 0, open_ended: bool = False) -> dict:
+    """A span with no usable frame. `cls` comes from the rows that arrived inside it, so a
+    camera that delivered dark frames is never called unreachable. `open_ended` marks the
+    span still running to now: its end is the reading time, not a return of usable frames."""
+    reason = {"dark": "camera delivered %d frame(s), all too dark to use (dark, not unreachable)" % arrived,
+              "attempted": "camera delivered %d row(s) in the span, none a usable frame (blind or failed upload)" % arrived,
+              "silent": "no frame arrived for over 300 s: camera unreachable or blind"}[cls]
+    out = {"from_utc": hhmm(a), "to_utc": hhmm(b), "minutes": round((b - a) / 60), "reason": reason,
+           "class": cls, "arrived": arrived}
+    if open_ended:
+        out["open"] = True
+    return out
+
+
+def _spans(times: list[float], arrived: list[dict]) -> list[dict]:
+    return [_interval(a, b, *gap_class(a, b, arrived)) for a, b in unobserved_gaps(times)]
+
+
+def trailing_spans(times: list[float], arrived: list[dict], now: float) -> list[dict]:
+    """The span from a room's newest usable frame to now, split where the camera went quiet.
+
+    Rows that arrived inside it say what the camera was doing: delivering dark frames (the
+    room is dark), delivering nothing usable (blind or failed upload), or nothing at all
+    (unreachable). A camera that delivered until some time and then stopped gets two spans,
+    so the later unreachable stretch is not folded into the earlier dark one. The last span
+    is marked open: its end is the reading time, not a return of usable frames.
+    """
+    gap = trailing_gap(times, now)
+    if gap is None:
+        return []
+    a, _ = gap
+    delivered = [float(r["captured_at_epoch_s"]) for r in arrived if float(r["captured_at_epoch_s"]) > a]
+    if not delivered:
+        return [dict(_interval(a, now, "silent"), open=True)]
+    last = max(delivered)
+    if now - last > PAIR_MAX_GAP:
+        return [_interval(a, last, *gap_class(a, last, arrived)), dict(_interval(last, now, "silent"), open=True)]
+    return [dict(_interval(a, now, *gap_class(a, now, arrived)), open=True)]
 
 
 def night_lights_out(lights: list[dict], data_end: float | None = None) -> float | None:
@@ -259,7 +337,13 @@ def both_rooms_settled_runs(lall: list[dict], ltimes: list[float], brecs: list[d
 
 
 def summarize(living: tuple[list[dict], list[float]], bedroom: tuple[list[dict], list[float]],
-              blind: list[dict] = (), cleaning: list[dict] = ()) -> dict:
+              blind: list[dict] = (), cleaning: list[dict] = (),
+              arrived: dict[str, list[dict]] | None = None, now: float | None = None) -> dict:
+    """`arrived` maps a room to every row the camera delivered (usable or not); without it
+    every gap keeps the silent class, the conservative reading of "nothing usable arrived".
+    `now` adds the still-open span from each room's newest usable frame; without it only
+    closed gaps between usable frames are listed."""
+    arrived = arrived or {}
     lall, ltimes = living
     ball, btimes = bedroom
     # Labelled cleaning frames never feed the rhythm; the unobserved-gap check still uses all times.
@@ -283,10 +367,10 @@ def summarize(living: tuple[list[dict], list[float]], bedroom: tuple[list[dict],
     return {
         "status": "provisional",
         "unknown_intervals": {
-            "living room": [_interval(a, b) for a, b in unobserved_gaps(ltimes)]
-            + [b for b in blind if b["room"] == "living room"],
-            "bedroom": [_interval(a, b) for a, b in unobserved_gaps(btimes)]
-            + [b for b in blind if b["room"] == "bedroom"]},
+            room: _spans(times, arrived.get(room, []))
+            + (trailing_spans(times, arrived.get(room, []), now) if now is not None else [])
+            + [b for b in blind if b["room"] == room]
+            for room, times in (("living room", ltimes), ("bedroom", btimes))},
         "labelled_cleaning": [{"from_utc": hhmm(w["start"]), "to_utc": hhmm(w["end"]),
                                "minutes": round((w["end"] - w["start"]) / 60), "note": w["note"]}
                               for w in cleaning],
@@ -364,9 +448,24 @@ def rhythm_line(summary: dict, now: float | None = None) -> str:
 
 
 def gap_text(summary: dict) -> str:
+    """Plain sentence per room: how many spans had no usable frame and what the camera did in them."""
     unknown = summary.get("unknown_intervals") or {}
-    parts = [f"{room} {len(spans)} UNKNOWN gap(s)" for room, spans in unknown.items() if spans]
-    return ("UNKNOWN (camera unreachable or blind, not dark): " + "; ".join(parts) + ". ") if parts else ""
+    parts = []
+    for room, spans in unknown.items():
+        if not spans:
+            continue
+        counts = {"dark": 0, "attempted": 0, "silent": 0}
+        for s in spans:
+            counts[s.get("class", "silent")] = counts.get(s.get("class", "silent"), 0) + 1
+        detail = []
+        if counts["dark"]:
+            detail.append("%d dark" % counts["dark"])
+        if counts["attempted"]:
+            detail.append("%d delivered no usable frame" % counts["attempted"])
+        if counts["silent"]:
+            detail.append("%d camera unreachable or blind" % counts["silent"])
+        parts.append("%s %d UNKNOWN gap(s) (%s)" % (room, len(spans), ", ".join(detail)))
+    return ("UNKNOWN, no usable frame: " + "; ".join(parts) + ". ") if parts else ""
 
 
 def buckets(frames: list[dict]) -> list[dict]:
@@ -481,7 +580,10 @@ def build(signature_rows: list[dict], audio_rows: list[dict], now: float,
             "newest_frame_by_room": newest_by_room,
             "method": "rooms: median consecutive-frame change /255 over gaps <= 300 s, 15-min buckets; "
                       "summary: 600 s trailing change, lamp steps, settled and quiet runs",
-            "rooms": rooms, "summary": summarize(living, bedroom, blind or [], cleaning),
+            "rooms": rooms,
+            "summary": summarize(living, bedroom, blind or [], cleaning,
+                                 arrived={room: arrived_rows(signature_rows, room) for room in ROOMS},
+                                 now=now),
             "sound_by_hour": sound_by_hour(audio_rows),
             "visit": visit if visit is not None else {"guests_present": False, "source": "none"},
             "cleaning_status": cleaning_status}

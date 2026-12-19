@@ -1663,6 +1663,12 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
             cause_suffix = "; frame recent, no usable bucket"
         elif cause == "camera unreachable or blind":
             cause_suffix = "; camera unreachable/blind"
+        elif cause.startswith("camera frames arriving too dark"):
+            # The camera delivered the whole span; the room was too dark to use it. Saying
+            # "unreachable" here hid a working camera (live 2026-12-19 bedroom from 21:03Z).
+            cause_suffix = "; frames arriving, too dark to use"
+        elif cause.startswith("camera answering but no usable frame"):
+            cause_suffix = "; camera answering, no usable frame"
         else:
             cause_suffix = ""
         act_lines.append("activity %-7s [%s] %s%s%s%s" % (

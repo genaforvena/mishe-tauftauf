@@ -208,6 +208,22 @@ def _room_frame_age(stamp):
     return None if when is None else max(0.0, (NOW - when).total_seconds())
 
 
+def newest_gap_class(spans):
+    """Class of a room's span still open at the reading time, else of its last-listed span.
+
+    "dark": the camera kept delivering frames that were all too dark to use; "attempted": rows
+    arrived, none usable; "silent" (or a span written before the classes existed): nothing
+    arrived. The open span wins because bare HH:MM labels cannot be ordered by string: the
+    producer lists it last, after the closed gaps and any stated blind span. None when the
+    room has no span at all.
+    """
+    if not isinstance(spans, list) or not spans:
+        return None
+    open_ = [s for s in spans if s.get("open") is True]
+    newest = open_[-1] if open_ else spans[-1]
+    return newest.get("class") or "silent"
+
+
 def dim_history(room, hour):
     """How usual a frame too dark to show motion is in this room at this UTC hour, or None (UNKNOWN).
 
@@ -351,6 +367,14 @@ def room_activity():
                     else:
                         cause += " (newest buckets have only %d measurable pair%s, need %d)" % (
                             detail, "" if detail == 1 else "s", MIN_MEASURABLE_PAIRS)
+            elif newest_gap_class(unknown.get(original_room)) == "dark":
+                # The camera delivered frames the whole span; the room was dark. Calling that
+                # "unreachable" hid a working camera (live 2026-12-19: bedroom dark from 21:03Z).
+                cause = "camera frames arriving too dark to use (dark, not unreachable)"
+            elif newest_gap_class(unknown.get(original_room)) == "attempted":
+                # Rows arrived the whole span, none a usable frame: the camera answers but the
+                # image is blind or the upload fails. Unreachable is the wrong word for that.
+                cause = "camera answering but no usable frame (blind or failed upload)"
             elif unknown.get(original_room):
                 cause = "camera unreachable or blind"
             if cause:

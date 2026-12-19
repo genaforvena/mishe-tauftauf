@@ -1474,3 +1474,60 @@ def test_refused_night_gate_keeps_the_rooms_measured_level(tmp_path):
     gate["level"] = {"p_level": "0.29"}
     priors.write_text(json.dumps(doc))
     assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
+
+def test_historical_room_with_dark_interval_is_not_called_unreachable(tmp_path):
+    # Live 2026-12-19: the bedroom camera delivered dark rows every ~5 min from 21:03Z; the
+    # room line must say the frames are too dark to use, not that the camera is unreachable.
+    now = _now()
+    yesterday = now - datetime.timedelta(days=1)
+    activity = _activity({"bedroom": [_bucket(yesterday, 0.2)]})
+    activity["newest_frame_by_room"] = {"bedroom": _iso(now - datetime.timedelta(hours=5))}
+    activity["summary"] = {"unknown_intervals": {"bedroom": [
+        {"from_utc": "21:03Z", "to_utc": _iso(now)[11:16] + "Z", "minutes": 300, "open": True,
+         "class": "dark", "arrived": 54,
+         "reason": "camera delivered 54 frame(s), all too dark to use (dark, not unreachable)"}]}}
+    site = _site(tmp_path, activity)
+    state, svg = _render(site)
+    act = state["room_activity"]["bedroom"]
+    assert act["cause"] == "camera frames arriving too dark to use (dark, not unreachable)"
+    assert "camera unreachable or blind" not in act["reason"]
+    assert "camera unreachable or blind" not in svg
+    assert "too dark to use" in svg
+
+
+def test_historical_room_with_silent_interval_still_names_unreachable(tmp_path):
+    now = _now()
+    yesterday = now - datetime.timedelta(days=1)
+    activity = _activity({"bedroom": [_bucket(yesterday, 0.2)]})
+    activity["summary"] = {"unknown_intervals": {"bedroom": [
+        {"from_utc": "20:50Z", "to_utc": "06:02Z", "minutes": 551, "class": "silent",
+         "reason": "no frame arrived for over 300 s: camera unreachable or blind"}]}}
+    site = _site(tmp_path, activity)
+    state, _ = _render(site)
+    assert state["room_activity"]["bedroom"]["cause"] == "camera unreachable or blind"
+
+def test_historical_room_with_attempted_interval_says_camera_answers(tmp_path):
+    # Rows arrived the whole span, none usable (blind/failed upload): the camera answers, so
+    # "unreachable" would be wrong. Live 2026-12-19: 67 such bedroom spans in retained rows.
+    now = _now()
+    yesterday = now - datetime.timedelta(days=1)
+    activity = _activity({"bedroom": [_bucket(yesterday, 0.2)]})
+    activity["summary"] = {"unknown_intervals": {"bedroom": [
+        {"from_utc": "21:19Z", "to_utc": "05:35Z", "minutes": 496, "class": "attempted", "arrived": 110,
+         "reason": "camera delivered 110 row(s) in the span, none a usable frame"}]}}
+    site = _site(tmp_path, activity)
+    state, _ = _render(site)
+    assert state["room_activity"]["bedroom"]["cause"] == "camera answering but no usable frame (blind or failed upload)"
+
+def test_open_span_outranks_a_later_looking_closed_label(tmp_path):
+    # Live shape 2026-12-19: the closed 21:19-05:35Z span sorts after the open 21:03-02:26Z
+    # dark span by its bare HH:MM label. The open span is the current one and must win.
+    now = _now()
+    yesterday = now - datetime.timedelta(days=1)
+    activity = _activity({"bedroom": [_bucket(yesterday, 0.2)]})
+    activity["summary"] = {"unknown_intervals": {"bedroom": [
+        {"from_utc": "21:19Z", "to_utc": "05:35Z", "minutes": 496, "class": "attempted", "arrived": 110},
+        {"from_utc": "21:03Z", "to_utc": "02:26Z", "minutes": 323, "class": "dark", "arrived": 72, "open": True}]}}
+    site = _site(tmp_path, activity)
+    state, _ = _render(site)
+    assert state["room_activity"]["bedroom"]["cause"] == "camera frames arriving too dark to use (dark, not unreachable)"

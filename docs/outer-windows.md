@@ -868,8 +868,14 @@ say `camera frame recent, newest 40 s old, but no usable activity bucket` (ages 
 minutes are seconds, then minutes, then hours); when the newest buckets carry
 frames but too few measurable pairs for a median (the producer needs 3), the
 cause appends `(newest buckets have only 2 measurable pairs, need 3)`, so a
-sparse-but-alive camera is not read as a dead one; a retained unknown interval
-is named `camera unreachable or blind` only when the room has no recent frame.
+sparse-but-alive camera is not read as a dead one. A retained unknown interval
+is named for what the camera did inside it, from the rows it delivered: frames
+arriving too dark to use read `camera frames arriving too dark to use (dark, not
+unreachable)`, rows arriving with no usable frame read `camera answering but no
+usable frame (blind or failed upload)`, and only a span with no row at all reads
+`camera unreachable or blind`; a span still open at the reading time wins over
+the closed ones. Without that split a working camera in a dark room read as an
+unreachable one.
 An UNKNOWN room's reason carries the same cause, though its footer line only
 says `activity UNKNOWN`. So `historical` means "no recent usable camera data",
 never "the room is empty".

@@ -372,3 +372,60 @@ def test_dim_pairs_never_feed_bucket_or_trailing_activity():
     bright = ha.buckets(_frames("living room", T0, T0 + 900, lambda t: 80.0,
                                  moving_at=lambda t: True))
     assert bright and all(b["activity"] is not None and "dim_pairs" not in b for b in bright)
+
+
+def _dark(room, start, stop, every=300):
+    """Rows the camera delivered that cannot be used: ok frames flagged dark_flat."""
+    return [{"room": room, "status": "ok", "dark_flat": True, "captured_at_epoch_s": float(t),
+             "mean_luma": 0.3, "grid": [0] * 48, "grid_h": 6, "grid_w": 8}
+            for t in range(start, stop, every)]
+
+
+def test_gap_class_reads_the_rows_the_camera_delivered():
+    bright = _frames("bedroom", T0, T0 + 600, lambda t: 60, moving_at=lambda t: False)
+    rows = bright + _dark("bedroom", T0 + 3600, T0 + 7200) + \
+        [{"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+          "captured_at_epoch_s": float(T0 + 9000)}]
+    arrived = ha.arrived_rows(rows, "bedroom")
+    assert ha.gap_class(T0 + 600, T0 + 3000, arrived) == ("silent", 0)
+    assert ha.gap_class(T0 + 3600, T0 + 7200, arrived) == ("dark", 11)  # rows at 3900..6900
+    assert ha.gap_class(T0 + 7200, T0 + 9000, arrived) == ("attempted", 1)
+    # A row outside the span never classifies it, and another room's rows are ignored.
+    assert ha.gap_class(T0 + 7200, T0 + 8000, arrived) == ("silent", 0)
+    assert ha.arrived_rows(rows, "living room") == []
+
+
+def test_dark_gap_is_named_dark_not_unreachable_in_the_summary():
+    # Live 2026-12-19: bedroom usable frames stop at 21:03Z and dark rows keep arriving.
+    # The retained span must say the camera delivered and the room was dark.
+    usable = _frames("bedroom", T0, T0 + 600, lambda t: 60, moving_at=lambda t: False)
+    rows = usable + _dark("bedroom", T0 + 3600, T0 + 7200)
+    report = ha.build(rows, [], float(T0 + 7200))
+    spans = report["summary"]["unknown_intervals"]["bedroom"]
+    dark = [s for s in spans if s["class"] == "dark"]
+    assert len(dark) == 1 and dark[0]["arrived"] == 12
+    assert "dark, not unreachable" in dark[0]["reason"]
+    assert "too dark" in dark[0]["reason"]
+    text = ha.gap_text(report["summary"])
+    assert "bedroom 1 UNKNOWN gap(s) (1 dark)" in text
+    assert "camera unreachable or blind" not in text
+
+
+def test_silent_gap_keeps_unreachable_and_the_open_tail_is_listed():
+    # Frames stop for good: no row arrives after the last usable frame, so the open span
+    # to now is the honest UNKNOWN, and it must be listed (it used to be invisible).
+    usable = _frames("bedroom", T0, T0 + 600, lambda t: 60, moving_at=lambda t: False)
+    report = ha.build(usable, [], float(T0 + 600 + 3600))
+    spans = report["summary"]["unknown_intervals"]["bedroom"]
+    assert len(spans) == 1 and spans[0]["class"] == "silent" and spans[0].get("open") is True
+    assert "camera unreachable or blind" in spans[0]["reason"]
+    assert "bedroom 1 UNKNOWN gap(s) (1 camera unreachable or blind)" in ha.gap_text(report["summary"])
+
+
+def test_open_tail_splits_dark_delivery_from_a_later_silence():
+    usable = _frames("bedroom", T0, T0 + 600, lambda t: 60, moving_at=lambda t: False)
+    rows = usable + _dark("bedroom", T0 + 600, T0 + 3000)
+    report = ha.build(rows, [], float(T0 + 3000 + 3600))
+    spans = report["summary"]["unknown_intervals"]["bedroom"]
+    assert [s["class"] for s in spans] == ["dark", "silent"]
+    assert spans[0].get("open") is None and spans[1].get("open") is True
