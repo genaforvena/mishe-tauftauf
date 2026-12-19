@@ -6782,3 +6782,38 @@ here); only the same-source pair above is the differential.
 
 Standing question: `Pass::entry` (494.3M) and `main` (686.1M) still dominate;
 the store scan is 10.246's open seam.
+
+### 10.251 `first_line` skips all-ASCII words eight bytes at a time: 39.5M Ir, 0.98% (2026-12-19)
+
+`first_line` was 144.8M self (3.6% of the 4,018.1M full-tape profile in
+`cg.installed.out`): a per-byte loop over long all-ASCII bodies. It now tests
+eight bytes at once with the SWAR `hasless(w, 0x20)` borrow mask and the high
+bits: a word is skipped only when every byte is 0x20..=0x7f, so no ASCII break
+(< 0x20) and no non-ASCII scalar (high bit) can be crossed. A flagged word
+falls through to the unchanged per-byte/char logic, so the Python `splitlines`
+break set is not re-implemented.
+
+Evidence: the full-tape paired callgrind in
+`artifacts/rust-plan-20261107/run-first-line-swar-full-pair-20261219.sh` gave
+`/mnt/mishe-scratch/rp-swar-full-20261219/cg.old.out` 4,010.4M Ir against
+`cg.new.out` 3,971.0M Ir, 39.46M (0.98%) less; `first_line` self 144.77M to
+105.30M (-39.46M, -27.2%), and the total drop equals the seam drop, so nothing
+else regressed. `--view` is byte-identical (sha256 `9bd08ffa…` on both, each
+side reflinked from the retained store and warmed once). Earlier bounded pair
+(`--size 20000000`): 19.48M to 13.05M, same bytes.
+
+Tests: `cargo test --release --locked` in `rust/mishe-role-view` passes 9
+tests, including the new `first_line_matches_splitlines_breaks_at_word_offsets`
+(each break at offsets 0..=12, 1..=12 repeated multi-byte scalars, sub-0x20
+controls that are not breaks, short tails).
+
+Host note: memory PSI avg10 was 0.00 at start; co-tenant work (a 1.6 GB
+`repro.py` and several omp processes) pushed memory PSI to ~45 during the
+pair and load1 to 5–18 on 4 CPUs. The measured reader peaked at 39 MB RSS;
+the script's own gate was passed with `ALLOW_LOADED=1` after the plant's
+`host-load-headroom` signal read GREEN on memory headroom. Test build ran under
+`systemd-run --scope MemoryMax=2G nice -n 19` when memory PSI avg10 was 0.05.
+
+Standing question: `Pass::entry` (494.3M), `main` (683.8M), memcpy (201.2M),
+sqlite (175.7M) and `store::lookup` (152.4M) are now the top self costs; the
+store scan remains 10.246's open seam.

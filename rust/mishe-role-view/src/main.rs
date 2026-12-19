@@ -151,10 +151,29 @@ const ASCII_BREAK: [bool; 256] = {
     t
 };
 
+// SWAR word test: a byte is a candidate when it is < 0x20 (every ASCII break is)
+// or has the high bit set (any non-ASCII scalar). Eight bytes per test instead of
+// one, for the long all-ASCII bodies that dominate the tape; a flagged word is
+// resolved byte by byte with exactly the old logic, so the break set is unchanged.
+const SPACE: u64 = 0x2020_2020_2020_2020;
+const HI: u64 = 0x8080_8080_8080_8080;
+
 fn first_line(text: &str) -> &str {
+    let bytes = text.as_bytes();
     let mut i = 0;
-    while i < text.len() {
-        let b = text.as_bytes()[i];
+    while i < bytes.len() {
+        if i + 8 <= bytes.len() {
+            let w = u64::from_le_bytes(bytes[i..i + 8].try_into().expect("8 bytes"));
+            // hasless(w, 0x20): a set bit marks a byte below 0x20 (every ASCII
+            // break is). Borrows can bleed between bytes, so a flagged word only
+            // means "resolve this word slowly"; the slow path decides.
+            let low = w.wrapping_sub(SPACE) & !w & HI;
+            if low == 0 && w & HI == 0 {
+                i += 8;
+                continue;
+            }
+        }
+        let b = bytes[i];
         if b < 0x80 {
             if ASCII_BREAK[b as usize] {
                 return &text[..i];
@@ -1151,6 +1170,39 @@ mod tests {
             let got = addressed(&entry(source, body), role);
             assert_eq!(got, *want, "body={body:?} source={source:?} role={role:?}");
         }
+    }
+
+    // `first_line` skips whole 8-byte words only when every byte is 0x20..=0x7f.
+    // These rows place each Python splitlines break at every offset around a word
+    // boundary, and cover controls below 0x20 that are NOT breaks (the SWAR test
+    // flags them; the slow path must still decline to cut) and non-ASCII scalars.
+    #[test]
+    fn first_line_matches_splitlines_breaks_at_word_offsets() {
+        let ascii = "abcdefghijklmnopqrstuvwxyz";
+        let breaks = ['\n', '\r', '\u{b}', '\u{c}', '\u{1c}', '\u{1d}', '\u{1e}', '\u{85}', '\u{2028}', '\u{2029}'];
+        for off in 0..=12 {
+            for b in breaks {
+                let text = format!("{}{b}tail", &ascii[..off]);
+                assert_eq!(first_line(&text), &ascii[..off], "offset={off} break={b:?}");
+            }
+        }
+        // UTF-8 multi-byte scalars inside the 8-byte window and short tails.
+        for n in 1..=12 {
+            for scalar in ['é', '中', '🦀'] {
+                let prefix: String = std::iter::repeat(scalar).take(n).collect();
+                let text = format!("{prefix}\u{2028}tail");
+                assert_eq!(first_line(&text), prefix.as_str(), "n={n} scalar={scalar:?}");
+                let long = format!("{ascii}{prefix}\nrest");
+                let want = format!("{ascii}{prefix}");
+                assert_eq!(first_line(&long), want.as_str(), "n={n} scalar={scalar:?}");
+            }
+        }
+        // Controls below 0x20 that splitlines does not break on.
+        let controls = "abcd\u{1}efgh\u{1f}ij\nrest";
+        assert_eq!(first_line(controls), "abcd\u{1}efgh\u{1f}ij");
+        assert_eq!(first_line("abc\u{1}def"), "abc\u{1}def");
+        assert_eq!(first_line(""), "");
+        assert_eq!(first_line("short"), "short");
     }
 
     // Rows computed by the Python reference (`wall_text.addressed`), one per
