@@ -19,6 +19,12 @@ def row(ts, ok):
     return {"ts": ts, "devices": {NAME: dev}}
 
 
+def off_wifi_row(ts):
+    """A failed sample where the router's listing says the device is absent from Wi-Fi."""
+    dev = {"ok": False, "why": "no reply", "neigh": "INCOMPLETE", "wifi": "ABSENT"}
+    return {"ts": ts, "devices": {NAME: dev}}
+
+
 class DeviceHistory(unittest.TestCase):
     def test_no_failures_is_empty(self):
         rows = [row(NOW - 600, True), row(NOW - 300, True)]
@@ -61,6 +67,51 @@ class DeviceHistory(unittest.TestCase):
         phrase = nb.device_outage_phrase(rows, NAME, NOW, paused=lambda a, b: (a, b))
         self.assertIn("each inside a containment pause", phrase)
         self.assertNotIn("UNKNOWN not calm", phrase)
+
+    def test_a_run_the_router_reports_off_wifi_is_not_called_unexplained(self):
+        # Live 2026-12-19: iPad-Rozalia was absent from the router listing for 1.8 h while
+        # every ping failed; the head says off the Wi-Fi, so the history must not call the
+        # same run an unexplained silence with no containment trip.
+        rows = [off_wifi_row(NOW - 3600), off_wifi_row(NOW - 3000), row(NOW - 60, True)]
+        phrase = nb.device_outage_phrase(rows, NAME, NOW)
+        self.assertIn("1 off the Wi-Fi", phrase)
+        self.assertNotIn("with no containment trip logged", phrase)
+        self.assertNotIn("UNKNOWN not calm", phrase)
+
+    def test_a_run_that_leaves_wifi_is_off_wifi_from_its_newest_sample(self):
+        # Live 2026-12-19: iPad-Rozalia failed two samples while still associated, then the
+        # router no longer listed it; the newest failed sample decides, so the run reads as
+        # the device away rather than an unexplained silence.
+        rows = [
+            {"ts": NOW - 3600, "devices": {NAME: {"ok": False, "why": "no reply",
+                                                  "wifi": "ASSOCIATED"}}},
+            off_wifi_row(NOW - 3000), row(NOW - 60, True),
+        ]
+        phrase = nb.device_outage_phrase(rows, NAME, NOW)
+        self.assertIn("1 off the Wi-Fi", phrase)
+        self.assertNotIn("UNKNOWN not calm", phrase)
+
+    def test_a_run_whose_newest_sample_is_associated_stays_unexplained(self):
+        # The device is listed back on Wi-Fi and still silent: the off-Wi-Fi state is not
+        # the newest evidence, so the run keeps the unexplained wording.
+        rows = [
+            off_wifi_row(NOW - 3600),
+            {"ts": NOW - 3000, "devices": {NAME: {"ok": False, "why": "no reply",
+                                                  "wifi": "ASSOCIATED"}}},
+            row(NOW - 60, True),
+        ]
+        phrase = nb.device_outage_phrase(rows, NAME, NOW)
+        self.assertIn("1 with no containment trip logged, UNKNOWN not calm", phrase)
+        self.assertNotIn("off the Wi-Fi", phrase)
+
+    def test_off_wifi_run_and_unexplained_run_are_counted_separately(self):
+        rows = [
+            off_wifi_row(NOW - 9000), off_wifi_row(NOW - 8800), row(NOW - 8600, True),
+            row(NOW - 3000, False), row(NOW - 2800, False), row(NOW - 60, True),
+        ]
+        phrase = nb.device_outage_phrase(rows, NAME, NOW)
+        self.assertIn("1 off the Wi-Fi", phrase)
+        self.assertIn("1 with no containment trip logged, UNKNOWN not calm", phrase)
 
     def test_pause_lookups_run_concurrently_and_a_failed_lookup_is_unchecked_not_unexplained(self):
         # A cold draw used to ask the journal once per silent run, serially (~0.5 s each live).

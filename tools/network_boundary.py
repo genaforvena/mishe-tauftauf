@@ -804,6 +804,7 @@ def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):
     """
     runs = []
     start = end = None
+    run_off_wifi = False
     prev = None
     for row in rows:
         if not isinstance(row, dict) or not _nonnegative_number(row.get("ts")):
@@ -812,7 +813,7 @@ def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):
         if ts > now or now - ts > horizon:
             continue
         if prev is not None and ts - prev > DEVICE_GAP_S and start is not None:
-            runs.append((start, end))
+            runs.append((start, end, run_off_wifi))
             start = None
         prev = ts
         result = (row.get("devices") or {}).get(name) if isinstance(row.get("devices"), dict) else None
@@ -822,32 +823,39 @@ def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):
             if start is None:
                 start = ts
             end = ts
+            run_off_wifi = result.get("wifi") == "ABSENT"
         elif start is not None:
-            runs.append((start, end))
+            runs.append((start, end, run_off_wifi))
             start = None
     # Keep the run state from the scan: a recent failure is not still open if a later
     # successful sample closed it. Age only bounds an actually open run.
     open_run = start is not None and end >= now - DEVICE_GAP_S
     if start is not None:
-        runs.append((start, end))
+        runs.append((start, end, run_off_wifi))
     if not runs:
         return ""
-    longest_h = max(e - s for s, e in runs) / 3600
+    longest_h = max(e - s for s, e, _off in runs) / 3600
     last = (f"still running since {time.strftime('%H:%MZ', time.gmtime(runs[-1][0]))}" if open_run
             else f"last ended {time.strftime('%H:%MZ', time.gmtime(runs[-1][1]))}")
     noun = "run" if len(runs) == 1 else "runs"
-    # A run with no containment pause logged across it is an unexplained silence, never a calm line.
+    # A run the router reports as the device absent from Wi-Fi is explained by that absence,
+    # not by a probe pause. A remaining run with no containment pause logged across it is an
+    # unexplained silence, never a calm line.
     # The runs are known before any wording, so look their pauses up concurrently: each lookup
     # waits on its own subprocess (a journal read), and a cold draw otherwise pays them serially
     # (~0.5 s each). A lookup that raises is unchecked, NOT "no trip logged": containment_pause
     # raises on a failed journal read, and counting that failure as a verified absence would make
     # a dead journal read as N unexplained silences — fast, confident, and wrong. Verified
     # absences and failed checks are therefore counted and worded separately.
+    off_wifi = sum(1 for _s, _e, off in runs if off)
+    pending = [(s, e) for s, e, off in runs if not off]
     if paused is None:
-        unexplained, unchecked = len(runs), 0
-    elif len(runs) == 1:
+        unexplained, unchecked = len(pending), 0
+    elif not pending:
+        unexplained, unchecked = 0, 0
+    elif len(pending) == 1:
         try:
-            unexplained, unchecked = (0, 0) if paused(runs[0][0], runs[0][1]) else (1, 0)
+            unexplained, unchecked = (0, 0) if paused(pending[0][0], pending[0][1]) else (1, 0)
         except Exception:  # noqa: BLE001 - one bad lookup must not blank the device line
             unexplained, unchecked = 0, 1
     else:
@@ -856,19 +864,24 @@ def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):
                 return paused(run[0], run[1]), False
             except Exception:  # noqa: BLE001 - one bad lookup must not blank the device line
                 return None, True
-        with ThreadPoolExecutor(max_workers=min(len(runs), PAUSE_POOL_MAX)) as pool:
-            results = list(pool.map(_lookup, runs))
+        with ThreadPoolExecutor(max_workers=min(len(pending), PAUSE_POOL_MAX)) as pool:
+            results = list(pool.map(_lookup, pending))
         unexplained = sum(1 for pause, bad in results if not pause and not bad)
         unchecked = sum(1 for _pause, bad in results if bad)
+    why_parts = []
+    if off_wifi:
+        why_parts.append(f"{off_wifi} off the Wi-Fi")
     if unchecked and unexplained:
-        why = (f"; {unexplained} with no containment trip logged, UNKNOWN not calm; "
-               f"{unchecked} not checked (pause lookup failed), UNKNOWN not calm")
+        why_parts.append(f"{unexplained} with no containment trip logged, UNKNOWN not calm; "
+                         f"{unchecked} not checked (pause lookup failed), UNKNOWN not calm")
     elif unchecked:
-        why = (f"; {unchecked} not checked (pause lookup failed), UNKNOWN not calm")
+        why_parts.append(f"{unchecked} not checked (pause lookup failed), UNKNOWN not calm")
     elif unexplained:
-        why = f"; {unexplained} with no containment trip logged, UNKNOWN not calm"
-    else:
-        why = "; each inside a containment pause"
+        why_parts.append(f"{unexplained} with no containment trip logged, UNKNOWN not calm")
+    elif pending:
+        why_parts.append("each inside a containment pause" if not off_wifi
+                         else f"{len(pending)} inside a containment pause")
+    why = ("; " + "; ".join(why_parts)) if why_parts else ""
     # The nightly-rhythm note goes beside the run history: four runs of one night's sleep
     # read as four faults without it. It never replaces the UNKNOWN wording above.
     sleep = device_sleep_pattern(rows, name, now, horizon)

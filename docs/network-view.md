@@ -555,6 +555,11 @@ the affected device.
   ends a run rather than extending it, e.g. `iMac-Rozalia silent in 3 runs over the last 24 h (longest 3.2 h, last ended
   HH:MMZ)`. A run that is still silent at the newest sample says `still running since HH:MMZ` with the
   run's start instead of an end time, so an ongoing silence cannot read as one that already ended.
+  A run whose newest failed sample the router reports absent from Wi-Fi (`wifi: ABSENT`) reads
+  `1 off the Wi-Fi` instead of the unexplained `with no containment trip logged, UNKNOWN not calm`
+  wording, because the departure explains the silence (live 2026-12-19: iPad-Rozalia left the Wi-Fi
+  after two associated failures and the history read as an unexplained silence). A run whose newest
+  sample is still associated, or has no router listing, keeps the unexplained wording.
   The phrase is shown beside the verdict and does not change it: a device that answers again still reads
   as answering. The five-minute
   `network-device-reach` duty (`checks/network-care.py`, subcommand `devices`) logs the same problems
