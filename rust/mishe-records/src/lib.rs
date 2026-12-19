@@ -57,6 +57,10 @@ pub struct Pass {
     records_path: String,
     store_path: String,
     payloads: bool,
+    /// Whether `entry` returns the cited kind. The role view discards it, so its
+    /// pass skips materialising the stored kind on cache hits and repeat
+    /// references; the store row still carries the kind for `flush`.
+    want_kind: bool,
     dirfd: Option<RawFd>,
     dir_error: Option<String>,
     store: Option<store::Store>,
@@ -81,11 +85,12 @@ pub enum Decision {
 impl Pass {
     /// Open a pass over `home`'s records. `payloads` mirrors the binary's
     /// `--payloads`: whether verified payloads are retained for serving.
-    pub fn open(home: &str, payloads: bool) -> Pass {
+    pub fn open(home: &str, payloads: bool, want_kind: bool) -> Pass {
         Pass {
             records_path: under_home(home, "records"),
             store_path: under_home(home, "records.verified.sqlite3"),
             payloads,
+            want_kind,
             dirfd: None,
             dir_error: None,
             store: None,
@@ -164,7 +169,8 @@ impl Pass {
         if let Some(held) = self.pending.get(digest) {
             if identity == Some(held.identity) {
                 self.last_payload = held.payload.clone();
-                return Ok((Decision::Verified, Some(held.kind.clone())));
+                let kind = if self.want_kind { Some(held.kind.clone()) } else { None };
+                return Ok((Decision::Verified, kind));
             }
         }
         let hit = self.store.as_mut().and_then(|store| store.lookup(digest, self.payloads));
@@ -173,14 +179,14 @@ impl Pass {
             if age >= 0.0 && age < VERIFIED_MAX_AGE && identity == Some(hit.identity) {
                 if !self.payloads {
                     self.last_payload.clear();
-                    return Ok((Decision::Verified, Some(hit.kind.clone())));
+                    return Ok((Decision::Verified, hit.kind));
                 }
                 // A payload reader decodes the blob and reverifies on damage; a blob
                 // that is not an object is a miss, exactly as `lookup` returns None.
                 if let Some(blob) = &hit.payload {
                     if let Some(payload) = decode_payload(blob) {
                         self.last_payload = payload;
-                        return Ok((Decision::Verified, Some(hit.kind.clone())));
+                        return Ok((Decision::Verified, hit.kind));
                     }
                 }
             }
@@ -192,18 +198,19 @@ impl Pass {
         let payload = serde_json::to_vec(&payload)
             .map_err(|error| Fault::Unknown(format!("mishe-records payload serialisation failed: {error}")))?;
         self.last_payload = payload.clone();
+        let decision_kind = if self.want_kind { Some(kind.clone()) } else { None };
         if let Some(before) = identity {
             self.pending.insert(
                 digest.to_string(),
-                Held { identity: before, verified_at: now, payload, kind: kind.clone() },
+                Held { identity: before, verified_at: now, payload, kind },
             );
         }
-        Ok((Decision::New, Some(kind)))
+        Ok((Decision::New, decision_kind))
     }
 
     fn context(&mut self) -> Result<(), Fault> {
         if self.store.is_none() {
-            self.store = Some(store::Store::open(&self.store_path));
+            self.store = Some(store::Store::open(&self.store_path, self.want_kind));
             if self.dirfd.is_none() && self.dir_error.is_none() {
                 match fdops::open_dir(&self.records_path) {
                     Ok(fd) => self.dirfd = Some(fd),

@@ -30,7 +30,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let mut pass = Pass::open(&args.home, args.payloads);
+    let mut pass = Pass::open(&args.home, args.payloads, true);
     if let Some(fd) = args.records_fd {
         pass.set_records_fd(fd);
     }

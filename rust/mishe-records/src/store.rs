@@ -27,9 +27,10 @@ pub struct Hit {
     pub verified_at: f64,
     /// The stored blob, read only in `--payloads` mode.
     pub payload: Option<Vec<u8>>,
-    /// The envelope's `kind` as stored. A row written before the column existed has
-    /// none, and is a miss: the caller then re-verifies and rewrites the row.
-    pub kind: String,
+    /// The envelope's `kind` as stored, or `None` when the store was opened
+    /// without kind decoding (the role view discards it). A row written before
+    /// the column existed has no kind and is a miss, not a `None` hit.
+    pub kind: Option<String>,
 }
 
 pub struct Store {
@@ -57,6 +58,11 @@ pub struct Store {
     /// pages) for every lookup. Creation failure keeps the point query on the
     /// primary key instead of disabling the store.
     cover: bool,
+    /// Whether decoded kind strings are materialised for callers. The role view
+    /// discards the kind on every decision, so its pass opens the store without
+    /// it: row classification validates the column's type and UTF-8 without
+    /// allocating a `Box<str>` per store row or a `String` per hit.
+    want_kind: bool,
 }
 
 /// Point lookups a pass may run before one full index scan is cheaper. Measured
@@ -75,7 +81,16 @@ const POINT_LOOKUP_LIMIT: usize = 2_048;
 struct Raw {
     identity: (i64, i64, i64, i64),
     verified_at: f64,
-    kind: Option<Box<str>>,
+    kind: Kind,
+}
+
+/// The `kind` column under the type rule: missing/invalid (a miss), valid text
+/// decoded for a caller that asked, or valid text whose value was not
+/// materialised because the pass discards it.
+enum Kind {
+    Missing,
+    Stored(Box<str>),
+    Present,
 }
 
 /// The maps key on `[u8; 32]`, a digest already derived from SHA-256: the key
@@ -117,7 +132,7 @@ impl Hasher for DigestHasher {
 }
 
 impl Store {
-    pub fn open(path: &str) -> Store {
+    pub fn open(path: &str, want_kind: bool) -> Store {
         let connection = Connection::open(path).ok().and_then(|c| {
             c.busy_timeout(Duration::from_secs(10)).ok()?;
             c.execute_batch(
@@ -156,7 +171,7 @@ impl Store {
             Some((c, cover)) => (Some(c), cover),
             None => (None, false),
         };
-        Store { connection, rows: None, points: HashMap::default(), cover }
+        Store { connection, rows: None, points: HashMap::default(), cover, want_kind }
     }
 
     /// One table scan fills `rows`; each later lookup is then a map hit. Used
@@ -169,6 +184,7 @@ impl Store {
         }
         // The scan runs in its own scope so a failure can disable the store
         // afterwards: a partial map is never served.
+        let want_kind = self.want_kind;
         let scanned = {
             let Some(connection) = self.connection.as_ref() else {
                 return None;
@@ -186,7 +202,7 @@ impl Store {
                     // A row that fails the type rule is a miss for its digest,
                     // not a store-wide fault (CONTRACT.md): skip it and keep
                     // serving the other rows, exactly as point lookups do.
-                    if let Some((digest, raw)) = classify(row).ok()? {
+                    if let Some((digest, raw)) = classify(row, want_kind).ok()? {
                         rows.insert(digest, raw);
                     }
                 }
@@ -224,8 +240,9 @@ impl Store {
         };
         let mut statement = connection.prepare_cached(sql).map_err(|_| ())?;
         let mut query = statement.query([digest]).map_err(|_| ())?;
+        let want_kind = self.want_kind;
         match query.next().map_err(|_| ())? {
-            Some(row) => Ok(classify(row).map_err(|_| ())?.map(|(_, raw)| raw)),
+            Some(row) => Ok(classify(row, want_kind).map_err(|_| ())?.map(|(_, raw)| raw)),
             None => Ok(None),
         }
     }
@@ -262,7 +279,11 @@ impl Store {
         let row = self.row(digest, &key)?;
         let identity = row.identity;
         let verified_at = row.verified_at;
-        let kind = row.kind.as_deref()?.to_string();
+        let kind = match &row.kind {
+            Kind::Missing => return None,
+            Kind::Stored(text) => Some(text.to_string()),
+            Kind::Present => None,
+        };
         let payload = if want_payload {
             // Only a payload reader pays for the blob: one indexed row read, and
             // a non-BLOB payload is a miss exactly as the full-row query's
@@ -333,7 +354,11 @@ impl Store {
                     Raw {
                         identity: row.identity,
                         verified_at: row.verified_at,
-                        kind: Some(Box::from(row.kind.as_str())),
+                        kind: if self.want_kind {
+                            Kind::Stored(Box::from(row.kind.as_str()))
+                        } else {
+                            Kind::Present
+                        },
                     },
                 );
             }
@@ -348,7 +373,11 @@ impl Store {
                     *slot = Some(Raw {
                         identity: row.identity,
                         verified_at: row.verified_at,
-                        kind: Some(Box::from(row.kind.as_str())),
+                        kind: if self.want_kind {
+                            Kind::Stored(Box::from(row.kind.as_str()))
+                        } else {
+                            Kind::Present
+                        },
                     });
                 }
             }
@@ -361,7 +390,7 @@ impl Store {
 /// INTEGERs, `verified_at` is a number and `kind` is TEXT (anything else means
 /// no kind, a miss). `None` is a row that fails the rule, a miss for that
 /// digest; a SQLite read error stays `Err` and disables the cache.
-fn classify(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<([u8; 32], Raw)>> {
+fn classify(row: &rusqlite::Row<'_>, want_kind: bool) -> rusqlite::Result<Option<([u8; 32], Raw)>> {
     let digest = match row.get_ref(0)? {
         ValueRef::Text(bytes) => bytes,
         _ => return Ok(None),
@@ -381,8 +410,12 @@ fn classify(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<([u8; 32], Raw)>
         return Ok(None);
     };
     let kind = match row.get_ref(6)? {
-        ValueRef::Text(bytes) => std::str::from_utf8(bytes).ok().map(Box::from),
-        _ => None,
+        ValueRef::Text(bytes) => match std::str::from_utf8(bytes) {
+            Ok(text) if want_kind => Kind::Stored(Box::from(text)),
+            Ok(_) => Kind::Present,
+            Err(_) => Kind::Missing,
+        },
+        _ => Kind::Missing,
     };
     Ok(Some((
         key,
@@ -455,7 +488,7 @@ mod tests {
             .join(format!("mishe-records-store-switch-{}.sqlite3", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let path_str = path.to_str().unwrap().to_string();
-        let mut store = Store::open(&path_str);
+        let mut store = Store::open(&path_str, true);
         let digest = "ab".repeat(32);
         store.insert(&[InsertRow {
             digest: digest.clone(),
@@ -465,7 +498,7 @@ mod tests {
             kind: "probe".to_string(),
         }]);
         let hit = store.lookup(&digest, false).expect("point lookup hit");
-        assert_eq!((hit.identity, hit.kind.as_str()), ((1, 2, 3, 4), "probe"));
+        assert_eq!((hit.identity, hit.kind.as_deref()), ((1, 2, 3, 4), Some("probe")));
         // Fill the point cache to the switch, then a new digest forces one scan.
         for i in 0..POINT_LOOKUP_LIMIT {
             let mut key = [0u8; 32];
@@ -476,7 +509,51 @@ mod tests {
         assert!(store.lookup(&absent, false).is_none());
         assert!(store.rows.is_some(), "the limit switches to the one table scan");
         let hit = store.lookup(&digest, false).expect("scan lookup hit");
-        assert_eq!((hit.identity, hit.kind.as_str()), ((1, 2, 3, 4), "probe"));
+        assert_eq!((hit.identity, hit.kind.as_deref()), ((1, 2, 3, 4), Some("probe")));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn kindless_store_matches_kind_store_and_keeps_the_type_rule() {
+        let path = std::env::temp_dir()
+            .join(format!("mishe-records-store-kindless-{}.sqlite3", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let path_str = path.to_str().unwrap().to_string();
+        let mut kindless = Store::open(&path_str, false);
+        let digest = "ab".repeat(32);
+        kindless.insert(&[InsertRow {
+            digest: digest.clone(),
+            identity: (1, 2, 3, 4),
+            verified_at: 100.0,
+            payload: vec![1],
+            kind: "probe".to_string(),
+        }]);
+        let hit = kindless.lookup(&digest, false).expect("kindless point hit");
+        assert_eq!((hit.identity, hit.verified_at, hit.kind), ((1, 2, 3, 4), 100.0, None));
+        // A row with no kind is still a miss, exactly as the typed store treats it.
+        let absent_kind = "cd".repeat(32);
+        let connection = Connection::open(&path_str).unwrap();
+        connection
+            .execute(
+                "INSERT INTO verified (digest, ino, size, ctime_ns, mtime_ns, verified_at, payload, kind) \
+                 VALUES (?1, 1, 2, 3, 4, 100.0, x'01', NULL)",
+                [&absent_kind],
+            )
+            .unwrap();
+        assert!(kindless.lookup(&absent_kind, false).is_none());
+        // The scan path obeys the same rule once the point cache switches over.
+        for i in 0..POINT_LOOKUP_LIMIT {
+            let mut key = [0u8; 32];
+            key[..4].copy_from_slice(&(i as u32).to_be_bytes());
+            kindless.points.entry(key).or_insert(None);
+        }
+        assert!(kindless.lookup(&absent_kind, false).is_none());
+        let hit = kindless.lookup(&digest, false).expect("kindless scan hit");
+        assert_eq!((hit.identity, hit.kind), ((1, 2, 3, 4), None));
+        // A typed store over the same file still returns the stored kind.
+        let mut typed = Store::open(&path_str, true);
+        let hit = typed.lookup(&digest, false).expect("typed hit");
+        assert_eq!(hit.kind.as_deref(), Some("probe"));
         let _ = std::fs::remove_file(&path);
     }
 

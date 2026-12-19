@@ -1048,7 +1048,7 @@ fn main() -> io::Result<()> {
     // `--records-fd N` hands the pass a records directory the caller already
     // holds; the pass validates it (check_pass_directory) instead of re-opening.
     let mut pass = home.as_deref().map(|home| {
-        let mut pass = mishe_records::Pass::open(home, false);
+        let mut pass = mishe_records::Pass::open(home, false, false);
         if let Some(fd) = records_fd {
             pass.set_records_fd(fd);
         }
