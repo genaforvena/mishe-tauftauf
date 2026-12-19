@@ -406,3 +406,16 @@ def test_open_ended_wake_with_a_closed_span_is_no_free_slot_verdict(tmp_path):
     assert "at most 0 of 1 pending replay(s) saw all 2 slots held (the oldest saw at least 0)" in text
     assert "1 selected wake(s) with no outcome row are not counted" in text
     assert "queued for a dispatch slot" in text
+
+
+def test_open_ended_wake_keeps_even_full_closed_occupancy_unknown(tmp_path):
+    """A closed full count is still a lower bound when another selected wake is open."""
+    _ledger(tmp_path, _span("wake-a-1", NOW - 2000, NOW - 1800)
+            + _span("wake-b-2", NOW - 2000, NOW - 1800)
+            + _span("wake-c-3", NOW - 1950, None))
+    code, text = _stamped_red(tmp_path)
+    assert code == 2
+    assert "every one of the 1 pending replay(s) started with all 2 slots held" not in text
+    assert "at most 1 of 1 pending replay(s) saw all 2 slots held" in text
+    assert "1 selected wake(s) with no outcome row are not counted" in text
+    assert "queued for a dispatch slot" in text

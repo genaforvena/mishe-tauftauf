@@ -264,14 +264,14 @@ def _slots_note(home: Path, now: float, pending: dict[str, float]) -> tuple[str,
     full = sum(1 for count in held if count >= cap)
     unknown = (f"; {open_ended} selected wake(s) with no outcome row are not counted"
                if open_ended else "")
-    if full == len(held):
-        return (f"dispatch occupancy at the replay stamps: every one of the {len(held)} pending "
-                f"replay(s) started with all {cap} slots held{unknown}"), True
     if open_ended:
         # The count is a lower bound: an uncounted wake may have held every slot, so no free
-        # slot is measured and the queue claim stays, neither confirmed nor replaced.
+        # slot verdict is complete and the queue claim stays, neither confirmed nor replaced.
         return (f"dispatch occupancy at the replay stamps: at most {full} of {len(held)} pending "
                 f"replay(s) saw all {cap} slots held (the oldest saw at least {held[0]}){unknown}"), None
+    if full == len(held):
+        return (f"dispatch occupancy at the replay stamps: every one of the {len(held)} pending "
+                f"replay(s) started with all {cap} slots held"), True
     if full:
         shape = (f"{full} of {len(held)} pending replay(s) started with all {cap} slots held; "
                  f"the oldest replay saw {held[0]} held")
