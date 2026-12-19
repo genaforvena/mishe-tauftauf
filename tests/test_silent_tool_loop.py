@@ -214,3 +214,43 @@ def test_prose_resets_the_repeat_count(tmp_path):
     calls, _, max_repeat, _ = stl.trailing_loop(str(p))
     assert calls == 0
     assert max_repeat == 0
+
+
+def _placeholder_call(call_id):
+    return {"type": "message_start", "message": {"role": "assistant", "content": [
+        {"type": "toolCall", "id": call_id, "name": "bash", "arguments": {"i": ""}}]}}
+
+
+def _full_call(call_id, arguments):
+    return {"type": "message_end", "message": {"role": "assistant", "content": [
+        {"type": "toolCall", "id": call_id, "name": "bash", "arguments": arguments}]}}
+
+
+def test_placeholder_message_start_does_not_collapse_distinct_calls(tmp_path):
+    # qwen4-35b-a3b (health wake 1797694975304153881) wrote message_start tool
+    # blocks as a stub {"i": ""} under the same id message_end carried the real
+    # arguments. Keeping the first block collapsed every bash call onto one
+    # key and reported 176 repeats for a stream whose real max was 43.
+    p = tmp_path / "s.jsonl"
+    records = []
+    for n in range(25):
+        records.append(_placeholder_call(f"c{n}"))
+        records.append(_full_call(f"c{n}", {"i": f"step {n}", "command": f"echo {n}"}))
+    _write(p, records)
+    calls, _, max_repeat, _ = stl.trailing_loop(str(p))
+    assert calls == 25
+    assert max_repeat == 1
+    assert stl.main(["home", "--file", str(p)]) == 0
+
+
+def test_real_repeat_survives_a_placeholder_message_start(tmp_path):
+    p = tmp_path / "s.jsonl"
+    records = []
+    for n in range(25):
+        records.append(_placeholder_call(f"c{n}"))
+        records.append(_full_call(f"c{n}", {"i": "poll", "command": "true"}))
+    _write(p, records)
+    calls, _, max_repeat, _ = stl.trailing_loop(str(p))
+    assert calls == 25
+    assert max_repeat == 25
+    assert stl.main(["home", "--file", str(p)]) == 1

@@ -106,6 +106,10 @@ def trailing_loop(path):
     wake-field-review-1796793420245825637, which the 7fd9252b review examined),
     turning the 60-call threshold into a 20-call one. Each block ``id`` counts
     once; a block without an id still counts, since only a repeat is dropped.
+    OMP can also send a stub for that id first (qwen4-35b-a3b wrote every
+    message_start toolCall with ``{"i": ""}`` and the real arguments only in
+    message_end), so a repeated id keeps the fuller arguments and moves its
+    repeat count instead of collapsing distinct calls onto the stub.
     ``max_repeat`` keys on the call itself, not the id: a loop reissues the same
     command under a new id, while OMP's duplicates share one id and are already
     skipped.
@@ -113,7 +117,7 @@ def trailing_loop(path):
     calls = 0
     first_call_ts = None
     last_ts = None
-    seen = set()
+    seen = {}
     repeats = {}
     max_repeat = 0
     for rec in _tail_lines(path):
@@ -144,13 +148,31 @@ def trailing_loop(path):
                     repeats.clear()
                     max_repeat = 0
                     continue
+                arguments = json.dumps(block.get("arguments"), sort_keys=True)
+                key = (block.get("name"), arguments)
                 call_id = block.get("id")
                 if call_id is not None:
-                    if call_id in seen:
+                    previous = seen.get(call_id)
+                    if previous is not None:
+                        if previous == key:
+                            continue
+                        # OMP can report the same call in message_start with a
+                        # placeholder argument map (qwen4-35b-a3b wrote every
+                        # tool call as {"i": ""}) and only in message_end with
+                        # its real arguments: keep the fuller form and move the
+                        # call's repeat count so distinct calls never collapse
+                        # onto one placeholder key.
+                        if len(arguments) <= len(previous[1]):
+                            continue
+                        repeats[previous] -= 1
+                        if repeats[previous] == 0:
+                            del repeats[previous]
+                        seen[call_id] = key
+                        repeats[key] = repeats.get(key, 0) + 1
+                        max_repeat = max(repeats.values(), default=0)
                         continue
-                    seen.add(call_id)
+                    seen[call_id] = key
                 calls += 1
-                key = (block.get("name"), json.dumps(block.get("arguments"), sort_keys=True))
                 repeats[key] = repeats.get(key, 0) + 1
                 max_repeat = max(max_repeat, repeats[key])
                 if first_call_ts is None:
