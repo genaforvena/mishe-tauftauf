@@ -423,3 +423,11 @@ def test_replay_dry_run_reports_the_acknowledgement_without_sound(tmp_path, monk
     site, events = _ack_site(tmp_path, monkeypatch)
     cw.replay_text(site, "Миша", now=NOW, dry_run=True)
     assert events == [] and '"action": "ack"' in capsys.readouterr().out
+
+
+def test_volume_request_with_asr_comma_is_a_volume_intent():
+    # ASR adds commas to a plain request; the volume word in the first clause still decides
+    assert cw.intent("тише, пожалуйста", []) == "volume"
+    assert cw.intent("можешь сделать потише, колонку все равно очень громко", []) == "volume"
+    # talk after a greeting, with no volume word, stays unanswered
+    assert cw.intent("добрый день, мы смотрим футбол", []) is None

@@ -150,8 +150,12 @@ def intent(rest: str, context: list | None = None) -> str | None:
     the old template-only behaviour is preserved exactly.
     """
     t = ht.tidy(rest)
-    if not t or not single_clause(rest):
+    if not t:
         return None
+    if not single_clause(rest):
+        # ASR puts commas into a plain request ("тише, пожалуйста"): a volume word in the first
+        # clause still makes it a volume request; other multi-clause talk is left alone
+        return "volume" if ht.asks_volume(ht.volume_head(rest)) else None
     if ht.asks_time(t):
         return "time"
     if ht.asks_where(t):

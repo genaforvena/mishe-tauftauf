@@ -135,10 +135,16 @@ def requested_volume(text: str) -> int | None:
     level = ht.volume_level(text)
     if level is not None:
         return level
+    if ht.volume_quieter(text):
+        direction = -1
+    elif ht.volume_louder(text):
+        direction = 1
+    else:
+        return None  # "поменяй громкость": neither way said, so ask rather than guess louder
     now = get_volume()
     if now is None:
         return None
-    if ht.volume_quieter(text):
+    if direction < 0:
         return max(VOLUME_MIN, now - VOLUME_STEP)
     return min(VOLUME_MAX, now + VOLUME_STEP)
 
@@ -149,7 +155,13 @@ def volume_reply(text: str, lang: str, dry_run: bool = False) -> str:
     With ``dry_run`` the level is only worked out and said, never written (the watcher's
     dry-run path and the replay judge no side effect).
     """
+    head = ht.volume_head(text)
+    if ht.asks_volume(head):
+        text = head
     level = requested_volume(text)
+    if level is None and not (ht.volume_quieter(text) or ht.volume_louder(text) or ht.volume_level(text)):
+        return ("Какую громкость поставить? Скажите число, или тише, или громче."
+                if lang == "ru" else "What volume should I set? Say a number, quieter, or louder.")
     if level is None:
         return "Не смогла прочитать громкость." if lang == "ru" else "I could not read the speaker volume."
     if dry_run:

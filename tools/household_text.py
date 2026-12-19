@@ -209,6 +209,18 @@ def volume_level(text: str) -> int | None:
     return n
 
 
+def volume_head(text: str) -> str:
+    """The first clause of a request, where the volume words sit: ASR adds commas to a plain
+    "потише, колонку все равно громко", and the talk after the comma is not the request."""
+    parts = [c.strip() for c in re.split(r"[,.!?;:]+", text) if c.strip()]
+    return parts[0] if parts else ""
+
+
+def volume_louder(text: str) -> bool:
+    """Whether a volume request asks to go up ("громче", "погромче", "louder", "up")."""
+    return bool(re.search(r"громче|погромче|louder|\bup\b|прибав", text, re.I))
+
+
 def volume_quieter(text: str) -> bool:
     """Whether a volume request asks to go down ("потише", "тише", "quieter") rather than up."""
     return bool(re.search(r"потише|тише|quieter|down", text, re.I))
