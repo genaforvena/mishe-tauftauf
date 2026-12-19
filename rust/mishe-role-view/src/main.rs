@@ -9,7 +9,43 @@
 //! natural prose form ("health to genome: ..."), as wall_text.dm_recipient does.
 //! Case folding is ASCII only (see CONTRACT.md, Known limits).
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{self, Write};
+
+// `refs` and `held` key on the entry's index in the tape: a dense small
+// integer, not adversarial text. SipHash cost ~107M Ir (2.4%) over 634,517
+// hashes in the paired callgrind of the live shape (plan 10.246's method), so
+// these tables get a cheap mixer instead: one multiply per word, finished with
+// an XOR-shift so hashbrown's high control bits depend on the low ones too.
+#[derive(Default)]
+struct IndexHasher(u64);
+
+impl Hasher for IndexHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        let mut state = self.0;
+        let mut rest = bytes;
+        while rest.len() >= 8 {
+            let word = u64::from_le_bytes(rest[..8].try_into().expect("eight bytes"));
+            state = (state.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+            rest = &rest[8..];
+        }
+        for &byte in rest {
+            state = (state.rotate_left(5) ^ byte as u64).wrapping_mul(0x517c_c1b7_2722_0a95);
+        }
+        self.0 = state ^ (bytes.len() as u64);
+    }
+
+    fn write_usize(&mut self, n: usize) {
+        self.0 = (self.0 ^ n as u64).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+
+    fn finish(&self) -> u64 {
+        let state = self.0;
+        (state ^ (state >> 32)).wrapping_mul(0xd6e8_feb8_6659_fd93)
+    }
+}
+
+type IndexMap<K, V> = HashMap<K, V, BuildHasherDefault<IndexHasher>>;
 
 struct Entry {
     sequence: u64,
@@ -569,8 +605,8 @@ struct Row {
     // inbox and the recent ring), and the entry itself once referenced. The
     // second pass over the tape is gone: what the view selects is retained
     // here as the fold goes, and released when its last reference leaves.
-    refs: HashMap<usize, usize>,
-    held: HashMap<usize, Entry>,
+    refs: IndexMap<usize, usize>,
+    held: IndexMap<usize, Entry>,
 }
 
 #[derive(Clone, Copy)]
@@ -1209,5 +1245,32 @@ mod tests {
         }
         assert_eq!(role_view(&row), vec![0, 1, 2]);
         assert_eq!(row.yield_.as_ref().map(|item| item.2), Some(2));
+    }
+
+    // The index maps must behave as maps: distinct keys never collide and
+    // every key is found again, including after removals and reinserts (the
+    // hold/release cycle). A mixer with a sticky-zero state would fail this.
+    #[test]
+    fn index_hasher_separates_and_finds_keys() {
+        let mut map: IndexMap<usize, usize> = IndexMap::default();
+        for i in 0..10_000 {
+            map.insert(i, i);
+        }
+        for i in 0..10_000 {
+            assert_eq!(map.get(&i), Some(&i), "{i}");
+        }
+        for i in (0..10_000).step_by(2) {
+            assert_eq!(map.remove(&i), Some(i));
+        }
+        for i in 0..10_000 {
+            assert_eq!(map.get(&i), (i % 2 == 1).then_some(&i), "{i}");
+        }
+        assert_eq!(map.len(), 5_000);
+        // Byte writes of the same integer keep their length distinction.
+        let mut a = IndexHasher::default();
+        a.write(&[0u8]);
+        let mut b = IndexHasher::default();
+        b.write(&[]);
+        assert_ne!(a.finish(), b.finish());
     }
 }
