@@ -252,7 +252,7 @@ hold no live owner will release.
   `status` prints the running unit, the newest log tail and pin vs HEAD. The path is single:
   - the byte source is a fresh detached worktree of HEAD under `SITE_HOME/releases/<SHA>`;
   - the repository-wide gates run first on it — the parsing-boundary, shipped-book
-    path/link, and shipped-command tests, serially with `-x` before the Rust build —
+    path/link/program-path, and shipped-command tests, serially with `-x` before the Rust build —
     then the Rust build and the whole suite run without holding wakes back; a gate
     failure fails the delivery in seconds instead of after the build and the suite,
   - activation then holds new wakes while it waits for the dispatch lock: up to the site route table's `hard_timeout_s` plus the 120 s quiet poll

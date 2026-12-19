@@ -207,8 +207,8 @@ stdout plus stderr) ahead of the timeout line. The timeout line stays last,
 so it remains greppable and is what `failing_line` reports when no
 `FAILED` or `Error` line exists. Read that tail to name the stage the check
 reached; do not expect the full log, only the tail. The stages run in this
-order: the four repository-wide gates (parsing boundary, shipped-book
-paths, links, commands) serially with `-x`, then the Rust build, then the
+order: the five repository-wide gates (parsing boundary, shipped-book
+paths, links, program paths, commands) serially with `-x`, then the Rust build, then the
 whole suite. A tail with no build or suite output but a gate failure line
 means the delivery never reached the build; a tail naming a Rust crate
 means the gates passed and the build was cut.
