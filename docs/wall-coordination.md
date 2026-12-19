@@ -791,12 +791,14 @@ after 6 or more 968 s. Starts used to poll every 20 ms and could overtake each
 other repeatedly, so a wake that queued during a burst could wait many times
 longer than the slot it needed. Each start now takes a queue ticket under the
 claim lock and lets every earlier live ticket take a free slot first; the
-ticket is released as soon as the start holds its slot, and also when it finds
-every slot busy: at the cap the tickets behind wait for the running wakes, not
-for this start, so holding one only blocked later starts until its own lock
-timeout (measured 2026-12-18 05:36Z: 17 live tickets for 8 slots while wakes
-waited minutes in activating); the next pass takes a fresh, later number, so it
-cannot overtake a start genuinely waiting behind earlier tickets.
+ticket stays held while the start waits, including at the slot cap, so the
+oldest live ticket takes the next free slot, bounded by its own lock timeout.
+It is released when the start holds its slot or gives up, and cleared first so
+a second release cannot close a later waiter's ticket that reused the number.
+Releasing the ticket at the cap (2026-12-18) made every waiter retake ticket
+#1 each pass, so a freed slot went to whichever poller asked first: on
+2026-12-19 docs waited 10:44->11:21 then 11:26->11:56 (1800 s lock wait) while
+16 slots went to younger starts.
 `checks/wake-preselect-wait.py`
 keeps the wait tail visible, and also reports post-select duration (outcome
 minus first select) by the number of other selected spans at that wake's

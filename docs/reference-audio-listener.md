@@ -54,7 +54,13 @@ that it made nothing out. Template replies are unchanged; room talk, multi-claus
 collisions, stop words and quiet keep skipping or refusing exactly as before. A stop word
 sets the quiet flag for the whole room. Ordinary conversation and media otherwise are
 marked handled and left alone, and the responder's own gates (quiet flag, the speaking
-lock, playback on the Note3) still decide whether a reply is spoken. Its
+lock, playback on the Note3) still decide whether a reply is spoken. The
+default `speak` path plays on the Note3; `python3 tools/household_responder.py
+speak --text "..." --lang ru --target bose` instead synthesizes in the clone
+voice (piper fallback), converts to raw 48 kHz stereo s16le and streams to the
+Bose speaker through the goluboytooth hub (`netaudio send 127.0.0.1 47990`,
+overridable with `MESH_BOSE_HOST`/`MESH_BOSE_PORT`), with the same quiet-flag
+and speaking-lock gates; the exchange log records the target. Its
 `replay --text TEXT [--window-minutes 15] [--dry-run]` judges invented text as a fresh
 call by the same rules, with the last window of the real transcript appended as context
 and no sound; it never writes the handled state, so a replayed row cannot retire a live
