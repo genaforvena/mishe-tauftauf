@@ -6664,3 +6664,52 @@ a one-byte write.
 Standing question: the view's `sources` map (14.7M Ir hashing the source
 String) and the framer's per-line work remain; the store scan is still the
 largest seam (10.246).
+
+### 10.248 Ranked self-cost of the delivered role read (2026-12-19)
+
+The retained changed-side profile of 10.247
+(`/mnt/mishe-scratch/rp-diff-20261219d/cg.n2.out`, `--view --home`, 4,258.7M Ir)
+read back through `callgrind_annotate --show=Ir --tree=caller` gives the ranking
+the earlier hand-parse of that file could not: per-instruction cost lines plus
+an inlined call tree double-count when summed naively, so the numbers below come
+from the annotator's own self-cost table.
+
+Self cost, as a share of the 4,258.7M total:
+
+| Ir | share | function |
+| --- | --- | --- |
+| 494.3M | 11.6% | `<mishe_records::Pass>::entry` (1.96M calls) |
+| 490.8M | 11.5% | `mishe_role_view::main` |
+| 201.7M | 4.7% | `memcpy_avx_unaligned_erms` |
+| 197.7M | 4.6% | `core::str::converts::from_utf8` |
+| 175.7M | 4.1% | `sqlite3VdbeExec` |
+| 152.4M | 3.6% | `<Store>::lookup` |
+| 144.8M | 3.4% | `mishe_role_view::first_line` |
+| 138.3M | 3.3% | `simdutf8::…::validate_utf8_compat` |
+| 132.7M | 3.1% | `CharSearcher::next_match` |
+| 127.1M | 3.0% | `store::classify` |
+| 123.0M | 2.9% | `FastLines::next_line` |
+| 115.8M | 2.7% | `mishe_role_view::addressed` |
+
+Two facts follow that the 10.246/10.247 entries could not state:
+
+- The two UTF-8 validators together cost 336.0M Ir (7.9%), and they are
+  distinct code paths: `from_utf8` is reached from `main` (936,477 calls) and
+  from `utf8` (626,886), `validate_utf8_compat` from the body-line path. Both
+  validate short slices, so the per-call overhead dominates the scan.
+- The live tape is 2,232,031 lines, 285.8M bytes, of which 3.345% carry a
+  non-ASCII byte. A validator that tests `is_ascii` first and returns without
+  entering the UTF-8 state machine would serve the other 96.7% of lines with a
+  word-wise test; that is the next seam and it needs the same paired
+  differential as 10.246 and 10.247.
+
+Evidence for the tape shape: one streaming pass over
+`/mnt/mishe-scratch/rust-plan-verify-20261214/tape` (the file the retained
+home's `chat.log` symlinks to) counting lines with any byte above 0x7f.
+No code changed this entry; the profile it reads is the one 10.247 committed
+against, so it is a re-reading, not a new measurement.
+
+Standing question: implement the ASCII fast path in both validators, or fold
+the two into one per-body validation (a body line is validated once when the
+body is assembled rather than once per line), and measure which holds the
+byte-identical `--view`.
