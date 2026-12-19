@@ -43,7 +43,8 @@ def test_a_promotion_hold_held_by_a_live_writer_is_green_however_old(tmp_path):
     _hold(tmp_path, "promotion: short activation hold; wakes resume automatically\npid=%d started=1"
           % os.getpid(), written_at=NOW - 10 * BOUND)
     code, lines = check.evaluate(tmp_path, NOW, BOUND)
-    assert code == 0 and "live pid" in lines[0]
+    # The line names the holder: a daemon holding a "promotion" hold would otherwise read GREEN forever.
+    assert code == 0 and "live pid" in lines[0] and check._comm(os.getpid()) in lines[0]
 
 
 def test_a_hold_naming_a_dead_pid_is_red_at_once(tmp_path):

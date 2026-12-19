@@ -64,6 +64,15 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
+def _comm(pid: int) -> str:
+    """The holder's command name, for the human reading the line: a long-lived daemon
+    holding a "promotion" hold is GREEN forever under the pid rule, so name it."""
+    try:
+        return Path(f"/proc/{pid}/comm").read_text(encoding="utf-8").strip() or "(unnamed)"
+    except OSError:
+        return "(unreadable)"
+
+
 def _iso(epoch: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
 
@@ -147,7 +156,7 @@ def evaluate(home: Path, now: float, max_age: float = MAX_AGE_S, state_path: Pat
     if pid is not None:
         if _pid_alive(pid):
             verdict = 0
-            lines = [f"hold names live pid {pid} ({int(age)}s since it was written)"]
+            lines = [f"hold names live pid {pid} {_comm(pid)} ({int(age)}s since it was written)"]
         else:
             stale = True
             verdict = 2
