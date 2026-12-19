@@ -7,7 +7,14 @@ delivered lane therefore carries rows that no receipt sums to. This check reads
 the live queue lane and the host's writes journal through
 ``research/body/clock_bound.py`` and exits 2 when the pairing reports any
 interior rows, 0 when the lane is clean, and 3 when the queue or journal is
-unreadable.
+unreadable or the two reads contradict each other.
+
+The host appends a batch's rows and its receipt as two separate writes, so a
+reader that opens the lane and then the journal can catch the journal one
+receipt ahead of its row snapshot.  That shifted tail fails the byte witness
+throughout and would otherwise look like a clean pairing with zero interior
+rows; GREEN therefore requires the witness to agree, and a contradictory read
+is retried before the check reports UNKNOWN.
 
 The head rows (host-written rows before the first receipt) are expected and
 are not counted here; only the interior gaps are.
@@ -57,6 +64,22 @@ def resolve_body_home(home: Path) -> tuple[Path | None, str]:
     return Path(body_home), ""
 
 
+ATTEMPTS = 3
+
+
+def read_pairing(rows_path: Path, writes_path: Path,
+                 node: str) -> tuple[object | None, str]:
+    try:
+        with rows_path.open(encoding="utf-8", errors="replace") as rows_file:
+            rows = clock_bound.parse_row_lines(rows_file)
+        writes_text = writes_path.read_text(encoding="utf-8", errors="replace")
+    except OSError as error:
+        return None, f"cannot read the delivered lane: {error}"
+    receipts = [r for r in clock_bound.parse_receipts(writes_text)
+                if r.node == node and r.kind == "observations"]
+    return clock_bound.pair_lane(rows, receipts), ""
+
+
 def evaluate(home: Path, node: str) -> tuple[int, str]:
     body_home, error = resolve_body_home(home)
     if body_home is None:
@@ -64,22 +87,30 @@ def evaluate(home: Path, node: str) -> tuple[int, str]:
     queues = body_home / "body" / "queues"
     rows_path = queues / f"{node}.observations.log"
     writes_path = queues / "writes.jsonl"
-    try:
-        with rows_path.open(encoding="utf-8", errors="replace") as rows_file:
-            rows = clock_bound.parse_row_lines(rows_file)
-        writes_text = writes_path.read_text(encoding="utf-8", errors="replace")
-    except OSError as error:
-        return 3, f"UNKNOWN: cannot read the delivered lane: {error}"
 
-    receipts = [r for r in clock_bound.parse_receipts(writes_text)
-                if r.node == node and r.kind == "observations"]
-    pairing = clock_bound.pair_lane(rows, receipts)
-    interior = pairing.interior_rows
-    if interior > 0:
-        return 2, (f"RED: {interior} interior rows unpaired in lane for {node} "
-                   f"({pairing.head_rows} host-written head rows, expected)")
-    return 0, (f"GREEN: {node} lane fully paired "
-               f"({len(pairing.chunks)} receipts, {pairing.head_rows} head rows)")
+    pairing = None
+    for _ in range(ATTEMPTS):
+        pairing, error = read_pairing(rows_path, writes_path, node)
+        if pairing is None:
+            return 3, f"UNKNOWN: {error}"
+        unresolved = [r for r in pairing.repairs
+                      if r.get("resolution") != "realigned"]
+        if not unresolved and pairing.interior_rows > 0:
+            return 2, (f"RED: {pairing.interior_rows} interior rows unpaired in "
+                       f"lane for {node} ({pairing.head_rows} host-written head "
+                       f"rows, expected)")
+        if not pairing.repairs and pairing.interior_rows == 0:
+            return 0, (f"GREEN: {node} lane fully paired "
+                       f"({len(pairing.chunks)} receipts, "
+                       f"{pairing.head_rows} head rows)")
+        # The two files did not describe one snapshot (or the witness could
+        # not place a receipt): re-read before deciding anything.
+
+    unresolved = [r for r in pairing.repairs if r.get("resolution") != "realigned"]
+    return 3, (f"UNKNOWN: lane snapshot still contradicts its journal after "
+               f"{ATTEMPTS} reads for {node} ({len(unresolved)} unresolved and "
+               f"{len(pairing.repairs) - len(unresolved)} realigned repairs, "
+               f"{pairing.interior_rows} interior rows); not GREEN")
 
 
 def main(argv: list[str] | None = None) -> int:

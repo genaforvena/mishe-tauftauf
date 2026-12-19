@@ -718,7 +718,11 @@ counted. GREEN means every delivered row is owned by a receipt or is a head row;
 naming the count, means an interior run is unpaired (a batch was appended but never
 journalled, so the lane carries rows no receipt sums to); UNKNOWN means the queue, journal
 or the `health/linked-sites.json` registry naming the linked `android-body` site home cannot
-be read. It reads the `android-body` home from this site's linked-site registry, the same
+be read, or the row snapshot and journal snapshot contradict each other after a bounded
+retry (the host appends a batch's rows and its receipt as two writes, so a reader can catch
+the journal one receipt ahead of the rows; GREEN requires the byte witness to agree, and a
+contradictory read is re-read rather than reported as clean). It reads the `android-body`
+home from this site's linked-site registry, the same
 place the body perception reader resolves it.
 
 Each room box also carries a camera-coverage line, `seen N of M (P%) over <span>`:

@@ -27,15 +27,19 @@ def write_registry(home: Path, sites: list[dict]) -> None:
         json.dumps({"version": 1, "sites": sites}), encoding="utf-8")
 
 
+def body_bytes(rows: list[str]) -> int:
+    parsed = check.clock_bound.parse_row_lines(rows)
+    return sum(check.clock_bound.post_body_bytes(row) for row in parsed)
+
+
 def write_clean_lane(body_home: Path, node: str = "note3") -> None:
     queues = body_home / "body" / "queues"
     queues.mkdir(parents=True, exist_ok=True)
     rows = ["1 100 hello", "2 100 world"]
     (queues / f"{node}.observations.log").write_text("\n".join(rows) + "\n", encoding="utf-8")
-    byte_count = sum(len(row.encode("utf-8")) + 1 for row in rows)
     stamp = datetime.fromtimestamp(120, timezone.utc).isoformat()
     receipt = {"ts": stamp, "records": len(rows), "node": node,
-               "kind": "observations", "byte_count": byte_count}
+               "kind": "observations", "byte_count": body_bytes(rows)}
     (queues / "writes.jsonl").write_text(json.dumps(receipt) + "\n", encoding="utf-8")
 
 
@@ -70,3 +74,54 @@ def test_registry_without_one_android_body_site_is_unknown(tmp_path):
     code, message = check.evaluate(own, "note3")
     assert code == 3
     assert "names 0 android-body sites" in message
+
+
+def write_batched_lane(body_home: Path, batches: list[list[str]],
+                       omit_receipt: int | None = None,
+                       node: str = "note3") -> None:
+    queues = body_home / "body" / "queues"
+    queues.mkdir(parents=True, exist_ok=True)
+    rows = [row for batch in batches for row in batch]
+    (queues / f"{node}.observations.log").write_text(
+        "\n".join(rows) + "\n", encoding="utf-8")
+    receipts = []
+    for index, batch in enumerate(batches):
+        if index == omit_receipt:
+            continue
+        byte_count = body_bytes(batch)
+        stamp = datetime.fromtimestamp(120 + index, timezone.utc).isoformat()
+        receipts.append(json.dumps({
+            "ts": stamp, "records": len(batch), "node": node,
+            "kind": "observations", "byte_count": byte_count}))
+    (queues / "writes.jsonl").write_text("\n".join(receipts) + "\n",
+                                         encoding="utf-8")
+
+
+def test_lost_interior_receipt_is_red(tmp_path):
+    body = tmp_path / "android-body"
+    write_batched_lane(body, [
+        ["1 100 a", "2 100 bb"],
+        ["3 105 ccc", "4 105 dddd"],
+        ["5 110 eeeee", "6 110 ffffff"],
+    ], omit_receipt=1)
+    code, message = check.evaluate(body, "note3")
+    assert code == 2
+    assert message.startswith("RED: 2 interior rows unpaired in lane for note3")
+
+
+def test_contradictory_snapshot_is_unknown_not_green(tmp_path):
+    body = tmp_path / "android-body"
+    queues = body / "body" / "queues"
+    write_batched_lane(body, [
+        ["1 100 a", "2 100 bb"],
+        ["3 105 ccc", "4 105 dddd"],
+    ])
+    # Simulate a live append: the rows snapshot predates the second batch, but
+    # the journal snapshot already carries its receipt.  The shifted backward
+    # walk reports zero interior rows; that must not read GREEN.
+    rows_path = queues / "note3.observations.log"
+    rows_path.write_text("1 100 a\n2 100 bb\n", encoding="utf-8")
+    code, message = check.evaluate(body, "note3")
+    assert code == 3
+    assert message.startswith("UNKNOWN:")
+    assert "not GREEN" in message
