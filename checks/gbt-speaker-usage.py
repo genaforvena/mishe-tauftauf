@@ -16,10 +16,12 @@ Two separate readings, both needed:
 * ``route``: the inner ``pw-play`` of the audio service is linked to ``bluez_output.<addr>``.
   Read from ``pw-link -l`` (the actual graph) and ``pactl list short sink-inputs`` (stream -> sink
   id). A stream feeding any other sink is RED and names that sink: that is the 2026-12-19 defect.
-* ``flow``: bytes that ``pw-play`` wrote since the previous run, read from
-  ``/proc/<pid>/io`` ``wchar``. Silence counts: the hub plays a silent stream on purpose
-  (gbt row 3.1), so a healthy path writes ~192 KB/s even when nothing is said. A path that is
-  routed but writes nothing is RED; it is the only way to tell "fed" from "silent".
+* ``flow``: bytes that ``pw-play`` took in since the previous run, read from
+  ``/proc/<pid>/io`` ``rchar`` (not ``wchar``: PipeWire moves audio through a memfd, so
+  ``wchar`` stays near zero while the player consumes audio). Silence counts: the hub plays a
+  silent stream on purpose (gbt row 3.1), so a healthy path consumes ~192 KB/s even when
+  nothing is said. A path that is routed but consumes nothing is RED; it is the only way to
+  tell "fed" from "silent".
 
 Exit status:
   0  routed and writing (GREEN)
@@ -47,7 +49,7 @@ SIGNAL = "speaker-usage"
 # period is not "quiet", it is not being drained. The receiver holds 5 s, so one period of a
 # slow drain must still move this much.
 MIN_BYTES_PER_S = 19200
-# The default state file remembers the previous wchar so a rate can be computed across runs.
+# The default state file remembers the previous rchar so a rate can be computed across runs.
 DEFAULT_STATE = Path.home() / ".cache" / "gbt-speaker-usage.json"
 
 

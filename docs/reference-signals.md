@@ -232,6 +232,13 @@ top process by read plus write bytes (a writer counts, not only a reader), then
 sums those bytes per systemd unit from
 `/proc/<pid>/cgroup` and names the top units when more than one moved by 1 MB or
 more, because a service's workers together are what a person can stop or move.
+When I/O PSI itself is above its limit, the printed line also appends the I/O
+holder units (`; io <unit> <MB> MB, ...`, up to three units that each moved at
+least 1 MB; a single holder is named too). When a unit's own grep or rg
+children moved at least 1 MB scanning a named path, its entry carries
+`[grep-scan: path]` or, for a scan inside the site home, `[site-home scan:
+path]`, followed by the searched tree's file count and size when the breadth
+measure is available.
 Both names are candidates, not proof of cause. `host-load-headroom`'s duty
 declaration in `duties.json` sets a two-minute
 period and five-minute `max_age`; [the duty reference](operating.md#changing-the-plant)
@@ -342,7 +349,8 @@ the end of the window, the row never under-reports it) and, on an elevated
 reading, the holders of the resource
 that was under pressure: the top three units by block I/O when I/O PSI is above
 its limit (a unit below 1 MB is left out, since a quiet service flushing a log
-line is not a holder) and the top three memory units when memory PSI is at
+line is not a holder, and a scanning unit's entry carries the same scan tag as
+the printed line) and the top three memory units when memory PSI is at
 the trip threshold, joined in that order when both trip. A memory unit row is
 one line per unit (`<unit> <MB> MB charged (<n> pid)`, or with the anon split
 below `<unit> <MB> MB charged, anon <MB> MB (<n> pid)`) charged by its cgroup
