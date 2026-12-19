@@ -145,8 +145,10 @@ memory cgroup (`memcg`, the kernel group a service's memory is accounted and cap
 in) rather than elsewhere. If the counter
 cannot be read, the check leaves the source unknown rather than treating it as a pass.
 
-A signal can declare a *reoffer*: if its problem remains, the subscriber is
-woken again after that interval. A current *disposition* — an answer naming who
+A signal can declare a *reoffer*: when the interval passes and the problem is
+still there, the subscriber is woken again. If the signal reads clear by then,
+the re-offer is retired without a wake; a stale, RED or unreadable reading is
+still owed a wake. A current *disposition* — an answer naming who
 owns the issue and when to check again — pauses repeat wakes for the reading it
 covers. A newer fault is offered again; an acknowledged incident wait works the
 same way. The full rule for when a reading is settled is in
