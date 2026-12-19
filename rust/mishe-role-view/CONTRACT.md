@@ -99,7 +99,7 @@ expected value was never recorded.
   the reader's lock (`src/mishe_tauftauf/feed.py:_spawn_role_view`). The reader
   checks the binary against `bin/mishe-role-view.install.json` before use and
   fails closed on a missing or mismatched install. Take the provenance from
-  the live install record, not this page: on 2026-12-13 it recorded SHA-256
-  `66af00aa…` from source commit `5014c6398`, built 06:14Z. This establishes
+  the live install record, not this page: on 2026-12-19 it recorded SHA-256
+  `8b2985ff…` from source commit `860cf917b`, built 06:01Z. This establishes
   caller wiring and install integrity,
   not a current performance sample.
