@@ -92,8 +92,11 @@ def report(home, *, start, end):
     # idle. Its bytes stay in the shared checkout, where the next wake may commit them under its
     # own ``Mishe-Wake`` trailer and take the credit. ``kept`` counts the digests a later commit
     # on the same path holds exactly; ``lost`` names the ones no later commit holds, split by
-    # whether any later commit touched the path at all. A digest that is absent, a symlink escape
-    # or unreadable Git is not evidence of a loss: it is not counted.
+    # whether any later commit touched the path at all. Because one checkout is shared, a path
+    # dirty at the cut may belong to a concurrent wake (witness wake 2026-12-18 18:14Z was cut
+    # with disk_budget.py dirty and never referenced it); the row attributes checkout state, not
+    # authorship. A digest that is absent, a symlink escape or unreadable Git is not evidence of
+    # a loss: it is not counted.
     from . import work_boundary
     repo = Path(home).resolve().parent
     lost, lost_unknown, kept_pairs = [], [], 0
@@ -182,4 +185,5 @@ def report(home, *, start, end):
                 dirty_paths=dirty, cut_leftovers=dict(kept=kept_pairs, lost=lost, unknown=lost_unknown),
                 inventory=inventory, unreadable=missing,
                 limitations=["Commit presence is not acceptance or usefulness.",
-                             "Legacy missing facts and unbound check latency remain UNKNOWN."])
+                             "Legacy missing facts and unbound check latency remain UNKNOWN.",
+                             "dirty_end is the shared checkout at the cut; a concurrent wake's edit can be attributed to the cut wake."])

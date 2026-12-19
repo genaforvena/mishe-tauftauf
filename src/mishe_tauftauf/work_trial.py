@@ -53,8 +53,9 @@ def tick(home, *, now, notify=None):
                 notice = (f"Useful-work {label} checkpoint: {path}. Choose one intervention if loops remain; "
                           f"at 24h record keep/revise/revert. Unknown denominators are not success.")
                 if left.get("lost"):
-                    notice += (f" {len(left['lost'])} cut-wake edits were never committed by any wake "
-                               f"(commits_attributed credits the committer): see cut_leftovers.lost.")
+                    notice += (f" {len(left['lost'])} paths dirty at cut wakes had no later commit: "
+                               f"see cut_leftovers.lost. The checkout is shared, so a row can be "
+                               f"a concurrent wake's edit; commits_attributed credits the committer.")
                 notify("steward", notice)
                 write_json(marker,dict(state="sent",at=now,report_digest=report_digest))
             elif (not isinstance(state, dict) or state.get("state") != "sent" or
