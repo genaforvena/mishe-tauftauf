@@ -1279,6 +1279,25 @@
       "replaces": []
     },
     {
+      "name": "gbt-speaker-usage",
+      "command": [
+        "{python}",
+        "{repo}/checks/gbt-speaker-usage.py"
+      ],
+      "every": 300,
+      "timeout": 30,
+      "max_age": 900,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "senses",
+      "covers": "whether the house speaker path carries audio, not whether BlueZ says the link is up (Ilya 2026-12-19: the speaker becomes Mishe's voice and goluboytooth is its transport, and the plant's usage is collected so gbt can fix its own bridge): GREEN when the audio service's inner pw-play is linked to bluez_output.<address> and consumes at least 19.2 KB/s (a tenth of 48 kHz stereo s16, which a silent stream still writes), RED when audio is routed to another sink (2026-12-19: S/PDIF for two days while link-status read connected) or is routed to the speaker but not drained, UNKNOWN when the address, the player or its links cannot be read (never GREEN). The same run writes a speaker-usage reading into gbt's own site home, where builder subscribes, so a misrouted bridge wakes the plant that owns it",
+      "replaces": []
+    },
+    {
       "name": "voice-clone-ready",
       "command": [
         "{python}",
