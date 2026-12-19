@@ -709,6 +709,18 @@ RED when a loaded android-body or Note3 unit fails to load (a bad fragment can s
 disabled or missing; UNKNOWN when systemctl is unreadable. A masked unit vanishes from
 `list-units`, so that duty reads `list-unit-files` too; failed-state verdicts stay with
 `failed-unit-residue`.
+
+The `body-interior-rows` duty watches the Note3 delivered queue lane for a lost receipt:
+rows appended to `body/queues/note3.observations.log` that no receipt in the host's
+`body/queues/writes.jsonl` journal owns. It pairs the lane with the node's observation
+receipts; host-written rows before the first receipt (the head) are expected and not
+counted. GREEN means every delivered row is owned by a receipt or is a head row; RED,
+naming the count, means an interior run is unpaired (a batch was appended but never
+journalled, so the lane carries rows no receipt sums to); UNKNOWN means the queue, journal
+or the `health/linked-sites.json` registry naming the linked `android-body` site home cannot
+be read. It reads the `android-body` home from this site's linked-site registry, the same
+place the body perception reader resolves it.
+
 Each room box also carries a camera-coverage line, `seen N of M (P%) over <span>`:
 the share of retained duty rows in the trailing 24 h that are usable, counted in samples (the
 duty cadence is the unit, not wall time), with the span named from the rows' own oldest-to-newest
