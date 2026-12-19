@@ -40,7 +40,8 @@ Terms used below:
 - **Signal** and **duty**: a published reading, whose state is `OK` while fresh, and the periodic check that gives it a verdict, GREEN, RED or
   UNKNOWN. See [wall coordination](wall-coordination.md).
 - **Ack** and **cursor**: a subscriber's ack moves its cursor past a commit, so that commit is not delivered to it again.
-- **Internal-only**: a commit whose subject starts with `chore`, `style`, `typo`, `whitespace`, `pin` or `pinbump`, or that touches none of `src`,
+- **Internal-only**: a commit whose subject is one of `chore`, `style`, `typo`, `whitespace`, `pin` or `pinbump` as a whole word (followed by
+  whitespace, a colon or the end of the subject, so `pin-lag:` and `pin-delivery:` are not pin bumps), or that touches none of `src`,
   `tools`, `duties`, `docs` or `tests` (`is_noise` in `repo_change_signal.py`). Paths under `checks/` count as `tools`, so a detector commit is not
   internal-only; `rust/` and other unlisted top-level paths are `other` and are.
 - **Docs-only**: every touched path is under `docs/`, `tests/` or `checks/` (`docs_only`). A commit that also touches `src`, `tools` or `duties` is

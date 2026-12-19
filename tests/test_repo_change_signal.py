@@ -43,6 +43,15 @@ def test_is_noise_drops_chore_but_keeps_behaviour_docs_change():
     assert rcs.is_noise({"subject": "fix thing", "areas": ["other"]})
 
 
+def test_is_noise_does_not_take_pin_prefixed_checks_for_pin_bumps():
+    # `pin\b` matched the word `pin` at the start of `pin-lag:`/`pin-delivery:`, so a
+    # checks-only commit to a live detector was filed internal-only and left pub's and
+    # docs' detail views without its docs answer (2026-12-19 2aa0e7886).
+    assert not rcs.is_noise({"subject": "pin-lag: name the gate a waiting lag waits on",
+                            "areas": ["docs", "tests", "tools"]})
+    assert rcs.is_noise({"subject": "pin: bump the runtime", "areas": ["other"]})
+
+
 def test_parse_log_drops_torn_records_and_reads_trailers():
     sha = "a" * 40
     text = (f"\x1e{sha}\x1ffix: thing\x1fbody\n\nMishe-Role: system1\x1d\n"

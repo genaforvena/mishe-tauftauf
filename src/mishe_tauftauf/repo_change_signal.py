@@ -40,7 +40,7 @@ AREA_PREFIXES = (
     ("src/", "src"), ("tools/", "tools"), ("checks/", "tools"),
     ("duties", "duties"), ("docs/", "docs"), ("tests/", "tests"),
 )
-NOISE_SUBJECT = re.compile(r"^(?:chore|style|typo|whitespace|pin|pinbump)\b", re.IGNORECASE)
+NOISE_SUBJECT = re.compile(r"^(?:chore|style|typo|whitespace|pinbump|pin)(?=$|[\s:])", re.IGNORECASE)
 
 
 ACK = ("env PYTHONPATH=src python3 -m mishe_tauftauf.repo_change_signal "
