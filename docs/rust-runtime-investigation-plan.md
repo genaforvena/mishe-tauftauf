@@ -6850,3 +6850,37 @@ Standing question: the next self costs are `main` (683.8M), `Pass::entry`
 (494.3M), sqlite VDBE ~293M and the allocator ~292M; `lookup`'s remaining cost
 includes a per-hit `kind.to_string()` plus `Pass::entry`'s clone (two
 allocations per verified entry) and the map's hash/lookup.
+
+### 10.253 The canonical tape stamp is read at fixed offsets: 9.2M Ir, 0.89% (2026-12-19)
+
+`parse_stamp` is 157.3M self over only 92,506 calls (~1.7k Ir each) in the
+full-tape profile: each call ran `strip_suffix`, `split_once`, three `split`
+iterators, `str::parse` per field and a `to_string` for the fraction. The
+canonical tape stamp `dddd-dd-ddTdd:dd:dd(.d{1,6})?Z` is now decoded byte-wise
+by `parse_canonical_stamp`: the length, separators and each two-digit field are
+checked before any slice, so no slice can land off a char boundary or past the
+end (the general path can panic on non-ASCII input; the fast path cannot), and
+the fraction is padded on the right by multiplication. Any other shape falls
+back to the unchanged general path, so `str::parse`'s exact semantics still
+decide everything non-canonical.
+
+Evidence: paired callgrind on `--view --home --size 20000000`, both sides'
+stores warmed first, `/mnt/mishe-scratch/rp-stamp-pair-20261219/`: 1,038.2M Ir
+against 1,028.9M Ir, 9.2M (0.89%) less. `main -> parse_stamp` 12.05M to 2.81M;
+`CharSearcher::next_match` -4.74M, `u32::from_ascii_radix` -1.25M,
+`SplitInternal::next` -0.79M and the allocator's `try_allocate_in` -0.29M
+account for it. Both views are byte-identical (sha256 `f78c7e40…`). `cargo test
+--release --locked` in `rust/mishe-role-view` passes 10 tests; the new
+`canonical_stamp_fast_path_agrees_with_the_general_path` keeps the general path
+as the oracle over every one-byte substitution of a base stamp, every prefix,
+range edge cases and non-canonical shapes.
+
+Installed via `tools/install-rust-binaries.sh`: `SITE_HOME/bin/mishe-role-view`
+sha256 `8826ce94…`, install record `source_commit` d962ba57. Live check on the
+real site home (`--view --home .mishe-tauftauf`) completes in 0.93 s
+(`fold entries=315810 … verified=198777`).
+
+Standing question: the remaining top self costs are `main` (683.8M),
+`Pass::entry` (494.3M), memcpy (193.8M, spread over many callers), sqlite VDBE
+(175.7M) plus its column accessors, and `store::lookup` (152.4M) with
+`classify` (127.1M).
