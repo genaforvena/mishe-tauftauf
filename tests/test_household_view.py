@@ -707,6 +707,27 @@ def test_redmi10_acceleration_line_fails_closed():
         "  redmi10  acceleration stale")
 
 
+def test_redmi10_acceleration_stale_dense_queue_is_never_present():
+    now = 1795993600.0
+    accel = {"state": "stale", "motion_ratio": 0.1668, "motion_count": 317,
+             "break_seconds": 231789.0, "acceleration_unavailable_reason": None}
+    assert hv.redmi10_acceleration_line(accel, now=now) == (
+        "  redmi10  acceleration stale "
+        "(last motion=16.7%, 2.7d ago, history only, not current)")
+    assert hv.redmi10_acceleration_line(
+        {**accel, "motion_count": 0, "motion_ratio": 0.0}, now=now) == (
+        "  redmi10  acceleration stale "
+        "(no acceleration values, 2.7d ago, history only, not current)")
+    assert hv.redmi10_acceleration_line(
+        {**accel, "break_seconds": None}, now=now) == (
+        "  redmi10  acceleration stale "
+        "(last motion=16.7%, age UNKNOWN, history only, not current)")
+    # A fresh queue with no acceleration values is UNKNOWN, never motion=0%.
+    assert hv.redmi10_acceleration_line(
+        {"state": "verified", "motion_ratio": 0.0, "motion_count": 0,
+         "acceleration_unavailable_reason": None}, now=now) is None
+
+
 def test_redmi10_reading_freshness_fails_closed_without_a_reading(tmp_path, monkeypatch):
     monkeypatch.setattr(hv, "LATEST", tmp_path / "absent.json")
     assert hv.redmi10_reading_freshness(1794342600.0) is None

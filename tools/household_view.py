@@ -658,11 +658,34 @@ def redmi10_acceleration_line(accel, now=None):
     phone-reported ``0.3h`` read as this evening when the row is 96 h old
     (2026-12-13), and the date is what separates a 20-minute blip from a dead
     channel. Missing, non-finite or future-dated values are omitted, never guessed.
+
+    A stale dense queue (``state == "stale"``) whose retained rows still carry
+    acceleration values is history, not a current measurement: the line names
+    the stale state, the last motion share and the host-measured age instead of
+    printing it as present.
     """
+    now = time.time() if now is None else now
     reason = accel.get("acceleration_unavailable_reason")
+    if not reason and accel.get("state") == "stale":
+        # The dense queue stopped while acceleration rows still carried values.
+        # A bare "present (motion=...)" would read as a current number; name the
+        # stale state and the host-measured age instead (live 2026-12-19: the
+        # queue had not written for 2.7d and the pane printed motion=16.7%).
+        motion = accel.get("motion_ratio")
+        if accel.get("motion_count") == 0:
+            motion_text = "no acceleration values"
+        elif isinstance(motion, (int, float)) and math.isfinite(motion):
+            motion_text = f"last motion={motion:.1%}"
+        else:
+            motion_text = "last motion UNKNOWN"
+        break_s = accel.get("break_seconds")
+        if isinstance(break_s, (int, float)) and math.isfinite(break_s) and break_s >= 0:
+            return (f"  redmi10  acceleration stale "
+                    f"({motion_text}, {_age_text(break_s)} ago, history only, not current)")
+        return (f"  redmi10  acceleration stale "
+                f"({motion_text}, age UNKNOWN, history only, not current)")
     if not reason:
         return None
-    now = time.time() if now is None else now
     parts = []
     age_ms = accel.get("acceleration_unavailable_age_ms")
     if isinstance(age_ms, (int, float)) and math.isfinite(age_ms) and age_ms >= 0:
@@ -2077,10 +2100,13 @@ def draw(max_rows=None):
     accel = redmi10_acceleration_status(time.time())
     if "error" in accel:
         out.append(f"  redmi10  acceleration UNKNOWN ({accel['error']})")
-    elif "acceleration_unavailable_reason" in accel:
+    elif "acceleration_unavailable_reason" in accel or accel.get("state") == "stale":
         line = redmi10_acceleration_line(accel)
         if line is None:
-            out.append(f"  redmi10  acceleration present (motion={accel.get('motion_ratio', 0):.1%})")
+            if accel.get("motion_count") == 0:
+                out.append("  redmi10  acceleration UNKNOWN (no acceleration values)")
+            else:
+                out.append(f"  redmi10  acceleration present (motion={accel.get('motion_ratio', 0):.1%})")
         else:
             out.append(line)
     else:

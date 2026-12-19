@@ -805,7 +805,11 @@ stamp no more than 5 minutes ahead of the host; an absent, negative or non-finit
 rather than shown as a zero age, and a future-dated or unparsable stamp drops both the stamp and
 its age.
 A row without a reason does not inherit an older row's cause. Missing acceleration is never
-displayed as `motion=0%`, which would imply measured stillness.
+displayed as `motion=0%`, which would imply measured stillness. When the dense queue itself is
+`stale` while its retained rows still carry acceleration values, the window line reads
+`acceleration stale (last motion=X%, Nd ago, history only, not current)` rather than `present`:
+the percentage describes the stopped window, not now. A stale queue with no acceleration values
+says so instead of `motion=0%`.
 The dense line times stretches ("runs") of consecutive acceleration rows of
 one kind inside a bounded tail of the phone queue, and a run's span is the gap
 between its first and last row. The tail's first line is a window edge, not the
