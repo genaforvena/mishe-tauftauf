@@ -77,7 +77,11 @@ native tap's own `observed_at` for claude, the engine row's `observed_at` otherw
 the file's `produced_at`. A missing or non-numeric stamp writes no field. An account carrying
 a `reason` and no FRESH window whose `source_observed_at` is older than `--max-age` at the
 file's own `produced_at` is RED in `budget-consistency`: the source went silent, which is a
-different failure from a source that keeps re-observing and reporting a diagnosis. The rule
+different failure from a source that keeps re-observing and reporting a diagnosis. A spent
+window is not silence: when the account carries a window measured at nothing left (99% used
+or more, or no remaining) whose reset is still ahead, that measurement explains the STALE
+state, no successful reading can exist until the reset, and the row skips the silent-source
+test (`exhausted_windows` in the report still names the window). The rule
 exists because the native `/usage` report lost its window lines upstream on 2026-11-30 and the
 claude account sat UNREADABLE 58 h with nothing on the row aging.
 

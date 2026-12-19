@@ -65,7 +65,10 @@ is still ahead, because another call would only be refused. The
 duty checks the snapshot's publication time and each window's observation and reset times.
 An unreadable, invalid or expired snapshot yields
 UNKNOWN. A still-current FRESH window used past 90% yields RED, even
-when the other window is unmeasured. With no current spent window, missing, malformed
+when the other window is unmeasured. A non-FRESH account whose file is still fresh but whose
+window is measured spent (99% used or more, or nothing remaining) with its reset ahead is also
+RED, with the account's reason, not UNKNOWN: the spent window is the measurement, and no
+successful reading can exist until the reset. With no current spent window, missing, malformed
 or expired window evidence yields UNKNOWN. An UNKNOWN run leaves the last signal's
 freshness stamp alone so that the previous reading expires on its original schedule.
 The verdict measures current usage. The `signal-coverage` report also shows the
