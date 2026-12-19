@@ -212,7 +212,12 @@ class DeviceDetector(unittest.TestCase):
             devices.ping, devices.wifi_state = original_ping, original_wifi
             devices.RUN_DEADLINE_S = original_deadline
         self.assertEqual(set(out["devices"]), {n for n, _, _ in devices.DEVICES})
+        # The deadline is one device's, not the run's: the three fast devices answered inside it...
+        fast = {n: r for n, r in out["devices"].items() if n != "Redmi-10"}
+        self.assertTrue(all(r["ok"] for r in fast.values()), fast)
+        # ...and the silent one is the only failed row, recorded with its reason, never dropped.
         self.assertFalse(out["devices"]["Redmi-10"]["ok"])
+        self.assertIn("ping did not finish", out["devices"]["Redmi-10"]["why"])
 
     def test_run_with_a_past_now_still_probes_every_device(self):
         """A caller-supplied clock is not a deadline.
