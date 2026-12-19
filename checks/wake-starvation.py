@@ -308,7 +308,10 @@ def _slots_note(home: Path, now: float, pending: dict[str, float],
         began = start is not None and stamp < start <= end
         stop = start if began else end
         seconds = list(range(int(stamp), int(stop), int(SPAN_STEP_S))) + [stop]
-        held = routing_occupancy.occupancy_at(seconds, spans) if spans else []
+        # No closed span with no uncounted wake is a measured zero: the ledger was
+        # read and no selected wake covers the wait (92ab7889d; 0860bad9b dropped it).
+        held = (routing_occupancy.occupancy_at(seconds, spans) if spans
+                else ([] if open_ended else [0] * len(seconds)))
         if len(held) != len(seconds):
             uncovered += 1
             continue

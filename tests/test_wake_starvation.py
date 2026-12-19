@@ -442,3 +442,31 @@ def test_the_measured_wait_ends_at_the_replayed_units_own_start(tmp_path):
     assert "senses waited 30 min (max 2 of 2 held)" in text
     assert "held by health (27 min)" in text
     assert f"started at {check._fmt_clock(stamp + 1800)}" in text
+
+
+def test_an_idle_window_with_no_closed_span_is_a_measured_zero(tmp_path):
+    """0860bad9b dropped 92ab7889d's measured zero when spans is empty and nothing is uncounted.
+
+    The ledger was read and no selected wake is in the window: with no open-ended wake
+    the count is exact, so 0 of N held is a free span, not UNKNOWN. ``held = ... if spans
+    else []`` reported UNKNOWN instead and kept the queue claim on an idle dispatch.
+    """
+    _ledger(tmp_path, _span("wake-a-1", NOW - 100000, NOW - 99000))
+    code, text = _stamped_red(tmp_path)
+    assert code == 2
+    assert "0 of 1 waited with all 2 slots held" in text
+    assert "a routing or model choice, not the queue, is the candidate" in text
+
+
+def test_no_closed_span_with_an_open_ended_wake_is_unknown_not_a_measured_zero(tmp_path):
+    """The other half of the same branch: an uncounted wake makes the count a lower bound.
+
+    92ab7889d made this UNKNOWN; 0860bad9b's ``if spans else []`` must not turn it back
+    into a free span or a full-queue verdict.
+    """
+    _ledger(tmp_path, _span("wake-a-1", NOW - 2600, None))
+    code, text = _stamped_red(tmp_path)
+    assert code == 2
+    assert "dispatch occupancy while the 1 pending replay(s) waited is unknown" in text
+    assert "1 selected wake(s) with no outcome row are not counted" in text
+    assert "queued for a dispatch slot" in text
