@@ -88,6 +88,30 @@ def speaker_reading(home: Path, now: float) -> tuple[str, str, float | None]:
     return str(doc.get("value") or ""), str(doc.get("reason") or ""), age
 
 
+def _when_text(t: float, now: float) -> str:
+    """Clock time when the day is today; dated otherwise, so an old line is not read as recent."""
+    tm, nm = time.gmtime(t), time.gmtime(now)
+    if (tm.tm_year, tm.tm_yday) == (nm.tm_year, nm.tm_yday):
+        return time.strftime("%H:%MZ", tm)
+    return time.strftime("%b %d %H:%MZ", tm)
+
+
+def _age_text(age_s: float) -> str:
+    if age_s < 5400:
+        return f"{round(age_s / 60)} min ago"
+    return f"{age_s / 3600:.1f} h ago"
+
+
+def _last_line_note(last: dict | None, now: float, window_s: float) -> str:
+    """Why there is no line in the window, without making a quiet room look like a dead mouth."""
+    quiet = f"no line spoken in the last {round(window_s / 60)} min"
+    if last is None:
+        return f"{quiet} (no line in the retained log)"
+    target = "the speaker" if last.get("target") == "bose" else "the Note3 fallback"
+    return (f"{quiet} (last at {_when_text(last['t'], now)} on {target}, "
+            f"{_age_text(now - last['t'])})")
+
+
 def lines_in(rows: list[dict]) -> list[dict]:
     """Spoken lines and acks that actually played and carry the output they played on.
 
@@ -102,15 +126,17 @@ def lines_in(rows: list[dict]) -> list[dict]:
 def measure(home: Path, now: float | None = None, window_s: float = WINDOW_S) -> dict:
     """One reading: what played in the window, on which output, against the speaker's own verdict."""
     now = time.time() if now is None else now
-    rows = _rows(home / RESPONDER, now - window_s)
+    rows = _rows(home / RESPONDER, float("-inf"))
     if rows is None:
         return {"verdict": UNKNOWN, "why": f"the responder log cannot be read: {home / RESPONDER}"}
-    spoken = sorted(lines_in(rows), key=lambda r: r["t"])
+    in_window = [r for r in rows if r["t"] >= now - window_s]
+    spoken = sorted(lines_in(in_window), key=lambda r: r["t"])
     newest = spoken[-1] if spoken else None
     value, reason, age = speaker_reading(home, now)
     reading = {"speaker": value, "speaker_age": None if age is None else round(age)}
     if newest is None:
-        reading.update(verdict=UNKNOWN, why=f"no line spoken in the last {round(window_s / 60)} min")
+        last = max(lines_in(rows), key=lambda r: r["t"], default=None)
+        reading.update(verdict=UNKNOWN, why=_last_line_note(last, now, window_s))
         return reading
     on_bose = sum(1 for r in spoken if r["target"] == "bose")
     on_note3 = len(spoken) - on_bose

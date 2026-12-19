@@ -7,6 +7,7 @@ facts Ilya asked to keep apart stay apart: the bridge carries audio, and Mishe's
 import importlib.util
 import json
 import os
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -96,6 +97,32 @@ def test_only_untagged_rows_are_no_line(tmp_path):
     site = _site(tmp_path, rows=[_row(NOW - 30, target=None), _row(NOW - 10, target=None)])
     r = hm.measure(site, now=NOW)
     assert r["verdict"] == hm.UNKNOWN and "no line spoken" in r["why"]
+
+
+def test_a_quiet_window_names_the_last_line_and_target(tmp_path):
+    """Quiet is not dead: the reason says when and where a line last played, so a reader can
+    tell a silent evening from a mouth that has never worked."""
+    site = _site(tmp_path, rows=[_row(NOW - hm.WINDOW_S - 120, target="bose")])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.UNKNOWN
+    assert "no line spoken in the last 15 min" in r["why"]
+    assert "on the speaker" in r["why"] and "17 min ago" in r["why"], r["why"]
+    assert time.strftime("%H:%MZ", time.gmtime(NOW - hm.WINDOW_S - 120)) in r["why"]
+
+
+def test_a_quiet_window_dates_a_last_line_from_an_earlier_day(tmp_path):
+    """A line from yesterday must not read as this evening's clock time."""
+    site = _site(tmp_path, rows=[_row(NOW - 26 * 3600, target="note3")])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.UNKNOWN
+    assert time.strftime("%b %d %H:%MZ", time.gmtime(NOW - 26 * 3600)) in r["why"]
+    assert "Note3 fallback" in r["why"] and "26.0 h ago" in r["why"], r["why"]
+
+
+def test_a_quiet_window_with_no_retained_line_says_so(tmp_path):
+    site = _site(tmp_path, rows=[])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.UNKNOWN and "no line in the retained log" in r["why"]
 
 
 def test_an_unreadable_responder_log_is_unknown(tmp_path):
