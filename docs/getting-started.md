@@ -112,8 +112,11 @@ is `mishe view ROLE`, `mishe pain read ROLE` and `mishe history ROLE`: with no c
 exit 2 with `unknown role 'ROLE'` on stderr and nothing on stdout, unless a live
 `SITE_HOME/top-pains/ROLE` pane renderer still exists, in which case `pain read`
 renders that stale frame instead. `history` reads only the charter, so it refuses in
-every case, even while the removed role's old ledger rows remain. A
-`mishe check SLUG -- PROGRAM` run is not a
+every case, even while the removed role's old ledger rows remain.
+A `mishe check SLUG -- PROGRAM` run finds PROGRAM this way: a path with a slash is
+resolved against the current directory, and a bare name that is an executable file in
+the current directory runs from there; anything else is looked up on `PATH`, and a
+program found nowhere reports `exit: 127`. A `mishe check SLUG -- PROGRAM` run is not a
 registered signal either: it writes one observation report to
 `SITE_HOME/observations/SLUG` and registers nothing, so a check made that way has no
 signal to retire — `mishe signal show NAME` saying `not registered` means no signal
