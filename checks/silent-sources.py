@@ -108,9 +108,10 @@ def _dispositioned(home: Path, name: str, now: float, turn: float):
         return None
 
 
-def _silent_answer(home: Path, name: str, now: float, last_seen: float):
+def _silent_answer(home: Path, name: str, now: float, last_seen: float, sigdir: Path | None = None):
     """Disposition answering a silent source, annotated on its cause, never suppressing it."""
-    answer = _dispositioned(home, name, now, last_seen)
+    turn = _turn_at(sigdir, home, name, last_seen) if sigdir is not None else last_seen
+    answer = _dispositioned(home, name, now, turn)
     if answer is None:
         return ""
     due = datetime.fromtimestamp(answer["recheck_at"], timezone.utc)
@@ -288,7 +289,7 @@ def run(home: Path, now: float, *, repo: Path | None = None, sigdir: Path | None
             evidence = (f"; producer last wrote its detail {(now - detail) / 60:.0f} min ago, so the "
                         f"producer runs and the input is missing" if detail is not None
                         and now - detail < max_age else "")
-            held = _silent_answer(home, name, now, last)
+            held = _silent_answer(home, name, now, last, sigdir)
             if now - last > max_age:
                 counts["silent"] += 1
                 stamp = (f"; its freshness stamp is {(now - seen) / 3600:.1f} h old because a "

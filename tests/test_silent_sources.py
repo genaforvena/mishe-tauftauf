@@ -225,6 +225,35 @@ def test_disposition_before_the_last_observation_does_not_annotate_silence(tmp_p
     assert "dispositioned" not in cause
 
 
+def edges(sigdir, name, rows):
+    """Append (at, value, state) history rows; the reading itself is what `observed` stored."""
+    with open(sigdir / "edges.jsonl", "a", encoding="utf-8") as handle:
+        for at, value, state in rows:
+            handle.write(json.dumps({"name": name, "at": at, "value": value, "state": state}) + "\n")
+
+
+def test_disposition_after_the_turn_but_before_the_newest_edge_annotates_silence(tmp_path, monkeypatch):
+    """The silence is answered against the incident's turn, not the newest repeated edge.
+
+    Live 2026-12-18 23:57Z: household-phones' answer (18:34Z) landed after its UNKNOWN
+    incident's turn (16 Dec 19:12Z) but before the newest repeated-UNKNOWN edge (19:58Z),
+    so the cause named no owner answer while a source with an older observation was
+    annotated. turn_at already returns the run's oldest UNKNOWN; the silent branch
+    passed the raw observation instead.
+    """
+    unit_dir = no_units(monkeypatch, tmp_path)
+    home, sigdir = site(tmp_path, {"camera": entry(max_age=MAX_AGE)})
+    observed(sigdir, "camera", value="UNKNOWN", state="UNKNOWN",
+             at=NOW - 2 * DAY, seen=NOW - 2 * DAY)
+    edges(sigdir, "camera", [(NOW - 10 * DAY, "GREEN", "OK"),
+                             (NOW - 5 * DAY, "UNKNOWN", "UNKNOWN"),
+                             (NOW - 2 * DAY, "UNKNOWN", "UNKNOWN")])
+    _dispose(home, "camera", created=NOW - 3 * DAY)
+    code, report = run(home, sigdir, repo_with(tmp_path, []), unit_dir)
+    cause = next(c for c in report["causes"] if c.startswith("silent: camera"))
+    assert "dispositioned known by senses" in cause
+
+
 
 def test_declared_unknown_ages_by_its_reading_not_its_stamp(tmp_path, monkeypatch):
     """A producer that declares its input UNKNOWN leaves .seen alone; that is not silence.
