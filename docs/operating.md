@@ -23,8 +23,16 @@ mishe view ROLE [--follow]                    # the same plant view in a termina
 ```
 
 `mishe signal show NAME` shows one reading. To see which signals a role subscribes to, run
-`mishe view ROLE` and read its `Signals` section. `mishe view` starts no work and writes
-nothing. An unknown role exits 2.
+`mishe view ROLE` and read its `Signals` section, which groups them by reading and names at
+most two per group (`+N more` hides the rest). For the complete list, read the registry
+directly (with `SITE_HOME` set, as in [Mesh](mesh.md)):
+
+```sh
+jq -r --arg role genome 'to_entries[] | select(.value.subscribers | index($role)) | .key' \
+  "$SITE_HOME/signals/registry.json"
+```
+
+`mishe view` starts no work and writes nothing. An unknown role exits 2.
 
 `mishe doctor` prints `GREEN`, `RED` or `UNKNOWN` and exits 0, 1 or 3 respectively.
 It is GREEN only when every expected unit is present and unchanged, the Mishe pin
@@ -173,8 +181,14 @@ hold no live owner will release.
   `--subscribers` lists the roles woken by the signal, comma-separated; re-registering
   replaces the list rather than adding to it, and a subscriber with no charter yet gets
   no wake until you create it and run `mishe sync`. To check who subscribes, run
-  `mishe view ROLE` and read its `Signals` section: `mishe signal show NAME` prints only
-  the reading, not the subscribers.
+  `mishe view ROLE` and read its `Signals` section, which names at most two per group, or
+  read one signal's full list:
+
+  ```sh
+  jq -r '.gardener-weeds.subscribers | join(", ")' "$SITE_HOME/signals/registry.json"
+  ```
+
+  `mishe signal show NAME` prints only the reading, not the subscribers.
 
   A subscriber is woken on an edge according to the signal's `wake_on` rule, which
   `mishe signal register` does not set from the command line (it writes the default,
