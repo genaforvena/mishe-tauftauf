@@ -62,10 +62,13 @@ STATE = "call-watcher.json"
 LOCK = "call-watcher.lock"
 CALL_MAX_AGE_S = 120
 HANDLED_KEEP = 300
-#: How long after a bare-name call the next utterance is taken as its request. The listener
-#: writes one row per ~7 s window, so three windows cover a name, the short "Yes" clip and the
-#: sentence that follows it (measured 2026-12-19: "Миша" at 16:35:31, request row at 16:35:38).
-FOLLOWUP_CALL_S = 24.0
+#: How long after a call the next utterance is taken as part of the same conversation. The
+#: listener writes one row per ~7 s window, so this covers a name, the "Yes" clip and the
+#: sentence after it, and then keeps the exchange going while the person talks on (measured
+#: 2026-12-19: "Миша" 16:35:31, request 16:35:38; the household then asked four times in a row
+#: whether the speaker could be made quieter). The exchange ends at a stop word or when this
+#: window passes with no new row; every answer reopens it.
+FOLLOWUP_CALL_S = 60.0
 
 # The hint word that opens the transcript. The listener already keeps text from the hint word on.
 HINT_WORDS = ("mishe", "миша", "мише", "мишка", "misha", "meshie", "mishi")
@@ -185,10 +188,11 @@ def load_state(site: Path) -> dict:
         try:
             t = float(item["t"])
             until = float(item.get("until", t + FOLLOWUP_CALL_S))
+            last = float(item.get("last", t))
         except (KeyError, TypeError, ValueError):
             continue
         lang = item.get("lang") if item.get("lang") in ("ru", "en") else "ru"
-        opened.append({"t": t, "lang": lang, "until": until})
+        opened.append({"t": t, "lang": lang, "until": until, "last": last})
     return {"handled": handled, "open": opened}
 
 
@@ -225,16 +229,22 @@ def _own_spans(site: Path) -> list[tuple[float, float]]:
     return spans
 
 
-def followup_text(site: Path, call: dict, now: float) -> str | None:
-    """The first transcript row after a bare-name call that is not Mishe's own voice, if any."""
+def followup_text(site: Path, call: dict, now: float) -> tuple[str, float] | None:
+    """The first new transcript row in the conversation and its epoch, or None.
+
+    The row is new when it is after ``call["last"]`` (the newest row already taken into this
+    exchange), so an answer never repeats an earlier sentence while the exchange stays open.
+    Rows in Mishe's own voice are skipped.
+    """
     t0, until = float(call["t"]), float(call["until"])
+    since = float(call.get("last", t0))
     edge = min(now, until)
-    if edge <= t0 + 0.5:
+    if edge <= since + 0.5:
         return None
     spans = _own_spans(site)
-    for row in tau.recent(site, edge, edge - t0):
+    for row in tau.recent(site, edge, edge - since):
         epoch = row.get("epoch")
-        if not isinstance(epoch, (int, float)) or epoch <= t0 + 0.5 or epoch > until:
+        if not isinstance(epoch, (int, float)) or epoch <= since + 0.5 or epoch > until:
             continue
         if any(a <= epoch <= b for a, b in spans):
             continue
@@ -247,7 +257,7 @@ def followup_text(site: Path, call: dict, now: float) -> str | None:
             if not rest:
                 continue
             text = rest
-        return text
+        return text, float(epoch)
     return None
 
 
@@ -382,14 +392,15 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
         if hr.quiet(site):
             decisions.append({"t": call["t"], "action": "skip", "reason": "quiet", "followup": True})
             continue
-        text = followup_text(site, call, now)
-        if text is not None:
+        heard = followup_text(site, call, now)
+        if heard is not None:
+            text, heard_t = heard
             t0, lang = call["t"], call["lang"]
             if dry_run:
                 decisions.append({"t": t0, "action": "dry-run", "intent": "followup", "heard": text})
                 continue
             rest_text, had = strip_hint(text)
-            if had and is_stop(rest_text):
+            if is_stop(rest_text if had else text):
                 (site / WORK / "speech-quiet.json").write_text(
                     json.dumps({"t": now, "by": "call-watcher stop word", "text": rest_text[:60]}) + "\n",
                     encoding="utf-8")
@@ -407,6 +418,9 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
                                   "reply": answer, "rc": rc, "target": target, "followup": True})
                 if rc == 4:
                     still_open.append(call)
+                    continue
+            # the exchange stays open: the next utterance in the window is part of it too
+            still_open.append({**call, "last": heard_t, "until": now + FOLLOWUP_CALL_S})
         elif now <= call["until"]:
             still_open.append(call)
         elif dry_run:

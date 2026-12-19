@@ -138,7 +138,11 @@ def _row(epoch, text):
 
 
 def test_the_sentence_after_a_bare_name_is_answered_without_a_second_ack(tmp_path, monkeypatch, woken):
-    """Миша [Yes] ... с тобой можно сейчас поговорить? — the request in the next window is the call."""
+    """Миша [Yes] ... с тобой можно сейчас поговорить? — the request in the next window is the call.
+
+    The exchange then stays open for the rest of the conversation, so a further sentence in
+    the window is answered too and only a quiet window closes it.
+    """
     site = _site(tmp_path)
     # hint at NOW-10; ack plays at NOW; the next transcript window ends at NOW+7
     _write_rows(site, [_hint(NOW - 10, "Мише")])
@@ -150,8 +154,12 @@ def test_the_sentence_after_a_bare_name_is_answered_without_a_second_ack(tmp_pat
     assert woken == []
     cw.once(site, now=NOW + 8)
     assert woken == ["с тобой можно сейчас поговорить или нет"]
-    state = cw.load_state(site)
-    assert state["open"] == []
+    assert [c["t"] for c in cw.load_state(site)["open"]] == [NOW - 10]
+    _day(site, [_row(NOW + 7, "с тобой можно сейчас поговорить или нет"), _row(NOW + 15, "а еще который час")])
+    cw.once(site, now=NOW + 16)
+    assert len(spoke) == 1 and "Сейчас" in spoke[0][0]
+    cw.once(site, now=NOW + 16 + cw.FOLLOWUP_CALL_S + 1)
+    assert cw.load_state(site)["open"] == []
 
 
 def test_a_bare_name_with_nothing_after_is_closed_as_name_only(tmp_path, monkeypatch):
@@ -159,7 +167,7 @@ def test_a_bare_name_with_nothing_after_is_closed_as_name_only(tmp_path, monkeyp
     _write_rows(site, [_hint(NOW - 30, "Миша")])
     monkeypatch.setattr(resp, "ack", lambda *a, **k: {"t": NOW - 30, "action": "ack", "target": "bose"})
     cw.once(site, now=NOW - 29)
-    out = cw.once(site, now=NOW + 1)  # follow-up window (24 s) has closed
+    out = cw.once(site, now=NOW + 1 + cw.FOLLOWUP_CALL_S)  # the conversation window has closed
     assert out[-1]["action"] == "skip" and "no follow-up" in out[-1]["reason"]
     rows = resp._exchanges(site)
     assert [r["kind"] for r in rows if r["kind"] != "ack"] == ["name-only"]
