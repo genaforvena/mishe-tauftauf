@@ -356,31 +356,48 @@ def run_bounded(command: list[str], *, env: dict, cwd: Path, timeout: float,
             raise EngineNotStarted(f"{command[0]}: {exc}") from exc
         if on_start is not None:
             on_start(process.pid)
-        try:
-            wants_first = first_output_s is not None or first_event is not None or on_first_output is not None
-            if (hard_timeout is None or hard_timeout <= timeout) and not wants_first:
-                try:
-                    return process.wait(timeout=timeout)
-                except subprocess.TimeoutExpired as exc:
-                    raise _cut("soft_deadline", f"exceeded {timeout:g}s") from exc
-            effective_hard = hard_timeout if (hard_timeout is not None and hard_timeout > timeout) else timeout
-            return _run_with_progress(process, timeout=timeout, hard_timeout=effective_hard,
-                                      watched=stdout_to, idle_gap=idle_gap,
-                                      stall_gap=stall_gap if stall_gap is not None else STALL_GAP_S,
-                                      first_output_s=first_output_s, first_event=first_event,
-                                      on_first_output=on_first_output)
-        except EngineTimeout:
-            escaped = _descendants(process.pid)
-            _kill_group(process)
-            if escaped is not None:      # None: the table was unreadable, nothing to attribute
-                _kill_pids(escaped)
-            raise
-        finally:
-            _kill_group(process) if process.poll() is None else None
+        return wait_bounded(
+            process, timeout=timeout, watched=stdout_to, hard_timeout=hard_timeout,
+            idle_gap=idle_gap, stall_gap=stall_gap, first_output_s=first_output_s,
+            first_event=first_event, on_first_output=on_first_output)
     finally:
         for handle in (stdin, stdout, stderr):
             if hasattr(handle, "close"):
                 handle.close()
+
+
+def wait_bounded(process: subprocess.Popen, *, timeout: float, watched: Path | None = None,
+                 hard_timeout: float | None = None, idle_gap: float = IDLE_GAP_S,
+                 stall_gap: float | None = None,
+                 first_output_s: float | None = None, first_event: Callable[[], bool] | None = None,
+                 on_first_output: Callable[[float], None] | None = None) -> int:
+    """Wait for an already-started engine process under ``run_bounded``'s deadlines.
+
+    Interactive engines own their stdio and command loop, so they spawn the process
+    themselves and call this for the same progress-aware cut, first-output bound and
+    process-group cleanup. ``watched`` is the file the owner appends engine events to.
+    """
+    try:
+        wants_first = first_output_s is not None or first_event is not None or on_first_output is not None
+        if (hard_timeout is None or hard_timeout <= timeout) and not wants_first:
+            try:
+                return process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired as exc:
+                raise _cut("soft_deadline", f"exceeded {timeout:g}s") from exc
+        effective_hard = hard_timeout if (hard_timeout is not None and hard_timeout > timeout) else timeout
+        return _run_with_progress(process, timeout=timeout, hard_timeout=effective_hard,
+                                  watched=watched, idle_gap=idle_gap,
+                                  stall_gap=stall_gap if stall_gap is not None else STALL_GAP_S,
+                                  first_output_s=first_output_s, first_event=first_event,
+                                  on_first_output=on_first_output)
+    except EngineTimeout:
+        escaped = _descendants(process.pid)
+        _kill_group(process)
+        if escaped is not None:      # None: the table was unreadable, nothing to attribute
+            _kill_pids(escaped)
+        raise
+    finally:
+        _kill_group(process) if process.poll() is None else None
 
 
 def _cut(kind: str, message: str, **detail) -> EngineTimeout:

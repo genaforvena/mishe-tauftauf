@@ -9,8 +9,9 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import intentions, signal_store, state_files
+from . import intentions, signal_store, state_files, text_around_us as tau
 from .plant_view_boundary import salvage_text
+from .roles import INTERACTIVE
 from .slugs import disposition_signal
 from .state_files import read_json
 
@@ -226,6 +227,17 @@ def build(home, role: str, snap, *, key: str, now: float, mail: list, reconcile_
             "## Work readiness and advisory claims", "", work_state.summary(home, role, now=now), ""]
     out += ["## Unread messages", ""]
     out += [f"- #{seq}: {text}" for seq, text in mail] or ["(none)"]
+    if role in INTERACTIVE:
+        talk: list[str] = []
+        for row in tau.recent(home, now, 180.0):
+            epoch, text = row.get("epoch"), row.get("text")
+            if isinstance(epoch, (int, float)) and not isinstance(epoch, bool) and isinstance(text, str) and text:
+                talk.append(f"- {tau.hhmmss(float(epoch))} UTC {text}")
+        out += ["", "## Room talk (text-around-us, rough far-field transcript)", ""]
+        out += talk[-80:] or ["(nothing heard in the last 3 minutes)"]
+        out += ["", "While this wake is awake, new room talk and messages addressed to you arrive in this "
+                "session as text updates. Answer the people in the room by speaking through the mouth "
+                "(`tools/household_responder.py speak`); your ordinary assistant text is not spoken automatically.", ""]
     out += ["", "## Signals you subscribe to", ""]
     reds = []
     for name in snap.signal_revs:
@@ -272,9 +284,13 @@ def build(home, role: str, snap, *, key: str, now: float, mail: list, reconcile_
             "or as the fallback paired with a `--when` — a bare timer only re-reads an unchanged "
             "dossier (operator disposition 2026-11-30). A wake that ends without a yield is treated "
             "as having an unknown effect.",
-            "This engine is one-shot: a command the harness backgrounds keeps running only while this run "
-            "does, and its output is never delivered after the reply ends. Never let a background job be "
-            "the last thing you do; run `mishe yield` whether or not its output arrived.",
+            ("This wake runs as an interactive engine session: text updates that arrive while you work are "
+             "delivered to it, and the session ends when your turn ends. Never let a background job be the "
+             "last thing you do; run `mishe yield` whether or not its output arrived."
+             if role in INTERACTIVE else
+             "This engine is one-shot: a command the harness backgrounds keeps running only while this run "
+             "does, and its output is never delivered after the reply ends. Never let a background job be "
+             "the last thing you do; run `mishe yield` whether or not its output arrived."),
             "A RED failure signal schedules a reoffer one hour later by default: if it has not moved "
             "or been dispositioned by then, yield with `--again 1h` (or `--when signal:NAME=GREEN`) and name "
             "the resolver, instead of waiting out the wake.", ""]

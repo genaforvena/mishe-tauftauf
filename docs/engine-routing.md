@@ -186,7 +186,11 @@ its own limit only when that role alone must be held back. An interactive role (
 room `speaker`, per `roles.INTERACTIVE`) keeps one priority lane above the shared
 cap: when the key is at capacity its candidate stays eligible (the trail records
 `priority_lane`), while background roles still stop at the shared cap. The role's
-own wake lock keeps at most one wake of that role alive.
+own wake lock keeps at most one wake of that role alive. When the selected candidate
+is an `omp` engine, an interactive role runs it as one live RPC session for the wake
+(`engine_omp_rpc.py`) instead of a one-shot print run, so text that arrives while it
+is awake reaches the same session (a call steers; other room talk follows up);
+non-`omp` fallback candidates keep their normal one-shot run.
 `mishe engine router running` shows the candidates with a wake still running, against their cap.
 An open selection (a `select` with no matching `outcome` or `fallback`) counts
 towards the cap until it ages out. Since 2026-12-13 each `select` is stamped

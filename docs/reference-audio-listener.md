@@ -46,11 +46,11 @@ listener keeps running from the release it started in, and that release can be p
 it lives (Dec 2026: chained passes died opening a pruned release's watcher). The watcher watches
 the text-around-us stream (`private/text-around-us/YYYY-MM-DD.jsonl`, written by
 `text_around_us.accept` for every transcribed segment) and nothing else. When a streamed row
-names Mishe, it plays the pre-recorded "Yes" clip and hands the event (call time and the last
-three minutes of the stream) to the live room-voice proxy, or falls back to a DM on the
-plant's chat tape (`mishe append --source household-talk`) that wakes the `speaker` role when
-the proxy heartbeat is stale. The full transcript stays in the day files. The watcher does no
-intent matching, reply templates, or model calls of its own, and its cursor
+names Mishe, it plays the pre-recorded "Yes" clip and sends the call (call time and the last
+three minutes of the stream) to the `speaker` mind as a DM on the plant's chat tape
+(`mishe append --source household-talk`), which touches its inbox and wakes it like any other
+role. The full transcript stays in the day files. The watcher does no intent matching, reply
+templates, or model calls of its own, and its cursor
 (`spatial/work/household/speaker-calls.json`) sends a call once. While `quiet.flag` or
 `speech-quiet.json` exists, a call is consumed without an acknowledgement or a wake. Stop
 phrases suspend the microphone in `text_around_us`. The speaking lock keeps the listener deaf
@@ -125,35 +125,21 @@ Mishe is speaking. A call counts when the recognizer heard the name in a segment
 arrives after the 8 s window closes and is transcribed, not the instant the name is said.
 Replace the clip to change the word.
 
-The call then belongs to the persistent room-voice agent (`tools/speaker_proxy.py`,
-service `mishe-speaker-proxy.service`) when its heartbeat
-(`spatial/work/household/speaker-proxy.status.json`) is fresh (15 s). The watcher appends
-the call event and text-around-us context to
-`spatial/work/household/speaker-proxy-inbox.jsonl` instead of waking the `speaker` role.
-The proxy is one room-voice agent with the normal repository and host tools. A text-around-us
-cursor in `spatial/work/household/speaker-proxy-state.json` gives it the transcript since its
-last check plus any queued call or job trigger. All assistant text the agent writes streams
-sentence-by-sentence through `household_responder.SpeechStream` into one bridge stream;
-thinking and tool calls are not spoken, and there is no reply-length or sentence cap. For
-longer work the agent queues a self-contained job with
-`tools/speaker_job.py submit --site <SITE_HOME> --task "<task>"`; a separate worker OMP
-process runs it under `spatial/work/household/jobs/` (one worker by default). Progress lines
-are recorded, not narrated. When the worker finishes, fails, or is recovered as an UNKNOWN
-effect after a proxy restart, the result arrives as a trigger to the same agent, which decides
-how to announce it. The proxy heartbeats its status file; when that heartbeat is stale the
-watcher falls back to the old path and sends `[dm] to=speaker`, which wakes the `speaker` role
-through the normal wake path (`mishe-wake@speaker.service`; 5 s coalescing and 5 s start
-spacing, its own priority slot and route lane). The speaker role remains for fallback calls,
-proxy/worker supervision and the rest of its area; the per-call
-`household_voice_mind.py` unit, reply templates and exchange windows were retired on
-2026-12-19.
-
-The proxy reads optional tuning from `spatial/work/household/speaker-proxy.json`
-(`agent_model`, `agent_thinking`, `worker_model`, `worker_thinking`, `max_workers`, timeouts,
-and context bounds; defaults are `opencode-go/deepseek-v4.1-flash` with `low` for the room
-agent and `medium` for workers, one worker, and a 120 s transcript context). It does not match
-intents or play reply templates, and it uses the same quiet flags, speaking lock and
-Bose/Note3 fallback as every other line.
+The call then belongs to the `speaker` mind, woken like any other role. The role is an
+ordinary mind with its charter, wall, inbox, lock and yield lifecycle; during a wake its
+selected omp engine runs as an interactive RPC session (`src/mishe_tauftauf/engine_omp_rpc.py`)
+and receives new room-talk rows from the text-around-us stream and new messages addressed to
+`speaker` as text updates while the wake is awake (a new call steers the live turn; other
+room talk is queued as a follow-up). When the wake is not running, the
+watcher's DM wakes it normally, and the dossier carries the unread DM and the recent room talk.
+There is no persistent proxy service, proxy inbox/status/config, or background worker queue:
+the mind does longer work in its own session and speaks every line it wants heard through the
+mouth (`.venv/bin/python tools/household_responder.py speak --site <SITE_HOME> --text "..."
+--lang ru|en`), which obeys the same quiet flags, speaking lock and Bose/Note3 fallback. Its
+assistant text is not streamed to the speaker automatically; the charter instructs it to call
+the mouth. The interactive session ends when the engine's turn ends; a wake that called
+`mishe yield` settles like any other, and a wake that ended without one is reconciled on the
+next wake.
 
 The `speaker` role follows `household-mouth` (which room output a line reached against the
 speaker path's own reading) and `gbt-speaker-usage` (the Bose bridge carrying audio). The

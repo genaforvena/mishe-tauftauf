@@ -1203,7 +1203,8 @@ class RoutedEngine:
         if cand["engine"] == "qwen":
             from .engine_qwen import QwenEngine
             return QwenEngine(cand["model"])
-        return OmpEngine(cand["model"], thinking=cand.get("thinking"))
+        return OmpEngine(cand["model"], thinking=cand.get("thinking"),
+                         interactive=self.role in INTERACTIVE_ROLES)
 
     def _daily_cap_siblings(self, cand: dict) -> list:
         """Routes the free-models-per-day cap also refuses: ``cand`` and every free route on its provider.

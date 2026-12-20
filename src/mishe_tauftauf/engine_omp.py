@@ -48,6 +48,22 @@ def command(model: str | None, cwd: Path, prompt_file: Path, thinking: str | Non
     return cmd + [f"@{prompt_file}"]
 
 
+def rpc_command(model: str | None, cwd: Path, thinking: str | None = None) -> list[str]:
+    """Interactive RPC command for one wake.
+
+    The dossier is sent as the first ``prompt`` frame rather than an ``@file``
+    argument (RPC mode rejects those). ``--no-session`` keeps the household's
+    conversation out of ~/.omp and matches the one-shot engine's ephemeral run.
+    """
+    level = thinking if thinking in THINKING_LEVELS else DEFAULT_THINKING
+    cmd = ["omp", "--config", str(overlay_file()), "--no-session", "--no-extensions",
+           "--approval-mode", "yolo", "--mode", "rpc", "--no-ui",
+           "--thinking", level, "--cwd", str(cwd)]
+    if model:
+        cmd += ["--model", model]
+    return cmd
+
+
 LOCAL_PROVIDERS = frozenset({"ollama"})
 """OMP providers served on this machine: they need no login and no API key. (nanbeige-local retired 2026-12-15: novice roles moved to nvidia/thinkingmachines/inkling-2-mini by owner request; magnitude-local/qwen4 retired 2026-12-15 with the Magnitude trial.)"""
 
@@ -240,9 +256,11 @@ def rate_limit_after_effect(stream: Path) -> str | None:
 class OmpEngine:
     name = "omp"
 
-    def __init__(self, model: str | None = None, env: dict | None = None, thinking: str | None = None):
+    def __init__(self, model: str | None = None, env: dict | None = None, thinking: str | None = None,
+                 interactive: bool = False):
         refuse_banned_model(model)
         self.model, self.extra_env, self.thinking = model, env or {}, thinking
+        self.interactive = interactive
         self.stream: Path | None = None
         self.first_output_s: float | None = None
         """Seconds from engine start to the first provider event's detection (None if never seen)."""
@@ -250,8 +268,9 @@ class OmpEngine:
     def preview(self, *, cwd) -> dict:
         """The engine, model and argv the next run would launch, built without starting it."""
         prompt = Path(cwd) / "PROMPT.md"
-        return {"engine": self.name, "model": self.model,
-                "argv": command(self.model, Path(cwd), prompt, self.thinking)}
+        argv = (rpc_command(self.model, Path(cwd), self.thinking) if self.interactive
+                else command(self.model, Path(cwd), prompt, self.thinking))
+        return {"engine": self.name, "model": self.model, "argv": argv}
 
     def spent_quota(self) -> str | None:
         """After a run: the quota error that ended it after acting, for the router to cool the account."""
@@ -271,6 +290,38 @@ class OmpEngine:
             if on_start is not None:
                 on_start(pid)
 
+        if self.interactive:
+            from . import engine_omp_rpc
+            home = env.get("MISHE_SEED_HOME")
+            role = str(env.get("MISHE_ROLE") or "")
+            wake_key = env.get("MISHE_WAKE_KEY")
+            try:
+                code = engine_omp_rpc.run_session(
+                    rpc_command(self.model, Path(cwd), self.thinking), prompt_file=prompt_file,
+                    stream=stream, env=dict(env, **self.extra_env), cwd=Path(cwd),
+                    timeout=timeout, hard_timeout=hard_timeout, on_start=_start,
+                    first_event=lambda: saw_provider_output(stream), first_output_s=FIRST_OUTPUT_S,
+                    on_first_output=lambda s: setattr(self, "first_output_s", s),
+                    home=Path(home) if home else None, role=role, wake_key=wake_key)
+            except EngineTimeout as exc:
+                if exc.cut == "first_output":
+                    detail = dict(exc.detail or {})
+                    detail.update(startup_timing(stream, started.get("pid"), started.get("wall")))
+                    exc.detail = detail
+                error = refused_before_effect(stream) if exc.cut == "first_output" else None
+                if error is not None and is_rate_limit_error(error):
+                    raise EngineRateLimited(f"provider rate limit before any tool call: {error}") from exc
+                raise
+            # An interactive RPC process exits 0 after its turn even when the model
+            # refused; classify that refusal the same way the one-shot engine does.
+            error = refused_before_effect(stream)
+            if error is not None and is_quota_error(error):
+                raise EngineExhausted(f"account out of quota before any tool call: {error}")
+            if error is not None and is_rate_limit_error(error):
+                raise EngineRateLimited(f"provider rate limit before any tool call: {error}")
+            if error is not None:
+                raise EngineRejected(f"model refused before any tool call: {error}")
+            return code
         try:
             code = engine_process.run_bounded(
                 command(self.model, Path(cwd), prompt_file, self.thinking), env=dict(env, **self.extra_env),

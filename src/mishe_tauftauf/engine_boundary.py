@@ -9,6 +9,8 @@ caller for private evidence only.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import math
 import os
@@ -37,6 +39,100 @@ THINKING_PREFIX = b'{"type":"message_update","assistantMessageEvent":{"type":"th
 acting is not progress (health wake 1794674035779401832 streamed ~32k of these for 14 min past its
 soft deadline, then hit the hard cap). The block markers must match too: pub wake 1794722288504192628
 was carried 35 min to the hard cap on thinking_start/thinking_end lines, which the delta-only prefix let through."""
+
+RPC_MAX_FRAME_BYTES = 1024 * 1024
+RPC_MAX_REASSEMBLED_BYTES = 64 * 1024 * 1024
+RPC_CHUNK_PAYLOAD_BYTES = 256 * 1024
+
+
+class RpcFrameDecoder:
+    """Decode newline-delimited omp RPC frames, negotiating v2 chunk reassembly.
+
+    One input line yields at most one complete frame (``None`` for a chunk that is
+    not the last). Malformed lines and broken chunk sequences are dropped, never
+    guessed at: a frame that cannot be decoded is UNKNOWN, not a silent default.
+    """
+
+    def __init__(self) -> None:
+        self._pending: dict | None = None
+        self._chunks: list[bytes] = []
+        self._next_index = 0
+        self._received = 0
+
+    def push(self, line: str) -> dict | None:
+        try:
+            value = json.loads(line)
+        except (TypeError, ValueError):
+            self._pending = None
+            self._chunks = []
+            return None
+        if not isinstance(value, dict):
+            self._pending = None
+            self._chunks = []
+            return None
+        if value.get("type") != "rpc_chunk":
+            if self._pending is not None:
+                self._pending = None
+                self._chunks = []
+                return None
+            return value
+        chunk_id = value.get("chunkId")
+        index = value.get("index")
+        count = value.get("count")
+        byte_length = value.get("byteLength")
+        data = value.get("data")
+        max_chunks = (RPC_MAX_REASSEMBLED_BYTES + RPC_CHUNK_PAYLOAD_BYTES - 1) // RPC_CHUNK_PAYLOAD_BYTES
+        if (not isinstance(chunk_id, str) or not chunk_id or len(chunk_id) > 128
+                or type(index) is not int or type(count) is not int or type(byte_length) is not int
+                or index < 0 or count < 2 or count > max_chunks or index >= count
+                or byte_length < RPC_MAX_FRAME_BYTES or byte_length > RPC_MAX_REASSEMBLED_BYTES
+                or not isinstance(data, str) or not data):
+            self._pending = None
+            self._chunks = []
+            return None
+        try:
+            raw = base64.b64decode(data, validate=True)
+        except (binascii.Error, ValueError):
+            self._pending = None
+            self._chunks = []
+            return None
+        if base64.b64encode(raw).decode("ascii") != data or len(raw) > RPC_CHUNK_PAYLOAD_BYTES:
+            self._pending = None
+            self._chunks = []
+            return None
+        if self._pending is None:
+            if index != 0:
+                return None
+            self._pending = {"chunkId": chunk_id, "count": count, "byteLength": byte_length}
+            self._chunks = []
+            self._next_index = 0
+            self._received = 0
+        elif (self._pending["chunkId"] != chunk_id or self._pending["count"] != count
+              or self._pending["byteLength"] != byte_length or self._next_index != index):
+            self._pending = None
+            self._chunks = []
+            return None
+        self._chunks.append(raw)
+        self._received += len(raw)
+        self._next_index += 1
+        if self._received > self._pending["byteLength"]:
+            self._pending = None
+            self._chunks = []
+            return None
+        if self._next_index < self._pending["count"]:
+            return None
+        if self._received != self._pending["byteLength"]:
+            self._pending = None
+            self._chunks = []
+            return None
+        payload = b"".join(self._chunks)
+        self._pending = None
+        self._chunks = []
+        try:
+            frame = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return None
+        return frame if isinstance(frame, dict) else None
 
 
 JOB_COUNTERS = ('toolCount', 'requests', 'tokens')

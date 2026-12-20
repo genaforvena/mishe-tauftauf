@@ -5,6 +5,7 @@ from pathlib import Path
 
 from .engine_claude import ALLOW, ClaudeEngine
 from .engine_omp import OmpEngine
+from .roles import INTERACTIVE
 from .state_files import read_json
 
 DEFAULT_CLAUDE_MODEL = "claude-haiku-5-5"
@@ -31,7 +32,8 @@ def for_role(home, role: str):
         tools = tuple(config.get("tools") or ALLOW)
         return ClaudeEngine(config.get("model", DEFAULT_CLAUDE_MODEL), env, tools)
     if kind == "omp":
-        return OmpEngine(config.get("model"), env, config.get("thinking"))
+        return OmpEngine(config.get("model"), env, config.get("thinking"),
+                         interactive=role in INTERACTIVE)
     if kind == "codex":
         from .engine_codex import CodexEngine
         return CodexEngine(config.get("model") or DEFAULT_CODEX_MODEL, env, config.get("thinking"))
