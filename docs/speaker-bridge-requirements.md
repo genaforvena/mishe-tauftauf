@@ -124,9 +124,13 @@ Required:
   selected, audio flowing from it into the listener, and the A2DP speaker playback intact across
   sink loss and reconnect.
 
-Filed 2026-12-19 in gbt as acceptance row 4.5 (`todo`); the Windows/other Wi-Fi sender is row
-4.6 (`todo`), and the live mouth path is rows 4.1–4.4 (`verified`). What is established on this
-host: the Bose Revolve has a built-in speakerphone microphone (product specification; the earlier
+Filed 2026-12-19 in gbt as acceptance row 4.5 (now `verified` on the hub: the bridge owns
+`~/.config/goluboytooth/capture.fifo`, publishes `capture_device`/`capture_target`/
+`capture_flowing`/`capture_error`, and has harness tests for the failure cases); the
+Windows/other Wi-Fi sender is row 4.6 (`verified` for the cross-build and the documented
+command; a real Windows PC playback is still an owner exercise); the live mouth path is rows
+4.1–4.4 (`verified`). What is established on this host: the Bose Revolve has a built-in
+speakerphone microphone (product specification; the earlier
 note that it has no microphone path was an inference from silent capture, not hardware fact).
 Switching the card to `headset-head-unit-msbc` or `headset-head-unit` exposes a PipeWire
 `bluez_input` source, but capture is a ~0.5 s transient then digital silence (RMS ~7–18 of 32768)
