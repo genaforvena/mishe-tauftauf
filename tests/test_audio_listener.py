@@ -1088,3 +1088,45 @@ def test_start_fifo_reads_the_bridge_stream(tmp_path):
     finally:
         al.stop_proc(proc)
         th.join(timeout=5)
+
+
+def test_capture_loop_stamps_segments_with_the_active_capture_source(monkeypatch, tmp_path):
+    """A row's source names the path that actually captured it, not the --device argument."""
+    monkeypatch.setattr(al, "start_fifo", lambda fifo, err: object())
+    monkeypatch.setattr(al, "start_arecord", lambda device, err: object())
+    monkeypatch.setattr(al, "stop_proc", lambda proc: None)
+    monkeypatch.setattr(al, "arecord_reason", lambda err: None)
+    monkeypatch.setattr(al, "capture_gain", lambda: None)
+    monkeypatch.setattr(al, "write_status", lambda site, doc: None)
+    monkeypatch.setattr(al, "STATUS_EVERY", 1e9)
+    ready = {"on": True}
+    monkeypatch.setattr(al, "gbt_capture_ready", lambda fifo: ready["on"])
+    chunk = b"\0" * (al.SEG_S * al.BPS)
+    reads = iter([chunk, None, chunk, None])
+    monkeypatch.setattr(al, "read_chunk", lambda proc, n=al.BPS, timeout=5.0: next(reads))
+    stop = al.threading.Event()
+    calls = {"n": 0}
+
+    def wait(seconds=None):
+        calls["n"] += 1
+        ready["on"] = False  # the bridge goes stale after the first session
+        if calls["n"] >= 2:
+            stop.set()
+        return False
+
+    monkeypatch.setattr(stop, "wait", wait)
+    q = queue.Queue()
+    fifo = tmp_path / "capture.fifo"
+    al.capture_loop(tmp_path, al.Ledger(), q, "plughw:Camera", stop, str(fifo))
+    assert [q.get_nowait().source for _ in range(q.qsize())] == [str(fifo), "plughw:Camera"]
+
+
+def test_row_source_names_the_segment_capture_path_over_the_device_arg(monkeypatch, tmp_path):
+    emitted = []
+    monkeypatch.setattr(ah, "emit", lambda site, row: emitted.append(row))
+    monkeypatch.setattr(ah, "gate_wav", lambda p: "DROP rms 1")
+    seg = al.Segment(1.0, b"\0" * (al.SEG_S * al.BPS), 7.0, "/tmp/capture.fifo")
+    al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:Camera")
+    plain = al.Segment(2.0, b"\0" * (al.SEG_S * al.BPS), 7.0)
+    al.process(plain, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:Camera")
+    assert [row["source"] for row in emitted] == ["/tmp/capture.fifo", "plughw:Camera"]

@@ -197,12 +197,13 @@ GIGAAM = Worker([str(GIGAAM_PYTHON), "-I", str(Path(__file__).resolve().with_nam
 
 
 class Segment:
-    __slots__ = ("t", "pcm", "new_s")
+    __slots__ = ("t", "pcm", "new_s", "source")
 
-    def __init__(self, t: float, pcm: bytes, new_s: float):
+    def __init__(self, t: float, pcm: bytes, new_s: float, source: str = ""):
         self.t = t
         self.pcm = pcm
         self.new_s = new_s
+        self.source = source
 
 
 class Segmenter:
@@ -220,7 +221,7 @@ class Segmenter:
         self.new = 0
         self.started = False
 
-    def feed(self, chunk: bytes, now: float) -> list[Segment]:
+    def feed(self, chunk: bytes, now: float, source: str = "") -> list[Segment]:
         self.buf += chunk
         if len(self.buf) > self.seg_bytes:
             del self.buf[: len(self.buf) - self.seg_bytes]
@@ -228,7 +229,7 @@ class Segmenter:
         need = self.hop_bytes if self.started else self.seg_bytes
         if len(self.buf) < self.seg_bytes or self.new < need:
             return []
-        seg = Segment(now, bytes(self.buf), min(self.new, self.seg_bytes) / BPS)
+        seg = Segment(now, bytes(self.buf), min(self.new, self.seg_bytes) / BPS, source)
         self.new = 0
         self.started = True
         return [seg]
@@ -636,7 +637,7 @@ def stop_action(site: Path, row: dict, text: str, now: float, vocab: dict,
 def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, device: str) -> None:
     tmp = Path(tempfile.mkdtemp(prefix="audio-listen-"))
     wav = tmp / "segment.wav"
-    row = {"t": round(seg.t, 1), "room": room, "source": device, "seconds": SEG_S,
+    row = {"t": round(seg.t, 1), "room": room, "source": seg.source or device, "seconds": SEG_S,
            "new_s": round(seg.new_s, 2), "mode": "listen"}
     try:
         with wave.open(str(wav), "wb") as w:
@@ -837,6 +838,7 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                         proc = start_arecord(device, err)
                         ledger.device = device
                     seg = Segmenter()
+                    source = capture_fifo if using_fifo else device
                 chunk = read_chunk(proc)
                 if chunk is None:
                     ledger.capture_error = arecord_reason(err)
@@ -851,7 +853,7 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                 else:
                     ledger.capture_error = None
                     ledger.add("captured", 1.0)
-                    for item in seg.feed(chunk, time.time()):
+                    for item in seg.feed(chunk, time.time(), source):
                         offer(q, item, ledger)
             if time.monotonic() - last_status >= STATUS_EVERY:
                 # One amixer read per status tick: the level can change under a restore,
