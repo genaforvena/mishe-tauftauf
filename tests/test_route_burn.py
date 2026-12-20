@@ -584,6 +584,21 @@ def test_an_idle_gap_cut_counts_as_a_full_slot_burn():
     assert "omp:x/y:-" in message
 
 
+def test_router_and_route_burn_agree_on_the_full_slot_cut_set():
+    """Both entry points must count the same cut kinds; a drift silently hides or invents burns."""
+    from mishe_tauftauf import engine_router as router
+
+    cuts = ("hard_cap", "soft_deadline", "idle_gap", "tool_wait_grace", "first_output", "stall")
+    for cut in cuts:
+        ev = {"event": "outcome", "key": "omp:x/y:-", "outcome": "timeout", "cut": cut,
+              "reason": "exceeded 1800s"}
+        tally = router.outcome_tally([ev])
+        assert rb.is_cut(ev) is (tally["omp:x/y:-"]["cuts"] == 1), cut
+    legacy = {"event": "outcome", "key": "omp:x/y:-", "outcome": "timeout",
+              "reason": "exceeded 4200s (hard cap)"}
+    assert rb.is_cut(legacy) is (router.outcome_tally([legacy])["omp:x/y:-"]["cuts"] == 1)
+
+
 def test_a_mixed_hard_cap_and_soft_deadline_share_counts_together():
     at = 900_000.0
     lines = ([_cut_row(at + i, "omp:x/y:-", "docs", "hard_cap", "exceeded 2100s (hard cap)")

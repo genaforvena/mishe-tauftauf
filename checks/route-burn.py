@@ -26,8 +26,8 @@ observations: missing prose or work records do not establish that the wake made 
 shared observed commits are not attributed results. The added detail does not change the RED decision.
 
 A full-span count must use the same cut definition as the detector (:func:`is_cut`): an outcome
-whose recorded ``cut`` is ``hard_cap`` or ``soft_deadline`` (both spend the whole wake slot at its
-ceiling), or, for older rows without that field, a reason containing ``hard cap``. In the retained ledger from 2026-11-26 through 2026-12-02, the candidate
+whose recorded ``cut`` is ``hard_cap``, ``soft_deadline`` or ``idle_gap`` (each spends the whole
+wake slot at its ceiling), or, for older rows without that field, a reason containing ``hard cap``. In the retained ledger from 2026-11-26 through 2026-12-02, the candidate
 had 112 outcomes: 29 hard-cap cuts, 56 yields, and 27 other outcomes. The earlier count of 56 cuts
 misclassified the 56 yields. All 29 cut streams were readable; 28 wrote no assistant prose (median
 **0** text characters per cut wake, with 48 assistant turns per wake at the median). All 56 yielded
