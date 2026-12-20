@@ -255,6 +255,9 @@ def ack(site: Path, heard_t: float, now: float | None = None, dry_run: bool = Fa
 
     The clip plays on the Bose speaker like every line; the Note3 plays it when the speaker's
     link is down or the send fails, and the log records the output that actually played it.
+
+    The clip holds the speaking lock while it plays, exactly like a spoken line: without it the
+    listener keeps capture (HFP) open and the short "Yes" comes out narrowband and raspy.
     """
     now = time.time() if now is None else now
     refusal = _ack_refusal(site, heard_t, now)
@@ -263,11 +266,20 @@ def ack(site: Path, heard_t: float, now: float | None = None, dry_run: bool = Fa
         return None
     if dry_run:
         return {"t": heard_t, "action": "ack", "clip": ACK_CLIP}
+    lock = site / WORK / SPEAK_LOCK
+    # the listener records nothing while this holds; released as soon as the clip ended
+    lock.write_text(str(now + 60))
     target = speak_target()
-    if target == "bose" and _play_clip_bose(site / WORK / ACK_CLIP) != 0:
-        print("ack send failed: playing on note3 instead", file=sys.stderr)
-        target = "note3"
-    played = True if target == "bose" else _play_clip_note3(site, now)
+    try:
+        if target == "bose":
+            wait_capture_released()
+            ensure_play_profile()
+        if target == "bose" and _play_clip_bose(site / WORK / ACK_CLIP) != 0:
+            print("ack send failed: playing on note3 instead", file=sys.stderr)
+            target = "note3"
+        played = True if target == "bose" else _play_clip_note3(site, now)
+    finally:
+        lock.write_text(str(time.time()))
     log_exchange(site, {"t": round(now, 1), "heard": heard_t, "kind": "ack" if played else "ack-failed",
                         "target": target, "end": round(time.time(), 1)}, now)
     return {"t": heard_t, "action": "ack" if played else "ack-failed", "clip": ACK_CLIP, "target": target}

@@ -210,13 +210,35 @@ def test_the_ack_clip_plays_on_the_speaker(tmp_path, monkeypatch):
     monkeypatch.setattr(resp.subprocess, "run", _bose_runner(calls))
     out = resp.ack(site, 1000.0, now=1000.0)
     assert out["action"] == "ack" and out["target"] == "bose"
-    assert calls[0][0][:3] == ["ffmpeg", "-nostdin", "-v"]
-    assert calls[1][0] == [str(resp.BOSE_SEND), "send", resp.BOSE_HOST, resp.BOSE_PORT]
+    assert calls[0][0] == [resp.PACTL, "set-card-profile", resp.BOSE_CARD, resp.BOSE_PLAY_PROFILE]
+    assert calls[1][0][:3] == ["ffmpeg", "-nostdin", "-v"]
+    assert calls[2][0] == [str(resp.BOSE_SEND), "send", resp.BOSE_HOST, resp.BOSE_PORT]
     assert [(r["kind"], r["target"]) for r in _log(site)] == [("ack", "bose")]
+
+
+def test_the_ack_clip_holds_the_speaking_lock_while_it_plays(tmp_path, monkeypatch):
+    """The listener is deaf while the "Yes" plays, so the clip never comes out narrowband."""
+    site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
+    _links(tmp_path, monkeypatch, "connected")
+    (work / resp.ACK_CLIP).write_bytes(b"ID3")
+    held = []
+    runner = _bose_runner([])
+
+    def fake_run(cmd, **k):
+        if str(cmd[0]) == str(resp.BOSE_SEND):
+            held.append(float((work / resp.SPEAK_LOCK).read_text()) > 1000.0)
+        return runner(cmd, **k)
+
+    monkeypatch.setattr(resp.subprocess, "run", fake_run)
+    assert resp.ack(site, 1000.0, now=1000.0)["action"] == "ack"
+    assert held == [True]
+    assert float((work / resp.SPEAK_LOCK).read_text()) <= resp.time.time() + 1
 
 
 def test_the_ack_clip_falls_back_to_the_note3(tmp_path, monkeypatch):
     site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
     _links(tmp_path, monkeypatch, "connected")
     (work / resp.ACK_CLIP).write_bytes(b"ID3")
     pushed = []
@@ -224,6 +246,8 @@ def test_the_ack_clip_falls_back_to_the_note3(tmp_path, monkeypatch):
     def fake_run(cmd, **k):
         if cmd[0] == "ffmpeg":
             return Done(stdout=b"\x00\x01pcm")
+        if cmd[0] == resp.PACTL:
+            return Done()
         pushed.append(cmd)
         if "am start" in " ".join(cmd):
             return Done(stdout="Starting: Intent")
