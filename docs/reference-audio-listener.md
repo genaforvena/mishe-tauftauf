@@ -198,6 +198,11 @@ names now), `code_state` (`current`, `moved`, `stale` or `unknown`) and
 `started_s_ago`. `code_state` compares the release labels, and reads `current`
 also when the pin names another release whose copy of this script is
 byte-identical to the loaded one: the label moved, the running code did not.
+The process keeps its loaded bytes from import, so this comparison still works
+after the loaded release worktree has been reclaimed: a pruned directory would
+otherwise read as no evidence, leaving `code_state` stale and the reload check
+unable to follow a later pin (2026-12-20: pid 2270764 ran 154 min from
+`b774c3ca1` after retention removed that release).
 The household `LISTENER` line appends the mismatch only when it
 is `stale` -- older than ten minutes: `; code <running> for N min, pin <pinned>
 - this process keeps its started release`. A pin that just moved reads `moved`,
