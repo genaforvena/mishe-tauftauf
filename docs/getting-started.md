@@ -482,7 +482,11 @@ debounce unit instead: it waits a coalescing window (120 s by default,
 `WAKE_DEBOUNCE_SECONDS`; the conversational `speaker` uses 5 s), then the role's
 start spacing (150 s; 5 s for the interactive speaker), and starts one wake for
 everything that arrived in that window. A failed debounce starts nothing; the role
-stays owed and the next scheduler pass retries it.
+stays owed and the next scheduler pass retries it. A trigger that lands while the
+role's wake unit is still running cannot start a second activation of that oneshot
+(systemd merges the request into the running one), so when such a wake ends with an
+inbox touch or subscribed-signal edge newer than what it read, it arms a short
+follow-up timer that runs the same debounce path for the role after the unit exits.
 
 Owed means something happened that the role has not seen: a message, a signal that
 changed, or a follow-up that came due. Releasing the hold does not itself start a

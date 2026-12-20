@@ -518,6 +518,65 @@ def clear_wake_pending_replay(home, role: str, *, up_to: float | None = None) ->
     _ledger_update(home, _clear, name=REPLAY_LEDGER)
 
 
+# Delay before a follow-up trigger's debounce runs. The running wake unit exits within a moment of
+# arming this timer; 2 s leaves the unit inactive so a fresh activation is not merged by systemd.
+FOLLOWUP_DELAY_SECONDS = 2.0
+# The follow-up runs the ordinary debounce path, whose bounded spacing retry can sleep up to 300 s.
+FOLLOWUP_SERVICE_TIMEOUT_SECONDS = 600
+
+
+def _new_trip_reasons(home, role: str, *, now: float) -> list[str]:
+    """Trigger reasons (inbox or a subscribed signal) newly owed after this wake settled.
+
+    A path trigger that lands while ``mishe-wake@ROLE`` is activating is merged by systemd into
+    the running oneshot, so the debounce's ``systemctl start`` reports success and records a start
+    but no second invocation ever runs after the first exits (speaker room calls at 14:22:50 and
+    14:23:46 on 2026-12-20 waited for the running wake, with no new wake started by their
+    debounce). ``yielding.settle`` advanced the cursor to the snapshot this wake read, so any
+    inbox touch or subscribed-signal revision newer than that cursor arrived during the wake and
+    still owes a wake. Intentions are excluded: a due or unconsumed intention has its own retry
+    and must not arm again on every exit.
+    """
+    try:
+        snap = owed.check(home, role, now=now, prune=False)
+    except (OSError, ValueError, TypeError, KeyError):
+        return []
+    triggers = {"inbox"} | {f"signal:{name}" for name in snap.signal_revs}
+    return [reason for reason in snap.reasons if reason in triggers]
+
+
+def _arm_followup(home, role: str, *, clock=time.time, runner=None) -> str | None:
+    """Arm one transient calendar timer that evaluates a follow-up wake after this unit exits.
+
+    The timer runs ``wake-debounce ROLE --window 0`` rather than a raw systemctl start, so the
+    ordinary start ledger, spacing and engine admission checks still apply. PYTHONPATH names the
+    site's ``runtime/current/src`` link, not a resolved release: a timer that outlives an
+    activation then imports the new pin and the promotion's future-consumer check sees it on the
+    expected pin. Returns the unit base name, or None when systemd-run was not accepted (the
+    caller has already reported the refuser's stderr).
+    """
+    from . import arm as armmod
+    run = subprocess.run if runner is None else runner
+    at = int(clock() + FOLLOWUP_DELAY_SECONDS)
+    when = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(at))
+    unit = f"{wake_prefix(home)}-wake-followup-{role}-{at}-{os.getpid()}"
+    current = Path(home) / "runtime" / "current" / "src"
+    pythonpath = str(current) if current.is_dir() else armmod.pin_source(home)
+    argv = ["systemd-run", "--user", "--collect", f"--unit={unit}",
+            f"--on-calendar={when}", "--service-type=oneshot",
+            "--slice=mishe-plants.slice", "--timer-property=AccuracySec=1s",
+            f"--property=TimeoutStartSec={FOLLOWUP_SERVICE_TIMEOUT_SECONDS}",
+            "--setenv=PYTHONPATH=" + pythonpath,
+            "--setenv=MISHE_SEED_HOME=" + str(home),
+            sys.executable, "-m", "mishe_tauftauf", "--home", str(home),
+            "wake-debounce", role, "--window", "0"]
+    result = run(argv, capture_output=True, text=True, timeout=15)
+    if result.returncode != 0:
+        detail = (result.stderr or "")[:300]
+        raise RuntimeError(f"systemd-run rc={result.returncode} unit={unit}: {detail}")
+    return unit
+
+
 def _pressure_reading(home, now: float) -> tuple[bool, float | None]:
     """``(under_pressure, green_turn)`` from the registered host-pressure signals.
 
@@ -1094,6 +1153,7 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
     wake_memory.ensure_wake_memory_high(unit, floor=units.wake_memory_high_bytes(role))
     guard = wake_memory.MemoryFloorGuard(unit, floor=units.wake_memory_high_bytes(role)).start()
     entered_at = time.time()
+    entered_mono = time.monotonic()
     # Raw non-GREEN reading at entry, not recovery-in-effect: a wake that merely starts inside
     # the 180 s recovery window must not extend it on release (chained wakes otherwise pin the
     # single-slot cap forever on a healthy host).
@@ -1203,6 +1263,18 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
             following = next_role(home, roles, now=now, exclude=role)
             if following:
                 _ledger_start(home, following, starter)
+        # A trigger that landed while this wake's oneshot unit was activating was merged by
+        # systemd and cannot start a second invocation after this process exits. The cursor now
+        # holds what this wake read; an inbox touch or subscribed-signal edge newer than it is
+        # still owed, so arm one picked-up follow-up instead of losing the trigger.
+        if result.outcome in ("completed", "reconciled") and not _held(home, role):
+            finished_at = now + max(0.0, time.monotonic() - entered_mono)
+            if _new_trip_reasons(home, role, now=finished_at):
+                try:
+                    followup = _arm_followup(home, role)
+                    print(f"mishe: wake follow-up armed for {role} as {followup}", file=sys.stderr)
+                except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                    print(f"mishe: wake follow-up arm for {role} failed: {exc}", file=sys.stderr)
         return result
     finally:
         guard.stop()

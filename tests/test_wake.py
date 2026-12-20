@@ -1607,3 +1607,91 @@ def test_nothing_owed_replay_clears_pending_entry(home):
     result = worker.run(SimpleNamespace(role="genome", key="k", payload={}))
     assert result.outcome == "skipped" and result.detail == "nothing owed"
     assert json.loads((home / wake.REPLAY_LEDGER).read_text()) == {}
+
+
+def test_wake_exit_arms_one_followup_for_inbox_touched_during_the_wake(home, monkeypatch):
+    owed.touch_inbox(home, "genome")
+    armed = []
+    monkeypatch.setattr(wake, "_arm_followup",
+                        lambda home, role: armed.append(role) or f"followup-{role}")
+
+    def yield_after_new_mail(prompt, env):
+        owed.touch_inbox(home, "genome")      # a DM lands while this wake is running
+        do_yield(prompt, env)
+        return 0
+
+    result = go(home, "genome", FakeEngine(yield_after_new_mail))
+    assert result.outcome == "completed"
+    assert armed == ["genome"]
+    # The follow-up wake reads the trigger the first wake missed; its own exit needs no third wake.
+    result = wake.run_wake(home, "genome", roles=ROLES, engine=FakeEngine(do_yield),
+                           now=NOW + 30, mail_reader=lambda *a: [], starter=[].append)
+    assert result.outcome == "completed"
+    assert armed == ["genome"]
+
+
+def test_wake_exit_arms_followup_for_a_signal_edge_during_the_wake(home, monkeypatch):
+    store.observe(home, "ci", "RED", now=NOW, source="test")
+    armed = []
+    monkeypatch.setattr(wake, "_arm_followup",
+                        lambda home, role: armed.append(role) or f"followup-{role}")
+
+    def yield_after_broken_probe(prompt, env):
+        store.observe_unknown(home, "ci", now=NOW, reason="probe failed", source="test")
+        do_yield(prompt, env)
+        return 0
+
+    result = go(home, "genome", FakeEngine(yield_after_broken_probe))
+    assert result.outcome == "completed"
+    assert armed == ["genome"]
+
+
+def test_wake_exit_does_not_arm_followup_when_the_wake_has_no_settled_dispatch(home, monkeypatch):
+    owed.touch_inbox(home, "genome")
+    armed = []
+    monkeypatch.setattr(wake, "_arm_followup",
+                        lambda home, role: armed.append(role) or "followup")
+
+    def leave_without_yield(prompt, env):
+        owed.touch_inbox(home, "genome")
+        return 0
+
+    result = go(home, "genome", FakeEngine(leave_without_yield))
+    assert result.outcome == "unknown"
+    assert armed == []
+
+
+def test_arm_followup_uses_a_calendar_timer_running_the_debounce_path(tmp_path):
+    (tmp_path / "runtime" / "current" / "src").mkdir(parents=True)
+    calls = []
+
+    class Done:
+        returncode = 0
+        stderr = ""
+
+    def runner(argv, **kw):
+        calls.append((argv, kw))
+        return Done()
+
+    unit = wake._arm_followup(tmp_path, "speaker", clock=lambda: 1700000000.0, runner=runner)
+    argv, kw = calls[0]
+    assert argv[:3] == ["systemd-run", "--user", "--collect"]
+    assert "--unit=" + unit in argv
+    assert "--on-calendar=2023-11-14 22:13:22 UTC" in argv
+    assert "--service-type=oneshot" in argv and "--collect" in argv
+    assert f"--setenv=PYTHONPATH={tmp_path / 'runtime' / 'current' / 'src'}" in argv
+    assert f"--setenv=MISHE_SEED_HOME={tmp_path}" in argv
+    assert "wake-debounce" in argv and "speaker" in argv
+    assert argv[argv.index("--window") + 1] == "0"
+    assert kw["timeout"] == 15 and kw["capture_output"] is True and kw["text"] is True
+
+
+def test_arm_followup_reports_a_refused_transient_timer(tmp_path):
+    class Refused:
+        returncode = 1
+        stderr = "Failed to connect to bus\nmore"
+
+    with pytest.raises(RuntimeError, match="systemd-run rc=1") as exc:
+        wake._arm_followup(tmp_path, "speaker", clock=lambda: 1700000000.0,
+                           runner=lambda *a, **k: Refused())
+    assert "unit=" in str(exc.value) and "Failed to connect to bus" in str(exc.value)
