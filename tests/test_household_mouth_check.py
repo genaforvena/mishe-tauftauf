@@ -186,3 +186,18 @@ def test_a_quiet_run_does_not_mint_a_new_edge_when_only_the_age_changes(tmp_path
     third = json.loads((site / "signals" / "household-mouth.json").read_text(encoding="utf-8"))
     assert third["rev"] == first["rev"] + 1
     assert third["reason"] == f"UNKNOWN household-mouth: {changed_why}"
+
+
+def test_a_quiet_publish_keeps_the_duty_reoffer(tmp_path):
+    """Live 2026-12-20: publish() re-registered the signal without the duty's reoffer, so the
+    ignored quiet UNKNOWN's known disposition had no recheck wake (signal-coverage
+    unserveable-disposition). A refresh without reoffer must keep the registered one."""
+    from mishe_tauftauf import signal_store
+
+    site = _site(tmp_path)
+    signal_store.register(site, "household-mouth", max_age=1200, subscribers=["speaker"],
+                          reoffer=3600, wake_on="state")
+    why = "no line spoken in the last 15 min (no line in the retained log)"
+    hm.publish(site, {"verdict": hm.UNKNOWN, "why": why}, why)
+    entry = json.loads((site / "signals" / "registry.json").read_text(encoding="utf-8"))["household-mouth"]
+    assert entry["reoffer"] == 3600

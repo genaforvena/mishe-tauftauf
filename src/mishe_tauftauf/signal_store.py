@@ -163,6 +163,11 @@ def register(home, name: str, *, max_age: float, subscribers=(), reoffer: float 
         data[name]["ack"] = previous["ack"]
     if reoffer is not None:
         data[name]["reoffer"] = float(reoffer)
+    elif "reoffer" in previous:
+        # A check that refreshes its own registration does not know the duty's reoffer; dropping
+        # it would make every known disposition on the signal unserveable (no recheck wake) until
+        # the next sync, and each producer run would drop it again (household-mouth, 2026-12-20).
+        data[name]["reoffer"] = previous["reoffer"]
     write_json(_dir(home) / "registry.json", data)
 
 

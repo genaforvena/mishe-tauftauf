@@ -283,6 +283,16 @@ def test_registered_ack_survives_a_refresh_without_one(home):
     assert store.registry(home)["ci"]["ack"] == "ack {role}"
 
 
+def test_registered_reoffer_survives_a_refresh_without_one(home):
+    # A check refreshing its own registration does not pass the duty's reoffer; dropping it left
+    # every known disposition with no recheck wake (household-mouth, 2026-12-20).
+    store.register(home, "ci", max_age=60, subscribers=["genome"], reoffer=3600)
+    store.register(home, "ci", max_age=60, subscribers=["genome"])
+    assert store.registry(home)["ci"]["reoffer"] == 3600
+    store.register(home, "ci", max_age=60, subscribers=["genome"], reoffer=60)
+    assert store.registry(home)["ci"]["reoffer"] == 60
+
+
 def test_registry_memo_never_serves_a_stale_registration(home):
     # A reader (a view frame) calls registry() many times on an unchanged file; a registration
     # made between two calls must be visible to the next one, not hidden by the parse memo.
