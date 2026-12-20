@@ -7174,3 +7174,23 @@ clean HEAD (`073a62ba9`). Use `rtk proxy git diff` for any stored diff; plain
 `rtk git diff` compresses context away. Memory pressure was still `some avg10`
 13-23% at 05:03-05:05Z and `free` was 0.5-1.8 GB (available ~19 GB), so the
 crate build/test/callgrind remain UNKNOWN and are deferred again.
+
+**MEASURED AND REFUTED (2026-12-20 05:51Z):** memory pressure fell to `some
+avg10` 0-4% at 05:41Z, so the deferred build was run capped (`MemoryMax=2G`,
+`nice -n 19`, `CARGO_BUILD_JOBS=1`) in a scratch copy under `/var/tmp`, outside
+the checkout. `cargo test --release --locked --offline -j1` passed with SSSE3
+active: mishe-records 11/11 (including
+`key_backends_agree_with_the_oracle_at_every_position`) and mishe-role-view
+10/10. Paired callgrind on a copy of `rp-ffi-scan-pair-20261219/home.new`,
+installed `8d1d1e2` binary against the patched build: **3,448,045,949 Ir old vs
+3,386,913,938 Ir new, a 61,132,011 Ir (1.77%) drop**, with the same
+`view_digest=fff141f645499726` on the first line. `key_ssse3` itself costs
+32,985,920 Ir (0.97%) over ~336k calls, so the scalar path it replaced was
+~94.1M Ir at ~281 Ir/call, consistent with the 299/row disassembly. The drop is
+below the ~2% keep bar, so the candidate is **not delivered**; the earlier
+~4-5% prediction was too optimistic (the scalar decode was already tighter
+than the unrolled disassembly suggested). Evidence:
+`SITE_HOME/artifacts/rust-plan-20261107/simd-hex-ir-20261220.md`. A durability
+note for future pairs: `decisions=` counters reflect the mutable verified store
+(a warmed store reports all `Verified`), so only `view_digest` is a stable
+cross-run comparison.
