@@ -122,6 +122,22 @@ def longest_holder(lock_wait):
     return best
 
 
+def holders_at_refusal(lock_wait):
+    """How many holders held the dispatch lock at the first refusal, or ``None``.
+
+    The first-refusal holder count predicts the wait better than the oldest
+    holder's age (2026-12-20: p50 wait grows from 3 min at 1 holder to 17 min
+    at 5), so the split names it beside the age without opening the record.
+    """
+    if not isinstance(lock_wait, dict):
+        return None
+    first = lock_wait.get("first_holders")
+    if not isinstance(first, dict) or first.get("available") is not True:
+        return None
+    holders = first.get("holders")
+    return len(holders) if isinstance(holders, list) else None
+
+
 def stages(record):
     """Stage durations of one promotion record; ``None`` where its record lacks that boundary."""
     created = _number(record.get("created_at"))
@@ -140,6 +156,7 @@ def stages(record):
         "wait": None if busy is None or acquired is None else acquired - busy,
         "activation": None if started is None else delivered - started,
         "longest_holder": longest_holder(wait),
+        "holders_at_refusal": holders_at_refusal(wait),
     }
 
 
@@ -211,12 +228,21 @@ def summarise(rows, newest, window: float, now: float,
                      f"{over} of {len(holder_ages)}")
     elif rows:
         lines.append("wait oldest holder age: no holder probe recorded")
+    refusal_counts = [row["holders_at_refusal"] for row in rows
+                      if row.get("holders_at_refusal") is not None]
+    if refusal_counts:
+        at_cap = sum(1 for count in refusal_counts if count >= 5)
+        lines.append(f"wait holders at first refusal n={len(refusal_counts)}/{len(rows)} "
+                     f"p50 {_percentile(refusal_counts, 0.5):g} max {max(refusal_counts)}; "
+                     f"5 or more: {at_cap}")
     if newest is not None:
         split = ", ".join(f"{name} {_span(newest[name])}" for name in ("check", "wait", "activation")
                           if newest[name] is not None)
         holder = newest.get("longest_holder")
         if holder is not None:
             split += f"; oldest holder {holder[0]} ran {_span(holder[1])}"
+        if newest.get("holders_at_refusal") is not None:
+            split += f"; {newest['holders_at_refusal']} holder(s) at first refusal"
         lines.append(f"newest delivered {newest['sha']}: total {_span(newest['total'])} ({split})")
     return "\n".join(lines)
 

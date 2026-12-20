@@ -152,6 +152,24 @@ def test_summary_counts_waits_held_past_the_soft_deadline(tmp_path):
     assert '0 of 2' in dt.summarise(rows, newest, 86400.0, NOW, soft_deadline=3000.0)
 
 
+def test_summary_names_holders_at_first_refusal(tmp_path):
+    root = site(tmp_path, [])
+    for index, count in enumerate((5, 5, 1)):
+        record = delivered(NOW - 600 - index, sha=f'count{index}')
+        record['lock_wait']['first_holders'] = {
+            'available': True,
+            'holders': [{'argv': '/venv/bin/python -m mishe_tauftauf wake discover --timeout 1800',
+                         'elapsed_s': 60.0, 'pid': str(index * 10 + slot)}
+                        for slot in range(count)],
+        }
+        (root / f'rec-{index}.json').write_text(json.dumps(record))
+    rows, newest, _ = dt.read_delivered(root, NOW, 86400.0)
+    assert sorted(row['holders_at_refusal'] for row in rows) == [1, 5, 5]
+    text = dt.summarise(rows, newest, 86400.0, NOW)
+    assert 'wait holders at first refusal n=3/3 p50 5 max 5; 5 or more: 2' in text
+    assert '5 holder(s) at first refusal' in text
+
+
 def test_soft_deadline_follows_the_installed_wake_timeout():
     """The 1800 s default is the wake unit's own ``--timeout``; a copied literal could drift."""
     from mishe_tauftauf import units
