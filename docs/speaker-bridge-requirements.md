@@ -13,9 +13,9 @@ Mishe's own side is in `checks/gbt-speaker-usage.py` (the `speaker-usage` readin
 gbt's site home), `checks/household-mouth.py` (which output a line actually reached),
 `tools/household_responder.py` (the mouth: Bose first, Note3 fallback),
 `tools/household_call_watcher.py` (hands a call and its text-around-us context to the room-voice
-proxy) and `tools/speaker_proxy.py` (the persistent room-voice proxy that answers quick talk and
-delegates longer work to background worker models; when its heartbeat is stale the watcher falls
-back to a DM that wakes the `speaker` mind).
+agent) and `tools/speaker_proxy.py` (the persistent room-voice agent that answers talk with
+tools and queues longer work as background worker jobs via `tools/speaker_job.py`; when its
+heartbeat is stale the watcher falls back to a DM that wakes the `speaker` mind).
 
 ## R1 — Volume is controllable and stays where it was set
 

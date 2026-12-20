@@ -1,4 +1,4 @@
-"""Streaming mouth, room-voice parser and background-worker proxy tests."""
+"""Streaming mouth, room agent, background jobs and call-watcher proxy tests."""
 import importlib.util
 import json
 import sys
@@ -22,6 +22,7 @@ resp = _load("household_responder")
 ht = resp.ht
 proxy = _load("speaker_proxy")
 cw = _load("household_call_watcher")
+job_cli = _load("speaker_job")
 sys.path.insert(0, str(TOOLS.parent / "src"))
 from mishe_tauftauf import text_around_us as tau  # noqa: E402
 from mishe_tauftauf.state_files import read_json, read_json_lines  # noqa: E402
@@ -35,21 +36,6 @@ def test_sentence_splitter_streams_early_and_keeps_partial_text():
     assert sentences == ["Второе ещё не закончено!"] and rest == ""
     long, rest = ht.split_sentences("слово " * 60)
     assert long and ht.tidy(rest) == "" and all(len(part) <= 181 for part in long)
-
-
-def test_proxy_reply_parser_handles_say_job_and_plain_text_across_deltas():
-    parser = ht.ProxyReplyParser()
-    speech, jobs = parser.feed("SAY: При")
-    assert speech == "При" and jobs == []
-    speech, jobs = parser.feed("вет. \nJOB: проверить ")
-    assert speech == "вет.  " and jobs == []
-    speech, jobs = parser.feed("погоду\n")
-    assert speech == "" and jobs == ["проверить погоду"]
-    speech, jobs = parser.finish()
-    assert speech == "" and jobs == []
-    plain = ht.ProxyReplyParser()
-    speech, jobs = plain.feed("Просто ответ без префикса.")
-    assert speech == "Просто ответ без префикса." and jobs == []
 
 
 def test_worker_reply_parser_reads_progress_and_final_across_deltas():
@@ -134,7 +120,7 @@ def test_speech_stream_feeds_sentences_to_one_sender_and_releases_lock(tmp_path,
     assert rows[-1]["target"] == "bose"
 
 
-def test_streaming_mouth_enforces_sentence_and_character_limits(tmp_path, monkeypatch):
+def test_streaming_mouth_speaks_long_and_multiple_sentences_without_truncation(tmp_path, monkeypatch):
     site = tmp_path
     (site / resp.WORK).mkdir(parents=True)
     synth_texts = []
@@ -149,14 +135,16 @@ def test_streaming_mouth_enforces_sentence_and_character_limits(tmp_path, monkey
     monkeypatch.setattr(resp, "_pcm_for", lambda wav: (True, b"PCM"))
     monkeypatch.setattr(resp, "quiet", lambda site: False)
     monkeypatch.setattr(resp.SpeechStream, "_open_sender", lambda self: _FakeSender(writes))
-    stream = resp.SpeechStream(site, lang="ru", target="bose", max_chars=30, max_sentences=1)
-    stream.feed("Первое длинное предложение, которое следует обрезать. Второе не говорить!")
+    stream = resp.SpeechStream(site, lang="ru", target="bose")
+    long = "Это очень длинное предложение " * 10 + "и его конец."
+    stream.feed(long + " Второе предложение тоже звучит!")
     rc, used = stream.finish()
     assert rc == 0 and used == "bose"
-    assert len(synth_texts) == 1 and len(synth_texts[0]) <= 31
+    spoken = " ".join(synth_texts)
+    assert " ".join(long.split()[:-2]) in spoken
+    assert "Второе предложение тоже звучит!" in synth_texts
     rows = read_json_lines(site / resp.WORK / resp.EXCHANGES)
-    assert rows[-1]["reply"] == synth_texts[0]
-    assert "Второе" not in rows[-1]["reply"]
+    assert "Второе предложение тоже звучит!" in rows[-1]["reply"]
 
 
 def test_streaming_refuses_when_another_line_holds_the_lock(tmp_path):
@@ -178,7 +166,7 @@ def _fake_omp(path, events):
     path.chmod(0o755)
 
 
-def test_job_manager_runs_a_worker_and_emits_narration_events(tmp_path):
+def test_job_manager_runs_a_worker_and_reports_final_result(tmp_path):
     site = tmp_path
     (site / resp.WORK).mkdir(parents=True)
     repo = tmp_path / "repo"
@@ -188,11 +176,11 @@ def test_job_manager_runs_a_worker_and_emits_narration_events(tmp_path):
         {"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "NARRATE: начал\n"}},
         {"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "FINAL: всё готово\n"}},
     ])
-    cfg = {"omp_bin": str(fake), "worker_timeout_s": 30, "narrate_progress_s": 0,
-           "progress_min_age_s": 0, "worker_model": "fake/model", "proxy_model": "fake/model"}
+    cfg = {"omp_bin": str(fake), "worker_timeout_s": 30, "worker_model": "fake/model",
+           "agent_model": "fake/model"}
     obj = proxy.SpeakerProxy(site, repo, config=cfg)
     events = []
-    obj.enqueue_narration = lambda record, kind, text: events.append((record.get("id"), kind, text))
+    obj.notify_job = lambda record, state, text: events.append((record.get("id"), state, text))
     obj.jobs.start()
     job_id = obj.jobs.submit("проверь что-нибудь")
     assert job_id
@@ -200,23 +188,31 @@ def test_job_manager_runs_a_worker_and_emits_narration_events(tmp_path):
     record = {}
     while time.monotonic() < deadline:
         record = read_json(site / resp.WORK / proxy.JOBS / f"{job_id}.json") or {}
-        if record.get("state") in ("done", "failed", "unknown"):
+        if record.get("state") in ("done", "failed", "unknown") and events:
             break
         time.sleep(0.02)
     obj.stop.set()
     assert record.get("state") == "done", record
     assert record.get("result") == "всё готово"
-    assert [e[1] for e in events] == ["progress", "done"]
-    assert events[0][2] == "начал" and events[1][2] == "всё готово"
+    assert events == [(job_id, "done", "всё готово")]
     assert (site / resp.WORK / proxy.JOBS / f"{job_id}.out.jsonl").is_file()
 
 
-def test_call_handler_streams_speech_and_submits_job(tmp_path):
+def test_speaker_job_cli_queues_a_job(tmp_path, capsys):
     site = tmp_path
     (site / resp.WORK).mkdir(parents=True)
-    obj = proxy.SpeakerProxy(site, site, config={"omp_bin": "false"})
+    rc = job_cli.main(["submit", "--site", str(site), "--task", "проверь погоду"])
+    assert rc == 0
+    job_id = capsys.readouterr().out.strip()
+    record = read_json(site / resp.WORK / proxy.JOBS / f"{job_id}.json")
+    assert record["state"] == "queued" and record["task"] == "проверь погоду"
+    assert job_cli.main(["list", "--site", str(site)]) == 0
+    out = capsys.readouterr().out
+    assert job_id in out and "queued" in out
+
+
+def _fake_stream_module():
     streams = []
-    submitted = []
 
     class FakeStream:
         def __init__(self):
@@ -230,62 +226,64 @@ def test_call_handler_streams_speech_and_submits_job(tmp_path):
             self.finished = True
             return 0, "bose"
 
-    def new_stream(**_kw):
+    def new_stream():
         stream = FakeStream()
         streams.append(stream)
         return stream
 
-    def fake_model(prompt, *, model, thinking, tools, timeout_s, on_event):
-        assert tools is False
-        on_event("text", "SAY: Привет. \n")
-        on_event("text", "JOB: проверить ")
-        on_event("text", "погоду\n")
-        return {"rc": 0, "timed_out": False, "error": ""}
-
-    obj._new_stream = new_stream
-    obj._stream_model = fake_model
-    obj.jobs.submit = lambda task: submitted.append(task) or "job-1"
-    obj._handle_call({"t": time.time(), "rows": [{"t": time.time(), "text": "миша привет"}]})
-    assert submitted == ["проверить погоду"]
-    assert streams and streams[0].finished
-    assert "Привет." in "".join(streams[0].fed)
+    return streams, new_stream
 
 
-def test_worker_narration_goes_through_the_proxy_model(tmp_path):
+def test_agent_turn_streams_all_text_and_advances_transcript_cursor(tmp_path):
     site = tmp_path
     (site / resp.WORK).mkdir(parents=True)
     obj = proxy.SpeakerProxy(site, site, config={"omp_bin": "false"})
-    streams = []
-    seen_prompts = []
+    now = time.time() - 0.5
+    assert tau.accept(site, now, "Миша, привет", "") == "stored"
+    streams, new_stream = _fake_stream_module()
+    prompts = []
 
-    class FakeStream:
-        def __init__(self):
-            self.fed = []
-            self.finished = False
-
-        def feed(self, text):
-            self.fed.append(text)
-
-        def finish(self):
-            self.finished = True
-            return 0, "bose"
-
-    def new_stream(**_kw):
-        stream = FakeStream()
-        streams.append(stream)
-        return stream
-
-    def fake_model(prompt, *, model, thinking, tools, timeout_s, on_event):
-        seen_prompts.append(prompt)
-        on_event("text", "SAY: Задача готова.\n")
+    def fake_model(prompt, *, model, thinking, timeout_s, on_event):
+        prompts.append(prompt)
+        if "(nothing new was said)" not in prompt:
+            on_event("text", "Привет. ")
+            on_event("text", "Я здесь.")
         return {"rc": 0, "timed_out": False, "error": ""}
 
     obj._new_stream = new_stream
     obj._stream_model = fake_model
-    obj._handle_narration({"job_id": "job-1", "task": "проверь", "kind": "done", "text": "всё ок"})
+    obj._agent_turn([("call", {"t": now})])
     assert streams and streams[0].finished
-    assert "Задача готова." in "".join(streams[0].fed)
-    assert "Task: проверь" in seen_prompts[0] and "Update: всё ок" in seen_prompts[0]
+    assert "".join(streams[0].fed) == "Привет. Я здесь."
+    assert "Миша, привет" in prompts[0] and "A call to Mishe" in prompts[0]
+    state = read_json(site / resp.WORK / proxy.STATE)
+    assert state["last_seen"] >= tau.recent(site, now + 1, 60)[-1]["epoch"]
+
+    prompts.clear()
+    streams.clear()
+    obj._agent_turn([("call", {"t": now})])
+    assert not streams
+    assert "(nothing new was said)" in prompts[0]
+
+
+def test_job_completion_triggers_agent_to_announce_result(tmp_path):
+    site = tmp_path
+    (site / resp.WORK).mkdir(parents=True)
+    obj = proxy.SpeakerProxy(site, site, config={"omp_bin": "false"})
+    streams, new_stream = _fake_stream_module()
+    prompts = []
+
+    def fake_model(prompt, *, model, thinking, timeout_s, on_event):
+        prompts.append(prompt)
+        on_event("text", "Готово: всё ок.")
+        return {"rc": 0, "timed_out": False, "error": ""}
+
+    obj._new_stream = new_stream
+    obj._stream_model = fake_model
+    obj._agent_turn([("job", {"job_id": "job-1", "task": "проверь", "state": "done", "text": "всё ок"})])
+    assert streams and streams[0].finished
+    assert "".join(streams[0].fed) == "Готово: всё ок."
+    assert "Background job job-1 is done" in prompts[0] and "всё ок" in prompts[0]
 
 
 def test_call_watcher_hands_calls_to_a_fresh_proxy(tmp_path, monkeypatch):

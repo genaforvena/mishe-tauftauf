@@ -122,32 +122,35 @@ Mishe is speaking. A call counts when the recognizer heard the name in a segment
 arrives after the 8 s window closes and is transcribed, not the instant the name is said.
 Replace the clip to change the word.
 
-The call then belongs to the persistent room-voice proxy (`tools/speaker_proxy.py`,
+The call then belongs to the persistent room-voice agent (`tools/speaker_proxy.py`,
 service `mishe-speaker-proxy.service`) when its heartbeat
 (`spatial/work/household/speaker-proxy.status.json`) is fresh (15 s). The watcher appends
-the call and the text-around-us context to
+the call event and text-around-us context to
 `spatial/work/household/speaker-proxy-inbox.jsonl` instead of waking the `speaker` role.
-The proxy runs a fast model with streaming output: `SAY:` lines go sentence-by-sentence
-through `household_responder.SpeechStream` into one bridge stream, and `JOB: <task>` lines
-start separate worker OMP model processes recorded under `spatial/work/household/jobs/`.
-Worker `NARRATE:`/`FINAL:` lines are fed back through the proxy model so the room hears
-progress and results in the voice without the proxy waiting on the work. The proxy
-heartbeats its status file; when that heartbeat is stale the watcher falls back to the old
-path and sends `[dm] to=speaker`, which wakes the `speaker` role through the normal wake
-path (`mishe-wake@speaker.service`; 5 s coalescing and 5 s start spacing, its own priority
-slot and route lane). The speaker role remains for fallback calls, proxy/worker supervision
-and the rest of its area; the per-call `household_voice_mind.py` unit, reply templates and
-exchange windows were retired on 2026-12-19.
+The proxy is one room-voice agent with the normal repository and host tools. A text-around-us
+cursor in `spatial/work/household/speaker-proxy-state.json` gives it the transcript since its
+last check plus any queued call or job trigger. All assistant text the agent writes streams
+sentence-by-sentence through `household_responder.SpeechStream` into one bridge stream;
+thinking and tool calls are not spoken, and there is no reply-length or sentence cap. For
+longer work the agent queues a self-contained job with
+`tools/speaker_job.py submit --site <SITE_HOME> --task "<task>"`; a separate worker OMP
+process runs it under `spatial/work/household/jobs/` (one worker by default). Progress lines
+are recorded, not narrated. When the worker finishes, fails, or is recovered as an UNKNOWN
+effect after a proxy restart, the result arrives as a trigger to the same agent, which decides
+how to announce it. The proxy heartbeats its status file; when that heartbeat is stale the
+watcher falls back to the old path and sends `[dm] to=speaker`, which wakes the `speaker` role
+through the normal wake path (`mishe-wake@speaker.service`; 5 s coalescing and 5 s start
+spacing, its own priority slot and route lane). The speaker role remains for fallback calls,
+proxy/worker supervision and the rest of its area; the per-call
+`household_voice_mind.py` unit, reply templates and exchange windows were retired on
+2026-12-19.
 
 The proxy reads optional tuning from `spatial/work/household/speaker-proxy.json`
-(`proxy_model`, `proxy_thinking`, `worker_model`, `worker_thinking`, `max_workers`, timeouts,
-context bounds, and spoken-length caps `reply_max_chars`/`reply_max_sentences` and
-`narration_max_chars`/`narration_max_sentences`; defaults are
-`opencode-go/deepseek-v4.1-flash` with `low` for voice and `medium` for workers, one worker, one
-sentence of at most 160 characters for a reply and at most 180 for a narration). Worker progress
-is narrated after `progress_min_age_s` (90 s) at most once per `narrate_progress_s` (120 s). It
-does not match intents or play reply templates, and it uses the same quiet flags, speaking lock
-and Bose/Note3 fallback as every other line.
+(`agent_model`, `agent_thinking`, `worker_model`, `worker_thinking`, `max_workers`, timeouts,
+and context bounds; defaults are `opencode-go/deepseek-v4.1-flash` with `low` for the room
+agent and `medium` for workers, one worker, and a 120 s transcript context). It does not match
+intents or play reply templates, and it uses the same quiet flags, speaking lock and
+Bose/Note3 fallback as every other line.
 
 The `speaker` role follows `household-mouth` (which room output a line reached against the
 speaker path's own reading) and `gbt-speaker-usage` (the Bose bridge carrying audio). The

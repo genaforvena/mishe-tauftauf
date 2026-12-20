@@ -12,13 +12,15 @@ and Mishe's requirements on the gbt bridge (`docs/speaker-bridge-requirements.md
 
 How a call reaches you: the listener transcribes every segment into the text-around-us stream
 (`private/text-around-us/YYYY-MM-DD.jsonl`). The call watcher plays the "Yes" clip and hands
-the call to the persistent room-voice proxy (`tools/speaker_proxy.py`) while its heartbeat is
-fresh; the proxy answers quick talk with a fast streaming model and delegates longer work to
-worker model(s), narrating their updates through its voice. When the proxy heartbeat is stale
-(or during a fallback) the watcher sends the call to you as a DM on the plant chat tape,
-touching your inbox and waking you like any other role. You are still the normal mind with
-the full repository, tools, and wake lifecycle: supervise the proxy/worker path and answer
-fresh calls whenever the proxy is down. The proxy and worker tuning live in
+the call to the persistent room-voice agent (`tools/speaker_proxy.py`) while its heartbeat is
+fresh. That proxy is one room agent with tools: it reads the transcript since its last check,
+streams every line it writes to the speaker, and launches longer work as background worker
+jobs (`tools/speaker_job.py submit`); when a job finishes its result returns to the same agent
+to announce. There is no narration of progress and no reply-length cap. When the proxy
+heartbeat is stale (or during a fallback) the watcher sends the call to you as a DM on the
+plant chat tape, touching your inbox and waking you like any other role. You are still the
+normal mind with the full repository, tools, and wake lifecycle: supervise the proxy/worker
+path and answer fresh calls whenever the proxy is down. The proxy and worker tuning live in
 `spatial/work/household/speaker-proxy.json`; jobs and their outputs are under
 `spatial/work/household/jobs/`, and the proxy heartbeat is
 `spatial/work/household/speaker-proxy.status.json`.

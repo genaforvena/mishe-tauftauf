@@ -48,17 +48,12 @@ def has_content(text: str) -> bool:
     return bool(tidy(text))
 
 
-def clip_text(text: str, limit: int) -> str:
-    """Shorten text to at most about limit characters, preferably at a word break."""
-    text = tidy(text)
-    if limit <= 0:
-        return ""
-    if len(text) <= limit:
-        return text
-    cut = max(text.rfind(' ', 0, limit + 1), text.rfind(',', 0, limit + 1),
-              text.rfind(';', 0, limit + 1))
-    base = text[:cut].rstrip() if cut > 0 else text[:limit].rstrip()
-    return (base + '…') if base else ""
+def one_line(text: object, limit: int = 240) -> str:
+    """Collapse whitespace to single spaces and shorten for a one-line display."""
+    line = " ".join(str(text or "").split())
+    if limit > 0 and len(line) > limit:
+        return line[:limit - 1] + "…"
+    return line
 
 
 def nonblank_lines(text: str) -> list[str]:
@@ -248,99 +243,8 @@ def omp_stream_event(line: str) -> tuple[str, str] | None:
     return None
 
 
-class ProxyReplyParser:
-    """Incremental parser for the room voice protocol SAY:/JOB:.
-
-    ``feed(delta)`` returns (speech_text, jobs). ``SAY:`` streams the rest of its
-    line to speech, ``JOB:`` buffers the task to the end of its line, and plain
-    text (for a model that ignores the prefixes) streams to speech unchanged.
-    """
-
-    def __init__(self):
-        self._state = 'start'
-        self._head = ''
-        self._job = ''
-        self._after_prefix = False
-
-    def feed(self, delta: str) -> tuple[str, list[str]]:
-        speech: list[str] = []
-        jobs: list[str] = []
-        for ch in delta or '':
-            self._char(ch, speech, jobs)
-        return ''.join(speech), jobs
-
-    def _char(self, ch: str, speech: list[str], jobs: list[str]) -> None:
-        if self._state == 'start':
-            if not self._head and ch.isspace():
-                return
-            if ch == '\n' and not self._head:
-                return
-            self._head += ch
-            upper = self._head.upper()
-            if 'SAY:'.startswith(upper):
-                if upper == 'SAY:':
-                    self._state = 'say'
-                    self._head = ''
-                    self._after_prefix = True
-                return
-            if 'JOB:'.startswith(upper):
-                if upper == 'JOB:':
-                    self._state = 'job'
-                    self._head = ''
-                    self._job = ''
-                    self._after_prefix = True
-                return
-            self._state = 'plain'
-            speech.append(self._head)
-            self._head = ''
-            return
-        if self._state == 'say':
-            if self._after_prefix and ch.isspace() and ch != '\n':
-                return
-            self._after_prefix = False
-            if ch == '\n':
-                self._state = 'start'
-                speech.append(' ')
-            else:
-                speech.append(ch)
-            return
-        if self._state == 'plain':
-            if ch == '\n':
-                self._state = 'start'
-                speech.append(' ')
-            else:
-                speech.append(ch)
-            return
-        if self._state == 'job':
-            if self._after_prefix and ch.isspace() and ch != '\n':
-                return
-            self._after_prefix = False
-            if ch == '\n':
-                task = self._job.strip()
-                if task:
-                    jobs.append(task)
-                self._job = ''
-                self._state = 'start'
-            else:
-                self._job += ch
-
-    def finish(self) -> tuple[str, list[str]]:
-        speech: list[str] = []
-        jobs: list[str] = []
-        if self._state == 'start' and self._head:
-            speech.append(self._head)
-        elif self._state == 'job':
-            task = self._job.strip()
-            if task:
-                jobs.append(task)
-        self._state = 'start'
-        self._head = ''
-        self._job = ''
-        return ''.join(speech), jobs
-
-
 class WorkerReplyParser:
-    """Incremental parser for a background worker's NARRATE:/FINAL: protocol."""
+    """Incremental parser for a background worker's optional NARRATE:/FINAL: protocol."""
 
     def __init__(self):
         self._buf = ''
