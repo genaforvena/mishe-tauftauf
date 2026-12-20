@@ -143,6 +143,14 @@ TOOL_START_PREFIX = b'{"type":"tool_execution_start"'
 REPEAT_WINDOW = 60
 REPEAT_KEYS = 3
 REPEAT_LONG_TAIL = 6
+REPEAT_RUN = 20
+"""Consecutive identical tool calls that flag a loop before the window is full.
+
+Two single-call loops (2026-12-19 rust-plan, same ``sed -i`` 134x; 2026-12-20 genome,
+same bash call 56x) each waited out the 60-call window before the flag started the
+120 s loop-stall cut. An exact run of 20 calls is already a loop; a call with a new
+key still breaks it and counts as progress again.
+"""
 """A loop is the last ``REPEAT_WINDOW`` tool calls using at most ``REPEAT_KEYS`` distinct calls.
 
 The docs wake wake-docs-1795832242184929454 (2026-11-28) alternated two bash calls (``git status``
@@ -220,6 +228,12 @@ def note_tool_call(line, repeat):
         repeat.pop('loop_keys', None)
         return
     if len(window) < REPEAT_WINDOW:
+        # An exact run of one call does not need a full 60-call window to read as a loop:
+        # flag it after REPEAT_RUN identical calls so the loop-stall cut starts minutes
+        # earlier.  A call with a different key resets the run and remains progress.
+        if len(window) >= REPEAT_RUN and len(set(window[-REPEAT_RUN:])) == 1:
+            repeat['looping'] = True
+            repeat['loop_keys'] = (key,)
         return
     keys = _cycle(window)
     if not keys:

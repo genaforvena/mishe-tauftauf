@@ -23,8 +23,37 @@ def result(call_id: str) -> bytes:
 
 def test_a_short_run_of_identical_calls_still_counts_as_progress():
     repeat: dict = {}
-    data = b"".join(call("git status", f"c{i}") + result(f"c{i}") for i in range(WINDOW - 1))
+    data = b"".join(call("git status", f"c{i}") + result(f"c{i}")
+                    for i in range(boundary.REPEAT_RUN - 1))
     assert boundary.progress_bytes(data, repeat=repeat) == (len(data), len(data))
+    assert repeat.get("looping") is None
+
+
+def test_an_exact_run_flags_before_the_full_window():
+    """A 20-call identical run is already a loop; it must not wait for 60 calls.
+
+    Two single-call loops (2026-12-19 rust-plan 134x, 2026-12-20 genome 56x)
+    waited out the full window before the loop-stall cut began.  The run rule
+    flags at REPEAT_RUN, stops counting its output as progress immediately,
+    and a different call breaks it and counts again.
+    """
+    repeat: dict = {}
+    line = call("git status", "c0")
+    data = b"".join(line for _ in range(boundary.REPEAT_RUN - 1))
+    assert boundary.progress_bytes(data, repeat=repeat) == (len(data), len(data))
+    assert repeat.get("looping") is None
+
+    flagged = boundary.progress_bytes(line, repeat=repeat)
+    assert repeat["looping"] is True
+    assert repeat["loop_keys"] == (boundary._loop_key(json.loads(line)),)
+    assert flagged == (0, len(line))
+
+    more = boundary.progress_bytes(line, repeat=repeat)
+    assert more == (0, len(line))
+
+    fresh = call("git log -1", "z0")
+    assert boundary.progress_bytes(fresh, repeat=repeat) == (len(fresh), len(fresh))
+    assert repeat.get("looping") is False
 
 
 def test_a_loop_of_identical_calls_is_not_progress():
