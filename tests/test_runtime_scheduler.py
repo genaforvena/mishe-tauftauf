@@ -673,3 +673,44 @@ def test_run_wake_blocks_an_undeclared_role_before_writing_ledgers(tmp_path):
     assert result.outcome == "blocked"
     assert not (tmp_path / wake.START_LEDGER).exists()
     assert not (tmp_path / wake.REPLAY_LEDGER).exists()
+
+
+def test_starter_for_supports_one_argument_replacement_and_registry_prefix(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    home = tmp_path / "legacy"
+    home.mkdir()
+    monkeypatch.setenv("MISHE_SEED_HOME", str(tmp_path))
+    started = []
+    monkeypatch.setattr(wake, "systemd_starter", lambda role: started.append(role) or True)
+    wake.starter_for(home)("oracle")
+    assert started == ["oracle"]
+
+    # Registry-only site (no plant.json): wake_prefix must consult the live unit dir.
+    unit_dir = tmp_path / ".config" / "systemd" / "user"
+    unit_dir.mkdir(parents=True)
+    import pathlib
+    from mishe_tauftauf import plant_lock
+    monkeypatch.setattr(pathlib.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(plant_lock, "registry", lambda _dir: {"gk": {"home": str(home)}})
+    assert wake.wake_prefix(home) == "gk"
+
+
+def test_due_command_passes_home_bound_starter(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from mishe_tauftauf import arm, runtime_cli
+    home = tmp_path / "gk"
+    home.mkdir()
+    (home / "plant.json").write_text('{"prefix": "gk"}', encoding="utf-8")
+    captured = {}
+
+    def fake_due(h, *, now, scheduler, roles=(), starter=None):
+        captured["starter"] = starter
+        return []
+
+    monkeypatch.setattr(arm, "due", fake_due)
+    monkeypatch.setattr(runtime_cli.time, "time", lambda: 1000)
+    assert runtime_cli.run(SimpleNamespace(home=home, command="due")) == 0
+    started = []
+    monkeypatch.setattr(wake, "systemd_starter", lambda role: started.append(role) or True)
+    captured["starter"]("oracle")
+    assert started == ["oracle"]

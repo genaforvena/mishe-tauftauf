@@ -258,7 +258,7 @@ def wake_prefix(home=None) -> str:
     """
     if home is None:
         home = default_home()
-    return prefix_for(Path(home)) or "mishe"
+    return prefix_for(Path(home), Path.home() / ".config" / "systemd" / "user") or "mishe"
 
 
 def systemd_starter(role: str, home=None) -> bool:
@@ -294,7 +294,7 @@ def systemd_starter(role: str, home=None) -> bool:
     return True
 
 
-def _default_starter(home):
+def starter_for(home):
     """Starter bound to ``home`` so the unit prefix comes from the caller's site, not ambient env.
 
     Callers and tests may replace ``systemd_starter`` with a one-argument function; pass the
@@ -768,7 +768,7 @@ def _ledger_start(home, role: str, starter, *, clock=time.time, lock_timeout: fl
     if _defer_unavailable_engine(home, role, engine, now=clock(),
                                  spontaneous_only=getattr(snap, "spontaneous_only", False)) is not None:
         return "wait"
-    return _start(home, role, starter or _default_starter(home), clock, lock_timeout=lock_timeout)[0]
+    return _start(home, role, starter or starter_for(home), clock, lock_timeout=lock_timeout)[0]
 
 
 def debounced_start(home, role: str, window: float, *, clock=time.time, sleep=time.sleep,
@@ -791,7 +791,7 @@ def debounced_start(home, role: str, window: float, *, clock=time.time, sleep=ti
     ``_ledger_start``: a start still inside the spacing is skipped and the role stays owed for the next
     arm, and no admitted engine leaves it owed too, instead of failing the unit.
     """
-    starter = _default_starter(home) if starter is None else starter
+    starter = starter_for(home) if starter is None else starter
     sleep(window)
 
     engine = engines.for_role(home, role)
@@ -827,7 +827,7 @@ def resume_owed(home, roles, *, now: float, clock=time.time, starter=None) -> li
     role gets what is left, and a role that cannot take the lock within it is deferred to the next
     arm (reported, role stays owed), never dropped and never given an unbounded wait.
     """
-    starter = _default_starter(home) if starter is None else starter
+    starter = starter_for(home) if starter is None else starter
     store = DispatchStore(Path(home) / "dispatch")
     started: list[str] = []
     snaps: dict = {}
@@ -1068,7 +1068,7 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
         # A unit for a role this site never declared (a misrouted sibling plant's start)
         # must not record a start, startup memory or pending replay in this site's ledger.
         return WakeResult("blocked", f"role {role!r} is not declared for this supervisor")
-    starter = _default_starter(home) if starter is None else starter
+    starter = starter_for(home) if starter is None else starter
     unit = wake_memory.own_unit_name(role)
     # A fresh unit cgroup inherits the protected host drop-in's 1G memory.high. Dispatch can
     # wait ~50 s for a slot, and a wake-memory-floor sample inside that window is a real
