@@ -265,9 +265,20 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "once":
         once(site, dry_run=a.dry_run)
         return 0
-    while True:
-        once(site, dry_run=a.dry_run)
-        time.sleep(a.interval)
+    # The resident loop owns the call-watcher lock for its whole lifetime: older one-shot
+    # passes chained by a resident listener (pinned release) skip instead of warning the
+    # retired speaker wake path while this service is the live proxy handoff.
+    lock_fh = (site / WORK / LOCK).open("a")
+    try:
+        fcntl.flock(lock_fh, fcntl.LOCK_EX)
+        while True:
+            _once(site, a.dry_run, None)
+            time.sleep(a.interval)
+    finally:
+        try:
+            fcntl.flock(lock_fh, fcntl.LOCK_UN)
+        finally:
+            lock_fh.close()
 
 
 if __name__ == "__main__":
