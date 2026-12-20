@@ -216,7 +216,8 @@ class _Session:
                         self._record_error("malformed or incomplete RPC frame")
                         continue
                     if frame.get("type") not in skip:
-                        stream_handle.write(json.dumps(frame, ensure_ascii=False) + "\n")
+                        stream_handle.write(json.dumps(frame, ensure_ascii=False,
+                                                       separators=(",", ":")) + "\n")
                         stream_handle.flush()
                     self._observe(frame)
         except Exception as exc:  # a broken pipe must close the session, not hang the wake

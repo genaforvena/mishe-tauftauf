@@ -114,6 +114,7 @@ def test_session_steers_live_talk_and_mail_then_ends_on_agent_end(tmp_path, monk
     assert snap["tape_seq"] >= entry.sequence and snap["inbox_ns"] > 0
     events = read_json_lines(stream)
     assert any(e.get("type") == "agent_end" for e in events)
+    assert stream.read_text(encoding="utf-8").startswith('{"type":"agent_start"}')
 
 
 def test_room_talk_without_a_call_queues_as_follow_up(tmp_path, monkeypatch):
