@@ -642,10 +642,12 @@ def outcome_tally(rows, *, since_ms: float | None = None, now_ms: float | None =
 
     With since_ms, only outcome rows stamped at or after that epoch-millisecond time count,
     so an old failure burst stops weighing on the rate once it leaves the window. ``cuts``
-    counts the subset of failures recorded as a full-slot cut — ``hard_cap`` or ``soft_deadline``
-    (the row's ``cut`` field, or for rows written before the router recorded it, a reason
-    carrying the hard-cap literal): the slot was spent at the engine ceiling with no yield, the
-    shape route-burn measures.
+    counts the subset of failures recorded as a full-slot cut — ``hard_cap``, ``soft_deadline``
+    or ``idle_gap`` (the row's ``cut`` field, or for rows written before the router recorded it, a
+    reason carrying the hard-cap literal): the slot was spent with no yield, the shape
+    route-burn measures. ``idle_gap`` is the silent run cut at the soft deadline or idle gap: on
+    the 2026-12-20 ledger it ended two 1800 s tokenrouter wakes whose last output was 1798 s
+    earlier, so it spends the whole slot exactly like a hard cap.
 
     With now_ms, each failure (and each full-slot cut within it) is split into a recent part
     inside the last :data:`FAILURE_HALF_LIFE_S` and an old part weighted by half per half-life
@@ -675,7 +677,7 @@ def outcome_tally(rows, *, since_ms: float | None = None, now_ms: float | None =
         if row.get("outcome") == "yielded":
             slot["yielded"] += 1
         else:
-            is_cut = ((row.get("cut") in ("hard_cap", "soft_deadline"))
+            is_cut = ((row.get("cut") in ("hard_cap", "soft_deadline", "idle_gap"))
                       if row.get("cut") else HARD_CAP_REASON in str(row.get("reason") or ""))
             if now_ms is not None:
                 age_s = max(0.0, (now_ms - at) / 1000.0) if at is not None else 0.0
@@ -698,8 +700,8 @@ def outcome_tally(rows, *, since_ms: float | None = None, now_ms: float | None =
                     slot["cuts"] += 1
             # A row written by a router that records the cut kind carries it; older rows have
             # only the free-text reason, so the literal is the fallback (same rule as
-            # checks/route-burn.py is_cut). Both hard_cap and soft_deadline spend the whole slot;
-            # a first-output or stall cut is not a slot burn.
+            # checks/route-burn.py is_cut). hard_cap, soft_deadline and idle_gap spend the whole
+            # slot; a first-output or stall cut is not a slot burn.
     return tally
 
 

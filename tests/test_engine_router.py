@@ -1525,6 +1525,20 @@ def test_outcome_tally_counts_soft_deadline_timeouts_as_cuts():
     assert router.outcome_tally(rows) == {"omp:m:-": {"yielded": 0, "failed": 3, "cuts": 2}}
 
 
+def test_outcome_tally_counts_idle_gap_timeouts_as_cuts():
+    # idle_gap only fires past the soft deadline (engine_process idle_cut), so a silent run cut
+    # that way spent the whole slot: the 2026-12-20 tokenrouter rows were 1800 s wakes whose
+    # last output was 1798 s earlier, not 300 s silences.
+    rows = [
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout", "cut": "idle_gap",
+         "reason": "exceeded 1800s (no output for 300s)"},
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout", "cut": "tool_wait_grace",
+         "reason": "exceeded 1800s (a tool wait ran past its 600s grace)"},
+        {"event": "outcome", "key": "omp:m:-", "outcome": "yielded"},
+    ]
+    assert router.outcome_tally(rows) == {"omp:m:-": {"yielded": 1, "failed": 2, "cuts": 1}}
+
+
 def test_outcome_tally_prefers_the_recorded_cut_over_the_reason_text():
     rows = [
         {"event": "outcome", "key": "omp:m:-", "outcome": "timeout", "cut": "hard_cap",

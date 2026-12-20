@@ -113,10 +113,12 @@ def is_cut(ev):
     """Whether one outcome row is a cut at the engine ceiling: a full slot spent without a yield.
 
     The ledger's ``cut`` field names the bound that ended the run, so it is the direct evidence.
-    Both ``hard_cap`` and ``soft_deadline`` spent the whole wake slot: a cap at or below the soft
-    deadline is labelled the deadline cut (engine_process 22bf168f1), and excluding it would drop
-    full-deadline burns such as sensenova's 8 soft_deadline rows of 2026-12-19 from the tally.
-    Early cuts (first_output, stall, idle_gap, tool_wait_grace) are not slot burns. Rows written
+    ``hard_cap``, ``soft_deadline`` and ``idle_gap`` spent the whole wake slot: a cap at or below
+    the soft deadline is labelled the deadline cut (engine_process 22bf168f1), and an idle gap
+    only fires past the soft deadline (engine_process: idle_cut is called under ``now >= soft_at``),
+    so excluding them would drop full-deadline burns such as sensenova's 8 soft_deadline rows of
+    2026-12-19 and the two 1800 s tokenrouter idle_gap rows of 2026-12-20 from the tally.
+    Early cuts (first_output, stall, tool_wait_grace) are not slot burns. Rows written
     before the router recorded the field carry only free text; their reason containing the
     hard-cap literal is the fallback.
     """
