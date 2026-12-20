@@ -249,25 +249,29 @@ A fresh silent segment is a live listener, not a stall. When the newest row is
 segment was dropped, naming the gate's own measured level after the colon (for example
 `silence (RMS 280 < threshold 300)`), so a quiet room reads differently from a deaf
 microphone: not a stale-row reason. Drops arrive in bursts (2026-12-15 retained-log
-24 h: 204 bursts, median 21 s, p90 238 s, max 1407 s), so while a segment was analysed
-within the last 300 s the verdict is GREEN and names both facts — `listener analysed a
-segment recently (last analysed N s ago); newest segment dropped as ...` — and only past
-that window does the newest-drop UNKNOWN stand, now carrying the gap clause below. A
-drop never refreshes GREEN by itself, and a transcriber failure writes `UNKNOWN` rows,
-which the analysed-age walk excludes, so the window cannot mask a dead transcriber.
+24 h: 204 bursts, median 21 s, p90 238 s, max 1407 s). While a segment was analysed
+within the last 300 s the reason reads `listener analysed a segment recently (last
+analysed N s ago); newest segment dropped as ...`. Past that window the verdict is
+still GREEN — the listener is alive and the room is quiet — and the reason reads
+`listener alive, newest segment dropped as ...; last analysed N min ago`. A drop does
+not prove the transcriber works; `audio-listener-coverage` reports yield, and a
+transcriber failure writes `UNKNOWN` rows, which the analysed-age walk excludes and
+this signal reports UNKNOWN.
 The reason then names how long the listener has analysed nothing — `last analysed
 N s ago` under two minutes, `N min ago` under two hours, `N h ago` past that
 (then `over 24 h ago`), walked from a bounded 4 MB tail of the log (or
 `no analysed segment in the last 4 MB of the log` when the tail holds none) — so one
 quiet segment does not read the same as an hour of quiet. The clause is added only
-for this fresh dropped-silence reason, never for a stale row or an active household stop.
-A drop by itself never turns it GREEN: the newest segment must be analysed, or a segment
-must have been analysed within the 300 s window above. An old silent row reads as a
-stall by its age, unless an active household stop takes precedence and reports the
-suspension. The age bound is the hint signal's own registered `max_age` (150 s in
-`duties.json`), not a second number in the tool, so the line's "s old" verdict and
-the signal's expiry agree. This matters in a quiet room, where the newest row is a drop often
-(2026-12-11 03:57Z: 65% of the last hour's segments were drops).
+for a fresh dropped-silence row, never for a stale row or an active household stop.
+An old silent row reads as a stall by its age, unless an active household stop takes
+precedence and reports the suspension. The age bound is the hint signal's own
+registered `max_age` (150 s in `duties.json`), not a second number in the tool, so the
+line's "s old" verdict and the signal's expiry agree. This matters in a quiet room,
+where the newest row is a drop often (2026-12-11 03:57Z: 65% of the last hour's
+segments were drops). On 2026-12-20 between 23:59Z and 02:02Z a quiet night room
+flapped the signal 12 times between GREEN and UNKNOWN (last analysed up to 6 min);
+the fresh-row UNKNOWN past 300 s was the cause, so the signal now reads GREEN with
+the gap named instead.
 
 The local suspension record also keeps the stop rule that fired: the recognized words for a
 literal stop match, or `after hint: ...` when the fuzzier match after the hint word fired. This is

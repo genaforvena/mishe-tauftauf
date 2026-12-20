@@ -978,7 +978,7 @@ def heartbeat(args: argparse.Namespace) -> int:
 
 HINT_FRESH_S = 150.0  # fallback bound for hint_reading when the caller passes no max_age
 HINT_MAX_AGE_S = 150.0  # the audio-hint-livingroom signal's own max_age in duties.json: a row inside it is still an observation
-HINT_ANALYSED_WINDOW_S = 300.0  # newest-drop still GREENs when a segment was analysed this recently: drops arrive in bursts (24h retained log 2026-12-15: 204 bursts, median 21 s, p90 238 s), so one quiet newest segment is breathing, not a stall; 300 s cuts simulated wake transitions 182->93 per day-equivalent cadence (61->33 sampled 105 s verdicts) without calling a 10-min unanalysed stretch healthy
+HINT_ANALYSED_WINDOW_S = 300.0  # wording boundary for a fresh drop: a segment analysed this recently reads "analysed a segment recently"; past it the green reason names "listener alive ... last analysed N ago". Drops arrive in bursts (24h retained log 2026-12-15: 204 bursts, median 21 s, p90 238 s); a fresh drop row is a live listener either way, so both are GREEN.
 EXIT_HINT_UNKNOWN = 3  # the audio-hint-livingroom duty's declared UNKNOWN code
 
 
@@ -1064,12 +1064,14 @@ def hint_reading(row: dict | None, now: float,
     """(GREEN|UNKNOWN, reason). The hint duty observes through the listener, not a second capture.
 
     A fresh SILENT_OR_DROPPED row says the listener was alive and the energy gate dropped a
-    quiet segment before transcription. That is a live listener with no analysed audio, so it
-    is reported as such (UNKNOWN for a call) rather than as a stall. Making it a plain drop
-    (c9d950dd4) made the duty flap UNKNOWN whenever the newest segment happened to be quiet:
-    2026-12-11 03:57Z, 65% of the last hour's segments were drops (median RMS 258 against the
-    300 gate), 56 silent/analysed flips per hour, and the newest row was a drop 14% of the
-    time over 14 days. It never refreshes GREEN: only an analysed segment does.
+    quiet segment before transcription; that is a healthy microphone observing a quiet room,
+    so it is GREEN with the drop stated in the reason. On 2026-12-11 03:57Z 65% of the last
+    hour's segments were drops (median RMS 258 against the 300 gate); on 2026-12-06/11 the
+    duty flapped UNKNOWN whenever the newest segment happened to be quiet. A fresh drop does
+    not prove the transcriber works; audio-listener-coverage reports yield, and a transcriber
+    failure writes UNKNOWN rows, which stay UNKNOWN here. hint() adds the age of the newest
+    analysed segment beside the green reason so one quiet segment does not read the same as
+    a quiet hour.
 
     ``suspended_until`` (from audio-suspend.json) names an active household stop. While it
     holds, no capture runs, so a row's age is the suspension's doing, not a silent listener:
@@ -1097,8 +1099,8 @@ def hint_reading(row: dict | None, now: float,
         gate = row.get("gate")
         detail = gate.split(":", 1)[1].strip() if isinstance(gate, str) and ":" in gate else ""
         what = detail or "silence"
-        return "UNKNOWN", ("listener alive, newest segment dropped as "
-                           f"{what}: no analysed audio")
+        return "GREEN", ("listener alive, newest segment dropped as "
+                         f"{what}: no analysed audio")
     if status in (None, "UNKNOWN", "SUSPENDED"):
         return "UNKNOWN", f"listener row status {status}"
     return "GREEN", f"listener analysed a segment: {status}"
@@ -1110,41 +1112,33 @@ def hint(args: argparse.Namespace) -> int:
     row = last_listen_row(site)
     suspended_until = ah.is_suspended(site, now)
     value, why = hint_reading(row, now, suspended_until, HINT_MAX_AGE_S)
-    if value == "UNKNOWN" and (row or {}).get("status") == "SILENT_OR_DROPPED" \
-            and suspended_until is None and not why.endswith(" s old"):
+    if value == "GREEN" and (row or {}).get("status") == "SILENT_OR_DROPPED" \
+            and suspended_until is None:
         # The drop reason names the newest segment's level but not how long the listener
-        # has analysed nothing: one quiet segment and a quiet hour read the same. While a
-        # household stop is active the suspended reason already explains the gap, so no
-        # analysed-age clause is appended (it would read as a stall the stop caused).
-        # A drop burst is normal breathing (see HINT_ANALYSED_WINDOW_S): while a segment
-        # was analysed inside that window the listener is observing calls, so the verdict
-        # is GREEN and names both facts. Only past the window does the newest-drop
-        # UNKNOWN stand, still carrying the gap so its length is legible.
+        # has analysed nothing: one quiet segment and a quiet hour read the same. Name the
+        # gap in both cases: within HINT_ANALYSED_WINDOW_S say "analysed a segment
+        # recently", past it say the listener is alive and how old the last analysed
+        # segment is. Either way the mic is alive and the room is quiet, so the verdict
+        # stays GREEN; an active household stop or a stale/UNKNOWN row is UNKNOWN above and
+        # never enters this branch.
+        gate = (row or {}).get("gate")
+        detail = gate.split(":", 1)[1].strip() if isinstance(gate, str) and ":" in gate else "silence"
         gap = last_analysed_age(site, now)
-        if gap is not None and gap <= HINT_ANALYSED_WINDOW_S:
-            gate = (row or {}).get("gate")
-            detail = gate.split(":", 1)[1].strip() if isinstance(gate, str) and ":" in gate else "silence"
-            if gap < 120:
-                analysed = "last analysed %d s ago" % round(gap)
-            else:
-                analysed = "last analysed %d min ago" % (gap // 60)
-            value = "GREEN"
-            why = f"listener analysed a segment recently ({analysed}); newest segment dropped as {detail}"
-        elif gap is None:
-            why += ("; no analysed segment in the last %d MB of the log"
-                    % (ANALYSED_GAP_TAIL_BYTES // (1024 * 1024)))
+        if gap is None:
+            gap_text = ("no analysed segment in the last %d MB of the log"
+                        % (ANALYSED_GAP_TAIL_BYTES // (1024 * 1024)))
         elif gap < 120:
-            # Seconds, not "0 min ago": a sub-minute gap is the newest segment itself,
-            # and "0 min" read as "analysed just now" against the "no analysed audio"
-            # on the same line (live 2026-12-13 12:30Z: RMS 228 drop, gap <30 s).
-            # Same sub-2-min shape as map_tiles._age_text, so the two lines agree.
-            why += "; last analysed %d s ago" % round(gap)
+            gap_text = "last analysed %d s ago" % round(gap)
         elif gap >= ANALYSED_GAP_CAP_S:
-            why += "; last analysed over %d h ago" % (ANALYSED_GAP_CAP_S // 3600)
+            gap_text = "last analysed over %d h ago" % (ANALYSED_GAP_CAP_S // 3600)
         elif gap < 7200:
-            why += "; last analysed %d min ago" % (gap // 60)
+            gap_text = "last analysed %d min ago" % (gap // 60)
         else:
-            why += "; last analysed %d h ago" % (gap // 3600)
+            gap_text = "last analysed %d h ago" % (gap // 3600)
+        if gap is not None and gap <= HINT_ANALYSED_WINDOW_S:
+            why = f"listener analysed a segment recently ({gap_text}); newest segment dropped as {detail}"
+        else:
+            why = f"listener alive, newest segment dropped as {detail}; {gap_text}"
     out = {"reading": value, "reason": why, "status": (row or {}).get("status")}
     print(json.dumps(out, sort_keys=True, ensure_ascii=False))
     return EXIT_GREEN if value == "GREEN" else EXIT_HINT_UNKNOWN

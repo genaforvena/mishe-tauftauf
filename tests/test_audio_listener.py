@@ -664,15 +664,16 @@ def test_hint_reading_observes_through_listener_rows_only(tmp_path):
     assert al.hint_reading({"mode": "listen", "t": now, "status": "UNKNOWN"}, now)[0] == "UNKNOWN"
     assert al.hint_reading({"mode": "listen", "t": now, "status": "SUSPENDED"}, now)[0] == "UNKNOWN"
     assert al.hint_reading({"mode": "listen", "t": now, "status": "NO_HINT"}, now)[0] == "GREEN"
-    # A dropped-silence row is not an analysed segment: it must not make the hint duty GREEN,
-    # but a fresh one means the listener is alive, so its reason must not read as a stale row.
+    # A dropped-silence row is not an analysed segment, but a fresh one means the listener
+    # is alive and observing a quiet room, so the hint duty is GREEN and names the drop
+    # instead of reading as a stale row.
     value, why = al.hint_reading({"mode": "listen", "t": now, "status": "SILENT_OR_DROPPED"}, now)
-    assert value == "UNKNOWN" and "dropped as silence" in why
+    assert value == "GREEN" and "dropped as silence" in why
     # A row that carries the gate's verdict must quote the measured level, so a person can tell
     # a room sitting at the threshold from a microphone that hears nothing.
     value, why = al.hint_reading({"mode": "listen", "t": now, "status": "SILENT_OR_DROPPED",
                                   "gate": "DROP energy: silence (RMS 280 < threshold 300)"}, now)
-    assert value == "UNKNOWN" and "RMS 280 < threshold 300" in why and "dropped as silence" in why
+    assert value == "GREEN" and "RMS 280 < threshold 300" in why and "dropped as silence" in why
     # An unfamiliar gate text is passed through as-is, not parsed into a claim.
     why = al.hint_reading({"mode": "listen", "t": now, "status": "SILENT_OR_DROPPED",
                            "gate": "DROP energy: wav-read-error"}, now)[1]
@@ -741,7 +742,7 @@ def test_hint_names_the_gap_since_the_last_analysed_segment(tmp_path, capsys):
         + json.dumps({"mode": "listen", "t": now - 900, "status": "NO_SPEECH"}) + "\n"
         + json.dumps(dict(drop, t=now - 5)) + "\n")
     assert al.last_analysed_age(tmp_path, now) == 900
-    assert al.main(["hint", "--site", str(tmp_path)]) == al.EXIT_HINT_UNKNOWN
+    assert al.main(["hint", "--site", str(tmp_path)]) == al.EXIT_GREEN
     reason = json.loads(capsys.readouterr().out)["reason"]
     assert "last analysed 15 min ago" in reason and "RMS 262" in reason
     # A sub-two-minute gap says seconds, not "0 min ago": the byte that read as
@@ -760,20 +761,20 @@ def test_hint_names_the_gap_since_the_last_analysed_segment(tmp_path, capsys):
     reason = json.loads(capsys.readouterr().out)["reason"]
     assert "last analysed 42 s ago" in reason and "RMS 262" in reason
     assert "0 min ago" not in reason and "no analysed audio" not in reason
-    # Past the window the drop UNKNOWN stands, still carrying the gap in seconds
-    # under two minutes' shape only when the gap itself is sub-two-minute; a
-    # 301 s gap reads in minutes and stays UNKNOWN.
+    # Past the window a fresh drop is still a live listener in a quiet room, so the
+    # verdict stays GREEN and names the full gap instead of reading as an unknown sensor.
     path.write_text(
         json.dumps({"mode": "listen", "t": now - 301, "status": "NO_SPEECH"}) + "\n"
         + json.dumps(dict(drop, t=now - 5)) + "\n")
-    assert al.main(["hint", "--site", str(tmp_path)]) == al.EXIT_HINT_UNKNOWN
+    assert al.main(["hint", "--site", str(tmp_path)]) == al.EXIT_GREEN
     reason = json.loads(capsys.readouterr().out)["reason"]
     assert "last analysed 5 min ago" in reason and "dropped as silence" in reason
+    assert "listener alive" in reason
     # No analysed row in the tail: the age is a lower bound, so the line says the
     # window is exhausted rather than printing the window's own length as the gap.
     path.write_text(json.dumps(dict(drop, t=now - 5)) + "\n")
     assert al.last_analysed_age(tmp_path, now) is None
-    assert al.main(["hint", "--site", str(tmp_path)]) == al.EXIT_HINT_UNKNOWN
+    assert al.main(["hint", "--site", str(tmp_path)]) == al.EXIT_GREEN
     reason = json.loads(capsys.readouterr().out)["reason"]
     assert "no analysed segment" in reason and "min ago" not in reason
     # A newest analysed row already answers the question: no gap clause is added.
