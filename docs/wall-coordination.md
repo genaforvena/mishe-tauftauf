@@ -701,8 +701,12 @@ answer`, naming the registry's subscribers instead of leaving the owner to
 guesswork. A lapsed known disposition whose resolver's wake unit is live and
 whose wake started at or after `recheck_at` is still being rechecked: it is a
 `recheck in progress` note rather than an ignored finding, so the active
-resolver is not flagged. A dead, unmeasured or pre-lapse resolver wake still
-raises the ignored finding, which stays RED either way.
+resolver is not flagged. A resolver wake unit started at or after the lapse but
+still waiting for a dispatch slot writes no wake file yet: it keeps the ignored
+finding, but its cause says the wake is queued behind the live dispatch holder
+(`wake unit started for ROLE is queued behind …`) instead of reporting
+`resolver ROLE not woken since the lapse`. A dead, unmeasured or pre-lapse
+resolver wake still raises the ignored finding, which stays RED either way.
 
 A yield also sets the idle pace. The default idle initiative returns in two hours. A role
 with fresh spare capacity returns sooner: in ten minutes when its work record has a ready
