@@ -320,6 +320,43 @@ def test_a_tool_only_wake_repeating_its_calls_is_red(wakes):
     assert "repeated tool call(s)" in message
 
 
+def _tool_turn(command: str) -> str:
+    return json.dumps({"type": "message_end", "message": {"role": "assistant", "content": [
+        {"type": "toolCall", "name": "bash", "arguments": {"command": command}}]}},
+        separators=(",", ":")) + "\n"
+
+
+def test_a_no_prose_interleaved_tail_concentration_is_red_before_whole_wake_share(wakes):
+    """2026-12-20 07:20Z discover wake: 85 calls, 0 prose, 11x git-log and 14x signal poll.
+
+    Whole-wake repeats (27/86) crossed 30% only on turn 85 and RED fired 30 s before the hard
+    cap. Eight identical calls in the last 20 must be enough without waiting for the cumulative
+    share, even though 7 of 55 turns here is below REPEAT_FRACTION.
+    """
+    module = load()
+    started_ns = str(int((NOW - 12 * 60) * 1_000_000_000))
+    prefix = "".join(_tool_turn(f"work {n}") for n in range(35))
+    tail = ("".join(_tool_turn(f"tail {n}") for n in range(12))
+            + "".join(_tool_turn("git log -1") for _ in range(module.RECENT_REPEAT)))
+    write_wake(wakes, started_ns, "discover", ASSISTANT + prefix + tail, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 2
+    assert "55 assistant turns without prose" in message
+    assert "8 of last 20 identical" in message
+
+
+def test_seven_identical_calls_in_last_twenty_stay_below_the_recent_rule(wakes):
+    module = load()
+    started_ns = str(int((NOW - 12 * 60) * 1_000_000_000))
+    prefix = "".join(_tool_turn(f"work {n}") for n in range(35))
+    tail = ("".join(_tool_turn(f"tail {n}") for n in range(13))
+            + "".join(_tool_turn("git log -1") for _ in range(module.RECENT_REPEAT - 1)))
+    write_wake(wakes, started_ns, "discover", ASSISTANT + prefix + tail, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "without prose" not in message
+
+
 def _turns(repeats: int, distinct: int) -> str:
     """A no-prose stream: one repeated call `repeats` times, then `distinct` unique calls."""
     same = ('{"type":"message_end","message":{"role":"assistant","content":'

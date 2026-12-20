@@ -8,8 +8,10 @@ before it yielded; no detector read its stream while it was overflowing.
 
 An overflow is two length stops or context-full compactions in total, three threshold handoffs,
 or one length-recovery give-up. Twenty assistant turns without visible prose on any engine, at
-least 30% of them repeating an earlier tool call, is also a tool-only loop: a wake that keeps doing
-distinct work is busy, not looping, however long it runs. A looping stream written within
+least 30% of them repeating an earlier tool call, is also a tool-only loop; so is a no-prose wake
+whose last 20 tool calls contain at least 8 copies of one call even when an earlier varied run keeps
+the whole-wake share below 30%. A wake that keeps doing distinct work is busy, not looping, however
+long it runs. A looping stream written within
 ``ACTIVE_S`` is RED if its tail shows no yield
 command and it has no completion receipt. A matching work receipt records
 the engine's exit and whether it yielded. Completed overflows and older overflow evidence remain
@@ -24,6 +26,7 @@ import math
 import re
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -59,6 +62,15 @@ TOOL_ONLY_TURNS = 20
 # productive field-review wake repeated 1 of 67. 0.5 missed both loops; 0.16 would flag the yielding
 # wake. Midpoint of the separating 0.16..0.43 range.
 REPEAT_FRACTION = 0.3
+# A single call concentrating in the recent 20 tool calls is a loop even when a varied earlier run
+# dilutes the whole-wake share. The 2026-12-20 07:20Z discover wake (85 calls, 0 prose) alternated
+# 11 copies of one git-log probe and 14 copies of one signal poll with varied one-offs, so its
+# cumulative 27/86 share crossed 30% only on turn 85 and the 07:59:24Z tick fired 30 s before the
+# hard cap. Across 650 streams from the prior 36 h, the only yielded wake with 8+ identical calls
+# in its last 20 had visible prose (301 chars); every no-prose stream at that concentration was a
+# stall or hard-cap loop. Requiring prose_chars==0 keeps the early hit on loops.
+RECENT_WINDOW = 20
+RECENT_REPEAT = 8
 # The shape is engine-independent: the 2026-12-02 24 h cut streams wrote zero prose past 20 assistant
 # turns on mistral-large (4 of 8 cuts), nemotron (4 of 4), minimax (3 of 3), inkling (5 of 6) and
 # step-5-preview (1 of 2), while no yielded wake on any engine did (64 checked). The earlier
@@ -133,10 +145,14 @@ def scan(path):
     triaging a RED has to see that the loop is on a candidate already known to discard wakes;
     the 2026-11-30 senses wake ran 43 min on inkling-2-mini after two earlier hard caps on it.
     ``repeated_calls`` counts calls whose signature already appeared in the tail: the loop shape,
-    unlike a long run of distinct work.
+    unlike a long run of distinct work. ``recent_repeat`` is the largest count of one signature
+    in the trailing ``RECENT_WINDOW`` tool calls (0 until the window fills): an interleaved poll
+    can stay below the whole-wake share while dominating the recent tail.
     """
     length_turns = compactions = handoffs = gave_up = assistant_turns = prose_chars = 0
     repeated_calls = 0
+    recent_calls = []
+    recent_repeat = 0
     seen_calls = set()
     yielded = False
     engine = ""
@@ -185,8 +201,14 @@ def scan(path):
                                 repeated_calls += 1
                             else:
                                 seen_calls.add(signature)
+                            recent_calls.append(signature)
+                            if len(recent_calls) > RECENT_WINDOW:
+                                recent_calls.pop(0)
+                            if len(recent_calls) == RECENT_WINDOW:
+                                recent_repeat = max(recent_repeat,
+                                                    Counter(recent_calls)[signature])
     return (length_turns, compactions, handoffs, yielded, gave_up, engine, assistant_turns,
-            prose_chars, repeated_calls)
+            prose_chars, repeated_calls, recent_repeat)
 
 
 def is_overflowing(length_turns, compactions, handoffs, gave_up=0):
@@ -243,7 +265,7 @@ def evaluate(wakes_dir, now):
             if age > WINDOW_S:
                 continue
             (length_turns, compactions, handoffs, yield_command, gave_up, engine,
-             assistant_turns, prose_chars, repeated_calls) = scan(path)
+             assistant_turns, prose_chars, repeated_calls, recent_repeat) = scan(path)
             overflowing = is_overflowing(length_turns, compactions, handoffs, gave_up)
             started_at = wake_started_at(key, now)
             elapsed = wake_elapsed(key, now, age)
@@ -260,7 +282,8 @@ def evaluate(wakes_dir, now):
                            and now - started_at >= LONG_WAKE_S and prose_chars == 0)
             tool_only_loop = (bool(engine) and assistant_turns >= TOOL_ONLY_TURNS
                               and prose_chars == 0
-                              and repeated_calls >= REPEAT_FRACTION * assistant_turns)
+                              and (repeated_calls >= REPEAT_FRACTION * assistant_turns
+                                   or recent_repeat >= RECENT_REPEAT))
             if not overflowing and not long_active and not tool_only_loop:
                 continue
             record = completion(path, key)
@@ -280,8 +303,11 @@ def evaluate(wakes_dir, now):
             history.append(f"{wake}: {outcome}{cut_label} ({counts})")
         elif age <= ACTIVE_S and not yield_command:
             if tool_only_loop:
+                detail = f"{repeated_calls} repeated tool call(s)"
+                if recent_repeat >= RECENT_REPEAT:
+                    detail += f", {recent_repeat} of last {RECENT_WINDOW} identical"
                 hits.append(f"{wake}: {assistant_turns} assistant turns without prose on "
-                            f"{engine}, {repeated_calls} repeated tool call(s)")
+                            f"{engine}, {detail}")
             elif overflowing:
                 hits.append(f"{wake}: {counts}")
             elif elapsed >= LONG_WAKE_S:
