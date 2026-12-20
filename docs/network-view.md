@@ -180,25 +180,25 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   over 6 earlier nights (28.1 to 41.1)` or `faster than usual` tells a reader whether the number is
   a bad night. One or two earlier nights are named instead of being called typical, and with none
   the line says `first night measured, no usual yet` rather than inventing a baseline.
-- `TUNNEL TRANSFER`: one 1 MB download through the tunnel and the same request bound to the WAN
-  interface, read-only on the router, at most once per 15 min per view process (forced at most
+- `TUNNEL TRANSFER`: one 10 MB download through the tunnel and the same request bound to the WAN
+  interface, read-only on the router, at most once per 30 min per view process (forced at most
   every 3 min while the verdict is DOWN, below; a redraw within 5 s of the last try reuses it,
   since this is the only reading that leaves the host and the pane redraws every few seconds): `tunnel 0.48 MB/s
   vs direct 5.5 MB/s, tunnel 11x slower COLLAPSE`. It is the bulk counterpart of the handshake
-  figures, but it is a completion rate including connection setup, not a steady bulk throughput:
-  on 2026-12-20 the same router read 1 MB tunnel downloads at 0.70-1.52 MB/s (0.66-1.43 s),
-  5 MB at 1.95-4.15 MB/s and 10 MB at 4.46-5.55 MB/s, against direct 10 MB at 10.9-35.4 MB/s.
-  The tunnel's ~1 s setup is most of a 1 MB sample even though its steady ceiling is ~5-6 MB/s
-  (~40-48 Mbps); 30 MB across three parallel tunnel flows stayed ~6.2 MB/s while the two-core
-  router was 78% busy (sing-box about one core), so the ceiling was not the WAN link and not
-  outer-path packet loss (4 retransmitted segments per ~6 MB). The direction is read from the two
-  rates: `tunnel 2.0x faster` when
+  figures, and the rate still includes connection setup: on 2026-12-20 the same router read 1 MB
+  tunnel downloads at 0.70-1.52 MB/s (0.66-1.43 s), dominated by the tunnel's ~1 s setup, 5 MB at
+  1.95-4.15 MB/s and 10 MB at 4.46-5.55 MB/s, against direct 10 MB at 10.9-35.4 MB/s. The tunnel's
+  steady ceiling is ~5-6 MB/s (~40-48 Mbps); 30 MB across three parallel tunnel flows stayed
+  ~6.2 MB/s while the two-core router was 78% busy (sing-box about one core), so the ceiling was
+  not the WAN link and not outer-path packet loss (4 retransmitted segments per ~6 MB). The 1 MB
+  probe was retired because its ratio read a healthy tunnel as a collapse; the 10 MB sample costs
+  two 10 MB requests every half hour and measures near the steady ceiling. The direction is read
+  from the two rates: `tunnel 2.0x faster` when
   the tunnel wins (live 2026-12-14 06:41Z the line said `tunnel 0.5x slower` for a tunnel that was
-  faster), `the same rate` when they match, and `COLLAPSE` appears when the tunnel is at least four
-  times slower than the direct path. One 1 MB sample per path is noisy: five pairs minutes apart
-  read the tunnel at 0.64-1.64 MB/s against a steady direct 5.6-6.0 MB/s, so the ratio crossed the
-  four-times mark in some pairs and not others (evidence in site
-  `network/tunnel-transfer-variance-2026-12-16-0222.md`). So the line is judged on a run, not one
+  faster), `the same rate` when they match, and `COLLAPSE` appears when the tunnel is at least ten
+  times slower than the direct path. A healthy 10 MB pair already measures 2.4-8x (direct 10.9-35.4
+  against tunnel 4.46-5.55 MB/s), so the old 4x mark mislabelled ordinary pairs; the marker also
+  keeps the noise margin of a run, not one sample. So the line is judged on a run, not one
   pair: the last six complete pairs are kept, the shown rates are their medians (`median of N
   pairs, tunnel LO-HI`), and `COLLAPSE` needs at least three of them, the median then clearing the
   same mark. The tunnel range stays beside the median because the median hides the spread that
@@ -206,7 +206,9 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   The run is written to `network/transfer-run.json` with the time of its last pair and reloaded
   when the view starts, so a re-exec onto a new pin or a release restart keeps the history instead
   of resetting it to one pair (which is why a steadily slow tunnel rarely showed the marker); the
-  loaded run shows with the age of its last pair, never as freshly measured. A single outlier pair
+  run records its transfer size, so pairs from the retired 1 MB probe are dropped instead of being
+  folded into a 10 MB median; the loaded run shows with the age of its last pair, never as freshly
+  measured. A single outlier pair
   moves the median by at most one rank. A latest pair
   with a missing leg is shown as it is (`tunnel UNKNOWN, direct ...`), never folded into the
   medians, so older good numbers cannot hide a tunnel that just stopped answering. A failed read

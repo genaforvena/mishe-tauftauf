@@ -240,7 +240,9 @@ def test_one_outlier_pair_does_not_flip_the_collapse_marker():
 
 
 def test_a_run_of_slow_tunnel_pairs_is_a_collapse():
-    pairs = [(1.0, 5.8), (0.8, 5.9), (1.1, 5.7)]
+    # 10 MB pairs: a healthy tunnel runs ~4.5-5.5 MB/s against a ~11-35 MB/s direct path
+    # (2.4-8x), so COLLAPSE needs the tunnel more than 10x slower.
+    pairs = [(0.8, 22.0), (0.6, 24.0), (0.9, 21.0)]
     assert "COLLAPSE" in view.transfer_run_text(pairs)
 
 
@@ -277,7 +279,7 @@ def test_the_run_survives_a_restart_with_its_age():
     # view used to start at zero, so a steadily slow tunnel almost never showed the marker.
     _reset()
     view.TRANSFER_RUN_FILE.unlink(missing_ok=True)
-    for i, (t, d) in enumerate([(0.6, 5.8), (0.7, 5.9), (0.5, 5.7)]):
+    for i, (t, d) in enumerate([(0.6, 22.0), (0.7, 24.0), (0.5, 21.0)]):
         view._store_transfer(view._transfer, t, d, NOW + i, persist=True)
     view._transfer.update(at=NOW, text=None, read_at=NOW + 2, failed_at=None, pairs=[])
     view._transfer_attempted_at[0] = NOW + 2
@@ -288,9 +290,19 @@ def test_the_run_survives_a_restart_with_its_age():
 
 def test_a_malformed_run_file_is_no_run():
     _reset()
-    view.TRANSFER_RUN_FILE.write_text('{"read_at": 1, "pairs": [[0.5, 20.0], [true, 3], ["x", 4], [1]]}')
+    view.TRANSFER_RUN_FILE.write_text('{"read_at": 1, "bytes": %d, "pairs": [[0.5, 20.0], [true, 3], ["x", 4], [1]]}' % N)
     pairs, read_at = view._transfer_run_load()
     assert pairs == [(0.5, 20.0)] and read_at == 1.0
+
+
+def test_a_run_from_another_transfer_size_is_dropped():
+    # The switch from 1 MB completion rates to 10 MB bulk rates must not fold old pairs into
+    # the new median; a pre-size file has no bytes field and is treated the same way.
+    _reset()
+    view.TRANSFER_RUN_FILE.write_text('{"read_at": 1, "pairs": [[1.46, 5.55], [0.82, 5.60]]}')
+    assert view._transfer_run_load() == ([], 0.0)
+    view.TRANSFER_RUN_FILE.write_text('{"read_at": 1, "bytes": 1000000, "pairs": [[0.82, 5.60]]}')
+    assert view._transfer_run_load() == ([], 0.0)
 
 
 def test_the_down_copy_does_not_persist_a_duplicate():

@@ -53,11 +53,11 @@ HOST_BUSY_MIN = 50         # CPU wait from which the host counts as busy for tha
 _router = {"at": 0.0, "text": None, "read_at": 0.0}
 _wifi = {"at": 0.0, "text": None, "weak": False, "held": False}
 _transfer = {"at": 0.0, "text": None, "read_at": 0.0, "failed_at": None, "pairs": []}
-TRANSFER_EVERY_S = 900  # one bounded pair per quarter hour: two 1 MB downloads, never a loop
+TRANSFER_EVERY_S = 1800  # one bounded pair per half hour: two 10 MB downloads, never a loop
 TRANSFER_MAX_AGE_S = 3600  # a reading older than this is named with its age, never as "now"
 TRANSFER_DOWN_EVERY_S = 180  # during a DOWN verdict a fresh pair is forced at most this often, not every redraw
-TRANSFER_BYTES = 1_000_000
-TRANSFER_COLLAPSE_RATIO = 4  # the tunnel this many times slower than the direct path is a collapse
+TRANSFER_BYTES = 10_000_000  # 10 MB: a 1 MB sample is dominated by the tunnel's ~1 s setup (2026-12-20 sweep)
+TRANSFER_COLLAPSE_RATIO = 10  # the tunnel this many times slower than direct is a collapse; healthy 10 MB pairs run 2.4-8x
 TRANSFER_SAMPLES = 6  # measured pairs kept for the median: one noisy pair moves it at most one rank
 TRANSFER_COLLAPSE_PAIRS = 3  # fewer pairs than this: the marker needs a run, not one sample
 _transfer_down = {"at": 0.0, "text": None, "read_at": 0.0, "failed_at": None, "tunnel": None, "direct": None, "clause": None, "pairs": []}
@@ -3735,8 +3735,8 @@ def transfer_run_text(pairs):
     """The TRANSFER line judged on a run of pairs: medians, and COLLAPSE only from enough of them.
 
     One pair read 3.5x slower and the next 8.8x with the tunnel in the same state, so the
-    four-times mark on one sample says nothing. The marker needs TRANSFER_COLLAPSE_PAIRS
-    measured pairs; the median of the kept pairs then has to clear the same four-times mark.
+    ten-times mark on one sample says nothing. The marker needs TRANSFER_COLLAPSE_PAIRS
+    measured pairs; the median of the kept pairs then has to clear the same ten-times mark.
     A latest pair with a missing leg is shown as it is, UNKNOWN on that leg: folding it into the
     medians would let older good numbers hide a tunnel that just stopped answering.
     """
@@ -3762,13 +3762,15 @@ def _transfer_run_load():
     Only measured pairs are stored (each leg a number), so a loaded pair is as trustworthy as a
     fresh one: a bad line is dropped, never read as a rate or as a missing leg. The read time is
     what lets a restarted view show the run's median with its real age instead of as freshly read.
+    A run recorded at a different transfer size is dropped: mixing 1 MB completion rates with
+    10 MB bulk rates would compare two different things in one median.
     """
     try:
         data = json.loads(TRANSFER_RUN_FILE.read_text())
     except (OSError, ValueError):
         return [], 0.0
     pairs, read_at = [], 0.0
-    if isinstance(data, dict):
+    if isinstance(data, dict) and data.get("bytes") == TRANSFER_BYTES:
         at = data.get("read_at")
         read_at = float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else 0.0
         for item in data.get("pairs") or []:
@@ -3783,7 +3785,8 @@ def _transfer_run_store(pairs, read_at):
     try:
         TRANSFER_RUN_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = TRANSFER_RUN_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"read_at": read_at, "pairs": [[t, d] for t, d in pairs]}))
+        tmp.write_text(json.dumps({"read_at": read_at, "bytes": TRANSFER_BYTES,
+                                   "pairs": [[t, d] for t, d in pairs]}))
         tmp.replace(TRANSFER_RUN_FILE)
     except OSError:
         pass
@@ -3825,14 +3828,14 @@ def down_check_clause(tunnel, direct):
 
 
 def transfer_line(now=None, text_fn=None, down=False):
-    """TUNNEL TRANSFER: one bounded 1 MB download each way, cached for TRANSFER_EVERY_S.
+    """TUNNEL TRANSFER: one bounded 10 MB download each way, cached for TRANSFER_EVERY_S.
 
     Read-only on the router. `text_fn` runs the ssh read (injected in tests). The age is that of
     the last measured reading; a failed retry keeps the older number but marks it FAILED, so a dead
     probe never looks like a fresh calm rate, and the cache keeps a failed read too so a dead ssh
     path is not retried every redraw.
 
-    While `verdict` is DOWN the quarter-hour cache cannot tell tunnel from ISP in the moment, so
+    While `verdict` is DOWN the half-hour cache cannot tell tunnel from ISP in the moment, so
     a fresh bounded pair is forced at most every TRANSFER_DOWN_EVERY_S (`_transfer_down` keeps
     that attempt's own clause apart from the cached line, and a measured pair also refreshes the
     cached line). A DOWN clause names a leg only from measured per-path results (see
@@ -4303,7 +4306,7 @@ def draw():
     brief = _slowdown_brief(facts) if shutil.get_terminal_size().columns < NARROW_COLS else ""
     if brief:
         out.append("  SLOW PHASE    " + brief)
-    out.append("  TUNNEL TRANSFER  " + transfer_line(down=verdict(last, a).startswith("DOWN")) + "   (read-only; 1 MB each way)")
+    out.append("  TUNNEL TRANSFER  " + transfer_line(down=verdict(last, a).startswith("DOWN")) + "   (read-only; 10 MB each way)")
     # A long run's clause can exceed the 172-column pane: continue it on an indented row, not a wrap
     slow_rows = textwrap.wrap(slow_since_line(data), width=172 - 16, break_long_words=False) or [""]
     out.append("  SLOW SINCE    " + slow_rows[0])
