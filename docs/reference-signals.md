@@ -243,9 +243,11 @@ When I/O PSI itself is above its limit, the printed line also appends the I/O
 holder units (`; io <unit> <MB> MB, ...`, up to three units that each moved at
 least 1 MB; a single holder is named too). When a unit's own grep or rg
 children moved at least 1 MB scanning a named path, its entry carries
-`[grep-scan: path]` or, for a scan inside the site home, `[site-home scan:
-path]`, followed by the searched tree's file count and size when the breadth
-measure is available.
+`[grep-scan: path]` or, when the scan reads the site home, `[site-home scan:
+path]` — a path inside it, or a parent directory such as the checkout root
+that contains it unless the command excludes the site-home directory name
+(`grep --exclude-dir`, `rg -g`/`--glob`) — followed by the searched tree's
+file count and size when the breadth measure is available.
 Both names are candidates, not proof of cause. `host-load-headroom`'s duty
 declaration in `duties.json` sets a two-minute
 period and five-minute `max_age`; [the duty reference](operating.md#changing-the-plant)
