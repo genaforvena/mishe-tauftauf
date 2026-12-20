@@ -7267,3 +7267,20 @@ disabled/unmigrated), while `SQLITE_CONFIG_MULTITHREAD` is safe but saves
 nothing (785,885,282 Ir, same -1.02%). No code delivered; the remaining store
 cost is SQLite VDBE plus per-column `sqlite3_column_value` (~30%). Evidence:
 `SITE_HOME/artifacts/rust-plan-20261107/kind-ascii-mutex-20261220.md`.
+
+### 10.264 `Pass::entry` occurrence scan refuted; expiry wave observed (2026-12-20)
+
+The `[record]` occurrence-scan candidate in `mishe-records::Pass::entry` is
+**worse**: paired callgrind on the warmed split store
+(`--view --home --size 20000000`) is 794,067,882 Ir old vs 852,113,689 Ir new
+(**+7.31%**), despite byte-identical output (`view_digest=8c557df5460b1b92`,
+`decisions=25462/0/11365`). The scalar UTF-8 line-bounds walk around each hit
+costs 70.6M more Ir than the SIMD `Lines` scan it replaced; the earlier SWAR
+`Lines::next` variant was -1.70%, also below the 2% bar. Both scratch-only,
+not delivered. Evidence:
+`SITE_HOME/artifacts/rust-plan-20261107/occ-scan-refuted-20261220.md`.
+
+The 15:21Z 6 h expiry wave wrote `snapshot_cost.wbytes=17,063,936` (~17 MB,
+under the 100 MB acceptance) but `snapshot_s=45.878` exceeded 30 s; the last
+~22 s overlapped this wake's callgrind pair, so the reading is slow with a
+contention caveat. Next clean reading: the ~21:17Z wave.
