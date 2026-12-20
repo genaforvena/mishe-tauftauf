@@ -1649,7 +1649,7 @@ class Feed:
 
     def entries(self, *, start: int = 1, limit: int | None = None,
                 payloads: dict | None = None, verify_records: bool = True,
-                facts: bool = False) -> list[FeedEntry]:
+                facts: bool = False, trace=None) -> list[FeedEntry]:
         """Parse the tape. verify_records=False skips record payload verification
         for a caller that reads only plain-text entries and verifies any record it
         consumes itself; the parse and tape-level checks still run.
@@ -1659,7 +1659,12 @@ class Feed:
         classifier can decide from the read instead of re-deriving both from
         every body. Only the classifying snapshot read asks for them: the flag
         costs the framer about half again its own frame pass, so a default-on
-        fact line would tax every role read and tab command for one consumer."""
+        fact line would tax every role read and tab command for one consumer.
+
+        trace, when given, receives ``stage:snapshot:tape-read:done`` after the
+        tape framing and (with verification) ``stage:snapshot:verify-child:done``
+        after the records child and kind attach, so a scan's retained or timing
+        trace can split the snapshot into tape-read and verify-child seconds."""
         if start < 1 or limit is not None and limit < 0:
             raise ValueError("start must be positive and limit nonnegative")
         if not self.path.exists():
@@ -1718,10 +1723,14 @@ class Feed:
                 # Fill the sink only on a full verify pass; a cache hit leaves it
                 # empty so the caller's projection falls back to per-entry
                 # resolution, exactly as before.
+                if trace is not None:
+                    trace("stage:snapshot:tape-read:done")
                 if verify_records:
                     kinds = self._verify_records(result, payloads)
                     if facts:
                         _attach_kinds(result, kinds)
+                    if trace is not None:
+                        trace("stage:snapshot:verify-child:done")
                 if start == 1 and limit is None:
                     self._store_entries(self.path, metadata, list(result), verify_records)
                 return result

@@ -7966,7 +7966,7 @@ def _scan_snapshot(home: Path, trace=None) -> list | None:
         except OSError:
             size = None
         report(f"stage:snapshot:tape-bytes={size}")
-        return feed.entries(facts=True)
+        return feed.entries(facts=True, trace=report)
     except (OSError, ValueError, RecordsUnknown, TapeUnknown):
         return None
 

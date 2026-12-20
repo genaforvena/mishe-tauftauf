@@ -31,12 +31,21 @@ snapshot stage took), `local_readings_s` (seconds the local-readings stage took)
 the snapshot stage consumed, as `wbytes` (write bytes charged to it) and the
 `psi_mem_some`, `psi_mem_full`, `psi_io_some`, `psi_io_full` avg10 changes. A cost
 field is `null` when either host line lacked it or a counter went backwards, never 0.
+The same line adds `snapshot_tape_read_s` (snapshot start to `tape-read:done`) and
+`snapshot_verify_child_s` (`tape-read:done` to `verify-child:done`). Both are `null`
+when the trace has no such markers (an old trace, or a snapshot served from cache);
+they split the snapshot even when a scan under the 30 s threshold deletes its trace.
 This includes scans that finish after a stack dump. Match the row to the scan ID
 in the producer journal. A missing row or timing value leaves the timing unknown.
 Use the retained trace for stage details on slow or cut scans. On the retained
 traces to 2026-12-20 the snapshot's seconds tracked its write total (Spearman rho
 0.55) far more than host memory pressure (rho 0.18), so read a slow snapshot with
-its `snapshot_cost.wbytes` first and treat the pressure fields as context.
+its `snapshot_cost.wbytes` first. The pressure fields are the host's PSI, which is
+shared with other plants and is context, not attribution: on 2026-12-20 the 19:38Z
+scan took 27.974 s with `psi_mem` 88.57/0.69, while the 19:48Z scan took 6.245 s
+at 96.86/75.71 during the same neighbor memory-throttled cgroup. Treat root PSI as
+host background; use `snapshot_cost.wbytes` and the tape-read/verify-child split for
+what this scan did.
 
 ## One line per stage
 
@@ -67,7 +76,9 @@ it reached.
 2. `sample:start` and `sample:done`: the host sample for the readings. Between them the
    sample writes its own stages, in this order: `stage:snapshot:start`,
    `stage:snapshot:tape-bytes=N` (the tape's byte size before the read, `N` in bytes;
-   `None` if it could not be stat'ed) and `stage:snapshot:done` (the one tape snapshot),
+   `None` if it could not be stat'ed), `stage:snapshot:tape-read:done` (the tape framing
+   finished), `stage:snapshot:verify-child:done` (the `mishe-records` child finished
+   verifying and kinds were attached) and `stage:snapshot:done` (the one tape snapshot),
    then `stage:tape-readings` and
    `stage:tape-readings:done` (the whole-tape readings), with the evidence stages —
    `stage:evidence:named-records`, `stage:evidence:census` and `stage:evidence:hash`
