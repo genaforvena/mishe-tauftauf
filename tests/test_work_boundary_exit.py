@@ -37,24 +37,24 @@ def test_no_exit_event_in_journal_stays_unknown(monkeypatch):
 
 def test_a_busy_refusal_is_not_recovery(monkeypatch):
     # 2026-12-19 03:34:01Z steward: the restart waited on its own open dispatch and printed "busy"; exit 0,
-    # nothing ran, and the RED cleared to failure-recovered. The finish belongs to a run that did no work.
-    # journalctl prints newest first, as here.
+    # nothing ran, and the RED cleared to failure-recovered. The finish belongs to a run that did no work, so
+    # the latest work exit is still the preceding failure. journalctl prints newest first, as here.
     _patch(monkeypatch,
            "1797651241.930000 mesh-home systemd[1145]: Finished mishe-wake@steward.service - Mishe wake steward.\n"
            "1797651241.922000 mesh-home python[2584320]: wake steward: busy (another wake is running)\n"
            "1797651241.100240 mesh-home systemd[1145]: Failed to start mishe-wake@steward.service - Mishe wake steward.\n"
            "1797651241.100240 mesh-home systemd[1145]: mishe-wake@steward.service: Failed with result 'exit-code'.\n")
-    assert work_boundary.unit_last_exit("mishe-wake@steward.service", BLANK_EXIT) == (1797651241.93, False)
+    assert work_boundary.unit_last_exit("mishe-wake@steward.service", BLANK_EXIT) == (1797651241.10024, False)
 
 
 def test_a_held_start_is_not_recovery(monkeypatch):
     # 2026-12-19 04:13:05Z discover: a hold was written while the start waited; exit 0, no engine, RED cleared.
+    # The held finish is skipped and the preceding failed exit decides.
     _patch(monkeypatch,
            "1797651185.600000 mesh-home systemd[1145]: Finished mishe-wake@discover.service - Mishe wake discover.\n"
            "1797651185.500000 mesh-home python[3053925]: wake discover: held (hold or delivery admission arrived while waiting)\n"
-           "1797649519.000000 mesh-home systemd[1145]: Starting mishe-wake@discover.service - Mishe wake discover...\n"
-           "1797648117.848357 mesh-home systemd[1145]: Finished mishe-wake@discover.service - Mishe wake discover.\n")
-    assert work_boundary.unit_last_exit("mishe-wake@discover.service", BLANK_EXIT) == (1797651185.6, False)
+           "1797649519.000000 mesh-home systemd[1145]: Failed to start mishe-wake@discover.service - Mishe wake discover.\n")
+    assert work_boundary.unit_last_exit("mishe-wake@discover.service", BLANK_EXIT) == (1797649519.0, False)
 
 
 def test_a_previous_busy_does_not_taint_a_later_real_run(monkeypatch):
@@ -66,6 +66,38 @@ def test_a_previous_busy_does_not_taint_a_later_real_run(monkeypatch):
            "1797651241.930000 mesh-home systemd[1145]: Finished mishe-wake@steward.service - Mishe wake steward.\n"
            "1797651241.922000 mesh-home python[2584320]: wake steward: busy (another wake is running)\n")
     assert work_boundary.unit_last_exit("mishe-wake@steward.service", BLANK_EXIT) == (1797657601.0, True)
+
+
+def test_a_later_skip_does_not_hide_the_real_recovery(monkeypatch):
+    # 2026-12-20 witness: the 21:47Z failure was followed by a real reconciled run at 22:33Z, then a separate
+    # "skipped (nothing owed)" start 10 seconds later. The latest exit alone read unclean and kept
+    # failed-mishe-wake-witness-service RED for over an hour after the unit had actually recovered.
+    _patch(monkeypatch,
+           "1797806002.708822 mesh-home systemd[1145]: Finished mishe-wake@witness.service - Mishe wake witness.\n"
+           "1797806001.263127 mesh-home python[1610444]: wake witness: skipped (nothing owed)\n"
+           "1797805985.170141 mesh-home systemd[1145]: Finished mishe-wake@witness.service - Mishe wake witness.\n"
+           "1797805984.929359 mesh-home python[1286204]: wake witness: reconciled (reconciled by wake-witness-1)\n"
+           "1797803271.681875 mesh-home systemd[1145]: Failed to start mishe-wake@witness.service - Mishe wake witness.\n"
+           "1797803271.681498 mesh-home systemd[1145]: mishe-wake@witness.service: Failed with result 'exit-code'.\n"
+           "1797803269.878917 mesh-home python[991514]: wake witness: unknown (engine exit -9 without a yield)\n")
+    assert work_boundary.unit_last_exit("mishe-wake@witness.service", BLANK_EXIT) == (1797805985.170141, True)
+
+
+def test_only_no_work_exits_stay_unclean_at_the_newest(monkeypatch):
+    _patch(monkeypatch,
+           "1797806002.708822 mesh-home systemd[1145]: Finished mishe-wake@witness.service - Mishe wake witness.\n"
+           "1797806001.263127 mesh-home python[1610444]: wake witness: skipped (nothing owed)\n"
+           "1797803271.681875 mesh-home systemd[1145]: Failed to start mishe-wake@witness.service - Mishe wake witness.\n"
+           "1797803271.681498 mesh-home systemd[1145]: mishe-wake@witness.service: Failed with result 'exit-code'.\n")
+    assert work_boundary.unit_last_exit("mishe-wake@witness.service", BLANK_EXIT) == (1797803271.681875, False)
+
+
+def test_a_failure_before_a_skip_still_reads_unclean(monkeypatch):
+    _patch(monkeypatch,
+           "1797806002.708822 mesh-home systemd[1145]: Finished mishe-wake@witness.service - Mishe wake witness.\n"
+           "1797806001.263127 mesh-home python[1610444]: wake witness: skipped (nothing owed)\n"
+           "1797803271.681875 mesh-home systemd[1145]: Failed to start mishe-wake@witness.service - Mishe wake witness.\n")
+    assert work_boundary.unit_last_exit("mishe-wake@witness.service", BLANK_EXIT) == (1797803271.681875, False)
 
 
 def _git_shallow_boundary(tmp_path):

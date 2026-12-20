@@ -168,6 +168,8 @@ found nothing to do. ``unknown``/``failed`` exit 3/4 and are already failures; `
 def _journal_last_exit(unit):
     """``(exited_at, clean)`` from the unit's own journal, for a unit systemd has forgotten.
 
+    The exit is the latest one whose invocation did work; a no-work start is skipped, see below.
+
     systemd garbage-collects an inactive unit that nothing references, and then ``systemctl show`` reports Result=success
     with blank exit timestamps. Such a unit recovered at 2026-11-12 16:44:24Z (journal: "Finished ... engine exit 0") but
     stayed RED because no timestamp was readable (the failure-recovered path needs one). The journal keeps the exit:
@@ -175,9 +177,11 @@ def _journal_last_exit(unit):
     such event decides. None when journalctl cannot answer or no exit event is retained.
 
     A wake that printed a no-work outcome (``NO_WORK_WAKE_OUTCOMES``) in the same invocation ran nothing: its
-    "Finished" is not recovery evidence, so the exit reads unclean and the RED stays. Only outcome lines between
-    the two latest exit events count, so a previous run's ``busy`` cannot poison a later real run that printed
-    nothing before it was cut.
+    "Finished" is not recovery evidence, so the reader walks back past it to the latest invocation that did work.
+    Only outcome lines between the two adjacent exit events count, so neither a previous run's ``busy`` can
+    poison a later real run that printed nothing before it was cut, nor a later ``skipped (nothing owed)``
+    erase the real run that already recovered the unit (2026-12-20: witness reconciled at 22:33:04Z, then
+    skipped twice, and stayed RED until 23:42Z).
     """
     # ``journalctl -g`` matches the message field, so the wake's own line is matched by ``^wake ``; the
     # short-unix prefix keeps its epoch second first for the timestamp read below.
@@ -209,13 +213,17 @@ def _journal_last_exit(unit):
     exits = [i for i, (_, kind) in enumerate(events) if kind in ("finished", "failed")]
     if not exits:
         return None
-    last = exits[-1]
-    at, kind = events[last]
-    if kind != "finished":
-        return at, False
-    previous_exit = exits[-2] if len(exits) > 1 else -1
-    ran_nothing = any(kind == "no-work" for _, kind in events[previous_exit + 1:last])
-    return at, not ran_nothing
+    # Walk back from the newest exit to the latest invocation that did work; a no-work run proves nothing
+    # either way, so it must not hide an earlier real recovery or an earlier failure.
+    latest = exits[-1]
+    for position in reversed(range(len(exits))):
+        index = exits[position]
+        at, kind = events[index]
+        previous_exit = exits[position - 1] if position > 0 else -1
+        if any(event_kind == "no-work" for _, event_kind in events[previous_exit + 1:index]):
+            continue
+        return at, kind == "finished"
+    return events[latest][0], False
 
 
 def failure_signal(name):
