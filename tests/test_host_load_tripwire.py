@@ -666,6 +666,50 @@ def test_scan_is_site_home_resolves_a_relative_target_against_the_scanner_cwd(tm
     assert not tw.scan_is_site_home(str(tmp_path / "proc"), 10, "../elsewhere")
 
 
+def test_scan_is_site_home_catches_a_parent_directory_scan_unless_excluded(tmp_path, monkeypatch):
+    # 2026-12-20 13:06Z: `rtk grep -rn VOLUME_MAX .` from the checkout root walked
+    # .mishe-tauftauf (35 GB read in 4 min) and the retained row read only
+    # `[grep-scan: .]`. A parent target walks the site home unless the command
+    # names its directory in an exclude pattern.
+    checkout = tmp_path / "checkout"
+    home = checkout / ".mishe-tauftauf"
+    home.mkdir(parents=True)
+    (tmp_path / "proc").mkdir()
+    monkeypatch.setenv("MISHE_SEED_HOME", str(home))
+    fake_pid(tmp_path / "proc", 10, 0, start=50)
+    os.symlink(checkout, tmp_path / "proc" / "10" / "cwd")
+    assert tw.scan_is_site_home(str(tmp_path / "proc"), 10, ".")
+    assert not tw.scan_is_site_home(
+        str(tmp_path / "proc"), 10, ".",
+        "grep -rn foo . --exclude-dir=.mishe-tauftauf")
+    assert not tw.scan_is_site_home(
+        str(tmp_path / "proc"), 10, ".", "rg -n foo . -g '!.mishe-tauftauf'")
+    assert tw.scan_is_site_home(
+        str(tmp_path / "proc"), 10, ".",
+        "grep -rn foo . --exclude-dir=.git --exclude-dir=releases")
+
+
+def test_io_holders_tags_a_checkout_root_scan_as_site_home(tmp_path, monkeypatch):
+    checkout = tmp_path / "checkout"
+    home = checkout / ".mishe-tauftauf"
+    (home / "wakes").mkdir(parents=True)
+    (home / "wakes" / "a.json").write_text("x")
+    (checkout / "src").mkdir()
+    (checkout / "src" / "a.py").write_text("x")
+    proc = tmp_path / "proc"
+    proc.mkdir()
+    monkeypatch.setenv("MISHE_SEED_HOME", str(home))
+    argv = ["grep", "-rn", "VOLUME_MAX", ".", "--exclude-dir=.git"]
+    fake_pid(proc, 10, 0, start=50, command="grep", argv=argv,
+             cgroup="/mishe.slice/mishe-wake@speaker.service")
+    os.symlink(checkout, proc / "10" / "cwd")
+    before = tw.process_io(str(proc))
+    fake_pid(proc, 10, 200 << 20, start=50, command="grep", argv=argv,
+             cgroup="/mishe.slice/mishe-wake@speaker.service")
+    assert tw.io_holders(str(proc), before, tw.process_io(str(proc))) == (
+        "io mishe-wake@speaker.service 200 MB [site-home scan: ., 2 files 0.0 MiB]")
+
+
 def test_scan_is_site_home_is_false_for_a_sibling_prefix_unreadable_cwd_or_unknown_home(tmp_path, monkeypatch):
     # A sibling prefix (`/x/site-old` for `/x/site`) is not inside, and neither
     # an unreadable cwd nor an unset site home may produce a tag by guess.

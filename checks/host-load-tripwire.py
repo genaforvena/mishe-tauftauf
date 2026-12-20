@@ -57,6 +57,7 @@ the limit in the same read; any gap leaves the host verdict unchanged, and
 the retained row still records the raw host reading.
 """
 import argparse
+import fnmatch
 import json
 import os
 import sys
@@ -500,7 +501,40 @@ def site_home() -> str | None:
     return None
 
 
-def scan_is_site_home(proc: str, pid: int, target: str) -> bool:
+def scan_excludes_site_home(command: str, home: str) -> bool:
+    """Whether ``command`` excludes the site home's directory name from its walk.
+
+    A scan of a parent directory (the checkout root holds the site home) reads the
+    site home unless grep's ``--exclude-dir`` or rg's ``-g``/``--glob`` names it.
+    Patterns are matched against the site home's basename, the way grep matches
+    exclude-dir patterns; a negation prefix from rg (``!``) is stripped.
+    """
+    name = os.path.basename(home)
+    if not name or not command:
+        return False
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        tokens = command.split()
+    for i, tok in enumerate(tokens):
+        patterns = []
+        if tok == "--exclude-dir" and i + 1 < len(tokens):
+            patterns = [tokens[i + 1]]
+        elif tok.startswith("--exclude-dir="):
+            patterns = [tok.split("=", 1)[1]]
+        elif tok in ("-g", "--glob") and i + 1 < len(tokens):
+            patterns = [tokens[i + 1]]
+        elif tok.startswith("--glob="):
+            patterns = [tok.split("=", 1)[1]]
+        for pattern in patterns:
+            if pattern.startswith("!"):
+                pattern = pattern[1:]
+            if fnmatch.fnmatch(name, pattern.strip("/")):
+                return True
+    return False
+
+
+def scan_is_site_home(proc: str, pid: int, target: str, command: str = "") -> bool:
     """Whether ``pid``'s scan of ``target`` reads inside the site home.
 
     A relative target is resolved against the scanning process's own cwd
@@ -508,6 +542,14 @@ def scan_is_site_home(proc: str, pid: int, target: str) -> bool:
     bin while the scan runs from wherever its unit started. An unreadable cwd
     or an unknown site home is False - the tag states what was established,
     never a guess.
+
+    A scan of a directory that *contains* the site home (the checkout root is a
+    parent of the planted ``.mishe-tauftauf``) walks the site home unless its
+    command excludes the site home's basename. On 2026-12-20 13:06Z an
+    ``rtk grep -rn ... .`` from the checkout root read 35 GB (proc io
+    read_bytes) through the site home and the retained row called it only
+    ``[grep-scan: .]``; so an ancestor target counts as a site-home scan unless
+    an exclude pattern names the site-home directory.
     """
     home = site_home()
     if home is None:
@@ -521,16 +563,23 @@ def scan_is_site_home(proc: str, pid: int, target: str) -> bool:
             return False
         path = os.path.join(cwd, target)
     path = os.path.normpath(path)
-    return path == home or path.startswith(home + os.sep)
+    if path == home or path.startswith(home + os.sep):
+        return True
+    prefix = path if path.endswith(os.sep) else path + os.sep
+    if home.startswith(prefix) and os.path.isdir(path):
+        return not scan_excludes_site_home(command, home)
+    return False
 
 
-def _unit_totals_detailed(proc: str, rows: list[tuple[int, int, int, str]]) -> list[tuple[int, str, int, str | None, int | None]]:
-    """(bytes, unit, scan_bytes, scan_target, scan_pid) per unit, largest first.
+def _unit_totals_detailed(proc: str, rows: list[tuple[int, int, int, str]]) -> list[tuple[int, str, int, str | None, int | None, str]]:
+    """(bytes, unit, scan_bytes, scan_target, scan_pid, scan_command) per unit, largest first.
 
     ``scan_bytes`` sums only rows whose command is a grep/rg-style scan,
     ``scan_target`` is the path that scan named and ``scan_pid`` the process
-    that named it (its cwd resolves a relative target). An ordinary unit member
-    (the wake's own python/omp) never contributes to any of them.
+    that named it (its cwd resolves a relative target). ``scan_command`` is
+    that process's command line, so site-home detection can see an exclusion
+    flag. An ordinary unit member (the wake's own python/omp) never contributes
+    to any of them.
     """
     totals: dict[str, list] = {}
     for read_delta, write_delta, pid, command in rows:
@@ -549,16 +598,16 @@ def _unit_totals_detailed(proc: str, rows: list[tuple[int, int, int, str]]) -> l
                     break
             if unit != "?":
                 break
-        entry = totals.setdefault(unit, [0, 0, None, None])
+        entry = totals.setdefault(unit, [0, 0, None, None, ""])
         moved = read_delta + write_delta
         entry[0] += moved
         target = scan_target(command)
         if target is not None:
             entry[1] += moved
             if entry[2] is None:
-                entry[2], entry[3] = target, pid
-    return sorted(((total, unit, scan, target, pid)
-                   for unit, (total, scan, target, pid) in totals.items() if total > 0),
+                entry[2], entry[3], entry[4] = target, pid, command
+    return sorted(((total, unit, scan, target, pid, command)
+                   for unit, (total, scan, target, pid, command) in totals.items() if total > 0),
                   key=lambda row: (-row[0], row[1]))
 
 
@@ -576,19 +625,23 @@ def io_holders(proc: str, before: dict, after: dict, limit: int = 3) -> str:
     unit name alone could not tell that scan from ordinary wake I/O). A scan
     inside the site home reads ``[site-home scan: path]`` instead: that is the
     one the search rule forbids, and the path alone did not say it (2026-12-13,
-    a 36 GB site home scanned through rtk). The tag ends with the bounded
+    a 36 GB site home scanned through rtk; 2026-12-20 a checkout-root scan of
+    the planted site home read 35 GB and only read ``[grep-scan: .]``, so a
+    parent-directory scan is named a site-home scan unless it excludes the
+    site home's directory). The tag ends with the bounded
     breadth of the searched tree (``N files M MiB``, ``so far`` when the measure
     hit its bound) so a few-megabyte scan and a whole-site-home scan read apart.
     """
 
     parts = []
-    units = [(total, unit, scan, target, pid)
-             for total, unit, scan, target, pid in _unit_totals_detailed(proc, io_deltas(before, after))
+    units = [(total, unit, scan, target, pid, command)
+             for total, unit, scan, target, pid, command in _unit_totals_detailed(proc, io_deltas(before, after))
              if total >= 1048576][:limit]
-    for total, unit, scan, target, pid in units:
+    for total, unit, scan, target, pid, command in units:
         label = f"{unit} {total / 1048576:.0f} MB"
         if scan >= 1048576 and target:
-            kind = "site-home scan" if scan_is_site_home(proc, pid, target) else "grep-scan"
+            kind = ("site-home scan" if scan_is_site_home(proc, pid, target, command)
+                    else "grep-scan")
             breadth = scan_breadth(proc, pid, target)
             label += f" [{kind}: {target}" + (f", {breadth}]" if breadth else "]")
         parts.append(label)
