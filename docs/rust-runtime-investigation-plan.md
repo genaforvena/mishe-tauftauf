@@ -7325,3 +7325,23 @@ change needs review. Next bounded measurement: replay one verify pass over the
 scratch `home.new` store with its rows aged past 6 h to measure per-miss cost
 and the spread under a staggered threshold, then confirm on the 21:00Z live
 wave.
+
+### 10.266 Digest-spread expiry cutoff in `mishe-records` (2026-12-20)
+
+Direct scratch measurement on the full 313,443-entry tape
+(`/mnt/mishe-scratch/rp-ffi-scan-pair-20261219/home.new`, `Feed.entries(facts=True)`):
+an all-hit pass took **6.249 s with no store writes**; after all 174,227 rows
+were due, the same pass took **78.196 s** and stamped the store (~0.41 ms per
+refreshed row). That reproduces the live 15:21Z slowdown without any concurrent
+writer.
+
+Fix: `lib.rs` now computes a digest-derived cutoff
+`hit_max_age(digest) = VERIFIED_MAX_AGE * (0.5 + 0.5 * first_byte/255)` in
+`[3 h, 6 h]`; a row is still a hit only while `age < hit_max_age(digest)`. The
+6 h bound is unchanged, an unreadable digest falls back to 3 h, and decisions,
+kinds and payloads are unchanged — only when a row comes due. At steady state
+a 10-min scan pays at most ~1/18 of the store (~9.7k rows, ~4 s + 6.2 s
+baseline) instead of 45.9–78 s; total verifications rise ~33% (average lifetime
+4.5 h). Contract 0.8 (`CONTRACT.md`). Checks: `cargo test` 12/12; full
+`tests/test_mishe_records_verify.py` 19/19 against the candidate release binary
+including the new spread/bound test. Not yet delivered or observed live.

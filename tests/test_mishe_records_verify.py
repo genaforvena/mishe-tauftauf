@@ -298,6 +298,47 @@ def test_a_stale_store_row_is_not_served(tmp_path):
     assert decisions(stdout) == [(1, "N"), (2, "N"), (3, "V"), (4, "S"), (5, "S")]
 
 
+def test_expiry_cutoff_is_spread_by_digest_within_the_six_hour_bound(tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    low = high = None
+    for index in range(64):
+        body = records.prepare(site, {"text": f"spread-{index}"})
+        byte = int(digest_of(body)[:2], 16)
+        if byte < 128 and low is None:
+            low = body
+        if byte >= 128 and high is None:
+            high = body
+        if low and high:
+            break
+    assert low and high
+    entries = [(1, low), (2, high)]
+    assert run_verify(site, entries)[1] == 0
+    connection = sqlite3.connect(site / STORE_NAME)
+    try:
+        now = time.time()
+        with connection:
+            # The cutoff is 3 h + 3 h * byte/255: 4.5 h is past it for a first
+            # byte below 128 and within it for one at or above 128.
+            connection.execute("UPDATE verified SET verified_at = ?", (now - 4.5 * 3600,))
+    finally:
+        connection.close()
+    stdout, status, stderr = run_verify(site, entries)
+    assert status == 0, stderr
+    assert decisions(stdout) == [(1, "N"), (2, "V")], "half the store must not come due together"
+
+    connection = sqlite3.connect(site / STORE_NAME)
+    try:
+        with connection:
+            # Past the hard 6 h bound even the latest cutoff is a miss.
+            connection.execute("UPDATE verified SET verified_at = ?", (now - 6.0 * 3600 - 60,))
+    finally:
+        connection.close()
+    stdout, status, stderr = run_verify(site, entries)
+    assert status == 0, stderr
+    assert decisions(stdout) == [(1, "N"), (2, "N")], "6 h remains the hard bound"
+
+
 def test_a_typed_but_corrupt_blob_is_served_only_without_payloads(tmp_path):
     site, _, entries = fixtures(tmp_path)
     assert run_verify(site, entries)[1] == 0

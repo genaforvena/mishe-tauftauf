@@ -1,4 +1,4 @@
-# mishe-records contract (version 0.7, responsibility: record verification and the verified store)
+# mishe-records contract (version 0.8, responsibility: record verification and the verified store)
 
 Template: `rust/mishe-tape/CONTRACT.md`. The contract lives next to the code and
 is the thing a differential test checks. A caller depends on this file, not on
@@ -65,6 +65,20 @@ metadata columns (no payload BLOB copy, no payload write). Measured on a
 0.515 MB WAL against 16.01 MB with the old non-payload `UPDATE` and 19.15 MB
 with `INSERT OR REPLACE` (31x less). The output format, decisions, kind rules
 and fault texts are unchanged. See "The store it writes".
+
+Version 0.8 (2026-12-20): a hit's cutoff is `hit_max_age(digest)`, a
+digest-derived value in `[VERIFIED_MAX_AGE/2, VERIFIED_MAX_AGE]` (3 h to 6 h):
+`VERIFIED_MAX_AGE * (0.5 + 0.5 * first_byte/255)`. Six hours remains the hard
+bound and an unreadable digest falls back to 3 h. Before this, hits did not
+refresh `verified_at`, so every record verified in one pass came due together
+6 h later and one scan re-verified the whole store: measured on a 313,443-entry
+tape, all-hit took 6.2 s while all 174,227 due rows took 78.2 s (~0.41 ms per
+refreshed row); the live 15:21Z scan re-verified 57,529 rows in a 45.9 s
+snapshot. Spreading the cutoff by digest makes any scan pay at most roughly one
+slice of the store (a 3 h window / 10-min scans ≈ 1/18 at steady state) at the
+cost of ~33% more verifications overall (average lifetime 4.5 h instead of
+6 h). Decisions, kinds, payloads and fault texts are unchanged; only when a
+store row is still a hit moves. See "The store it writes".
 
 ## Scope
 
@@ -175,7 +189,10 @@ The structural faults and their texts (`feed.py`/`records.py`):
   `verified_at` is a SQLite number, `payload` is a BLOB, the four equal the
   record file's current `(st_ino, st_size, st_ctime_ns, st_mtime_ns)` taken by
   `lstat`/`fstatat` with no symlink follow through the records-directory fd, and
-  `0 <= now - verified_at < VERIFIED_MAX_AGE` (6 h). Anything else is a miss,
+  `0 <= now - verified_at < hit_max_age(digest)` where `hit_max_age(digest)` is
+  `VERIFIED_MAX_AGE * (0.5 + 0.5 * byte/255)` (6 h is the hard bound; the lower
+  half spreads expiry across `[3 h, 6 h]` by the digest's first byte so one
+  store-wide pass cannot come due as a single cohort). Anything else is a miss,
   never served.
 - The lookup applies those rules *before* decompressing, and a verify-only pass
   never decompresses at all: a typed but corrupt blob is still a `V` there,
