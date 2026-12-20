@@ -305,9 +305,9 @@ def main(argv=None):
     # take 25 min and a healthy wait for the dispatch lock spans its quiet poll (120 s now,
     # 600 s in legacy records without quiet_poll_s) plus the activation hold, so created_at
     # reached --stuck-min 60 while a live promotion was still waiting for wakes that had to
-    # yield first. The hold bound is the site's wake hard cap plus the poll (4320 s at the
-    # 4200 s site cap), so a wait is aged against the bound the promotion actually used
-    # rather than a fixed minute count.
+    # yield first. The hold bound is the longest candidate wake ceiling in the route table
+    # plus the poll (2220 s at the live 2100 s candidate ceilings), so a wait is aged
+    # against the bound the promotion actually used rather than a fixed minute count.
     since = record.get({"waiting-for-wakes": "waiting_since",
                         "activating": "activation_started_at"}.get(phase))
     phase_min = (now - since) / 60 if isinstance(since, (int, float)) else age_min

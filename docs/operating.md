@@ -266,9 +266,11 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
     path/link/program-path, and shipped-command tests, serially with `-x` before the Rust build —
     then the Rust build and the whole suite run without holding wakes back; a gate
     failure fails the delivery in seconds instead of after the build and the suite,
-  - activation then holds new wakes while it waits for the dispatch lock: up to the site route table's `hard_timeout_s` plus the 120 s quiet poll
-    (here `hard_timeout_s` 4200 s + 120 s = 4320 s; the poll is skipped at any known lock holder, so the hold can start at once),
-    so a wake running to its legal hard cap is waited out; 2400 s only when that table is unreadable;
+  - activation then holds new wakes while it waits for the dispatch lock: up to the longest
+    candidate wake ceiling in the site route table plus the 120 s quiet poll (here every
+    candidate carries a 2100 s ceiling, so 2100 s + 120 s = 2220 s; the poll is skipped at any
+    known lock holder, so the hold can start at once), so a wake running to its legal hard cap
+    is waited out; 2400 s only when that table is unreadable;
   - the live consumers are observed; a failed observation rolls the pin back automatically.
   - Read the record `SITE_HOME/work/releases/<sha>-<ns>.json`. The delivery is done when `phase` is `delivered`. The failure phases are
     `check-failed`, `check-mutated-source`, `check-mutated-command`, `rolled-back` and `UNKNOWN`; `reverted` follows a `release revert`.

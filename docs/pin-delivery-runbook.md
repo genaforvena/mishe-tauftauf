@@ -114,10 +114,11 @@ debounce can share the damaged entry point.
 checker above. A release record with `phase: delivery-busy` has two causes.
 With `failure: dispatch lock still held after a Ns activation hold` the
 check passed but no promotion could take the dispatch lock. N is the hold in
-force when the attempt ran: the site route table's `hard_timeout_s` plus the
-120 s quiet poll (4320 s here; at any known lock holder the poll is
-skipped and the hold starts at once, which does not change that bound), or
-2400 s only when that table was unreadable.
+force when the attempt ran: the longest candidate wake ceiling in the site
+route table plus the 120 s quiet poll (2220 s here, where every candidate
+carries a 2100 s ceiling; at any known lock holder the poll is skipped and the
+hold starts at once, which does not change that bound), or 2400 s only when
+that table was unreadable.
 An older record may therefore say 2400 even though a later attempt waits
 longer. Delivery waits for
 every running wake: a wake holds that lock shared for its whole run.
@@ -240,11 +241,13 @@ median (1831 s p90, 3382 s max), and activation plus observation 19 s median. Th
 wait is therefore most of a promotion's variance, and the hold only fences new
 wakes: from `lock_wait.hold_started_at` to acquisition was 848 s median and
 1706 s p90, the tail of the wakes already running (five at `wake-concurrency.json`
-`{"max": 5}`, each up to its route cap) rather than a defect in the promotion.
-The hold is sized for a single wake at the site cap (4200 s + 120 s), not for
-five overlapping ones, so a promotion that gives up at 4320 s is still possible
-when several long wakes overlap; that is a wake-outcome question for the
-engine-route owner, not evidence that the pin path is slow.
+`{"max": 5}`, each up to its candidate ceiling) rather than a defect in the promotion.
+The hold is sized for the longest legal wake in the route table (2100 s + 120 s
+= 2220 s here), not for the site's 4200 s horizon or a count of overlapping
+wakes: once the hold starts no new wake enters, so every holder obeying its own
+ceiling has ended inside that bound. A promotion that gives up at the hold bound
+therefore points to a holder that outlived its cap; that is a wake-outcome
+question for the engine-route owner, not evidence that the pin path is slow.
 
 Each holder entry in `lock_wait.first_holders` and `holder_samples` carries
 `elapsed_s`: the holder process's age at the sample (from `/proc/<pid>/stat`
