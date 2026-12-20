@@ -54,6 +54,11 @@ DEFAULT_MAX_P90_S = 3600.0
 DEFAULT_MIN_COUNT = 3
 """Fewer deliveries than this cannot describe a distribution; the cadence produces several per hour."""
 
+DEFAULT_SOFT_DEADLINE_S = 1800.0
+"""The installed wake unit's ``--timeout`` (units.WAKE_TIMEOUT); a holder at or past it ran into the
+post-deadline extension, so a wait held by one is waiting on the wake tail rather than ordinary
+concurrency."""
+
 
 def _number(value):
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
@@ -175,8 +180,13 @@ def _span(seconds: float) -> str:
     return f"{seconds / 3600:.1f} h" if seconds >= 3600 else f"{seconds / 60:.0f} min"
 
 
-def summarise(rows, newest, window: float, now: float) -> str:
-    """The detail: per-stage percentiles over the window, then the newest delivery's own split."""
+def summarise(rows, newest, window: float, now: float,
+              soft_deadline: float = DEFAULT_SOFT_DEADLINE_S) -> str:
+    """The detail: per-stage percentiles over the window, then the newest delivery's own split.
+
+    The oldest-holder line aggregates the per-record ``longest_holder`` probes, so a reader can
+    see whether the wait is held by wakes running past the soft deadline without opening records.
+    """
     if not rows:
         if newest is None:
             return "no delivered promotion record has a delivery time; the split is UNKNOWN"
@@ -190,6 +200,17 @@ def summarise(rows, newest, window: float, now: float) -> str:
             continue
         lines.append(f"{name} n={len(values)} p50 {_span(_percentile(values, 0.5))} "
                      f"p90 {_span(_percentile(values, 0.9))} max {_span(max(values))}")
+    holder_ages = [row["longest_holder"][1] for row in rows
+                   if row.get("longest_holder") is not None]
+    if holder_ages:
+        over = sum(1 for age in holder_ages if age >= soft_deadline)
+        lines.append(f"wait oldest holder age n={len(holder_ages)}/{len(rows)} "
+                     f"p50 {_span(_percentile(holder_ages, 0.5))} "
+                     f"p90 {_span(_percentile(holder_ages, 0.9))} max {_span(max(holder_ages))}; "
+                     f"at or past the {_span(soft_deadline)} wake soft deadline: "
+                     f"{over} of {len(holder_ages)}")
+    elif rows:
+        lines.append("wait oldest holder age: no holder probe recorded")
     if newest is not None:
         split = ", ".join(f"{name} {_span(newest[name])}" for name in ("check", "wait", "activation")
                           if newest[name] is not None)
@@ -223,6 +244,8 @@ def main(argv=None) -> int:
     parser.add_argument("--max-p50-s", type=float, default=DEFAULT_MAX_P50_S)
     parser.add_argument("--max-p90-s", type=float, default=DEFAULT_MAX_P90_S)
     parser.add_argument("--min-count", type=int, default=DEFAULT_MIN_COUNT)
+    parser.add_argument("--soft-deadline-s", type=float, default=DEFAULT_SOFT_DEADLINE_S,
+                        help="wake soft deadline used to count waits held past it (default 1800 s)")
     parser.add_argument("--now", type=float, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     now = time.time() if args.now is None else args.now
@@ -237,7 +260,8 @@ def main(argv=None) -> int:
         return 3
     code, verdict, detail = evaluate(rows, max_p50=args.max_p50_s, max_p90=args.max_p90_s,
                                      min_count=args.min_count)
-    text = f"delivery-time {verdict}: {detail}\n{summarise(rows, newest, args.window, now)}"
+    text = (f"delivery-time {verdict}: {detail}\n"
+            f"{summarise(rows, newest, args.window, now, args.soft_deadline_s)}")
     if unreadable:
         text += (f"\n{len(unreadable)} release record(s) could not be read and are missing from the split: "
                  + ", ".join(unreadable[:5]) + (" ..." if len(unreadable) > 5 else ""))

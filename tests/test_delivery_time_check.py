@@ -133,6 +133,25 @@ def test_newest_delivery_names_the_oldest_holder_in_the_wait(tmp_path):
     assert 'oldest holder discover ran 29 min' in text
 
 
+def test_summary_counts_waits_held_past_the_soft_deadline(tmp_path):
+    root = site(tmp_path, [])
+    records = []
+    for index, age in enumerate((600.0, 2100.0)):
+        record = delivered(NOW - 600 - index, sha=f'holder{index}')
+        record['lock_wait']['first_holders'] = {
+            'available': True,
+            'holders': [{'argv': '/venv/bin/python -m mishe_tauftauf wake discover --timeout 1800',
+                         'elapsed_s': age, 'pid': str(index + 1)}],
+        }
+        records.append(record)
+        (root / f'rec-{index}.json').write_text(json.dumps(record))
+    rows, newest, _ = dt.read_delivered(root, NOW, 86400.0)
+    text = dt.summarise(rows, newest, 86400.0, NOW)
+    assert 'wait oldest holder age n=2/2' in text
+    assert 'at or past the 30 min wake soft deadline: 1 of 2' in text
+    assert '0 of 2' in dt.summarise(rows, newest, 86400.0, NOW, soft_deadline=3000.0)
+
+
 def test_unreadable_holder_probe_leaves_the_role_unnamed():
     assert dt.longest_holder({'first_holders': {'available': False}}) is None
     assert dt.longest_holder({'holder_samples': [
