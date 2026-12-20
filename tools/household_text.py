@@ -141,8 +141,17 @@ def is_hint_word(word: str) -> bool:
 
 
 def names_mishe(text: str) -> bool:
-    """Whether a transcript row calls Mishe: any word in it is a wake word."""
-    for word in _WORD_RE.findall(text.lower()):
+    """Whether a transcript row calls Mishe: a wake word appears in it.
+
+    Cyrillic wake words of four letters or more match inside the text: the transcriber fuses
+    the call into the previous word ("даамиша"), and a fused call is still a call. The short
+    "миш" stays word-exact, and Latin hints stay word-level (exact or one edit away), so
+    "Мишин" and English "misery" (which contains "mishe") never wake the mind.
+    """
+    lowered = text.lower()
+    if any(word in lowered for word in HINT_WORDS if not word.isascii() and len(word) >= 4):
+        return True
+    for word in _WORD_RE.findall(lowered):
         if is_hint_word(word):
             return True
     return False

@@ -150,3 +150,12 @@ def test_wake_words_cover_heard_variants_not_masha():
         assert resp.ht.names_mishe(said), said
     for said in ("Маша пришла", "мы смотрим футбол"):
         assert not resp.ht.names_mishe(said), said
+
+
+def test_fused_call_wakes_and_lookalikes_do_not():
+    """The transcriber fuses the call into the previous word ("даамиша"); a surname holding
+    the short hint ("Мишин") and English "misery" (contains "mishe") must not wake the mind."""
+    assert resp.ht.names_mishe("прикольно даамиша а у меня к тебе вопрос")
+    assert resp.ht.names_mishe("даамиша")
+    assert not resp.ht.names_mishe("Мишин сегодня приедет")
+    assert not resp.ht.names_mishe("misery is real")
