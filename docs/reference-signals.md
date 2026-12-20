@@ -533,4 +533,9 @@ and the 06:55Z holder re-woke health. Health renewed a verdict-coverage known
 disposition to 2026-12-17 07:12Z; same-word REDs stayed damped until then
 (including a guard-trip RED — accepted because the gate is still read at load
 time and `host-load-interval`, `restore-readiness` and `units-after-trip`
-remain independently subscribed health).
+remain independently subscribed health). It lapsed and `large-load-gate` then
+re-woke health on every repeated RED after its one-hour reoffer (2026-12-20:
+wakes at 13:10:51Z and 14:35:50Z for `mesh-voice-clone.service` holding 2.1-2.9
+GiB); health renewed a verdict-coverage known disposition on 2026-12-20 14:47Z
+to 2026-12-26 11:51Z, alongside `gpu-free`'s own known answer, while the
+10 GiB threshold decision (DM 315716) stays open.
