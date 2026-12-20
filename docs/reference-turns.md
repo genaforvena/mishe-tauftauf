@@ -36,9 +36,10 @@ for every timeout cut, the soft deadline as well as the hard cap, so ledger mini
 the remaining detail (`jobs`, `awaiting_tools`) stays in the work record only.
 A live wait (a tool child or a backgrounded job) defers the idle cut only 600 seconds past the soft deadline;
 after that the run is cut as `tool_wait_grace`, so a wait that was still running is not recorded as a
-silent provider. OMP's persistent worker daemon (`omp __omp_worker_daemon_broker`, started lazily by
-an `eval` call and kept under the engine for the run) and its children are not tool waits and are
-pruned from that check (since 2026-12-19); a real child such as a bash job still defers the cut.
+silent provider. OMP's persistent infrastructure workers (every `omp __omp_worker_*` daemon except the
+broker, e.g. `lsp_mux`, started lazily by an `eval` call and kept under the engine for the run) and their
+descendants are not tool waits and are pruned from that check (since 2026-12-19); the broker itself is
+skipped, but its other children, such as a bash job it spawned, still defer the cut (since 2026-12-20).
 An `omp` or `codex` run asks for a first-provider-event bound and is cut as
 `first_output` after 120 seconds without that event, even when its route hard cap is at or below the
 soft deadline. That first-output timer is checked while the soft deadline remains the effective
