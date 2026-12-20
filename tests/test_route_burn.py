@@ -574,6 +574,16 @@ def test_a_soft_deadline_cut_counts_as_a_full_slot_burn():
     assert "omp:x/y:-" in message
 
 
+def test_an_idle_gap_cut_counts_as_a_full_slot_burn():
+    """An idle gap only fires past the soft deadline, so it spent the whole slot like a hard cap."""
+    at = 900_000.0
+    lines = [_cut_row(at + i, "omp:x/y:-", "docs", "idle_gap", "exceeded 1800s (no output for 300s)")
+             for i in range(4)]
+    code, message, _digest = _evaluate(lines, at + 500)
+    assert code == 2
+    assert "omp:x/y:-" in message
+
+
 def test_a_mixed_hard_cap_and_soft_deadline_share_counts_together():
     at = 900_000.0
     lines = ([_cut_row(at + i, "omp:x/y:-", "docs", "hard_cap", "exceeded 2100s (hard cap)")

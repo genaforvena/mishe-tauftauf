@@ -71,9 +71,10 @@ DEFAULT_TIMEOUT_MIN_TIMEOUTS = 5
 TAIL_LINES = 30000
 DEFAULT_TAIL_LINES = 8000
 HARD_CAP_REASON = "hard cap"
-#: Recorded cut kinds that spent the whole wake slot without a yield: the engine hard cap and
-#: the soft deadline when no cap sits above it (engine_process cuts those as soft_deadline).
-FULL_SLOT_CUTS = frozenset({"hard_cap", "soft_deadline"})
+#: Recorded cut kinds that spent the whole wake slot without a yield: the engine hard cap, the
+#: soft deadline when no cap sits above it (engine_process cuts those as soft_deadline), and an
+#: idle gap, which only fires past the soft deadline (idle_cut is called under now >= soft_at).
+FULL_SLOT_CUTS = frozenset({"hard_cap", "soft_deadline", "idle_gap"})
 STREAM_SUFFIX = ".prompt.out.jsonl"
 TAIL_BYTES = 4_000_000
 # A handoff is a threshold compaction that carries the wake's goal into a fresh context. Repeated
