@@ -310,8 +310,10 @@ also stays in effect for 180 s after the latest of the reading's own turn to GRE
 start made while the reading was itself non-GREEN, or the release of a wake admitted
 under pressure that outlived the window. A wake that merely ran across the pressure
 episode does not reopen the window when it releases, and a start made only inside the
-recovery window does not refresh the window, so a steady stream of starts cannot keep
-pressure mode alive on a healthy host. Thus a single fresh GREEN sample, a long RED
+recovery window does not refresh the window. A release that extends the window is not
+itself treated as a pressure-mode start, so a wake that began on a GREEN host before that
+release does not extend the window again; a steady stream of starts or releases therefore
+cannot keep pressure mode alive on a healthy host. Thus a single fresh GREEN sample, a long RED
 episode with no start, or a wake that held the pressure slot past the window does not
 release every owed wake together onto the still-warm CPU slice and drive it RED again.
 The `wake-pressure-stuck`

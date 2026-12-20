@@ -188,7 +188,8 @@ def test_wake_run_under_pressure_records_recovery_at_slot_release(home, monkeypa
                            mail_reader=lambda *_: [], starter=lambda *_: None)
     assert result.outcome == "completed"
     ledger = json.loads((home / wake.START_LEDGER).read_text())
-    assert ledger[wake.PRESSURE_LAST_KEY] == 1500.0
+    assert ledger[wake.PRESSURE_HOLD_KEY] == 1500.0
+    assert wake.PRESSURE_LAST_KEY not in ledger
 
 
 def test_wake_started_only_in_recovery_does_not_extend_the_pressure_window(home, monkeypatch):
@@ -226,6 +227,7 @@ def test_wake_started_only_in_recovery_does_not_extend_the_pressure_window(home,
     assert result.outcome == "completed"
     ledger = json.loads((home / wake.START_LEDGER).read_text())
     assert wake.PRESSURE_LAST_KEY not in ledger
+    assert wake.PRESSURE_HOLD_KEY not in ledger
     assert wake._pressure_in_effect(home, 1010 + wake.PRESSURE_RECOVERY_SECONDS) is False
 
 

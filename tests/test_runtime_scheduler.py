@@ -163,6 +163,9 @@ def test_wake_slot_held_past_recovery_window_extends_it_on_release(tmp_path, mon
     assert wake._pressure_in_effect(tmp_path, 1400) is False   # start-anchored window had lapsed
     assert wake._finish_pressure_hold(tmp_path, started=1000, finished=1400,
                                       under_pressure=True) is True
+    ledger = json.loads((tmp_path / wake.START_LEDGER).read_text())
+    assert ledger[wake.PRESSURE_LAST_KEY] == 1000.0
+    assert ledger[wake.PRESSURE_HOLD_KEY] == 1400.0
     assert wake._pressure_in_effect(tmp_path, 1400) is True
     assert wake._pressure_in_effect(tmp_path, 1400 + wake.PRESSURE_RECOVERY_SECONDS - 1) is True
     assert wake._pressure_in_effect(tmp_path, 1400 + wake.PRESSURE_RECOVERY_SECONDS) is False
@@ -194,8 +197,33 @@ def test_wake_started_before_pressure_does_not_extend_recovery_on_release(tmp_pa
     ledger = json.loads((tmp_path / wake.START_LEDGER).read_text()) if (
         tmp_path / wake.START_LEDGER).exists() else {}
     assert wake.PRESSURE_LAST_KEY not in ledger
+    assert wake.PRESSURE_HOLD_KEY not in ledger
     # A wake started inside recovery is likewise not admitted under the pressure cap;
     # test_wake_started_only_in_recovery_does_not_extend_the_pressure_window covers it.
+
+
+def test_recovery_release_marker_does_not_chain_into_a_later_healthy_wake(tmp_path):
+    """A completion marker is not a pressure-mode start.
+
+    Reproduces 2026-12-20 10:54-11:08Z and 12:47-13:00Z: after a RED episode, a wake that
+    started under pressure released late and set the recovery marker. A later wake that
+    started on the GREEN host before that release and outlived the window saw the release
+    timestamp as ">= started", extended recovery to its own finish, and let the next such
+    wake repeat it: wake-pressure-stuck RED while both signals read fresh GREEN.
+    """
+    signal_store.register(tmp_path, "plant-cpu-throttle", max_age=6000, subscribers=["health"])
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "RED", now=900, source="test")
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "GREEN", now=1000, source="test")
+    wake._ledger_update(tmp_path,
+                        lambda ledger: ledger.__setitem__(wake.PRESSURE_LAST_KEY, 950.0))
+    assert wake._finish_pressure_hold(tmp_path, started=950, finished=1400,
+                                      under_pressure=True) is True
+    assert wake._finish_pressure_hold(tmp_path, started=1350, finished=1700,
+                                      under_pressure=False) is False
+    assert wake._pressure_in_effect(tmp_path, 1700) is False
+    ledger = json.loads((tmp_path / wake.START_LEDGER).read_text())
+    assert ledger[wake.PRESSURE_LAST_KEY] == 950.0
+    assert ledger[wake.PRESSURE_HOLD_KEY] == 1400.0
 
 
 def test_pressure_in_effect_fails_closed_on_an_unreadable_start_ledger(tmp_path):

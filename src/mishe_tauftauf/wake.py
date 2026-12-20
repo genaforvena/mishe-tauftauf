@@ -58,7 +58,15 @@ PRESSURE_START_SPACING_SECONDS = 30.0
 # starts spaced 30 s apart it would keep the window alive forever on a healthy host.
 PRESSURE_RECOVERY_SECONDS = 180.0
 PRESSURE_GATE_KEY = "_pressure_gate"
+# Last start made while a pressure reading was itself non-GREEN. Used both to anchor the
+# recovery window and to tell whether a completing wake overlapped real pressure.
 PRESSURE_LAST_KEY = "_pressure_last"
+# Last slot release that extended the recovery window for a wake that overlapped real pressure.
+# Kept apart from PRESSURE_LAST_KEY: a completion time treated as a pressure-mode start let a
+# wake started on a GREEN host extend recovery whenever it began before an earlier release and
+# outlived the window, chaining pressure mode across healthy minutes (2026-12-20 10:54-11:08Z,
+# 12:47-13:00Z: wake-pressure-stuck RED while both signals were GREEN).
+PRESSURE_HOLD_KEY = "_pressure_hold_last"
 # Bound on the debounce's spacing retry (see debounced_start). The unit's TimeoutStartSec is 600 s and
 # the coalescing window is 120 s, so this leaves room for the window, the admission check and the
 # start request while still ending the wait well inside the timeout.
@@ -623,6 +631,14 @@ def _recent_clear(green_turn: float | None, now: float) -> bool:
             and now - float(green_turn) < PRESSURE_RECOVERY_SECONDS)
 
 
+def _pressure_marker(ledger: dict) -> float | None:
+    """Newest recovery anchor in the start ledger: a non-GREEN start or a hold extension."""
+    times = [float(ledger[key]) for key in (PRESSURE_LAST_KEY, PRESSURE_HOLD_KEY)
+             if isinstance(ledger.get(key), (int, float))
+             and not isinstance(ledger.get(key), bool)]
+    return max(times) if times else None
+
+
 def _pressure_in_effect(home, now: float) -> bool:
     """Whether starts still need pressure spacing and the low concurrency cap.
 
@@ -644,9 +660,8 @@ def _pressure_in_effect(home, now: float) -> bool:
         return True
     if _recent_clear(green_turn, now):
         return True
-    last = ledger.get(PRESSURE_LAST_KEY)
-    return (isinstance(last, (int, float)) and not isinstance(last, bool)
-            and now - float(last) < PRESSURE_RECOVERY_SECONDS)
+    last = _pressure_marker(ledger)
+    return last is not None and now - last < PRESSURE_RECOVERY_SECONDS
 
 
 def _finish_pressure_hold(home, *, started: float, finished: float,
@@ -673,21 +688,26 @@ def _finish_pressure_hold(home, *, started: float, finished: float,
         if pressure or _recent_clear(green_turn, finished):
             return False
         ledger = read_json(Path(home) / START_LEDGER)
-        last = ledger.get(PRESSURE_LAST_KEY) if isinstance(ledger, dict) else None
-        if (isinstance(last, (int, float)) and not isinstance(last, bool)
-                and finished - float(last) < PRESSURE_RECOVERY_SECONDS):
+        if not isinstance(ledger, dict):
             return False
+        last_marker = _pressure_marker(ledger)
+        if last_marker is not None and finished - last_marker < PRESSURE_RECOVERY_SECONDS:
+            return False
+        # Overlap means this wake was admitted while the reading was non-GREEN or a
+        # pressure-mode start was recorded during its run. A previous wake's completion
+        # marker (PRESSURE_HOLD_KEY) is not a pressure-mode start and must not let a wake
+        # that started on a GREEN host extend the window again.
+        last_start = ledger.get(PRESSURE_LAST_KEY)
         overlap = under_pressure or (
-            isinstance(last, (int, float)) and not isinstance(last, bool)
-            and float(last) >= started)
+            isinstance(last_start, (int, float)) and not isinstance(last_start, bool)
+            and float(last_start) >= started)
         if not overlap:
             return False
 
         def _mark(ledger: dict) -> None:
-            previous = ledger.get(PRESSURE_LAST_KEY)
-            if not (isinstance(previous, (int, float)) and not isinstance(previous, bool)
-                    and float(previous) > finished):
-                ledger[PRESSURE_LAST_KEY] = finished
+            previous = _pressure_marker(ledger)
+            if previous is None or previous <= finished:
+                ledger[PRESSURE_HOLD_KEY] = finished
 
         _ledger_update(home, _mark)
         return True
@@ -716,11 +736,11 @@ def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, flo
     if pressure:
         ledger[PRESSURE_LAST_KEY] = request_at
     else:
-        last_pressure = ledger.get(PRESSURE_LAST_KEY)
+        last_pressure = _pressure_marker(ledger)
         recent_clear = _recent_clear(green_turn, request_at)
         if recent_clear or (
-                isinstance(last_pressure, (int, float)) and not isinstance(last_pressure, bool)
-                and request_at - float(last_pressure) < PRESSURE_RECOVERY_SECONDS):
+                last_pressure is not None
+                and request_at - last_pressure < PRESSURE_RECOVERY_SECONDS):
             pressure = True
     if pressure and role not in INTERACTIVE_ROLES:
         gate = ledger.get(PRESSURE_GATE_KEY)
