@@ -481,6 +481,19 @@ def record_wake_unserved(home, role: str, *, now: float) -> None:
     _ledger_update(home, _record, name=UNSERVED_LEDGER)
 
 
+def _pending_replay_stamps(home) -> dict[str, float]:
+    """Role -> skip stamp for pending replays; unreadable data yields none."""
+    try:
+        data = read_json(Path(home) / REPLAY_LEDGER)
+    except (OSError, ValueError, TypeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {role: float(stamp) for role, stamp in data.items()
+            if isinstance(role, str)
+            and isinstance(stamp, (int, float)) and not isinstance(stamp, bool)}
+
+
 def pending_replays(home) -> set[str]:
     """Roles with a skipped start awaiting replay. Unreadable data yields no replays.
 
@@ -488,15 +501,7 @@ def pending_replays(home) -> set[str]:
     started. Failing closed here would turn a corrupt state file into restarts, so an
     unreadable ledger is ignored until the next skip rewrites it.
     """
-    try:
-        data = read_json(Path(home) / REPLAY_LEDGER)
-    except (OSError, ValueError, TypeError):
-        return set()
-    if not isinstance(data, dict):
-        return set()
-    return {role for role, stamp in data.items()
-            if isinstance(role, str)
-            and isinstance(stamp, (int, float)) and not isinstance(stamp, bool)}
+    return set(_pending_replay_stamps(home))
 
 
 def clear_wake_pending_replay(home, role: str, *, up_to: float | None = None) -> None:
@@ -927,8 +932,15 @@ def resume_owed(home, roles, *, now: float, clock=time.time, starter=None) -> li
     for record in store.stale_open_records():
         if record.role not in started:
             started.append(record.role)
-    replays = pending_replays(home)
-    for role in roles:
+    replay_stamps = _pending_replay_stamps(home)
+    replays = set(replay_stamps)
+    # Pending replays are triggers skipped by an earlier hold or admission fence. Start
+    # them first, oldest stamp first, so they take the lowest dispatch queue tickets
+    # ahead of fresher triggers and clear inside the 1800 s starvation bound. 2026-12-20
+    # 16:29-17:10Z: a hold released 11 starts at once into 5 slots; replay roles
+    # system1/health entered behind fresh wakes and waited ~20 min, aging 38-41 min.
+    ordered = sorted(roles, key=lambda role: (0, replay_stamps[role]) if role in replay_stamps else (1, 0.0))
+    for role in ordered:
         if role not in started:
             snap = owed.check(home, role, now=now)
             # A role whose wake skipped on delivery admission can owe nothing at replay

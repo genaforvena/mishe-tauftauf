@@ -1589,6 +1589,26 @@ def test_admission_skip_replays_after_admission_clears(home, monkeypatch):
     assert started == ["genome"]
 
 
+def test_resume_owed_starts_pending_replays_before_fresh_roles(home, monkeypatch):
+    # 2026-12-20 16:29-17:10Z: a hold release started 11 wakes at once into 5 slots.
+    # Replay roles entered behind fresh wakes and waited ~20 min for a slot, so their
+    # skip stamps aged 38-41 min past the 1800 s bound. Pending replays already waited
+    # out the fence; start them first, oldest stamp first, so they take the low tickets.
+    from types import SimpleNamespace
+    fresh = {"pub", "docs"}
+    stamps = {"health": NOW - 1200, "system1": NOW - 900, "genome": NOW - 600}
+    for role, stamp in stamps.items():
+        wake.record_wake_unserved(home, role, now=stamp)
+    monkeypatch.setattr(owed, "check", lambda home, role, now: SimpleNamespace(
+        reasons=["inbox"] if role in fresh else [], spontaneous_only=False))
+    started = []
+    monkeypatch.setattr(wake, "systemd_starter", started.append)
+    resumed = wake.resume_owed(home, ["pub", "docs", "genome", "health", "system1"],
+                               now=NOW, clock=lambda: NOW)
+    assert started == ["health", "system1", "genome", "pub", "docs"]
+    assert resumed == ["health", "system1", "genome", "pub", "docs"]
+
+
 def test_running_wake_clears_pending_replay(home):
     owed.touch_inbox(home, "genome")
     wake.record_wake_unserved(home, "genome", now=NOW - 60)
