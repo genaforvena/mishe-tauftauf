@@ -1747,16 +1747,34 @@ def test_phase_line_uses_long_retained_handshake_history_for_its_usual_value():
 
 def test_phase_line_names_the_direct_path_only_when_the_tunnel_is_clearly_slower():
     # The direct WAN handshake to ordinary hosts was measured at ~0.1-0.2 s from the router, while
-    # the exit endpoint's own handshake (outside the tunnel) is ~0.8 s, so a handshake several
-    # times the direct figure is the endpoint's answer, and a person cannot tell that from an ISP
-    # problem by the number alone.
-    slow = view.phase_line([_fresh_phase_row(70.0, 900.0)])
+    # the exit endpoint's own handshake (outside the tunnel) is measured by the endpoint producer,
+    # so a handshake several times the direct figure is the endpoint's answer, and a person cannot
+    # tell that from an ISP problem by the number alone.
+    now = time.time()
+    stamp = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(now - 600))
+    rows = [{"at": stamp, "handshake_ms": 834.0}]
+    slow = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rows)
     assert f"direct WAN path was ~{view.DIRECT_HANDSHAKE_MS} ms" in slow
-    assert f"exit endpoint's own handshake was ~{view.ENDPOINT_HANDSHAKE_MS} ms" in slow
+    assert "exit endpoint's own handshake, measured 10 min ago, was 834 ms" in slow
+    assert "so the endpoint is the slow leg" in slow
     assert "tunnel is the slow leg" not in slow
-    ordinary = view.phase_line([_fresh_phase_row(70.0, 250.0)])
+    ordinary = view.phase_line([_fresh_phase_row(70.0, 250.0)], now=now, endpoint_rows=rows)
     assert "direct WAN path" not in ordinary
     assert all(len(part) <= 172 for part in slow.split("\n"))
+
+
+def test_phase_line_endpoint_handshake_unknown_when_missing_or_stale():
+    now = time.time()
+    slow_no_rows = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=[])
+    assert "direct WAN path was ~200 ms" in slow_no_rows
+    assert "exit endpoint's own handshake is UNKNOWN" in slow_no_rows
+    assert "endpoint is the slow leg" not in slow_no_rows
+    old = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(now - 5 * 3600))
+    stale = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now,
+                            endpoint_rows=[{"at": old, "handshake_ms": 800.0}])
+    assert "exit endpoint's own handshake is UNKNOWN" in stale
+    assert "last measured 5 h ago at 800 ms" in stale
+    assert "endpoint is the slow leg" not in stale
 
 
 def test_phase_line_phases_sum_to_the_page_total():

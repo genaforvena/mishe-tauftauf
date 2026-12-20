@@ -1025,6 +1025,36 @@ def decode_ping(stdout, returncode):
     }
 
 ENDPOINT_TARGET_LINE = re.compile(r"^@@TARGET (\S+)$", re.MULTILINE)
+ENDPOINT_HANDSHAKE_LINE = re.compile(r"^@@HANDSHAKE (\S+)$", re.MULTILINE)
+ENDPOINT_APPCONNECT_LINE = re.compile(r"^appconnect=([0-9.]+) code=(\d+)$", re.MULTILINE)
+
+
+def decode_endpoint_handshake(stdout):
+    """Direct TLS handshake time per endpoint from the router's `curl --interface eth0` blocks.
+
+    The producer prints "@@HANDSHAKE <ip>" before one curl line
+    `appconnect=<seconds> code=<http code>` aimed at that endpoint outside the tunnel.
+    Returns {target: handshake_ms} with handshake_ms None when the block is missing, the
+    TLS handshake did not complete (code 000 / zero time), or the line cannot be read;
+    an empty dict when the output carries no handshake blocks at all.
+    """
+    marks = list(ENDPOINT_HANDSHAKE_LINE.finditer(stdout))
+    out = {}
+    for i, mark in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(stdout)
+        block = stdout[mark.end():end]
+        ms = None
+        match = ENDPOINT_APPCONNECT_LINE.search(block)
+        if match:
+            try:
+                seconds = float(match.group(1))
+                code = int(match.group(2))
+            except ValueError:
+                seconds, code = 0.0, 0
+            if code > 0 and seconds > 0:
+                ms = round(seconds * 1000.0, 1)
+        out[mark.group(1)] = ms
+    return out
 
 
 def decode_endpoint_pings(stdout, packets):

@@ -1953,7 +1953,7 @@
         3
       ],
       "resolver": "network",
-      "covers": "the PaperVPN endpoint round trip (rows in network/endpoint-rtt.jsonl): one read-only router eth0 ping pass every 2 h to each sing-box outbound server IP read from the router config; UNKNOWN when ssh fails or the output is unreadable, RED only when the duty itself cannot run",
+      "covers": "the PaperVPN endpoint round trip and direct TLS handshake (rows in network/endpoint-rtt.jsonl): one read-only router eth0 ping pass and one bounded curl --interface eth0 handshake to each sing-box outbound server IP/front every 2 h, read from the router config; UNKNOWN when ssh fails or the output is unreadable, RED only when the duty itself cannot run",
       "replaces": []
     },
     {
@@ -1977,7 +1977,7 @@
         3
       ],
       "resolver": "network",
-      "covers": "the newest endpoint round-trip batch in network/endpoint-rtt.jsonl: GREEN when the newest stamp is under 3 h old and every target in that batch answered; UNKNOWN when there is no readable row, the newest batch is stale, or a target in it did not answer; never RED from this detector",
+      "covers": "the newest endpoint round-trip batch in network/endpoint-rtt.jsonl: GREEN when the newest stamp is under 2.5 h old and every target in that batch answered both the eth0 ping and the direct TLS handshake (handshake_ms); UNKNOWN when there is no readable row, the newest batch is stale, or a target in it did not answer one of the two; never RED from this detector",
       "replaces": []
     },
     {

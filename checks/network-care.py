@@ -733,11 +733,12 @@ ENDPOINT_MAX_AGE_S = 2.5 * 3600
 def endpoint_state(rows, now):
     """Judge the newest router eth0 round trip per PaperVPN endpoint.
 
-    Row shape: {"at", "target", "from", "avg_ms", "loss", "packets"}. Returns
-    (code, message): 0 GREEN when the newest batch (the latest stamp in the log)
-    is fresh (under ENDPOINT_MAX_AGE_S) and every target in it answered; 3
-    UNKNOWN when there is no readable row, the newest batch is stale, or a
-    target in it did not answer. Judging only the newest batch matters after
+    Row shape: {"at", "target", "from", "avg_ms", "loss", "packets",
+    "handshake_ms"}. Returns (code, message): 0 GREEN when the newest batch (the
+    latest stamp in the log) is fresh (under ENDPOINT_MAX_AGE_S) and every target
+    in it answered both the eth0 ping and the direct TLS handshake; 3 UNKNOWN
+    when there is no readable row, the newest batch is stale, or a target in it
+    did not answer one of the two. Judging only the newest batch matters after
     an endpoint rotation: the retired address stops being written, and holding
     its last reading against us would keep this UNKNOWN forever. Rows whose
     stamp cannot be read are skipped. Never RED: a lost endpoint is a
@@ -770,7 +771,11 @@ def endpoint_state(rows, now):
             continue
         loss = row.get("loss")
         loss_txt = f"{loss:g}% loss" if isinstance(loss, (int, float)) and not isinstance(loss, bool) else "loss UNKNOWN"
-        parts.append(f"{target} {avg:g} ms, {loss_txt}")
+        hs = row.get("handshake_ms")
+        if not isinstance(hs, (int, float)) or isinstance(hs, bool) or hs <= 0:
+            problems.append(f"{target} direct handshake no answer")
+            continue
+        parts.append(f"{target} {avg:g} ms, {loss_txt}, handshake {hs:g} ms")
     if problems:
         return 3, "network-care: endpoint UNKNOWN (" + "; ".join(problems) + ")"
     return 0, "network-care: endpoint GREEN (" + "; ".join(parts) + ")"

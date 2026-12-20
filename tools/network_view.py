@@ -3014,7 +3014,7 @@ def _lookup_part(row):
     return f" (name lookup {sum(vals) / len(vals):.0f} ms of it)" if vals else ""
 
 
-def phase_line(data, now=None, facts=None, baseline_data=None):
+def phase_line(data, now=None, facts=None, baseline_data=None, endpoint_rows=None):
     """Where a page load's time goes: three disjoint phases whose sum is the page's total time.
 
     The headline and USUAL line above already flag a sustained slowdown; this says which part moved.
@@ -3053,7 +3053,7 @@ def phase_line(data, now=None, facts=None, baseline_data=None):
     sent = (f"reaching the site {conn:.0f} ms{_lookup_part(last)}, secure handshake {hs:.0f} ms, "
             f"rest of page {body:.0f} ms")
     split = _handshake_split(last)
-    note = _slowdown_note(facts) + _direct_path_clause(hs)
+    note = _slowdown_note(facts) + _direct_path_clause(hs, endpoint_rows, now)
     if usual is None:
         return (f"{sent}; handshake usually UNKNOWN (too few probes: only {baseline_count} baseline rows); "
                 f"last probe {a:.0f} s ago{split}{note}")
@@ -3065,29 +3065,68 @@ def phase_line(data, now=None, facts=None, baseline_data=None):
             f"last probe {a:.0f} s ago{split}{note}")
 
 
-def _direct_path_clause(hs):
+def endpoint_handshake_reading(rows, now=None):
+    """Newest direct endpoint TLS handshake from the endpoint-rtt log: (ms, age_s) or None.
+
+    The producer measures it outside the tunnel (router eth0 curl to the endpoint's REALITY
+    front) in the same 2 h pass as the round trip. A missing or unreadable value is no
+    reading (UNKNOWN), never a calm number.
+    """
+    import calendar
+    now = time.time() if now is None else now
+    best = None
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        ms = row.get("handshake_ms")
+        if not isinstance(ms, (int, float)) or isinstance(ms, bool) or ms <= 0:
+            continue
+        try:
+            ts = calendar.timegm(time.strptime(row["at"], "%Y-%m-%dT%H:%MZ"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if best is None or ts > best[0]:
+            best = (ts, float(ms))
+    if best is None:
+        return None
+    return best[1], max(0.0, now - best[0])
+
+
+def _direct_path_clause(hs, endpoint_rows=None, now=None):
     """The direct-path handshake figure beside the measured one, when the tunnel path is clearly slower.
 
     A person cannot tell where a slow secure handshake sits from the measured number alone. The
     direct path (eth0, outside the tunnel) was measured read-only from the router with
     `curl --interface eth0`: 0.15-0.17 s on 2026-12-11 and 0.086 s on 2026-12-09 to ordinary hosts
-    (network/direct-vs-tunnel-2026-12-09.md, network/tunnel-handshake-step-2026-12-11.md). On
-    2026-12-15 the same direct measurement to the exit endpoint alone took 0.73-0.84 s, and plain
-    HTTP through the tunnel (no site TLS at all) still waited ~1 s for its first byte against
-    0.017 s direct, so the endpoint's own answer, not sing-box, is the slow leg
-    (network/exit-endpoint-handshake-2026-12-15.md). Only shown when the measured handshake is at
-    least twice the direct figure, so an ordinary probe is not cluttered with a second number;
-    these are past measurements, so the clause gives their order of magnitude, not "now".
+    (network/direct-vs-tunnel-2026-12-09.md, network/tunnel-handshake-step-2026-12-11.md). The
+    exit endpoint's own handshake is measured by the endpoint-rtt producer every 2 h with the same
+    read-only curl outside the tunnel; on 2026-12-15 it took 0.73-0.84 s while plain HTTP through
+    the tunnel (no site TLS at all) still waited ~1 s for its first byte against 0.017 s direct,
+    so the endpoint's own answer, not sing-box, is the slow leg
+    (network/exit-endpoint-handshake-2026-12-15.md). The clause prints the newest measured value
+    with its age, or UNKNOWN when that reading is missing or older than the endpoint freshness
+    bound. Only shown when the measured handshake is at least twice the direct figure.
     """
     if hs < 2 * DIRECT_HANDSHAKE_MS:
         return ""
-    return (f"\n                direct WAN path was ~{DIRECT_HANDSHAKE_MS} ms; the exit endpoint's own "
-            f"handshake was ~{ENDPOINT_HANDSHAKE_MS} ms outside the tunnel, so the endpoint is the slow leg")
+    now = time.time() if now is None else now
+    reading = endpoint_handshake_reading(endpoint_rows, now)
+    if reading is None:
+        endpoint = "the exit endpoint's own handshake is UNKNOWN (not measured outside the tunnel)"
+    else:
+        ms, age_s = reading
+        age = f"{int(age_s // 60)} min" if age_s < 3600 else f"{age_s / 3600:.0f} h"
+        if age_s > ENDPOINT_RTT_MAX_AGE_S:
+            endpoint = (f"the exit endpoint's own handshake is UNKNOWN "
+                        f"(last measured {age} ago at {ms:.0f} ms)")
+        else:
+            endpoint = (f"the exit endpoint's own handshake, measured {age} ago, was {ms:.0f} ms, "
+                        f"so the endpoint is the slow leg")
+    return f"\n                direct WAN path was ~{DIRECT_HANDSHAKE_MS} ms; {endpoint}"
 
 
 SLOW_HANDSHAKE_MS = 600     # the secure handshake was about 430 ms median in the 3.6-day baseline, but the last 24 h run about 800-900 ms median (cloudflare steady near 910 ms, 2026-12-10); an hour above this is slow
 DIRECT_HANDSHAKE_MS = 200  # direct WAN (eth0) handshake from the router: 0.15-0.17 s on 2026-12-11, 0.086 s on 2026-12-09 to ordinary hosts
-ENDPOINT_HANDSHAKE_MS = 800  # the same direct measurement to the exit endpoint alone: 0.73-0.84 s on 2026-12-15; the endpoint, not the tunnel, is what lifts the handshake above the direct figure
 SLOW_SINCE_MIN_ROWS = 3      # fewer measured rows in an hour make that hour UNKNOWN, not slow or fast
 
 
@@ -4309,7 +4348,8 @@ def draw():
     out.append(web_line("cloudflare.com", "cloudflare", data))
     out.append(dns_line(data))
     out.append(host_busy_line(data))
-    out.append("  WHERE TIME GOES  " + phase_line(data, facts=facts, baseline_data=history))
+    out.append("  WHERE TIME GOES  " + phase_line(data, facts=facts, baseline_data=history,
+                                                endpoint_rows=endpoint_rtt_rows()))
     # A flagged slowdown gets one short row of its own on a narrow pane: there
     # WHERE TIME GOES is cut first (80x24 omitted it every frame), so the
     # phase behind the headline was invisible exactly when it mattered. A wide

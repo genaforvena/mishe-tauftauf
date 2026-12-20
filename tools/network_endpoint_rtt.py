@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """PaperVPN endpoint round trip for the network window: a bounded router eth0 ping per endpoint.
 
-Read-only. One `ssh router` run reads the sing-box outbound server addresses from
+Read-only. One `ssh router` run reads the sing-box outbound server addresses and server_name from
 /etc/sing-box/config.json (IP literals only), pings each with `ping -I eth0 -c 8 -W 3` so the
-figure is the real WAN path and not sing-box answering via tun0, and appends one row per
-endpoint to SITE/network/endpoint-rtt.jsonl in the shape the window's PAPERVPN END line reads
-({at, target, from, avg_ms, loss, packets}). A failed read appends nothing, so the row ages to
-UNKNOWN in the window — never a calm old number.
+figure is the real WAN path and not sing-box answering via tun0, takes one bounded direct TLS
+handshake per endpoint (`curl --interface eth0 --resolve server_name:443:ip`, one sample, 6 s cap),
+and appends one row per endpoint to SITE/network/endpoint-rtt.jsonl in the shape the window's
+PAPERVPN END line and WHERE TIME GOES clause read
+({at, target, from, avg_ms, loss, packets, handshake_ms}; handshake_ms is null when the direct TLS
+handshake did not complete). A failed read appends nothing, so the row ages to UNKNOWN in the
+window — never a calm old number.
 """
 import argparse
 import json
@@ -35,7 +38,14 @@ REMOTE = (
     "| cut -d'\"' -f4 | grep -E '^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$' | sort -u); "
     "[ -n \"$targets\" ] || exit 1; "
     "for t in $targets; do echo \"@@TARGET $t\"; "
-    "nice -n 10 ping -I eth0 -c 8 -W 3 \"$t\" 2>&1; done"
+    "nice -n 10 ping -I eth0 -c 8 -W 3 \"$t\" 2>&1; done; "
+    "sni=$(grep -o '\"server_name\": *\"[^\"]*\"' /etc/sing-box/config.json 2>/dev/null "
+    "| head -n 1 | cut -d'\"' -f4 | grep -E '^[A-Za-z0-9.-]+$'); "
+    "[ -n \"$sni\" ] || exit 0; "
+    "for t in $targets; do echo \"@@HANDSHAKE $t\"; "
+    "nice -n 10 curl --interface eth0 -s -o /dev/null "
+    "-w 'appconnect=%{time_appconnect} code=%{http_code}\\n' --max-time 6 "
+    "--resolve \"$sni:443:$t\" \"https://$sni/\" 2>&1; done"
 )
 
 
@@ -55,7 +65,9 @@ def collect(at, run=subprocess.run):
     if not rows:
         return None
     stamp = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(at))
-    return [{"at": stamp, "from": FROM, **row} for row in rows]
+    handshake = nb.decode_endpoint_handshake(r.stdout)
+    return [{"at": stamp, "from": FROM, "handshake_ms": handshake.get(row["target"]), **row}
+            for row in rows]
 
 
 def append_rows(home, rows, now):

@@ -232,7 +232,7 @@ names no leg, and neither measured says the check cannot tell tunnel from ISP. A
 also refreshes the cached line; a failed one keeps the older number.
 - `PAPERVPN END`: the newest round-trip time from the router to the PaperVPN endpoint, per
   endpoint address, from `network/endpoint-rtt.jsonl` (one row per probe: `at`, `target`,
-  `from`, `avg_ms`, `loss`, `packets`). Only the newest batch is shown — the same batch the
+  `from`, `avg_ms`, `loss`, `packets`, `handshake_ms`). Only the newest batch is shown — the same batch the
   detector judges — so after an endpoint rotation a retired address drops off the line instead
   of reading UNKNOWN (last reading N h old) forever. Each address in that batch shows its
   average, loss and age; an address that did not answer, a batch older than 2.5 h, or no
@@ -246,10 +246,13 @@ also refreshes the cached line; a failed one keeps the older number.
   of 8 pings)`), so a single lost reply out of the eight-ping probe does not read as a lossy
   link. It measures the real path (router eth0), so the ~1 ms ping via tun0 is sing-box answering the SYN, not this figure (see `WHERE
   TIME GOES` above). The `network-endpoint-rtt` producer (`tools/network_endpoint_rtt.py`)
-  writes it: every 2 h it reads the sing-box outbound server addresses from the router's own
-  config and pings each one via eth0, so an endpoint rotation is followed automatically. The
+  writes it: every 2 h it reads the sing-box outbound server addresses and `server_name` from the
+  router's own config, pings each address via eth0, and takes one bounded `curl --interface eth0`
+  direct TLS handshake to the endpoint's front (`handshake_ms`; null when the handshake did not
+  complete), so an endpoint rotation is followed automatically. The
   `network-endpoint` detector (`checks/network-care.py`, subcommand `endpoint`) judges only the
-  newest batch: GREEN when it is under 2.5 h old and every target in it answered, UNKNOWN otherwise.
+  newest batch: GREEN when it is under 2.5 h old and every target in it answered both ping and
+  direct handshake, UNKNOWN otherwise.
 - `EXIT NODE`: each client's exit-node state from that client's `egress-<client>` duty file with the file's age
   (`oldest N min old`), the clients that are not GREEN named first (a narrow pane cuts the row at a clause and keeps the head, so a
   green client listed first would push the one client that is not GREEN off the pane). The short age tail matters at 80 columns: the longer
@@ -736,16 +739,18 @@ the affected device.
   the full line above already names the phase and its baseline span.
   When the newest handshake is at least twice the direct WAN figure (`DIRECT_HANDSHAKE_MS`, 200 ms:
   measured 0.15-0.17 s on 2026-12-11 and 0.086 s on 2026-12-09 from the router, source-bound curl
-  on eth0, to ordinary hosts), one more indented line says `direct WAN path was ~200 ms; the exit
-  endpoint's own handshake was ~800 ms outside the tunnel, so the endpoint is the slow leg`. The
-  second figure (`ENDPOINT_HANDSHAKE_MS`) is the same direct measurement aimed at the exit endpoint
-  alone: 0.73-0.84 s on 2026-12-15, while plain HTTP through the tunnel (no site TLS at all) still
-  waited ~1 s for its first byte against 0.017 s direct, so sing-box is not what the handshake
-  waits on. Re-measured 2026-12-20 08:41-08:51Z, the endpoint's direct handshake is still the
-  same order (median ~0.75 s over 19 samples, an occasional 0.15-0.5 s, against 0.16 s to gstatic
-  on the same eth0 in the same minutes), so the figure holds and the clause is unchanged. It
-  separates an endpoint problem from an ISP one, which the measured number alone
-  cannot. Both are past measurements, so the line gives no "now".
+  on eth0, to ordinary hosts), one more indented line names the exit endpoint's own direct
+  handshake: `direct WAN path was ~200 ms; the exit endpoint's own handshake, measured 20 min ago,
+  was 790 ms, so the endpoint is the slow leg`. That figure comes from the `network-endpoint-rtt`
+  producer, which every 2 h measures the endpoint's direct TLS handshake outside the tunnel from
+  router eth0 (`curl --interface eth0` to the sing-box `server_name`, stored as `handshake_ms` in
+  `network/endpoint-rtt.jsonl`). The first manual measurement was 0.73-0.84 s on 2026-12-15 while
+  plain HTTP through the tunnel (no site TLS at all) still waited ~1 s for its first byte against
+  0.017 s direct, so sing-box is not what the handshake waits on; it separates an endpoint problem
+  from an ISP one, which the measured number alone cannot. The clause prints the age of the newest
+  measured value and reads `UNKNOWN (last measured N h ago at M ms)` when that reading is older
+  than the 2.5 h endpoint freshness bound, or `UNKNOWN (not measured outside the tunnel)` when no
+  handshake value exists.
 - `SLOW SINCE`: since when the secure handshake has stayed above 600 ms
   (`SLOW_HANDSHAKE_MS`), counted in whole UTC hours. It walks back from the
   newest hour while each hour's median stays slow; an hour with fewer than three

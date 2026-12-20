@@ -39,6 +39,8 @@ PING 144.225.67.208 (144.225.67.208): 56 data bytes
 --- 144.225.67.208 ping statistics ---
 8 packets transmitted, 8 packets received, 0% packet loss
 round-trip min/avg/max = 193.200/193.419/193.749 ms
+@@HANDSHAKE 144.225.67.208
+appconnect=0.834011 code=200
 """
 
 PING_LOST = """@@TARGET 144.225.67.208
@@ -56,6 +58,14 @@ def test_decode_endpoint_pings_answer_and_silence():
     assert rows[1]["avg_ms"] is None and rows[1]["loss"] == 100.0
 
 
+def test_decode_endpoint_handshake_reads_answer_and_failure():
+    out = boundary.decode_endpoint_handshake(
+        "@@HANDSHAKE 144.225.67.208\nappconnect=0.834011 code=200\n"
+        "@@HANDSHAKE 144.225.67.36\nappconnect=0.000000 code=000\n")
+    assert out == {"144.225.67.208": 834.0, "144.225.67.36": None}
+    assert boundary.decode_endpoint_handshake("no handshake blocks\n") == {}
+
+
 def test_decode_endpoint_pings_no_blocks_raises():
     try:
         boundary.decode_endpoint_pings("no pings here\n", 8)
@@ -69,7 +79,8 @@ class TestProducer(unittest.TestCase):
         fake = mock.Mock(returncode=0, stdout=PING_OK, stderr="")
         rows = producer.collect(NOW, run=lambda *a, **k: fake)
         self.assertEqual(rows, [{"at": "2026-12-11T02:00Z", "target": "144.225.67.208",
-                                 "from": "router eth0", "avg_ms": 193.419, "loss": 0.0, "packets": 8}])
+                                 "from": "router eth0", "handshake_ms": 834.0,
+                                 "avg_ms": 193.419, "loss": 0.0, "packets": 8}])
 
     def test_failed_ssh_writes_nothing(self):
         fake = mock.Mock(returncode=1, stdout="", stderr="denied")
@@ -87,8 +98,9 @@ class TestProducer(unittest.TestCase):
             self.assertEqual([r["target"] for r in kept], ["144.225.67.208"])
 
 
-def _row(at, target, avg, loss=0):
-    return {"at": at, "target": target, "from": "router eth0", "avg_ms": avg, "loss": loss, "packets": 8}
+def _row(at, target, avg, loss=0, handshake=834.0):
+    return {"at": at, "target": target, "from": "router eth0", "avg_ms": avg, "loss": loss,
+            "packets": 8, "handshake_ms": handshake}
 
 
 class TestEndpointState(unittest.TestCase):
@@ -97,6 +109,13 @@ class TestEndpointState(unittest.TestCase):
         code, msg = care.endpoint_state(rows, NOW)
         self.assertEqual(code, 0)
         self.assertIn("144.225.67.208 193.4 ms", msg)
+        self.assertIn("handshake 834 ms", msg)
+
+    def test_missing_handshake_unknown(self):
+        rows = [_row("2026-12-11T01:59Z", "144.225.67.208", 193.4, handshake=None)]
+        code, msg = care.endpoint_state(rows, NOW)
+        self.assertEqual(code, 3)
+        self.assertIn("direct handshake no answer", msg)
 
     def test_no_rows_unknown(self):
         code, _ = care.endpoint_state([], NOW)
