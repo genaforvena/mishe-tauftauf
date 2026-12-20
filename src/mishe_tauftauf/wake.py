@@ -16,7 +16,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, hold_text, intentions, lock_text, owed, signal_store, units, wake_gate_log, wake_memory, work_receipts, yielding
+from . import claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, intentions, lock_text, owed, signal_store, units, wake_gate_log, wake_memory, work_receipts, yielding
 from .roles import INTERACTIVE as INTERACTIVE_ROLES
 from .engine_errors import (EngineExhausted as EngineExhausted,
                             EngineNotStarted as EngineNotStarted,
@@ -192,23 +192,21 @@ def _key(role: str, now_ns: int) -> str:
 def _hold_blocks_role(home: Path, role: str) -> bool:
     """Whether the site's ``hold`` file stops ``role`` from starting.
 
-    A promotion holds new wakes while it waits for running wakes to settle so
-    it can take the dispatch lock exclusively for activation. Interactive roles
-    (the room speaker) start through that wait: the dispatch lock still
-    serializes them with activation, and a speaker wake releases it within one
-    short turn, so delivery is delayed at most that line rather than leaving the
-    room with only acknowledgements for the whole promotion wait. Manual, boot
-    and root-migration holds stop every role.
+    A promotion's activation hold stops every role, including the interactive
+    room speaker. A speaker wake is a full mind turn that can run near the wake
+    timeout (measured 2026-12-20: 28-33 min turns), so letting one start during
+    the hold adds a new shared-lock holder while the promotion waits to drain
+    and extends the fence and wake starvation by that turn. The hold's purpose
+    is that no new holder appears; manual, boot and root-migration holds stop
+    every role too.
     """
     hold = Path(home) / "hold"
     try:
-        text = hold.read_text(encoding="utf-8")
+        hold.read_text(encoding="utf-8")
     except FileNotFoundError:
         return False
     except OSError:
         return True                                  # unreadable hold fails closed
-    if role in INTERACTIVE_ROLES and hold_text.is_promotion_hold(text):
-        return False
     return True
 
 

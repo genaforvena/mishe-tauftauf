@@ -298,9 +298,8 @@ re-evaluates that cap as it waits, so slots freed by a cleared reading are used
 instead of waiting behind the single pressured slot. The interactive `speaker` role
 skips the first-in, first-out queue for a free slot (ordinary starts queue in arrival
 order and let every earlier ticket take a free slot first, see
-[wake queueing](wall-coordination.md#wake-queueing)) and may start through a promotion's
-activation hold, still serialized by the dispatch lock; manual, boot and root-migration
-holds stop it. That pressure mode
+[wake queueing](wall-coordination.md#wake-queueing)); every hold, including a promotion's
+activation hold, stops it. That pressure mode
 also stays in effect for 180 s after the latest of the reading's own turn to GREEN, a
 start made while the reading was itself non-GREEN, or the release of a wake admitted
 under pressure that outlived the window. A wake that merely ran across the pressure

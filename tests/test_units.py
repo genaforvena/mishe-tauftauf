@@ -64,12 +64,11 @@ def test_wake_start_is_refused_while_a_hold_or_delivery_admission_stands(cfg):
         assert f"ConditionPathExists=!{cfg.home}/hold" in hold
 
 
-def test_the_speaker_wake_is_not_fenced_by_a_promotion_hold(cfg):
-    """A promotion hold must not leave the room with only acknowledgements for its whole wait."""
+def test_every_wake_including_the_speaker_is_fenced_by_a_hold(cfg):
+    """A promotion hold must not gain a new shared-lock holder while it drains."""
     files = units.render(cfg, [*ROLES, "speaker"])
-    assert "mishe-wake@speaker.service.d/10-hold.conf" not in files
     assert f"ConditionPathExists=!{cfg.home}/work/delivery-admission.json" in files["mishe-wake@.service"]
-    for role in ROLES:
+    for role in [*ROLES, "speaker"]:
         assert f"ConditionPathExists=!{cfg.home}/hold" in files[f"mishe-wake@{role}.service.d/10-hold.conf"]
 
 

@@ -882,7 +882,7 @@ def test_hold_file_stops_every_wake(home):
     assert read_json(home / wake.UNSERVED_LEDGER)["genome"] == NOW
 
 
-def test_promotion_hold_lets_the_speaker_start_but_still_holds_background_roles(home):
+def test_promotion_hold_stops_the_speaker_and_background_roles(home):
     from mishe_tauftauf import hold_text
     (home / "walls" / "speaker.md").write_text("SPEAKER WALL")
     for role in ("genome", "speaker"):
@@ -894,8 +894,7 @@ def test_promotion_hold_lets_the_speaker_start_but_still_holds_background_roles(
     speaker_engine = FakeEngine(do_yield)
     result = wake.run_wake(home, "speaker", roles=(*ROLES, "speaker"), engine=speaker_engine,
                            now=NOW, mail_reader=lambda *a: [], starter=[].append)
-    assert result.outcome == "completed"
-    assert len(speaker_engine.calls) == 1
+    assert result.outcome == "held" and speaker_engine.calls == []
 
 
 def test_manual_hold_still_stops_the_speaker(home):

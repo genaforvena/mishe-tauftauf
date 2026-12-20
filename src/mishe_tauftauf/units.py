@@ -21,7 +21,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import cross_plant, signal_store
-from . import roles as roles_mod
 from .early_floor import FLOOR_BYTES
 # Per-process cache of a pin file's (text, AST) keyed by its stat: doctor runs the
 # same pin scan several times in one process (the units pin and the wrapper pin,
@@ -298,8 +297,8 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
         # the wake RED (2026-11-11: mishe-wake@genome.service start-limit-hit, 73rd occurrence). A
         # start skipped by an unmet condition is not counted toward the limit (measured with a
         # path-triggered probe), so refuse the start instead of running the no-op.
-        # The site hold condition is per role below: a promotion's activation hold may not fence
-        # the interactive speaker (wake.py still refuses manual, boot and root-migration holds).
+        # The site hold condition is per role below and fences every role, including the
+        # interactive speaker: a promotion's activation hold must not gain a new lock holder.
         f"\nConditionPathExists=!{admission_path(cfg.home)}",
         "[Service]\nType=oneshot\nUMask=0077\n" + f"WorkingDirectory={cfg.repo}\n" + _env(cfg)
         + f"ExecStart={_cmd(cfg, 'wake', '%i', '--repo', str(cfg.repo), '--timeout', str(WAKE_TIMEOUT))}\n"
@@ -319,9 +318,8 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
         if role in WAKE_MEMORY_HIGH_BY_ROLE:
             files[f"{p}-wake@{role}.service.d/10-memory.conf"] = _file(
                 f"[Service]\nMemoryAccounting=yes\nMemoryHigh={WAKE_MEMORY_HIGH_BY_ROLE[role]}\nMemoryMax=2G\n")
-        if role not in roles_mod.INTERACTIVE:
-            files[f"{p}-wake@{role}.service.d/10-hold.conf"] = _file(
-                f"[Unit]\nConditionPathExists=!{cfg.home / 'hold'}")
+        files[f"{p}-wake@{role}.service.d/10-hold.conf"] = _file(
+            f"[Unit]\nConditionPathExists=!{cfg.home / 'hold'}")
         watched = [f"PathChanged={cfg.home}/inbox/{role}"]
         # A failed wake writes its own failure signal through OnFailure. Triggering on those would let two roles
         # re-fire each other (health <-> genome) and hit StartLimitBurst; the wake still reads them in its dossier.

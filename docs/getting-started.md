@@ -239,9 +239,9 @@ A site can instead list ordered *candidates* (one engine and account pair each) 
 
 A *manual hold* is a site-wide stop: while it stands no model is called and owed wakes wait,
 though the installed units stay in place. `mishe hold off` (step 5) releases it. A
-promotion's short activation hold still fences background wakes, but the interactive
-`speaker` wake may start through that wait: it still takes the dispatch lock shared, so
-delivery waits for its one short wake and no activation runs beside it.
+promotion's short activation hold fences every wake, including the interactive `speaker`
+wake: a speaker turn can run near the wake timeout, so starting one during the hold would
+add a new shared-lock holder and extend delivery's wait for running wakes to settle.
 
 The command below uses the default prefix (`mishe`) and the default user unit
 directory. It is for the only Mishe plant using that manager. If another plant
@@ -471,8 +471,8 @@ lock with the budget left is deferred to the next scheduler pass the same way.
 Requested wakes may wait behind the site's concurrency limit (one running wake by
 default); they start as earlier wakes finish. A queued start re-evaluates the pressure
 cap on every attempt, so slots freed when host pressure clears are used immediately;
-the interactive `speaker` role skips the first-in, first-out (FIFO) queue and may start
-through a promotion hold, while manual, boot and root-migration holds still stop it.
+the interactive `speaker` role skips the first-in, first-out (FIFO) queue; every hold
+stops it too.
 A burst of triggers does not become a burst of wakes. Each role's path unit starts a
 debounce unit instead: it waits a coalescing window (120 s by default,
 `WAKE_DEBOUNCE_DEFAULT_SECONDS` in `units.py`, with per-role overrides in

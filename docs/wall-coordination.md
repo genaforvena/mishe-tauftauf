@@ -817,10 +817,9 @@ and yield instead of taking the next free slot, and it takes any free slot at on
 The cap is re-evaluated on every attempt, so a start queued while pressure capped
 concurrency to one takes a slot as soon as the reading clears rather than staying
 behind slot 0 (2026-12-20: eleven starts queued at the pressure cap with four free
-slots after pressure cleared). A promotion's activation hold still fences background
-starts, but the interactive role may start through it; the dispatch lock's shared
-hold still serializes its short wake against the promotion's exclusive activation,
-and manual, boot and root-migration holds stop every role.
+slots after pressure cleared). Every hold, including a promotion's activation hold,
+fences every role's new starts; a running wake still holds the dispatch lock shared
+until it settles, and the promotion's exclusive activation waits for it.
 Releasing the ticket at the cap (2026-12-18) made every waiter retake ticket
 #1 each pass, so a freed slot went to whichever poller asked first: on
 2026-12-19 docs waited 10:44->11:21 then 11:26->11:56 (1800 s lock wait) while
