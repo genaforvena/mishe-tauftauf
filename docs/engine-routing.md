@@ -51,7 +51,10 @@ four 2100 s slots; `sensenova/sensenova-6.9-flash`, eight cuts between 08:00 and
 `SITE_HOME/engines/ROLE.json`.
 Within a tier, the router uses the previous seven days of outcomes to rank
 candidates: it favors candidates that yield, and full-slot cuts without a yield
-(hard cap or soft deadline) lower a candidate's score further. A new candidate starts neutral; roster order
+(hard cap or soft deadline) lower a candidate's score further. A failure older
+than a day keeps half its weight per further day (half-life, `FAILURE_HALF_LIFE_S`),
+so a candidate that has recovered ranks back up without waiting for the whole
+week to pass; a row with no readable timestamp keeps full weight. A new candidate starts neutral; roster order
 breaks ties. This history only reorders candidates within a tier, so a lower
 tier never outranks a higher one because of its record.
 Measured 2026-12-19: `sensenova/sensenova-6.9-flash` at tier 1 took the fourth
