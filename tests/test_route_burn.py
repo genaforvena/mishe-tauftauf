@@ -484,6 +484,40 @@ def test_a_below_floor_timeout_candidate_is_named_green_not_dropped():
     assert "below the 10-outcome floor" in message
 
 
+def test_a_timeout_candidate_near_the_share_threshold_is_named_green():
+    """5 timeouts of 17 wakes (29%) is below the 50% RED rule but above half of it: naming the
+    row keeps GREEN from reading like a candidate with no timeouts (live inkling-2-mini)."""
+    at = 900_000.0
+    lines = _timeout_rows(at, "omp:x/nearshare:-", "docs", timeouts=5, yielded=12)
+    code, message, digest = _evaluate(lines, at + 100, window=24 * 3600,
+                                      timeout_window=7 * 24 * 3600)
+    assert code == 0
+    assert digest is None
+    assert "near the timeout-share threshold" in message
+    assert "omp:x/nearshare:-: 5 timeout(s) of 17 wake(s) (29%)" in message
+    assert "below the 50% timeout-share threshold" in message
+
+
+def test_a_timeout_candidate_below_half_the_share_threshold_is_not_named():
+    at = 900_000.0
+    lines = _timeout_rows(at, "omp:x/lowsample:-", "docs", timeouts=5, yielded=16)
+    code, message, _digest = _evaluate(lines, at + 100, window=24 * 3600,
+                                       timeout_window=7 * 24 * 3600)
+    assert code == 0
+    assert "omp:x/lowsample:-" not in message
+    assert "near the timeout-share threshold" not in message
+
+
+def test_a_retired_timeout_candidate_below_the_share_threshold_is_not_named():
+    at = 900_000.0
+    lines = _timeout_rows(at, "omp:x/oldnext:-", "docs", timeouts=5, yielded=12)
+    code, message, _digest = _evaluate(lines, at + 100, window=24 * 3600,
+                                       timeout_window=7 * 24 * 3600,
+                                       retired=frozenset({"omp:x/oldnext:-"}))
+    assert code == 0
+    assert "omp:x/oldnext:-" not in message
+
+
 def test_timeout_outcomes_outside_timeout_window_do_not_count():
     now = 2_000_000.0
     at = now - 8 * 24 * 3600

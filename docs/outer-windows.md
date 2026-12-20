@@ -258,6 +258,11 @@ timeouts of nine wakes is 67% and worth reading, but nine wakes is a thin sample
 keeps GREEN honest, since dropping it silently would claim no candidate timed out on half its
 wakes while one nearly did (live 2026-12-14: inkling-2-small 6 of 9 near; minimax 10 of 14
 cleared the floor before it was retired, after which it is named as retired, above).
+A candidate that clears the timeout minimum and the outcome floor but sits at half the share
+threshold or more below it is named as `near the timeout-share threshold` and the decision stays
+GREEN, matching the cut-share near note. Without it a route timing out nearly a third of its
+wakes read exactly like one with no timeouts (live 2026-12-20: inkling-2-mini 5 timeouts of 17
+wakes, 29%, silent in route-burn while wake-waste woke on each incident).
 The report also breaks a named candidate's timeouts down by the bound that ended each one:
 `hard-cap` (cut at the engine ceiling), `first-output` (no output before the first-output bound),
 `stall` (output started but stopped growing, including the pre-deadline watchdog's

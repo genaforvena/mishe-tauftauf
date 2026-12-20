@@ -45,7 +45,10 @@ invalid routes are UNKNOWN, never GREEN.
 A candidate at half the ratio or more but below it is named in a ``near the cut-share threshold``
 note: still GREEN (the ratio is the decision), but a route cut every couple of hours no longer reads
 as if no candidate were burning. 2026-12-18: sensenova had 12 hard caps of 42 wakes (29% count,
-39% of engine time) in 24 h and no signal named it.
+39% of engine time) in 24 h and no signal named it. The timeout rule names the same half-ratio
+band (``near the timeout-share threshold``) once the candidate clears the timeout minimum and the
+outcome floor: without it, inkling-2-mini's 5 timeouts of 17 wakes (29%) were silent in route-burn
+while wake-waste woke on each incident.
 """
 from __future__ import annotations
 
@@ -509,12 +512,19 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
     hard_cap_keys = {key for key, _, _ in rows}
     timeout_rows = []
     floored_timeouts = []
+    below_share_timeouts = []
     for key, slot in tally_timeouts(events, now, timeout_window).items():
         total = slot["timeouts"] + slot["yielded"]
         if slot["timeouts"] < timeout_min_timeouts:
             continue
         share = slot["timeouts"] / total if total else 0.0
-        if share < ratio or key in hard_cap_keys:
+        if key in hard_cap_keys:
+            continue
+        if share < ratio:
+            # Half the ratio or more with a full sample is worth naming while still GREEN, as
+            # the cut-share rule does; a thin sample stays silent until it reaches the floor.
+            if share >= ratio / 2 and total >= timeout_min_outcomes and key not in retired:
+                below_share_timeouts.append((key, slot, share))
             continue
         if total < timeout_min_outcomes:
             # Clears the timeout minimum and the share but not the outcome floor (6 timeouts
@@ -540,6 +550,12 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
                                + f" below the {ratio:.0%} threshold")
     below_note = ("; near the cut-share threshold -> " + "; ".join(below_parts)
                   if below_parts else "")
+    timeout_below_parts = []
+    for key, slot, share in sorted(below_share_timeouts, key=lambda row: (-row[2], -row[1]["timeouts"])):
+        timeout_below_parts.append(_timeout_label(key, slot, share, now)
+                                   + f" below the {ratio:.0%} timeout-share threshold")
+    timeout_below_note = ("; near the timeout-share threshold -> " + "; ".join(timeout_below_parts)
+                          if timeout_below_parts else "")
     if not rows and not timeout_rows and not floored_timeouts:
         if malformed:
             return 3, (f"route-burn: UNKNOWN {malformed} malformed routing ledger record(s) "
@@ -548,7 +564,7 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
                    f"more than {min_cuts} times with a {ratio:.0%}+ cut share in the last "
                    f"{window // 3600} h, and no candidate timed out on at least "
                    f"{ratio:.0%} of its wakes in the last {timeout_window // 86400} d"
-                   + retired_note + below_note), None
+                   + retired_note + below_note + timeout_below_note), None
     rows.sort(key=lambda row: (-row[2], -row[1]["cuts"]))
     parts = []
     causes = []
@@ -603,7 +619,7 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
         body += "; cause from cut streams -> " + " | ".join(causes)
     if work_causes:
         body += "; work evidence from cut wakes -> " + " | ".join(work_causes)
-    body += retired_note + below_note
+    body += retired_note + below_note + timeout_below_note
     total_bad = len(rows) + len(timeout_rows)
     if total_bad:
         return 2, (f"route-burn: {total_bad} candidate(s) burning engine slots -> "
