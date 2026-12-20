@@ -55,6 +55,16 @@ came within 5 s of ANY other span's end: 104 of 108 long waits against 60 of
 ends, a queued start takes the slot), which the span lower bound cannot
 measure directly.
 
+On 2026-12-20 01:10Z (497 paired wakes, cap 5) 48 long waits never saw a full
+set and every one of them had a slot free for its whole wait, yet 47 selected
+within 5 s of a span end -- the same handoff share as the 87 that did see a
+full set (84). So the never-full tail is not "capacity was free and the start
+did not notice": it is a queue whose head is held by an earlier live ticket
+while its holder cannot take a slot (the start keeps its ticket across the
+role/claim/quiet retries, and drops it only when the role lock refuses), and it
+advances only when a running wake ends. The per-class handoff line reports
+that split; it does not by itself establish which lock the head waited on.
+
 The detail also splits starts by whether the wake key epoch falls within 120 s of
 a delivery hold release (``delivered_at`` of a delivered ``work/releases`` record).
 A promotion fences new wakes with the site ``hold`` file while waiting for the
@@ -446,10 +456,9 @@ def _mean_span_concurrent(spans: list[tuple[str, float, float]], now: float,
     return busy / window_s
 
 
-def _wait_slot_split(paired: list, spans: list[tuple[str, float, float]], slot_max: int,
-                     long_s: float = LONG_S) -> tuple[list[float], list[float], list[float]]:
-    """(long waits that never saw every slot held, that did, that began with a free slot and
-    still saw no full set).
+def _wait_slot_classes(paired: list, spans: list[tuple[str, float, float]], slot_max: int,
+                       long_s: float = LONG_S) -> list[tuple[int, str, bool]]:
+    """(row index, "full"|"never-full", began with a free slot) for each long wait.
 
     ``paired`` rows carry (wake, role, wait, key spans, select at, other key spans,
     post-select duration); the wake names its own span, so a wait is matched by key
@@ -457,8 +466,8 @@ def _wait_slot_split(paired: list, spans: list[tuple[str, float, float]], slot_m
     each long wait the closed select spans of other wakes are swept over [key epoch,
     select); at least ``slot_max`` of them at one instant means every slot was held.
     The spans exclude starts not yet selected and wakes with a missing outcome, so
-    "never full" is only as good as the lower bound: it is the case worth separating,
-    because there the wake waited while a slot was free. The third list narrows that
+    "never-full" is only as good as the lower bound: it is the case worth separating,
+    because there the wake waited while a slot was free. The third field narrows that
     case to waits that started while fewer than ``slot_max`` slots were held: a start
     that began with every slot busy was queued for capacity and is not a mystery even
     if one holder ended before its select.
@@ -467,10 +476,8 @@ def _wait_slot_split(paired: list, spans: list[tuple[str, float, float]], slot_m
     for _role, left, right in spans:
         by_select.setdefault(left, []).append((left, right))
     holders = [(left, right) for group in by_select.values() for left, right in group]
-    never_full: list[float] = []
-    was_full: list[float] = []
-    began_free: list[float] = []
-    for _role, wait, _held, at, _alive, _dur in paired:
+    classes: list[tuple[int, str, bool]] = []
+    for index, (_role, wait, _held, at, _alive, _dur) in enumerate(paired):
         if wait < long_s:
             continue
         start = at - wait
@@ -487,12 +494,48 @@ def _wait_slot_split(paired: list, spans: list[tuple[str, float, float]], slot_m
             running += delta
             peak = max(peak, running)
         if peak >= slot_max:
-            was_full.append(wait)
+            classes.append((index, "full", False))
         else:
-            never_full.append(wait)
-            if sum(1 for left, right in holders if left <= start < right) < slot_max:
-                began_free.append(wait)
-    return sorted(never_full), sorted(was_full), sorted(began_free)
+            began_free = sum(1 for left, right in holders if left <= start < right) < slot_max
+            classes.append((index, "never-full", began_free))
+    return classes
+
+
+def _wait_slot_split(paired: list, spans: list[tuple[str, float, float]], slot_max: int,
+                     long_s: float = LONG_S,
+                     classes: list[tuple[int, str, bool]] | None = None,
+                     ) -> tuple[list[float], list[float], list[float]]:
+    """(long waits that never saw every slot held, that did, that began with a free slot and
+    still saw no full set), from ``_wait_slot_classes`` (recomputed when not passed)."""
+    if classes is None:
+        classes = _wait_slot_classes(paired, spans, slot_max, long_s)
+    never_full = sorted(paired[index][1] for index, kind, _free in classes if kind == "never-full")
+    was_full = sorted(paired[index][1] for index, kind, _free in classes if kind == "full")
+    began_free = sorted(paired[index][1] for index, kind, free in classes
+                        if kind == "never-full" and free)
+    return never_full, was_full, began_free
+
+
+def _handoff_by_class(paired: list, spans: list[tuple[str, float, float]],
+                      classes: list[tuple[int, str, bool]], slack_s: float = 5.0,
+                      ) -> dict[str, list[int]]:
+    """{class: [handoffs, count]} of long waits whose select came within ``slack_s`` of a span end.
+
+    The same closed select spans as ``_handoff_share``: a handoff means a slot freed just
+    as the start selected. In the never-full class the sweep found a slot free for the
+    whole wait, so a handoff there points at the ticket queue (an earlier live ticket
+    holds the queue while its holder cannot take a slot), not at the slot count. Spans
+    are a lower bound, so both counts are floors.
+    """
+    ends = sorted(right for _role, _left, right in spans)
+    out = {"never-full": [0, 0], "full": [0, 0]}
+    for index, kind, _free in classes:
+        at = paired[index][3]
+        out[kind][1] += 1
+        position = bisect.bisect_right(ends, at)
+        if position > 0 and at - ends[position - 1] <= slack_s:
+            out[kind][0] += 1
+    return out
 
 
 def _handoff_share(paired: list, spans: list[tuple[str, float, float]],
@@ -594,9 +637,12 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     breaches = _occupancy_violations(closed_spans, slot_max)
     spans = _wake_spans(events, now)
     busy = _key_span_at_or_above_cap_share(spans, now, slot_max)
-    never_full, was_full, began_free = _wait_slot_split(paired, closed_spans, slot_max)
-    handoff_long, handoff_short = _handoff_share(paired, closed_spans)
+    classes = _wait_slot_classes(paired, closed_spans, slot_max)
+    never_full, was_full, began_free = _wait_slot_split(paired, closed_spans, slot_max,
+                                                        classes=classes)
+    handoff_class = _handoff_by_class(paired, closed_spans, classes)
     releases = _delivery_releases(home, now)
+    handoff_long, handoff_short = _handoff_share(paired, closed_spans)
     burst_waits, other_waits = _release_burst_split(paired, releases)
     burst_long = sum(1 for wait in burst_waits if wait >= LONG_S)
     burst_line = (
@@ -682,6 +728,10 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"{len(never_full) + len(was_full)} (short waits: {handoff_short} of "
         f"{len(paired) - len(never_full) - len(was_full)}; a handoff means a slot freed just as it "
         f"started, so it waited in the queue rather than for the engine)",
+        f"handoff at select within 5 s of a span end by class: never-full "
+        f"{handoff_class['never-full'][0]} of {handoff_class['never-full'][1]}, full "
+        f"{handoff_class['full'][0]} of {handoff_class['full'][1]} (never-full had a slot free "
+        f"for the whole wait, so a handoff there is the ticket queue, not the slot count)",
         f"key-span count >= {slot_max} for {busy:.0%} of the window "
         f"(mean {_mean_concurrent(spans, now):.1f} observed concurrent key spans; "
         f"not a slot occupancy measure)",

@@ -330,6 +330,24 @@ def test_handoff_share_compares_select_to_a_span_end(pw):
     assert pw._handoff_share(paired, spans) == (1, 1)
 
 
+def test_handoff_by_class_separates_queue_handoffs_from_slot_waits(pw):
+    # Four spans run NOW-3500..NOW-3000 and one NOW-6000..NOW-3400. The first long
+    # wait runs with only those four (never a full set of five) and selects one
+    # second after their end: a queue handoff. The second long wait starts while
+    # all five run (full set) and selects later: a slot wait. A short wait is
+    # ignored by the split.
+    spans = [("a", NOW - 6000, NOW - 3400), ("b", NOW - 3500, NOW - 3000),
+             ("c", NOW - 3500, NOW - 3000), ("d", NOW - 3500, NOW - 3000),
+             ("e", NOW - 3500, NOW - 3000)]
+    paired = [("docs", 300.0, 0.0, NOW - 2999, 0.0, 10.0),
+              ("pub", 2000.0, 0.0, NOW - 3100, 0.0, 10.0),
+              ("health", 5.0, 0.0, NOW - 2995, 0.0, 10.0)]
+    classes = pw._wait_slot_classes(paired, spans, slot_max=5)
+    assert [kind for _index, kind, _free in classes] == ["never-full", "full"]
+    assert pw._handoff_by_class(paired, spans, classes) == {
+        "never-full": [1, 1], "full": [0, 1]}
+
+
 def test_detail_reports_long_waits_by_slot_fullness(pw, tmp_path):
     home = make_home(tmp_path, [600.0] * 25)
     code, lines = pw.evaluate(home, NOW)
