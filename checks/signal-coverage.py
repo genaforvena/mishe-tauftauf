@@ -424,6 +424,24 @@ def _queued_owner_wake(home: Path, owners, turn: float, now: float):
     return f"wake unit started for {', '.join(queued)} is queued behind {holder}"
 
 
+def _resolver_wake_active(home: Path, owner: str, since: float, now: float) -> bool:
+    """True when ``owner``'s wake unit is live and a wake started at/after ``since``.
+
+    A lapsed known disposition whose resolver is mid-wake is being rechecked, not ignored:
+    on 2026-12-20 health's 09:14Z wake renewed the 09:08Z-lapsed dispositions at 09:16:18Z,
+    46 s after signal-coverage flagged them and woke steward for the race. Only systemd's
+    live ActiveState plus a wake file started after the deadline proves it; an unmeasured
+    probe returns False so a dead or unreadable resolver still raises the finding.
+    """
+    live = _live_wake_units([owner], _unit_prefix(Path(home)))
+    if not live or owner not in live:
+        return False
+    intervals = _wake_intervals(Path(home) / "wakes", [owner])
+    if intervals is None:
+        return False
+    return any(since <= start <= now for start, _end in intervals.get(owner, ()))
+
+
 def _turn_at(sigdir: Path, name: str, observed_at: float) -> float:
     """When the current reading turned: the newest edge of ``name`` at or before it.
 
@@ -760,11 +778,22 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                         f"{name}: {value or state} dispositioned known by "
                         f"{covered.get('owner')} (verdict coverage)")
                     continue
+                inactive = _inactive_known_disposition(home, repo, name, now, observed_at)
+                if (inactive is not None and inactive.get("expired") is True
+                        and isinstance(inactive.get("recheck_at"), (int, float))
+                        and isinstance(inactive.get("owner"), str) and inactive["owner"]
+                        and _resolver_wake_active(Path(home), inactive["owner"],
+                                                  inactive["recheck_at"], now)):
+                    counts["notes"].append(
+                        f"{name}: {value or state} recheck in progress — resolver "
+                        f"{inactive['owner']} wake started after the "
+                        f"{datetime.fromtimestamp(inactive['recheck_at'], timezone.utc):%H:%MZ} "
+                        f"lapse is still running")
+                    continue
                 counts["ignored"] += 1
                 cause = (f"ignored: {name} reading {value or state} unchanged "
                          f"{(now - observed_at) / 3600:.1f} h > bound {bound / 3600:.1f} h")
                 identity = f"ignored:{name}"
-                inactive = _inactive_known_disposition(home, repo, name, now, observed_at)
                 if inactive is not None and isinstance(inactive.get("recheck_at"), (int, float)):
                     due = datetime.fromtimestamp(inactive["recheck_at"], timezone.utc)
                     if inactive.get("expired") is True:

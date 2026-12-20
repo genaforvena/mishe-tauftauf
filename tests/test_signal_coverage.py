@@ -321,6 +321,40 @@ def test_lapsed_disposition_names_resolver_wake_after_deadline(tmp_path, monkeyp
     assert "resolver senses woken since, answer not renewed" in cause[0]
 
 
+def test_lapsed_disposition_with_live_resolver_wake_is_pending(tmp_path, monkeypatch):
+    """A resolver wake started after the lapse and still running is rechecking, not a lapse
+    to escalate: 2026-12-20 health renewed the 09:08Z lapse at 09:16:18Z, 46 s after this
+    check woke steward while the health wake unit was alive."""
+    _wake_systemctl(monkeypatch, tmp_path, "active")
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"phones": register_entry()})
+    observed(sigdir, "phones", value=None, state="UNKNOWN", at=NOW - 3 * MAX_AGE, seen=NOW - 60)
+    due = NOW - 600
+    dispositions.set_disposition(home, "phones", "known", "health", "stale",
+                                 ttl=600, now=due - 600)
+    wake_file(home, "health", due + 100, output_at=NOW - 10)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 0, report["causes"]
+    assert not any(c.startswith("ignored: phones") for c in report["causes"])
+    assert any("phones: UNKNOWN recheck in progress" in n and "resolver health" in n
+               for n in report["counts"]["notes"])
+
+
+def test_live_unit_with_wake_started_before_lapse_still_reports_ignored(tmp_path, monkeypatch):
+    """Only a wake that started after the lapse can be expected to renew it."""
+    _wake_systemctl(monkeypatch, tmp_path, "active")
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"phones": register_entry()})
+    observed(sigdir, "phones", value=None, state="UNKNOWN", at=NOW - 3 * MAX_AGE, seen=NOW - 60)
+    due = NOW - 600
+    dispositions.set_disposition(home, "phones", "known", "health", "stale",
+                                 ttl=600, now=due - 600)
+    wake_file(home, "health", due - 100, output_at=NOW - 10)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("ignored: phones") for c in report["causes"])
+
+
 def test_lapsed_disposition_with_no_resolver_wake_says_so(tmp_path, monkeypatch):
     # The positive clause was the only one said aloud: with no wake since the deadline the
     # cause stopped at "recheck that resolver", so a reader could not tell "woken, did not
