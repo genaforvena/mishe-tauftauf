@@ -444,9 +444,10 @@ count it as serving an intention due before it. The skipped start is also kept a
 replay in `wake-replay-ledger.json` (keyed by role, latest skip time): the next scheduler
 pass after delivery admission clears starts that role once even when `owed.check` now finds
 nothing owed, so an inbox or signal trigger that arrived during the skip is not dropped.
-The entry is cleared only when the wake starts engine work or deterministically finds
-nothing owed; a newer skip survives an older wake's clear, and replays obey the same
-spacing and host-pressure gates as any other start.
+The entry is cleared when the wake starts engine work, when the wake or its start defers
+because routing has no admitted candidate (the engine-wait intention retries it), or when it
+deterministically finds nothing owed; a newer skip survives an older wake's clear, and replays
+obey the same spacing and host-pressure gates as any other start.
 A start still queued behind the dispatch lock
 writes no wake prompt either, so it does not serve an intention due before it: service requires a
 wake prompt file under `wakes/` written at or after the due time.
