@@ -322,7 +322,13 @@ still UNKNOWN. While a promotion waits, each `holds:` line also names the
 share of the last second its supervisor held the shared lock (`held 100% of the
 last 1s`): the recorded pid is the engine child, so the share samples its
 parent, the process that holds the lock for the wake's whole run. An unreadable
-parent reads as no share, never as zero.
+parent reads as no share, never as zero. A record is listed as a holder only
+when its pid's own `MISHE_WAKE_KEY` environment equals the record's key: an
+unsettled record keeps a dead wake's pid, and the kernel reuses pids, so a live
+pid alone named the wrong wake (2026-12-20 22:08Z: the dead 21:46Z witness wake
+was listed with the next witness engine's pid, and credited its lock share).
+An unreadable environment (gone, zombie) is not a holder either, so the count
+can read 0 while the lock is held by a wake whose record is unsettled.
 
 The RED verdict also needs the promotion to still be running: a record past every
 bound whose process is gone (the phase is never rewritten when a reboot or kill
