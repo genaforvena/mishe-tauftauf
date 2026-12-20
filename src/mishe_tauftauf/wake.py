@@ -14,7 +14,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, intentions, lock_text, owed, signal_store, units, wake_gate_log, wake_memory, work_receipts, yielding
+from . import claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, hold_text, intentions, lock_text, owed, signal_store, units, wake_gate_log, wake_memory, work_receipts, yielding
+from .roles import INTERACTIVE as INTERACTIVE_ROLES
 from .engine_errors import (EngineExhausted as EngineExhausted,
                             EngineNotStarted as EngineNotStarted,
                             EngineRateLimited as EngineRateLimited,
@@ -186,6 +187,34 @@ def _key(role: str, now_ns: int) -> str:
 
 
 
+def _hold_blocks_role(home: Path, role: str) -> bool:
+    """Whether the site's ``hold`` file stops ``role`` from starting.
+
+    A promotion holds new wakes while it waits for running wakes to settle so
+    it can take the dispatch lock exclusively for activation. Interactive roles
+    (the room speaker) start through that wait: the dispatch lock still
+    serializes them with activation, and a speaker wake releases it within one
+    short turn, so delivery is delayed at most that line rather than leaving the
+    room with only acknowledgements for the whole promotion wait. Manual, boot
+    and root-migration holds stop every role.
+    """
+    hold = Path(home) / "hold"
+    try:
+        text = hold.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True                                  # unreadable hold fails closed
+    if role in INTERACTIVE_ROLES and hold_text.is_promotion_hold(text):
+        return False
+    return True
+
+
+def _held(home: Path, role: str) -> bool:
+    """Whether a hold or delivery admission blocks ``role`` at a wake boundary."""
+    return _hold_blocks_role(home, role) or delivery_requests.admission_path(home).exists()
+
+
 def preview(home, role: str, *, engine, now: float, repo: Path | None = None) -> dict:
     """What the next wake of ``role`` would do, read without recording or starting anything.
 
@@ -200,7 +229,7 @@ def preview(home, role: str, *, engine, now: float, repo: Path | None = None) ->
     home = Path(home)
     result: dict = {"role": role, "home": str(home), "owed": [], "held": None, "engine": None,
               "would": "skip", "detail": "nothing owed"}
-    if (home / "hold").exists():
+    if _hold_blocks_role(home, role):
         result.update(held="hold file present", would="held", detail="the plant is held")
         return result
     snap = owed.check(home, role, now=now, prune=False)
@@ -976,7 +1005,7 @@ class _Worker:
 
     def run(self, dispatch):
         role, key = dispatch.role, dispatch.key
-        if (Path(self.home) / "hold").exists() or delivery_requests.admission_path(self.home).exists():
+        if _held(Path(self.home), role):
             try:
                 record_wake_unserved(self.home, role, now=self.now)
             except TimeoutError as exc:
@@ -1038,7 +1067,7 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
             # start already spent its start-limit budget, and resume_owed's next
             # pass rewrites the record. Report and continue (2026-12-13 08:02Z burst).
             print(f"mishe: ledger record of {role} start deferred: {exc}", file=sys.stderr)
-        if (home / "hold").exists() or delivery_requests.admission_path(home).exists():
+        if _held(home, role):
             try:
                 record_wake_unserved(home, role, now=now)
             except TimeoutError as exc:
@@ -1081,7 +1110,8 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
         supervisor = Supervisor(store=store, registry=StaticRoleRegistry(roles),
                                 worker=_Worker(home, engine, now, mail_reader, repo, timeout),
                                 lock_timeout=lock_wait,
-                                limit_cap=lambda: 1 if _pressure_in_effect(home, time.time()) else 8)
+                                limit_cap=lambda: 1 if _pressure_in_effect(home, time.time()) else 8,
+                                priority_roles=INTERACTIVE_ROLES)
         try:
             with supervisor.running(role) as release_claim:      # wait for this role's own live wake and a free slot
                 release_claim()
@@ -1126,7 +1156,7 @@ def _reconcile(home, role, record, sup, engine, now, mail_reader, repo, timeout)
     store = sup.store
     with sup.running(role) as release_claim:
         release_claim()
-        if (Path(home) / "hold").exists() or delivery_requests.admission_path(home).exists():
+        if _held(Path(home), role):
             try:
                 record_wake_unserved(home, role, now=now)
             except TimeoutError as exc:

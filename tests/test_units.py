@@ -55,9 +55,22 @@ def test_wake_start_is_refused_while_a_hold_or_delivery_admission_stands(cfg):
     # 2026-11-11: a held plant's path-triggered wake starts spent the host StartLimitBurst budget and
     # turned mishe-wake@genome.service RED (73rd start-limit-hit). A start skipped by an unmet condition
     # is not counted toward the limit, so the generated wake now refuses the no-op start entirely.
-    svc = units.render(cfg, ROLES)["mishe-wake@.service"]
-    assert f"ConditionPathExists=!{cfg.home}/hold" in svc
+    files = units.render(cfg, ROLES)
+    svc = files["mishe-wake@.service"]
     assert f"ConditionPathExists=!{cfg.home}/work/delivery-admission.json" in svc
+    assert f"ConditionPathExists=!{cfg.home}/hold" not in svc
+    for role in ROLES:
+        hold = files[f"mishe-wake@{role}.service.d/10-hold.conf"]
+        assert f"ConditionPathExists=!{cfg.home}/hold" in hold
+
+
+def test_the_speaker_wake_is_not_fenced_by_a_promotion_hold(cfg):
+    """A promotion hold must not leave the room with only acknowledgements for its whole wait."""
+    files = units.render(cfg, [*ROLES, "speaker"])
+    assert "mishe-wake@speaker.service.d/10-hold.conf" not in files
+    assert f"ConditionPathExists=!{cfg.home}/work/delivery-admission.json" in files["mishe-wake@.service"]
+    for role in ROLES:
+        assert f"ConditionPathExists=!{cfg.home}/hold" in files[f"mishe-wake@{role}.service.d/10-hold.conf"]
 
 
 def test_lifeline_roles_get_the_lifeline_slice_dropin(cfg):
@@ -885,6 +898,14 @@ def test_every_role_gets_a_coalescing_window_with_the_default_length(cfg):
     for role in ("genome", "observer"):
         assert f"Unit=mishe-wake-debounce-{role}.service" in files[f"mishe-wake-{role}.path"]
         assert f"Unit=mishe-wake@{role}.service" not in files[f"mishe-wake-{role}.path"]
+
+
+def test_the_speaker_coalescing_window_is_short_for_a_room_conversation(cfg):
+    from mishe_tauftauf.units import wake_debounce_seconds
+    files = units.render(cfg, ["speaker", "genome"])
+    assert wake_debounce_seconds("speaker") == 5
+    assert "wake-debounce speaker --window 5" in files["mishe-wake-debounce-speaker.service"]
+    assert "wake-debounce genome --window 120" in files["mishe-wake-debounce-genome.service"]
 
 
 def test_producer_unit_for_signal_round_trips_or_is_none():

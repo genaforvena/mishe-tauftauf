@@ -148,7 +148,8 @@ class Supervisor:
 
     def __init__(self, *, store: DispatchStore, registry: RoleRegistry,
                  worker: Worker, observer=None, lock_timeout: float = 5.0,
-                 limit_cap: Callable[[], int] | None = None):
+                 limit_cap: Callable[[], int] | None = None,
+                 priority_roles: Sequence[str] = ()):
         check_registry(registry)
         self.store = store
         self.registry = registry
@@ -156,6 +157,19 @@ class Supervisor:
         self.observer = observer
         self.lock_timeout = lock_timeout
         self.limit_cap = limit_cap
+        self.priority_roles = frozenset(priority_roles)
+
+    def _priority_waiting(self) -> bool:
+        """Whether an interactive start is waiting for a slot right now."""
+        path = self.store.priority_lock_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a+") as handle:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return True
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            return False
 
     def status(self, role: str) -> DispatchRecord | None:
         """The record a successor reads for ``role``."""
@@ -189,12 +203,12 @@ class Supervisor:
         """
         store = self.store
         store.root.mkdir(parents=True, exist_ok=True)
-        limit = store.max_concurrent()
-        if self.limit_cap is not None:
-            limit = max(1, min(limit, int(self.limit_cap())))
         deadline = time.monotonic() + self.lock_timeout
         ticket = None
         """This start's queue number, taken under the claim on its first attempt."""
+        priority = role in self.priority_roles
+        priority_handle = None
+        """Open shared priority lock held while an interactive start waits for a slot."""
         def drop_ticket() -> None:
             # Clear first: the handle is removed by path name, and once this
             # start released it another start may reuse the same ticket number.
@@ -204,7 +218,30 @@ class Supervisor:
             if ticket is not None:
                 mine, ticket = ticket, None
                 release_ticket_handle(mine)
+        def drop_priority() -> None:
+            nonlocal priority_handle
+            if priority_handle is not None:
+                handle, priority_handle = priority_handle, None
+                try:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                finally:
+                    handle.close()
         while True:
+            if priority and priority_handle is None and not store.is_running(role):
+                # Mark this interactive start waiting before the cap check and
+                # slot probe so background starts yield the next free slot to it.
+                # A start blocked only because the same role is already running
+                # does not mark itself: its role-lock miss clears the mark below.
+                priority_handle = store.priority_lock_path.open("a+")
+                fcntl.flock(priority_handle.fileno(), fcntl.LOCK_SH)
+            # Re-evaluate the cap every attempt: a start that waited while host
+            # pressure capped concurrency to one must use the free slots as soon
+            # as the pressure reading clears (2026-12-20: eleven starts queued
+            # at the pressure cap kept waiting for slot 0 after all four other
+            # slots were free and pressure had cleared).
+            limit = store.max_concurrent()
+            if self.limit_cap is not None:
+                limit = max(1, min(limit, int(self.limit_cap())))
             handles = []
             why = ""
             try:
@@ -227,6 +264,7 @@ class Supervisor:
                             # claim and quiet locks are different: a holder blocked there is
                             # still in line for a slot, so it keeps its place.
                             drop_ticket()
+                            drop_priority()
                         break
                 else:
                     # Fair queueing: under the claim this start takes a queue number and,
@@ -234,11 +272,17 @@ class Supervisor:
                     # Without it starts poll every 20 ms and a wake keyed during a burst
                     # is overtaken repeatedly (measured 2026-12-13: pre-select wait p50
                     # 5 s with no overtaker, 248 s after 1-2, 968 s after 6+).
-                    if ticket is None:
-                        ticket = take_ticket(store.root)
-                    if queued_ahead(ticket, store.root):
-                        why = "an earlier queued wake goes first"
-                    else:
+                    # Interactive starts (the room speaker) skip the FIFO queue: they
+                    # take a free slot immediately, and a waiting background start
+                    # yields to them (checked below) so they are not overtaken.
+                    if not priority:
+                        if ticket is None:
+                            ticket = take_ticket(store.root)
+                        if queued_ahead(ticket, store.root):
+                            why = "an earlier queued wake goes first"
+                        elif self._priority_waiting():
+                            why = "an interactive wake is waiting for a slot"
+                    if not why:
                         for slot in range(limit):
                             handle = store.slot_lock_path(slot).open("a+")
                             try:
@@ -259,16 +303,19 @@ class Supervisor:
                             # waiting on the claim or quiet lock keeps its queue place.
                             why = f"all {limit} wake slot(s) are busy"
                 if not why:
+                    drop_priority()      # holding a slot already; free the next for others
                     break
             except BaseException:
                 for _, handle in handles:
                     handle.close()
                 drop_ticket()
+                drop_priority()
                 raise
             for _, handle in handles:
                 handle.close()
             if time.monotonic() >= deadline:
                 drop_ticket()
+                drop_priority()
                 raise DispatchBusy(f"{why}; at most {limit} mind(s) run at a time")
             time.sleep(0.02)
         claim = dict(handles)["claim"]
@@ -285,6 +332,7 @@ class Supervisor:
             yield release_claim
         finally:
             drop_ticket()
+            drop_priority()
             for _, handle in handles:
                 handle.close()    # closing drops the flock
 

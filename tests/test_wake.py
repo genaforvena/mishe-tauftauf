@@ -824,6 +824,32 @@ def test_hold_file_stops_every_wake(home):
     assert read_json(home / wake.UNSERVED_LEDGER)["genome"] == NOW
 
 
+def test_promotion_hold_lets_the_speaker_start_but_still_holds_background_roles(home):
+    from mishe_tauftauf import hold_text
+    (home / "walls" / "speaker.md").write_text("SPEAKER WALL")
+    for role in ("genome", "speaker"):
+        owed.touch_inbox(home, role)
+    (home / "hold").write_text(hold_text.PROMOTION_PREFIX + "\npid=1 started=1\n")
+    background = FakeEngine(do_yield)
+    assert go(home, "genome", background).outcome == "held"
+    assert background.calls == []
+    speaker_engine = FakeEngine(do_yield)
+    result = wake.run_wake(home, "speaker", roles=(*ROLES, "speaker"), engine=speaker_engine,
+                           now=NOW, mail_reader=lambda *a: [], starter=[].append)
+    assert result.outcome == "completed"
+    assert len(speaker_engine.calls) == 1
+
+
+def test_manual_hold_still_stops_the_speaker(home):
+    (home / "walls" / "speaker.md").write_text("SPEAKER WALL")
+    owed.touch_inbox(home, "speaker")
+    (home / "hold").write_text("held by owner")
+    engine = FakeEngine(do_yield)
+    result = wake.run_wake(home, "speaker", roles=(*ROLES, "speaker"), engine=engine,
+                           now=NOW, mail_reader=lambda *a: [], starter=[].append)
+    assert result.outcome == "held" and engine.calls == []
+
+
 def test_worker_skipping_on_arrived_admission_records_the_unserved_start(home):
     from types import SimpleNamespace
     owed.touch_inbox(home, "genome")

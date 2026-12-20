@@ -287,7 +287,12 @@ they are its own. The limit is the `max` value in `SITE_HOME/wake-concurrency.js
 malformed or out-of-range value reads as 1. When a site registers a host-pressure
 signal (`plant-cpu-throttle` or `host-load-headroom`) and its latest reading is not a
 fresh GREEN, the effective limit narrows to one and wake starts are spaced 30 s apart
-across roles, so recovery does not start every owed mind at once. That pressure mode
+across roles, so recovery does not start every owed mind at once. A queued start
+re-evaluates that cap as it waits, so slots freed by a cleared reading are used
+instead of waiting behind the single pressured slot. The interactive `speaker` role
+skips the FIFO queue for a free slot and may start through a promotion's activation
+hold, still serialized by the dispatch lock; manual, boot and root-migration holds
+stop it. That pressure mode
 also stays in effect for 180 s after the latest of the reading's own turn to GREEN, a
 start made while the reading was itself non-GREEN, or the release of a wake that ran
 across pressure and outlived the window. A start made only inside the recovery window does

@@ -802,6 +802,16 @@ waiting at the cap: its sibling already runs that role, so holding the head of
 the queue would stall later starts behind it even with a free slot. Failing the
 claim or quiet lock keeps the ticket, because that start is still in line for a
 slot.
+Interactive starts (the room `speaker`) do not take a ticket: while one waits for a
+slot it holds a shared `.dispatch.priority` lock, background starts probe that lock
+and yield instead of taking the next free slot, and it takes any free slot at once.
+The cap is re-evaluated on every attempt, so a start queued while pressure capped
+concurrency to one takes a slot as soon as the reading clears rather than staying
+behind slot 0 (2026-12-20: eleven starts queued at the pressure cap with four free
+slots after pressure cleared). A promotion's activation hold still fences background
+starts, but the interactive role may start through it; the dispatch lock's shared
+hold still serializes its short wake against the promotion's exclusive activation,
+and manual, boot and root-migration holds stop every role.
 Releasing the ticket at the cap (2026-12-18) made every waiter retake ticket
 #1 each pass, so a freed slot went to whichever poller asked first: on
 2026-12-19 docs waited 10:44->11:21 then 11:26->11:56 (1800 s lock wait) while

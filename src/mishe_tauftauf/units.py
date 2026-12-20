@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import cross_plant, signal_store
+from . import roles as roles_mod
 from .early_floor import FLOOR_BYTES
 # Per-process cache of a pin file's (text, AST) keyed by its stat: doctor runs the
 # same pin scan several times in one process (the units pin and the wrapper pin,
@@ -69,7 +70,9 @@ DOCTOR_TIMEOUT = 300
 # producer rewrite of an unchanged signal file), so it is coalesced the same way.
 # network hit start-limit-hit on 2026-11-12 (13:34:44, 13:35:34, 13:37:39, 13:38:45 starts; DMs 300309-300313
 # each touched inbox/network and each wake runs about a minute), so it is coalesced too.
-WAKE_DEBOUNCE_SECONDS = {"senses": 120, "health": 120, "network": 120}
+# The speaker is the room's conversational voice: its call should reach a wake promptly, and the
+# shared 150 s start spacing already bounds repeated starts, so it gets a short window instead of 120 s.
+WAKE_DEBOUNCE_SECONDS = {"senses": 120, "health": 120, "network": 120, "speaker": 5}
 # Every other role gets the same coalescing window (DM 300343, 2026-11-12: genome hit start-limit-hit at
 # 2026-11-11 with the direct path trigger, and a RED signal is a path trigger for any subscriber). Ordinary
 # wake runtime is about a minute, so 120 s keeps two starts per 5 min at most.
@@ -290,12 +293,13 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
     files = {}
     files[f"{p}-wake@.service"] = _file(
         f"[Unit]\nDescription=Mishe wake %i\n{failed}"
-        # A start while a hold or delivery admission is present only returns "held": it does no work
+        # A start while a delivery admission is present only returns "held": it does no work
         # but each start still spends the host StartLimitBurst budget, so a short burst of them turns
         # the wake RED (2026-11-11: mishe-wake@genome.service start-limit-hit, 73rd occurrence). A
         # start skipped by an unmet condition is not counted toward the limit (measured with a
         # path-triggered probe), so refuse the start instead of running the no-op.
-        f"\nConditionPathExists=!{cfg.home / 'hold'}"
+        # The site hold condition is per role below: a promotion's activation hold may not fence
+        # the interactive speaker (wake.py still refuses manual, boot and root-migration holds).
         f"\nConditionPathExists=!{admission_path(cfg.home)}",
         "[Service]\nType=oneshot\nUMask=0077\n" + f"WorkingDirectory={cfg.repo}\n" + _env(cfg)
         + f"ExecStart={_cmd(cfg, 'wake', '%i', '--repo', str(cfg.repo), '--timeout', str(WAKE_TIMEOUT))}\n"
@@ -315,6 +319,9 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
         if role in WAKE_MEMORY_HIGH_BY_ROLE:
             files[f"{p}-wake@{role}.service.d/10-memory.conf"] = _file(
                 f"[Service]\nMemoryAccounting=yes\nMemoryHigh={WAKE_MEMORY_HIGH_BY_ROLE[role]}\nMemoryMax=2G\n")
+        if role not in roles_mod.INTERACTIVE:
+            files[f"{p}-wake@{role}.service.d/10-hold.conf"] = _file(
+                f"[Unit]\nConditionPathExists=!{cfg.home / 'hold'}")
         watched = [f"PathChanged={cfg.home}/inbox/{role}"]
         # A failed wake writes its own failure signal through OnFailure. Triggering on those would let two roles
         # re-fire each other (health <-> genome) and hit StartLimitBurst; the wake still reads them in its dossier.

@@ -237,8 +237,11 @@ A site can instead list ordered *candidates* (one engine and account pair each) 
 
 ## 4. Install the triggers — held
 
-A *hold* is a site-wide stop: while it stands no model is called and owed wakes wait,
-though the installed units stay in place. `mishe hold off` (step 5) releases it.
+A *manual hold* is a site-wide stop: while it stands no model is called and owed wakes wait,
+though the installed units stay in place. `mishe hold off` (step 5) releases it. A
+promotion's short activation hold still fences background wakes, but the interactive
+`speaker` wake may start through that wait: it still takes the dispatch lock shared, so
+delivery waits for its one short wake and no activation runs beside it.
 
 The command below uses the default prefix (`mishe`) and the default user unit
 directory. It is for the only Mishe plant using that manager. If another plant
@@ -461,13 +464,17 @@ One producer starting several owed roles shares a single 30 s wait across them
 (the whole `resume_owed` loop, not 30 s per role), so the loop fits inside the
 producer unit's own timeout; a role later in that loop that cannot take the
 lock with the budget left is deferred to the next scheduler pass the same way.
-Requested wakes may wait behind the site's concurrency limit (one running wake by default); they start as earlier wakes finish.
+Requested wakes may wait behind the site's concurrency limit (one running wake by
+default); they start as earlier wakes finish. A queued start re-evaluates the pressure
+cap on every attempt, so slots freed when host pressure clears are used immediately;
+the interactive `speaker` role skips the FIFO queue and may start through a promotion
+hold, while manual, boot and root-migration holds still stop it.
 A burst of triggers does not become a burst of wakes. Each role's path unit starts a
 debounce unit instead: it waits a coalescing window (120 s by default,
 `WAKE_DEBOUNCE_DEFAULT_SECONDS` in `units.py`, with per-role overrides in
-`WAKE_DEBOUNCE_SECONDS`), then the shared 150 s start spacing, and starts one wake for
-everything that arrived in that window. A failed debounce starts nothing; the role
-stays owed and the next scheduler pass retries it.
+`WAKE_DEBOUNCE_SECONDS`; the conversational `speaker` uses 5 s), then the shared 150 s
+start spacing, and starts one wake for everything that arrived in that window. A failed
+debounce starts nothing; the role stays owed and the next scheduler pass retries it.
 
 Owed means something happened that the role has not seen: a message, a signal that
 changed, or a follow-up that came due. Releasing the hold does not itself start a

@@ -13,6 +13,11 @@ def declared(home) -> frozenset[str]:
 
 DEFAULT = ("genome", "witness", "senses", "discover", "health", "docs", "research-methods", "speaker")
 
+#: Roles that answer a person in real time. Their starts take a free slot ahead of
+#: the FIFO background queue and may start across a promotion's activation hold
+#: (manual, boot and root-migration holds still stop them).
+INTERACTIVE = frozenset({"speaker"})
+
 
 def install_defaults(home) -> list[str]:
     """Copy the packaged charter for each default role that has none. Never overwrites."""
