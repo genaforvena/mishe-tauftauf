@@ -2,7 +2,8 @@
 """An outer view running code from a superseded release must not look healthy.
 
 Delivery verifies systemd consumers and the pin, but a long-lived outer tmux
-pane keeps the code it started with: promoting the pin does not restart it.
+pane that does not follow the pin keeps the code it started with: promoting the
+pin does not restart it. Views in SELF_REEXEC_VIEWS re-exec onto the pin themselves.
 Senses found `plants:senses-map` running tools/map_view.py from an old release
 for days through several promotions (DM 303596, 2026-11-20). For every
 registered outer window whose command runs a tools/*_view.py, this check reads
@@ -36,7 +37,7 @@ RELEASE_COMPANIONS = {"map_view.py": ("map_tiles.py",)}
 # Views that redraw in place and re-exec onto the pin copy themselves
 # (maybe_reexec): a mismatch inside the grace is a pane about to heal.
 SELF_REEXEC_VIEWS = {"map_view.py", "delivery_view.py", "house_view.py", "fleet_view.py",
-                     "network_view.py"}
+                     "network_view.py", "household_view.py", "wake_view.py"}
 # Seconds after a pin move during which a self-reexecing pane may still be
 # running its previous copy: the pane checks the pin once per redraw
 # (30-60 s) and probes a changed copy before re-execing in place, so 60 s

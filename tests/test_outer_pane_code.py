@@ -235,7 +235,8 @@ def test_unrecognised_tmux_failure_is_unknown_not_green(tmp_path, monkeypatch, c
 
 
 def test_pin_move_grace_holds_self_reexecing_house_and_fleet_panes(tmp_path):
-    for script, window in (("house_view.py", "house"), ("fleet_view.py", "fleet")):
+    for script, window in (("house_view.py", "house"), ("fleet_view.py", "fleet"),
+                           ("household_view.py", "senses"), ("wake_view.py", "wake-view")):
         pinned_tools = tmp_path / "releases" / PIN / "tools"
         pinned_tools.mkdir(parents=True, exist_ok=True)
         (pinned_tools / script).write_text("pinned code")
