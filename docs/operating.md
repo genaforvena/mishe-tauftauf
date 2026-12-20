@@ -776,8 +776,9 @@ renders one role's plant view in a terminal. The live tmux role windows are not 
 the CLI; each role window runs the shipped `mishe_tauftauf.plant_view` from the pinned
 release, with a `--follow` top pane and an `--output --log` bottom pane that appends each
 wake's output once. The follower redraws as soon as a watched file changes (wall,
-dispatch, signals, mail, intentions, git state) and otherwise refreshes its clock and
-ages on the interval (one second for the interactive `speaker` role, five for the rest),
+dispatch, hold, signals, mail, intentions, its own wake's files, git state) and otherwise
+refreshes its clock and ages on the interval (one second for the interactive `speaker`
+role, five for the rest),
 fitting the pane it runs in. The same renderer backs the on-demand read below.
 Evidence is read on demand as well. `mishe pain read ROLE --launcher dashboard`
 renders the current view from the tape and walls and prints it to stdout. For a
