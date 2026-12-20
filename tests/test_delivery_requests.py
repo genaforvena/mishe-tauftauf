@@ -66,6 +66,8 @@ def test_real_wake_cannot_promote_inside_engine_but_delivers_after_settlement(pl
         kw.update(activate=lambda source, target: observed.append(target), closure=lambda *a: None)
         return original(*args, **kw)
     monkeypatch.setattr(rp, "promote", isolated)
+    # The wake's exit would otherwise arm a real transient timer in the live user manager.
+    monkeypatch.setattr(wake, "_arm_followup", lambda home, role: f"followup-{role}")
     class Engine:
         def run(self, prompt, *, env, **kwargs):
             with pytest.raises(ValueError, match="dispatch lock"):

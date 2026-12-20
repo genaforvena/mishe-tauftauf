@@ -832,8 +832,11 @@ def test_a_wake_takes_one_slot_admission_across_barrier_and_dispatch(home, monke
     assert admissions == ["genome"]
 
 
-def test_wake_started_while_same_role_runs_dispatches_new_work_after_it_ends(home):
+def test_wake_started_while_same_role_runs_dispatches_new_work_after_it_ends(home, monkeypatch):
     import threading
+    # The second start's exit sees the newer mail and would otherwise arm a real
+    # transient systemd timer in the test runner's live user manager.
+    monkeypatch.setattr(wake, "_arm_followup", lambda home, role: f"followup-{role}")
     owed.touch_inbox(home, "genome")
     first_started, release_first = threading.Event(), threading.Event()
     calls = []
