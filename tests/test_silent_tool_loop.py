@@ -102,6 +102,17 @@ def test_green_when_wake_yielded(tmp_path):
     assert state == "GREEN"
 
 
+def test_green_when_cut_wake_settled_with_work_record(tmp_path):
+    # 2026-12-20 genome wake 1797741891763800122: engine cut the loop at 04:59:49Z and
+    # wrote work.json (no yield.json); the fresh stream still read RED as "in flight" and
+    # woke health for a loop that had already ended.
+    home = _home_with_stream(tmp_path, 126)
+    (home / "wakes" / "wake-field-review-1.work.json").write_text("{}")
+    state, findings, _ = stl.scan(str(home), now=time.time())
+    assert state == "GREEN"
+    assert findings == []
+
+
 def test_green_when_trailing_call_is_the_yield_itself(tmp_path):
     # No receipt yet: the wake is between issuing `mishe yield` inside a bash
     # heredoc and the receipt landing. The run must end at that call, not

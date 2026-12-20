@@ -38,9 +38,12 @@ MIN_REPEATS = 20
 # (max 16, only OMP stub calls `{"i": ""}` push it past 13) against 12 cut at >=20. The
 # trailing metric here already catches 11 of those, and a window spans a whole
 # productive wake, so a windowed rule adds loop-kind risk without a time-span bound.
-# In flight means the engine stream is still being written. A silent tool loop
-# writes on every tool call, so a stream untouched for 5 min has already ended
-# (cut or finished) and must not keep reading RED for hours.
+# In flight means the engine stream is still being written and the wake has not settled.
+# work.json is written in the wake's finally after the engine exits (including a cut with no
+# yield; genome 2026-12-20 04:59:49Z was cut for a tool loop and still read RED until the
+# stream aged past 5 min, waking health on a loop that had already ended). A silent tool loop
+# writes on every tool call, so a stream untouched for 5 min whose wake was killed before
+# settling is also not in flight and must not keep reading RED for hours.
 WINDOW_S = 300
 
 # A yield run inside a tool call's arguments, not as a top-level command
@@ -216,7 +219,8 @@ def scan(home, now=None, min_repeats=MIN_REPEATS, window_s=WINDOW_S):
             continue
         if now - mtime > window_s:
             continue
-        if os.path.exists(os.path.join(wakes_dir, base + ".yield.json")):
+        if (os.path.exists(os.path.join(wakes_dir, base + ".yield.json"))
+                or os.path.exists(os.path.join(wakes_dir, base + ".work.json"))):
             continue
         try:
             calls, quiet_s, max_repeat, _ = trailing_loop(path)
