@@ -269,9 +269,56 @@ def build_budget(status: dict | None, tap, now: float, burn: dict | None = None)
     }
 
 
+def legacy_engine_key(home: Path, role: str) -> str | None:
+    """Candidate-style key for a declared role that runs on its legacy ``engines/ROLE.json``.
+
+    A role absent from ``routes.json`` runs directly on its configured engine (or the default
+    Claude engine when it has no config), not through the router.  The budget window still
+    names the model the next wake launches, so read the same engine selection the wake uses;
+    unreadable or unbanned model configs return None and stay UNKNOWN, never a guessed model.
+    """
+    from . import engines
+    try:
+        engine = engines.for_role(home, role)
+    except (OSError, TypeError, ValueError):
+        return None
+    name, model = getattr(engine, "name", None), getattr(engine, "model", None)
+    if not isinstance(name, str) or not name or not isinstance(model, str) or not model:
+        return None
+    return f"{name}:{model}:-"
+
+
+def _add_legacy_roles(home: Path, routing: dict) -> dict:
+    """Add declared roles absent from routes.json to the routing view's role rows.
+
+    The router never selects these roles; their row carries decision ``legacy`` and a single
+    eligible trail entry naming the configured engine, so the budget window can show every
+    declared mind's next model while the router's state and routed roles stay unchanged.
+    """
+    from .roles import declared
+    try:
+        declared_roles = declared(home)
+    except OSError:
+        return routing
+    roles = dict(routing.get("roles") or {})
+    for role in sorted(declared_roles - set(roles)):
+        key = legacy_engine_key(home, role)
+        if key is None:
+            roles[role] = {"selected": None, "decision": "legacy-unknown", "trail": []}
+        else:
+            roles[role] = {"selected": key, "decision": "legacy",
+                           "trail": [{"key": key, "verdict": "eligible", "selected": True,
+                                      "reason": "configured legacy engine (role is not in routes.json)"}]}
+    routing = dict(routing)
+    routing["roles"] = roles
+    return routing
+
+
 def build_routing(home: Path, payload: dict, now: float) -> dict:
     """The `routing` section: the router's own assess() over this payload's accounts and the
-    router's cooling and running state, so the view cannot disagree with the next selection."""
+    router's cooling and running state, so the view cannot disagree with the next selection.
+    Declared roles absent from routes.json are added as decision ``legacy`` rows naming their
+    configured engine, so the budget window lists every mind, not only routed ones."""
     from . import engine_router as er
 
     try:
@@ -286,8 +333,9 @@ def build_routing(home: Path, payload: dict, now: float) -> dict:
         running = er.running_candidates(home, now_ms=now * 1000,
                                         horizon_s=routes.get("hard_timeout_s", er.DEFAULT_HARD_TIMEOUT_S))
     tally = er.measured_tally(home, now_ms=now * 1000)
-    return er.assess(routes, er.status_from_payload(payload, now), state["cooling"], now * 1000, running=running,
-                     tally=tally)
+    result = er.assess(routes, er.status_from_payload(payload, now), state["cooling"], now * 1000,
+                       running=running, tally=tally)
+    return _add_legacy_roles(home, result)
 
 
 def build_cooling(home: Path, now: float) -> dict:

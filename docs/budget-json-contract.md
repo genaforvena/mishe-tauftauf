@@ -360,7 +360,11 @@ the account state, cut to 90 characters.
   deleted with the 2026-11-12 render-only switch (step 3 below).
 - **`routing`** is `engine_router.assess(routes, live_status, cooling, now)` computed by
   the producer at write time, so the view and the router cannot disagree about the next
-  selection.
+  selection. A declared role absent from `routes.json` is added after the assessment with
+  `decision: "legacy"` (`"legacy-unknown"` when its engine config cannot be read), its
+  configured engine as `selected` in candidate-key form, and a single eligible `trail`
+  entry naming that engine. The router's state/reason and routed roles are unchanged;
+  these rows only let the budget window name the model every mind will run next.
 - **`fleet`** appears only in a *sibling's* copy, written by the
   `fleet-budget` duty (`src/mishe_tauftauf/fleet_budget.py`, config `fleet.json`). One host
   runs several plants that spend the same subscriptions, so the plant that owns the producer
@@ -655,7 +659,9 @@ It judges the window's ENGINE table, whose columns come from two clocks. `next` 
 `routing.roles[role].selected`, so it is judged against the *same file*: the view must render that
 selection, and that selection must be the first candidate the file's own `trail` marks eligible. The
 trail lists every candidate of the role, not only those before the pick, and the pick carries
-`selected: true`. A fresh `engine_router.assess()` at check time is wrong — running counts move between writes, every top
+`selected: true`. A legacy role absent from `routes.json` has one eligible trail entry naming its
+configured engine (or no trail and `selected: null` when that config is unreadable), so the window
+still never invents a model. A fresh `engine_router.assess()` at check time is wrong — running counts move between writes, every top
 candidate has `max_parallel` 3, and 11 roles share those keys, so one wake starting between publish
 and check flipped `selected` for 5 of 11 roles and failed a correct window (2026-11-17, fixed by
 e4eee616). `running` is read live on both sides and compared against `engine/routing-ledger.jsonl`.

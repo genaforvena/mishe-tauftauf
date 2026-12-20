@@ -262,6 +262,48 @@ def test_routing_view_names_the_same_ranked_candidate_as_the_signal(tmp_path: Pa
     assert view["roles"]["health"]["selected"] == signal["roles"]["health"]["selected"]
 
 
+def test_routing_view_includes_a_legacy_configured_speaker_despite_retired_route(tmp_path: Path):
+    """The budget window must show a declared role that runs its legacy engine, not route it."""
+    from mishe_tauftauf import engine_router as er
+
+    (tmp_path / "charters").mkdir()
+    (tmp_path / "charters" / "speaker.md").write_text("# speaker\n")
+    (tmp_path / "charters" / "health.md").write_text("# health\n")
+    (tmp_path / "engines").mkdir()
+    (tmp_path / "engines" / "speaker.json").write_text(json.dumps({
+        "budget_signal": "budget-free", "engine": "omp",
+        "model": "nvidia/qwen/qwen4-35b-a3b", "thinking": "medium"}))
+    engine = tmp_path / "engine"
+    engine.mkdir()
+    route = {"engine": "omp", "model": "free/m", "account": None, "free": True}
+    # qwen is retired for router roles; speaker's legacy engine is not the router and still runs it.
+    (engine / er.ROUTES).write_text(json.dumps({
+        "version": 1, "roles": {"health": [route]},
+        "retired": [{"engine": "omp", "model": "nvidia/qwen/qwen4-35b-a3b", "account": None}]}))
+    payload = bp.build_budget(None, tap(), NOW)
+    view = bp.build_routing(tmp_path, payload, NOW)
+    assert view["roles"]["health"]["decision"] == "select"
+    assert "speaker" not in er.load_routes(tmp_path)["roles"]
+    speaker = view["roles"]["speaker"]
+    assert speaker["decision"] == "legacy"
+    assert speaker["selected"] == "omp:nvidia/qwen/qwen4-35b-a3b:-"
+    assert speaker["trail"] == [{
+        "key": "omp:nvidia/qwen/qwen4-35b-a3b:-", "verdict": "eligible", "selected": True,
+        "reason": "configured legacy engine (role is not in routes.json)"}]
+
+
+def test_a_declared_role_without_engine_config_shows_the_default_claude_model(tmp_path: Path):
+    (tmp_path / "charters").mkdir()
+    (tmp_path / "charters" / "speaker.md").write_text("# speaker\n")
+    engine = tmp_path / "engine"
+    engine.mkdir()
+    route = {"engine": "omp", "model": "free/m", "account": None, "free": True}
+    (engine / "routes.json").write_text(json.dumps({"version": 1, "roles": {"health": [route]}}))
+    view = bp.build_routing(tmp_path, bp.build_budget(None, tap(), NOW), NOW)
+    assert view["roles"]["speaker"]["selected"] == "claude:claude-haiku-5-5:-"
+    assert view["roles"]["speaker"]["decision"] == "legacy"
+
+
 def test_router_reages_a_window_admitted_on_a_stale_label(tmp_path: Path):
     # the repro: produced 800 s ago, observation 1400 s ago, labelled FRESH by the producer at that time
     from mishe_tauftauf import engine_router as er

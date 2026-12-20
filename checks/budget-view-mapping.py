@@ -5,8 +5,9 @@ The ENGINE table is ``budget_view.engine_view()`` over ``engine/budget.json``.
 Two of its columns come from different clocks, so they are judged separately:
 
 1. ``next`` is the producer's ``routing.roles[role].selected``, computed by
-   ``engine_router.assess()`` when the file was written (every 600 s). It is
-   judged against that same file, not against a fresh ``assess()``: running
+   ``engine_router.assess()`` when the file was written (every 600 s), or the configured
+   legacy engine for a declared role absent from ``routes.json`` (``decision: "legacy"``).
+   It is judged against that same file, not against a fresh ``assess()``: running
    counts and cooling move between writes, and a live comparison would fail on
    the snapshot's age instead of on a defect. Two properties are checked — the
    view renders the file's own ``selected``, and that ``selected`` is the first
