@@ -47,6 +47,23 @@ def test_view_pane_pins_pythonpath_instead_of_inheriting_server_environment(monk
     assert plant_tmux.view_argv(['/usr/bin/python3', 'view-host.py'])[:2] == ['env', 'PYTHONPATH=' + checkout_src]
 
 
+def test_role_window_panes_run_plant_view_directly_with_the_log_bottom(tmp_path):
+    socket = str(tmp_path / 'tmux.sock')
+    env = {k: v for k, v in os.environ.items() if k != 'TMUX'}
+    def tmux(*args):
+        return subprocess.check_output(['tmux', '-S', socket, *args], env=env, text=True).strip()
+    try:
+        setup(socket, 'test', tmp_path, ['speaker'])
+        starts = [row.split('|', 1) for row in tmux('list-panes', '-t', 'test:speaker', '-F', '#{pane_index}|#{pane_start_command}').splitlines()]
+        assert [index for index, _ in starts] == ['0', '1']
+        top, bottom = starts[0][1], starts[1][1]
+        assert 'mishe_tauftauf.plant_view' in top and '--follow' in top and '--interval 1' in top
+        assert 'mishe_tauftauf.plant_view' in bottom and '--output' in bottom and '--log' in bottom
+        assert '--interval 1' in bottom and 'view-host' not in top + bottom
+    finally:
+        subprocess.run(['tmux', '-S', socket, 'kill-server'], env=env, capture_output=True)
+
+
 def test_interactive_role_view_ticks_every_second_and_others_keep_the_default(tmp_path):
     from mishe_tauftauf.plant_tmux import role_view_argv
     speaker = role_view_argv('speaker', tmp_path)

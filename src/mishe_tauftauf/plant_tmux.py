@@ -164,7 +164,7 @@ def setup(socket: str, session: str, home: Path, roles, *, command=None, view_co
         panes = tmux('list-panes', '-t', target, '-F', '#{pane_id}').splitlines()
         expected = 1 if role in ('chat', 'git', 'wakes') else 2
         if len(panes) == 1 and expected == 2:
-            tmux('split-window', '-d', '-v', '-t', panes[0], shlex.join([*base, '--output'] if not command else base))
+            tmux('split-window', '-d', '-v', '-t', panes[0], shlex.join([*base, '--output', '--log'] if not command else base))
         elif len(panes) != expected:
             raise ValueError(f'{target}: unexpected pane count; preserve and reconcile')
         tmux('set-option', '-w', '-t', target, 'automatic-rename', 'off')
