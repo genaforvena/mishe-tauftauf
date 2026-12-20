@@ -46,11 +46,17 @@ def test_snapshot_timing_splits_tape_read_and_verify_child_when_marked() -> None
              "1.100 +0.100s stage:snapshot:start | wbytes=8192 psi_mem=1.00/0.50 psi_io=2.00/1.00\n"
              "2.100 +1.100s stage:snapshot:tape-read:done | wbytes=8192 psi_mem=1.00/0.50 psi_io=2.00/1.00\n"
              "3.600 +2.600s stage:snapshot:verify-child:done | wbytes=40960 psi_mem=4.00/1.50 psi_io=2.50/1.00\n"
-             "3.700 +2.700s stage:snapshot:done | wbytes=40960 psi_mem=4.00/1.50 psi_io=2.50/1.00\n")
+             "3.700 +2.700s stage:snapshot:done | wbytes=40960 psi_mem=4.00/1.50 psi_io=2.50/1.00\n"
+             "3.900 +2.900s publication | wbytes=40960 psi_mem=4.00/1.50 psi_io=2.50/1.00\n")
     timing = h.snapshot_timing(trace)
     assert timing["snapshot_s"] == 2.6
     assert timing["snapshot_tape_read_s"] == 1.0
     assert timing["snapshot_verify_child_s"] == 1.5
+    assert timing["pre_snapshot_s"] == 0.1
+    assert timing["post_snapshot_s"] == 0.2
+    # The widest window is tape-read done to verify-child done (the 1.5 s child), not the 0.1 s tail.
+    assert timing["largest_gap"] == {"from": "stage:snapshot:tape-read:done",
+                                     "to": "stage:snapshot:verify-child:done", "seconds": 1.5}
 
 
 def test_snapshot_timing_split_is_unknown_on_an_older_trace_without_markers() -> None:
@@ -61,3 +67,8 @@ def test_snapshot_timing_split_is_unknown_on_an_older_trace_without_markers() ->
     assert timing["snapshot_s"] == 1.0
     assert timing["snapshot_tape_read_s"] is None
     assert timing["snapshot_verify_child_s"] is None
+    # No later event: the scan ends with the snapshot, so nothing follows it.
+    assert timing["pre_snapshot_s"] == 0.1
+    assert timing["post_snapshot_s"] == 0.0
+    assert timing["largest_gap"] == {"from": "stage:snapshot:start",
+                                     "to": "stage:snapshot:done", "seconds": 1.0}

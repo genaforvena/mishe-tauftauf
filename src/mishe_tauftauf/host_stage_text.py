@@ -89,6 +89,13 @@ def snapshot_timing(trace_text: str) -> dict:
     readings (head-rewinds, disk trend, space light). A slow scan's cost sits there as often as in
     the snapshot, and the snapshot-only timing record cannot show it (2026-11-30: three readings
     runs cut at 300 s, the stopped ones naming ``stage:snapshot`` and ``_head_rewinds`` in turns).
+
+    ``total_s`` is the last event's elapsed time, so ``pre_snapshot_s`` (the snapshot start's
+    elapsed) and ``post_snapshot_s`` (``total_s`` minus the snapshot's end) are the scan time
+    outside the two measured stages, and ``largest_gap`` names the widest window between any two
+    consecutive events with its seconds. A scan whose total is far above its stages shows which
+    unwatched window holds the cost, which is how the 2026-12-20 20:33Z scan (85.9 s total,
+    9.3 s snapshot, 2.9 s local-readings) reads without its trace.
     """
     events: dict[str, tuple[float, str]] = {}
     for line in trace_text.splitlines():
@@ -104,6 +111,7 @@ def snapshot_timing(trace_text: str) -> dict:
     local_start = events.get("stage:local-readings:start")
     local_done = events.get("stage:local-readings:done")
     total = max((elapsed for elapsed, _ in events.values()), default=None)
+    largest = _largest_gap(events)
     return {
         "snapshot_s": round(done[0] - start[0], 3) if start and done else None,
         "snapshot_tape_read_s": round(tape_done[0] - start[0], 3)
@@ -113,11 +121,30 @@ def snapshot_timing(trace_text: str) -> dict:
         "local_readings_s": (round(local_done[0] - local_start[0], 3)
                              if local_start and local_done else None),
         "total_s": round(total, 3) if total is not None else None,
+        "pre_snapshot_s": round(start[0], 3) if start else None,
+        "post_snapshot_s": (round(total - done[0], 3)
+                            if done and total is not None else None),
+        "largest_gap": largest,
         "snapshot_start_host": start[1] if start else None,
         "snapshot_done_host": done[1] if done else None,
         "snapshot_cost": (stage_deltas(parse_host_sample(start[1]), parse_host_sample(done[1]))
                           if start and done else None),
     }
+
+
+def _largest_gap(events: dict[str, tuple[float, str]]) -> dict | None:
+    """The widest window between consecutive trace events: ``{"from", "to", "seconds"}``.
+
+    Stage lines are emitted at stage boundaries only, so a gap is time spent between two named
+    stages (or inside a stage with no inner markers). The labels are the events on either side,
+    so a reader can tell a snapshot-internal gap from one in an unlabelled region. None when
+    fewer than two events parsed."""
+    order = sorted(((elapsed, event) for event, (elapsed, _) in events.items()))
+    if len(order) < 2:
+        return None
+    (before, from_event), (after, to_event) = max(
+        zip(order, order[1:]), key=lambda pair: pair[1][0] - pair[0][0])
+    return {"from": from_event, "to": to_event, "seconds": round(after - before, 3)}
 
 
 def _psi(name: str) -> str:
