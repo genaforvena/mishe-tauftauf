@@ -628,6 +628,26 @@ def test_released_promotion_hold_names_the_fence_for_a_queued_replay(tmp_path):
     assert "queued for a dispatch slot or a crowded routing candidate" not in text
 
 
+def test_hold_covering_a_minority_of_a_long_wait_is_not_called_the_sole_cause(tmp_path):
+    """2026-12-20: novice's replay waited 36 min while promotion 93d7b6b46bae fenced 7 min.
+
+    The old check saw any overlap and concluded "the fence, not a dispatch slot or routing
+    refusal, delayed it"; the split now names the minutes before, during and after the hold.
+    """
+    _write(tmp_path / "wake-replay-ledger.json", {"novice": NOW - 2160})
+    evidence = _evidence(novice={"state": "activating", "started_at": str(int(5000 * 1_000_000))})
+    _release_hold(tmp_path, sha="93d7b6b46bae1c19d963e2cc18d6aac92319f53a",
+                  start=NOW - 990, end=NOW - 570)
+    code, text = check.evaluate(tmp_path, NOW, unit_evidence=evidence, boot_epoch=NOW - 5000)
+    assert code == 2
+    assert "promotion 93d7b6b46bae" in text
+    assert "overlapped that hold only 7 min" in text
+    assert "so the hold is not the sole cause" in text
+    assert "the fence, not a dispatch slot or routing refusal, delayed it" not in text
+    assert "a promotion activation hold fenced every new wake start while the replay waited" not in text
+    assert "queued for a dispatch slot or a crowded routing candidate" in text
+
+
 def test_promotion_hold_that_ended_before_the_replay_stamp_is_not_named(tmp_path):
     """Only a hold overlapping the replay's wait explains it; an earlier delivery does not."""
     _write(tmp_path / "wake-replay-ledger.json", {"docs": NOW - 1900})

@@ -48,7 +48,14 @@ STATE_NAME = "wake-starvation.json"
 WINDOW_S = 3600.0
 SKIPS_RED = 10
 PENDING_AGE_RED_S = 1800.0
-"""Per-role wake unit (``<site prefix>-wake@ROLE.service``): a queued replay keeps a pending entry live."""
+HOLD_CAUSE_SHARE = 0.75
+"""Share of a pending replay's wait a released promotion hold must overlap to be called its cause.
+
+2026-12-20: novice's replay waited 36 min; promotion 93d7b6b46bae fenced 7 of those minutes
+and the old check still said "the fence, not a dispatch slot or routing refusal, delayed it".
+A hold that covers only a minority of the wait is named with the split, never as sole cause.
+"""
+# Per-role wake unit (``<site prefix>-wake@ROLE.service``): a queued replay keeps a pending entry live.
 
 
 def _state_path(home: Path) -> Path:
@@ -242,7 +249,8 @@ def _promotion_hold_note(home: Path, pending: dict[str, float], now: float) -> t
     except OSError:
         return "", False
     notes: list[str] = []
-    fenced_any = False
+    oldest_role = min(pending, key=pending.get)
+    explains_oldest = False
     for path in candidates:
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
@@ -265,18 +273,42 @@ def _promotion_hold_note(home: Path, pending: dict[str, float], now: float) -> t
         oldest = min(pending.values())
         if end < oldest or now < start:
             continue
-        fenced = sorted(role for role, stamp in pending.items() if stamp <= end)
-        if not fenced:
+        splits: list[tuple[str, float, float, float]] = []
+        for role, stamp in sorted(pending.items()):
+            total = max(0.0, now - stamp)
+            overlap = max(0.0, min(end, now) - max(start, stamp))
+            if stamp > end or overlap <= 0 or total <= 0:
+                continue
+            before = max(0.0, min(start, now) - stamp)
+            after = max(0.0, now - max(end, stamp))
+            splits.append((role, total, overlap, before, after))
+        if not splits:
             continue
-        fenced_any = True
+        explained = [split for split in splits if split[2] >= HOLD_CAUSE_SHARE * split[1]]
+        partial = [split for split in splits if split not in explained]
         name = str(record.get("sha") or record.get("id") or path.stem)[:12]
-        notes.append(
-            f"promotion {name} fenced new wakes {_fmt_clock(start)}-{_fmt_clock(end)} "
-            f"({(end - start) / 60:.0f} min); pending {', '.join(fenced)} overlapped that hold, "
-            "so the fence, not a dispatch slot or routing refusal, delayed it")
+        head = (f"promotion {name} fenced new wakes {_fmt_clock(start)}-{_fmt_clock(end)} "
+                f"({(end - start) / 60:.0f} min)")
+        sentences = [head]
+        if explained:
+            if oldest_role in {split[0] for split in explained}:
+                explains_oldest = True
+            sentences.append(
+                "pending " + ", ".join(
+                    f"{role} ({overlap / 60:.0f} of its {total / 60:.0f} min wait)"
+                    for role, total, overlap, _before, _after in explained)
+                + " overlapped that hold, so the fence, not a dispatch slot or routing refusal, delayed it")
+        if partial:
+            sentences.append(
+                "pending " + ", ".join(
+                    f"{role} waited {total / 60:.0f} min and overlapped that hold only "
+                    f"{overlap / 60:.0f} min ({before / 60:.0f} min before, {after / 60:.0f} min after)"
+                    for role, total, overlap, before, after in partial)
+                + ", so the hold is not the sole cause")
+        notes.append("; ".join(sentences))
     if not notes:
         return "", False
-    return ("; ".join(notes), fenced_any)
+    return ("; ".join(notes), explains_oldest)
 
 
 def _stamp_wall(started: str, boot_epoch: float) -> float | None:
