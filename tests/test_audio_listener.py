@@ -2,6 +2,7 @@
 import json
 import os
 import queue
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -244,6 +245,44 @@ def test_code_state_is_current_when_the_pinned_copy_is_byte_identical(tmp_path, 
     # An unreadable pinned copy is no evidence for either: the aged mismatch stays named.
     (new_rel / "tools" / "audio_listener.py").unlink()
     assert al.code_state(site, now - 7200, now)["code_state"] == "stale"
+    assert al.pin_reload_due(site) is None
+
+
+def test_reclaimed_loaded_release_still_compares_and_reloads_on_new_bytes(tmp_path, monkeypatch):
+    """The loaded release worktree can be reclaimed while the listener still runs from it.
+
+    Reproduces 2026-12-20: pid 2270764 ran from releases/b774c3ca1 after retention removed
+    that directory; same_loaded_bytes hit OSError, returned None, and pin_reload_due read
+    that as no evidence forever, so the listener could never follow a later pin with new
+    bytes (and code_state read stale even when the pin's copy was byte-identical).
+    """
+    now = 1_000_000.0
+    site = tmp_path
+    old_rel, new_rel = site / "releases" / "older", site / "releases" / "newer"
+    for rel in (old_rel, new_rel):
+        (rel / "tools").mkdir(parents=True)
+        (rel / "tools" / "audio_listener.py").write_text("old")
+    (site / "runtime").mkdir()
+    (site / "runtime" / "current").symlink_to(new_rel)
+    loaded = old_rel / "tools" / "audio_listener.py"
+    monkeypatch.setattr(al, "site_root", lambda: site)
+    monkeypatch.setattr(al, "LOADED_FILE", loaded)
+    monkeypatch.setattr(al, "LOADED_BYTES", loaded.read_bytes())
+    shutil.rmtree(old_rel)
+    assert not loaded.exists()
+    assert al.loaded_release() == "older"
+    # Same bytes under the pin: the reclaimed directory does not make the process stale.
+    assert al.same_loaded_bytes(site) is True
+    assert al.code_state(site, now - 7200, now)["code_state"] == "current"
+    assert al.pin_reload_due(site) is None
+    # Different bytes under the pin: the process must still follow the pin.
+    (new_rel / "tools" / "audio_listener.py").write_text("new")
+    assert al.same_loaded_bytes(site) is False
+    assert al.code_state(site, now - 7200, now)["code_state"] == "stale"
+    assert al.pin_reload_due(site) == site / "runtime" / "current" / "tools" / "audio_listener.py"
+    # No import copy (unreadable at launch) and the old file gone: no evidence, no reload.
+    monkeypatch.setattr(al, "LOADED_BYTES", None)
+    assert al.same_loaded_bytes(site) is None
     assert al.pin_reload_due(site) is None
 
 

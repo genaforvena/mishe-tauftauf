@@ -89,6 +89,14 @@ START_FILE = Path(__file__).absolute()
 # the pin moves, so a stale process would report the new pin as its own code (2026-12-19: the
 # listener started 22:55Z on the pre-fix release reported code_state current after the pin moved).
 LOADED_FILE = START_FILE.resolve()
+# The bytes this copy loaded, kept because a resident process outlives its release worktree:
+# release retention reclaims a superseded directory while the process still runs (2026-12-20:
+# pid 2270764 ran from releases/b774c3ca1 after that directory was removed), so reading
+# LOADED_FILE later fails. The import-time bytes keep the pin comparison and reload decidable.
+try:
+    LOADED_BYTES: bytes | None = LOADED_FILE.read_bytes()
+except OSError:
+    LOADED_BYTES = None
 
 MIC_CARD = "Camera"  # the USB camera's mic; the capture device's own card, so a level read is its level
 MIC_CONTROL = "Mic"
@@ -350,20 +358,36 @@ def pinned_release(site: Path) -> str | None:
         return None
 
 
+def loaded_bytes() -> bytes | None:
+    """The script bytes this process loaded: from disk while present, else the import copy."""
+    try:
+        return LOADED_FILE.read_bytes()
+    except OSError:
+        return LOADED_BYTES
+
+
 def same_loaded_bytes(site: Path) -> bool | None:
     """Whether the pinned copy of this script is byte-identical to the one this process loaded.
 
-    True identical, False readable and different, None when the pin or copy is unreadable (no
-    evidence). A promotion can move the pin without changing this file: then nothing is
-    superseded and a reload would only drop the in-memory coverage window and the warm worker.
-    Both the reload check and the status read this one answer, so a pin the process follows
-    never reads stale, and an unreadable copy is never a reload.
+    True identical, False readable and different, None when the pin or the loaded copy is
+    unreadable (no evidence). A promotion can move the pin without changing this file: then
+    nothing is superseded and a reload would only drop the in-memory coverage window and the
+    warm worker. Both the reload check and the status read this one answer, so a pin the
+    process follows never reads stale, and an unreadable copy is never a reload.
+
+    The loaded copy is compared through ``loaded_bytes()``: a resident process keeps running
+    after its release directory is reclaimed, and the import-time bytes still decide whether
+    the pin supersedes it (otherwise every later pin move would never reload).
     """
     target = Path(site, "runtime", "current", "tools", "audio_listener.py")
     try:
-        return target.read_bytes() == LOADED_FILE.read_bytes()
+        pinned = target.read_bytes()
     except OSError:
         return None
+    loaded = loaded_bytes()
+    if loaded is None:
+        return None
+    return pinned == loaded
 
 
 def code_state(site: Path, started: float | None, now: float) -> dict:
