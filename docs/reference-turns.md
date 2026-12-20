@@ -40,8 +40,10 @@ squeezed by shared slice pressure from one that was idle; each field is omitted 
 never written as a measured zero (since 2026-12-15). `mem_max_mib` is also omitted when the wake's cgroup
 has no cap (`memory.max` reads `max`, as in the promotion cadence's `app.slice` group): the absent cap is
 not a read failure, and the other fields are still recorded. The routing-ledger outcome row for a timeout
-carries the same four numeric fields alongside `cut` and `idle_s` (seconds since the output last grew, so a
-cut hit while the engine was still producing reads an idle below the gap and one that had gone quiet reads its silence)
+carries the same four numeric fields alongside `cut` and `idle_s` (seconds since the output last grew: near
+zero when output was still arriving at the cut, larger for a run that had gone quiet. The 300 s idle gap is
+when the watchdog cuts a silent run, not the line between producing and quiet: `wake-waste` treats under
+30 s as busy at cutoff, see [Outer windows](outer-windows.md))
 for every timeout cut, the soft deadline as well as the hard cap, so ledger mining needs no join to the work record;
 the remaining detail (`jobs`, `awaiting_tools`) stays in the work record only.
 A live wait (a tool child or a backgrounded job) defers the idle cut only 600 seconds past the soft deadline;
