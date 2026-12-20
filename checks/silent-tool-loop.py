@@ -33,6 +33,11 @@ MIN_REPEATS = 20
 # (rerunning one pytest command, re-reading one file). The 2026-12-12
 # corpus replay (3521 streams) confirmed it: 0 yielded wakes at >=20,
 # 4 cut wakes at >=20 (21x, 80x, 25x, 38x).
+# Window metric replay 2026-12-20 over 4942 retained streams (4557 yielded, 385 cut):
+# the max multiplicity of one exact call in any 50-call window was 0 yielded at >=20
+# (max 16, only OMP stub calls `{"i": ""}` push it past 13) against 12 cut at >=20. The
+# trailing metric here already catches 11 of those, and a window spans a whole
+# productive wake, so a windowed rule adds loop-kind risk without a time-span bound.
 # In flight means the engine stream is still being written. A silent tool loop
 # writes on every tool call, so a stream untouched for 5 min has already ended
 # (cut or finished) and must not keep reading RED for hours.
