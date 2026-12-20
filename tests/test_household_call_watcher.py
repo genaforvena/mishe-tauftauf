@@ -159,3 +159,18 @@ def test_fused_call_wakes_and_lookalikes_do_not():
     assert resp.ht.names_mishe("даамиша")
     assert not resp.ht.names_mishe("Мишин сегодня приедет")
     assert not resp.ht.names_mishe("misery is real")
+
+
+def test_a_later_call_sends_only_the_talk_heard_since_the_last_answer(tmp_path, monkeypatch):
+    """Being called again must not re-send (and so re-answer) the exchange already answered."""
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 120)
+    tau.accept(site, NOW - 60, "миша, который час", "")
+    tau.accept(site, NOW - 50, "уже четыре", "")
+    assert cw.once(site, now=NOW - 40)[-1]["action"] == "wake-speaker"
+    tau.accept(site, NOW - 10, "миша, а теперь про погоду", "")
+    out = cw.once(site, now=NOW)
+    message = calls[-1][1]["input"]
+    assert out[-1]["action"] == "wake-speaker"
+    assert "про погоду" in message
+    assert "который час" not in message and "уже четыре" not in message

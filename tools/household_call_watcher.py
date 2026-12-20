@@ -56,23 +56,49 @@ LOCK = "call-watcher.lock"
 STREAM_LOOKBACK_S = 3600.0
 #: How much of the text-around-us stream travels with a call in the DM to the speaker mind.
 STREAM_CONTEXT_S = 180.0
+#: Room talk already answered by an earlier call is left out, so a mind woken again by
+#: "мише" sees what is new instead of re-reading (and re-answering) the same exchange.
+ANSWERED_MARGIN_S = 5.0
 MAX_MESSAGE_ROWS = 80
+
+
+def load_state(site: Path) -> dict:
+    """The cursor (`last` epoch) and the last answered call's time (`answered`), or {}."""
+    p = site / WORK / STATE
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
 
 
 def load_cursor(site: Path) -> float | None:
     """The epoch of the last transcript row already seen, or None before the first pass."""
-    p = site / WORK / STATE
+    last = load_state(site).get("last")
     try:
-        doc = json.loads(p.read_text(encoding="utf-8"))
-        return float(doc["last"]) if isinstance(doc, dict) and "last" in doc else None
-    except (OSError, ValueError, TypeError):
+        return float(last) if last is not None else None
+    except (TypeError, ValueError):
         return None
 
 
-def save_cursor(site: Path, last: float) -> None:
+def answered_until(site: Path) -> float | None:
+    """The end of the last answered call's context: older room talk is not sent again."""
+    answered = load_state(site).get("answered")
+    try:
+        return float(answered) if answered is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def save_state(site: Path, last: float, answered: float | None = None) -> None:
+    if answered is None:
+        answered = load_state(site).get("answered")
+    doc: dict = {"last": last}
+    if answered is not None:
+        doc["answered"] = answered
     p = site / WORK / STATE
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"last": last}) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(doc) + "\n", encoding="utf-8")
     tmp.replace(p)
 
 
@@ -147,11 +173,12 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
     decisions: list[dict] = []
     rows = tau.recent(site, now, STREAM_LOOKBACK_S)
     last = load_cursor(site)
+    answered = answered_until(site)
     if last is None:
         # First pass ever: start from the newest row on disk and never replay old talk.
         newest = max((float(r["epoch"]) for r in rows), default=now)
         if not dry_run:
-            save_cursor(site, newest)
+            save_state(site, newest)
         decisions.append({"action": "start", "cursor": newest})
         return _print(decisions)
     fresh = [r for r in rows if float(r["epoch"]) > last]
@@ -163,16 +190,17 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
              and ht.names_mishe(str(r.get("text") or ""))]
     if not calls:
         if not dry_run:
-            save_cursor(site, newest)
+            save_state(site, newest)
         return decisions
     call = calls[0]
     call_t = float(call["epoch"])
     if hr.quiet(site):
         if not dry_run:
-            save_cursor(site, newest)
+            save_state(site, newest)
         decisions.append({"t": call_t, "action": "skip", "reason": "quiet"})
         return _print(decisions)
-    context = tau.recent(site, now, STREAM_CONTEXT_S)
+    context = [r for r in tau.recent(site, now, STREAM_CONTEXT_S)
+               if answered is None or float(r["epoch"]) > answered]
     message = compose_message(site, call_t, context)
     ack = hr.ack(site, call_t, now, dry_run=dry_run)
     if dry_run:
@@ -186,7 +214,7 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
         print(f"speaker not woken: {detail}", file=sys.stderr)
         decisions.append({"t": call_t, "action": "failed", "reason": detail})
         return _print(decisions)
-    save_cursor(site, newest)
+    save_state(site, newest, answered=max([call_t] + [float(r["epoch"]) for r in context]))
     decisions.append({"t": call_t, "action": "wake-speaker", "ack": bool(ack),
                       "entry": detail, "rows": len(context)})
     return _print(decisions)
