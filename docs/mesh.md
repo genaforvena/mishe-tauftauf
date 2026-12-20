@@ -77,15 +77,17 @@ reading turns RED because a test failed on `main`.
    its cause: the failed run, its commit and URL, and the failing check and
    step when it could look them up. Genome is the `ci` duty's *resolver* (the
    role that answers for a signal when it goes RED), so Genome is owed a wake.
-2. The wake starts. Genome reads its dossier (the briefing a wake starts from): the RED signal with its cause,
-   its charter (the written job description the role was given) and wall, unread mail, and the commits since its last wake.
+2. The wake starts. Genome reads its dossier (the briefing a wake starts from):
+   the RED signal with its cause, its charter (the written job description the
+   role was given) and wall, unread mail, and the commits since its last wake.
 3. Genome reproduces the failure, fixes it, and runs the checks.
 4. Genome commits its scoped change with the `Mishe-Wake` and `Mishe-Role`
    trailers (a *trailer* is a `Key: value` line in the last paragraph of a commit message,
    which git reads as metadata; see [wall-coordination.md](wall-coordination.md)). The
    checkout's post-commit hook pushes `main` to `origin` in the background after each
-   commit. If that push fails, the `push-lag` check goes RED while local `main` is ahead
-   of `origin/main`; the hook's own log does not decide anything.
+   commit. If that push fails, the `push-lag` check (which compares local `main`
+   with `origin/main`) goes RED while local `main` is ahead; the hook's own log
+   does not decide anything.
 5. Delivery picks up the checked commit: it moves the pin,
    `runtime/current` (the link that names the release the services run),
    and observes the live consumers. New wakes pick up the new release at
