@@ -666,7 +666,7 @@ class _PaneWatcher:
 
     A change to any watched file wakes the follower within WATCH_POLL_S instead of
     waiting out the whole display interval. Watched paths are rebuilt only when the
-    signal registry, this role's dispatch key, or the wake listing changes shape.
+    signal registry or this role's dispatch key changes.
     """
 
     def __init__(self, home, role: str, *, output: bool = False):
@@ -675,7 +675,6 @@ class _PaneWatcher:
         self.output = output
         self._registry_signature = None
         self._dispatch_signature = None
-        self._wakes_signature = None
         self._paths: list[Path] = []
         self._refresh_paths()
 
@@ -710,25 +709,18 @@ class _PaneWatcher:
             record = None
         key = record.get('key') if isinstance(record, dict) else None
         if isinstance(key, str) and key and Path(key).name == key:
-            paths.append(wakes_dir / f'{key}.snapshot.json')
-            paths.append(wakes_dir / f'{key}.yield.json')
-        if self.output:
-            paths.append(wakes_dir)
-            for _, path in _wake_outputs(home, role)[-LOG_RECENT_WAKES:]:
-                paths.append(path)
+            for suffix in ('.snapshot.json', '.yield.json', '.prompt.out.json', '.prompt.out.jsonl'):
+                paths.append(wakes_dir / f'{key}{suffix}')
         paths.extend(git_state_paths(home))
         self._paths = paths
         self._registry_signature = _path_signature(registry_path)
         self._dispatch_signature = _path_signature(dispatch_path)
-        self._wakes_signature = _path_signature(wakes_dir) if self.output else None
 
     def signature(self):
         home, role = self.home, self.role
         registry = _path_signature(home / 'signals' / 'registry.json')
         dispatch = _path_signature(home / 'dispatch' / f'{role}.json')
-        wakes = _path_signature(home / 'wakes') if self.output else None
-        if (registry != self._registry_signature or dispatch != self._dispatch_signature
-                or wakes != self._wakes_signature):
+        if registry != self._registry_signature or dispatch != self._dispatch_signature:
             self._refresh_paths()
         return tuple(_path_signature(path) for path in self._paths)
 
