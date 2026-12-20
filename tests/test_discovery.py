@@ -21,7 +21,7 @@ from mishe_tauftauf.feed import Feed
 from tests.tape_binary import pin_tape_binary  # noqa: F401  (fixture)
 
 
-def _sample_fast(home):
+def _sample_fast(home, trace=None):
     """``discovery.sample`` with host-bound probes inert.
 
     ``sample`` takes about 10 s on this host, and about 5 s of that is ``_unit_import_roots``:
@@ -44,7 +44,7 @@ def _sample_fast(home):
             patch.object(discovery, "time", no_sleep), \
             patch.object(unit_cpu, "time", no_sleep), \
             patch.object(discovery, "_journal_command", return_value=b""):
-        return discovery.sample(home)
+        return discovery.sample(home, trace=trace)
 
 
 class _TimeShim:
@@ -123,6 +123,38 @@ def test_memory_pressure_reports_unavailable_source_as_unknown(tmp_path: Path) -
         "sample": "pressure data unavailable",
         "kind": "read",
     }
+
+
+def test_sample_brackets_each_mind_reading_with_stage_markers(tmp_path: Path) -> None:
+    # A slow scan's largest_gap used to span the whole mind block (19.5 s in the 22:14Z scan),
+    # so the timing row could not name which reading held the time.
+    events: list[str] = []
+
+    def reading(name):
+        def run(_home):
+            events.append(name)
+            return {"id": name, "state": "verified", "sample": "test", "kind": "read"}
+        return run
+
+    with patch.object(discovery, "_mind_treadmill", side_effect=reading("treadmill")), \
+            patch.object(discovery, "_mind_docs_treadmill", side_effect=reading("docs-treadmill")), \
+            patch.object(discovery, "_mind_loop_stall", side_effect=reading("loop-stall")), \
+            patch.object(discovery, "_mind_watch_wait", side_effect=reading("watch-wait")), \
+            patch.object(discovery, "_seed_settle_result_mix",
+                         side_effect=reading("seed-settle-result-mix")):
+        _sample_fast(tmp_path, trace=events.append)
+    start = events.index("stage:tape-readings:done")
+    end = events.index("stage:patch-invariant:start")
+    assert events[start:end + 1] == [
+        "stage:tape-readings:done",
+        "stage:mind-treadmill:start", "treadmill", "stage:mind-treadmill:done",
+        "stage:mind-docs-treadmill:start", "docs-treadmill", "stage:mind-docs-treadmill:done",
+        "stage:mind-loop-stall:start", "loop-stall", "stage:mind-loop-stall:done",
+        "stage:mind-watch-wait:start", "watch-wait", "stage:mind-watch-wait:done",
+        "stage:seed-settle-result-mix:start", "seed-settle-result-mix",
+        "stage:seed-settle-result-mix:done",
+        "stage:patch-invariant:start",
+    ]
 
 
 def test_unchanged_scan_updates_artifact_without_log_spam(tmp_path: Path) -> None:

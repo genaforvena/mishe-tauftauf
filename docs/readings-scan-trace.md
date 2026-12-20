@@ -98,10 +98,14 @@ it reached.
    `stage:tape-readings:done` (the whole-tape readings), with the evidence stages —
    `stage:evidence:named-records`, `stage:evidence:census` and `stage:evidence:hash`
    (each `:start` and `:done`) — reported inside the tape-readings window, then
-   `stage:patch-invariant`, `stage:patch-dv-binding`, `stage:local-readings` and
-   `stage:body-network-readings` (each `:start` and `:done`), then
-   `stage:observed:release-retention:start` and `stage:observed:release-retention:done`
-   (the release-retention walk over `releases/`). A cut between
+   `stage:mind-treadmill`, `stage:mind-docs-treadmill`, `stage:mind-loop-stall`,
+   `stage:mind-watch-wait` and `stage:seed-settle-result-mix` (each `:start` and
+   `:done`), then `stage:patch-invariant`, `stage:patch-dv-binding`,
+   `stage:local-readings`, `stage:body-network-readings` and `stage:host-readings`
+   (each `:start` and `:done`), then the observed groups
+   `stage:observed:import-roots`, `stage:observed:release-retention`,
+   `stage:observed:repo-readings`, `stage:observed:coord-readings` and
+   `stage:observed:session-readings` (each `:start` and `:done`). A cut between
    `sample:start` and `sample:done` is named by the last of these lines.
 3. `publication`: the receipt was written.
 4. `notification`: the scan's notification was sent. A failure here does not roll back
