@@ -48,6 +48,19 @@ def has_content(text: str) -> bool:
     return bool(tidy(text))
 
 
+def clip_text(text: str, limit: int) -> str:
+    """Shorten text to at most about limit characters, preferably at a word break."""
+    text = tidy(text)
+    if limit <= 0:
+        return ""
+    if len(text) <= limit:
+        return text
+    cut = max(text.rfind(' ', 0, limit + 1), text.rfind(',', 0, limit + 1),
+              text.rfind(';', 0, limit + 1))
+    base = text[:cut].rstrip() if cut > 0 else text[:limit].rstrip()
+    return (base + '…') if base else ""
+
+
 def nonblank_lines(text: str) -> list[str]:
     return [ln for ln in text.splitlines() if ln.strip()]
 

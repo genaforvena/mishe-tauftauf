@@ -388,11 +388,16 @@ class SpeechStream:
     HDMI/Note3 fallback is used if the speaker send fails before playing.
     """
 
-    def __init__(self, site: Path, lang: str = "ru", target: str | None = None):
+    def __init__(self, site: Path, lang: str = "ru", target: str | None = None, *,
+                 max_chars: int | None = None, max_sentences: int | None = None):
         if target is not None and target not in SPEAK_TARGETS:
             raise StreamRefused(2, str(target), f"unknown speak target: {target}")
         self.site = Path(site)
         self.lang = lang
+        self.max_chars = max_chars
+        self.max_sentences = max_sentences
+        self._spoken_sentences = 0
+        self._spoken_chars = 0
         if quiet(self.site):
             raise StreamRefused(3, target or speak_target(), "quiet.flag present")
         self.lock = self.site / WORK / SPEAK_LOCK
@@ -428,15 +433,36 @@ class SpeechStream:
             except OSError:
                 pass
 
+    def _accept_sentence(self, sentence: str) -> str | None:
+        """Apply optional brevity limits and return the sentence to speak, or None."""
+        sentence = ht.tidy(sentence)
+        if not ht.has_content(sentence):
+            return None
+        if self.max_sentences is not None and self._spoken_sentences >= self.max_sentences:
+            return None
+        if self.max_chars is not None:
+            remaining = self.max_chars - self._spoken_chars
+            if remaining <= 0:
+                return None
+            if len(sentence) > remaining:
+                sentence = ht.clip_text(sentence, remaining)
+        if not ht.has_content(sentence):
+            return None
+        self._spoken_sentences += 1
+        self._spoken_chars += len(sentence)
+        self.full = ht.tidy(f"{self.full} {sentence}") if self.full else sentence
+        return sentence
+
     def feed(self, delta: str) -> None:
         """Accept one text delta; complete sentences are queued for synthesis."""
         if not delta or self._stopped.is_set():
             return
-        self.full += delta
         self._pending += delta
         sentences, self._pending = ht.split_sentences(self._pending)
         for sentence in sentences:
-            self._sentences.put(sentence)
+            accepted = self._accept_sentence(sentence)
+            if accepted is not None:
+                self._sentences.put(accepted)
 
     def _synth_loop(self) -> None:
         try:
@@ -561,9 +587,13 @@ class SpeechStream:
         try:
             sentences, self._pending = ht.split_sentences(self._pending)
             for sentence in sentences:
-                self._sentences.put(sentence)
+                accepted = self._accept_sentence(sentence)
+                if accepted is not None:
+                    self._sentences.put(accepted)
             if ht.has_content(self._pending):
-                self._sentences.put(self._pending)
+                accepted = self._accept_sentence(self._pending)
+                if accepted is not None:
+                    self._sentences.put(accepted)
                 self._pending = ""
             self._sentences.put(None)
             self._synth_thread.join()

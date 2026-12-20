@@ -64,8 +64,13 @@ DEFAULT_CONFIG = {
     "worker_timeout_s": 1500,
     "context_s": 120,
     "max_context_rows": 40,
-    "narrate_progress_s": 30,
+    "narrate_progress_s": 120,
+    "progress_min_age_s": 90,
     "result_chars": 1200,
+    "reply_max_chars": 160,
+    "reply_max_sentences": 1,
+    "narration_max_chars": 180,
+    "narration_max_sentences": 1,
     "omp_bin": "omp",
     "call_max_age_s": 180,
 }
@@ -90,7 +95,12 @@ def _config(site: Path) -> dict:
     cfg["context_s"] = max(15, min(900, int(cfg["context_s"])))
     cfg["max_context_rows"] = max(5, min(100, int(cfg["max_context_rows"])))
     cfg["narrate_progress_s"] = max(0, min(3600, int(cfg["narrate_progress_s"])))
+    cfg["progress_min_age_s"] = max(0, min(3600, int(cfg["progress_min_age_s"])))
     cfg["result_chars"] = max(200, min(4000, int(cfg["result_chars"])))
+    cfg["reply_max_chars"] = max(60, min(600, int(cfg["reply_max_chars"])))
+    cfg["reply_max_sentences"] = max(1, min(4, int(cfg["reply_max_sentences"])))
+    cfg["narration_max_chars"] = max(60, min(600, int(cfg["narration_max_chars"])))
+    cfg["narration_max_sentences"] = max(1, min(4, int(cfg["narration_max_sentences"])))
     cfg["call_max_age_s"] = max(10, min(900, int(cfg["call_max_age_s"])))
     return cfg
 
@@ -243,8 +253,13 @@ class JobManager:
             progress.append({"at": time.time(), "text": message[:500]})
             record["progress"] = progress[-50:]
             now = time.time()
+            started = record.get("started")
+            age_ok = (isinstance(started, (int, float)) and not isinstance(started, bool)
+                      and now - float(started) >= int(self.cfg["progress_min_age_s"]))
             last = record.get("last_narrated")
-            should = not isinstance(last, (int, float)) or now - float(last) >= int(self.cfg["narrate_progress_s"])
+            interval_ok = (not isinstance(last, (int, float))
+                           or now - float(last) >= int(self.cfg["narrate_progress_s"]))
+            should = age_ok and interval_ok
             if should:
                 record["last_narrated"] = now
             self._save(record)
@@ -398,6 +413,7 @@ class SpeakerProxy:
         self.jobs = JobManager(self)
         self._threads: list[threading.Thread] = []
         self._state_path = self.site / WORK / STATE
+        self._job_final_seq: dict[str, int] = {}
 
     def log(self, message: str) -> None:
         print(f"speaker-proxy: {message}", flush=True)
@@ -412,10 +428,16 @@ class SpeakerProxy:
         self._enqueue(0, "call", event)
 
     def enqueue_narration(self, record: dict, kind: str, text: str) -> None:
-        self._enqueue(1, "narration", {
-            "job_id": record.get("id"), "task": record.get("task"),
-            "kind": kind, "text": ht.tidy(text),
-        })
+        job_id = str(record.get("id") or "")
+        with self._seq_lock:
+            self._seq += 1
+            seq = self._seq
+            if kind in ("done", "failed") and job_id:
+                self._job_final_seq[job_id] = seq
+        self.voice_queue.put((1, seq, "narration", {
+            "job_id": job_id, "task": record.get("task"),
+            "kind": kind, "text": ht.tidy(text), "seq": seq,
+        }))
 
     def _wait_mouth_free(self, timeout_s: float = 30.0) -> bool:
         lock = self.site / WORK / hr.SPEAK_LOCK
@@ -434,12 +456,16 @@ class SpeakerProxy:
             self.stop.wait(0.2)
         return False
 
-    def _new_stream(self):
+    def _new_stream(self, *, narration: bool = False):
         if not self._wait_mouth_free():
             self.log("mouth stayed busy; voice line skipped")
             return None
+        max_chars = int(self.cfg["narration_max_chars"] if narration else self.cfg["reply_max_chars"])
+        max_sentences = int(self.cfg["narration_max_sentences"] if narration
+                            else self.cfg["reply_max_sentences"])
         try:
-            return hr.SpeechStream(self.site, lang="ru")
+            return hr.SpeechStream(self.site, lang="ru", max_chars=max_chars,
+                                   max_sentences=max_sentences)
         except hr.StreamRefused as exc:
             self.log(f"mouth refused ({getattr(exc, 'code', '?')}): {exc}")
             return None
@@ -513,14 +539,16 @@ class SpeakerProxy:
     def call_prompt(self, event: dict) -> str:
         rows = self._event_rows(event)[-int(self.cfg["max_context_rows"]):]
         lines = [
-            "You are Mishe's fast room voice (speaker proxy). Speak to the people in the room briefly and naturally.",
-            "Reply in the language of the latest call: Russian for Cyrillic speech, English for English.",
-            "You have no tools in this voice turn. For anything that needs more than a short conversational reply",
-            "(files, code, repository work, device checks, research, multi-step analysis), delegate to a background",
-            "worker: output a line starting exactly `JOB: ` with a clear self-contained task description.",
-            "Output `SAY: <short spoken reply>` for what the room should hear, and optionally a following `JOB: ...` line.",
-            "Never claim a job is done unless the job list below says done; you may report progress from it.",
-            "Keep the spoken reply to one or two short sentences so it streams quickly.",
+            "You are Mishe's fast room voice. Answer the people in the room in ONE very short spoken",
+            "sentence, ideally under 15 words. Speak the language of the latest call (Russian for Cyrillic,",
+            "English for English). Do not explain what you checked or searched — the transcript below is",
+            "your memory of the room. Never repeat the question or summarize the transcript unless asked.",
+            "You have no tools. Only if the request truly needs background work (repository/code edits,",
+            "research, checking device state, multi-step analysis) delegate it: output a line starting",
+            "exactly `JOB: ` with a self-contained task, and `SAY: <one short acknowledgement>` before it.",
+            "For ordinary conversation, questions about the transcript, or what is already known, answer",
+            "directly with `SAY: <one short sentence>` and no JOB line. Never claim a job is done unless",
+            "the job list says done.",
             "",
             "Room transcript around the call (UTC times):",
         ]
@@ -535,17 +563,18 @@ class SpeakerProxy:
             lines.append("")
             lines.append(f"Latest call UTC: {ht.stamp_utc(float(call_time))}")
         lines.append("")
-        lines.append("Now answer the room.")
+        lines.append("Now answer the room in one short sentence (or `SAY:` plus optional `JOB:`).")
         return "\n".join(lines) + "\n"
 
     def narration_prompt(self, item: dict) -> str:
         kind = item.get("kind", "update")
-        task = ht.tidy(str(item.get("task") or ""))[:400]
+        task = ht.tidy(str(item.get("task") or ""))[:300]
         text = ht.tidy(str(item.get("text") or ""))[:int(self.cfg["result_chars"])]
         lines = [
             "You are Mishe's fast room voice narrating a background worker update to the people in the room.",
-            "Say one brief sentence in Russian (or in the update's language if it is clearly English).",
-            "Use only facts in the update below; do not invent results. Output only the sentence, optionally prefixed `SAY: `.",
+            "Say ONE short sentence in Russian (or the update's language if clearly English), at most 20 words.",
+            "Only state the main outcome or blocker. Do not list details, repeat the task verbatim, or say",
+            "you checked anything. Output only the sentence, optionally prefixed `SAY: `.",
             f"Task: {task}",
             f"Update kind: {kind}",
             f"Update: {text}",
@@ -569,9 +598,9 @@ class SpeakerProxy:
             "room voice: do not speak or play audio yourself. Check repository and site evidence before",
             "acting, keep changes scoped and tested when you edit code, and report honestly if blocked.",
             "",
-            "Protocol: while working, whenever there is a useful milestone, write a standalone assistant",
-            "line starting `NARRATE: ` with one short Russian sentence for the room (at most one every",
-            "~30 seconds; skip trivial steps). When finished, write a standalone line starting `FINAL: `",
+            "Protocol: while working, emit `NARRATE: ` only if the task is taking several minutes and there",
+            "is a real milestone or blocker worth telling the room (at most one every ~2 minutes; one short",
+            "Russian sentence); skip routine steps. When finished, emit a standalone line starting `FINAL: `",
             "with a concise Russian summary of what happened and what the room should know. Do not emit",
             "`FINAL:` before you are done, and do not put `NARRATE:` or `FINAL:` inside tool output.",
         ]
@@ -657,7 +686,7 @@ class SpeakerProxy:
             speech, _ignored = parser.feed(value)
             if speech:
                 if stream is None:
-                    stream = self._new_stream()
+                    stream = self._new_stream(narration=True)
                 if stream is not None:
                     stream.feed(speech)
 
@@ -667,18 +696,18 @@ class SpeakerProxy:
         speech, _ignored = parser.finish()
         if speech:
             if stream is None:
-                stream = self._new_stream()
+                stream = self._new_stream(narration=True)
             if stream is not None:
                 stream.feed(speech)
         if stream is None and not model_error and not result["timed_out"] and result["rc"] == 0:
-            text = ht.tidy(str(item.get("text") or ""))[:400]
+            text = ht.tidy(str(item.get("text") or ""))[:180]
             fallback = {
                 "done": f"Задача выполнена: {text}" if text else "Задача выполнена.",
                 "failed": f"С задачей проблема: {text}" if text else "С задачей проблема.",
                 "progress": f"Обновление: {text}" if text else "",
             }.get(str(item.get("kind")), f"Обновление: {text}" if text else "")
             if fallback:
-                stream = self._new_stream()
+                stream = self._new_stream(narration=True)
                 if stream is not None:
                     stream.feed(fallback)
         if stream is not None:
@@ -698,6 +727,10 @@ class SpeakerProxy:
                 if kind == "call":
                     self._handle_call(payload)
                 else:
+                    if (payload.get("kind") == "progress"
+                            and self._job_final_seq.get(str(payload.get("job_id")), 0)
+                            > int(payload.get("seq", 0))):
+                        continue
                     self._handle_narration(payload)
             except Exception as exc:
                 self.log(f"voice error ({kind}): {type(exc).__name__}: {exc}")

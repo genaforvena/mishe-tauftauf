@@ -134,6 +134,31 @@ def test_speech_stream_feeds_sentences_to_one_sender_and_releases_lock(tmp_path,
     assert rows[-1]["target"] == "bose"
 
 
+def test_streaming_mouth_enforces_sentence_and_character_limits(tmp_path, monkeypatch):
+    site = tmp_path
+    (site / resp.WORK).mkdir(parents=True)
+    synth_texts = []
+    writes = []
+
+    def fake_synth(text, wav):
+        synth_texts.append(text)
+        wav.write_bytes(b"wav")
+        return True, "clone"
+
+    monkeypatch.setattr(resp, "_synth_wav", fake_synth)
+    monkeypatch.setattr(resp, "_pcm_for", lambda wav: (True, b"PCM"))
+    monkeypatch.setattr(resp, "quiet", lambda site: False)
+    monkeypatch.setattr(resp.SpeechStream, "_open_sender", lambda self: _FakeSender(writes))
+    stream = resp.SpeechStream(site, lang="ru", target="bose", max_chars=30, max_sentences=1)
+    stream.feed("Первое длинное предложение, которое следует обрезать. Второе не говорить!")
+    rc, used = stream.finish()
+    assert rc == 0 and used == "bose"
+    assert len(synth_texts) == 1 and len(synth_texts[0]) <= 31
+    rows = read_json_lines(site / resp.WORK / resp.EXCHANGES)
+    assert rows[-1]["reply"] == synth_texts[0]
+    assert "Второе" not in rows[-1]["reply"]
+
+
 def test_streaming_refuses_when_another_line_holds_the_lock(tmp_path):
     (tmp_path / resp.WORK).mkdir(parents=True)
     (tmp_path / resp.WORK / resp.SPEAK_LOCK).write_text(str(time.time() + 60))
@@ -164,7 +189,7 @@ def test_job_manager_runs_a_worker_and_emits_narration_events(tmp_path):
         {"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "FINAL: всё готово\n"}},
     ])
     cfg = {"omp_bin": str(fake), "worker_timeout_s": 30, "narrate_progress_s": 0,
-           "worker_model": "fake/model", "proxy_model": "fake/model"}
+           "progress_min_age_s": 0, "worker_model": "fake/model", "proxy_model": "fake/model"}
     obj = proxy.SpeakerProxy(site, repo, config=cfg)
     events = []
     obj.enqueue_narration = lambda record, kind, text: events.append((record.get("id"), kind, text))
@@ -205,7 +230,7 @@ def test_call_handler_streams_speech_and_submits_job(tmp_path):
             self.finished = True
             return 0, "bose"
 
-    def new_stream():
+    def new_stream(**_kw):
         stream = FakeStream()
         streams.append(stream)
         return stream
@@ -245,7 +270,7 @@ def test_worker_narration_goes_through_the_proxy_model(tmp_path):
             self.finished = True
             return 0, "bose"
 
-    def new_stream():
+    def new_stream(**_kw):
         stream = FakeStream()
         streams.append(stream)
         return stream
