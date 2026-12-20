@@ -100,8 +100,8 @@ reading turns RED because a test failed on `main`.
    incident. If no run has finished yet, the newest finished run still
    decides, and carries its cause either way: the old RED stands with a note
    that a newer run is going, and an old pass reads GREEN with the finished
-   run named, so neither looks like a verdict on the newest commit. If CI
-   cannot be read, the reading is UNKNOWN with its reason, never a pass.
+   run named, so neither looks like a verdict on the newest commit. If CI (the automated build
+   and test runs) cannot be read, the reading is UNKNOWN with its reason, never a pass.
 
 Nothing in that day needed a human, and nothing was declared done from a
 report alone: each step leaves a record someone can read afterwards.
@@ -145,7 +145,7 @@ unobserved, so the previous reading ages out instead of passing. A systemd unit
 `failed` state is still RED immediately, even when its restart
 counter is frozen and there is no comparable sample. The check also samples the
 plant slice's (`mishe-plants.slice`, the systemd group that holds the plant's processes)
-`memory.events` `oom_kill` counter: a rise records OOM kills among
+`memory.events` `oom_kill` counter: a rise records out-of-memory (OOM) kills among
 processes in the slice during the observation window. The hierarchical counter
 includes any kind of OOM killer; it does not identify a victim, prove a particular
 restart was caused by OOM, or say whether the OOM was charged to a process's own
@@ -251,7 +251,7 @@ can be seen to have landed, or to have not:
 - **Scoped author commits**: each mind commits only its own paths on `main`.
   The checkout's post-commit hook publishes each commit to `origin/main`; the
   `main-publication` duty is the fallback if the hook misses one.
-- **Genome checks**: Genome checks CI (the automated build and test runs) and
+- **Genome checks**: Genome checks CI and
   the live consumers (the installed services that load the pinned release).
   Authors make commits, the hook and duty publish them, and delivery separately
   makes checked code the version the services run.
@@ -422,7 +422,8 @@ off directly.
 
 A recovery resolved through an alternative retires its permission request. `mishe access list`
 shows that request as `retired`, not `pending`; `mishe access check` still reports the historical
-grant decision, which remains unchanged. That `retired` reading comes from the installed, pinned CLI:
+grant decision, which remains unchanged. That `retired` reading comes from the installed,
+pinned CLI (command-line interface):
 a recovery recorded on `main` is not in the running release until the pin moves, so before promotion
 the same command can still print `pending`. Read `runtime/current` and
 [the pin-delivery runbook](pin-delivery-runbook.md) before treating `pending` as proof that no
