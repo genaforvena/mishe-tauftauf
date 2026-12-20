@@ -7,8 +7,8 @@ the engine cuts it.  The 2026-11-27 pub wake (16:53Z) overflowed three times and
 before it yielded; no detector read its stream while it was overflowing.
 
 An overflow is two length stops or context-full compactions in total, three threshold handoffs,
-or one length-recovery give-up. Twenty assistant turns without visible prose on any engine, half
-of them repeating an earlier tool call, is also a tool-only loop: a wake that keeps doing
+or one length-recovery give-up. Twenty assistant turns without visible prose on any engine, at
+least 30% of them repeating an earlier tool call, is also a tool-only loop: a wake that keeps doing
 distinct work is busy, not looping, however long it runs. A looping stream written within
 ``ACTIVE_S`` is RED if its tail shows no yield
 command and it has no completion receipt. A matching work receipt records
