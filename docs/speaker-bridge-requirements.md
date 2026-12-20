@@ -195,7 +195,14 @@ not yet established is why the room still hears a raspy, broken voice: the `pw-p
 shows a growing ERR counter in `pw-top` (~1850 and rising), and the sink's format after the
 HFP session is `s16le 1ch 16000Hz` until the card is switched to `a2dp-sink` again, so a line
 sent while the sink is still narrowband (or a stream not renegotiated after the profile
-change) would sound exactly like that. Next evidence to gather: the sink format and the ERR
-counter delta across one line, and whether a forced `a2dp-sink` before the send removes the
-hiss.
+change) would sound exactly like that.
+
+2026-12-20 20:00Z: forcing `pactl set-card-profile bluez_card.28_11_A5_B8_9E_A2 a2dp-sink`
+before a line changed the sink from narrowband HFP (`s16le 1ch 16000Hz`) to
+`s16le 2ch 44100Hz`, and the room said "стало намного лучше". So the narrowband sink after
+capture is the working explanation of the rasp. `household_responder.py` now calls
+`ensure_play_profile()` after `wait_capture_released()` on every Bose line (pactl missing,
+card absent or switch failing is printed and never blocks speech; test
+`test_a_missing_profile_tool_does_not_block_speech`). The ack clip does not take the lock and
+still plays during capture (HFP).
 

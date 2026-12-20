@@ -64,6 +64,33 @@ GBT_STREAM_STATUS = Path.home() / ".config" / "goluboytooth" / "stream-status"
 GBT_STATUS_STALE_S = 15.0
 CAPTURE_RELEASE_TIMEOUT_S = 3.0
 
+#: The Bose card and the wideband playback profile. HFP is for the microphone; a line played
+#: while the card sits on HFP is narrowband and raspy (room, 2026-12-20: "стало намного лучше"
+#: after forcing A2DP by hand). Missing card/tool is UNKNOWN and never blocks speech.
+BOSE_CARD = os.environ.get("MESH_BOSE_CARD", "bluez_card.28_11_A5_B8_9E_A2")
+BOSE_PLAY_PROFILE = "a2dp-sink"
+PACTL = "pactl"
+
+
+def ensure_play_profile(card: str = BOSE_CARD, profile: str = BOSE_PLAY_PROFILE) -> bool:
+    """Put the speaker card on the playback profile before a line; True when it is (or may be).
+
+    ``wait_capture_released`` waits for the bridge to drop capture, but the card can still be
+    on a headset profile, which plays the reply narrowband. This sets A2DP explicitly. A
+    missing pactl, an absent card or a failed switch is only printed: never refuse speech.
+    """
+    try:
+        done = subprocess.run([PACTL, "set-card-profile", card, profile],
+                              capture_output=True, text=True, timeout=10,
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"card profile not set ({exc}): speaking as is", file=sys.stderr)
+        return False
+    if done.returncode != 0:
+        print(f"card profile not set rc={done.returncode}: {done.stderr[:200]!r}", file=sys.stderr)
+        return False
+    return True
+
 
 def wait_capture_released(timeout: float = CAPTURE_RELEASE_TIMEOUT_S) -> None:
     """Wait for the bridge to drop the Bose capture (HFP) profile before playing a line.
@@ -405,6 +432,7 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
     try:
         if used == "bose":
             wait_capture_released()
+            ensure_play_profile()
         rc = _play(used, text)
         if rc != 0 and used == "bose":
             why = _BOSE_WHY or f"rc={rc}"

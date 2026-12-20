@@ -103,12 +103,33 @@ def test_a_connected_speaker_is_the_mouth(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(resp.subprocess, "run", _bose_runner(calls))
     assert resp.speak("привет", "ru", site) == (0, "bose")
-    assert str(calls[0][0][0]) == str(resp.TTS_SAY)
-    assert "--text=привет" in calls[0][0] and calls[0][0][calls[0][0].index("--voice") + 1] == "F"
-    ffmpeg = calls[1][0]
+    profile = [c[0] for c in calls if c[0][0] == resp.PACTL]
+    assert profile == [[resp.PACTL, "set-card-profile", resp.BOSE_CARD, resp.BOSE_PLAY_PROFILE]]
+    rest = [c for c in calls if c[0][0] != resp.PACTL]
+    assert str(rest[0][0][0]) == str(resp.TTS_SAY)
+    assert "--text=привет" in rest[0][0] and rest[0][0][rest[0][0].index("--voice") + 1] == "F"
+    ffmpeg = rest[1][0]
     assert ffmpeg[0] == "ffmpeg" and ffmpeg[ffmpeg.index("-ar") + 1] == "48000" and "s16le" in ffmpeg
-    assert calls[2][0] == [str(resp.BOSE_SEND), "send", resp.BOSE_HOST, resp.BOSE_PORT]
-    assert calls[2][1]["input"] == b"\x00\x01pcm"
+    assert rest[2][0] == [str(resp.BOSE_SEND), "send", resp.BOSE_HOST, resp.BOSE_PORT]
+    assert rest[2][1]["input"] == b"\x00\x01pcm"
+    assert [r["target"] for r in _log(site)] == ["bose"]
+
+
+def test_a_missing_profile_tool_does_not_block_speech(tmp_path, monkeypatch):
+    """pactl absent or failing is UNKNOWN about the card: the line still goes out."""
+    site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
+    _links(tmp_path, monkeypatch, "connected")
+    calls = []
+    runner = _bose_runner(calls)
+
+    def fake_run(cmd, **k):
+        if cmd[0] == resp.PACTL:
+            raise FileNotFoundError("pactl")
+        return runner(cmd, **k)
+
+    monkeypatch.setattr(resp.subprocess, "run", fake_run)
+    assert resp.speak("привет", "ru", site) == (0, "bose")
     assert [r["target"] for r in _log(site)] == ["bose"]
 
 
