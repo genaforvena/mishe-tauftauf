@@ -453,9 +453,11 @@ wake.
 - **Role windows.** Each active or resting role has a window named after the role, with
   two panes stacked vertically. A resting role's window is still there; it just shows no
   running wake.
-  - The top pane is the dashboard described above: it redraws when its text changes,
-    checks every five seconds, and clears its scrollback (the pane's retained
-    history of earlier output) on each redraw.
+  - The top pane is the dashboard described above: its follower redraws when a watched
+    file changes (wall, dispatch, signals, mail, intentions or git state) and otherwise
+    refreshes its clock and ages every five seconds (every second for the interactive
+    `speaker` role). It fits the pane it runs in and clears its scrollback (the pane's
+    retained history of earlier output) on each redraw.
   - The bottom pane logs that role's wakes. The site log is `pane-logs/ROLE.log`, which
     rotates to `pane-logs/ROLE.log.1` after 5 MB. While a wake runs the pane shows one line
     beginning `▶ wake started` with the start time, and the wake's final output appears
