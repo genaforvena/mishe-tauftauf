@@ -456,16 +456,22 @@ fn scan(connection: &Connection, want_kind: bool) -> Option<HashMap<[u8; 32], Ra
     }
 }
 
-/// `classify` over a raw statement row. The accessor order matches `classify`:
-/// read the storage class, then only the getter for a matching class, so no
-/// column is converted by a read it does not pass.
+/// `classify` over a raw statement row. Each column's `sqlite3_value` is
+/// fetched once: `sqlite3_column_*` re-enters columnMem (locking the
+/// connection mutex and checking bounds) on every call, while the value
+/// accessors read the same slot directly and stay valid until the next step.
+/// The accessor order matches `classify`: read the storage class, then only
+/// the getter for a matching class, so no column is converted by a read it
+/// does not pass.
 unsafe fn classify_raw(statement: *mut ffi::sqlite3_stmt, want_kind: bool) -> Option<([u8; 32], Raw)> {
-    let column_type = |index: c_int| unsafe { ffi::sqlite3_column_type(statement, index) };
-    if column_type(0) != ffi::SQLITE_TEXT {
+    let value = |index: c_int| unsafe { ffi::sqlite3_column_value(statement, index) };
+    let value_type = |value: *mut ffi::sqlite3_value| unsafe { ffi::sqlite3_value_type(value) };
+    let digest_value = value(0);
+    if digest_value.is_null() || value_type(digest_value) != ffi::SQLITE_TEXT {
         return None;
     }
-    let digest_ptr = unsafe { ffi::sqlite3_column_text(statement, 0) };
-    let digest_len = unsafe { ffi::sqlite3_column_bytes(statement, 0) };
+    let digest_ptr = unsafe { ffi::sqlite3_value_text(digest_value) };
+    let digest_len = unsafe { ffi::sqlite3_value_bytes(digest_value) };
     if digest_ptr.is_null() || digest_len < 0 {
         return None;
     }
@@ -473,20 +479,25 @@ unsafe fn classify_raw(statement: *mut ffi::sqlite3_stmt, want_kind: bool) -> Op
     let key = key(digest).ok()?;
     let mut identity = [0i64; 4];
     for (offset, slot) in identity.iter_mut().enumerate() {
-        let index = 1 + offset as c_int;
-        if column_type(index) != ffi::SQLITE_INTEGER {
+        let column = value(1 + offset as c_int);
+        if column.is_null() || value_type(column) != ffi::SQLITE_INTEGER {
             return None;
         }
-        *slot = unsafe { ffi::sqlite3_column_int64(statement, index) };
+        *slot = unsafe { ffi::sqlite3_value_int64(column) };
     }
-    let verified_at = match column_type(5) {
-        ffi::SQLITE_INTEGER => (unsafe { ffi::sqlite3_column_int64(statement, 5) }) as f64,
-        ffi::SQLITE_FLOAT => unsafe { ffi::sqlite3_column_double(statement, 5) },
+    let verified = value(5);
+    if verified.is_null() {
+        return None;
+    }
+    let verified_at = match value_type(verified) {
+        ffi::SQLITE_INTEGER => (unsafe { ffi::sqlite3_value_int64(verified) }) as f64,
+        ffi::SQLITE_FLOAT => unsafe { ffi::sqlite3_value_double(verified) },
         _ => return None,
     };
-    let kind = if column_type(6) == ffi::SQLITE_TEXT {
-        let ptr = unsafe { ffi::sqlite3_column_text(statement, 6) };
-        let len = unsafe { ffi::sqlite3_column_bytes(statement, 6) };
+    let kind_value = value(6);
+    let kind = if !kind_value.is_null() && value_type(kind_value) == ffi::SQLITE_TEXT {
+        let ptr = unsafe { ffi::sqlite3_value_text(kind_value) };
+        let len = unsafe { ffi::sqlite3_value_bytes(kind_value) };
         if ptr.is_null() || len < 0 {
             Kind::Missing
         } else {
