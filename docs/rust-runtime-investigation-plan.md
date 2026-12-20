@@ -7387,3 +7387,31 @@ both roles' live view equal and cache hit (senses 1.331 CPU-s, genome 1.324
 CPU-s). The 18:09Z scan already shows the spread wave on the old binary path
 as well: `snapshot_s` 13.466 s, `wbytes` 2,473,984 B — within the <30 s /
 <100 MB acceptance. Continue reading scans through 21:30Z.
+
+### 10.269 Spread-expiry wave observed live 18:19–21:28Z within acceptance (2026-12-20)
+
+The rebuilt `mishe-role-view` (`bd1487028`, sha256 `d479079953b4…`) ran the
+16 scans from 18:19:51Z through 21:27:59Z. Every one is inside the DM #316065
+acceptance (<100 MB writes, no snapshot >30 s):
+
+- `snapshot_s` 3.596–27.974 s. The maximum is the 19:38:20Z scan at 27.974 s;
+  it ran while root `psi_mem` was 88.57/0.69 under shared neighbor pressure,
+  which `docs/readings-scan-trace.md` records as context, not attribution (the
+  19:48:05Z scan took 6.245 s at 96.86/75.71 during the same pressure).
+- `snapshot_cost.wbytes` 3,067,904–42,688,512 B. The maximum is the 21:06:08Z
+  scan at 42.7 MB, well under 100 MB.
+- The two scans after `84b5d9437` record the new sub-stage split:
+  21:17:49Z tape read 2.409 s / verify child 5.813 s / snapshot 8.232 s at
+  33.45 MB; 21:27:59Z tape 3.818 s / verify 2.863 s / snapshot 6.692 s at
+  18.24 MB.
+- No digest regression: `checks/rust-measurement.py` at 21:21:04Z is GREEN,
+  8 binaries checked, 0 drift; senses reader 0.264 + children 1.814 = 2.078
+  CPU-s, 79 MB, 36,410 entries, live 0.189 CPU-s, `view_digest=26673a545e2d5560`;
+  genome 0.205 + 0.879 = 1.084 CPU-s, 69 MB, 30,363 entries, live 0.162 CPU-s,
+  `view_digest=b94775ef80f163cc`; both live views equal the rebuilt view and
+  the target came from cache. The golden old-vs-new byte comparison on an
+  identical tape remains the 18:17Z pair (`view_digest=4b14fe12ba3294a5`,
+  198,787 entries, identical output and fold line).
+
+The live spread-expiry wave is therefore observed within acceptance; continue
+watching the timing rows for any scan crossing 30 s or 100 MB.
