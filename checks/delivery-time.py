@@ -46,7 +46,7 @@ from pathlib import Path
 
 DEFAULT_WINDOW_S = 24 * 3600.0
 DEFAULT_MAX_P50_S = 2400.0
-"""Two thirds above the 2026-12-20 p50 (1029 s): room for a long activation hold, not for a doubled stage."""
+"""About 2.3x the 2026-12-20 p50 (1029 s): room for a long activation hold while keeping the RED bound above ordinary variation."""
 
 DEFAULT_MAX_P90_S = 3600.0
 """The 2026-12-20 p90 is 1939 s; an hour is past every measured promotion except the retried ones."""

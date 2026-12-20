@@ -587,10 +587,11 @@ a yield whose wall is only that command is refused with exit 2 and saves nothing
 pipe `yield` into `tail`/`head` or put the heredoc after a pipe: the heredoc then feeds the
 last command of the pipe, `yield` reads empty stdin, and the wake ends with no receipt
 (health wake 21:06Z). Check the receipt afterwards instead of watching the pipe.
-Use `--continue` for concrete follow-through, `--again 2h` for a bounded return,
-or `--when signal:NAME=VALUE` for a real prerequisite. When waiting for a result, be event-first: add a probe signal with the change, yield `--when
-signal:NAME=VALUE`, and add `--again` only as the fallback; the pair is retired together when either fires. Name the signal and the fallback in the
-wall. `--artifact FILE` registers
+Prefer event-first follow-ups: `--continue` for concrete follow-through or
+`--when signal:NAME=VALUE` for a real prerequisite, and add `--again DURATION` only for a
+named time-bound recheck or when waiting for a result, paired with a probe signal as the
+fallback; the pair is retired together when either fires. Name the signal and the fallback in the
+wall. A bare `--again` is a timer, not a default. `--artifact FILE` registers
 a nonempty site-local evidence file. `--work-file FILE` records current structured
 readiness. A missing yield leaves an unknown effect to reconcile before replay.
 

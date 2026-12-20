@@ -457,10 +457,10 @@ defer the cut on a job that ended (2026-12-15 rust-plan bg_2, 172 s after its
 completion). An end snapshot that still lists another job running keeps that claim.
 With no running job in the stream, the ledger's own `idle_s`
 (seconds since the output last grew) refines the cap: `hard cap busy at cutoff
-(idle <n>s)` when the engine was still producing under the idle gap — 300 s, or 120 s
-once its calls are flagged as a loop — the post-deadline silence bound that would have
-cut a quiet run earlier
-([How a turn is started, bounded and closed](reference-turns.md)) — and
+(idle <n>s)` when the engine was still producing under the post-deadline idle gap —
+under 305 s, one 300 s idle gap plus one 5 s poll sample of lag (the bound that would have
+cut a quiet run earlier;
+[How a turn is started, bounded and closed](reference-turns.md)) — and
 `hard cap after <n>s of silence` when it had gone quiet for that long or more.
 A row from before the router recorded `idle_s`, or with no readable value,
 keeps the plain `hard cap` class.
