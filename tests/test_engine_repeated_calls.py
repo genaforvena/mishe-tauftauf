@@ -45,6 +45,21 @@ def test_an_alternating_loop_is_not_progress():
     assert progress < len(data) // 2
 
 
+def test_a_near_repeat_loop_with_six_variants_is_not_progress():
+    """The 2026-12-19 health hard cap drifted between 6 variants of 2 polling commands.
+
+    Its last 60 calls held 6 distinct keys (a signal read, with and without a trailing ``ls``,
+    beside clock-varying ``find``) for ~15 calls before dropping to 3, so the 3-distinct rule
+    flagged it late. Six variants of one probe is still a loop, not varied work.
+    """
+    repeat: dict = {}
+    variants = [f"mishe signal show x 2>&1; echo ---; ls -la f.{i}" for i in range(6)]
+    data = b"".join(call(variants[i % 6], f"c{i}") for i in range(WINDOW))
+    progress, _ = boundary.progress_bytes(data, repeat=repeat)
+    assert repeat["looping"] is True
+    assert progress < len(data)
+
+
 def test_varied_work_is_progress_even_with_many_calls():
     repeat: dict = {}
     data = b"".join(call(f"step {i}", f"c{i}") + result(f"c{i}") for i in range(WINDOW * 3))

@@ -11,7 +11,7 @@ no separate ceiling: the soft deadline remains the effective ceiling. The *idle 
 producing output, past the soft deadline, before it is cut — even below the hard cap. A run that has gone
 quiet is not allowed to carry on silently. Not all output counts: the last 60 tool
 calls form a window, and a window that is a repeating cycle of at most 3 calls (covering
-at least half of it) or holds at most 3 distinct calls reads as a loop, so its output is
+at least half of it) or holds at most 6 distinct calls reads as a loop, so its output is
 not progress. The call key ignores dates and clock times so timestamp-varying polling
 collapses onto one call, and once looping the run stays so until a call outside the
 loop's set arrives.

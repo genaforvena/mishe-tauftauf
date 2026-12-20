@@ -142,6 +142,7 @@ def job_states(line, states):
 TOOL_START_PREFIX = b'{"type":"tool_execution_start"'
 REPEAT_WINDOW = 60
 REPEAT_KEYS = 3
+REPEAT_LONG_TAIL = 6
 """A loop is the last ``REPEAT_WINDOW`` tool calls using at most ``REPEAT_KEYS`` distinct calls.
 
 The docs wake wake-docs-1795832242184929454 (2026-11-28) alternated two bash calls (``git status``
@@ -149,6 +150,14 @@ and a ``grep`` over docs/) for most of its 2816 s, and its output kept growing, 
 never cut it. A window of identical calls is not enough: the loop alternated. A working wake issues
 many distinct calls (edits, reads, different commands), so a full window with few distinct calls
 reads as a loop. Output while the window is looping is not progress.
+
+The long-tail rule allows ``REPEAT_LONG_TAIL`` distinct calls, more than a short cycle's
+``REPEAT_KEYS``: a loop drifting between a handful of variants (a signal read, with and without a
+trailing ``ls``, beside clock-varying ``find``) stays above 3 for a while. Measured on the stored
+streams: with 6 the 2026-12-19 health hard cap flags at call 107 instead of 122 (37.4% of its
+bytes suppressed as fake progress, up from 31.7%), and it adds no stream the 3-distinct rule
+missed among the 1,884 long streams replayed (all flagged streams are engine timeouts or one
+exit 1, none a producing wake).
 """
 
 _ISO_DATETIME = re.compile(
@@ -185,8 +194,8 @@ def note_tool_call(line, repeat):
       health wake re-running one probe 38x; the fix-verify loop reads ``sed -n``, ``grep``,
       ``sed -n``, ``grep``, ...). Counting distinct calls missed it: such a window holds a dozen
       near-identical commands, so it read as varied work.
-    * the long tail of near-repeats: at most ``REPEAT_KEYS`` distinct calls in the whole window,
-      which catches a loop whose commands slowly accumulate one more id or path.
+    * the long tail of near-repeats: at most ``REPEAT_LONG_TAIL`` distinct calls in the whole
+      window, which catches a loop whose commands slowly accumulate one more id or path.
 
     Once looping, it stays looping until a call that is neither in the repeating pattern nor in
     the window's set arrives: a wake stuck in a loop does not get its time back by issuing one
@@ -216,9 +225,11 @@ def note_tool_call(line, repeat):
     if not keys:
         # A window holding only a few distinct calls is a loop even when their order is not a
         # short repeating cycle (long-tail accumulation). This was dropped in 58eac3dde when the
-        # cycle rule landed although the docstring kept claiming it.
+        # cycle rule landed although the docstring kept claiming it. The trigger must itself be
+        # a call the window already holds: a brand-new key is new work, and latching on it (at
+        # 4 distinct of 6) would hand the loop back after one break (test_a_loop_stays_a_loop_...).
         distinct = set(window)
-        if len(distinct) <= REPEAT_KEYS:
+        if len(distinct) <= REPEAT_LONG_TAIL and window.count(key) > 1:
             keys = distinct
     if keys:
         repeat['looping'] = True
