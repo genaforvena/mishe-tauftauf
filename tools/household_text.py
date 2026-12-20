@@ -123,6 +123,22 @@ def bridge_stream_status(text: str) -> tuple[float | None, bool | None]:
     return written, None
 
 
+def bridge_stream_linked(text: str) -> bool | None:
+    """goluboytooth's stream-status JSON -> whether the live stream is on the speaker sink.
+
+    True/False from the body's ``linked`` flag; None when the body is malformed or the flag
+    is missing, which a caller treats as UNKNOWN rather than as a healthy route.
+    """
+    try:
+        doc = json.loads(text)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    linked = doc.get("linked")
+    return linked if isinstance(linked, bool) else None
+
+
 def blind_span_end(to_utc: str, label_at: float) -> float | None:
     """End of a stated blind span 'HH:MMZ' on the label's own UTC day."""
     day = time.strftime("%Y-%m-%d", time.gmtime(label_at))

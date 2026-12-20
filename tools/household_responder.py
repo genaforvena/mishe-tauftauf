@@ -71,13 +71,18 @@ BOSE_CARD = os.environ.get("MESH_BOSE_CARD", "bluez_card.28_11_A5_B8_9E_A2")
 BOSE_PLAY_PROFILE = "a2dp-sink"
 PACTL = "pactl"
 
+PROFILE_SETTLE_TIMEOUT_S = 3.0
+
 
 def ensure_play_profile(card: str = BOSE_CARD, profile: str = BOSE_PLAY_PROFILE) -> bool:
     """Put the speaker card on the playback profile before a line; True when it is (or may be).
 
     ``wait_capture_released`` waits for the bridge to drop capture, but the card can still be
-    on a headset profile, which plays the reply narrowband. This sets A2DP explicitly. A
-    missing pactl, an absent card or a failed switch is only printed: never refuse speech.
+    on a headset profile, which plays the reply narrowband. This sets A2DP explicitly and then
+    waits (bounded) until the bridge reports the stream on the speaker sink with capture
+    ended: ``pactl set-card-profile`` returns before the switch completes, and a stream
+    started mid-switch is raspy and cut (room, 2026-12-20: "звук хрипит и обрывается").
+    A missing pactl, an absent card or a failed switch is only printed: never refuse speech.
     """
     try:
         done = subprocess.run([PACTL, "set-card-profile", card, profile],
@@ -89,7 +94,36 @@ def ensure_play_profile(card: str = BOSE_CARD, profile: str = BOSE_PLAY_PROFILE)
     if done.returncode != 0:
         print(f"card profile not set rc={done.returncode}: {done.stderr[:200]!r}", file=sys.stderr)
         return False
+    wait_play_route()
     return True
+
+
+def _wait_bridge(wanted, timeout: float) -> None:
+    """Poll stream-status until ``wanted(capture_active, linked)`` holds; UNKNOWN never waits.
+
+    Missing, stale or malformed status stops the wait at once: the bridge's silence is not
+    evidence about the route, and speech is never delayed on it.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            text = GBT_STREAM_STATUS.read_text(encoding="utf-8")
+        except OSError:
+            return
+        written, active = ht.bridge_stream_status(text)
+        if written is None or active is None or abs(time.time() - written) > GBT_STATUS_STALE_S:
+            return
+        if wanted(active, ht.bridge_stream_linked(text)):
+            return
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        time.sleep(min(0.1, left))
+
+
+def wait_play_route(timeout: float = PROFILE_SETTLE_TIMEOUT_S) -> None:
+    """Wait until the bridge publishes capture ended and the stream on the speaker sink."""
+    _wait_bridge(lambda active, linked: active is False and linked is True, timeout)
 
 
 def wait_capture_released(timeout: float = CAPTURE_RELEASE_TIMEOUT_S) -> None:
@@ -101,21 +135,7 @@ def wait_capture_released(timeout: float = CAPTURE_RELEASE_TIMEOUT_S) -> None:
     stream-status reports no capture_device. Missing, stale or malformed status is UNKNOWN:
     never delay speech on it.
     """
-    deadline = time.monotonic() + timeout
-    while True:
-        try:
-            text = GBT_STREAM_STATUS.read_text(encoding="utf-8")
-        except OSError:
-            return
-        written, active = ht.bridge_stream_status(text)
-        if active is None or written is None or abs(time.time() - written) > GBT_STATUS_STALE_S:
-            return
-        if not active:
-            return
-        left = deadline - time.monotonic()
-        if left <= 0:
-            return
-        time.sleep(min(0.1, left))
+    _wait_bridge(lambda active, linked: active is False, timeout)
 
 
 def speak_target() -> str:

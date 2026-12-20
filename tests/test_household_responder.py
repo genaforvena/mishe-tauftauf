@@ -292,6 +292,10 @@ def test_the_bridge_status_reader_decodes_capture_state():
     assert resp.ht.bridge_stream_status(json.dumps({"written": 10, "capture_flowing": False})) == (10.0, None)
     assert resp.ht.bridge_stream_status("not json") == (None, None)
     assert resp.ht.bridge_stream_status("[]") == (None, None)
+    assert resp.ht.bridge_stream_linked(json.dumps({"written": 10, "linked": True})) is True
+    assert resp.ht.bridge_stream_linked(json.dumps({"written": 10, "linked": False})) is False
+    assert resp.ht.bridge_stream_linked(json.dumps({"written": 10})) is None
+    assert resp.ht.bridge_stream_linked("not json") is None
 
 
 def test_speech_waits_for_the_bridge_to_drop_capture_before_playing(tmp_path, monkeypatch):
@@ -313,6 +317,26 @@ def test_speech_waits_for_the_bridge_to_drop_capture_before_playing(tmp_path, mo
     started = resp.time.monotonic()
     resp.wait_capture_released(timeout=1.0)
     assert resp.time.monotonic() - started < 0.2  # missing status is UNKNOWN
+
+
+def test_a_line_waits_until_the_play_route_is_live_before_it_starts(tmp_path, monkeypatch):
+    """pactl returns before the profile switch: the line must not start on the HFP sink."""
+    now = resp.time.time()
+    path = _bridge_status(tmp_path, monkeypatch,
+                          {"written": now, "capture_flowing": False, "capture_device": None, "linked": False})
+    started = resp.time.monotonic()
+    resp.wait_play_route(timeout=0.25)
+    assert resp.time.monotonic() - started >= 0.2  # waited for the stream to reach the speaker
+    path.write_text(json.dumps({"written": resp.time.time(), "capture_flowing": False,
+                                "capture_device": None, "linked": True}))
+    started = resp.time.monotonic()
+    resp.wait_play_route(timeout=1.0)
+    assert resp.time.monotonic() - started < 0.2  # a live route releases speech at once
+    path.write_text(json.dumps({"written": now - 60, "capture_flowing": False,
+                                "capture_device": None, "linked": False}))
+    started = resp.time.monotonic()
+    resp.wait_play_route(timeout=1.0)
+    assert resp.time.monotonic() - started < 0.2  # stale status is UNKNOWN, not a gate
 
 
 def test_the_fallback_can_be_pinned_on_purpose(tmp_path, monkeypatch):
