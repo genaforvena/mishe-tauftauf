@@ -171,33 +171,38 @@ read equal. The like-for-like control printed beside it is the aged rows above t
 which the model decides without the low gate; a band that follows clearly more than those
 rows is what would argue the low gate is too permissive. No aged set exists below the 0.5
 cut to compare with, because a row offered there keeps `label: null`. If paired agreement in
-the decided band (the `9 of 10` above) falls below roughly 80%, raise `ORDINARY_THRESHOLD` back
+the decided band (the `12 of 13` below) falls below roughly 80%, raise `ORDINARY_THRESHOLD` back
 toward 0.70; the 56-of-61 figure is the escalation band, which no cut decides.
 
 The gate's cut is a measured number, so the evidence check prints a ladder over every
-paired `ordinary` offer at 0.3, 0.4, the live 0.5 and 0.6: 71/83, 56/64, 47/51,
+paired `ordinary` offer at 0.3, 0.4, the live 0.5 and 0.6: 73/86, 58/67, 47/51,
 and 26/30 confirmed respectively on the latest read. These counts show how many offers
 each cut would decide and how many a mind confirmed; read both together, never the
 decided count alone. The sample does not separate the cuts, so the gate stays at 0.5
 until a cut decides more at the same or better confirmation.
 
-Read 2026-12-19 13:19Z (latest; supersedes the 08:50Z, 20:42Z, 06:48Z and 07:43Z reads):
-the 0.50-0.70 gate band has 13 decided rows, now all 13 paired, 12 of 13 matching
+Read 2026-12-20 01:33Z (latest; supersedes the 2026-12-19 13:19Z read and earlier passes):
+the 0.50-0.70 gate band has 22 decided rows, 13 paired, 12 of 13 matching
 the mind's label (by offer `ordinary` 12 of 13), and 0 of 8 matured fix-or-revert
-outcomes followed, with five windows still inside the 72 h window. The aged
-control reads 0 of 8 followed in the band against 36 of 377 at the 0.7 gate, so
+outcomes followed, with 14 still inside the 72 h window. The aged
+control reads 0 of 8 followed in the band against 36 of 378 at the 0.7 gate, so
 nothing yet says the low gate behaves worse than the model's own decisions. Across
-the post-cutoff escalations 180 are paired, 119 agreeing with the offer (65.7
-expected by chance, one-sided p<0.001). Pairing is still a mind's job: only
+the post-cutoff escalations 186 are paired, 122 agreeing with the offer (67.9
+expected by chance, one-sided p<0.001); both offer texts are fully paired (old 70 of
+93 agree, 2026-12-12 text 52 of 93). Pairing is still a mind's job: only
 `commit-risk-final` writes a `final_label`, so the duty reports
 `N escalation(s) still unpaired` as a fact and a sweep is the whole repair; this
-wake paired the two new escalations (`b162fda30`, offered `ordinary` at 0.41, a
-Claude quota probe, labeled `ordinary`; `6641056a8`, offered `dispatch-path` at
-0.56, an authorized foreign-unit placement in a drift signal, labeled `ordinary`)
-and the one new decided-band row (`48d30f80b`, offered `ordinary` at 0.62, a DM
-warning for undeclared roles, labeled `ordinary`), and the debt reads zero. The
-ladder is 0.3: 72/84, 0.4: 57/65, 0.5: 47/51, 0.6: 26/30 confirmed ordinary
-offers, unchanged and still not separating the cuts. The 0.50 gate stays. What
+wake paired the six open escalations (`f742270e3`, offered `dispatch-path` at 0.51,
+labeled `ordinary` — voice output/feedback without a wake or lock path; `f8bde8cb6`,
+offered `dispatch-path` at 0.52, labeled `dispatch-path` — adds the speaker role and
+a signal waking it; `86af8cb80`, offered `ordinary` at 0.44, labeled `ordinary`;
+`e11abba4a`, offered `dispatch-path` at 0.54, labeled `ordinary` — reports cut-wake
+leftovers only; `802cf829b`, offered `ordinary` at 0.41, labeled `dispatch-path` —
+adds the talk-conversation signal and duty waking speaker; `0acc80169`, offered
+`dispatch-path` at 0.41, labeled `dispatch-path` — wakes speaker through a DM and
+honours the speaking lock in the listener), and the debt reads zero. The
+ladder is 0.3: 73/86, 0.4: 58/67, 0.5: 47/51, 0.6: 26/30 confirmed ordinary
+offers, still not separating the cuts. The 0.50 gate stays. What
 would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
 a materially better aged 0.7-gate rate (the gate is too permissive), or paired
 agreement under 80% (move it directly).
