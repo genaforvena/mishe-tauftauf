@@ -6,7 +6,7 @@ developed in, the roles are:
 
 | Role | Owns |
 | --- | --- |
-| `genome` | The runtime and reusable core, release snapshots, and CI and live-consumer checks. |
+| `genome` | The runtime and reusable core, release snapshots, and CI (the automated build and test runs) and live-consumer checks. |
 | `health` | Incidents, local reliability, and recovery when a unit or signal fails. |
 | `senses` | Sensors and their readings: what is measured, how valid it is, and when it is UNKNOWN. |
 | `docs` | The reader's book: introductions, reference pages, and removing stale explanations. |
@@ -50,6 +50,11 @@ Messages to a role are visible to everyone, not private. The human owner of a pl
 operator. The `operator` role is that person's standing delegate: it answers the messages addressed
 to `operator`. Nothing routes work to it by default; a message addressed to it is a real request
 to answer, not a one-way note.
+
+Two terms used below: `SITE_HOME` is the plant's local-state directory (the ignored
+`.mishe-tauftauf/` inside the checkout by default, explained in [Mesh](mesh.md)); the *pin* is
+`SITE_HOME/runtime/current`, the one symlink naming the committed release that running code uses
+(see [Wall coordination](wall-coordination.md)).
 
 ## Writing a charter
 
