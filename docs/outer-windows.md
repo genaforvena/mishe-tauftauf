@@ -2013,9 +2013,12 @@ without a window is unfinished: the author adds the window and the row in the sa
 `view-window-coverage` duty (`checks/view-window-coverage.py`, every 300 s, resolver steward) is RED for a view
 with no registry entry, no live window, or a live window none of whose panes runs the view (a stale shell left
 in the window). A pane counts as running the view when its own process or a direct child's command line names
-`tools/<view>` as a whole file name (a helper such as `old_map_view.py` does not count for `map_view`), read from /proc. It is UNKNOWN when tmux or
-the registry cannot be read, or when a live pane's
-process identity cannot be read. A tool that only prints once and exits (such as `health_view.py`)
+`tools/<view>` as a whole file name (a helper such as `old_map_view.py` does not count for `map_view`),
+read from /proc. A self-following view re-execs in place on a pin move and its `/proc/<pid>/cmdline`
+is briefly empty during `execve` (measured 2026-12-20 02:11Z, 10 s after a pin flip); the check
+re-reads an empty command line for up to 80 ms, and a command line still empty after that is RED as
+before. It is UNKNOWN when tmux or the registry cannot be read, or when a live pane's process
+identity cannot be read. A tool that only prints once and exits (such as `health_view.py`)
 runs in a looped window command, as `budget` does; a view that redraws on a tty (`delivery_view.py`,
 `wake_view.py`, `map_view.py`, `network_view.py`, `household_view.py`, `house_view.py`, `fleet_view.py`)
 runs directly and follows the pin where its row says so.

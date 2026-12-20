@@ -89,6 +89,37 @@ def test_pane_commands_reads_own_and_direct_child_command_lines(tmp_path, monkey
     assert lines[0] == "sh -c loop" and "python3 tools/x_view.py" in lines and "other" not in " ".join(lines)
 
 
+def test_cmdline_empty_during_in_place_reexec_is_reread(monkeypatch):
+    # os.execv leaves /proc/pid/cmdline empty briefly (pin flip 2026-12-20 02:11Z); a short
+    # re-read should see the new command line instead of reporting the window as not running it.
+    sleeps = []
+    monkeypatch.setattr(vwc.time, "sleep", sleeps.append)
+
+    class Flaky:
+        def __init__(self, values):
+            self.values = list(values)
+
+        def read_bytes(self):
+            return self.values.pop(0) if len(self.values) > 1 else self.values[0]
+
+    line = vwc.read_cmdline(Flaky([b"", b"", b"/rel/tools/map_view.py\0"]))
+    assert line == "/rel/tools/map_view.py"
+    assert sleeps == [vwc.CMDLINE_RETRY_S, vwc.CMDLINE_RETRY_S]
+
+
+def test_cmdline_still_empty_after_retries_is_not_a_view(monkeypatch):
+    monkeypatch.setattr(vwc.time, "sleep", lambda s: None)
+
+    class Empty:
+        def read_bytes(self):
+            return b""
+
+    assert vwc.read_cmdline(Empty()) == ""
+    gaps = vwc.evaluate(["delivery_view.py"], [entry("delivery", "delivery_view.py")],
+                        {"delivery": [(False, 1)]}, running(""))
+    assert len(gaps) == 1 and "no process in it runs tools/delivery_view.py" in gaps[0]
+
+
 def run_main(tmp_path, monkeypatch, tmux, registry="ok", commands=None):
     base = tmp_path / f"run{len(list(tmp_path.iterdir()))}"
     home, repo = base / "home", base / "repo"

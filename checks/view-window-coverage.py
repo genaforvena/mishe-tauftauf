@@ -23,6 +23,7 @@ import argparse
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
@@ -30,6 +31,8 @@ from mishe_tauftauf.plant_tmux import parse_pane_rows  # noqa: E402
 from mishe_tauftauf.state_files import read_json  # noqa: E402
 
 SESSION = "plants"
+CMDLINE_READS = 5       # an in-place re-exec (os.execv) leaves /proc/pid/cmdline empty briefly
+CMDLINE_RETRY_S = 0.02
 
 
 def views(repo: Path) -> list[str]:
@@ -55,6 +58,23 @@ def window_for(view: str, windows: list[dict]):
     return None
 
 
+def read_cmdline(path) -> str:
+    """A process's command line, re-read briefly while /proc shows it empty.
+
+    A self-following view re-execs in place when the pin moves; during execve its /proc
+    cmdline is empty for a moment (measured 2026-12-20 02:11Z, map_view after the pin flip).
+    A genuinely empty command line stays empty after the bounded retries.
+    """
+    raw = b""
+    for attempt in range(CMDLINE_READS):
+        raw = path.read_bytes()
+        if raw:
+            break
+        if attempt + 1 < CMDLINE_READS:
+            time.sleep(CMDLINE_RETRY_S)
+    return raw.replace(b"\0", b" ").decode("utf-8", "replace").strip()
+
+
 def pane_commands(pid: int) -> list[str]:
     """Command lines of a pane's process and its direct children (read from /proc).
 
@@ -62,8 +82,7 @@ def pane_commands(pid: int) -> list[str]:
     exits between the scan and its read is skipped.
     """
     proc = Path("/proc")
-    own = (proc / str(pid) / "cmdline").read_bytes()
-    lines = [own.replace(b"\0", b" ").decode("utf-8", "replace").strip()]
+    lines = [read_cmdline(proc / str(pid) / "cmdline")]
     for entry in proc.iterdir():
         if not entry.name.isdigit():
             continue
@@ -72,10 +91,10 @@ def pane_commands(pid: int) -> list[str]:
             ppid = int(stat.rsplit(")", 1)[1].split()[1])
             if ppid != pid:
                 continue
-            raw = (entry / "cmdline").read_bytes()
+            line = read_cmdline(entry / "cmdline")
         except (OSError, ValueError, IndexError):
             continue
-        lines.append(raw.replace(b"\0", b" ").decode("utf-8", "replace").strip())
+        lines.append(line)
     return lines
 
 
