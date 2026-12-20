@@ -17,7 +17,11 @@ full (since 2026-12-20), so a single-command loop starts its shorter cut at abou
 of the window; a different call breaks the run and counts as progress again. The call key
 ignores dates and clock times so timestamp-varying polling
 collapses onto one call, and once looping the run stays so until a call outside the
-loop's set arrives.
+loop's set arrives. Turn and retry control envelopes (`agent_start`, `turn_start`,
+`message_start`, `auto_retry_start`, `agent_end`) and a turn end marked error or
+aborted do not count as progress either (since 2026-12-20): a provider that fails
+a turn and starts a retry cannot reset the silence clock, so the stall or idle cut
+still lands on the hung retry.
 A run that has written output and then goes quiet for 600 seconds before the deadline is cut as a
 `stall` too, when no child or background job is waiting — a hung engine cannot hold the wake slot
 until the deadline. A run whose calls were flagged as a loop (above) gets 120 seconds instead: its
