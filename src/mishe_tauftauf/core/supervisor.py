@@ -20,7 +20,7 @@ import os
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Callable, Collection
 
 from ..dispatch_ticket_text import PREFIX as TICKET_PREFIX, ticket_number
 from .dispatch_record import process_alive as _process_alive
@@ -149,7 +149,7 @@ class Supervisor:
     def __init__(self, *, store: DispatchStore, registry: RoleRegistry,
                  worker: Worker, observer=None, lock_timeout: float = 5.0,
                  limit_cap: Callable[[], int] | None = None,
-                 priority_roles: Sequence[str] = ()):
+                 priority_roles: Collection[str] = ()):
         check_registry(registry)
         self.store = store
         self.registry = registry
@@ -319,7 +319,7 @@ class Supervisor:
                 raise DispatchBusy(f"{why}; at most {limit} mind(s) run at a time")
             time.sleep(0.02)
         claim = dict(handles)["claim"]
-        released = []
+        released: list[bool] = []
 
         def release_claim() -> None:
             if not released:

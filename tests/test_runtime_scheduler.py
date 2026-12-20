@@ -177,6 +177,27 @@ def test_wake_slot_held_past_recovery_window_extends_it_on_release(tmp_path, mon
                                       under_pressure=False) is False
 
 
+def test_wake_started_before_pressure_does_not_extend_recovery_on_release(tmp_path):
+    """A wake that merely spanned the pressure episode held no pressure-mode slot.
+
+    Reproduces 2026-12-20: field-review started 23:59, RED 00:06-00:08, released 00:17:50;
+    the GREEN-edge-in-run clause reopened a 180 s window at 00:17:50, so the 00:19-00:20
+    starts computed the single-slot cap while pub held slot 0 for 6 min.
+    """
+    signal_store.register(tmp_path, "plant-cpu-throttle", max_age=6000, subscribers=["health"])
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "RED", now=1000, source="test")
+    signal_store.observe(tmp_path, "plant-cpu-throttle", "GREEN", now=1100, source="test")
+    assert wake._pressure_in_effect(tmp_path, 1500) is False
+    assert wake._finish_pressure_hold(tmp_path, started=900, finished=1500,
+                                      under_pressure=False) is False
+    assert wake._pressure_in_effect(tmp_path, 1500) is False
+    ledger = json.loads((tmp_path / wake.START_LEDGER).read_text()) if (
+        tmp_path / wake.START_LEDGER).exists() else {}
+    assert wake.PRESSURE_LAST_KEY not in ledger
+    # A wake started inside recovery is likewise not admitted under the pressure cap;
+    # test_wake_started_only_in_recovery_does_not_extend_the_pressure_window covers it.
+
+
 def test_pressure_in_effect_fails_closed_on_an_unreadable_start_ledger(tmp_path):
     signal_store.register(tmp_path, "plant-cpu-throttle", max_age=600, subscribers=["health"])
     signal_store.observe(tmp_path, "plant-cpu-throttle", "GREEN", now=1000, source="test")

@@ -571,9 +571,14 @@ def _finish_pressure_hold(home, *, started: float, finished: float,
     already lapsed is extended: starts inside recovery do not refresh it (so a steady
     stream of role starts cannot pin pressure mode on a healthy host), and extending on
     every short wake (including skipped ones) would hold pressure mode forever. Overlap
-    is true when the reading was itself non-GREEN at entry (not merely recovery-in-effect),
-    a signal turned GREEN during the run, or a pressure-mode start was recorded during the
-    run. Errors here never fail the wake's exit.
+    is true when the reading was itself non-GREEN at entry (not merely
+    recovery-in-effect) or a pressure-mode start was recorded during the run. A wake that
+    merely ran across the pressure episode was not admitted under the pressure cap; its
+    release must not reopen a new recovery window 10 minutes after the host cleared
+    (measured 2026-12-20: field-review, started 23:59, released 00:17:50, extended the
+    00:08:19 GREEN edge to 00:20:50 and made the 00:19-00:20 hold-release starts cap to
+    slot 0 while pub ran, 6 min before four started together). Errors here never fail
+    the wake's exit.
     """
     try:
         pressure, green_turn = _pressure_reading(home, finished)
@@ -585,7 +590,6 @@ def _finish_pressure_hold(home, *, started: float, finished: float,
                 and finished - float(last) < PRESSURE_RECOVERY_SECONDS):
             return False
         overlap = under_pressure or (
-            green_turn is not None and started <= float(green_turn) <= finished) or (
             isinstance(last, (int, float)) and not isinstance(last, bool)
             and float(last) >= started)
         if not overlap:
@@ -1107,17 +1111,19 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
                         print(f"mishe: replay ledger clear of {role} deferred: {exc}", file=sys.stderr)
                 return waited
         intentions.remove(home, role, MODEL_WAIT_ID)
-        pressure_cap = {"at": None, "limit": 8}
+        pressure_cap_at: float | None = None
+        pressure_cap_limit = 8
 
         def limit_cap() -> int:
             # A queued start polls every 20 ms; _pressure_in_effect reads the
             # signal registry and ledger, so refresh its cap at most four times
             # per second instead of repeating that read on every poll.
+            nonlocal pressure_cap_at, pressure_cap_limit
             now_mono = time.monotonic()
-            if pressure_cap["at"] is None or now_mono - pressure_cap["at"] >= 0.25:
-                pressure_cap["limit"] = 1 if _pressure_in_effect(home, time.time()) else 8
-                pressure_cap["at"] = now_mono
-            return pressure_cap["limit"]
+            if pressure_cap_at is None or now_mono - pressure_cap_at >= 0.25:
+                pressure_cap_limit = 1 if _pressure_in_effect(home, time.time()) else 8
+                pressure_cap_at = now_mono
+            return pressure_cap_limit
 
         supervisor = Supervisor(store=store, registry=StaticRoleRegistry(roles),
                                 worker=_Worker(home, engine, now, mail_reader, repo, timeout),

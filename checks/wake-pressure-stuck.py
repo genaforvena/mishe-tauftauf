@@ -11,7 +11,7 @@ and no signal turned RED because both pressure signals were GREEN and wake-prese
 AMBER reads GREEN. The fix is tested; this detector keeps a recurrence visible.
 
 A single legitimate recovery window lasts at most ``PRESSURE_RECOVERY_SECONDS`` (180 s)
-after a wake that overlapped pressure finishes. This check samples on each run and flags
+after a wake admitted under pressure finishes. This check samples on each run and flags
 only when the state persists across ``STUCK_AFTER_S`` seconds (2 x recovery) while both
 registered pressure signals are fresh OK GREEN and their stored GREEN edge is older than
 that same span. A transient window never reaches the threshold.
