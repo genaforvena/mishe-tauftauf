@@ -209,7 +209,13 @@ stopped) and re-execs onto the pinned copy with the same arguments, keeping the
 pid and so the unit's start time. A `SIGTERM` stop stays stopped: only the pin
 check triggers the re-exec. A promotion that leaves this file byte-identical is
 not a reload -- the in-memory coverage window and the warm worker survive it --
-and a checkout run is never moved onto the pin. A reload costs at most one
+and a checkout run is never moved onto the pin. A reload of different bytes saves
+the rolling window to `SITE_HOME/spatial/work/household/audio-listener-ledger.json`
+before `os.execv` and restores it only when the same pid reads it back, so the
+hour's coverage and yield carry across the reload instead of reading UNKNOWN
+WARMING for ten minutes (2026-12-20 00:40Z: GREEN -> UNKNOWN with 569 s more
+listening needed). A fresh process or a corrupt or missing file starts an empty
+window, and a clean stop removes the file. A reload costs at most one
 status tick of old code, unlike the manual restart that used to be the only path.
 
 Time when capture is suspended is excluded from that wall time, so a suspended listener is never

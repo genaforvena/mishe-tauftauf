@@ -308,6 +308,71 @@ def test_capture_loop_flags_a_pin_reload_but_a_stop_stays_stopped(monkeypatch, t
     assert al.capture_loop(tmp_path, al.Ledger(), queue.Queue(), "plughw:0,0", stop2) is False
 
 
+def test_a_reload_keeps_the_coverage_window_when_the_pid_is_unchanged(tmp_path):
+    """os.execv keeps the pid and the listening stream; the rolling hour must not restart."""
+    ledger = al.Ledger()
+    ledger.add("wall", 1200.0)
+    ledger.add("captured", 1150.0)
+    ledger.add("analysed", 1000.0)
+    ledger.add("hint", 0.0, {"t": 1.0, "lang": "ru", "text": "миша"})
+    ledger.drops, ledger.segments, ledger.restarts = 2, 150, 1
+    al.save_ledger(tmp_path, ledger)
+    restored = al.restore_ledger(tmp_path)  # same pid in this process
+    doc = al.status_doc(restored, "LISTENING", site=tmp_path)
+    assert doc["coverage_state"] == "GREEN"  # not UNKNOWN WARMING with 0 s observed
+    assert doc["coverage"] == round(1000.0 / 1200.0, 3)
+    assert doc["hints_1h"] == 1 and doc["last_hints"] == [{"t": 1.0, "lang": "ru", "text": "миша"}]
+    assert (restored.drops, restored.segments, restored.restarts) == (2, 150, 1)
+
+
+def test_a_saved_window_is_not_adopted_by_a_fresh_process_or_a_corrupt_file(tmp_path):
+    ledger = al.Ledger()
+    ledger.add("wall", 1200.0)
+    al.save_ledger(tmp_path, ledger)
+    path = al.ledger_path(tmp_path)
+    snap = json.loads(path.read_text())
+    snap["pid"] += 1  # another process (systemd restart, crash) wrote a fresh pid
+    path.write_text(json.dumps(snap))
+    assert al.restore_ledger(tmp_path).summary()["wall"] == 0.0
+    path.write_text("not json")
+    assert al.restore_ledger(tmp_path).summary()["wall"] == 0.0
+    path.unlink()
+    assert al.restore_ledger(tmp_path).summary()["wall"] == 0.0
+
+
+def test_listen_saves_the_window_for_the_reloaded_copy_and_drops_it_after_a_stop(monkeypatch, tmp_path):
+    docs = []
+    reloading = {"on": True}
+
+    def fake_loop(site, ledger, q, device, stop):
+        if reloading["on"]:
+            ledger.add("wall", 700.0)
+            ledger.add("analysed", 650.0)
+            ledger.add("captured", 680.0)
+        return reloading["on"]
+
+    monkeypatch.setattr(ah, "load_vocabulary", lambda site: {})
+    monkeypatch.setattr(al, "capture_loop", fake_loop)
+    monkeypatch.setattr(al, "pin_reload_due", lambda site: tmp_path / "pin" / "tools" / "audio_listener.py")
+    monkeypatch.setattr(al.os, "chdir", lambda p: None)
+    monkeypatch.setattr(al.os, "execv", lambda exe, argv: None)
+    monkeypatch.setattr(al, "write_status", lambda site, doc: docs.append(doc))
+    args = al.argparse.Namespace(device="plughw:0,0", room="livingroom", site=str(tmp_path))
+    al.listen(args)
+    saved = al.ledger_path(tmp_path)
+    assert saved.exists()
+    carried = al.restore_ledger(tmp_path)
+    assert carried.summary()["wall"] == 700.0 and carried.summary()["analysed"] == 650.0
+    # The next start (same pid here) carries the window into its status instead of warming.
+    reloading["on"] = False
+    al.listen(args)
+    stopped = docs[-1]
+    assert stopped["state"] == "STOPPED"
+    assert stopped["wall_s"] == 700.0 and stopped["coverage_state"] == "GREEN"
+    # A clean stop drops the file so a later process starts its own window.
+    assert not saved.exists()
+
+
 def test_listen_replays_its_arguments_onto_the_pinned_copy(monkeypatch, tmp_path):
     """The re-exec keeps the invocation: same device, room and site in the new process."""
     execed = []

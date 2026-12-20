@@ -67,6 +67,8 @@ QUEUE_MAX = 3
 WORKERS = 2
 STATUS_EVERY = 30.0
 STATUS_NAME = "audio-listener-status.json"
+# The rolling window carried across a same-pid pin reload (see save_ledger/restore_ledger).
+LEDGER_NAME = "audio-listener-ledger.json"
 STALE_S = 120.0
 CODE_STALE_S = 600.0  # a resident consumer running a release the pin has replaced is named after this long
 LOUD_RMS_MIN = 800.0  # gate-passed segments at/above this level are the ones that can judge transcriber yield
@@ -274,6 +276,49 @@ class Ledger:
                     "very_loud_n": counts["very_loud"], "text_very_loud_n": counts["text_very_loud"],
                     "device": self.device, "capture_error": self.capture_error,
                     "gain": self.gain}
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            self._trim()
+            return {"pid": os.getpid(), "ev": [list(e) for e in self.ev],
+                    "drops": self.drops, "segments": self.segments, "restarts": self.restarts}
+
+
+def ledger_path(site: Path) -> Path:
+    return ah.out_dir(site) / LEDGER_NAME
+
+
+def save_ledger(site: Path, ledger: Ledger) -> None:
+    """Persist the rolling window for the copy re-execing under the same pid.
+
+    A pin reload replaces the code with os.execv but keeps the listening stream and pid;
+    without the saved window the new copy starts empty and coverage reads UNKNOWN WARMING
+    for ten minutes after every pin move that changes this file (2026-12-20 00:40Z: GREEN
+    -> UNKNOWN "569 s more listening needed"). The pid in the file stops a fresh process
+    (systemd restart or crash) from inheriting the old process's window.
+    """
+    path = ledger_path(site)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(ledger.snapshot(), ensure_ascii=False) + "\n")
+    os.replace(tmp, path)
+
+
+def restore_ledger(site: Path) -> Ledger:
+    """A Ledger carrying the saved window only when it was written by this same pid."""
+    ledger = Ledger()
+    try:
+        snap = json.loads(ledger_path(site).read_text())
+        if snap.get("pid") != os.getpid():
+            return ledger
+        ev = [(float(t), str(kind), float(value), extra) for t, kind, value, extra in snap["ev"]]
+        drops, segments, restarts = int(snap["drops"]), int(snap["segments"]), int(snap["restarts"])
+    except (OSError, ValueError, TypeError, KeyError):
+        return ledger
+    with ledger.lock:
+        ledger.ev = collections.deque(ev)
+        ledger._trim()
+        ledger.drops, ledger.segments, ledger.restarts = drops, segments, restarts
+    return ledger
 
 
 def site_root() -> Path:
@@ -775,7 +820,7 @@ def listen(args: argparse.Namespace) -> int:
         write_status(site, {"t": round(time.time(), 1), "state": "UNKNOWN",
                             "reason": f"vocabulary: {type(exc).__name__}: {str(exc)[:200]}"})
         return 3
-    ledger = Ledger()
+    ledger = restore_ledger(site)
     ledger.device = args.device
     q: queue.Queue = queue.Queue(maxsize=QUEUE_MAX)
     threads = [threading.Thread(target=worker, args=(q, ledger, site, vocab, args.room, args.device),
@@ -801,7 +846,15 @@ def listen(args: argparse.Namespace) -> int:
     if reload:
         target = pin_reload_due(site)
         if target is not None:
+            save_ledger(site, ledger)
             exec_pinned(target)
+    else:
+        # A clean stop ends this pid's listening stream; a later process must start its own
+        # window rather than adopt this one if it happens to reuse the pid.
+        try:
+            ledger_path(site).unlink()
+        except OSError:
+            pass
     return 0
 
 
