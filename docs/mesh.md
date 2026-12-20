@@ -395,13 +395,28 @@ approval. Human-only actions stay outside it.
 
 A *permission request* records a capability that needs explicit human authority under a
 current restriction, such as a protected host guard, limit or credential; a human's account,
-device or purchase; or another node. It names the owner, the task, the capability asked for
-and the paths it would unblock. Ordinary work in the repository does not need a request just
+device or purchase; or another node. A mind records one with `mishe access request ID`
+and its `--owner`, `--task`, `--capability`, `--unblocks` and `--reason` flags; it names the
+owner, the task, the capability asked for and the paths it would unblock. Ordinary work in
+the repository does not need a request just
 because it falls outside an area's ownership label or no one has replied to a message. For a
 request that does need a human decision, the human owner records it with `mishe access grant ID` or
 `mishe access revoke ID`; that command appends the decision to the chat tape from
 `operator/permissions`, the only source the access record reads as a decision. Its state is
 `pending` until then, and `granted` or `revoked` afterwards.
+
+A *recovery* similarly records one unresolved obligation so the mind can keep working:
+`mishe access recover ID` takes `--owner`, `--task`, `--resolver`, `--missing`, `--action`,
+one or more `--alternative`, `--cutoff` (an ISO time with a timezone) and `--evidence` (a
+file inside the site). It states the missing prerequisite, the bounded action that would
+remove it, the permitted *alternatives* to advance meanwhile, the cutoff and the evidence.
+With `--capability`, `--unblocks` and `--reason` it also files a permission request under
+the same ID; without them it is a local repair only. `mishe access recoveries` lists open
+recoveries with their status and next action. `mishe access resolve ID` closes one with
+`--evidence FILE` and the `--checked-action ACTION` that was done, plus `--via-alternative`
+when the action was an alternative. When the recovery carries a permission request, its
+recorded action needs the request `granted` first; otherwise the recorded action is checked
+off directly.
 
 A recovery resolved through an alternative retires its permission request. `mishe access list`
 shows that request as `retired`, not `pending`; `mishe access check` still reports the historical

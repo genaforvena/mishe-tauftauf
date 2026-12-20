@@ -36,13 +36,16 @@ import report_artifact  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 LEAF_CHECKER = ROOT / "tools" / "check_leaf_invocation_coverage.py"
 
-# No disposition is recorded here.  The one that stood for
-# ``docs/protocol-boundaries.md`` is gone: the span it keyed —
-# ``tmux list-panes`` — no longer appears in the corpus (it was dropped when
-# that page was rewritten), and a ``tmux`` top is excluded by
-# ``RAW_BINARY_TOPS`` before any disposition is consulted, so the key could
-# never fire.  A dead key would read as covered coverage.
-DISPOSITIONS: dict[tuple[str, str], str] = {}
+# Recorded unmatched command-shaped spans and why each is not a stale CLI reference.
+# The earlier ``docs/protocol-boundaries.md`` entry for ``tmux list-panes`` is gone:
+# the span no longer appears in the corpus, and ``tmux`` is excluded by
+# ``RAW_BINARY_TOPS`` before any disposition is consulted, so the key could never
+# fire.  A dead key would read as covered coverage.
+DISPOSITIONS: dict[tuple[str, str], str] = {
+    ("docs/outer-windows.md", "guard archive absent or unreadable"):
+        "quoted wake-waste output fragment ('no outcome row ...; guard archive absent or "
+        "unreadable'), not a command; it starts with the CLI top word 'guard'",
+}
 CLI_NAME_MARKS = ("mishe", "mishe-tauftauf", "mishe_tauftauf")
 """Command name endings that mark a site-CLI invocation in a docs span.
 
