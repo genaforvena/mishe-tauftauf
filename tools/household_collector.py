@@ -5,8 +5,9 @@
       Captures one camera frame through tools/camera_signature.py, keeps only the
       derived grid, classifies a blind camera (lens covered, dark or flat image)
       and appends one row to spatial/work/household/signatures.jsonl. A
-      sustained night-dark run in a room whose retained nights recovered to
-      light by morning stays ok+dark_flat with night_dark (not blind RED).
+      sustained dark run at an hour the room's own history shows dark-then-lit
+      (night lights-out, or the daytime band) stays ok+dark_flat with
+      dark_routine (not blind RED).
 
   phones --site SITE
       Reads the newest Note3 sensor sample and the live Redmi10 stream log,
@@ -45,13 +46,15 @@ BLIND_RUN_SAMPLES = 5           # the dark-and-flat condition must hold for this
 BLIND_RUN_MIN_S = 300.0         # ... spanning at least this long
 BLIND_MAX_GAP_S = 180.0         # floor for a gap that means the run was not observed continuously
 BLIND_GAP_PERIODS = 2           # ... but a room sampled every 240 s steps 240 s between frames
-NIGHT_DARK_LOOKBACK_S = 14 * 86400.0   # retained room history used to learn recurring dark nights
-NIGHT_DARK_MAX_BYTES = 6 * 1024 * 1024  # bounded tail (~15 days at the measured 380 KB/day)
-NIGHT_DARK_MIN_NIGHTS = 2       # earlier dates that went near-black before dawn and lit again
+NIGHT_DARK_LOOKBACK_S = 14 * 86400.0   # retained room history used to learn recurring dark hours
+NIGHT_DARK_MAX_BYTES = 6 * 1024 * 1024  # bounded tail (~20 days at the measured 366 KB/day)
+NIGHT_DARK_MIN_NIGHTS = 2       # earlier dates that went near-black in the band and lit again
 NIGHT_DARK_START_HOUR = 21      # UTC dark side of the night: bedroom blind runs observed 21:42-06:24Z
 NIGHT_DARK_END_HOUR = 7
 NIGHT_DARK_RECOVERY_LUMA = 10.0  # a lit frame after the dark hours (bedroom daytime reads ~70)
 NIGHT_DARK_RECOVERY_HOUR = 12    # recovery counts only on the same morning date before noon
+DAY_DARK_BAND_HOURS = 1         # daytime: the band is the current UTC hour +/- this
+DAY_DARK_RECOVERY_S = 2 * 3600.0  # daytime dark runs lit again within this are the room, not a cover
 
 
 def load_camsig():
@@ -124,20 +127,28 @@ def _row_near_black(row: dict) -> bool:
     return isinstance(luma, (int, float)) and math.isfinite(luma) and luma < BLIND_DARK_LUMA
 
 
-def night_dark_routine(history: list[dict], t: float) -> bool:
-    """True when this room's retained nights went dark then lit again, and t is at night.
+def _hour_gap(a: int, b: int) -> int:
+    d = abs(a - b) % 24
+    return min(d, 24 - d)
+
+
+def dark_routine(history: list[dict], t: float) -> bool:
+    """True when this room's retained dark hours recovered to light, and t is in that band.
 
     A covered lens and an unlit room read alike frame to frame: both are near-black and
-    flat. The room's own retained history separates them: a room that went near-black
-    before dawn and was lit again later the same morning on at least
-    NIGHT_DARK_MIN_NIGHTS earlier dates is dark at night, not blind. A near-black run in
-    daytime hours (outside UTC 21-07) still goes blind: darkness is not routine there.
+    flat. The room's own retained history separates them: a room that went near-black in
+    an hour band and was lit again afterwards on at least NIGHT_DARK_MIN_NIGHTS earlier
+    dates is dark then, not blind. At night (UTC 21-07) a date counts when it went
+    near-black before 07 and was lit (luma >= 10) before noon the same date. In daytime
+    the band is the current hour +/- DAY_DARK_BAND_HOURS and a date counts when it went
+    near-black in the band and was lit again within DAY_DARK_RECOVERY_S: measured
+    2026-12-20, eight daytime dark runs since 11-06 all lit again in 10-45 min. A run with
+    no later lit frame (a genuinely covered lens) never counts, so it stays blind.
     """
     if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t):
         return False
     hour = time.gmtime(t).tm_hour
-    if not (hour >= NIGHT_DARK_START_HOUR or hour < NIGHT_DARK_END_HOUR):
-        return False
+    night = hour >= NIGHT_DARK_START_HOUR or hour < NIGHT_DARK_END_HOUR
     cutoff = t - NIGHT_DARK_LOOKBACK_S
     dark_at: dict[str, float] = {}
     recovered: set[str] = set()
@@ -152,15 +163,21 @@ def night_dark_routine(history: list[dict], t: float) -> bool:
             continue
         when = time.gmtime(rt)
         day = time.strftime("%Y-%m-%d", when)
+        if night:
+            counts_dark = when.tm_hour < NIGHT_DARK_END_HOUR
+            counts_light = when.tm_hour < NIGHT_DARK_RECOVERY_HOUR
+        else:
+            counts_dark = _hour_gap(hour, when.tm_hour) <= DAY_DARK_BAND_HOURS
+            counts_light = True
         if _row_near_black(row):
-            if when.tm_hour < NIGHT_DARK_END_HOUR:
-                if day not in dark_at or rt < dark_at[day]:
-                    dark_at[day] = rt
-        elif status == "ok" and when.tm_hour < NIGHT_DARK_RECOVERY_HOUR:
+            if counts_dark and (day not in dark_at or rt < dark_at[day]):
+                dark_at[day] = rt
+        elif status == "ok" and counts_light:
             luma = row.get("mean_luma")
             if (isinstance(luma, (int, float)) and math.isfinite(luma)
                     and luma >= NIGHT_DARK_RECOVERY_LUMA and day in dark_at
-                    and rt > dark_at[day]):
+                    and rt > dark_at[day]
+                    and (night or rt - dark_at[day] <= DAY_DARK_RECOVERY_S)):
                 recovered.add(day)
     return len(recovered) >= NIGHT_DARK_MIN_NIGHTS
 
@@ -244,11 +261,12 @@ def cmd_camera(args) -> int:
             blind, reason = decide_blind(history, row["captured_at_epoch_s"], row["grid"],
                                          row["mean_luma"], continuity_gap(history))
             if blind:
-                if night_dark_routine(load_room_history_long(args.site, args.room),
-                                      row["captured_at_epoch_s"]):
-                    # An unlit room at night is not a blind camera: keep the frame as a
-                    # dark candidate (ok + dark_flat) so the signal stays an observation.
-                    row["night_dark"] = True
+                if dark_routine(load_room_history_long(args.site, args.room),
+                                row["captured_at_epoch_s"]):
+                    # A dark room at an hour the room's own history shows dark-then-lit
+                    # is not a blind camera: keep the frame as a dark candidate
+                    # (ok + dark_flat) so the signal stays an observation.
+                    row["dark_routine"] = True
                 else:
                     row = {k: v for k, v in row.items() if k not in ("grid",)}
                     row.update(status="blind", reason=reason)

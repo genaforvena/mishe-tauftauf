@@ -1133,18 +1133,21 @@ for a blind frame, or `UNKNOWN` with a sanitized reason such as
 `Mac connection unavailable` for a failure; raw log text like addresses or
 paths never reaches the pane.
 
-A sustained near-black flat run is recorded as night-dark rather than blind when the
-room's own retained nights (14-day lookback from a bounded 6 MiB tail) show at least two
-earlier dates that went near-black before UTC 07 and were lit (mean luma >= 10) again
-the same morning before UTC 12, and the current time is inside the dark side of the
-night (UTC 21-07). A bedroom lights-out night reads like a covered lens frame by frame;
-the recurring dark-then-lit mornings separate them. Such a row stays `ok` with
-`dark_flat` and `night_dark`: the camera observed a dark room, so the signal stays an
-observation, activity excludes the frame, and the attempt line reads
-`dark frame (not a usable image)` rather than `camera marked blind`. A persistent
-near-black run in daytime hours, or in a room without that recovered-night history,
-still goes `blind` (RED). The thresholds are the assumed UTC night window and the
-household's own morning light; the dark rows themselves stay on record.
+A sustained near-black flat run is recorded as routine dark rather than blind when the
+room's own retained history (14-day lookback from a bounded 6 MiB tail, ~20 days at the
+measured 366 KB/day) shows at least two earlier dates that went near-black in the same
+hour band and were lit again. At night (UTC 21-07) a date counts when it went near-black
+before UTC 07 and was lit (mean luma >= 10) the same morning before UTC 12. In daytime the
+band is the current UTC hour +/- 1 and a date counts when it lit again within two hours:
+measured 2026-12-20, all eight daytime near-black runs since 11-06 recovered in 10-45 min.
+A bedroom lights-out night reads like a covered lens frame by frame; the recurring
+dark-then-lit hours separate them. Such a row stays `ok` with `dark_flat` and
+`dark_routine`: the camera observed a dark room, so the signal stays an observation,
+activity excludes the frame, and the attempt line reads `dark frame (not a usable image)`
+rather than `camera marked blind`. A persistent near-black run in an hour band without
+that recovered history, or that never lit again, still goes `blind` (RED). The thresholds
+are the assumed UTC hour bands, the household's own morning light and the observed daytime
+recovery; the dark rows themselves stay on record.
 
 A dark frame names its run age and `last usable image` exactly as a blind one
 does. The retained failure row names the stage and the exit (or timeout), with

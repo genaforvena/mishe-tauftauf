@@ -350,7 +350,7 @@ def _utc_hour(y, m, d, h):
     return datetime.datetime(y, m, d, h, tzinfo=datetime.timezone.utc).timestamp()
 
 
-def test_night_dark_routine_requires_recovered_mornings_and_night_hours():
+def test_dark_routine_requires_recovered_dark_hours():
     hist = []
     for day in (13, 14, 15):
         hist.append({"room": "bedroom", "status": "ok", "dark_flat": True, "mean_luma": 0.4,
@@ -358,15 +358,13 @@ def test_night_dark_routine_requires_recovered_mornings_and_night_hours():
         hist.append({"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 70.0,
                      "captured_at_epoch_s": _utc_hour(2026, 12, day, 6)})
     t = _utc_hour(2026, 12, 17, 23)
-    assert hc.night_dark_routine(hist, t) is True
-    # daytime near-black stays blind even when earlier nights recovered
-    assert hc.night_dark_routine(hist, _utc_hour(2026, 12, 16, 13)) is False
+    assert hc.dark_routine(hist, t) is True
     # one recovered morning is not a habit yet
-    assert hc.night_dark_routine(hist[:2], t) is False
+    assert hc.dark_routine(hist[:2], t) is False
     # a dark night with no lit morning is not routine darkness (a covered lens)
     covered = [{"room": "bedroom", "status": "blind", "dark_flat": True, "mean_luma": 0.2,
                 "captured_at_epoch_s": _utc_hour(2026, 12, d, 3)} for d in (13, 14, 15)]
-    assert hc.night_dark_routine(covered, t) is False
+    assert hc.dark_routine(covered, t) is False
     # light before dark on the same date is not a recovery
     reverse = []
     for day in (13, 14, 15):
@@ -374,16 +372,40 @@ def test_night_dark_routine_requires_recovered_mornings_and_night_hours():
                         "captured_at_epoch_s": _utc_hour(2026, 12, day, 1)})
         reverse.append({"room": "bedroom", "status": "ok", "dark_flat": True, "mean_luma": 0.4,
                         "captured_at_epoch_s": _utc_hour(2026, 12, day, 3)})
-    assert hc.night_dark_routine(reverse, t) is False
+    assert hc.dark_routine(reverse, t) is False
 
 
-def _bedroom_dark_exit(monkeypatch, tmp_path, t):
+def _day_hist(day_hour, lit_after_min, days=(12, 13, 14)):
+    hist = []
+    for day in days:
+        hist.append({"room": "bedroom", "status": "ok", "dark_flat": True, "mean_luma": 0.5,
+                     "captured_at_epoch_s": _utc_hour(2026, 12, day, day_hour)})
+        if lit_after_min is not None:
+            hist.append({"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 70.0,
+                         "captured_at_epoch_s": _utc_hour(2026, 12, day, day_hour) + lit_after_min * 60})
+    return hist
+
+
+def test_dark_routine_daytime_band_needs_same_band_runs_that_lit_again():
+    t = _utc_hour(2026, 12, 16, 13)
+    # three daytime dark runs in the 13Z band that lit again 25 min later: routine
+    assert hc.dark_routine(_day_hist(13, 25), t) is True
+    # the band is the current hour +/- 1: a run at 16Z says nothing about 13Z
+    assert hc.dark_routine(_day_hist(16, 25), t) is False
+    # a dark run that never lit again is a covered lens, not routine darkness
+    assert hc.dark_routine(_day_hist(13, None), t) is False
+    # lighting only after the recovery bound is not a same-run recovery
+    assert hc.dark_routine(_day_hist(13, int(hc.DAY_DARK_RECOVERY_S / 60) + 5), t) is False
+
+
+def _bedroom_dark_exit(monkeypatch, tmp_path, t, hist_extra=()):
     hist = []
     for day in (15, 16):
         hist.append({"room": "bedroom", "status": "ok", "dark_flat": True, "mean_luma": 0.4,
                      "captured_at_epoch_s": _utc_hour(2026, 12, day, 3)})
         hist.append({"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 70.0,
                      "captured_at_epoch_s": _utc_hour(2026, 12, day, 6)})
+    hist.extend(hist_extra)
     for i in range(6):
         hist.append({"room": "bedroom", "status": "ok", "dark_flat": True, "mean_luma": 0.0,
                      "captured_at_epoch_s": t - 260.0 * (6 - i)})
@@ -401,14 +423,29 @@ def test_night_dark_bedroom_is_recorded_dark_not_blind_red(tmp_path, monkeypatch
     t = _utc_hour(2026, 12, 18, 2)
     code, row = _bedroom_dark_exit(monkeypatch, tmp_path, t)
     assert code == 0
-    assert row["status"] == "ok" and row["dark_flat"] is True and row["night_dark"] is True
+    assert row["status"] == "ok" and row["dark_flat"] is True and row["dark_routine"] is True
 
 
-def test_daytime_persistent_dark_after_dark_nights_stays_blind_red(tmp_path, monkeypatch):
+def test_daytime_persistent_dark_without_daytime_recoveries_stays_blind_red(tmp_path, monkeypatch):
+    # Night recoveries do not license a daytime blind: the daytime band has no history.
     t = _utc_hour(2026, 12, 18, 13)
     code, row = _bedroom_dark_exit(monkeypatch, tmp_path, t)
     assert code == 2
     assert row["status"] == "blind" and "near-black and flat" in row["reason"]
+
+
+def test_daytime_persistent_dark_with_recovered_daytime_runs_is_dark_not_blind(tmp_path, monkeypatch):
+    # 2026-12-20 13Z was the third daytime near-black run since 11-06 that lit again.
+    t = _utc_hour(2026, 12, 20, 13)
+    extra = [{"room": "bedroom", "status": "ok", "dark_flat": True, "mean_luma": 0.5,
+              "captured_at_epoch_s": _utc_hour(2026, 12, d, 13)}
+             for d in (13, 14)]
+    extra += [{"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 40.0,
+               "captured_at_epoch_s": _utc_hour(2026, 12, d, 14)}
+              for d in (13, 14)]
+    code, row = _bedroom_dark_exit(monkeypatch, tmp_path, t, extra)
+    assert code == 0
+    assert row["status"] == "ok" and row["dark_routine"] is True
 
 
 def test_first_dark_frame_exits_green_not_red(tmp_path, monkeypatch):
