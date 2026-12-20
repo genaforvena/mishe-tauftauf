@@ -3747,7 +3747,12 @@ def transfer_run_text(pairs):
     tunnel, direct = pair_medians(complete)
     text = transfer_text(tunnel, direct, collapse=len(complete) >= TRANSFER_COLLAPSE_PAIRS)
     if len(complete) > 1:
-        text += f" (median of {len(complete)} pairs)"
+        # The median hides the spread that made the marker unreliable: five pairs minutes apart read
+        # the tunnel 0.64-1.64 MB/s in the same state (network/tunnel-transfer-variance-2026-12-16-0222.md),
+        # so "7.1x slower COLLAPSE (median of 6 pairs)" cannot tell a reader whether every pair agreed or
+        # one wild one moved it. The tunnel range names that spread beside the median it comes from.
+        tunnels = [t for t, _ in complete]
+        text += f" (median of {len(complete)} pairs, tunnel {min(tunnels):.2f}-{max(tunnels):.2f})"
     return text
 
 

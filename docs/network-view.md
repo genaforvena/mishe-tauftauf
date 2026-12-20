@@ -194,10 +194,12 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   four-times mark in some pairs and not others (evidence in site
   `network/tunnel-transfer-variance-2026-12-16-0222.md`). So the line is judged on a run, not one
   pair: the last six complete pairs are kept, the shown rates are their medians (`median of N
-  pairs`), and `COLLAPSE` needs at least three of them, the median then clearing the same mark. The
-  run is written to `network/transfer-run.json` with the time of its last pair and reloaded when the
-  view starts, so a re-exec onto a new pin or a release restart keeps the history instead of
-  resetting it to one pair (which is why a steadily slow tunnel rarely showed the marker); the
+  pairs, tunnel LO-HI`), and `COLLAPSE` needs at least three of them, the median then clearing the
+  same mark. The tunnel range stays beside the median because the median hides the spread that
+  made the marker unreliable: a reader can see whether every pair agreed or one wild one moved it.
+  The run is written to `network/transfer-run.json` with the time of its last pair and reloaded
+  when the view starts, so a re-exec onto a new pin or a release restart keeps the history instead
+  of resetting it to one pair (which is why a steadily slow tunnel rarely showed the marker); the
   loaded run shows with the age of its last pair, never as freshly measured. A single outlier pair
   moves the median by at most one rank. A latest pair
   with a missing leg is shown as it is (`tunnel UNKNOWN, direct ...`), never folded into the

@@ -244,6 +244,15 @@ def test_a_run_of_slow_tunnel_pairs_is_a_collapse():
     assert "COLLAPSE" in view.transfer_run_text(pairs)
 
 
+def test_the_run_names_the_tunnel_spread_beside_its_median():
+    # A median alone cannot say whether every pair agreed: 0.64-1.64 MB/s in one state was the
+    # finding that made the marker need a run, so the line keeps the range visible.
+    pairs = [(1.0, 5.8), (0.8, 5.9), (1.1, 5.7), (0.64, 5.85), (1.64, 5.75)]
+    line = view.transfer_run_text(pairs)
+    assert "median of 5 pairs" in line and "tunnel 0.64-1.64" in line, line
+
+
+
 def test_two_pairs_are_not_enough_for_the_marker():
     pairs = [(0.5, 5.8), (0.4, 5.9)]
     line = view.transfer_run_text(pairs)
