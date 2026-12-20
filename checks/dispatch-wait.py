@@ -48,6 +48,17 @@ def load_pin_lag():
     spec.loader.exec_module(module)
     return module
 
+
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 _PIN_LAG = None
 
 
@@ -58,14 +69,29 @@ def _pin_lag():
     return _PIN_LAG
 
 
-def pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
+def record_is_current(record: dict) -> bool:
+    """Whether a dispatch record's live holder is the wake it names, and is still running.
+
+    The recorded pid is the engine child. When that wake died without a
+    terminal settlement the record keeps its pid, and the kernel reuses pids:
+    on 2026-12-20 22:08Z this check listed the dead 21:46Z witness wake (pid
+    1286642) while that pid belonged to the next witness engine, so it named a
+    holder that did not hold the lock and credited the wrong wake. The process's
+    own ``MISHE_WAKE_KEY`` environment is what identifies it; a pid whose
+    environment cannot be read (or a zombie) is not evidence of a holder.
+    """
+    pid = record.get("pid")
+    if not isinstance(pid, int) or not pid_alive(pid):
         return False
-    except PermissionError:
-        return True
-    return True
+    try:
+        raw = Path(f"/proc/{pid}/environ").read_bytes()
+    except OSError:
+        # Gone, a zombie (whose environ is empty), or a reused pid of another
+        # user's process: none is evidence that this wake still runs.
+        return False
+    prefix = b"MISHE_WAKE_KEY="
+    key = next((field[len(prefix):] for field in raw.split(b"\0") if field.startswith(prefix)), None)
+    return key is not None and key.decode("utf-8", "replace") == record.get("key")
 
 
 def parent_pid(pid: int) -> int | None:
@@ -124,16 +150,13 @@ def promote_is_live(promote: dict) -> bool | None:
 
 
 def running_wakes(dispatch: Path, *, sample_s: float = 0.0) -> tuple[list[dict], bool]:
-    """Running wake records whose pid is alive, and whether the store was readable.
+    """Running wake records whose recorded pid still runs that wake, and whether the store was readable.
 
-    Each entry carries ``lock_share``: the fraction of ``sample_s`` seconds (default
-    LOCK_SAMPLE_S) the wake's supervisor held the quiet lock, one non-blocking probe per
-    process per 0.01 s, or None when the sample was not taken (sample_s 0, no /proc, an
-    unreadable lock, or no readable parent). The recorded pid is the engine child;
-    its parent is the supervisor that holds the shared lock for the wake's whole run
-    (``parent_pid``), so the share samples the parent, never the child. A missing or
-    unreadable parent reads None, never 0.
+    A record is a holder only when its pid's own environment names the record's
+    wake key (``record_is_current``): an unsettled record keeps a pid the kernel
+    later reuses, and listing it named a wake that had already died.
     """
+
     holders = []
     try:
         paths = sorted(dispatch.glob("*.json"))
@@ -146,9 +169,9 @@ def running_wakes(dispatch: Path, *, sample_s: float = 0.0) -> tuple[list[dict],
             return [], False
         if not isinstance(record, dict) or record.get("state") not in RUNNING_STATES:
             continue
-        pid = record.get("pid")
-        if not isinstance(pid, int) or not pid_alive(pid):
+        if not record_is_current(record):
             continue
+        pid = record["pid"]
         holders.append({"role": record.get("role", "?"), "key": record.get("key", ""),
                         "pid": pid, "elapsed_s": elapsed_s(pid), "lock_share": None,
                         "lock_pid": None})

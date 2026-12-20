@@ -20,20 +20,35 @@ def dw():
     return module
 
 
-def make_home(tmp_path, *, promote=None, wake_pid=None):
+def make_home(tmp_path, *, promote=None, wake_pid=None, wake_key="wake-genome-1"):
     home = tmp_path / ".mishe-tauftauf"
     dispatch = home / "dispatch"
     dispatch.mkdir(parents=True)
     (dispatch / ".dispatch.lock").write_text("")
     if wake_pid is not None:
         (dispatch / "genome.json").write_text(json.dumps({
-            "role": "genome", "key": "wake-genome-1", "state": "started",
+            "role": "genome", "key": wake_key, "state": "started",
             "pid": wake_pid, "attempt": 1, "detail": "", "used_keys": []}))
     if promote is not None:
         releases = home / "work" / "releases"
         releases.mkdir(parents=True)
         (releases / "abc-1.json").write_text(json.dumps(promote))
     return home
+
+
+def fake_wake_environ(monkeypatch, key_by_pid):
+    """Make /proc/<pid>/environ read each pid's wake key, as a live engine's would."""
+    real_read_bytes = Path.read_bytes
+
+    def read_bytes(self):
+        parts = self.parts
+        if len(parts) == 4 and parts[1] == "proc" and parts[2].isdigit() and parts[3] == "environ":
+            key = key_by_pid.get(int(parts[2]))
+            if key is not None:
+                return f"MISHE_ROLE=genome\0MISHE_WAKE_KEY={key}\0".encode()
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
 
 
 def test_no_promotion_and_free_lock_is_green(dw, tmp_path):
@@ -66,9 +81,10 @@ def test_promotion_waiting_briefly_is_green(dw, tmp_path):
     assert code == 0
 
 
-def test_running_wake_is_named_and_lock_is_held(dw, tmp_path):
+def test_running_wake_is_named_and_lock_is_held(dw, tmp_path, monkeypatch):
     promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
     home = make_home(tmp_path, promote=promote, wake_pid=os.getpid())
+    fake_wake_environ(monkeypatch, {os.getpid(): "wake-genome-1"})
     # A running wake holds the quiet lock SHARED; the exclusive probe then cannot succeed.
     holder = (home / "dispatch" / ".dispatch.lock").open("a+")
     fcntl.flock(holder.fileno(), fcntl.LOCK_SH)
@@ -86,6 +102,29 @@ def test_dead_wake_pid_is_not_named(dw, tmp_path):
     child.wait()
     home = make_home(tmp_path, wake_pid=child.pid)
     code, lines = dw.evaluate(home, 1000.0)
+    assert code == 0
+    assert not any("holds:" in ln for ln in lines)
+
+
+def test_reused_pid_of_another_wake_is_not_named(dw, tmp_path, monkeypatch):
+    # Live 2026-12-20 22:08Z: the dead 21:46Z witness record kept pid 1286642,
+    # which the next witness engine had taken. The pid is alive, but it is not
+    # the recorded wake, so it must not be listed as a holder.
+    home = make_home(tmp_path, wake_pid=os.getpid(), wake_key="wake-witness-dead")
+    fake_wake_environ(monkeypatch, {os.getpid(): "wake-witness-live"})
+    code, lines = dw.evaluate(home, 1000.0)
+    assert code == 0
+    assert not any("holds:" in ln for ln in lines)
+
+
+def test_pid_without_readable_environ_is_not_named(dw, tmp_path):
+    # A zombie's environ is empty: pid_alive alone would call it a holder.
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    try:
+        home = make_home(tmp_path, wake_pid=child.pid)
+        code, lines = dw.evaluate(home, 1000.0)
+    finally:
+        child.wait()
     assert code == 0
     assert not any("holds:" in ln for ln in lines)
 
@@ -188,6 +227,7 @@ def test_lock_shares_reads_a_real_flock_and_names_a_zero_share(dw, tmp_path):
 def test_waiting_promotion_names_each_wake_s_own_share(dw, tmp_path, monkeypatch):
     promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
     home = make_home(tmp_path, promote=promote, wake_pid=os.getpid())
+    fake_wake_environ(monkeypatch, {os.getpid(): "wake-genome-1"})
     monkeypatch.setattr(dw, "lock_shares", lambda lock, pids, sample_s: {pid: 0.25 for pid in pids})
     code, lines = dw.evaluate(home, 1100.0, sample_s=1.0)
     assert code == 0
@@ -196,12 +236,13 @@ def test_waiting_promotion_names_each_wake_s_own_share(dw, tmp_path, monkeypatch
 
 def test_no_wait_pays_no_sampling_cost(dw, tmp_path, monkeypatch):
     home = make_home(tmp_path, wake_pid=os.getpid())
+    fake_wake_environ(monkeypatch, {os.getpid(): "wake-genome-1"})
     monkeypatch.setattr(dw, "lock_shares", lambda *a: (_ for _ in ()).throw(AssertionError("sampled")))
     code, lines = dw.evaluate(home, 1000.0, sample_s=1.0)
     assert code == 0 and any("running wakes: 1" in ln for ln in lines)
 
 
-def test_waiting_promotion_samples_supervisor_parent_not_engine_child(dw, tmp_path):
+def test_waiting_promotion_samples_supervisor_parent_not_engine_child(dw, tmp_path, monkeypatch):
     # The recorded pid is the engine child; its parent (this test process)
     # holds the lock shared, as the supervisor does for a whole run. Sampling
     # the child read 0% by construction (2026-12-13); the parent must read 100%.
@@ -209,6 +250,7 @@ def test_waiting_promotion_samples_supervisor_parent_not_engine_child(dw, tmp_pa
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
     try:
         home = make_home(tmp_path, promote=promote, wake_pid=child.pid)
+        fake_wake_environ(monkeypatch, {child.pid: "wake-genome-1"})
         holder = (home / "dispatch" / ".dispatch.lock").open("a+")
         fcntl.flock(holder.fileno(), fcntl.LOCK_SH)
         try:
