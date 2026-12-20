@@ -1107,10 +1107,22 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
                         print(f"mishe: replay ledger clear of {role} deferred: {exc}", file=sys.stderr)
                 return waited
         intentions.remove(home, role, MODEL_WAIT_ID)
+        pressure_cap = {"at": None, "limit": 8}
+
+        def limit_cap() -> int:
+            # A queued start polls every 20 ms; _pressure_in_effect reads the
+            # signal registry and ledger, so refresh its cap at most four times
+            # per second instead of repeating that read on every poll.
+            now_mono = time.monotonic()
+            if pressure_cap["at"] is None or now_mono - pressure_cap["at"] >= 0.25:
+                pressure_cap["limit"] = 1 if _pressure_in_effect(home, time.time()) else 8
+                pressure_cap["at"] = now_mono
+            return pressure_cap["limit"]
+
         supervisor = Supervisor(store=store, registry=StaticRoleRegistry(roles),
                                 worker=_Worker(home, engine, now, mail_reader, repo, timeout),
                                 lock_timeout=lock_wait,
-                                limit_cap=lambda: 1 if _pressure_in_effect(home, time.time()) else 8,
+                                limit_cap=limit_cap,
                                 priority_roles=INTERACTIVE_ROLES)
         try:
             with supervisor.running(role) as release_claim:      # wait for this role's own live wake and a free slot
