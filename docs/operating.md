@@ -110,7 +110,8 @@ mishe hold off                          # removes the hold, prints "running", re
 
 Units stay installed and triggers keep firing while held; wakes just do nothing, and
 what is owed stays owed. `hold off` also resumes the owed wakes that arrived while held.
-The file belongs to whoever wrote it: a promotion or root-migration run that writes its
+The file belongs to whoever wrote it: a promotion (a delivery that installs a new release
+and moves the pin, see [Changing the plant](#changing-the-plant)) or root-migration run that writes its
 own hold removes only a hold still carrying its own text (a promotion hold carries
 `promotion: short activation hold; wakes resume automatically` plus its pid; the
 migration flip writes `root migration flip <pid>`), so a manual hold and plant_boot's
@@ -124,7 +125,9 @@ hold are never adopted, and neither is a hold written after the busy poll that l
 fence — adoption claims only the exact bytes that poll already saw). Until it is cleared, the
 `overdue-intention` check reports a promotion or root-migration hold whose named writer pid is
 gone as RED rather than an intentional HELD, so an overdue intention is not hidden behind a
-hold no live owner will release.
+hold no live owner will release. Here the dispatch lock is the plant-wide lock every running
+wake holds, and a delivery's fence is its wait for running wakes to release it (see
+[Wall coordination](wall-coordination.md)).
 
 ## Changing the plant
 
@@ -143,8 +146,9 @@ hold no live owner will release.
   ```
 
   The choice applies from the next wake. Four engines exist: `claude`, `omp`, `codex` and `qwen`. `codex`
-  runs the `codex` CLI with the login it already holds, and only where the site-local
-  routes file names it; codex minds run with `-s danger-full-access` (no codex sandbox,
+  runs the `codex` CLI with the login it already holds, and only where the site's engine
+  routes file (`SITE_HOME/engine/routes.json`; see [Engine routing](engine-routing.md))
+  names it; codex minds run with `-s danger-full-access` (no codex sandbox,
   like claude and omp minds), and the host guard is the boundary. A claude role defaults to
   `claude-haiku-5-5` with the tools Bash, Read, Edit, Write, NotebookEdit, Glob,
   Grep, WebFetch, WebSearch and Agent. An omp wake's own subagents are capped too:
