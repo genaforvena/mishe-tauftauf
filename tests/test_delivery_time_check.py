@@ -152,6 +152,12 @@ def test_summary_counts_waits_held_past_the_soft_deadline(tmp_path):
     assert '0 of 2' in dt.summarise(rows, newest, 86400.0, NOW, soft_deadline=3000.0)
 
 
+def test_soft_deadline_follows_the_installed_wake_timeout():
+    """The 1800 s default is the wake unit's own ``--timeout``; a copied literal could drift."""
+    from mishe_tauftauf import units
+    assert dt.DEFAULT_SOFT_DEADLINE_S == float(units.WAKE_TIMEOUT)
+
+
 def test_unreadable_holder_probe_leaves_the_role_unnamed():
     assert dt.longest_holder({'first_holders': {'available': False}}) is None
     assert dt.longest_holder({'holder_samples': [
