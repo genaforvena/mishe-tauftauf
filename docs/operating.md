@@ -3,8 +3,10 @@
 [README](../README.md) · [Getting started](getting-started.md) · [Wall coordination](wall-coordination.md)
 
 The short `mishe` command resolves the site from `$MISHE_SEED_HOME` or
-`$MISHE_TAUFTAUF_HOME`; `--home SITE_HOME` overrides both. It is a global
-option, so it goes before the subcommand: `mishe --home SITE_HOME doctor`.
+`$MISHE_TAUFTAUF_HOME`; `--home SITE_HOME` overrides both. `SITE_HOME` below
+means that resolved directory, the ignored site home where local state lives
+(see [Mesh](mesh.md)). The option is global, so it goes before the
+subcommand: `mishe --home SITE_HOME doctor`.
 After the subcommand the command rejects it as an unrecognized argument.
 Examples below assume one is exported.
 
@@ -36,8 +38,9 @@ jq -r --arg role genome 'to_entries[] | select(.value.subscribers | index($role)
 
 `mishe doctor` prints `GREEN`, `RED` or `UNKNOWN` and exits 0, 1 or 3 respectively.
 It is GREEN only when every expected unit is present and unchanged, the Mishe pin
-(`runtime/current`, the release the units load) and wrapper match, release promotion
-probes pass, every duty (a periodic check that writes a signal; see [Mesh](mesh.md))
+(`runtime/current`, the release the units load) and wrapper (the launcher `mishe`
+runs through) match, release promotion probes pass, every duty (a periodic check
+that writes a signal; see [Mesh](mesh.md))
 has a resolver role (the role that repairs its failures) with a charter, the tape (the shared message log) parses, and the site is out of Git.
 "Pin and wrapper match" means the Mishe pin and the operator wrapper import every
 module they name. Any failed check after the unit read is RED; a unit that cannot be
