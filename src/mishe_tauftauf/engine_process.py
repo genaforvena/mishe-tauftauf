@@ -149,10 +149,11 @@ def _awaiting_tools(process: subprocess.Popen) -> bool | None:
 
     A mind that waits for a tool it started prints nothing meanwhile; that silence is not a
     stall. The hard cap still bounds such a wait, so this only defers the idle cut. Persistent
-    OMP infrastructure workers (every ``__omp_worker_*`` daemon except the broker, e.g.
-    lsp_mux) and their descendants are pruned: they are engine infrastructure, not a tool wait,
-    and would otherwise defer every cut until the hard cap. The broker's other children, such as
-    a bash job it spawned, still count as a tool wait.
+    OMP infrastructure workers (``__omp_worker_*`` daemons that host no tool, e.g. lsp_mux) and
+    their descendants are pruned: they are engine infrastructure, not a tool wait, and would
+    otherwise defer every cut until the hard cap. A worker that hosts tools (the daemon broker's
+    bash jobs, the js_eval worker's eval calls) is not infrastructure: its children still count
+    as a tool wait.
 
     None when the process table cannot be read: unknown is not "childless". Cutting on an
     unreadable table discarded a live wake's work (genome 2026-11-17 19:04Z: cut at 600 s of
@@ -169,9 +170,10 @@ def _awaiting_tools(process: subprocess.Popen) -> bool | None:
     workers = {pid for pid in found if _PERSISTENT_OMP_WORKER(pid)}
     if not workers:
         return bool(found)
-    # The broker's own children are tool waits unless they are infrastructure workers too (the
-    # lsp_mux worker). A bash job the broker spawns is a live tool child (review 2026-12-20).
-    infra_roots = {pid for pid in workers if not _is_daemon_broker(pid)}
+    # A worker is infrastructure only when it cannot be running a tool: the broker hosts bash
+    # jobs and the eval worker hosts eval calls, so their children are live tool waits (the
+    # lsp_mux worker and its server stay pruned). Review 2026-12-20; live eval child same day.
+    infra_roots = {pid for pid in workers if not _hosts_tool(pid)}
     for pid in found:
         if pid in workers:
             continue
@@ -192,9 +194,10 @@ def _awaiting_tools(process: subprocess.Popen) -> bool | None:
     return False
 
 
-def _is_daemon_broker(pid: int) -> bool:
-    """Whether pid is OMP's worker-daemon broker, whose non-worker children are tool waits."""
-    return b"__omp_worker_daemon_broker" in (proc_table.cmdline_argv(pid) or [])
+def _hosts_tool(pid: int) -> bool:
+    """Whether an OMP worker's children can be tool work (the broker, the eval worker)."""
+    argv = proc_table.cmdline_argv(pid) or []
+    return any(name in argv for name in (b"__omp_worker_daemon_broker", b"__omp_worker_js_eval_process"))
 
 
 def _memory_state(process: subprocess.Popen) -> dict:

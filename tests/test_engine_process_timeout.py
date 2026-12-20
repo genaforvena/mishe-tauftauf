@@ -124,10 +124,14 @@ def test_persistent_omp_worker_daemon_is_not_a_tool_wait(monkeypatch):
         2002: [b"/bin/bash", b"-c", b"true"],
         2003: [b"node", b"/usr/lib/server.js"],
         2004: [b"/home/mesh-home/.local/bin/omp", b"__omp_worker_lsp_mux"],
+        2005: [b"/home/mesh-home/.local/bin/omp", b"__omp_worker_js_eval_process"],
+        2006: [b"/usr/bin/sleep", b"20"],
     }
     # 2002 is a bash job the broker spawned; 2004 is the lsp_mux worker under the broker, and
     # 2003 is a language server under lsp_mux.
     parents = {2001: 1000, 2002: 2001, 2003: 2004, 2004: 2001}
+    parents[2005] = 1000  # the eval worker hangs off the engine itself, as observed live
+    parents[2006] = 2005  # 2006 is the eval call's own child while it runs
     monkeypatch.setattr(proc_table, "cmdline_argv", cmdlines.get)
     monkeypatch.setattr(proc_table, "stat_ppid", parents.get)
 
@@ -142,6 +146,12 @@ def test_persistent_omp_worker_daemon_is_not_a_tool_wait(monkeypatch):
 
     monkeypatch.setattr(engine_process, "_descendants", lambda pid: {2001, 2004, 2002})
     assert engine_process._awaiting_tools(_Process()) is True, "a tool wait beside infrastructure still defers"
+
+    # 2026-12-20 health wake, observed live: an eval call ran ``sleep`` under
+    # ``__omp_worker_js_eval_process`` (ppid 3507521). The worker persists after the call, but
+    # its children while it runs are the eval tool's own work, not infrastructure to prune.
+    monkeypatch.setattr(engine_process, "_descendants", lambda pid: {2005, 2006})
+    assert engine_process._awaiting_tools(_Process()) is True, "an eval child under js_eval_process is a tool wait"
 
 
 def test_unknown_child_cmdline_stays_a_tool_wait(monkeypatch):
