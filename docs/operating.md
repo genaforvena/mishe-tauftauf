@@ -772,10 +772,14 @@ and reapply checks. See [Wall coordination](wall-coordination.md).
 
 The pane runtime was removed in `943276d9`: `mishe` has no `plant` command. The
 read-only `mishe view ROLE [--follow]` (added after that removal, in `89d59f023`)
-renders one role's plant view in a terminal. The live tmux role windows are not part of the CLI. They are fed by the site-local
-view-host (not part of the shipped tree), which runs
-`mishe_tauftauf.plant_view --output --log --follow` for each window. The same renderer
-backs the on-demand read below. Evidence is read on demand as well. `mishe pain read ROLE --launcher dashboard`
+renders one role's plant view in a terminal. The live tmux role windows are not part of
+the CLI; each role window runs the shipped `mishe_tauftauf.plant_view` from the pinned
+release, with a `--follow` top pane and an `--output --log` bottom pane that appends each
+wake's output once. The follower redraws as soon as a watched file changes (wall,
+dispatch, signals, mail, intentions, git state) and otherwise refreshes its clock and
+ages on the interval (one second for the interactive `speaker` role, five for the rest),
+fitting the pane it runs in. The same renderer backs the on-demand read below.
+Evidence is read on demand as well. `mishe pain read ROLE --launcher dashboard`
 renders the current view from the tape and walls and prints it to stdout. For a
 declared role it always exits 0 after printing the view, so the exit code is not a
 health reading; read the printed text for UNKNOWN or RED. An undeclared slug with

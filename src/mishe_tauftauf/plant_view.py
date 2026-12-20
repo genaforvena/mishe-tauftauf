@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import math
 import os
+import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -17,8 +19,9 @@ from . import intentions, owed, signal_store, yielding
 from .core.dispatch_record import read_record_fields, valid_role
 from .engines import DEFAULT_CLAUDE_MODEL, DEFAULT_QWEN_MODEL
 from .feed import Feed
-from .plant_view_boundary import (arguments, brief, cut, file_tail_lines, last_lines, output_view, readable_detail, readable_structured_detail, routed_models, safe, uncommitted, wake_commits,
-                                  wake_key, wake_outputs, wall_lines, would_cut)
+from .plant_view_boundary import (arguments, brief, cut, file_tail_lines, fit_pane, git_head, git_state_paths,
+                                  last_lines, output_view, readable_detail, readable_structured_detail, routed_models,
+                                  safe, uncommitted, wake_commits, wake_key, wake_outputs, wall_lines, would_cut)
 from .state_files import read_json, write_json
 from .wall import addressed
 
@@ -31,6 +34,8 @@ LOG_REPLAY_LINES = 400      # what a restarted pane shows again from its log
 LOG_RECENT_WAKES = 3        # what a pane shows the first time, before it has a log
 LOG_MAX_BYTES = 5_000_000   # a log rotates to ROLE.log.1 beyond this; the wake files stay on disk anyway
 LOG_KEEP_KEYS = 5000        # printed wakes remembered; older ones are covered by a high-water mark, never reprinted
+WATCH_POLL_S = 0.25         # how often the follower stats its watched inputs for an early redraw
+MIN_FOLLOW_INTERVAL_S = 0.05
 
 
 def _mail(home, start):
@@ -73,13 +78,28 @@ def _span(seconds: float, *, coarse: bool = False) -> str:
     return f'{s // 86400} d {s % 86400 // 3600} h'
 
 
-def _stamp(epoch, now: float) -> str:
-    """'18:52Z (4 min ago)'; the date is added when it is not today (UTC)."""
+def _exact_span(seconds: float) -> str:
+    """A duration with its seconds, for a running wake's live age."""
+    s = int(abs(seconds))
+    if s < 60:
+        return f'{s} s'
+    if s < 3600:
+        return f'{s // 60} min {s % 60} s'
+    if s < 86400:
+        return f'{s // 3600} h {s % 3600 // 60} min {s % 3600 % 60} s'
+    return f'{s // 86400} d {s % 86400 // 3600} h {s % 3600 // 60} min'
+
+
+def _stamp(epoch, now: float, *, exact: bool = False) -> str:
+    """'18:52Z (4 min ago)'; exact adds seconds and an age in seconds."""
     if not _plausible(epoch):
         return 'time UNKNOWN'
     day = time.gmtime(epoch)[:3] != time.gmtime(now)[:3]
     clock = time.strftime('%Y-%m-%d %H:%MZ' if day else '%H:%MZ', time.gmtime(epoch))
     delta = epoch - now
+    if exact:
+        clock = time.strftime('%Y-%m-%d %H:%M:%SZ' if day else '%H:%M:%SZ', time.gmtime(epoch))
+        return f'{clock} (in {_exact_span(delta)})' if delta > 0 else f'{clock} ({_exact_span(delta)} ago)'
     return f'{clock} (in {_span(delta, coarse=True)})' if delta > 0 else f'{clock} ({_span(delta, coarse=True)} ago)'
 
 
@@ -160,18 +180,27 @@ def _wake_span(home, key, now, *, running, out_path=None):
 
 
 def _changes(home, span):
-    """List of commits made in the wake window, or an UNKNOWN string."""
+    """List of commits made in the wake window, or an UNKNOWN string.
+
+    Running wakes recompute only when HEAD moves: a commit made during the wake changes
+    HEAD, so polling git log every refresh would spend the pane's poll on the same answer.
+    """
     start, end, ended = span
     if start is None:
         return 'the wake start was not recorded (a wake that has only just begun has none yet)'
-    key = (str(home), int(start), int(end))
-    if ended and key in _CHANGES_CACHE:
+    home = Path(home)
+    if ended:
+        key = (str(home), int(start), int(end), True, None)
+    else:
+        head = git_head(home)
+        key = (str(home), int(start), None, False, head) if head is not None else None
+    if key is not None and key in _CHANGES_CACHE:
         return _CHANGES_CACHE[key]
     try:
-        result = wake_commits(Path(home), start, end)
+        result = wake_commits(home, start, end)
     except ValueError as exc:
         return safe(exc)
-    if ended:
+    if key is not None:
         if len(_CHANGES_CACHE) >= 64:
             _CHANGES_CACHE.clear()
         _CHANGES_CACHE[key] = result
@@ -351,7 +380,7 @@ def _header(home, role, now, configured, facts=None):
         # engines/ROLE.json is only what is configured; the router's ledger says what the role's latest wake really ran on.
         routed = routed_models(Path(home) / 'engine' / 'routing-ledger.jsonl')[1].get(role)
         shown = f'model {safe(routed)} (router\'s latest pick for this role)' if routed else _model_text(facts, configured)
-    title = cut(f'{role} — {shown} — view at {_clock(now)[:5]}Z — {_verdict(home, role, now)}', 2 * LINE)
+    title = cut(f'{role} — {shown} — view at {_clock(now)} — {_verdict(home, role, now)}', 2 * LINE)
     state = ('HELD — autonomous work stopped' if held
              else 'Not held (a hold stops new wakes; its absence does not show work is running)')
     return [title, state]
@@ -369,7 +398,7 @@ def _dispatch(home, role, now):
         running = str(record['state']).lower() == 'started'
         start, _, _ = _wake_span(home, key, now, running=running)
         detail = readable_detail(record['detail'], 100, evidence_source=str(record_path.relative_to(home)))
-        facts = [x for x in ((f'started {_stamp(start, now)}' if start is not None else ''), detail) if x]
+        facts = [x for x in ((f'started {_stamp(start, now, exact=True)}' if start is not None else ''), detail) if x]
         out = [cut(f'Wake {str(record["state"]).upper()}' + (' — ' + '; '.join(facts) if facts else ''))]
         receipt = read_json(yielding.receipt_path(home, key))
         if (isinstance(receipt, dict) and receipt.get('role') == role and receipt.get('key') == key
@@ -377,7 +406,7 @@ def _dispatch(home, role, now):
                 and _plausible(receipt.get('settled_at'))):
             again = {True: 'continues in another wake', False: 'no immediate continuation'}.get(
                 receipt.get('continue'), 'continuation UNKNOWN')
-            out.append(f'YIELDED {receipt["result"]} at {_stamp(receipt["settled_at"], now)}; {again} '
+            out.append(f'YIELDED {receipt["result"]} at {_stamp(receipt["settled_at"], now, exact=True)}; {again} '
                        '— a transport receipt, not acceptance')
         elif receipt is not None:
             out.append('Yield UNKNOWN: malformed or mismatched receipt; original bytes retained')
@@ -619,11 +648,117 @@ def render(home, role: str, *, now: float, output=False, all_mail=False) -> str:
     return '\n'.join(out)
 
 
+def _terminal_size() -> tuple[int, int]:
+    size = shutil.get_terminal_size((80, 24))
+    return size.columns, size.lines
+
+
+def _path_signature(path: Path):
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+class _PaneWatcher:
+    """The small set of files one pane render reads, stat-polled for an early redraw.
+
+    A change to any watched file wakes the follower within WATCH_POLL_S instead of
+    waiting out the whole display interval. Watched paths are rebuilt only when the
+    signal registry, this role's dispatch key, or the wake listing changes shape.
+    """
+
+    def __init__(self, home, role: str, *, output: bool = False):
+        self.home = Path(home)
+        self.role = role
+        self.output = output
+        self._registry_signature = None
+        self._dispatch_signature = None
+        self._wakes_signature = None
+        self._paths: list[Path] = []
+        self._refresh_paths()
+
+    def _refresh_paths(self):
+        home, role = self.home, self.role
+        registry_path = home / 'signals' / 'registry.json'
+        dispatch_path = home / 'dispatch' / f'{role}.json'
+        wakes_dir = home / 'wakes'
+        paths = [
+            home / 'walls' / f'{role}.md',
+            dispatch_path,
+            home / 'hold',
+            home / 'engines' / f'{role}.json',
+            home / 'engine' / 'routing-ledger.jsonl',
+            owed.cursor_path(home, role),
+            home / 'chat.log',
+            Feed(home).index_path,
+            registry_path,
+            home / 'intentions' / role,
+        ]
+        try:
+            registry = signal_store.registry(home)
+        except (OSError, ValueError, TypeError):
+            registry = {}
+        for name, entry in sorted(registry.items()):
+            if isinstance(entry, dict) and role in entry.get('subscribers', []):
+                paths.append(home / 'signals' / f'{name}.json')
+                paths.append(home / 'signals' / f'{name}.cause')
+        try:
+            record = read_json(dispatch_path)
+        except (OSError, ValueError):
+            record = None
+        key = record.get('key') if isinstance(record, dict) else None
+        if isinstance(key, str) and key and Path(key).name == key:
+            paths.append(wakes_dir / f'{key}.snapshot.json')
+            paths.append(wakes_dir / f'{key}.yield.json')
+        if self.output:
+            paths.append(wakes_dir)
+            for _, path in _wake_outputs(home, role)[-LOG_RECENT_WAKES:]:
+                paths.append(path)
+        paths.extend(git_state_paths(home))
+        self._paths = paths
+        self._registry_signature = _path_signature(registry_path)
+        self._dispatch_signature = _path_signature(dispatch_path)
+        self._wakes_signature = _path_signature(wakes_dir) if self.output else None
+
+    def signature(self):
+        home, role = self.home, self.role
+        registry = _path_signature(home / 'signals' / 'registry.json')
+        dispatch = _path_signature(home / 'dispatch' / f'{role}.json')
+        wakes = _path_signature(home / 'wakes') if self.output else None
+        if (registry != self._registry_signature or dispatch != self._dispatch_signature
+                or wakes != self._wakes_signature):
+            self._refresh_paths()
+        return tuple(_path_signature(path) for path in self._paths)
+
+
+def _wait_for_change(watcher: _PaneWatcher, signature, *, interval: float, size=None) -> bool:
+    """Sleep until a watched file, the pane size, or the display interval comes round.
+
+    Returns True on an early wake (a file or the terminal changed). The whole interval
+    still expires so an event-free pane redraws its clock and relative ages.
+    """
+    deadline = time.monotonic() + max(MIN_FOLLOW_INTERVAL_S, interval)
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        time.sleep(min(WATCH_POLL_S, remaining))
+        if watcher.signature() != signature:
+            return True
+        if size is not None and _terminal_size() != size:
+            return True
+
+
 def main():
     args = arguments()
+    interval = max(MIN_FOLLOW_INTERVAL_S, args.interval)
     if args.log:
         first, last_failure = True, None
+        watcher = _PaneWatcher(args.home, args.role, output=True) if args.follow else None
         while True:
+            signature = watcher.signature() if watcher is not None else None
             try:
                 chunks = log_step(args.home, args.role, time.time(), replay=first)
                 first, last_failure = False, None
@@ -635,14 +770,20 @@ def main():
                 print(chunk, flush=True)
             if not args.follow:
                 break
-            time.sleep(5)
+            _wait_for_change(watcher, signature, interval=interval)
         return
     previous = None
+    watcher = _PaneWatcher(args.home, args.role, output=args.output) if args.follow else None
     while True:
+        signature = watcher.signature() if watcher is not None else None
         try:
             text = render(args.home, args.role, now=time.time(), output=args.output)
         except Exception as exc:        # the view must outlive any input; a dead pane shows nothing at all
             text = f'View UNKNOWN: {type(exc).__name__}: {safe(exc)}'
+        size = None
+        if args.follow and sys.stdout.isatty():
+            size = _terminal_size()
+            text = fit_pane(text, output=args.output, columns=size[0], rows=size[1])
         if text != previous:
             # \033[3J also drops tmux scrollback: without it every redraw adds a frame to history
             # and the pane's tmux server grows until its cgroup kills it (OOM at 19:09Z 2026-11-04).
@@ -650,7 +791,7 @@ def main():
             previous = text
         if not args.follow:
             break
-        time.sleep(5)
+        _wait_for_change(watcher, signature, interval=interval, size=size)
 
 
 if __name__ == '__main__':

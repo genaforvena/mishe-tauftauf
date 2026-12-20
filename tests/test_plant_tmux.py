@@ -46,6 +46,17 @@ def test_view_pane_pins_pythonpath_instead_of_inheriting_server_environment(monk
     assert plant_tmux.view_argv(['/usr/bin/python3', 'view-host.py'])[-2:] == ['/usr/bin/python3', 'view-host.py']
     assert plant_tmux.view_argv(['/usr/bin/python3', 'view-host.py'])[:2] == ['env', 'PYTHONPATH=' + checkout_src]
 
+
+def test_interactive_role_view_ticks_every_second_and_others_keep_the_default(tmp_path):
+    from mishe_tauftauf.plant_tmux import role_view_argv
+    speaker = role_view_argv('speaker', tmp_path)
+    genome = role_view_argv('genome', tmp_path)
+    assert speaker[-2:] == ['--interval', '1']
+    assert '--interval' not in genome
+    assert speaker[speaker.index('-m') + 1] == 'mishe_tauftauf.plant_view'
+    assert speaker[speaker.index('--role') + 1] == 'speaker' and '--follow' in speaker
+    assert 'view-host' not in ' '.join(speaker + genome)
+
 def test_view_pane_pins_site_home_and_tape_binary_when_a_home_is_given(tmp_path):
     from mishe_tauftauf import plant_tmux
     argv = plant_tmux.view_argv(home=tmp_path)

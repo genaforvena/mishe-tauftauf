@@ -538,15 +538,126 @@ def test_parallel_calls_with_equal_output_are_not_counted_as_one_repeat():
     assert text.count('[tool output] GREEN') == 2 and '(repeated 2 times)' in text
 
 
-def test_unchanged_panes_print_identical_text_between_refreshes(tmp_path):
-    # An identical text is not redrawn; a text that changed every 5 s once filled tmux scrollback until OOM.
+def test_live_pane_stamps_seconds_and_exact_ages(tmp_path):
+    # The refresh loop used minute-resolution text; a fresh pane looked stale until the next minute.
+    import time
     settled_wake(tmp_path)
     signal_store.register(tmp_path, 'failed-a', max_age=900, subscribers=['genome'])
     signal_store.observe(tmp_path, 'failed-a', 'RED', now=T0 + 18, source='fixture')
-    for output in (False, True):
-        first = view.render(tmp_path, 'genome', now=T0 + 40, output=output)
-        assert view.render(tmp_path, 'genome', now=T0 + 45, output=output) == first
-        assert view.render(tmp_path, 'genome', now=T0 + 59, output=output) == first
+
+    def clock(epoch):
+        return time.strftime('%H:%M:%SZ', time.gmtime(epoch))
+
+    first = view.render(tmp_path, 'genome', now=T0 + 40)
+    later = view.render(tmp_path, 'genome', now=T0 + 45)
+    assert first != later                                  # the clock and exact ages advance
+    assert f'view at {clock(T0 + 40)}' in first and f'view at {clock(T0 + 45)}' in later
+    assert f'started {clock(T0)} (40 s ago)' in first and f'started {clock(T0)} (45 s ago)' in later
+    assert f'YIELDED blocked at {clock(T0 + 30)} (10 s ago)' in first
+    assert 'Signals RED (1): failed-a' in first and 'Signals RED (1): failed-a' in later
+
+    home = tmp_path / 'running'
+    write_json(home / 'dispatch/genome.json', dict(role='genome', key='wake-genome-run', state='started', detail=''))
+    write_json(yielding.snapshot_path(home, 'wake-genome-run'), {'role': 'genome', 'snapshot': {}})
+    os.utime(yielding.snapshot_path(home, 'wake-genome-run'), (T0, T0))
+    running = view.render(home, 'genome', now=T0 + 45)
+    assert f'Wake STARTED — started {clock(T0)} (45 s ago)' in running
+
+
+def test_running_wake_commit_summary_is_reused_until_head_moves(tmp_path, monkeypatch):
+    repo, home = tmp_path / 'repo', tmp_path / 'repo/site'
+    (repo / 'src').mkdir(parents=True)
+    git(repo, 'init', '-q')
+    (repo / 'src/a.py').write_text('x\n')
+    git(repo, 'add', 'src/a.py')
+    git(repo, 'commit', '-qm', 'during the wake', when=T0 + 10)
+    write_json(home / 'dispatch/genome.json', dict(role='genome', key='wake-genome-run', state='started', detail=''))
+    write_json(yielding.snapshot_path(home, 'wake-genome-run'), {'role': 'genome', 'snapshot': {}})
+    os.utime(yielding.snapshot_path(home, 'wake-genome-run'), (T0, T0))
+    calls = []
+    real = view.wake_commits
+    def counting(*a, **k):
+        calls.append(a)
+        return real(*a, **k)
+    monkeypatch.setattr(view, 'wake_commits', counting)
+    first = view.render(home, 'genome', now=T0 + 60)
+    second = view.render(home, 'genome', now=T0 + 61)
+    assert 'Changed +1 −0 lines in 1 file, 1 commit' in first
+    assert 'Changed +1 −0 lines in 1 file, 1 commit' in second
+    assert len(calls) == 1
+    (repo / 'src/b.py').write_text('y\n')
+    git(repo, 'add', 'src/b.py')
+    git(repo, 'commit', '-qm', 'another during the wake', when=T0 + 20)
+    third = view.render(home, 'genome', now=T0 + 62)
+    assert '2 commits' in third and len(calls) == 2
+
+
+def test_pane_fit_wraps_and_names_what_it_omits():
+    text = '\n'.join(f'line {n} AAA' for n in range(30))
+    top = view.fit_pane(text, output=False, columns=40, rows=10).splitlines()
+    assert len(top) == 9 and top[-1] == '[view excerpt; resize or read canonical records for more]'
+    bottom = view.fit_pane(text, output=True, columns=40, rows=10).splitlines()
+    assert bottom[0] == 'line 0 AAA' and bottom[2] == '[retained output tail; full records on disk]'
+    assert bottom[-1] == 'line 29 AAA'
+    wrapped = view.fit_pane('x' * 100, output=False, columns=21, rows=10).splitlines()
+    assert all(len(line) <= 20 for line in wrapped)
+
+
+def test_wait_for_change_returns_early_on_a_file_change_and_expires_on_the_interval(tmp_path, monkeypatch):
+    (tmp_path / 'walls').mkdir()
+    wall = tmp_path / 'walls/genome.md'
+    wall.write_text('one\n')
+    watcher = view._PaneWatcher(tmp_path, 'genome')
+    clock = [0.0]
+    monkeypatch.setattr(view.time, 'monotonic', lambda: clock[0])
+    def sleep(seconds):
+        clock[0] += seconds
+    monkeypatch.setattr(view.time, 'sleep', sleep)
+    signature = watcher.signature()
+    assert view._wait_for_change(watcher, signature, interval=1.0) is False
+    assert 0.9 <= clock[0] <= 1.1
+    signature = watcher.signature()
+    calls = []
+    def change_on_first_sleep(seconds):
+        clock[0] += seconds
+        calls.append(seconds)
+        if len(calls) == 1:
+            wall.write_text('two\n')
+    monkeypatch.setattr(view.time, 'sleep', change_on_first_sleep)
+    start = clock[0]
+    assert view._wait_for_change(watcher, signature, interval=5.0) is True
+    assert clock[0] - start <= view.WATCH_POLL_S + 1e-6
+    size = [(80, 24)]
+    monkeypatch.setattr(view, '_terminal_size', lambda: size[0])
+    signature = watcher.signature()
+    def resize_on_first_sleep(seconds):
+        clock[0] += seconds
+        size[0] = (100, 30)
+    monkeypatch.setattr(view.time, 'sleep', resize_on_first_sleep)
+    start = clock[0]
+    assert view._wait_for_change(watcher, signature, interval=5.0, size=(80, 24)) is True
+    assert clock[0] - start <= view.WATCH_POLL_S + 1e-6
+
+
+def test_follow_redraws_when_a_watched_wall_changes(tmp_path, monkeypatch, capsys):
+    import sys
+    (tmp_path / 'walls').mkdir()
+    (tmp_path / 'walls/genome.md').write_text('first wall text\n')
+    monkeypatch.setattr(sys, 'argv', ['plant_view', '--home', str(tmp_path), '--role', 'genome',
+                                      '--follow', '--interval', '5'])
+    calls = []
+    def tick(seconds):
+        calls.append(seconds)
+        if len(calls) == 1:
+            (tmp_path / 'walls/genome.md').write_text('second wall text\n')
+            return
+        raise KeyboardInterrupt
+    monkeypatch.setattr(view.time, 'sleep', tick)
+    with pytest.raises(KeyboardInterrupt):
+        view.main()
+    out = capsys.readouterr().out
+    assert out.count('\033[H\033[2J\033[3J') == 2
+    assert 'first wall text' in out and 'second wall text' in out
 
 
 def test_every_redraw_clears_tmux_scrollback(capsys, tmp_path, monkeypatch):

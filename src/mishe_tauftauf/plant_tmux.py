@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from .core.dispatch_record import valid_role
+from .roles import INTERACTIVE
 
 # Format for `tmux list-windows -a` probes: session, window name, pane count.
 WINDOW_FORMAT = "#{session_name}\t#{window_name}\t#{window_panes}"
@@ -113,6 +114,14 @@ def view_argv(view_command=None, home=None):
     return ['env', *assignments, *program]
 
 
+def role_view_argv(role: str, home, view_command=None):
+    """Base argv for one role's top pane; the interactive voice gets a one-second clock tick."""
+    base = [*view_argv(view_command, home), '--home', str(Path(home).resolve()), '--role', role, '--follow']
+    if role in INTERACTIVE:
+        base += ['--interval', '1']
+    return base
+
+
 def setup(socket: str, session: str, home: Path, roles, *, command=None, view_command=None):
     if not roles or any(not valid_role(r) or r in ('chat', 'git', 'wakes') for r in roles) or len(set(roles)) != len(roles):
         raise ValueError('distinct valid view roles required')
@@ -139,7 +148,7 @@ def setup(socket: str, session: str, home: Path, roles, *, command=None, view_co
                  and len(tmux('list-panes', '-t', target, '-F', '#{pane_id}').splitlines()) == 1)
         if exists and marker not in (role, 'bootstrap') and not adopt:
             raise ValueError(f'window {target} is not an owned view; reconcile it explicitly')
-        base = command or [*view_argv(view_command, home), '--home', str(home.resolve()), '--role', role, '--follow']
+        base = command or role_view_argv(role, home, view_command)
         chat = ['tail', '-n', '100', '-F', '--', str(home.resolve() / 'chat.log')]
         tape = command or ['env', 'PYTHONPATH=' + str(Path(__file__).resolve().parents[1]),
                            'MISHE_SEED_HOME=' + str(home.resolve()),

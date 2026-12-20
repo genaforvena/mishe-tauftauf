@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import textwrap
 from pathlib import Path
 
 
@@ -858,6 +859,69 @@ def _git(cwd: Path, *args: str, timeout: float = 5.0) -> str:
     return done.stdout
 
 
+def git_dir(home: Path) -> Path | None:
+    """The checkout's .git directory for `home`, without spawning git."""
+    try:
+        start = Path(home).resolve()
+    except OSError:
+        return None
+    for directory in (start, *start.parents):
+        candidate = directory / '.git'
+        try:
+            if candidate.is_dir():
+                return candidate
+            if candidate.is_file():
+                text = candidate.read_text(encoding='utf-8', errors='replace').strip()
+                if text.startswith('gitdir:'):
+                    target = Path(text.partition(':')[2].strip())
+                    resolved = target if target.is_absolute() else directory / target
+                    return resolved.resolve() if resolved.is_dir() else None
+        except OSError:
+            continue
+    return None
+
+
+def git_head(home: Path) -> str | None:
+    """HEAD's commit id read from the git files, or None when it cannot be read cheaply."""
+    directory = git_dir(home)
+    if directory is None:
+        return None
+    try:
+        head = (directory / 'HEAD').read_text(encoding='utf-8', errors='replace').strip()
+        if head.startswith('ref: '):
+            return (directory / head[5:].strip()).read_text(encoding='utf-8', errors='replace').strip() or None
+        return head or None
+    except OSError:
+        return None
+
+
+def git_state_paths(home: Path) -> list[Path]:
+    """The git files whose change can change a wake's commit summary."""
+    directory = git_dir(home)
+    if directory is None:
+        return []
+    paths = [directory / 'HEAD', directory / 'index', directory / 'packed-refs']
+    try:
+        head = (directory / 'HEAD').read_text(encoding='utf-8', errors='replace').strip()
+    except OSError:
+        return paths
+    if head.startswith('ref: '):
+        paths.append(directory / head[5:].strip())
+    return paths
+
+
+def fit_pane(text: str, *, output: bool, columns: int, rows: int) -> str:
+    """Wrap rendered lines to the pane and cut the screenful with a named omission."""
+    lines = [part for line in text.splitlines() for part in (textwrap.wrap(line, max(20, columns - 1)) or [''])]
+    available = max(4, rows - 1)
+    if len(lines) > available:
+        if output:
+            lines = lines[:2] + ['[retained output tail; full records on disk]'] + lines[-(available - 3):]
+        else:
+            lines = lines[:available - 1] + ['[view excerpt; resize or read canonical records for more]']
+    return '\n'.join(lines)
+
+
 def _numstat(lines) -> list[tuple[int | None, int | None, str]]:
     files = []
     for line in lines:
@@ -933,6 +997,8 @@ def arguments():
     parser.add_argument('--role', required=True)
     parser.add_argument('--output', action='store_true')
     parser.add_argument('--follow', action='store_true')
+    parser.add_argument('--interval', type=float, default=5.0,
+                        help='seconds between clock/age refreshes in --follow; watched changes redraw sooner')
     parser.add_argument('--log', action='store_true',
                         help='append each wake\'s output once to pane-logs/ROLE.log and the pane; never repaint')
     return parser.parse_args()

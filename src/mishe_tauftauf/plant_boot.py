@@ -118,7 +118,7 @@ def presentation(home):
 
 
 def layout(home, artifact, *, outer, inner, command=None, inner_setup=True):
-    home, artifact = Path(home), Path(artifact)
+    home = Path(home)
     config = presentation(home)
     env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_TMPDIR')}
     def tmux(*args, check=True):
@@ -126,8 +126,7 @@ def layout(home, artifact, *, outer, inner, command=None, inner_setup=True):
                               capture_output=True, check=check).stdout.strip()
     if inner_setup:
         Path(inner).parent.mkdir(parents=True, exist_ok=True)
-        setup(inner, config['session'], home, config['active'] + config['resting'], command=command,
-              view_command=[sys.executable, str(artifact / 'view-host.py')])
+        setup(inner, config['session'], home, config['active'] + config['resting'], command=command)
     if 'plants' not in tmux('list-sessions', '-F', '#{session_name}', check=False).splitlines():
         start_outer_server(outer, shlex.join(command or ['/bin/bash']), env)
     elif (not outer_server_scoped(outer, env) and shutil.which('systemd-run')
@@ -218,8 +217,7 @@ def main():
     elif args.mode == 'inner':
         config = presentation(args.home)
         Path(inner).parent.mkdir(parents=True, exist_ok=True)
-        print(setup(inner, config['session'], args.home, config['active'] + config['resting'],
-                    view_command=[sys.executable, str(args.artifact / 'view-host.py')]))
+        print(setup(inner, config['session'], args.home, config['active'] + config['resting']))
     else:
         wait_for_guard_rearm()
         subprocess.run(inner_launch_argv(args.home, args.artifact), check=True, timeout=30)
