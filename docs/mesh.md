@@ -158,10 +158,11 @@ still there, the subscriber is woken again. If the signal reads clear by then,
 the re-offer is retired without a wake; a stale, RED or unreadable reading is
 still owed a wake. A current *disposition* — an answer naming who
 owns the issue and when to check again — pauses repeat wakes for the reading it
-covers. A newer fault is offered again; so does an acknowledged incident wait —
-a waiting task in the role's work record that names the signal (see
-[Wall coordination](wall-coordination.md#choosing-and-continuing-work)) — pause
-repeat wakes for the reading it covers. The full rule for when a reading is settled is in
+covers. An *acknowledged incident wait* — a waiting task in the role's work
+record that names the signal (see
+[Wall coordination](wall-coordination.md#choosing-and-continuing-work)) — also
+pauses repeat wakes for that role while the wait is unchanged. A newer fault is
+offered again. The full rule for when a reading is settled is in
 [Wall coordination](wall-coordination.md).
 
 The `signal-coverage` check also looks for RED readings left unattended for more
