@@ -8047,7 +8047,7 @@ def sample(home: Path, trace=None) -> dict[str, object]:
     observed.append(_ethernet_read())
     observed.append(_tailnet_peer_read(peer_state, peer_problems))
     report("stage:body-network-readings:done")
-
+    report("stage:host-readings:start")
     loadavg = _read(Path("/proc/loadavg"), 256)
     observed.append({"id": "sense.proc.loadavg", "state": "verified" if loadavg else "unknown",
                      "sample": loadavg.strip() if loadavg else "read unavailable", "kind": "read"})
@@ -8214,6 +8214,8 @@ def sample(home: Path, trace=None) -> dict[str, object]:
     # The manifest can name units that are no longer installed (health/services.json
     # listed retired self-development units, so it yielded no roots at all), so the
     # loaded site units are read as well, and a failed read keeps its reason.
+    report("stage:host-readings:done")
+    report("stage:observed:import-roots:start")
     roots, coverage_failure = _service_import_roots(home)
     loaded_units, loaded_failure = _loaded_site_units()
     for root in _unit_import_roots(loaded_units).values():
@@ -8223,13 +8225,17 @@ def sample(home: Path, trace=None) -> dict[str, object]:
     if not roots and (coverage_failure or loaded_failure):
         coverage["sample"] = f"no imported root to read ({coverage_failure or loaded_failure})"
     observed.append(coverage)
+    report("stage:observed:import-roots:done")
     report("stage:observed:release-retention:start")
     observed.append(_repo_release_retention(home))
     observed.append(_runtime_stale_resident_code(home))
     report("stage:observed:release-retention:done")
+    report("stage:observed:repo-readings:start")
     observed.append(_repo_git_index_lock(home))
     observed.append(_repo_push_freshness(home))
     observed.append(_ghost_site_homes(home))
+    report("stage:observed:repo-readings:done")
+    report("stage:observed:coord-readings:start")
     # One tape parse serves both the disposition reading and the gate-latency
     # reading that ages its open set; reading the tape twice gave the same bytes.
     # The disposition reading ran above, on the shared snapshot.
@@ -8237,6 +8243,8 @@ def sample(home: Path, trace=None) -> dict[str, object]:
     observed.append(_coord_authorship_fog(home))
     observed.append(_repo_landing_block(home))
     observed.append(_coord_gate_latency(home, disposition=disposition))
+    report("stage:observed:coord-readings:done")
+    report("stage:observed:session-readings:start")
     observed.append(read_tmux_windows(_inner_tmux_socket()))
     observed.append(probe_session_stability(os.environ.get("MISHE_SEED_SESSION") or None,
                                             _inner_tmux_socket()))
@@ -8249,6 +8257,7 @@ def sample(home: Path, trace=None) -> dict[str, object]:
     observed.append(read_role_render_coverage(_declared_roles(home), _role_renderer(home)))
     observed.append(read_redmi10_stream(now=time.time()))
     observed.append(read_redmi10_accel_coverage(now=time.time()))
+    report("stage:observed:session-readings:done")
     return {"created": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
             "node": os.uname().nodename, "observations": observed}
 
