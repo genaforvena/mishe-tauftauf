@@ -92,7 +92,10 @@ The built-in signals are easy to misread from their names alone:
 - `sense.runtime.stale-resident-code` names resident processes still running code from a
   superseded release: moving the pin does not restart a long-lived consumer, so on
   2026-12-14 the audio listener kept a pre-normalization worker for hours after the pin
-  passed the fix. The reading walks process cmdlines (and, where argv names no release,
+  passed the fix. The listener now re-execs onto the pinned copy itself within one
+  status tick (30 s) of a byte change ([audio listener](reference-audio-listener.md)),
+  so a listener resident is expected to read current; any other long-lived consumer still
+  keeps the code it started from. The reading walks process cmdlines (and, where argv names no release,
   working directories) for `releases/<sha>/<path>` references to a sha other than the
   pin and compares each file's bytes with the pin's copy (the same content test the
   outer-pane check uses), so an unchanged promotion never reads as drift.
