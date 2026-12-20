@@ -69,6 +69,20 @@ def test_partial_first_line_of_large_tail_is_dropped(tmp_path):
     assert out["state"] == "verified" and out["values"]["lux"]["value"] == 7.5
 
 
+def test_reader_does_not_write_the_log_it_reads(tmp_path):
+    import os
+    path = write(tmp_path, [
+        "1 1793964595 light lux=12.5 accuracy=3",
+        "2 1793964598 battery level=0.8 charging=true",
+        "3 1793964599 wifi_link_rssi_dbm=-52 source=androidbody_wifi_api",
+    ])
+    os.chmod(path, 0o444)
+    before = (path.read_bytes(), path.stat().st_mtime_ns)
+    out = read_redmi10_stream(path, now=NOW)
+    assert out["state"] == "verified"
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == before
+
+
 def test_reads_live_log_without_writing(tmp_path):
     from mishe_tauftauf.redmi10_stream import DEFAULT_LOG
     import shutil
@@ -76,18 +90,18 @@ def test_reads_live_log_without_writing(tmp_path):
     if not DEFAULT_LOG.exists():
         import pytest
         pytest.skip("live Redmi10 stream not present on this host")
-    out = read_redmi10_stream(DEFAULT_LOG, now=__import__("time").time())
-    assert out["state"] in ("verified", "unknown")
     # The phone body appends to the live log every few seconds, so an mtime comparison on it races
-    # the writer (2026-12-20: mtime moved 6 s between the two stats, failing release 63b748f9). Read
-    # the live bytes from a read-only copy instead: the reader cannot write or truncate it, and any
-    # write it attempted would raise EACCES rather than be detected by a comparison after the fact.
+    # the writer (2026-12-20: mtime moved 6 s between the two stats, failing release 63b748f9), and
+    # its freshness changes with the phone's clock, which no assertion here controls. This test only
+    # checks the no-write property on the live bytes: the reader cannot write or truncate the
+    # read-only copy, and a write it attempted would raise EACCES rather than be caught by a
+    # comparison after the fact. Freshness and values are pinned by the fixture tests above.
     copy = tmp_path / "redmi10.observations.log"
     shutil.copyfile(DEFAULT_LOG, copy)
     os.chmod(copy, 0o444)
     before = (copy.read_bytes(), copy.stat().st_mtime_ns)
     out = read_redmi10_stream(copy, now=__import__("time").time())
-    assert out["state"] in ("verified", "unknown")
+    assert out["sample"]
     assert (copy.read_bytes(), copy.stat().st_mtime_ns) == before
 
 
