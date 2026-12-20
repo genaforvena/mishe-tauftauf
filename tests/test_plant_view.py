@@ -622,7 +622,7 @@ def test_wait_for_change_returns_early_on_a_file_change_and_expires_on_the_inter
         clock[0] += seconds
         calls.append(seconds)
         if len(calls) == 1:
-            wall.write_text('two\n')
+            wall.write_text('two changed\n')   # different length so the stat signature changes on coarse mtime ticks
     monkeypatch.setattr(view.time, 'sleep', change_on_first_sleep)
     start = clock[0]
     assert view._wait_for_change(watcher, signature, interval=5.0) is True
