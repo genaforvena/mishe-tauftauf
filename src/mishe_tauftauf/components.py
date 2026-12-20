@@ -126,11 +126,16 @@ def _run_check(argv: list[str], cwd: Path, release: Path) -> dict:
     return {"argv": argv, "code": done.returncode, "output": (done.stdout + done.stderr)[-2000:]}
 
 
-def promote(home, repo, name: str, sha: str, *, check: list[str], builder=None, install: bool = False) -> dict:
+def promote(home, repo, name: str, sha: str, *, check: list[str], builder=None, install: bool = True) -> dict:
     """Build release SHA of NAME from committed bytes, check it, then move ``current`` to it.
 
     ``builder(staging, repo, name, sha) -> binary`` defaults to a cargo build of
     rust/NAME at SHA. A failed build or check leaves ``current`` untouched.
+
+    A GREEN promotion also installs the promoted bytes to ``$SITE/bin/NAME``
+    unless ``install=False``: consumers still read the site install until
+    component deploy step 3 lands, so skipping it left the plant on the prior
+    release's bytes (drift observed 2026-12-19/20 after two promotions).
     """
     _name(name); _sha(sha)
     if not isinstance(check, list) or not check or not all(isinstance(x, str) and x for x in check):

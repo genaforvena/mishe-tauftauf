@@ -193,7 +193,7 @@ def test_install_copies_promoted_bytes_and_records_them(site):
 
 def test_install_refuses_when_promoted_release_is_red(site):
     repo, home, first, _ = site
-    c.promote(home, repo, NAME, first, check=CHECK, builder=make_builder("A"))
+    c.promote(home, repo, NAME, first, check=CHECK, builder=make_builder("A"), install=False)
     binary = c.release_dir(home, NAME, first) / "bin" / NAME
     binary.write_bytes(binary.read_bytes() + b"X")
     with pytest.raises(ValueError, match="does not verify"):
@@ -201,15 +201,15 @@ def test_install_refuses_when_promoted_release_is_red(site):
     assert not (home / "bin" / NAME).exists()
 
 
-def test_promote_with_install_flag_installs_in_one_step(site):
+def test_promote_installs_by_default_and_explicit_false_skips(site):
     repo, home, first, second = site
     c.promote(home, repo, NAME, first, check=CHECK, builder=make_builder("A"))
-    result = c.promote(home, repo, NAME, second, check=CHECK, builder=make_builder("B"), install=True)
+    result = c.promote(home, repo, NAME, second, check=CHECK, builder=make_builder("B"))
     assert result["phase"] == "promoted"
     assert result["install"]["phase"] == "installed"
     assert (home / "bin" / NAME).read_bytes() == (c.release_dir(home, NAME, second) / "bin" / NAME).read_bytes()
     assert _install_record(home)["source_commit"] == second
-    # promotion without the flag leaves the install behind (the drift this guards)
-    result = c.promote(home, repo, NAME, first, check=CHECK, builder=make_builder("A"))
+    # staging promotion without the install leaves the site bytes on the prior release
+    result = c.promote(home, repo, NAME, first, check=CHECK, builder=make_builder("A"), install=False)
     assert "install" not in result
     assert _install_record(home)["source_commit"] == second
