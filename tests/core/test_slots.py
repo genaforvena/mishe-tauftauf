@@ -253,6 +253,37 @@ def test_a_free_slot_waits_for_an_earlier_queued_ticket(tmp_path):
     assert not errors
 
 
+def test_a_pending_replay_ticket_takes_a_slot_ahead_of_an_earlier_fresh_ticket(tmp_path):
+    """A replay that queued after a fresh start still takes the slot first."""
+    from mishe_tauftauf.core.supervisor import TICKET_HANDLES, take_ticket
+
+    limit(tmp_path, 1)
+    sup = make(tmp_path, Gate())
+    fresh = take_ticket(sup.store.root)            # fresh start queued first
+    acquired = threading.Event()
+    errors = []
+
+    def replay_start():
+        try:
+            with sup.running("health", replay=True) as release:
+                release()
+                acquired.set()
+        except BaseException as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=replay_start)
+    thread.start()
+    try:
+        assert acquired.wait(5), "pending replay waited behind an earlier fresh ticket"
+    finally:
+        thread.join(5)
+        for handle in list(TICKET_HANDLES):
+            if handle.name == str(fresh):
+                handle.close()
+        TICKET_HANDLES.clear()
+    assert not errors
+
+
 def test_releasing_a_ticket_survives_a_peer_removal_during_close(tmp_path):
     """A peer release landing while this handle closes must not break ours.
 
@@ -368,7 +399,7 @@ def test_a_start_blocked_on_the_role_lock_drops_its_queue_ticket(tmp_path, monke
     try:
         real_take = supervisor_module.take_ticket
 
-        def take_then_sibling_runs(directory):
+        def take_then_sibling_runs(directory, **kwargs):
             ticket = real_take(directory)
             # The same role starts and takes the role lock right after this
             # start queued at the slot cap.

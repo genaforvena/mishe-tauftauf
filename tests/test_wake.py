@@ -1609,6 +1609,13 @@ def test_resume_owed_starts_pending_replays_before_fresh_roles(home, monkeypatch
     assert resumed == ["health", "system1", "genome", "pub", "docs"]
 
 
+def test_pending_replay_stamps_skips_malformed_values(home):
+    huge = "9" * 400
+    (home / wake.REPLAY_LEDGER).write_text(
+        '{"health": 10, "docs": 1e309, "genome": ' + huge + '}', encoding="utf-8")
+    assert wake.pending_replays(home) == {"health"}
+
+
 def test_running_wake_clears_pending_replay(home):
     owed.touch_inbox(home, "genome")
     wake.record_wake_unserved(home, "genome", now=NOW - 60)

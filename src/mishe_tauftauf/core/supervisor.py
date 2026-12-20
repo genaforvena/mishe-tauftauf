@@ -22,7 +22,7 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Callable, Collection
 
-from ..dispatch_ticket_text import PREFIX as TICKET_PREFIX, ticket_number
+from ..dispatch_ticket_text import PREFIX as TICKET_PREFIX, replay_marker_name, ticket_number
 from .dispatch_record import process_alive as _process_alive
 from .interfaces import (COMPLETED, FAILED, RECONCILED, SKIPPED, STARTED,
                          UNKNOWN, Dispatch, Observation, RoleRegistry, Worker)
@@ -56,22 +56,28 @@ def _holder_alive(ticket: Path) -> bool:
         return False
 
 
-def take_ticket(directory: Path) -> Path:
+def take_ticket(directory: Path, *, replay: bool = False) -> Path:
     """Claim the next queue number and return its open, exclusively locked ticket.
 
     The caller holds the claim lock, so numbers are handed out one at a time.
-    Leftovers of dead holders are removed first.
+    Leftovers of dead holders are removed first. ``replay`` starts write a
+    sidecar marker so admission can let a pending replay jump fresher tickets.
     """
     live = []
     for ticket in sorted(directory.glob(f"{TICKET_PREFIX}*")):
         number = _ticket_number(ticket)
         if number is None:
             continue
+        marker = directory / replay_marker_name(ticket.name)
         if _holder_alive(ticket):
             live.append(number)
         else:
             try:
                 ticket.unlink()
+            except OSError:
+                pass
+            try:
+                marker.unlink()
             except OSError:
                 pass
     number = (max(live) + 1) if live else 1
@@ -83,17 +89,33 @@ def take_ticket(directory: Path) -> Path:
         except FileExistsError:
             number += 1
     fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+    if replay:
+        try:
+            (directory / replay_marker_name(path.name)).write_text("", encoding="utf-8")
+        except OSError:
+            pass
     TICKET_HANDLES.append(handle)
     return path
 
 
-def queued_ahead(ticket: Path, directory: Path) -> int:
-    """How many live tickets with a lower number than ``ticket`` are still queued."""
+def queued_ahead(ticket: Path, directory: Path, *, replay: bool = False) -> int:
+    """How many live tickets must go ahead of ``ticket`` before it may take a slot.
+
+    Pending-replay starts (marked with a sidecar file) outrank fresh starts:
+    a replay counts only older live replay tickets ahead of it, while a fresh
+    start counts every live replay ticket plus older live tickets.
+    """
     mine = _ticket_number(ticket)
     ahead = 0
     for other in directory.glob(f"{TICKET_PREFIX}*"):
         number = _ticket_number(other)
-        if number is not None and mine is not None and number < mine and _holder_alive(other):
+        if number is None or mine is None or not _holder_alive(other):
+            continue
+        other_replay = (directory / replay_marker_name(other.name)).exists()
+        if replay:
+            if other_replay and number < mine:
+                ahead += 1
+        elif number < mine or other_replay:
             ahead += 1
     return ahead
 
@@ -177,7 +199,7 @@ class Supervisor:
         return open_records[0] if open_records else None
 
     @contextmanager
-    def _running(self, role: str):
+    def _running(self, role: str, *, replay: bool = False):
         """Claim a slot for ``role`` and hold it for the whole run.
 
         Takes, in one all-or-nothing attempt that is retried until
@@ -257,8 +279,8 @@ class Supervisor:
                         # is overtaken repeatedly (measured 2026-12-13: pre-select wait p50
                         # 5 s with no overtaker, 248 s after 1-2, 968 s after 6+).
                         if ticket is None:
-                            ticket = take_ticket(store.root)
-                        if queued_ahead(ticket, store.root):
+                            ticket = take_ticket(store.root, replay=replay)
+                        if queued_ahead(ticket, store.root, replay=replay):
                             why = "an earlier queued wake goes first"
                         if not why:
                             for slot in range(limit):
@@ -332,12 +354,12 @@ class Supervisor:
             finally:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
-    def running(self, role: str):
+    def running(self, role: str, *, replay: bool = False):
         """Claim a slot for a caller that runs its own reconcile wake (see ``_running``)."""
-        return self._running(role)
+        return self._running(role, replay=replay)
 
     def dispatch(self, role: str, key: str, payload: dict | None = None, *,
-                 discard_skipped_poll: bool = False, slot=None) -> DispatchRecord:
+                 discard_skipped_poll: bool = False, slot=None, replay: bool = False) -> DispatchRecord:
         """Run one dispatch for ``role``.
 
         Refuses when the role is not declared, when this role's own dispatch
@@ -359,7 +381,7 @@ class Supervisor:
             raise SupervisorError(f"role {role!r} is not declared for this supervisor")
         if not key:
             raise SupervisorError("a dispatch needs a durable key")
-        with (self._running(role) if slot is None else nullcontext(slot)) as release_claim:
+        with (self._running(role, replay=replay) if slot is None else nullcontext(slot)) as release_claim:
             # An open record bars only its own role's next dispatch (that role
             # reconciles it first) and any reuse of its key. Another role's
             # unreconciled effect is that role's to reconcile: it does not freeze

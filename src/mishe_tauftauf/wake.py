@@ -8,6 +8,7 @@ leaves its dispatch open; the next wake of that role reconciles it first.
 from __future__ import annotations
 
 import inspect
+import math
 import os
 import sys
 import time
@@ -489,9 +490,17 @@ def _pending_replay_stamps(home) -> dict[str, float]:
         return {}
     if not isinstance(data, dict):
         return {}
-    return {role: float(stamp) for role, stamp in data.items()
-            if isinstance(role, str)
-            and isinstance(stamp, (int, float)) and not isinstance(stamp, bool)}
+    stamps: dict[str, float] = {}
+    for role, stamp in data.items():
+        if not isinstance(role, str) or isinstance(stamp, bool) or not isinstance(stamp, (int, float)):
+            continue
+        try:
+            value = float(stamp)
+        except (OverflowError, ValueError):
+            continue
+        if math.isfinite(value):
+            stamps[role] = value
+    return stamps
 
 
 def pending_replays(home) -> set[str]:
@@ -927,11 +936,10 @@ def resume_owed(home, roles, *, now: float, clock=time.time, starter=None) -> li
     """
     starter = starter_for(home) if starter is None else starter
     store = DispatchStore(Path(home) / "dispatch")
-    started: list[str] = []
-    snaps: dict = {}
+    stale = []
     for record in store.stale_open_records():
-        if record.role not in started:
-            started.append(record.role)
+        if record.role not in stale:
+            stale.append(record.role)
     replay_stamps = _pending_replay_stamps(home)
     replays = set(replay_stamps)
     # Pending replays are triggers skipped by an earlier hold or admission fence. Start
@@ -939,16 +947,27 @@ def resume_owed(home, roles, *, now: float, clock=time.time, starter=None) -> li
     # ahead of fresher triggers and clear inside the 1800 s starvation bound. 2026-12-20
     # 16:29-17:10Z: a hold released 11 starts at once into 5 slots; replay roles
     # system1/health entered behind fresh wakes and waited ~20 min, aging 38-41 min.
+    # Start request order is not the ticket order: run_wake also marks pending-replay
+    # starts in the supervisor's ticket queue so startup races cannot invert them.
     ordered = sorted(roles, key=lambda role: (0, replay_stamps[role]) if role in replay_stamps else (1, 0.0))
-    for role in ordered:
-        if role not in started:
-            snap = owed.check(home, role, now=now)
-            # A role whose wake skipped on delivery admission can owe nothing at replay
-            # time yet still hold a lost trigger (the deterministic check runs in the
-            # replayed wake and clears it only when it actually sees nothing owed).
-            if snap.reasons or role in replays:
-                started.append(role)
-                snaps[role] = snap
+    candidates = [role for role in ordered if role in replays]
+    candidates += [role for role in stale if role not in replays]
+    candidates += [role for role in ordered if role not in replays and role not in stale]
+    started: list[str] = []
+    snaps: dict = {}
+    for role in candidates:
+        if role in stale:
+            started.append(role)
+            continue
+        if role in started:
+            continue
+        snap = owed.check(home, role, now=now)
+        # A role whose wake skipped on delivery admission can owe nothing at replay
+        # time yet still hold a lost trigger (the deterministic check runs in the
+        # replayed wake and clears it only when it actually sees nothing owed).
+        if snap.reasons or role in replays:
+            started.append(role)
+            snaps[role] = snap
     # Every arm calls this, and a producer finishing arms; without spacing one owed role is started
     # on each finish and the host start limit (3 per 300 s, protected) refuses the rest, leaving the
     # wake failed and the role owed again (2026-11-11 genome loop). A throttled role is retried by the
@@ -1266,7 +1285,10 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
             # waiter requeued behind younger starts and could wait tens of
             # minutes (2026-12-19 11:26-11:57 docs: 31 min while younger starts
             # selected).
-            with supervisor.running(role) as release_claim:      # role lock and a free slot
+            replay_start = role in pending_replays(home)
+            admission = (supervisor.running(role, replay=True) if replay_start
+                         else supervisor.running(role))
+            with admission as release_claim:      # role lock and a free slot
                 current = store.read(role)
                 if current is not None and current.state in (UNKNOWN, STARTED):
                     result = _reconcile(home, role, current, supervisor, engine, now,
@@ -1315,8 +1337,12 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
 def _reconcile(home, role, record, sup, engine, now, mail_reader, repo, timeout,
                *, release_claim=None) -> WakeResult:
     store = sup.store
-    with (sup.running(role) if release_claim is None
-          else nullcontext(release_claim)) as release_claim:
+    if release_claim is None:
+        admission = (sup.running(role, replay=True) if role in pending_replays(home)
+                     else sup.running(role))
+    else:
+        admission = nullcontext(release_claim)
+    with admission as release_claim:
         release_claim()
         if _held(Path(home), role):
             try:
