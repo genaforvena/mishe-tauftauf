@@ -49,14 +49,16 @@ started](getting-started.md) explains how to select a different initialized
 site home, including one in another checkout.
 
 Do not search this directory recursively: a busy plant keeps tens of GB of releases, wakes,
-artifacts and events here. Recursive grep or find can load large amounts into memory, exhaust the
+artifacts and events here. Recursive `grep` (a text-search tool) or `find` (a file-name search
+tool) can load large amounts into memory, exhaust the
 plant's memory limit and trip the host guard (the check that enforces the plant's protected limits;
 observed 2026-11-16; see [hold, host guard and
 revive](reference-hold-guard-revive.md)). Measure IO pressure if a search seems stuck: a recursive
 search that has read gigabytes and is still in state D is walking the site home, not the checkout.
 Search the tracked checkout instead, and open site files by their exact path.
 
-Two traps recur. First, ripgrep is guarded per wake by `RIPGREP_CONFIG_PATH` (see `wake.py`),
+Two traps recur. First, ripgrep (the fast text-search tool whose command is `rg`) is guarded per
+wake by `RIPGREP_CONFIG_PATH` (see `wake.py`),
 but GNU grep — including `rtk grep`, which forwards to it — ignores that config, `.gitignore`,
 and any `.rgignore`. A repo-root `rtk grep -r <pattern> .` therefore walks `.mishe-tauftauf/` too
 (observed 2026-12-16: a pub wake search read >6 GB and drove IO pressure (PSI, the kernel's
@@ -190,7 +192,8 @@ object per line (time, name, state, value or reason). Each such line is an *edge
 one transition, such as a signal going from GREEN to RED. `mishe signal show NAME` prints only the
 current reading; `mishe signal show NAME --edges 10` adds the newest stored transitions (oldest
 first, with time, value/state, revision and any reason) so a reading that recovered before the wake
-ran still shows what happened. For a filtered or full history, read the file:
+ran still shows what happened. For a filtered or full history, read the file (`jq` is a JSON
+filter):
 
 ```sh
 jq -r 'select(.name == "NAME") | [(.at | todate), .state, ((.value // .reason // "") | tostring)] | @tsv' \
