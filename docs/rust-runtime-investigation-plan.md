@@ -7345,3 +7345,22 @@ baseline) instead of 45.9–78 s; total verifications rise ~33% (average lifetim
 4.5 h). Contract 0.8 (`CONTRACT.md`). Checks: `cargo test` 12/12; full
 `tests/test_mishe_records_verify.py` 19/19 against the candidate release binary
 including the new spread/bound test. Not yet delivered or observed live.
+
+### 10.267 `af00a80b4` installed live; post-install scans normal, first spread wave predicted 18:00–21:25Z (2026-12-20)
+
+The pin alone did not carry the verifier: `feed.py` resolves `$SITE/bin/mishe-records`,
+whose install record still named `ab2494d0b`. The component was promoted and
+installed at 16:22:22Z (`bin/mishe-records` sha256 `fcd4142365…`,
+`source_commit af00a80b4`); a digest-byte-54 row is a miss at 4.5 h and a
+byte-236 row is still a hit, matching `hit_max_age` in `[3 h, 6 h]`.
+
+Four scans since the install (16:29:34, 16:39:39, 16:51:17, 17:02:01Z) are
+normal: `snapshot_s` 7.128 / 3.217 / 12.716 / 5.792, `snapshot_cost.wbytes`
+90,112 / 57,344 / 32,768 / 90,112 B (the 12.7 s scan had 25 s of psi_io wait
+and a 33 KB snapshot — no verify child wave). The 174,449-row store has 174,384
+rows stamped 15:00–15:30Z; applying `hit_max_age(digest)` to the stored digests
+puts their due times in 18:00–21:25Z, peak 9,895 rows per 10-min bucket (ramp
+18:00–18:30, ~9.5–9.9k per bucket 18:30–20:50). Acceptance to read on the
+18:10–21:30Z scans: `snapshot_s < 30` and `snapshot_cost.wbytes < 100 MB`,
+with no decision/payload digest change. Next: read the 18:00–18:30Z scans on
+the installed binary; longer wave until 21:30Z.
