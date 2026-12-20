@@ -294,12 +294,14 @@ skips the FIFO queue for a free slot and may start through a promotion's activat
 hold, still serialized by the dispatch lock; manual, boot and root-migration holds
 stop it. That pressure mode
 also stays in effect for 180 s after the latest of the reading's own turn to GREEN, a
-start made while the reading was itself non-GREEN, or the release of a wake that ran
-across pressure and outlived the window. A start made only inside the recovery window does
-not refresh the window, so a steady stream of starts cannot keep pressure mode alive on a
-healthy host. Thus a single fresh GREEN sample, a long RED episode with no start, or a
-wake that held the pressure slot past the window does not release every owed wake
-together onto the still-warm CPU slice and drive it RED again. The `wake-pressure-stuck`
+start made while the reading was itself non-GREEN, or the release of a wake admitted
+under pressure that outlived the window. A wake that merely ran across the pressure
+episode does not reopen the window when it releases, and a start made only inside the
+recovery window does not refresh the window, so a steady stream of starts cannot keep
+pressure mode alive on a healthy host. Thus a single fresh GREEN sample, a long RED
+episode with no start, or a wake that held the pressure slot past the window does not
+release every owed wake together onto the still-warm CPU slice and drive it RED again.
+The `wake-pressure-stuck`
 check (every 120 s, resolver genome) samples that state against the signals: it turns RED
 only when pressure mode stays in effect across twice the 180 s recovery window while every
 registered pressure signal reads fresh GREEN and its stored GREEN edge is older than that
