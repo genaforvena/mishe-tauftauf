@@ -181,22 +181,22 @@ each cut would decide and how many a mind confirmed; read both together, never t
 decided count alone. The sample does not separate the cuts, so the gate stays at 0.5
 until a cut decides more at the same or better confirmation.
 
-Read 2026-12-20 16:26Z (latest; supersedes the 2026-12-20 01:33Z read and earlier passes):
+Read 2026-12-20 17:09Z (latest; supersedes the 2026-12-20 16:26Z read and earlier passes):
 the 0.50-0.70 gate band has 25 decided rows, 13 paired, 12 of 13 matching
-the mind's label (by offer `ordinary` 12 of 13), and 0 of 8 matured fix-or-revert
-outcomes followed, with 17 still inside the 72 h window. The aged
-control reads 0 of 8 followed in the band against 36 of 379 at the 0.7 gate, so
+the mind's label (by offer `ordinary` 12 of 13), and 0 of 9 matured fix-or-revert
+outcomes followed, with 16 still inside the 72 h window. The aged
+control reads 0 of 9 followed in the band against 36 of 380 at the 0.7 gate, so
 nothing yet says the low gate behaves worse than the model's own decisions. Across
-the post-cutoff escalations 191 are paired, 125 agreeing with the offer (69.6
+the post-cutoff escalations 193 are paired, 126 agreeing with the offer (70.6
 expected by chance, one-sided p<0.001); both offer texts are fully paired (old 70 of
-93 agree, 2026-12-12 text 55 of 98). Pairing is still a mind's job: only
+93 agree, 2026-12-12 text 56 of 100). Pairing is still a mind's job: only
 `commit-risk-final` writes a `final_label`, so the duty reports
 `N escalation(s) still unpaired` as a fact and a sweep is the whole repair; this
-wake paired the two open escalations (`93d7b6b46`, offered `dispatch-path` at 0.56,
-labeled `ordinary` — waits for Bose capture release before playback, no wake or
-lock path; `af00a80b4`, offered `dispatch-path` at 0.59, labeled `ordinary` —
-spreads store-row expiry in the records verifier, no dispatch path), and the debt
-reads zero. The
+wake paired the two new escalations (`c0a944e2a`, offered `dispatch-path` at 0.47,
+labeled `ordinary` — refreshes the rungs doc and deletes superseded speaker proxy tools,
+no dispatch or delivery path; `e0fe64b0c`, offered `ordinary` at 0.09, labeled
+`ordinary` — merges those deletions and the delivery-hold docs, no dispatch or delivery
+behaviour change), and the debt reads zero. The
 ladder is 0.3: 74/87, 0.4: 59/68, 0.5: 47/51, 0.6: 26/30 confirmed ordinary
 offers, still not separating the cuts. The 0.50 gate stays. What
 would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
@@ -471,13 +471,13 @@ more of that (`dispatch-path` 26 of 93 followed, `ordinary` 24 of 281), which is
 question, not a reason to move the threshold.
 
 The same line now also prints a Brier score over the paired rows' whole probability
-record: `Brier 0.524 over 191 probability record(s)` on 2026-12-20. Agreement counts only
+record: `Brier 0.526 over 193 probability record(s)` on 2026-12-20. Agreement counts only
 the offered label, so a row that offered the wrong label but put most of its mass on the
 mind's answer scores exactly like one that was confident and wrong; the Brier score sums
 the squared error of every option's probability against the one-hot mind label and averages
 over rows, so lower is better and the shape of the record shows. It is read against a
-constant answer at the label frequencies (0.587 on those 191 rows), never against zero: the
-records beat that baseline only by 0.063, which is the same conclusion the agreement bands give,
+constant answer at the label frequencies (0.584 on those 193 rows), never against zero: the
+records beat that baseline only by 0.058, which is the same conclusion the agreement bands give,
 one number instead of many.
 
 The 72 h outcome cannot replace that mind label. It is the obvious cheap pairing (it fills
