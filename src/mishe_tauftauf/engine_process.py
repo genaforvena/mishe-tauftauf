@@ -449,13 +449,16 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
         # defers it only up to defer_until; after that it is cut as tool_wait_grace, so the record
         # does not label a wait that was still running as a silent run (witness 2026-12-08 14:50Z:
         # a 326 s wait with live jobs was recorded as idle_gap "no output").
-        if size is None or (_awaiting_tools(process) is False and not reader.awaiting_job(now, stall_gap)):
-            return _cut("idle_gap", f"exceeded {timeout:g}s (no output for {idle_gap:g}s)",
-                        **_memory_state(process))
+        awaiting_tools = _awaiting_tools(process)
+        awaiting_job = reader.awaiting_job(now, stall_gap)
+        state = dict(idle_s=round(now - last_growth, 1), awaiting_tools=awaiting_tools,
+                     awaiting_job=awaiting_job, jobs=dict(reader.job_states),
+                     **_memory_state(process))
+        if size is None or (awaiting_tools is False and not awaiting_job):
+            return _cut("idle_gap", f"exceeded {timeout:g}s (no output for {idle_gap:g}s)", **state)
         if now >= defer_until:
             return _cut("tool_wait_grace", f"exceeded {timeout:g}s (a tool wait ran past its "
-                        f"{TOOL_WAIT_GRACE_S:g}s grace; no output growth for {idle_gap:g}s)",
-                        **_memory_state(process))
+                        f"{TOOL_WAIT_GRACE_S:g}s grace; no output growth for {idle_gap:g}s)", **state)
         return None
 
     def cap_cut(now: float) -> EngineTimeout:

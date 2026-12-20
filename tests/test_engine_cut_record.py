@@ -89,3 +89,8 @@ def test_a_silent_childless_engine_past_the_soft_deadline_is_an_idle_gap_cut(tmp
                          env=dict(os.environ), cwd=tmp_path, timeout=2, stdout_to=tmp_path / "stream",
                          hard_timeout=60, idle_gap=1.0, stall_gap=600.0)
     assert caught.value.cut == "idle_gap"
+    detail = caught.value.detail
+    assert detail["idle_s"] >= 1.0, "the cut must record how long the engine was silent"
+    assert detail["awaiting_tools"] is False
+    assert detail["awaiting_job"] is False
+    assert detail["jobs"] == {}
