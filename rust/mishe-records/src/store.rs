@@ -531,22 +531,39 @@ fn number_col(value: ValueRef<'_>) -> Option<f64> {
 /// string. Anything else is not a digest the store can match, exactly as a
 /// non-TEXT key never matched the `digest=?1` query.
 fn key(text: &[u8]) -> Result<[u8; 32], ()> {
-    if text.len() != 64 {
-        return Err(());
-    }
+    let text: &[u8; 64] = text.try_into().map_err(|_| ())?;
     let mut out = [0u8; 32];
-    for (slot, pair) in out.iter_mut().zip(text.chunks_exact(2)) {
-        let high = HEX[pair[0] as usize];
-        let low = HEX[pair[1] as usize];
-        // 0xff marks a non-hex byte, whose high nibble is non-zero; every
-        // valid digit is 0..=15, so one test rejects either half.
-        if (high | low) & 0xf0 != 0 {
-            return Err(());
-        }
-        *slot = high << 4 | low;
+    // One load per character pair: PAIR gives the byte, or 0x100 for a pair
+    // holding any non-hex character, so one accumulator rejects the digest.
+    let mut bad = 0u16;
+    for (i, slot) in out.iter_mut().enumerate() {
+        let value = PAIR[(text[2 * i] as usize) << 8 | text[2 * i + 1] as usize];
+        bad |= value;
+        *slot = value as u8;
+    }
+    if bad & 0x100 != 0 {
+        return Err(());
     }
     Ok(out)
 }
+
+/// `HEX[high] << 4 | HEX[low]` for every byte pair; 0x100 where either byte is
+/// not a hex digit. 128 KiB, built once at compile time.
+const PAIR: [u16; 65536] = {
+    let mut table = [0u16; 65536];
+    let mut pair = 0usize;
+    while pair < 65536 {
+        let high = HEX[pair >> 8];
+        let low = HEX[pair & 0xff];
+        table[pair] = if (high | low) & 0xf0 != 0 {
+            0x100
+        } else {
+            ((high << 4) | low) as u16
+        };
+        pair += 1;
+    }
+    table
+};
 
 /// One hex digit as 0-15, uppercase or lowercase, or 0xff for any other byte:
 /// `char::to_digit(16)`'s rule without a per-byte match at each call site.
