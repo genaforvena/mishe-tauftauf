@@ -34,8 +34,9 @@ one-shot print run; other engines keep their normal one-shot run. The session ke
 dispatch record, dossier, time bounds and yield rule. While it is awake, room talk (unless a quiet flag
 is set) and tape messages addressed to the role are polled into the session as text updates: a message
 from the `household-talk` source steers the live turn, and other updates queue as follow-ups. The session
-ends on the engine's terminal `agent_end`; a yielded wake settles normally, and one that ends without a
-yield leaves its receipt missing for the next wake to reconcile. See
+writes its events to the wake's stream as compact JSONL, so the progress rules above count them
+unchanged. The session ends on the engine's terminal `agent_end`; a yielded wake settles normally, and
+one that ends without a yield leaves its receipt missing for the next wake to reconcile. See
 [Engine routing](engine-routing.md) for how the interactive lane is selected.
 A cut run records which bound ended it (`cut: {kind, at}` in its work record: `soft_deadline`, `idle_gap`,
 `tool_wait_grace`, `stall`, `hard_cap` or `first_output`); a hard-cap cut also records why it was held open (idle seconds,
