@@ -2619,6 +2619,27 @@
       "replaces": []
     },
     {
+      "name": "delivery-time",
+      "command": [
+        "{python}",
+        "{repo}/checks/delivery-time.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 1800,
+      "timeout": 120,
+      "max_age": 5400,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "genome",
+      "covers": "where delivered promotions spend their time, from the stage boundaries in work/releases (check, activation hold wait, activation), with per-stage p50/p90/max over the last 24 h and the newest delivery's own split; RED when the total p50 exceeds 40 min or p90 exceeds 1 h (2026-12-20 measured p50 17 min, p90 32 min, the activation hold wait 13 min of the 17); UNKNOWN when the release directory cannot be listed or fewer than three deliveries fall in the window; an unparsed record is named rather than dropped",
+      "replaces": []
+    },
+    {
       "name": "dispatch-wait",
       "command": [
         "{python}",

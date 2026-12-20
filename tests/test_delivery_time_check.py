@@ -1,0 +1,110 @@
+"""checks/delivery-time.py: the stage split of delivered promotions and its RED bound.
+
+The split is the evidence for genome's standing question (where does delivery
+time go), so the tests pin the stage boundaries to the fields
+``release_promotion.promote`` actually writes, and pin the verdicts so a quiet
+window or a thin population cannot read GREEN.
+"""
+import importlib.util
+import json
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('delivery_time', REPO / 'checks/delivery-time.py')
+dt = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(dt)
+
+NOW = 1_797_736_000.0
+
+
+def delivered(created, *, sha='0123456789abcdef', check=200.0, wait=800.0, activation=30.0):
+    """A delivered record shaped like release_promotion.promote writes it."""
+    delivered_at = created + check + wait + activation
+    return {
+        'version': 1,
+        'id': f'{sha}-{int(created)}',
+        'phase': 'delivered',
+        'sha': sha,
+        'created_at': created,
+        'check': {'at': created + check},
+        'lock_wait': {'first_busy_at': created + check, 'acquired_at': created + check + wait},
+        'activation_started_at': delivered_at - activation,
+        'delivered_at': delivered_at,
+    }
+
+
+def site(tmp_path, records, raw=()):
+    root = tmp_path / 'work' / 'releases'
+    root.mkdir(parents=True)
+    for index, record in enumerate(records):
+        (root / f'rec-{index}.json').write_text(json.dumps(record))
+    for name, text in raw:
+        (root / name).write_text(text)
+    return root
+
+
+def run(root, *args, now=NOW):
+    return dt.main(['--home', str(root.parent.parent), '--now', str(now), *args])
+
+
+def test_stage_boundaries_come_from_the_record_fields(tmp_path):
+    record = delivered(NOW - 3600, check=220.0, wait=770.0, activation=31.0)
+    (tmp_path / 'one.json').write_text(json.dumps(record))
+    rows, newest, unreadable = dt.read_delivered(tmp_path, NOW, 86400.0)
+    assert unreadable == []
+    assert newest['total'] == 1021.0
+    assert (newest['check'], newest['wait'], newest['activation']) == (220.0, 770.0, 31.0)
+    assert len(rows) == 1
+
+
+def test_a_record_without_a_stage_boundary_contributes_to_the_stages_it_has(tmp_path):
+    record = delivered(NOW - 600)
+    record['lock_wait'] = {}
+    (tmp_path / 'partial.json').write_text(json.dumps(record))
+    rows, _, _ = dt.read_delivered(tmp_path, NOW, 86400.0)
+    assert rows[0]['wait'] is None
+    assert rows[0]['check'] == 200.0 and rows[0]['activation'] == 30.0
+
+
+def test_records_outside_the_window_are_not_judged_but_still_describe_the_newest(tmp_path):
+    root = site(tmp_path, [delivered(NOW - 5 * 86400.0 - index, sha=f'old{index}') for index in range(3)])
+    assert run(root) == 3
+    assert run(root, '--window', str(6 * 86400.0)) == 0
+
+
+def test_fewer_deliveries_than_the_minimum_is_unknown_not_green(tmp_path):
+    root = site(tmp_path, [delivered(NOW - 600), delivered(NOW - 300)])
+    assert run(root) == 3
+    assert run(root, '--min-count', '2') == 0
+
+
+def test_a_slow_population_is_red_and_names_both_bounds(tmp_path):
+    root = site(tmp_path, [delivered(NOW - 600, wait=3000.0) for _ in range(4)])
+    assert run(root) == 2
+    assert run(root, '--max-p50-s', '5000', '--max-p90-s', '5000') == 0
+
+
+def test_a_missing_release_directory_is_unknown(tmp_path):
+    assert run(tmp_path / 'work' / 'releases') == 3
+
+
+def test_an_unreadable_record_is_named_and_does_not_abort_the_split(tmp_path):
+    root = site(tmp_path, [delivered(NOW - 600) for _ in range(4)],
+                raw=[('torn.json', '{"phase": "deliv')])
+    assert run(root) == 0
+    rows, _, unreadable = dt.read_delivered(root, NOW, 86400.0)
+    assert unreadable == ['torn.json'] and len(rows) == 4
+
+
+def test_green_detail_names_the_stage_that_dominates(tmp_path):
+    root = site(tmp_path, [delivered(NOW - 600, check=220.0, wait=1700.0, activation=30.0) for _ in range(3)])
+    code, verdict, detail = dt.evaluate(dt.read_delivered(root, NOW, 86400.0)[0])
+    assert code == 0 and verdict == 'GREEN' and 'p50 32 min' in detail
+    text = dt.summarise(dt.read_delivered(root, NOW, 86400.0)[0], None, 86400.0, NOW)
+    assert 'wait n=3 p50 28 min' in text and 'check n=3 p50 4 min' in text
+
+
+def test_percentiles_interpolate_between_samples():
+    assert dt._percentile([10, 20, 30, 40], 0.5) == 25
+    assert dt._percentile([], 0.9) is None
+    assert dt._span(45) == '45 s' and dt._span(600) == '10 min' and dt._span(5400) == '1.5 h'

@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Detector: where delivered promotions spend their time, and a RED bound on the whole.
+
+Genome's standing question each wake is where delivery time goes. The stage
+boundaries already live in each delivered record under ``SITE/work/releases``
+(``release_promotion.promote`` writes them), so this reads them and publishes
+the split instead of re-deriving it by hand:
+
+  total       delivered_at - created_at
+  check       check.at - created_at          (the whole suite on the release tree)
+  wait        lock_wait.acquired_at - lock_wait.first_busy_at
+              (the activation hold: running wakes must drain before the exclusive lock)
+  activation  delivered_at - activation_started_at
+
+A record written before a boundary was recorded contributes to the stages it
+has; ``n`` per stage is printed so a short denominator is visible. The verdict
+uses the newest ``--window`` delivered promotions (default 24 h) and goes RED
+only when the total p50 or p90 exceeds its bound; the stage split is the
+evidence that says which stage to work on, not a gate. Measured 2026-12-20
+over 40 deliveries in 24 h: total p50 1029 s / p90 1939 s / max 2287 s, check
+p50 220 s, wait p50 770 s (p90 1706 s, max 2036 s), activation p50 31 s. The
+wait is about three quarters of the total and is the standing cause.
+
+RED bounds: total p50 over --max-p50-s or p90 over --max-p90-s. They are set
+well above the 2026-12-20 measurement so the ordinary shape does not re-wake
+the resolver; a real regression (a stage that doubles, a promotion that stops
+reaching delivery) crosses them. UNKNOWN when the release directory cannot be
+listed, when fewer than --min-count delivered promotions are in the window
+(nothing recent to judge, so this cannot read GREEN for a pin nobody moved).
+A record that cannot be parsed is named in the detail instead of aborting the
+split, so incomplete evidence stays visible.
+
+Exit: 0 GREEN, 2 RED, 3 UNKNOWN. GREEN prints to stdout, the others to stderr.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+import time
+from pathlib import Path
+
+DEFAULT_WINDOW_S = 24 * 3600.0
+DEFAULT_MAX_P50_S = 2400.0
+"""Two thirds above the 2026-12-20 p50 (1029 s): room for a long activation hold, not for a doubled stage."""
+
+DEFAULT_MAX_P90_S = 3600.0
+"""The 2026-12-20 p90 is 1939 s; an hour is past every measured promotion except the retried ones."""
+
+DEFAULT_MIN_COUNT = 3
+"""Fewer deliveries than this cannot describe a distribution; the cadence produces several per hour."""
+
+
+def _number(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _percentile(values, fraction):
+    ordered = sorted(value for value in values if value is not None)
+    if not ordered:
+        return None
+    position = (len(ordered) - 1) * fraction
+    low = math.floor(position)
+    high = min(low + 1, len(ordered) - 1)
+    return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
+
+
+def stages(record):
+    """Stage durations of one promotion record; ``None`` where its record lacks that boundary."""
+    created = _number(record.get("created_at"))
+    delivered = _number(record.get("delivered_at"))
+    if created is None or delivered is None:
+        return None
+    check = _number((record.get("check") or {}).get("at"))
+    wait = record.get("lock_wait") or {}
+    busy = _number(wait.get("first_busy_at"))
+    acquired = _number(wait.get("acquired_at"))
+    started = _number(record.get("activation_started_at"))
+    return {
+        "sha": str(record.get("sha") or "")[:10],
+        "total": delivered - created,
+        "check": None if check is None else check - created,
+        "wait": None if busy is None or acquired is None else acquired - busy,
+        "activation": None if started is None else delivered - started,
+    }
+
+
+def read_delivered(directory: Path, now: float, window: float):
+    """Delivered promotions inside the window, the newest delivered one, and unreadable records.
+
+    Returns ``(rows, newest, unreadable)`` where ``rows`` are ordered by delivery time
+    and ``unreadable`` names every record that could not be parsed: the split is still
+    published from what was read, but a reader sees that the population is incomplete.
+    Raises ``OSError`` when the directory cannot be listed at all.
+    """
+    rows = []
+    newest = None
+    unreadable = []
+    for path in sorted(directory.glob("*.json")):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            unreadable.append(path.name)
+            continue
+        if not isinstance(record, dict) or record.get("phase") != "delivered":
+            continue
+        row = stages(record)
+        if row is None:
+            continue
+        row["delivered_at"] = _number(record.get("delivered_at"))
+        if newest is None or row["delivered_at"] > newest["delivered_at"]:
+            newest = row
+        if now - row["delivered_at"] <= window:
+            rows.append(row)
+    rows.sort(key=lambda row: row["delivered_at"])
+    return rows, newest, unreadable
+
+
+def _span(seconds: float) -> str:
+    if abs(seconds) < 120:
+        return f"{seconds:.0f} s"
+    return f"{seconds / 3600:.1f} h" if seconds >= 3600 else f"{seconds / 60:.0f} min"
+
+
+def summarise(rows, newest, window: float, now: float) -> str:
+    """The detail: per-stage percentiles over the window, then the newest delivery's own split."""
+    if not rows:
+        if newest is None:
+            return "no delivered promotion record has a delivery time; the split is UNKNOWN"
+        return (f"no promotion delivered in the last {_span(window)}; the newest delivered is "
+                f"{newest['sha']} {_span(now - newest['delivered_at'])} ago")
+    lines = [f"{len(rows)} delivered promotion(s) in the last {_span(window)}"]
+    for name in ("total", "check", "wait", "activation"):
+        values = [row[name] for row in rows if row[name] is not None]
+        if not values:
+            lines.append(f"{name}: not recorded")
+            continue
+        lines.append(f"{name} n={len(values)} p50 {_span(_percentile(values, 0.5))} "
+                     f"p90 {_span(_percentile(values, 0.9))} max {_span(max(values))}")
+    if newest is not None:
+        split = ", ".join(f"{name} {_span(newest[name])}" for name in ("check", "wait", "activation")
+                          if newest[name] is not None)
+        lines.append(f"newest delivered {newest['sha']}: total {_span(newest['total'])} ({split})")
+    return "\n".join(lines)
+
+
+def evaluate(rows, *, max_p50: float = DEFAULT_MAX_P50_S, max_p90: float = DEFAULT_MAX_P90_S,
+             min_count: int = DEFAULT_MIN_COUNT):
+    """``(exit code, verdict, detail)`` for already-read rows."""
+    totals = [row["total"] for row in rows]
+    if len(totals) < min_count:
+        return 3, "UNKNOWN", (f"only {len(totals)} delivered promotion(s) in the window; "
+                              f"at least {min_count} are needed to judge the time")
+    p50 = _percentile(totals, 0.5)
+    p90 = _percentile(totals, 0.9)
+    if p50 > max_p50 or p90 > max_p90:
+        return 2, "RED", (f"promotion total time p50 {_span(p50)} (bound {_span(max_p50)}), "
+                          f"p90 {_span(p90)} (bound {_span(max_p90)}) over {len(totals)} delivery(ies)")
+    return 0, "GREEN", (f"promotion total time p50 {_span(p50)} (bound {_span(max_p50)}), "
+                        f"p90 {_span(p90)} (bound {_span(max_p90)}) over {len(totals)} delivery(ies)")
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--home", type=Path, required=True, help="SITE_HOME holding work/releases")
+    parser.add_argument("--window", type=float, default=DEFAULT_WINDOW_S)
+    parser.add_argument("--max-p50-s", type=float, default=DEFAULT_MAX_P50_S)
+    parser.add_argument("--max-p90-s", type=float, default=DEFAULT_MAX_P90_S)
+    parser.add_argument("--min-count", type=int, default=DEFAULT_MIN_COUNT)
+    parser.add_argument("--now", type=float, default=None, help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    now = time.time() if args.now is None else args.now
+    directory = args.home / "work" / "releases"
+    try:
+        if not directory.is_dir():
+            raise FileNotFoundError(str(directory))
+        rows, newest, unreadable = read_delivered(directory, now, args.window)
+    except (OSError, ValueError) as exc:
+        print(f"release records unreadable under {directory}: {exc.__class__.__name__}: {exc}",
+              file=sys.stderr)
+        return 3
+    code, verdict, detail = evaluate(rows, max_p50=args.max_p50_s, max_p90=args.max_p90_s,
+                                     min_count=args.min_count)
+    text = f"delivery-time {verdict}: {detail}\n{summarise(rows, newest, args.window, now)}"
+    if unreadable:
+        text += (f"\n{len(unreadable)} release record(s) could not be read and are missing from the split: "
+                 + ", ".join(unreadable[:5]) + (" ..." if len(unreadable) > 5 else ""))
+    print(text, file=sys.stdout if code == 0 else sys.stderr)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
