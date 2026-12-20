@@ -179,8 +179,8 @@ restores `a2dp-sink` and the reply plays in A2DP. `household_responder.py`'s
 `wait_capture_released()` waits up to 3 s for `stream-status` to show the capture
 ended (missing/stale/malformed status is UNKNOWN and never blocks) before starting
 Bose playback, so a fast line does not start mid-switch. Reopening the FIFO after a
-reply costs ~2.4 s before `capture_flowing` is true again; the ack clip still plays
-during capture (HFP) because it does not take the speaking lock. Remaining R6 steps:
+reply costs ~2.4 s before `capture_flowing` is true again. (The ack clip's
+path changed at 20:47Z below, when it too took the speaking lock.) Remaining R6 steps:
 builder's answer on HFP playback while capture is open, breaker's re-attack of row
 4.5, and the USB camera stays as the fallback whenever the bridge status is stale.
 

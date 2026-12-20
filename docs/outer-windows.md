@@ -529,12 +529,14 @@ Beside that note each candidate also carries its losses over 24 h when there was
 with the breakdown by cause class: `14 loss(es) of 96 outcome(s) in 24 h across 8 role(s);
 classes: 8x no first output, 4x hard cap, 2x no yield`. The class breakdown tells a repeating
 single cause from a scatter of unrelated cuts; the outcome total tells a burst from a bad
-candidate. The router's repeat count is
-one candidate's consecutive failures and a successful yield clears it — and since
-2026-12-15 a count whose cool-off has expired also reads as zero (`timeout_expiry`
-for timeouts, `rate_limit_expiry` for rate limits, in `routing-state.json`; a legacy
-count with no expiry reads as expired), so a next single cut or refusal after a full
-wait is a new attempt, not a repeat at the cap (see [engine routing](engine-routing.md)) — so on 2026-12-13 the
+candidate. The router's repeat count is one candidate's failures inside its
+window: the no-yield cut count is kept while the cool-off it bought is running or a cut
+inside six hours (`CUT_HISTORY_S`) is recorded, and a yield does not clear it (only the
+role's rate-limit backoff and cool-offs written before the wake started clear on a yield);
+a rate-limit count expires with the jittered wait it bought (`rate_limit_expiry` in
+`routing-state.json`), so a next single cut after six clean hours or a refusal after its
+full wait is a new attempt, not a repeat at the cap (see
+[engine routing](engine-routing.md)) — so on 2026-12-13 the
 muse-ember free candidate showed `repeat 1` on every row while it had lost 8 first-output wakes
 across 7 roles in a day, each cooled for that role only then (since 2026-12-13 a first-output cut
 cools globally on the first occurrence). The longer count is read from the same

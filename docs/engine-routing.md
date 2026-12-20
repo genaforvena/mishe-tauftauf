@@ -34,10 +34,15 @@ cooled for that interval (capped at 8 h) instead of the ordinary no-yield wait,
 because the provider is refusing the account, not one role; when it names a
 spent plan it cools the account for the quota window instead (below), and a
 plain rate-limit 429 with no stated delay keeps the ordinary doubling wait. A
-yield resets the repeat count. It also clears the candidate's cool-off, but only one written
-before that wake started: a wake that overlaps a peer's failure cannot erase the cool-off the
-failure wrote, so a silently failing candidate stays out of rotation for its window even if an
-older wake on it yields afterwards. A count measures the candidate's cuts inside six hours
+yield clears the candidate's cool-off, but only one written before that wake started: a wake
+that overlaps a peer's failure cannot erase the cool-off the failure wrote, so a silently
+failing candidate stays out of rotation for its window even if an older wake on it yields
+afterwards. It also clears the role's rate-limit backoff, but not the no-yield cut repeat
+count or its history: a candidate that yields between full-slot cuts is not recovered, so
+each cut inside six hours counts as a repeat (measured 2026-12-20: `inkling-2-mini` yielded
+on 14 of 19 wakes yet burned 5 hard-cap cuts, 66% of measured engine time, because every
+yield reset its count and let each role pay its own first cut). A count measures the
+candidate's cuts inside six hours
 (`CUT_HISTORY_S`), so a candidate cut again by another role inside that window is a repeat
 even after its 30-minute first cool-off has expired; past six hours it starts over at the base
 window, so one bad burst does not leave it at the cap for the rest of the day. The six-hour
