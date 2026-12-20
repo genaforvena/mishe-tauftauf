@@ -7118,3 +7118,48 @@ Standing question: the scan's remaining top self costs are `sqlite3VdbeExec`
 17,137,762 (2.2%). `sqlite3_column_value` is now the one call per column that
 replaces the getter/lock overhead; the next candidate is the map
 insert/rehash pair or the per-row `from_utf8` on `kind`.
+
+### 10.260 The scan's hex decode is ~299 instructions per row; SIMD candidate awaits a quiet host (2026-12-20)
+
+The delivered `8d1d1e2` profile (785,538,627 Ir) lists `Store::lookup` at
+87,829,089 Ir (11.2%) with `classify_raw` and `key()` inlined (no symbols of
+their own). Disassembling that binary's `Store::lookup`
+(`SITE_HOME/artifacts/rust-plan-20261107/rp-lookup-8d1d1e2.asm`, from the
+scratch pair's source copy) shows
+the scalar `PAIR` decode unrolled over all 32 pairs at `a1481-a185d`: 233
+instructions, followed by a 66-instruction byte copy from the stack pair slots
+into the returned `[u8; 32]` at `a1a01-a1be3`. That is ~299 instructions per
+store row, and the 174,227-row store (plan 10.259's pair) gives **~52.1M Ir
+(6.6% of the run)** — the largest in-scope seam left above the ~2% bar, and not
+covered by the already-skipped `from_utf8` or pre-sizing items.
+
+Candidate (prepared, not committed): in `rust/mishe-records/src/store.rs`, keep
+`key_scalar` (the `PAIR` table) as fallback and dispatch `key` to an SSSE3
+`key_ssse3` when `is_x86_feature_detected!("ssse3")`; it loads 16 hex chars per
+vector, validates high/low nibbles with two `pshufb` permission tables, adds 9
+to letter nibbles, and packs adjacent pairs with `maddubs` (high*16+low). The
+type rule, mixed-case acceptance and rejection of every non-hex byte are
+unchanged. A test compares `key`, `key_scalar` and `key_ssse3` against the
+existing per-byte oracle at all 64 positions x 256 byte values.
+
+Evidence available: the exact functions compiled standalone with `rustc -O`
+under a 512M scope (`nice -n 19`, outside the checkout) and passed all 16,384
+oracle probes plus mixed-case samples; `key_ssse3` is 93 disassembly lines
+(~70 executed instructions per call) against ~299 scalar instructions per row.
+That supports a predicted ~4-5% Ir drop, not a live-crate measurement.
+
+**UNKNOWN / deferred:** the crate build, `cargo test`, and paired callgrind were
+not run. From 04:44Z to 04:54Z `/proc/pressure/memory` was `some avg10` 9-51%
+(`avg60` 5-40%, `full avg10` 8-42%), far above the near-zero rule for a build,
+so no heavy step was taken. The repository was restored to HEAD (no partial
+edit left in the shared checkout); the candidate patch is at
+`SITE_HOME/artifacts/rust-plan-20261107/simd-hex-key-candidate-20261220.patch`.
+
+Safe trigger and next action: when memory pressure is near zero with >= 8 GB
+available, apply that patch, copy/point the build outside the checkout, run
+`cargo test --release --locked --offline -j1` in `rust/mishe-records` and
+`rust/mishe-role-view` under `systemd-run --user --scope -p MemoryMax=2G nice
+-n 19` with `CARGO_BUILD_JOBS=1`, then paired callgrind on the existing
+`/mnt/mishe-scratch/rp-ffi-scan-pair-20261219/` `home.new` pair against the
+installed `8d1d1e2` binary (785,538,627 Ir). Keep only if `view_digest` stays
+`8c557df5460b1b92` (same first line) and the drop is above ~2%.
