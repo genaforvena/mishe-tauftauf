@@ -12,10 +12,10 @@ here.
 Mishe's own side is in `checks/gbt-speaker-usage.py` (the `speaker-usage` reading written into
 gbt's site home), `checks/household-mouth.py` (which output a line actually reached),
 `tools/household_responder.py` (the mouth: Bose first, Note3 fallback),
-`tools/household_call_watcher.py` (sends a call and its text-around-us context as a DM that
-wakes the `speaker` mind like any other role), and the `speaker` role's interactive omp
-session (`src/mishe_tauftauf/engine_omp_rpc.py`), which receives new room talk and addressed
-messages as text updates while it is awake and answers through the mouth.
+`tools/household_call_watcher.py` (sends a call and its text-around-us context heard since the last
+answered call as a DM that wakes the `speaker` mind like any other role), and the `speaker` role's
+interactive omp session (`src/mishe_tauftauf/engine_omp_rpc.py`), which receives new room talk and
+addressed messages as text updates while it is awake and answers through the mouth.
 
 ## R1 — Volume is controllable and stays where it was set
 
@@ -47,7 +47,7 @@ the sink within one verify pass.
 
 Mishe's side: a spoken request reaches the `speaker` mind through the call watcher's DM
 with its text-around-us context; the answering mind sets the level with `netaudio volume N`,
-and a live set reaches the sink within one verify pass. There is no fixed volume ceiling: the household asked on
+and a live set reaches the sink within one verify pass. There is no fixed volume ceiling:
 2026-12-20 to drop the earlier 50% cap and have the speaker a bit louder (70% chosen then), so
 the voice follows the level they ask for across the sink's 0..100 range without clamping spoken
 requests to 50.

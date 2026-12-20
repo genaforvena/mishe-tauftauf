@@ -489,6 +489,9 @@ role's wake unit is still running cannot start a second activation of that onesh
 (systemd merges the request into the running one), so when such a wake ends with an
 inbox touch or subscribed-signal edge newer than what it read, it arms a short
 follow-up timer that runs the same debounce path for the role after the unit exits.
+For the interactive speaker, the debounce stays active a little longer (160 s, so
+path triggers coalesce inside the host start budget) and skips the start entirely when
+its wake unit is already running, because the live session delivers mail itself.
 
 Owed means something happened that the role has not seen: a message, a signal that
 changed, or a follow-up that came due. Releasing the hold does not itself start a
