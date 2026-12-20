@@ -305,17 +305,36 @@ def pinned_release(site: Path) -> str | None:
         return None
 
 
+def same_loaded_bytes(site: Path) -> bool | None:
+    """Whether the pinned copy of this script is byte-identical to the one this process loaded.
+
+    True identical, False readable and different, None when the pin or copy is unreadable (no
+    evidence). A promotion can move the pin without changing this file: then nothing is
+    superseded and a reload would only drop the in-memory coverage window and the warm worker.
+    Both the reload check and the status read this one answer, so a pin the process follows
+    never reads stale, and an unreadable copy is never a reload.
+    """
+    target = Path(site, "runtime", "current", "tools", "audio_listener.py")
+    try:
+        return target.read_bytes() == LOADED_FILE.read_bytes()
+    except OSError:
+        return None
+
+
 def code_state(site: Path, started: float | None, now: float) -> dict:
     """Which release this process runs against the pin: named only once the mismatch outlives a promotion.
 
-    A pin move takes a moment and a restart follows it, so a just-moved pin is not a fault;
-    CODE_STALE_S keeps the line quiet through that window. Missing evidence (no pin, a
-    checkout run) is UNKNOWN, never current.
+    A pin move takes a moment and the process either follows it (pin_reload_due) or keeps its
+    release, so a just-moved pin is not a fault; CODE_STALE_S keeps the line quiet through that
+    window. A pin naming another release with byte-identical code is ``current``: the release
+    label differs, the running bytes do not (2026-12-20: a promotion that touched no listener
+    file read ``stale`` and the household line said "restart to follow" for identical bytes).
+    Missing evidence (no pin, a checkout run) is UNKNOWN, never current.
     """
     running, pinned = loaded_release(), pinned_release(site)
     if running is None or pinned is None:
         state = "unknown"
-    elif running == pinned:
+    elif running == pinned or same_loaded_bytes(site):
         state = "current"
     else:
         # No start time is no age evidence: the mismatch is named, but not as long-standing.
@@ -338,15 +357,9 @@ def pin_reload_due(site: Path) -> Path | None:
     if loaded_release() is None:
         return None
     pinned = pinned_release(site)
-    if pinned is None or pinned == loaded_release():
+    if pinned is None or pinned == loaded_release() or same_loaded_bytes(site) is not False:
         return None
-    target = Path(site, "runtime", "current", "tools", "audio_listener.py")
-    try:
-        if target.read_bytes() == LOADED_FILE.read_bytes():
-            return None
-    except OSError:
-        return None
-    return target
+    return Path(site, "runtime", "current", "tools", "audio_listener.py")
 
 
 ARGV: list[str] = []  # this invocation's arguments, set by main(), replayed by exec_pinned

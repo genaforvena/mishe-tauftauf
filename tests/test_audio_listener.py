@@ -218,6 +218,35 @@ def test_code_state_separates_a_pin_move_from_a_stale_process(tmp_path, monkeypa
     assert al.code_state(tmp_path, now - 7200, now)["code_state"] == "current"
 
 
+def test_code_state_is_current_when_the_pinned_copy_is_byte_identical(tmp_path, monkeypatch):
+    """The reload check and the status agree: a pin the process will not reload from is not stale.
+
+    Reproduces 2026-12-20: a promotion that left tools/audio_listener.py unchanged moved the
+    pin, pin_reload_due said no reload, and code_state still read stale after ten minutes, so
+    the household line told the operator to restart a process running the same bytes.
+    """
+    now = 1_000_000.0
+    site = tmp_path
+    old_rel, new_rel = site / "releases" / "older", site / "releases" / "newer"
+    for rel in (old_rel, new_rel):
+        (rel / "tools").mkdir(parents=True)
+        (rel / "tools" / "audio_listener.py").write_text("same")
+    (site / "runtime").mkdir()
+    (site / "runtime" / "current").symlink_to(new_rel)
+    monkeypatch.setattr(al, "site_root", lambda: site)
+    monkeypatch.setattr(al, "LOADED_FILE", old_rel / "tools" / "audio_listener.py")
+    assert al.code_state(site, now - 7200, now)["code_state"] == "current"
+    assert al.pin_reload_due(site) is None  # the one answer both read
+    # Different bytes are a real supersession: stale past the window, reload due.
+    (new_rel / "tools" / "audio_listener.py").write_text("new")
+    assert al.code_state(site, now - 7200, now)["code_state"] == "stale"
+    assert al.pin_reload_due(site) is not None
+    # An unreadable pinned copy is no evidence for either: the aged mismatch stays named.
+    (new_rel / "tools" / "audio_listener.py").unlink()
+    assert al.code_state(site, now - 7200, now)["code_state"] == "stale"
+    assert al.pin_reload_due(site) is None
+
+
 def test_reading_names_stale_code_but_not_a_fresh_pin_move():
     now = 1_000_000.0
     base = {"t": now - 10, "state": "LISTENING", "coverage_state": "GREEN", "coverage": 0.99}

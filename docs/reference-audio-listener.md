@@ -192,7 +192,10 @@ stayed GREEN with the same text collapse. The status therefore records
 `code_release` (the release this process was loaded from, read from its own
 script path under `SITE_HOME/releases`), `pin_release` (what `runtime/current`
 names now), `code_state` (`current`, `moved`, `stale` or `unknown`) and
-`started_s_ago`. The household `LISTENER` line appends the mismatch only when it
+`started_s_ago`. `code_state` compares the release labels, and reads `current`
+also when the pin names another release whose copy of this script is
+byte-identical to the loaded one: the label moved, the running code did not.
+The household `LISTENER` line appends the mismatch only when it
 is `stale` -- older than ten minutes: `; code <running> for N min, pin <pinned>
 - this process keeps its started release`. A pin that just moved reads `moved`,
 and a checkout run or a missing pin reads `unknown` and adds nothing: neither is
