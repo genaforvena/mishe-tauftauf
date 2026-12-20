@@ -45,9 +45,10 @@ the sink within one verify pass.
 
 Mishe's side: a spoken request reaches the `speaker` mind like any other call (the call watcher
 wakes it with the text-around-us stream); the mind sets the level with `netaudio volume N`, and
-a live set reaches the sink within one verify pass. The household's loudness ceiling is 50% of
-the sink range: the Bose at 100 is far too loud here, so the speaker mind keeps a spoken request
-at 50 or below unless the person explicitly asks otherwise.
+a live set reaches the sink within one verify pass. There is no fixed volume ceiling: the
+household asked on 2026-12-20 to drop the earlier 50% cap and have the speaker a bit louder
+(70% chosen then), so the speaker mind follows the level they ask for across the sink's 0..100
+range without clamping spoken requests to 50.
 
 ## R2 — Truthful stream status, not only the BlueZ link word
 

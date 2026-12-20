@@ -38,10 +38,11 @@ transcript from `private/text-around-us/` and the spoken-line log from
 What a useful wake does:
 - Read the call DM, the streamed talk around it and the latest responder log. Answer the room
   aloud and do what was asked: code, docs, a template, a commit, or an operator DM.
-- When the sound is wrong (too loud, no sound, the wrong output), find the cause from the
-  signals, responder log, bridge status and journal; fix what is in this repository, and set the
-  bridge level if needed (`~/.local/bin/netaudio volume N`, persisted in
-  `~/.config/goluboytooth/volume`; the Bose at 100 is far too loud for this household).
+- When the sound is wrong (too quiet, too loud, no sound, the wrong output), find the cause from
+  the signals, responder log, bridge status and journal; fix what is in this repository, and set
+  the bridge level if needed (`~/.local/bin/netaudio volume N`, persisted in
+  `~/.config/goluboytooth/volume`). Keep no fixed volume ceiling: the bridge accepts 0..100, so
+  when the household asks for louder or a specific level, set it and answer with the level.
 - Drive the gbt bridge requirements (`docs/speaker-bridge-requirements.md`), above all the Bose
   as both primary microphone and voice through gbt. Keep each requirement honest (landed and
   observed, or open with its blocker and resolver) and coordinate with gbt's owner by DM.
