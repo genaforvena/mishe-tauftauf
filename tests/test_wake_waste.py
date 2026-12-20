@@ -863,6 +863,16 @@ def test_select_only_ignores_running_old_yielded_and_ended_wakes(tmp_path):
     assert code == 0 and "GREEN" in msg
 
 
+def test_select_only_skips_a_wake_that_recorded_its_work(tmp_path):
+    # 2026-12-20: eleven waiting wakes (nvidia 429 -> "waiting (no routed model available)") wrote
+    # .work.json and no yield receipt; they exited, not a guard/cgroup kill, so they are not select-only.
+    wake = "wake-system1-1000"
+    wakes = work_start(tmp_path, wake=wake)
+    (wakes / f"{wake}.work.json").write_text('{"classification": "bookkeeping"}')
+    code, msg, _ = mod.evaluate([sel(wake=wake)], tmp_path, NOW)
+    assert code == 0 and "GREEN" in msg
+
+
 def test_select_only_is_counted_with_outcome_incidents(tmp_path):
     wake = "wake-pub-3000"
     work_start(tmp_path, wake=wake)

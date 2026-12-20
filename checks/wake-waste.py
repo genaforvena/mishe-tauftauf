@@ -272,7 +272,10 @@ def select_only_starts(home, events, now, *, state=None):
     A guard or cgroup kill suppresses the outcome row as well as the yield receipt, so the wake
     exists only as a ``work-start`` file and a ledger ``select`` event (2026-12-17: 78 such starts
     through the guard trip were invisible to this check). A selected wake with an outcome row is
-    that row's business; one with a yield receipt is closed; one younger than 40 min may still run.
+    that row's business; one with a yield receipt is closed; one that wrote its ``work`` record
+    reported and exited without yielding (e.g. "waiting (no routed model available)"), so it was
+    not killed mid-run (2026-12-20: eleven provider-429 waits named as guard-less kills); one
+    younger than 40 min may still run.
     """
     wakes = Path(home) / "wakes"
     if not wakes.is_dir():
@@ -301,6 +304,8 @@ def select_only_starts(home, events, now, *, state=None):
         if key not in selected or key in ended:
             continue
         if (wakes / f"{key}.yield.json").is_file():
+            continue
+        if (wakes / f"{key}.work.json").is_file():
             continue
         try:
             record = json.loads((wakes / name).read_text())
