@@ -427,8 +427,13 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
     reader = _ProgressReader(watched)
     last_size = reader.poll()
     last_growth = start
-    # A silent live child defers the idle cut only this far past the soft deadline.
-    defer_until = soft_at + TOOL_WAIT_GRACE_S
+    # A silent live child defers the idle cut only TOOL_WAIT_GRACE_S past the moment that
+    # wait was first seen, not past the soft deadline: the clock starts when the wait starts.
+    # wait_growth is the output position at that moment; any later growth is a different
+    # silence, so the next wait starts its own grace instead of inheriting this one.
+    wait_start: float | None = None
+    wait_growth = 0.0
+
 
     def saw_first(size: int | None) -> bool:
         nonlocal first_seen
@@ -447,10 +452,16 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
         return first_seen
 
     def idle_cut(size: int | None, now: float) -> EngineTimeout | None:
+        nonlocal wait_start, wait_growth
         # A silent run with no live child or job wait is an idle_gap cut at once. A live wait
-        # defers it only up to defer_until; after that it is cut as tool_wait_grace, so the record
-        # does not label a wait that was still running as a silent run (witness 2026-12-08 14:50Z:
-        # a 326 s wait with live jobs was recorded as idle_gap "no output").
+        # defers it only TOOL_WAIT_GRACE_S past its own start; after that it is cut as
+        # tool_wait_grace, so the record does not label a wait that was still running as a
+        # silent run (witness 2026-12-08 14:50Z: a 326 s wait with live jobs was recorded as
+        # idle_gap "no output"). The grace is keyed to the wait's start, not to the soft
+        # deadline: a wait that began late in the wake gets its whole grace, and one that has
+        # been running since before the deadline does not get 600 s more (2026-12-20: the two
+        # retained tool_wait_grace rows were a silent model turn and a 1020 s bash job the wait
+        # was correctly waiting on, both cut soft + 600 s).
         awaiting_tools = _awaiting_tools(process)
         awaiting_job = reader.awaiting_job(now, stall_gap)
         looping = bool(reader.repeat.get('looping'))
@@ -463,7 +474,9 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
         if size is None or (awaiting_tools is False and not awaiting_job):
             return _cut("idle_gap", f"exceeded {timeout:g}s (no output for {idle_gap:g}s){looped}",
                         **state)
-        if now >= defer_until:
+        if wait_start is None or last_growth > wait_growth:
+            wait_start, wait_growth = now, last_growth
+        if now >= wait_start + TOOL_WAIT_GRACE_S:
             return _cut("tool_wait_grace", f"exceeded {timeout:g}s (a tool wait ran past its "
                         f"{TOOL_WAIT_GRACE_S:g}s grace; no output growth for {idle_gap:g}s)", **state)
         return None

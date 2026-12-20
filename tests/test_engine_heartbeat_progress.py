@@ -171,6 +171,65 @@ def test_a_silent_child_wait_is_cut_after_the_bounded_grace(tmp_path: Path, monk
     assert caught.value.cut == "tool_wait_grace", "a live wait past grace must not be labelled a silent idle"
 
 
+# A live child from the start, real output for a while, then silence. The grace must run
+# from when the wait was first seen, not from the soft deadline: keyed to the deadline, a
+# wait first observed late in the wake gets no grace at all (2026-12-20: the two retained
+# tool_wait_grace rows were cut at soft + 600 s, one a silent model turn and one a 1020 s
+# bash job the wait was correctly waiting on).
+LATE_WAIT = (
+    "import subprocess, sys, time\n"
+    "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+    "for i in range(5):\n"
+    "    print('working %d' % i, flush=True)\n"
+    "    time.sleep(0.2)\n"
+    "time.sleep(60)\n"
+)
+
+
+def test_the_grace_runs_from_when_the_wait_was_seen(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(proc, "POLL_S", 0.1)
+    monkeypatch.setattr(proc, "TOOL_WAIT_GRACE_S", 1.0)
+    out = tmp_path / "stream"
+    started = time.monotonic()
+    with pytest.raises(EngineTimeout) as caught:
+        proc.run_bounded([sys.executable, "-c", LATE_WAIT], env=dict(os.environ),
+                         cwd=tmp_path, timeout=0.5, stdout_to=out, hard_timeout=30,
+                         idle_gap=0.4, stall_gap=10)
+    elapsed = time.monotonic() - started
+    assert caught.value.cut == "tool_wait_grace"
+    # The wait is first seen about 1.4 s in (last real output at 1.0 s, idle gap 0.4 s),
+    # so the grace ends near 2.4 s. Keyed to the deadline (0.5 + 1.0) it ended near 1.8 s.
+    assert elapsed >= 2.2, f"the wait was cut {elapsed:.1f}s in, before its own grace ran out"
+
+
+# A live child, real output, silence, then another real output burst, then silence again.
+# The second silence must get its own grace, not inherit the first wait's near-expired one.
+TWO_SILENCES = (
+    "import subprocess, sys, time\n"
+    "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+    "print('first', flush=True)\n"
+    "time.sleep(1.2)\n"
+    "print('second', flush=True)\n"
+    "time.sleep(60)\n"
+)
+
+
+def test_each_silence_starts_its_own_grace(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(proc, "POLL_S", 0.1)
+    monkeypatch.setattr(proc, "TOOL_WAIT_GRACE_S", 1.0)
+    out = tmp_path / "stream"
+    started = time.monotonic()
+    with pytest.raises(EngineTimeout) as caught:
+        proc.run_bounded([sys.executable, "-c", TWO_SILENCES], env=dict(os.environ),
+                         cwd=tmp_path, timeout=0.5, stdout_to=out, hard_timeout=30,
+                         idle_gap=0.4, stall_gap=10)
+    elapsed = time.monotonic() - started
+    assert caught.value.cut == "tool_wait_grace"
+    # The second silence starts about 1.2 s in, so its grace ends near 2.2 s. Inheriting
+    # the first wait's clock (started about 0.4 s in) would have cut near 1.4 s.
+    assert elapsed >= 2.0, f"the second silence inherited the first grace ({elapsed:.1f}s)"
+
+
 # A table that cannot be read is UNKNOWN, not "no children": the stall cut that acts on it
 # discarded a live wake at 600 s of silence (genome 2026-11-17 19:04Z, its bash job still
 # reported running). Only a confirmed empty tree may end a silent run early.

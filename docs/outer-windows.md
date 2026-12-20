@@ -236,8 +236,12 @@ counts only when its reason contains `hard cap`. Soft-deadline cuts are full-slo
 36% of measured engine time), and dropping the deadline cuts from the tally hid even the
 near-threshold note. A quota exit or an aborted request may not have spent the whole slot, and an
 early cut (first-output, stall) whose reason text mentions the cap is not a burn under this rule;
-`tool_wait_grace` is also left out, since a live wait is not a silent engine, and its inclusion
-awaits its own measurement.
+`tool_wait_grace` is also left out, since a live wait is not a silent engine. Measured
+2026-12-20 from the only two rows in history (both in work records, before the ledger's
+`cut` field): a silent model turn and a 1020 s bash job the wait was correctly waiting on,
+both cut at soft + 600 s. Neither was a stuck wait, so inclusion in the burn tally would
+be wrong for both; the grace now runs from when the wait was seen
+([How a turn is started, bounded and closed](reference-turns.md)).
 Beside it, a timeout-dominant rule catches a candidate chosen only a few times a day that times
 out on most selections and so never reaches the hard-cap thresholds, yet wastes every wake: over
 the last seven days, at least ten timeout-or-yield outcomes, at least five timeouts, and timeouts
