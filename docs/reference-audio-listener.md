@@ -105,6 +105,14 @@ goluboytooth, and the `speaker` role drives that requirement (R6) — see
 [Requirements on the goluboytooth bridge](speaker-bridge-requirements.md). gbt now tracks it
 as acceptance row 4.5 (`todo`) and the Windows/other Wi-Fi sender as row 4.6 (`todo`); the
 `speaker` listener keeps the USB camera until gbt exposes a flowing Bose capture target.
+2026-12-20: gbt commit `95b6187` fixed capture teardown (closing `capture.fifo` ends
+`pw-record` and restores `a2dp-sink`), verified live at 14:37Z. `audio_listener.py listen
+--capture-fifo PATH` reads the bridge FIFO through `cat` when the FIFO exists and gbt's
+`stream-status` is fresh (≤15 s), otherwise it falls back to `--device`. Closing the
+reader on stop or speaking-lock suspension lets the bridge restore the playback profile.
+The resident unit does not pass `--capture-fifo` yet; see R6 in
+[speaker-bridge-requirements.md](speaker-bridge-requirements.md) for the remaining live
+switch and the HFP-playback tradeoff while capture is open.
 
 A call is acknowledged first: `household_responder.ack()` plays the pre-recorded clip
 `SITE_HOME/spatial/work/household/ack-yes.mp3` on the speaker (the same routing as a line:
@@ -191,7 +199,9 @@ The status file names the capture `device` and, while capture keeps failing, the
 `plughw:0,0`, no card 0 existed, and the suppressed arecord stderr hid the open error for
 hours. The default device is the stable card name `plughw:CARD=Camera,DEV=0` (the USB
 camera that is the living-room microphone); a card *number* moves when another sound card
-appears.
+appears. With `--capture-fifo PATH` and a fresh gbt bridge status, `device` names the FIFO
+path while it is the active source and the status `capture_gain` reads null (the Bose FIFO
+has no Camera mixer).
 
 The status file also carries `capture_gain` (the mic's mixer level: raw value, percent, dB
 and whether capture is on), and every row written while it is known carries `gain_pct`. The

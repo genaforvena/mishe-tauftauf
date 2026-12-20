@@ -22,7 +22,7 @@ listener reads UNKNOWN, never GREEN.
 (missing, stale, stopped, restarting, suspended or warming status).
 
 Usage:
-  python tools/audio_listener.py listen [--device plughw:CARD=Camera,DEV=0] [--room livingroom] [--site SITE_HOME]
+  python tools/audio_listener.py listen [--device plughw:CARD=Camera,DEV=0] [--capture-fifo PATH] [--room livingroom] [--site SITE_HOME]
   python tools/audio_listener.py status [--site SITE_HOME]
   python tools/audio_listener.py heartbeat [--site SITE_HOME]
   python tools/audio_listener.py hint [--site SITE_HOME]   (duty: 0 = listener observed, 3 = UNKNOWN)
@@ -100,6 +100,11 @@ except OSError:
 
 MIC_CARD = "Camera"  # the USB camera's mic; the capture device's own card, so a level read is its level
 MIC_CONTROL = "Mic"
+# The gbt hub's capture target (docs/speaker-bridge-requirements.md R6): opening this FIFO for
+# reading switches the Bose card to its HFP microphone profile; closing it restores a2dp-sink.
+GBT_CAPTURE_FIFO = Path.home() / ".config" / "goluboytooth" / "capture.fifo"
+GBT_STATUS = Path.home() / ".config" / "goluboytooth" / "stream-status"
+GBT_STATUS_FRESH_S = 15.0
 
 
 def capture_gain(card: str = MIC_CARD, control: str = MIC_CONTROL) -> dict | None:
@@ -722,6 +727,27 @@ def start_arecord(device: str, err) -> subprocess.Popen:
         stdout=subprocess.PIPE, stderr=err)
 
 
+def gbt_capture_ready(fifo: Path = GBT_CAPTURE_FIFO, status: Path = GBT_STATUS,
+                      now: float | None = None) -> bool:
+    """True when the gbt bridge is live (fresh status file) and its capture FIFO exists.
+
+    A FIFO left behind by a stopped bridge still exists, so the status age is what tells a
+    live capture path from a dead one; a missing or stale status falls back to the camera.
+    """
+    try:
+        if not fifo.exists():
+            return False
+        age = (time.time() if now is None else now) - status.stat().st_mtime
+    except OSError:
+        return False
+    return 0 <= age <= GBT_STATUS_FRESH_S
+
+
+def start_fifo(fifo: Path, err) -> subprocess.Popen:
+    """Read the bridge FIFO through cat: closing stdout on stop closes the reader, so gbt restores playback."""
+    return subprocess.Popen(["cat", str(fifo)], stdout=subprocess.PIPE, stderr=err)
+
+
 def arecord_reason(err) -> str | None:
     """arecord's last non-empty stderr line, or None. It names the device error (e.g. a missing card)."""
     if err is None:
@@ -761,8 +787,14 @@ def stop_proc(proc: subprocess.Popen | None) -> None:
         proc.wait()
 
 
-def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: threading.Event) -> bool:
-    """Capture until stopped; True when the stop was a pin reload, False for a real stop."""
+def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: threading.Event,
+                 capture_fifo: str | None = None) -> bool:
+    """Capture until stopped; True when the stop was a pin reload, False for a real stop.
+
+    With `capture_fifo` set and a fresh gbt bridge status, the Bose microphone through the
+    bridge FIFO is the primary source; the camera `device` is the fallback when the bridge
+    is absent or stale. Closing the FIFO reader restores the speaker's a2dp-sink profile.
+    """
     reload = False
     proc = None
     err = None
@@ -770,6 +802,7 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
     last = time.monotonic()
     last_status = 0.0
     cause = None
+    using_fifo = False
     try:
         while not stop.is_set():
             mono = time.monotonic()
@@ -795,8 +828,14 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                 cause = None
                 ledger.add("wall", delta)
                 if proc is None:
+                    using_fifo = bool(capture_fifo) and gbt_capture_ready(Path(capture_fifo))
                     err = tempfile.TemporaryFile()
-                    proc = start_arecord(device, err)
+                    if using_fifo:
+                        proc = start_fifo(Path(capture_fifo), err)
+                        ledger.device = capture_fifo
+                    else:
+                        proc = start_arecord(device, err)
+                        ledger.device = device
                     seg = Segmenter()
                 chunk = read_chunk(proc)
                 if chunk is None:
@@ -819,8 +858,8 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                 # and every RMS in the window scales with it, so it is sampled beside them.
                 # A failed read is UNKNOWN, not the last level: the card can be released and
                 # the level changed meanwhile, so keeping the old value would label new RMS
-                # with a gain that did not produce it.
-                ledger.gain = capture_gain()
+                # with a gain that did not produce it. The Bose FIFO has no Camera mixer.
+                ledger.gain = None if using_fifo else capture_gain()
                 write_status(site, status_doc(ledger, state, cause=cause))
                 last_status = time.monotonic()
                 # Follow the pin: a promotion with different bytes ends this copy cleanly, and
@@ -854,7 +893,9 @@ def listen(args: argparse.Namespace) -> int:
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     try:
-        reload = capture_loop(site, ledger, q, args.device, stop)
+        fifo = getattr(args, "capture_fifo", None)
+        reload = (capture_loop(site, ledger, q, args.device, stop, fifo) if fifo
+                  else capture_loop(site, ledger, q, args.device, stop))
     except KeyboardInterrupt:
         reload = False
     finally:
@@ -1173,6 +1214,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     li = sub.add_parser("listen")
     li.add_argument("--device", default="plughw:CARD=Camera,DEV=0")
+    li.add_argument("--capture-fifo", default=None,
+                    help="gbt Bose capture FIFO (primary when the bridge status is fresh; camera is the fallback)")
     li.add_argument("--room", default="livingroom")
     li.add_argument("--site")
     st = sub.add_parser("status")

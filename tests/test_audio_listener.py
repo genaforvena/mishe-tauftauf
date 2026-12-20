@@ -1026,3 +1026,65 @@ def test_bare_name_is_a_call_unless_the_recognizer_was_prompted():
     assert al.hint_match("Миша.", vocab)[0] is None
     found, reason = al.hint_match("Миша.", vocab, prompted=False)
     assert reason is None and found[0] == 0
+
+
+def test_gbt_capture_ready_requires_a_live_bridge_status_and_fifo(tmp_path):
+    fifo = tmp_path / "capture.fifo"
+    fifo.write_text("")
+    status = tmp_path / "stream-status"
+    status.write_text("{}")
+    now = status.stat().st_mtime + 1
+    assert al.gbt_capture_ready(fifo, status, now) is True
+    assert al.gbt_capture_ready(fifo, status, now + al.GBT_STATUS_FRESH_S + 1) is False
+    assert al.gbt_capture_ready(tmp_path / "missing", status, now) is False
+    status.unlink()
+    assert al.gbt_capture_ready(fifo, status, now) is False
+
+
+def test_capture_loop_prefers_the_gbt_fifo_and_falls_back_to_the_camera(monkeypatch, tmp_path):
+    started = []
+    monkeypatch.setattr(al, "start_fifo", lambda fifo, err: started.append(("fifo", str(fifo))) or object())
+    monkeypatch.setattr(al, "start_arecord", lambda device, err: started.append(("arecord", device)) or object())
+    monkeypatch.setattr(al, "read_chunk", lambda proc, n=al.BPS, timeout=5.0: None)
+    monkeypatch.setattr(al, "stop_proc", lambda proc: None)
+    monkeypatch.setattr(al, "arecord_reason", lambda err: None)
+    monkeypatch.setattr(al, "capture_gain", lambda: None)
+    monkeypatch.setattr(al, "write_status", lambda site, doc: None)
+    monkeypatch.setattr(al, "STATUS_EVERY", 0.0)
+    ready = {"on": True}
+    monkeypatch.setattr(al, "gbt_capture_ready", lambda fifo: ready["on"])
+    stop = al.threading.Event()
+    calls = {"n": 0}
+
+    def wait(seconds=None):
+        calls["n"] += 1
+        ready["on"] = False  # the bridge goes stale after the first session
+        if calls["n"] >= 2:
+            stop.set()
+        return False
+
+    monkeypatch.setattr(stop, "wait", wait)
+    fifo = tmp_path / "capture.fifo"
+    ledger = al.Ledger()
+    assert al.capture_loop(tmp_path, ledger, queue.Queue(), "plughw:Camera", stop, str(fifo)) is False
+    assert started == [("fifo", str(fifo)), ("arecord", "plughw:Camera")]
+    assert ledger.device == "plughw:Camera"
+
+
+def test_start_fifo_reads_the_bridge_stream(tmp_path):
+    fifo = tmp_path / "capture.fifo"
+    os.mkfifo(fifo)
+    import threading
+
+    def write():
+        with open(fifo, "wb", buffering=0) as f:
+            f.write(b"x" * 32)
+
+    th = threading.Thread(target=write)
+    th.start()
+    proc = al.start_fifo(fifo, subprocess.DEVNULL)
+    try:
+        assert al.read_chunk(proc, n=32, timeout=5) == b"x" * 32
+    finally:
+        al.stop_proc(proc)
+        th.join(timeout=5)

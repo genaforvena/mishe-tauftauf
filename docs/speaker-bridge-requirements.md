@@ -144,11 +144,24 @@ read 160000 bytes with per-second RMS 2909, 13, 5, 1135, 518 (peak 24166), so th
 microphone delivers ordinary room audio, not just a transient. Playback stayed linked to the
 speaker sink through the switch.
 
-Open defect (session teardown; reported to gbt builder): closing `capture.fifo` does not end
-the session. `pw-record` stayed alive with the FIFO open, `capture_flowing` stayed true, the
-card stayed on `headset-head-unit-msbc`, the bridge logged `audio: volume changed; volume
-UNKNOWN` every second, and playback stayed silent until a manual `kill -TERM` of `pw-record`
-restored `a2dp-sink` (volume 70, linked and flowing). Until teardown is fixed and observed,
-the `speaker` listener keeps the USB camera as its microphone and does not select the Bose
-capture path as primary.
+Open defect fixed 2026-12-20: gbt commit `95b6187` makes the capture waiter probe fd 3
+while `pw-record` runs, kill the recorder on broken pipe and record exit 141 so
+`manage_capture` restores `a2dp-sink`. Reinstalled the hub from gbt main and verified
+live twice (14:37:14Z and 14:37:31Z): closing `capture.fifo` ended `pw-record` within a
+second, `capture_flowing` read false, the card returned to `a2dp-sink`, volume 70, and
+the playback stream relinked to the speaker sink (it briefly logged `move_back_failed`
+while the profile switched, then linked and flowed). Capture still delivers audio
+(12300 bytes read in 0.6 s during the second open).
+
+Listener wiring (this repository): `tools/audio_listener.py listen --capture-fifo PATH`
+now reads the bridge FIFO through `cat` when the FIFO exists and gbt's `stream-status`
+is fresh (≤15 s), and falls back to `--device` (the USB camera) when the bridge is
+missing or stale. Closing the reader on stop/suspend is what triggers the bridge's
+profile restore, so the listener releases the HFP profile whenever it is not
+capturing. Unit change to pass `--capture-fifo ~/.config/goluboytooth/capture.fifo`
+and a live listener run on the Bose mic are the remaining R6 steps; the USB camera
+remains the live primary until then. Note the open tradeoff: while the FIFO is held
+open the card is on `headset-head-unit-msbc`, so playback during capture is HFP, not
+A2DP; the listener closes the FIFO on the speaking lock, so verify whether the first
+second of a reply is affected before switching the resident listener over.
 
