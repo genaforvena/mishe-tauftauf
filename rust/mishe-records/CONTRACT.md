@@ -1,4 +1,4 @@
-# mishe-records contract (version 0.6, responsibility: record verification and the verified store)
+# mishe-records contract (version 0.7, responsibility: record verification and the verified store)
 
 Template: `rust/mishe-tape/CONTRACT.md`. The contract lives next to the code and
 is the thing a differential test checks. A caller depends on this file, not on
@@ -50,6 +50,21 @@ digests), and the 2,048 switch bounds the worst case at ~12 ms. The schema,
 the output format, the exit meanings and the fault texts are unchanged. A row
 that fails the type rule is a miss for its digest in both paths and does not
 disable the cache for other rows. See "How a pass reads the store".
+
+Version 0.7 (2026-12-20): the store splits metadata from payloads so a 6 h
+re-verification refresh updates only a small row. `verified` holds the digest and
+the index columns (`digest, ino, size, ctime_ns, mtime_ns, verified_at, kind`);
+`verified_payload` holds `(digest, payload)`. A digest already in `verified` is
+refreshed with an `UPDATE` and its payload row is left alone (the digest
+content-addresses the recorded bytes); a new digest inserts both rows in the same
+transaction. A legacy single-table store is migrated on open inside one
+transaction by renaming it to `verified_payload`, dropping the redundant
+`verified_cover` index, creating the new `verified` table and copying only the
+metadata columns (no payload BLOB copy, no payload write). Measured on a
+4,000-row live-store sample (8.62 MB payload): refreshing every row wrote
+0.515 MB WAL against 16.01 MB with the old non-payload `UPDATE` and 19.15 MB
+with `INSERT OR REPLACE` (31x less). The output format, decisions, kind rules
+and fault texts are unchanged. See "The store it writes".
 
 ## Scope
 
@@ -131,12 +146,21 @@ The structural faults and their texts (`feed.py`/`records.py`):
 | several `[record]` lines, or a line that does not fullmatch the reference pattern, or none (reached only with a reference line present) | `missing or invalid immutable record reference` |
 | the two digests in the reference disagree | `record digest mismatch or missing site context` |
 
-## The store it writes (shared with Python today)
+## The store it writes
 
 - `SITE/records.verified.sqlite3`, `PRAGMA journal_mode=WAL`,
   `CREATE TABLE verified (digest TEXT PRIMARY KEY, ino INTEGER, size INTEGER,
-  ctime_ns INTEGER, mtime_ns INTEGER, verified_at REAL, payload BLOB NOT NULL,
-  kind TEXT)`.
+  ctime_ns INTEGER, mtime_ns INTEGER, verified_at REAL, kind TEXT)` and
+  `CREATE TABLE verified_payload (digest TEXT PRIMARY KEY, payload BLOB NOT NULL)`.
+  Metadata and compressed payloads are separate tables keyed by digest so
+  refreshing `verified_at`/identity/kind does not rewrite the payload BLOB, which
+  is inline in the same row record in a single table and would otherwise be
+  rewritten with every UPDATE. A legacy single-table store (the old `verified`
+  with a `payload` column) is migrated on open in one transaction: rename it to
+  `verified_payload`, drop `verified_cover`, create the new `verified` table and
+  copy only the metadata columns; no payload BLOBs are copied. New rows insert
+  metadata and payload in one transaction, and an existing digest's payload row
+  is not touched because the digest content-addresses the recorded bytes.
 - `kind` is the verified envelope's kind, written with the row so a repeat
   reference answers without re-reading the record. An existing store gains the
   column with `ALTER TABLE ... ADD COLUMN kind TEXT`; a row written before it
@@ -170,11 +194,11 @@ The structural faults and their texts (`feed.py`/`records.py`):
 
 ### How a pass reads the store
 
-- A pass starts with point lookups on the covering index: one
+- A pass starts with point lookups on `verified`'s primary key: one
   `SELECT digest, ino, size, ctime_ns, mtime_ns, verified_at, kind FROM verified
-  INDEXED BY verified_cover WHERE digest=?1` per distinct digest, cached in a
-  map keyed by the digest's 32 raw bytes (a miss is cached too). If the
-  covering index could not be created, the query uses the primary key instead.
+  WHERE digest=?1` per distinct digest, cached in a map keyed by the digest's 32
+  raw bytes (a miss is cached too). The metadata table holds no payload, so no
+  separate covering index is needed or maintained.
 - After 2,048 distinct digests the pass falls back to one table scan of the
   same columns into the digest-keyed map; each later lookup is a map hit. The
   threshold is not the break-even: measured on a 194,371-row copy of the live
@@ -195,9 +219,9 @@ The structural faults and their texts (`feed.py`/`records.py`):
   column not an INTEGER, `verified_at` not a number) is a miss for its digest
   only; it never disables the store for other rows. `kind` NULL is a miss as
   above. A SQLite read or scan error disables the cache for the pass.
-- The map holds no payload. A `--payloads` reader reads that one row's blob on
-  demand, so a typed but corrupt blob is a miss there and a `V` in a verify-only
-  pass, exactly as above.
+- The map holds no payload. A `--payloads` reader reads that one row's blob from
+  `verified_payload` on demand, so a typed but corrupt blob is a miss there and
+  a `V` in a verify-only pass, exactly as above.
 - Bound: the full map is 18.3 MiB of row data on a 173,945-row store and
   measured 44 MB RSS for a full role read (versus 9 MB before), inside
   `mishe-role-view`'s 204,800 KB bound; the point cache is at most 2,048

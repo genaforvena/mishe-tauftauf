@@ -1,6 +1,8 @@
 //! The shared verified-payload store, `SITE/records.verified.sqlite3`.
 //!
-//! The table, its WAL mode and its row semantics are the ones `records.VerifiedStore`
+//! Metadata (`verified`) and compressed payloads (`verified_payload`) are separate
+//! tables keyed by digest, so a refresh updates a small row without rewriting the
+//! payload BLOB. The WAL mode and row semantics are the ones `records.VerifiedStore`
 //! keeps (`records.py:230-302`): a row is usable only while the four identity columns
 //! are integers, `verified_at` is a number, the payload is a BLOB and the row is
 //! younger than `VERIFIED_MAX_AGE`. A missing, unreadable or corrupt store disables the
@@ -55,11 +57,6 @@ pub struct Store {
     /// `None` is a cached miss. Each miss must be cached too, or a pass with one
     /// new record would query the store once per reference to the same digest.
     points: HashMap<[u8; 32], Option<Raw>, KeyHasher>,
-    /// Whether `verified_cover` exists, so the point query can name it with
-    /// `INDEXED BY`: without it SQLite reads the table row (and its payload
-    /// pages) for every lookup. Creation failure keeps the point query on the
-    /// primary key instead of disabling the store.
-    cover: bool,
     /// Whether decoded kind strings are materialised for callers. The role view
     /// discards the kind on every decision, so its pass opens the store without
     /// it: row classification validates the column's type and UTF-8 without
@@ -140,8 +137,7 @@ impl Store {
             c.execute_batch(
                 "PRAGMA journal_mode=WAL;\n\
                  CREATE TABLE IF NOT EXISTS verified (digest TEXT PRIMARY KEY, ino INTEGER, \
-                 size INTEGER, ctime_ns INTEGER, mtime_ns INTEGER, verified_at REAL, \
-                 payload BLOB NOT NULL, kind TEXT);",
+                 size INTEGER, ctime_ns INTEGER, mtime_ns INTEGER, verified_at REAL, kind TEXT);",
             )
             .ok()?;
             // A store written before the kind column existed keeps serving its rows; they
@@ -149,37 +145,39 @@ impl Store {
             if c.prepare("SELECT kind FROM verified LIMIT 0").is_err() {
                 c.execute("ALTER TABLE verified ADD COLUMN kind TEXT", []).ok()?;
             }
-            // Covering index for the `load` scan (plan 10.149): the scan selects
-            // only these columns, so the planner can answer it from the index
-            // instead of walking payload pages. Creation failure (locked,
-            // read-only, disk) must not disable the store: the plain scan
-            // stays correct, just slower.
-            c.execute(
-                "CREATE INDEX IF NOT EXISTS verified_cover ON verified \
-                 (digest, ino, size, ctime_ns, mtime_ns, verified_at, kind)",
-                [],
-            )
-            .ok();
-            let cover = c
-                .query_row(
-                    "SELECT 1 FROM sqlite_master WHERE type='index' AND name='verified_cover'",
-                    [],
-                    |_| Ok(()),
+            // Move a legacy single-table store to the split layout without copying
+            // the payload BLOBs: the old table becomes `verified_payload`, a fresh
+            // small `verified` metadata table is filled from it, and the redundant
+            // covering index is dropped. A refresh then updates only the small
+            // metadata row instead of rewriting the payload inline in the row.
+            if c.prepare("SELECT payload FROM verified LIMIT 0").is_ok() {
+                c.execute_batch(
+                    "BEGIN IMMEDIATE;\n\
+                     ALTER TABLE verified RENAME TO verified_payload;\n\
+                     DROP INDEX IF EXISTS verified_cover;\n\
+                     CREATE TABLE verified (digest TEXT PRIMARY KEY, ino INTEGER, \
+                     size INTEGER, ctime_ns INTEGER, mtime_ns INTEGER, verified_at REAL, kind TEXT);\n\
+                     INSERT INTO verified (digest, ino, size, ctime_ns, mtime_ns, verified_at, kind) \
+                     SELECT digest, ino, size, ctime_ns, mtime_ns, verified_at, kind \
+                     FROM verified_payload;\n\
+                     COMMIT;",
                 )
-                .is_ok();
-            Some((c, cover))
+                .ok()?;
+            }
+            c.execute_batch(
+                "CREATE TABLE IF NOT EXISTS verified_payload \
+                 (digest TEXT PRIMARY KEY, payload BLOB NOT NULL);",
+            )
+            .ok()?;
+            Some(c)
         });
-        let (connection, cover) = match connection {
-            Some((c, cover)) => (Some(c), cover),
-            None => (None, false),
-        };
-        Store { connection, rows: None, points: HashMap::default(), cover, want_kind }
+        Store { connection, rows: None, points: HashMap::default(), want_kind }
     }
 
     /// One table scan fills `rows`; each later lookup is then a map hit. Used
     /// only once a pass has looked up more than `POINT_LOOKUP_LIMIT` distinct
-    /// digests: below that, point lookups on the covering index cost less than
-    /// scanning the whole store.
+    /// digests: below that, point lookups on the primary key cost less than
+    /// scanning the whole metadata table.
     fn load(&mut self) -> Option<&HashMap<[u8; 32], Raw, KeyHasher>> {
         if self.rows.is_some() {
             return self.rows.as_ref();
@@ -209,20 +207,17 @@ impl Store {
         }
     }
 
-    /// One point lookup on the covering index (or the primary key when the
-    /// covering index could not be created). `Err` is a broken store: the
-    /// caller disables the cache for the pass. A malformed matching row is
-    /// `Ok(None)`, a miss for this digest only.
+    /// One point lookup on the metadata table's primary key. `Err` is a broken
+    /// store: the caller disables the cache for the pass. A malformed matching
+    /// row is `Ok(None)`, a miss for this digest only.
     fn point(&self, digest: &str) -> Result<Option<Raw>, ()> {
         let connection = self.connection.as_ref().ok_or(())?;
-        let sql = if self.cover {
-            "SELECT digest, ino, size, ctime_ns, mtime_ns, verified_at, kind \
-             FROM verified INDEXED BY verified_cover WHERE digest=?1"
-        } else {
-            "SELECT digest, ino, size, ctime_ns, mtime_ns, verified_at, kind \
-             FROM verified WHERE digest=?1"
-        };
-        let mut statement = connection.prepare_cached(sql).map_err(|_| ())?;
+        let mut statement = connection
+            .prepare_cached(
+                "SELECT digest, ino, size, ctime_ns, mtime_ns, verified_at, kind \
+                 FROM verified WHERE digest=?1",
+            )
+            .map_err(|_| ())?;
         let mut query = statement.query([digest]).map_err(|_| ())?;
         let want_kind = self.want_kind;
         match query.next().map_err(|_| ())? {
@@ -274,7 +269,7 @@ impl Store {
             // `typeof(payload)='blob'` check was.
             let connection = self.connection.as_ref()?;
             let mut statement = connection
-                .prepare_cached("SELECT payload FROM verified WHERE digest=?1")
+                .prepare_cached("SELECT payload FROM verified_payload WHERE digest=?1")
                 .ok()?;
             match statement.query_row([digest], |row| row.get_ref(0).map(|value| match value {
                 ValueRef::Blob(bytes) => Some(bytes.to_vec()),
@@ -289,7 +284,10 @@ impl Store {
         Some(Hit { identity, verified_at, payload, kind })
     }
 
-    /// `records.VerifiedStore.store`: one transaction per batch, `INSERT OR REPLACE`.
+    /// `records.VerifiedStore.store`: one transaction per batch. A digest already
+    /// in the metadata table is refreshed in place; its payload row is untouched
+    /// because the digest content-addresses the recorded bytes. A new digest
+    /// inserts both rows in the same transaction.
     pub fn insert(&mut self, rows: &[InsertRow]) {
         if rows.is_empty() {
             return;
@@ -300,22 +298,41 @@ impl Store {
         let written = (|| -> rusqlite::Result<()> {
             let transaction = connection.transaction()?;
             {
-                let mut statement = transaction.prepare_cached(
-                    "INSERT OR REPLACE INTO verified \
-                     (digest, ino, size, ctime_ns, mtime_ns, verified_at, payload, kind) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                let mut update = transaction.prepare_cached(
+                    "UPDATE verified SET ino=?2, size=?3, ctime_ns=?4, mtime_ns=?5, \
+                     verified_at=?6, kind=?7 WHERE digest=?1",
+                )?;
+                let mut insert_meta = transaction.prepare_cached(
+                    "INSERT INTO verified \
+                     (digest, ino, size, ctime_ns, mtime_ns, verified_at, kind) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                )?;
+                let mut insert_payload = transaction.prepare_cached(
+                    "INSERT OR REPLACE INTO verified_payload (digest, payload) \
+                     VALUES (?1, ?2)",
                 )?;
                 for row in rows {
-                    statement.execute(rusqlite::params![
+                    let updated = update.execute(rusqlite::params![
                         row.digest,
                         row.identity.0,
                         row.identity.1,
                         row.identity.2,
                         row.identity.3,
                         row.verified_at,
-                        row.payload,
                         row.kind,
                     ])?;
+                    if updated == 0 {
+                        insert_meta.execute(rusqlite::params![
+                            row.digest,
+                            row.identity.0,
+                            row.identity.1,
+                            row.identity.2,
+                            row.identity.3,
+                            row.verified_at,
+                            row.kind,
+                        ])?;
+                        insert_payload.execute(rusqlite::params![row.digest, row.payload])?;
+                    }
                 }
             }
             transaction.commit()
@@ -650,8 +667,8 @@ mod tests {
         let connection = Connection::open(&path_str).unwrap();
         connection
             .execute(
-                "INSERT INTO verified (digest, ino, size, ctime_ns, mtime_ns, verified_at, payload, kind) \
-                 VALUES (?1, 1, 2, 3, 4, 100.0, x'01', NULL)",
+                "INSERT INTO verified (digest, ino, size, ctime_ns, mtime_ns, verified_at, kind) \
+                 VALUES (?1, 1, 2, 3, 4, 100.0, NULL)",
                 [&absent_kind],
             )
             .unwrap();
@@ -734,8 +751,8 @@ mod tests {
         drop(Store::open(&path_str, true));
         let connection = Connection::open(&path_str).unwrap();
         let insert = "INSERT INTO verified \
-                      (digest, ino, size, ctime_ns, mtime_ns, verified_at, payload, kind) \
-                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, x'01', ?7)";
+                      (digest, ino, size, ctime_ns, mtime_ns, verified_at, kind) \
+                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
         let good1 = "ab".repeat(32);
         let good2 = "cd".repeat(32);
         let invalid_kind = "ef".repeat(32);
@@ -773,8 +790,8 @@ mod tests {
         connection
             .execute(
                 "INSERT INTO verified \
-                 (digest, ino, size, ctime_ns, mtime_ns, verified_at, payload, kind) \
-                 VALUES (?1, 10, 11, 12, 13, 1.5, x'01', CAST(x'80' AS TEXT))",
+                 (digest, ino, size, ctime_ns, mtime_ns, verified_at, kind) \
+                 VALUES (?1, 10, 11, 12, 13, 1.5, CAST(x'80' AS TEXT))",
                 [invalid_kind.as_str()],
             )
             .unwrap();
@@ -837,16 +854,16 @@ mod tests {
         connection
             .execute(
                 "INSERT INTO verified \
-                 (digest, ino, size, ctime_ns, mtime_ns, verified_at, payload, kind) \
-                 VALUES (x'00', 1, 2, 3, 4, 5.0, x'01', 'k')",
+                 (digest, ino, size, ctime_ns, mtime_ns, verified_at, kind) \
+                 VALUES (x'00', 1, 2, 3, 4, 5.0, 'k')",
                 [],
             )
             .unwrap();
         connection
             .execute(
                 "INSERT INTO verified \
-                 (digest, ino, size, ctime_ns, mtime_ns, verified_at, payload, kind) \
-                 VALUES (NULL, 1, 2, 3, 4, 5.0, x'01', 'k')",
+                 (digest, ino, size, ctime_ns, mtime_ns, verified_at, kind) \
+                 VALUES (NULL, 1, 2, 3, 4, 5.0, 'k')",
                 [],
             )
             .unwrap();
@@ -902,6 +919,102 @@ mod tests {
             assert!(matches!(kind_of(&good2), Kind::Missing));
             assert!(matches!(kind_of(&invalid_kind), Kind::Missing));
             assert!(matches!(kind_of(&blob_kind), Kind::Missing));
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn legacy_store_migrates_and_refresh_leaves_the_payload_row_alone() {
+        let path = std::env::temp_dir()
+            .join(format!("mishe-records-store-migrate-{}.sqlite3", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let path_str = path.to_str().unwrap().to_string();
+        let digest = "ab".repeat(32);
+        {
+            let connection = Connection::open(&path_str).unwrap();
+            connection
+                .execute_batch(
+                    "CREATE TABLE verified (digest TEXT PRIMARY KEY, ino INTEGER, \
+                     size INTEGER, ctime_ns INTEGER, mtime_ns INTEGER, verified_at REAL, \
+                     payload BLOB NOT NULL, kind TEXT); \
+                     CREATE INDEX verified_cover ON verified \
+                     (digest, ino, size, ctime_ns, mtime_ns, verified_at, kind);",
+                )
+                .unwrap();
+            connection
+                .execute(
+                    "INSERT INTO verified \
+                     (digest, ino, size, ctime_ns, mtime_ns, verified_at, payload, kind) \
+                     VALUES (?1, 1, 2, 3, 4, 100.0, x'deadbeef', 'probe')",
+                    [&digest],
+                )
+                .unwrap();
+        }
+        let mut store = Store::open(&path_str, true);
+        let hit = store.lookup(&digest, true).expect("migrated hit");
+        assert_eq!((hit.identity, hit.kind.as_deref()), ((1, 2, 3, 4), Some("probe")));
+        assert_eq!(hit.payload.as_deref(), Some(&[0xde, 0xad, 0xbe, 0xefu8][..]));
+        {
+            let connection = Connection::open(&path_str).unwrap();
+            let columns: Vec<String> = connection
+                .prepare("PRAGMA table_info(verified)")
+                .unwrap()
+                .query_map([], |row| row.get::<_, String>(1))
+                .unwrap()
+                .map(|row| row.unwrap())
+                .collect();
+            assert!(!columns.iter().any(|name| name == "payload"));
+            let cover: i64 = connection
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE type='index' AND name='verified_cover'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(cover, 0);
+            connection
+                .execute_batch(
+                    "CREATE TABLE payload_writes (n); \
+                     CREATE TRIGGER count_payload AFTER INSERT ON verified_payload \
+                     BEGIN INSERT INTO payload_writes VALUES (1); END;",
+                )
+                .unwrap();
+        }
+        // Refreshing an existing digest updates only the metadata row.
+        store.insert(&[InsertRow {
+            digest: digest.clone(),
+            identity: (9, 8, 7, 6),
+            verified_at: 200.0,
+            payload: vec![0xde, 0xad, 0xbe, 0xef],
+            kind: "probe".to_string(),
+        }]);
+        let hit = store.lookup(&digest, true).expect("refresh hit");
+        assert_eq!((hit.identity, hit.verified_at), ((9, 8, 7, 6), 200.0));
+        assert_eq!(hit.payload.as_deref(), Some(&[0xde, 0xad, 0xbe, 0xefu8][..]));
+        {
+            let connection = Connection::open(&path_str).unwrap();
+            let writes: i64 = connection
+                .query_row("SELECT count(*) FROM payload_writes", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(writes, 0, "refresh must not rewrite the payload row");
+        }
+        // A new digest inserts both its metadata and its payload.
+        let new_digest = "cd".repeat(32);
+        store.insert(&[InsertRow {
+            digest: new_digest.clone(),
+            identity: (10, 11, 12, 13),
+            verified_at: 300.0,
+            payload: vec![1, 2, 3],
+            kind: "other".to_string(),
+        }]);
+        let hit = store.lookup(&new_digest, true).expect("new digest hit");
+        assert_eq!(hit.payload.as_deref(), Some(&[1u8, 2, 3][..]));
+        {
+            let connection = Connection::open(&path_str).unwrap();
+            let writes: i64 = connection
+                .query_row("SELECT count(*) FROM payload_writes", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(writes, 1, "new digest writes one payload row");
         }
         let _ = std::fs::remove_file(&path);
     }

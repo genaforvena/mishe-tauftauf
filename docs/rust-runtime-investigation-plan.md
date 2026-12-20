@@ -7226,3 +7226,32 @@ VDBE (`sqlite3VdbeExec` 21.9%) and per-column value reads, not Rust decode
 arithmetic. The next candidate is reducing the columns the scan reads (the
 role view discards `kind` and never reads `payload`), measured against the
 174,227-row `verified_cover` index width.
+
+### 10.262 The verified store splits metadata from payload; expiry refreshes write 31x less (2026-12-20)
+
+The 6 h re-verification wave rewrites every stale row through
+`records.verified.sqlite3`. On a 4,000-row sample of the live store (8,620,346 B
+of compressed payload, SQLite 3.45.1, page 4096, `secure_delete=1`,
+`verified_cover` present), `UPDATE` of the six non-payload columns wrote
+16,014,472 B to the WAL (1.86x payload) and `INSERT OR REPLACE` wrote
+19,145,672 B (2.22x): the payload BLOB is inline in the same row record, so even
+a non-payload `UPDATE` rewrites it.
+
+`rust/mishe-records` now keeps `verified (digest PRIMARY KEY, ino, size,
+ctime_ns, mtime_ns, verified_at, kind)` and `verified_payload (digest PRIMARY
+KEY, payload BLOB NOT NULL)`. A digest already in `verified` is refreshed with an
+`UPDATE` that leaves its payload row alone; a new digest inserts both rows in the
+same transaction. A legacy single-table store migrates on open without copying
+payloads: the old table is renamed to `verified_payload`, `verified_cover` is
+dropped, and only the metadata columns are copied into the new `verified` table.
+On the same 4,000-row sample the refresh wave wrote **515,032 B** (0.06x payload,
+31x less), and the migration wrote 824,032 B WAL with the DB file size unchanged
+(13,074,432 B), extrapolating to ~36 MB one-time on the 174,445-row live store.
+Contract version 0.7, crate version 0.7.0. Capped `cargo test --release --locked
+--offline -j1` with SSSE3 passed 11/11, including a new migration/refresh test
+and a binary smoke run on a legacy-schema home.
+
+Next: deliver this pin through the ordinary strong gate (fresh review, activation,
+revert and reapply), then read the next 6 h refresh wave with `snapshot_cost` and
+`records.verified.sqlite3` WAL/scan snapshot writes against the DM #316065
+acceptance (<100 MB writes, no scan snapshot >30 s).
