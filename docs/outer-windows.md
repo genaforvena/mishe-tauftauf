@@ -389,6 +389,16 @@ release appears here as queue wait. On 2026-12-19 (489 paired wakes, 137 long
 waits) 189 starts and 48 long waits fell in the 120 s after a release; burst
 starts read p50 23 s, p90 817 s against other starts p50 85 s, p90 883 s. The
 line is reporting only.
+The detail also splits long waits by whether the key-epoch-to-select interval
+overlaps a delivered promotion's activation hold (`lock_wait.hold_started_at` to
+`delivered_at`). A start skipped by a hold returns before any select row, so its
+delay shows in `wake-starvation`'s pending-replay age instead, and the overlap
+split is the direct measurement of the fence in this tail. At 2026-12-20 07:22Z,
+0 of 107 long waits overlapped a hold, and the 47 never-full waits all ended
+within 5 s of a span end: the never-full tail is not the promotion fence, and
+hidden holders missing from the paired select spans (the occupancy lower bound)
+are the consistent explanation, not a quiet-lock queue stall. Reporting only.
+
 Raising the slot count or a per-model cap is a scheduler decision;
 this signal only keeps the tail visible until that decision is evidence-based.
 
