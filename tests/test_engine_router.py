@@ -1573,6 +1573,47 @@ def test_rank_candidates_lets_a_recovered_key_outrank_a_recently_failing_peer():
     assert [c["model"] for c in router.rank_candidates(roster, plain)] == ["fresh-burst", "old-burst"]
 
 
+def test_outcome_tally_ages_full_slot_cuts_with_the_failure_half_life():
+    day = router.FAILURE_HALF_LIFE_S * 1000
+    now = 1_800_000_000_000
+    def at(age_ms):
+        from datetime import datetime, timezone
+        return datetime.fromtimestamp((now - age_ms) / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rows = [
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout",
+         "cut": "hard_cap", "at": at(60_000)},
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout",
+         "reason": "hard cap", "at": at(3 * day)},
+        {"event": "outcome", "key": "omp:m:-", "outcome": "no yield (exit 1)", "at": at(3 * day)},
+    ]
+    slot = router.outcome_tally(rows, now_ms=now)["omp:m:-"]
+    assert slot["cuts_recent"] == 1
+    assert abs(slot["cuts_old"] - 0.125) < 1e-9  # three half-lives old
+    assert abs(slot["cuts"] - 1.125) < 1e-9
+    assert abs(slot["failed"] - 1.25) < 1e-9
+
+
+def test_rank_candidates_lets_a_recovered_cut_key_outrank_a_fresh_cut():
+    roster = [{"engine": "omp", "model": "old-cut", "account": None},
+              {"engine": "omp", "model": "fresh-cut", "account": None}]
+    # Same yielded and failure weight; only the cut penalty differs. The raw cuts fallback
+    # still says 4 for old-cut while its aged cut weight is 0.25.
+    tally = {
+        "omp:old-cut:-": {"yielded": 5, "failed": 1.0, "cuts": 4.0,
+                          "failed_recent": 0, "failed_old": 1.0,
+                          "cuts_recent": 0, "cuts_old": 0.25},
+        "omp:fresh-cut:-": {"yielded": 5, "failed": 1.0, "cuts": 2.0,
+                            "failed_recent": 1, "failed_old": 0,
+                            "cuts_recent": 2, "cuts_old": 0},
+    }
+    assert [c["model"] for c in router.rank_candidates(roster, tally)] == ["old-cut", "fresh-cut"]
+    plain = {
+        "omp:old-cut:-": {"yielded": 5, "failed": 1.0, "cuts": 4.0},
+        "omp:fresh-cut:-": {"yielded": 5, "failed": 1.0, "cuts": 2.0},
+    }
+    assert [c["model"] for c in router.rank_candidates(roster, plain)] == ["fresh-cut", "old-cut"]
+
+
 def test_the_tier_is_read_from_the_routes_file_and_must_be_a_non_negative_int(tmp_path):
     routes_file(tmp_path, {"steward": [dict(GO, tier=1), dict(MINI, tier=0)]})
     cands = router.load_routes(tmp_path)["roles"]["steward"]
