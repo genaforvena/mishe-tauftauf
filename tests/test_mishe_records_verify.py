@@ -304,7 +304,7 @@ def test_a_typed_but_corrupt_blob_is_served_only_without_payloads(tmp_path):
     connection = sqlite3.connect(site / STORE_NAME)
     try:
         with connection:
-            connection.execute("UPDATE verified SET payload = ?", (b"not zlib",))
+            connection.execute("UPDATE verified_payload SET payload = ?", (b"not zlib",))
     finally:
         connection.close()
 
@@ -339,10 +339,12 @@ def test_the_decision_line_carries_the_cited_kind_and_a_kindless_row_is_a_miss(t
     connection = sqlite3.connect(site / STORE_NAME)
     try:
         stored = connection.execute(
-            "SELECT digest, ino, size, ctime_ns, mtime_ns, verified_at, payload FROM verified").fetchone()
+            "SELECT v.digest, v.ino, v.size, v.ctime_ns, v.mtime_ns, v.verified_at, p.payload "
+            "FROM verified v JOIN verified_payload p USING (digest)").fetchone()
         assert stored is not None, "the cold pass stored the row"
         with connection:
             connection.execute("DROP TABLE verified")
+            connection.execute("DROP TABLE verified_payload")
             connection.execute("CREATE TABLE verified (digest TEXT PRIMARY KEY, ino INTEGER, "
                                "size INTEGER, ctime_ns INTEGER, mtime_ns INTEGER, verified_at REAL, "
                                "payload BLOB NOT NULL)")
