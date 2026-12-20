@@ -857,8 +857,9 @@ While a registered host-pressure signal (`plant-cpu-throttle` or
 pressure clears, the shared cap narrows to one and starts are spaced 30 s apart
 across roles. The `wake-pressure-stuck` check (every 120 s, resolver genome)
 turns RED when that mode stays in effect past twice the 180 s window while every
-registered pressure signal reads fresh GREEN. The full rule and why a start
-inside the recovery window does not refresh it are in
+registered pressure signal reads fresh GREEN. The full rule, why a start
+inside the recovery window does not refresh it and why a release that extends
+the window is not counted as a pressure-mode start are in
 [the mesh overview](mesh.md#what-the-couplings-actually-are).
 
 A promotion's exclusive activation needs the dispatch lock vacant, so while it
@@ -894,11 +895,15 @@ out or ask, not as blame.
 A promotion can hold the fence without any slot being busy: while it waits
 for running wakes to drain, it fences every new wake start with the site
 `hold` file, and the file is removed just before `delivered_at` is written.
-When the released hold overlaps a pending replay's wait, the cause line says
-so instead of blaming a slot: `promotion NAME fenced new wakes HH:MM-HH:MM
-(N min); pending ROLE overlapped that hold, so the fence, not a dispatch slot
-or routing refusal, delayed it`. Read it as the cause; the slot count is then
-not the delay.
+When the released hold overlaps a pending replay's wait, the cause line names
+the overlap as minutes of that wait: a hold covering at least 75% of the wait
+says so instead of blaming a slot (`pending ROLE (N of its M min wait)
+overlapped that hold, so the fence, not a dispatch slot or routing refusal,
+delayed it`), while a shorter overlap reports the before/during/after split
+and says the hold is not the sole cause. A 2026-12-20 replay waited 36 min
+with the fence covering only 7 of them and the old check still called the
+fence the sole cause, hiding slot saturation. Read a partial overlap as one
+factor beside the slot count, not as an exoneration of the slots.
 Measured 2026-12-19 02:05Z: the stamp sits inside the fenced unit's own
 pre-hold wait, where two wakes ran, so a single stamp read "at least 2 of 5
 held" while the replay itself then waited 30 min at 5 of 5 and named nothing.
