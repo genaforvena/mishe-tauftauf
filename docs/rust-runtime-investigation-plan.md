@@ -7255,3 +7255,15 @@ Next: deliver this pin through the ordinary strong gate (fresh review, activatio
 revert and reapply), then read the next 6 h refresh wave with `snapshot_cost` and
 `records.verified.sqlite3` WAL/scan snapshot writes against the DM #316065
 acceptance (<100 MB writes, no scan snapshot >30 s).
+
+### 10.263 Kind ASCII fast path and SQLite threading config refuted (2026-12-20)
+
+Follow-up on the 0.7.0 role view with the migrated split store (174,227 rows,
+golden `view_digest=8c557df5460b1b92`, `decisions=25462/0/11365` identical):
+a kind ASCII fast path (`is_ascii()` before `from_utf8`) cuts 794,011,765 to
+785,884,767 Ir (-1.02%), below the ~2% keep bar; and
+`sqlite3_config(SQLITE_CONFIG_SINGLETHREAD)` breaks `Store::open` (store stays
+disabled/unmigrated), while `SQLITE_CONFIG_MULTITHREAD` is safe but saves
+nothing (785,885,282 Ir, same -1.02%). No code delivered; the remaining store
+cost is SQLite VDBE plus per-column `sqlite3_column_value` (~30%). Evidence:
+`SITE_HOME/artifacts/rust-plan-20261107/kind-ascii-mutex-20261220.md`.
