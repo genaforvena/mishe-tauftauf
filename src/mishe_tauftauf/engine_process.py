@@ -399,7 +399,9 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
     """Wait for the engine, extending the deadline while its output still grows.
 
     After the soft deadline the engine may continue only while its output grows: it is cut
-    when the output has not grown for ``idle_gap`` seconds, and never past ``hard_timeout``.
+    when the output has not grown for ``idle_gap`` seconds (``LOOP_STALL_GAP_S`` once the
+    tool calls are flagged as a loop, before and after the deadline alike), and never past
+    ``hard_timeout``.
     Before it, a run that has produced output is cut after ``stall_gap`` seconds of silence,
     so a hung engine cannot hold the whole soft timeout; a run that has produced no output at
     all is still left to the soft deadline. An idle engine and the hard cap both end the run
@@ -451,11 +453,16 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
         # a 326 s wait with live jobs was recorded as idle_gap "no output").
         awaiting_tools = _awaiting_tools(process)
         awaiting_job = reader.awaiting_job(now, stall_gap)
+        looping = bool(reader.repeat.get('looping'))
         state = dict(idle_s=round(now - last_growth, 1), awaiting_tools=awaiting_tools,
                      awaiting_job=awaiting_job, jobs=dict(reader.job_states),
-                     **_memory_state(process))
+                     looping=looping, **_memory_state(process))
+        # A flagged loop's silence is named: its output no longer counts as progress, so the
+        # reader can tell a silent loop from a silent engine without opening the stream.
+        looped = " (tool loop)" if looping else ""
         if size is None or (awaiting_tools is False and not awaiting_job):
-            return _cut("idle_gap", f"exceeded {timeout:g}s (no output for {idle_gap:g}s)", **state)
+            return _cut("idle_gap", f"exceeded {timeout:g}s (no output for {idle_gap:g}s){looped}",
+                        **state)
         if now >= defer_until:
             return _cut("tool_wait_grace", f"exceeded {timeout:g}s (a tool wait ran past its "
                         f"{TOOL_WAIT_GRACE_S:g}s grace; no output growth for {idle_gap:g}s)", **state)
@@ -528,7 +535,13 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
             else:
                 boundary = soft_at
         else:
-            if size is None or now - last_growth >= idle_gap:
+            # A flagged tool loop past the deadline gets the same short gap as before it: at the
+            # plain IDLE_GAP_S it keeps a dispatch slot 300 s on silence that no longer counts as
+            # progress (measured 2026-12-20 from the retained streams: all 7 flagged cuts of the
+            # last 7 days, 2 hard_cap and 5 stall, had zero counted progress after the flag, and
+            # one hard cap held promotion 2108aec064ee's fence for 35 min).
+            gap = min(idle_gap, LOOP_STALL_GAP_S) if reader.repeat.get('looping') else idle_gap
+            if size is None or now - last_growth >= gap:
                 cut = idle_cut(size, now)
                 if cut is not None:
                     raise cut
@@ -536,9 +549,9 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
                 # here made every post-deadline cap report idle_s under one idle gap: discover
                 # 2026-12-19 21:56Z, 29+ minutes of a flagged loop, idle_s 297.4, read by
                 # checks/wake-waste.py as "busy at cutoff"); only the recheck moves forward.
-                boundary = now + idle_gap
+                boundary = now + gap
             else:
-                boundary = last_growth + idle_gap
+                boundary = last_growth + gap
         if first_at is not None and not first_seen:
             boundary = min(boundary, first_at)
         target = min(boundary, hard_at)
@@ -567,9 +580,11 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
             raise _cut("first_output", f"no first output within {first_output_s:g}s",
                        elapsed_s=round(now - start, 1), stream_bytes=size,
                        awaiting_tools=_awaiting_tools(process), **_memory_state(process))
-        if now >= soft_at and (size is None or now - last_growth >= idle_gap):
-            cut = idle_cut(size, now)
-            if cut is not None:
-                raise cut
-            # Same as above: a deferred check must not stop the silence clock.
-            boundary = now + idle_gap
+        if now >= soft_at:
+            tail_gap = min(idle_gap, LOOP_STALL_GAP_S) if reader.repeat.get('looping') else idle_gap
+            if size is None or now - last_growth >= tail_gap:
+                cut = idle_cut(size, now)
+                if cut is not None:
+                    raise cut
+                # Same as above: a deferred check must not stop the silence clock.
+                boundary = now + tail_gap

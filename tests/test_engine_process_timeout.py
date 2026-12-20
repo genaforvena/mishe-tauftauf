@@ -194,6 +194,46 @@ def test_a_flagged_tool_loop_is_cut_after_the_loop_stall_gap(tmp_path: Path, mon
     assert time.monotonic() - started < 20, "the loop gap cut, not the 30 s ordinary stall gap"
 
 
+def test_a_flagged_loop_past_the_deadline_is_cut_at_the_loop_gap(tmp_path: Path, monkeypatch):
+    """A flagged loop past the soft deadline is cut at LOOP_STALL_GAP_S, not the plain idle gap.
+
+    Measured 2026-12-20 from the retained streams: all 7 cut wakes of the last 7 days whose
+    tool loop was still flagged had zero counted progress after the flag (2 hard caps, 5
+    stalls), and one hard cap held promotion 2108aec064ee's fence for 35 min. The pre-deadline
+    cut already used the short loop gap; the post-deadline idle cut used IDLE_GAP_S, so a
+    flagged loop kept its dispatch slot 300 s on silence that never counted as progress.
+    """
+    import sys
+    import time
+    from mishe_tauftauf import engine_boundary, engine_process
+
+    # The engine must cross the deadline with counted progress first: the same repeated call
+    # BEFORE the deadline would be cut by the pre-deadline loop gap instead (the test above).
+    monkeypatch.setattr(engine_process, "LOOP_STALL_GAP_S", 2.0)
+    monkeypatch.setattr(engine_process, "POLL_S", 0.2)
+    line = ('{"type":"tool_execution_start","toolCallId":"%s","toolName":"bash",'
+            '"args":{"command":"sed -n 1p x"}}')
+    code = (
+        "import sys, time\n"
+        "for i in range(4):\n"
+        "    print('working %d' % i, flush=True)\n"
+        "    time.sleep(0.8)\n"
+        f"for i in range({engine_boundary.REPEAT_WINDOW + 5}):\n"
+        f"    print({line!r} % ('c%d' % i), flush=True)\n"
+        "time.sleep(600)\n"
+    )
+    started = time.monotonic()
+    with pytest.raises(EngineTimeout) as caught:
+        engine_process.run_bounded([sys.executable, "-c", code], env=dict(os.environ),
+                                   cwd=tmp_path, timeout=2, stall_gap=600,
+                                   hard_timeout=60, idle_gap=30,
+                                   stdout_to=tmp_path / "out.log")
+    assert caught.value.cut == "idle_gap", "the post-deadline idle cut fired"
+    assert "(tool loop)" in str(caught.value)
+    assert caught.value.detail["looping"] is True
+    assert time.monotonic() - started < 15, "the loop gap cut, not the 30 s idle gap"
+
+
 def test_a_deferred_idle_check_keeps_the_silence_clock(tmp_path: Path, monkeypatch):
     """A hard cap after deferred idle checks must report the real silence, not one idle gap.
 
