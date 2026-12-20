@@ -21,11 +21,14 @@ loop's set arrives.
 A run that has written output and then goes quiet for 600 seconds before the deadline is cut as a
 `stall` too, when no child or background job is waiting — a hung engine cannot hold the wake slot
 until the deadline. A run whose calls were flagged as a loop (above) gets 120 seconds instead: its
-output no longer counts as progress, so the silence is not a slow turn to wait out.
+output no longer counts as progress, so the silence is not a slow turn to wait out. The same 120-second
+loop gap replaces the 300-second idle gap after the soft deadline (since 2026-12-20): a flagged loop
+is cut at the loop gap there too, and the cut names "(tool loop)" and records `looping` in its detail.
 A role's *wake slot* is its one running wake: a role never runs two wakes at once.
 A cut run records which bound ended it (`cut: {kind, at}` in its work record: `soft_deadline`, `idle_gap`,
 `tool_wait_grace`, `stall`, `hard_cap` or `first_output`); a hard-cap cut also records why it was held open (idle seconds,
-awaited tools or job, last job states), a first-output cut records the state at the cut (elapsed seconds,
+awaited tools or job, last job states), an `idle_gap` or `tool_wait_grace` cut records the same detail
+(since 2026-12-20), a first-output cut records the state at the cut (elapsed seconds,
 stream bytes written, whether tools were awaiting), and a clean finish records `none`, so a cut never reads as a finish.
 Every cut's `cut.detail` also carries the wake's memory state at the cut (`mem_mib`, `mem_peak_mib`,
 `mem_max_mib` from its own cgroup, and `procs`, the engine tree size), so a later reader can tell a wake

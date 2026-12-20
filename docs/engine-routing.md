@@ -52,7 +52,7 @@ four 2100 s slots; `sensenova/sensenova-6.9-flash`, eight cuts between 08:00 and
 Each route entry may carry a non-negative integer `tier` (default 0); the router
 tries lower tiers first. Within a tier, the router uses the previous seven days of outcomes to rank
 candidates: it favors candidates that yield, and full-slot cuts without a yield
-(hard cap or soft deadline) lower a candidate's score further. A failure or
+(hard cap, soft deadline or post-deadline idle gap) lower a candidate's score further. A failure or
 full-slot cut older than a day keeps half its weight per further day (half-life,
 `FAILURE_HALF_LIFE_S`), so a candidate that has recovered ranks back up without
 waiting for the whole week to pass; a row with no readable timestamp keeps full

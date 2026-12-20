@@ -226,15 +226,18 @@ wake-count share. RED reports the cut and yield counts, the wake-count share, ro
 (rendered in minutes, then hours, then days, so a stale seven-day cluster does not read as
 live minutes) and non-cap no-yield outcomes, plus the measured-time share and seconds spent on cuts and yields
 when the complete timing is available. The full-slot rule counts a cut that spent the whole wake
-slot without a yield: `hard_cap`, or `soft_deadline` when no hard cap sits above the deadline (a
-cap at or below the soft deadline is recorded as the deadline cut). The detector reads the `cut`
-field the routing ledger records on each outcome, and a row written before that field existed
+slot without a yield: `hard_cap`, `soft_deadline` when no hard cap sits above the deadline (a
+cap at or below the soft deadline is recorded as the deadline cut), or `idle_gap` (the idle
+cut fires only past the soft deadline, so it spent the whole slot too: on 2026-12-20 two
+1800 s tokenrouter rows were idle_gap and weighed only as generic failures). The detector reads
+the `cut` field the routing ledger records on each outcome, and a row written before that field existed
 counts only when its reason contains `hard cap`. Soft-deadline cuts are full-slot burns too: on
 2026-12-19 sensenova had 7 hard-cap and 8 soft-deadline timeouts of 58 outcomes (27% of wakes,
 36% of measured engine time), and dropping the deadline cuts from the tally hid even the
 near-threshold note. A quota exit or an aborted request may not have spent the whole slot, and an
-early cut (first-output, stall, idle gap, tool-wait grace) whose reason text mentions the cap is
-not a burn under this rule.
+early cut (first-output, stall) whose reason text mentions the cap is not a burn under this rule;
+`tool_wait_grace` is also left out, since a live wait is not a silent engine, and its inclusion
+awaits its own measurement.
 Beside it, a timeout-dominant rule catches a candidate chosen only a few times a day that times
 out on most selections and so never reaches the hard-cap thresholds, yet wastes every wake: over
 the last seven days, at least ten timeout-or-yield outcomes, at least five timeouts, and timeouts
@@ -453,8 +456,9 @@ defer the cut on a job that ended (2026-12-15 rust-plan bg_2, 172 s after its
 completion). An end snapshot that still lists another job running keeps that claim.
 With no running job in the stream, the ledger's own `idle_s`
 (seconds since the output last grew) refines the cap: `hard cap busy at cutoff
-(idle <n>s)` when the engine was still producing under the 300 s idle gap — the
-post-deadline silence bound that would have cut a quiet run earlier
+(idle <n>s)` when the engine was still producing under the idle gap — 300 s, or 120 s
+once its calls are flagged as a loop — the post-deadline silence bound that would have
+cut a quiet run earlier
 ([How a turn is started, bounded and closed](reference-turns.md)) — and
 `hard cap after <n>s of silence` when it had gone quiet for that long or more.
 A row from before the router recorded `idle_s`, or with no readable value,
