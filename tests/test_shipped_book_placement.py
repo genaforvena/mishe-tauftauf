@@ -148,6 +148,36 @@ def test_the_adjective_live_is_not_read_as_a_placement_verb(tmp_path):
     assert "statements=0" in result.stdout, result.stdout
 
 
+# A harness claim whose subject word arrives only inside an inline code span
+# and whose placement verb arrives in a later sentence.  This is the shape
+# rust-plan §10.200 shipped on 2026-12-20 ("copy/point the build outside the
+# checkout ... `home.new` ... Keep only if ..."), and it failed CI's gate
+# although the page states no placement.
+QUOTED_VALUE_PAGE = """# Bench
+
+Safe trigger: apply the candidate diff and copy/point the build outside the
+checkout, then compare against the `home.new` pair. Keep only if `view_digest`
+stays the same.
+"""
+
+
+def test_a_subject_word_inside_an_inline_code_span_is_not_a_claim(tmp_path):
+    """A quoted file name is a value, not evidence the sentence places the site."""
+    tree = make_tree(tmp_path, {"docs/bench.md": QUOTED_VALUE_PAGE})
+    result = run_check(tree)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "statements=0" in result.stdout, result.stdout
+
+
+def test_a_placement_inside_an_inline_code_span_is_not_read_as_a_claim(tmp_path):
+    """The masking rule cuts both ways: a quoted phrase is not prose either."""
+    page = "# Mesh\n\nThe site lives `outside the checkout`.\n"
+    tree = make_tree(tmp_path, {"docs/mesh.md": page})
+    result = run_check(tree)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "statements=0" in result.stdout, result.stdout
+
+
 def test_the_gate_observes_the_tree_rather_than_asserting_a_result(tmp_path):
     """The observed outcome is read from the tree and reported."""
     tree = make_tree(tmp_path, {"docs/mesh.md": CURRENT_PAGE})

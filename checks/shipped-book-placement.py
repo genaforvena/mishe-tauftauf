@@ -73,6 +73,12 @@ Scope and limits, named:
 * The check compares the *rule*, not the wording.  A page that describes the
   rule correctly in its own words still passes, because the check looks for
   the placement the page states, not for a sentence it expects.
+* An **inline code span** is a value the page quotes, not prose it claims, and
+  is not read.  A sentence that names the file `home.new` and says a build ran
+  "outside the checkout" states where a command ran; it was failed on
+  2026-12-20 because the span supplied the subject word and a later command
+  name supplied the verb.  The cost is that a page stating its rule only
+  inside backticks is not read -- a limit, not a cleared question.
 
 Exit status:
   0  every stated placement matches the committed tree
@@ -144,6 +150,11 @@ PLACEMENT_PREDICATE = re.compile(
 
 BLOCK = re.compile(r"\n\s*\n")
 FENCE = re.compile(r"```.*?```", re.DOTALL)
+# An inline code span names a value, not prose: the subject "home" inside
+# `home.new` is a file name, and a harness sentence that says where a command
+# ran is not a claim about where the site lives (rust-plan §10.200's "copy/point
+# the build outside the checkout" failed CI on 2026-12-20 for that reason).
+INLINE_CODE = re.compile(r"`[^`\n]*`")
 BULLET = re.compile(r"^\s*([-*+]|\d+\.)\s")
 
 # Words that negate the placement phrase they precede.
@@ -239,9 +250,14 @@ def _stated_placements(page: Path) -> list[dict]:
             unit = unit.strip().lstrip("-*").strip()
             if not unit:
                 continue
-            if not PLACEMENT_SUBJECT.search(unit):
+            # The same rule as in `_placements_of`: a quoted value is not a
+            # claim.  Mask the spans so the "home" in `home.new` and a verb
+            # word inside a command name cannot make a harness claim read as
+            # a placement claim.
+            claim = INLINE_CODE.sub(lambda span: " " * len(span.group()), unit)
+            if not PLACEMENT_SUBJECT.search(claim):
                 continue
-            if not PLACEMENT_PREDICATE.search(unit):
+            if not PLACEMENT_PREDICATE.search(claim):
                 continue
             for placement in _placements_of(unit):
                 found.append({"placement": placement,
@@ -277,10 +293,15 @@ def _placements_of(unit: str) -> list[str]:
         sentence = sentence.strip()
         if not sentence:
             continue
-        if not PLACEMENT_SUBJECT.search(sentence):
+        # An inline code span is a value the page quotes, not prose it claims:
+        # the "home" in `home.new` is a file name.  Mask the spans with spaces
+        # of the same length so every index below still points into the
+        # sentence the reader wrote.
+        prose = INLINE_CODE.sub(lambda span: " " * len(span.group()), sentence)
+        if not PLACEMENT_SUBJECT.search(prose):
             continue
         for pattern, placement in STATEMENTS:
-            match = pattern.search(sentence)
+            match = pattern.search(prose)
             if not match:
                 continue
             # The phrase's own nouns are not evidence that the sentence is
@@ -291,7 +312,7 @@ def _placements_of(unit: str) -> list[str]:
             # page never made, and the gate fails a correct page.  Read the
             # sentence with the phrase removed: what remains is the subject
             # the claim is actually about.
-            remainder = sentence[:match.start()] + sentence[match.end():]
+            remainder = prose[:match.start()] + prose[match.end():]
             if not PLACEMENT_SUBJECT.search(remainder):
                 break
             # A negated statement is the **same** placement stated the other
