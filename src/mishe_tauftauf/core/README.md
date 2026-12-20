@@ -32,9 +32,10 @@ builds a dossier and runs an engine, and the supervisor records what came back.
    cannot both start a turn for the same role. A running wake holds one slot lock and its
    role's run lock for the whole run, and a shared hold on `.dispatch.lock`, which delivery,
    activation and reconcile take exclusively: they wait for every running wake to end.
-   The cap is re-evaluated on each waiting attempt. A caller may mark priority roles: a
-   waiting priority start skips the FIFO ticket queue (taking a free slot at once) and
-   background starts yield a free slot to it through the `.dispatch.priority` lock.
+   The cap is re-evaluated on each waiting attempt. A caller may mark priority roles:
+   each gets its own dedicated slot (`DispatchStore.priority_slot_lock_path`) outside
+   the shared cap and any `limit_cap`, and skips the FIFO ticket queue; the role's run
+   lock still keeps at most one wake of that role alive.
 3. **A dispatch whose outcome was not recorded stays open** (`started` or `unknown`) and
    bars only its own role's next dispatch, because its effect may have happened and that
    role reconciles it first; any reuse of its key is barred for every role. Another role's

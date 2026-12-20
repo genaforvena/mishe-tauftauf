@@ -426,7 +426,8 @@ the prefix to restore.
 mishe hold off              # releases the hold and requests a wake for each role that is owed one
 ```
 
-It prints `running` once the hold is gone (`held` if the hold file is still there). A role that was already started less than 150 s earlier is not
+It prints `running` once the hold is gone (`held` if the hold file is still there). A role
+that was already started less than 150 s earlier (5 s for the interactive speaker) is not
 started again by this call.
 That spacing delays a start rather than dropping the owed work: the next scheduler arm —
 a producer finishing, or the due timer re-arming — retries it through `resume_owed` while
@@ -471,14 +472,17 @@ lock with the budget left is deferred to the next scheduler pass the same way.
 Requested wakes may wait behind the site's concurrency limit (one running wake by
 default); they start as earlier wakes finish. A queued start re-evaluates the pressure
 cap on every attempt, so slots freed when host pressure clears are used immediately;
-the interactive `speaker` role skips the first-in, first-out (FIFO) queue; every hold
-stops it too.
+the interactive `speaker` role runs in its own lane: a dedicated slot outside the
+shared concurrency limit and pressure cap, one priority lane above the shared route
+`max_parallel` cap, a 5 s own start spacing, and no pressure start gate; it skips the
+first-in, first-out (FIFO) queue. Every hold and delivery admission stops it.
 A burst of triggers does not become a burst of wakes. Each role's path unit starts a
 debounce unit instead: it waits a coalescing window (120 s by default,
 `WAKE_DEBOUNCE_DEFAULT_SECONDS` in `units.py`, with per-role overrides in
-`WAKE_DEBOUNCE_SECONDS`; the conversational `speaker` uses 5 s), then the shared 150 s
-start spacing, and starts one wake for everything that arrived in that window. A failed
-debounce starts nothing; the role stays owed and the next scheduler pass retries it.
+`WAKE_DEBOUNCE_SECONDS`; the conversational `speaker` uses 5 s), then the role's
+start spacing (150 s; 5 s for the interactive speaker), and starts one wake for
+everything that arrived in that window. A failed debounce starts nothing; the role
+stays owed and the next scheduler pass retries it.
 
 Owed means something happened that the role has not seen: a message, a signal that
 changed, or a follow-up that came due. Releasing the hold does not itself start a

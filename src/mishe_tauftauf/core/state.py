@@ -89,15 +89,16 @@ class DispatchStore:
             raise DispatchStoreError(f"role {role!r} cannot name a dispatch lock")
         return self.root / f".dispatch.run-{role}"
 
-    @property
-    def priority_lock_path(self) -> Path:
-        """Held shared by an interactive start while it waits for a free slot.
+    def priority_slot_lock_path(self, role: str) -> Path:
+        """The dedicated wake slot of an interactive role, outside the shared cap.
 
-        Background starts probe it exclusively before taking a slot, so a queued
-        person-facing wake takes the next free slot ahead of the FIFO ticket queue
-        without reserving capacity while nobody is waiting.
+        A priority wake holds this instead of one of the shared ``slot_lock_path``
+        slots, so the room does not queue behind ``wake-concurrency.json`` or the
+        host-pressure cap. The role's run lock keeps at most one such wake alive.
         """
-        return self.root / ".dispatch.priority"
+        if not valid_role(role):
+            raise DispatchStoreError(f"role {role!r} cannot name a priority slot lock")
+        return self.root / f".dispatch.priority-slot-{role}"
 
     def max_concurrent(self) -> int:
         """How many wakes may run at once: ``SITE/wake-concurrency.json`` ``{"max": N}``.

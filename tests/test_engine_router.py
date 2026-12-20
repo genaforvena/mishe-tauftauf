@@ -1326,6 +1326,22 @@ def test_a_candidate_at_its_parallelism_cap_is_skipped_for_the_next_one():
     assert again["key"] == router.candidate_key(limited)
 
 
+def test_an_interactive_role_keeps_its_own_route_lane_at_the_shared_cap():
+    limited = dict(GO, max_parallel=2)
+    st = status(**{"go-a": account()})
+    running = {router.candidate_key(GO): 2}
+    # background role is skipped at its share of the shared cap
+    c = router.choose("health", [limited, HAIKU], st, {}, NOW_MS, running=running)
+    assert c["key"] == router.candidate_key(HAIKU)
+    assert c["trail"][0]["verdict"] == "at-capacity"
+    # the interactive speaker keeps its own lane above the shared cap
+    speaker = router.choose("speaker", [limited, HAIKU], st, {}, NOW_MS, running=running)
+    assert speaker["key"] == router.candidate_key(limited)
+    assert speaker["trail"][0]["verdict"] == "eligible"
+    assert speaker["trail"][0]["priority_lane"] is True
+    assert "interactive priority lane" in speaker["trail"][0]["reason"]
+
+
 def test_the_parallelism_cap_is_read_from_the_routes_file(tmp_path):
     routes_file(tmp_path, {"health": [dict(GO, max_parallel=2)]})
     loaded = router.load_routes(tmp_path)

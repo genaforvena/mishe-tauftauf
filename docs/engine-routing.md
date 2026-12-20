@@ -182,7 +182,11 @@ or the role with the lower number is starved while the key is busy (2026-12-10:
 novice's only route said 1 while the other 14 roles said 3, and the novice wake sat
 "waiting (no routed model available)"). A deliberately lower number on one role is a
 cap, not a reservation: set the shared key's cap for the whole site and give a role
-its own limit only when that role alone must be held back.
+its own limit only when that role alone must be held back. An interactive role (the
+room `speaker`, per `roles.INTERACTIVE`) keeps one priority lane above the shared
+cap: when the key is at capacity its candidate stays eligible (the trail records
+`priority_lane`), while background roles still stop at the shared cap. The role's
+own wake lock keeps at most one wake of that role alive.
 `mishe engine router running` shows the candidates with a wake still running, against their cap.
 An open selection (a `select` with no matching `outcome` or `fallback`) counts
 towards the cap until it ages out. Since 2026-12-13 each `select` is stamped

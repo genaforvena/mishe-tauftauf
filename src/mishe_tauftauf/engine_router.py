@@ -71,6 +71,7 @@ from .router_text import ROUTE_TORN_READ_RETRY_S, file_lines, is_daily_free_cap,
 from . import owed, signal_store
 from . import yielding
 from .model_policy import refuse_banned_model
+from .roles import INTERACTIVE as INTERACTIVE_ROLES
 from .engine_omp import FIRST_OUTPUT_S, credential_available
 from .engine_errors import (EngineExhausted, EngineNotStarted, EngineRateLimited, EngineRejected,
                             EngineTimeout, EngineUnavailable)
@@ -553,17 +554,29 @@ def choose(role: str, candidates: list, status, cooling: dict, now_ms: float,
             trail.append({"key": key, "verdict": "cooling", "until": _iso(until)})
             continue
         cap = c.get("max_parallel")
+        priority_lane = False
+        live = 0
         if cap is not None and running:
             live = running.get(key, 0)
             if live >= cap:
-                trail.append({"key": key, "verdict": "at-capacity",
-                             "reason": f"{live} running wake(s) reach the cap of {cap}"})
-                continue
+                if role in INTERACTIVE_ROLES:
+                    # The room speaker keeps its own priority lane above every
+                    # shared max_parallel cap: background wakes saturating the
+                    # shared key must not push a spoken call onto a fallback.
+                    # The role's own wake lock still allows only one wake of it.
+                    priority_lane = True
+                else:
+                    trail.append({"key": key, "verdict": "at-capacity",
+                                  "reason": f"{live} running wake(s) reach the cap of {cap}"})
+                    continue
         if credential_ok is not None and not credential_ok(c):
             trail.append({"key": key, "verdict": "skipped", "reason": "provider credential unavailable"})
             continue
         ok, reason = _eligible(role, c, status, now_ms)
         entry: dict = {"key": key, "verdict": "eligible" if ok else "skipped", "reason": reason}
+        if ok and priority_lane:
+            entry["priority_lane"] = True
+            entry["reason"] = f"{reason}; interactive priority lane above shared cap {cap} ({live} running)"
         trail.append(entry)
         if ok and picked is None:
             picked = c

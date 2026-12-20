@@ -106,17 +106,17 @@ def test_a_waiting_start_uses_a_new_slot_when_the_pressure_cap_lifts(tmp_path):
     assert not errors
 
 
-def test_an_interactive_start_takes_the_next_slot_ahead_of_the_background_queue(tmp_path):
-    """The room speaker must not wait behind background starts when a slot frees."""
-    import fcntl
-    import time
+def test_an_interactive_start_uses_its_own_lane_outside_the_shared_cap(tmp_path):
+    """The room speaker must not wait for a shared slot or the pressure cap."""
+    import threading
 
-    limit(tmp_path, 1)
+    limit(tmp_path, 2)
 
     class Ordered:
         def __init__(self):
             self.roles = []
             self.first_started = threading.Event()
+            self.speaker_done = threading.Event()
             self.release = threading.Event()
 
         def run(self, dispatch):
@@ -124,38 +124,27 @@ def test_an_interactive_start_takes_the_next_slot_ahead_of_the_background_queue(
             if dispatch.role == "genome":
                 self.first_started.set()
                 self.release.wait(10)
+            elif dispatch.role == "speaker":
+                self.speaker_done.set()
             return WorkerResult(outcome="completed", detail="ok")
 
     worker = Ordered()
     sup = Supervisor(store=DispatchStore(tmp_path / "dispatch"),
                      registry=StaticRoleRegistry(("genome", "health", "speaker")),
-                     worker=worker, lock_timeout=5.0, priority_roles=("speaker",))
+                     worker=worker, lock_timeout=5.0, limit_cap=lambda: 1,
+                     priority_roles=("speaker",))
     errors = []
     first = run_in_thread(sup, "genome", "k1", errors)
     assert worker.first_started.wait(5)
     background = run_in_thread(sup, "health", "k2", errors)
-    ticket_dir = tmp_path / "dispatch"
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and not list(ticket_dir.glob(".dispatch.ticket-*")):
-        time.sleep(0.01)
     interactive = run_in_thread(sup, "speaker", "k3", errors)
-    priority_path = ticket_dir / ".dispatch.priority"
-    while time.monotonic() < deadline:
-        if priority_path.exists():
-            with priority_path.open("a+") as handle:
-                try:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except OSError:
-                    break
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-        time.sleep(0.01)
-    else:
-        pytest.fail("interactive start did not mark itself waiting")
+    assert worker.speaker_done.wait(5), "interactive wake waited for the shared slot"
+    assert "health" not in worker.roles          # background still held by the pressure cap
     worker.release.set()
     for thread in (first, background, interactive):
         thread.join(10)
     assert not errors
-    assert worker.roles == ["genome", "speaker", "health"]
+    assert worker.roles[:2] == ["genome", "speaker"] and worker.roles[2] == "health"
 
 
 def test_two_slots_run_two_roles_and_refuse_a_third_and_a_repeat(tmp_path):

@@ -295,11 +295,15 @@ signal (`plant-cpu-throttle` or `host-load-headroom`) and its latest reading is 
 fresh GREEN, the effective limit narrows to one and wake starts are spaced 30 s apart
 across roles, so recovery does not start every owed mind at once. A queued start
 re-evaluates that cap as it waits, so slots freed by a cleared reading are used
-instead of waiting behind the single pressured slot. The interactive `speaker` role
-skips the first-in, first-out queue for a free slot (ordinary starts queue in arrival
-order and let every earlier ticket take a free slot first, see
-[wake queueing](wall-coordination.md#wake-queueing)); every hold, including a promotion's
-activation hold, stops it. That pressure mode
+instead of waiting behind the single pressured slot. The interactive `speaker` role runs in its own lane: a dedicated slot
+outside `wake-concurrency.json` and the host-pressure cap, one priority
+lane above the shared route `max_parallel` cap, a 5 s own start spacing
+with no 30 s pressure start gate, and the first-in, first-out queue skipped
+(ordinary starts queue in arrival order and let every earlier ticket take a
+free slot first, see [wake queueing](wall-coordination.md#wake-queueing)).
+One role still runs at most one wake at once, the dispatch lock serializes
+it with delivery and activation, and every hold and delivery admission
+stops it. That pressure mode
 also stays in effect for 180 s after the latest of the reading's own turn to GREEN, a
 start made while the reading was itself non-GREEN, or the release of a wake admitted
 under pressure that outlived the window. A wake that merely ran across the pressure

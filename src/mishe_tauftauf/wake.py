@@ -38,6 +38,10 @@ DEFAULT_TIMEOUT = 1800.0
 # Minimum gap between two starts of the same role from resume_owed. 150 s keeps two starts in any
 # 300 s window, under the protected host StartLimitBurst of 3, with one start of headroom for path units.
 START_SPACING_SECONDS = 150.0
+# Interactive roles (the room speaker) keep their own short spacing lane: the
+# debounce window already coalesces a burst of calls, so a second call arrives
+# with its own wake without waiting out the 150 s background spacing.
+INTERACTIVE_START_SPACING_SECONDS = 5.0
 # Host-pressure signals.  When any registered one is not a fresh GREEN reading, wake
 # concurrency is capped to one and starts across roles are spaced by this gap, so a
 # recovery does not start every owed role at once and starve the host guard's probe.
@@ -84,6 +88,16 @@ START_REQUEST_TIMEOUT_SECONDS = 60.0
 START_LAUNCH_SLACK_SECONDS = 30.0
 # The write-ahead record covers the bound, the launch slack and the spacing (see _start_once).
 START_WRITE_AHEAD_SECONDS = START_REQUEST_TIMEOUT_SECONDS + START_LAUNCH_SLACK_SECONDS + START_SPACING_SECONDS
+
+
+def start_spacing_seconds(role: str) -> float:
+    """Minimum gap between two start requests of one role."""
+    return INTERACTIVE_START_SPACING_SECONDS if role in INTERACTIVE_ROLES else START_SPACING_SECONDS
+
+
+def start_write_ahead_seconds(role: str) -> float:
+    """The write-ahead reservation kept when a start's outcome is not yet settled."""
+    return START_REQUEST_TIMEOUT_SECONDS + START_LAUNCH_SLACK_SECONDS + start_spacing_seconds(role)
 # Bound on one wait for the shared start ledger. The lock is held across a systemctl start request
 # (up to START_REQUEST_TIMEOUT_SECONDS) and, from the standing-start path, an engine admission check,
 # so a burst of producers queues behind it: 2026-12-08 03:36Z SIGTERMed ~20 units inside an unbounded
@@ -637,8 +651,9 @@ def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, flo
     """
     last = ledger.get(role)
     request_at = clock()
-    if last is not None and request_at - float(last) < START_SPACING_SECONDS:
-        return "wait", START_SPACING_SECONDS - (request_at - float(last))
+    spacing = start_spacing_seconds(role)
+    if spacing and last is not None and request_at - float(last) < spacing:
+        return "wait", spacing - (request_at - float(last))
     pressure, green_turn = _pressure_reading(home, request_at)
     if pressure:
         ledger[PRESSURE_LAST_KEY] = request_at
@@ -649,7 +664,7 @@ def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, flo
                 isinstance(last_pressure, (int, float)) and not isinstance(last_pressure, bool)
                 and request_at - float(last_pressure) < PRESSURE_RECOVERY_SECONDS):
             pressure = True
-    if pressure:
+    if pressure and role not in INTERACTIVE_ROLES:
         gate = ledger.get(PRESSURE_GATE_KEY)
         if isinstance(gate, (int, float)) and not isinstance(gate, bool) and request_at < float(gate):
             return "wait", float(gate) - request_at
@@ -658,7 +673,7 @@ def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, flo
         # meant any steady stream of role starts spaced 30 s apart kept the 180 s window
         # alive forever, pinning the single-slot cap on a healthy host (observed 2026-12-17
         # 19:55Z: _pressure_last moved every 30 s while both pressure signals were GREEN).
-    ledger[role] = request_at + START_WRITE_AHEAD_SECONDS
+    ledger[role] = request_at + start_write_ahead_seconds(role)
     if pressure:
         ledger[PRESSURE_GATE_KEY] = request_at + PRESSURE_START_SPACING_SECONDS
     write_json(Path(home) / START_LEDGER, ledger, fsync=False)  # see _ledger_update
@@ -680,16 +695,17 @@ def _settle_start(home, role: str, starter, clock, *, request_at: float, last,
     (the next start spaces against it), and the outcome is still "start".
     """
     outcome = _start_outcome(starter, role)
+    ahead = start_write_ahead_seconds(role)
     if outcome == "unresolved":
         # Keep the forward write-ahead record: a late acceptance must still be inside the spacing.
-        return "start", request_at + START_WRITE_AHEAD_SECONDS
+        return "start", request_at + ahead
     if outcome == "accepted":
         recorded = max(clock(), request_at)
 
         def _accept(current: dict) -> None:
             # Our own write-ahead value (request_at + ahead) is settled to the exact time; a record a
             # peer wrote meanwhile (later than it) is kept, never moved back.
-            mine = request_at + START_WRITE_AHEAD_SECONDS
+            mine = request_at + ahead
             current[role] = recorded if float(current.get(role) or 0) <= mine else max(
                 recorded, float(current[role]))
         try:
@@ -702,7 +718,7 @@ def _settle_start(home, role: str, starter, clock, *, request_at: float, last,
         return "start", recorded
 
     def _restore(current: dict) -> None:
-        mine = request_at + START_WRITE_AHEAD_SECONDS
+        mine = request_at + ahead
         # Forward only: a peer may have reserved this role while the request ran, and that reservation
         # must not be moved back. Only this caller's own write-ahead value is undone.
         if float(current.get(role) or 0) <= mine:
@@ -740,13 +756,13 @@ def _start(home, role: str, starter, clock, *, lock_timeout: float | None = None
         # No reservation happened, so the role stays owed and the next arm retries;
         # report as spacing, never kill a unit that already observed its signal.
         print(f"mishe: ledger reserve for {role} deferred: {exc}", file=sys.stderr)
-        return "wait", START_SPACING_SECONDS
+        return "wait", start_spacing_seconds(role)
     kind, value = seen["result"]
     if kind != "start":
         return kind, value
     # Settle against the request time read under the lock (review of 16da59c5: a contended lock made
     # the settle miss its own record), recovered from the write-ahead value _start_once returns.
-    request_at = value - START_WRITE_AHEAD_SECONDS
+    request_at = value - start_write_ahead_seconds(role)
     return _settle_start(home, role, starter, clock, request_at=request_at, last=seen["last"],
                          lock_timeout=lock_timeout)
 

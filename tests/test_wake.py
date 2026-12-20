@@ -1015,6 +1015,28 @@ def test_due_skips_an_unavailable_role_and_offers_the_next_owed_role(home):
 
 
 
+def test_speaker_has_its_own_short_start_spacing_lane(home):
+    calls = []
+    def starter(role):
+        calls.append(role)
+        return True
+    kind, first = wake._start(home, "speaker", starter, lambda: NOW)
+    assert kind == "start" and calls == ["speaker"]
+    kind, wait = wake._start(home, "speaker", starter, lambda: NOW + 1)
+    assert kind == "wait" and wait == wake.INTERACTIVE_START_SPACING_SECONDS - 1
+    kind, second = wake._start(home, "speaker", starter, lambda: NOW + wake.INTERACTIVE_START_SPACING_SECONDS)
+    assert kind == "start" and calls == ["speaker", "speaker"]
+
+
+def test_speaker_skips_the_shared_pressure_start_spacing_gate(home, monkeypatch):
+    monkeypatch.setattr(wake, "_pressure_reading", lambda *a: (True, None))
+    ledger = {wake.PRESSURE_GATE_KEY: NOW + 20}
+    assert wake._start_once(home, ledger, "speaker", None, lambda: NOW)[0] == "start"
+    ledger = {wake.PRESSURE_GATE_KEY: NOW + 20}
+    kind, wait = wake._start_once(home, ledger, "genome", None, lambda: NOW)
+    assert kind == "wait" and wait == 20
+
+
 def test_due_respects_the_start_spacing_ledger(home):
     # The due handler is the timer that retries every OVERDUE_RETRY_SECONDS (120 s, under the 150 s
     # spacing). A raw start here bypassed the spacing; for a continuously owed role it restarted the
