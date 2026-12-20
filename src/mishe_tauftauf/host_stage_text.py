@@ -29,6 +29,56 @@ def parse_write_bytes(text: str) -> int:
     return next(int(line.split()[1]) for line in text.splitlines() if line.startswith("write_bytes:"))
 
 
+def parse_host_sample(text: str | None) -> dict:
+    """The host sample that trails one stage line (``wbytes=N psi_mem=A/F psi_io=A/F``) as numbers.
+
+    A field that is absent or not a number (the ``?`` an unreadable file yields) reads as None,
+    so a caller can tell "not measured" from a measured zero. Pressure values keep the
+    ``avg10`` the scan recorded, ``some`` and ``full`` as a pair.
+    """
+    fields: dict[str, str] = {}
+    for item in (text or "").split():
+        key, _, value = item.partition("=")
+        fields[key] = value
+
+    def number(value: str | None) -> float | None:
+        try:
+            return float(value) if value is not None else None
+        except ValueError:
+            return None
+
+    def psi(value: str | None) -> list[float | None]:
+        some, _, full = (value or "?").partition("/")
+        return [number(some), number(full)]
+
+    write_bytes = fields.get("wbytes")
+    return {
+        "wbytes": int(write_bytes) if write_bytes is not None and write_bytes.isdigit() else None,
+        "psi_mem": psi(fields.get("psi_mem")),
+        "psi_io": psi(fields.get("psi_io")),
+    }
+
+
+def stage_deltas(start: dict, done: dict) -> dict:
+    """What one stage consumed: its write-byte total and each pressure's avg10 change.
+
+    Each value is None when either sample lacks it or a counter went backwards (a reset
+    between the samples), never a zero standing in for missing evidence.
+    """
+    def delta(before, after):
+        if before is None or after is None or after < before:
+            return None
+        return round(after - before, 2)
+
+    return {
+        "wbytes": delta(start.get("wbytes"), done.get("wbytes")),
+        "psi_mem_some": delta(start["psi_mem"][0], done["psi_mem"][0]),
+        "psi_mem_full": delta(start["psi_mem"][1], done["psi_mem"][1]),
+        "psi_io_some": delta(start["psi_io"][0], done["psi_io"][0]),
+        "psi_io_full": delta(start["psi_io"][1], done["psi_io"][1]),
+    }
+
+
 def snapshot_timing(trace_text: str) -> dict:
     """Snapshot stage seconds and whole-scan seconds from one scan's stage trace.
 
@@ -59,6 +109,8 @@ def snapshot_timing(trace_text: str) -> dict:
         "total_s": round(total, 3) if total is not None else None,
         "snapshot_start_host": start[1] if start else None,
         "snapshot_done_host": done[1] if done else None,
+        "snapshot_cost": (stage_deltas(parse_host_sample(start[1]), parse_host_sample(done[1]))
+                          if start and done else None),
     }
 
 

@@ -219,6 +219,30 @@ def test_fast_clean_scan_removes_its_trace_and_leaves_no_local_readings_field(tm
     assert record["local_readings_s"] is None
     assert record["snapshot_s"] is not None
 
+def test_slow_total_scan_keeps_its_trace_even_when_no_single_stage_is_slow(tmp_path: Path) -> None:
+    # A scan over SLOW_SCAN_TRACE_S whose cost is spread between stages kept no trace under the
+    # stage-only rule (25 of 66 scans over 90 s in the 7 days to 2026-12-20), so the whole scan's
+    # time retains it too.
+    value = {"created": "2026-01-01T00:00:00Z", "node": "node", "observations": []}
+
+    def spread_sample(home, trace=None):
+        trace("stage:snapshot:start")
+        trace("stage:snapshot:done")
+        time.sleep(0.08)  # unnamed work between stages: no stage is slow, the scan is
+        trace("stage:local-readings:start")
+        trace("stage:local-readings:done")
+        return value
+
+    with patch.object(discovery, "SLOW_SCAN_TRACE_S", 0.05), \
+            patch("mishe_tauftauf.discovery.sample", side_effect=spread_sample):
+        scan(tmp_path)
+    assert len(_traces(tmp_path)) == 1
+    record = json.loads((tmp_path / "signals" / "readings-scan-timing.jsonl")
+                        .read_text(encoding="utf-8").splitlines()[-1])
+    assert record["total_s"] >= 0.07
+    assert record["snapshot_s"] < discovery.SLOW_STAGE_TRACE_S
+    assert record["local_readings_s"] < discovery.SLOW_STAGE_TRACE_S
+
 
 
 def test_clean_scan_keeps_its_trace_when_the_snapshot_time_is_unknown(tmp_path: Path) -> None:
@@ -233,7 +257,7 @@ def test_clean_scan_keeps_its_trace_when_the_snapshot_time_is_unknown(tmp_path: 
         return value
 
     with patch("mishe_tauftauf.discovery.sample", side_effect=fast_sample), \
-            patch.object(discovery, "_keep_scan_timing", return_value=(None, None)):
+            patch.object(discovery, "_keep_scan_timing", return_value=(None, None, None)):
         scan(tmp_path)
     assert len(_traces(tmp_path)) == 1
     assert "stage:snapshot:done" in _traces(tmp_path)[0].read_text(encoding="utf-8")
