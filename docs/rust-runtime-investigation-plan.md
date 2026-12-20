@@ -7364,3 +7364,26 @@ puts their due times in 18:00–21:25Z, peak 9,895 rows per 10-min bucket (ramp
 18:10–21:30Z scans: `snapshot_s < 30` and `snapshot_cost.wbytes < 100 MB`,
 with no decision/payload digest change. Next: read the 18:00–18:30Z scans on
 the installed binary; longer wave until 21:30Z.
+
+### 10.268 `mishe-role-view` rebuilt after `af00a80b4` records change (2026-12-20)
+
+`rust-measurement` went RED at 17:32Z: `mishe-role-view` installed bytes came
+from `ab2494d0b` (09:53Z) while the release source carried `af00a80b4`
+(`mishe-records` `hit_max_age` spread expiry). `mishe-role-view` statically
+links `../mishe-records` and calls `mishe_records::Pass`, so the installed
+role-view verifier still used the old 6 h cohort cutoff until rebuilt; the
+peer's 16:22Z `mishe-records` component install did not reach it.
+
+Rebuilt `rust/mishe-role-view` at HEAD `bd1487028` with the installer's caps
+(MemoryMax=2G, nice 19, 2 jobs, scratch target), paired over the live tape
+with `--home`: byte-identical output and fold line (`view_digest=4b14fe12ba3294a5`,
+198787 entries), and the new binary showed the first spread-cutoff misses
+(2810 N vs 0 N old at 18:17Z, rows just over 3 h). Installed to
+`$SITE/bin/mishe-role-view` sha256 `d479079953b4…` with `source_commit bd1487028`
+(old binary/record kept as `.prev-20261220T1817Z`).
+
+`checks/rust-measurement.py` afterward: GREEN, 8 binaries checked, 0 drift,
+both roles' live view equal and cache hit (senses 1.331 CPU-s, genome 1.324
+CPU-s). The 18:09Z scan already shows the spread wave on the old binary path
+as well: `snapshot_s` 13.466 s, `wbytes` 2,473,984 B — within the <30 s /
+<100 MB acceptance. Continue reading scans through 21:30Z.
