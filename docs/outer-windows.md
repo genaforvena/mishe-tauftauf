@@ -1970,8 +1970,9 @@ committing unchanged code is not a false RED.
 
 Release-pinned view windows are watched by the `outer-pane-code` duty
 (`duties.json`, every 300 s, resolver `genome`), which runs
-`checks/outer-pane-code.py`. A long-lived pane keeps the code it started from:
-promoting the pin does not restart it. The check reads the pane's live cwd,
+`checks/outer-pane-code.py`. A long-lived pane that does not follow the pin
+keeps the code it started from: promoting the pin does not restart it. The
+check reads the pane's live cwd,
 finds the release it started in, and compares that view's bytes with the script
 at the current pin. For `senses-map`, it also compares the imported
 `tools/map_tiles.py` and requires the pane to start from a committed site
@@ -1995,6 +1996,10 @@ watches the pinned `wake_view.py`, probes the changed copy (it must start and pr
 report) and re-execs from the release root; it runs as a direct pane command, not a
 shell loop. Its own loop is what the registry now starts, and its `in flight` report
 redraws every 5 minutes.
+All seven self-following views — `senses` (`household_view.py`), `senses-map`,
+`network`, `wake-view`, `delivery`, `house` and `fleet` — probe a changed copy and
+re-exec from the release root on their next redraw; a copy that will not start is
+refused in the pane while the running copy keeps drawing.
 
 If tmux or the pane evidence is unreadable,
 the check exits 3 and the producer logs the reason without refreshing the last
