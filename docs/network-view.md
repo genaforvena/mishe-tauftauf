@@ -741,7 +741,10 @@ the affected device.
   second figure (`ENDPOINT_HANDSHAKE_MS`) is the same direct measurement aimed at the exit endpoint
   alone: 0.73-0.84 s on 2026-12-15, while plain HTTP through the tunnel (no site TLS at all) still
   waited ~1 s for its first byte against 0.017 s direct, so sing-box is not what the handshake
-  waits on. It separates an endpoint problem from an ISP one, which the measured number alone
+  waits on. Re-measured 2026-12-20 08:41-08:51Z, the endpoint's direct handshake is still the
+  same order (median ~0.75 s over 19 samples, an occasional 0.15-0.5 s, against 0.16 s to gstatic
+  on the same eth0 in the same minutes), so the figure holds and the clause is unchanged. It
+  separates an endpoint problem from an ISP one, which the measured number alone
   cannot. Both are past measurements, so the line gives no "now".
 - `SLOW SINCE`: since when the secure handshake has stayed above 600 ms
   (`SLOW_HANDSHAKE_MS`), counted in whole UTC hours. It walks back from the
