@@ -315,6 +315,48 @@ def test_a_restart_waits_out_the_loaded_pair_cache():
     assert len(calls) == 1 and "(0 s ago)" in line and "median of 3 pairs" in line, line
 
 
+def test_a_saved_run_a_few_seconds_ahead_is_clock_skew():
+    # Small clock skew between writer and reader must not spend a fresh pair or show a negative age.
+    _reset()
+    calls = []
+
+    def read(cmd):
+        calls.append(cmd)
+        return _read(tunnel=500_000, direct=20_000_000)
+
+    view._transfer_run_store([(4.9, 32.0), (5.0, 33.0)], NOW + 5)
+    view._transfer.update(at=0.0, text=None, read_at=0.0, failed_at=None, pairs=[])
+    view._transfer_attempted_at[0] = 0.0
+    line = view.transfer_line(NOW, text_fn=read)
+    assert calls == [] and "(0 s ago)" in line, line
+
+
+def test_a_saved_run_far_in_the_future_is_untrusted():
+    # A run stamped beyond the skew tolerance (host clock stepped back, or a damaged/foreign file)
+    # used to set `at` in the future: no fresh pair until that time, a negative age, and STALE
+    # never fired. Drop the run and measure one bounded pair now; a failed read is UNKNOWN.
+    _reset()
+    calls = []
+
+    def read(cmd):
+        calls.append(cmd)
+        return _read(tunnel=500_000, direct=20_000_000)
+
+    view._transfer_run_store([(4.9, 32.0), (5.0, 33.0)], NOW + view.TRANSFER_FUTURE_SKEW_S + 1)
+    view._transfer.update(at=0.0, text=None, read_at=0.0, failed_at=None, pairs=[])
+    view._transfer_attempted_at[0] = 0.0
+    line = view.transfer_line(NOW, text_fn=read)
+    assert len(calls) == 1 and "(0 s ago)" in line and "median of" not in line, line
+    assert view._transfer_run_load(NOW)[0] == [(0.5, 20.0)]
+
+    _reset()
+    view._transfer_run_store([(4.9, 32.0), (5.0, 33.0)], NOW + view.TRANSFER_FUTURE_SKEW_S + 1)
+    view._transfer.update(at=0.0, text=None, read_at=0.0, failed_at=None, pairs=[])
+    view._transfer_attempted_at[0] = 0.0
+    line = view.transfer_line(NOW, text_fn=lambda cmd: _read(code=500, rc=22))
+    assert line.startswith("UNKNOWN (no transfer measured)"), line
+
+
 def test_a_malformed_run_file_is_no_run():
     _reset()
     view.TRANSFER_RUN_FILE.write_text('{"read_at": 1, "bytes": %d, "pairs": [[0.5, 20.0], [true, 3], ["x", 4], [1]]}' % N)
@@ -336,5 +378,5 @@ def test_the_down_copy_does_not_persist_a_duplicate():
     _reset()
     view.TRANSFER_RUN_FILE.unlink(missing_ok=True)
     view.transfer_line(NOW, text_fn=lambda cmd: _read(tunnel=500_000, direct=20_000_000), down=True)
-    stored = view._transfer_run_load()[0]
+    stored = view._transfer_run_load(NOW)[0]
     assert stored == [(0.5, 20.0)], stored

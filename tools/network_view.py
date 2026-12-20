@@ -60,6 +60,7 @@ TRANSFER_BYTES = 10_000_000  # 10 MB: a 1 MB sample is dominated by the tunnel's
 TRANSFER_COLLAPSE_RATIO = 10  # the tunnel this many times slower than direct is a collapse; healthy 10 MB pairs run 2.4-8x
 TRANSFER_SAMPLES = 6  # measured pairs kept for the median: one noisy pair moves it at most one rank
 TRANSFER_COLLAPSE_PAIRS = 3  # fewer pairs than this: the marker needs a run, not one sample
+TRANSFER_FUTURE_SKEW_S = 60  # a saved read time further ahead than this is untrusted, not "fresh"
 _transfer_down = {"at": 0.0, "text": None, "read_at": 0.0, "failed_at": None, "tunnel": None, "direct": None, "clause": None, "pairs": []}
 # The run of transfer pairs survives a re-exec onto a new pin or a release restart: kept only in
 # the process, every restart reset it and COLLAPSE (three pairs) almost never showed even when the
@@ -3756,15 +3757,19 @@ def transfer_run_text(pairs):
     return text
 
 
-def _transfer_run_load():
+def _transfer_run_load(now=None):
     """(pairs, read_at) of the persisted transfer run, oldest pair first; a missing or malformed file is no run.
 
     Only measured pairs are stored (each leg a number), so a loaded pair is as trustworthy as a
     fresh one: a bad line is dropped, never read as a rate or as a missing leg. The read time is
     what lets a restarted view show the run's median with its real age instead of as freshly read.
+    A read time a minute or so ahead is clock skew and is clamped to now, so the pair is not spent
+    again; a run stamped further ahead than that is untrusted (a clock stepped back or a damaged
+    file) and dropped whole, so a future `at` cannot suppress fresh pairs or print a negative age.
     A run recorded at a different transfer size is dropped: mixing 1 MB completion rates with
     10 MB bulk rates would compare two different things in one median.
     """
+    now = time.time() if now is None else now
     try:
         data = json.loads(TRANSFER_RUN_FILE.read_text())
     except (OSError, ValueError):
@@ -3773,6 +3778,9 @@ def _transfer_run_load():
     if isinstance(data, dict) and data.get("bytes") == TRANSFER_BYTES:
         at = data.get("read_at")
         read_at = float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else 0.0
+        if read_at > now + TRANSFER_FUTURE_SKEW_S:
+            return [], 0.0
+        read_at = min(read_at, now)
         for item in data.get("pairs") or []:
             if (isinstance(item, list) and len(item) == 2
                     and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in item)):
@@ -3850,7 +3858,7 @@ def transfer_line(now=None, text_fn=None, down=False):
         # A restarted view starts from the persisted run, so the median and COLLAPSE are judged
         # on the same history a re-exec onto a new pin would otherwise wipe. Its read time is
         # kept too: a loaded run shows with its real age, never as freshly measured.
-        pairs, read_at = _transfer_run_load()
+        pairs, read_at = _transfer_run_load(now)
         if pairs:
             _transfer["pairs"], _transfer["read_at"] = pairs, read_at
             # The last attempt was when that pair was measured, so a restarted view waits out the

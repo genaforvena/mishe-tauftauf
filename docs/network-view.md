@@ -209,7 +209,10 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   run records its transfer size, so pairs from the retired 1 MB probe are dropped instead of being
   folded into a 10 MB median; the loaded run shows with the age of its last pair, never as freshly
   measured. The loaded pair's time is also the cache clock: a restarted view waits out the rest
-  of the 30 minutes from that pair instead of taking a fresh 10 MB pair on every re-exec. A single
+  of the 30 minutes from that pair instead of taking a fresh 10 MB pair on every re-exec. A saved
+  read time a minute or so ahead is clock skew and is clamped to now (the pair is not spent
+  again); a run stamped further ahead than that is untrusted and dropped whole, so a host clock
+  stepped back or a damaged file cannot suppress fresh pairs or show a negative age. A single
   outlier pair
   moves the median by at most one rank. A latest pair
   with a missing leg is shown as it is (`tunnel UNKNOWN, direct ...`), never folded into the
