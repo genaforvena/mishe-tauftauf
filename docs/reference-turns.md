@@ -29,6 +29,14 @@ output no longer counts as progress, so the silence is not a slow turn to wait o
 loop gap replaces the 300-second idle gap after the soft deadline (since 2026-12-20): a flagged loop
 is cut at the loop gap there too, and the cut names "(tool loop)" and records `looping` in its detail.
 A role's *wake slot* is its one running wake: a role never runs two wakes at once.
+An interactive role (`speaker`) runs an `omp` engine as one live RPC session for the wake instead of a
+one-shot print run; other engines keep their normal one-shot run. The session keeps the same wake lock,
+dispatch record, dossier, time bounds and yield rule. While it is awake, room talk (unless a quiet flag
+is set) and tape messages addressed to the role are polled into the session as text updates: a message
+from the `household-talk` source steers the live turn, and other updates queue as follow-ups. The session
+ends on the engine's terminal `agent_end`; a yielded wake settles normally, and one that ends without a
+yield leaves its receipt missing for the next wake to reconcile. See
+[Engine routing](engine-routing.md) for how the interactive lane is selected.
 A cut run records which bound ended it (`cut: {kind, at}` in its work record: `soft_deadline`, `idle_gap`,
 `tool_wait_grace`, `stall`, `hard_cap` or `first_output`); a hard-cap cut also records why it was held open (idle seconds,
 awaited tools or job, last job states), an `idle_gap` or `tool_wait_grace` cut records the same detail
