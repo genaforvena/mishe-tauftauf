@@ -68,6 +68,18 @@ untested), so the site moved sensenova to tier 2; its cut-penalised score puts
 it last in that tier and the ranker chooses the overflow instead. Revert to
 `routes.json.pre-20261219T1655Z-field-review-sensenova-tier.json` if the
 replacement candidates fail.
+Measured 2026-12-20: `sensenova/sensenova-6.9-flash` was retired. Its seven-day
+record was 40 losses of 119 outcomes (20 `hard_cap`, 8 `soft_deadline`, 6
+`first_output`, 6 quota exits), and the provider's `token plan entitlement
+exhausted` 429 recurred four times in 37 h (18 Dec 21:30Z senses; 19 Dec
+08:34Z rust-plan and discover; 20 Dec 08:49Z rust-plan). The 5400 s account
+cool-off did not recover it: re-selected for docs at 10:28:35Z, the router
+recorded a quota fallback 29 s later, before any tool call. The router now skips
+sensenova as retired and falls through to tokenrouter, and `route-burn` leaves
+its historical rows out of the burn tally. Backup
+`routes.json.pre-steward-sensenova-retire-20261220T1035Z.json`; un-retire only
+after a live select is served again. Free overflow capacity remains on
+subq-free, tokenrouter and inkling-2-mini.
 Measured later 2026-12-19: `nvidia/qwen/qwen4-35b-a3b`, also at tier 1,
 hard-capped in all three overflow wakes it took in 2 h 41 min (health, pub,
 senses; 3 of 6 seven-day outcomes, the other 3 yielded on 18 Dec and earlier).
