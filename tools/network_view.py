@@ -3853,6 +3853,9 @@ def transfer_line(now=None, text_fn=None, down=False):
         pairs, read_at = _transfer_run_load()
         if pairs:
             _transfer["pairs"], _transfer["read_at"] = pairs, read_at
+            # The last attempt was when that pair was measured, so a restarted view waits out the
+            # rest of TRANSFER_EVERY_S instead of forcing a fresh 10 MB pair on every re-exec.
+            _transfer["at"] = read_at
             _transfer["text"] = transfer_run_text(pairs)
     if now - _transfer_attempted_at[0] < TRANSFER_REDRAW_MIN_S:
         pass  # reuse the last attempt's numbers and DOWN clause; their ages say how old

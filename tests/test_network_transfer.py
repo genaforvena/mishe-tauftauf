@@ -113,6 +113,7 @@ def _reset():
     view._transfer_attempted_at[0] = 0.0
     view._transfer_down.update(at=0.0, text=None, read_at=0.0, failed_at=None, tunnel=None, direct=None,
                                clause=None, pairs=[])
+    view.TRANSFER_RUN_FILE.unlink(missing_ok=True)
 
 
 def test_failed_read_is_cached_and_not_retried():
@@ -286,6 +287,32 @@ def test_the_run_survives_a_restart_with_its_age():
     line = view.transfer_line(NOW + 2)
     assert "COLLAPSE" in line and "median of 3 pairs" in line, line
     assert "(0 s ago)" in line  # the loaded run's own read time, not "now"
+
+
+def test_a_restart_waits_out_the_loaded_pair_cache():
+    # A fresh process (re-exec on edit or a restart) loads the saved run. Its last measurement is
+    # the cache clock: while that pair is younger than TRANSFER_EVERY_S the view must show it
+    # instead of spending another 10 MB pair immediately; once the cache has run out it measures.
+    _reset()
+    calls = []
+
+    def read(cmd):
+        calls.append(cmd)
+        return _read(tunnel=500_000, direct=20_000_000)
+
+    saved_at = NOW - 60
+    view._transfer_run_store([(4.9, 32.0), (5.0, 33.0)], saved_at)
+    view._transfer.update(at=0.0, text=None, read_at=0.0, failed_at=None, pairs=[])
+    view._transfer_attempted_at[0] = 0.0
+    line = view.transfer_line(NOW, text_fn=read)
+    assert calls == [] and "(60 s ago)" in line, line
+    assert "median of 2 pairs" in line and "4.95 MB/s" in line, line
+
+    # The same loaded run past its half hour is due: one fresh pair is taken and joins the run.
+    _reset()
+    view._transfer_run_store([(4.9, 32.0), (5.0, 33.0)], NOW - view.TRANSFER_EVERY_S - 1)
+    line = view.transfer_line(NOW, text_fn=read)
+    assert len(calls) == 1 and "(0 s ago)" in line and "median of 3 pairs" in line, line
 
 
 def test_a_malformed_run_file_is_no_run():

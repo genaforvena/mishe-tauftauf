@@ -208,7 +208,9 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   of resetting it to one pair (which is why a steadily slow tunnel rarely showed the marker); the
   run records its transfer size, so pairs from the retired 1 MB probe are dropped instead of being
   folded into a 10 MB median; the loaded run shows with the age of its last pair, never as freshly
-  measured. A single outlier pair
+  measured. The loaded pair's time is also the cache clock: a restarted view waits out the rest
+  of the 30 minutes from that pair instead of taking a fresh 10 MB pair on every re-exec. A single
+  outlier pair
   moves the median by at most one rank. A latest pair
   with a missing leg is shown as it is (`tunnel UNKNOWN, direct ...`), never folded into the
   medians, so older good numbers cannot hide a tunnel that just stopped answering. A failed read
