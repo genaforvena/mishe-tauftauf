@@ -16,7 +16,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, intentions, lock_text, owed, signal_store, units, wake_gate_log, wake_memory, work_receipts, yielding
+from . import arm, claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, intentions, lock_text, owed, signal_store, units, wake_gate_log, wake_memory, work_receipts, yielding
 from .roles import INTERACTIVE as INTERACTIVE_ROLES
 from .engine_errors import (EngineExhausted as EngineExhausted,
                             EngineNotStarted as EngineNotStarted,
@@ -555,13 +555,12 @@ def _arm_followup(home, role: str, *, clock=time.time, runner=None) -> str | Non
     expected pin. Returns the unit base name, or None when systemd-run was not accepted (the
     caller has already reported the refuser's stderr).
     """
-    from . import arm as armmod
     run = subprocess.run if runner is None else runner
     at = int(clock() + FOLLOWUP_DELAY_SECONDS)
     when = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(at))
     unit = f"{wake_prefix(home)}-wake-followup-{role}-{at}-{os.getpid()}"
     current = Path(home) / "runtime" / "current" / "src"
-    pythonpath = str(current) if current.is_dir() else armmod.pin_source(home)
+    pythonpath = str(current) if current.is_dir() else arm.pin_source(home)
     argv = ["systemd-run", "--user", "--collect", f"--unit={unit}",
             f"--on-calendar={when}", "--service-type=oneshot",
             "--slice=mishe-plants.slice", "--timer-property=AccuracySec=1s",
