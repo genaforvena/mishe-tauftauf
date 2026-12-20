@@ -203,6 +203,15 @@ before a line changed the sink from narrowband HFP (`s16le 1ch 16000Hz`) to
 capture is the working explanation of the rasp. `household_responder.py` now calls
 `ensure_play_profile()` after `wait_capture_released()` on every Bose line (pactl missing,
 card absent or switch failing is printed and never blocks speech; test
-`test_a_missing_profile_tool_does_not_block_speech`). The ack clip does not take the lock and
-still plays during capture (HFP).
+`test_a_missing_profile_tool_does_not_block_speech`).
+
+2026-12-20 20:47Z: the ack clip now takes the same path as a line. `ack()` writes
+`speaking.lock`, calls `wait_capture_released()` and `ensure_play_profile()` before the
+Bose send, and releases the lock in a `finally` clause when the clip ends; the listener
+reopens capture afterwards as it does after a reply. Host smoke: with capture open and
+the sink at `s16le 1ch 16000Hz`, holding the lock released capture and the profile switch
+gave `s16le 2ch 44100Hz`; a real `ack()` then logged `target: bose` with the sink at
+`s16le 2ch 44100Hz` (commit `fc5401208`, test
+`test_the_ack_clip_holds_the_speaking_lock_while_it_plays`). The room's verdict on the
+short "Yes" is still unasked.
 
