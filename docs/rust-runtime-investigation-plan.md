@@ -7024,3 +7024,50 @@ reflinked store) is the `sqlite3VdbeExec` / map-insert cost, then the point-path
 pressure sat near 9 avg10 after the restore; safe trigger is a quiet host
 (memory and CPU pressure near zero) with the same bounded `--size 20000000`
 pair.
+
+### 10.258 The digest decode's pair table: 3.1% fewer instructions, about 6% wall, delivered (2026-12-20)
+
+The 10.257 profile on the live binary (`921aaf0`, reflinked pair under
+`/mnt/mishe-scratch/rp-ffi-scan-pair-20261219/`, `--view --home --size 20000000`)
+ranks `mishe_records::store::key` at 73.0M Ir (8.29%). Three candidates were
+measured on that same pair, each against the live binary's 880,629,861 Ir:
+
+- **Refuted, reverted:** a single error accumulator with a fixed-length array
+  in `key`: 874,636,691 Ir (-0.68%), under the plan's run-spread bar.
+- **Refuted, reverted:** the point path through a cached raw `sqlite3_stmt`
+  instead of rusqlite's `get_ref`: 880,457,197 Ir (-0.02%). The `--view` run
+  passes the 2,048-lookup limit and reads the scan, so the point path is not hot
+  here, and `sqlite3_column_type` stayed at 48,123,114 Ir.
+- **Kept:** a compile-time `PAIR: [u16; 65536]` table (128 KiB) mapping each byte
+  pair to its digest byte, or `0x100` for any non-hex pair, so `key` does one
+  load per pair and one accumulator test: **853,598,931 Ir (-3.07%)**, output
+  digest unchanged (`view_digest=8c557df5460b1b92`, `fold entries=36827 view=251
+  verified=25462 decisions=25462/0/11365`).
+
+Callgrind does not model the table's cache misses, so wall time was measured
+directly: three batches of 30 runs each, live then candidate, same argv:
+live 5.22 / 5.27 / 5.53 s, candidate 5.04 / 5.08 / 4.94 s (about 6% less).
+Peak RSS is unchanged in the 8-run check (44,392 vs 44,688 KB).
+
+Tests: `cargo test --release --locked --offline -j1` passes 10 in `mishe-records`
+(the `key` oracle covers every byte value) and 10 in `mishe-role-view`.
+
+Delivered: commit `65dafc526` (`rust/mishe-records/src/store.rs` only).
+`mishe component promote mishe-records 65dafc5263170a6b734f68ade9f6599f5db57f38
+--check-file SITE/artifacts/rust-plan-20261107/records-check-scan-20261219.json`
+returned `phase promoted`, `previous 921aaf0`, verify GREEN. Then
+`tools/install-rust-binaries.sh` (under `systemd-run ... MemoryMax=3G`) installed
+`SITE/bin/mishe-role-view` at sha256 `6f985ea0…`, install record
+`source_commit 65dafc52`. The live read on the real site returns exit 0 and the
+same `view_digest`, and `mishe component verify mishe-records` is GREEN.
+Note: the installer also rebuilt and reinstalled `mishe-cgroup-counters` from
+HEAD (sha256 `31e7f82b…`, no source change in that crate).
+
+Standing question: the scan now pays. After the change, `sqlite3VdbeExec` is
+175,677,947 Ir (20.6%), `Store::lookup` (with the raw row classifier inlined)
+83,426,496 (9.8%), `sqlite3_column_type` 48,123,114 (5.6%),
+`sqlite3_column_int64` 27,498,900 (3.2%), the scan map's `insert` 20,007,543
+(2.3%) and `reserve_rehash` 15,501,145 (1.8%). The next cheap measurement is
+pre-sizing the scan map from the store's row count, which removes the rehash
+cost without changing the map's contents; it has to be paired against the
+current live binary on the same pair before any claim.
