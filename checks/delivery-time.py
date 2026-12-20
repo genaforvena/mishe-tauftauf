@@ -19,7 +19,10 @@ only when the total p50 or p90 exceeds its bound; the stage split is the
 evidence that says which stage to work on, not a gate. Measured 2026-12-20
 over 40 deliveries in 24 h: total p50 1029 s / p90 1939 s / max 2287 s, check
 p50 220 s, wait p50 770 s (p90 1706 s, max 2036 s), activation p50 31 s. The
-wait is about three quarters of the total and is the standing cause.
+wait is about three quarters of the total and is the standing cause. The newest
+delivery's detail also names the oldest holder any lock probe sampled (role and
+elapsed run time at that sample), so the cause of a long wait is visible without
+re-opening the release record by hand.
 
 RED bounds: total p50 over --max-p50-s or p90 over --max-p90-s. They are set
 well above the 2026-12-20 measurement so the ordinary shape does not re-wake
@@ -66,6 +69,54 @@ def _percentile(values, fraction):
     return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
 
 
+def _holder_role(holder):
+    """The wake role named by a holder argv, or ``None`` when it cannot be decoded."""
+    argv = holder.get("argv")
+    if not isinstance(argv, str):
+        return None
+    words = argv.split()
+    try:
+        index = words.index("wake")
+    except ValueError:
+        return None
+    if index + 1 >= len(words) or words[index + 1].startswith("-"):
+        return None
+    return words[index + 1]
+
+
+def longest_holder(lock_wait):
+    """``(role, elapsed_s)`` of the oldest live holder any probe in the wait saw.
+
+    The release record keeps ``first_holders`` and sparse ``holder_samples`` while
+    the activation hold waits.  Naming the oldest holder in the delivery-time detail
+    makes the standing "where did the wait go" question readable without opening the
+    record; ``None`` means no probe carried a usable role and age.
+    """
+    if not isinstance(lock_wait, dict):
+        return None
+    probes = [lock_wait.get("first_holders")]
+    for sample in lock_wait.get("holder_samples") or []:
+        if isinstance(sample, dict):
+            probes.append(sample.get("holders"))
+    best = None
+    for probe in probes:
+        if not isinstance(probe, dict) or probe.get("available") is not True:
+            continue
+        holders = probe.get("holders")
+        if not isinstance(holders, list):
+            continue
+        for holder in holders:
+            if not isinstance(holder, dict):
+                continue
+            elapsed = _number(holder.get("elapsed_s"))
+            role = _holder_role(holder)
+            if elapsed is None or role is None:
+                continue
+            if best is None or elapsed >= best[1]:
+                best = (role, elapsed)
+    return best
+
+
 def stages(record):
     """Stage durations of one promotion record; ``None`` where its record lacks that boundary."""
     created = _number(record.get("created_at"))
@@ -83,6 +134,7 @@ def stages(record):
         "check": None if check is None else check - created,
         "wait": None if busy is None or acquired is None else acquired - busy,
         "activation": None if started is None else delivered - started,
+        "longest_holder": longest_holder(wait),
     }
 
 
@@ -141,6 +193,9 @@ def summarise(rows, newest, window: float, now: float) -> str:
     if newest is not None:
         split = ", ".join(f"{name} {_span(newest[name])}" for name in ("check", "wait", "activation")
                           if newest[name] is not None)
+        holder = newest.get("longest_holder")
+        if holder is not None:
+            split += f"; oldest holder {holder[0]} ran {_span(holder[1])}"
         lines.append(f"newest delivered {newest['sha']}: total {_span(newest['total'])} ({split})")
     return "\n".join(lines)
 

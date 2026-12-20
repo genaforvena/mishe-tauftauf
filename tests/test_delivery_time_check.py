@@ -108,3 +108,32 @@ def test_percentiles_interpolate_between_samples():
     assert dt._percentile([10, 20, 30, 40], 0.5) == 25
     assert dt._percentile([], 0.9) is None
     assert dt._span(45) == '45 s' and dt._span(600) == '10 min' and dt._span(5400) == '1.5 h'
+
+
+def test_newest_delivery_names_the_oldest_holder_in_the_wait(tmp_path):
+    root = site(tmp_path, [])
+    record = delivered(NOW - 600, wait=1765.0)
+    record['lock_wait']['first_holders'] = {
+        'available': True,
+        'holders': [{'argv': '/venv/bin/python -m mishe_tauftauf wake steward --timeout 1800',
+                     'elapsed_s': 315.0, 'pid': '1'}],
+    }
+    record['lock_wait']['holder_samples'] = [
+        {'at': NOW - 500.0, 'holders': {
+            'available': True,
+            'holders': [{'argv': '/venv/bin/python -m mishe_tauftauf wake discover --timeout 1800',
+                         'elapsed_s': 1758.6, 'pid': '2'}]}},
+        {'at': NOW - 200.0, 'holders': {'available': True, 'holders': []}},
+    ]
+    (root / 'rec.json').write_text(json.dumps(record))
+    rows, newest, unreadable = dt.read_delivered(root, NOW, 86400.0)
+    assert unreadable == []
+    assert newest['longest_holder'] == ('discover', 1758.6)
+    text = dt.summarise(rows, newest, 86400.0, NOW)
+    assert 'oldest holder discover ran 29 min' in text
+
+
+def test_unreadable_holder_probe_leaves_the_role_unnamed():
+    assert dt.longest_holder({'first_holders': {'available': False}}) is None
+    assert dt.longest_holder({'holder_samples': [
+        {'holders': {'available': True, 'holders': [{'argv': 'not a wake', 'elapsed_s': 100.0}]}}]}) is None
