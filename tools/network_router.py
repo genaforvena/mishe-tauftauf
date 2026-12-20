@@ -9,6 +9,11 @@ network.
 Privacy: a client is identified by a short hash of its MAC; the name is the hostname the household's
 own DHCP lease gives it (or "unnamed device"). No addresses, no traffic content. Rows older than two
 days are dropped on write, so the file stays small.
+
+After a router restart the first read also saves the router's boot evidence (logread, dmesg, cmdline)
+to SITE/network/router-boot-<UTC>.log, read-only: the logread ring holds only ~14 minutes, so the
+next 5-minute read is the last reliable moment to keep why the router went down. Only the newest
+BOOT_LOGS_KEEP files are kept.
 """
 import argparse
 import hashlib
@@ -27,7 +32,18 @@ LOG_NAME = "router.jsonl"
 KEEP_S = 2 * 86400
 TIMEOUT_S = 20
 COOLDOWN_S = 900  # after an over-limit full read, do not run this full router pass again for this long
+FRESH_BOOT_S = 600  # a boot younger than this has no saved evidence yet when no earlier read is kept
+BOOT_LOGS_KEEP = 20
+BOOT_TIMEOUT_S = 20
 BANDS = dict(nb.RADIO_BANDS)  # radio name -> GHz; ra0 is the 2.4 GHz radio, rax0 the 5 GHz one
+
+BOOT_REMOTE = (
+    'echo "=== UPTIME ==="; cat /proc/uptime 2>/dev/null; '
+    'echo "=== CMDLINE ==="; cat /proc/cmdline 2>/dev/null; '
+    'echo "=== LOGREAD ==="; nice -n 10 logread 2>/dev/null; '
+    'echo "=== DMESG ==="; nice -n 10 dmesg 2>/dev/null; '
+    'echo "=== PSTORE ==="; ls -la /sys/fs/pstore 2>/dev/null'
+)
 REMOTE = (
     'echo "UPTIME $(cut -d" " -f1 /proc/uptime)"; '
     f"for d in {' '.join(name for name, _band in nb.RADIO_BANDS)}; do echo \"RADIO $d\"; "
@@ -113,6 +129,57 @@ def last_load_row(rows):
     return None
 
 
+def last_uptime(rows):
+    """(uptime_s, row) of the newest good read, or (None, None)."""
+    for row in reversed(rows):
+        if row.get("ok") and isinstance(row.get("uptime_s"), (int, float)):
+            return row["uptime_s"], row
+    return None, None
+
+
+def boot_capture_needed(rows, uptime):
+    """True when this good read shows a boot whose evidence has not been saved yet.
+
+    A step backwards in uptime is a restart (same rule the view's router_reboots uses). With no
+    earlier good read kept, a router still in its first FRESH_BOOT_S counts. A failed capture is
+    retried once per read while that boot is still fresh, so one ssh hiccup does not lose the
+    evidence; a saved capture is not repeated.
+    """
+    prev_up, prev = last_uptime(rows)
+    if not isinstance(uptime, (int, float)):
+        return False
+    if prev is None:
+        return 0 <= uptime < FRESH_BOOT_S
+    if uptime < prev_up:
+        return True
+    return bool(prev.get("boot_log_error")) and uptime - prev_up < FRESH_BOOT_S
+
+
+def capture_boot(home, now):
+    """Read and save the router's boot evidence. Returns (file name, None) or (None, error)."""
+    try:
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "router", BOOT_REMOTE],
+                           capture_output=True, text=True, timeout=BOOT_TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, type(exc).__name__ + ": " + str(exc)[:120]
+    if r.returncode != 0:
+        return None, f"ssh exit {r.returncode}: " + nb.stderr_summary(r.stderr)
+    if "=== UPTIME ===" not in r.stdout:
+        return None, "boot capture output has no UPTIME section"
+    name = "router-boot-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now)) + ".log"
+    d = home / "network"
+    d.mkdir(parents=True, exist_ok=True)
+    header = ("# router boot evidence, read-only capture at "
+              + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)) + "\n")
+    (d / name).write_text(header + r.stdout, encoding="utf-8")
+    for old in sorted(d.glob("router-boot-*.log"))[:-BOOT_LOGS_KEEP]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+    return name, None
+
+
 def measure(now=None):
     """One read-only router pass. Returns a row; never raises."""
     now = time.time() if now is None else now
@@ -153,6 +220,12 @@ def main(argv=None):
             row["last_load_age_s"] = round(now - last.get("ts", now))
     else:
         row = measure(now)
+        if row.get("ok") and boot_capture_needed(kept, row.get("uptime_s")):
+            name, err = capture_boot(Path(args.home), now)
+            if name:
+                row["boot_log"] = name
+            else:
+                row["boot_log_error"] = err
     kept.append(row)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")

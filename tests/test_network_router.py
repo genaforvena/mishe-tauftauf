@@ -238,3 +238,82 @@ def test_router_top_process_is_the_busiest_row_of_top():
 def test_router_top_absent_or_unparsable_is_none_not_a_guess():
     assert nr.parse(SAMPLE)["router_top"] is None
     assert nr.parse(SAMPLE.replace("LINKS\n", "TOP\nnot a top row\nLINKS\n"))["router_top"] is None
+
+
+def test_boot_capture_is_triggered_by_an_uptime_step_backwards():
+    rows = [{"ts": 1000.0, "ok": True, "uptime_s": 587373}]
+    assert nr.boot_capture_needed(rows, 60.0) is True
+    assert nr.boot_capture_needed(rows, 588000.0) is False
+
+
+def test_first_kept_read_captures_only_a_fresh_boot():
+    assert nr.boot_capture_needed([], 120.0) is True
+    assert nr.boot_capture_needed([], 3600.0) is False
+
+
+def test_failed_boot_capture_retries_only_while_that_boot_is_fresh():
+    rows = [{"ts": 1000.0, "ok": True, "uptime_s": 30.0, "boot_log_error": "ssh timed out"}]
+    assert nr.boot_capture_needed(rows, 330.0) is True
+    assert nr.boot_capture_needed(rows, 900.0) is False
+
+
+def test_saved_boot_capture_is_not_repeated():
+    rows = [{"ts": 1000.0, "ok": True, "uptime_s": 30.0, "boot_log": "router-boot-x.log"}]
+    assert nr.boot_capture_needed(rows, 330.0) is False
+
+
+def test_main_saves_boot_evidence_after_a_restart(tmp_path, monkeypatch):
+    import json as _json
+    import time as _time
+    home = tmp_path
+    (home / "network").mkdir()
+    now = _time.time()
+    old = {"ts": now - 300, "ok": True, "uptime_s": 500000,
+           "router_load": {"load_1m": 0.1, "load_5m": 0.1, "mem_available_mb": 200.0}}
+    (home / "network" / "router.jsonl").write_text(_json.dumps(old) + "\n")
+    monkeypatch.setattr(nr, "measure", lambda now=None: {
+        "ts": now, "ok": True, "uptime_s": 60, "router_load": {"load_1m": 0.1, "load_5m": 0.1, "mem_available_mb": 200.0}})
+    calls = []
+    monkeypatch.setattr(nr, "capture_boot", lambda h, t: calls.append(t) or ("router-boot-x.log", None))
+    assert nr.main(["--home", str(home)]) == 0
+    last = _json.loads((home / "network" / "router.jsonl").read_text().splitlines()[-1])
+    assert last["boot_log"] == "router-boot-x.log" and len(calls) == 1
+
+
+def test_main_records_a_failed_boot_capture_instead_of_dropping_it(tmp_path, monkeypatch):
+    import json as _json
+    import time as _time
+    home = tmp_path
+    (home / "network").mkdir()
+    now = _time.time()
+    old = {"ts": now - 300, "ok": True, "uptime_s": 500000}
+    (home / "network" / "router.jsonl").write_text(_json.dumps(old) + "\n")
+    monkeypatch.setattr(nr, "measure", lambda now=None: {"ts": now, "ok": True, "uptime_s": 60})
+    monkeypatch.setattr(nr, "capture_boot", lambda h, t: (None, "ssh exit 255: Host unreachable"))
+    assert nr.main(["--home", str(home)]) == 0
+    last = _json.loads((home / "network" / "router.jsonl").read_text().splitlines()[-1])
+    assert last["boot_log_error"] == "ssh exit 255: Host unreachable" and "boot_log" not in last
+
+
+def test_capture_boot_writes_the_evidence_and_reports_failures(tmp_path, monkeypatch):
+    import subprocess
+    seen = []
+
+    def ok(cmd, **kw):
+        seen.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="=== UPTIME ===\n123.0 456.0\n=== LOGREAD ===\nearly boot\n", stderr="")
+
+    monkeypatch.setattr(nr.subprocess, "run", ok)
+    name, err = nr.capture_boot(tmp_path, 1797800000.0)
+    assert err is None and name.startswith("router-boot-") and name.endswith(".log")
+    text = (tmp_path / "network" / name).read_text()
+    assert "read-only capture at" in text and "=== UPTIME ===" in text and "early boot" in text
+    assert "router" in seen[0] and "dmesg" in seen[0][-1] and "logread" in seen[0][-1]
+
+    monkeypatch.setattr(nr.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout="nothing", stderr=""))
+    name, err = nr.capture_boot(tmp_path, 1797800100.0)
+    assert name is None and "UPTIME" in err
+
+    monkeypatch.setattr(nr.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 255, stdout="", stderr="Host unreachable"))
+    name, err = nr.capture_boot(tmp_path, 1797800200.0)
+    assert name is None and "ssh exit 255" in err

@@ -40,6 +40,8 @@ One JSON object per line, oldest first.
 | `error` | only when `ok` is false: the failure text, or a `skipped: …` reason when the pass was held off over the router's self-limit (see `docs/network-router-monitoring.md`) |
 | `last_load` | only on a skipped row, and only when an earlier row carried a real `router_load`: that newest reading, copied as it was (same shape as `router_load`), so the window can still show the last load while the probe holds off |
 | `last_load_age_s` | only on a skipped row that carries `last_load`: whole seconds between that reading's `ts` and the skipped row's `ts` |
+| `boot_log` | only on the first good read after a router restart (uptime lower than the previous good read, or under 10 min with no earlier read kept): the file name of the boot evidence saved under `network/`, e.g. `router-boot-20261220T203000Z.log`; a saved capture is not repeated |
+| `boot_log_error` | only when that boot evidence capture failed: the ssh or output error; retried on the next reads while the boot is under 10 min old, then left as the recorded failure |
 
 Each client:
 
@@ -51,6 +53,15 @@ Each client:
 
 Retention: rows older than 2 days are dropped (`KEEP_S`). Failed and skipped rows are kept,
 so a dead probe shows as UNKNOWN in the view, not as a calm network.
+
+Boot evidence: the router's `logread` ring keeps only about 14 minutes and is mostly our own
+dropbear ssh lines, so the 2026-12-20 18:10Z restart left no cause (the ring had rolled; pstore
+empty). On the first good read that shows a restart, the producer runs one extra read-only ssh and
+writes the full `logread`, `dmesg`, `/proc/cmdline`, `/proc/uptime` and `/sys/fs/pstore` listing to
+`network/router-boot-<UTC>.log` (UTC stamp, header line with capture time); the newest 20 such files
+are kept and older ones removed. A read held off by the router's over-limit cooldown does not ssh,
+so a restart during a 15-minute hold-off is captured only when reads resume — as late as the
+evidence allows, and the error is recorded if the capture fails.
 
 Exit codes: 0 when the read worked, 3 when it failed or was skipped over the self-limit
 (UNKNOWN in the duty contract, not RED).
@@ -346,7 +357,10 @@ also refreshes the cached line; a failed one keeps the older number.
   steps backwards inside an outage (a reboot, read at most one 5-minute poll later), the line names it
   (`DOWN 12-12 14:26Z to 14:50Z (24 min); router restarted at 12-12 14:28Z`): the restart is the cause a
   reader looks for first, and it is a cause, not the whole story. The stamp is the read that showed the
-  restart, up to one poll after it; the router's own return is that read minus its uptime. When a probe
+  restart, up to one poll after it; the router's own return is that read minus its uptime. When the
+  router row that showed the restart carries `boot_log`, the line adds `; boot log kept for
+  diagnosis`; when it carries `boot_log_error`, it adds `; boot log could not be kept (why the
+  router restarted stays UNKNOWN)`. When a probe
   was still DOWN more than ten minutes after the router was back, the line says so with that probe's
   time (`...; but a probe was still DOWN at 12-12 14:47Z, 23 min after the router was back, so the reboot
   does not explain all of it`), because the 2026-12-12 episode kept timing out on secure pages for 22

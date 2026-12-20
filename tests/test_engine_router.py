@@ -763,13 +763,17 @@ def test_no_yield_repeat_doubles_the_global_cool_off(routed):
     assert state["timeouts"][key] == 2
 
 
-def test_a_yield_clears_the_timeout_repeat_count(routed):
+def test_a_yield_does_not_clear_the_timeout_repeat_count(routed):
+    # 2026-12-20 inkling-2-mini: 14 yields between 5 hard-cap cuts wiped the count, so every
+    # new role read past==0 and paid its own 2100 s cut. A yield clears cooling, not the count.
     eng = router.for_role(routed, "health")
     key = router.candidate_key(GO)
     first, _ = eng._cool_after_failure(GO, NOW_MS, timed_out=True)
-    assert eng._cool_after_failure(GO, NOW_MS, timed_out=True)[0] == 2 * first
     eng._clear(key)
-    assert eng._cool_after_failure(GO, NOW_MS, timed_out=True)[0] == first
+    off, repeats = eng._cool_after_failure(GO, NOW_MS + 1000, timed_out=True)
+    assert (off, repeats) == (2 * first, 2)
+    state = json.loads((routed / "engine" / router.STATE).read_text())
+    assert state["cooling"][key] == NOW_MS + 1000 + off
 
 
 def test_timeout_cool_off_escalation_is_capped_at_four_windows(routed):
@@ -798,13 +802,35 @@ def test_a_cut_outside_the_history_window_starts_over_at_the_base_window(routed)
     assert eng._cool_after_failure(GO, later, timed_out=True)[0] == first
 
 
-def test_a_yield_clears_the_cut_history(routed):
+def test_a_yield_does_not_clear_the_cut_history(routed):
     eng = router.for_role(routed, "health")
     key = router.candidate_key(GO)
     first, _ = eng._cool_after_failure(GO, NOW_MS, timed_out=True)
     eng._clear(key)
-    assert json.loads((routed / "engine" / router.STATE).read_text())["cut_history"] == []
-    assert eng._cool_after_failure(GO, NOW_MS + 2 * first, timed_out=True)[0] == first
+    state = json.loads((routed / "engine" / router.STATE).read_text())
+    assert [row["key"] for row in state["cut_history"]] == [key]
+    assert eng._cool_after_failure(GO, NOW_MS + 2 * first, timed_out=True)[0] == 2 * first
+
+
+def test_a_yield_between_cuts_does_not_reset_the_peer_role_repeat(routed):
+    """The inkling-2-mini shape (2026-12-20): role A cuts, the candidate yields, role B cuts.
+
+    The yield used to wipe timeouts and cut_history, so role B read past==0, ran its own
+    2100 s hard cap and only cooled itself for 30 min. The second cut must be a repeat
+    with the doubled global cool-off.
+    """
+    routes_file(routed, {"health": [GO], "senses": [GO]})
+    health = router.for_role(routed, "health")
+    senses = router.for_role(routed, "senses")
+    key = router.candidate_key(GO)
+    first, _ = health._cool_after_failure(GO, NOW_MS, timed_out=True)
+    health._clear(key, NOW_MS + 60_000)   # a yielded health wake
+    later = NOW_MS + 43 * 60_000
+    off, repeats = senses._cool_after_failure(GO, later, timed_out=True)
+    assert (off, repeats) == (2 * first, 2)
+    state = json.loads((routed / "engine" / router.STATE).read_text())
+    assert state["cooling"][key] == later + off
+    assert router.choose("senses", [GO], router.live_status(routed), state["cooling"], later)["decision"] == "none"
 
 
 def test_a_peer_roles_cut_inside_the_window_cools_the_candidate_globally(routed):

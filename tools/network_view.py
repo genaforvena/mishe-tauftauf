@@ -556,6 +556,27 @@ def router_reboots(rows_=None):
     return out
 
 
+def router_boot_logs(rows_=None):
+    """Reboot-read timestamp -> 'saved' or 'failed', from the boot_log fields of the router rows.
+
+    The router producer writes `boot_log` when it saved the boot evidence at a restart and
+    `boot_log_error` when that read failed; no field means the read did not try or predates it.
+    """
+    rows_ = router_rows() if rows_ is None else rows_
+    out, prev = {}, None
+    for r in rows_:
+        uptime = r.get("uptime_s")
+        if not r.get("ok") or not isinstance(uptime, (int, float)):
+            continue
+        if prev is not None and uptime < prev:
+            if r.get("boot_log"):
+                out[r["ts"]] = "saved"
+            elif r.get("boot_log_error"):
+                out[r["ts"]] = "failed"
+        prev = uptime
+    return out
+
+
 def _reboot_stamp(reboot):
     """`(epoch, back)` for one reboot entry: a bare epoch (older callers) or a (reboot, back) pair."""
     if isinstance(reboot, (tuple, list)):
@@ -563,7 +584,7 @@ def _reboot_stamp(reboot):
     return reboot, reboot
 
 
-def outage_lines(data, paused=None, reboots=None, singbox=None):
+def outage_lines(data, paused=None, reboots=None, singbox=None, boot_logs=None):
     """The outage list for the window: when the home internet was DOWN in the probes we hold.
 
     `paused(a, b)` names a containment pause that explains a silence (see containment_pause).
@@ -598,6 +619,12 @@ def outage_lines(data, paused=None, reboots=None, singbox=None):
                   if a is not None and by is not None and a <= b <= by + ROUTER_POLL_S]
         why = (f"; router restarted at {at_short(time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(inside[0][0])))}"
                if inside else "")
+        if inside:
+            kept = (boot_logs or {}).get(inside[0][0])
+            if kept == "saved":
+                why += "; boot log kept for diagnosis"
+            elif kept == "failed":
+                why += "; boot log could not be kept (why the router restarted stays UNKNOWN)"
         # The router was back at `back`, but probes past it stayed DOWN: name the part the reboot
         # leaves unexplained rather than letting the whole episode read as caused by it.
         back = inside[0][1] if inside else None
@@ -4379,7 +4406,8 @@ def draw():
                + "   (router eth0 ping and direct handshake, read-only)")
     out.append("")
     out.append("  OUTAGES (home internet DOWN, from the probes)")
-    out.extend(outage_lines(data, containment_pause, router_reboots(), singbox=make_singbox_outage_fn()))
+    out.extend(outage_lines(data, containment_pause, router_reboots(),
+                            singbox=make_singbox_outage_fn(), boot_logs=router_boot_logs()))
     # A long device name or several weak clients must not wrap the row and push the frame's header
     # off the pane; wifi_pane_rows moves the overflow to an indented continuation row.
     wifi_note = f"   (read-only; weak below {WEAK_WIFI_DBM} dBm; names recorded)"

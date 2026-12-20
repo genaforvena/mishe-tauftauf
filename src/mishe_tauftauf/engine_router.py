@@ -32,7 +32,9 @@ timing shows local startup used at least half of that bound is not cooled: the
 provider never got half the budget, so the cut is not evidence of provider
 silence, and its ledger row records ``local_startup: true`` with ``scope: none``. An exit without a yield
 also cools the candidate globally, and a repeat of either doubles the wait (up
-to four base windows). A yield clears the repeat count. A no-yield cut count is
+to four base windows). A yield clears the role's rate-limit backoff but not the no-yield
+cut count: a candidate that yields most wakes and still burns whole slots every hour is
+not recovered, so its cuts count as repeats until they age out of CUT_HISTORY_S. A no-yield cut count is
 kept while the cool-off it bought is running or a cut inside ``CUT_HISTORY_S``
 is recorded, so a cut after only its cool-off expired is still a repeat inside
 that window and starts over once the six hours pass. A rate-limit count is kept
@@ -102,7 +104,8 @@ same candidate had been cut within 6 h, binned by spacing -- 11 under 30 min, 32
 candidate cut every 40-130 min never escalated and every new role paid its own first cut:
 qwen4-35b-a3b health 16:18Z, pub 17:01Z, senses 18:18Z, witness 18:54Z (four 2100 s slots);
 sensenova-6.9-flash 08:00-18:44Z on 18 Dec (eight cuts, ~12 engine-hours). Six hours holds
-both, while a candidate that fails once and then works is unaffected: a yield clears the count.
+both, while an occasional single cut that ages out is forgotten; a yield does not erase the
+count (2026-12-20: inkling-2-mini's interleaved yields reset it and every role paid a cut).
 """
 ENGINES = ("claude", "omp", "codex", "qwen")
 STALE_STATES = ("STALE", "UNKNOWN", "UNATTRIBUTED", "UNREADABLE")
@@ -285,7 +288,9 @@ def _load_state(home, now_ms: float | None = None) -> dict:
     the 2 h cap on its next single cut (2026-12-15 03:31 and 04:31Z, 57 and 107 min with no
     dispatch while both free routes were held out). ``cut_history`` records when each cut
     happened, so a candidate cut every 40 min escalates while one that failed once and then
-    worked (a yield clears the history) is unaffected. ``timeout_expiry`` still records the end
+    stayed clean is unaffected once the window passes. A yield does not clear the history: the
+    2026-12-20 ledger shows inkling-2-mini yielding between hard-cap cuts, which reset the count
+    to zero on every cycle. ``timeout_expiry`` still records the end
     of the cool-off each count bought, so ``cooling_reset`` reads it as before; the count no
     longer expires with it (measured 2026-12-19: 209 first-cut rows within 6 h of the same
     candidate's previous cut, because the 30 min window expired before the next role tried).
@@ -1270,15 +1275,14 @@ class RoutedEngine:
                     hit.append(state["cooling"].pop(k))
                     state["cooled_at"].pop(k, None)
                     _marks(state).pop(k, None)
-            # A candidate that worked resets both its timeout and the role's rate-limit backoff.
+            # A candidate that worked resets the role's rate-limit backoff. It does NOT erase
+            # the timeout repeat count or cut_history: on 2026-12-20 inkling-2-mini yielded on
+            # 14 of 19 wakes yet burned 5 hard-cap cuts (66% of engine time); each yield wiped
+            # the history, so every new role read past==0, paid its own 2100 s cut and cooled
+            # only itself for 30 min. The cut history ages out after CUT_HISTORY_S on its own.
             count = state["rate_limits"].pop(role_key(self.role, key), None)
             state["rate_limit_expiry"].pop(role_key(self.role, key), None)
-            timeout_count = state["timeouts"].pop(key, None)
-            state["timeout_expiry"].pop(key, None)
-            # A candidate that worked resets its cut history too: the count reads the history,
-            # so leaving rows behind would keep a working candidate at the doubled window.
-            state["cut_history"] = [row for row in state["cut_history"] if _row_key(row) != key]
-            if any(v is not None for v in hit) or count is not None or timeout_count is not None:
+            if any(v is not None for v in hit) or count is not None:
                 _save_state(self.home, state)
 
     def rate_limit_cool_off_ms(self, role: str, key: str, *, wake: str | None = None) -> float:

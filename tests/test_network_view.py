@@ -3814,3 +3814,21 @@ def test_narrow_cut_note_fills_the_first_line_before_reserving_its_tail():
     assert len(note[0]) + 2 + len(nxt) > 80, note
     assert " and " in note[1] and note[1].endswith("more"), note
     assert fitted[-1] == "  note: closing", fitted
+
+def test_router_boot_logs_reads_saved_and_failed_flags_from_reboot_rows():
+    rows = [{"ts": 1000.0, "ok": True, "uptime_s": 587373},
+            {"ts": 1300.0, "ok": True, "uptime_s": 299, "boot_log": "router-boot-x.log"},
+            {"ts": 1900.0, "ok": True, "uptime_s": 10, "boot_log_error": "ssh timed out"}]
+    assert view.router_boot_logs(rows) == {1300.0: "saved", 1900.0: "failed"}
+
+
+def test_outage_names_whether_the_boot_log_was_kept():
+    data = [_probe("2026-12-12T14:23:00Z", False), _probe("2026-12-12T14:26:00Z", True),
+            _probe("2026-12-12T14:27:00Z", False)]
+    reboot = (view.nb.utc_epoch("2026-12-12T14:28:00Z"), view.nb.utc_epoch("2026-12-12T14:24:00Z"))
+    saved = view.outage_lines(data, reboots=[reboot], boot_logs={reboot[0]: "saved"})[0]
+    assert "boot log kept for diagnosis" in saved, saved
+    failed = view.outage_lines(data, reboots=[reboot], boot_logs={reboot[0]: "failed"})[0]
+    assert "boot log could not be kept" in failed and "UNKNOWN" in failed, failed
+    plain = view.outage_lines(data, reboots=[reboot])[0]
+    assert "boot log" not in plain, plain
