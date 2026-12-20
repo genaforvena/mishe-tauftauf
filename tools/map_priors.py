@@ -21,7 +21,10 @@ beating 0.4 can be the room's level alone, so the base rate is what an hour shap
 Adoption requires both MIN_HELDOUT night hours and MIN_HELDOUT_DAYS distinct held-out
 dates, then a strict aggregate Brier win over the hand-set constant. This is leave-one-day-out
 evidence, not a prospective trial; the renderer keeps the hand-set prior for every thin or
-losing hour.
+
+A gate that clears those tests is still refused when its newest FORWARD_DAYS days of held-out
+hours score worse than the hand-set constant: the leave-one-day-out aggregate averages over
+all past days, and the newest days are the closest evidence about next week.
 Each window is gated in its own window. The renderer reads a room's hour
 prior in both windows (by day only the living room is a candidate; at night
 it keeps the higher of the bedroom and living-room priors), so adoption is
@@ -53,6 +56,7 @@ MIN_HELDOUT = 20
 MIN_HELDOUT_DAYS = 20
 STALE_HOURS = 48
 HAND_NIGHT = 0.4
+FORWARD_DAYS = 7
 NIGHT_UTC = (21, 5)  # same assumed window as tools/map_render.py
 # household_collector.BLIND_DARK_LUMA: a usable ok frame under this luma does
 # not exist (dark-flat frames are excluded producer-side). Only used to read
@@ -384,14 +388,55 @@ def _learn_room(series, now):
         # day line never cites a night t (live 2026-12-12: day vs day base t -1.23,
         # but day vs the night base t -2.19 would read spuriously significant).
         doc.update(_clustered_block(held))
+        forward = _forward_block(held)
+        if forward:
+            doc.update(forward)
+            # The aggregate averages every held-out day; a gate that wins there but
+            # loses on the newest days is unconfirmed for next week (live
+            # 2026-12-20: bedroom night adopted, newest days 0.3171 vs 0.2767).
+            if doc["adopted"] and forward["forward_confirmed"] is False:
+                doc["adopted"] = False
+                doc["reason"] += (
+                    "; refused: the newest %d days (%d hours) scored learned %.4f against "
+                    "hand-set %.4f" % (FORWARD_DAYS, forward["forward_n"],
+                                       forward["forward_brier_learned"],
+                                       forward["forward_brier_hand_set"]))
         return doc
-
 
     held = [(t, pred, base, y) for t, pred, base, _, y in predictions
             if in_night(t.hour) and base is not None]
     day_held = [(t, pred, dbase, y) for t, pred, _, dbase, y in predictions
                 if not in_night(t.hour) and dbase is not None]
     return room, _gate(held, "night"), stats, _gate(day_held, "day")
+
+
+MIN_FORWARD = 8
+MIN_FORWARD_DAYS = 5
+
+
+def _forward_block(held):
+    """Learned-vs-hand-set Brier on the newest FORWARD_DAYS days of held-out rows.
+
+    Leave-one-day-out answers "did the learned hour beat the constant on average over
+    past days"; it cannot answer "will it beat it next week", because every fold trains
+    on the days around the one it scores. This slice is the same folds read on their
+    newest rows only: a warning with its own counts, not a prospective trial, and
+    absent ({}) when the slice has fewer than MIN_FORWARD hours or MIN_FORWARD_DAYS dates.
+    """
+    if not held:
+        return {}
+    newest = max(t.date() for t, _, _, _ in held)
+    cut = newest - dt.timedelta(days=FORWARD_DAYS - 1)
+    rows = [row for row in held if row[0].date() >= cut]
+    days = len({t.date() for t, _, _, _ in rows})
+    if len(rows) < MIN_FORWARD or days < MIN_FORWARD_DAYS:
+        return {}
+    b_learn = sum((pred - y) ** 2 for _, pred, _, y in rows) / len(rows)
+    b_hand = sum((HAND_NIGHT - y) ** 2 for _, _, _, y in rows) / len(rows)
+    return {"forward_n": len(rows), "forward_days": days,
+            "forward_brier_learned": round(b_learn, 4),
+            "forward_brier_hand_set": round(b_hand, 4),
+            "forward_confirmed": b_learn < b_hand}
 
 
 def _level_block(held):

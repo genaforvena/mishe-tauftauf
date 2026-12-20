@@ -1757,6 +1757,15 @@ evidence and a held-out loss, so a reader can tell why a learned value was
 withheld. A stopped feature-update chain therefore cannot leave an old learned
 value presented as current.
 
+Learned prior fields also carry a forward slice: `forward_n`, `forward_days`,
+`forward_brier_learned`, `forward_brier_hand_set` and `forward_confirmed` score the
+newest 7 held-out days of the same leave-one-day-out rows against the hand-set
+constant, and a gate whose slice scores worse is written `adopted: false` with a reason
+ending `refused: the newest 7 days (N hours) scored learned X against hand-set Y`. The
+aggregate averages all past days; the newest days are the closest evidence about next
+week, so the reader sees a gate that won on average but not lately as not adopted.
+The slice is absent when it has fewer than 8 hours or 5 dates.
+
 The pooled activity median weights every above-dim 15-minute row equally
 (dim rows count only as exposure, above), so the quietest
 hour can be the room that wrote the most rows rather than the apartment's

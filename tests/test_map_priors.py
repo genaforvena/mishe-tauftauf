@@ -492,3 +492,45 @@ def test_level_only_win_is_recorded_beside_its_shape_caveat(tmp_path):
         day_gate["level"]["p_level"]) in day_gate["reason"]
     assert day_gate["level"]["brier_level"] == day_gate["brier_day_base"]
     assert day_gate["level"]["heldout_days"] >= mp.MIN_HELDOUT_DAYS
+
+
+def test_forward_block_scores_only_the_newest_days():
+    # The aggregate averages every held-out day; the forward slice is the same rows
+    # read on the newest FORWARD_DAYS dates, so a gate that wins overall can still be
+    # flagged for next week.
+    day = datetime.date(2026, 11, 1)
+    rows = []
+    for d in range(14):
+        t = datetime.datetime.combine(day + datetime.timedelta(days=d), datetime.time(22), tzinfo=UTC)
+        # Older days: learned right. Newest 7 days: learned wrong, hand-set right.
+        if d < 7:
+            rows += [(t, 0.9, 0.5, 1), (t.replace(hour=23), 0.1, 0.5, 0)]
+        else:
+            rows += [(t, 0.9, 0.5, 0), (t.replace(hour=23), 0.1, 0.5, 1)]
+    block = mp._forward_block(rows)
+    assert block["forward_days"] == 7 and block["forward_n"] == 14
+    assert block["forward_confirmed"] is False
+    assert block["forward_brier_learned"] > block["forward_brier_hand_set"]
+
+
+def test_forward_block_is_absent_when_the_slice_is_thin():
+    t = datetime.datetime(2026, 11, 30, 22, tzinfo=UTC)
+    assert mp._forward_block([]) == {}
+    # Enough hours, one date: no independent-day evidence.
+    assert mp._forward_block([(t, 0.9, 0.5, 1)] * 10) == {}
+
+
+def test_adopted_gate_is_refused_when_the_newest_days_lose(tmp_path):
+    # 28 patterned days adopt the night gate on the aggregate; the newest 7 days
+    # then invert the hour shape, so the forward slice scores learned worse than the
+    # hand-set constant and the gate is refused with the counts in its reason.
+    rows = _pattern_rows(range(7, 28)) + [
+        _row(day, 21, 0.001) for day in range(0, 7)] + [
+        _row(day, 22, 0.001) for day in range(0, 7)] + [
+        _row(day, 23, 0.9) for day in range(0, 7)] + [
+        _row(day, 0, 0.9) for day in range(0, 7)]
+    out = _build(tmp_path, rows)
+    night = out["rooms"]["bedroom"]["night_gate"]
+    assert night["forward_days"] == 7 and night["forward_confirmed"] is False
+    assert night["adopted"] is False
+    assert "refused: the newest 7 days" in night["reason"]
