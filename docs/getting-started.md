@@ -442,8 +442,9 @@ present, or arrived while it waited for a slot) is also recorded at its start ti
 `wake-skip-ledger.json`: it still spaces the next start, but the overdue-intention check does not
 count it as serving an intention due before it. The skipped start is also kept as a pending
 replay in `wake-replay-ledger.json` (keyed by role, latest skip time): the next scheduler
-pass after delivery admission clears starts that role once even when `owed.check` now finds
-nothing owed, so an inbox or signal trigger that arrived during the skip is not dropped.
+pass after the hold or delivery admission clears starts that role once even when `owed.check`
+now finds nothing owed, so an inbox or signal trigger that arrived during the skip is not
+dropped.
 The entry is cleared when the wake starts engine work, when the wake or its start defers
 because routing has no admitted candidate (the engine-wait intention retries it), or when it
 deterministically finds nothing owed; a newer skip survives an older wake's clear, and replays
