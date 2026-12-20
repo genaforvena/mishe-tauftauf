@@ -366,10 +366,12 @@ so this means all other configured slots are represented; the former `>
 slot_max` band described an impossible normal load. On 2026-12-18 12:45Z, 335
 paired wakes showed pre-select p50 282 s in that band (115 wakes) against 2 s
 below it (220), and post-select p50 508 s against 391 s. The checker separately
-reports a cap breach only when more than `slot_max` selected spans are known to
-cover the same whole ledger second. The peak was 5 of 5, with no proved breach;
-26 selected wakes had no usable outcome, so their end and occupancy remain UNKNOWN
-and they were excluded. Key-span peak 13 still means concurrent starts,
+reports a cap breach only when more than `slot_max` shared-slot selected spans are
+known to cover the same whole ledger second; the interactive `speaker` spans are excluded
+because that role holds a dedicated priority lane outside the shared cap. The peak was 5
+of 5, with no proved breach; 26 selected wakes had no usable outcome, so their end and
+occupancy remain UNKNOWN and they were excluded.
+Key-span peak 13 still means concurrent starts,
 including queued starts, not running minds. The detector was RED on existing
 wait-tail thresholds (p90 935 s, 16% of the last 100 waited at least 900 s,
 maximum 2377 s). These occupancy details do not change the verdict thresholds
@@ -795,11 +797,11 @@ full day it does not cover, and the line is absent when no retained row falls in
 adjacent retained rows are more than an hour apart, the line appends `; longest gap <age> (no rows)`
 naming the largest such gap, so a 100% share cannot hide a host-down hole with no rows at all. It
 appears in both the fresh and the failure box, above the `presence: UNKNOWN (not validated)` line.
-The unseen share is split by kind, so a night-dark camera and a blind or broken one do not read
+The unseen share is split by kind, so a dark camera and a blind or broken one do not read
 alike: `unseen N (K dark, M blind, J unavailable)` when kinds mix, or `unseen N all too dark`
 when every unseen row is a near-black `ok` row. Only those `ok` rows count as dark; a `blind`
 row is named `blind`, never folded into dark, so a midday blind run cannot hide behind a
-night-darkness reading. At a narrow pane the line wraps on `;` first, then inside the unseen
+darkness reading. At a narrow pane the line wraps on `;` first, then inside the unseen
 clause on `, `, instead of truncating away its duration and kind split.
 
 When the bedroom camera row is `UNKNOWN` because its Mac is unreachable, the camera line also
