@@ -669,10 +669,9 @@ class _PaneWatcher:
     signal registry or this role's dispatch key changes.
     """
 
-    def __init__(self, home, role: str, *, output: bool = False):
+    def __init__(self, home, role: str):
         self.home = Path(home)
         self.role = role
-        self.output = output
         self._registry_signature = None
         self._dispatch_signature = None
         self._paths: list[Path] = []
@@ -748,7 +747,7 @@ def main():
     interval = max(MIN_FOLLOW_INTERVAL_S, args.interval)
     if args.log:
         first, last_failure = True, None
-        watcher = _PaneWatcher(args.home, args.role, output=True) if args.follow else None
+        watcher = _PaneWatcher(args.home, args.role) if args.follow else None
         while True:
             signature = watcher.signature() if watcher is not None else None
             try:
@@ -765,7 +764,7 @@ def main():
             _wait_for_change(watcher, signature, interval=interval)
         return
     previous = None
-    watcher = _PaneWatcher(args.home, args.role, output=args.output) if args.follow else None
+    watcher = _PaneWatcher(args.home, args.role) if args.follow else None
     while True:
         signature = watcher.signature() if watcher is not None else None
         try:
