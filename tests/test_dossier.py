@@ -358,6 +358,14 @@ def test_ending_names_the_one_hour_red_reoffer_default(tmp_path):
     assert "15 minutes" not in ending
 
 
+def test_ending_prefers_event_first_followups_over_a_bare_timer(tmp_path):
+    """Operator disposition 2026-11-30: the wake text must not nudge bare `--again` self-polls."""
+    out = dossier.build(tmp_path, "operator", owed.Snapshot(), key="example", now=100, mail=[])
+    ending = out[out.index("## Ending the wake"):]
+    assert "--when signal:NAME=VALUE" in ending and "--again DURATION" in ending
+    assert "--again 2h`" not in ending
+
+
 def test_ending_warns_that_a_piped_heredoc_starves_yield(tmp_path):
     """Health wake 21:06Z called `yield` but piped it, leaving its heredoc on `tail`."""
     out = dossier.build(tmp_path, "health", owed.Snapshot(), key="example", now=100, mail=[])

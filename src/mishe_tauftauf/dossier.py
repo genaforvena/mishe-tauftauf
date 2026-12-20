@@ -267,8 +267,11 @@ def build(home, role: str, snap, *, key: str, now: float, mail: list, reconcile_
             "on `yield`'s own stdin: `mishe yield --result changed <<'EOF' ... EOF` works. "
             "Never pipe `yield` into `tail`/`head` or put the heredoc after a pipe: the heredoc then "
             "feeds the last pipeline command, `yield` reads empty stdin, and the wake ends with no "
-            "receipt (health wake 21:06Z). Add `--continue`, `--again 2h` or `--when signal:NAME=VALUE` "
-            "for follow-ups. A wake that ends without a yield is treated as having an unknown effect.",
+            "receipt (health wake 21:06Z). Prefer event-first follow-ups: `--continue` or "
+            "`--when signal:NAME=VALUE`; add `--again DURATION` only for a named time-bound recheck "
+            "or as the fallback paired with a `--when` — a bare timer only re-reads an unchanged "
+            "dossier (operator disposition 2026-11-30). A wake that ends without a yield is treated "
+            "as having an unknown effect.",
             "This engine is one-shot: a command the harness backgrounds keeps running only while this run "
             "does, and its output is never delivered after the reply ends. Never let a background job be "
             "the last thing you do; run `mishe yield` whether or not its output arrived.",
