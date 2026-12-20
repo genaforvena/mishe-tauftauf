@@ -84,6 +84,35 @@ def test_signal_show_prints_words_not_the_dataclass(site, capsys):
     assert "from probe\n" in capsys.readouterr().out
 
 
+def test_signal_show_edges_prints_the_transition_that_woke_a_late_wake(site, capsys):
+    """A wake triggered by an edge that recovered before it ran needs the stored history.
+
+    Here RED -> GREEN stands for the real plant-cpu-throttle case: RED 13:51:30Z,
+    GREEN 13:53:47Z, wake at 14:08:45Z whose dossier showed only GREEN.
+    """
+    cli("signal", "register", "cpu", "--max-age", "900")
+    cli("signal", "observe", "cpu", "GREEN", "--source", "probe")
+    cli("signal", "observe", "cpu", "RED", "--source", "probe", "--reason", "bound 62%")
+    cli("signal", "observe", "cpu", "GREEN", "--source", "probe")
+    capsys.readouterr()
+    assert cli("signal", "show", "cpu") == 0
+    plain = capsys.readouterr().out
+    assert "edge(s)" not in plain and "bound 62%" not in plain
+    assert cli("signal", "show", "cpu", "--edges", "2") == 0
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    assert lines[0].startswith("cpu: GREEN (OK), observed ")
+    assert "last 2 of 3 edge(s):" in out
+    red_i = next(i for i, line in enumerate(lines) if " RED (rev " in line)
+    green_i = next(i for i, line in enumerate(lines) if i > 1 and " GREEN (rev " in line)
+    assert red_i < green_i
+    assert "- bound 62%" in lines[red_i]
+    cli("signal", "register", "fresh", "--max-age", "900")
+    capsys.readouterr()
+    assert cli("signal", "show", "fresh", "--edges", "1") == 0
+    assert "no stored edges" in capsys.readouterr().out
+
+
 def test_wake_with_nothing_owed_does_not_start_the_engine(site):
     assert cli("wake", "genome") == 0
     assert not (site / "engine-saw-prompt.txt").exists()

@@ -18,13 +18,15 @@ Start with `mishe doctor`; the rest of the list drills into what it reports.
 mishe doctor                                  # installed units vs generated, tape, git hygiene
 systemctl --user list-units 'mishe*'          # wake paths, producer timers, failures
 mishe signal show NAME                        # one signal: value, state, source, event, reason
+mishe signal show NAME --edges 10             # the reading plus its newest stored transitions
 mishe stats --window 24h                      # model tokens and cost per provider/model, from OMP's stats.db
 cat SITE_HOME/dispatch/ROLE.json              # the role's last dispatch
 mishe pain read ROLE --launcher dashboard     # the read-only evidence view for a role
 mishe view ROLE [--follow]                    # the same plant view in a terminal; --follow repaints it
 ```
 
-`mishe signal show NAME` shows one reading. To see which signals a role subscribes to, run
+`mishe signal show NAME` shows one reading; add `--edges N` to print its newest stored transitions
+(the trigger for a wake whose reading already recovered). To see which signals a role subscribes to, run
 `mishe view ROLE` and read its `Signals` section, which groups them by reading and names at
 most two per group (`+N more` hides the rest). For the complete list, read the registry
 directly (with `SITE_HOME` set, as in [Mesh](mesh.md)):

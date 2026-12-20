@@ -164,6 +164,41 @@ def signal_text(name: str, sig, now: float) -> str:
     return line + (f" - {safe(sig.reason)}" if sig.reason else "")
 
 
+def signal_edges_text(rows, limit: int) -> list[str]:
+    """The newest ``limit`` stored edges of one signal, oldest first, as words.
+
+    ``mishe signal show`` prints only the current reading. A wake triggered by an
+    edge that recovered before the wake ran (plant-cpu-throttle RED at 13:51:30Z,
+    GREEN at 13:53:47Z, wake at 14:08:45Z) therefore arrived as a GREEN line with
+    no cause; the stored edges are the record of what happened.
+    """
+    if limit <= 0:
+        return []
+    from .plant_view_boundary import safe
+    if not rows:
+        return ["  no stored edges"]
+    shown = rows[-limit:]
+    lines = [f"  last {len(shown)} of {len(rows)} edge(s):"]
+    for edge in shown:
+        at = edge.get("at")
+        when = (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
+                if isinstance(at, (int, float)) and not isinstance(at, bool) else "unknown time")
+        state, value = edge.get("state"), edge.get("value")
+        reading = value if state in (None, "OK") else state
+        line = f"    {when} {safe(str(reading)) if reading is not None else '?'}"
+        rev = edge.get("rev")
+        if isinstance(rev, int) and not isinstance(rev, bool):
+            line += f" (rev {rev})"
+        event = edge.get("event")
+        if event:
+            line += f" [{safe(str(event))}]"
+        reason = edge.get("reason")
+        if reason:
+            line += f" - {safe(str(reason))}"
+        lines.append(line)
+    return lines
+
+
 WAKE_TIMEOUT = 1800.0                      # equals wake.DEFAULT_TIMEOUT (pinned by a test)
 YIELD_RESULTS = ("changed", "verified", "blocked")   # equals yielding.RESULTS (pinned by a test)
 
@@ -247,6 +282,8 @@ def register(sub) -> None:
     p.add_argument("--no-systemctl", action="store_true",
                    help="rewrite the generated unit files but do not talk to systemd (scratch renders, tests)")
     p = sig.add_parser("show"); p.set_defaults(func=cmd_runtime); p.add_argument("name")
+    p.add_argument("--edges", type=int, default=0, metavar="N",
+                   help="also print the newest N stored transitions of NAME from signals/edges.jsonl (oldest first)")
     p = sig.add_parser("run", help="observe NAME by running CMD from SITE_HOME: exit 0 GREEN, declared red exits RED, other exits UNKNOWN",
                        usage="mishe signal run NAME [--red-codes CODES] [--unknown-codes CODES] [--green-codes CODES] [--timeout SECONDS] -- CMD...",
                        epilog="The check command is required after -- (everything after it runs untouched, from SITE_HOME); without it the run errors. Example: mishe signal run gardener-weeds --red-codes 1 -- /absolute/path/weeds-check.sh")
@@ -478,6 +515,17 @@ def run(args) -> int:
                                      "builtin still declares it — retire the duty first, then the signal")
         else:
             print(signal_text(args.name, signal_store.read(home, args.name, now=now), now))
+            if args.edges < 0:
+                raise ValueError("--edges must be 0 or greater")
+            if args.edges:
+                from .plant_view_boundary import safe
+                try:
+                    rows = signal_store.history(home, [args.name]).get(args.name, [])
+                except (OSError, UnicodeError) as exc:
+                    print(f"  edge history unavailable: {safe(str(exc))}")
+                else:
+                    for line in signal_edges_text(rows, args.edges):
+                        print(line)
         return 0
     if args.command == "produce":
         from . import producers
