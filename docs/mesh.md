@@ -183,7 +183,8 @@ a duty since renamed or removed, or one older than the producer's latest run) is
 reported as absent, not quoted as the current cause.
 
 Every reading that changed a signal is appended to `SITE_HOME/signals/edges.jsonl`, one JSON
-object per line (time, name, state, value or reason). `mishe signal show NAME` prints only the
+object per line (time, name, state, value or reason). Each such line is an *edge*: the record of
+one transition, such as a signal going from GREEN to RED. `mishe signal show NAME` prints only the
 current reading; for the past RED and GREEN edges of one signal, run:
 
 ```sh
