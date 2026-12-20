@@ -17,6 +17,10 @@ A hard cap is named with the background job its last ``wait`` heartbeat still
 reported running, when the retained stream shows one: that cap is the bound
 working over a live job, not a hung engine, and a reader does not have to open
 the transcript to tell them apart.
+A guard or cgroup kill ends a wake before it writes an outcome row, so the ledger
+holds only its select start. Such a select-only start older than 40 min inside
+the 2 h window is RED, named with its role and guard archive reason when present
+(2026-12-17: 78 starts survived only as select rows through the guard trip).
 The declared event names the newest arrival, not the whole window: an older discard aging out leaves
 the event alone while the reading stays RED, so expiry does not wake a subscriber on its own.
 
@@ -26,6 +30,7 @@ import argparse
 import calendar
 import hashlib
 import json
+import os
 import re
 import stat
 import sys
@@ -51,6 +56,12 @@ A soft deadline records idle_s too (engine_process.cap_cut), so the same thresho
 deadline's shape: witness 2026-12-19 05:14Z was cut at its 1800 s deadline with idle 9.8 s, still
 producing, while a deadline reached after minutes of silence is a quiet engine out of time.
 """
+
+SELECT_ONLY_MIN_S = 40 * 60
+"""A selected wake older than this with no outcome row was killed before it could report.
+
+The engine hard cap is 2100 s and the wake horizon is 35 min, so a selected wake this old
+without a yield or an outcome row cannot be a live run; a guard or cgroup kill suppresses both."""
 
 RECURRENCE_S = 24 * 3600
 """The repeat window named beside a candidate in the 2 h message.
@@ -247,6 +258,66 @@ def containment_stop(home, wake, at, *, state=None):
             reason = record.get("reason") if isinstance(record, dict) else None
             return reason if isinstance(reason, str) and reason else "guard tripped"
     return None
+
+
+def select_only_starts(home, events, now, *, state=None):
+    """Select-only starts older than 40 min inside the 2 h window, newest first, or None unreadable.
+
+    A guard or cgroup kill suppresses the outcome row as well as the yield receipt, so the wake
+    exists only as a ``work-start`` file and a ledger ``select`` event (2026-12-17: 78 such starts
+    through the guard trip were invisible to this check). A selected wake with an outcome row is
+    that row's business; one with a yield receipt is closed; one younger than 40 min may still run.
+    """
+    wakes = Path(home) / "wakes"
+    if not wakes.is_dir():
+        return []
+    selected, ended = set(), set()
+    for ev in events:
+        if ev is None:
+            continue
+        wake = ev.get("wake")
+        if not isinstance(wake, str) or not wake:
+            continue
+        if ev["event"] == "select":
+            selected.add(wake)
+        elif ev["event"] == "outcome":
+            ended.add(wake)
+    found = []
+    try:
+        entries = list(os.scandir(wakes))
+    except OSError:
+        return None
+    for entry in entries:
+        name = entry.name
+        if not name.endswith(".work-start.json"):
+            continue
+        key = name[:-len(".work-start.json")]
+        if key not in selected or key in ended:
+            continue
+        if (wakes / f"{key}.yield.json").is_file():
+            continue
+        try:
+            record = json.loads((wakes / name).read_text())
+        except (OSError, ValueError):
+            record = None
+        start = record.get("started_at") if isinstance(record, dict) else None
+        if not isinstance(start, (int, float)) or isinstance(start, bool):
+            try:
+                start = entry.stat().st_mtime
+            except OSError:
+                continue
+        age = now - start
+        if not SELECT_ONLY_MIN_S <= age <= WINDOW_S:
+            continue
+        role = record.get("role") if isinstance(record, dict) else None
+        if not isinstance(role, str) or not role:
+            role = "?"
+        stopped = containment_stop(home, key, start, state=state)
+        cause = (f"stopped by the containment guard ({stopped})" if stopped
+                 else "no outcome row (killed before reporting; guard archive absent or unreadable)")
+        found.append({"wake": key, "role": role, "start": start, "age": age, "cause": cause})
+    found.sort(key=lambda c: c["start"], reverse=True)
+    return found
 
 
 def classify(ev):
@@ -670,8 +741,21 @@ def evaluate(events, home, now):
         incidents[row] = ev["at"]
     if malformed:
         unavailable.insert(0, f"malformed routing ledger records in retained tail: {malformed}")
+    select_only = select_only_starts(home, events, now)
+    if select_only is None:
+        unavailable.append("wake-start directory unreadable")
+        select_only = []
+    select_note = ""
+    if select_only:
+        details = "; ".join(f"{c['role']} {c['wake']} ({c['age'] / 60:.0f} min): {c['cause']}"
+                            for c in select_only)
+        select_note = f"{len(select_only)} select-only start(s) with no outcome row after 40 min -> {details}"
     missing_detail = "; unclassified: " + "; ".join(unavailable) if unavailable else ""
     if not per_key:
+        if select_only:
+            arrivals = [f"select-only:{c['wake']}" for c in select_only]
+            event = hashlib.sha256("\n".join(sorted(arrivals)).encode("utf-8")).hexdigest()[:16]
+            return 2, (f"wake-waste: {select_note}" + fleet_day_note(events, now) + missing_detail), event
         if unavailable:
             return 3, "wake-waste: UNKNOWN" + missing_detail, None
         return 0, "wake-waste: GREEN no timeout or no-yield wake with work evidence in the last 2 h", None
@@ -683,11 +767,14 @@ def evaluate(events, home, now):
                      f"{slot['bytes'] / 1e6:.1f} MB, most recent {(now - slot['newest_at']) / 60:.0f} min ago"
                      + (f"; recovery: {'; '.join(slot['recoveries'])}" if slot["recoveries"] else "")
                      + recurrence_note(events, key, now, home))
-    total = sum(s["count"] for _, s in ranked)
+    total = sum(s["count"] for _, s in ranked) + len(select_only)
+    if select_only:
+        parts.append(select_note)
     if incidents:
         # A new discard has a later timestamp; expirations of older rows leave the newest untouched.
         newest_at = max(incidents.values())
         arrivals = [row for row, at in incidents.items() if at == newest_at]
+        arrivals.extend(f"select-only:{c['wake']}" for c in select_only)
         event = hashlib.sha256("\n".join(sorted(arrivals)).encode("utf-8")).hexdigest()[:16]
     else:
         event = None

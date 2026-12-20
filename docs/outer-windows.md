@@ -403,6 +403,14 @@ That suffix totals every timeout and quota-spent no-yield in the last 24 hours a
 of timeouts spread over several keys is visible even when no single key reaches the two-loss line. It is
 output only: the exit code and the two-hour incident reading do not change.
 
+A guard or cgroup kill suppresses the outcome row as well as the yield receipt, so a killed wake leaves
+only its `work-start` file and ledger `select` event. `wake-waste` now also reads those select-only starts:
+a selected wake older than 40 minutes and inside the two-hour window with no outcome row and no yield
+receipt is a RED discard, named with its role and wake key, and with the containment-guard trip reason when
+its archive covers the wake (otherwise `guard archive absent or unreadable`). This closes the blind spot
+that hid the 2026-12-17 guard-kill cluster (78 starts with select rows only). A wake with an outcome row,
+a yield receipt, or younger than 40 minutes is not reported here.
+
 The RED message names a cause for each timeout or discard: `timeout after yield receipt` identifies
 an older router timeout row whose retained yield receipt proves the hand-back settled; `hard cap`
 (the recorded cap), `silent stall` (a

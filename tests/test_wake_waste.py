@@ -795,3 +795,69 @@ def test_fleet_day_line_counts_timeouts_across_candidates_and_keeps_exit(tmp_pat
     assert code == 2
     assert "fleet 24 h: 3 timeout/no-yield row(s) across all candidates" in msg
     assert mod.fleet_day_note([], NOW) == ""
+
+
+def sel(wake="wake-pub-1000", role="pub", at=NOW - 3000):
+    return {"event": "select", "outcome": "", "reason": "", "cut": None, "role": role,
+            "key": HARD, "wake": wake, "at": at, "scope": None, "cool_off_s": None,
+            "repeats": None, "first_output_s": None, "idle_s": None, "local_startup": False}
+
+
+def work_start(tmp_path, wake="wake-pub-1000", role="pub", at=NOW - 3000, with_yield=False):
+    wakes = tmp_path / "wakes"
+    wakes.mkdir(exist_ok=True)
+    (wakes / f"{wake}.work-start.json").write_text(
+        json.dumps({"role": role, "started_at": at, "wake_key": wake}))
+    if with_yield:
+        (wakes / f"{wake}.yield.json").write_text('{"result":"changed"}')
+    return wakes
+
+
+def test_select_only_start_is_red_and_names_wake_and_role(tmp_path):
+    # A guard/cgroup kill writes no outcome row: the wake survives only as work-start plus select.
+    wake = "wake-pub-1000"
+    work_start(tmp_path, wake=wake)
+    code, msg, event = mod.evaluate([sel(wake=wake)], tmp_path, NOW)
+    assert code == 2 and event is not None
+    assert "1 select-only start(s)" in msg
+    assert wake in msg and "pub" in msg
+    assert "no outcome row" in msg
+
+
+def test_select_only_guard_trip_is_attributed(tmp_path, monkeypatch):
+    wake = "wake-pub-2000"
+    work_start(tmp_path, wake=wake, at=NOW - 3600)
+    state = tmp_path / "containment"
+    state.mkdir()
+    (state / "tripped-1.json").write_text(json.dumps(
+        {"at": NOW - 3500, "reason": "host filesystem probe unavailable"}))
+    monkeypatch.setattr(mod, "CONTAINMENT_STATE", state)
+    code, msg, _ = mod.evaluate([sel(wake=wake, at=NOW - 3600)], tmp_path, NOW)
+    assert code == 2
+    assert "stopped by the containment guard (host filesystem probe unavailable)" in msg
+
+
+def test_select_only_ignores_running_old_yielded_and_ended_wakes(tmp_path):
+    work_start(tmp_path, wake="wake-recent-1", at=NOW - 1000)      # still inside 40 min
+    work_start(tmp_path, wake="wake-old-2", at=NOW - mod.WINDOW_S - 60)
+    work_start(tmp_path, wake="wake-yielded-3", at=NOW - 3000, with_yield=True)
+    work_start(tmp_path, wake="wake-ended-4", at=NOW - 3000)
+    rows = [
+        sel(wake="wake-recent-1", at=NOW - 1000),
+        sel(wake="wake-old-2", at=NOW - mod.WINDOW_S - 60),
+        sel(wake="wake-yielded-3", at=NOW - 3000),
+        sel(wake="wake-ended-4", at=NOW - 3000),
+        ev(wake="wake-ended-4", outcome="yielded", reason="", at=NOW - 2900),
+    ]
+    code, msg, _ = mod.evaluate(rows, tmp_path, NOW)
+    assert code == 0 and "GREEN" in msg
+
+
+def test_select_only_is_counted_with_outcome_incidents(tmp_path):
+    wake = "wake-pub-3000"
+    work_start(tmp_path, wake=wake)
+    rows = [ev(wake="wout"), sel(wake=wake)]
+    code, msg, _ = mod.evaluate(rows, tmp_path, NOW)
+    assert code == 2
+    assert "2 timeout/discard incident(s)" in msg
+    assert "hard cap" in msg and "1 select-only start(s)" in msg
