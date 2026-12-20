@@ -742,3 +742,36 @@ def test_due_command_passes_home_bound_starter(tmp_path, monkeypatch):
     monkeypatch.setattr(wake, "systemd_starter", lambda role: started.append(role) or True)
     captured["starter"]("oracle")
     assert started == ["oracle"]
+
+
+def test_interactive_debounce_skips_start_while_live_wake_is_active(tmp_path):
+    # 2026-12-20 18:30-20:02Z: room calls every ~75 s started the 5 s speaker debounce 4 times in
+    # 5 min and tripped the host's 3-per-5-min start limit. While the live speaker wake runs, its
+    # RPC session delivers new mail itself, so the debounce must not issue a no-op start/record.
+    clock = {"t": 0.0}
+    slept = []
+    started = []
+
+    def sleep(seconds):
+        slept.append(seconds)
+        clock["t"] += seconds
+
+    recorded = wake.debounced_start(tmp_path, "speaker", 5, clock=lambda: clock["t"], sleep=sleep,
+                                    starter=lambda role: started.append(role) or True,
+                                    wake_active=lambda role: True)
+    assert recorded is None
+    assert started == []
+    assert slept == [5]
+    assert wake.read_json(tmp_path / wake.START_LEDGER) is None
+
+
+def test_interactive_debounce_starts_when_no_wake_is_active(tmp_path):
+    clock = {"t": 0.0}
+    started = []
+    recorded = wake.debounced_start(tmp_path, "speaker", 5,
+                                    clock=lambda: clock["t"],
+                                    sleep=lambda seconds: clock.__setitem__("t", clock["t"] + seconds),
+                                    starter=lambda role: started.append(role) or True,
+                                    wake_active=lambda role: False)
+    assert started == ["speaker"]
+    assert recorded == 5.0

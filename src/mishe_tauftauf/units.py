@@ -333,6 +333,9 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
         # becomes one wake start. Uncoalesced, senses restarted every ~100 s and hit StartLimitBurst=3
         # per 5 min (2026-11-12: 29 starts in 6 h, start-limit-hit at 07:51:58, 07:52:46, 07:57:51).
         target = f"{p}-wake-debounce-{role}.service"
+        from .roles import INTERACTIVE as _INTERACTIVE_ROLES
+        from .wake import INTERACTIVE_DEBOUNCE_LINGER_SECONDS as _LINGER
+        linger = ["--linger", str(int(_LINGER))] if role in _INTERACTIVE_ROLES else []
         files[target] = _file(
             # OnFailure routes a refused debounce to the failed-unit signal (review of e77d2c1a: the raise was
             # only visible in the journal). The failed signal name is excluded from path triggers above.
@@ -344,7 +347,7 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
             # ledger lock, then starts the wake itself (wake.debounced_start). No ExecStopPost start: that ran
             # after a failed or timed-out debounce and skipped the spacing. A failed debounce starts nothing;
             # the owed inbox is picked up by the next resume_owed.
-            + f"ExecStart={_cmd(cfg, 'wake-debounce', role, '--window', str(wake_debounce_seconds(role)))}\n"
+            + f"ExecStart={_cmd(cfg, 'wake-debounce', role, '--window', str(wake_debounce_seconds(role)), *linger)}\n"
             + f"TimeoutStartSec={WAKE_DEBOUNCE_TIMEOUT}\n"
             # A root-migration flip stops this unit as part of its quiesce
             # (`systemctl --user stop 'mishe-wake-debounce-*.service'`). Without
@@ -647,6 +650,18 @@ def manager_error(result) -> str:
     if isinstance(text, bytes):
         text = text.decode("utf-8", "replace")
     return text.strip() or f"rc={result.returncode}"
+
+
+def unit_is_active(unit: str, *, timeout: float = 15.0) -> bool:
+    """True when the unit is active or activating (a running Type=oneshot reports activating)."""
+    try:
+        result = subprocess.run(["systemctl", "--user", "show", "--property=ActiveState", "--value", unit],
+                                check=False, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if result.returncode != 0:
+        return False
+    return result.stdout.strip() in {"active", "activating", "reloading"}
 
 
 def loaded_site_service_names(listing: str, prefix: str) -> list[str]:

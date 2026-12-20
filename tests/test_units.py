@@ -901,10 +901,13 @@ def test_every_role_gets_a_coalescing_window_with_the_default_length(cfg):
 
 def test_the_speaker_coalescing_window_is_short_for_a_room_conversation(cfg):
     from mishe_tauftauf.units import wake_debounce_seconds
+    from mishe_tauftauf.wake import INTERACTIVE_DEBOUNCE_LINGER_SECONDS
     files = units.render(cfg, ["speaker", "genome"])
     assert wake_debounce_seconds("speaker") == 5
     assert "wake-debounce speaker --window 5" in files["mishe-wake-debounce-speaker.service"]
+    assert f"--linger {int(INTERACTIVE_DEBOUNCE_LINGER_SECONDS)}" in files["mishe-wake-debounce-speaker.service"]
     assert "wake-debounce genome --window 120" in files["mishe-wake-debounce-genome.service"]
+    assert "--linger" not in files["mishe-wake-debounce-genome.service"]
 
 
 def test_producer_unit_for_signal_round_trips_or_is_none():

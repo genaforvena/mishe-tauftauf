@@ -303,6 +303,8 @@ def register(sub) -> None:
     p.add_argument("--unit-dir", type=Path, default=Path.home() / ".config" / "systemd" / "user")
     p.add_argument("--adopt", action="store_true", help="bind unbound plants whose generated units name one site")
     p = add("wake-debounce"); p.add_argument("role"); p.add_argument("--window", type=float, required=True)
+    p.add_argument("--linger", type=float, default=0.0,
+                   help="keep the debounce unit active this many seconds so path triggers coalesce inside the host start budget")
     p = add("failed"); p.add_argument("unit")
     for name in ("sync", "doctor"):
         p = add(name)
@@ -555,9 +557,14 @@ def run(args) -> int:
         print("held" if path.exists() else "running")
         return 0
     if args.command == "wake-debounce":
+        begun = time.time()
         started = wake.debounced_start(home, args.role, args.window)
         if started is None:
             armmod.arm(home, scheduler=scheduler(home))
+        # Stay active so path triggers that arrive during the window are absorbed by systemd
+        # instead of starting this oneshot again inside the host's 3-per-5-min start budget.
+        if args.linger > 0:
+            time.sleep(max(0.0, args.linger - (time.time() - begun)))
         return 0
     if args.command == "arm":
         print(armmod.arm(home, scheduler=scheduler(home)))

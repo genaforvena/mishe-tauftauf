@@ -72,6 +72,13 @@ PRESSURE_HOLD_KEY = "_pressure_hold_last"
 # the coalescing window is 120 s, so this leaves room for the window, the admission check and the
 # start request while still ending the wait well inside the timeout.
 DEBOUNCE_SPACING_WAIT_SECONDS = 300.0
+# Interactive roles (speaker) debounce for only 5 s and start wakes 5 s apart, so a busy stream of room
+# calls started the short-lived debounce unit 4+ times per 5 min and tripped the host's protected
+# 3-per-5-min StartLimitBurst (2026-12-20 18:30, 18:51, 19:36 and 20:02Z start-limit-hit, RED
+# failed-mishe-wake-debounce-speaker-service). The unit lingers this long after its debounce/arm work,
+# absorbing path triggers while active (the live speaker wake session delivers new mail itself), so
+# successive debounce starts are at least this far apart and stay inside the 3/300 s host budget.
+INTERACTIVE_DEBOUNCE_LINGER_SECONDS = 160.0
 START_LEDGER = "wake-start-ledger.json"
 # Latest wake-start time per role that then skipped without running any work (a hold or
 # delivery admission arrived while it waited). Start spacing must still see the start, so
@@ -889,8 +896,14 @@ def _ledger_start(home, role: str, starter, *, clock=time.time, lock_timeout: fl
     return _start(home, role, starter or starter_for(home), clock, lock_timeout=lock_timeout)[0]
 
 
+def _wake_unit_active(home, role: str) -> bool:
+    """Whether the role's wake unit is already active (its live session delivers new mail itself)."""
+    from .units import unit_is_active
+    return unit_is_active(f"{wake_prefix(home)}-wake@{role}.service")
+
+
 def debounced_start(home, role: str, window: float, *, clock=time.time, sleep=time.sleep,
-                    starter=None) -> float | None:
+                    starter=None, wake_active=None) -> float | None:
     """Wait out the coalescing window, then the start spacing, then start the wake.
 
     The spacing check and the reservation happen in ONE locked ledger step, and the recorded time is
@@ -910,7 +923,13 @@ def debounced_start(home, role: str, window: float, *, clock=time.time, sleep=ti
     arm, and no admitted engine leaves it owed too, instead of failing the unit.
     """
     starter = starter_for(home) if starter is None else starter
+    if wake_active is None and role in INTERACTIVE_ROLES:
+        wake_active = lambda r: _wake_unit_active(home, r)
     sleep(window)
+    if wake_active is not None and wake_active(role):
+        # The live session delivers mail that arrives while it runs; a systemctl start here was a
+        # no-op that still recorded a start and burned the debounce unit's start budget.
+        return None
 
     engine = engines.for_role(home, role)
     if _defer_unavailable_engine(home, role, engine, now=clock(),
