@@ -125,9 +125,9 @@ or commit as a change even when the value repeats. A subscribed role (named with
 [getting started](getting-started.md#registering-a-signal)) is woken according
 to the signal's wake rule. The periodic check that writes a signal is a *duty*, declared
 in `duties.json`. That file sits
-at the root of the checkout (the repository, not the site home); it is plain JSON you can
-open in any editor. A
-signal that drifts on every sample can instead wake its role only when the
+at the root of the checkout (the repository, not the site home); it is plain JSON (a text
+format of keys and values) you can open in any editor. A signal that drifts on every
+sample can instead wake its role only when the
 reading is not OK or its verdict is RED or UNKNOWN. A reading older than its
 declared age is `UNKNOWN`, not a pass. `mishe doctor` gives the operator one
 GREEN, RED or UNKNOWN reading over the installed units, the pin and wrapper (the
@@ -410,7 +410,8 @@ request that does need a human decision, the human owner records it with `mishe 
 
 A *recovery* similarly records one unresolved obligation so the mind can keep working:
 `mishe access recover ID` takes `--owner`, `--task`, `--resolver`, `--missing`, `--action`,
-one or more `--alternative`, `--cutoff` (an ISO time with a timezone) and `--evidence` (a
+one or more `--alternative`, `--cutoff` (an ISO 8601 time with a timezone, for example
+`2026-12-21T00:00Z`) and `--evidence` (a
 file inside the site). It states the missing prerequisite, the bounded action that would
 remove it, the permitted *alternatives* to advance meanwhile, the cutoff and the evidence.
 With `--capability`, `--unblocks` and `--reason` it also files a permission request under
