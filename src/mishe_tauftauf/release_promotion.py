@@ -202,26 +202,26 @@ force, so the delivery view's regime split is unaffected.
 def activation_hold_s(home):
     """Seconds a promotion may hold new wakes waiting for the dispatch lock.
 
-    The site route table names the hard cap a wake may reach (``hard_timeout_s``,
-    site-wide). A wake holding the dispatch lock shared can legally run that
-    long, so the activation hold must outlast it: the promotion's whole point is
-    to activate the pin, and giving up before the lock frees discards a passing
-    suite and leaves the pin a delivery cycle behind. The bound is the site's cap
-    plus the quiet poll, so a wake that starts inside the poll is also covered.
-    An unreadable or invalid route table falls back to ``ACTIVATION_HOLD_S``
-    (2400 s, the pre-existing default): behaviour is unchanged for a site whose
-    route table cannot be read, and only the readable-table path gains the
-    derived bound.
+    The route table bounds how long a running wake can legally hold the lock
+    shared: each candidate is cut at ``min(site hard_timeout_s, its own
+    hard_timeout_s)`` when above the soft deadline (``engine_router.wake_runtime_bound``),
+    not at the site-wide horizon alone. The site horizon (4200 s here) is only
+    an upper limit on candidate caps; the live candidates carry 2100 s (35 min)
+    ceilings, so a longer hold fences every new wake start past the 1800 s
+    starvation bound while no legal wake can still be running. The activation
+    hold must outlast the longest legal wake, plus the quiet poll. An unreadable
+    or invalid route table falls back to ``ACTIVATION_HOLD_S`` (2400 s): the
+    behaviour is unchanged for a site whose table cannot be read.
     """
-    from . import engine_router
+    from . import engine_router, wake
     try:
         routes = engine_router.load_routes(Path(home))
     except (OSError, ValueError):
         routes = None
-    cap = routes.get("hard_timeout_s") if isinstance(routes, dict) else None
-    if not isinstance(cap, (int, float)) or isinstance(cap, bool) or cap <= 0:
+    if not isinstance(routes, dict):
         return float(ACTIVATION_HOLD_S)
-    return float(cap) + QUIET_POLL_S
+    bound = engine_router.wake_runtime_bound(routes, wake.DEFAULT_TIMEOUT)
+    return float(bound) + QUIET_POLL_S
 
 
 def run(argv, *, cwd, env, timeout=900):
@@ -1833,8 +1833,9 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
         record["tests_passed"]=True
         # Only now the dispatch lock: the check above ran the whole suite without holding wakes back.
         # waiting_since lets checks/pin-delivery.py age this phase from its own start: a healthy
-        # wait spans QUIET_POLL_S (120s) plus the activation hold (the site's wake hard cap plus
-        # the poll), and the check stage before it may take CHECK_TIMEOUT_S=1500s, so created_at
+        # wait spans QUIET_POLL_S (120s) plus the activation hold (the longest candidate wake
+        # ceiling in the route table plus the poll), and the check stage before it may take
+        # CHECK_TIMEOUT_S=1500s, so created_at
         # exceeds --stuck-min 60 for a promotion doing exactly what it was told.
         record["phase"]="waiting-for-wakes"; record["waiting_since"]=time.time()
         record["quiet_poll_s"]=QUIET_POLL_S

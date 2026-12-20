@@ -3022,6 +3022,51 @@ def test_the_activation_hold_outlasts_the_wake_hard_cap(tree):
     assert p.activation_hold_s(home) == 4200 + p.QUIET_POLL_S
 
 
+def test_the_activation_hold_follows_the_longest_candidate_cap(tree):
+    """The live table's shape: site horizon 4200 s but every candidate is capped at 2100 s.
+
+    The site value is only the upper limit on candidate caps; no wake can legally run past
+    2100 s, so a hold of 4200 s + poll fences every new wake start for 37 minutes longer than
+    any running holder can last (past the 1800 s wake-starvation bound). The bound is the
+    longest candidate ceiling plus the quiet poll.
+    """
+    repo, home, old, sha = tree
+    (home / "engine").mkdir()
+    (home / "engine" / "routes.json").write_text(json.dumps(
+        {"version": 1, "cool_off_s": 1800, "hard_timeout_s": 4200,
+         "roles": {"health": [{"engine": "claude", "model": "claude-haiku-5-5", "account": None,
+                               "hard_timeout_s": 2100}],
+                   "docs": [{"engine": "omp", "model": "opencode-go/deepseek-v4.1-flash",
+                             "account": "go-a", "hard_timeout_s": 2100}]}}))
+    assert p.activation_hold_s(home) == 2100 + p.QUIET_POLL_S
+
+
+def test_a_candidate_cap_below_the_soft_deadline_does_not_shorten_the_activation_bound(tree):
+    """A ceiling under the 1800 s soft deadline does not shorten a wake; it is cut at the soft deadline."""
+    repo, home, old, sha = tree
+    (home / "engine").mkdir()
+    (home / "engine" / "routes.json").write_text(json.dumps(
+        {"version": 1, "cool_off_s": 1800, "hard_timeout_s": 4200,
+         "roles": {"novice": [{"engine": "omp", "model": "opencode-go/deepseek-v4.1-flash",
+                               "account": "go-a", "hard_timeout_s": 1500}]}}))
+    assert p.activation_hold_s(home) == 1800 + p.QUIET_POLL_S
+
+
+def test_the_activation_hold_takes_the_widest_candidate_cap(tree):
+    """One role's candidate may run longer than another's; the hold outlasts the longest of them."""
+    repo, home, old, sha = tree
+    (home / "engine").mkdir()
+    (home / "engine" / "routes.json").write_text(json.dumps(
+        {"version": 1, "cool_off_s": 1800, "hard_timeout_s": 4200,
+         "roles": {"health": [{"engine": "claude", "model": "claude-haiku-5-5", "account": None,
+                               "hard_timeout_s": 2100}],
+                   "docs": [{"engine": "omp", "model": "opencode-go/deepseek-v4.1-flash",
+                             "account": "go-a", "hard_timeout_s": 3600},
+                            {"engine": "omp", "model": "opencode-go/deepseek-v4.1-flash",
+                             "account": "go-a", "hard_timeout_s": 1200}]}}))
+    assert p.activation_hold_s(home) == 3600 + p.QUIET_POLL_S
+
+
 def test_the_activation_hold_falls_back_when_the_route_table_is_unreadable(tree, monkeypatch):
     # The reader retries an undecodable table for ROUTE_TORN_READ_RETRY_S (30 s) because humans and
     # minds edit it in place; this test asserts the fallback, not the wait, so shorten the retry.

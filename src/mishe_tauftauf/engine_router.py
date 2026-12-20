@@ -1026,6 +1026,40 @@ def publish(home, *, now: float | None = None) -> dict:
     return observe(home, result, now=now)
 
 
+def wake_runtime_bound(routes, soft_s: float) -> float:
+    """The longest runtime any wake candidate in ``routes`` can legally reach.
+
+    The same ceiling ``RoutedEngine.hard_cap`` applies: a candidate is cut at
+    ``min(site hard_timeout_s, its own hard_timeout_s)`` when that is above the
+    soft deadline, otherwise at the soft deadline. A candidate with no own cap
+    falls back to the site horizon. Callers that must outlast a running wake
+    (the activation hold) need this bound, not the site horizon: the site
+    horizon is the upper limit any candidate could be given, while the route
+    table's actual candidates run no longer than the smallest ceiling they carry.
+    """
+    site = routes.get("hard_timeout_s") if isinstance(routes, dict) else None
+    if isinstance(site, bool) or not isinstance(site, (int, float)) or site <= 0:
+        site = DEFAULT_HARD_TIMEOUT_S
+    soft = float(soft_s)
+    longest = soft
+    roles = routes.get("roles") if isinstance(routes, dict) else None
+    if not isinstance(roles, dict):
+        return max(soft, float(site))
+    for candidates in roles.values():
+        if not isinstance(candidates, list):
+            continue
+        for cand in candidates:
+            if not isinstance(cand, dict):
+                continue
+            own = cand.get("hard_timeout_s")
+            if isinstance(own, bool) or not isinstance(own, (int, float)) or own <= 0:
+                cap = float(site)
+            else:
+                cap = min(float(site), float(own))
+            longest = max(longest, cap)
+    return longest
+
+
 class RoutedEngine:
     """An engine whose candidate is chosen at each run from live windows and cool-offs."""
     name = "routed"

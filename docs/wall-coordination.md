@@ -314,9 +314,10 @@ its producer unit, so an owed review is RED. The exception is declared: a duty
 may list `green_codes` in `duties.json` for a live, non-fault state. `dispatch-wait`
 lists `[1]`, so its AMBER exit (a promotion waiting at least 15 minutes for the
 dispatch lock) observes GREEN, the unit succeeds and the detail keeps the state.
-RED is the promotion's own hold bound (the site's route hard cap plus the quiet
-poll, `activation_hold_s`), not a fixed 45 minutes; the 45-minute figure is only
-the fallback when that bound cannot be read. An undeclared exit 1 is
+RED is the promotion's own hold bound (the longest candidate wake ceiling in the
+site's route table plus the quiet poll, `activation_hold_s`), not a fixed 45
+minutes; the 45-minute figure is only the fallback when that bound cannot be
+read. An undeclared exit 1 is
 still UNKNOWN. While a promotion waits, each `holds:` line also names the
 share of the last second its supervisor held the shared lock (`held 100% of the
 last 1s`): the recorded pid is the engine child, so the share samples its
