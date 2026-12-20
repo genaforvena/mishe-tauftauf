@@ -435,8 +435,9 @@ a yield receipt, or younger than 40 minutes is not reported here.
 The RED message names a cause for each timeout or discard: `timeout after yield receipt` identifies
 an older router timeout row whose retained yield receipt proves the hand-back settled; `hard cap`
 (the recorded cap), `silent stall` (a
-childless engine silent for 600 seconds before its soft deadline), `no output` (the idle-gap
-watchdog past the deadline), `context overflow` (a wake on a local engine whose estimated prompt
+childless engine silent for 600 seconds before its soft deadline, or 120 seconds once its calls are
+flagged as a loop), `no output` (the idle-gap watchdog past the deadline, after 300 seconds or
+120 seconds for a flagged loop), `context overflow` (a wake on a local engine whose estimated prompt
 exceeds the context window, named from the upstream `exceeds the available context size` error),
 `timeout` (another timeout) or `no yield` (work evidence but no yield). A timeout with a yield
 receipt remains a separate retained incident class so its recurrence can be counted; it does not
