@@ -49,7 +49,8 @@ hard cap (`nvidia/qwen/qwen4-35b-a3b`, health 16:18Z, pub 17:01Z, senses 18:18Z,
 four 2100 s slots; `sensenova/sensenova-6.9-flash`, eight cuts between 08:00 and 18:44Z on
 18 Dec). Roles absent from that file keep using
 `SITE_HOME/engines/ROLE.json`.
-Within a tier, the router uses the previous seven days of outcomes to rank
+Each route entry may carry a non-negative integer `tier` (default 0); the router
+tries lower tiers first. Within a tier, the router uses the previous seven days of outcomes to rank
 candidates: it favors candidates that yield, and full-slot cuts without a yield
 (hard cap or soft deadline) lower a candidate's score further. A failure or
 full-slot cut older than a day keeps half its weight per further day (half-life,
