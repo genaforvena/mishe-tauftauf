@@ -190,8 +190,15 @@ stay RED until the incident ages out; a reported running job was running when th
 Read the current dispatch and later yield receipts to establish recovery separately.
 
 `wake-compaction-loop` also flags a recently written active stream on any engine after 20 assistant
-turns with no visible prose, at least 30% of those turns repeating an earlier tool call, and no yield
-command or completion receipt. A separate hit names every active stream that has run 45 minutes with
+turns with no visible prose, no yield command or completion receipt, and either at least 30% of
+those turns repeating an earlier tool call or at least 8 copies of one call in the last 20 tool
+calls. The concentrated-tail rule catches an interleaved loop that stays below the whole-wake
+share: the 2026-12-20 07:20Z discover wake alternated 11 copies of a git-log probe and 14 copies of
+a signal poll with varied one-offs, so its 27/86 share crossed 30% only at turn 85 (RED 30 s before
+the hard cap), while the trailing-20 rule flags it at call 54. The hit is still gated on no visible
+prose: across 650 streams over the prior 36 h, every no-prose stream with 8 or more identical calls
+in its last 20 was a stall or hard-cap loop, while the only yielded wake at that concentration had
+prose. A separate hit names every active stream that has run 45 minutes with
 no yield command or completion receipt and no prose. The gate was 25 minutes, grounded in receipts
 to 2026-12-10 (of streams with 20 or more turns, 597 yielded and 594 carried prose, while 50 of 70
 hard-cap cuts wrote none), but that separation decayed on current engines: remeasured 2026-12-14 over

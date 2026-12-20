@@ -871,12 +871,16 @@ A promotion's exclusive activation needs the dispatch lock vacant, so while it
 waits it writes a hold that fences new wake starts. A start that reaches the
 hold or delivery admission skips without doing work: it is recorded in
 `wake-skip-ledger.json` and kept as a pending replay in `wake-replay-ledger.json`
-so its trigger is served once admission clears. `resume_owed` starts pending
-replays ahead of fresh roles, oldest skip stamp first, so a role that waited
-out the fence and hold takes the lowest dispatch queue tickets instead of
-entering behind newer triggers (2026-12-20: a hold released eleven starts into
-five slots and replay roles `system1` and `health` waited about 20 min, aging
-their skip stamps to 38–41 min, past the 30 min starvation bound). Because a
+so its trigger is served once admission clears. `resume_owed` orders pending
+replays first, oldest skip stamp first, then stale open-record roles, then the
+rest, and a pending-replay start writes a sidecar marker beside its dispatch
+ticket so queue admission ranks it ahead of fresh starts: replays keep FIFO
+among themselves, while a fresh start waits for every live replay ticket plus
+older tickets. That way a role that waited out the fence and hold takes a slot
+ahead of newer triggers rather than entering behind them (2026-12-20: a hold
+released eleven starts into five slots and replay roles `system1` and `health`
+waited about 20 min, aging their skip stamps to 38–41 min, past the 30 min
+starvation bound). Because a
 release calls `resume_owed` and starts every owed role together, the detector's
 detail splits long waits by starts within 120 s of a hold release: on 2026-12-19
 189 of 489 starts and 48 of 137 long waits fell there (p50 23 s, p90 817 s
