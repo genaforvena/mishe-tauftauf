@@ -445,8 +445,19 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
         shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in payment[:8])
         lines.append(f"reviewer cannot pay for another call ({len(payment)} release(s)): {shas}")
     if oversize:
-        shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in oversize[:8])
-        lines.append(f"review request exceeds the checker budget, no retry can fit it ({len(oversize)} release(s)): {shas}")
+        probe = [r for r in oversize
+                 if isinstance(r.get("review_retry_due"), (int, float))
+                 and r["review_retry_due"] > now]
+        terminal = [r for r in oversize if r not in probe]
+        if probe:
+            shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in probe[:8])
+            earliest = _when(min(r["review_retry_due"] for r in probe))
+            lines.append(f"review request exceeds the checker budget under the current builder; "
+                         f"builder-change probe armed for {earliest} ({len(probe)} release(s)): {shas}")
+        if terminal:
+            shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in terminal[:8])
+            lines.append(f"review request exceeds the checker budget, no retry can fit it "
+                         f"({len(terminal)} release(s)): {shas}")
     if broken:
         shas = ", ".join(f"{str(r.get('sha'))[:12]} ({state})" for state, r in broken[:8])
         lines.append(f"cannot recover without a fix or an operator: {shas}")

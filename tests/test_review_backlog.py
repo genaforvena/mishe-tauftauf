@@ -262,6 +262,21 @@ def test_oversize_review_request_is_named_apart_from_a_lost_rung(tmp_path):
     assert 'cannot recover' not in text
 
 
+def test_oversize_record_with_armed_builder_probe_is_not_called_terminal(tmp_path):
+    # A delivered builder change re-arms blocked: oversize once; while that
+    # probe is pending the record is waiting on a scheduled attempt, not on a
+    # request no retry can fit.
+    record(tmp_path, due=NOW + 600, delivered_at=NOW - 7200, state='blocked: oversize',
+           error="complete review request exceeds 1750000-byte budget after "
+                 "optional context removal; split the release")
+    code, lines = backlog.evaluate(tmp_path, NOW, grace=1800)
+    text = '\n'.join(lines)
+    assert code == 2
+    assert 'builder-change probe armed' in text
+    assert 'no retry can fit it' not in text
+    assert 'stranded' not in text
+
+
 def test_oversize_error_text_without_the_state_is_still_the_oversize_lane(tmp_path):
     record(tmp_path, due=NOW + 3600, delivered_at=NOW - 7200,
            state='scheduled in 28800s',

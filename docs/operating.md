@@ -362,7 +362,9 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   blocked before `da1f59f65` blanked duplicated after_text, both now fit
   inside 1,750,000 bytes (1,671,760 and 1,650,788). The backlog detail
   names still-blocked records `review request exceeds the
-  checker budget, no retry can fit it`.
+  checker budget, no retry can fit it`, and records whose builder-change
+  probe is scheduled `review request exceeds the checker budget under the
+  current builder; builder-change probe armed for ...`.
 
   The record stays `review_pending` and owed until a probe fits or the
   release is split by a new commit. Its release tree does not stay
