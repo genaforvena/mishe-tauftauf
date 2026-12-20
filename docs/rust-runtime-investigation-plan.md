@@ -7194,3 +7194,35 @@ than the unrolled disassembly suggested). Evidence:
 note for future pairs: `decisions=` counters reflect the mutable verified store
 (a warmed store reports all `Verified`), so only `view_digest` is a stable
 cross-run comparison.
+
+### 10.261 The profile attributed by line; a two-table hex decode is refuted (2026-12-20)
+
+10.260's standing question, answered by a line-attributed profile instead of a
+guess. The pin `eda0614f6` has no Rust commits since `8d1d1e20c`, so the
+retained pair still profiles the live code: `--view --home --size 20000000`
+on `/mnt/mishe-scratch/rp-ffi-scan-pair-20261219/` is 880,646,090 Ir with no
+debug info and 793,117,978 Ir rebuilt with `line-tables-only`. The store is
+**75% of the run**: the same tape without `--home` is 202,377,817 Ir, so the
+verify pass is ~590.7M Ir. By line, `Store::lookup` self is 84,516,462 (10.66%),
+`sqlite3VdbeExec` 173,784,635 (21.9%), `sqlite3_column_value` 54,881,505 (6.9%)
+over 1,219,589 calls, and inside `key` the single `PAIR[...]` line is
+34,812,437 Ir plus 11,339,906 for the `bad |=` line: ~46.2M Ir for the table
+loads, against ~7.6M for the whole `DigestHasher` path.
+
+So the 128 KiB `PAIR` table load (~1,800 Ir per 64-byte digest) dwarfs the
+hash. Candidate: read two 256-byte `HEX` nibbles and combine them, keeping the
+same type rule. Measured paired on one store snapshot (each arm started from
+an identical copy, both restored to the same decision split
+`25462/0/11365` and `view_digest=8c557df5460b1b92`): `Store::lookup`
+84,516,462 Ir (one table) vs 86,083,963 Ir (two tables), **+1,567,501 Ir
+(1.9%) worse**; total 793,171,476 vs 804,425,562. Refuted, not delivered; the
+repository is back at HEAD. An earlier run of the variant had a real defect
+(`bad & 0x80` rejected valid `ff` nibble pairs, 19,290 re-verifications) that
+`view_digest` did not show but the `decisions=` split did: compare the split,
+not just the digest.
+
+Standing question: with the store at 75%, the remaining costs are SQLite's own
+VDBE (`sqlite3VdbeExec` 21.9%) and per-column value reads, not Rust decode
+arithmetic. The next candidate is reducing the columns the scan reads (the
+role view discards `kind` and never reads `payload`), measured against the
+174,227-row `verified_cover` index width.
