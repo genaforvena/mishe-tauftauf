@@ -197,3 +197,32 @@ def test_varied_work_with_timestamps_stays_distinct():
     assert consumed == len(data)
     assert progress == len(data)
     assert repeat.get("looping") is None
+
+
+def test_an_exact_run_after_a_full_window_still_flags():
+    """A 20-call identical run after the 60-call window is full must still flag.
+
+    The 2026-12-20 16:47Z genome wake (wake-genome-1797785249222579794) issued 27
+    consecutive identical bash calls after 70 varied calls; the run check was only
+    evaluated while the window was filling, so the loop went unflagged and the wake
+    burned to its 2100 s hard cap.
+    """
+    repeat: dict = {}
+    varied = b"".join(call(f"work {i}", f"v{i}") for i in range(WINDOW))
+    assert boundary.progress_bytes(varied, repeat=repeat) == (len(varied), len(varied))
+    assert repeat.get("looping") is None
+
+    line = call("git status", "r0")
+    run = b"".join(line for _ in range(boundary.REPEAT_RUN - 1))
+    assert boundary.progress_bytes(run, repeat=repeat) == (len(run), len(run))
+    assert repeat.get("looping") is None
+
+    flagged = boundary.progress_bytes(line, repeat=repeat)
+    assert repeat["looping"] is True
+    assert repeat.get("loop_keys") == (boundary._loop_key(json.loads(line)),)
+    assert flagged == (0, len(line))
+
+    fresh = call("git log -1", "z0")
+    assert boundary.progress_bytes(fresh, repeat=repeat) == (len(fresh), len(fresh))
+    assert repeat.get("looping") is False
+

@@ -268,8 +268,8 @@ REPEAT_RUN = 20
 
 Two single-call loops (2026-12-19 rust-plan, same ``sed -i`` 134x; 2026-12-20 genome,
 same bash call 56x) each waited out the 60-call window before the flag started the
-120 s loop-stall cut. An exact run of 20 calls is already a loop; a call with a new
-key still breaks it and counts as progress again.
+120 s loop-stall cut. An exact run of 20 calls is already a loop, before or after the
+window fills; a call with a new key still breaks it and counts as progress again.
 """
 """A loop is the last ``REPEAT_WINDOW`` tool calls using at most ``REPEAT_KEYS`` distinct calls.
 
@@ -347,13 +347,15 @@ def note_tool_call(line, repeat):
         repeat['looping'] = False
         repeat.pop('loop_keys', None)
         return
+    if len(window) >= REPEAT_RUN and len(set(window[-REPEAT_RUN:])) == 1:
+        # An exact run of one call does not need a full 60-call window to read as a loop,
+        # and it stays a loop after the window fills: the genome wake 2026-12-20 16:47Z had
+        # 27 consecutive identical bash calls at calls 72-98 but the run check was only
+        # evaluated while the window was still filling, so it burned to the 2100 s hard cap.
+        repeat['looping'] = True
+        repeat['loop_keys'] = (key,)
+        return
     if len(window) < REPEAT_WINDOW:
-        # An exact run of one call does not need a full 60-call window to read as a loop:
-        # flag it after REPEAT_RUN identical calls so the loop-stall cut starts minutes
-        # earlier.  A call with a different key resets the run and remains progress.
-        if len(window) >= REPEAT_RUN and len(set(window[-REPEAT_RUN:])) == 1:
-            repeat['looping'] = True
-            repeat['loop_keys'] = (key,)
         return
     keys = _cycle(window)
     if not keys:
