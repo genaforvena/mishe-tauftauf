@@ -60,7 +60,11 @@ the role comes from `MISHE_ROLE`, and a `--role` that names another mind is refu
 label for the work the record holds and is not checked.
 Each task has `id`, `deliverable` and state `ready`, `waiting` or `done`. Waiting
 tasks name the resolver, evidence needed, deadline, escalation action, and signal
-revisions or repository path digests. Keep this state consistent with your wall.
+revisions or repository path digests. A waiting task may also carry `incident`,
+naming a signal; while that wait is unchanged it acknowledges the signal's standing
+fault for that role, so settlement does not arm the role's re-offer for it and a
+repeated failure does not re-announce it. The wait's own deadline and watches
+remain the route back. Keep this state consistent with your wall.
 Do not make unrelated ready tasks wait on the same incident.
 
 The sweep that checks these waits keeps two separate records. One holds the last
