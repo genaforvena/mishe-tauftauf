@@ -942,7 +942,7 @@ def router_facts():
             loads = load.split()
             if len(loads) not in (3, 5):  # the live read cuts fields 1-3; accept a full loadavg line too
                 raise ValueError("malformed loadavg")
-            _router["text"] = (f"router up {days:.1f} days, load {' '.join(loads[:3])} (1/5/15 min), "
+            _router["text"] = (f"router up {covered(days * 86400)}, load {' '.join(loads[:3])} (1/5/15 min), "
                                f"WAN {'up' if wan else 'UNKNOWN/down'}")
         except (OSError, ValueError, subprocess.SubprocessError):
             _router["text"] = None
@@ -1279,7 +1279,7 @@ def wan_link_line(now=None):
     since_boot = f"link down {down} time{'s' if down != 1 else ''} since boot"
     uptime = last.get("uptime_s")
     if isinstance(uptime, (int, float)) and uptime > 0:
-        since_boot += f" ({uptime / 86400:.1f} days)"
+        since_boot += f" ({covered(uptime)})"
     hour = [r for r in rows_ if now - r["ts"] <= 3600 and r.get("ok")
             and isinstance((r.get("wan_link") or {}).get("carrier_down"), int)]
     if len(hour) >= 2:

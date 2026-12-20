@@ -522,6 +522,21 @@ def test_router_facts_shows_the_read_age_and_does_not_freeze_it(monkeypatch):
     assert "read 10 s ago" in line and "read 0 s ago" not in line
 
 
+def test_router_facts_names_a_fresh_boot_in_hours_not_fractions_of_a_day(monkeypatch):
+    # After the 2026-12-20 restart the live line read "router up 0.1 days" for a 3.3 h boot;
+    # a person should see the unit they would use for it.
+    now = [1_795_000_000.0]
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    monkeypatch.setitem(view._router, "at", 0.0)
+    monkeypatch.setitem(view._router, "text", None)
+    monkeypatch.setitem(view._router, "read_at", 0.0)
+    stdout = "11749\n0.15 0.20 0.25 1/1 1234\n{\"up\":true,\"uptime\":100}\n"
+    monkeypatch.setattr(view.subprocess, "run",
+                        lambda *a, **k: view.subprocess.CompletedProcess(a, 0, stdout, ""))
+    line = view.router_facts()
+    assert "router up 3.3 h" in line and "0.1 days" not in line
+
+
 def test_router_facts_malformed_loadavg_is_unknown_not_a_numberless_line(monkeypatch):
     now = [1_795_000_000.0]
     monkeypatch.setattr(time, "time", lambda: now[0])
@@ -703,6 +718,7 @@ def test_wan_link_line_marks_a_reset_after_a_router_reboot(tmp_path, monkeypatch
     line = view.wan_link_line(now)
     assert "at least 1 in the last hour (counters reset by a reboot)" in line
     assert "in the last hour," not in line
+    assert "link down 1 time since boot (15 min)" in line
 
 
 def test_wan_link_line_counts_across_a_reset_inside_the_hour(tmp_path, monkeypatch):
