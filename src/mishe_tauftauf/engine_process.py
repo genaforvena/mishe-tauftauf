@@ -149,8 +149,10 @@ def _awaiting_tools(process: subprocess.Popen) -> bool | None:
 
     A mind that waits for a tool it started prints nothing meanwhile; that silence is not a
     stall. The hard cap still bounds such a wait, so this only defers the idle cut. Persistent
-    OMP worker daemons and their descendants are pruned: they are engine infrastructure, not
-    a tool wait, and would otherwise defer every cut until the hard cap.
+    OMP infrastructure workers (every ``__omp_worker_*`` daemon except the broker, e.g.
+    lsp_mux) and their descendants are pruned: they are engine infrastructure, not a tool wait,
+    and would otherwise defer every cut until the hard cap. The broker's other children, such as
+    a bash job it spawned, still count as a tool wait.
 
     None when the process table cannot be read: unknown is not "childless". Cutting on an
     unreadable table discarded a live wake's work (genome 2026-11-17 19:04Z: cut at 600 s of
@@ -167,24 +169,32 @@ def _awaiting_tools(process: subprocess.Popen) -> bool | None:
     workers = {pid for pid in found if _PERSISTENT_OMP_WORKER(pid)}
     if not workers:
         return bool(found)
+    # The broker's own children are tool waits unless they are infrastructure workers too (the
+    # lsp_mux worker). A bash job the broker spawns is a live tool child (review 2026-12-20).
+    infra_roots = {pid for pid in workers if not _is_daemon_broker(pid)}
     for pid in found:
         if pid in workers:
             continue
-        current, seen, persistent = pid, set(), False
+        current, seen, infrastructure = pid, set(), False
         while current not in seen:
             seen.add(current)
             parent = proc_table.stat_ppid(current)
             if parent is None:
                 break
-            if parent in workers:
-                persistent = True
+            if parent in infra_roots:
+                infrastructure = True
                 break
             if parent == process.pid or parent <= 1:
                 break
             current = parent
-        if not persistent:
+        if not infrastructure:
             return True
     return False
+
+
+def _is_daemon_broker(pid: int) -> bool:
+    """Whether pid is OMP's worker-daemon broker, whose non-worker children are tool waits."""
+    return b"__omp_worker_daemon_broker" in (proc_table.cmdline_argv(pid) or [])
 
 
 def _memory_state(process: subprocess.Popen) -> dict:

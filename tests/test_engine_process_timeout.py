@@ -123,19 +123,25 @@ def test_persistent_omp_worker_daemon_is_not_a_tool_wait(monkeypatch):
         2001: [b"/home/mesh-home/.local/bin/omp", b"__omp_worker_daemon_broker"],
         2002: [b"/bin/bash", b"-c", b"true"],
         2003: [b"node", b"/usr/lib/server.js"],
+        2004: [b"/home/mesh-home/.local/bin/omp", b"__omp_worker_lsp_mux"],
     }
-    parents = {2001: 1000, 2002: 1000, 2003: 2001}
+    # 2002 is a bash job the broker spawned; 2004 is the lsp_mux worker under the broker, and
+    # 2003 is a language server under lsp_mux.
+    parents = {2001: 1000, 2002: 2001, 2003: 2004, 2004: 2001}
     monkeypatch.setattr(proc_table, "cmdline_argv", cmdlines.get)
     monkeypatch.setattr(proc_table, "stat_ppid", parents.get)
 
     monkeypatch.setattr(engine_process, "_descendants", lambda pid: {2001})
     assert engine_process._awaiting_tools(_Process()) is False
 
-    monkeypatch.setattr(engine_process, "_descendants", lambda pid: {2001, 2003})
-    assert engine_process._awaiting_tools(_Process()) is False, "daemon's child is infrastructure"
+    monkeypatch.setattr(engine_process, "_descendants", lambda pid: {2001, 2004, 2003})
+    assert engine_process._awaiting_tools(_Process()) is False, "lsp_mux and its server are infrastructure"
 
     monkeypatch.setattr(engine_process, "_descendants", lambda pid: {2001, 2002})
-    assert engine_process._awaiting_tools(_Process()) is True, "a real tool child still defers the cut"
+    assert engine_process._awaiting_tools(_Process()) is True, "a bash job under the broker is a tool wait"
+
+    monkeypatch.setattr(engine_process, "_descendants", lambda pid: {2001, 2004, 2002})
+    assert engine_process._awaiting_tools(_Process()) is True, "a tool wait beside infrastructure still defers"
 
 
 def test_unknown_child_cmdline_stays_a_tool_wait(monkeypatch):
