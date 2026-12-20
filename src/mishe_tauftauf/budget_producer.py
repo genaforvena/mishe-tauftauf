@@ -250,6 +250,13 @@ def build_accounts(status: dict | None, tap, now: float, burn: dict | None = Non
         _attach_burn(row["windows"], name, burn, now)
         states = {w["state"] for w in row["windows"].values()}
         row["state"] = "UNREADABLE" if not row["windows"] or row.get("malformed") else "FRESH" if states == {"FRESH"} else "STALE"
+        # A source reason can name a condition the windows cannot show (an OMP credential
+        # block with an until time, the native tap's unproven window): the remaining windows
+        # may all be FRESH while the account is not fully usable and must not admit. Published
+        # contract: docs/budget-json-contract.md, account state rules; budget-consistency
+        # rejects FRESH with a reason (2026-12-20 go-a credential block).
+        if row["state"] == "FRESH" and row.get("reason"):
+            row["state"] = "STALE"
     # The native tap's own label still gates the account: an UNKNOWN sample keeps a published window's
     # own FRESH state, but the ACCOUNT is STALE, because one of its windows is unproven (2026-11-30: an
     # idle five_hour window reported no reset, and a FRESH account label would have told every consumer

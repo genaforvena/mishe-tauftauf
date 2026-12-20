@@ -115,6 +115,19 @@ def test_engine_account_reason_is_carried_into_the_published_row():
     assert "blocked until 2026-12-16" in row["reason"]
 
 
+def test_engine_account_with_source_reason_over_fresh_windows_is_stale():
+    # An OMP credential block can arrive while every quota window still reads FRESH; the
+    # source reason makes the account non-admitting (contract: FRESH only when fully measured).
+    # Regression: 2026-12-20 go-a carried "OMP credential block active; blocked until ..." with
+    # FRESH windows and budget-consistency went RED on "state FRESH but its windows say STALE".
+    s = status(**{"5h": {"remaining": 0.9, "reset_at": NOW + 3600, "state": "FRESH", "observed_at": NOW - 5}})
+    s["accounts"]["go-a"]["reason"] = "OMP credential block active; blocked until 2026-12-20T18:20:43Z"
+    accounts = bp.build_accounts(s, tap(), NOW)
+    assert accounts["go-a"]["windows"]["5h"]["state"] == "FRESH"
+    assert accounts["go-a"]["state"] == "STALE"
+    assert "blocked until" in accounts["go-a"]["reason"]
+
+
 def test_account_fetched_time_is_the_window_observation_and_the_top_level_at_is_never_used():
     # the collector writes the engine's fetched_at as the account observed_at; the top-level `at` is only collection time
     s = {"at": NOW - 5, "accounts": {"go-a": {"provider": "opencode-go", "state": "FRESH", "observed_at": NOW - 20,
