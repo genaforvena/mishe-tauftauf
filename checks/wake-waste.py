@@ -42,22 +42,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from mishe_tauftauf.coverage_event import EVENT_MARK
 from mishe_tauftauf.engine_boundary import background_left_running
 from mishe_tauftauf.engine_codex import EFFECT_ITEM_TYPES, spent_quota_after_effect
-from mishe_tauftauf.engine_process import IDLE_GAP_S, POLL_S
+from mishe_tauftauf.engine_process import POLL_S
 from mishe_tauftauf.router_text import opencode_go_terminal_error, stream_events, unresolved_model_error
 
 
 WINDOW_S = 2 * 3600
 MIN_STREAM_BYTES = 1_000_000
-BUSY_IDLE_S = IDLE_GAP_S + POLL_S
-"""At or above this idle_s a cut counts as silent: one post-deadline idle gap plus one sample.
+BUSY_IDLE_S = 6 * POLL_S
+"""At or above this idle_s a cut counts as quiet at the bound, not still producing.
 
-The watchdog cuts a run whose output has not grown for ``engine_process.IDLE_GAP_S`` (300 s) past
-the soft deadline, and the cap cut records the same idle figure; output is sampled every ``POLL_S``
-(5 s), so a cut can read just under 300 s plus one sample of lag.  A boundary of exactly 300 s
-therefore labelled such cuts "busy at cutoff" (2026-12-20: 12 of 48 hard caps in the ledger had
-30-300 s idle, e.g. pub tokenrouter 09:41:21Z idle 84.2 s with no live process, which the reader had
-to split out by hand in analysis/hard-cap-busy-20261220.md).  Below this bound the engine was still
-producing when the ceiling hit.
+Output is sampled every ``POLL_S`` (5 s), and ``idle_s`` records seconds since the output last grew.
+Six samples (30 s) cover the normal gap between counted progress lines (median 20 s in the
+2026-11-16 measurement, see ``engine_process.STALL_GAP_S``), so below it the wake was still turning
+over when the bound hit; at or above it the output had stopped before the ceiling. A cap cut at
+idle 84.2 s (pub tokenrouter 2026-12-20 09:41:21Z, no live process) or 297.4 s is not "busy at
+cutoff": the old 300 s boundary treated everything under the watchdog's idle gap as busy and hid
+that split (analysis/hard-cap-busy-20261220.md: 11 of 48 hard caps had 31.5-298.4 s idle).
 A soft deadline records idle_s too (engine_process.cap_cut), so the same threshold reads the
 deadline's shape: witness 2026-12-19 05:14Z was cut at its 1800 s deadline with idle 9.8 s, still
 producing, while a deadline reached after minutes of silence is a quiet engine out of time.
@@ -652,9 +652,9 @@ def evaluate(events, home, now):
                 # 17:41Z genome: idle_s 24.8, jobs {}; 2026-12-12 rust-plan: idle_s 0 with five
                 # jobs running; 2026-12-19 05:14Z witness: a 1800 s soft deadline at idle 9.8 s,
                 # which read as a bare "soft deadline" with no way to tell it from a hang).
-                # The busy threshold is one post-deadline idle gap plus one poll sample
-                # (BUSY_IDLE_S): at or past it the watchdog could have cut the run as no-output
-                # before the bound, so the engine reads as silent, not producing.
+                # The busy threshold is six poll samples (BUSY_IDLE_S): below it the output was
+                # still growing at a normal turn gap when the bound hit; at or above it the output
+                # had stopped before the ceiling, however short of the 300 s idle gap that is.
                 shape = (f"{bound} busy at cutoff" if ev["idle_s"] < BUSY_IDLE_S
                          else f"{bound} after {ev['idle_s']:g}s of silence")
                 cause = f"{shape} (idle {ev['idle_s']:g}s)"

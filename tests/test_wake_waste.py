@@ -130,23 +130,26 @@ def test_decode_preserves_idle_seconds():
 def test_hard_cap_shape_is_named_from_the_recorded_idle_seconds(tmp_path):
     # 2026-12-15 17:41Z genome: idle_s 24.8 after its last output; 2026-12-12 rust-plan:
     # idle_s 0 while five jobs ran. Without the stream the ledger still tells the two apart.
-    # The busy threshold is the 300 s no-output gap plus one 5 s sample: under it the watchdog
-    # could not have cut the run, so the engine was producing when the cap hit.
+    # The busy threshold is six poll samples (30 s), covering a normal gap between progress
+    # lines (median 20 s): below it the wake was still turning over when the cap hit; at or
+    # above it the output had stopped. idle_s stays printed so the reader sees the exact gap.
     _, busy, _ = mod.evaluate([ev(wake="busy", idle_s=24.8)], tmp_path, NOW)
     assert "1x hard cap busy at cutoff (idle 24.8s)" in busy
+    _, edge, _ = mod.evaluate([ev(wake="edge", idle_s=30)], tmp_path, NOW)
+    assert "1x hard cap after 30s of silence (idle 30s)" in edge
     _, quiet, _ = mod.evaluate([ev(wake="quiet", idle_s=400)], tmp_path, NOW)
     assert "1x hard cap after 400s of silence (idle 400s)" in quiet
     _, unmeasured, _ = mod.evaluate([ev(wake="plain")], tmp_path, NOW)
     assert "1x hard cap" in unmeasured and "idle" not in unmeasured
 
-    # A cut by the idle gap can record just under 300 s plus one sample of lag: 302 s is still
-    # busy-shaped, 305 s (the boundary) is silence. pub tokenrouter 2026-12-20 09:41:21Z recorded
-    # idle 84.2 s with no live process and was labelled busy before this; 12 of 48 hard caps in
-    # the ledger sat in 30-300 s.
-    _, late_busy, _ = mod.evaluate([ev(wake="late-busy", idle_s=302)], tmp_path, NOW)
-    assert "1x hard cap busy at cutoff (idle 302s)" in late_busy
-    _, silent, _ = mod.evaluate([ev(wake="silent", idle_s=305)], tmp_path, NOW)
-    assert "1x hard cap after 305s of silence (idle 305s)" in silent
+    # 2026-12-20 pub tokenrouter 09:41:21Z recorded idle 84.2 s with no live process, and
+    # discover inkling 07:59:54Z idle 189.9 s: both had stopped output well before the ceiling
+    # and must not read "busy at cutoff" (the old 300 s boundary did).
+    _, pub, _ = mod.evaluate([ev(wake="pub", idle_s=84.2)], tmp_path, NOW)
+    assert "1x hard cap after 84.2s of silence (idle 84.2s)" in pub
+    assert "busy at cutoff" not in pub
+    _, stopped, _ = mod.evaluate([ev(wake="stopped", idle_s=189.9)], tmp_path, NOW)
+    assert "1x hard cap after 189.9s of silence (idle 189.9s)" in stopped
 
 
 def test_a_live_job_outranks_the_idle_shape(tmp_path):
@@ -161,10 +164,12 @@ def test_a_live_job_outranks_the_idle_shape(tmp_path):
 
 def test_soft_deadline_shape_is_named_from_the_recorded_idle_seconds(tmp_path):
     # 2026-12-19 05:14Z witness: cut at its 1800 s soft deadline with idle 9.8 s (still producing;
-    # first output at 10 s), and 04:32Z health: the same cut at idle 19.9 s. Both read as a bare
-    # "soft deadline", indistinguishable from a deadline reached after a long silence.
+    # first output at 10 s), and 04:32Z health: the same cut at idle 19.9 s. Both are under the
+    # 30 s busy threshold and read as producing; a long quiet tail reads as silence.
     _, busy, _ = mod.evaluate([ev(cut="soft_deadline", reason="exceeded 1800s", idle_s=9.8)], tmp_path, NOW)
     assert "1x deadline busy at cutoff (idle 9.8s)" in busy
+    _, slow, _ = mod.evaluate([ev(cut="soft_deadline", reason="exceeded 1800s", idle_s=19.9)], tmp_path, NOW)
+    assert "1x deadline busy at cutoff (idle 19.9s)" in slow
     _, quiet, _ = mod.evaluate([ev(cut="soft_deadline", reason="exceeded 1800s", idle_s=400)], tmp_path, NOW)
     assert "1x deadline after 400s of silence (idle 400s)" in quiet
     _, unmeasured, _ = mod.evaluate([ev(cut="soft_deadline", reason="exceeded 1800s")], tmp_path, NOW)
