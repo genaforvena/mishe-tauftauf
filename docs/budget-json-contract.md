@@ -70,7 +70,12 @@ The `budget` duty runs the producer after the old collector: the site-local
 producer reads this tick's `quota.json`. The file's age limit is 900 s (`MAX_AGE_S` in the
 producer), so a 600 s period keeps it fresh. A role whose candidate reads an account window
 therefore never routes on stale evidence. Roles whose candidates are all free models or the
-Claude safety net read no window and are unaffected.
+Claude safety net read no window and are unaffected. When a fresh window's `reset_at` falls
+inside the timer period, the wrapper invalidates opencode-go's ~5-minute OMP usage cache
+near the reset and schedules one transient start of the budget service shortly after it, so
+the reading lands on the refilled window instead of leaving the account STALE until the next
+regular tick (2026-12-20 01:48-01:57Z: 10 go-a selects spilled while the 5h window reset
+passed between ticks; 11:48-11:54Z: 2 more).
 
 Each account row carries `source_observed_at`: when that account's source last spoke (the
 native tap's own `observed_at` for claude, the engine row's `observed_at` otherwise), never
