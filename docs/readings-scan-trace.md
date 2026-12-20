@@ -27,10 +27,16 @@ stage evidence of the slow run.
 A completed scan appends one JSON line to
 `signals/readings-scan-timing.jsonl`, with `scan_id`, `snapshot_s` (seconds the
 snapshot stage took), `local_readings_s` (seconds the local-readings stage took),
-`total_s` and the host lines at the snapshot's start and end.
+`total_s`, the host lines at the snapshot's start and end, and `snapshot_cost`: what
+the snapshot stage consumed, as `wbytes` (write bytes charged to it) and the
+`psi_mem_some`, `psi_mem_full`, `psi_io_some`, `psi_io_full` avg10 changes. A cost
+field is `null` when either host line lacked it or a counter went backwards, never 0.
 This includes scans that finish after a stack dump. Match the row to the scan ID
 in the producer journal. A missing row or timing value leaves the timing unknown.
-Use the retained trace for stage details on slow or cut scans.
+Use the retained trace for stage details on slow or cut scans. On the retained
+traces to 2026-12-20 the snapshot's seconds tracked its write total (Spearman rho
+0.55) far more than host memory pressure (rho 0.18), so read a slow snapshot with
+its `snapshot_cost.wbytes` first and treat the pressure fields as context.
 
 ## One line per stage
 
