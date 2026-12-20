@@ -1650,7 +1650,7 @@ def devices_line(now=None):
                 # cut drops, so live 2026-12-13 the window showed a silent iMac with no
                 # duration while the signal named "last answered 14:12Z (11 min ago)".
                 silence_start = nb.device_open_silence_start(rows, name, now)
-                silence_txt = (f" since {time.strftime('%H:%MZ', time.gmtime(silence_start))},"
+                silence_txt = (f" since {nb.since_clock(silence_start, now)},"
                                f" {covered(now - silence_start)}" if silence_start is not None else "")
                 # The head already says the stack answered TCP; keep only the silence length,
                 # which the history clause behind it is the first to lose at the pane cut.
@@ -1672,7 +1672,7 @@ def devices_line(now=None):
                 silence_start = nb.device_open_silence_start(rows, name, now)
                 if silence_start is not None:
                     problem += (f", not answering since "
-                                f"{time.strftime('%H:%MZ', time.gmtime(silence_start))}"
+                                f"{nb.since_clock(silence_start, now)}"
                                 f" ({covered(now - silence_start)})")
             parts.insert(0, f"{name} {problem}")  # problems first: with several named devices the pane cut keeps the head clauses, so a silent device must not sit behind healthy ones
             unknown = True
@@ -4872,7 +4872,7 @@ def _device_ping_one_row(row, max_cols, suffix=""):
             # it when this tier has room (shorter tiers may omit it and still name all).
             since = ""
             if keep_since and not short_problem:
-                m = re.search(r"since ([0-9]{2}:[0-9]{2}Z)", rest)
+                m = re.search(r"since ((?:[0-9]{2}-[0-9]{2} )?[0-9]{2}:[0-9]{2}Z)", rest)
                 if m:
                     since = f" since {m.group(1)}"
             return f"{name} {word}{since}"

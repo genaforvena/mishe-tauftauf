@@ -710,3 +710,31 @@ def test_compact_tier_never_invents_a_peer_claim():
     for cols in (192, 140, 120, 100, 90):
         line = view._device_ping_one_row("  DEVICE PING   " + row[len("  DEVICE PING   "):], cols)
         assert "peers clean" not in line, (cols, line)
+
+
+def test_a_silence_from_yesterday_is_dated_not_read_as_today(monkeypatch, tmp_path):
+    """Live 2026-12-20 07:12Z: iPad-Rozalia left Wi-Fi at 12:12Z the day before, but the
+    row said "since 12:12Z", which a reader could take for today's noon or any day's.
+    A start on an earlier UTC day carries month-day; one today keeps HH:MMZ."""
+    now = 88_260.0  # 1970-01-02 00:31:00Z
+    rows = [{"ts": 82_800.0 + 600 * i, "devices": {
+        "iPad-Rozalia": {"ok": False, "why": "timeout", "wifi": "ABSENT"}}}
+        for i in range(10)]  # 23:00Z Jan 1 to 00:30Z Jan 2, 10 min gaps < DEVICE_GAP_S
+    point_at(monkeypatch, tmp_path, rows)
+    line = view.devices_line(now=now)
+    assert "iPad-Rozalia no reply (timeout), not answering since 01-01 23:00Z" in line, line
+    assert "still running since 01-01 23:00Z" in line, line
+    assert "since 23:00Z" not in line, line
+    # Same day still prints just the clock.
+    assert view.nb.since_clock(82_800.0, 88_260.0) == "01-01 23:00Z"
+    assert view.nb.since_clock(87_000.0, 88_260.0) == "00:10Z"
+
+
+def test_compact_row_keeps_a_dated_since_stamp():
+    """The 192-column tier carries the start time when it fits; a dated start must
+    survive it instead of falling back to "left Wi-Fi" with no time."""
+    row = ("  DEVICE PING   UNKNOWN: iPad-Rozalia off the Wi-Fi (not listed by the router) "
+           "and not answering the LAN, not answering since 12-19 12:12Z (18.8 h); "
+           "Redmi-10 2 ms burst avg, 4 ms spaced avg, 0% loss; read 1 min ago")
+    line = view._device_ping_one_row(row, 192)
+    assert "iPad-Rozalia left Wi-Fi since 12-19 12:12Z" in line, line

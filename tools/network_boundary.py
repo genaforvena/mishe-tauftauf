@@ -221,6 +221,14 @@ def utc_epoch(stamp):
     raise ValueError(f"unreadable UTC stamp: {stamp!r}")
 
 
+def since_clock(epoch, now):
+    """`HH:MMZ` today (UTC), else `MM-DD HH:MMZ`: a silence begun yesterday must not read as today's."""
+    start = time.gmtime(epoch)
+    if time.strftime("%Y-%m-%d", time.gmtime(now)) == time.strftime("%Y-%m-%d", start):
+        return time.strftime("%H:%MZ", start)
+    return time.strftime("%m-%d %H:%MZ", start)
+
+
 def is_down(verdict_text):
     return verdict_text.startswith("DOWN")
 
@@ -835,8 +843,8 @@ def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):
     if not runs:
         return ""
     longest_h = max(e - s for s, e, _off in runs) / 3600
-    last = (f"still running since {time.strftime('%H:%MZ', time.gmtime(runs[-1][0]))}" if open_run
-            else f"last ended {time.strftime('%H:%MZ', time.gmtime(runs[-1][1]))}")
+    last = (f"still running since {since_clock(runs[-1][0], now)}" if open_run
+            else f"last ended {since_clock(runs[-1][1], now)}")
     noun = "run" if len(runs) == 1 else "runs"
     # A run the router reports as the device absent from Wi-Fi is explained by that absence,
     # not by a probe pause. A remaining run with no containment pause logged across it is an

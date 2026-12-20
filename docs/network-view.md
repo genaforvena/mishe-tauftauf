@@ -548,7 +548,10 @@ the affected device.
   unfrozen forms alike, and `not answering since HH:MMZ` when the device is not
   associated), because the history clause below is the first thing the pane cut
   drops: live 2026-12-13 the window showed a silent iMac with no duration while
-  the signal named when it last answered. The duration is the still-open failed
+  the signal named when it last answered. A silence that began before today's
+  UTC date reads `since MM-DD HH:MMZ` (the compact row keeps the same dated stamp
+  when it keeps the start time), so a device gone since yesterday cannot read as
+  one that just dropped today. The duration is the still-open failed
   run's start (consecutive failed samples, a gap over 15 minutes ends the run
   unmeasured, a run whose last failed sample is older than that is no longer
   known to be open), and it is omitted when no such run is known. When the pane cuts this long
@@ -565,11 +568,14 @@ the affected device.
   `now` can land slightly after it (live 2026-12-15 13:11Z, every device briefly UNKNOWN for
   that one run). Only a read more than 15 minutes in the future is not trusted, since then
   the clock, not the read, is what is wrong.
-  A device that failed to answer in consecutive samples during the last 24 hours also gets a history
-  phrase on the same line. A gap of more than 15 minutes between two samples was not measured, so it
-  ends a run rather than extending it, e.g. `iMac-Rozalia silent in 3 runs over the last 24 h (longest 3.2 h, last ended
-  HH:MMZ)`. A run that is still silent at the newest sample says `still running since HH:MMZ` with the
-  run's start instead of an end time, so an ongoing silence cannot read as one that already ended.
+  A device that failed to answer in consecutive samples during the last 24 hours also gets
+  a history phrase on the same line. A gap of more than 15 minutes between two samples was
+  not measured, so it ends a run rather than extending it, e.g. `iMac-Rozalia silent in 1
+  run over the last 24 h (longest 3.2 h, last ended HH:MMZ)`. Start and end times on an
+  earlier UTC day carry `MM-DD` like the head clause (`last ended 12-19 15:23Z`). A run that
+  is still silent at the newest sample says `still running since HH:MMZ` (or the dated form)
+  with the run's start instead of an end time, so an ongoing silence cannot read as one that
+  already ended.
   A run whose newest failed sample the router reports absent from Wi-Fi (`wifi: ABSENT`) reads
   `1 off the Wi-Fi` instead of the unexplained `with no containment trip logged, UNKNOWN not calm`
   wording, because the departure explains the silence (live 2026-12-19: iPad-Rozalia left the Wi-Fi
