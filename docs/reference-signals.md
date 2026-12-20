@@ -61,6 +61,10 @@ The built-in signals are easy to misread from their names alone:
   disagree the cause says so. A RED or UNKNOWN reading unanswered for three days with no
   unexpired disposition becomes a cause of its own, and past seven days it names the operator
   escalation. It is UNKNOWN, never GREEN, when the registry is unreadable.
+  While its silent rows each carry a known disposition, health also records a known disposition on
+  `silent-sources` itself and renews it before the earliest row deadline: `signal-coverage` reads
+  that answer for an unchanged RED past its ignored bound, so a lapse (2026-12-20 14:46:53Z, during
+  an active wake and a promotion hold) turned `signal-coverage` RED until health renewed it at 15:09Z.
 - `disk-budget` is GREEN while the disks Mishe needs have room and what it owns is within its limits. Every *producer* run (a timer-run command that
   writes its file) reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm,
   not the reclaim trigger. A pending review normally protects its tree, but a dead lane
