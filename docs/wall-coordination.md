@@ -871,12 +871,17 @@ A promotion's exclusive activation needs the dispatch lock vacant, so while it
 waits it writes a hold that fences new wake starts. A start that reaches the
 hold or delivery admission skips without doing work: it is recorded in
 `wake-skip-ledger.json` and kept as a pending replay in `wake-replay-ledger.json`
-so its trigger is served once admission clears. Because a release calls
-`resume_owed` and starts every owed role together, the detector's detail splits
-long waits by starts within 120 s of a hold release: on 2026-12-19 189 of 489
-starts and 48 of 137 long waits fell there (p50 23 s, p90 817 s against other
-starts p50 85 s, p90 883 s), so the post-hold burst draining into the slot queue
-is visible next to the per-slot splits. The replay rule, including when
+so its trigger is served once admission clears. `resume_owed` starts pending
+replays ahead of fresh roles, oldest skip stamp first, so a role that waited
+out the fence and hold takes the lowest dispatch queue tickets instead of
+entering behind newer triggers (2026-12-20: a hold released eleven starts into
+five slots and replay roles `system1` and `health` waited about 20 min, aging
+their skip stamps to 38–41 min, past the 30 min starvation bound). Because a
+release calls `resume_owed` and starts every owed role together, the detector's
+detail splits long waits by starts within 120 s of a hold release: on 2026-12-19
+189 of 489 starts and 48 of 137 long waits fell there (p50 23 s, p90 817 s
+against other starts p50 85 s, p90 883 s), so the post-hold burst draining into the slot
+queue is visible next to the per-slot splits. The replay rule, including when
 the entry is cleared and the pressure/spacing gates it still obeys, is in
 [Start](getting-started.md#5-start). Because a replay only drains when the next
 promotion is not already holding the fence again, the automatic delivery
