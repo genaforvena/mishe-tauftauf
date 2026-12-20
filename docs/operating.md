@@ -290,8 +290,8 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   holds the pin SHA — the site clone, or, for a plant pinned from another
   repository, the pin's own worktree's clone. The oldest commit not yet in
   the pinned release sets the colour: GREEN under 60 min, AMBER up to 3 h,
-  RED beyond, UNKNOWN when there is no pin or the pin is not an ancestor of
-  HEAD. While a promotion is still running past the pin (a `work/releases`
+  RED beyond, UNKNOWN when there is no pin, the pin is not a commit in this
+  clone, or it is not an ancestor of HEAD. While a promotion is still running past the pin (a `work/releases`
   record in a non-terminal phase, no older than `--red-age`, and not known dead —
   canonical liveness says its process is gone, as with a superseded retry whose
   pin already moved to a delivered record, or when the record predates this boot
@@ -304,12 +304,15 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   (2026-12-15 10:17Z: a second promotion of the pin sat activating while HEAD
   had moved five commits past it, and the lag read GREEN for a lag that run
   could not explain).
-  The cadence also skips while `SITE_HOME/wake-replay-ledger.json` holds a pending replay
+  The delivery cadence (the periodic check that starts a promotion when the pin
+  trails `main`; see [Wall coordination](wall-coordination.md)) also skips while
+  `SITE_HOME/wake-replay-ledger.json` holds a pending replay
   younger than `REPLAY_DRAIN_MAX_S` (1200 s), or an older entry whose `mishe-wake@ROLE.service`
   unit is active or activating (its replay is queued behind saturated slots, which can take
   longer than the cap), so wakes skipped by an earlier promotion hold replay before the next
   hold fences them; only an aged entry whose wake unit is gone is stale and stops blocking delivery.
-  A sibling plant's promotion running on the shared user manager explains the lag the same way (the cadence skips
+  Another plant on the same host (a sibling plant) with a promotion running on the
+  shared user manager explains the lag the same way (the cadence skips
   while any plant's delivery unit runs, and defers exactly one tick to a
   longer-waiting trailing sibling (its pin behind the HEAD its own cadence
   would promote — a served sibling's pin is its last-served commit, so
@@ -334,7 +337,8 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   sit with `review_pending` true. `checks/review-backlog.py` counts those
   records: GREEN when every delivered release's review merged, and RED once any
   delivered release owes a review — the signal detail carries the count, the
-  next retry rung and the newest reviewer failure reason (a spent reviewer quota
+  next retry rung (one scheduled retry attempt on the review ladder, eight
+  attempts at most) and the newest reviewer failure reason (a spent reviewer quota
   shows there, verbatim, instead of hiding behind the ladder), and names the
   records that cannot recover on their own: ladder exhausted, no rung recorded
   past the grace, or a rung that never fired.
