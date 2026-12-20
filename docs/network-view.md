@@ -360,7 +360,11 @@ also refreshes the cached line; a failed one keeps the older number.
   ones, and the new sing-box pid at 14:50Z matches the probes recovering. The tunnel
   wording never claims the server itself is down, since the ISP path to it times out the same way;
   a direct-dominated episode says the failing leg was the direct WAN instead. Mixed or few
-  timeouts, timeouts outside the episode, or a missing log name nothing.
+  timeouts, timeouts outside the episode, or a missing log name nothing. When a router restart
+  is inside the episode, timeouts during the restart (up to ten minutes after the router was
+  back) are explained by it and are not counted; only the unexplained tail past that cutoff can
+  name a leg, so a reboot episode is never told its direct WAN was fine while its probes were
+  DOWN (2026-12-20 18:10-18:17Z: 355 proxy timeouts while WAN came back, no leg clause).
   A reboot outside every episode names no cause. The view reads the last 1440 probe
   rows (`rows()`), which at the current cadence is a few days, and the span line states that length.
 - `WAN LINK`: the WAN device's negotiated speed and duplex from the router's own

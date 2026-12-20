@@ -359,6 +359,34 @@ def test_outage_names_the_tunnel_leg_when_its_dials_timed_out(tmp_path):
     assert "not a direct-WAN failure" in line, line
 
 
+def test_reboot_episode_does_not_read_its_singbox_timeouts_as_a_leg_verdict(tmp_path):
+    # 2026-12-20 18:10-18:17Z: the router restarted into the episode and sing-box's first dials
+    # timed out while WAN came back; "not a direct-WAN failure" would contradict the DOWN probes.
+    data = [_probe("2026-12-20T18:07:00Z", False), _probe("2026-12-20T18:10:00Z", True),
+            _probe("2026-12-20T18:17:00Z", True), _probe("2026-12-20T18:20:00Z", False)]
+    reboot = (view.nb.utc_epoch("2026-12-20T18:10:51Z"), view.nb.utc_epoch("2026-12-20T18:09:55Z"))
+    fn = view.make_singbox_outage_fn(_singbox_log(tmp_path, 30, 0, at="2026-12-20T18:12:00Z"))
+    line = view.outage_lines(data, reboots=[reboot], singbox=fn)[0]
+    assert "router restarted at 12-20 18:10Z" in line, line
+    assert "sing-box logged" not in line, line
+
+
+def test_reboot_episode_counts_only_timeouts_after_the_unexplained_cutoff(tmp_path):
+    # still DOWN 25 min after the router was back (more than ten): only the tail past that
+    # cutoff can name a leg; timeouts during the restart are explained by the restart.
+    data = [_probe("2026-12-12T14:23:00Z", False), _probe("2026-12-12T14:26:00Z", True),
+            _probe("2026-12-12T14:30:00Z", True), _probe("2026-12-12T14:40:00Z", True),
+            _probe("2026-12-12T14:50:00Z", False)]
+    reboot = (view.nb.utc_epoch("2026-12-12T14:28:00Z"), view.nb.utc_epoch("2026-12-12T14:24:00Z"))
+    during = view.make_singbox_outage_fn(_singbox_log(tmp_path, 30, 0, at="2026-12-12T14:30:00Z"))
+    line = view.outage_lines(data, reboots=[reboot], singbox=during)[0]
+    assert "router restarted" in line and "does not explain all of it" in line, line
+    assert "sing-box logged" not in line, line
+    tail = view.make_singbox_outage_fn(_singbox_log(tmp_path, 30, 0, at="2026-12-12T14:40:00Z"))
+    line = view.outage_lines(data, reboots=[reboot], singbox=tail)[0]
+    assert "30 tunnel dial timeouts" in line, line
+
+
 def test_outage_names_the_direct_leg_when_its_dials_timed_out(tmp_path):
     data = [_probe("2026-12-12T14:23:00Z", False), _probe("2026-12-12T14:26:00Z", True),
             _probe("2026-12-12T14:50:00Z", False)]

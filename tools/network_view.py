@@ -612,7 +612,13 @@ def outage_lines(data, paused=None, reboots=None, singbox=None):
                 why += (f"; but a probe was still DOWN at {last_down}, {covered(max(rest) - back)} after"
                         " the router was back, so the reboot does not explain all of it")
         if singbox is not None and a is not None and by is not None:
-            why += singbox(a, by)
+            # A restart inside the episode explains its own sing-box dial timeouts: sing-box starts
+            # with the router and its first dials fail until WAN is back, so those lines say
+            # nothing about either leg. Judge the leg only on the part the reboot leaves
+            # unexplained (after `check`), or on the whole episode when there was no restart.
+            leg_from = max(a, check) if check is not None else a
+            if by > leg_from:
+                why += singbox(leg_from, by)
         if end is None:
             timed.append((a, f"  DOWN since {at_short(start)}, still down at the last probe{why}"))
         else:
