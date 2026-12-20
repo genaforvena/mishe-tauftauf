@@ -29,7 +29,7 @@ stall. For system units, wake limits and launcher details, see [Operating](opera
 | **site home** | The ignored directory of local state: notes, signals, messages | `.mishe-tauftauf/` |
 | **role** | A named job with a written *charter* (job description; see [minds and wakes](#minds-and-wakes)) | `genome`, `docs` |
 | **mind** | A role's lasting identity: charter, notes, history. Not a running process | Genome across many days |
-| **wake** | One short turn of a mind, started only when something is owed to it | Genome fixes a failed test |
+| **wake** | One short turn of a mind, started only when something is owed to it (*owed*: work the mind must answer for, such as a RED signal it resolves, or a message addressed to it) | Genome fixes a failed test |
 | **wall** | A mind's own notes: what it is doing, why and what to do next | `walls/genome.md` |
 | **yield** | How a wake ends: its recorded hand-back and result | `mishe yield --result changed` |
 | **signal** | A named reading with a freshness state and a verdict (GREEN, RED or UNKNOWN) | `ci`, `disk-budget` |
