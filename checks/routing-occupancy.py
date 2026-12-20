@@ -12,8 +12,12 @@ from __future__ import annotations
 import heapq
 import json
 import re
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from mishe_tauftauf.roles import INTERACTIVE as PRIORITY_ROLES  # noqa: E402
 
 KEY_RE = re.compile(r"^wake-(.+)-(\d+)$")
 
@@ -143,6 +147,17 @@ def select_spans(events: list[dict], now: float, window_s: float = DEFAULT_WINDO
         elif at > cutoff or at + (ceiling if ceiling is not None else WAKE_HARD_CAP_S) > cutoff:
             open_ended += 1
     return closed, open_ended
+
+
+def slot_spans(spans: list[tuple[str, float, float]]) -> list[tuple[str, float, float]]:
+    """Selected spans that occupy one of the shared dispatch slots.
+
+    Interactive roles have a dedicated priority lane outside the shared cap
+    (``roles.INTERACTIVE``; supervisor.py claims ``priority_slot_lock_path``
+    instead of a ``slot_lock_path``), so a speaker wake running beside a full
+    shared set is legal, not a cap breach.
+    """
+    return [span for span in spans if span[0] not in PRIORITY_ROLES]
 
 
 def occupancy_at(seconds: list[float], spans: list[tuple[str, float, float]]) -> list[int]:

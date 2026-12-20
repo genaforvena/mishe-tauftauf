@@ -270,6 +270,28 @@ def test_proved_whole_second_cap_breach_routes_red(pw, tmp_path):
     assert any("peak 3 of cap 2" in line for line in lines)
 
 
+@pytest.mark.parametrize("shared,breach", [(2, False), (3, True)])
+def test_priority_lane_speaker_is_outside_the_shared_slot_cap(pw, tmp_path, shared, breach):
+    # speaker has a dedicated supervisor lane outside wake-concurrency.json, so
+    # shared=cap(2) with speaker running is legal; shared=3 is the real breach.
+    home = tmp_path / "site"
+    rows = _occupancy_rows(NOW)
+    base = NOW - 200  # clear of _occupancy_rows' base+5*i spans
+    for i in range(shared + 1):
+        role = "speaker" if i == shared else "field-review"
+        wake = f"wake-{role}-{int((base + i) * 1_000_000_000)}"
+        rows.extend([
+            {"wake": wake, "role": role, "event": "select", "at": int((base + i) * 1000)},
+            {"wake": wake, "role": role, "event": "outcome", "at": int((base + 10) * 1000)},
+        ])
+    _write_occupancy_ledger(home, rows, slot_max=2)
+    code, lines = pw.evaluate(home, NOW)
+    assert code == (2 if breach else 0)
+    assert any(f"peak {shared} of cap 2" in line for line in lines)
+    assert any("slot cap breach" in line for line in lines) == breach
+    assert any("no instant above the cap" in line for line in lines) == (not breach)
+
+
 def test_missing_outcome_stays_unknown_and_is_excluded_from_peak(pw, tmp_path):
     home = tmp_path / "site"
     rows = _occupancy_rows(NOW)

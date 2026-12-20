@@ -361,6 +361,7 @@ def _slots_note(home: Path, now: float, pending: dict[str, float],
         return "", None
     window = routing_occupancy.DEFAULT_WINDOW_S
     spans, open_ended = routing_occupancy.select_spans(events, now, window)
+    spans = routing_occupancy.slot_spans(spans)
     end = min(now, time.time())
     cap = routing_occupancy.slot_max(home)
     unknown = (f"; {open_ended} selected wake(s) with no outcome row are not counted"

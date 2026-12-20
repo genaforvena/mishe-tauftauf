@@ -704,6 +704,9 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     # band below is instead the meaningful comparison to at least all other
     # slots busy.
     closed_spans, open_ended = _select_spans(events, now)
+    # Interactive roles (speaker) hold a dedicated lane outside the shared cap;
+    # count only spans that occupy one of the slot_max shared slots.
+    closed_spans = routing_occupancy.slot_spans(closed_spans)
     occupancy_peak = _occupancy_peak(closed_spans)
     breaches = _occupancy_violations(closed_spans, slot_max)
     spans = _wake_spans(events, now)
