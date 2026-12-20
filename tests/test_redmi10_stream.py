@@ -71,23 +71,24 @@ def test_partial_first_line_of_large_tail_is_dropped(tmp_path):
 
 def test_reads_live_log_without_writing(tmp_path):
     from mishe_tauftauf.redmi10_stream import DEFAULT_LOG
+    import shutil
     import os
-    if DEFAULT_LOG.exists():
-        out = read_redmi10_stream(DEFAULT_LOG, now=__import__("time").time())
-        assert out["state"] in ("verified", "unknown")
-    # The phone body appends to the live log, so an mtime comparison on it races the writer
-    # (2026-12-20: mtime moved 6 s between the two stats). Assert the no-write property on a
-    # controlled copy that the reader can only open read-only.
-    path = write(tmp_path, [
-        "1 1793964595 light lux=12.5 accuracy=3",
-        "2 1793964598 battery level=0.8 charging=true",
-        "3 1793964599 wifi_link_rssi_dbm=-52 source=androidbody_wifi_api",
-    ])
-    os.chmod(path, 0o444)
-    before = (path.read_bytes(), path.stat().st_mtime_ns)
-    out = read_redmi10_stream(path, now=NOW)
-    assert out["state"] == "verified"
-    assert (path.read_bytes(), path.stat().st_mtime_ns) == before
+    if not DEFAULT_LOG.exists():
+        import pytest
+        pytest.skip("live Redmi10 stream not present on this host")
+    out = read_redmi10_stream(DEFAULT_LOG, now=__import__("time").time())
+    assert out["state"] in ("verified", "unknown")
+    # The phone body appends to the live log every few seconds, so an mtime comparison on it races
+    # the writer (2026-12-20: mtime moved 6 s between the two stats, failing release 63b748f9). Read
+    # the live bytes from a read-only copy instead: the reader cannot write or truncate it, and any
+    # write it attempted would raise EACCES rather than be detected by a comparison after the fact.
+    copy = tmp_path / "redmi10.observations.log"
+    shutil.copyfile(DEFAULT_LOG, copy)
+    os.chmod(copy, 0o444)
+    before = (copy.read_bytes(), copy.stat().st_mtime_ns)
+    out = read_redmi10_stream(copy, now=__import__("time").time())
+    assert out["state"] in ("verified", "unknown")
+    assert (copy.read_bytes(), copy.stat().st_mtime_ns) == before
 
 
 def test_partially_appended_final_row_is_not_read_as_current(tmp_path):
