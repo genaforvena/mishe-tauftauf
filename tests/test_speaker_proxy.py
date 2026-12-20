@@ -226,6 +226,43 @@ def test_call_handler_streams_speech_and_submits_job(tmp_path):
     assert "Привет." in "".join(streams[0].fed)
 
 
+def test_worker_narration_goes_through_the_proxy_model(tmp_path):
+    site = tmp_path
+    (site / resp.WORK).mkdir(parents=True)
+    obj = proxy.SpeakerProxy(site, site, config={"omp_bin": "false"})
+    streams = []
+    seen_prompts = []
+
+    class FakeStream:
+        def __init__(self):
+            self.fed = []
+            self.finished = False
+
+        def feed(self, text):
+            self.fed.append(text)
+
+        def finish(self):
+            self.finished = True
+            return 0, "bose"
+
+    def new_stream():
+        stream = FakeStream()
+        streams.append(stream)
+        return stream
+
+    def fake_model(prompt, *, model, thinking, tools, timeout_s, on_event):
+        seen_prompts.append(prompt)
+        on_event("text", "SAY: Задача готова.\n")
+        return {"rc": 0, "timed_out": False, "error": ""}
+
+    obj._new_stream = new_stream
+    obj._stream_model = fake_model
+    obj._handle_narration({"job_id": "job-1", "task": "проверь", "kind": "done", "text": "всё ок"})
+    assert streams and streams[0].finished
+    assert "Задача готова." in "".join(streams[0].fed)
+    assert "Task: проверь" in seen_prompts[0] and "Update: всё ок" in seen_prompts[0]
+
+
 def test_call_watcher_hands_calls_to_a_fresh_proxy(tmp_path, monkeypatch):
     site = tmp_path
     (site / resp.WORK).mkdir(parents=True)
