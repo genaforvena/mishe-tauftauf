@@ -7156,10 +7156,21 @@ edit left in the shared checkout); the candidate patch is at
 `SITE_HOME/artifacts/rust-plan-20261107/simd-hex-key-candidate-20261220.patch`.
 
 Safe trigger and next action: when memory pressure is near zero with >= 8 GB
-available, apply that patch, copy/point the build outside the checkout, run
-`cargo test --release --locked --offline -j1` in `rust/mishe-records` and
+available, apply the candidate diff, copy/point the build outside the checkout,
+run `cargo test --release --locked --offline -j1` in `rust/mishe-records` and
 `rust/mishe-role-view` under `systemd-run --user --scope -p MemoryMax=2G nice
 -n 19` with `CARGO_BUILD_JOBS=1`, then paired callgrind on the existing
 `/mnt/mishe-scratch/rp-ffi-scan-pair-20261219/` `home.new` pair against the
 installed `8d1d1e2` binary (785,538,627 Ir). Keep only if `view_digest` stays
 `8c557df5460b1b92` (same first line) and the drop is above ~2%.
+
+**Candidate artifact corrected (2026-12-20 05:05Z):** the earlier `.patch`
+under `SITE_HOME/artifacts/rust-plan-20261107/` was rtk's rendered diff summary,
+not an applyable patch, and its new test called `try_into` on a `str`. The
+candidate is now stored as a raw `git diff` at
+`SITE_HOME/artifacts/rust-plan-20261107/simd-hex-key-candidate-20261220.diff`
+(test uses `mixed.as_bytes()[..64]`), verified with `git apply --check` against
+clean HEAD (`073a62ba9`). Use `rtk proxy git diff` for any stored diff; plain
+`rtk git diff` compresses context away. Memory pressure was still `some avg10`
+13-23% at 05:03-05:05Z and `free` was 0.5-1.8 GB (available ~19 GB), so the
+crate build/test/callgrind remain UNKNOWN and are deferred again.
