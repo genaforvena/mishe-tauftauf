@@ -6,7 +6,7 @@ referenced by nothing and the store grew ~0.12 GiB/day without bound (discover
 wake 60974).  The rule here is deliberately conservative — a release is only
 reclaimable when *no* live reference names it:
 
-* a running process's environment,
+* a running process's environment, working directory or command line,
 * an installed or transient systemd unit (user and system),
 * the core pin ``health/runtime-release.json``,
 * the linked-site registry and every registered site's own pin.
@@ -104,6 +104,15 @@ def live_release_names(home: Path, *, registry_rows: Iterable[Mapping[str, objec
         for entry in proc_root.iterdir():
             if entry.name.isdigit():
                 names.update(release_names(_environ_text(entry / "environ")))
+                # A listener started from a release names it in its cwd and its
+                # worker's argv carries the interpreter path, even when the
+                # environ has no PYTHONPATH (2026-12-20, audio listener running
+                # from a deleted release). Either reference is live code.
+                try:
+                    names.update(release_names(os.readlink(entry / "cwd")))
+                except OSError:
+                    pass
+                names.update(release_names(_environ_text(entry / "cmdline")))
     roots = DEFAULT_UNIT_ROOTS if unit_roots is None else unit_roots
     transient = transient_root if transient_root is not None else Path(f"/run/user/{os.getuid()}/systemd/transient")
     names |= _unit_names((*roots, transient))

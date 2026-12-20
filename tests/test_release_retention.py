@@ -134,6 +134,35 @@ def test_a_live_process_environment_protects_its_release(tmp_path: Path) -> None
 
 
 
+def test_a_live_process_cwd_or_cmdline_protects_its_release(tmp_path: Path) -> None:
+    """A listener with no PYTHONPATH in its environ still runs code from its release.
+
+    Measured 2026-12-20: mishe-audio-listener.service ran with cwd inside
+    releases/b774c3ca and a worker argv naming that release, but its environ
+    carried no release name, so retention reclaimed the tree under it. Both the
+    cwd symlink and the argv are live references.
+    """
+    home, shas = _store(tmp_path)
+    units = tmp_path / "units"
+    units.mkdir()
+    proc = tmp_path / "proc"
+    (proc / "1111").mkdir(parents=True)
+    (proc / "2222").mkdir(parents=True)
+    (proc / "1111/cwd").symlink_to(home / "releases" / shas[0])
+    (proc / "2222/cmdline").write_bytes(
+        b"\0".join([b"python", str(home / "releases" / shas[1] / "worker.py").encode()]) + b"\0")
+
+    sources = {"proc_root": proc, "unit_roots": (units,), "transient_root": tmp_path / "none"}
+    assert {shas[0], shas[1]} <= release_retention.live_release_names(home, **sources)
+    assert [p.name for p in release_retention.reclaimable_releases(home, **sources)] == [shas[2]]
+
+    # Controlled failure: once the references disappear the releases become
+    # reclaimable again, so this protects live references rather than all releases.
+    (proc / "1111/cwd").unlink()
+    (proc / "2222/cmdline").write_bytes(b"\0")
+    assert [p.name for p in release_retention.reclaimable_releases(home, **sources)] == sorted(shas)
+
+
 def test_a_placeholder_release_name_in_a_unit_protects_nothing(tmp_path: Path) -> None:
     """Only a full 40-hex release name counts, so a template path protects nothing."""
     home, shas = _store(tmp_path)
