@@ -215,3 +215,15 @@ gave `s16le 2ch 44100Hz`; a real `ack()` then logged `target: bose` with the sin
 `test_the_ack_clip_holds_the_speaking_lock_while_it_plays`). The room's verdict on the
 short "Yes" is still unasked.
 
+2026-12-20 21:22Z: the room said "звук хрипит и обрывается". Cause: `pactl set-card-profile`
+returns before the switch completes, so a line started mid-switch could still stream into the
+HFP sink. `ensure_play_profile()` now waits (bounded, 3 s) through `wait_play_route()` until
+`stream-status` reports capture ended and the stream linked to the speaker sink; missing,
+stale or malformed status is UNKNOWN and never delays speech (decoder
+`household_text.bridge_stream_linked()`, tests
+`test_a_line_waits_until_the_play_route_is_live_before_it_starts` and the linked cases in
+`test_the_bridge_status_reader_decodes_capture_state`). Host smoke at 21:22Z: capture open on
+HFP before the call; `ensure_play_profile()` took 1.53 s, and afterwards capture was ended
+with the sink at `s16le 2ch 44100Hz`, and a real line started only after the bridge's
+"capture profile restored to a2dp-sink" journal row. The room's verdict on this line is open.
+
