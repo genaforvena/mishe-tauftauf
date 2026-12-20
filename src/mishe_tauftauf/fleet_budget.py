@@ -1078,14 +1078,19 @@ def _mirror_problem(dst_home, name: str, now: float) -> str | None:
     return None
 
 
-def _engine_budget_problems(home) -> list[str]:
-    """Role configs under ``engines/*.json`` that name no ``budget_signal``.
+def _engine_budget_problems(home, signals: set[str] | None = None) -> list[str]:
+    """Role configs under ``engines/*.json`` that name no ``budget_signal``, or one their site does not register.
 
     ``owed._budget_gate`` falls back to the aggregate ``budget`` signal when the field is
     absent.  That signal is RED on any account alert (a stale or unreadable account), so a
     role with a paid engine waits on an unrelated account and a free-model role waits on a
-    paid account instead of ``budget-free``.  Unreadable or non-object files are left to
-    their own validator; only readable configs are judged here.
+    paid account instead of ``budget-free``.  A configured signal that the site's registry
+    lacks is the same hold by another name: ``signal_store.read`` raises "not registered",
+    the gate returns False, and every spontaneous wake of that role waits with no producer
+    able to make it green (bssh, 2026-12-20: four free-model roles name ``budget-free``,
+    which only a fleet mirror would register, while the plant is outside fleet.json).
+    Unreadable or non-object files are left to their own validator; only readable configs
+    are judged here.  ``signals`` is the site's registered names; None skips that leg.
     """
     out: list[str] = []
     try:
@@ -1099,12 +1104,16 @@ def _engine_budget_problems(home) -> list[str]:
             continue
         if not isinstance(config, dict):
             continue
-        signal = config.get("budget_signal")
-        if isinstance(signal, str) and signal:
-            continue
         engine = str(config.get("engine") or "UNKNOWN")
         model = str(config.get("model") or "UNKNOWN")
         kind = "free-model role" if "free" in model.lower() else "paid role"
+        signal = config.get("budget_signal")
+        if isinstance(signal, str) and signal:
+            if signals is not None and signal not in signals:
+                out.append(f"role {path.stem!r} ({kind}, engine {engine}, model {model}) names "
+                           f"budget_signal {signal!r}, which this site does not register: "
+                           f"its spontaneous wakes wait with no producer to make it green")
+            continue
         out.append(f"role {path.stem!r} ({kind}, engine {engine}, model {model}) has no "
                    f"budget_signal; it falls back to the aggregate 'budget' signal")
     return out
@@ -1113,8 +1122,8 @@ def _engine_budget_problems(home) -> list[str]:
 def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, runner=None,
                      homes: dict | None = None, mirror_signals=(), mirror_plants=()) -> list[str]:
     """Per-plant RED findings for the fleet signal: failed units, silent plant, stale pin, dead probe,
-    dead self-revival timer, a role with no budget_signal, and (for plants in ``mirror_plants``)
-    a missing or stale budget mirror.
+    dead self-revival timer, a role with no budget_signal (or one its site does not register),
+    and (for plants in ``mirror_plants``) a missing or stale budget mirror.
 
     ``plants`` maps plant name to its site home (or a registry row carrying ``home``);
     when omitted it is read from the plant registry in ``unit_dir``. Every registered
@@ -1197,7 +1206,11 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
             revive = _revive_problem(name, revives.get(name) or {}, parked=name in parked)
             if revive:
                 findings.append(revive)
-        for problem in _engine_budget_problems(home):
+        try:
+            registered = set(signal_store.registry(home))
+        except (OSError, ValueError):
+            registered = None
+        for problem in _engine_budget_problems(home, registered):
             findings.append(f"{name}: {problem}")
         if name in mirror_plants:
             for mirror in mirror_signals:
