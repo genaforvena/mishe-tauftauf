@@ -180,3 +180,26 @@ def test_unreadable_holder_probe_leaves_the_role_unnamed():
     assert dt.longest_holder({'first_holders': {'available': False}}) is None
     assert dt.longest_holder({'holder_samples': [
         {'holders': {'available': True, 'holders': [{'argv': 'not a wake', 'elapsed_s': 100.0}]}}]}) is None
+
+
+def test_tail_holder_names_who_ended_the_drain(tmp_path):
+    root = site(tmp_path, [])
+    for index, roles in enumerate((("speaker",), ("speaker", "docs"), ())):
+        record = delivered(NOW - 600 - index, sha=f'tail{index}')
+        record['lock_wait']['holder_samples'] = [
+            {'at': NOW - 500.0 - index, 'holders': {'available': True, 'holders': [
+                {'argv': '/venv/bin/python -m mishe_tauftauf wake discover --timeout 1800',
+                 'elapsed_s': 100.0, 'pid': '9'}]}},
+            {'at': NOW - 200.0 - index, 'holders': {'available': True, 'holders': [
+                {'argv': f'/venv/bin/python -m mishe_tauftauf wake {role} --timeout 1800',
+                 'elapsed_s': 200.0, 'pid': str(i + 1)} for i, role in enumerate(roles)]}},
+        ]
+        (root / f'rec-{index}.json').write_text(json.dumps(record))
+    rows, newest, _ = dt.read_delivered(root, NOW, 86400.0)
+    assert ('speaker',) in [row['tail_holders'] for row in rows]
+    assert () in [row['tail_holders'] for row in rows]
+    text = dt.summarise(rows, newest, 86400.0, NOW)
+    assert 'wait tail holder from last sample n=3/3: speaker 2, docs 1' in text
+    assert 'tail holder speaker' in text
+    assert dt.tail_holders({}) is None
+    assert dt.tail_holders({'holder_samples': [{'holders': {'available': False}}]}) is None

@@ -22,7 +22,10 @@ p50 220 s, wait p50 770 s (p90 1706 s, max 2036 s), activation p50 31 s. The
 wait is about three quarters of the total and is the standing cause. The newest
 delivery's detail also names the oldest holder any lock probe sampled (role and
 elapsed run time at that sample), so the cause of a long wait is visible without
-re-opening the release record by hand.
+re-opening the release record by hand. The summary's tail-holder line names the
+role(s) still live in the last holder sample of each wait, which is who actually
+ended the drain (2026-12-20: speaker was the last live holder in 5 of the last 5
+deliveries, four of them chaining speaker wakes during the hold).
 
 RED bounds: total p50 over --max-p50-s or p90 over --max-p90-s. They are set
 well above the 2026-12-20 measurement so the ordinary shape does not re-wake
@@ -138,6 +141,40 @@ def holders_at_refusal(lock_wait):
     return len(holders) if isinstance(holders, list) else None
 
 
+def tail_holders(lock_wait):
+    """Roles still holding the dispatch lock in the wait's last holder sample.
+
+    ``holder_samples`` is probed every ``sample_every_s`` during the activation
+    hold, so when a wait spans at least one interval its last entry is the
+    closest record to who ended the drain. Older records, and waits shorter than
+    the interval (only the first-refusal probe), return ``None``; an available
+    empty sample returns an empty tuple, meaning the last probe saw nobody.
+    """
+    if not isinstance(lock_wait, dict):
+        return None
+    samples = lock_wait.get("holder_samples")
+    if not isinstance(samples, list) or len(samples) < 2:
+        # A single probe is the first-refusal sample, not evidence of the tail.
+        return None
+    last = samples[-1]
+    if not isinstance(last, dict):
+        return None
+    probe = last.get("holders")
+    if not isinstance(probe, dict) or probe.get("available") is not True:
+        return None
+    holders = probe.get("holders")
+    if not isinstance(holders, list):
+        return None
+    roles = []
+    for holder in holders:
+        if not isinstance(holder, dict):
+            continue
+        role = _holder_role(holder)
+        if role is not None:
+            roles.append(role)
+    return tuple(sorted(roles))
+
+
 def stages(record):
     """Stage durations of one promotion record; ``None`` where its record lacks that boundary."""
     created = _number(record.get("created_at"))
@@ -157,6 +194,7 @@ def stages(record):
         "activation": None if started is None else delivered - started,
         "longest_holder": longest_holder(wait),
         "holders_at_refusal": holders_at_refusal(wait),
+        "tail_holders": tail_holders(wait),
     }
 
 
@@ -235,6 +273,16 @@ def summarise(rows, newest, window: float, now: float,
         lines.append(f"wait holders at first refusal n={len(refusal_counts)}/{len(rows)} "
                      f"p50 {_percentile(refusal_counts, 0.5):g} max {max(refusal_counts)}; "
                      f"5 or more: {at_cap}")
+    tails = [(row["tail_holders"], row) for row in rows
+             if row.get("tail_holders") is not None]
+    if tails:
+        counts = {}
+        for roles, _row in tails:
+            for role in roles:
+                counts[role] = counts.get(role, 0) + 1
+        named = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+        lines.append(f"wait tail holder from last sample n={len(tails)}/{len(rows)}: "
+                     + (", ".join(f"{role} {count}" for role, count in named) or "none"))
     if newest is not None:
         split = ", ".join(f"{name} {_span(newest[name])}" for name in ("check", "wait", "activation")
                           if newest[name] is not None)
@@ -243,6 +291,9 @@ def summarise(rows, newest, window: float, now: float,
             split += f"; oldest holder {holder[0]} ran {_span(holder[1])}"
         if newest.get("holders_at_refusal") is not None:
             split += f"; {newest['holders_at_refusal']} holder(s) at first refusal"
+        tail = newest.get("tail_holders")
+        if tail is not None:
+            split += ("; tail holder " + ", ".join(tail)) if tail else "; tail sample saw no holder"
         lines.append(f"newest delivered {newest['sha']}: total {_span(newest['total'])} ({split})")
     return "\n".join(lines)
 
