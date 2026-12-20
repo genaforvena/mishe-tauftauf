@@ -85,6 +85,16 @@ def test_rolled_back_is_red_with_the_recorded_failure(tmp_path, capsys):
     assert code == 2 and "functional probe failed" in out.err
 
 
+def test_failed_check_names_lowercase_error_before_trailing_blank_lines(tmp_path, capsys):
+    """2026-12-20 b22c20db: cargo --locked ended in blank lines, so the signal said no reason."""
+    rec = _rec("check-failed", check={"output": (
+        ".....\n5 passed\nbuild of mishe-role-view failed (101):\n"
+        "error: cannot update the lock file Cargo.lock because --locked was passed\n"
+        "help: remove the --locked flag\n\n")})
+    code, out = _run(_site(tmp_path, [rec]), capsys)
+    assert code == 2 and "cannot update the lock file" in out.err
+
+
 def test_delivery_busy_is_red_and_names_the_failure(tmp_path, capsys):
     # The promote writes delivery-busy only as it gives up, so a delivered run is not in flight.
     rec = _rec("delivery-busy", failure="dispatch lock still held after a 2400s activation hold")

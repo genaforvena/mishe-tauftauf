@@ -71,8 +71,11 @@ def failing_line(output, limit=240):
     """
     if not isinstance(output, str):
         return ""
-    lines = [line for line in output.splitlines() if line.startswith("FAILED") or "Error" in line]
-    chosen = lines[-1] if lines else (output.splitlines()[-1] if output.strip() else "")
+    lines = [line for line in output.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    diagnostic = [line for line in lines if line.startswith("FAILED") or "error" in line.lower()]
+    chosen = diagnostic[-1] if diagnostic else lines[-1]
     return chosen[:limit]
 
 

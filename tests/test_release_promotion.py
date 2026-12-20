@@ -3418,6 +3418,15 @@ def test_activate_syncs_with_the_site_checkout_not_the_sha_repo(tree,monkeypatch
     assert seen[0].repo==repo
 
 
+def test_failing_line_skips_trailing_blanks_and_names_lowercase_error():
+    # 2026-12-20 b22c20db: the cargo --locked output ended in blank lines and "error:" is
+    # lowercase, so the promotion detail read "no reason recorded" instead of the cause.
+    output = ("build of mishe-role-view failed (101):\n"
+              "error: cannot update the lock file Cargo.lock because --locked was passed\n"
+              "help: remove the --locked flag\n\n")
+    assert "cannot update the lock file" in p.release_boundary.failing_line(output)
+
+
 @pytest.mark.parametrize("latch_name", ["tripped", "emergency"])
 def test_latched_guard_blocks_activation_before_any_effect(tree, monkeypatch, latch_name):
     # 2026-12-16: the guard tripped at 03:03:46; activation started at 03:05:12 anyway. Its

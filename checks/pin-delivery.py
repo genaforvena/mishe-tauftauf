@@ -259,8 +259,11 @@ def last_failing_line(record):
     out = (record.get("check") or {}).get("output")
     if not isinstance(out, str):
         return ""
-    lines = [line for line in out.splitlines() if line.startswith("FAILED") or "Error" in line]
-    return (lines[-1] if lines else out.splitlines()[-1] if out.strip() else "")[:240]
+    lines = [line for line in out.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    diagnostic = [line for line in lines if line.startswith("FAILED") or "error" in line.lower()]
+    return (diagnostic[-1] if diagnostic else lines[-1])[:240]
 
 def delivery_breakdown(record):
     """Check/wait/activate minutes from a delivered record's own stamps, or "" for legacy records.
