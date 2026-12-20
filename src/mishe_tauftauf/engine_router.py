@@ -82,6 +82,7 @@ SIGNAL = "engine-routing"
 SIGNAL_MAX_AGE = 900.0
 SIGNAL_REOFFER_S = 3600.0
 TALLY_WINDOW_S = 604800.0   # a week: long enough to rank a rarely-tried candidate, short enough to forget an old burst
+FAILURE_HALF_LIFE_S = 86400.0   # a day: an older failure halves its weight per day, matching the 1-day vs 7-day replay
 HARD_CAP_REASON = "hard cap"   # literal in the EngineTimeout message of a cut at the engine ceiling
 DEFAULT_COOL_OFF_S = 1800
 DEFAULT_ACCOUNT_COOL_OFF_S = 5400  # a quota-exhausted account is out for a window, not a role retry
@@ -636,7 +637,7 @@ def has_free_route(home, role: str, *, now: float, require_slot: bool) -> bool:
         return False
 
 
-def outcome_tally(rows, *, since_ms: float | None = None) -> dict:
+def outcome_tally(rows, *, since_ms: float | None = None, now_ms: float | None = None) -> dict:
     """Pure: {candidate key: {"yielded": n, "failed": n, "cuts": n}} from routing-ledger rows.
 
     With since_ms, only outcome rows stamped at or after that epoch-millisecond time count,
@@ -645,6 +646,11 @@ def outcome_tally(rows, *, since_ms: float | None = None) -> dict:
     (the row's ``cut`` field, or for rows written before the router recorded it, a reason
     carrying the hard-cap literal): the slot was spent at the engine ceiling with no yield, the
     shape route-burn measures.
+
+    With now_ms, each failure is split into ``failed_recent`` (inside the last
+    :data:`FAILURE_HALF_LIFE_S`) and ``failed_old`` (older, weighted by half per half-life
+    elapsed), and ``failed`` is their sum as a float. A row with no readable timestamp keeps
+    full weight in ``failed_recent``: missing evidence is not a reason to forgive it.
     """
     tally = {}
     for row in rows:
@@ -653,15 +659,32 @@ def outcome_tally(rows, *, since_ms: float | None = None) -> dict:
         key = row.get("key")
         if not isinstance(key, str):
             continue
-        if since_ms is not None:
+        if since_ms is not None or now_ms is not None:
             at = _at_ms(row.get("at"))
+        else:
+            at = None
+        if since_ms is not None:
             if at is None or at < since_ms:
                 continue
-        slot = tally.setdefault(key, {"yielded": 0, "failed": 0, "cuts": 0})
+        if now_ms is not None:
+            slot = tally.setdefault(key, {"yielded": 0, "failed": 0.0, "cuts": 0,
+                                          "failed_recent": 0, "failed_old": 0.0})
+        else:
+            slot = tally.setdefault(key, {"yielded": 0, "failed": 0, "cuts": 0})
         if row.get("outcome") == "yielded":
             slot["yielded"] += 1
         else:
-            slot["failed"] += 1
+            if now_ms is not None:
+                age_s = max(0.0, (now_ms - at) / 1000.0) if at is not None else 0.0
+                if age_s <= FAILURE_HALF_LIFE_S:
+                    slot["failed_recent"] += 1
+                    slot["failed"] += 1
+                else:
+                    weight = 0.5 ** (age_s / FAILURE_HALF_LIFE_S)
+                    slot["failed_old"] += weight
+                    slot["failed"] += weight
+            else:
+                slot["failed"] += 1
             # A row written by a router that records the cut kind carries it; older rows have
             # only the free-text reason, so the literal is the fallback (same rule as
             # checks/route-burn.py is_cut). Both hard_cap and soft_deadline spend the whole slot;
@@ -680,12 +703,23 @@ def rank_candidates(candidates: list, tally: dict) -> list:
     (cuts / (cuts + yielded)) so a slot-burning free model ranks below a comparable peer:
     the penalty is scaled by the measured yield rate so a mostly-yielding candidate with one
     cut is not demoted below a no-outcome peer. The input list and its dicts are not modified.
+
+    A slot may carry ``failed_recent`` and ``failed_old`` instead of a plain ``failed``
+    (:func:`outcome_tally` with ``now_ms``): a failure older than
+    :data:`FAILURE_HALF_LIFE_S` keeps only half its weight per half-life, so a key that
+    recovered stops being demoted by an old burst. Replayed on the routing ledger
+    (2026-12-20): a key that failed in the past week but has been clean for a day lost
+    again 0.9% of the time (35/3742), near the 0.4% of never-failed keys and far under
+    the 5.5% while its last day had failures. The plain ``failed`` count stays the
+    full-weight fallback for a caller that passes no clock.
     """
     def score(item):
         index, c = item
         slot = tally.get(candidate_key(c), {})
         yielded = int(slot.get("yielded", 0))
         failed = int(slot.get("failed", 0))
+        if "failed_recent" in slot or "failed_old" in slot:
+            failed = float(slot.get("failed_recent", 0)) + float(slot.get("failed_old", 0))
         rate = (yielded + 1.0) / (yielded + failed + 2.0)
         cuts = int(slot.get("cuts", 0))
         cut_basis = cuts + yielded
@@ -769,13 +803,16 @@ def measured_tally(home, *, now_ms: float, window_s: float = TALLY_WINDOW_S) -> 
 
     The ledger is the same one :func:`choose` appends to; only outcome rows inside the window count,
     so a candidate that failed a burst a month ago starts clean once the burst leaves the window.
+    ``now_ms`` also ages the failures inside the window: an old burst weighs less than a fresh one
+    (see :func:`outcome_tally` and :data:`FAILURE_HALF_LIFE_S`), so a recovered key ranks back up
+    before the whole week has passed.
     """
     path = _dir(home) / LEDGER
     rows, ats = _ledger_decoded(path) if path.is_file() else ([], [])
     since = now_ms - window_s * 1000
     recent = [row for row, at in zip(rows, ats)
               if row.get("event") == "outcome" and at is not None and at >= since]
-    return outcome_tally(recent)
+    return outcome_tally(recent, now_ms=now_ms)
 
 
 def ranked_candidates(home, role: str, routes: dict, *, now_ms: float) -> list:

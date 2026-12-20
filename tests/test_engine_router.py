@@ -1540,6 +1540,39 @@ def test_outcome_tally_prefers_the_recorded_cut_over_the_reason_text():
     assert router.outcome_tally(rows) == {"omp:m:-": {"yielded": 0, "failed": 4, "cuts": 2}}
 
 
+def test_outcome_tally_ages_failures_when_given_a_clock():
+    day = router.FAILURE_HALF_LIFE_S * 1000
+    now = 1_800_000_000_000
+    def at(age_ms):
+        from datetime import datetime, timezone
+        return datetime.fromtimestamp((now - age_ms) / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rows = [
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout", "at": at(60_000)},
+        {"event": "outcome", "key": "omp:m:-", "outcome": "no yield (exit 1)", "at": at(3 * day)},
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout"},  # no timestamp: stays recent
+        {"event": "outcome", "key": "omp:m:-", "outcome": "yielded", "at": at(10 * day)},
+    ]
+    slot = router.outcome_tally(rows, now_ms=now)["omp:m:-"]
+    assert slot["yielded"] == 1
+    assert slot["failed_recent"] == 2
+    assert abs(slot["failed_old"] - 0.125) < 1e-9  # 3 half-lives old
+    assert abs(slot["failed"] - 2.125) < 1e-9
+
+
+def test_rank_candidates_lets_a_recovered_key_outrank_a_recently_failing_peer():
+    roster = [{"engine": "omp", "model": "old-burst", "account": None},
+              {"engine": "omp", "model": "fresh-burst", "account": None}]
+    tally = {
+        # Plain totals favour fresh-burst (5 failures vs 8); the aged weight favours old-burst
+        # (4 vs 5), which is what recovering from an old burst should do.
+        "omp:old-burst:-": {"yielded": 5, "failed": 8.0, "cuts": 0, "failed_recent": 0, "failed_old": 4.0},
+        "omp:fresh-burst:-": {"yielded": 5, "failed": 5.0, "cuts": 0, "failed_recent": 5, "failed_old": 0},
+    }
+    assert [c["model"] for c in router.rank_candidates(roster, tally)] == ["old-burst", "fresh-burst"]
+    plain = {"omp:old-burst:-": {"yielded": 5, "failed": 8}, "omp:fresh-burst:-": {"yielded": 5, "failed": 5}}
+    assert [c["model"] for c in router.rank_candidates(roster, plain)] == ["fresh-burst", "old-burst"]
+
+
 def test_the_tier_is_read_from_the_routes_file_and_must_be_a_non_negative_int(tmp_path):
     routes_file(tmp_path, {"steward": [dict(GO, tier=1), dict(MINI, tier=0)]})
     cands = router.load_routes(tmp_path)["roles"]["steward"]
