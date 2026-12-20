@@ -61,11 +61,14 @@ The mouth is the Bose speaker, and the Note3 is only its fallback (Ilya, 2026-12
 speaker should be mostly available, so Mishe should talk through it and keep the phone for
 when it is not). `speak()` reads the bridge's own link word in gbt's
 `~/.config/goluboytooth/link-status`; while it says `connected` the line is synthesized in
-the clone voice (piper fallback), converted to raw 48 kHz stereo s16le and streamed to the
-goluboytooth hub (`netaudio send 127.0.0.1 47990`, overridable with
-`MESH_BOSE_HOST`/`MESH_BOSE_PORT`). A failed send is retried once on the Note3, and an
-unreadable or disconnected link word goes straight to the Note3, so a line is never
-silently lost. The exchange log records the `target` that actually played it, and when a
+the fast female Russian voice (`tiny-voca-ru`, ONNX on CPU; `~/.mesh/tts-venv` and
+`~/.mesh/models/tts/tiny-voca-ru`, overridable with `MESH_TTS_BIN`, `MESH_TTS_MODEL`,
+`MESH_TTS_VOICE` and `MESH_TTS_STRESS`; piper `ru_RU-irina` is the female fallback),
+converted to raw 48 kHz stereo s16le and streamed to the goluboytooth hub
+(`netaudio send 127.0.0.1 47990`, overridable with `MESH_BOSE_HOST`/`MESH_BOSE_PORT`). A
+failed send is retried once on the Note3 with the same female voice, and an unreadable
+or disconnected link word goes straight to the Note3, so a line is never silently lost.
+The exchange log records the `target` that actually played it, and when a
 Bose send fails and the line falls back to the Note3, the row also carries `bose_why`
 naming the failed step (synth, PCM conversion, or the send's exit code and stderr), so
 the cause stays in the log rather than only in a wake's stderr.

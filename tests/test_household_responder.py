@@ -47,8 +47,12 @@ class Done:
 def _binaries(tmp_path, monkeypatch):
     """The synth and send binaries live under the operator's home and are absent on a CI runner."""
     monkeypatch.setattr(resp, "GBT_STREAM_STATUS", tmp_path / "stream-status")
-    monkeypatch.setattr(resp, "VOICE_SAY", tmp_path / "mesh-voice-say")
-    (tmp_path / "mesh-voice-say").touch()
+    tts = tmp_path / "tiny-voca-ru-speak"
+    tts.touch()
+    model = tmp_path / "tiny-voca-model"
+    model.mkdir()
+    monkeypatch.setattr(resp, "TTS_SAY", tts)
+    monkeypatch.setattr(resp, "TTS_MODEL", model)
     monkeypatch.setattr(resp, "BOSE_SEND", tmp_path / "netaudio")
     (tmp_path / "netaudio").touch()
 
@@ -56,13 +60,20 @@ def _binaries(tmp_path, monkeypatch):
 def _bose_runner(calls, send_rc=0):
     def fake_run(cmd, **k):
         calls.append((cmd, k))
-        if str(cmd[0]) == str(resp.VOICE_SAY):
-            Path(cmd[2]).write_bytes(b"RIFF")
+        if str(cmd[0]) == str(resp.TTS_SAY):
+            Path(cmd[cmd.index("--output") + 1]).write_bytes(b"RIFF")
             return Done()
         if cmd[0] == "ffmpeg":
-            return Done(stdout=b"\x00\x01pcm")
+            if "s16le" in cmd:
+                return Done(stdout=b"\x00\x01pcm")
+            Path(cmd[-1]).write_bytes(b"MP3")
+            return Done()
         if str(cmd[0]) == str(resp.BOSE_SEND):
             return Done(send_rc)
+        if cmd[0] == resp.ADB:
+            if "shell" in cmd:
+                return Done(stdout="Starting: Intent")
+            return Done()
         return Done()
     return fake_run
 
@@ -92,8 +103,8 @@ def test_a_connected_speaker_is_the_mouth(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(resp.subprocess, "run", _bose_runner(calls))
     assert resp.speak("привет", "ru", site) == (0, "bose")
-    assert str(calls[0][0][0]) == str(resp.VOICE_SAY)
-    assert calls[0][0][1] == "привет"
+    assert str(calls[0][0][0]) == str(resp.TTS_SAY)
+    assert "--text=привет" in calls[0][0] and calls[0][0][calls[0][0].index("--voice") + 1] == "F"
     ffmpeg = calls[1][0]
     assert ffmpeg[0] == "ffmpeg" and ffmpeg[ffmpeg.index("-ar") + 1] == "48000" and "s16le" in ffmpeg
     assert calls[2][0] == [str(resp.BOSE_SEND), "send", resp.BOSE_HOST, resp.BOSE_PORT]
@@ -103,21 +114,25 @@ def test_a_connected_speaker_is_the_mouth(tmp_path, monkeypatch):
 
 def test_a_disconnected_speaker_falls_back_to_the_note3(tmp_path, monkeypatch):
     site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
     _links(tmp_path, monkeypatch, "disconnected")
-    seen = []
-    monkeypatch.setattr(resp.subprocess, "run", lambda cmd, **k: seen.append(cmd) or Done())
+    calls = []
+    monkeypatch.setattr(resp.subprocess, "run", _bose_runner(calls))
     assert resp.speak("привет", "ru", site) == (0, "note3")
-    assert str(resp.NOTE3_SAY) == seen[0][0] and seen[0][1] == "привет"
+    assert str(calls[0][0][0]) == str(resp.TTS_SAY)
+    adb = [c[0] for c in calls if c[0][0] == resp.ADB]
+    assert adb and adb[0][3] == "push" and adb[-1][3] == "shell"
     assert [r["target"] for r in _log(site)] == ["note3"]
 
 
 def test_an_unreadable_link_word_is_unknown_and_falls_back(tmp_path, monkeypatch):
     site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
     _links(tmp_path, monkeypatch, None)
-    seen = []
-    monkeypatch.setattr(resp.subprocess, "run", lambda cmd, **k: seen.append(cmd) or Done())
+    calls = []
+    monkeypatch.setattr(resp.subprocess, "run", _bose_runner(calls))
     assert resp.speak("привет", "ru", site) == (0, "note3")
-    assert str(resp.NOTE3_SAY) == seen[0][0]
+    assert any(c[0][0] == resp.ADB for c in calls)
 
 
 def test_a_failed_speaker_send_is_retried_on_the_note3(tmp_path, monkeypatch):
@@ -128,17 +143,18 @@ def test_a_failed_speaker_send_is_retried_on_the_note3(tmp_path, monkeypatch):
     fake = _bose_runner(calls, send_rc=1)
     monkeypatch.setattr(resp.subprocess, "run", fake)
     assert resp.speak("привет", "ru", site) == (0, "note3")
-    assert str(calls[-1][0][0]) == str(resp.NOTE3_SAY)
+    assert any(c[0][0] == resp.ADB for c in calls)
     assert [r["target"] for r in _log(site)] == ["note3"]
 
 
 def test_an_explicit_target_is_honoured(tmp_path, monkeypatch):
     site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
     _links(tmp_path, monkeypatch, "connected")
-    seen = []
-    monkeypatch.setattr(resp.subprocess, "run", lambda cmd, **k: seen.append(cmd) or Done())
+    calls = []
+    monkeypatch.setattr(resp.subprocess, "run", _bose_runner(calls))
     assert resp.speak("привет", "ru", site, target="note3") == (0, "note3")
-    assert str(resp.NOTE3_SAY) == seen[0][0]
+    assert any(c[0][0] == resp.ADB for c in calls)
 
 
 def test_speak_respects_quiet_and_lock(tmp_path, monkeypatch):
@@ -258,3 +274,36 @@ def test_the_fallback_can_be_pinned_on_purpose(tmp_path, monkeypatch):
     _links(tmp_path, monkeypatch, "connected")
     monkeypatch.setenv("MESH_SPEAK_TARGET", "note3")
     assert resp.speak_target() == "note3"
+
+
+def test_piper_fallback_prefers_the_female_voice(tmp_path, monkeypatch):
+    voices = tmp_path / "voices"
+    voices.mkdir()
+    for name in ("ru_RU-ruslan-medium.onnx", "ru_RU-irina-medium.onnx"):
+        (voices / name).write_bytes(b"x")
+    monkeypatch.setattr(resp, "PIPER_VOICES", voices)
+    monkeypatch.delenv("MESH_PIPER_VOICE", raising=False)
+    assert resp._piper_voice().name == "ru_RU-irina-medium.onnx"
+
+
+def test_fast_tts_failure_falls_back_to_piper(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **k):
+        calls.append((cmd, k))
+        if str(cmd[0]) == str(resp.PIPER):
+            Path(cmd[cmd.index("-f") + 1]).write_bytes(b"RIFF")
+            return Done()
+        return Done(returncode=1, stderr="boom")
+
+    monkeypatch.setattr(resp, "TTS_SAY", tmp_path / "missing-tts")
+    monkeypatch.setattr(resp, "PIPER", tmp_path / "piper")
+    (tmp_path / "piper").touch()
+    voices = tmp_path / "voices"
+    voices.mkdir()
+    (voices / "ru_RU-irina-medium.onnx").write_bytes(b"x")
+    monkeypatch.setattr(resp, "PIPER_VOICES", voices)
+    monkeypatch.setattr(resp.subprocess, "run", fake_run)
+    wav = tmp_path / "out.wav"
+    assert resp._synth_wav("привет", wav) == (True, "piper")
+    assert str(calls[0][0][0]) == str(resp.PIPER) and calls[0][1]["input"] == "привет\n"

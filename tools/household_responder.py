@@ -16,7 +16,7 @@ SITE/spatial/work/household/responder.jsonl (pruned to 24 hours); no audio is wr
 
 Subcommands:
   speak  --text "..." --lang ru|en [--site SITE] [--target bose|note3]
-                                                      synth in the clone voice, play via the Bose
+                                                      synth in the fast female voice, play via the Bose
                                                       speaker (default) or, explicitly, the Note3
 """
 from __future__ import annotations
@@ -47,8 +47,10 @@ ACK_GAP_S = 15  # one utterance can fall into two overlapping segments
 SEGMENT_S = 8  # how far a heard row's time may sit from the sound it holds
 ADB = "adb"
 NOTE3_SERIAL = os.environ.get("MESH_NOTE3_ADB_SERIAL", "4d00553d61ab90b7")
-NOTE3_SAY = Path.home() / ".local/bin/mesh-note3-say"
-VOICE_SAY = Path.home() / ".local/bin/mesh-voice-say"
+TTS_SAY = Path(os.environ.get("MESH_TTS_BIN", str(Path.home() / ".mesh/tts-venv/bin/tiny-voca-ru-speak")))
+TTS_MODEL = Path(os.environ.get("MESH_TTS_MODEL", str(Path.home() / ".mesh/models/tts/tiny-voca-ru")))
+TTS_VOICE = os.environ.get("MESH_TTS_VOICE", "F")
+TTS_STRESS = os.environ.get("MESH_TTS_STRESS", "lite")
 PIPER = Path(os.environ.get("MESH_PIPER_BIN", str(Path.home() / ".venv-ai/bin/piper")))
 PIPER_VOICES = Path.home() / ".local/share/piper-voices"
 BOSE_SEND = Path.home() / ".local/bin/netaudio"
@@ -245,11 +247,12 @@ def ack(site: Path, heard_t: float, now: float | None = None, dry_run: bool = Fa
 
 
 def _piper_voice() -> Path | None:
-    """First usable piper voice: explicit env, then ru voices, then any .onnx."""
+    """First usable piper voice: explicit env, then the female Russian voice, then any .onnx."""
     explicit = os.environ.get("MESH_PIPER_VOICE")
     if explicit and Path(explicit).is_file():
         return Path(explicit)
-    for name in ("ru_RU-ruslan-medium.onnx", "ru_RU-dmitri-medium.onnx"):
+    for name in ("ru_RU-irina-medium.onnx", "ru_RU-denis-medium.onnx",
+                 "ru_RU-dmitri-medium.onnx", "ru_RU-ruslan-medium.onnx"):
         candidate = PIPER_VOICES / name
         if candidate.is_file():
             return candidate
@@ -260,19 +263,29 @@ def _piper_voice() -> Path | None:
 
 
 def _synth_wav(text: str, wav: Path) -> tuple[bool, str]:
-    """Synthesize text to wav: clone daemon first, piper fallback (noted, not silent)."""
-    if VOICE_SAY.exists():
-        said = subprocess.run([str(VOICE_SAY), text, str(wav)], capture_output=True, text=True,
-                              timeout=240, stdin=subprocess.DEVNULL)
-        if said.returncode == 0 and wav.exists() and wav.stat().st_size > 0:
-            return True, "clone"
+    """Synthesize text to wav: fast female Russian model first, female piper fallback."""
+    detail = "fast tts unavailable"
+    if TTS_SAY.exists() and TTS_MODEL.is_dir():
+        try:
+            said = subprocess.run(
+                [str(TTS_SAY), "--model", str(TTS_MODEL), "--backend", "onnx",
+                 "--voice", TTS_VOICE, "--stress", TTS_STRESS,
+                 f"--text={text}", "--output", str(wav)],
+                capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as exc:
+            detail = f"fast tts failed: {type(exc).__name__}: {exc}"
+        else:
+            if said.returncode == 0 and wav.exists() and wav.stat().st_size > 0:
+                return True, "tiny-voca"
+            detail = f"fast tts rc={said.returncode}: {ht.tidy(said.stderr)[:200]}"
+    print(f"{detail}; trying piper fallback", file=sys.stderr)
     voice = _piper_voice()
     if not PIPER.exists() or voice is None:
-        return False, "no clone and no piper voice model"
+        return False, f"{detail}; no piper voice model"
     said = subprocess.run([str(PIPER), "-m", str(voice), "-f", str(wav)], capture_output=True,
                           text=True, timeout=240, input=text + "\n")
     if said.returncode != 0 or not wav.exists() or wav.stat().st_size == 0:
-        return False, f"piper rc={said.returncode}: {ht.tidy(said.stderr)[:200]}"
+        return False, f"{detail}; piper rc={said.returncode}: {ht.tidy(said.stderr)[:200]}"
     return True, "piper"
 
 
@@ -295,7 +308,7 @@ def _play_bose(text: str) -> int:
             print(f"bose synth failed: {note}", file=sys.stderr)
             return 5
         if note == "piper":
-            print("bose synth: clone unavailable, used piper fallback", file=sys.stderr)
+            print("bose synth: fast TTS unavailable, used piper fallback", file=sys.stderr)
         pcm = subprocess.run(
             ["ffmpeg", "-nostdin", "-v", "error", "-i", str(wav), "-f", "s16le",
              "-ar", BOSE_RATE, "-ac", "2", "-"],
@@ -315,12 +328,33 @@ def _play_bose(text: str) -> int:
 
 
 def _play_note3(text: str) -> int:
-    """Speak on the Note3 through mesh-note3-say: clone voice (piper fallback) pushed by adb."""
-    play = subprocess.run([str(NOTE3_SAY), text], capture_output=True, text=True, timeout=240,
-                          stdin=subprocess.DEVNULL)
-    if play.returncode != 0:
-        print(f"note3 speak rc={play.returncode}: {ht.tidy(play.stderr)[:200]}", file=sys.stderr)
-        return 5
+    """Speak on the Note3: synthesize the same female voice, encode mp3, push and play via adb."""
+    with tempfile.TemporaryDirectory(prefix="mishe-note3-") as tmp:
+        wav = Path(tmp) / "line.wav"
+        ok, note = _synth_wav(text, wav)
+        if not ok:
+            print(f"note3 synth failed: {note}", file=sys.stderr)
+            return 5
+        mp3 = Path(tmp) / "line.mp3"
+        conv = subprocess.run(
+            ["ffmpeg", "-y", "-nostdin", "-v", "error", "-i", str(wav), "-ar", "44100",
+             "-ac", "2", "-b:a", "128k", str(mp3)],
+            capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+        if conv.returncode != 0 or not mp3.exists() or mp3.stat().st_size == 0:
+            print(f"note3 mp3 encode failed rc={conv.returncode}: {ht.tidy(conv.stderr)[:200]}",
+                  file=sys.stderr)
+            return 5
+        remote = f"/sdcard/mesh-voice-{int(time.time() * 1000)}.mp3"
+        pushed = _adb("push", str(mp3), remote)
+        if pushed.returncode != 0:
+            print(f"note3 adb push failed: {ht.tidy(pushed.stderr)[:200]}", file=sys.stderr)
+            return 5
+        play = _adb("shell", f"am start -a android.intent.action.VIEW -d file://{remote}"
+                             " -t audio/mpeg; input keyevent 126")
+        if play.returncode != 0 or "Starting" not in play.stdout + play.stderr:
+            print(f"note3 play failed rc={play.returncode}: {ht.tidy(play.stderr)[:200]}",
+                  file=sys.stderr)
+            return 5
     return 0
 
 
@@ -330,7 +364,7 @@ def _play(target: str, text: str) -> int:
 
 
 def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[int, str]:
-    """Quiet check, lock, synth in the clone voice, play. Returns (process rc, target used).
+    """Quiet check, lock, synth in the fast female voice, play. Returns (process rc, target used).
 
     ``target`` None picks the room output through ``speak_target()``: the Bose speaker, with the
     Note3 only as its fallback. A failed send on the speaker is retried once on the Note3 and
