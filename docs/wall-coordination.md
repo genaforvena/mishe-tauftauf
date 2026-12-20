@@ -696,7 +696,11 @@ disposition whose author differs from the registered resolver reads
 the reader rechecks the registered role, not only the author; with no
 disposition at all it reads `no disposition; subscriber SUBSCRIBER owns the
 answer`, naming the registry's subscribers instead of leaving the owner to
-guesswork. The finding stays RED either way.
+guesswork. A lapsed known disposition whose resolver's wake unit is live and
+whose wake started at or after `recheck_at` is still being rechecked: it is a
+`recheck in progress` note rather than an ignored finding, so the active
+resolver is not flagged. A dead, unmeasured or pre-lapse resolver wake still
+raises the ignored finding, which stays RED either way.
 
 A yield also sets the idle pace. The default idle initiative returns in two hours. A role
 with fresh spare capacity returns sooner: in ten minutes when its work record has a ready

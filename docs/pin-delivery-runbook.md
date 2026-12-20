@@ -205,8 +205,10 @@ A timed-out promotion check keeps the output it produced before the kill.
 `timeout_s`, with `output` holding a bounded tail (the last 20,000 bytes of
 stdout plus stderr) ahead of the timeout line. The timeout line stays last,
 so it remains greppable and is what `failing_line` reports when no
-`FAILED` or `Error` line exists. Read that tail to name the stage the check
-reached; do not expect the full log, only the tail. The stages run in this
+`FAILED` line or line containing `error` (any case) exists; it skips blank
+lines and otherwise falls back to the last non-blank line. Read that tail to
+name the stage the check reached; do not expect the full log, only the tail.
+The stages run in this
 order: the five repository-wide gates (parsing boundary, shipped-book
 paths, links, program paths, commands) serially with `-x`, then the Rust build, then the
 whole suite. A tail with no build or suite output but a gate failure line
