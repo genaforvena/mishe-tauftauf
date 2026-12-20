@@ -30,7 +30,9 @@ deliveries, four of them chaining speaker wakes during the hold).
 The started-after-hold line counts waits whose probes saw a holder begin after
 the activation hold was written: that holder was fenced and took the shared lock
 anyway, so it is what can extend a wait past the fence (2026-12-20: speaker in
-5 of 38 waits; the newest 5d1dcbcd8 wait had none).
+5 of 38 waits, all before the fence's pin went live; the newest wait had none).
+The same line prints how long ago the newest late-starter hold was, so the
+24 h count is not read as a current late starter after a fix.
 
 RED bounds: total p50 over --max-p50-s or p90 over --max-p90-s. They are set
 well above the 2026-12-20 measurement so the ordinary shape does not re-wake
@@ -243,6 +245,7 @@ def stages(record):
         "holders_at_refusal": holders_at_refusal(wait),
         "tail_holders": tail_holders(wait),
         "late_starters": late_starters(wait),
+        "hold_started_at": _number(wait.get("hold_started_at")),
     }
 
 
@@ -331,18 +334,24 @@ def summarise(rows, newest, window: float, now: float,
         named = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
         lines.append(f"wait tail holder from last sample n={len(tails)}/{len(rows)}: "
                      + (", ".join(f"{role} {count}" for role, count in named) or "none"))
-    late = [row["late_starters"] for row in rows if row.get("late_starters") is not None]
-    if late:
+    late_rows = [row for row in rows if row.get("late_starters") is not None]
+    if late_rows:
         counts = {}
-        for roles in late:
-            for role in roles:
+        for row in late_rows:
+            for role in row["late_starters"]:
                 counts[role] = counts.get(role, 0) + 1
         named = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
-        waits_with_late = sum(1 for roles in late if roles)
-        lines.append(f"wait started after its hold n={len(late)}/{len(rows)}: "
+        waits_with_late = sum(1 for row in late_rows if row["late_starters"])
+        recent_hold = max((row["hold_started_at"] for row in late_rows
+                           if row["late_starters"] and row.get("hold_started_at") is not None),
+                          default=None)
+        recency = (f"; newest late-starter hold {_span(now - recent_hold)} ago"
+                   if recent_hold is not None else "")
+        lines.append(f"wait started after its hold n={len(late_rows)}/{len(rows)}: "
                      f"{waits_with_late} wait(s) with a late starter"
                      + (f" (last role started: {', '.join(f'{role} {count}' for role, count in named)})"
-                        if named else ""))
+                        if named else "")
+                     + recency)
     if newest is not None:
         split = ", ".join(f"{name} {_span(newest[name])}" for name in ("check", "wait", "activation")
                           if newest[name] is not None)

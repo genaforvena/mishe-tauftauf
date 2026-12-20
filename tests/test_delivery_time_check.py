@@ -220,6 +220,27 @@ def test_late_starter_names_a_holder_that_began_after_the_hold(tmp_path):
     assert newest['late_starters'] == ('speaker',)
     text = dt.summarise(rows, newest, 86400.0, NOW)
     assert 'wait started after its hold n=1/1: 1 wait(s) with a late starter (last role started: speaker 1)' in text
+    assert 'newest late-starter hold 8 min ago' in text
     assert 'started after hold: speaker' in text
     assert dt.late_starters({'first_busy_at': busy, 'first_holders': {'available': True, 'holders': []}}) is None
     assert dt.late_starters({}) is None
+
+
+def test_late_starter_count_keeps_the_age_of_the_newest_one(tmp_path):
+    """A later clean wait does not make an old late starter look current."""
+    old = delivered(NOW - 7200.0)
+    old['lock_wait']['hold_started_at'] = old['lock_wait']['first_busy_at'] - 60.0
+    old['lock_wait']['first_holders'] = {'available': True, 'holders': [
+        {'argv': '/venv/bin/python -m mishe_tauftauf wake speaker --timeout 1800',
+         'elapsed_s': 10.0, 'pid': '1'}]}
+    clean = delivered(NOW - 600.0, sha='clean')
+    clean['lock_wait']['hold_started_at'] = clean['lock_wait']['first_busy_at']
+    clean['lock_wait']['first_holders'] = {'available': True, 'holders': [
+        {'argv': '/venv/bin/python -m mishe_tauftauf wake genome --timeout 1800',
+         'elapsed_s': 60.0, 'pid': '2'}]}
+    root = site(tmp_path, [old, clean])
+    rows, newest, _ = dt.read_delivered(root, NOW, 86400.0)
+    text = dt.summarise(rows, newest, 86400.0, NOW)
+    assert 'wait started after its hold n=2/2: 1 wait(s) with a late starter (last role started: speaker 1)' in text
+    assert 'newest late-starter hold 2.0 h ago' in text
+    assert 'oldest holder genome ran 60 s' in text
