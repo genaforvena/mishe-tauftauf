@@ -643,3 +643,33 @@ def test_pending_replay_clear_respects_newer_skip(tmp_path):
     assert json.loads((tmp_path / wake.REPLAY_LEDGER).read_text()) == {"genome": 200.0}
     wake.clear_wake_pending_replay(tmp_path, "genome", up_to=200.0)
     assert json.loads((tmp_path / wake.REPLAY_LEDGER).read_text()) == {}
+
+
+def test_starter_uses_the_callers_site_prefix_not_the_ambient_env(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    home = tmp_path / "gk"
+    home.mkdir()
+    (home / "plant.json").write_text('{"prefix": "gk"}', encoding="utf-8")
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "plant.json").write_text('{"prefix": "mishe"}', encoding="utf-8")
+    monkeypatch.setenv("MISHE_SEED_HOME", str(other))
+    seen = []
+
+    class Done:
+        returncode = 0
+        stderr = ""
+
+    monkeypatch.setattr(wake.subprocess, "run",
+                        lambda argv, **kw: seen.append(argv) or Done())
+    monkeypatch.setattr(owed, "check", lambda h, r, now: SimpleNamespace(reasons=["owed"]))
+    wake.resume_owed(home, ["oracle"], now=1000, clock=lambda: 1000)
+    assert seen[-1][-1] == "gk-wake@oracle.service"
+
+
+def test_run_wake_blocks_an_undeclared_role_before_writing_ledgers(tmp_path):
+    result = wake.run_wake(tmp_path, "oracle", roles=["genome"], engine=None, now=1000,
+                           starter=None)
+    assert result.outcome == "blocked"
+    assert not (tmp_path / wake.START_LEDGER).exists()
+    assert not (tmp_path / wake.REPLAY_LEDGER).exists()

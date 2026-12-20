@@ -7,6 +7,7 @@ leaves its dispatch open; the next wake of that role reconciles it first.
 """
 from __future__ import annotations
 
+import inspect
 import os
 import sys
 import time
@@ -260,18 +261,19 @@ def wake_prefix(home=None) -> str:
     return prefix_for(Path(home)) or "mishe"
 
 
-def systemd_starter(role: str) -> bool:
+def systemd_starter(role: str, home=None) -> bool:
     """Ask systemd to start this site's wake unit; False when systemd refused (e.g. start-limit-hit).
 
     The unit is named with the SITE's prefix (``mishe-wake@`` here, ``tgft-wake@`` at
     finest-tunes): a constant ``mishe-`` name made a sibling fork of this runtime start
-    OUR wakes (doctor, 2026-12-12). The site is the one the CLI resolved: $MISHE_SEED_HOME
-    (or $MISHE_TAUFTAUF_HOME), which every plant's generated units export.
+    OUR wakes (doctor, 2026-12-12). ``home`` is the site the caller resolved (its
+    ``--home``); when omitted it falls back to $MISHE_SEED_HOME (or
+    $MISHE_TAUFTAUF_HOME), which every plant's generated units export.
 
     A refused start is reported on stderr (the journal of the calling unit) instead of being discarded,
     so a debounce that could not start its wake is a visible failure, and the caller does not record it.
     """
-    unit = f"{wake_prefix()}-wake@{role}.service"
+    unit = f"{wake_prefix(home)}-wake@{role}.service"
     # The request runs under coreutils `timeout` in a process that is not this caller's child-wait, so the
     # client is ended at START_REQUEST_TIMEOUT_SECONDS if this caller dies. The Python timeout is a belt only.
     argv = ["timeout", "-s", "KILL", str(int(START_REQUEST_TIMEOUT_SECONDS)),
@@ -290,6 +292,21 @@ def systemd_starter(role: str) -> bool:
         sys.stderr.write(f"wake start refused for {role} (exit {result.returncode}): {result.stderr}\n")
         return False
     return True
+
+
+def _default_starter(home):
+    """Starter bound to ``home`` so the unit prefix comes from the caller's site, not ambient env.
+
+    Callers and tests may replace ``systemd_starter`` with a one-argument function; pass the
+    home keyword only when the installed function accepts it.
+    """
+    def start(role: str):
+        try:
+            accepts_home = "home" in inspect.signature(systemd_starter).parameters
+        except (TypeError, ValueError):
+            accepts_home = False
+        return systemd_starter(role, home=home) if accepts_home else systemd_starter(role)
+    return start
 
 
 def _start_outcome(starter, role: str) -> str:
@@ -751,7 +768,7 @@ def _ledger_start(home, role: str, starter, *, clock=time.time, lock_timeout: fl
     if _defer_unavailable_engine(home, role, engine, now=clock(),
                                  spontaneous_only=getattr(snap, "spontaneous_only", False)) is not None:
         return "wait"
-    return _start(home, role, starter or systemd_starter, clock, lock_timeout=lock_timeout)[0]
+    return _start(home, role, starter or _default_starter(home), clock, lock_timeout=lock_timeout)[0]
 
 
 def debounced_start(home, role: str, window: float, *, clock=time.time, sleep=time.sleep,
@@ -774,7 +791,7 @@ def debounced_start(home, role: str, window: float, *, clock=time.time, sleep=ti
     ``_ledger_start``: a start still inside the spacing is skipped and the role stays owed for the next
     arm, and no admitted engine leaves it owed too, instead of failing the unit.
     """
-    starter = systemd_starter if starter is None else starter
+    starter = _default_starter(home) if starter is None else starter
     sleep(window)
 
     engine = engines.for_role(home, role)
@@ -810,7 +827,7 @@ def resume_owed(home, roles, *, now: float, clock=time.time, starter=None) -> li
     role gets what is left, and a role that cannot take the lock within it is deferred to the next
     arm (reported, role stays owed), never dropped and never given an unbounded wait.
     """
-    starter = systemd_starter if starter is None else starter
+    starter = _default_starter(home) if starter is None else starter
     store = DispatchStore(Path(home) / "dispatch")
     started: list[str] = []
     snaps: dict = {}
@@ -1038,7 +1055,7 @@ class _Worker:
 
 
 def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_mail_reader,
-             starter=systemd_starter, repo: Path | None = None, timeout: float = DEFAULT_TIMEOUT,
+             starter=None, repo: Path | None = None, timeout: float = DEFAULT_TIMEOUT,
              lock_wait: float = 0.0) -> WakeResult:
     """``lock_wait`` bounds how long this wake waits for a live wake to release the lock.
 
@@ -1047,6 +1064,11 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
     instead of exiting 0 with the owed wake dropped.
     """
     home = Path(home)
+    if role not in set(roles):
+        # A unit for a role this site never declared (a misrouted sibling plant's start)
+        # must not record a start, startup memory or pending replay in this site's ledger.
+        return WakeResult("blocked", f"role {role!r} is not declared for this supervisor")
+    starter = _default_starter(home) if starter is None else starter
     unit = wake_memory.own_unit_name(role)
     # A fresh unit cgroup inherits the protected host drop-in's 1G memory.high. Dispatch can
     # wait ~50 s for a slot, and a wake-memory-floor sample inside that window is a real

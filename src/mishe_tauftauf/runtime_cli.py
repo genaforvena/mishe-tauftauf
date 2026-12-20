@@ -516,7 +516,8 @@ def run(args) -> int:
         return 0
     if args.command == "due":
         roles = declared_roles(home)
-        print(armmod.due(home, now=now, scheduler=scheduler(home), roles=roles, starter=wake.systemd_starter))
+        print(armmod.due(home, now=now, scheduler=scheduler(home), roles=roles,
+                         starter=lambda role: wake.systemd_starter(role, home=home)))
         return 0
     if args.command == "yield":
         role, key = os.environ.get("MISHE_ROLE"), os.environ.get("MISHE_WAKE_KEY")

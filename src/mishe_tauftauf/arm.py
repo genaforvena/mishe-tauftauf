@@ -235,13 +235,21 @@ def systemd_scheduler(epoch: float | None, *, command: list[str],
             moment = datetime.fromtimestamp(when, timezone.utc)
             # A fresh name lets the due service re-arm while its own unit is still running.
             unit = f"{base}-{uuid.uuid4().hex[:12]}"
+            # The due handler starts owed roles through wake.systemd_starter, which names the
+            # unit from MISHE_SEED_HOME. Without it the transient unit inherited no site home and
+            # resolved the main plant's prefix: gk/bssh/gbt/tgft due timers started
+            # mishe-wake@ROLE for their own roles, recording pending replays for roles this site
+            # never declares (2026-12-20 02:33-03:59Z wake-starvation RED). Export the home the
+            # command itself names so the handler always addresses its own plant's units.
+            command_home = _command_home(command)
+            env_args = [f"--setenv=MISHE_SEED_HOME={command_home}"] if command_home else []
             # oneshot, not systemd-run's default simple: the consumer fence fails closed on any
             # active non-oneshot consumer, and a due handler caught mid-run rolled back the
             # 2026-11-16 04:36Z promotion ("unbounded pinned consumer: mishe-next-due-...").
             result = subprocess.run(["systemd-run", "--user", f"--unit={unit}",
                                      "--service-type=oneshot",
                                      "--slice=mishe-plants.slice",
-                                     "--setenv=PYTHONPATH=" + root,
+                                     "--setenv=PYTHONPATH=" + root, *env_args,
                                      f"--on-calendar={moment:%Y-%m-%d %H:%M:%S} UTC",
                                      "--timer-property=AccuracySec=1s", "--collect", *command],
                                     capture_output=True)

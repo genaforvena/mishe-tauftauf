@@ -606,3 +606,20 @@ def test_pending_timers_include_the_legacy_mishe_base_for_the_same_home_tag(monk
 
 def test_an_unbound_site_keeps_the_main_plant_prefix(tmp_path):
     assert arm.timer_base(tmp_path).startswith("mishe-next-due-")
+
+
+def test_due_timer_exports_the_site_home_it_will_wake(monkeypatch):
+    """The transient due service must carry the site home, or wake.systemd_starter falls back
+    to the main plant's prefix and starts mishe-wake@ROLE for another plant's roles."""
+    fake = FakeRun()
+    monkeypatch.setattr(arm.subprocess, "run", fake)
+    command = ["python", "-m", "mishe_tauftauf", "--home", "/site/gk", "due"]
+    arm.systemd_scheduler(2_000_000_000.0, command=command)
+    call = next(c for c in fake.calls if c[0] == "systemd-run")
+    assert "--setenv=MISHE_SEED_HOME=/site/gk" in call
+    # A home-less arm has no site to name and must not invent one.
+    fake2 = FakeRun()
+    monkeypatch.setattr(arm.subprocess, "run", fake2)
+    arm.systemd_scheduler(2_000_000_000.0, command=["python", "due"])
+    call2 = next(c for c in fake2.calls if c[0] == "systemd-run")
+    assert not any(a.startswith("--setenv=MISHE_SEED_HOME=") for a in call2)
