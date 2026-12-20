@@ -124,7 +124,7 @@ Required:
   selected, audio flowing from it into the listener, and the A2DP speaker playback intact across
   sink loss and reconnect.
 
-Filed 2026-12-19 in gbt as acceptance row 4.5 (now `verified` on the hub: the bridge owns
+Filed 2026-12-19 in gbt as acceptance row 4.5 (bridge owns
 `~/.config/goluboytooth/capture.fifo`, publishes `capture_device`/`capture_target`/
 `capture_flowing`/`capture_error`, and has harness tests for the failure cases); the
 Windows/other Wi-Fi sender is row 4.6 (`verified` for the cross-build and the documented
@@ -133,11 +133,22 @@ command; a real Windows PC playback is still an owner exercise); the live mouth 
 speakerphone microphone (product specification; the earlier
 note that it has no microphone path was an inference from silent capture, not hardware fact).
 Switching the card to `headset-head-unit-msbc` or `headset-head-unit` exposes a PipeWire
-`bluez_input` source, but capture is a ~0.5 s transient then digital silence (RMS ~7–18 of 32768)
-on both codecs, with and without playback, and the switch drops A2DP until the bridge relinks.
-On 2026-12-19 23:35Z a bounded probe confirmed the silent source and that `gbt-audio` relinked
-the stream to the returning speaker sink after restoring `a2dp-sink`, with the default sink
-unchanged. The cause remains open in the host HFP/SCO path (PipeWire 1.0.5 native HFP AG), not
-in the missing hardware. The `speaker` listener keeps the USB camera until gbt exposes a flowing
-Bose capture target.
+`bluez_input` source, but the 2026-12-19 probes saw only a short transient then digital
+silence (RMS ~7–18 of 32768) and a case-sensitive pactl card-name bug kept `gbt-audio` from
+switching the profile at all.
+
+2026-12-20 14:22Z live exercise after gbt commit `e8886a2` (uppercase `bluez_card` name):
+capture now starts and carries audio. Opening `capture.fifo` switched the card to
+`headset-head-unit-msbc`, `capture_device` was set, and five seconds of 16 kHz mono s16le
+read 160000 bytes with per-second RMS 2909, 13, 5, 1135, 518 (peak 24166), so the Bose
+microphone delivers ordinary room audio, not just a transient. Playback stayed linked to the
+speaker sink through the switch.
+
+Open defect (session teardown; reported to gbt builder): closing `capture.fifo` does not end
+the session. `pw-record` stayed alive with the FIFO open, `capture_flowing` stayed true, the
+card stayed on `headset-head-unit-msbc`, the bridge logged `audio: volume changed; volume
+UNKNOWN` every second, and playback stayed silent until a manual `kill -TERM` of `pw-record`
+restored `a2dp-sink` (volume 70, linked and flowing). Until teardown is fixed and observed,
+the `speaker` listener keeps the USB camera as its microphone and does not select the Bose
+capture path as primary.
 
