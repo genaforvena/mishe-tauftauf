@@ -7284,3 +7284,44 @@ The 15:21Z 6 h expiry wave wrote `snapshot_cost.wbytes=17,063,936` (~17 MB,
 under the 100 MB acceptance) but `snapshot_s=45.878` exceeded 30 s; the last
 ~22 s overlapped this wake's callgrind pair, so the reading is slow with a
 contention caveat. Next clean reading: the ~21:17Z wave.
+
+### 10.265 The slow scan snapshot is its own verify child re-verifying an expiring cohort, not a SQLite writer lock (2026-12-20)
+
+**The DM #316223 hypothesis (a concurrent writer serialization/checkpoint
+blocking the scan's verify child) is refuted by the scan's own write
+accounting.** `host_stage_text.py` reads `write_bytes` from `/proc/self/io`,
+which includes reaped children (scratch check: a child writing 10 MiB raised the
+parent's `write_bytes` by 10,485,760). In trace `d9365c7f` the snapshot stage's
+`wbytes` moved 8,192 → 17,072,128, exactly `snapshot_cost.wbytes=17,063,936`,
+while the scan's own feed index (`feed.index.json`) is 50 KB. So the ~17 MB of
+SQLite writes inside the snapshot were made by the scan's own
+`mishe-records verify` child, not by another process the snapshot waited on.
+
+**The store confirms the same mechanism and explains the wave.** A read-only
+query of `records.verified.sqlite3` at 15:49Z shows 174,449 rows, with
+`verified_at` concentrated in the three scan waves: 15:00 = 22,025, 15:10 =
+50,197, 15:20 = 102,161, and only ~100 rows elsewhere (one row > 6 h old).
+The earlier reading observed 44,631 rows still stamped 09:21–09:23Z and 57,529
+refreshed during the 15:21 scan: 57,529 + 44,631 = 102,160, the 15:20 bucket.
+Every scan 19dd1d1f (19.403 s, 5.9 MB), 35993e66 (18.692 s, 9.4 MB) and
+d9365c7f (45.878 s, 17.1 MB) re-verified its own expiring cohort inline.
+
+**Why a cohort expires at once:** `Pass::entry` (lib.rs:178–193) treats a store
+hit younger than `VERIFIED_MAX_AGE` (6 h) as verified and does **not** refresh
+`verified_at`; only misses update it (`store.insert`). Every record verified in
+one window therefore comes due together 6 h later. With all 174,449 rows now
+stamped 15:00–15:20Z, the next full expiry wave is ~21:00–21:20Z, not a single
+~21:17Z scan. Cost per refreshed row ≈ 0.7 ms (envelope read + sha256 +
+`serde_json` parse/serialize + flush) on top of the 3–6 s tape read.
+
+**Consequences for the acceptance (<100 MB, no snapshot >30 s):** the
+read-only/`query_only` reader cannot fix this (the miss path must write the
+refresh). A bounded refresh budget cannot either: an expired entry still needs
+`envelope::verify` to produce its decision. Viable options are (a) make the
+per-miss path cheaper, or (b) stagger expiry without ever claiming freshness
+older than 6 h — e.g. a digest-derived shorter max age in `[4h, 6h]`, since
+`CONTRACT.md:178` pins the exact `< VERIFIED_MAX_AGE` rule today and a contract
+change needs review. Next bounded measurement: replay one verify pass over the
+scratch `home.new` store with its rows aged past 6 h to measure per-miss cost
+and the spread under a staggered threshold, then confirm on the 21:00Z live
+wave.
