@@ -1330,37 +1330,82 @@ def test_a_far_future_retry_due_is_rearmed_instead_of_waiting_a_year(tmp_path, m
     assert len(armed) == 1 and armed[0] == now + p.REVIEW_RETRY_BASE_S + p._retry_spread("stale")
 
 
-def test_oversize_review_error_arms_no_retry_rung(tmp_path, monkeypatch):
+def test_oversize_review_error_probes_once_per_builder_and_blocks_unchanged(tmp_path, monkeypatch):
     # Measured 2026-12-14: 97373defe6f4 carried "complete review request
     # exceeds 1750000-byte budget ... split the release" with review_retry_state
     # "scheduled in 28800s": the ladder re-ran a request that can never fit.
-    # An oversize error marks the blocked lane and arms nothing, and a stale
-    # due time from the old ladder is dropped with it.
+    # Measured 2026-12-20: release 02b2645dcd06, blocked the same way, now fits
+    # (1,671,760 bytes) after da1f59f65 shrank the builder. The lane records the
+    # builder fingerprint, arms one delayed probe when the builder changed (or
+    # a legacy record has none), and stays blocked while the builder matches.
     (tmp_path / "work/reviews").mkdir(parents=True)
+    now = 1796486400.0
+    monkeypatch.setattr(p.time, "time", lambda: now)
+    monkeypatch.setattr(p, "review_request_builder_fingerprint", lambda: "builder-a")
     armed = []
     monkeypatch.setattr(p, "schedule_review_retry", lambda home, record, *, due, runner=None:
                         armed.append(due) or int(due))
+    oversize = ("complete review request exceeds 1750000-byte budget "
+                "after optional context removal; split the release")
     current = dict(id="big", sha="a" * 40, review_pending=True,
                    review_retry_state="scheduled in 28800s", review_retry_due=1893456000.0,
-                   review_error="complete review request exceeds 1750000-byte budget "
-                                "after optional context removal; split the release")
+                   review_error=oversize)
+    assert p.schedule_review_retry_if_needed(tmp_path, current) is True
+    assert current["review_retry_state"] == "blocked: oversize"
+    assert current["review_request_builder"] == "builder-a"
+    assert len(armed) == 1
+    assert armed[0] == now + p.REVIEW_OVERSIZE_PROBE_S + p._retry_spread("big")
+    # The same refusal merged again while the probe is pending arms nothing.
+    assert p.schedule_review_retry_if_needed(tmp_path, current) is False
+    assert len(armed) == 1 and current["review_retry_due"] == armed[0]
+    assert p._review_retry_lost(current, now, home=tmp_path) is False
+    # The probe ran under the same builder and failed: its archive settles the
+    # lane and drops the spent due; the scan must not resurrect it.
+    (tmp_path / "work/reviews" / f"big-{int((now + 1) * 1e9)}.failed-attempt.json").write_text("{}")
     assert p.schedule_review_retry_if_needed(tmp_path, current) is False
     assert current["review_retry_state"] == "blocked: oversize"
     assert "review_retry_due" not in current
-    assert not armed
-    # The re-arm scan's lost-rung test must not resurrect it either.
-    assert p._review_retry_lost(current, time.time(), home=tmp_path) is False
+    assert p._review_retry_lost(current, now, home=tmp_path) is False
+    # A changed builder makes the record re-probe once.
+    monkeypatch.setattr(p, "review_request_builder_fingerprint", lambda: "builder-b")
+    assert p._review_retry_lost(current, now, home=tmp_path) is True
+    assert p.schedule_review_retry_if_needed(tmp_path, current) is True
+    assert current["review_request_builder"] == "builder-b"
+    assert len(armed) == 2
 
 
-def test_a_stale_rung_before_the_oversize_lane_is_settled_not_hidden(tmp_path, monkeypatch):
+def test_a_lost_oversize_probe_is_rearmed(tmp_path, monkeypatch):
+    # An armed probe whose transient unit vanished past its due time is lost,
+    # not a reason to stay blocked forever.
+    (tmp_path / "work/reviews").mkdir(parents=True)
+    now = 1796486400.0
+    monkeypatch.setattr(p.time, "time", lambda: now)
+    monkeypatch.setattr(p, "review_request_builder_fingerprint", lambda: "builder-a")
+    armed = []
+    monkeypatch.setattr(p, "schedule_review_retry", lambda home, record, *, due, runner=None:
+                        armed.append(due) or int(due))
+    oversize = ("complete review request exceeds 1750000-byte budget "
+                "after optional context removal; split the release")
+    current = dict(id="lost-probe", sha="a" * 40, review_pending=True,
+                   review_retry_state="blocked: oversize",
+                   review_request_builder="builder-a",
+                   review_ladder_since=now, review_retry_attempts=0,
+                   review_retry_due=now - 3600, review_error=oversize)
+    assert p._review_retry_lost(current, now, home=tmp_path) is True
+    assert p.schedule_review_retry_if_needed(tmp_path, current) is True
+    assert len(armed) == 1
+
+
+def test_a_stale_rung_before_the_oversize_lane_is_probed_once_not_hidden(tmp_path, monkeypatch):
     # Measured 2026-12-19: seven delivered records carried an oversize error,
     # a due time from 2026-12-16 and no live unit. The oversize exemption on
     # the error text alone answered "never lost", so the re-arm scan skipped
-    # them and review_pending stayed true for good. A stale rung is lost (the
-    # scan then records the blocked lane and drops the due); an armed lane is
-    # still never re-armed.
+    # them and review_pending stayed true for good. A stale rung is lost and
+    # re-armable; once the probe is armed for the current builder it is not.
     (tmp_path / "work/reviews").mkdir(parents=True)
     now = 1797679021.0
+    monkeypatch.setattr(p.time, "time", lambda: now)
+    monkeypatch.setattr(p, "review_request_builder_fingerprint", lambda: "builder-a")
     oversize = ("complete review request exceeds 1750000-byte budget "
                 "after optional context removal; split the release")
     stale = dict(id="stale", sha="a" * 40, review_pending=True,
@@ -1370,12 +1415,11 @@ def test_a_stale_rung_before_the_oversize_lane_is_settled_not_hidden(tmp_path, m
     armed = []
     monkeypatch.setattr(p, "schedule_review_retry", lambda home, record, *, due, runner=None:
                         armed.append(due) or int(due))
-    assert p.schedule_review_retry_if_needed(tmp_path, stale) is False
+    assert p.schedule_review_retry_if_needed(tmp_path, stale) is True
     assert stale["review_retry_state"] == "blocked: oversize"
-    assert "review_retry_due" not in stale
-    assert not armed
-    blocked = dict(stale)
-    assert p._review_retry_lost(blocked, now, home=tmp_path) is False
+    assert stale["review_request_builder"] == "builder-a"
+    assert len(armed) == 1
+    assert p._review_retry_lost(stale, now, home=tmp_path) is False
 
 
 def test_an_ordinary_review_error_still_arms_a_rung(tmp_path, monkeypatch):

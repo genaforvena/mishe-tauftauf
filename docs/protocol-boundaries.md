@@ -339,9 +339,9 @@ router consumes:
   own phrasing — `byte budget`, `exceeds checker input budget`,
   `over the cli turn limit`, `no truncation permitted`, `no optional
   context left to drop` — by mechanism, never a budget number. An
-  over-budget review request fails identically on every retry, so
-  `release_promotion.schedule_review_retry_if_needed` marks such a record
-  `blocked: oversize` and arms no rung (see [Operating](operating.md)).
+  over-budget review request under the current builder is marked
+  `blocked: oversize` with that builder's fingerprint and arms no rung;
+  a delivered builder change re-probes it once (see [Operating](operating.md)).
   `reset_at` also reads the provider's UTC reset text, including time-only
   session resets; it uses the next occurrence when that time has passed,
   within a 31-day horizon (`RESET_HORIZON_S`): a dated reset already past

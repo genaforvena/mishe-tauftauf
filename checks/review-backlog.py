@@ -126,9 +126,11 @@ def classify(record: dict, now: float, grace: float = GRACE_S) -> str:
     if record.get("review_retry_state") == "blocked: payment" or is_payment_error(
             record.get("review_error")):
         return "payment"
-    # An over-budget review request can never fit on a retry: the ladder marks
-    # it "blocked: oversize" and arms nothing. Like payment it is a dead lane,
-    # not a lost rung; only splitting the release (a new commit) settles it.
+    # An over-budget review request is marked "blocked: oversize" for the
+    # builder that refused it, which arms nothing until a delivered builder
+    # change re-probes it once (release_promotion.REVIEW_OVERSIZE_PROBE_S).
+    # Still name it apart from a lost rung: it is blocked on request size, not
+    # on a vanished retry unit.
     if record.get("review_retry_state") == "blocked: oversize" or is_oversize_review_error(
             record.get("review_error")):
         return "oversize"

@@ -349,29 +349,27 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   records that cannot recover on their own: ladder exhausted, no rung recorded
   past the grace, or a rung that never fired.
   A review request larger than the checker's input budget is a further
-  such lane, named apart since 2026-12-14: the identical request is
-  rebuilt and refused identically on every retry, so
-  `schedule_review_retry_if_needed` marks the record `blocked: oversize`,
-  drops any stale due time and arms nothing, and the backlog detail names
-  it `review request exceeds the
-  checker budget, no retry can fit it`, with its stale dues excluded from
-  the armed-rung line — mirroring the payment lane. A rung armed before
-  that lane existed is settled, not hidden: the re-arm scan treats an
-  overdue rung with no live unit as lost even when its error is oversize,
-  so the record reaches `blocked: oversize` instead of keeping
-  `review_pending` true with a due time that will never fire (measured
-  2026-12-19: seven delivered records with dues from 2026-12-16 and no
-  unit). Once marked, the scan never re-arms it.
+  lane, named apart since 2026-12-14: `schedule_review_retry_if_needed`
+  marks the record `blocked: oversize` and records a fingerprint of the
+  request-builder sources. While that fingerprint matches, retries arm
+  nothing (the identical request would be rebuilt and refused). The
+  builder is code and shrinks over time: when its fingerprint changes
+  (or a legacy record carries none), the scan arms one delayed probe
+  (`REVIEW_OVERSIZE_PROBE_S`, staggered) and re-records the fingerprint;
+  the probe either fits now or fails locally before any model call.
+  A lost probe past its due time is re-armed like any lost rung.
+  Measured 2026-12-20: releases `02b2645dcd06` and `75eb9f4aa5e4`,
+  blocked before `da1f59f65` blanked duplicated after_text, both now fit
+  inside 1,750,000 bytes (1,671,760 and 1,650,788). The backlog detail
+  names still-blocked records `review request exceeds the
+  checker budget, no retry can fit it`.
 
-  The record stays `review_pending` and owed: only splitting the release settles it, and
-  that arrives as a new commit (measured 2026-12-14: release
-  `97373defe6f4` carried the budget refusal with a rung 28800s out; the
-  live backlog named 9 such releases). Its release tree does not stay
-  held for the review either: like the payment lane, `blocked: oversize`
-  — and an oversize error not yet marked — frees the worktree for the
-  disk-budget reclaim (2026-12-15: 87 held trees, 3.50 GiB, against the
-  2 GiB alarm). `review()` re-materialises the tree from Git if a later
-  smaller release is reviewed.
+  The record stays `review_pending` and owed until a probe fits or the
+  release is split by a new commit. Its release tree does not stay
+  held for the review either: `blocked: oversize` — and an oversize
+  error not yet marked — frees the worktree for the disk-budget reclaim
+  (2026-12-15: 87 held trees, 3.50 GiB, against the 2 GiB alarm).
+  `review()` re-materialises the tree from Git when a probe runs.
   A review that merged with no clear
   verdict (`review_state` `inconclusive`) still owes a review: it is named on
   its own line with its release shas, and it does not borrow the stale failure

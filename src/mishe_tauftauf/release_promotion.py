@@ -1016,6 +1016,38 @@ to the same date next year, and the ladder armed 76 live calendar timers for
 week; a rung beyond a month is treated as lost and re-armed on the next poll.
 """
 REVIEW_PAYMENT_PROBE_S = 6 * 3600
+REVIEW_OVERSIZE_PROBE_S = 600
+"""Delay before re-probing a blocked: oversize review after its request builder changed.
+
+``blocked: oversize`` was terminal on the assumption that the same request is
+rebuilt on every retry. The builder is not static: release 75eb9f4a failed at
+11:47Z 2026-12-16, da1f59f65 blanked duplicated after_text eight minutes later,
+and measured 2026-12-20 under the current builder both 02b2645dcd06
+(1,671,760 bytes) and 75eb9f4aa5e4 (1,650,788) fit inside the 1,750,000-byte
+budget. A fingerprint of the builder sources lets a delivered builder change
+re-probe blocked records once; an unchanged builder arms nothing.
+"""
+
+REVIEW_REQUEST_BUILDER_FILES = ("wall_patch.py", "release_promotion.py",
+                                "page_paths_text.py", "patch_text.py")
+"""Sources whose bytes decide a review request's size and trimming order."""
+
+
+def review_request_builder_fingerprint():
+    """Identity of the code that builds and shrinks a review request."""
+    root = Path(__file__).resolve().parent
+    hasher = hashlib.sha256()
+    for name in REVIEW_REQUEST_BUILDER_FILES:
+        hasher.update(name.encode("utf-8"))
+        hasher.update(b"\0")
+        try:
+            hasher.update((root / name).read_bytes())
+        except OSError:
+            hasher.update(b"unreadable")
+        hasher.update(b"\0")
+    return hasher.hexdigest()[:16]
+
+
 REVIEW_QUOTA_RESET_GRACE_S = 60
 """How long past its due time a recorded retry may stay silent before it is armed again.
 
@@ -1135,18 +1167,15 @@ def _review_retry_lost(current, now, live_units=frozenset(), timer_shas=frozense
     """
     sha = (current.get("sha") or "")[:12]
     due = current.get("review_retry_due")
-    # An oversize request fails identically on every retry (the budget cannot
-    # grow to fit it); its lane is "blocked: oversize", armed by
-    # schedule_review_retry_if_needed. It never gets a new rung.
-    # But a rung armed BEFORE that lane existed is not a fresh attempt: its due
-    # time is already past and its timer is gone, so it stays "lost" and the
-    # scan settles it into the blocked lane instead of leaving review_pending
-    # true forever (measured 2026-12-19: seven records with an oversize error,
-    # a 2026-12-16 due time and no unit; an oversize exemption on the error
-    # text alone hid them from the scan, and schedule_review_retry_if_needed
-    # then records the blocked lane and drops the stale due).
+    # An oversize request is blocked while the builder that refused it is the
+    # code that would rebuild it ("blocked: oversize"). The builder is not
+    # static, so a changed fingerprint (or a legacy blocked record with none
+    # recorded) is a lost lane the scan must re-probe; an armed probe whose
+    # unit vanished past its due time is re-armed here too.
     if current.get("review_retry_state") == "blocked: oversize":
-        return False
+        if current.get("review_request_builder") != review_request_builder_fingerprint():
+            return True
+        return isinstance(due, (int, float)) and now >= due + REVIEW_RETRY_REARM_GRACE_S
     overdue = isinstance(due, (int, float)) and now >= due + REVIEW_RETRY_REARM_GRACE_S
     # A rung armed months or a year out is misarmed (a stale dated reset advanced
     # to next year), so it is re-armed now rather than left to never fire.
@@ -1304,17 +1333,48 @@ def schedule_review_retry_if_needed(home, current):
     if current.get("review_pending") is False:
         return False
     if is_oversize_review_error(current.get("review_error")):
-        # The request itself is over the checker's input budget: the identical
-        # request is rebuilt on every rung and refused again (measured
-        # 2026-12-14: 97373defe6f4 armed a 28800s rung on "exceeds
-        # 1750000-byte budget ... split the release"). Unlike payment there is
-        # no probe that can succeed later: only a smaller release settles it,
-        # and that arrives as a new commit, not a retry of this one. Mark the
-        # lane and arm nothing; the record stays review_pending and the
-        # backlog check names it.
+        # The request itself is over the checker's input budget. Unlike payment
+        # there is no external restore, but the builder that decides whether a
+        # request fits is code, not a constant: record its fingerprint and stay
+        # blocked while the builder is unchanged. A changed fingerprint (or a
+        # legacy blocked record with none stored) arms one delayed probe; the
+        # review unit rebuilds the request and either fits now or fails locally
+        # before any model call and re-records the new fingerprint.
+        fingerprint = review_request_builder_fingerprint()
+        recorded = current.get("review_request_builder")
         current["review_retry_state"] = "blocked: oversize"
-        current.pop("review_retry_due", None)
-        return False
+        now = time.time()
+        since = _ladder_since(current)
+        attempts = _review_attempts(home, current["id"], since)
+        if recorded == fingerprint:
+            # A probe that ran and failed again wrote a new failed-attempt
+            # archive: settle the lane and drop the spent due. Otherwise a due
+            # still ahead is a probe in flight, and one past its grace is a lost
+            # probe the scan must re-arm.
+            if current.get("review_retry_attempts") != attempts:
+                current["review_retry_attempts"] = attempts
+                current.pop("review_retry_due", None)
+                return False
+            due = current.get("review_retry_due")
+            if not (isinstance(due, (int, float)) and now >= due + REVIEW_RETRY_REARM_GRACE_S):
+                return False
+        else:
+            # New baseline: the probe's own failure is the next archive.
+            current["review_ladder_since"] = now
+            current["review_retry_attempts"] = attempts
+        current["review_request_builder"] = fingerprint
+        try:
+            current["review_retry_due"] = schedule_review_retry(
+                home, current, due=now + REVIEW_OVERSIZE_PROBE_S + _retry_spread(current["id"]))
+        except (OSError, subprocess.SubprocessError) as exc:
+            if recorded is None:
+                current.pop("review_request_builder", None)
+            else:
+                current["review_request_builder"] = recorded
+            current.pop("review_retry_due", None)
+            current["review_retry_state"] = f"scheduling failed: {exc}"
+            return False
+        return True
     if is_payment_error(current.get("review_error")):
         # One slow probe, not a rung: the review re-runs after payment is restored
         # (a probe that is still refused arms the next one). A probe already pending

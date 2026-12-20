@@ -69,8 +69,10 @@ The built-in signals are easy to misread from their names alone:
   writes its file) reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm,
   not the reclaim trigger. A pending review normally protects its tree, but a dead lane
   does not: an exhausted ladder, a `blocked: payment` record, or a
-  `blocked: oversize` record (or an oversize error not yet marked) frees its tree for the reclaim, because no rung can ever read it again — the review
-  re-materialises it from Git when a smaller release settles it (2026-12-15: 87 trees held
+  `blocked: oversize` record (or an oversize error not yet marked) frees its tree for the reclaim,
+  because the blocked lane arms no rung until a delivered request-builder change re-probes it;
+  the review re-materialises it from Git when a probe or a smaller release runs it
+  (2026-12-15: 87 trees held
   3.50 GiB, two of them oversize). When releases alone breach the ceiling, the RED reason gives the
   count of dirty spares beyond keep=8, the oldest spare's SHA prefix and age, and where to land
   or discard its preserved patch before pruning, and names the releases still held for a
