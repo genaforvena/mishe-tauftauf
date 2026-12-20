@@ -185,8 +185,14 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   every 3 min while the verdict is DOWN, below; a redraw within 5 s of the last try reuses it,
   since this is the only reading that leaves the host and the pane redraws every few seconds): `tunnel 0.48 MB/s
   vs direct 5.5 MB/s, tunnel 11x slower COLLAPSE`. It is the bulk counterpart of the handshake
-  figures: a slow handshake with a healthy transfer is setup cost, while both slow means the
-  tunnel carries little data. The direction is read from the two rates: `tunnel 2.0x faster` when
+  figures, but it is a completion rate including connection setup, not a steady bulk throughput:
+  on 2026-12-20 the same router read 1 MB tunnel downloads at 0.70-1.52 MB/s (0.66-1.43 s),
+  5 MB at 1.95-4.15 MB/s and 10 MB at 4.46-5.55 MB/s, against direct 10 MB at 10.9-35.4 MB/s.
+  The tunnel's ~1 s setup is most of a 1 MB sample even though its steady ceiling is ~5-6 MB/s
+  (~40-48 Mbps); 30 MB across three parallel tunnel flows stayed ~6.2 MB/s while the two-core
+  router was 78% busy (sing-box about one core), so the ceiling was not the WAN link and not
+  outer-path packet loss (4 retransmitted segments per ~6 MB). The direction is read from the two
+  rates: `tunnel 2.0x faster` when
   the tunnel wins (live 2026-12-14 06:41Z the line said `tunnel 0.5x slower` for a tunnel that was
   faster), `the same rate` when they match, and `COLLAPSE` appears when the tunnel is at least four
   times slower than the direct path. One 1 MB sample per path is noisy: five pairs minutes apart
