@@ -813,6 +813,64 @@ def test_wake_waits_for_a_live_wake_to_release_the_lock(home):
     assert result.outcome == "busy" and "all 1 wake slot(s) are busy" in result.detail
 
 
+def test_a_wake_takes_one_slot_admission_across_barrier_and_dispatch(home, monkeypatch):
+    owed.touch_inbox(home, "genome")
+    admissions = []
+    real_running = wake.Supervisor.running
+
+    def observe(self, role):
+        admissions.append(role)
+        return real_running(self, role)
+
+    monkeypatch.setattr(wake.Supervisor, "running", observe)
+    result = go(home, "genome", FakeEngine(do_yield))
+    assert result.outcome == "completed"
+    # The old barrier entered running() once, released its slot and ticket, then
+    # dispatch entered running() again, dropping the queue place under saturation.
+    assert admissions == ["genome"]
+
+
+def test_wake_started_while_same_role_runs_dispatches_new_work_after_it_ends(home):
+    import threading
+    owed.touch_inbox(home, "genome")
+    first_started, release_first = threading.Event(), threading.Event()
+    calls = []
+
+    def script(prompt, env):
+        calls.append(env["MISHE_WAKE_KEY"])
+        if len(calls) == 1:
+            first_started.set()
+            assert release_first.wait(5)
+        return do_yield(prompt, env)
+
+    engine = FakeEngine(script)
+    results = {}
+
+    def run(name, now):
+        results[name] = wake.run_wake(home, "genome", roles=ROLES, engine=engine, now=now,
+                                      mail_reader=lambda *a: [], starter=lambda *_: None,
+                                      lock_wait=5.0)
+
+    first = threading.Thread(target=run, args=("first", NOW))
+    first.start()
+    assert first_started.wait(5)
+    # Newer mail arrives while the first wake is still running, so the queued start
+    # has its own owed work once the role lock frees.
+    owed.touch_inbox(home, "genome")
+    second = threading.Thread(target=run, args=("second", NOW + 1))
+    second.start()
+    time.sleep(0.2)          # second reads the old STARTED record and waits on the role lock
+    release_first.set()
+    first.join(10)
+    second.join(10)
+    assert results["first"].outcome == "completed"
+    # The queued start must not reconcile the record the first wake completed; it
+    # dispatches its own wake, and the durable record stays a normal completion.
+    assert results["second"].outcome == "completed"
+    assert len(calls) == 2 and len(set(calls)) == 2
+    assert DispatchStore(home / "dispatch").read("genome").state.name == "completed"
+
+
 def test_hold_file_stops_every_wake(home):
     owed.touch_inbox(home, "genome")
     (home / "hold").write_text("held by owner")

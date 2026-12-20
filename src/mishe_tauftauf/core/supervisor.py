@@ -18,7 +18,7 @@ from __future__ import annotations
 import fcntl
 import os
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Callable, Collection
 
@@ -361,7 +361,7 @@ class Supervisor:
         return self._running(role)
 
     def dispatch(self, role: str, key: str, payload: dict | None = None, *,
-                 discard_skipped_poll: bool = False) -> DispatchRecord:
+                 discard_skipped_poll: bool = False, slot=None) -> DispatchRecord:
         """Run one dispatch for ``role``.
 
         Refuses when the role is not declared, when this role's own dispatch
@@ -373,12 +373,17 @@ class Supervisor:
         run.  One mind at a time means one *running* mind at a time: if the
         lock were released while the worker ran, a second role could start
         a turn beside it.
+
+        ``slot`` is the release callable of an already-held ``running(role)``
+        context (``run_wake`` holds one admission across both the decision and
+        dispatch, so the slot and queue ticket are not dropped in between and
+        the oldest waiter cannot lose its place to a younger start).
         """
         if not self.registry.knows(role):
             raise SupervisorError(f"role {role!r} is not declared for this supervisor")
         if not key:
             raise SupervisorError("a dispatch needs a durable key")
-        with self._running(role) as release_claim:
+        with (self._running(role) if slot is None else nullcontext(slot)) as release_claim:
             # An open record bars only its own role's next dispatch (that role
             # reconciles it first) and any reuse of its key. Another role's
             # unreconciled effect is that role's to reconcile: it does not freeze

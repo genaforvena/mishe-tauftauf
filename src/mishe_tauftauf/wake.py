@@ -12,6 +12,7 @@ import os
 import sys
 import time
 import subprocess
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -1153,20 +1154,22 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
                                 limit_cap=limit_cap,
                                 priority_roles=INTERACTIVE_ROLES)
         try:
-            with supervisor.running(role) as release_claim:      # wait for this role's own live wake and a free slot
-                release_claim()
-        except DispatchBusy as exc:
-            return WakeResult("busy", str(exc) or "another wake is running")
-        # No second barrier here: a role's own open record is reconciled just below,
-        # and the supervisor refuses a replay of an open record (its own, or another
-        # role's whose key is still in use) under the claim lock before any dispatch.
-        try:
-            if mine is not None and mine.state in (UNKNOWN, STARTED):
-                result = _reconcile(home, role, mine, supervisor, engine, now, mail_reader, repo, timeout)
-            else:
-                record = supervisor.dispatch(role, _key(role, int(now * 1e9) + os.getpid()),
-                                             discard_skipped_poll=True)
-                result = WakeResult(record.state.name, record.detail)
+            # One acquisition covers waiting for this role's own live wake, the
+            # free slot, the reconcile/dispatch decision and the dispatch run.
+            # Exiting a separate barrier released the slot and dropped its queue
+            # ticket before dispatch re-acquired: under saturated slots an older
+            # waiter requeued behind younger starts and could wait tens of
+            # minutes (2026-12-19 11:26-11:57 docs: 31 min while younger starts
+            # selected).
+            with supervisor.running(role) as release_claim:      # role lock and a free slot
+                current = store.read(role)
+                if current is not None and current.state in (UNKNOWN, STARTED):
+                    result = _reconcile(home, role, current, supervisor, engine, now,
+                                        mail_reader, repo, timeout, release_claim=release_claim)
+                else:
+                    record = supervisor.dispatch(role, _key(role, int(now * 1e9) + os.getpid()),
+                                                 discard_skipped_poll=True, slot=release_claim)
+                    result = WakeResult(record.state.name, record.detail)
         except DispatchBusy as exc:
             return WakeResult("busy", str(exc) or "another wake is running")
         except SupervisorError as exc:
@@ -1192,9 +1195,11 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
         wake_memory.record_guard(Path(home) / "wakes" / f"{role}.startup-memory.json", guard)
 
 
-def _reconcile(home, role, record, sup, engine, now, mail_reader, repo, timeout) -> WakeResult:
+def _reconcile(home, role, record, sup, engine, now, mail_reader, repo, timeout,
+               *, release_claim=None) -> WakeResult:
     store = sup.store
-    with sup.running(role) as release_claim:
+    with (sup.running(role) if release_claim is None
+          else nullcontext(release_claim)) as release_claim:
         release_claim()
         if _held(Path(home), role):
             try:
