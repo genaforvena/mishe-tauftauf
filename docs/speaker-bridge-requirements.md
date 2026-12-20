@@ -184,3 +184,18 @@ during capture (HFP) because it does not take the speaking lock. Remaining R6 st
 builder's answer on HFP playback while capture is open, breaker's re-attack of row
 4.5, and the USB camera stays as the fallback whenever the bridge status is stale.
 
+2026-12-20 19:20Z observation on the raspy voice: during a real spoken line (`speak` in the
+foreground, lock held, `pw-play` running) the card was sampled every 0.5 s. The first sample,
+about 0.5 s in, was still on `headset-head-unit-msbc`; the next sample, about 1 s in, read
+`a2dp-sink` after the bridge logged "capture listener disconnected; restoring playback
+profile". The mouth's `wait_capture_released()` saw `capture_device` set with
+`capture_flowing: false` and, because `bridge_stream_status()` treats a published device as
+active, waited the full 3 s before sending, so it did not start before the restore. What is
+not yet established is why the room still hears a raspy, broken voice: the `pw-play` stream
+shows a growing ERR counter in `pw-top` (~1850 and rising), and the sink's format after the
+HFP session is `s16le 1ch 16000Hz` until the card is switched to `a2dp-sink` again, so a line
+sent while the sink is still narrowband (or a stream not renegotiated after the profile
+change) would sound exactly like that. Next evidence to gather: the sink format and the ERR
+counter delta across one line, and whether a forced `a2dp-sink` before the send removes the
+hiss.
+
