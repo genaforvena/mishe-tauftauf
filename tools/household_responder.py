@@ -59,6 +59,35 @@ BOSE_RATE = "48000"
 SPEAK_TARGETS = ("bose", "note3")
 #: The speaker's own transport: gbt's bridge receives on this port and plays to the speaker sink only.
 BOSE_LINK_STATUS = Path.home() / ".config" / "goluboytooth" / "link-status"
+GBT_STREAM_STATUS = Path.home() / ".config" / "goluboytooth" / "stream-status"
+GBT_STATUS_STALE_S = 15.0
+CAPTURE_RELEASE_TIMEOUT_S = 3.0
+
+
+def wait_capture_released(timeout: float = CAPTURE_RELEASE_TIMEOUT_S) -> None:
+    """Wait for the bridge to drop the Bose capture (HFP) profile before playing a line.
+
+    A listener holds capture.fifo open, keeping the card on headset-head-unit-msbc; speech
+    during capture is narrowband and switching mid-line glitches the start of a reply.
+    Writing speaking.lock makes the listener close capture.fifo, so wait briefly until
+    stream-status reports no capture_device. Missing, stale or malformed status is UNKNOWN:
+    never delay speech on it.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            text = GBT_STREAM_STATUS.read_text(encoding="utf-8")
+        except OSError:
+            return
+        written, active = ht.bridge_stream_status(text)
+        if active is None or written is None or abs(time.time() - written) > GBT_STATUS_STALE_S:
+            return
+        if not active:
+            return
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        time.sleep(min(0.1, left))
 
 
 def speak_target() -> str:
@@ -341,6 +370,8 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
     used = target or speak_target()
     why = ""
     try:
+        if used == "bose":
+            wait_capture_released()
         rc = _play(used, text)
         if rc != 0 and used == "bose":
             why = _BOSE_WHY or f"rc={rc}"
@@ -509,6 +540,8 @@ class SpeechStream:
     def _play_loop(self) -> None:
         sender = None
         try:
+            if self.used == "bose":
+                wait_capture_released()
             while True:
                 item = self._pcm.get()
                 if item is None:

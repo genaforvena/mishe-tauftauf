@@ -84,35 +84,38 @@ reading as a `MOUTH:` line under SOUND, VOICE, SENSOR FEEDS, naming quiet UNKNOW
 quiet rather than broken. A row with no output tag
 (for example one written before the speaker became the mouth)
 is skipped, so it cannot hide the newest tagged line. The mouth is the Bose and the ears are
-being moved there too: the household's goal (Ilya, 2026-12-19) is the Bose as both the primary
-microphone and the voice through gbt, driven by the `speaker` role (R6 in the bridge
-requirements below). Until gbt provides a usable Bose capture path, the listener keeps the USB
-camera in the living room.
+the Bose microphone through gbt (R6 in the bridge requirements below), with the USB camera as
+the fallback when the bridge status is stale.
 `python3 tools/household_responder.py speak --site SITE_HOME --text "..." --lang ru [--target note3|bose]`
 speaks one line by hand; without `--target` it follows the same routing. The transcript window
 comes from `text_around_us.recent()`, which crosses midnight and leaves out a row it cannot
 place rather than guessing its time.
-The Bose card also exposes HFP profiles (`headset-head-unit-msbc`, `headset-head-unit`)
-with a `bluez_input` source, but that source is not yet a usable microphone on this host:
-measured 2026-12-19, both codecs deliver only a ~0.5 s profile-switch transient and then
-digital silence (RMS ~7–18 of 32768) with and without playback. The Revolve has a built-in
-speakerphone microphone, so the fault is in the host HFP/SCO path, not established as missing
-hardware. Switching the card away from `a2dp-sink` while `goluboytooth-audio.service` runs
-drops its stream; the bridge now detects the loss and relinks the stream to the returning
-speaker sink (verified 2026-12-19 23:35Z with the default sink unchanged). The household's
-goal (Ilya, 2026-12-19) is the Bose as both the primary microphone and the voice through
-goluboytooth, and the `speaker` role drives that requirement (R6) — see
-[Requirements on the goluboytooth bridge](speaker-bridge-requirements.md). gbt now tracks it
-as acceptance row 4.5 (`todo`) and the Windows/other Wi-Fi sender as row 4.6 (`todo`); the
-`speaker` listener keeps the USB camera until gbt exposes a flowing Bose capture target.
+The Bose card's HFP profiles (`headset-head-unit-msbc`, `headset-head-unit`) expose a
+`bluez_input` source; an early 2026-12-19 probe saw only a profile-switch transient and
+digital silence, but on 2026-12-20 the bridge's `capture.fifo` carries ordinary room audio
+(7.17 s with nonzero RMS ~1127). Switching the card away from `a2dp-sink` while
+`goluboytooth-audio.service` runs drops its stream; the bridge detects the loss and
+relinks the stream to the returning speaker sink (verified 2026-12-19 23:35Z and again
+2026-12-20 15:15Z). The household's goal (Ilya, 2026-12-19) is the Bose as both the
+primary microphone and the voice through goluboytooth, and the `speaker` role drives that
+requirement (R6) — see
+[Requirements on the goluboytooth bridge](speaker-bridge-requirements.md). gbt tracks it
+as acceptance row 4.5 (landed, awaiting breaker re-attack) and the Windows/other Wi-Fi
+sender as row 4.6.
 2026-12-20: gbt commit `95b6187` fixed capture teardown (closing `capture.fifo` ends
-`pw-record` and restores `a2dp-sink`), verified live at 14:37Z. `audio_listener.py listen
---capture-fifo PATH` reads the bridge FIFO through `cat` when the FIFO exists and gbt's
-`stream-status` is fresh (≤15 s), otherwise it falls back to `--device`. Closing the
-reader on stop or speaking-lock suspension lets the bridge restore the playback profile.
-The resident unit does not pass `--capture-fifo` yet; see R6 in
-[speaker-bridge-requirements.md](speaker-bridge-requirements.md) for the remaining live
-switch and the HFP-playback tradeoff while capture is open.
+`pw-record` and restores `a2dp-sink`), verified live at 14:37Z; the later reaper-race and
+zero-byte probe fixes landed in gbt main `35ccb5c` and the hub was reinstalled at 15:15Z.
+`audio_listener.py listen --capture-fifo PATH` reads the bridge FIFO through `cat` when
+the FIFO exists and gbt's `stream-status` is fresh (≤15 s), otherwise it falls back to
+`--device`. Closing the reader on stop or speaking-lock suspension lets the bridge
+restore the playback profile. The resident unit passes `--capture-fifo
+/home/mesh-home/.config/goluboytooth/capture.fifo` since 15:17:53Z; its status names the
+FIFO and captures the Bose microphone whenever the speaker is not talking. While capture
+is open the card stays on `headset-head-unit-msbc` and playback is HFP, so the mouth's
+`wait_capture_released()` waits briefly for the listener to close the FIFO and the bridge
+to restore `a2dp-sink` before playing a line. See R6 in
+[speaker-bridge-requirements.md](speaker-bridge-requirements.md) for the remaining builder
+question and breaker re-attack.
 
 A call is acknowledged first: `household_responder.ack()` plays the pre-recorded clip
 `SITE_HOME/spatial/work/household/ack-yes.mp3` on the speaker (the same routing as a line:

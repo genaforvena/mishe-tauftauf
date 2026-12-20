@@ -117,6 +117,30 @@ def link_state(text: str) -> str:
     return word if word in (GBL_CONNECTED, GBL_DISCONNECTED) else "unknown"
 
 
+def bridge_stream_status(text: str) -> tuple[float | None, bool | None]:
+    """goluboytooth's stream-status JSON -> (written epoch, capture_active).
+
+    capture_active is True while the bridge holds the card on its capture profile (a
+    capture_device is published or capture_flowing is true), False when idle, and None when
+    the body is malformed. written is None when it is missing or not a number.
+    """
+    try:
+        doc = json.loads(text)
+    except (ValueError, TypeError):
+        return None, None
+    if not isinstance(doc, dict):
+        return None, None
+    written = doc.get("written")
+    written = float(written) if isinstance(written, (int, float)) and not isinstance(written, bool) else None
+    flowing = doc.get("capture_flowing")
+    device = doc.get("capture_device")
+    if flowing is True or (isinstance(device, str) and device != ""):
+        return written, True
+    if flowing is False and "capture_device" in doc and device is None:
+        return written, False
+    return written, None
+
+
 def blind_span_end(to_utc: str, label_at: float) -> float | None:
     """End of a stated blind span 'HH:MMZ' on the label's own UTC day."""
     day = time.strftime("%Y-%m-%d", time.gmtime(label_at))

@@ -161,10 +161,27 @@ now reads the bridge FIFO through `cat` when the FIFO exists and gbt's `stream-s
 is fresh (≤15 s), and falls back to `--device` (the USB camera) when the bridge is
 missing or stale. Closing the reader on stop/suspend is what triggers the bridge's
 profile restore, so the listener releases the HFP profile whenever it is not
-capturing. Unit change to pass `--capture-fifo ~/.config/goluboytooth/capture.fifo`
-and a live listener run on the Bose mic are the remaining R6 steps; the USB camera
-remains the live primary until then. Note the open tradeoff: while the FIFO is held
-open the card is on `headset-head-unit-msbc`, so playback during capture is HFP, not
-A2DP; the listener closes the FIFO on the speaking lock, so verify whether the first
-second of a reply is affected before switching the resident listener over.
+capturing.
+
+2026-12-20 15:15Z live exercise after reinstalling the hub from pushed gbt main
+(`35ccb5c`, reaper race fix): holding the FIFO open 7.2 s delivered 7.17 s of
+16 kHz mono s16le (nonzero RMS ~1127), `capture_flowing` true after ~2.4 s and the
+playback stream linked and flowing; closing it restored `a2dp-sink`, volume and
+`capture_device: null` within 0.5 s with no `pw-record` left. The resident unit now
+passes `--capture-fifo /home/mesh-home/.config/goluboytooth/capture.fifo`
+(restarted 15:17:53Z); `audio-listener-status.json` names the FIFO and the listener
+captured 66 s / 8 segments in its first 90 s, with transcript rows arriving.
+
+Tradeoff observed live: while the FIFO is held open the card is on
+`headset-head-unit-msbc` and playback is narrowband HFP — a test line played in HFP
+sounded dull to the room, and gbt logs `volume UNKNOWN` each second during capture.
+The listener therefore closes the FIFO while `speaking.lock` holds; the bridge
+restores `a2dp-sink` and the reply plays in A2DP. `household_responder.py`'s
+`wait_capture_released()` waits up to 3 s for `stream-status` to show the capture
+ended (missing/stale/malformed status is UNKNOWN and never blocks) before starting
+Bose playback, so a fast line does not start mid-switch. Reopening the FIFO after a
+reply costs ~2.4 s before `capture_flowing` is true again; the ack clip still plays
+during capture (HFP) because it does not take the speaking lock. Remaining R6 steps:
+builder's answer on HFP playback while capture is open, breaker's re-attack of row
+4.5, and the USB camera stays as the fallback whenever the bridge status is stale.
 

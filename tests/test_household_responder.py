@@ -28,6 +28,15 @@ def _links(tmp_path, monkeypatch, word):
     monkeypatch.setattr(resp, "BOSE_LINK_STATUS", path)
 
 
+def _bridge_status(tmp_path, monkeypatch, doc):
+    """Point the mouth at a tmp gbt stream-status file (None: the file does not exist)."""
+    path = tmp_path / "stream-status"
+    if doc is not None:
+        path.write_text(doc if isinstance(doc, str) else json.dumps(doc), encoding="utf-8")
+    monkeypatch.setattr(resp, "GBT_STREAM_STATUS", path)
+    return path
+
+
 class Done:
     def __init__(self, returncode=0, stdout="", stderr=""):
         self.returncode = returncode
@@ -37,6 +46,7 @@ class Done:
 
 def _binaries(tmp_path, monkeypatch):
     """The synth and send binaries live under the operator's home and are absent on a CI runner."""
+    monkeypatch.setattr(resp, "GBT_STREAM_STATUS", tmp_path / "stream-status")
     monkeypatch.setattr(resp, "VOICE_SAY", tmp_path / "mesh-voice-say")
     (tmp_path / "mesh-voice-say").touch()
     monkeypatch.setattr(resp, "BOSE_SEND", tmp_path / "netaudio")
@@ -211,6 +221,37 @@ def test_the_link_word_is_decoded_by_the_household_boundary(tmp_path, monkeypatc
     assert resp.speak_target() == "bose"
     _links(tmp_path, monkeypatch, "connecting")
     assert resp.speak_target() == "note3"
+
+
+def test_the_bridge_status_reader_decodes_capture_state():
+    """stream-status is a textual boundary: malformed or partial bodies stay UNKNOWN."""
+    assert resp.ht.bridge_stream_status(json.dumps({"written": 10, "capture_flowing": True, "capture_device": "7"})) == (10.0, True)
+    assert resp.ht.bridge_stream_status(json.dumps({"written": 10, "capture_flowing": False, "capture_device": None})) == (10.0, False)
+    assert resp.ht.bridge_stream_status(json.dumps({"written": 10, "capture_flowing": False, "capture_device": "7"})) == (10.0, True)
+    assert resp.ht.bridge_stream_status(json.dumps({"written": 10, "capture_flowing": False})) == (10.0, None)
+    assert resp.ht.bridge_stream_status("not json") == (None, None)
+    assert resp.ht.bridge_stream_status("[]") == (None, None)
+
+
+def test_speech_waits_for_the_bridge_to_drop_capture_before_playing(tmp_path, monkeypatch):
+    """Playback after HFP capture must wait for a2dp-sink restore; stale status never blocks."""
+    now = resp.time.time()
+    path = _bridge_status(tmp_path, monkeypatch, {"written": now, "capture_flowing": True, "capture_device": "7"})
+    started = resp.time.monotonic()
+    resp.wait_capture_released(timeout=0.25)
+    assert resp.time.monotonic() - started >= 0.2  # gave the bridge the chance to restore
+    path.write_text(json.dumps({"written": resp.time.time(), "capture_flowing": False, "capture_device": None}))
+    started = resp.time.monotonic()
+    resp.wait_capture_released(timeout=1.0)
+    assert resp.time.monotonic() - started < 0.2  # idle capture releases speech at once
+    _bridge_status(tmp_path, monkeypatch, {"written": now - 60, "capture_flowing": True, "capture_device": "7"})
+    started = resp.time.monotonic()
+    resp.wait_capture_released(timeout=1.0)
+    assert resp.time.monotonic() - started < 0.2  # stale status is UNKNOWN, not a gate
+    _bridge_status(tmp_path, monkeypatch, None)
+    started = resp.time.monotonic()
+    resp.wait_capture_released(timeout=1.0)
+    assert resp.time.monotonic() - started < 0.2  # missing status is UNKNOWN
 
 
 def test_the_fallback_can_be_pinned_on_purpose(tmp_path, monkeypatch):
