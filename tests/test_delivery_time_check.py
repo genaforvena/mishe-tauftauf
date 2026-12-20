@@ -203,3 +203,23 @@ def test_tail_holder_names_who_ended_the_drain(tmp_path):
     assert 'tail holder speaker' in text
     assert dt.tail_holders({}) is None
     assert dt.tail_holders({'holder_samples': [{'holders': {'available': False}}]}) is None
+
+
+def test_late_starter_names_a_holder_that_began_after_the_hold(tmp_path):
+    root = site(tmp_path, [])
+    record = delivered(NOW - 600)
+    busy = record['lock_wait']['first_busy_at']
+    record['lock_wait']['hold_started_at'] = busy - 60.0
+    record['lock_wait']['first_holders'] = {'available': True, 'holders': [
+        {'argv': '/venv/bin/python -m mishe_tauftauf wake genome --timeout 1800',
+         'elapsed_s': 300.0, 'pid': '1'},
+        {'argv': '/venv/bin/python -m mishe_tauftauf wake speaker --timeout 1800',
+         'elapsed_s': 10.0, 'pid': '2'}]}
+    (root / 'rec.json').write_text(json.dumps(record))
+    rows, newest, _ = dt.read_delivered(root, NOW, 86400.0)
+    assert newest['late_starters'] == ('speaker',)
+    text = dt.summarise(rows, newest, 86400.0, NOW)
+    assert 'wait started after its hold n=1/1: 1 wait(s) with a late starter (last role started: speaker 1)' in text
+    assert 'started after hold: speaker' in text
+    assert dt.late_starters({'first_busy_at': busy, 'first_holders': {'available': True, 'holders': []}}) is None
+    assert dt.late_starters({}) is None

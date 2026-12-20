@@ -27,6 +27,11 @@ role(s) still live in the last holder sample of each wait, which is who actually
 ended the drain (2026-12-20: speaker was the last live holder in 5 of the last 5
 deliveries, four of them chaining speaker wakes during the hold).
 
+The started-after-hold line counts waits whose probes saw a holder begin after
+the activation hold was written: that holder was fenced and took the shared lock
+anyway, so it is what can extend a wait past the fence (2026-12-20: speaker in
+5 of 38 waits; the newest 5d1dcbcd8 wait had none).
+
 RED bounds: total p50 over --max-p50-s or p90 over --max-p90-s. They are set
 well above the 2026-12-20 measurement so the ordinary shape does not re-wake
 the resolver; a real regression (a stage that doubles, a promotion that stops
@@ -141,6 +146,48 @@ def holders_at_refusal(lock_wait):
     return len(holders) if isinstance(holders, list) else None
 
 
+def late_starters(lock_wait):
+    """Roles a probe saw holding the lock whose run began after the activation hold.
+
+    ``hold_started_at`` is when the promotion fenced new wakes; a holder that
+    started later took the shared lock anyway (measured 2026-12-20 03:24, 10:53,
+    11:33, 12:06, 12:15, 13:56, 13:59: speaker each time, chaining its own wakes
+    through a hold it was fenced from).  ``first_busy_at`` and each holder's
+    ``elapsed_s`` from the same probe give the holder's start; without a recorded
+    hold (a gap appeared inside the patience poll) there is nothing to be late
+    for and the result is ``None``.
+    """
+    if not isinstance(lock_wait, dict):
+        return None
+    hold = _number(lock_wait.get("hold_started_at"))
+    if hold is None:
+        return None
+    roles = set()
+    probes = [(lock_wait.get("first_busy_at"), lock_wait.get("first_holders"))]
+    for sample in lock_wait.get("holder_samples") or []:
+        if isinstance(sample, dict):
+            probes.append((sample.get("at"), sample.get("holders")))
+    usable = False
+    for at, probe in probes:
+        at = _number(at)
+        if at is None or not isinstance(probe, dict) or probe.get("available") is not True:
+            continue
+        holders = probe.get("holders")
+        if not isinstance(holders, list):
+            continue
+        for holder in holders:
+            if not isinstance(holder, dict):
+                continue
+            elapsed = _number(holder.get("elapsed_s"))
+            role = _holder_role(holder)
+            if elapsed is None or role is None:
+                continue
+            usable = True
+            if at - elapsed > hold + 2:
+                roles.add(role)
+    return tuple(sorted(roles)) if usable else None
+
+
 def tail_holders(lock_wait):
     """Roles still holding the dispatch lock in the wait's last holder sample.
 
@@ -195,6 +242,7 @@ def stages(record):
         "longest_holder": longest_holder(wait),
         "holders_at_refusal": holders_at_refusal(wait),
         "tail_holders": tail_holders(wait),
+        "late_starters": late_starters(wait),
     }
 
 
@@ -283,6 +331,18 @@ def summarise(rows, newest, window: float, now: float,
         named = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
         lines.append(f"wait tail holder from last sample n={len(tails)}/{len(rows)}: "
                      + (", ".join(f"{role} {count}" for role, count in named) or "none"))
+    late = [row["late_starters"] for row in rows if row.get("late_starters") is not None]
+    if late:
+        counts = {}
+        for roles in late:
+            for role in roles:
+                counts[role] = counts.get(role, 0) + 1
+        named = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+        waits_with_late = sum(1 for roles in late if roles)
+        lines.append(f"wait started after its hold n={len(late)}/{len(rows)}: "
+                     f"{waits_with_late} wait(s) with a late starter"
+                     + (f" (last role started: {', '.join(f'{role} {count}' for role, count in named)})"
+                        if named else ""))
     if newest is not None:
         split = ", ".join(f"{name} {_span(newest[name])}" for name in ("check", "wait", "activation")
                           if newest[name] is not None)
@@ -294,6 +354,9 @@ def summarise(rows, newest, window: float, now: float,
         tail = newest.get("tail_holders")
         if tail is not None:
             split += ("; tail holder " + ", ".join(tail)) if tail else "; tail sample saw no holder"
+        late_newest = newest.get("late_starters")
+        if late_newest is not None:
+            split += ("; started after hold: " + ", ".join(late_newest)) if late_newest else "; no late starter"
         lines.append(f"newest delivered {newest['sha']}: total {_span(newest['total'])} ({split})")
     return "\n".join(lines)
 
