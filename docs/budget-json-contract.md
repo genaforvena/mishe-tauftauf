@@ -475,9 +475,14 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   2026-12-16: gk/bssh/rtail ran a 2026-11-26 pin 3112 commits behind and
   nginx2root a 2026-11-20 pin while the pin leg judged agreement only), or a dead root-fs probe,
   or a role config (`engines/*.json` in a plant's site home) that is readable JSON
-  but names no `budget_signal` (such a role falls back to the aggregate `budget`
-  signal instead of a role-specific reading; unreadable or non-object configs are left
-  to their own validator), and 3 (UNKNOWN) when no plant is
+  but names no `budget_signal`, or names one its site's `signals/registry.json` does
+  not register. The first falls back to the aggregate `budget` signal instead of a
+  role-specific reading; the second holds exactly as hard, since `signal_store.read`
+  raises "not registered", so every spontaneous wake of that role waits with no
+  producer able to make the signal green (bssh, 2026-12-20: four free-model roles
+  named `budget-free`, which only a fleet mirror registers, and bssh is outside
+  `fleet.json`). An unreadable registry skips only this leg. Unreadable or non-object
+  configs are left to their own validator), and 3 (UNKNOWN) when no plant is
   bound, or when the working-tree script runs ahead of the pinned library (during
   pin lag the script checks `fleet_findings`' signature first and exits 3 naming
   the lag — a skew, never a traceback; behaviour is unchanged when signatures match).
