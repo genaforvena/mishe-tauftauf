@@ -445,9 +445,17 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   That directory is on `/dev/nvme1n1p1`; the root probe in
   `/var/lib/mishe-rootprobe` is on `/`. The per-second dual probe records both
   directories in the shared log, while `root-fs-stall` deliberately filters to
-  `dir=root`. A `vartmp-fs-stall` RED therefore covers the guard's fsync path
-  without mixing it into root-drive measurements; it remains RED for 24 h after
-  a >=5 s sample and UNKNOWN when its samples are missing or stale. It also
+  `dir=root`. The guard's own five-second timeout often stops the dual probe
+  before it can log a slow row, so the check also reads the guard's receipts
+  under `/var/lib/mishe-containment/` (`pressure-*.json` and `tripped-*.json`):
+  a receipt whose `observation.probes.io` timed out or took >=5 s counts as a
+  stall row (a timeout counts as at least 5 s even if the recorded elapsed time
+  is shorter), receipts within 2 s merge into one, and the detail line notes
+  `N guard io-probe stall receipt(s) (M timeout) from pressure/trip records`.
+  A `vartmp-fs-stall` RED therefore covers the guard's fsync path without
+  mixing it into root-drive measurements, and can arise from the guard's own
+  receipt with no dual-probe row at all; it remains RED for 24 h after a >=5 s
+  sample and UNKNOWN when its probe samples are missing or stale. It also
   reads the `/mnt/mishe-scratch` probe rows from the same log: that directory
   is on the same `nvme1n1p1` partition as `/var/tmp`, so coincidence is tiered
   by the peer interval, not its start. A scratch probe of stall length
