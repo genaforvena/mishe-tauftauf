@@ -79,6 +79,30 @@ def job_advanced(line, jobs):
 EXEC_END_PREFIX = b'{"type":"tool_execution_end"'
 MESSAGE_PREFIX = b'{"type":"message_'
 ASYNC_RESULT_MARKER = b'"customType":"async-result"'
+CONTROL_ENVELOPE_PREFIXES = (
+    b'{"type":"agent_start"', b'{"type":"turn_start"', b'{"type":"message_start"',
+    b'{"type":"auto_retry_start"', b'{"type":"agent_end"',
+)
+"""OMP envelopes that announce or close a turn/retry without provider work.
+
+``message_start`` is written optimistically before the provider answers (see
+``engine_omp.saw_provider_output``), ``auto_retry_start`` opens a retry after a failed
+attempt, and the rest are turn boundaries. Counting them reset the silence clock on a
+provider stall: the 2026-12-20 07:11Z tokenrouter wakes streamed thinking, hit omp's
+300 s stream watchdog, then wrote message_end/turn_end/auto_retry_start/message_start;
+that retry hung and the engine held its slot to the 1800 s soft deadline instead of
+cutting at the 600 s stall bound.
+"""
+ERROR_ENVELOPE_PREFIXES = (b'{"type":"message_end"', b'{"type":"turn_end"')
+ERROR_ENVELOPE_MARKERS = (b'"stopReason":"error"', b'"stopReason":"aborted"',
+                          b'"errorMessage":"')
+
+
+def _envelope_without_progress(line: bytes) -> bool:
+    if line.startswith(CONTROL_ENVELOPE_PREFIXES):
+        return True
+    return (line.startswith(ERROR_ENVELOPE_PREFIXES)
+            and any(marker in line for marker in ERROR_ENVELOPE_MARKERS))
 
 
 def _record_jobs(entries, states, id_key, default_status=None):
@@ -277,6 +301,8 @@ def progress_bytes(data, jobs=None, states=None, repeat=None):
     half-written line is picked up on the next read. Heartbeat lines (``HEARTBEAT_PREFIX``)
     re-report a running wait tool and are not progress; reasoning deltas (``THINKING_PREFIX``)
     are not progress either, so a model that only thinks cannot extend a wake past its deadline.
+    Turn/retry control envelopes and error/aborted turn ends are not progress either (see
+    ``CONTROL_ENVELOPE_PREFIXES``): a provider-stall retry must not reset the silence clock.
 
     A heartbeat is not automatically silence, though. When ``jobs`` is passed (the caller keeps
     the dict across reads), a heartbeat whose async job advanced its ``JOB_COUNTERS`` counts as
@@ -300,7 +326,8 @@ def progress_bytes(data, jobs=None, states=None, repeat=None):
                                    or (line.startswith(MESSAGE_PREFIX)
                                        and ASYNC_RESULT_MARKER in line)):
             job_states(line, states)
-        if not line.startswith((HEARTBEAT_PREFIX, THINKING_PREFIX)):
+        if (not line.startswith((HEARTBEAT_PREFIX, THINKING_PREFIX))
+                and not _envelope_without_progress(line)):
             if not looping:
                 progress += len(line)
         elif line.startswith(HEARTBEAT_PREFIX):
