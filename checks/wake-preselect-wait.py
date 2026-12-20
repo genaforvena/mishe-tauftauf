@@ -65,6 +65,16 @@ role/claim/quiet retries, and drops it only when the role lock refuses), and it
 advances only when a running wake ends. The per-class handoff line reports
 that split; it does not by itself establish which lock the head waited on.
 
+The detail also splits long waits by whether their key-epoch-to-select interval
+overlaps a delivered promotion's activation hold (``lock_wait.hold_started_at``
+to ``delivered_at``). Measured 2026-12-20 07:22Z: 0 of 107 long waits overlapped
+a hold window; the 47 never-full all ended within 5 s of a span end. So the
+never-full tail is not the promotion fence in this window: a start whose unit is
+skipped by a hold returns before any select row and appears in wake-starvation's
+pending-replay age instead, and a waiting start takes a freed slot within a poll.
+That leaves hidden holders missing from the paired select spans (the occupancy
+lower bound) as the consistent explanation, not a quiet-lock queue stall.
+
 The detail also splits starts by whether the wake key epoch falls within 120 s of
 a delivery hold release (``delivered_at`` of a delivered ``work/releases`` record).
 A promotion fences new wakes with the site ``hold`` file while waiting for the
@@ -352,6 +362,67 @@ def _delivery_releases(home: Path, now: float, window_s: float = WINDOW_S) -> li
         if isinstance(at, (int, float)) and not isinstance(at, bool) and now - window_s <= at <= now:
             releases.add(float(at))
     return sorted(releases)
+
+
+def _delivery_holds(home: Path, now: float,
+                    window_s: float = WINDOW_S) -> list[tuple[float, float]]:
+    """Sorted [hold_started_at, hold_released_at] windows of delivered promotions.
+
+    A promotion's activation hold writes the site ``hold`` file at
+    ``lock_wait.hold_started_at`` and releases it at ``delivered_at`` (or
+    ``lock_wait.acquired_at`` when the release stamp is absent). A wake whose
+    wait interval overlaps one of these windows was fenced by the hold, so the
+    queue head could not take a free slot even though capacity was open. The
+    split is reporting-only and never changes a verdict; unreadable release
+    records are omitted rather than guessed.
+    """
+    try:
+        paths = sorted((home / "work" / "releases").glob("*.json"))
+    except OSError:
+        return []
+    holds = []
+    for path in paths:
+        try:
+            row = json.loads(path.read_text())
+        except (OSError, ValueError, TypeError):
+            continue
+        if not isinstance(row, dict) or row.get("phase") != "delivered":
+            continue
+        lock_wait = row.get("lock_wait")
+        if not isinstance(lock_wait, dict):
+            continue
+        start = lock_wait.get("hold_started_at")
+        end = row.get("delivered_at")
+        if not (isinstance(end, (int, float)) and not isinstance(end, bool)):
+            end = lock_wait.get("acquired_at")
+        numeric = (isinstance(start, (int, float)) and not isinstance(start, bool)
+                   and isinstance(end, (int, float)) and not isinstance(end, bool)
+                   and start < end and end >= now - window_s and start <= now)
+        if numeric:
+            holds.append((float(start), float(end)))
+    return sorted(holds)
+
+
+def _hold_overlap_split(paired: list, holds: list[tuple[float, float]],
+                        long_s: float = LONG_S) -> tuple[list[float], list[float]]:
+    """(long waits overlapping a promotion hold, long waits not overlapping one).
+
+    The interval is the wake's key epoch to its first select. It overlaps a hold
+    when a hold window started before the select and released after the epoch,
+    which is the observable condition for a queued start fenced by the quiet
+    lock. Only long waits are split because short ones are not the tail.
+    """
+    inside: list[float] = []
+    outside: list[float] = []
+    for _role, wait, _holders, at, _alive, _dur in paired:
+        if wait < long_s:
+            continue
+        epoch = at - wait
+        if any(start < at and end > epoch for start, end in holds):
+            inside.append(wait)
+        else:
+            outside.append(wait)
+    return sorted(inside), sorted(outside)
 
 
 def _release_burst_split(paired: list, releases: list[float],
@@ -645,6 +716,18 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     handoff_long, handoff_short = _handoff_share(paired, closed_spans)
     burst_waits, other_waits = _release_burst_split(paired, releases)
     burst_long = sum(1 for wait in burst_waits if wait >= LONG_S)
+    holds = _delivery_holds(home, now)
+    hold_inside, hold_outside = _hold_overlap_split(paired, holds)
+    hold_line = (
+        f"long waits overlapping a promotion activation hold: {len(hold_inside)} of "
+        f"{len(hold_inside) + len(hold_outside)} p50 {_percentile(hold_inside, 0.5):.0f} s; "
+        f"outside holds {len(hold_outside)} p50 {_percentile(hold_outside, 0.5):.0f} s "
+        f"(a hold fences new wake starts while it drains running wakes; the quiet lock "
+        f"refuses them, so their queue wait overlaps the hold window)"
+        if holds else
+        "long waits overlapping a promotion activation hold: no readable delivered release "
+        "hold window in the window"
+    )
     burst_line = (
         f"starts within {BURST_AFTER_RELEASE_S:.0f} s of a delivery hold release: "
         f"{len(burst_waits)} of {len(paired)} paired wakes, {burst_long} of "
@@ -724,6 +807,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"{_percentile(began_free, 0.5):.0f} s "
         f"(closed select spans only, a lower bound, so 'never full' can overstate free slots)",
         burst_line,
+        hold_line,
         f"long waits whose select followed another span's end within 5 s: {handoff_long} of "
         f"{len(never_full) + len(was_full)} (short waits: {handoff_short} of "
         f"{len(paired) - len(never_full) - len(was_full)}; a handoff means a slot freed just as it "

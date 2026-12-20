@@ -421,6 +421,43 @@ def test_delivery_releases_reads_only_delivered_records_in_window(pw, tmp_path):
     assert pw._delivery_releases(tmp_path / "missing", NOW) == []
 
 
+def test_delivery_holds_reads_lock_wait_windows_of_delivered_records(pw, tmp_path):
+    home = tmp_path / ".mishe-tauftauf"
+    releases = home / "work" / "releases"
+    releases.mkdir(parents=True)
+    (releases / "a.json").write_text(json.dumps({
+        "phase": "delivered", "delivered_at": NOW - 50,
+        "lock_wait": {"hold_started_at": NOW - 500, "acquired_at": NOW - 60}}))
+    (releases / "b.json").write_text(json.dumps({
+        "phase": "delivered", "delivered_at": NOW - 100,
+        "lock_wait": {"hold_started_at": NOW - 700, "acquired_at": NOW - 120}}))
+    (releases / "c.json").write_text(json.dumps({
+        "phase": "check-failed", "delivered_at": NOW - 50,
+        "lock_wait": {"hold_started_at": NOW - 500, "acquired_at": NOW - 60}}))
+    (releases / "d.json").write_text(json.dumps({
+        "phase": "delivered", "delivered_at": NOW - 50,
+        "lock_wait": {"hold_started_at": NOW - 50, "acquired_at": NOW - 40}}))
+    (releases / "e.json").write_text(json.dumps({
+        "phase": "delivered", "delivered_at": NOW - 90000,
+        "lock_wait": {"hold_started_at": NOW - 90500, "acquired_at": NOW - 90060}}))
+    assert pw._delivery_holds(home, NOW) == [(NOW - 700, NOW - 100), (NOW - 500, NOW - 50)]
+    assert pw._delivery_holds(tmp_path / "missing", NOW) == []
+
+
+def test_hold_overlap_split_separates_fenced_long_waits(pw):
+    holds = [(1000.0, 1600.0)]
+    paired = [
+        ("genome", 400.0, 0.0, 1700.0, 0.0, 10.0),   # 1300..1700 overlaps
+        ("docs", 350.0, 0.0, 1400.0, 0.0, 10.0),     # 1050..1400 overlaps
+        ("pub", 350.0, 0.0, 2500.0, 0.0, 10.0),      # 2150..2500 outside
+        ("health", 100.0, 0.0, 1200.0, 0.0, 10.0),   # short, ignored
+    ]
+    inside, outside = pw._hold_overlap_split(paired, holds)
+    assert inside == [350.0, 400.0]
+    assert outside == [350.0]
+    assert pw._hold_overlap_split(paired, []) == ([], [350.0, 350.0, 400.0])
+
+
 def test_detail_reports_release_burst_wait_against_other_starts(pw, tmp_path):
     home = make_home(tmp_path, [10.0] * 30)
     releases = home / "work" / "releases"
