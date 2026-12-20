@@ -35,6 +35,14 @@ The same line adds `snapshot_tape_read_s` (snapshot start to `tape-read:done`) a
 `snapshot_verify_child_s` (`tape-read:done` to `verify-child:done`). Both are `null`
 when the trace has no such markers (an old trace, or a snapshot served from cache);
 they split the snapshot even when a scan under the 30 s threshold deletes its trace.
+`snapshot_tape_bytes` is the tape's size before the read (`null` when the stat
+failed), so `snapshot_cost.wbytes` can be read against the tape even after the
+trace is gone. `pre_snapshot_s` and `post_snapshot_s` are the scan's seconds outside
+the snapshot, and `largest_gap` is the widest window between two events; on a scan
+with no inner markers it repeats the snapshot span, which means "no finer evidence",
+not an extra cost. Rows with the cost fields exist only since 2026-12-20 22:36Z, so
+an older row's missing `snapshot_cost` says when the field was added, not that the
+scan wrote nothing: read an older row's snapshot against its retained trace.
 This includes scans that finish after a stack dump. Match the row to the scan ID
 in the producer journal. A missing row or timing value leaves the timing unknown.
 Use the retained trace for stage details on slow or cut scans. On the retained
@@ -46,6 +54,13 @@ scan took 27.974 s with `psi_mem` 88.57/0.69, while the 19:48Z scan took 6.245 s
 at 96.86/75.71 during the same neighbor memory-throttled cgroup. Treat root PSI as
 host background; use `snapshot_cost.wbytes` and the tape-read/verify-child split for
 what this scan did.
+
+A scan can write several times the tape. On 2026-12-20 the 09:09Z snapshot wrote
+913 MB over a 297 MB tape in 82.2 s and the 09:20Z one wrote 2020 MB over the same
+tape in 144.8 s, while the median snapshot in that day's wave was 4.6 s. That is
+not tape size but rework inside the snapshot (the verified-store path), so a
+multi-GB `wbytes` with a small `snapshot_tape_bytes` is the signature to look
+for, not a bigger tape.
 
 ## One line per stage
 

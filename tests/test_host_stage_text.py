@@ -72,3 +72,16 @@ def test_snapshot_timing_split_is_unknown_on_an_older_trace_without_markers() ->
     assert timing["post_snapshot_s"] == 0.0
     assert timing["largest_gap"] == {"from": "stage:snapshot:start",
                                      "to": "stage:snapshot:done", "seconds": 1.0}
+
+
+def test_snapshot_timing_records_the_tape_bytes_it_read_against() -> None:
+    # The tape size survives the trace's deletion, so wbytes can be read against it:
+    # 2026-12-20 09:20Z took 144.8 s writing 2020 MB over a 297 MB tape.
+    trace = ("1.000 +0.000s enter | wbytes=0 psi_mem=0.00/0.00 psi_io=0.00/0.00\n"
+             "1.100 +0.100s stage:snapshot:start | wbytes=8192 psi_mem=0.00/0.00 psi_io=0.00/0.00\n"
+             "1.200 +0.200s stage:snapshot:tape-bytes=297093465 | wbytes=8192 psi_mem=0.00/0.00 psi_io=0.00/0.00\n"
+             "2.100 +1.100s stage:snapshot:done | wbytes=40960 psi_mem=0.00/0.00 psi_io=0.00/0.00\n")
+    assert h.snapshot_timing(trace)["snapshot_tape_bytes"] == 297093465
+    # A failed stat reads as None, not as a zero-byte tape.
+    unread = trace.replace("tape-bytes=297093465", "tape-bytes=None")
+    assert h.snapshot_timing(unread)["snapshot_tape_bytes"] is None

@@ -79,6 +79,19 @@ def stage_deltas(start: dict, done: dict) -> dict:
     }
 
 
+def _tape_bytes(events: dict[str, tuple[float, str]]) -> int | None:
+    """The tape size one scan reported before its snapshot read, or None when it did not.
+
+    ``stage:snapshot:tape-bytes=N`` carries N in the event text (None when the stat failed),
+    so a row can hold it after the trace is deleted and wbytes stays readable against the tape.
+    """
+    for event in events:
+        if event.startswith("stage:snapshot:tape-bytes="):
+            value = event.removeprefix("stage:snapshot:tape-bytes=")
+            return int(value) if value.isdigit() else None
+    return None
+
+
 def snapshot_timing(trace_text: str) -> dict:
     """Snapshot stage seconds and whole-scan seconds from one scan's stage trace.
 
@@ -113,6 +126,7 @@ def snapshot_timing(trace_text: str) -> dict:
     total = max((elapsed for elapsed, _ in events.values()), default=None)
     largest = _largest_gap(events)
     return {
+        "snapshot_tape_bytes": _tape_bytes(events),
         "snapshot_s": round(done[0] - start[0], 3) if start and done else None,
         "snapshot_tape_read_s": round(tape_done[0] - start[0], 3)
         if start and tape_done else None,
@@ -121,6 +135,9 @@ def snapshot_timing(trace_text: str) -> dict:
         "local_readings_s": (round(local_done[0] - local_start[0], 3)
                              if local_start and local_done else None),
         "total_s": round(total, 3) if total is not None else None,
+        # pre/post are the scan's time outside the snapshot; largest_gap names the widest
+        # window between two events, so on a scan with no inner markers it repeats the
+        # snapshot span. Read a gap equal to the snapshot as "no finer evidence", not a cost.
         "pre_snapshot_s": round(start[0], 3) if start else None,
         "post_snapshot_s": (round(total - done[0], 3)
                             if done and total is not None else None),

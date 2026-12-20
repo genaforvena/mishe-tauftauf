@@ -7415,3 +7415,30 @@ acceptance (<100 MB writes, no snapshot >30 s):
 
 The live spread-expiry wave is therefore observed within acceptance; continue
 watching the timing rows for any scan crossing 30 s or 100 MB.
+
+### 10.270 The snapshot's write total is rework, not tape size: 3 scans of 69 wrote 85% of the bytes (2026-12-20)
+
+Reading the whole timing series instead of the newest rows corrects 10.269's
+"every one is inside acceptance": the 16 scans through 21:28Z were, but the
+series holds scans that were not. The 09:09:35Z snapshot (scan
+`a1cad7c9…`) took 82.203 s and wrote 912,928,768 B, and the 09:20:48Z one
+(`6b67427b…`) took 144.808 s and wrote 2,020,691,968 B, both over the 30 s /
+100 MB bounds and both over a 297,073,325 B tape (their retained traces:
+`stage:snapshot:tape-bytes=297073325`). The third, `b28b8528…`, took 29.186 s
+at 583 MB.
+
+The 69 rows that carry `snapshot_cost` (all since 22:36Z, when the field was
+added) sum to 3,516.7 MB in those 3 scans against 641.1 MB in the other 66,
+whose median is 57.3 KB: 85% of the recorded snapshot writes come from three
+scans, each writing about 4x the tape. A larger tape cannot explain it, so the
+cost is rework inside the snapshot, on the verified-store path the 21:21Z
+profile already named (`sqlite3VdbeExec` ~22%, `Store::lookup` ~10.7%). The
+wave median stays 4.589 s, so this is a tail, not the typical scan.
+
+Change: the timing row now records `snapshot_tape_bytes` (the tape size the
+scan reported), so `wbytes` stays readable against the tape after the trace is
+deleted. docs/readings-scan-trace.md says how to read the fields and this
+signature. Next: profile one snapshot whose `wbytes` exceeds the tape several
+times and attribute the writes by stage (`snapshot_tape_read_s` against
+`snapshot_verify_child_s` on the row are the first split), before any Rust
+candidate: a store-path change must show a paired gain of at least 2%.
