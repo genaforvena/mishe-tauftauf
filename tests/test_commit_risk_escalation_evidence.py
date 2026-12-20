@@ -231,6 +231,28 @@ def test_paired_detail_reports_the_constant_answer_baseline(tmp_path):
     assert "a constant 'ordinary' would agree 2 (0.67)" in detail
 
 
+def test_brier_reads_the_whole_record_not_just_the_offered_label():
+    # Two rows both disagree with the mind, so agreement scores them alike: one put
+    # all its mass on the wrong option, the other split it toward the right one.
+    # The Brier score must separate them: 2.0 for the confident miss (1 off the
+    # wrong option, 1 off the mind's), 0.5 for the split (0.25 off each option).
+    rows = [({"routine": 1.0}, "ordinary"), ({"routine": 0.5, "ordinary": 0.5}, "ordinary")]
+    assert check._brier(rows) == (1.25, 2)
+    # A record with no finite number is left out, never counted as perfect.
+    assert check._brier([({"routine": "high"}, "ordinary"), ({"ordinary": 0.0}, "ordinary")]) == (1.0, 1)
+
+
+def test_paired_detail_reports_the_brier_score(tmp_path):
+    # One paired row whose record is certain and right: the score is 0 and the count
+    # is one, printed beside the agreement line so a well-agreed sample is not read
+    # as well-calibrated on the agreement count alone.
+    home = _home(tmp_path, _escalation(probabilities={"dispatch-path": 1.0},
+                                      final_label="dispatch-path"))
+    code, detail = check.evaluate(home)
+    assert code == 0
+    assert "Brier 0.000 over 1 probability record(s)" in detail
+
+
 def test_escape_label_rows_are_split_from_named_labels_by_outcome(tmp_path):
     # The escape answer is a partition, not a band: a mind saying "none of these fit"
     # is not a low-confidence named answer, and pooling it into the agreement count

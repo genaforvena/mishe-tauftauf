@@ -474,6 +474,16 @@ this sample cannot tell that direction from chance. Read together with the decid
 more of that (`dispatch-path` 26 of 93 followed, `ordinary` 24 of 281), which is a label-order
 question, not a reason to move the threshold.
 
+The same line now also prints a Brier score over the paired rows' whole probability
+record: `Brier 0.522 over 186 probability record(s)` on 2026-12-20. Agreement counts only
+the offered label, so a row that offered the wrong label but put most of its mass on the
+mind's answer scores exactly like one that was confident and wrong; the Brier score sums
+the squared error of every option's probability against the one-hot mind label and averages
+over rows, so lower is better and the shape of the record shows. It is read against a
+constant answer at the label frequencies (0.589 on those 186 rows), never against zero: the
+records beat that baseline only by 0.067, which is the same conclusion the agreement bands give,
+one number instead of many.
+
 The 72 h outcome cannot replace that mind label. It is the obvious cheap pairing (it fills
 by itself) and it fails on the same rows: on the 148 scored paired rows the follow-up rate is
 13 of 104 followed where a mind kept the offer and 4 of 44 where it overrode the offer, so

@@ -226,6 +226,32 @@ def _gate_cut(pairs: list[tuple[float, bool]], gate: float) -> tuple[int, int, i
     return _bands(pairs, gate)
 
 
+def _brier(rows: list[tuple[dict, str]]) -> tuple[float, int]:
+    """(Brier score, rows) of the offered probability record against the mind's label.
+
+    Agreement counts only the offered label, so a row that offered the wrong label
+    but put most of its mass on the mind's answer scores exactly like one that was
+    confident and wrong: the single number the threshold reads hides the shape of the
+    distribution. The Brier score sums, over every option in the record plus the
+    mind's label, the squared error of the probability against the one-hot outcome,
+    and averages over rows. Lower is better; a constant answer at the label
+    frequencies is the baseline to read it against, not zero. Rows whose record is
+    not an object of finite numbers are left out rather than counted as perfect.
+    """
+    total = 0.0
+    counted = 0
+    for probabilities, final in rows:
+        values = {str(option): value for option, value in probabilities.items()
+                  if isinstance(value, (int, float)) and not isinstance(value, bool)
+                  and math.isfinite(value)}
+        if not values:
+            continue
+        total += sum((values.get(option, 0.0) - (1.0 if option == final else 0.0)) ** 2
+                     for option in set(values) | {final})
+        counted += 1
+    return (total / counted if counted else 0.0), counted
+
+
 def _chance_agreement(proposed: list[str], finals: list[str]) -> tuple[float, float]:
     """(expected agreements, one-sided p) if ``finals`` were shuffled across rows.
 
@@ -350,6 +376,9 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     proposed_labels: list[str] = []
     final_labels: list[str] = []
     outcome_bands: list[tuple[float, bool]] = []
+    # (probability record, mind's label) per paired row, for the Brier score: the
+    # agreement count reads only the offered label, and this reads the whole record.
+    brier_rows: list[tuple[dict, str]] = []
     # The mind's escape label is a partition no confidence band can express: "none of
     # these fit" is not a low-confidence named answer. Scored paired rows are split on
     # it directly, [escape followed, escape scored, named followed, named scored], so
@@ -393,6 +422,7 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             if not isinstance(final_label, str) or not final_label.strip():
                 return FAIL, f"{sha}: final_label is not a label string; calibration loses this outcome"
             calibrated += 1
+            brier_rows.append((probabilities, final_label))
             proposed_labels.append(proposed)
             final_labels.append(final_label)
             hit = final_label == proposed
@@ -500,6 +530,9 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         majority_label, majority_hits = counts.most_common(1)[0]
         detail += (f"; a constant {majority_label!r} would agree {majority_hits} "
                    f"({majority_hits / calibrated:.2f})")
+        brier, brier_n = _brier(brier_rows)
+        detail += (f"; Brier {brier:.3f} over {brier_n} probability record(s) "
+                   f"(lower is better; a constant answer at the label frequencies is the baseline)")
         old, new = text_sides["old"], text_sides["new"]
         # The pooled 0.5-cut band can be one era's doing, so each era's own band p is
         # printed beside its agree count: a separation that vanished after the text
