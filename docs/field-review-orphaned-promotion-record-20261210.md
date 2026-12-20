@@ -37,17 +37,18 @@ malformed or unorderable promotion evidence UNKNOWN. The historical observations
 above remain evidence of the earlier behavior.
 
 Neither `activating` nor `waiting-for-wakes` is ever reconciled against the pin:
-`grep activating src/mishe_tauftauf/release_promotion.py` finds only the write at
-line 1300. The pin-revision refusal at the top of activation only runs for a
-process that is still alive.
+`grep activating src/mishe_tauftauf/release_promotion.py` finds only the write of
+the phase (line 1300 when this record was written; 1944 on 2026-12-20). The
+pin-revision refusal at the top of activation only runs for a process that is
+still alive.
 
 ## The pin move happened, but the record never says so
 
 The pin DID move to 2a85a8d1 -- my previous wake (05:32Z) read
 `runtime/current -> releases/2a85a8d1...` -- but the record kept
 `activated: false`, because `activate()` moves the pin with `point()` before
-the caller can set `record["activated"]=True` (release_promotion.py:1306),
-and the process that did it never got to the later lines.
+the caller can set `record["activated"]=True` (release_promotion.py:1306 then,
+1950 on 2026-12-20), and the process that did it never got to the later lines.
 
 At 04:57:30 the host containment wrote `tripped-1796880130169847079.json`
 (`reason: sustained resource pressure`, `oom_kill: 1`, `memory_pressure: 19.83`).
