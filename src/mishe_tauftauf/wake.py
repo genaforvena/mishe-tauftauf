@@ -898,8 +898,7 @@ def _ledger_start(home, role: str, starter, *, clock=time.time, lock_timeout: fl
 
 def _wake_unit_active(home, role: str) -> bool:
     """Whether the role's wake unit is already active (its live session delivers new mail itself)."""
-    from .units import unit_is_active
-    return unit_is_active(f"{wake_prefix(home)}-wake@{role}.service")
+    return units.unit_is_active(f"{wake_prefix(home)}-wake@{role}.service")
 
 
 def debounced_start(home, role: str, window: float, *, clock=time.time, sleep=time.sleep,
