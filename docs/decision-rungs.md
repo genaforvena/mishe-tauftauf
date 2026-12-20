@@ -175,33 +175,29 @@ the decided band (the `12 of 13` below) falls below roughly 80%, raise `ORDINARY
 toward 0.70; the 56-of-61 figure is the escalation band, which no cut decides.
 
 The gate's cut is a measured number, so the evidence check prints a ladder over every
-paired `ordinary` offer at 0.3, 0.4, the live 0.5 and 0.6: 73/86, 58/67, 47/51,
+paired `ordinary` offer at 0.3, 0.4, the live 0.5 and 0.6: 74/87, 59/68, 47/51,
 and 26/30 confirmed respectively on the latest read. These counts show how many offers
 each cut would decide and how many a mind confirmed; read both together, never the
 decided count alone. The sample does not separate the cuts, so the gate stays at 0.5
 until a cut decides more at the same or better confirmation.
 
-Read 2026-12-20 01:33Z (latest; supersedes the 2026-12-19 13:19Z read and earlier passes):
-the 0.50-0.70 gate band has 22 decided rows, 13 paired, 12 of 13 matching
+Read 2026-12-20 16:26Z (latest; supersedes the 2026-12-20 01:33Z read and earlier passes):
+the 0.50-0.70 gate band has 25 decided rows, 13 paired, 12 of 13 matching
 the mind's label (by offer `ordinary` 12 of 13), and 0 of 8 matured fix-or-revert
-outcomes followed, with 14 still inside the 72 h window. The aged
-control reads 0 of 8 followed in the band against 36 of 378 at the 0.7 gate, so
+outcomes followed, with 17 still inside the 72 h window. The aged
+control reads 0 of 8 followed in the band against 36 of 379 at the 0.7 gate, so
 nothing yet says the low gate behaves worse than the model's own decisions. Across
-the post-cutoff escalations 186 are paired, 122 agreeing with the offer (67.9
+the post-cutoff escalations 191 are paired, 125 agreeing with the offer (69.6
 expected by chance, one-sided p<0.001); both offer texts are fully paired (old 70 of
-93 agree, 2026-12-12 text 52 of 93). Pairing is still a mind's job: only
+93 agree, 2026-12-12 text 55 of 98). Pairing is still a mind's job: only
 `commit-risk-final` writes a `final_label`, so the duty reports
 `N escalation(s) still unpaired` as a fact and a sweep is the whole repair; this
-wake paired the six open escalations (`f742270e3`, offered `dispatch-path` at 0.51,
-labeled `ordinary` — voice output/feedback without a wake or lock path; `f8bde8cb6`,
-offered `dispatch-path` at 0.52, labeled `dispatch-path` — adds the speaker role and
-a signal waking it; `86af8cb80`, offered `ordinary` at 0.44, labeled `ordinary`;
-`e11abba4a`, offered `dispatch-path` at 0.54, labeled `ordinary` — reports cut-wake
-leftovers only; `802cf829b`, offered `ordinary` at 0.41, labeled `dispatch-path` —
-adds the talk-conversation signal and duty waking speaker; `0acc80169`, offered
-`dispatch-path` at 0.41, labeled `dispatch-path` — wakes speaker through a DM and
-honours the speaking lock in the listener), and the debt reads zero. The
-ladder is 0.3: 73/86, 0.4: 58/67, 0.5: 47/51, 0.6: 26/30 confirmed ordinary
+wake paired the two open escalations (`93d7b6b46`, offered `dispatch-path` at 0.56,
+labeled `ordinary` — waits for Bose capture release before playback, no wake or
+lock path; `af00a80b4`, offered `dispatch-path` at 0.59, labeled `ordinary` —
+spreads store-row expiry in the records verifier, no dispatch path), and the debt
+reads zero. The
+ladder is 0.3: 74/87, 0.4: 59/68, 0.5: 47/51, 0.6: 26/30 confirmed ordinary
 offers, still not separating the cuts. The 0.50 gate stays. What
 would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
 a materially better aged 0.7-gate rate (the gate is too permissive), or paired
@@ -475,13 +471,13 @@ more of that (`dispatch-path` 26 of 93 followed, `ordinary` 24 of 281), which is
 question, not a reason to move the threshold.
 
 The same line now also prints a Brier score over the paired rows' whole probability
-record: `Brier 0.522 over 186 probability record(s)` on 2026-12-20. Agreement counts only
+record: `Brier 0.524 over 191 probability record(s)` on 2026-12-20. Agreement counts only
 the offered label, so a row that offered the wrong label but put most of its mass on the
 mind's answer scores exactly like one that was confident and wrong; the Brier score sums
 the squared error of every option's probability against the one-hot mind label and averages
 over rows, so lower is better and the shape of the record shows. It is read against a
-constant answer at the label frequencies (0.589 on those 186 rows), never against zero: the
-records beat that baseline only by 0.067, which is the same conclusion the agreement bands give,
+constant answer at the label frequencies (0.587 on those 191 rows), never against zero: the
+records beat that baseline only by 0.063, which is the same conclusion the agreement bands give,
 one number instead of many.
 
 The 72 h outcome cannot replace that mind label. It is the obvious cheap pairing (it fills
