@@ -368,7 +368,8 @@ bytes.
   `ConditionResult=no` on an inactive/failed unit), and the activation rolls
   back or records UNKNOWN if the rollback cannot be observed. A probe that is
   inactive for any other reason fails the promotion after the 90-second wait.
-- `mishe-failed@` and the doctor.
+- `<prefix>-failed@`: systemd's failure-report oneshot, run through `OnFailure=`
+  when a generated unit fails; it records the failure as a RED signal. The doctor runs beside it.
 
 `systemctl --user list-units 'mishe*'` shows them. Units are named under `--prefix`
 (default `mishe`) and written to `--unit-dir` (default `~/.config/systemd/user`).
@@ -427,7 +428,10 @@ mishe hold off              # releases the hold and requests a wake for each rol
 
 It prints `running` once the hold is gone (`held` if the hold file is still there). A role that was already started less than 150 s earlier is not
 started again by this call.
-That spacing delays a start rather than dropping the owed work: the next scheduler pass (`mishe-arm.service`) retries it while the role remains owed.
+That spacing delays a start rather than dropping the owed work: the next scheduler arm —
+a producer finishing, or the due timer re-arming — retries it through `resume_owed` while
+the role remains owed; `mishe-arm.service` runs the same arm once at boot to re-arm the
+next-due timer.
 Starts are recorded under a shared lock in `wake-start-ledger.json` (site home): one
 entry per role, the last start time the spacing reads, and a reservation written ahead
 of a request when a start is pending. It is spacing state, not a wake history:
@@ -467,8 +471,8 @@ lock with the budget left is deferred to the next scheduler pass the same way.
 Requested wakes may wait behind the site's concurrency limit (one running wake by
 default); they start as earlier wakes finish. A queued start re-evaluates the pressure
 cap on every attempt, so slots freed when host pressure clears are used immediately;
-the interactive `speaker` role skips the FIFO queue and may start through a promotion
-hold, while manual, boot and root-migration holds still stop it.
+the interactive `speaker` role skips the first-in, first-out (FIFO) queue and may start
+through a promotion hold, while manual, boot and root-migration holds still stop it.
 A burst of triggers does not become a burst of wakes. Each role's path unit starts a
 debounce unit instead: it waits a coalescing window (120 s by default,
 `WAKE_DEBOUNCE_DEFAULT_SECONDS` in `units.py`, with per-role overrides in
