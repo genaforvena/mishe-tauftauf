@@ -793,8 +793,9 @@ field, so say which window you compared when you report the numbers.
 
 ## Wake queueing
 
-Wakes share five slots (`wake-concurrency.json`), and each role's first
-candidate also has its own `max_parallel` cap (the free model 3). A wake waits
+Background wakes share five slots (`wake-concurrency.json`), and each role's first
+candidate also has its own `max_parallel` cap (the free model 3); the interactive
+`speaker` runs in its own lane described below. A wake waits
 for a slot before the router selects an engine. Measured 2026-12-13 over 24 h of
 `engine/routing-ledger.jsonl` (723 paired wakes): pre-select wait p50 36 s, p90
 368 s; with no later start overtaking it p50 5 s, after 1-2 overtakers 248 s,

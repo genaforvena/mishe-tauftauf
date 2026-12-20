@@ -117,9 +117,11 @@ Replace the clip to change the word.
 The call then belongs to the `speaker` role, which is an ordinary mind. The watcher sends it
 the text-around-us stream around the call as a DM (`[dm] to=speaker`) and touches its inbox,
 which wakes it through the normal wake path (`mishe-wake@speaker.service`; its coalescing
-window is 5 s instead of the 120 s used for background roles). Its start takes a free dispatch
-slot ahead of the FIFO background queue, and every hold (including a promotion's activation
-hold) stops it. The
+window is 5 s instead of the 120 s used for background roles, and its start spacing is
+5 s instead of 150 s). It runs in its own priority lane: a dedicated dispatch slot outside
+the shared `wake-concurrency.json` limit and host-pressure cap, a priority lane above a
+route's shared `max_parallel` cap, and no 30 s pressure start gate. Every hold (including a
+promotion's activation hold) stops it. The
 wake reads the call message, the streamed transcript and the responder log; it works with the
 full repository and tools, and answers the room through the mouth
 (`household_responder.py speak`). Nothing in the call path restricts its tools or runs a

@@ -13,8 +13,8 @@ def declared(home) -> frozenset[str]:
 
 DEFAULT = ("genome", "witness", "senses", "discover", "health", "docs", "research-methods", "speaker")
 
-#: Roles that answer a person in real time. Their starts take a free slot ahead of
-#: the FIFO background queue; every hold still stops them.
+#: Roles that answer a person in real time. Their starts run in a dedicated priority
+#: lane outside the shared cap; every hold still stops them.
 INTERACTIVE = frozenset({"speaker"})
 
 
