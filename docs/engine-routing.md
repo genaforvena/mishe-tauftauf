@@ -93,6 +93,16 @@ qwen4 to tier 2 for all 15 roles; its cut-penalised score (0.31) puts it last
 in that tier, behind the Claude safety net, inkling-2-mini, tokenrouter and
 sensenova. Revert to `routes.json.pre-qwen4-tier2-20261219T183333Z.json` if
 that replacement fails.
+Measured 2026-12-20: go-a was at its 2-wake `max_parallel` cap for 8.5 h of
+the previous 24 h, and 50 selects spilled to slower free candidates while it
+was full (35 yielded, 12 timeout, 2 open, 1 quota no-yield). Those overflow
+cuts include pub's 09:41Z and genome's 11:03Z 2100 s busy hard caps on
+tokenrouter, and inkling-2-mini's 7 timeouts in 28 wakes. go-a's account
+window was FRESH with 30% of the 7 d window left for the 12.8 h to reset, 89%
+of 5 h and 65% of monthly, and no non-yield outcomes in 24 h. The route table
+now gives all 15 go-a candidates `max_parallel` 3; backup
+`routes.json.pre-steward-goa-cap3-20261220T1125Z.json`. Revert if go-a shows
+rate-limit or quota refusals or overflow picks do not fall.
 Measured 2026-12-19 from the ledger's `idle_s` (recorded on cut rows since 15
 Dec): of 37 hard-cap rows, 31 were cut within 60 s of their last progress and the
 median was 9.8 s. Only the three `inkling-2-mini` stall rows show 600 s of real
