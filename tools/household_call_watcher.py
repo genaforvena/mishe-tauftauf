@@ -52,11 +52,54 @@ from mishe_tauftauf import text_around_us as tau  # noqa: E402
 WORK = hr.WORK
 STATE = "speaker-calls.json"
 LOCK = "call-watcher.lock"
+PROXY_STATUS = "speaker-proxy.status.json"
+PROXY_INBOX = "speaker-proxy-inbox.jsonl"
+#: How fresh the proxy heartbeat must be before calls are handed to it instead of a wake.
+PROXY_FRESH_S = 15.0
 #: How far back a pass looks for unseen transcript rows; one hour covers a stopped loop.
 STREAM_LOOKBACK_S = 3600.0
 #: How much of the text-around-us stream travels with a call in the DM to the speaker mind.
 STREAM_CONTEXT_S = 180.0
 MAX_MESSAGE_ROWS = 80
+
+
+def proxy_alive(site: Path, now: float | None = None) -> bool:
+    """Whether the persistent speaker proxy has a fresh heartbeat."""
+    now = time.time() if now is None else now
+    try:
+        doc = ht.parse_json((site / WORK / PROXY_STATUS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(doc, dict):
+        return False
+    updated = doc.get("updated")
+    if not isinstance(updated, (int, float)) or isinstance(updated, bool):
+        return False
+    age = now - float(updated)
+    return -60.0 <= age <= PROXY_FRESH_S
+
+
+def enqueue_proxy_call(site: Path, call_t: float, context: list[dict], now: float | None = None) -> tuple[bool, str]:
+    """Append one call event to the proxy inbox; returns (ok, event id or error)."""
+    now = time.time() if now is None else now
+    rows = []
+    for row in context[-MAX_MESSAGE_ROWS:]:
+        if not isinstance(row, dict):
+            continue
+        epoch = row.get("epoch")
+        if not isinstance(epoch, (int, float)) or isinstance(epoch, bool):
+            continue
+        rows.append({"t": float(epoch), "text": str(row.get("text") or "")})
+    event_id = f"call-{int(call_t * 1000)}-{int(now * 1000)}"
+    event = {"v": 1, "id": event_id, "t": call_t, "rows": rows}
+    try:
+        path = site / WORK / PROXY_INBOX
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(event, ensure_ascii=False) + "\n")
+    except OSError as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+    return True, event_id
 
 
 def load_cursor(site: Path) -> float | None:
@@ -175,9 +218,21 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
     context = tau.recent(site, now, STREAM_CONTEXT_S)
     message = compose_message(site, call_t, context)
     ack = hr.ack(site, call_t, now, dry_run=dry_run)
+    use_proxy = proxy_alive(site, now)
     if dry_run:
-        decisions.append({"t": call_t, "action": "dry-run", "intent": "wake-speaker",
+        decisions.append({"t": call_t, "action": "dry-run",
+                          "intent": "proxy-call" if use_proxy else "wake-speaker",
                           "ack": bool(ack), "message": message})
+        return _print(decisions)
+    if use_proxy:
+        sent, detail = enqueue_proxy_call(site, call_t, context, now)
+        if not sent:
+            print(f"speaker proxy handoff failed: {detail}", file=sys.stderr)
+            decisions.append({"t": call_t, "action": "failed", "reason": detail})
+            return _print(decisions)
+        save_cursor(site, newest)
+        decisions.append({"t": call_t, "action": "proxy-call", "ack": bool(ack),
+                          "event": detail, "rows": len(context)})
         return _print(decisions)
     sent, detail = send_to_speaker(site, message)
     if not sent:

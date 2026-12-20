@@ -38,6 +38,16 @@ def tidy(text: str) -> str:
     return text.strip()
 
 
+def decode_utf8(data: bytes) -> str:
+    """Decode streamed bytes tolerantly (replacement characters, never a crash)."""
+    return data.decode("utf-8", "replace")
+
+
+def has_content(text: str) -> bool:
+    """True when text contains anything besides surrounding whitespace."""
+    return bool(tidy(text))
+
+
 def nonblank_lines(text: str) -> list[str]:
     return [ln for ln in text.splitlines() if ln.strip()]
 
@@ -155,6 +165,212 @@ def names_mishe(text: str) -> bool:
         if is_hint_word(word):
             return True
     return False
+
+
+# --- streaming speech chunks and model output ----------------------------------------------------
+
+def split_sentences(text: str, *, max_chars: int = 180) -> tuple[list[str], str]:
+    """Split complete sentences from a streaming buffer, returning (sentences, remainder).
+
+    A sentence ends at . ! ? … or a newline followed by whitespace or the end of the
+    buffer; a long sentence without punctuation is cut at the last space, comma or
+    semicolon within max_chars so a single chunk never blocks synthesis for too long.
+    """
+    out: list[str] = []
+    start = 0
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch in '.!?…\n':
+            j = i + 1
+            while j < n and text[j] in '»"\')]':
+                j += 1
+            if j >= n or text[j].isspace():
+                chunk = text[start:j].strip()
+                if chunk:
+                    out.append(chunk)
+                start = j
+                i = j
+                continue
+        if i - start + 1 >= max_chars:
+            end = i + 1
+            cut = max(text.rfind(' ', start, end), text.rfind(',', start, end),
+                      text.rfind(';', start, end))
+            cut = end if cut <= start else cut + 1
+            chunk = text[start:cut].strip()
+            if chunk:
+                out.append(chunk)
+            start = cut
+            i = cut
+            continue
+        i += 1
+    return out, text[start:].lstrip()
+
+
+def omp_stream_event(line: str) -> tuple[str, str] | None:
+    """Decode one OMP JSON-lines event into ('text', delta) or ('reset', '') or ('error', reason).
+
+    Returns None for any event that is not assistant text, a provider retry or an
+    assistant error. Never treats model text as control.
+    """
+    try:
+        event = json.loads(line)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(event, dict):
+        return None
+    kind = event.get('type')
+    if kind == 'auto_retry_start':
+        return ('reset', '')
+    if kind != 'message_update':
+        return None
+    inner = event.get('assistantMessageEvent')
+    if not isinstance(inner, dict):
+        return None
+    if inner.get('type') == 'text_delta' and isinstance(inner.get('delta'), str):
+        return ('text', inner['delta'])
+    if inner.get('type') == 'error':
+        return ('error', str(inner.get('reason') or 'model error'))
+    return None
+
+
+class ProxyReplyParser:
+    """Incremental parser for the room voice protocol SAY:/JOB:.
+
+    ``feed(delta)`` returns (speech_text, jobs). ``SAY:`` streams the rest of its
+    line to speech, ``JOB:`` buffers the task to the end of its line, and plain
+    text (for a model that ignores the prefixes) streams to speech unchanged.
+    """
+
+    def __init__(self):
+        self._state = 'start'
+        self._head = ''
+        self._job = ''
+        self._after_prefix = False
+
+    def feed(self, delta: str) -> tuple[str, list[str]]:
+        speech: list[str] = []
+        jobs: list[str] = []
+        for ch in delta or '':
+            self._char(ch, speech, jobs)
+        return ''.join(speech), jobs
+
+    def _char(self, ch: str, speech: list[str], jobs: list[str]) -> None:
+        if self._state == 'start':
+            if not self._head and ch.isspace():
+                return
+            if ch == '\n' and not self._head:
+                return
+            self._head += ch
+            upper = self._head.upper()
+            if 'SAY:'.startswith(upper):
+                if upper == 'SAY:':
+                    self._state = 'say'
+                    self._head = ''
+                    self._after_prefix = True
+                return
+            if 'JOB:'.startswith(upper):
+                if upper == 'JOB:':
+                    self._state = 'job'
+                    self._head = ''
+                    self._job = ''
+                    self._after_prefix = True
+                return
+            self._state = 'plain'
+            speech.append(self._head)
+            self._head = ''
+            return
+        if self._state == 'say':
+            if self._after_prefix and ch.isspace() and ch != '\n':
+                return
+            self._after_prefix = False
+            if ch == '\n':
+                self._state = 'start'
+                speech.append(' ')
+            else:
+                speech.append(ch)
+            return
+        if self._state == 'plain':
+            if ch == '\n':
+                self._state = 'start'
+                speech.append(' ')
+            else:
+                speech.append(ch)
+            return
+        if self._state == 'job':
+            if self._after_prefix and ch.isspace() and ch != '\n':
+                return
+            self._after_prefix = False
+            if ch == '\n':
+                task = self._job.strip()
+                if task:
+                    jobs.append(task)
+                self._job = ''
+                self._state = 'start'
+            else:
+                self._job += ch
+
+    def finish(self) -> tuple[str, list[str]]:
+        speech: list[str] = []
+        jobs: list[str] = []
+        if self._state == 'start' and self._head:
+            speech.append(self._head)
+        elif self._state == 'job':
+            task = self._job.strip()
+            if task:
+                jobs.append(task)
+        self._state = 'start'
+        self._head = ''
+        self._job = ''
+        return ''.join(speech), jobs
+
+
+class WorkerReplyParser:
+    """Incremental parser for a background worker's NARRATE:/FINAL: protocol."""
+
+    def __init__(self):
+        self._buf = ''
+        self._final: list[str] = []
+        self._plain: list[str] = []
+        self._in_final = False
+
+    def feed(self, delta: str) -> list[str]:
+        narrations: list[str] = []
+        self._buf += delta or ''
+        while '\n' in self._buf:
+            line, self._buf = self._buf.split('\n', 1)
+            self._line(line, narrations)
+        return narrations
+
+    def _line(self, line: str, narrations: list[str]) -> None:
+        text = line.strip()
+        if not text:
+            return
+        upper = text.upper()
+        if upper.startswith('NARRATE:'):
+            message = text[len('NARRATE:'):].strip()
+            if message:
+                narrations.append(message)
+            return
+        if upper.startswith('FINAL:'):
+            self._in_final = True
+            part = text[len('FINAL:'):].strip()
+            if part:
+                self._final.append(part)
+            return
+        if self._in_final:
+            self._final.append(text)
+        else:
+            self._plain.append(text)
+
+    def finish(self) -> tuple[list[str], str]:
+        narrations: list[str] = []
+        if self._buf:
+            self._line(self._buf, narrations)
+            self._buf = ''
+        result = ' '.join(self._final).strip() or ' '.join(self._plain).strip()
+        return narrations, result
 
 
 # --- labels.tsv ----------------------------------------------------------------------------------

@@ -46,11 +46,11 @@ listener keeps running from the release it started in, and that release can be p
 it lives (Dec 2026: chained passes died opening a pruned release's watcher). The watcher watches
 the text-around-us stream (`private/text-around-us/YYYY-MM-DD.jsonl`, written by
 `text_around_us.accept` for every transcribed segment) and nothing else. When a streamed row
-names Mishe, it plays the pre-recorded "Yes" clip and sends the stream around the call to the
-`speaker` role as a DM on the plant's chat tape (`mishe append --source household-talk`, which
-also touches the role's inbox and wakes it like any other mind). The DM carries the call time
-and the last three minutes of the stream; the full transcript stays in the day files. The
-watcher does no intent matching, reply templates, or model calls of its own, and its cursor
+names Mishe, it plays the pre-recorded "Yes" clip and hands the event (call time and the last
+three minutes of the stream) to the live room-voice proxy, or falls back to a DM on the
+plant's chat tape (`mishe append --source household-talk`) that wakes the `speaker` role when
+the proxy heartbeat is stale. The full transcript stays in the day files. The watcher does no
+intent matching, reply templates, or model calls of its own, and its cursor
 (`spatial/work/household/speaker-calls.json`) sends a call once. While `quiet.flag` or
 `speech-quiet.json` exists, a call is consumed without an acknowledgement or a wake. Stop
 phrases suspend the microphone in `text_around_us`. The speaking lock keeps the listener deaf
@@ -114,19 +114,28 @@ Mishe is speaking. A call counts when the recognizer heard the name in a segment
 arrives after the 8 s window closes and is transcribed, not the instant the name is said.
 Replace the clip to change the word.
 
-The call then belongs to the `speaker` role, which is an ordinary mind. The watcher sends it
-the text-around-us stream around the call as a DM (`[dm] to=speaker`) and touches its inbox,
-which wakes it through the normal wake path (`mishe-wake@speaker.service`; its coalescing
-window is 5 s instead of the 120 s used for background roles, and its start spacing is
-5 s instead of 150 s). It runs in its own priority lane: a dedicated dispatch slot outside
-the shared `wake-concurrency.json` limit and host-pressure cap, a priority lane above a
-route's shared `max_parallel` cap, and no 30 s pressure start gate. Every hold (including a
-promotion's activation hold) stops it. The
-wake reads the call message, the streamed transcript and the responder log; it works with the
-full repository and tools, and answers the room through the mouth
-(`household_responder.py speak`). Nothing in the call path restricts its tools or runs a
-separate one-turn model: the per-call `household_voice_mind.py` unit, reply templates and
+The call then belongs to the persistent room-voice proxy (`tools/speaker_proxy.py`,
+service `mishe-speaker-proxy.service`) when its heartbeat
+(`spatial/work/household/speaker-proxy.status.json`) is fresh (15 s). The watcher appends
+the call and the text-around-us context to
+`spatial/work/household/speaker-proxy-inbox.jsonl` instead of waking the `speaker` role.
+The proxy runs a fast model with streaming output: `SAY:` lines go sentence-by-sentence
+through `household_responder.SpeechStream` into one bridge stream, and `JOB: <task>` lines
+start separate worker OMP model processes recorded under `spatial/work/household/jobs/`.
+Worker `NARRATE:`/`FINAL:` lines are fed back through the proxy model so the room hears
+progress and results in the voice without the proxy waiting on the work. The proxy
+heartbeats its status file; when that heartbeat is stale the watcher falls back to the old
+path and sends `[dm] to=speaker`, which wakes the `speaker` role through the normal wake
+path (`mishe-wake@speaker.service`; 5 s coalescing and 5 s start spacing, its own priority
+slot and route lane). The speaker role remains for fallback calls, proxy/worker supervision
+and the rest of its area; the per-call `household_voice_mind.py` unit, reply templates and
 exchange windows were retired on 2026-12-19.
+
+The proxy reads optional tuning from `spatial/work/household/speaker-proxy.json`
+(`proxy_model`, `proxy_thinking`, `worker_model`, `worker_thinking`, `max_workers`, timeouts
+and context bounds; defaults are `opencode-go/deepseek-v4.1-flash` with `low` for voice and
+`medium` for workers, one worker). It does not match intents or play reply templates, and it
+uses the same quiet flags, speaking lock and Bose/Note3 fallback as every other line.
 
 The `speaker` role follows `household-mouth` (which room output a line reached against the
 speaker path's own reading) and `gbt-speaker-usage` (the Bose bridge carrying audio). The

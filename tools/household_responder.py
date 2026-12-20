@@ -25,9 +25,11 @@ import argparse
 import importlib.util
 import json
 import os
+import queue
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -325,6 +327,17 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
             return 4, target or speak_target()
     # the listener records nothing while this holds; the finally clause releases it when the line ends
     lock.write_text(str(now + 60))
+    stop_refresh = threading.Event()
+
+    def refresh_lock() -> None:
+        while not stop_refresh.wait(5):
+            try:
+                lock.write_text(str(time.time() + 60))
+            except OSError:
+                pass
+
+    refresher = threading.Thread(target=refresh_lock, daemon=True)
+    refresher.start()
     used = target or speak_target()
     why = ""
     try:
@@ -336,12 +349,249 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
             rc = _play(used, text)
         return rc, used
     finally:
+        stop_refresh.set()
+        refresher.join(timeout=1)
         lock.write_text(str(time.time()))
         row = {"t": round(now, 1), "lang": lang, "reply": text, "kind": "spoken",
                "target": used, "end": round(time.time(), 1)}
         if why:
             row["bose_why"] = why
         log_exchange(site, row, now)
+
+
+class StreamRefused(RuntimeError):
+    """The streaming mouth refused to start: quiet or another line holds the lock."""
+
+    def __init__(self, code: int, target: str, reason: str):
+        super().__init__(reason)
+        self.code = code
+        self.target = target
+
+
+def _pcm_for(wav: Path) -> tuple[bool, str]:
+    pcm = subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-i", str(wav), "-f", "s16le",
+         "-ar", BOSE_RATE, "-ac", "2", "-"],
+        capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+    if pcm.returncode != 0 or not pcm.stdout:
+        return False, f"pcm conversion rc={pcm.returncode}: {pcm.stderr[:120]!r}"
+    return True, pcm.stdout
+
+
+class SpeechStream:
+    """Speak streamed text sentence-by-sentence over one bridge send stream.
+
+    ``feed`` accepts text deltas as the fast model produces them; sentences are
+    synthesized by a background thread and written as PCM to one ``netaudio send``
+    process, so speech starts after the first sentence instead of after the full
+    reply. The speaking lock is held (and refreshed) for the whole stream and the
+    HDMI/Note3 fallback is used if the speaker send fails before playing.
+    """
+
+    def __init__(self, site: Path, lang: str = "ru", target: str | None = None):
+        if target is not None and target not in SPEAK_TARGETS:
+            raise StreamRefused(2, str(target), f"unknown speak target: {target}")
+        self.site = Path(site)
+        self.lang = lang
+        if quiet(self.site):
+            raise StreamRefused(3, target or speak_target(), "quiet.flag present")
+        self.lock = self.site / WORK / SPEAK_LOCK
+        now = time.time()
+        if self.lock.exists():
+            until = ht.epoch_text(self.lock.read_text())
+            if until is not None and until > now:
+                raise StreamRefused(4, target or speak_target(), "a line is already in flight")
+        self.lock.write_text(str(now + 60))
+        self.started = now
+        self.target = target or speak_target()
+        self.used = self.target
+        self.why = ""
+        self.rc = 0
+        self.full = ""
+        self._pending = ""
+        self._stopped = threading.Event()
+        self._sentences: queue.Queue = queue.Queue(maxsize=64)
+        self._pcm: queue.Queue = queue.Queue(maxsize=8)
+        self._refresh_stop = threading.Event()
+        self._refresher = threading.Thread(target=self._refresh_lock, daemon=True)
+        self._refresher.start()
+        self._synth_thread = threading.Thread(target=self._synth_loop, daemon=True)
+        self._play_thread = threading.Thread(target=self._play_loop, daemon=True)
+        self._synth_thread.start()
+        self._play_thread.start()
+        self._closed = False
+
+    def _refresh_lock(self) -> None:
+        while not self._refresh_stop.wait(5):
+            try:
+                self.lock.write_text(str(time.time() + 60))
+            except OSError:
+                pass
+
+    def feed(self, delta: str) -> None:
+        """Accept one text delta; complete sentences are queued for synthesis."""
+        if not delta or self._stopped.is_set():
+            return
+        self.full += delta
+        self._pending += delta
+        sentences, self._pending = ht.split_sentences(self._pending)
+        for sentence in sentences:
+            self._sentences.put(sentence)
+
+    def _synth_loop(self) -> None:
+        try:
+            with tempfile.TemporaryDirectory(prefix="mishe-voice-stream-") as tmp:
+                count = 0
+                while True:
+                    sentence = self._sentences.get()
+                    if sentence is None:
+                        break
+                    if self._stopped.is_set():
+                        continue
+                    if quiet(self.site):
+                        self.rc = 3
+                        self._stopped.set()
+                        continue
+                    count += 1
+                    wav = Path(tmp) / f"{count}.wav"
+                    ok, note = _synth_wav(sentence, wav)
+                    if not ok:
+                        self.rc = 5
+                        self.why = f"synth failed: {note}"[:200]
+                        self._stopped.set()
+                        break
+                    if note == "piper":
+                        print("stream synth: clone unavailable, used piper fallback", file=sys.stderr)
+                    ok, pcm = _pcm_for(wav)
+                    if not ok:
+                        self.rc = 5
+                        self.why = pcm
+                        self._stopped.set()
+                        break
+                    self._pcm.put((pcm, sentence))
+        except Exception as exc:  # the mouth must still close and release the lock
+            self.rc = 5
+            self.why = f"synth loop failed: {type(exc).__name__}: {exc}"[:200]
+        finally:
+            self._pcm.put(None)
+
+    def _open_sender(self):
+        if not BOSE_SEND.exists():
+            self.why = f"send missing: {BOSE_SEND}"
+            return None
+        try:
+            return subprocess.Popen([str(BOSE_SEND), "send", BOSE_HOST, BOSE_PORT],
+                                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.PIPE)
+        except OSError as exc:
+            self.why = f"send start failed: {exc}"[:200]
+            return None
+
+    def _close_sender(self, proc) -> int:
+        try:
+            if proc.stdin is not None:
+                proc.stdin.close()
+        except (OSError, ValueError):
+            pass
+        try:
+            rc = proc.wait(timeout=300)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            rc = 124
+        if rc != 0:
+            try:
+                err = ht.decode_utf8(proc.stderr.read(200))
+            except OSError:
+                err = ""
+            self.why = f"bose send rc={rc}: {ht.tidy(err)!r}"[:200]
+        return rc
+
+    def _play_loop(self) -> None:
+        sender = None
+        try:
+            while True:
+                item = self._pcm.get()
+                if item is None:
+                    break
+                if self._stopped.is_set():
+                    continue
+                pcm, sentence = item
+                if self.used == "bose":
+                    if sender is None:
+                        sender = self._open_sender()
+                        if sender is None:
+                            self.used = "note3"
+                    if sender is not None:
+                        try:
+                            sender.stdin.write(pcm)
+                            sender.stdin.flush()
+                            continue
+                        except (BrokenPipeError, OSError, ValueError) as exc:
+                            self.why = f"bose stream write failed: {exc}"[:200]
+                            self._close_sender(sender)
+                            sender = None
+                            self.used = "note3"
+                if self.used == "note3":
+                    rc = _play_note3(sentence)
+                    if rc != 0:
+                        self.rc = rc
+                        self.why = f"note3 speak rc={rc}"[:200]
+                        self._stopped.set()
+                        continue
+            if sender is not None:
+                rc = self._close_sender(sender)
+                sender = None
+                if rc != 0:
+                    self.rc = rc
+        except Exception as exc:  # report and release the mouth lock
+            self.rc = 5
+            self.why = f"play loop failed: {type(exc).__name__}: {exc}"[:200]
+        finally:
+            if sender is not None:
+                try:
+                    sender.kill()
+                except OSError:
+                    pass
+
+    def finish(self) -> tuple[int, str]:
+        """Flush pending text, wait for playback to finish and release the lock."""
+        if self._closed:
+            return self.rc, self.used
+        self._closed = True
+        try:
+            sentences, self._pending = ht.split_sentences(self._pending)
+            for sentence in sentences:
+                self._sentences.put(sentence)
+            if ht.has_content(self._pending):
+                self._sentences.put(self._pending)
+                self._pending = ""
+            self._sentences.put(None)
+            self._synth_thread.join()
+            self._play_thread.join()
+        finally:
+            self._stopped.set()
+            self._refresh_stop.set()
+            self._refresher.join(timeout=1)
+            self.lock.write_text(str(time.time()))
+            text = self.full
+            if ht.has_content(text):
+                row = {"t": round(self.started, 1), "lang": self.lang, "reply": text,
+                       "kind": "spoken", "target": self.used, "end": round(time.time(), 1)}
+                if self.used != self.target or self.why:
+                    if self.why:
+                        row["bose_why"] = self.why
+                log_exchange(self.site, row, self.started)
+        return self.rc, self.used
+
+
+def stream_speak(chunks, lang: str, site: Path, target: str | None = None) -> tuple[int, str]:
+    """Speak an iterable of text chunks through :class:`SpeechStream`."""
+    stream = SpeechStream(site, lang=lang, target=target)
+    try:
+        for chunk in chunks:
+            stream.feed(chunk)
+    finally:
+        return stream.finish()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -352,8 +602,28 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--text", required=True)
     sp.add_argument("--lang", choices=["ru", "en"], default="ru")
     sp.add_argument("--target", choices=list(SPEAK_TARGETS), default=None)
+    st = sub.add_parser("speak-stream")
+    st.add_argument("--site")
+    st.add_argument("--lang", choices=["ru", "en"], default="ru")
+    st.add_argument("--target", choices=list(SPEAK_TARGETS), default=None)
     a = ht.parse_argv(p, argv)
     site = site_root(a.site)
+    if a.cmd == "speak-stream":
+        try:
+            stream = SpeechStream(site, lang=a.lang, target=a.target)
+        except StreamRefused as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return exc.code
+        try:
+            while True:
+                chunk = sys.stdin.buffer.read1(4096)
+                if not chunk:
+                    break
+                stream.feed(ht.decode_utf8(chunk))
+        finally:
+            rc, used = stream.finish()
+        print(f"{'spoke' if rc == 0 else f'refused rc={rc}'} on {used}", file=sys.stderr)
+        return rc
     rc, used = speak(a.text, a.lang, site, target=a.target)
     print(f"{'spoke' if rc == 0 else f'refused rc={rc}'} on {used}", file=sys.stderr)
     return rc
