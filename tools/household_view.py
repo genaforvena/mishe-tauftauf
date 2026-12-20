@@ -23,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from mishe_tauftauf.body_perception import read_redmi10_dense_baseline
 from mishe_tauftauf import text_around_us as tau
+from mishe_tauftauf import signal_store
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from map_tiles import audio_unheard_minutes  # noqa: E402  (shared 24h blind-time reader)
 
@@ -1663,6 +1664,32 @@ def rhythm_lines(now):
     return out
 
 
+def mouth_line(now):
+    """Did Mishe's voice reach the room? Plain words from the household-mouth check's own reading.
+
+    A quiet room reads UNKNOWN by design (nothing was spoken for the check to judge), not a
+    fault; the check's own reason says so and is shown here so a reader does not take UNKNOWN
+    for a broken speaker. The signal store is the one reader, so a stopped producer or a
+    malformed registry reads its own UNKNOWN rather than a cached claim.
+    """
+    try:
+        sig = signal_store.read(SITE, "household-mouth", now=now)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return "  MOUTH: UNKNOWN (household-mouth signal unreadable: %s)" % type(exc).__name__
+    state, value = sig.state, sig.value
+    reason = str(sig.reason or "")
+    word = value if state == "OK" else state
+    prefix = f"{word} household-mouth: "
+    detail = reason[len(prefix):] if reason.startswith(prefix) else reason
+    if state == "OK" and value == "GREEN":
+        return "  MOUTH: GREEN — a line played on the speaker in the last 15 min"
+    if state == "OK" and value == "RED":
+        return "  MOUTH: RED — " + (detail or "a line did not reach the room as routed")
+    if state == "UNKNOWN":
+        return "  MOUTH: UNKNOWN — " + (detail or "no fresh judgement")
+    return "  MOUTH: UNKNOWN (%s%s)" % (word or "no state", ": " + detail if detail else "")
+
+
 def voice_lines():
     size = None
     try:
@@ -2009,7 +2036,7 @@ def _fit_lines(lines, max_rows):
         (lambda r: r.startswith("  signal"),
          lambda r: r.startswith("  phone bodies"), "phone-signal line(s)", 2, 0),
         (lambda r: "heard in the last 10 min" in r,
-         lambda r: r.startswith("  VOICE clone"), "sound-detail line(s)", 1, 0),
+         lambda r: r.startswith("  VOICE clone"), "sound-detail line(s)", 1, 1),
         (lambda r: r.startswith("  redmi10  acceleration"),
          lambda r: "daily shape by UTC hour" in r, "phone-detail line(s)", 1, 0),
     ]
@@ -2169,6 +2196,7 @@ def draw(max_rows=None):
     out.append("SOUND, VOICE, SENSOR FEEDS")
     now = time.time()
     out += sound_lines(now)
+    out.append(mouth_line(now))
     out += voice_lines()
     out += note3_lines(now)
     out.append("TEXT AROUND US (host screen only; read-only tail of today's private transcript)")

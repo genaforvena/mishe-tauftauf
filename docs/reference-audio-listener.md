@@ -78,7 +78,10 @@ older-than-15-minute speaker reading, or a speaker reading that is itself UNKNOW
 verdict) stays UNKNOWN, so a bridge nobody could read never blames the fallback or speaker
 line. On a quiet window the reason names when and where the last line in the retained log
 played (UTC time, dated when not today, target and age), or says there is no line in the
-retained log, so a quiet evening does not read as a dead mouth. A row with no output tag
+retained log, and ends "quiet room, nothing to judge, not a fault" so a quiet evening does
+not read as a dead mouth. The senses view (`tools/household_view.py`) prints the same
+reading as a `MOUTH:` line under SOUND, VOICE, SENSOR FEEDS, naming quiet UNKNOWN as
+quiet rather than broken. A row with no output tag
 (for example one written before the speaker became the mouth)
 is skipped, so it cannot hide the newest tagged line. The mouth is the Bose and the ears are
 being moved there too: the household's goal (Ilya, 2026-12-19) is the Bose as both the primary

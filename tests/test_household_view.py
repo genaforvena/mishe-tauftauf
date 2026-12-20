@@ -1436,6 +1436,40 @@ def test_sound_lines_names_how_much_of_the_day_was_unheard(tmp_path, monkeypatch
     assert "unheard" not in hv.sound_lines(now)[0]
 
 
+def test_mouth_line_quiet_unknown_reads_as_quiet_not_broken(tmp_path, monkeypatch):
+    from mishe_tauftauf import signal_store
+    now = 1797744262.0
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    signal_store.register(tmp_path, "household-mouth", max_age=1200.0, subscribers=(), now=now)
+    signal_store.observe_unknown(
+        tmp_path, "household-mouth", now=now - 30, source="checks/household-mouth.py",
+        reason="UNKNOWN household-mouth: no line spoken in the last 15 min "
+               "(last at 03:50Z on the speaker, 1.6 h ago) — quiet room, nothing to judge, not a fault")
+    signal_store.refresh(tmp_path, "household-mouth", now=now - 30)
+    line = hv.mouth_line(now)
+    assert line.startswith("  MOUTH: UNKNOWN — no line spoken in the last 15 min")
+    assert "not a fault" in line and "UNKNOWN household-mouth:" not in line
+
+
+def test_mouth_line_green_and_red_come_from_the_signal_reading(tmp_path, monkeypatch):
+    from mishe_tauftauf import signal_store
+    now = 1797744262.0
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    signal_store.register(tmp_path, "household-mouth", max_age=1200.0, subscribers=(), now=now)
+    signal_store.observe(tmp_path, "household-mouth", "GREEN", now=now - 30, source="checks/household-mouth.py")
+    assert hv.mouth_line(now) == "  MOUTH: GREEN — a line played on the speaker in the last 15 min"
+    signal_store.observe(tmp_path, "household-mouth", "RED", now=now - 20, source="checks/household-mouth.py",
+                         reason="the voice played only on the Note3 fallback (1 line(s))")
+    line = hv.mouth_line(now)
+    assert line == "  MOUTH: RED — the voice played only on the Note3 fallback (1 line(s))"
+
+
+def test_mouth_line_unregistered_signal_reads_unknown(tmp_path, monkeypatch):
+    now = 1797744262.0
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    assert hv.mouth_line(now).startswith("  MOUTH: UNKNOWN (household-mouth signal unreadable")
+
+
 def test_rms_spark_is_on_a_fixed_scale_not_the_loudest_row():
     # A quiet window must read quiet: the old max-relative scaling drew a
     # full-height block for any window, however low its levels.

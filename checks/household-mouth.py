@@ -103,13 +103,17 @@ def _age_text(age_s: float) -> str:
 
 
 def _last_line_note(last: dict | None, now: float, window_s: float) -> str:
-    """Why there is no line in the window, without making a quiet room look like a dead mouth."""
+    """Why there is no line in the window, without making a quiet room look like a dead mouth.
+
+    Quiet is UNKNOWN because nothing was spoken for the check to judge, not because the
+    mouth failed; say that in the reason so a reader does not take UNKNOWN for broken.
+    """
     quiet = f"no line spoken in the last {round(window_s / 60)} min"
     if last is None:
-        return f"{quiet} (no line in the retained log)"
+        return f"{quiet} (no line in the retained log) — quiet room, nothing to judge, not a fault"
     target = "the speaker" if last.get("target") == "bose" else "the Note3 fallback"
     return (f"{quiet} (last at {_when_text(last['t'], now)} on {target}, "
-            f"{_age_text(now - last['t'])})")
+            f"{_age_text(now - last['t'])}) — quiet room, nothing to judge, not a fault")
 
 
 def lines_in(rows: list[dict]) -> list[dict]:
