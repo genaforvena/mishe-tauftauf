@@ -819,7 +819,13 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                                 cause += (f"; resolver {owner} woken since, answer not renewed "
                                           f"({name} is still unread)")
                             elif attended is False:
-                                cause += f"; resolver {owner} not woken since the lapse"
+                                # A started-but-unbegun unit writes no wake file yet: on
+                                # 2026-12-20 health's runner waited 22 min for a dispatch slot
+                                # while this said "not woken since the lapse". Say queued.
+                                queued = _queued_owner_wake(Path(home), [owner],
+                                                            inactive["recheck_at"], now)
+                                cause += (f"; {queued}" if queued else
+                                          f"; resolver {owner} not woken since the lapse")
                     else:
                         # An unexpired answer that predates this turn is written by some
                         # role, not necessarily the one registered to resolve the signal:

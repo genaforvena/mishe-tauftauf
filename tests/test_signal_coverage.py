@@ -372,6 +372,28 @@ def test_lapsed_disposition_with_no_resolver_wake_says_so(tmp_path, monkeypatch)
     assert "resolver senses not woken since the lapse" in cause[0]
     assert "woken since, answer not renewed" not in cause[0]
 
+def test_lapsed_disposition_with_queued_resolver_unit_says_queued(tmp_path, monkeypatch):
+    """2026-12-20: health's runner waited 22 min for a dispatch slot while the cause said
+    "not woken since the lapse". A live started-but-unbegun unit is queued, not absent."""
+    _wake_systemctl(monkeypatch, tmp_path, "activating")
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"phones": register_entry()})
+    observed(sigdir, "phones", value=None, state="UNKNOWN", at=NOW - 3 * MAX_AGE, seen=NOW - 60)
+    due = NOW - 600
+    dispositions.set_disposition(home, "phones", "known", "health", "stale",
+                                 ttl=600, now=due - 600)
+    (home / "wakes").mkdir()
+    (home / "dispatch").mkdir()
+    (home / "wake-start-ledger.json").write_text(json.dumps({"health": due + 100}))
+    import fcntl
+    with (home / "dispatch" / ".dispatch.run-steward").open("a+") as holder:
+        fcntl.flock(holder.fileno(), fcntl.LOCK_EX)
+        code, report = mod.run(home, NOW, sigdir=sigdir)
+    cause = [c for c in report["causes"] if c.startswith("ignored") and "phones" in c]
+    assert code == 2 and cause, report
+    assert "wake unit started for health is queued behind running wake steward" in cause[0]
+    assert "not woken since the lapse" not in cause[0]
+
 
 def test_known_disposition_without_recheck_wake_is_a_cause(tmp_path, monkeypatch):
     """2026-11-20 budget-claude: a recorded answer is only an answer if its recheck can
