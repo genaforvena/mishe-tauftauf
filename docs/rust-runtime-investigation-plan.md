@@ -7071,3 +7071,50 @@ Standing question: the scan now pays. After the change, `sqlite3VdbeExec` is
 pre-sizing the scan map from the store's row count, which removes the rehash
 cost without changing the map's contents; it has to be paired against the
 current live binary on the same pair before any claim.
+
+### 10.259 The store scan reads each column's sqlite3_value once: 68.1M Ir (8.0%) less, delivered (2026-12-20)
+
+10.256's `classify_raw` called `sqlite3_column_type` and then the matching
+`sqlite3_column_*` getter per column, so SQLite's `columnMem` (connection mutex
+plus bounds check) ran on every call, about 16 times per row. It now calls
+`sqlite3_column_value` once per column and reads type, text, bytes, int64 and
+double through the returned `sqlite3_value`; the order and type rule are
+unchanged (a wrong-class row is still a miss, invalid UTF-8 kind is still a
+miss, only the matching getter is called). The statement is not stepped or
+otherwise used between the value reads, so the pointers stay valid until the
+next step. `classify` (the rusqlite point path) is unchanged.
+
+Evidence: paired callgrind on `--view --home --size 20000000` over the same
+reflinked pair (`/mnt/mishe-scratch/rp-ffi-scan-pair-20261219/`, candidate and
+live binary both on `home.new` after a warm run): live `65dafc526` binary
+853,614,009 Ir vs new 785,538,627 Ir, **68,075,382 Ir (7.97%) less**, well
+above the ~2% spread. The `--view` output is byte-identical on the first line
+(`fold entries=36827 view=251 control=217 inbox=0 recent=12 sources=26
+yield=true view_digest=8c557df5460b1b92 verified=25462
+decisions=25462/0/11365`). Tests: `cargo test --release --locked --offline -j1`
+passes 10 in `mishe-records` and 10 in `mishe-role-view`.
+
+Refuted and reverted in the same wake: pre-sizing the scan map from
+`SELECT count(*) FROM verified` (a 3.8 ms index count on the pair store) did
+remove `reserve_rehash` (15.5M Ir), but measured 839,163,186 Ir against the live
+binary on the same pair, only 14,450,823 Ir (1.69%) less, under the ~2% spread
+bar. It is not in this change.
+
+Delivered: commit `8d1d1e2` (`rust/mishe-records/src/store.rs`).
+`mishe component promote mishe-records 8d1d1e2 --check-file
+SITE/artifacts/rust-plan-20261107/records-check-scan-20261219.json` returned
+`phase promoted`, `previous 65dafc526`, verify GREEN. Then
+`tools/install-rust-binaries.sh` (under `systemd-run ... MemoryMax=3G`) installed
+`SITE/bin/mishe-role-view` at sha256 `a6203b41…`, install record `source_commit
+8d1d1e2`. Live read on the real site exits 0 in 0.21 s with the same
+`view_digest=8c557df5460b1b92`; `mishe pain read rust-plan --launcher dashboard`
+exits 0.
+
+Standing question: the scan's remaining top self costs are `sqlite3VdbeExec`
+175,677,947 Ir (22.4%), `Store::lookup` (with the classifier inlined)
+87,829,089 (11.2%), `main` 73,003,879 (9.3%), `Pass::entry` 52,926,698 (6.7%),
+`sqlite3_column_value` 48,783,560 (6.2%), the scan map's `insert` 20,007,543 and
+`reserve_rehash` 15,501,145 (2.6% together), and `from_utf8` in `classify_raw`
+17,137,762 (2.2%). `sqlite3_column_value` is now the one call per column that
+replaces the getter/lock overhead; the next candidate is the map
+insert/rehash pair or the per-row `from_utf8` on `kind`.
