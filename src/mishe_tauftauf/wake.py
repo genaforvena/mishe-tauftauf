@@ -872,8 +872,19 @@ def _ledger_start(home, role: str, starter, *, clock=time.time, lock_timeout: fl
     engine = engines.for_role(home, role)
     if snap is None:
         snap = owed.check(home, role, now=clock())
-    if _defer_unavailable_engine(home, role, engine, now=clock(),
+    now = clock()
+    if _defer_unavailable_engine(home, role, engine, now=now,
                                  spontaneous_only=getattr(snap, "spontaneous_only", False)) is not None:
+        # This start served the replay it was resumed for: it only deferred to routing, and
+        # the engine-wait intention retries it. Leaving the entry pending let every arm
+        # re-stamp it, so its age never reached the original skip and the role kept
+        # re-entering the start path with no model (2026-12-20 18:28-19:10Z: genome and
+        # health replays stayed pending through repeated wait renewals). A replay newer
+        # than this check stays pending, as in run_wake.
+        try:
+            clear_wake_pending_replay(home, role, up_to=now)
+        except (TimeoutError, OSError) as exc:
+            print(f"mishe: replay ledger clear of {role} deferred: {exc}", file=sys.stderr)
         return "wait"
     return _start(home, role, starter or starter_for(home), clock, lock_timeout=lock_timeout)[0]
 

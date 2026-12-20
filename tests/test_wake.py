@@ -1727,3 +1727,19 @@ def test_arm_followup_reports_a_refused_transient_timer(tmp_path):
         wake._arm_followup(tmp_path, "speaker", clock=lambda: 1700000000.0,
                            runner=lambda *a, **k: Refused())
     assert "unit=" in str(exc.value) and "Failed to connect to bus" in str(exc.value)
+
+
+def test_model_waiting_start_does_not_renew_a_pending_replay(home, monkeypatch):
+    # 2026-12-20 18:28-19:10Z: a hold release resumed owed roles, no routed model was
+    # admitted, and every arm renewed the same replay's engine-wait. The replay stayed
+    # pending and re-entered the start path with no model to run it.
+    from types import SimpleNamespace
+    wake.record_wake_unserved(home, "genome", now=NOW - 1200)
+    monkeypatch.setattr(owed, "check", lambda home, role, now: SimpleNamespace(
+        reasons=["inbox"], spontaneous_only=False))
+    monkeypatch.setattr(wake, "_defer_unavailable_engine",
+                        lambda *a, **k: wake.WakeResult("waiting", wake.MODEL_WAIT_DETAIL))
+    monkeypatch.setattr(wake, "_settle_start", lambda *a, **k: pytest.fail(
+        "a model-waiting role must not request a start"))
+    wake.resume_owed(home, ["genome"], now=NOW, clock=lambda: NOW)
+    assert wake.pending_replays(home) == set()
