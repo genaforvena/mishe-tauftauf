@@ -587,11 +587,17 @@ def test_io_holders_no_grep_tag_for_a_non_scan_reader(tmp_path):
         "io mishe-wake@steward.service 200 MB")
 
 
-def test_scan_target_names_paths_and_rejects_pattern_only():
+def test_scan_target_names_paths_and_defaults_recursive_scans_to_cwd():
     assert tw.scan_target("grep -rn foo -- .mishe-tauftauf/") == ".mishe-tauftauf/"
     assert tw.scan_target("rg foo src/") == "src/"
     assert tw.scan_target("rtk grep -rn muse-ember-1.1-free -- .") == "."
-    assert tw.scan_target("grep -rn foo") is None
+    # A recursive search with no path token walks the process's cwd; treating it
+    # as unparseable dropped it from scan attribution (2026-12-20 bare grep gap).
+    assert tw.scan_target("grep -rn foo") == "."
+    assert tw.scan_target("rtk grep -rni foo") == "."
+    assert tw.scan_target("rg foo") == "."
+    assert tw.scan_target("grep -rn foo --") == "."
+    assert tw.scan_target("grep foo") is None       # non-recursive grep reads stdin
     assert tw.scan_target("python3 -m mishe_tauftauf wake steward") is None
 
 
@@ -705,6 +711,16 @@ def test_io_holders_tags_a_checkout_root_scan_as_site_home(tmp_path, monkeypatch
     os.symlink(checkout, proc / "10" / "cwd")
     before = tw.process_io(str(proc))
     fake_pid(proc, 10, 200 << 20, start=50, command="grep", argv=argv,
+             cgroup="/mishe.slice/mishe-wake@speaker.service")
+    assert tw.io_holders(str(proc), before, tw.process_io(str(proc))) == (
+        "io mishe-wake@speaker.service 200 MB [site-home scan: ., 2 files 0.0 MiB]")
+    # Same checkout-root scan with no path token at all: `grep -rn PATTERN`
+    # searches cwd, so it must still be named a site-home scan, not omitted.
+    bare_argv = ["grep", "-rn", "VOLUME_MAX"]
+    fake_pid(proc, 10, 0, start=50, command="grep", argv=bare_argv,
+             cgroup="/mishe.slice/mishe-wake@speaker.service")
+    before = tw.process_io(str(proc))
+    fake_pid(proc, 10, 200 << 20, start=50, command="grep", argv=bare_argv,
              cgroup="/mishe.slice/mishe-wake@speaker.service")
     assert tw.io_holders(str(proc), before, tw.process_io(str(proc))) == (
         "io mishe-wake@speaker.service 200 MB [site-home scan: ., 2 files 0.0 MiB]")

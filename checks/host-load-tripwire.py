@@ -423,13 +423,36 @@ def top_io(proc: str, before: dict, after: dict, sample_s: float) -> str:
 SCAN_PROGRAMS = frozenset({"grep", "rg", "ag", "ack", "ripgrep"})
 
 
+def _recursive_default(tokens: list[str], prog: int) -> bool:
+    """Whether this search walks the current directory when no path token is given.
+
+    ``rg``, ``ag``, ``ack`` recurse by default; ``grep`` only does so with
+    ``-r``/``-R`` or ``--recursive`` (a bare ``grep`` filters stdin instead).
+    """
+    if os.path.basename(tokens[prog]) != "grep":
+        return True
+    for tok in tokens[prog + 1:]:
+        if tok == "--":
+            break
+        if tok == "--recursive" or tok == "--directories=recurse":
+            return True
+        if tok.startswith("-") and not tok.startswith("--") and ("r" in tok[1:] or "R" in tok[1:]):
+            return True
+    return False
+
+
 def scan_target(command: str) -> str | None:
     """The searched path(s) of a grep/rg invocation in ``command``, or None.
 
-    A bare pattern search (``grep -rn foo``) has no path token to name, so it
-    returns None; ``grep -rn foo -- .mishe-tauftauf`` and ``rg foo src/``
-    return the path. Flag arguments (``-e pat``) are not parsed: the heuristic
-    is positional-only, enough to name the direction of a scan, never a verdict.
+    A recursive search with no path token (``grep -rn foo``, ``rg foo``) walks
+    the process's current directory, so it names ``.`` and ``scan_is_site_home``
+    resolves the scanner's cwd. On 2026-12-20 a bare recursive grep from the
+    checkout root walks the planted site home with no path in its command, and
+    returning None would omit it from scan attribution entirely. A non-recursive
+    ``grep foo`` reads stdin and still returns None; any invocation that is not
+    a grep/rg-style scan returns None. Flag arguments (``-e pat``) are not parsed:
+    the heuristic is positional-only, enough to name the direction of a scan,
+    never a verdict.
     """
     try:
         tokens = shlex.split(command)
@@ -442,9 +465,13 @@ def scan_target(command: str) -> str | None:
     rest = tokens[prog + 1:]
     if "--" in rest:
         after = rest[rest.index("--") + 1:]
-        return " ".join(after) if after else None
+        if after:
+            return " ".join(after)
+        return "." if _recursive_default(tokens, prog) else None
     positional = [tok for tok in rest if not tok.startswith("-")]
-    return " ".join(positional[1:]) if len(positional) >= 2 else None
+    if len(positional) >= 2:
+        return " ".join(positional[1:])
+    return "." if _recursive_default(tokens, prog) else None
 
 
 SCAN_MEASURE_S = 1.0
