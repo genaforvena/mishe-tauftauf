@@ -8,8 +8,11 @@ duty's verdict, the live Wi-Fi line's device naming and the driver's error-rate 
 usual?" busy-hour baseline rechecked 2026-11-20; the per-device reach row (the DEVICE PING
 freshness, future-timestamp and reply rules, and the `network-device-reach` duty) rechecked 2026-11-21;
 the outage list's probe-silence lines and the sing-box/tun0 terms rechecked 2026-11-24; the
-PAPERVPN END line (the endpoint round trip — newest batch only since 2026-12-12, its 2.5 h UNKNOWN bound and the host-guard wording on a stale
-reading) rechecked 2026-12-18 (the bound was 3 h until then); the garbled-received share on `WI-FI QUALITY` rechecked 2026-12-12;
+PAPERVPN END line (the endpoint round trip and its direct TLS handshake figure — newest batch
+only since 2026-12-12, its 2.5 h UNKNOWN bound and the host-guard wording on a stale
+reading) rechecked 2026-12-20 (the handshake was added to the producer and the detector that
+day; the bound was 3 h until 2026-12-18); the garbled-received share on `WI-FI QUALITY`
+rechecked 2026-12-12;
 the sustained-run baseline and its separate 24 h median label rechecked 2026-12-13; the Wi-Fi
 quality band-row order rechecked 2026-12-14; the sing-box LOG retried-handshake cost rechecked 2026-12-15;
 the per-device reach row's day median loss token rechecked 2026-12-15; the PAPERVPN END loss ping count rechecked 2026-12-16;
@@ -51,7 +54,7 @@ Terms used below:
 | Per-device reach (each named household device) | BUILT | The [DEVICE PING line](network-view.md) shows each device's average ping, loss and the reading's age. Failed replies, unreadable results and invalid or expired readings show UNKNOWN. A lossy device also carries its median spaced loss over the last day (`60% median spaced loss over 19 h`, spanning its answered passes; `med N%/24h` in the compact tier) once the day holds at least 20 answered spaced passes and the median is 5% or more, so one bad pass is told from a day-long condition. When the last day holds at least 20 lossy runs and at least 5 answered same-band peer readings, a lossy device also names its peers' evidence (`same-band peers clean in the same runs (N reads, worst M%): the device, not the band`), and one peer losing 30% or more in those runs stops the claim. Its detector is `network-device-reach` in `duties.json`
 | DNS lookup time | BUILT | `dns_ms` line with sparkline |
 | HTTPS time to stable sites | PARTLY | two sites (gstatic.com, cloudflare.com), full time and "failed in last 40" |
-| PaperVPN endpoint round-trip | BUILT | `endpoint_rtt_line()` shows only the newest batch — the same batch the `network-endpoint` detector judges — each endpoint's average, loss and age, so a rotated-out address drops off instead of reading UNKNOWN forever. No answer in that batch, no reading or a batch older than 2.5 h is UNKNOWN (one missed producer run; the 2 h period plus jitter and the run timeout keeps a healthy batch under ~2.04 h); when a stale reading coincides with a host-guard trip holding router units back, the line names that hold while remaining UNKNOWN |
+| PaperVPN endpoint round-trip | BUILT | `endpoint_rtt_line()` shows only the newest batch — the same batch the `network-endpoint` detector judges — each endpoint's average, loss and age, so a rotated-out address drops off instead of reading UNKNOWN forever. The direct TLS handshake is in the same batch rows and judged by the detector, but the line does not print it yet: it appears in the WHERE TIME GOES clause, which names the endpoint's own handshake with its age. A batch no ping answered, no reading or a batch older than 2.5 h is UNKNOWN (one missed producer run; the 2 h period plus jitter and the run timeout keeps a healthy batch under ~2.04 h); when a stale reading coincides with a host-guard trip holding router units back, the line names that hold while remaining UNKNOWN |
 
 ## Speed
 

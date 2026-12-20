@@ -4370,7 +4370,7 @@ def draw():
     guard_now = guard_line()
     guard_holding = guard_now.startswith(("TRIPPED", "TRIP RECORD"))
     out.append("  PAPERVPN END  " + endpoint_rtt_line(endpoint_rtt_rows(), guard_holding=guard_holding)
-               + "   (router eth0 ping, read-only)")
+               + "   (router eth0 ping and direct handshake, read-only)")
     out.append("")
     out.append("  OUTAGES (home internet DOWN, from the probes)")
     out.extend(outage_lines(data, containment_pause, router_reboots(), singbox=make_singbox_outage_fn()))
