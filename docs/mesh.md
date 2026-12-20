@@ -595,8 +595,10 @@ exactly what it is waiting for, who can resolve it and when it will decide.
 A wall records observations and intentions, not authority. Authors may commit
 checked scoped changes without routine permission. A broken dashboard does not
 freeze reader work. Small per-role work records distinguish ready actions from
-waiting tasks with a signal condition (`mishe yield --when`) or a timer (`--again`); an unchanged blocker need
-not call a model again. New mail and real observation gaps still arrive.
+waits: `--continue` for concrete follow-through, a signal condition
+(`mishe yield --when`) for a real prerequisite, or `--again` only for a named
+time-bound recheck or as the fallback paired with one; an unchanged blocker
+need not call a model again. New mail and real observation gaps still arrive.
 
 A stewardship label is not a reason to stop. Before waiting, a mind names the
 actual missing evidence, the protected restriction or the conflicting edit it
