@@ -140,10 +140,14 @@ and the rest of its area; the per-call `household_voice_mind.py` unit, reply tem
 exchange windows were retired on 2026-12-19.
 
 The proxy reads optional tuning from `spatial/work/household/speaker-proxy.json`
-(`proxy_model`, `proxy_thinking`, `worker_model`, `worker_thinking`, `max_workers`, timeouts
-and context bounds; defaults are `opencode-go/deepseek-v4.1-flash` with `low` for voice and
-`medium` for workers, one worker). It does not match intents or play reply templates, and it
-uses the same quiet flags, speaking lock and Bose/Note3 fallback as every other line.
+(`proxy_model`, `proxy_thinking`, `worker_model`, `worker_thinking`, `max_workers`, timeouts,
+context bounds, and spoken-length caps `reply_max_chars`/`reply_max_sentences` and
+`narration_max_chars`/`narration_max_sentences`; defaults are
+`opencode-go/deepseek-v4.1-flash` with `low` for voice and `medium` for workers, one worker, one
+sentence of at most 160 characters for a reply and at most 180 for a narration). Worker progress
+is narrated after `progress_min_age_s` (90 s) at most once per `narrate_progress_s` (120 s). It
+does not match intents or play reply templates, and it uses the same quiet flags, speaking lock
+and Bose/Note3 fallback as every other line.
 
 The `speaker` role follows `household-mouth` (which room output a line reached against the
 speaker path's own reading) and `gbt-speaker-usage` (the Bose bridge carrying audio). The
