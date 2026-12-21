@@ -229,6 +229,13 @@ def failure_repeats(run, units: list[str], window: float,
     res = run(["journalctl", *scope_args(scope), "--since", f"-{int(window)}s", "--no-pager",
                "-o", "short-unix", "--grep", FAILURE_MARK])
     if res.returncode != 0:
+        # journalctl exits 1 for a match-less --grep with "-- No entries --" and empty
+        # stderr (verified live 2026-12-21 with a quiet 15-min window). That is a
+        # readable journal proving nothing failed, not an unreadable one; treating it
+        # as unreadable turned GREEN transient residue into spurious UNKNOWN.
+        if (res.returncode == 1 and not (res.stderr or "").strip()
+                and res.stdout.strip() in ("-- No entries --", "")):
+            return {name: [] for name in units}
         return None
     times = {name: [] for name in units}
     for line in res.stdout.splitlines():

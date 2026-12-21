@@ -24,7 +24,8 @@ PROPERTIES = ("InactiveEnterTimestampMonotonic", "Transient", "Result", "Environ
 def fake_run(listing: str, stamps: dict[str, str], returncode: int = 0, journal: str | None = "",
              transient: set[str] | None = None, sites: dict[str, str] | None = None,
              results: dict[str, str] | None = None, calls: list[list[str]] | None = None,
-             system_listing: str | None = None, system_journal: str | None = ""):
+             system_listing: str | None = None, system_journal: str | None = "",
+             no_entries: bool = False):
     """A run stub: unit listing, per-unit properties, and the journal text (None = unreadable).
 
     ``listing`` is the user-scope listing unless ``system_listing`` is given (then
@@ -51,6 +52,8 @@ def fake_run(listing: str, stamps: dict[str, str], returncode: int = 0, journal:
             text = journal if "--user" in args else system_journal
             if text is None:
                 return subprocess.CompletedProcess(args, 1, stdout="", stderr="denied")
+            if no_entries:
+                return subprocess.CompletedProcess(args, 1, stdout="-- No entries --\n", stderr="")
             return subprocess.CompletedProcess(args, 0, stdout=text, stderr="")
         # Batched `show` (and the one-unit form): operands are the args after
         # "show" up to the first "-p"; blocks are blank-line separated, operand order.
@@ -188,6 +191,18 @@ def test_fresh_unit_without_repeats_is_green(check):
     run = fake_run(listing, {"plant-x.service": str(9000 * 1_000_000)},
                    journal="plant-x.service: Failed with result 'exit-code'.\n")
     code, line = check.sample(run, uptime=9000 + 60, max_age=3600)
+    assert code == 0
+    assert line.startswith("GREEN")
+
+
+def test_no_entries_journal_is_readable_empty_not_unknown(check):
+    # journalctl --grep exits 1 with "-- No entries --" on a quiet 15-min window
+    # (live 2026-12-21 after probe residue was cleaned); a fresh transient unit is
+    # GREEN, not UNKNOWN, when that empty answer is the only journal evidence.
+    listing = "row37-score.service loaded failed failed One-shot run\n"
+    run = fake_run(listing, {"row37-score.service": str(1000 * 1_000_000)},
+                   transient={"row37-score.service"}, no_entries=True)
+    code, line = check.sample(run, uptime=1000 + 5400, max_age=3600)
     assert code == 0
     assert line.startswith("GREEN")
 
