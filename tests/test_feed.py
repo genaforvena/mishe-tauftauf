@@ -747,6 +747,58 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(Feed(directory).append_runtime_once("mishe-tauftauf", request).sequence, 1)
             self.assertEqual(feed.tail_sequence(), 2)
 
+
+    @staticmethod
+    def _roll_identity_back(directory, keep: int) -> None:
+        """Leave the identity store at revision ``keep``, as an interrupted append does."""
+        import sqlite3
+        connection = sqlite3.connect(Feed(directory).identity_path)
+        with connection:
+            connection.execute("DELETE FROM identities WHERE sequence>?", (keep,))
+            connection.execute("UPDATE meta SET sequence=?", (keep,))
+        connection.close()
+
+    def test_stale_identity_catches_up_from_cursor_without_full_rebuild(self):
+        with tempfile.TemporaryDirectory() as directory:
+            feed = Feed(directory)
+            first = feed.append_runtime_once("mishe-tauftauf", "wake requested top-pain sensor for entry 1")
+            feed.append("human", "later\n")
+            feed.append("human", "third")
+            self._roll_identity_back(directory, first.sequence)
+            with patch.object(Feed, "_rebuild_identities",
+                              side_effect=AssertionError("stale identity took the full rebuild")):
+                replayed = Feed(directory).append_runtime_once("mishe-tauftauf", first.body)
+                self.assertEqual(replayed.sequence, first.sequence)
+                self.assertEqual(feed.append("human", "fourth").sequence, 4)
+            import sqlite3
+            connection = sqlite3.connect(feed.identity_path)
+            try:
+                self.assertEqual(connection.execute("SELECT sequence FROM meta").fetchone()[0], 4)
+                self.assertEqual(connection.execute("SELECT count(*) FROM identities").fetchone()[0], 4)
+            finally:
+                connection.close()
+
+    def test_stale_identity_on_another_tape_revision_rebuilds(self):
+        # A replaced tape (new inode) shares no prefix with the stored cursor, so
+        # the catch-up must refuse rather than extend rows from another revision.
+        with tempfile.TemporaryDirectory() as directory:
+            feed = Feed(directory)
+            feed.append_runtime_once("mishe-tauftauf", "wake requested top-pain sensor for entry 1")
+            feed.append("human", "later")
+            self._roll_identity_back(directory, 1)
+            replacement = Path(directory) / "replacement"
+            replacement.write_bytes(feed_module._encode_entry(
+                1, "2026-12-21T00:00:00Z", "human", "only entry of the replaced tape"))
+            os.replace(replacement, feed.path)
+            calls = []
+            catch_up = Feed._catch_up_identities
+            def spy(feed_self, handle, index, connection, sequence, metadata, malformed):
+                calls.append(catch_up(feed_self, handle, index, connection, sequence, metadata, malformed))
+                return calls[-1]
+            with patch.object(Feed, "_catch_up_identities", autospec=True, side_effect=spy):
+                Feed(directory).append("human", "after replacement")
+            self.assertEqual(calls, [False])
+
     def test_publication_lock_wait_is_bounded_and_announced(self):
         # 2026-12-10: the failure reporter waited unbounded on this flock and was SIGTERMed at
         # its 60 s TimeoutStartSec with no trace, so its failure signal was never published.

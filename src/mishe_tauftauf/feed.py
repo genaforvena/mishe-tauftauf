@@ -1296,6 +1296,48 @@ class Feed:
             if os.path.exists(temporary):
                 os.unlink(temporary)
 
+    def _catch_up_identities(self, handle, index: dict, connection: sqlite3.Connection,
+                             sequence: int, metadata, malformed: int) -> bool:
+        """Extend the identity store from the cursor instead of re-parsing the tape.
+
+        The store describes a prefix of one tape revision: ``sequence`` is its
+        cursor and ``metadata`` the revision it was built from. When the tape
+        only grew (same inode, cursor inside the checkpoint), the entries after
+        the cursor are framed from the nearest checkpoint and appended in one
+        transaction, so an append interrupted mid-publication does not cost a
+        full 300 MB parse on the next append (live 2026-12-21: a 600 s producer
+        timeout in this rebuild). Any doubt returns False and the caller does
+        the full rebuild: another inode, a cursor outside the checkpoint, a
+        framing fault, or a framed count that disagrees with the checkpoint.
+        """
+        if not isinstance(sequence, int) or not 1 <= sequence <= index["sequence"]:
+            return False
+        if not metadata or metadata[0] != index["metadata"][0]:
+            return False
+        start_seq, start_offset = max((seq, offset) for seq, offset in index["checkpoints"]
+                                      if seq <= sequence + 1)
+        try:
+            handle.seek(start_offset)
+            entries = list(_iter_streamed_feed(handle, start_sequence=start_seq, home=self.home,
+                                              offset=start_offset, size=index["metadata"][1]))
+        except (TapeUnknown, FeedError, ValueError, OSError):
+            return False
+        if (len(entries) != index["sequence"] - start_seq + 1
+                or entries[-1].sequence != index["sequence"]):
+            return False
+        fresh = [entry for entry in entries if entry.sequence > sequence]
+        try:
+            with connection:
+                connection.executemany("INSERT OR IGNORE INTO identities VALUES (?, ?)",
+                                       [(self._digest(e.source, e.body), e.sequence) for e in fresh])
+                connection.execute("UPDATE meta SET sequence=?, metadata=?, malformed=?",
+                                   (index["sequence"], json.dumps(index["metadata"]),
+                                    malformed + sum(self._malformed_receipt(e.source, e.body)
+                                                    for e in fresh)))
+        except sqlite3.DatabaseError:
+            return False
+        return True
+
     def _identity_connection(self, handle, index: dict) -> sqlite3.Connection:
         connection = None
         try:
@@ -1312,6 +1354,13 @@ class Feed:
             if row is None or not isinstance(row[2], int) or row[2] < 0:
                 raise sqlite3.DatabaseError("identity metadata missing")
             if row[0] != index["sequence"] or row[1] != json.dumps(index["metadata"]):
+                try:
+                    stored = json.loads(row[1])
+                except (TypeError, ValueError):
+                    stored = None
+                if (isinstance(stored, list)
+                        and self._catch_up_identities(handle, index, connection, row[0], stored, row[2])):
+                    return connection
                 connection.close()
                 self._rebuild_identities(handle, index)
                 connection = sqlite3.connect(self.identity_path)
