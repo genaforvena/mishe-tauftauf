@@ -38,9 +38,11 @@ they split the snapshot even when a scan under the 30 s threshold deletes its tr
 `snapshot_tape_bytes` is the tape's size before the read (`null` when the stat
 failed), so `snapshot_cost.wbytes` can be read against the tape even after the
 trace is gone. `pre_snapshot_s` and `post_snapshot_s` are the scan's seconds outside
-the snapshot, and `largest_gap` is the widest window between two events; on a scan
-with no inner markers it repeats the snapshot span, which means "no finer evidence",
-not an extra cost. Rows with the cost fields exist only since 2026-12-20 22:36Z, so
+the snapshot, and `largest_gap` is the widest window between two events; a tie
+keeps trace order, so when a stage's `:done` and the next `:start` share a rounded
+millisecond, the gap is named from the recorded `:done`, not by sorting event names.
+On a scan with no inner markers it repeats the snapshot span, which means "no finer
+evidence", not an extra cost. Rows with the cost fields exist only since 2026-12-20 22:36Z, so
 an older row's missing `snapshot_cost` says when the field was added, not that the
 scan wrote nothing: read an older row's snapshot against its retained trace.
 This includes scans that finish after a stack dump. Match the row to the scan ID
