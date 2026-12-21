@@ -77,6 +77,16 @@ scan took 27.974 s with `psi_mem` 88.57/0.69, while the 19:48Z scan took 6.245 s
 at 96.86/75.71 during the same neighbor memory-throttled cgroup. Treat root PSI as
 host background; use `snapshot_cost.wbytes`, and the tape-read/verify-child split
 when the trace has it (a `combined-pass` trace has no split), for what this scan did.
+Writes are the usual explanation, not the only one: a slow `combined-pass` snapshot
+can be CPU starvation with ordinary writes. On 2026-12-21 the 16:07:44Z scan took
+86.756 s for a 25,096,192-byte pass over a 299.8 MB tape, with
+`cg_psi_cpu_some_us` 37.2 s and `cg_psi_cpu_full_us` 35.6 s (cgroup `cg_psi_cpu`
+avg10 rose 11.44 -> 58.13), while host `psi_mem_some_us` was 0.79 s,
+`psi_io_some_us` 4.1 s and `cg_psi_mem` 0; the preceding scan took 9.4 s and the
+following scans 5.5 s and 7.1 s, with cgroup CPU stall under 0.2 s. Read `cg_psi_cpu_*` against
+`wbytes` before attributing a slow snapshot to writes; the combined pass keeps no
+sub-split, so how much of a CPU-starved pass was tape read and how much verify
+stays unknown.
 
 A scan can write several times the tape. On 2026-12-20 the 09:09Z snapshot wrote
 913 MB over a 297 MB tape in 82.2 s and the 09:20Z one wrote 2020 MB over the same
