@@ -225,5 +225,8 @@ stale or malformed status is UNKNOWN and never delays speech (decoder
 `test_the_bridge_status_reader_decodes_capture_state`). Host smoke at 21:22Z: capture open on
 HFP before the call; `ensure_play_profile()` took 1.53 s, and afterwards capture was ended
 with the sink at `s16le 2ch 44100Hz`, and a real line started only after the bridge's
-"capture profile restored to a2dp-sink" journal row. The room's verdict on this line is open.
+"capture profile restored to a2dp-sink" journal row. The room's verdict on this line is
+recorded: at 21:22:48Z the transcript heard "слышно да да д стало прям очень круто", and the
+21:24Z reply acknowledged it; the rasp is gone on the live path. The room's verdict on the
+short "Yes" ack clip is still unasked.
 
