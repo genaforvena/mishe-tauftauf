@@ -3453,6 +3453,21 @@ def test_value_first_keeps_the_measured_value_and_the_age():
     assert short.endswith(" …; sample 124 s old"), short
 
 
+def test_value_first_keeps_an_aligned_field_whole_never_a_unitless_number():
+    # Live 2026-12-21 17:09Z at 80x24: the gateway row read
+    # "router (LAN)  0.4 ms  0% loss   jitter …; sample 181 s old" -- the
+    # probe HAD jitter_ms 0.02, and the same ellipsis is what the view prints
+    # when jitter was not measured at all. A word cut inside the aligned
+    # "jitter 0.06 ms" field must not happen: keep the field whole or drop it.
+    row = ("  router (LAN)              0.4 ms  0% loss   jitter 0.06 ms    "
+           + "\u2582" * 40 + "  worst loss 0% (over 3.4 days); sample 40 s old")
+    short = view._value_first(row, 80)
+    assert len(short) <= 80, short
+    assert "jitter 0.06 ms" in short, short  # the number keeps its unit
+    assert not short.split(";")[0].rstrip().endswith("jitter"), short
+    assert short.endswith(" …; sample 40 s old"), short
+
+
 def test_shortened_stale_row_keeps_the_stale_verdict_at_80_columns():
     # The last-probe header is spared the cut, but at 80 columns the narrow
     # shortening dropped its trailing STALE: a dead producer's last numbers

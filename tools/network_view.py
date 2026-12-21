@@ -4681,8 +4681,18 @@ def _value_first(row, max_cols):
                 fits = [i for i in inner if i + 1 <= room - 1]
                 whole = rest_words[:fits[-1] + 1].rstrip() if fits else ""
             if not whole:
-                cut = rest_words[:max(0, room - 2)].rstrip()
-                whole = cut[:cut.rfind(" ")] if " " in cut else cut
+                # End on a whole field when one fits: these rows are aligned
+                # columns separated by 2+ spaces, and a word cut inside one
+                # left "jitter 0.06" (a number with no unit) or "jitter" alone,
+                # which reads exactly like the "jitter UNKNOWN" the view prints
+                # when the probe did not measure it (live 2026-12-21 17:09Z,
+                # 80x24: the probe had jitter_ms 0.02).
+                ends = [m.start() for m in re.finditer(r"\s{2,}", rest_words) if m.start() <= room]
+                if ends:
+                    whole = rest_words[:ends[-1]].rstrip()
+                else:
+                    cut = rest_words[:max(0, room - 2)].rstrip()
+                    whole = cut[:cut.rfind(" ")] if " " in cut else cut
             if whole:
                 pieces.append(whole)
                 room = 0
