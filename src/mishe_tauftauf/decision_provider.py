@@ -21,7 +21,7 @@ path that is not built.
 Config file shape:
     {"providers": {"routerai": {"protocol": "systemone",
         "base_url": "https://routerai.ru", "key_file": "/abs/path/routerai.key",
-        "model": "typesafe/jev-1.14", "daily_cap": 37, "spend_limit": 50,
+        "model": "typesafe/jev-1.14", "daily_cap": 2000, "spend_limit": 50,
         "price_per_token": 4.48547736e-06, "timeout": 30}}}
 An optional "budget_file" (absolute) overrides the default ledger path.
 
