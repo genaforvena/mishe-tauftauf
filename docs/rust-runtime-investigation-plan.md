@@ -7682,3 +7682,34 @@ to fault `MISHE_SNAPSHOT_BIN` because the snapshot path no longer touches
 Next: after `runtime/current` includes this commit, install the rebuilt
 `mishe-snapshot` with `tools/install-rust-binaries.sh` and observe a live scan
 using the offset field (no `mishe-tape --offsets` call).
+
+### 10.277 Snapshot 0.2 installed on the moved pin and observed live (2026-12-21)
+
+`runtime/current` moved to release `326878cc280ab752d8b085e9c76ff975f9d27b8d`
+(07:5xZ), which contains `ae1e943de`; `rust/` has no diff between that pin and
+HEAD. `tools/install-rust-binaries.sh` was run under
+`systemd-run --user --scope -p MemoryMax=4G -p CPUQuota=200% nice -n 10`
+(host free ~18 GB, memory PSI avg10 0.00). It rebuilt the crates (all
+"Finished" from cache except `mishe-snapshot` recompiled in 0.5 s; the
+component-managed `mishe-tape`/`mishe-records` skipped) and installed
+`bin/mishe-snapshot` sha256 `233baed4a06664a21c874399c96f4d863b935800ba5cacd921de29c6f9955467`
+from source `0f11e729d`, built 07:58Z. Direct read of the live tape emitted the
+12-field header (trailing frame offset `0` for entry 1).
+
+Live consumer observation: `mishe-producer-readings.service` runs
+`PYTHONPATH=runtime/current/src` with `site/bin` on PATH. Its 08:00:58–08:01:38Z
+scan (after the install) exited 0 in 39.5 s, 20.7 s CPU, 800.2 MB peak
+(`journalctl --user -u mishe-producer-readings.service`), producing
+`discovery/scan-20261221T080137Z-137c004429a641e2bfb759d34e8150c2.json`; the
+07:49:03Z pre-install scan took 22.6 s, 15.8 s CPU (not a clean timing pair:
+a release cargo build of `0f11e729d`'s `mishe-snapshot` ran concurrently at
+08:01:35 and host PSI was nonzero). A capped smoke on the same pin and binary
+(`/var/tmp/rp-snapshot-live-smoke.py`) ran `Feed.entries(facts=True,
+verify_records=True)` with `feed._frame_offsets` replaced by a raising stub:
+316,476 entries in 6.143 s wall / 2.733 s parent CPU, spawning exactly one
+child, `mishe-snapshot` — no `mishe-tape` and no second framing pass. The
+published `feed.index.json` payload held 2,473 checkpoints with
+`tail_offset=299111564`.
+
+No new measurement claim beyond the 10.276 golden contract; the next step is
+the next measured seam on the live pin.
