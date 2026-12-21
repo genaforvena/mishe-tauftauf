@@ -1587,7 +1587,14 @@ INCONCLUSIVE_RERUN_PAUSE_UNKNOWN = 2
 """Consecutive unknown re-run answers that pause the scan."""
 
 INCONCLUSIVE_RERUN_PAUSE_S = 24 * 3600
-"""How long two consecutive unknown answers pause inconclusive re-runs."""
+"""How long two consecutive unknown answers pause inconclusive re-runs.
+
+A refusal that names its quota reset pauses the scan until that reset plus
+``REVIEW_QUOTA_RESET_GRACE_S`` instead, when that is later: measured 2026-12-21,
+three probes all refused with "resets Dec 23, 3am (UTC)", but the pause from the
+previous two unknown answers ran out Dec 22 03:44Z, nearly a day early, and the
+next probes would have met the same refusal.
+"""
 
 INCONCLUSIVE_RERUN_RELEASE_GRACE_S = REVIEW_RETRY_REARM_GRACE_S
 """How long past its arm time a re-run claim with no live unit may age before it is released.
@@ -1636,13 +1643,25 @@ def _record_inconclusive_rerun_outcome(home, identity, verdict, *, clock=time.ti
     ``INCONCLUSIVE_RERUN_PAUSE_UNKNOWN`` pauses the scan so a population
     that keeps answering unknown is not re-burned every poll. Any settling
     verdict (clear or action-needed) resets the streak.
+
+    When the answer named a quota reset, the pause lasts at least until that
+    reset plus ``REVIEW_QUOTA_RESET_GRACE_S``: re-arming before the provider's
+    own window reopens only buys the same refusal (2026-12-21: the fixed day
+    pause ended Dec 22 03:44Z, before the Dec 23 03:00Z reset the refusals
+    named). A record with no readable reset keeps the fixed pause.
     """
     ledger = _inconclusive_rerun_ledger(home)
     ledger["attempts"][identity] = ledger["attempts"].get(identity, 0) + 1
     if verdict == "inconclusive":
         ledger["unknown_streak"] += 1
         if ledger["unknown_streak"] >= INCONCLUSIVE_RERUN_PAUSE_UNKNOWN:
-            ledger["paused_until"] = clock() + INCONCLUSIVE_RERUN_PAUSE_S
+            now = clock()
+            pause = now + INCONCLUSIVE_RERUN_PAUSE_S
+            reset = claude_reset_at({"result": read_json(record_path(home, identity)).get("review_error")},
+                                    now=now)
+            if reset is not None:
+                pause = max(pause, reset + REVIEW_QUOTA_RESET_GRACE_S)
+            ledger["paused_until"] = max(ledger["paused_until"], pause)
             ledger["unknown_streak"] = 0
     else:
         ledger["unknown_streak"] = 0

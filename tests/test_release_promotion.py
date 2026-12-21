@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 import pytest
 from mishe_tauftauf import release_promotion as p
@@ -1086,6 +1087,33 @@ def test_merged_inconclusive_rerun_consumes_the_claim(tree, monkeypatch):
     record = read_json(p.record_path(home, "inc-merge"))
     assert record["review_state"] == "inconclusive" and "review_rerun" not in record
     assert p._inconclusive_rerun_ledger(home)["attempts"] == {"inc-merge": 1}
+
+
+def test_a_named_quota_reset_extends_the_pause_past_the_fixed_day(tree):
+    # Measured 2026-12-21: three probes refused with "resets Dec 23, 3am (UTC)"
+    # while the fixed day pause ran out Dec 22 03:44Z, so the next probes would
+    # have met the same refusal. A readable reset is a floor; no reset keeps the day.
+    repo, _beside, old, sha = tree
+    home = repo / ".site"; home.mkdir()
+    (home / "work/reviews").mkdir(parents=True, exist_ok=True)
+    now = datetime(2026, 12, 21, 4, 0, tzinfo=timezone.utc).timestamp()
+    reset = datetime(2026, 12, 23, 3, 0, tzinfo=timezone.utc).timestamp()
+    body = _inconclusive_record(home, "inc-quota", sha, old, at=100.0)
+    body["review_error"] = "reviewer exited 1; stdout tail \"You've hit your weekly limit · resets Dec 23, 3am (UTC)\""
+    write_json(p.record_path(home, "inc-quota"), body)
+    for step in (0, 1):
+        p._record_inconclusive_rerun_outcome(home, "inc-quota", "inconclusive",
+                                            clock=lambda step=step: now + step)
+    ledger = p._inconclusive_rerun_ledger(home)
+    assert ledger["paused_until"] == reset + p.REVIEW_QUOTA_RESET_GRACE_S
+    # A record with no readable reset still gets the fixed pause.
+    body = _inconclusive_record(home, "inc-plain", sha, old, at=200.0)
+    write_json(p.record_path(home, "inc-plain"), body)
+    later = reset + p.REVIEW_QUOTA_RESET_GRACE_S + 10
+    for step in (0, 1):
+        p._record_inconclusive_rerun_outcome(home, "inc-plain", "inconclusive",
+                                            clock=lambda step=step: later + step)
+    assert p._inconclusive_rerun_ledger(home)["paused_until"] == later + 1 + p.INCONCLUSIVE_RERUN_PAUSE_S
 
 
 def test_inconclusive_rerun_scan_skips_a_budget_answer_until_the_builder_changes(tree, monkeypatch):
