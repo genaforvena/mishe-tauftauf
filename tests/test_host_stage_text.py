@@ -6,7 +6,21 @@ from mishe_tauftauf import host_stage_text as h
 
 def test_host_sample_reads_write_total_and_both_pressure_lines() -> None:
     sample = h.parse_host_sample("| wbytes=8192 psi_mem=82.84/57.09 psi_io=17.02/12.96")
-    assert sample == {"wbytes": 8192, "psi_mem": [82.84, 57.09], "psi_io": [17.02, 12.96]}
+    assert sample == {"wbytes": 8192, "psi_mem": [82.84, 57.09], "psi_io": [17.02, 12.96],
+                      "cg_mem_high": None, "cg_mem_max": None}
+
+
+def test_host_sample_reads_cgroup_memory_event_counts() -> None:
+    sample = h.parse_host_sample(
+        "| wbytes=8192 psi_mem=82.84/57.09 psi_io=17.02/12.96 cg_mem_high=12 cg_mem_max=3")
+    assert sample["cg_mem_high"] == 12
+    assert sample["cg_mem_max"] == 3
+
+
+def test_memory_events_parser_keeps_a_malformed_count_unknown() -> None:
+    from mishe_tauftauf import cgroup_self_text
+    events = cgroup_self_text.parse_memory_events("low 0\nhigh 7\nmax n/a\noom 2\n")
+    assert events == {"low": 0, "high": 7, "max": None, "oom": 2}
 
 
 def test_host_sample_keeps_an_unreadable_field_unknown() -> None:
@@ -39,6 +53,75 @@ def test_snapshot_timing_has_no_cost_without_the_stage() -> None:
     assert timing["snapshot_cost"] is None
     assert timing["snapshot_tape_read_s"] is None
     assert timing["snapshot_verify_child_s"] is None
+    assert timing["snapshot_started_at"] is None
+    assert timing["snapshot_finished_at"] is None
+    assert timing["snapshot_memory_events"] == {
+        "high": None, "max": None, "reason": "snapshot stage markers missing"}
+
+
+def test_snapshot_timing_records_epoch_endpoints_and_memory_event_delta() -> None:
+    trace = ("1797810000.000 +0.000s enter | wbytes=0 psi_mem=0.00/0.00 psi_io=0.00/0.00\n"
+             "1797810000.100 +0.100s stage:snapshot:start | wbytes=8192 psi_mem=1.00/0.50 "
+             "psi_io=2.00/1.00 cg_mem_high=10 cg_mem_max=4\n"
+             "1797810028.140 +28.140s stage:snapshot:done | wbytes=40960 psi_mem=4.00/1.50 "
+             "psi_io=2.50/1.00 cg_mem_high=17 cg_mem_max=4\n")
+    timing = h.snapshot_timing(trace)
+    assert timing["snapshot_started_at"] == 1797810000.1
+    assert timing["snapshot_finished_at"] == 1797810028.14
+    # A measured zero max delta is a real 0 with no reason; high moved by 7.
+    assert timing["snapshot_memory_events"] == {"high": 7, "max": 0, "reason": None}
+
+
+def test_snapshot_memory_events_stay_unknown_not_zero_when_unreadable_or_reset() -> None:
+    unreadable = ("1797810000.100 +0.100s stage:snapshot:start | wbytes=8192 psi_mem=1.00/0.50 "
+                  "psi_io=2.00/1.00 cg_mem_high=? cg_mem_max=4\n"
+                  "1797810001.100 +1.100s stage:snapshot:done | wbytes=40960 psi_mem=4.00/1.50 "
+                  "psi_io=2.50/1.00 cg_mem_high=3 cg_mem_max=?\n")
+    timing = h.snapshot_timing(unreadable)
+    assert timing["snapshot_memory_events"]["high"] is None
+    assert timing["snapshot_memory_events"]["max"] is None
+    assert timing["snapshot_memory_events"]["reason"] == "high unreadable; max unreadable"
+
+    reset = ("1797810000.100 +0.100s stage:snapshot:start | wbytes=8192 psi_mem=1.00/0.50 "
+             "psi_io=2.00/1.00 cg_mem_high=9 cg_mem_max=5\n"
+             "1797810001.100 +1.100s stage:snapshot:done | wbytes=40960 psi_mem=4.00/1.50 "
+             "psi_io=2.50/1.00 cg_mem_high=2 cg_mem_max=5\n")
+    timing = h.snapshot_timing(reset)
+    assert timing["snapshot_memory_events"] == {
+        "high": None, "max": 0, "reason": "high counter reset"}
+
+    # An older trace with no cgroup fields reads as unknown, never as a zero delta.
+    old = ("1797810000.100 +0.100s stage:snapshot:start | wbytes=8192 psi_mem=1.00/0.50 psi_io=2.00/1.00\n"
+           "1797810001.100 +1.100s stage:snapshot:done | wbytes=40960 psi_mem=4.00/1.50 psi_io=2.50/1.00\n")
+    timing = h.snapshot_timing(old)
+    assert timing["snapshot_memory_events"] == {
+        "high": None, "max": None, "reason": "high unreadable; max unreadable"}
+
+
+def test_stage_suffix_reads_the_calling_cgroup_memory_events(tmp_path, monkeypatch) -> None:
+    (tmp_path / "proc").mkdir()
+    (tmp_path / "proc" / "self_cgroup").write_text(
+        "0::/user.slice/mishe.slice/mishe-plants.slice/mishe-producer-readings.service\n",
+        encoding="utf-8")
+    group = tmp_path / "cgroup" / "user.slice/mishe.slice/mishe-plants.slice/mishe-producer-readings.service"
+    group.mkdir(parents=True)
+    (group / "memory.events").write_text("low 0\nhigh 11\nmax 2\noom 0\n", encoding="utf-8")
+    pressure = tmp_path / "pressure"
+    pressure.mkdir()
+    (pressure / "memory").write_text("some avg10=1.00 avg60=0.00 avg300=0.00 total=0\n"
+                                     "full avg10=0.50 avg60=0.00 avg300=0.00 total=0\n", encoding="utf-8")
+    (pressure / "io").write_text("some avg10=2.00 avg60=0.00 avg300=0.00 total=0\n"
+                                 "full avg10=1.00 avg60=0.00 avg300=0.00 total=0\n", encoding="utf-8")
+    (tmp_path / "io").write_text("write_bytes: 8192\n", encoding="utf-8")
+    monkeypatch.setattr(h, "OWN_CGROUP_FILE", tmp_path / "proc" / "self_cgroup")
+    monkeypatch.setattr(h, "CGROUP_ROOT", tmp_path / "cgroup")
+    monkeypatch.setattr(h, "PRESSURE_DIR", pressure)
+    monkeypatch.setattr(h, "SELF_IO", tmp_path / "io")
+    suffix = h.stage_suffix()
+    assert "cg_mem_high=11 cg_mem_max=2" in suffix
+    # A missing memory.events leaves both counts unknown rather than zero.
+    (group / "memory.events").unlink()
+    assert "cg_mem_high=? cg_mem_max=?" in h.stage_suffix()
 
 
 def test_snapshot_timing_splits_tape_read_and_verify_child_when_marked() -> None:

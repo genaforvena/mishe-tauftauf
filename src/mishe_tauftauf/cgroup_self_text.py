@@ -23,3 +23,19 @@ def relative_cgroup_path(rel: str) -> str:
 def strip_counter_text(text: str) -> str:
     """A single-value cgroup file body, stripped."""
     return text.strip()
+
+
+def parse_memory_events(text: str) -> dict[str, int | None]:
+    """The ``memory.events`` counters as ``{name: count}``; a non-integer count is None.
+
+    ``memory.events`` lines are ``<event> <count>`` (``high N``, ``max N``, ...). A malformed
+    or unreadable value stays None so a caller can tell missing evidence from a measured zero.
+    """
+    events: dict[str, int | None] = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) != 2:
+            continue
+        value = parts[1]
+        events[parts[0]] = int(value) if value.isdigit() else None
+    return events

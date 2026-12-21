@@ -31,7 +31,14 @@ snapshot stage took), `local_readings_s` (seconds the local-readings stage took)
 the snapshot stage consumed, as `wbytes` (write bytes charged to it) and the
 `psi_mem_some`, `psi_mem_full`, `psi_io_some`, `psi_io_full` avg10 changes. A cost
 field is `null` when either host line lacked it or a counter went backwards, never 0.
-The same line adds `snapshot_tape_read_s` (snapshot start to `tape-read:done`) and
+`snapshot_started_at` and `snapshot_finished_at` are the epoch seconds on the
+snapshot's `:start`/`:done` trace lines (both `null` without those markers), so a row
+joins to host logs without looking up the discovery receipt. `snapshot_memory_events`
+carries `high` and `max`, the delta of the readings-service cgroup's `memory.events`
+counts across the snapshot, measured at the same two markers; an unreadable count or a
+counter reset is `null` with the cause in `reason`, never 0, and an older trace without
+the fields reads both `null` with its reason. The same line adds
+`snapshot_tape_read_s` (snapshot start to `tape-read:done`) and
 `snapshot_verify_child_s` (`tape-read:done` to `verify-child:done`). Both are `null`
 when the trace has no such markers (an old trace, or a snapshot served from cache);
 they split the snapshot even when a scan under the 30 s threshold deletes its trace.
@@ -67,7 +74,7 @@ for, not a bigger tape.
 ## One line per stage
 
 ```
-1747391234.517 +0.004s enter | wbytes=18432 psi_mem=0.00 psi_io=3.21
+1747391234.517 +0.004s enter | wbytes=18432 psi_mem=0.00 psi_io=3.21 cg_mem_high=0 cg_mem_max=0
 ```
 
 (The values above are illustrative.) The fields, in order:
@@ -83,6 +90,10 @@ for, not a bigger tape.
 - **`psi_mem` and `psi_io`**: the host's memory and I/O pressure, the PSI `avg10`
   values at that moment. A value shown as `?` means that file could not be read; the
   scan does not fail for it.
+- **`cg_mem_high` and `cg_mem_max`**: the calling cgroup's cumulative
+  `memory.events` `high`/`max` counts at that moment, so the timing row can subtract
+  the snapshot's two markers. `?` means the membership file or `memory.events` could
+  not be read; the scan does not fail for it.
 
 Each line is opened and closed when written, so a killed scan still keeps every stage
 it reached.

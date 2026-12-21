@@ -801,6 +801,9 @@ _AUDIT_HISTORY_LIMIT = 4000
 _AUDIT_TAIL_CHUNK_BYTES = 256 * 1024
 """First backward read of the audit log; doubles until the entry limit is met or the file starts."""
 
+_AUDIT_PROVENANCE_CHUNK_BYTES = 64 * 1024
+"""First backward read for a wall provenance lookup; a live role's newest entry is in the tail."""
+
 
 def _recent_audit_entries(home: Path) -> list[dict]:
     """Tail of the wall-write audit, oldest first; a missing log reads empty.
@@ -956,7 +959,7 @@ def _wall_provenance_line(home: Path, role: str) -> str:
     rather than silent. Placed inside the MIND WALL block so the OBSERVATION
     digest (split at that header) stays byte-identical for unchanged sensors.
     """
-    from .wall_text import decode_audit_entries, document_digest
+    from .wall_text import document_digest, latest_audit_entry
     from .timestamp_text import decode_iso_datetime
 
     wall_path = home / "walls" / f"{role}.md"
@@ -975,13 +978,13 @@ def _wall_provenance_line(home: Path, role: str) -> str:
     digest = document_digest(text)
     short = digest[:12]
     try:
-        audit_text = (home / "logs" / "wall-write-audit.jsonl").read_text(encoding="utf-8")
-        entries = decode_audit_entries(audit_text)
+        entry = latest_audit_entry(
+            home / "logs" / "wall-write-audit.jsonl",
+            lambda item: item.get("role") == role and item.get("digest") == digest,
+            chunk_bytes=_AUDIT_PROVENANCE_CHUNK_BYTES)
     except OSError:
-        entries = []
-    matching = [e for e in entries if e.get("role") == role and e.get("digest") == digest]
-    if matching:
-        entry = matching[-1]
+        entry = None
+    if entry is not None:
         ts_str = entry.get("ts") or entry.get("mtime") or "unknown"
         moment = decode_iso_datetime(ts_str)
         if moment is None:

@@ -99,6 +99,43 @@ def recent_audit_entries(path, *, limit: int, chunk_bytes: int) -> list[dict]:
     return []
 
 
+def latest_audit_entry(path, match, *, chunk_bytes: int = 65536):
+    """Newest decoded audit entry satisfying ``match``, reading backward; None if absent.
+
+    Grows the read from ``chunk_bytes`` until a matching entry is found or the
+    file start is reached, so a provenance render for a live role inspects the
+    tail instead of decoding the whole long-lived log. A partial first line at
+    a chunk boundary is dropped until the earlier chunk completes it; within a
+    chunk, entries are scanned newest first so the first match is the latest.
+    A missing file raises ``OSError`` like the whole-file read did.
+    """
+    with open(path, "rb") as handle:
+        handle.seek(0, os.SEEK_END)
+        position = handle.tell()
+        buffer = b""
+        step = max(1, chunk_bytes)
+        while position > 0:
+            take = min(step, position)
+            position -= take
+            handle.seek(position)
+            buffer = handle.read(take) + buffer
+            start = 0
+            if position > 0:
+                handle.seek(position - 1)
+                if handle.read(1) != b"\n":
+                    newline = buffer.find(b"\n")
+                    if newline < 0:
+                        step *= 2
+                        continue
+                    start = newline + 1
+            entries = decode_audit_entries(buffer[start:].decode("utf-8", errors="replace"))
+            for entry in reversed(entries):
+                if match(entry):
+                    return entry
+            step *= 2
+    return None
+
+
 def decode_audit_entries(text: str) -> list[dict]:
     """Decode the wall-write audit log into entries, oldest first.
 
