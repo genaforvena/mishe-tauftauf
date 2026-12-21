@@ -54,14 +54,40 @@ def _hold_text_module():
     return hold_text
 
 
-def _pid_alive(pid: int) -> bool:
+def _pid_start_epoch(pid: int) -> float | None:
+    """The process's start time as an epoch, or None if it cannot be read.
+
+    A pid number alone does not identify a writer: the kernel reuses it. A process
+    that started after a hold was written cannot be that hold's writer.
+    """
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        boot = next(line.split()[1] for line in Path("/proc/stat").read_text(encoding="utf-8").splitlines()
+                    if line.startswith("btime "))
+        ticks = os.sysconf("SC_CLK_TCK")
+    except (OSError, StopIteration, ValueError):
+        return None
+    rest = stat[stat.rindex(")") + 2:].split()
+    if len(rest) < 20:
+        return None
+    return int(boot) + int(rest[19]) / ticks
+
+
+def _writer_alive(pid: int, written: float) -> bool:
+    """Whether the process that wrote a hold still runs under this pid.
+
+    Without a readable /proc the pid answer stands (a permission-hidden process is
+    alive). With one, a process that started after the hold was written cannot be
+    its writer: the number was reused and the writer is gone.
+    """
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
         return True
-    return True
+    started = _pid_start_epoch(pid)
+    return True if started is None else started <= written + 1
 
 
 def _comm(pid: int) -> str:
@@ -154,13 +180,17 @@ def evaluate(home: Path, now: float, max_age: float = MAX_AGE_S, state_path: Pat
     pid = hold_text.owner_pid(text)
     stale = False
     if pid is not None:
-        if _pid_alive(pid):
+        written = now - age
+        if _writer_alive(pid, written):
             verdict = 0
             lines = [f"hold names live pid {pid} {_comm(pid)} ({int(age)}s since it was written)"]
         else:
             stale = True
             verdict = 2
-            lines = [f"hold names pid {pid}, which is gone: no writer will release it "
+            started = _pid_start_epoch(pid)
+            reused = (" (its pid number now belongs to a process that started after the hold "
+                      "was written)") if started is not None and started > written + 1 else ""
+            lines = [f"hold names pid {pid}, which is gone{reused}: no writer will release it "
                      f"(promotion holds are cleared by clear_stale_hold; a flip releases its own); "
                      f"text {text.strip()!r}"]
     elif age > max_age:
