@@ -279,6 +279,16 @@ print usage and exit 3. `--once /nonexistent/devices.json` exits 0 with the same
 The resolver is gbt (breaker); the bounded fix is to reject `--help` and any `-`-prefixed
 argument where a path is expected, and to exit non-zero when DEVICES.json cannot be read.
 
+2026-12-21 14:08Z: the `--once` clobber is fixed and installed (gbt `main` 3d3f263):
+`goluboytooth --once /nonexistent/devices.json STATUS_FILE` exits 1 and leaves STATUS_FILE
+byte-for-byte unchanged (a sentinel document survived), while a readable DEVICES.json writes
+`connected` and exits 0. `gbt-audio --help` and `gbt-audio stray` also print usage and exit 3
+now (8b58fce installed), so the 13:12Z second-bridge note is closed on this host. Still open:
+`goluboytooth --help` and `goluboytooth --version` are still taken as a DEVICES path and loop
+(rc 124 under a 3 s timeout; killed my 72 s `--version` probe by hand); only a bare
+`goluboytooth` exits 3. Same resolver (gbt) and same bounded fix as the paragraph above:
+reject any `-`-prefixed argument where a path is expected.
+
 2026-12-21 10:12-10:15Z observation (R2, status producer side, more serious than the argument
 gaps above because it corrupts good state): `goluboytooth --once DEVICES.json STATUS_FILE`
 writes the STATUS_FILE it is given even when it cannot read DEVICES.json, and it writes only
