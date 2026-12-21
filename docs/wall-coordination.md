@@ -405,8 +405,10 @@ missing — that gap is recorded, and it asks nobody to repair what the reviewer
 never alleged; it stays owed, and `work poll` is the consumer that re-runs it:
 `schedule_inconclusive_reruns` arms at most three re-runs per poll, oldest
 first, each record at most three attempts, pausing for a day after two
-consecutive `unknown` answers (an errored re-run counts as one), so a reviewer
-that keeps lacking evidence is not paid for repeatedly (a budget-named answer
+consecutive `unknown` answers (an errored re-run counts as one), or until the
+refusing answer's named quota reset plus 60 seconds grace when later (only the
+fresh answer's refusal text counts, never an earlier error left on the record),
+so a reviewer that keeps lacking evidence is not paid for repeatedly (a budget-named answer
 is re-probed once when a delivered change moves the request-builder
 fingerprint, even past the attempt cap); a claim whose retry
 unit is gone is released after a grace so the record can be claimed again

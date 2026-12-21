@@ -378,8 +378,11 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   reason of its earlier call, because only a re-run with the missing evidence
   settles it. For `inconclusive` records whose error names a spent provider
   window, the detail also counts them and names the earliest reset still ahead
-  (since 2026-12-13: 105 of 158 carried the claude weekly limit; a past reset
-  is not reported). Each record's reset is read at its own review time, not
+  (since 2026-12-13: 105 of 158 carried the claude weekly limit), and separately
+  counts how many name a reset that has already passed, because only a fresh
+  refusal can date the next window (2026-12-21: all 155 inconclusive records
+  named a reset and every one was past). Each record's reset is read at its own
+  review time, not
   today: reading a dated reset already past at a later clock used to
   advance it to the next year and name a window a year late, so each record
   keeps its own review time; `reset_at` now returns `None` for a dated reset
@@ -406,7 +409,11 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   `schedule_inconclusive_reruns` arms at most three per poll, oldest first,
   each record at most three scheduled attempts in
   total, and pauses for a day after two consecutive `unknown` answers (an
-  errored re-run counts as one: the reviewer refused rather than judged), so a
+  errored re-run counts as one: the reviewer refused rather than judged), or
+  until the refusing answer's named quota reset plus 60 seconds grace when that
+  is later. Only the fresh answer's refusal text counts: an earlier error left
+  on the record does not extend the pause, and an answer with no readable reset
+  keeps the fixed day. So a
   reviewer that keeps lacking evidence is not paid for repeatedly. An answer
   that named the request budget (`context_complete` false,
   `omitted_over_limit` or a truncated excerpt) is skipped only while the
