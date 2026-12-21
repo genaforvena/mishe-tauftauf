@@ -7595,3 +7595,36 @@ committed crate must stream entries and hand only what consumers need, the way
 parse-and-frame CPU is evidence for the candidate, not its measurement: the
 candidate arm still has to include facts and `mishe-records` verification and
 pass the 10.273 golden contract.
+
+### 10.275 One-pass snapshot reader built; golden measurement blocked by a store-identity accident (2026-12-21)
+
+New crate `rust/mishe-snapshot` (commit `e7fb21fba`) implements the candidate
+from 10.274: `mishe-snapshot read PATH --home SITE --start N --offset N --size N`
+frames through the new `mishe-tape` library (`src/lib.rs`), computes each
+entry's facts with `mishe-tape::facts`, verifies record references in-process
+through the `mishe-records` `Pass` library (the same `entry`/`advance`/`flush`
+semantics as the `verify` binary), and streams one `E` line per entry carrying
+sequence, timestamp, source, length, four fact fields, digest and cited kind
+(`rust/mishe-snapshot/CONTRACT.md`). `Feed.entries(facts=True)` uses this single
+pass for the full classifying read when verification is on and no payload sink
+is requested; every other shape keeps the composed framer + records path. The
+crate is in the install list, the measurement/stub crate registries, and the
+test resolver pins `MISHE_SNAPSHOT_BIN` from the site install.
+
+The paired golden measurement on the live home did **not** complete in this
+wake. Preparing isolated temp homes by hard-linking the live `records` tree
+changed each record inode's ctime, so every verified-store row (identity
+includes ctime) missed on both arms; a full all-due pass took ~60 s under
+rising host memory pressure (PSI some avg10 53-75, other plant scans and
+llama-server), and the new arm was interrupted at 120 s without a digest. The
+live store rows are still stale after cleanup (unlinking a hard link updates
+ctime again), so a detached, capped re-warm pass
+(`rp-snap-rewarm-20261221` running `mishe-snapshot read` over the live tape)
+was started to rewrite the verified rows; until it finishes, live verifications
+pay the all-due 60-80 s path. No digest or timing claim is made for the new
+reader yet: the 10.273 golden contract (identical entry/facts/kind digest and
+three-consumer outputs, paired, bar 2% of `snapshot_s`) remains UNKNOWN and is
+the next step once pressure is low and the store is warm. Lesson recorded for
+future arms: never hard-link live records for an isolated home; use the live
+home with store snapshots or a bind-mounted/copied records tree, and verify
+store-hit identity before timing.
