@@ -471,3 +471,45 @@ class TcpFallback(unittest.TestCase):
         finally:
             devices.ping, devices.tcp_alive, devices.wifi_state, devices.radio_place = orig
         self.assertIs(out.get("tcp_alive"), True)
+
+
+class SleepLookbackRetention(unittest.TestCase):
+    """The sleep phrase learns from prior days, so the producer must not prune them away."""
+
+    NAME = "iMac-Rozalia"
+    DAY = 1_797_811_200.0  # 2026-12-21T00:00:00Z
+
+    def _row(self, ts, ok):
+        dev = {"ok": True, "avg_ms": 5.0, "loss_pct": 0.0} if ok else {"ok": False, "why": "no reply"}
+        return {"ts": ts, "devices": {self.NAME: dev}}
+
+    def test_retention_covers_the_sleep_lookback(self):
+        now = self.DAY + 5 * 3600
+        rows = [
+            self._row(now - 7 * 86400 - 3600, True),
+            self._row(now - (devices.nb.SLEEP_LOOKBACK_DAYS + 1) * 86400 - 1, True),
+        ]
+        kept = devices.prune_rows(rows, now)
+        self.assertEqual([r["ts"] for r in kept], [rows[0]["ts"]])
+
+    def test_sleep_phrase_survives_the_producers_prune(self):
+        # 2026-12-21: devices.jsonl kept 2 days while device_sleep_pattern learned from up to
+        # 7 complete UTC days, so the usual awake band lost its history and the window/signal
+        # dropped "looks asleep (answers 04 to 21Z); silent at 05Z past its usual wake hour".
+        # The two newest prior days start at 06Z (like the live log starting mid-day), so with
+        # only those two kept no two off hours remain and the phrase vanishes; the older five
+        # days carry the usual 04-21Z awake band.
+        now = self.DAY + 5 * 3600 + 600
+        rows = []
+        for d in range(devices.nb.SLEEP_LOOKBACK_DAYS, 0, -1):
+            base = self.DAY - d * 86400
+            start = 6 if d <= 2 else 0
+            for h in range(start, 24):
+                for m in range(0, 60, 5):
+                    rows.append(self._row(base + h * 3600 + m * 60, 4 <= h <= 21))
+        for m in range(63):  # today 00:00-05:10Z, silent since the nightly sleep
+            rows.append(self._row(self.DAY + m * 300, False))
+        kept = devices.prune_rows(rows, now)
+        phrase = devices.nb.device_sleep_pattern(kept, self.NAME, now)
+        self.assertIn("looks asleep (answers 04 to 21Z)", phrase)
+        self.assertIn("silent at 05Z past its usual wake hour", phrase)

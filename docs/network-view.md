@@ -618,7 +618,10 @@ the affected device.
   two edges excluded since those are the wake and sleep transitions — one off hour alone is
   one bad hour, not a rhythm) answered at most 10% taken together: a lossy device is never
   called asleep. The usual hours are learned from complete UTC days before today (up to 7
-  days); the rolling last 24 hours are used only when no earlier day has enough readings. A
+  days); the rolling last 24 hours are used only when no earlier day has enough readings. The
+  producer keeps `(SLEEP_LOOKBACK_DAYS + 1)` days of `network/devices.jsonl` (`KEEP_S`, 8
+  days) so those complete days are actually present; it kept only 2 days until 2026-12-21,
+  which pruned the history to one complete day and made the phrase vanish for iMac-Rozalia. A
   rolling window would rewrite the usual 04Z wake to 07Z, 08Z, 09Z as a silent morning
   passes (live iMac-Rozalia 2026-12-16), always calling the silence normal sleep. While the
   newest sample is still failing inside the usual awake band, the phrase adds `; silent at

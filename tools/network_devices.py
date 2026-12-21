@@ -26,7 +26,11 @@ SITE = Path(os.environ.get("MISHE_TAUFTAUF_HOME") or os.environ.get("MISHE_SEED_
 LOG_NAME = "devices.jsonl"
 PINGS = 5
 PING_TIMEOUT_S = 25
-KEEP_S = 2 * 86400
+# Keep every complete UTC day device_sleep_pattern can read in its lookback, plus today:
+# the sleep phrase learns the usual awake hours from up to SLEEP_LOOKBACK_DAYS complete UTC
+# days before today, so the old 2-day log had already pruned the history to one complete day
+# (live iMac-Rozalia 2026-12-21: the "looks asleep / past its usual wake hour" phrase vanished).
+KEEP_S = (nb.SLEEP_LOOKBACK_DAYS + 1) * 86400
 
 # Two ping shapes per device, because one shape on this LAN reads wrong.
 #
@@ -230,6 +234,12 @@ def _read_rows(path):
     return nb.decode_json_lines(text)
 
 
+def prune_rows(rows, now, keep_s=KEEP_S):
+    """Rows within the retention span; a row without a numeric timestamp is dropped."""
+    return [r for r in rows if isinstance(r, dict)
+            and isinstance(r.get("ts"), (int, float)) and now - r["ts"] <= keep_s]
+
+
 # The whole per-device pass is bounded so one silent device cannot stretch a run past the duty
 # timeout (60 s): devices are pinged in parallel threads (each thread waits on its own subprocess,
 # so the spaced echoes of different devices overlap instead of adding up), and a device still
@@ -286,7 +296,7 @@ def run(home, now=None):
     }
     path = home / "network" / LOG_NAME
     path.parent.mkdir(parents=True, exist_ok=True)
-    kept = [r for r in _read_rows(path) if isinstance(r.get("ts"), (int, float)) and now - r["ts"] <= KEEP_S]
+    kept = prune_rows(_read_rows(path), now)
     kept.append(row)
     tmp = path.with_suffix(".jsonl.tmp")
     tmp.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in kept))
