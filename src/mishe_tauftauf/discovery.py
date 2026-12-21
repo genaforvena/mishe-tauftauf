@@ -5246,7 +5246,10 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
     reply edge. ``open`` counts DMs with no credit at all; ``stall`` is the
     age-gated ``open`` — only DMs at least ``DM_DISPOSITION_MATURITY_SECONDS``
     old — so a DM recorded minutes before the window end is not read as a
-    stall. The window is the last 6 hours. State is ``verified`` when the
+    stall. The window is the last 6 hours. ``p50``/``p90`` summarise only
+    *dispositioned* DMs' wait; when none is dispositioned they are ``None``
+    (printed ``p50=- p90=-``) rather than ``0m``, which would read as an
+    instant reply over an empty list. State is ``verified`` when the
     tape and outcome store are readable; ``unknown`` when either is missing
     or unreadable, so a source change cannot pass as a clean bill.
 
@@ -5448,16 +5451,26 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
     ages.sort()
     open_ages.sort()
 
-    def percentile(sorted_vals: list[float], p: float) -> float:
+    def percentile(sorted_vals: list[float], p: float) -> float | None:
+        # None over an empty list: 0.0 would read as an instant disposition.
         if not sorted_vals:
-            return 0.0
+            return None
         k = (len(sorted_vals) - 1) * p
         f = int(k)
         c = min(f + 1, len(sorted_vals) - 1)
         return sorted_vals[f] + (sorted_vals[c] - sorted_vals[f]) * (k - f)
 
-    p50 = percentile(ages, 0.5) / 60.0
-    p90 = percentile(ages, 0.9) / 60.0
+    def _fmt_minutes(minutes: float | None) -> str:
+        return "-" if minutes is None else f"{minutes:.0f}m"
+
+    def _round_minutes(minutes: float | None) -> int | None:
+        return None if minutes is None else round(minutes)
+
+    def _minutes(seconds: float | None) -> float | None:
+        return None if seconds is None else seconds / 60.0
+
+    p50 = _minutes(percentile(ages, 0.5))
+    p90 = _minutes(percentile(ages, 0.9))
     oldest = ""
     if open_ages:
         oldest_age, oldest_role = open_ages[-1]
@@ -5465,7 +5478,7 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
     sample = (f"dms={len(dms)} reply_edge={reply_n} seq_credit={seq_n} "
               f"credit_only={credit_only_n} wall_only={wall_only_n} "
               f"dispositioned={dispositioned} open={open_count} stall={stall_n} "
-              f"p50={p50:.0f}m p90={p90:.0f}m "
+              f"p50={_fmt_minutes(p50)} p90={_fmt_minutes(p90)} "
               f"broadcast_excluded={broadcast_excluded} "
               f"nonmind_excluded={nonmind_excluded} "
               f"sensor_excluded={sensor_excluded}")
@@ -5477,7 +5490,7 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
             "credit_only": credit_only_n, "wall_only": wall_only_n,
             "wall_cited": wall_cited_n,
             "dispositioned": dispositioned, "open": open_count, "stall": stall_n,
-            "p50_minutes": round(p50), "p90_minutes": round(p90),
+            "p50_minutes": _round_minutes(p50), "p90_minutes": _round_minutes(p90),
             "oldest_open": oldest, "broadcast_excluded": broadcast_excluded,
             "nonmind_excluded": nonmind_excluded,
             "sensor_excluded": sensor_excluded}

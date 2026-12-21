@@ -2997,6 +2997,11 @@ def test_dm_disposition_age_stall_gate_excludes_young_open(tmp_path):
     # The 17:45 DM is 15m old: right-censored, open but not a stall.
     assert result["stall"] == 1
     assert result["oldest_open"] == "docs:1h00m"
+    # Nothing was dispositioned: the wait percentiles are unmeasured (None, printed "-"),
+    # not 0m, which would read as an instant reply over an empty list.
+    assert result["p50_minutes"] is None
+    assert result["p90_minutes"] is None
+    assert "p50=- p90=-" in result["sample"]
 
 def test_dm_disposition_age_excludes_broadcast_pseudo_targets(tmp_path):
     home = tmp_path / "site"
