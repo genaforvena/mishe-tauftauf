@@ -72,6 +72,20 @@ Acceptance without radio: a fake harness drives startup-race fallback (stream on
 removal/return, volume change, and link disconnect; each state's fields are correct and staleness
 by timestamp is visible.
 
+2026-12-21 06:05Z observation (R2, status consumer side): the one-shot status command
+`goluboytooth DEVICES.json [STATUS_FILE]` does not return. `~/.local/bin/goluboytooth
+~/.config/goluboytooth/devices.json ~/.config/goluboytooth/stream-status` printed
+`speaker: connected` and kept running until killed (8 s timeout, rc 124); `strace` shows it
+re-opens `stream-status`, falls back to the literal `openat("stream-status") = ENOENT`, prints
+`speaker: UNKNOWN (BlueZ or the site file cannot be read)` and sleeps 5 s, in a loop. With no
+arguments at all the same loop runs from the start. So a consumer (or a person) asking the
+bridge once gets no exit and no final word, while the bridge-owned status file itself is fresh
+and correct (written this minute: linked to the Bose sink, flowing, volume 50, capture flowing
+on `capture.fifo`, no error). Mishe's own checks read the file, not the CLI, so the spoken path
+is unaffected; the resolver is gbt (builder/breaker), the bounded action is a documented
+one-shot mode that prints the file's state and exits. Detection: the next consumer that
+shells out to the CLI hangs; until then this stays OPEN.
+
 ## R3 — A failed send names its cause
 
 Observed: at 16:45Z Mishe's `netaudio send` to the hub failed and the line fell back to the Note3
