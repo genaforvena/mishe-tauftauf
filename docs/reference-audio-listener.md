@@ -138,8 +138,8 @@ watcher's DM wakes it normally, and the dossier carries the unread DM and the re
 A transcript backlog can deliver several calls in one watcher pass; the watcher wakes the
 speaker once per call with that call's own context (the next call's row is left for its own
 DM), so a delayed batch does not fold or consume later calls. The interactive speaker session
-uses `rpc_omp_overlay.yml`, which sets omp's `personality: none`: the room talks to Mishe's
-mind, not to omp's default "Evidence-first terse engineer" personality block (operator,
+uses the same omp config overlay, system prompt and personality as any normal wake — the room
+talks to an ordinary Mishe mind, with no speaker-specific persona setting (operator,
 2026-12-21). There is no persistent proxy service, proxy inbox/status/config, or background
 worker queue:
 the mind does longer work in its own session and speaks every line it wants heard through the

@@ -1,7 +1,0 @@
-# Per-run omp config overlay for the live interactive speaker session (engine_omp.rpc_command).
-# The room talks to Mishe's mind: omit omp's default personality block ("Evidence-first
-# terse engineer") for the session that answers people aloud (operator, 2026-12-21).
-# The same subagent cap as wake_omp_overlay.yml applies (engine_omp.SUBAGENT_CAP).
-personality: none
-task:
-  maxConcurrency: 4
