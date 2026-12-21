@@ -7580,3 +7580,18 @@ entries; whether their projection also moves is the following question, not a
 prerequisite for this arm. Next: build that one-pass reader against the 10.273
 golden contract (identical 316,421-entry digest and identical outputs of the
 three consumers on the same home, paired, bar 2% of `snapshot_s`).
+
+Bound for that reader from the existing 10.109 prototype, rebuilt in a scratch
+copy (`/var/tmp/rp-reader-20261221`, release build 0.54 s) and run directly on
+the live tape (316,430 entries): 0.85 s wall, 0.33 s user + 0.51 s system CPU,
+890 MB peak RSS, three runs (two repeats identical; host memory PSI was 41
+during the run, but the pass is short and CPU-bound). It frames, parses and
+folds every entry in one Rust pass, without the 1.076 s `mishe-tape --facts`
+child or the 1.275 s Python consumer, and it does not yet compute facts or
+dispatch verification. Its 890 MB RSS reads the whole tape and builds every
+entry in memory, which would cross a 1 GiB unit's memory-high limit; the
+committed crate must stream entries and hand only what consumers need, the way
+`rust/mishe-tape` does. That the direct Rust parse is about half the Python
+parse-and-frame CPU is evidence for the candidate, not its measurement: the
+candidate arm still has to include facts and `mishe-records` verification and
+pass the 10.273 golden contract.
