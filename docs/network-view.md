@@ -160,7 +160,10 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   read age), and the clause around it is what the cut may spend. An age written
   as `N <unit> old` (EXIT NODE's `oldest 5 min old`, HOST BUSY's
   `(probe ..., 99 s old)`) is kept even when a parenthetical or trailing note
-  follows it, so a shortened row never looks undated.
+  follows it, so a shortened row never looks undated. `DEVICE PING` shortens
+  its own tail the same way: when all four devices and the loss pair fill an
+  80-column row, the read age stays as `; 2 min ago` instead of disappearing
+  (a roomier pane keeps the full `; read 2 min ago`).
 - `N row(s) kept from lines damaged at a restart`: a log line that begins with a run of NUL bytes and
   carries a complete, valid row behind them. The decoder strips the zeros and keeps the row, and the
   header says so instead of hiding the damage. Found 2026-12-18 on the rows at 2026-12-11T10:54:03Z

@@ -3266,6 +3266,28 @@ def test_fit_pane_narrow_device_ping_four_devices_keeps_loss_and_silent():
     assert "silent" in fitted2[0], fitted2
     assert "iMac-Roz" in fitted2[0] and "Redmi-10" in fitted2[0], fitted2
 
+
+def test_fit_pane_narrow_device_ping_keeps_read_age_with_four_devices():
+    # Live 80x24 2026-12-21 20:21Z: all four devices and "0/7% loss" fit, but
+    # the full "; read 2 min ago" tail was dropped, leaving a reading undated.
+    # The shorter marker keeps the same age beside every device; a roomier
+    # pane still uses the full "read" wording.
+    row = ("  DEVICE PING   Redmi-10 126 ms burst avg, 101 ms spaced avg, 0% loss; "
+           "android-c8555260fe2d8f99 72 ms burst avg, 69 ms spaced avg, 0% loss; "
+           "iMac-Rozalia 56 ms burst avg, 27 ms spaced avg, 0% loss; "
+           "iPad-Rozalia 49 ms burst avg, 43 ms spaced avg, 0% loss burst, "
+           "7% loss spaced out (2.4 GHz -31 dBm from router); "
+           "spaced trend x; day trend y; read 2 min ago")
+    narrow = view._fit_pane([row], max_rows=10, max_cols=80)
+    assert len(narrow) == 1 and len(narrow[0]) <= 80, narrow
+    assert narrow[0].endswith(" …; 2 min ago"), narrow
+    assert "0/7% loss" in narrow[0], narrow
+    for frag in ("Redmi-10", "android-…", "iMac-Roz…", "iPad-Roz…"):
+        assert frag in narrow[0], narrow
+    roomy = view._fit_pane([row], max_rows=10, max_cols=120)
+    assert "read 2 min ago" in roomy[0], roomy
+
+
 def test_fit_pane_wide_device_ping_keeps_every_device():
     # Live 2026-12-15 00:52Z at 192 cols: the clause cut kept only iPad's
     # first clause, so iMac's open 2 h silence run, Redmi and android's loss

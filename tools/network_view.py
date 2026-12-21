@@ -4887,6 +4887,14 @@ def _device_ping_one_row(row, max_cols, suffix=""):
         if at > semi:
             age = row[semi:at + len(" min ago")]
     marker_age = " …" + age if age else " …"
+    # The full "read N min ago" tail can be wider than the 7 characters the
+    # four-device tier leaves at 80 columns; keep the age itself ("; N min ago")
+    # rather than dropping freshness when all devices still fit beside it.
+    # Live 80x24 2026-12-21 20:21Z showed every device and "0/7% loss" with no
+    # read age at all.
+    marker_age_short = ""
+    if age.startswith("; read "):
+        marker_age_short = " …; " + age[len("; read "):]
     body = row[:semi] if semi >= 0 else row
     bounds, depth = [], 0
     for i, ch in enumerate(body):
@@ -5050,14 +5058,24 @@ def _device_ping_one_row(row, max_cols, suffix=""):
     # All-device tiers first (age, then bare marker): naming every device
     # beats a prefix that keeps the age tail (live 2026-12-15 test: a
     # 1-device prefix with "; read 3 min ago" hid iPad's 40/60% loss).
-    for marker in (marker_age, " …"):
-        for text in named:
-            if len(text) + len(marker) + len(suffix) <= max_cols:
-                return text + marker + suffix
-    for marker in (marker_age, " …"):
-        for text in tiers:
-            if len(text) + len(marker) + len(suffix) <= max_cols:
-                return text + marker + suffix
+    def _pick(pool):
+        for marker in (marker_age, " …"):
+            for text in pool:
+                if len(text) + len(marker) + len(suffix) <= max_cols:
+                    # Keep the same tier the bare-marker pass would choose (so a
+                    # fuller device name is not traded away), and only upgrade
+                    # its marker with the shorter age when that fits.
+                    if (marker == " …" and marker_age_short
+                            and len(text) + len(marker_age_short) + len(suffix) <= max_cols):
+                        marker = marker_age_short
+                    return text + marker + suffix
+        return None
+    picked = _pick(named)
+    if picked is not None:
+        return picked
+    picked = _pick(tiers)
+    if picked is not None:
+        return picked
     text = tiers[-1]
     room = max_cols - len(" …") - len(suffix)
     cut = text[:max(0, room)].rstrip()
