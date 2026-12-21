@@ -4820,6 +4820,48 @@ def _wifi_radio_one_row(row, max_cols):
     return _value_first(row, max_cols)
 
 
+def _outage_span_one_row(row, max_cols):
+    """A narrow OUTAGES span row: keep the dates even when the coverage clause cannot fit.
+
+    Live 2026-12-21 20:49Z at 80x24: the span row
+    `  (1 DOWN run totalling 7 min; over the last 1440 probes in 3.4 days
+    (12-18 18:10Z to 12-21 20:49Z))` went through the generic clause cut,
+    which has no top-level clause boundary inside the outer parentheses and
+    cut blindly at column 78: `... (12-18 1 …`. The end date and the whole
+    span the note describes vanished. Narrow pane: drop the "over the last"
+    wording, then the probe count, before ever cutting the date range.
+    """
+    if len(row) <= max_cols:
+        return row
+    m = OUTAGE_SPAN_ROW.match(row)
+    if not m:
+        return _value_first(row, max_cols)
+    note = (m.group("note") or "").strip().rstrip(";").rstrip()
+    count = m.group("count")
+    days = m.group("days") or ""
+    dates = m.group("dates") or ""
+    head = f"{note}; " if note else ""
+    candidates = []
+    if days:
+        candidates.append(f"  ({head}{count} probes in {days}{dates})")
+        candidates.append(f"  ({head}over {days}{dates})")
+    else:
+        candidates.append(f"  ({head}{count} probes{dates})")
+    if dates:
+        candidates.append(f"  ({head}{dates[1:-1]})")
+    for cand in candidates:
+        if len(cand) <= max_cols:
+            return cand
+    # Last resort: keep the label (first clause) and the dates' end if it fits.
+    fallback = candidates[-1] if candidates else row
+    return _value_first(fallback, max_cols)
+
+
+OUTAGE_SPAN_ROW = re.compile(
+    r"^  \((?P<note>.*?)over the last (?P<count>\d+) probes"
+    r"(?: in (?P<days>[^()]+?))?(?P<dates> \([^()]+ to [^()]+\))?\)$")
+
+
 def _one_row(row, max_cols):
     """Shorten an over-long row to one row, keeping its head and its age.
 
@@ -5328,6 +5370,8 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                     short = _device_ping_one_row(row, max_cols)
                 elif row.startswith("  WI-FI RADIO"):
                     short = _wifi_radio_one_row(row, max_cols)
+                elif row.startswith("  (") and "over the last " in row:
+                    short = _outage_span_one_row(row, max_cols)
                 else:
                     short = _value_first(row, max_cols)
                 wrapped = [short]

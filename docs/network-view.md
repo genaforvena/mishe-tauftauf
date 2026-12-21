@@ -326,7 +326,10 @@ also refreshes the cached line; a failed one keeps the older number.
 - `OUTAGES`: each run of DOWN probes with its start and end, plus a trailing span line saying how many
   probe rows were read and how much time they cover, prefixed by a total of the DOWN time
   (`(5 DOWN runs totalling 1.9 h; over the last 1440 probes in 3.4 days (11-14 16:57Z to 11-18 02:06Z))`),
-  so the span's total damage is visible without adding the episodes by hand. A silence of more than 15
+  so the span's total damage is visible without adding the episodes by hand. On a narrow pane the
+  span line drops the `over the last` wording and, if needed, the probe count so the start and end
+  dates stay whole (`(1 DOWN run totalling 7 min; over 3.4 days (12-18 11:49Z to 12-21 20:56Z))`)
+  instead of being cut mid-date. A silence of more than 15
   minutes between two probe rows (the probe runs every 3 minutes) is listed too, as
   `NO PROBES <start> to <end> (N min): UNKNOWN, not calm`, in time order with the DOWN runs; a silence
   is never read as a calm stretch, and with one present the list no longer says `none`. A DOWN run

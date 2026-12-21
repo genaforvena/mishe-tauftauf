@@ -2846,6 +2846,26 @@ def test_fit_pane_fallback_keeps_the_newest_outage_and_span():
     assert "  DOWN 12-12 14:26Z to 14:50Z (24 min)" in fitted, fitted
     assert any(r.startswith("  (5 DOWN runs totalling") for r in fitted), fitted
 
+def test_fit_pane_narrow_span_keeps_start_and_end_dates():
+    # Live 2026-12-21 20:49Z at 80x24: the OUTAGES span row
+    # "  (1 DOWN run totalling 7 min; over the last 1440 probes in 3.4 days
+    # (12-18 18:10Z to 12-21 20:49Z))" went through the generic cut at col 78
+    # and ended "… (12-18 1 …", losing the end date and the whole span it
+    # describes. A narrow pane drops the coverage wording before any date.
+    row = ("  (1 DOWN run totalling 7 min; over the last 1440 probes in 3.4 days "
+           "(12-18 18:10Z to 12-21 20:49Z))")
+    fitted = view._fit_pane(["  OUTAGES", row], max_rows=24, max_cols=80)
+    assert len(fitted) == 2, fitted
+    span = fitted[1]
+    assert len(span) <= 80, span
+    assert "1 DOWN run totalling 7 min" in span, span
+    assert "12-18 18:10Z to 12-21 20:49Z" in span, span
+    assert ";;" not in span, span
+    # A roomy pane keeps the full span wording and coverage.
+    wide = view._fit_pane(["  OUTAGES", row], max_rows=24, max_cols=192)
+    assert wide[1] == row, wide
+
+
 def test_fit_pane_evicts_old_silences_before_current_router_sections():
     # Live 2026-12-16 04:56Z at 192x42: the outage trim evicted only older
     # DOWN groups, so five old NO PROBES silences kept their rows while the
@@ -3552,10 +3572,13 @@ def test_value_first_keeps_a_whole_numbered_clause_and_drops_a_long_run():
     assert short.endswith(" …; sample 46 s old"), short
 
 
-def test_value_first_ranks_a_measured_field_ahead_of_the_sparkline():
+def test_value_first_ranks_a_measured_field_ahead_of_the_sparkline(monkeypatch):
     # Live 80x24 2026-12-21 18:06Z: the gateway row kept "0% loss" and the
     # sparkline but dropped "jitter 0.01 ms" -- the pane showed no jitter while
     # the probe had measured one, the same silent absence as "jitter UNKNOWN".
+    # Pin the clock to the observed instant: run hours later the row turns
+    # STALE and the verdict marker's budget displaces a different clause.
+    monkeypatch.setattr(view.time, "time", lambda: view.nb.utc_epoch("2026-12-21T18:06:00Z"))
     data = [{"at": "2026-12-21T17:56:00Z",
              "gateway": {"avg_ms": 0.4, "loss_pct": 0, "jitter_ms": 0.06}}]
     row = view.gateway_line(data)
