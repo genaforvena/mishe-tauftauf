@@ -637,8 +637,9 @@ def test_fleet_findings_name_role_without_budget_signal(tmp_path):
 def test_fleet_findings_name_budget_signal_the_site_does_not_register(tmp_path):
     # 2026-12-20: bssh's four free-model roles name budget-free, but its registry never had
     # it registered and only a fleet mirror would write it -- bssh is outside fleet.json.
-    # owed._budget_gate then read "not registered" and held every spontaneous wake, while
-    # the fleet signal stayed calm about that plant. A named-but-absent signal is a finding.
+    # owed._budget_gate then read "not registered"; a free-model role still admits on a free
+    # route with a slot (owed ORs the gate with has_free_route), so the message must not
+    # claim its spontaneous wakes are held, while a paid role's really are.
     now = NOW
     home = _fleet_home(tmp_path, "a", yields=[now - 60])
     engines = home / "engines"
@@ -646,12 +647,13 @@ def test_fleet_findings_name_budget_signal_the_site_does_not_register(tmp_path):
     (engines / "builder.json").write_text(json.dumps(
         {"engine": "omp", "model": "opencode-go/subq-savant-1.4-free", "budget_signal": "budget-free"}))
     (engines / "docs.json").write_text(json.dumps(
-        {"engine": "codex", "model": "gpt-6-luna", "budget_signal": "budget-codex"}))
-    signal_store.register(home, "budget-codex", max_age=900)
+        {"engine": "codex", "model": "gpt-6-luna", "budget_signal": "budget-absent"}))
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
-    assert any("role 'builder' (free-model role" in f and "'budget-free'" in f
-               and "does not register" in f for f in findings), findings
-    assert not any("'docs'" in f for f in findings), findings
+    free_line = next(f for f in findings if "role 'builder' (free-model role" in f)
+    assert "'budget-free'" in free_line and "does not register" in free_line, findings
+    assert "spontaneous wakes still admit on a free route" in free_line, free_line
+    paid_line = next(f for f in findings if "role 'docs' (paid role" in f)
+    assert "spontaneous wakes wait with no producer" in paid_line, paid_line
     # Registering the signal clears the finding: the role's gate can then read a producer.
     signal_store.register(home, "budget-free", max_age=900)
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))

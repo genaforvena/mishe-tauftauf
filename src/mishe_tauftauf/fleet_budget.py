@@ -1085,10 +1085,14 @@ def _engine_budget_problems(home, signals: set[str] | None = None) -> list[str]:
     absent.  That signal is RED on any account alert (a stale or unreadable account), so a
     role with a paid engine waits on an unrelated account and a free-model role waits on a
     paid account instead of ``budget-free``.  A configured signal that the site's registry
-    lacks is the same hold by another name: ``signal_store.read`` raises "not registered",
-    the gate returns False, and every spontaneous wake of that role waits with no producer
-    able to make it green (bssh, 2026-12-20: four free-model roles name ``budget-free``,
-    which only a fleet mirror would register, while the plant is outside fleet.json).
+    lacks is the same misleading gate by another name: ``signal_store.read`` raises "not
+    registered", so ``owed._budget_gate`` returns False (bssh, 2026-12-20: four free-model
+    roles name ``budget-free``, which only a fleet mirror would register, while the plant is
+    outside fleet.json).  The consequence differs by role kind, and the message says which:
+    a paid role's spontaneous wakes are held by that gate; a free-model role's are not,
+    because ``owed`` ORs the gate with ``engine_router.has_free_route`` (a free route with a
+    slot admits them anyway) -- but its paid inference still waits on a signal that can
+    never turn green, and a gate that reads "not registered" hides a real misconfiguration.
     Unreadable or non-object files are left to their own validator; only readable configs
     are judged here.  ``signals`` is the site's registered names; None skips that leg.
     """
@@ -1106,13 +1110,16 @@ def _engine_budget_problems(home, signals: set[str] | None = None) -> list[str]:
             continue
         engine = str(config.get("engine") or "UNKNOWN")
         model = str(config.get("model") or "UNKNOWN")
-        kind = "free-model role" if "free" in model.lower() else "paid role"
+        free = "free" in model.lower()
+        kind = "free-model role" if free else "paid role"
         signal = config.get("budget_signal")
         if isinstance(signal, str) and signal:
             if signals is not None and signal not in signals:
+                effect = ("its spontaneous wakes still admit on a free route with a slot, but its "
+                          "paid inference waits on a signal this site can never turn green" if free
+                          else "its spontaneous wakes wait with no producer to make it green")
                 out.append(f"role {path.stem!r} ({kind}, engine {engine}, model {model}) names "
-                           f"budget_signal {signal!r}, which this site does not register: "
-                           f"its spontaneous wakes wait with no producer to make it green")
+                           f"budget_signal {signal!r}, which this site does not register: {effect}")
             continue
         out.append(f"role {path.stem!r} ({kind}, engine {engine}, model {model}) has no "
                    f"budget_signal; it falls back to the aggregate 'budget' signal")
