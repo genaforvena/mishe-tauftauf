@@ -686,6 +686,10 @@ twice with no reading (2026-12-15), and at 15:48Z the producer hit
 `journalctl --grep ': Failed with result'` filter each scope's journal itself
 (122 lines, byte-identical to the in-process filter that day) instead of
 reading the full 15-minute journal (7,710 lines) into the check.
+A match-less filter is a readable journal, not an unreadable one: `journalctl --grep`
+exits 1 with `-- No entries --` and empty stderr when the window holds no failure line,
+so a fresh transient unit reads GREEN instead of UNKNOWN (live 2026-12-21). Only a
+genuine read failure (stderr, or odd non-empty output) keeps that unit UNKNOWN.
 A repeating unit whose systemd `Result` is `start-limit-hit` is named separately: its
 starts were refused by `StartLimitBurst`, so the journal holds no run output and the
 repeat is a timer starting faster than the run finishes (dispatch's 60 s timer against
