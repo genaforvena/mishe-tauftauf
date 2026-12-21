@@ -283,11 +283,15 @@ argument where a path is expected, and to exit non-zero when DEVICES.json cannot
 `goluboytooth --once /nonexistent/devices.json STATUS_FILE` exits 1 and leaves STATUS_FILE
 byte-for-byte unchanged (a sentinel document survived), while a readable DEVICES.json writes
 `connected` and exits 0. `gbt-audio --help` and `gbt-audio stray` also print usage and exit 3
-now (8b58fce installed), so the 13:12Z second-bridge note is closed on this host. Still open:
-`goluboytooth --help` and `goluboytooth --version` are still taken as a DEVICES path and loop
-(rc 124 under a 3 s timeout; killed my 72 s `--version` probe by hand); only a bare
-`goluboytooth` exits 3. Same resolver (gbt) and same bounded fix as the paragraph above:
-reject any `-`-prefixed argument where a path is expected.
+now (8b58fce installed), so the 13:12Z second-bridge note is closed on this host.
+
+2026-12-21 18:34Z: the last open item of the argument gaps is fixed too. gbt `main` c1df384
+("goluboytooth: refuse dash-prefixed arguments as paths") is installed: `goluboytooth --help`
+and `goluboytooth --version` both print the usage line and exit 3 (checked from /tmp, rc=3).
+A bad path in loop mode still retries every 5 s (`goluboytooth /nonexistent/devices.json`
+prints the UNKNOWN line, rc 124 under a 5 s timeout), which is the long-running bridge's
+normal retry, not a defect; the one-shot mode is the one that must (and now does) fail without
+writing.
 
 2026-12-21 10:12-10:15Z observation (R2, status producer side, more serious than the argument
 gaps above because it corrupts good state): `goluboytooth --once DEVICES.json STATUS_FILE`
