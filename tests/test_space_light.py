@@ -720,6 +720,42 @@ def test_first_freeze_naming_records_the_onset_and_routes_one_event(tmp_path):
     assert f"session={onset['session']}" in events[0].body
 
 
+def write_queue_log(home: Path, rows: list[tuple[int, float, float]]) -> None:
+    """A body-app queue log beside the boundary's resolved target."""
+    queue = (home / "body" / "space.json").resolve().parent / "queues"
+    queue.mkdir(parents=True, exist_ok=True)
+    (queue / "note3.observations.log").write_text("".join(
+        f"{sequence} {epoch:.0f} light lux={lux:g} accuracy=3\n"
+        for sequence, epoch, lux in rows), encoding="utf-8")
+
+
+def test_freeze_event_says_the_phone_stopped_when_the_queue_ends_at_the_delivered_sample(tmp_path):
+    """The queue's newest light row is the delivered sample: the phone stopped."""
+    delivered = NOW - 20
+    null_gap_fixture(tmp_path, null_record())
+    write_queue_log(tmp_path, [(11, delivered - 5, 0.0), (12, delivered, 0.0)])
+    assert discovery._space_light_read(tmp_path)["reason"] == "light-stream-frozen"
+    body = freeze_dms(tmp_path)[0].body
+    assert "-> measurement-stopped" in body
+    assert f"newest-queued={discovery._space_stamp(delivered)}" in body
+
+
+def test_freeze_event_says_delivery_stopped_when_the_queue_runs_ahead(tmp_path):
+    """Samples past the delivered one are in the queue but not in the boundary."""
+    delivered = NOW - 20
+    null_gap_fixture(tmp_path, null_record())
+    write_queue_log(tmp_path, [(12, delivered, 0.0),
+                               (18, delivered + discovery.SPACE_LIGHT_PROBE_AHEAD_S + 5, 0.0)])
+    assert discovery._space_light_read(tmp_path)["reason"] == "light-stream-frozen"
+    assert "-> delivery-stopped" in freeze_dms(tmp_path)[0].body
+
+
+def test_freeze_event_names_an_absent_queue_log_instead_of_guessing(tmp_path):
+    null_gap_fixture(tmp_path, null_record())
+    assert discovery._space_light_read(tmp_path)["reason"] == "light-stream-frozen"
+    assert "queue-log-absent-or-no-light-rows" in freeze_dms(tmp_path)[0].body
+
+
 def test_streak_namings_route_once_and_advance_the_last_read(tmp_path):
     null_gap_fixture(tmp_path, null_record())
     assert discovery._space_light_read(tmp_path)["reason"] == "light-stream-frozen"

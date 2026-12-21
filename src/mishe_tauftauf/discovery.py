@@ -7195,6 +7195,38 @@ def _space_light_append_freeze_event(home: Path, written: dict,
         pass
 
 
+# Two rows the queue writes ~5 s apart: a queue more than this far ahead of the
+# delivered sample has samples the boundary has not carried, so the stop is in
+# delivery; within it, the phone stopped measuring.
+SPACE_LIGHT_PROBE_AHEAD_S = 10.0
+
+
+def _space_light_producer_tail(home: Path, light: dict) -> str:
+    """Whether the phone's light log measured past the delivered sample.
+
+    The routed freeze event says the consumer stream stopped, not why: on
+    2026-12-21 the 19:47Z freeze was a delivery stall (the queue ran 27 minutes
+    ahead and the backlog arrived), while the 22:15Z one was the phone and the
+    adb attachment going silent together. The body-app queue log is the
+    producer's own record, so its newest light stamp against the delivered
+    sample's phone stamp separates the two without a host-clock offset: both
+    stamps are the phone's clock.
+    """
+    samples = _note3_queue_light_samples(
+        (home / "body" / "space.json").resolve().parent
+        / "queues" / "note3.observations.log")
+    if not samples:
+        return "queue-log-absent-or-no-light-rows"
+    newest_epoch, newest_lux = max(samples)
+    delivered = light.get("phone_sample_epoch_s")
+    if not isinstance(delivered, (int, float)) or not _space_number(delivered):
+        return f"newest-queued={_space_stamp(newest_epoch)} lux={newest_lux:g}; delivered sample unrecorded"
+    ahead = newest_epoch - float(delivered)
+    verdict = "delivery-stopped" if ahead > SPACE_LIGHT_PROBE_AHEAD_S else "measurement-stopped"
+    return (f"newest-queued={_space_stamp(newest_epoch)} lux={newest_lux:g}"
+            f" ahead-of-delivered={ahead:g}s -> {verdict}")
+
+
 def _space_light_record_freeze(home: Path, row: dict, previous: dict | None,
                                now: float) -> None:
     """Record a freeze onset once per streak and route it once.
@@ -7221,7 +7253,9 @@ def _space_light_record_freeze(home: Path, row: dict, previous: dict | None,
     session, sequence = identity
     cursor = row["boundary"]["nodes"][0].get("cursor")
     onset = previous.get("read_epoch_s") if isinstance(previous, dict) else None
-    detail = _space_light_age(row["boundary"]["nodes"][0]["light"], now)
+    light = row["boundary"]["nodes"][0]["light"]
+    detail = _space_light_age(light, now)
+    producer = _space_light_producer_tail(home, light)
     root = home / "discovery"
     with publication_lock(home):
         record = _space_light_freeze_record(home)
@@ -7256,7 +7290,8 @@ def _space_light_record_freeze(home: Path, row: dict, previous: dict | None,
         from . import wall
         body = (f"Note3 light-stream-frozen onset: session={session} cursor={cursor} "
                 f"sequence={sequence}; first read={epoch_token(onset)}; "
-                f"named={epoch_token(now)}; age token: {detail or 'unavailable'}. "
+                f"named={epoch_token(now)}; age token: {detail or 'unavailable'}; "
+                f"producer tail: {producer}. "
                 "One event per streak at the naming cadence; the onset record is "
                 "discovery/space-light-freeze.json and the class needs the same "
                 "identity unmoving for a minute, so a seconds-wide dropout never "
@@ -7493,16 +7528,7 @@ def _note3_adb_body_light_check(home: Path, wall: float, channel0: float,
     if offset is None:
         return boundary_reason, None
     log_path = path.resolve().parent / "queues" / "note3.observations.log"
-    try:
-        with log_path.open("rb") as handle:
-            handle.seek(0, os.SEEK_END)
-            size = handle.tell()
-            start = max(0, size - NOTE3_OBSERVATIONS_TAIL_BYTES)
-            handle.seek(start)
-            raw = handle.read()
-    except OSError:
-        return boundary_reason, None
-    samples = space_text.decode_note3_light_samples(raw, at_file_start=start == 0)
+    samples = _note3_queue_light_samples(log_path)
     if not samples:
         return boundary_reason, None
     samples.sort(key=lambda item: item[0])
@@ -7638,6 +7664,25 @@ def _note3_adb_sampler_read(home: Path, now: float | None = None) -> dict:
                 f" age={_space_age(age)}; channel 0 calibration verified only in"
                 " 0-14 lux; provenance=adb dumpsys sensorservice"))
     return row
+
+
+def _note3_queue_light_samples(path: Path) -> list[tuple[float, float]]:
+    """The body-app queue log's light samples in the retained tail, or empty.
+
+    Shared by the adb sampler's pairing check and the freeze event: both read the
+    same producer log to say whether the light channel was still measuring when
+    the consumer boundary stopped. An unreadable log reads as no samples.
+    """
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            start = max(0, size - NOTE3_OBSERVATIONS_TAIL_BYTES)
+            handle.seek(start)
+            raw = handle.read()
+    except OSError:
+        return []
+    return space_text.decode_note3_light_samples(raw, at_file_start=start == 0)
 
 
 def _space_new_event(previous: dict | None, current: dict) -> bool:
