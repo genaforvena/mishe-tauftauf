@@ -444,17 +444,18 @@ def test_rerunnable_split_names_the_answers_that_lacked_context(tmp_path):
     # Every inconclusive record needs both commits in the checkout to stay re-runnable:
     # the split only reports on those, so each sha here is a real commit.
     shas = []
-    for _ in range(3):
+    for _ in range(4):
         run('commit', '-q', '--allow-empty', '-m', 'base')
         shas.append(run('rev-parse', 'HEAD').stdout.strip())
-    base, vague, blank = shas
+    base, vague, blank, truncated = shas
     home = repo / '.site'
     home.mkdir()
     reviews = home / 'work' / 'reviews'
     reviews.mkdir(parents=True)
     cases = ((base, 'context_complete is false and the caller module is not in the supplied context'),
              (vague, 'the rationale for the recovery path is not in the supplied context'),
-             (blank, None))
+             (blank, None),
+             (truncated, 'context_complete is false and the caller module excerpt is truncated and not in the supplied context'))
     for sha, reason in cases:
         record(home, sha=sha, pending=False, name=f'{sha}-1.json')
         path = home / 'work' / 'releases' / f'{sha}-1.json'
@@ -469,8 +470,9 @@ def test_rerunnable_split_names_the_answers_that_lacked_context(tmp_path):
             (reviews / f"{body['id']}.result.json").write_text(json.dumps(answer))
     code, lines = backlog.evaluate(home, NOW)
     assert code == 2
-    assert any('3 release(s) still re-armable, 0 at the 3-attempt cap' in line for line in lines), lines
-    assert any("of those, 1 release(s) answered unknown because the request budget dropped context" in line
+    assert any('4 release(s) still re-armable, 0 at the 3-attempt cap' in line for line in lines), lines
+    assert any("of those, 2 release(s) answered unknown naming the request budget"
+               " (1 name truncation; the rest name context_complete false or omitted_over_limit)" in line
                for line in lines), lines
     assert any('and 1 release(s) answered unknown naming absent context without a budget word' in line
                for line in lines), lines

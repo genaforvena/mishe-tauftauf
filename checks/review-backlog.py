@@ -26,10 +26,11 @@ This reads those records (no writes) and reports the queue:
            An inconclusive verdict (merged, ``unknown``) is owed too; the detail
            splits it by whether Git can still rebuild its trees, and for the
            re-runnable ones by what the answer itself said it lacked: one that
-           names context the request budget dropped needs a wider request, not
-           another attempt, and one that names absent context without a budget
-           word is reported apart because the answer cannot say which side
-           lacked it. A merged ``action-needed`` verdict is a *finding*: the
+           names the request budget (truncation, or context_complete false /
+           omitted_over_limit) is re-opened by the scan only for a changed
+           request builder, with truncation counted apart; one that names absent
+           context without a budget word is reported apart because the answer
+           cannot say which side lacked it. A merged ``action-needed`` verdict is a *finding*: the
            review arrived, so it is not counted as review debt, but the merge
            opened a six-hour fix-or-revert duty and nothing writes the decision
            back to the record. Findings with no live disposition are named in
@@ -282,12 +283,14 @@ def _missing_evidence(record: dict) -> str:
     guessed as missing: the split must not read an absent answer as a defect.
 
     Of the 191, 93 name the request budget itself (``context_complete`` false,
-    ``omitted_over_limit`` or truncation): the builder dropped optional context
-    to fit, so only a wider request can settle them. The rest name something
-    the record did not supply without a budget word (the commonest groups are
-    rationale plus test plus recovery path, then rationale plus test), which
-    may be a builder gap or a genuine evidence gap; the answer alone cannot
-    tell which, so they are reported as ``missing`` without the budget claim.
+    ``omitted_over_limit`` or truncation): the builder sent a truncated or
+    omitted context, so only a wider request can settle them. ``truncated`` is
+    returned apart from ``budget`` because it names a truncated excerpt rather
+    than context omitted to fit. The rest name something the record did not
+    supply without a budget word (the commonest groups are rationale plus test
+    plus recovery path, then rationale plus test), which may be a builder gap
+    or a genuine evidence gap; the answer alone cannot tell which, so they are
+    reported as ``missing`` without the budget claim.
     """
     identity = record.get("id")
     if not isinstance(identity, str) or not identity:
@@ -303,7 +306,9 @@ def _missing_evidence(record: dict) -> str:
     if not any(marker in reason for reason in reasons for marker in _MISSING_EVIDENCE):
         return "other"
     joined = " ".join(reasons)
-    return "budget" if any(word in joined for word in _BUDGET_EVIDENCE) else "missing"
+    if any(word in joined for word in _BUDGET_EVIDENCE):
+        return "truncated" if "truncat" in joined else "budget"
+    return "missing"
 
 
 def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[str]]:
@@ -428,16 +433,19 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
                          f" {capped} at the {cap}-attempt cap; at most 3 per poll; {scan};"
                          f" {used} of them have used at least one re-run attempt")
         # Re-runnable is not the same as likely to settle. The reviewer's own
-        # answer says what it lacked: when it names context the request budget
-        # dropped, re-sending the same request asks the same question, so that
-        # line says which re-runs can plausibly change their answer and which
-        # are waiting on a wider request builder. A reason naming absent
-        # context without a budget word is reported apart: the answer cannot
-        # say whether the builder or the record lacked it.
+        # answer says what it lacked: when it names the request budget
+        # (truncation, context_complete false or omitted_over_limit), re-sending
+        # the same request asks the same question; the scan arms one probe per
+        # request builder fingerprint so a wider builder can settle it. A reason
+        # naming absent context without a budget word is reported apart: the
+        # answer cannot say whether the builder or the record lacked it.
         lacking = {id(r): _missing_evidence(r) for r in rerunnable}
-        starved = [r for r in rerunnable if lacking[id(r)] == "budget"]
+        starved = [r for r in rerunnable if lacking[id(r)] in ("budget", "truncated")]
         if starved:
-            lines.append(f"of those, {len(starved)} release(s) answered unknown because the request budget dropped context; a re-run sends the same request, so they need a wider request builder, not another attempt")
+            truncated = sum(1 for r in starved if lacking[id(r)] == "truncated")
+            lines.append(f"of those, {len(starved)} release(s) answered unknown naming the request budget"
+                         f" ({truncated} name truncation; the rest name context_complete false or omitted_over_limit);"
+                         f" a re-run with the same builder sends the same request, so the scan arms one probe per builder fingerprint")
         vague = [r for r in rerunnable if lacking[id(r)] == "missing"]
         if vague:
             lines.append(f"and {len(vague)} release(s) answered unknown naming absent context without a budget word; the answer does not say whether the builder or the record lacked it, so read one before re-running")
