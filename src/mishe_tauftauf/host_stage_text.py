@@ -82,6 +82,8 @@ def parse_host_sample(text: str | None) -> dict:
         "wbytes": count(write_bytes),
         "psi_mem": psi(fields.get("psi_mem")),
         "psi_io": psi(fields.get("psi_io")),
+        "cg_psi_mem": psi(fields.get("cg_psi_mem")),
+        "cg_psi_cpu": psi(fields.get("cg_psi_cpu")),
         "cg_mem_high": count(fields.get("cg_mem_high")),
         "cg_mem_max": count(fields.get("cg_mem_max")),
     }
@@ -102,12 +104,24 @@ def stage_deltas(start: dict, done: dict) -> dict:
             return None
         return round(after - before, 2)
 
+    def psi_delta(key: str, index: int):
+        before = (start.get(key) or [None, None, None, None])[index]
+        after = (done.get(key) or [None, None, None, None])[index]
+        return delta(before, after)
+
     return {
         "wbytes": delta(start.get("wbytes"), done.get("wbytes")),
         "psi_mem_some_us": delta(start["psi_mem"][1], done["psi_mem"][1]),
         "psi_mem_full_us": delta(start["psi_mem"][3], done["psi_mem"][3]),
         "psi_io_some_us": delta(start["psi_io"][1], done["psi_io"][1]),
         "psi_io_full_us": delta(start["psi_io"][3], done["psi_io"][3]),
+        # The calling cgroup's own pressure (the readings-service cgroup, a descendant of
+        # the plants slice), not the host-wide /proc/pressure files: this separates the
+        # scan's own memory/CPU stalls from background pressure shared across plants.
+        "cg_psi_mem_some_us": psi_delta("cg_psi_mem", 1),
+        "cg_psi_mem_full_us": psi_delta("cg_psi_mem", 3),
+        "cg_psi_cpu_some_us": psi_delta("cg_psi_cpu", 1),
+        "cg_psi_cpu_full_us": psi_delta("cg_psi_cpu", 3),
     }
 
 
@@ -246,7 +260,18 @@ def _write_bytes() -> int | str:
         return "?"
 
 
-def _cgroup_memory_events() -> str:
+def _own_cgroup_dir() -> Path | None:
+    """The directory of the calling process's cgroup v2, or None when unreadable."""
+    try:
+        rel = cgroup_self_text.parse_own_cgroup(OWN_CGROUP_FILE.read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    if rel is None:
+        return None
+    return CGROUP_ROOT / cgroup_self_text.relative_cgroup_path(rel)
+
+
+def _cgroup_memory_events(cg_dir: Path | None) -> str:
     """The calling cgroup's memory.events high/max counts, or ``?`` when either is unreadable.
 
     The readings producer runs the scan in its own service cgroup, so /proc/self/cgroup is
@@ -254,15 +279,11 @@ def _cgroup_memory_events() -> str:
     timing row stores their delta across the snapshot.
     """
     unknown = "cg_mem_high=? cg_mem_max=?"
-    try:
-        rel = cgroup_self_text.parse_own_cgroup(OWN_CGROUP_FILE.read_text(encoding="utf-8"))
-    except OSError:
+    if cg_dir is None:
         return unknown
-    if rel is None:
-        return unknown
-    path = CGROUP_ROOT / cgroup_self_text.relative_cgroup_path(rel) / "memory.events"
     try:
-        events = cgroup_self_text.parse_memory_events(path.read_text(encoding="utf-8"))
+        events = cgroup_self_text.parse_memory_events(
+            (cg_dir / "memory.events").read_text(encoding="utf-8"))
     except OSError:
         return unknown
 
@@ -272,8 +293,18 @@ def _cgroup_memory_events() -> str:
     return f"cg_mem_high={text(events.get('high'))} cg_mem_max={text(events.get('max'))}"
 
 
+def _cgroup_pressure(cg_dir: Path | None, filename: str) -> str:
+    """The calling cgroup's own PSI body (``memory.pressure``/``cpu.pressure``), or ``?``."""
+    if cg_dir is None:
+        return "?"
+    try:
+        return parse_psi((cg_dir / filename).read_text(encoding="ascii"))
+    except (OSError, IndexError, ValueError):
+        return "?"
+
+
 def stage_suffix() -> str:
-    """Host pressure, cumulative write accounting and cgroup memory events for each scan stage line.
+    """Host pressure, cumulative write accounting and cgroup counters for each scan stage line.
 
     ``wbytes`` includes writes charged to the scan and its reaped children. A stage delta
     can include a child's earlier writes if it was reaped during that stage. The sample
@@ -282,8 +313,14 @@ def stage_suffix() -> str:
     ten-second level, and ``total`` (cumulative stall microseconds) is what a stage delta
     subtracts. ``cg_mem_high``/``cg_mem_max`` are the calling
     cgroup's cumulative memory.events high/max counts, sampled at the same marker so the
-    snapshot row can carry their delta.
+    snapshot row can carry their delta. ``cg_psi_mem``/``cg_psi_cpu`` are the calling
+    cgroup's own ``memory.pressure``/``cpu.pressure`` bodies in the same encoding, so the
+    snapshot row can separate the scan's own stalls from host-wide pressure shared with
+    other plants.
     An unreadable file yields ``?`` and the scan continues.
     """
+    cg_dir = _own_cgroup_dir()
     return (f"| wbytes={_write_bytes()} psi_mem={_psi('memory')} psi_io={_psi('io')} "
-            f"{_cgroup_memory_events()}")
+            f"{_cgroup_memory_events(cg_dir)} "
+            f"cg_psi_mem={_cgroup_pressure(cg_dir, 'memory.pressure')} "
+            f"cg_psi_cpu={_cgroup_pressure(cg_dir, 'cpu.pressure')}")

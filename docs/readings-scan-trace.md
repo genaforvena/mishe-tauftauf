@@ -30,7 +30,9 @@ snapshot stage took), `local_readings_s` (seconds the local-readings stage took)
 `total_s`, the host lines at the snapshot's start and end, and `snapshot_cost`: what
 the snapshot stage consumed, as `wbytes` (write bytes charged to it) and the
 `psi_mem_some_us`, `psi_mem_full_us`, `psi_io_some_us`, `psi_io_full_us` stall-time
-changes (PSI `total`, in microseconds). The stage line carries each pressure as
+changes (host PSI `total`, in microseconds) and `cg_psi_mem_some_us`,
+`cg_psi_mem_full_us`, `cg_psi_cpu_some_us`, `cg_psi_cpu_full_us` (the calling
+cgroup's own `memory.pressure`/`cpu.pressure` `total` changes, same markers). The stage line carries each pressure as
 `avg10/total` for `some` and then for `full`; the cost uses `total` because `avg10` is a
 decaying ten-second average that falls whenever the host quiets down, so subtracting two
 samples gave a negative number and the cost read `null` on 42 of 90 rows as if pressure
@@ -63,8 +65,11 @@ in the producer journal. A missing row or timing value leaves the timing unknown
 Use the retained trace for stage details on slow or cut scans. On the retained
 traces to 2026-12-20 the snapshot's seconds tracked its write total (Spearman rho
 0.55) far more than host memory pressure (rho 0.18), so read a slow snapshot with
-its `snapshot_cost.wbytes` first. The pressure fields are the host's PSI, which is
-shared with other plants and is context, not attribution: on 2026-12-20 the 19:38Z
+its `snapshot_cost.wbytes` first. The `psi_mem`/`psi_io` fields are the host's PSI, which is
+shared with other plants and is context, not attribution; the `cg_psi_mem`/`cg_psi_cpu`
+fields are the calling cgroup's own pressure (the readings-service cgroup, inside the
+plants slice), so a slow scan can be read against its own memory/CPU stall time.
+On 2026-12-20 the 19:38Z
 scan took 27.974 s with `psi_mem` 88.57/0.69, while the 19:48Z scan took 6.245 s
 at 96.86/75.71 during the same neighbor memory-throttled cgroup. Treat root PSI as
 host background; use `snapshot_cost.wbytes` and the tape-read/verify-child split for
@@ -100,6 +105,10 @@ for, not a bigger tape.
   `memory.events` `high`/`max` counts at that moment, so the timing row can subtract
   the snapshot's two markers. `?` means the membership file or `memory.events` could
   not be read; the scan does not fail for it.
+- **`cg_psi_mem` and `cg_psi_cpu`**: the calling cgroup's own `memory.pressure` and
+  `cpu.pressure` bodies, encoded like the host `psi_mem`/`psi_io` fields
+  (`avg10/total` for `some` then `full`). `?` means that file could not be read; the
+  scan does not fail for it.
 
 Each line is opened and closed when written, so a killed scan still keeps every stage
 it reached.

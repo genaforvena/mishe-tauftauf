@@ -9,6 +9,8 @@ def test_host_sample_reads_write_total_and_both_pressure_lines() -> None:
         "| wbytes=8192 psi_mem=82.84/57.09/12.00/9.00 psi_io=17.02/12.96/1.00/0.50")
     assert sample == {"wbytes": 8192, "psi_mem": [82.84, 57.09, 12.0, 9.0],
                       "psi_io": [17.02, 12.96, 1.0, 0.5],
+                      "cg_psi_mem": [None, None, None, None],
+                      "cg_psi_cpu": [None, None, None, None],
                       "cg_mem_high": None, "cg_mem_max": None}
     # A line from before the totals were sampled keeps avg10 and reads the totals unknown.
     old = h.parse_host_sample("| wbytes=8192 psi_mem=82.84/57.09 psi_io=17.02/12.96")
@@ -41,7 +43,19 @@ def test_stage_deltas_subtract_the_stall_totals_and_refuse_a_backwards_one() -> 
     done = {"wbytes": 30, "psi_mem": [0.5, 400.0, 3.5, 40.0], "psi_io": [1.0, 15.0, 1.0, 1.0]}
     assert h.stage_deltas(start, done) == {
         "wbytes": 20, "psi_mem_some_us": 300.0, "psi_mem_full_us": None,
-        "psi_io_some_us": 5.0, "psi_io_full_us": None}
+        "psi_io_some_us": 5.0, "psi_io_full_us": None,
+        "cg_psi_mem_some_us": None, "cg_psi_mem_full_us": None,
+        "cg_psi_cpu_some_us": None, "cg_psi_cpu_full_us": None}
+    # The calling cgroup's own pressure is subtracted in the same way.
+    own = h.stage_deltas(
+        {"wbytes": 10, "psi_mem": [0.0, 0.0, 0.0, 0.0], "psi_io": [0.0, 0.0, 0.0, 0.0],
+         "cg_psi_mem": [0.1, 10.0, 0.0, 0.0], "cg_psi_cpu": [1.0, 5.0, 0.5, 2.0]},
+        {"wbytes": 30, "psi_mem": [0.0, 0.0, 0.0, 0.0], "psi_io": [0.0, 0.0, 0.0, 0.0],
+         "cg_psi_mem": [0.2, 60.0, 0.1, 4.0], "cg_psi_cpu": [2.0, 25.0, 1.0, 12.0]})
+    assert own["cg_psi_mem_some_us"] == 50.0
+    assert own["cg_psi_mem_full_us"] == 4.0
+    assert own["cg_psi_cpu_some_us"] == 20.0
+    assert own["cg_psi_cpu_full_us"] == 10.0
     # The avg10 level fell between the samples, as it does whenever the host quiets down:
     # the stall-total delta is still measured, where the old avg10 subtraction read None.
     quieted = h.stage_deltas({"psi_mem": [5.6, 100.0, 5.44, 90.0], "psi_io": [12.31, 7.0, 12.15, 6.0]},
@@ -61,7 +75,9 @@ def test_snapshot_timing_records_the_snapshot_cost_when_the_stage_is_present() -
     timing = h.snapshot_timing(trace)
     assert timing["snapshot_s"] == 1.0
     assert timing["snapshot_cost"] == {"wbytes": 32768, "psi_mem_some_us": 30.0, "psi_mem_full_us": 2.0,
-                                       "psi_io_some_us": 1.0, "psi_io_full_us": 3.0}
+                                       "psi_io_some_us": 1.0, "psi_io_full_us": 3.0,
+                                       "cg_psi_mem_some_us": None, "cg_psi_mem_full_us": None,
+                                       "cg_psi_cpu_some_us": None, "cg_psi_cpu_full_us": None}
 
 
 def test_snapshot_timing_has_no_cost_without_the_stage() -> None:
@@ -73,6 +89,22 @@ def test_snapshot_timing_has_no_cost_without_the_stage() -> None:
     assert timing["snapshot_finished_at"] is None
     assert timing["snapshot_memory_events"] == {
         "high": None, "max": None, "reason": "snapshot stage markers missing"}
+
+
+def test_snapshot_timing_records_cgroup_own_psi_deltas() -> None:
+    trace = ("1797810000.100 +0.100s stage:snapshot:start | wbytes=8192 psi_mem=1.00/1.00/0.00/0.00 "
+             "psi_io=2.00/1.00/0.00/0.00 cg_mem_high=10 cg_mem_max=4 "
+             "cg_psi_mem=0.00/1000/0.00/500 cg_psi_cpu=1.00/2000/0.00/0\n"
+             "1797810005.100 +5.100s stage:snapshot:done | wbytes=40960 psi_mem=4.00/2.00/0.00/0.00 "
+             "psi_io=2.50/1.00/0.00/0.00 cg_mem_high=17 cg_mem_max=4 "
+             "cg_psi_mem=0.10/4500/0.05/1500 cg_psi_cpu=2.00/9000/0.50/3000\n")
+    cost = h.snapshot_timing(trace)["snapshot_cost"]
+    # Host pressure and the calling cgroup's own pressure are stored separately.
+    assert cost["psi_mem_some_us"] == 1.0
+    assert cost["cg_psi_mem_some_us"] == 3500.0
+    assert cost["cg_psi_mem_full_us"] == 1000.0
+    assert cost["cg_psi_cpu_some_us"] == 7000.0
+    assert cost["cg_psi_cpu_full_us"] == 3000.0
 
 
 def test_snapshot_timing_records_epoch_endpoints_and_memory_event_delta() -> None:
@@ -122,6 +154,12 @@ def test_stage_suffix_reads_the_calling_cgroup_memory_events(tmp_path, monkeypat
     group = tmp_path / "cgroup" / "user.slice/mishe.slice/mishe-plants.slice/mishe-producer-readings.service"
     group.mkdir(parents=True)
     (group / "memory.events").write_text("low 0\nhigh 11\nmax 2\noom 0\n", encoding="utf-8")
+    (group / "memory.pressure").write_text(
+        "some avg10=1.00 avg60=0.50 avg300=0.10 total=1234\n"
+        "full avg10=0.20 avg60=0.10 avg300=0.05 total=500\n", encoding="ascii")
+    (group / "cpu.pressure").write_text(
+        "some avg10=3.00 avg60=1.00 avg300=0.20 total=4321\n"
+        "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n", encoding="ascii")
     pressure = tmp_path / "pressure"
     pressure.mkdir()
     (pressure / "memory").write_text("some avg10=1.00 avg60=0.00 avg300=0.00 total=0\n"
@@ -135,9 +173,17 @@ def test_stage_suffix_reads_the_calling_cgroup_memory_events(tmp_path, monkeypat
     monkeypatch.setattr(h, "SELF_IO", tmp_path / "io")
     suffix = h.stage_suffix()
     assert "cg_mem_high=11 cg_mem_max=2" in suffix
+    assert "cg_psi_mem=1.00/1234/0.20/500" in suffix
+    assert "cg_psi_cpu=3.00/4321/0.00/0" in suffix
     # A missing memory.events leaves both counts unknown rather than zero.
     (group / "memory.events").unlink()
     assert "cg_mem_high=? cg_mem_max=?" in h.stage_suffix()
+    # A missing cgroup pressure file stays unknown, never zero.
+    (group / "memory.pressure").unlink()
+    (group / "cpu.pressure").unlink()
+    suffix = h.stage_suffix()
+    assert "cg_psi_mem=?" in suffix
+    assert "cg_psi_cpu=?" in suffix
 
 
 def test_snapshot_timing_splits_tape_read_and_verify_child_when_marked() -> None:
