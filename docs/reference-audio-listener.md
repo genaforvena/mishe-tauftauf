@@ -57,6 +57,13 @@ phrases suspend the microphone in `text_around_us`. The speaking lock keeps the 
 only while a line plays and is released when the line ends, so the next sentence of a
 conversation is still heard.
 
+The fast voice gets a configurable budget (`MESH_TTS_TIMEOUT_S`, default 60 s) before the
+piper fallback; on a loaded host the old fixed 30 s expired on every line and each answer
+cost about 2.5 minutes on piper. A line records its pid beside `speaking.lock`: when a
+responder is killed mid-line, its stamp stays up to 60 s in the future, and the next caller
+checks that pid instead of refusing for a minute. A missing or unreadable pid file is
+UNKNOWN and honours the lock, so two lines never overlap on a guess.
+
 The mouth is the Bose speaker, and the Note3 is only its fallback (Ilya, 2026-12-19: the
 speaker should be mostly available, so Mishe should talk through it and keep the phone for
 when it is not). `speak()` reads the bridge's own link word in gbt's

@@ -64,6 +64,9 @@ BOSE_LINK_STATUS = Path.home() / ".config" / "goluboytooth" / "link-status"
 GBT_STREAM_STATUS = Path.home() / ".config" / "goluboytooth" / "stream-status"
 GBT_STATUS_STALE_S = 15.0
 CAPTURE_RELEASE_TIMEOUT_S = 3.0
+#: The fast TTS gets this long before the piper fallback; a loaded host (4 cores, load ~35 on
+#: 2026-12-21) pushed every line past the old fixed 30 s and each answer cost ~2.5 min on piper.
+TTS_TIMEOUT_S = float(os.environ.get("MESH_TTS_TIMEOUT_S", "60"))
 
 #: The Bose card and the wideband playback profile. HFP is for the microphone; a line played
 #: while the card sits on HFP is narrowband and raspy (room, 2026-12-20: "стало намного лучше"
@@ -235,8 +238,9 @@ def _ack_refusal(site: Path, heard_t: float, now: float) -> str | None:
         return f"no {ACK_CLIP} clip"
     lock = site / WORK / SPEAK_LOCK
     until = ht.epoch_text(lock.read_text()) if lock.exists() else None
-    # a line still playing blocks a new sound; an ended line's lock stamp is in the past
-    if until is not None and until > now:
+    # a line still playing blocks a new sound; an ended line's lock stamp is in the past, and
+    # a dead writer's stamp is stale rather than in flight
+    if until is not None and until > now and not _stale_lock(lock, until, now):
         return "a line is in flight"
     for row in _exchanges(site):
         if row.get("kind") == "ack" and (row.get("heard") == heard_t or 0 <= now - row["t"] < ACK_GAP_S):
@@ -244,6 +248,28 @@ def _ack_refusal(site: Path, heard_t: float, now: float) -> str | None:
         if row.get("kind") == "spoken" and row["t"] - SEGMENT_S <= heard_t <= row.get("end", row["t"]) + SEGMENT_S:
             return "heard while Mishe was speaking"
     return None
+
+
+def _stale_lock(lock: Path, until: float | None, now: float) -> bool:
+    """A future stamp whose writer is gone: killed mid-line, the refresh stopped and the
+    stamp sits up to 60 s ahead, refusing every call until it expires.
+
+    The writer's pid sits beside the lock; an absent or unreadable pid file is UNKNOWN and
+    honours the lock, so a missing sidecar never lets two lines overlap.
+    """
+    if until is None or until <= now:
+        return False
+    pid = ht.epoch_text(lock.with_name(lock.name + ".pid").read_text()
+                        if lock.with_name(lock.name + ".pid").exists() else "")
+    if pid is None or pid <= 0:
+        return False
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return True
+    except (PermissionError, OSError):
+        return False  # alive or cannot tell: honour the lock
+    return False
 
 
 def _adb(*args: str) -> subprocess.CompletedProcess:
@@ -305,7 +331,9 @@ def ack(site: Path, heard_t: float, now: float | None = None, dry_run: bool = Fa
     if dry_run:
         return {"t": heard_t, "action": "ack", "clip": ACK_CLIP}
     lock = site / WORK / SPEAK_LOCK
-    # the listener records nothing while this holds; released as soon as the clip ended
+    # the listener records nothing while this holds; released as soon as the clip ended.
+    # The pid beside the lock lets the next caller tell a dead writer's stamp from a live line.
+    lock.with_name(lock.name + ".pid").write_text(str(os.getpid()))
     lock.write_text(str(now + 60))
     target = speak_target()
     profile_why = ""
@@ -352,7 +380,8 @@ def _synth_wav(text: str, wav: Path) -> tuple[bool, str]:
                 [str(TTS_SAY), "--model", str(TTS_MODEL), "--backend", "onnx",
                  "--voice", TTS_VOICE, "--stress", TTS_STRESS,
                  f"--text={text}", "--output", str(wav)],
-                capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+                capture_output=True, text=True, timeout=TTS_TIMEOUT_S,
+                stdin=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError) as exc:
             detail = f"fast tts failed: {type(exc).__name__}: {exc}"
         else:
@@ -496,10 +525,12 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
     lock = site / WORK / SPEAK_LOCK
     if lock.exists():
         until = ht.epoch_text(lock.read_text())
-        if until is not None and until > now:
+        if until is not None and until > now and not _stale_lock(lock, until, now):
             print("refused: a line is already in flight", file=sys.stderr)
             return 4, target or speak_target()
-    # the listener records nothing while this holds; the finally clause releases it when the line ends
+    # the listener records nothing while this holds; the finally clause releases it when the line
+    # ends. The pid beside the lock lets the next caller tell a dead writer's stamp from a live line.
+    lock.with_name(lock.name + ".pid").write_text(str(os.getpid()))
     lock.write_text(str(now + 60))
     stop_refresh = threading.Event()
 

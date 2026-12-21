@@ -209,13 +209,16 @@ def test_an_explicit_target_is_honoured(tmp_path, monkeypatch):
 def test_speak_respects_quiet_and_lock(tmp_path, monkeypatch):
     site, work = _site(tmp_path)
     _links(tmp_path, monkeypatch, "connected")
-    called = []
-    monkeypatch.setattr(resp.subprocess, "run", lambda *a, **k: called.append(a))
+    played = []
+    monkeypatch.setattr(resp, "_play", lambda used, text: played.append(text) or 0)
     (work / "quiet.flag").write_text("1\n")
-    assert resp.speak("hello", "en", site) == (3, "bose") and not called
+    assert resp.speak("hello", "en", site) == (3, "bose") and not played
     (work / "quiet.flag").unlink()
+
+    monkeypatch.setattr(resp.subprocess, "run",
+                        lambda *a, **k: Done(stdout="python tools/household_responder.py speak\n"))
     (work / resp.SPEAK_LOCK).write_text(str(resp.time.time() + 30))
-    assert resp.speak("hello", "en", site) == (4, "bose") and not called
+    assert resp.speak("hello", "en", site) == (4, "bose") and not played
 
 
 def test_the_listener_is_deaf_only_while_the_line_plays(tmp_path, monkeypatch):
@@ -404,3 +407,68 @@ def test_fast_tts_failure_falls_back_to_piper(tmp_path, monkeypatch):
     wav = tmp_path / "out.wav"
     assert resp._synth_wav("привет", wav) == (True, "piper")
     assert str(calls[0][0][0]) == str(resp.PIPER) and calls[0][1]["input"] == "привет\n"
+
+
+def test_the_fast_tts_budget_is_its_own_setting(tmp_path, monkeypatch):
+    """A loaded host needs more than the old fixed 30 s; the budget is configurable, not hardcoded."""
+    seen = {}
+
+    def fake_run(cmd, **k):
+        seen["timeout"] = k.get("timeout")
+        Path(cmd[cmd.index("--output") + 1]).write_bytes(b"RIFF")
+        return Done()
+
+    tts = tmp_path / "tiny-voca-ru-speak"
+    tts.touch()
+    model = tmp_path / "model"
+    model.mkdir()
+    monkeypatch.setattr(resp, "TTS_SAY", tts)
+    monkeypatch.setattr(resp, "TTS_MODEL", model)
+    monkeypatch.setattr(resp, "TTS_TIMEOUT_S", 75.0)
+    monkeypatch.setattr(resp.subprocess, "run", fake_run)
+    assert resp._synth_wav("привет", tmp_path / "out.wav") == (True, "tiny-voca")
+    assert seen["timeout"] == 75.0
+
+
+DEAD_PID = 2 ** 22 + 7  # above the kernel's pid_max on this host: no such process
+
+
+def test_a_dead_writers_lock_does_not_refuse_the_next_line(tmp_path, monkeypatch):
+    """A responder killed mid-line leaves its stamp up to 60 s ahead; nothing is in flight then."""
+    site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
+    _links(tmp_path, monkeypatch, "connected")
+    monkeypatch.setattr(resp, "_play", lambda used, text: 0)
+    (work / resp.SPEAK_LOCK).write_text(str(resp.time.time() + 45))
+    (work / (resp.SPEAK_LOCK + ".pid")).write_text(str(DEAD_PID))
+    assert resp.speak("привет", "ru", site) == (0, "bose")
+
+
+def test_a_living_writers_lock_still_refuses_a_second_line(tmp_path, monkeypatch):
+    site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
+    _links(tmp_path, monkeypatch, "connected")
+    played = []
+    monkeypatch.setattr(resp, "_play", lambda used, text: played.append(text) or 0)
+    (work / resp.SPEAK_LOCK).write_text(str(resp.time.time() + 45))
+    (work / (resp.SPEAK_LOCK + ".pid")).write_text(str(__import__("os").getpid()))
+    assert resp.speak("привет", "ru", site) == (4, "bose") and not played
+
+
+def test_a_lock_without_a_pid_is_honoured(tmp_path, monkeypatch):
+    """UNKNOWN who wrote it: never let two lines overlap on a guess."""
+    site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
+    _links(tmp_path, monkeypatch, "connected")
+    played = []
+    monkeypatch.setattr(resp, "_play", lambda used, text: played.append(text) or 0)
+    (work / resp.SPEAK_LOCK).write_text(str(resp.time.time() + 45))
+    assert resp.speak("привет", "ru", site) == (4, "bose") and not played
+
+
+def test_a_dead_writers_lock_does_not_refuse_the_yes_clip(tmp_path, monkeypatch):
+    site, work = _site(tmp_path)
+    (work / resp.ACK_CLIP).write_bytes(b"MP3")
+    (work / resp.SPEAK_LOCK).write_text(str(resp.time.time() + 45))
+    (work / (resp.SPEAK_LOCK + ".pid")).write_text(str(DEAD_PID))
+    assert resp._ack_refusal(site, resp.time.time() - 1, resp.time.time()) is None
