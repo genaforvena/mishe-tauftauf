@@ -477,6 +477,21 @@ constant answer at the label frequencies (0.586 on those 196 rows), never agains
 records beat that baseline only by 0.065, which is the same conclusion the agreement bands give,
 one number instead of many.
 
+Recent commit rate was tested as a missing input to the commit-risk decision and rejected before
+any code or threshold change (2026-12-21). The question was whether a burst of commits, decided one
+at a time with the same criteria, escalates more or agrees less. The live ledger after the 0.50
+ordinary gate landed (2026-12-15 07:05Z, when decided model rows also started keeping their
+proposals) was split at the top quartile of trailing git commits per row: at a 4 h window cut of
+48 commits, burst rows were 14 of 58 escalations (24.1%) against 39 of 162 (24.1%) in calm
+windows, with paired agreement 26 of 34 (76.5%) against 68 of 93 (73.1%) and mean offered
+confidence 0.743 against 0.759. At a 24 h window cut of 267 commits the split was 16 of 56
+escalations (28.6%) against 37 of 164 (22.6%) and agreement 32 of 45 (71.1%) against 62 of 82
+(75.6%): a small-sample direction, not a separation. The pre-gate appearance of a burst difference
+was a confound: before 2026-12-15 only escalation rows carried `proposed_label`, so the escalation
+share of rows with proposals was 100% by construction. Neither escalation nor agreement moves with
+rate in the comparable sample, so the state stays subject and paths only. Script:
+`SITE_HOME/artifacts/commit-risk-burst-rate-20261221.py`.
+
 The 72 h outcome cannot replace that mind label. It is the obvious cheap pairing (it fills
 by itself) and it fails on the same rows: on the 174 scored paired rows the follow-up rate is
 15 of 116 followed where a mind kept the offer and 5 of 58 where it overrode the offer, so
