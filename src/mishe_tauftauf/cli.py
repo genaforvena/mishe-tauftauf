@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -293,8 +294,18 @@ def cmd_discover(args) -> int:
     freshness = classify_age(age_bounds(snapshot), discovery.RENEWAL_MAX_AGE_SECONDS)
     print(f"scan {snapshot.get('created', 'unknown')} node={snapshot.get('node', 'unknown')} "
           f"acquisition={freshness}")
+    now = time.time()
     for item in snapshot["observations"]:
         state = item['state'] if freshness == 'recent' else f"UNKNOWN retained={item['state']}"
+        expires = item.get("expires_epoch_s")
+        if (freshness == "recent" and state == "verified"
+                and isinstance(expires, (int, float)) and not isinstance(expires, bool)
+                and math.isfinite(expires) and expires < now):
+            # A reading can expire long before the scan snapshot does (Note3
+            # light: 30 s validity inside a ~10 min scan cadence). Its stored
+            # state was valid at scan time; a reader at 'now' must see it as
+            # UNKNOWN, matching what the scan notification already rechecks.
+            state = "UNKNOWN expired=verified"
         print(f"{item['id']} {state} sample={item['sample']}")
     return 0
 

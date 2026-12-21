@@ -3,6 +3,7 @@ import json
 import os
 import stat
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -618,6 +619,28 @@ def test_discover_show_marks_stale_readings_unknown(site, monkeypatch, capsys):
     assert cli("discover", "show") == 0
     text = capsys.readouterr().out
     assert "acquisition=stale" in text and "UNKNOWN retained=verified" in text
+
+
+def test_discover_show_expires_readings_by_their_own_deadline(site, monkeypatch, capsys):
+    # Note3 light carries a 30 s validity inside a ~10 min scan cadence: the
+    # stored verified state was true at scan time but expired before a later
+    # reader runs `discover show`.
+    from mishe_tauftauf import discovery, scan_freshness
+    point = scan_freshness.endpoint()
+    now = time.time()
+    monkeypatch.setattr(discovery, "latest", lambda h: {
+        "created": "now", "node": "host",
+        "acquisition": {"start": point, "end": scan_freshness.endpoint()},
+        "observations": [
+            {"id": "sense.space.light", "state": "verified", "sample": "note3 0lux",
+             "expires_epoch_s": now - 1},
+            {"id": "sense.space.light.adb-sampler", "state": "verified", "sample": "adb 0lux",
+             "expires_epoch_s": now + 600},
+        ]})
+    assert cli("discover", "show") == 0
+    text = capsys.readouterr().out
+    assert "sense.space.light UNKNOWN expired=verified sample=note3 0lux" in text
+    assert "sense.space.light.adb-sampler verified sample=adb 0lux" in text
 
 
 def test_default_pythonpath_is_the_installed_wake_pin(tmp_path, monkeypatch):
