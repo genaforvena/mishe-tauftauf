@@ -1636,7 +1636,7 @@ def _save_inconclusive_rerun_ledger(home, ledger):
     write_json(path, ledger)
 
 
-def _record_inconclusive_rerun_outcome(home, identity, verdict, *, clock=time.time):
+def _record_inconclusive_rerun_outcome(home, identity, verdict, *, error=None, clock=time.time):
     """Count one scheduled inconclusive re-run answer in the ledger.
 
     An unknown answer advances the consecutive-unknown streak; reaching
@@ -1648,7 +1648,11 @@ def _record_inconclusive_rerun_outcome(home, identity, verdict, *, clock=time.ti
     reset plus ``REVIEW_QUOTA_RESET_GRACE_S``: re-arming before the provider's
     own window reopens only buys the same refusal (2026-12-21: the fixed day
     pause ended Dec 22 03:44Z, before the Dec 23 03:00Z reset the refusals
-    named). A record with no readable reset keeps the fixed pause.
+    named). ``error`` is the answer's refusal text when the caller has it in
+    hand: an errored re-run is recorded before its record is written, so the
+    record on disk would still hold the previous error. Without one the
+    record's own text is read, and a record with no readable reset keeps the
+    fixed pause.
     """
     ledger = _inconclusive_rerun_ledger(home)
     ledger["attempts"][identity] = ledger["attempts"].get(identity, 0) + 1
@@ -1657,8 +1661,9 @@ def _record_inconclusive_rerun_outcome(home, identity, verdict, *, clock=time.ti
         if ledger["unknown_streak"] >= INCONCLUSIVE_RERUN_PAUSE_UNKNOWN:
             now = clock()
             pause = now + INCONCLUSIVE_RERUN_PAUSE_S
-            reset = claude_reset_at({"result": read_json(record_path(home, identity)).get("review_error")},
-                                    now=now)
+            if error is None:
+                error = read_json(record_path(home, identity)).get("review_error")
+            reset = claude_reset_at({"result": error}, now=now)
             if reset is not None:
                 pause = max(pause, reset + REVIEW_QUOTA_RESET_GRACE_S)
             ledger["paused_until"] = max(ledger["paused_until"], pause)
@@ -2409,7 +2414,7 @@ def merge_review(home, queued, *, sleep=time.sleep, clock=time.monotonic,
                             # unit is live, so no review is duplicated.
                             current.pop("review_rerun", None)
                             _record_inconclusive_rerun_outcome(
-                                home, outcome["id"], "inconclusive")
+                                home, outcome["id"], "inconclusive", error=result["review_error"])
                         schedule_review_retry_if_needed(home, current)
                     elif "review" in result and isinstance(current.get("review_rerun"), dict):
                         # A scheduled inconclusive re-run that did not improve

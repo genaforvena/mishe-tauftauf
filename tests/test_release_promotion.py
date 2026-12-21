@@ -1218,14 +1218,20 @@ def test_errored_inconclusive_rerun_is_counted_and_releases_the_claim(tree, monk
     assert record["review_error"] == "reviewer quota spent"
     ledger = p._inconclusive_rerun_ledger(home)
     assert ledger["attempts"] == {"inc-err": 1} and ledger["unknown_streak"] == 1
-    # A second errored re-run reaches the pause threshold.
+    # A second errored re-run reaches the pause threshold. The record on disk
+    # still carries the first error, but the pause reads the fresh refusal, so
+    # its named reset extends the pause past the fixed day.
     body = read_json(p.record_path(home, "inc-err"))
     body["review_rerun"] = {"scheduled_at": 2.0, "attempt": 2}
     write_json(p.record_path(home, "inc-err"), body)
+    reset = datetime(2026, 12, 23, 3, 0, tzinfo=timezone.utc).timestamp()
+    monkeypatch.setattr(p.time, "time",
+                        lambda: datetime(2026, 12, 21, 4, 0, tzinfo=timezone.utc).timestamp())
     write_json(home / "work/reviews" / "inc-err.result.json", dict(
-        id="inc-err", merged=False, result=dict(review_error="reviewer quota spent")))
+        id="inc-err", merged=False,
+        result=dict(review_error="reviewer exited 1; resets Dec 23, 3am (UTC)")))
     p.merge_reviews(home)
-    assert p._inconclusive_rerun_ledger(home)["paused_until"] > 0
+    assert p._inconclusive_rerun_ledger(home)["paused_until"] == reset + p.REVIEW_QUOTA_RESET_GRACE_S
 
 
 def test_suspicious_review_raises_the_fix_revert_obligation(tree,monkeypatch):
