@@ -787,15 +787,24 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                 inactive = _inactive_known_disposition(home, repo, name, now, turn)
                 if (inactive is not None and inactive.get("expired") is True
                         and isinstance(inactive.get("recheck_at"), (int, float))
-                        and isinstance(inactive.get("owner"), str) and inactive["owner"]
-                        and _resolver_wake_active(Path(home), inactive["owner"],
-                                                  inactive["recheck_at"], now)):
-                    counts["notes"].append(
-                        f"{name}: {value or state} recheck in progress — resolver "
-                        f"{inactive['owner']} wake started after the "
-                        f"{datetime.fromtimestamp(inactive['recheck_at'], timezone.utc):%H:%MZ} "
-                        f"lapse is still running")
-                    continue
+                        and isinstance(inactive.get("owner"), str) and inactive["owner"]):
+                    owner = inactive["owner"]
+                    lapse = datetime.fromtimestamp(inactive["recheck_at"], timezone.utc)
+                    if _resolver_wake_active(Path(home), owner, inactive["recheck_at"], now):
+                        counts["notes"].append(
+                            f"{name}: {value or state} recheck in progress — resolver "
+                            f"{owner} wake started after the {lapse:%H:%MZ} lapse is still running")
+                        continue
+                    queued = _queued_owner_wake(Path(home), [owner], inactive["recheck_at"], now)
+                    if queued:
+                        # The resolver's recheck unit started in time to answer the lapse and
+                        # is only waiting for the serial dispatch slot; the same bounds as the
+                        # unattended branch apply (live unit, no skip, within the lock-wait
+                        # bound, live holder), so a dead or stalled start still reads ignored.
+                        counts["notes"].append(
+                            f"{name}: {value or state} recheck queued — {queued} for the "
+                            f"{lapse:%H:%MZ} lapse; not counted as ignored")
+                        continue
                 counts["ignored"] += 1
                 cause = (f"ignored: {name} reading {value or state} unchanged "
                          f"{(now - turn) / 3600:.1f} h > bound {bound / 3600:.1f} h")

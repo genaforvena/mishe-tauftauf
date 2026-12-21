@@ -181,7 +181,10 @@ counting it does not subscribe the role or route the original signal to it. A RE
 UNKNOWN from `signal-coverage` itself wakes health. An ignored reading is aged from
 the turn of its RED/UNKNOWN run, not from the newest re-observation: a live producer
 that keeps declaring its input UNKNOWN refreshes its observed time but does not reset
-the bound.
+the bound. A lapsed known disposition whose resolver's wake already started and is
+still running, or whose started unit is queued behind a live dispatch holder within
+the 30-minute lock-wait bound (live unit, no skip), is a recheck in progress rather
+than an ignored reading; a dead, unmeasured or over-bound start still reads ignored.
 
 A RED reason is a bounded text summary; a check that groups several failures can
 show more than one cause in that summary. The dossier also shows the check's own

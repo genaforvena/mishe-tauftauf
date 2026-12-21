@@ -398,9 +398,10 @@ def test_lapsed_disposition_with_no_resolver_wake_says_so(tmp_path, monkeypatch)
     assert "resolver senses not woken since the lapse" in cause[0]
     assert "woken since, answer not renewed" not in cause[0]
 
-def test_lapsed_disposition_with_queued_resolver_unit_says_queued(tmp_path, monkeypatch):
-    """2026-12-20: health's runner waited 22 min for a dispatch slot while the cause said
-    "not woken since the lapse". A live started-but-unbegun unit is queued, not absent."""
+def test_lapsed_disposition_with_queued_resolver_unit_is_pending(tmp_path, monkeypatch):
+    """2026-12-21: health's recheck unit waited behind the serial dispatch slot while its
+    dispositions lapsed; coverage raised ignored RED and woke steward for a normal queue wait.
+    A live started-but-unbegun recheck unit is the recheck in progress, not a lapse."""
     _wake_systemctl(monkeypatch, tmp_path, "activating")
     from mishe_tauftauf import dispositions
     home, sigdir = site(tmp_path, {"phones": register_entry()})
@@ -415,10 +416,51 @@ def test_lapsed_disposition_with_queued_resolver_unit_says_queued(tmp_path, monk
     with (home / "dispatch" / ".dispatch.run-steward").open("a+") as holder:
         fcntl.flock(holder.fileno(), fcntl.LOCK_EX)
         code, report = mod.run(home, NOW, sigdir=sigdir)
-    cause = [c for c in report["causes"] if c.startswith("ignored") and "phones" in c]
-    assert code == 2 and cause, report
-    assert "wake unit started for health is queued behind running wake steward" in cause[0]
-    assert "not woken since the lapse" not in cause[0]
+    assert code == 0, report["causes"]
+    assert not any(c.startswith("ignored: phones") for c in report["causes"])
+    assert any("phones: UNKNOWN recheck queued" in n
+               and "wake unit started for health is queued behind running wake steward" in n
+               for n in report["counts"]["notes"])
+
+
+def test_lapsed_disposition_with_dead_queued_resolver_unit_stays_ignored(tmp_path, monkeypatch):
+    """The queued-recheck deferral fails closed: an inactive unit leaves the lapse RED."""
+    _wake_systemctl(monkeypatch, tmp_path, "inactive")
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"phones": register_entry()})
+    observed(sigdir, "phones", value=None, state="UNKNOWN", at=NOW - 3 * MAX_AGE, seen=NOW - 60)
+    due = NOW - 600
+    dispositions.set_disposition(home, "phones", "known", "health", "stale",
+                                 ttl=600, now=due - 600)
+    (home / "wakes").mkdir()
+    (home / "dispatch").mkdir()
+    (home / "wake-start-ledger.json").write_text(json.dumps({"health": due + 100}))
+    import fcntl
+    with (home / "dispatch" / ".dispatch.run-steward").open("a+") as holder:
+        fcntl.flock(holder.fileno(), fcntl.LOCK_EX)
+        code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("ignored: phones") for c in report["causes"])
+
+
+def test_lapsed_disposition_with_stale_queued_resolver_start_stays_ignored(tmp_path, monkeypatch):
+    """A queued recheck start past the 30-minute lock-wait bound cannot defer the lapse."""
+    _wake_systemctl(monkeypatch, tmp_path, "activating")
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"phones": register_entry()})
+    observed(sigdir, "phones", value=None, state="UNKNOWN", at=NOW - 3 * MAX_AGE, seen=NOW - 60)
+    due = NOW - 3600
+    dispositions.set_disposition(home, "phones", "known", "health", "stale",
+                                 ttl=600, now=due - 600)
+    (home / "wakes").mkdir()
+    (home / "dispatch").mkdir()
+    (home / "wake-start-ledger.json").write_text(json.dumps({"health": due + 100}))
+    import fcntl
+    with (home / "dispatch" / ".dispatch.run-steward").open("a+") as holder:
+        fcntl.flock(holder.fileno(), fcntl.LOCK_EX)
+        code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("ignored: phones") for c in report["causes"])
 
 
 def test_known_disposition_without_recheck_wake_is_a_cause(tmp_path, monkeypatch):
