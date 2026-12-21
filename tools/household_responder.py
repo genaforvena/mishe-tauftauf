@@ -74,8 +74,8 @@ PACTL = "pactl"
 PROFILE_SETTLE_TIMEOUT_S = 3.0
 
 
-def ensure_play_profile(card: str = BOSE_CARD, profile: str = BOSE_PLAY_PROFILE) -> bool:
-    """Put the speaker card on the playback profile before a line; True when it is (or may be).
+def ensure_play_profile(card: str = BOSE_CARD, profile: str = BOSE_PLAY_PROFILE) -> str:
+    """Put the speaker card on the playback profile before a line; "" when it is (or may be).
 
     ``wait_capture_released`` waits for the bridge to drop capture, but the card can still be
     on a headset profile, which plays the reply narrowband. This sets A2DP explicitly and then
@@ -83,6 +83,9 @@ def ensure_play_profile(card: str = BOSE_CARD, profile: str = BOSE_PLAY_PROFILE)
     ended: ``pactl set-card-profile`` returns before the switch completes, and a stream
     started mid-switch is raspy and cut (room, 2026-12-20: "звук хрипит и обрывается").
     A missing pactl, an absent card or a failed switch is only printed: never refuse speech.
+    Returns the cause when the profile could not be set, so the row can carry it: the bridge
+    status reads linked and flowing in any profile, so a narrowband or silent-mic line is
+    otherwise indistinguishable from a healthy one in the log (2026-12-21 10:41Z).
     """
     try:
         done = subprocess.run([PACTL, "set-card-profile", card, profile],
@@ -90,12 +93,12 @@ def ensure_play_profile(card: str = BOSE_CARD, profile: str = BOSE_PLAY_PROFILE)
                               stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"card profile not set ({exc}): speaking as is", file=sys.stderr)
-        return False
+        return f"card profile not set: {exc}"[:200]
     if done.returncode != 0:
         print(f"card profile not set rc={done.returncode}: {done.stderr[:200]!r}", file=sys.stderr)
-        return False
+        return f"card profile not set rc={done.returncode}: {ht.tidy(done.stderr)[:160]}"
     wait_play_route()
-    return True
+    return ""
 
 
 def _wait_bridge(wanted, timeout: float) -> None:
@@ -290,18 +293,22 @@ def ack(site: Path, heard_t: float, now: float | None = None, dry_run: bool = Fa
     # the listener records nothing while this holds; released as soon as the clip ended
     lock.write_text(str(now + 60))
     target = speak_target()
+    profile_why = ""
     try:
         if target == "bose":
             wait_capture_released()
-            ensure_play_profile()
+            profile_why = ensure_play_profile()
         if target == "bose" and _play_clip_bose(site / WORK / ACK_CLIP) != 0:
             print("ack send failed: playing on note3 instead", file=sys.stderr)
             target = "note3"
         played = True if target == "bose" else _play_clip_note3(site, now)
     finally:
         lock.write_text(str(time.time()))
-    log_exchange(site, {"t": round(now, 1), "heard": heard_t, "kind": "ack" if played else "ack-failed",
-                        "target": target, "end": round(time.time(), 1)}, now)
+    row = {"t": round(now, 1), "heard": heard_t, "kind": "ack" if played else "ack-failed",
+           "target": target, "end": round(time.time(), 1)}
+    if profile_why:
+        row["profile_why"] = profile_why
+    log_exchange(site, row, now)
     return {"t": heard_t, "action": "ack" if played else "ack-failed", "clip": ACK_CLIP, "target": target}
 
 
@@ -461,10 +468,11 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
     refresher.start()
     used = target or speak_target()
     why = ""
+    profile_why = ""
     try:
         if used == "bose":
             wait_capture_released()
-            ensure_play_profile()
+            profile_why = ensure_play_profile()
         rc = _play(used, text)
         if rc != 0 and used == "bose":
             why = _BOSE_WHY or f"rc={rc}"
@@ -480,6 +488,8 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
                "target": used, "end": round(time.time(), 1)}
         if why:
             row["bose_why"] = why
+        if profile_why:
+            row["profile_why"] = profile_why
         log_exchange(site, row, now)
 
 

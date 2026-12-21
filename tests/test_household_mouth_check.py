@@ -92,6 +92,20 @@ def test_an_untagged_row_does_not_hide_the_newest_tagged_line(tmp_path):
     assert r["verdict"] == hm.GREEN and r["bose"] == 1, r
 
 
+def test_a_line_that_could_not_set_the_wideband_profile_is_unknown_not_green(tmp_path):
+    """The bridge reads linked and flowing in any card profile, so the row's own cause decides.
+
+    2026-12-21 10:41Z: lines played on the Bose while the card had no A2DP endpoint and the
+    Bose mic was silent; a healthy bridge reading would have called that GREEN.
+    """
+    row = _row(NOW - 60)
+    row["profile_why"] = "card profile not set rc=1: 'Failure: No such entity'"
+    site = _site(tmp_path, rows=[row])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.UNKNOWN, r
+    assert "wideband profile was not set" in r["why"] and "No such entity" in r["why"]
+
+
 def test_only_untagged_rows_are_no_line(tmp_path):
     """With no tagged line in the window there is nothing to judge: UNKNOWN, never RED."""
     site = _site(tmp_path, rows=[_row(NOW - 30, target=None), _row(NOW - 10, target=None)])

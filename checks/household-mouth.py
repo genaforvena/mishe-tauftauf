@@ -128,7 +128,13 @@ def lines_in(rows: list[dict]) -> list[dict]:
 
 
 def measure(home: Path, now: float | None = None, window_s: float = WINDOW_S) -> dict:
-    """One reading: what played in the window, on which output, against the speaker's own verdict."""
+    """One reading: what played in the window, on which output, against the speaker's own verdict.
+
+    A line whose row carries ``profile_why`` (the mouth could not put the card on A2DP) is not
+    judged GREEN even when the bridge reading is: the bridge status stays linked and flowing
+    in any profile, so a narrowband line or a silent microphone would otherwise read healthy
+    (2026-12-21 10:41Z). It is UNKNOWN, not RED: the route may be fine and the line audible.
+    """
     now = time.time() if now is None else now
     rows = _rows(home / RESPONDER, float("-inf"))
     if rows is None:
@@ -144,6 +150,7 @@ def measure(home: Path, now: float | None = None, window_s: float = WINDOW_S) ->
         return reading
     on_bose = sum(1 for r in spoken if r["target"] == "bose")
     on_note3 = len(spoken) - on_bose
+    profile_why = str(newest.get("profile_why") or "")
     reading.update(bose=on_bose, note3=on_note3)
     if age is None or age > READING_MAX_AGE_S:
         reading.update(verdict=UNKNOWN,
@@ -157,6 +164,12 @@ def measure(home: Path, now: float | None = None, window_s: float = WINDOW_S) ->
                        why=f"the speaker path has no verdict ({value or 'nothing'}): {reason[:200]}")
         return reading
     if on_bose:
+        if profile_why:
+            reading.update(verdict=UNKNOWN,
+                           why=f"{on_bose} line(s) went to the speaker but the wideband profile "
+                               f"was not set ({profile_why}), so the line may have played "
+                               "narrowband or the microphone may be silent: not a verdict on the route")
+            return reading
         if value == "GREEN":
             reading.update(verdict=GREEN)
             return reading

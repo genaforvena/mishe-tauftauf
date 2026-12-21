@@ -113,10 +113,36 @@ def test_a_connected_speaker_is_the_mouth(tmp_path, monkeypatch):
     assert rest[2][0] == [str(resp.BOSE_SEND), "send", resp.BOSE_HOST, resp.BOSE_PORT]
     assert rest[2][1]["input"] == b"\x00\x01pcm"
     assert [r["target"] for r in _log(site)] == ["bose"]
+    assert "profile_why" not in _log(site)[0]
+
+
+def test_a_failed_profile_switch_keeps_its_cause_on_the_row(tmp_path, monkeypatch):
+    """A narrowband line still plays, but the row says the wideband profile was never set.
+
+    2026-12-21 10:41Z: the bridge status read linked and flowing while the card had no A2DP
+    endpoint and the Bose mic was silent; the stderr line was the only trace, and nothing
+    kept it. The row must carry it.
+    """
+    site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
+    _links(tmp_path, monkeypatch, "connected")
+    calls = []
+    runner = _bose_runner(calls)
+
+    def fake_run(cmd, **k):
+        if cmd[0] == resp.PACTL:
+            return Done(1, stderr="Failure: No such entity")
+        return runner(cmd, **k)
+
+    monkeypatch.setattr(resp.subprocess, "run", fake_run)
+    assert resp.speak("привет", "ru", site) == (0, "bose")
+    rows = _log(site)
+    assert [r["target"] for r in rows] == ["bose"]
+    assert "No such entity" in rows[0]["profile_why"]
 
 
 def test_a_missing_profile_tool_does_not_block_speech(tmp_path, monkeypatch):
-    """pactl absent or failing is UNKNOWN about the card: the line still goes out."""
+    """pactl absent is UNKNOWN about the card: the line still goes out, with the cause kept."""
     site, work = _site(tmp_path)
     _binaries(tmp_path, monkeypatch)
     _links(tmp_path, monkeypatch, "connected")
@@ -130,7 +156,9 @@ def test_a_missing_profile_tool_does_not_block_speech(tmp_path, monkeypatch):
 
     monkeypatch.setattr(resp.subprocess, "run", fake_run)
     assert resp.speak("привет", "ru", site) == (0, "bose")
-    assert [r["target"] for r in _log(site)] == ["bose"]
+    rows = _log(site)
+    assert [r["target"] for r in rows] == ["bose"]
+    assert "pactl" in rows[0]["profile_why"]
 
 
 def test_a_disconnected_speaker_falls_back_to_the_note3(tmp_path, monkeypatch):
