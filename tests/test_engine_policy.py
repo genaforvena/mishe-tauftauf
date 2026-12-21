@@ -307,7 +307,7 @@ def test_all_exhausted_queuing_with_binding_reset():
     assert r["selected"] is None
     assert r["binding_reset"] == iso(RESET_FUTURE)  # earliest
     # next_reconsider is min(reset, now+hold)
-    assert r["next_reconsider_ms"] == min(RESET_FUTURE, NOW + MIN_HOLD) or r["next_reconsider_ms"] == min(RESET_FUTURE, NOW + 600_000)
+    assert r["next_reconsider_ms"] == min(RESET_FUTURE, NOW + MIN_HOLD)
 
 
 def test_all_exhausted_queue_next_reconsider_is_min():
@@ -326,7 +326,8 @@ def test_queue_reserve_policy_fail_closed():
     st = status({"go-a": account("go-a", "opencode-go", windows=[window(remaining=0.05)])})
     r = policy.decide(role="default", status=st, allowlist=allow, current_route=None, now_ms=NOW, reserve_pct=0.10, reserve_policy="fail-closed")
     assert r["decision"] == "queue"
-    assert "binding_reset" in r or r["decision"] == "queue"
+    assert r["selected"] is None
+    assert r["binding_reset"] == iso(RESET_FUTURE)
 
 
 # ---------------------------------------------------------------------------
