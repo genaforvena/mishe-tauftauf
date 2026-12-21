@@ -401,6 +401,35 @@ def test_inconclusive_records_name_the_spent_window_and_its_reset(tmp_path):
     assert any('2 release(s) name a spent provider window; earliest reset 2026-12-16 03:00:00Z' in line
                for line in lines), lines
 
+def test_a_past_reset_is_named_apart_from_no_reset(tmp_path):
+    """A window that has since reset reads differently from one that never named a date.
+
+    Measured 2026-12-21: every one of the 155 inconclusive records carried a
+    reset and every one was already past, so "no future reset named" was true
+    and uninformative. The count of past resets tells a reader the record's
+    own text dates the window (only a fresh refusal can date the next one).
+    """
+    record(tmp_path, pending=False,
+           error="patch reader failed: stdout tail \"You've hit your weekly limit · resets Dec 16, 3am (UTC)\"",
+           name=f'{SHA}-1.json')
+    path = tmp_path / 'work' / 'releases' / f'{SHA}-1.json'
+    body = json.loads(path.read_text())
+    body['review_state'] = 'inconclusive'
+    body['reviewed_at'] = 1797000000.0
+    path.write_text(json.dumps(body))
+    code, lines = backlog.evaluate(tmp_path, NOW)  # 2027-01-15
+    assert code == 2
+    assert any('no future reset named' in line and '1 name a reset that already passed' in line
+               for line in lines), lines
+    record(tmp_path, pending=False, error='reviewed tree is missing: /nowhere', name=f'{SHA}-2.json')
+    path = tmp_path / 'work' / 'releases' / f'{SHA}-2.json'
+    body = json.loads(path.read_text())
+    body['review_state'] = 'inconclusive'
+    path.write_text(json.dumps(body))
+    code, lines = backlog.evaluate(tmp_path, NOW)
+    assert any(line.endswith('1 name a reset that already passed, so only a fresh refusal can date the next window')
+               for line in lines), lines
+
 
 def test_inconclusive_commit_presence_uses_one_batched_git_call(monkeypatch, tmp_path):
     repo = tmp_path / 'repo'

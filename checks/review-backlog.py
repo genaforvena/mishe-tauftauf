@@ -225,31 +225,40 @@ def _alleges_defect(record: dict) -> bool:
     return any(isinstance(row, dict) and row.get("verdict") == "suspicious" for row in rows)
 
 
-def _quota_window(records: list[dict], now: float) -> tuple[int, float | None]:
-    """How many records name a spent provider window, and the earliest reset still ahead.
+def _quota_window(records: list[dict], now: float) -> tuple[int, float | None, int]:
+    """How many records name a spent provider window, the earliest reset still ahead, and how many name one already past.
 
     An inconclusive record's error is where the provider's refusal survived:
     measured 2026-12-13, 105 of 158 carried the claude weekly limit with "resets
     Dec 16, 3am (UTC)". The reset is read by ``reset_at`` (the same boundary the
     review ladder uses), never re-parsed here, and a past or unreadable reset is
-    not reported: a window already open is not a reason to wait. Each record is
-    read at its own review time, not today: the boundary advances a dated reset
-    that is already past to the next year, so reading a 2026 record at a 2027
-    clock names 2027-12-16 for a Dec 16 window the provider meant as 2026. A
-    record with no review time is read at ``now``, where the advancement is
-    exactly the next window and stays honest.
+    not reported as a wait: a window already open is not a reason to wait. It is
+    still counted apart, because the record's text is the only witness of the
+    window and a reader who sees "no future reset named" otherwise cannot tell a
+    spent window that has since reset from one that never named a date at all
+    (measured 2026-12-21: all 155 inconclusive records carry a reset, every one
+    already past, the newest "resets Dec 23, 3am (UTC)" from a Dec 21 refusal).
+    Each record is read at its own review time, not today: the boundary advances
+    a dated reset that is already past to the next year, so reading a 2026
+    record at a 2027 clock names 2027-12-16 for a Dec 16 window the provider
+    meant as 2026. A record with no review time is read at ``now``, where the
+    advancement is exactly the next window and stays honest.
     """
-    named = []
+    named, stale = [], 0
     for record in records:
         text = str(record.get("review_error") or "")
         at = record.get("reviewed_at")
         stamp = float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else now
         when = reset_at({"result": text}, now=stamp)
-        if when is not None and when > now:
+        if when is None:
+            continue
+        if when > now:
             named.append(when)
+        else:
+            stale += 1
     count = sum(1 for r in records if any(m in str(r.get("review_error") or "").lower() for m in
                                           ("usage limit", "weekly limit", "rate limit", "quota")))
-    return count, (min(named) if named else None)
+    return count, (min(named) if named else None), stale
 
 
 def _reason(record: dict) -> str:
@@ -385,11 +394,13 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
         # Why most of these cannot settle: the provider window is spent. The
         # reset is the date a reader would otherwise look up in the error text
         # of each record.
-        windowed, reset = _quota_window(inconclusive, now)
+        windowed, reset, stale = _quota_window(inconclusive, now)
         if windowed:
             lines.append(f"{windowed} release(s) name a spent provider window"
                          + (f"; earliest reset {_when(reset)}" if reset is not None else
-                            "; no future reset named, so a re-run may meet the same refusal"))
+                            "; no future reset named, so a re-run may meet the same refusal")
+                         + (f"; {stale} name a reset that already passed, so only a fresh refusal can date the next window"
+                            if stale else ""))
         # An inconclusive verdict can only be settled by a re-run with the
         # missing evidence, and that needs the reviewed trees. Split the debt by
         # whether Git can still rebuild them: a verdict whose commits are gone
