@@ -175,26 +175,26 @@ the decided band (the `12 of 13` below) falls below roughly 80%, raise `ORDINARY
 toward 0.70; the 56-of-61 figure is the escalation band, which no cut decides.
 
 The gate's cut is a measured number, so the evidence check prints a ladder over every
-paired `ordinary` offer at 0.3, 0.4, the live 0.5 and 0.6: 74/87, 59/68, 47/51,
+paired `ordinary` offer at 0.3, 0.4, the live 0.5 and 0.6: 75/88, 60/69, 47/51,
 and 26/30 confirmed respectively on the latest read. These counts show how many offers
 each cut would decide and how many a mind confirmed; read both together, never the
 decided count alone. The sample does not separate the cuts, so the gate stays at 0.5
 until a cut decides more at the same or better confirmation.
 
-Read 2026-12-21 02:30Z (latest; supersedes the 2026-12-20 17:09Z read and earlier passes):
+Read 2026-12-21 15:51Z (latest; supersedes the 2026-12-21 02:30Z read and earlier passes):
 the 0.50-0.70 gate band has 26 decided rows, 13 paired, 12 of 13 matching
 the mind's label (by offer `ordinary` 12 of 13), and 0 of 10 matured fix-or-revert
 outcomes followed, with 16 still inside the 72 h window. The aged
-control reads 0 of 10 followed in the band against 36 of 380 at the 0.7 gate, so
+control reads 0 of 10 followed in the band against 38 of 390 at the 0.7 gate, so
 nothing yet says the low gate behaves worse than the model's own decisions. Across
-the post-cutoff escalations 195 are paired, 128 agreeing with the offer (71.0
+the post-cutoff escalations 196 are paired, 129 agreeing with the offer (71.7
 expected by chance, one-sided p<0.001); both offer texts are fully paired (old 70 of
-93 agree, 2026-12-12 text 58 of 102). Pairing is still a mind's job: only
+93 agree, 2026-12-12 text 59 of 103). Pairing is still a mind's job: only
 `commit-risk-final` writes a `final_label`, so the duty reports
 `N escalation(s) still unpaired` as a fact and a sweep is the whole repair; the
 2026-12-20 17:09Z wake paired the last two escalations (`c0a944e2a` and `e0fe64b0c`,
 both labeled `ordinary`) and the debt reads zero. The
-ladder is 0.3: 74/87, 0.4: 59/68, 0.5: 47/51, 0.6: 26/30 confirmed ordinary
+ladder is 0.3: 75/88, 0.4: 60/69, 0.5: 47/51, 0.6: 26/30 confirmed ordinary
 offers, still not separating the cuts. The 0.50 gate stays. What
 would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
 a materially better aged 0.7-gate rate (the gate is too permissive), or paired
@@ -468,30 +468,30 @@ more of that (`dispatch-path` 26 of 93 followed, `ordinary` 24 of 281), which is
 question, not a reason to move the threshold.
 
 The same line now also prints a Brier score over the paired rows' whole probability
-record: `Brier 0.522 over 195 probability record(s)` on 2026-12-21. Agreement counts only
+record: `Brier 0.521 over 196 probability record(s)` on 2026-12-21. Agreement counts only
 the offered label, so a row that offered the wrong label but put most of its mass on the
 mind's answer scores exactly like one that was confident and wrong; the Brier score sums
 the squared error of every option's probability against the one-hot mind label and averages
 over rows, so lower is better and the shape of the record shows. It is read against a
-constant answer at the label frequencies (0.587 on those 195 rows), never against zero: the
+constant answer at the label frequencies (0.586 on those 196 rows), never against zero: the
 records beat that baseline only by 0.065, which is the same conclusion the agreement bands give,
 one number instead of many.
 
 The 72 h outcome cannot replace that mind label. It is the obvious cheap pairing (it fills
-by itself) and it fails on the same rows: on the 172 scored paired rows the follow-up rate is
-14 of 114 followed where a mind kept the offer and 5 of 58 where it overrode the offer, so
-agreeing with the model does not predict a worse consequence at all (two-sided p 0.61); if
+by itself) and it fails on the same rows: on the 174 scored paired rows the follow-up rate is
+15 of 116 followed where a mind kept the offer and 5 of 58 where it overrode the offer, so
+agreeing with the model does not predict a worse consequence at all (two-sided p 0.46); if
 anything it predicts the opposite of what a calibration would need. The mind's label does
 carry one candidate consequence split the model does not, but the pooled reading overstates it:
 minds that recorded the escape label `unclear` saw a later fix or revert on 5 of 16 rows
-against 14 of 156 for every named label (pooled two-sided p 0.019), while by the model's own offer `unclear`
+against 15 of 158 for every named label (pooled two-sided p 0.023), while by the model's own offer `unclear`
 is 1 of 1 and the named offers range from 1 of 20 to 10 of 88. `unclear` rows are not a
 random slice: they sit at middling offered confidence, where consequence is also higher, so the
 pooled table compares two different mixes. Kept apart by confidence band the same rows read
-4 of 15 against 14 of 156, two-sided p 0.071: a direction, not a measured split. The evidence
+4 of 15 against 15 of 158, two-sided p 0.083: a direction, not a measured split. The evidence
 line prints both, quoted from the live run:
-"`unclear` saw 5 of 16 followed against 14 of 156 for every named label (two-sided p=0.019);
-within confidence bands 4 of 15 against 14 of 156 (two-sided p=0.071)".
+"`unclear` saw 5 of 16 followed against 15 of 158 for every named label (two-sided p=0.023);
+within confidence bands 4 of 15 against 15 of 158 (two-sided p=0.083)".
 The stratified line appears only when more than one band has both groups; it prints nothing
 while either side is empty, so an unscored window or a one-group sample cannot read as a
 measured split. What the reading supports is a hypothesis to test on more pairs, not a gate.
