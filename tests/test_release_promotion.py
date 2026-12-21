@@ -1088,23 +1088,50 @@ def test_merged_inconclusive_rerun_consumes_the_claim(tree, monkeypatch):
     assert p._inconclusive_rerun_ledger(home)["attempts"] == {"inc-merge": 1}
 
 
-def test_inconclusive_rerun_scan_skips_an_answer_that_named_the_budget(tree, monkeypatch):
+def test_inconclusive_rerun_scan_skips_a_budget_answer_until_the_builder_changes(tree, monkeypatch):
     # A re-run rebuilds the same request, so an answer that says the budget
-    # dropped context cannot change; the scan must not pay for it again.
+    # dropped context cannot change under the same builder; the scan must not
+    # pay for it again. A delivered builder change (7e04b533d shared caller
+    # windows across changed symbols) re-opens it for one probe under the new
+    # builder, and the probe's fingerprint keeps an unchanged builder from
+    # re-arming it after the answer still names the budget.
     repo, home, old, sha = tree
     monkeypatch.setattr(p.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, "", ""))
+    builder = p.review_request_builder_fingerprint()
     _inconclusive_record(home, "inc-starved", sha, old, at=100.0)
+    _inconclusive_record(home, "inc-old", sha, old, at=150.0)
     _inconclusive_record(home, "inc-vague", sha, old, at=200.0)
-    write_json(home / "work/reviews" / "inc-starved.result.json", dict(
-        id="inc-starved", merged=True, result=dict(review=dict(clear=False, response=dict(results=[
-            dict(id="PATCH", verdict="unknown",
-                 reason="context_complete is false; the caller module is not in the supplied context")])))))
+    same_builder = read_json(p.record_path(home, "inc-starved"))
+    same_builder["review_rerun_builder"] = builder
+    write_json(p.record_path(home, "inc-starved"), same_builder)
+    old_builder = read_json(p.record_path(home, "inc-old"))
+    old_builder["review_rerun_builder"] = "builder-before-7e04b533d"
+    write_json(p.record_path(home, "inc-old"), old_builder)
+    for identity in ("inc-starved", "inc-old"):
+        write_json(home / "work/reviews" / f"{identity}.result.json", dict(
+            id=identity, merged=True, result=dict(review=dict(clear=False, response=dict(results=[
+                dict(id="PATCH", verdict="unknown",
+                     reason="context_complete is false; the caller module is not in the supplied context")])))))
     write_json(home / "work/reviews" / "inc-vague.result.json", dict(
         id="inc-vague", merged=True, result=dict(review=dict(clear=False, response=dict(results=[
             dict(id="PATCH", verdict="unknown", reason="the rationale is not in the supplied context")])))))
-    assert p.schedule_inconclusive_reruns(home, clock=lambda: 5_000.0, live_units={}) == ["inc-vague"]
+    # inc-starved: budget answer under the current builder, skipped.
+    # inc-old: budget answer from an earlier builder, probed once and stamped.
+    # inc-vague: no budget word, ordinary re-run.
+    assert p.schedule_inconclusive_reruns(
+        home, clock=lambda: 5_000.0, live_units={}, per_poll=10) == ["inc-old", "inc-vague"]
     assert "review_rerun" not in read_json(p.record_path(home, "inc-starved"))
+    reopened = read_json(p.record_path(home, "inc-old"))
+    assert reopened["review_rerun"]["attempt"] == 1
+    assert reopened["review_rerun_builder"] == builder
     assert read_json(p.record_path(home, "inc-vague"))["review_rerun"]["attempt"] == 1
+    # The probe answered and merged without settling; its claim is gone and
+    # the same answer still names the budget, but it already probed this builder.
+    probed = read_json(p.record_path(home, "inc-old"))
+    probed.pop("review_rerun", None)
+    write_json(p.record_path(home, "inc-old"), probed)
+    assert p.schedule_inconclusive_reruns(
+        home, clock=lambda: 5_001.0, live_units={}, per_poll=10) == []
 
 
 def test_errored_inconclusive_rerun_is_counted_and_releases_the_claim(tree, monkeypatch):

@@ -1713,6 +1713,10 @@ def schedule_inconclusive_reruns(home, *, clock=time.time,
     for repeatedly. A claim whose unit is gone is released after
     ``INCONCLUSIVE_RERUN_RELEASE_GRACE_S`` (see ``_rerun_claim_live``), which is
     what lets the scan claim the record again instead of skipping it forever.
+    An answer that named the request budget is skipped only while the request
+    builder that produced it is unchanged (``review_rerun_builder``): a
+    delivered builder change (``7e04b533d`` shared caller windows) re-arms one
+    probe under the new builder, as ``blocked: oversize`` does.
 
     Returns the identities armed. ``skipped`` collects identities a busy
     delivery lock held off, mirroring ``rearm_lost_review_retries``.
@@ -1731,6 +1735,7 @@ def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_u
     if clock() < ledger["paused_until"]:
         return []
     live = units.live_review_retry_units() if live_units is None else live_units
+    builder = review_request_builder_fingerprint()
     candidates = []
     for path in sorted((Path(home) / "work" / "releases").glob("*.json")):
         try:
@@ -1746,7 +1751,7 @@ def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_u
             continue
         if _rerun_claim_live(record, clock(), live):
             continue
-        if _answer_named_budget(home, identity):
+        if _answer_named_budget(home, identity) and record.get("review_rerun_builder") == builder:
             continue
         if ledger["attempts"].get(identity, 0) >= max_attempts:
             continue
@@ -1772,9 +1777,10 @@ def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_u
                 if isinstance(current.get("review_rerun"), dict) and \
                         _rerun_claim_live(current, clock(), live):
                     continue
-                if _answer_named_budget(home, identity):
+                if _answer_named_budget(home, identity) and current.get("review_rerun_builder") == builder:
                     continue
                 current = dict(current)
+                current["review_rerun_builder"] = builder
                 current["review_rerun"] = {"scheduled_at": clock(),
                                            "attempt": ledger["attempts"].get(identity, 0) + 1}
                 schedule_review_retry(home, current, due=clock() + 1)
@@ -1805,8 +1811,11 @@ def _answer_named_budget(home, identity):
     builder can settle it. Measured 2026-12-19 by ``review-backlog``: 99 of
     the 285 re-armable inconclusive records named the budget, and the scan
     kept paying for them (at most 3 per poll) until two unknown answers
-    paused it for a day. An unreadable answer is not evidence: it returns
-    False and the record keeps its ordinary retry.
+    paused it for a day. The caller pairs this with the stored
+    ``review_rerun_builder`` fingerprint: a changed builder (whose request
+    bytes differ) re-opens the record for one probe, because the old answer
+    describes the old request. An unreadable answer is not evidence: it
+    returns False and the record keeps its ordinary retry.
     """
     try:
         body = read_json(Path(home) / "work" / "reviews" / f"{identity}.result.json")
