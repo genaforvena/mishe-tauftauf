@@ -7513,3 +7513,29 @@ copy in a capped cgroup. What a clean pair must show is a removable share of at
 least 2% of the snapshot; the standalone numbers put the Python `--facts` parse
 increment at ~0.46 s (consumer 0.947 -> 1.408 s), so only replacing that
 consumption could meet the bar, not the already-Rust framer.
+
+### 10.273 Clean snapshot baseline: Python consumer is 1.62 s of a 3.16 s clean snapshot (2026-12-21)
+
+The pressure cleared at 02:17Z (`/proc/pressure/memory` some avg10 0.00, full
+0.00, no scan running), so the blocked baseline arm ran in a sibling capped
+scope (`systemd-run --user --scope -p MemoryMax=3G -p MemoryHigh=2G
+-p CPUQuota=200%`, nice 10) against the live home and `runtime/current/src`,
+tape 298,669,594 B, 316,421 entries, best of three each:
+
+- `mishe-tape frames` 0.708 s, with `--facts` 1.076 s.
+- Python `_iter_streamed_feed` consumer (the loop also hashed each entry to
+  check equality, ~0.2 s): 0.979 s wall / 0.830 ucpu without facts; 1.619 s
+  wall / 1.275 ucpu with facts. The facts increment is 0.640 s wall /
+  0.445 uCPU, confirming the ~0.46 s standalone number from 10.271.
+- Full snapshot read `Feed.entries(facts=True)` (framer + Python consumer +
+  `mishe-records` verify child + kind attach): 3.159 s wall, 2.586 s parent
+  CPU, 2.260 s child CPU, digest `f7e325f4db575e1d` over the 316,421
+  entries/facts.
+
+So on a clean host the Python tape consumption is 1.62 s of the 3.16 s
+snapshot wall (44%; 1.4 s without the probe's hashing) and the already-Rust
+framer is 1.08 s child CPU. The candidate Rust consumer arm still has to be
+built; its golden contract is this baseline: same 316,421-entry digest and
+identical outputs of the three snapshot consumers (artifact recurrence,
+DM disposition, evidence binding), paired on the same home, bar 2% of
+`snapshot_s`. The baseline arm is no longer UNKNOWN; the candidate arm is.
