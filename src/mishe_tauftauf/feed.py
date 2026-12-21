@@ -1945,6 +1945,59 @@ class Feed:
                     self._store_entries(self.path, metadata, list(result), verify_records)
                 return result
 
+    def iter_entries(self, *, trace=None):
+        """Yield the full verified classifying snapshot without materializing it.
+
+        This is the streaming shape of ``entries(facts=True)``: the same
+        captured revision, one ``mishe-snapshot`` pass (framing, facts and
+        record verification) and checkpoint rebuild from the emitted frame
+        offsets. Consumers that read a whole tape once take this form so the
+        316k-entry list does not sit in the readings child's memory. The
+        handle stays open while the stream is consumed; closing the generator
+        early reaps the child and publishes no checkpoint.
+
+        Unlike ``entries``, this does not populate the shared in-memory entry
+        cache: holding that list is the memory cost this path exists to avoid.
+        """
+        if not self.path.exists():
+            if self.index_path.exists():
+                raise FeedError("feed missing while checkpoint exists")
+            return
+        with self.path.open("rb") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_SH)
+            try:
+                mode, captured, _span = self._capture(
+                    handle, 1, None, True, True, True)
+                metadata = tuple(self._metadata(handle))
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            if mode == "empty":
+                return
+            if mode not in ("range", "rebuild"):
+                raise FeedError(f"unexpected snapshot capture mode: {mode}")
+            offset, end_offset = captured
+            offsets: list[int] = []
+            count = 0
+            for entry in _snapshot_stream(
+                    handle, home=self.home, offset=offset, size=end_offset,
+                    offsets=offsets if mode == "rebuild" else None):
+                count += 1
+                yield entry
+            if mode == "rebuild":
+                if len(offsets) != count:
+                    offsets = _frame_offsets(handle, offset, end_offset, start_sequence=1)
+                if len(offsets) != count:
+                    raise FeedError("feed frame index disagrees with canonical parser")
+                index = {
+                    "version": 1, "sequence": count,
+                    "tail_offset": offsets[-1] if offsets else 0,
+                    "checkpoints": [[1 + n * INDEX_STRIDE, offsets[n]]
+                                    for n in range(0, count, INDEX_STRIDE)],
+                }
+                self._publish_checkpoint(index, list(metadata))
+            if trace is not None:
+                trace("stage:snapshot:combined-pass:done")
+
     def scan(self) -> int:
         """Structurally check the whole tape in bounded memory; return its entry count.
 

@@ -8042,7 +8042,7 @@ def test_a_scan_killed_inside_sample_keeps_the_sub_stage_trace(tmp_path: Path) -
     def boom(_home, trace=None):
         raise RuntimeError("stall")
 
-    with patch("mishe_tauftauf.discovery._scan_snapshot", side_effect=boom):
+    with patch("mishe_tauftauf.discovery._scan_tape_readings", side_effect=boom):
         with pytest.raises(RuntimeError):
             scan(home)
 

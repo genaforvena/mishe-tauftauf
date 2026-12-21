@@ -79,7 +79,8 @@ def non_blocking_gaps(coverage: dict) -> list:
             if row["sequence"] not in blocking]
 
 
-def classify_outcomes(home: Path, clause_time: datetime, *, entries=None) -> dict:
+def classify_outcomes(home: Path, clause_time: datetime, *, entries=None,
+                      on_entry=None) -> dict:
     """Return eligible events and explicit gaps; a digest is not event identity.
 
     Reserved first significant headers are candidates even when damaged. A
@@ -127,6 +128,8 @@ def classify_outcomes(home: Path, clause_time: datetime, *, entries=None) -> dic
                 # abandoned whole, exactly as the whole-tape read abandoned it
                 # before it had classified anything.
                 return {'events': [], 'incomplete': [], 'unavailable': f'chat tape unreadable: {exc}'}
+            if on_entry is not None:
+                on_entry(entry)
             body = entry.body
             facts = getattr(entry, 'facts', None)
             if facts is None:

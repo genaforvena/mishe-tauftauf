@@ -284,10 +284,11 @@ def test_failed_scan_after_stack_dump_does_not_claim_success(tmp_path: Path) -> 
 
 def test_snapshot_stage_records_the_tape_size_it_reads(tmp_path: Path) -> None:
     events: list[str] = []
-    discovery._scan_snapshot(tmp_path, trace=events.append)  # no tape yet: size is reported as None
+    discovery._scan_tape_readings(tmp_path, trace=events.append)  # no tape yet: size is reported as None
     assert events == ["stage:snapshot:tape-bytes=None"]
+    (tmp_path / "records").mkdir()
     (tmp_path / "chat.log").write_bytes(b"")
     events.clear()
-    discovery._scan_snapshot(tmp_path, trace=events.append)
+    discovery._scan_tape_readings(tmp_path, trace=events.append)
     assert events[0].startswith("stage:snapshot:tape-bytes=")
     assert events[1:] == ["stage:snapshot:combined-pass:done"]

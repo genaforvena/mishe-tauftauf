@@ -89,8 +89,8 @@ def test_snapshot_serves_all_three_readings_without_a_second_read(monkeypatch, t
         (2, "2026-10-06T13:00:00Z", "genome", "[dm] to=health\n# hi health\n"),
     ])
     calls = _counting_reads(monkeypatch)
-    snapshot = discovery._scan_snapshot(home)
-    assert snapshot is not None
+    readings = discovery._scan_tape_readings(home)
+    assert readings is not None
     assert len(calls) == 1, "the shared snapshot is one physical read"
 
     def explode(*args, **kwargs):
@@ -100,9 +100,11 @@ def test_snapshot_serves_all_three_readings_without_a_second_read(monkeypatch, t
     monkeypatch.setattr(discovery, "iter_feed_file", explode)
     monkeypatch.setattr(store_census, "tape_entries", explode)
 
-    recurrence = discovery._mind_artifact_recurrence(home, entries=snapshot)
-    census = discovery._ledger_evidence_binding(home, entries=snapshot)
-    disposition = discovery._coord_dm_disposition_age(home, entries=snapshot)
+    recurrence = discovery._mind_artifact_recurrence(
+        home, wake_history=readings["wake_history"], roles=readings["roles"])
+    census = discovery._ledger_evidence_binding(home, scan=readings)
+    disposition = discovery._coord_dm_disposition_age(
+        home, now=readings["now"], state=readings["disp"])
 
     # A disposable site is not a git checkout, so the recurrence reading
     # reports that rather than a verdict; what matters here is that no reader
@@ -113,6 +115,24 @@ def test_snapshot_serves_all_three_readings_without_a_second_read(monkeypatch, t
     assert len(calls) == 1, "no reader may make a second physical read"
 
 
+def test_shared_readings_stream_without_materializing_the_entry_list(monkeypatch, tmp_path):
+    """The shared pass folds entries as they stream; it never calls entries()."""
+    home = _site(tmp_path, [
+        (1, "2026-10-06T12:30:00Z", "health", "[dm] to=genome\n# hi genome\n"),
+        (2, "2026-10-06T13:00:00Z", "genome", "[dm] to=health\n# hi health\n"),
+    ])
+
+    def explode(*args, **kwargs):
+        raise AssertionError("the shared pass must stream, not materialize entries")
+
+    monkeypatch.setattr(feedmod.Feed, "entries", explode)
+    readings = discovery._scan_tape_readings(home)
+    assert readings is not None
+    assert readings["coverage"]["events"] == []
+    assert readings["wake_history"] == {}
+    assert readings["disp"]["all_dms"] == []
+
+
 def test_shared_snapshot_matches_each_reading_s_own_read(monkeypatch, tmp_path):
     """The same reading, served two ways, is the same reading."""
     home = _site(tmp_path, [
@@ -120,15 +140,19 @@ def test_shared_snapshot_matches_each_reading_s_own_read(monkeypatch, tmp_path):
         (2, "2026-10-06T13:00:00Z", "genome", "[dm] to=health\n# hi health\n"),
     ])
     now = datetime.now(timezone.utc)
-    snapshot = discovery._scan_snapshot(home)
+    readings = discovery._scan_tape_readings(home)
+    assert readings is not None
 
-    assert (discovery._mind_artifact_recurrence(home, now=now, entries=snapshot)
+    assert (discovery._mind_artifact_recurrence(
+                home, now=now, wake_history=readings["wake_history"],
+                roles=readings["roles"])
             == discovery._mind_artifact_recurrence(home, now=now))
-    assert (discovery._coord_dm_disposition_age(home, now=now, entries=snapshot)
-            == discovery._coord_dm_disposition_age(home, now=now))
+    assert (discovery._coord_dm_disposition_age(
+                home, now=readings["now"], state=readings["disp"])
+            == discovery._coord_dm_disposition_age(home, now=readings["now"]))
     # The census stamps its own read instant, so the stamped fields differ by
     # design; every other field must be identical.
-    shared = discovery._ledger_evidence_binding(home, entries=snapshot)
+    shared = discovery._ledger_evidence_binding(home, scan=readings)
     own = discovery._ledger_evidence_binding(home)
     stamped = {"read_at", "sample"}
     differing = {k for k in set(shared) | set(own)
@@ -164,7 +188,7 @@ def test_a_failed_shared_read_leaves_each_reading_on_its_own_read(monkeypatch, t
     # readers fall back to their own reads.
     monkeypatch.setenv("MISHE_SNAPSHOT_BIN", str(tmp_path / "missing-snapshot"))
 
-    assert discovery._scan_snapshot(home) is None
+    assert discovery._scan_tape_readings(home) is None
 
     # Without a snapshot, the disposition reading still reads the tape; a
     # missing framer is a fault its own read hits and reports as UNKNOWN.
@@ -199,7 +223,7 @@ def test_a_missing_verifier_degrades_the_readings_not_the_scan(
     # The site has no usable verifier: the override names no executable file.
     monkeypatch.setenv("MISHE_RECORDS_BIN", str(tmp_path / "missing-records"))
 
-    assert discovery._scan_snapshot(home) is None
+    assert discovery._scan_tape_readings(home) is None
 
     # Each reading falls back to its own read and reports the fault as UNKNOWN
     # rather than letting RecordsUnknown escape the scan.

@@ -1513,8 +1513,24 @@ def _entry_timestamp(entry: FeedEntry) -> datetime | None:
     """
     return _feed_entry_timestamp(entry)
 
+def _recurrence_observe(wake_history: dict, entry: FeedEntry) -> None:
+    """Add one tape entry's wake event to the per-role history, in tape order."""
+    if entry.source != "seed":
+        return
+    try:
+        control = decode_lifecycle(entry)
+    except ProtocolError:
+        return
+    if control is None or control.kind != "wake":
+        return
+    role = control.role
+    if role in wake_history and control.observation is not None:
+        wake_history[role].append((control.observation, _entry_timestamp(entry)))
+
+
 def _mind_artifact_recurrence(home: Path, now: datetime | None = None,
-                              entries=None) -> dict:
+                              entries=None, *, wake_history=None,
+                              roles=None) -> dict:
     """Detect artifact-only unchanged-frontier recurrence.
 
     Rule AR (artifact recurrence): a role whose last
@@ -1567,31 +1583,23 @@ def _mind_artifact_recurrence(home: Path, now: datetime | None = None,
         return {"id": "sense.mind.artifact-recurrence", "state": "unknown",
                 "sample": "not a git checkout", "roles": {}, "kind": "read"}
     sampled = head.stdout[:40]
-    roles = loop_stall_roles(home)
-    entries = list(entries) if entries is not None else None
-    try:
-        if entries is None:
-            entries = Feed(home).entries()
-    except (OSError, ValueError, RecordsUnknown):
-        entries = None
-    if entries is None:
-        return {"id": "sense.mind.artifact-recurrence", "state": "unknown",
-                "sample": "feed unreadable", "roles": {}, "kind": "read"}
-    # Collect wake events per role in tape order (oldest first); the
-    # detector's evidence is the tail of that history.
-    wake_history: dict[str, list[tuple[int, datetime | None]]] = {role: [] for role in roles}
-    for entry in entries:
-        if entry.source != "seed":
-            continue
+    if roles is None:
+        roles = loop_stall_roles(home)
+    if wake_history is None:
+        entries = list(entries) if entries is not None else None
         try:
-            control = decode_lifecycle(entry)
-        except ProtocolError:
-            continue
-        if control is None or control.kind != "wake":
-            continue
-        role = control.role
-        if role in wake_history and control.observation is not None:
-            wake_history[role].append((control.observation, _entry_timestamp(entry)))
+            if entries is None:
+                entries = Feed(home).entries()
+        except (OSError, ValueError, RecordsUnknown):
+            entries = None
+        if entries is None:
+            return {"id": "sense.mind.artifact-recurrence", "state": "unknown",
+                    "sample": "feed unreadable", "roles": {}, "kind": "read"}
+        # Collect wake events per role in tape order (oldest first); the
+        # detector's evidence is the tail of that history.
+        wake_history = {role: [] for role in roles}
+        for entry in entries:
+            _recurrence_observe(wake_history, entry)
     pairs: dict[str, dict] = {}
     unreadable = 0
     unboundable = 0
@@ -5233,8 +5241,33 @@ SETTLE_INCIDENT_GAP_SECONDS = 60 * 60
 """Blocked settlements closer than this belong to one incident."""
 
 
+def _disposition_state() -> dict:
+    """Accumulator state for one pass of the disposition reading."""
+    return {"ref_time": {}, "outcome_entries": [], "all_dms": [], "fault": None}
+
+
+def _disposition_observe(state: dict, entry: FeedEntry, window_start: datetime) -> None:
+    """Fold one tape entry into the disposition window, recording a fault whole."""
+    try:
+        ts = datetime.fromisoformat(entry.timestamp.replace("Z", "+00:00"))
+        in_window = ts >= window_start
+        dm_match = DM_TO_RE.match(entry.body)
+        if dm_match and in_window:
+            state["all_dms"].append((ts, entry.source, dm_match.group(1), entry.sequence))
+        ref_match = RECORD_REF_RE.search(entry.body)
+        if ref_match:
+            state["ref_time"].setdefault(ref_match.group(1), ts)
+        if in_window and entry.body.startswith("Wall outcome "):
+            out_match = WALL_OUTCOME_RE.match(entry.body)
+            if out_match:
+                state["outcome_entries"].append((ts, out_match.group(1), entry.body))
+    except (OSError, ValueError, TapeUnknown) as exc:
+        if state["fault"] is None:
+            state["fault"] = exc
+
+
 def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
-                              entries=None) -> dict[str, object]:
+                              entries=None, *, state=None) -> dict[str, object]:
     """Measure how long addressed DMs wait for a disposition.
 
     A DM is dispositioned when the target replies by DM to the sender
@@ -5291,41 +5324,35 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
     if not tape_path.exists():
         return {"id": "sense.coord.dm-disposition-age", "state": "unknown",
                 "sample": "chat tape unavailable", "kind": "read"}
-    try:
-        if entries is None:
-            entries = iter_feed_file(tape_path, home=home)
-    except (OSError, ValueError, TapeUnknown) as exc:
-        return {"id": "sense.coord.dm-disposition-age", "state": "unknown",
-                "sample": f"chat tape unreadable: {exc}", "kind": "read"}
     window_start = now - timedelta(seconds=DM_DISPOSITION_WINDOW_SECONDS)
-    ref_time: dict[str, datetime] = {}
-    outcome_entries: list[tuple[datetime, str, str]] = []
-    all_dms: list[tuple[datetime, str, str, int]] = []
-    try:
-        # Only entries at or after the window start can pair with a DM in the
-        # window: every reply, seq citation and wall outcome that credits a DM
-        # is later than that DM. Earlier entries are dropped while streaming
-        # so the reader holds the window, not the tape's 10 MB of outcome bodies.
-        # ref_time keeps its first-citation time over the whole tape, because
-        # a citation before the window start still sets a record's time.
-        for entry in entries:
-            ts = datetime.fromisoformat(entry.timestamp.replace("Z", "+00:00"))
-            in_window = ts >= window_start
-            dm_match = DM_TO_RE.match(entry.body)
-            if dm_match and in_window:
-                all_dms.append((ts, entry.source, dm_match.group(1), entry.sequence))
-            ref_match = RECORD_REF_RE.search(entry.body)
-            if ref_match:
-                ref_time.setdefault(ref_match.group(1), ts)
-            if in_window and entry.body.startswith("Wall outcome "):
-                out_match = WALL_OUTCOME_RE.match(entry.body)
-                if out_match:
-                    outcome_entries.append((ts, out_match.group(1), entry.body))
-    except (OSError, ValueError, TapeUnknown) as exc:
-        # A tape that faults is not a shorter tape: the reading is abandoned
-        # whole, as the whole-tape read abandoned it.
+    if state is None:
+        try:
+            if entries is None:
+                entries = iter_feed_file(tape_path, home=home)
+        except (OSError, ValueError, TapeUnknown) as exc:
+            return {"id": "sense.coord.dm-disposition-age", "state": "unknown",
+                    "sample": f"chat tape unreadable: {exc}", "kind": "read"}
+        state = _disposition_state()
+        try:
+            # Only entries at or after the window start can pair with a DM in the
+            # window: every reply, seq citation and wall outcome that credits a DM
+            # is later than that DM. Earlier entries are dropped while streaming
+            # so the reader holds the window, not the tape's 10 MB of outcome bodies.
+            # ref_time keeps its first-citation time over the whole tape, because
+            # a citation before the window start still sets a record's time.
+            for entry in entries:
+                _disposition_observe(state, entry, window_start)
+        except (OSError, ValueError, TapeUnknown) as exc:
+            # A tape that faults is not a shorter tape: the reading is abandoned
+            # whole, as the whole-tape read abandoned it.
+            return {"id": "sense.coord.dm-disposition-age", "state": "unknown",
+                    "sample": f"chat tape unreadable: {exc}", "kind": "read"}
+    if state["fault"] is not None:
         return {"id": "sense.coord.dm-disposition-age", "state": "unknown",
-                "sample": f"chat tape unreadable: {exc}", "kind": "read"}
+                "sample": f"chat tape unreadable: {state['fault']}", "kind": "read"}
+    ref_time = state["ref_time"]
+    outcome_entries = state["outcome_entries"]
+    all_dms = state["all_dms"]
     records_dir = home / "records"
     if not records_dir.is_dir():
         return {"id": "sense.coord.dm-disposition-age", "state": "unknown",
@@ -5954,7 +5981,8 @@ def _owed_recovery(home: Path, event: dict, path: str | None, *,
     return "lost" if candidate.exists() else "missing"
 
 
-def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, object]:
+def _ledger_evidence_binding(home: Path, entries=None, trace=None, *,
+                             scan=None) -> dict[str, object]:
     """Check that post-clause wall outcomes bind write-once evidence.
 
     A ``wall-outcome`` record binds its per-outcome evidence file with
@@ -6126,19 +6154,24 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None) -> dict[str, 
     tape_start: list = []
     tape = home / "chat.log"
     report("stage:evidence:named-records:start")
-    if entries is None:
-        entries = (store_census.tape_entries(tape, home, named_records, tape_start)
-                   if tape.exists() else None)
+    if scan is not None:
+        named_records = scan["named_records"]
+        tape_start = scan["tape_start"]
+        coverage = scan["coverage"]
     else:
-        entries = list(entries)
-        store_census.collect_named(entries, named_records)
-        if entries:
-            try:
-                tape_start.append(decode_timestamp(entries[0].timestamp))
-            except (ValueError, TypeError):
-                pass
+        if entries is None:
+            entries = (store_census.tape_entries(tape, home, named_records, tape_start)
+                       if tape.exists() else None)
+        else:
+            entries = list(entries)
+            store_census.collect_named(entries, named_records)
+            if entries:
+                try:
+                    tape_start.append(decode_timestamp(entries[0].timestamp))
+                except (ValueError, TypeError):
+                    pass
+        coverage = classify_outcomes(home, EVIDENCE_BINDING_CLAUSE_TIME, entries=entries)
     report("stage:evidence:named-records:done")
-    coverage = classify_outcomes(home, EVIDENCE_BINDING_CLAUSE_TIME, entries=entries)
     read_at = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     incomplete = coverage["incomplete"]
     if coverage["unavailable"]:
@@ -7969,20 +8002,21 @@ def _host_radio_read() -> dict:
             "controllers": controllers, "wireless": interfaces}
 
 
-def _scan_snapshot(home: Path, trace=None) -> list | None:
-    """The scan's one tape revision: the cold verified read, shared.
+def _scan_tape_readings(home: Path, trace=None) -> dict | None:
+    """The scan's one tape revision, streamed once through the three readings.
 
-    Three readings read the whole tape, and they read the same entries. The
-    scan takes one verified revision and hands it to them. Each reading keeps
-    its own read as the fallback, so a shared read that fails leaves every
-    reading on the read it makes today and no state word changes.
+    Three readings read the whole tape: the recurrence reading folds seed wakes,
+    the census collects the record digests entries name and classifies the
+    post-clause outcomes, and the disposition reading folds a six-hour window.
+    The scan streams the verified classifying snapshot once and folds each entry
+    into all three accumulators, so the ~300k-entry list is never materialized
+    (the list read peaked at 579-1138 MB parent RSS; the stream at 330 MB).
 
-    ``None`` means the shared read failed and the readers fall back. A framer
-    fault is caught too, so the fallback is the readers' own reads and each
-    one reports the fault the way it does today.
-
-    ``trace`` records the tape's byte size before the read, so a slow snapshot
-    in a retained trace can be read against how large the tape was.
+    ``None`` means the shared read failed (or the classifier abandoned the
+    stream); the caller runs each reading's own read, exactly as before, and no
+    state word changes. ``trace`` records the tape's byte size before the read,
+    so a slow snapshot in a retained trace can be read against how large the
+    tape was.
     """
     report = trace if trace is not None else _no_trace
     try:
@@ -7992,9 +8026,38 @@ def _scan_snapshot(home: Path, trace=None) -> list | None:
         except OSError:
             size = None
         report(f"stage:snapshot:tape-bytes={size}")
-        return feed.entries(facts=True, trace=report)
+        roles = loop_stall_roles(home)
+        now = datetime.now(timezone.utc)
+        window_start = now - timedelta(seconds=DM_DISPOSITION_WINDOW_SECONDS)
+        named_records: set[str] = set()
+        tape_start: list = []
+        disp = _disposition_state()
+        wake_history: dict[str, list[tuple[int, datetime | None]]] = {
+            role: [] for role in roles}
+        seen = 0
+
+        def observe(entry: FeedEntry) -> None:
+            nonlocal seen
+            if seen == 0:
+                try:
+                    tape_start.append(decode_timestamp(entry.timestamp))
+                except (ValueError, TypeError):
+                    pass
+            store_census._add_named(entry.body, named_records)
+            _recurrence_observe(wake_history, entry)
+            _disposition_observe(disp, entry, window_start)
+            seen += 1
+
+        coverage = classify_outcomes(
+            home, EVIDENCE_BINDING_CLAUSE_TIME,
+            entries=feed.iter_entries(trace=report), on_entry=observe)
     except (OSError, ValueError, RecordsUnknown, TapeUnknown):
         return None
+    if coverage.get("unavailable"):
+        return None
+    return {"roles": roles, "now": now, "wake_history": wake_history,
+            "disp": disp, "named_records": named_records,
+            "tape_start": tape_start, "coverage": coverage}
 
 
 def sample(home: Path, trace=None) -> dict[str, object]:
@@ -8023,13 +8086,20 @@ def sample(home: Path, trace=None) -> dict[str, object]:
     # entries for the whole scan pushed the readings child past its 1G limit.
     # Results are appended at their original positions, so output order holds.
     report("stage:snapshot:start")
-    snapshot = _scan_snapshot(home, trace=report)
+    readings = _scan_tape_readings(home, trace=report)
     report("stage:snapshot:done")
     report("stage:tape-readings")
-    recurrence = _mind_artifact_recurrence(home, entries=snapshot)
-    evidence_binding = _ledger_evidence_binding(home, entries=snapshot, trace=report)
-    disposition = _coord_dm_disposition_age(home, entries=snapshot)
-    del snapshot
+    if readings is None:
+        recurrence = _mind_artifact_recurrence(home)
+        evidence_binding = _ledger_evidence_binding(home, trace=report)
+        disposition = _coord_dm_disposition_age(home)
+    else:
+        recurrence = _mind_artifact_recurrence(
+            home, wake_history=readings["wake_history"], roles=readings["roles"])
+        evidence_binding = _ledger_evidence_binding(
+            home, trace=report, scan=readings)
+        disposition = _coord_dm_disposition_age(
+            home, now=readings["now"], state=readings["disp"])
     report("stage:tape-readings:done")
     report("stage:mind-treadmill:start")
     observed.append(_mind_treadmill(home))
