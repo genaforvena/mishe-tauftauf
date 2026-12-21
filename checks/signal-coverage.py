@@ -22,7 +22,9 @@ bytes on disk:
   the duty's subscribers) can route it, and a RED a wake has seen since it turned
   is attended: it parks on the ordinary ignored bound instead.
 - ignored: a RED or UNKNOWN reading unchanged for longer than ``max(2 * max_age,
-  1800)`` — no wake, outcome or state change inside the bound.
+  1800)`` — no wake, outcome or state change inside the bound. The age is measured
+  from the turn of the RED/UNKNOWN run, not the newest re-observation, so a live
+  producer that keeps declaring its input UNKNOWN cannot reset the bound.
 - unheard: a signal file on disk with no registry entry — nobody subscribes. Reported
   in the detail, never a RED cause by itself (legacy names age out as files).
 - failing-producer: a failed ``mishe-producer-*`` user unit (systemctl --user
@@ -503,14 +505,15 @@ def _verdict_covered(home: Path, name: str, reading, owners, now: float):
         return None
 
 
-def _inactive_known_disposition(home: Path, repo: Path, name: str, now: float, observed_at):
+def _inactive_known_disposition(home: Path, repo: Path, name: str, now: float, turn):
     """A known disposition for ``name`` that cannot answer the current reading.
 
     ``active()`` deliberately returns None once the recheck is due, so the ignored
     cause cannot say who owed the answer or when it lapsed. Reading the record back
     from the listing keeps the finding actionable: a resolver and a deadline, not
-    just an age. The same applies to an unexpired answer created before a newer RED
-    turn. A broken store still returns None; it never mutes the finding.
+    just an age. ``turn`` is the incident turn (not its newest re-observation): an
+    unexpired answer created before a newer RED turn cannot answer it. A broken
+    store still returns None; it never mutes the finding.
     """
     try:
         src = str(Path(repo) / "src")
@@ -519,7 +522,7 @@ def _inactive_known_disposition(home: Path, repo: Path, name: str, now: float, o
         from mishe_tauftauf import dispositions
         for row in dispositions.listing(Path(home), now=now):
             if (row.get("key") == name and row.get("kind") == "known"
-                    and (row.get("expired") is True or row["created"] < observed_at)):
+                    and (row.get("expired") is True or row["created"] < turn)):
                 return row
     except Exception:  # noqa: BLE001 - a broken store must not hide a finding
         pass
@@ -720,7 +723,11 @@ def run(home: Path, now: float, *, repo: Path | None = None,
             # healthy data, not an alert, whatever its text says.
             bound = max(RESPONSE_MULT * max_age, RESPONSE_MIN)
             owners = [o for o in entry.get("subscribers", []) if isinstance(o, str)]
-            if value == "RED" and now - observed_at > UNATTENDED_S:
+            # An incident turns when the RED/UNKNOWN run opened, not on every fresh
+            # re-observation: a live producer that keeps declaring its input UNKNOWN
+            # refreshes observed_at and edges, but must not reset the ignored bound.
+            turn = _turn_at(sigdir, name, observed_at)
+            if value == "RED" and now - turn > UNATTENDED_S:
                 # Ilya DM #303254: a RED nobody's wake has crossed since it turned is
                 # unattended, whatever its age — the parked/ignored bound below is for
                 # REDs a subscriber has already had the chance to see. Attendance is
@@ -728,7 +735,6 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                 # an UNKNOWN gap inside one RED run keeps the first RED, and a wake
                 # across that turn attends the whole incident (household-phones /
                 # budget-codex, 2026-12-09; same comparison _dispositioned uses).
-                turn = _turn_at(sigdir, name, observed_at)
                 key = frozenset(owners)
                 if key not in wake_cache:
                     wake_cache[key] = _wake_intervals(Path(home) / "wakes", owners)
@@ -754,8 +760,8 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                                   f"owner {named} since it turned — wake {named} now")
                     identities.append(f"unattended-red:{name}")
                     continue
-            if now - observed_at > bound:
-                answer = _dispositioned(home, repo, name, now, observed_at, sigdir)
+            if now - turn > bound:
+                answer = _dispositioned(home, repo, name, now, turn)
                 if answer is not None:
                     # The resolver's unexpired answer (SITE/dispositions) is the read-back
                     # the disposition store exists for; an expired one returns the finding.
@@ -778,7 +784,7 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                         f"{name}: {value or state} dispositioned known by "
                         f"{covered.get('owner')} (verdict coverage)")
                     continue
-                inactive = _inactive_known_disposition(home, repo, name, now, observed_at)
+                inactive = _inactive_known_disposition(home, repo, name, now, turn)
                 if (inactive is not None and inactive.get("expired") is True
                         and isinstance(inactive.get("recheck_at"), (int, float))
                         and isinstance(inactive.get("owner"), str) and inactive["owner"]
@@ -792,7 +798,7 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                     continue
                 counts["ignored"] += 1
                 cause = (f"ignored: {name} reading {value or state} unchanged "
-                         f"{(now - observed_at) / 3600:.1f} h > bound {bound / 3600:.1f} h")
+                         f"{(now - turn) / 3600:.1f} h > bound {bound / 3600:.1f} h")
                 identity = f"ignored:{name}"
                 if inactive is not None and isinstance(inactive.get("recheck_at"), (int, float)):
                     due = datetime.fromtimestamp(inactive["recheck_at"], timezone.utc)

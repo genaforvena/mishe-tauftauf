@@ -178,7 +178,10 @@ disposition for a `state` signal counts as attended when the same RED word repea
 so this check does not wake the owner and defeat the damping that answer asked for.
 When no subscriber is registered, any role's wake counts for this measurement only;
 counting it does not subscribe the role or route the original signal to it. A RED or
-UNKNOWN from `signal-coverage` itself wakes health.
+UNKNOWN from `signal-coverage` itself wakes health. An ignored reading is aged from
+the turn of its RED/UNKNOWN run, not from the newest re-observation: a live producer
+that keeps declaring its input UNKNOWN refreshes its observed time but does not reset
+the bound.
 
 A RED reason is a bounded text summary; a check that groups several failures can
 show more than one cause in that summary. The dossier also shows the check's own

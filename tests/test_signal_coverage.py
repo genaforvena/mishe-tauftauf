@@ -151,6 +151,32 @@ def test_producer_that_ran_on_time_with_stale_input_is_not_a_missed_cadence(tmp_
     assert code == 2
 
 
+def test_fresh_unknown_reobservation_does_not_reset_ignored_bound(tmp_path, monkeypatch):
+    """A live producer that keeps declaring UNKNOWN refreshes observed_at and appends
+    UNKNOWN edges every run; the incident age still comes from its first UNKNOWN turn
+    (novice-unaided stayed UNKNOWN 30 h while signal-coverage saw only a fresh reading)."""
+    _clear_systemctl(monkeypatch)
+    home, sigdir = site(tmp_path, {"novice-unaided": register_entry(
+        max_age=10800.0, subscribers=("novice",))})
+    turned = NOW - 30 * 3600
+    observed(sigdir, "novice-unaided", value=None, state="UNKNOWN", at=NOW - 60, seen=NOW - 60)
+    rows = [
+        {"name": "novice-unaided", "state": "UNKNOWN", "value": None, "at": turned,
+         "reason": "needs 2 unaided passes"},
+        {"name": "novice-unaided", "state": "UNKNOWN", "value": None, "at": NOW - 1800,
+         "reason": "UNKNOWN novice-unaided: needs 2 unaided passes"},
+        {"name": "novice-unaided", "state": "UNKNOWN", "value": None, "at": NOW - 60,
+         "reason": "UNKNOWN novice-unaided: needs 2 unaided passes"},
+    ]
+    (sigdir / "edges.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    cause = [c for c in report["causes"] if c.startswith("ignored: novice-unaided")]
+    assert code == 2 and cause, report["causes"]
+    assert "unchanged 30.0 h > bound 6.0 h" in cause[0]
+    assert "subscriber novice owns the answer" in cause[0]
+
+
 def test_no_heartbeat_still_reports_missed_cadence(tmp_path, monkeypatch):
     _clear_systemctl(monkeypatch)
     home, sigdir = site(tmp_path, {"sleepy": register_entry()})
