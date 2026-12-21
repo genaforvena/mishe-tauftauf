@@ -164,6 +164,22 @@ def signal_text(name: str, sig, now: float) -> str:
     return line + (f" - {safe(sig.reason)}" if sig.reason else "")
 
 
+def disposition_text(record: dict, now: float) -> str:
+    """The active disposition answering a signal, one line a reader can act on.
+
+    A dispositioned RED stays RED; without this line a reader of ``mishe signal
+    show`` saw only the RED and had to look the answer up elsewhere to know
+    whether it was already decided, by whom and until when.
+    """
+    from .plant_view import _stamp
+    from .plant_view_boundary import safe
+    recheck = record.get("recheck_at")
+    when = _stamp(recheck, now) if isinstance(recheck, (int, float)) and not isinstance(recheck, bool) else "time UNKNOWN"
+    evidence = " ".join(str(record.get("evidence", "")).split())
+    return (f"  disposition: {safe(str(record.get('kind', 'known')))}, "
+            f"owner {safe(str(record.get('owner', '')))}, recheck {when} - {safe(evidence)}")
+
+
 def signal_edges_text(rows, limit: int) -> list[str]:
     """The newest ``limit`` stored edges of one signal, oldest first, as words.
 
@@ -574,6 +590,10 @@ def run(args) -> int:
                                      "builtin still declares it — retire the duty first, then the signal")
         else:
             print(signal_text(args.name, signal_store.read(home, args.name, now=now), now))
+            from . import dispositions
+            known = dispositions.active(home, args.name, now=now)
+            if known is not None:
+                print(disposition_text(known, now))
             if args.edges < 0:
                 raise ValueError("--edges must be 0 or greater")
             if args.edges:

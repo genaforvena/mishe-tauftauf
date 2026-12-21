@@ -84,6 +84,26 @@ def test_signal_show_prints_words_not_the_dataclass(site, capsys):
     assert "from probe\n" in capsys.readouterr().out
 
 
+def test_signal_show_names_the_active_disposition(site, capsys):
+    """A dispositioned RED stays RED, but show also names who answered it and until when."""
+    import time
+    from mishe_tauftauf import dispositions
+    cli("signal", "register", "gpu-free", "--max-age", "900")
+    cli("signal", "observe", "gpu-free", "RED", "--source", "probe", "--reason", "free 2671 MiB")
+    capsys.readouterr()
+    assert cli("signal", "show", "gpu-free") == 0
+    assert "disposition:" not in capsys.readouterr().out
+    dispositions.set_disposition(site, "gpu-free", "known", "operator", "measured cause", ttl=3600, now=time.time())
+    assert cli("signal", "show", "gpu-free") == 0
+    out = capsys.readouterr().out
+    assert out.splitlines()[0].startswith("gpu-free: RED (OK)")
+    assert "disposition: known, owner operator, recheck " in out and "measured cause" in out
+    dispositions.set_disposition(site, "gpu-free", "known", "operator", "expired cause", ttl=1, now=time.time() - 10)
+    assert cli("signal", "show", "gpu-free") == 0
+    out = capsys.readouterr().out
+    assert "disposition:" not in out and "expired cause" not in out
+
+
 def test_signal_show_edges_prints_the_transition_that_woke_a_late_wake(site, capsys):
     """A wake triggered by an edge that recovered before it ran needs the stored history.
 
