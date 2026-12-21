@@ -256,17 +256,20 @@ recorded: at 21:22:48Z the transcript heard "слышно да да д стал�
 21:24Z reply acknowledged it; the rasp is gone on the live path. The room's verdict on the
 short "Yes" ack clip is still unasked.
 
-2026-12-21 09:05-09:12Z observations after the 04:45Z capture stall. The listener's FIFO reader
-(`cat capture.fifo`, child of the listener) held the FIFO with no consumer on its stdout pipe
-for 4 h 25 m: `pw-record` kept writing and the card stayed `headset-head-unit-msbc`, so playback
-was narrowband the whole time while `stream-status` said `capture_flowing: true`. Restarting
-`goluboytooth-audio.service` at 09:11Z released the stale pair; the listener reopened the FIFO
-within a second and the bridge restored `a2dp-sink` (capture ended, playback back on the speaker
-sink, volume 50). So `capture_flowing` alone does not prove the listener is consuming: the
-status describes the bridge side. A listener-side check (bytes read since the last status tick,
-or a capture silence timeout) would turn that silent stall into RED; the listener is the
-resolver. Separately, the persisted volume survived the restart at 50 (`netaudio volume` reads
-it), so R1's persistence held across a real reconnect here.
+2026-12-21 09:05-09:12Z observation: capture was held continuously since 04:45Z (the FIFO
+pair `cat capture.fifo` / `pw-record` started right after the last speaking event), so the
+card stayed `headset-head-unit-msbc` and playback was narrowband for 4 h 25 m, while
+`stream-status` correctly said `capture_flowing: true`. The listener *was* consuming: its
+process rchar grew and the `cat` stdout pipe belongs to the listener's fd 4, so this is the
+documented HFP tradeoff (capture open in silence keeps the card on HFP), not a broken reader.
+An earlier version of this note claimed a stale reader with no consumer; that was wrong
+(the pipe inode check shows the reader) and is corrected here. `goluboytooth-audio.service`
+was restarted at 09:11Z: the bridge restored `a2dp-sink`, the listener reopened the FIFO within
+a second and `capture_flowing` was true again shortly after, volume 50. Open question, not a
+defect: whether the listener should release the FIFO after a stretch of no speech so playback
+stays A2DP between calls (the mouth already switches profile before a line). Separately, the
+persisted volume survived the restart at 50 (`netaudio volume` reads it), so R1's persistence
+held across a real reconnect here.
 
 `goluboytooth --help` and `goluboytooth /nonexistent/devices.json` do not exit: `invocation()`
 (`src/main.zig:109`) accepts them as DEVICES.json and the loop runs every 5 s with
