@@ -120,9 +120,13 @@ def guard_io_stalls(state: Path, now: float) -> list[dict]:
     (``pressure-*.json``) and trip archives (``tripped-*.json``) both carry
     ``observation.probes.io`` with ``seconds`` and ``timed_out``. A timeout with a short
     recorded elapsed time still means the five-second limit fired, so the row's total is
-    floored at STALL_S. Records within one episode cluster are merged, keeping the longest.
+    floored at STALL_S. A pressure receipt whose timed-out probe never printed its
+    ``phase=start`` marker is excluded: the child never entered the filesystem probe, so
+    the wait was process startup/fork/CPU starvation, not a /var/tmp stall.
+    Records within one episode cluster are merged, keeping the longest.
     """
     receipts: list[dict] = []
+    excluded_unstarted: list[str] = []
     try:
         paths = list(state.glob("pressure-*.json")) + list(state.glob("tripped-*.json"))
     except OSError:
@@ -151,6 +155,18 @@ def guard_io_stalls(state: Path, now: float) -> list[dict]:
         if not timed_out and seconds < STALL_S:
             continue
         total = max(float(seconds), STALL_S) if timed_out else float(seconds)
+        if timed_out:
+            # The probe's first statement prints phase=start before it touches /var/tmp.
+            # An empty stderr on a pressure receipt (not a trip) means the child never
+            # executed — fork/exec or CPU starvation, not a filesystem stall. 2026-12-21
+            # 15:47Z: guard io timed out at 5.007 s with empty stderr, io_pressure 0, no
+            # trip, while plant CPU was 100% bound and 21 units hit timeouts; the dual
+            # probe fsynced /var/tmp in 0.3-1.0 s. A trip archive still counts without
+            # a marker: cgroup.kill can stop the probe and old pre-marker receipts exist.
+            entered = "phase=start" in (io.get("stderr") or "")
+            if not entered and not path.name.startswith("tripped"):
+                excluded_unstarted.append(path.name)
+                continue
         row = {"dir": TARGET, "at": float(at), "event": "slow", "total": total,
                "guard_io_probe": True, "timed_out": timed_out}
         io_pressure = observation.get("io_pressure")
@@ -164,7 +180,7 @@ def guard_io_stalls(state: Path, now: float) -> list[dict]:
                 merged[-1] = row
             continue
         merged.append(row)
-    return merged
+    return merged, excluded_unstarted
 
 
 def dominant_op(record: dict) -> tuple[str, float]:
@@ -190,7 +206,7 @@ def evaluate(records: list[dict], now: float, *,
     newest = max(r["at"] for r in seen)
     probe_stalls = [r for r in seen if r.get("event") == "slow" and now - r["at"] <= WINDOW_S
                     and (r.get("total") or 0) >= STALL_S]
-    guard_stalls = guard_io_stalls(containment_state, now)
+    guard_stalls, excluded_unstarted = guard_io_stalls(containment_state, now)
     stalls = probe_stalls + guard_stalls
     stale = now - newest > STALE_S
     # A stale log only makes the list incomplete toward the present; every stall already written
@@ -202,8 +218,13 @@ def evaluate(records: list[dict], now: float, *,
     if stale:
         stale_note = (f"; probe log stale at this read: newest record {now - newest:.0f}s old "
                       f"(limit {STALE_S:.0f}s), so newer stalls may be missing")
+    excluded_note = ""
+    if excluded_unstarted:
+        excluded_note = (f"; excluded {len(excluded_unstarted)} guard io-probe timeout(s) whose "
+                         "probe never printed phase=start (fork/exec or CPU starvation, not /var/tmp)")
     if not stalls:
-        return 0, [f"/var/tmp probe fresh ({now - newest:.0f}s), no stall >= {STALL_S:g}s in 24 h"]
+        return 0, [f"/var/tmp probe fresh ({now - newest:.0f}s), no stall >= {STALL_S:g}s in 24 h"
+                   f"{excluded_note}"]
     eps = stall.episodes(stalls)
     worst = max(stalls, key=lambda r: r.get("total") or 0)
     latest = max(stalls, key=lambda r: r["at"])
@@ -254,7 +275,7 @@ def evaluate(records: list[dict], now: float, *,
     return 2, [f"{len(eps)} /var/tmp stall episode(s) >= {STALL_S:g}s in 24 h ({len(stalls)} probe reports); "
                f"worst total {worst['total']:g}s: {op} {seconds:g}s{io_detail} "
                f"({same_op}/{len(material)} reports {op}-dominant){attribution}; most recent {now - latest['at']:.0f}s ago"
-               f"{swap}{trip_note}{stale_note}"]
+               f"{swap}{trip_note}{stale_note}{excluded_note}"]
 
 
 def main(argv: list[str] | None = None) -> int:

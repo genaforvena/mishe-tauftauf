@@ -250,7 +250,8 @@ def test_guard_io_probe_timeout_is_a_stall_even_without_a_dual_probe_slow_row(tm
     (state / f"pressure-{int((at + 0.001) * 1e9)}.json").write_text(json.dumps({
         "at": at + 0.001, "warning": True,
         "observation": {"io_pressure": 0.23, "probes": {"io": {
-            "timeout_seconds": 5, "timed_out": True, "seconds": 5.009, "stderr": ""}}}}))
+            "timeout_seconds": 5, "timed_out": True, "seconds": 5.009,
+            "stderr": "phase=start\\n"}}}}))
     code, lines = mod.evaluate([row()], NOW, containment_state=state)
     assert code == 2
     assert "1 /var/tmp stall episode" in lines[0]
@@ -265,10 +266,26 @@ def test_guard_probe_timeout_only_without_any_dual_probe_stall_is_red(tmp_path):
     at = NOW - 60
     (state / f"pressure-{int(at * 1e9)}.json").write_text(json.dumps({
         "at": at, "warning": True,
-        "observation": {"probes": {"io": {"timed_out": True, "seconds": 5.0}}}}))
+        "observation": {"probes": {"io": {
+            "timed_out": True, "seconds": 5.0, "stderr": "phase=start\\n"}}}}))
     code, lines = mod.evaluate([row()], NOW, containment_state=state)
     assert code == 2
     assert "1 guard io-probe stall receipt(s)" in lines[0]
+
+
+def test_unstarted_guard_probe_timeout_is_excluded_as_process_starvation(tmp_path):
+    state = tmp_path / "containment"
+    state.mkdir()
+    at = NOW - 60
+    (state / f"pressure-{int(at * 1e9)}.json").write_text(json.dumps({
+        "at": at, "warning": True,
+        "observation": {"io_pressure": 0.0, "probes": {"io": {
+            "timed_out": True, "seconds": 5.007, "stderr": ""}}}}))
+    code, lines = mod.evaluate([row()], NOW, containment_state=state)
+    assert code == 0
+    assert "no stall >= 5s" in lines[0]
+    assert "excluded 1 guard io-probe timeout(s)" in lines[0]
+    assert "phase=start" in lines[0]
 
 
 def test_fast_guard_probe_receipt_is_not_a_stall(tmp_path):
