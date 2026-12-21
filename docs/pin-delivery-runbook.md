@@ -255,6 +255,14 @@ start time and `btime`), so one long wake can be told from several sequential
 ones holding the lock over the same wait. `None` means procfs could not say,
 never zero.
 
+A holder entry also carries `held_s` when the role's STARTED dispatch record names
+that pid: the age of the record's mtime, i.e. how long the wake has actually held
+the lock. `elapsed_s` starts at process launch, which precedes the dispatch slot
+queue wait, so it overstates the hold (measured 2026-12-21: a steward process aged
+42 min held the lock 31 min after a 12 min slot wait). Read `held_s` for "did a
+holder run past the soft deadline"; keep `elapsed_s` for records probed before the
+field existed.
+
 To attribute a wait, read the release record's `created_at` and
 `activation_started_at`, then find wakes whose `started_at`/`ended_at` cover
 that interval in `SITE_HOME/wakes/wake-*.work.json`, especially those with
