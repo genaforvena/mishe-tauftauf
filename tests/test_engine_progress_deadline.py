@@ -135,15 +135,18 @@ def test_a_deadline_cut_records_the_state_that_decided_it(tmp_path: Path):
 def test_the_hard_cap_holds_within_a_tenth_of_a_second(tmp_path: Path):
     """The cap is the total runtime: the run ends at the cap, not at the next poll.
 
-    The upper bound allows only the slice throttling measured during the run: when the
-    kernel deschedules the plant slice, wall time past the cap is the host, not the loop.
+    The idle gap is 30 s so the engine's growth, not a silence, decides the run: with a
+    gap below the cap this test only measured the deadline cut (the pre-deadline stall
+    branch fired at 1 s). The upper bound allows only the slice throttling measured
+    during the run: when the kernel deschedules the plant slice, wall time past the cap
+    is the host, not the loop.
     """
     out = tmp_path / "stream"
     started = []
     before = _slice_throttled_usec()
     with pytest.raises(EngineTimeout) as caught:
         proc.run_bounded([sys.executable, "-c", GROWING], env=dict(os.environ), cwd=tmp_path,
-                         timeout=1, stdout_to=out, hard_timeout=3, idle_gap=2.0,
+                         timeout=1, stdout_to=out, hard_timeout=3, idle_gap=30.0,
                          on_start=lambda _pid: started.append(time.monotonic()))
     elapsed = time.monotonic() - started[0]
     throttled = _throttled_slack_s(before)
