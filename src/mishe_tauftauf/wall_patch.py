@@ -805,7 +805,7 @@ def symbol_context(home, record):
     # the function beside it (engine_router._eligible, 01764e6c) was never windowed
     # because the corpus skipped every patched file. Read them from their after bytes,
     # the same bytes the reviewer already receives.
-    for rel in patched:
+    for rel in sorted(patched):
         values = record["files"][rel]
         if is_python(rel) and values.get("after"):
             corpus[rel] = decode_b64_text(values["after"]["bytes"])
@@ -827,7 +827,14 @@ def symbol_context(home, record):
         if refs:
             index[rel] = refs
     split = {}
-    windowed = 0  # windows across every symbol: a per-symbol cap alone let a broad changed name spend the whole budget
+    # Collect each symbol's own candidate windows (capped at CALLER_SITES) in a
+    # deterministic file and line order, then share CALLER_TOTAL_SITES across
+    # every symbol round-robin. Iterating sorted(changed) and spending the total
+    # first-come let the alphabetically first broad names (GREEN, NOW, RED in
+    # release 9a3d0425, 200 sites each) take all 600 windows and left 30 other
+    # changed symbols, including the behaviour the patch changed, with zero
+    # caller windows while the request was still 318 KB under budget.
+    candidates, sites_by_symbol = {}, {}
     for symbol in sorted(changed):
         windows, sites = [], 0
         for rel, refs in index.items():
@@ -837,12 +844,29 @@ def symbol_context(home, record):
             lines = split.get(rel)
             if lines is None:
                 lines = split[rel] = split_lines(corpus[rel])
-            sites += len(hits)
-            for line in hits:
-                if len(windows) < CALLER_SITES and windowed < CALLER_TOTAL_SITES:
-                    windowed += 1
-                    low, high = max(0, line - CALLER_RADIUS), line + CALLER_RADIUS + 1
-                    windows.append(f"{rel}:{line + 1}\n" + "\n".join(lines[low:high]))
+            ordered_hits = sorted(hits)
+            sites += len(ordered_hits)
+            for line in ordered_hits:
+                if len(windows) >= CALLER_SITES:
+                    break
+                low, high = max(0, line - CALLER_RADIUS), line + CALLER_RADIUS + 1
+                windows.append(f"{rel}:{line + 1}\n" + "\n".join(lines[low:high]))
+        candidates[symbol] = windows
+        sites_by_symbol[symbol] = sites
+    chosen = {symbol: [] for symbol in candidates}
+    active = [symbol for symbol in sorted(candidates) if candidates[symbol]]
+    windowed = 0
+    while active and windowed < CALLER_TOTAL_SITES:
+        still = []
+        for symbol in active:
+            if windowed < CALLER_TOTAL_SITES:
+                chosen[symbol].append(candidates[symbol][len(chosen[symbol])])
+                windowed += 1
+            if len(chosen[symbol]) < len(candidates[symbol]):
+                still.append(symbol)
+        active = still
+    for symbol in sorted(changed):
+        windows, sites = chosen[symbol], sites_by_symbol[symbol]
         if windows:
             callers.append((f"callers:{symbol}", caller_source, "\n---\n".join(windows)))
         if sites > len(windows):

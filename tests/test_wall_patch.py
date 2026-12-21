@@ -1319,6 +1319,35 @@ def test_caller_cap_names_a_symbol_only_above_it(tmp_path, monkeypatch):
     assert context["modules"]["callers:WEDGE_LIMIT"]["text"].count("tests/test_many.py:") == 5
 
 
+def test_caller_total_cap_is_shared_across_symbols(tmp_path, monkeypatch):
+    # The total caller cap is shared round-robin across changed symbols, not spent
+    # first-come in alphabetical order: release 9a3d0425's first three names
+    # (GREEN, NOW, RED) took all 600 windows and left 30 other changed symbols
+    # with zero caller windows while the request was still under its byte budget.
+    import base64
+    home, source, deployed = layout(tmp_path)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_broad.py").write_text(
+        "from mishe_tauftauf import example\n"
+        + "".join(f"print(example.AA, {n})\n" for n in range(5)))
+    (tmp_path / "tests/test_rare.py").write_text(
+        "from mishe_tauftauf import example\nexample.zed()\n")
+    old = "AA = 3\ndef zed():\n    return 1\n"
+    new = "AA = 4\ndef zed():\n    return 2\n"
+    source.write_text(new)
+    record = {"runtime": str(tmp_path / "runtime"),
+              "files": {"src/mishe_tauftauf/example.py": {
+                  "before": {"bytes": base64.b64encode(old.encode()).decode(), "mode": 0o644},
+                  "after": {"bytes": base64.b64encode(new.encode()).decode(), "mode": 0o644}}}}
+    monkeypatch.setattr(wall_patch, "CALLER_TOTAL_SITES", 3)
+    context = wall_patch.symbol_context(home, record)
+    assert "callers:AA" in context["modules"] and "callers:zed" in context["modules"]
+    assert context["modules"]["callers:zed"]["text"].count("tests/test_rare.py:") == 1
+    assert context["modules"]["callers:AA"]["text"].count("tests/test_broad.py:") == 2
+    assert "callers:AA" in context["truncated"]
+    assert "callers:zed" not in context["truncated"]
+
+
 def test_omitted_context_marks_the_request_incomplete(tmp_path, monkeypatch):
     # An excerpt dropped over the total cap must reach the reviewer as missing
     # evidence (context_complete False), never as a complete context.
