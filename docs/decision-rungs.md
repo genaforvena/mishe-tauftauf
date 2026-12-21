@@ -181,20 +181,20 @@ each cut would decide and how many a mind confirmed; read both together, never t
 decided count alone. The sample does not separate the cuts, so the gate stays at 0.5
 until a cut decides more at the same or better confirmation.
 
-Read 2026-12-21 15:51Z (latest; supersedes the 2026-12-21 02:30Z read and earlier passes):
-the 0.50-0.70 gate band has 26 decided rows, 13 paired, 12 of 13 matching
+Read 2026-12-21 20:55Z (latest; supersedes the 2026-12-21 15:51Z read and earlier passes):
+the 0.50-0.70 gate band has 27 decided rows, 13 paired, 12 of 13 matching
 the mind's label (by offer `ordinary` 12 of 13), and 0 of 10 matured fix-or-revert
-outcomes followed, with 16 still inside the 72 h window. The aged
-control reads 0 of 10 followed in the band against 38 of 390 at the 0.7 gate, so
+outcomes followed, with 17 still inside the 72 h window. The aged
+control reads 0 of 10 followed in the band against 38 of 395 at the 0.7 gate, so
 nothing yet says the low gate behaves worse than the model's own decisions. Across
-the post-cutoff escalations 196 are paired, 129 agreeing with the offer (71.7
+the post-cutoff escalations 198 are paired, 131 agreeing with the offer (72.5
 expected by chance, one-sided p<0.001); both offer texts are fully paired (old 70 of
-93 agree, 2026-12-12 text 59 of 103). Pairing is still a mind's job: only
+93 agree, 2026-12-12 text 61 of 105). Pairing is still a mind's job: only
 `commit-risk-final` writes a `final_label`, so the duty reports
 `N escalation(s) still unpaired` as a fact and a sweep is the whole repair; the
-2026-12-20 17:09Z wake paired the last two escalations (`c0a944e2a` and `e0fe64b0c`,
-both labeled `ordinary`) and the debt reads zero. The
-ladder is 0.3: 75/88, 0.4: 60/69, 0.5: 47/51, 0.6: 26/30 confirmed ordinary
+2026-12-21 20:55Z wake paired the last two escalations (`958ec2242` labeled
+`ordinary`, `a25bb1e11` labeled `dispatch-path`) and the debt reads zero. The
+ladder is 0.3: 76/89, 0.4: 61/70, 0.5: 47/51, 0.6: 26/30 confirmed ordinary
 offers, still not separating the cuts. The 0.50 gate stays. What
 would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
 a materially better aged 0.7-gate rate (the gate is too permissive), or paired
