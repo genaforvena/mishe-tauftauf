@@ -227,6 +227,16 @@ def test_stale_probe_is_unknown_not_ok():
     assert mod.evaluate([rec(at=NOW - 4000)], NOW)[0] == 3
 
 
+def test_stale_probe_beside_a_readable_stall_stays_red_and_says_it_is_stale():
+    # A stalled probe cannot write its next sample, so a stale read is exactly when a stall may
+    # have just happened; the readable stall must not drop to UNKNOWN.
+    # root's window is 900 s, so the only readable stall a stale log can hold is under 900 s old.
+    code, lines = mod.evaluate(
+        [rec(at=NOW - 400), rec(event="slow", at=NOW - 410, total=9.0, fsync=9.0)], NOW)
+    assert code == 2
+    assert "probe log stale at this read: newest record 400s old" in lines[0]
+
+
 def test_missing_or_garbled_log(tmp_path):
     missing = tmp_path / "absent.jsonl"
     assert mod.main(["--home", str(tmp_path), "--live-log", str(missing)]) == 3

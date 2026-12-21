@@ -505,10 +505,18 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
     if not seen:
         return 3, ["no root-filesystem probe records"]
     newest = max(r["at"] for r in seen)
-    if now - newest > STALE_S:
-        return 3, [f"root probe log is stale: newest record {now - newest:.0f}s old (limit {STALE_S:.0f}s)"]
     stalls = [r for r in seen if r.get("event") == "slow" and now - r["at"] <= WINDOW_S
               and (r.get("total") or 0) >= STALL_S]
+    stale = now - newest > STALE_S
+    # A stale log only makes the list incomplete toward the present; a stall already written is
+    # still readable, so a stale read with one keeps RED instead of dropping to UNKNOWN. The
+    # fsync block that delays the probe's next write is the same event this check watches.
+    if stale and not stalls:
+        return 3, [f"root probe log is stale: newest record {now - newest:.0f}s old (limit {STALE_S:.0f}s)"]
+    stale_note = ""
+    if stale:
+        stale_note = (f"; probe log stale at this read: newest record {now - newest:.0f}s old "
+                      f"(limit {STALE_S:.0f}s), so newer stalls may be missing")
     if stalls:
         worst = max(stalls, key=lambda r: r["total"])
         eps = episodes(stalls)
@@ -522,7 +530,7 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
         return 2, [f"{lead}; worst {worst['total']:g}s (create {worst.get('create')}, fsync {worst.get('fsync')})"
                    f"{psi_suffix(worst)}{cause_suffix(seen, stalls)}{timing_suffix(stalls, len(eps), now)}{peak_psi_suffix(stalls)}"
                    f"{reclaim_counter_suffix(seen, stalls)}"
-                   f"{nearby_swap}{burst_suffix(eps)}{lead_up_swap}"]
+                   f"{nearby_swap}{burst_suffix(eps)}{lead_up_swap}{stale_note}"]
     recurrence = [r for r in seen if r.get("event") == "slow" and now - r["at"] <= RECURRENCE_S
                   and (r.get("total") or 0) >= STALL_S]
     line = f"root probe fresh ({now - newest:.0f}s) with no stall >= {STALL_S:.0f}s in {WINDOW_S:.0f}s"

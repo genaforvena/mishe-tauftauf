@@ -31,6 +31,14 @@ def test_no_stall_is_ok_only_with_fresh_probe():
     assert mod.evaluate([row(at=NOW - 301)], NOW)[0] == 3
 
 
+def test_stale_probe_beside_a_readable_stall_stays_red_and_says_it_is_stale():
+    # 2026-12-21 07:23Z: a 322 s stale read returned UNKNOWN while 24 h history held a >=5 s
+    # stall; the probe's own fsync block delays its next write, so staleness must not mask it.
+    code, lines = mod.evaluate([row(at=NOW - 1000), row(at=NOW - 1100, event="slow", total=6.33)], NOW)
+    assert code == 2
+    assert "probe log stale at this read: newest record 1000s old" in lines[0]
+
+
 def test_old_stall_ages_out_after_a_full_day_of_observed_samples():
     code, lines = mod.evaluate([row(), row(at=NOW - 86401, event="slow", total=6.33, fsync=6.04)], NOW)
     assert code == 0 and "no stall" in lines[0]

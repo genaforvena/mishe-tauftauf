@@ -188,12 +188,20 @@ def evaluate(records: list[dict], now: float, *,
     if not seen:
         return 3, ["no /var/tmp probe records"]
     newest = max(r["at"] for r in seen)
-    if now - newest > STALE_S:
-        return 3, [f"/var/tmp probe log is stale: newest record {now - newest:.0f}s old (limit {STALE_S:.0f}s)"]
     probe_stalls = [r for r in seen if r.get("event") == "slow" and now - r["at"] <= WINDOW_S
                     and (r.get("total") or 0) >= STALL_S]
     guard_stalls = guard_io_stalls(containment_state, now)
     stalls = probe_stalls + guard_stalls
+    stale = now - newest > STALE_S
+    # A stale log only makes the list incomplete toward the present; every stall already written
+    # is still readable, so a stale read with one keeps RED instead of dropping to UNKNOWN. The
+    # long fsync block that delays the probe's next write is the same event this check watches.
+    if stale and not stalls:
+        return 3, [f"/var/tmp probe log is stale: newest record {now - newest:.0f}s old (limit {STALE_S:.0f}s)"]
+    stale_note = ""
+    if stale:
+        stale_note = (f"; probe log stale at this read: newest record {now - newest:.0f}s old "
+                      f"(limit {STALE_S:.0f}s), so newer stalls may be missing")
     if not stalls:
         return 0, [f"/var/tmp probe fresh ({now - newest:.0f}s), no stall >= {STALL_S:g}s in 24 h"]
     eps = stall.episodes(stalls)
@@ -246,7 +254,7 @@ def evaluate(records: list[dict], now: float, *,
     return 2, [f"{len(eps)} /var/tmp stall episode(s) >= {STALL_S:g}s in 24 h ({len(stalls)} probe reports); "
                f"worst total {worst['total']:g}s: {op} {seconds:g}s{io_detail} "
                f"({same_op}/{len(material)} reports {op}-dominant){attribution}; most recent {now - latest['at']:.0f}s ago"
-               f"{swap}{trip_note}"]
+               f"{swap}{trip_note}{stale_note}"]
 
 
 def main(argv: list[str] | None = None) -> int:
