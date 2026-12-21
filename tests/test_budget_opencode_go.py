@@ -148,6 +148,38 @@ def test_early_window_burn_is_not_actionable_overburn():
     assert code == 0
 
 
+def test_runs_out_forecast_must_survive_one_quantization_step():
+    # 2026-12-21 23:24Z: go-a 7d used 14%, eta 127.7h from a 4%-over-6h delta against a 145h reset;
+    # subtracting the 1% history step leaves eta 169h, so the forecast is not evidence of overburn.
+    payload = budget(**{"7d": {"used": 0.14, "eta_s": 127.7 * 3600.0, "reset_at": NOW + 145.0 * 3600.0}})
+    code, line = mod.evaluate(payload, ledger(), NOW, conservative_burn_h={"7d": 0.00508})
+    assert code == 0 and "not robust to 1% quantization" in line
+    # A forecast that still exhausts before reset at the conservative burn stays RED.
+    code, line = mod.evaluate(payload, ledger(), NOW, conservative_burn_h={"7d": 0.0069})
+    assert code == 2 and "RUNS OUT BEFORE RESET" in line
+
+
+def test_conservative_burn_subtracts_one_history_step(tmp_path):
+    reset = NOW + 145 * 3600
+    _history(tmp_path, [{"at": NOW - 21000, "q": {"go-a/7d": [0.90, reset]}},
+                        {"at": NOW - 60, "q": {"go-a/7d": [0.86, reset]}}])
+    got = mod.conservative_burn(tmp_path, NOW, "7d", reset)
+    assert got == pytest.approx(0.03 / ((21000 - 60) / 3600))
+    assert mod.conservative_burn(tmp_path, NOW, "5h", reset) is None
+
+
+def test_run_suppresses_a_quantization_flip_that_would_otherwise_be_red(tmp_path):
+    reset = NOW + 145 * 3600
+    payload = budget(**{"7d": {"used": 0.14, "eta_s": 128.0 * 3600.0, "reset_at": reset}})
+    (tmp_path / "engine").mkdir(parents=True)
+    budget_path = tmp_path / "engine" / "budget.json"
+    budget_path.write_text(json.dumps(payload))
+    _history(tmp_path, [{"at": NOW - 21000, "q": {"go-a/7d": [0.90, reset]}},
+                        {"at": NOW - 60, "q": {"go-a/7d": [0.86, reset]}}])
+    code, report = mod.run(tmp_path, NOW, budget_path)
+    assert code == 0 and "not robust to 1% quantization" in report["detail"]
+
+
 def test_monthly_window_is_context_not_a_verdict():
     # Monthly used 0.17 with an eta inside its own window: judged windows stay GREEN.
     code, line = mod.evaluate(budget(), ledger(), NOW)

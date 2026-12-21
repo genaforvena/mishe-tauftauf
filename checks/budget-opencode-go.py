@@ -36,6 +36,7 @@ PROVIDER_PREFIX = "omp:opencode-go/"
 LEDGER_TAIL_BYTES = 1024 * 1024
 USED_LOW = 0.9            # spent window (provider_budget's LOW rule)
 BURN_MIN_USED = 0.05      # a forecast from a near-empty window is not actionable overburn
+QUANT_STEP = 0.01         # quota history stores remaining at 1% resolution (0.86, 0.87, ...)
 AMBER_USED = 0.5          # the operator's free-up-to-50% weekly line (standing approvals)
 USD_FILE = "engine/go-a-weekly-usd"   # site-local allowance in USD; fractions only when absent
 QUOTA_HISTORY = "operator/budget/quota-history.jsonl"  # rows {at, q: {"acct/window": [remaining, reset]}}
@@ -74,14 +75,37 @@ def continuity(home: Path, now: float, account: str = ACCOUNT) -> tuple[float | 
     return max(gaps), sum(1 for gap in gaps if gap > CONTINUITY_BOUND_S)
 
 
+def conservative_burn(home: Path, now: float, window: str, reset_at: float,
+                      account: str = ACCOUNT) -> float | None:
+    """Burn per hour with one quantization step subtracted from the observed delta.
+
+    quota history stores ``remaining`` rounded to 1%, so the delta between two readings
+    carries up to ``QUANT_STEP`` of rounding error. On 2026-12-21 23:24Z one step crossing
+    the 6 h burn window moved go-a 7d burn 0.00694 -> 0.00502/h and eta 124 -> 171 h across
+    a 145 h reset with no usage change (remaining 0.86 since 21:52Z). A forecast that only
+    runs out before reset at the optimistic edge of the rounding is not evidence of
+    overburn. None when there is no honest history reading (same span/reset rules as the
+    producer's recent_burn)."""
+    burn = budget_producer.load_burn_history(home, now)
+    pts = sorted((at, used) for at, used, reset in burn.get((account, window), [])
+                 if abs(reset - reset_at) < budget_producer.BURN_RESET_TOL_S)
+    if len(pts) < 2 or pts[-1][0] - pts[0][0] < budget_producer.BURN_MIN_SPAN_S:
+        return None
+    span_h = (pts[-1][0] - pts[0][0]) / 3600.0
+    return max(pts[-1][1] - pts[0][1] - QUANT_STEP, 0.0) / span_h
+
+
 def _fresh_window(window, now: float) -> bool:
     return (isinstance(window, dict) and window.get("state") == "FRESH"
             and budget_producer.window_fresh_at(window.get("observed_at"), window.get("reset_at"), now))
 
 
-def _window_verdict(w: dict, now: float, name: str) -> tuple[str, str] | None:
+def _window_verdict(w: dict, now: float, name: str,
+                    conservative_h: float | None = None) -> tuple[str, str] | None:
     """(verdict, cause) for one FRESH window, or None when the window is malformed.
-    The cause names the window (5h or 7d): a 100%-used weekly reads differently from a spent 5h."""
+    The cause names the window (5h or 7d): a 100%-used weekly reads differently from a spent 5h.
+    A runs-out forecast must survive one quantization step of the history delta: when the
+    conservative burn does not exhaust before reset, the window is ok and the note says why."""
     used, reset, eta = w.get("used"), w.get("reset_at"), w.get("eta_s")
     if not _num(used) or not _num(reset):
         return None
@@ -92,6 +116,12 @@ def _window_verdict(w: dict, now: float, name: str) -> tuple[str, str] | None:
                       f"; reset in {(reset - now) / 3600:.1f}h")
         return "low", cause
     if _num(eta) and used >= BURN_MIN_USED and now + eta < reset:
+        if conservative_h is not None:
+            cons_eta = (1 - used) / conservative_h * 3600.0 if conservative_h > 0 else None
+            if cons_eta is None or now + cons_eta >= reset:
+                return "ok", (f"{ACCOUNT} {name} burn forecast eta {eta / 3600:.1f}h not robust "
+                              f"to 1% quantization (conservative eta "
+                              f"{'none' if cons_eta is None else f'{cons_eta / 3600:.1f}h'})")
         return "runs-out", (f"{ACCOUNT} {name} window burns out in {eta / 3600:.1f} h "
                             f"before reset in {(reset - now) / 3600:.1f} h (RUNS OUT BEFORE RESET)")
     return "ok", ""
@@ -183,7 +213,8 @@ def _not_fresh_line(budget: dict) -> str | None:
     return line
 
 
-def evaluate(budget: dict, ledger: dict, now: float, weekly_usd=None) -> tuple[int, str]:
+def evaluate(budget: dict, ledger: dict, now: float, weekly_usd=None,
+             conservative_burn_h: dict | None = None) -> tuple[int, str]:
     """Pure verdict over the decoded budget payload; the ledger never changes the state,
     it only rides along so the subscriber reads the demand beside the window."""
     accounts = budget.get("accounts")
@@ -228,11 +259,13 @@ def evaluate(budget: dict, ledger: dict, now: float, weekly_usd=None) -> tuple[i
         w = windows.get(name)
         if not _fresh_window(w, now):
             continue
-        verdict, why = _window_verdict(w, now, name)
+        verdict, why = _window_verdict(w, now, name, (conservative_burn_h or {}).get(name))
         if verdict is None:
             return UNKNOWN, f"{ACCOUNT} {name} window malformed (unmeasured)"
         if verdict != "ok":
             return RED, why
+        if why:
+            parts.append(why)
     return GREEN, "; ".join(parts) + f"; {note}; grade {_grade(windows)}"
 
 
@@ -259,7 +292,18 @@ def run(home: Path, now: float, path: Path | None = None) -> tuple[int, dict]:
     if not _num(produced_at) or not now - budget_producer.MAX_AGE_S <= produced_at <= now + 5:
         return UNKNOWN, {"verdict": "UNKNOWN", "cause": "engine budget publication time expired or invalid"}
     ledger = _ledger_selections(home / "engine" / "routing-ledger.jsonl", now)
-    code, line = evaluate(budget, ledger, now, weekly_usd=_weekly_usd(home))
+    cons: dict = {}
+    accounts = budget.get("accounts")
+    account_row = accounts.get(ACCOUNT) if isinstance(accounts, dict) else None
+    windows = account_row.get("windows") if isinstance(account_row, dict) else None
+    if isinstance(windows, dict):
+        for name in ("5h", "7d"):
+            w = windows.get(name)
+            if isinstance(w, dict) and w.get("state") == "FRESH" and _num(w.get("reset_at")):
+                burned = conservative_burn(home, now, name, float(w["reset_at"]))
+                if burned is not None:
+                    cons[name] = burned
+    code, line = evaluate(budget, ledger, now, weekly_usd=_weekly_usd(home), conservative_burn_h=cons)
     gap, over = continuity(home, now)
     # Evidence for the reader, not a verdict: the window judged above is FRESH either way,
     # and a continuity RED would double-count the overburn path that already fires here.

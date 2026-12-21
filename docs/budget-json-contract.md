@@ -638,7 +638,11 @@ A second budget duty, `budget-opencode-go` (`checks/budget-opencode-go.py`, ever
 signal max age 1800 s, resolver **steward**), watches only the opencode-go allowance (go-a).
 It reads the same `engine/budget.json` and a bounded tail of the routing ledger, and grades
 the weekly (7d) window: LOW on a spent window and RUNS OUT BEFORE RESET when the burn ETA
-falls inside it, with the 50% count-above line as detail rather than a signal state. It
+falls inside it, with the 50% count-above line as detail rather than a signal state. A
+runs-out forecast must survive one 1% quantization step of the quota-history delta (the
+history stores remaining rounded to 1%): when the conservative burn does not exhaust before
+reset, the window reads GREEN with a "not robust to 1% quantization" note, so a rolling
+6 h window cannot flip RED/GREEN without a usage change (go-a 7d, 2026-12-21 23:24Z). It
 rechecks the file's `produced_at` and each window's observation and reset time at detector
 time, so a saved `FRESH` label cannot renew an expired reading; an unmeasured or expired
 7d window is UNKNOWN, never a pass. Selection counts name go-a candidates only, and token
