@@ -199,6 +199,63 @@ def signal_edges_text(rows, limit: int) -> list[str]:
     return lines
 
 
+def edge_runs(rows) -> list[dict]:
+    """The stored edges folded into consecutive runs, oldest first.
+
+    ``edges.jsonl`` keeps one row per transition, so a person asking "how long was it
+    RED" pairs each RED with the next healthy edge by hand, and the open run has no
+    closing edge yet. A check's RED is stored as state OK with value "RED" (GREEN is
+    value "GREEN"), while an unreadable probe stores state UNKNOWN: a row is unhealthy
+    when its state is not OK or its value is RED or UNKNOWN. Edges of the same class
+    join one run: an UNKNOWN edge does not end a RED, the same rule ``turn_at`` uses,
+    because UNKNOWN is "not measured", not recovery. Each run carries ``unhealthy``,
+    ``start``, ``end`` (None while open), ``seconds`` (None while open), the ``reason``
+    that first appeared in it and ``end_edges`` (further edges folded in after start).
+    """
+    runs: list[dict] = []
+    for edge in rows:
+        at = edge.get("at")
+        if not isinstance(at, (int, float)) or isinstance(at, bool):
+            continue
+        state, value = edge.get("state"), edge.get("value")
+        unhealthy = state not in (None, "OK") or value in ("RED", "UNKNOWN")
+        if runs and runs[-1]["unhealthy"] == unhealthy:
+            run = runs[-1]
+            run["end_edges"] += 1
+            if unhealthy and run["reason"] is None and edge.get("reason"):
+                run["reason"] = edge.get("reason")
+            continue
+        runs.append({"unhealthy": unhealthy, "start": at, "end": None, "seconds": None,
+                     "reason": edge.get("reason") if unhealthy else None,
+                     "end_edges": 0})
+    for run, nxt in zip(runs, runs[1:]):
+        run["end"] = nxt["start"]
+        run["seconds"] = nxt["start"] - run["start"]
+    return runs
+
+
+def edge_runs_text(runs, now: float) -> str:
+    """One line: how many unhealthy runs, their total time, and the run still open."""
+    def dur(seconds: float) -> str:
+        minutes = seconds / 60
+        return f"{minutes:.0f}m" if minutes < 90 else f"{minutes / 60:.2f}h"
+
+    incidents = [r for r in runs if r["unhealthy"]]
+    open_run = runs[-1] if runs and runs[-1]["end"] is None else None
+    total = sum(r["seconds"] or 0 for r in incidents if r["seconds"] is not None)
+    if open_run is not None and open_run["unhealthy"]:
+        total += max(0.0, now - open_run["start"])
+    parts = [f"  {len(incidents)} unhealthy run(s), {dur(total)} in total"]
+    if open_run is None:
+        parts.append("none open")
+    else:
+        since = time.strftime("%H:%M:%SZ", time.gmtime(open_run["start"]))
+        held = dur(max(0.0, now - open_run["start"]))
+        kind = "unhealthy" if open_run["unhealthy"] else "healthy"
+        parts.append(f"{kind} since {since} ({held})")
+    return ", ".join(parts)
+
+
 WAKE_TIMEOUT = 1800.0                      # equals wake.DEFAULT_TIMEOUT (pinned by a test)
 YIELD_RESULTS = ("changed", "verified", "blocked")   # equals yielding.RESULTS (pinned by a test)
 
@@ -528,6 +585,7 @@ def run(args) -> int:
                 else:
                     for line in signal_edges_text(rows, args.edges):
                         print(line)
+                    print(edge_runs_text(edge_runs(rows), now))
         return 0
     if args.command == "produce":
         from . import producers

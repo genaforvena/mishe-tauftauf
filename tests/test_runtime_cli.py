@@ -113,6 +113,29 @@ def test_signal_show_edges_prints_the_transition_that_woke_a_late_wake(site, cap
     assert "no stored edges" in capsys.readouterr().out
 
 
+def test_edge_runs_counts_red_through_unknown_and_the_open_run():
+    """Tallied by hand, a RED run ends at the next healthy edge -- not at UNKNOWN.
+
+    UNKNOWN is "not measured", not recovery (the rule ``turn_at`` uses), so an
+    unreadable probe inside an incident must not split it into two shorter runs;
+    and the last run is still open, so its time counts to ``now``.
+    """
+    rows = [{"at": 100.0, "state": "OK", "value": "GREEN"},
+            {"at": 160.0, "state": "OK", "value": "RED", "reason": "bound 62%"},
+            {"at": 220.0, "state": "UNKNOWN", "value": None},
+            {"at": 280.0, "state": "OK", "value": "GREEN"},
+            {"at": 340.0, "state": "OK", "value": "RED", "reason": "bound 70%"}]
+    runs = runtime_cli.edge_runs(rows)
+    assert [(r["unhealthy"], r["start"], r["seconds"]) for r in runs] == [
+        (False, 100.0, 60.0), (True, 160.0, 120.0), (False, 280.0, 60.0), (True, 340.0, None)]
+    assert runs[1]["reason"] == "bound 62%"
+    text = runtime_cli.edge_runs_text(runs, now=400.0)
+    assert "2 unhealthy run(s), 3m in total" in text
+    assert "unhealthy since 00:05:40Z (1m)" in text
+    assert "healthy since 00:04:40Z (2m)" in runtime_cli.edge_runs_text(
+        runtime_cli.edge_runs(rows[:4]), now=400.0)
+
+
 def test_wake_with_nothing_owed_does_not_start_the_engine(site):
     assert cli("wake", "genome") == 0
     assert not (site / "engine-saw-prompt.txt").exists()
