@@ -116,8 +116,11 @@ nothing else:
   peer's wall document, so a write that would reproduce one is refused; trailing
   newline bytes at the end do not count (a trailing space or carriage return does).
   `document_digest` gives that same document identity as
-  a digest, so notes that exist only in the write audit log still have one, and
-  `decode_audit_entries` decodes that log. `heading_present` and
+  a digest, so notes that exist only in the write audit log still have one. The
+  audit log is decoded by `decode_audit_entries`, and `recent_audit_entries`
+  reads only its tail, backward from the end in growing chunks, for the history
+  guard on a wall write: a long-lived log is not faulted into every write.
+  `heading_present` and
   `ends_with_newline` read a document's headings and its last character.
   `names_sender` looks for a role as a whole token in a body, and
   `strip_render_volatile` blanks the growing age and cache stamp in a body so a
