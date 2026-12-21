@@ -39,6 +39,12 @@ and what the two signals mean.
   `mishe novice show` prints the set, the newest round and both readings; `mishe novice latest`
   prints the path of the newest brief.
 
+There is no timer or unit for the round: the novice role runs `mishe novice round` itself at the
+start of a wake when the newest round is missing or its brief is older than 2.5 hours, then reads
+the new brief. A round takes a few minutes (round 19 took 160 s). If the newest round still could
+not make its sandbox, or its brief is older than 3 hours after the novice ran a round, the novice
+yields blocked and names the command that failed.
+
 The set is versioned by a hash of its tasks. Editing any task, including its wording, starts
 a new baseline: a rate is only compared within one version, and a reworded task is never
 counted as progress.
