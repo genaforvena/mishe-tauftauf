@@ -32,6 +32,7 @@ Usage: household-mouth.py [--home SITE_HOME] [--window-min 15]
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import sys
@@ -73,13 +74,37 @@ def _rows(path: Path, since: float, key: str = "t") -> list[dict] | None:
 
 
 def _talk_rows(home: Path, now: float) -> list[dict] | None:
-    """Text-around-us rows of ``now``'s day as ``{"t": epoch, "text": ...}``; None when unreadable."""
+    """Text-around-us rows of ``now``'s day that call Mishe, as ``{"t": epoch, "text": ...}``.
+
+    The listener transcribes every sound, so a row alone is not a call: television and
+    far-field noise fill the stream without anyone addressing Mishe (2026-12-21 22:49Z:
+    "амо" / "стин" was read as talk heard and unanswered). Only a row whose text names
+    Mishe counts, by the same rule the call watcher uses to wake the speaker mind.
+    """
     day = time.strftime("%Y-%m-%d", time.gmtime(now))
     rows = _rows(home / "private" / "text-around-us" / f"{day}.jsonl", float("-inf"), key="epoch")
     if rows is None:
         return None
     return [{"t": float(row["epoch"]), "text": str(row["text"])}
-            for row in rows if str(row.get("text") or "").strip()]
+            for row in rows
+            if str(row.get("text") or "").strip() and _names_mishe(str(row["text"]))]
+
+
+def _names_mishe(text: str) -> bool:
+    """Whether a transcript row calls Mishe, by the call watcher's own rule.
+
+    ``tools/household_text.names_mishe`` is what the watcher uses to decide a call, so the
+    check must not hold a second opinion: an unimportable module is silent (False), which
+    only keeps a quiet reading quiet, never invents talk.
+    """
+    path = Path(__file__).resolve().parents[1] / "tools" / "household_text.py"
+    try:
+        spec = importlib.util.spec_from_file_location("household_text", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except (OSError, ImportError, AttributeError):
+        return False
+    return bool(module.names_mishe(text))
 
 
 def speaker_reading(home: Path, now: float) -> tuple[str, str, float | None]:

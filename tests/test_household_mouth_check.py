@@ -159,7 +159,8 @@ def test_room_talk_with_no_line_spoken_points_at_the_call_path(tmp_path):
     assert r["verdict"] == hm.UNKNOWN
     assert "the room was heard" in r["why"] and "nothing was spoken back" in r["why"], r["why"]
     assert "quiet room" not in r["why"]
-    assert time.strftime("%H:%MZ", time.gmtime(NOW - 30)) in r["why"]
+    # the newest row that calls Mishe is named; "ты здесь" after it is not a call
+    assert time.strftime("%H:%MZ", time.gmtime(NOW - 90)) in r["why"]
 
 
 def test_room_talk_older_than_the_window_is_a_quiet_room(tmp_path):
@@ -175,6 +176,16 @@ def test_an_unreadable_transcript_stays_a_quiet_room(tmp_path):
     (site / "private" / "text-around-us" / f"{time.strftime('%Y-%m-%d', time.gmtime(NOW))}.jsonl").unlink(missing_ok=True)
     r = hm.measure(site, now=NOW)
     assert "quiet room" in r["why"], r["why"]
+
+def test_noise_that_does_not_name_mishe_is_a_quiet_room(tmp_path):
+    """The listener transcribes every sound: a row alone is not a call, so television or
+    far-field noise in the window must not read as talk heard and unanswered (2026-12-21
+    22:49Z: "амо" / "стин" turned the quiet note into a call-path fault)."""
+    site = _site(tmp_path, rows=[_row(NOW - hm.WINDOW_S - 120)])
+    _talk(site, [(NOW - 90, "амо"), (NOW - 30, "стин")])
+    r = hm.measure(site, now=NOW)
+    assert "quiet room" in r["why"] and "the room was heard" not in r["why"], r["why"]
+
 
 
 def test_an_unreadable_responder_log_is_unknown(tmp_path):
