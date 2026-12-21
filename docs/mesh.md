@@ -583,7 +583,10 @@ the hold, since it is no evidence of expiry. A missing capacity file, or NORMAL 
 sustained clear window, allows the scan.
 
 `mishe discover show` shows the acquisition freshness and each source's state; a new host scan
-cannot make an old phone sample current.
+cannot make an old phone sample current. A verified reading may also carry its own
+`expires_epoch_s`: once past it, `discover show` prints `UNKNOWN expired=verified` even inside
+a recent scan (the Note3 phone light is valid for 30 s inside the ~10-minute scan cadence).
+The scan notification re-renders that light at send time, so its alert matches `discover show`.
 
 If the chat tape (the append-only message log) cannot be read in verified form, the latency readings that
 depend on it stay UNKNOWN rather than using a partial tape as evidence. Prose direct messages (DMs) and
