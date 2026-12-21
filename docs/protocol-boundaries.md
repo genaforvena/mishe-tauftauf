@@ -494,6 +494,15 @@ that composes it:
   any of the three series has no recent `ok` sample, so the signal ages to UNKNOWN
   rather than showing a carried value. There is no Python fallback: a missing
   binary raises `SignalSampleUnknown`, which the caller must report as UNKNOWN.
+- `rust/mishe-snapshot` (`mishe-snapshot`, contract
+  `rust/mishe-snapshot/CONTRACT.md`) is the classifying snapshot read: it frames a
+  bounded tape range, computes each entry's facts and verifies record references in
+  one pass, writing one `E` header line (sequence, timestamp, source, body bytes,
+  fact flags, digest, cited kind and, since contract 0.2, the header's absolute
+  offset) then the body. `feed._spawn_snapshot`/`_snapshot_stream` compose it for the
+  full classifying read `Feed.entries(facts=True)`; `feed._snapshot_binary` fails
+  closed with `TapeUnknown` when the binary is missing or does not match its
+  recorded sha256, and a caller that shares this read falls back to its own read.
 - `rust/mishe-unit-paths` (`mishe-unit-paths`, contract
   `rust/mishe-unit-paths/CONTRACT.md`) decodes the absolute paths a unit's
   `systemctl show` text declares: it writes one ordered, deduplicated path per
@@ -508,7 +517,8 @@ change to a protocol boundary: update its `CONTRACT.md` in the same commit and r
 its contract test (`tests/test_mishe_tape_frames.py`,
 `tests/test_mishe_records_verify.py`,
 `tests/test_mishe_network_probe.py`, `tests/test_rust_systemd_show.py`,
-`tests/test_signal_samples.py`, `tests/test_rust_unit_paths.py`).
+`tests/test_signal_samples.py`, `tests/test_rust_unit_paths.py`,
+`tests/test_discovery_shared_snapshot.py`).
 
 ## Delivery and patch requests
 
