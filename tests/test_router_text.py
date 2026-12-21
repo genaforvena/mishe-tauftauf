@@ -156,3 +156,39 @@ def test_codex_completed_turn_is_not_a_terminal_provider_error(tmp_path):
     ]) + "\n")
     assert router_text.ends_on_provider_error(stream) is False
     assert router_text.terminal_error_label(stream) is None
+
+
+def _iso(epoch_s: float) -> str:
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(epoch_s, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_ledger_events_window_reads_only_the_relevant_tail(tmp_path):
+    """A windowed read skips the old ledger body but keeps an out-of-order row in the window."""
+    path = tmp_path / "routing-ledger.jsonl"
+    now = 1_800_000_000.0
+    now_ms = now * 1000.0
+    rows = []
+    for index in range(1500):
+        rows.append({"at": _iso(now - 30 * 86400 + index), "event": "outcome",
+                     "key": "ancient", "wake": f"old-{index}", "reason": "x" * 500})
+    # A row stamped inside the inversion margin sits before a newer row (append-order inversion).
+    rows.append({"at": _iso(now - 120), "event": "outcome", "key": "too-old", "wake": "b1"})
+    rows.append({"at": _iso(now + 10), "event": "outcome", "key": "newer", "wake": "b2"})
+    rows.append({"at": _iso(now - 5), "event": "outcome", "key": "inverted", "wake": "b3"})
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+    events = list(router_text.ledger_events(path, since_ms=now_ms))
+    keys = {event["wake"] for event in events}
+    assert {"b2", "b3"} <= keys, "newer and inverted rows in the window are returned"
+    assert "old-0" not in keys, "the ancient body of the ledger must not be decoded"
+    assert len(events) < 500, "only the tail and the crossing block are read, not the 1500-row body"
+    # every row inside the requested window survives, including the inverted one
+    assert {event["wake"] for event in events if event.get("at", "") >= _iso(now - 60)} >= {"b2", "b3"}
+
+
+def test_ledger_events_window_falls_back_to_full_read_without_timestamps(tmp_path):
+    path = tmp_path / "routing-ledger.jsonl"
+    path.write_text('{"event":"outcome","key":"a"}\n{"event":"outcome","key":"b"}\n', encoding="utf-8")
+    events = list(router_text.ledger_events(path, since_ms=1_800_000_000_000.0))
+    assert [event["key"] for event in events] == ["a", "b"]

@@ -413,7 +413,8 @@ def running_candidates(home, *, now_ms: float, horizon_s: float) -> dict:
     counts: dict = {}
     open_at: dict = {}
     path = _dir(home) / LEDGER
-    rows, ats = _ledger_decoded(path) if path.is_file() else ([], [])
+    since_ms = now_ms - (horizon_s + RUNNING_SETTLE_GRACE_S) * 1000
+    rows, ats = _ledger_decoded(path, since_ms=since_ms) if path.is_file() else ([], [])
     for event, at in zip(rows, ats):
         key, wake = event.get("key"), event.get("wake")
         if not key:
@@ -792,20 +793,24 @@ def rank_candidates(candidates: list, tally: dict) -> list:
     return [c for _, c in sorted(enumerate(candidates), key=score)]
 
 
-_LEDGER_ROWS_CACHE: dict = {}  # ledger path -> ((st_mtime_ns, st_size), decoded rows, parsed at_ms list)
+_LEDGER_ROWS_CACHE: dict = {}  # ledger path -> ((st_mtime_ns, st_size), since_ms, decoded rows, parsed at_ms list)
 
 
-def _ledger_decoded(path: Path) -> tuple[list, list]:
+def _ledger_decoded(path: Path, *, since_ms: float | None = None) -> tuple[list, list]:
     """The ledger's decoded rows and their parsed timestamps, re-read only when the stat changes.
 
     ``admission`` runs once per owed role on every arm pass and reads the ledger for open
     selections and the outcome tally; re-decoding the whole file each time (8.5 MB, 30k rows,
-    ~1.4 s) starved the producers past their start limit (2026-12-06) and overran the arm's unit
-    timeout (2026-12-08). Parsing each row's ISO timestamp once here, rather than once per
-    running_candidates/measured_tally pass, removes ~1.5M datetime parses across one arm tail
-    (2026-12-17: the arm tail took 35 s quiet and tripped the 140 s producer timeout under load).
-    The stat is taken before the read, so a row appended during the read only causes one extra
-    re-read on the next call.
+    ~1.4 s quiet on 2026-12-06; 16 MB, 45k rows on 2026-12-21) starved the producers past
+    their start limit (2026-12-06), overran the arm's unit timeout (2026-12-08), and under
+    the 19:26Z host fs stall blocked a producer arm tail for >90 s (2026-12-21). Parsing each
+    row's ISO timestamp once here, rather than once per running_candidates/measured_tally
+    pass, removes ~1.5M datetime parses across one arm tail (2026-12-17). With ``since_ms``,
+    the read is limited to the tail that can hold a row stamped at or after that time
+    (router_text.ledger_events) and the cache keeps that cutoff, so a caller asking for a
+    newer window (running_candidates after measured_tally) reuses the decode without
+    touching disk. The stat is taken before the read, so a row appended during the read
+    only causes one extra re-read on the next call.
     """
     try:
         st = path.stat()
@@ -814,10 +819,18 @@ def _ledger_decoded(path: Path) -> tuple[list, list]:
     sig = (st.st_mtime_ns, st.st_size)
     cached = _LEDGER_ROWS_CACHE.get(str(path))
     if cached is not None and cached[0] == sig:
-        return cached[1], cached[2]
-    rows = list(ledger_events(path))
+        covered_since, rows, ats = cached[1], cached[2], cached[3]
+        if since_ms is None:
+            if covered_since is None:
+                return rows, ats
+        elif covered_since is None or since_ms >= covered_since:
+            keep = [index for index, at in enumerate(ats) if at is not None and at >= since_ms]
+            if len(keep) == len(rows):
+                return rows, ats
+            return [rows[index] for index in keep], [ats[index] for index in keep]
+    rows = list(ledger_events(path, since_ms=since_ms))
     ats = [_at_ms(row.get("at")) for row in rows]
-    _LEDGER_ROWS_CACHE[str(path)] = (sig, rows, ats)
+    _LEDGER_ROWS_CACHE[str(path)] = (sig, since_ms, rows, ats)
     return rows, ats
 
 
@@ -872,8 +885,8 @@ def measured_tally(home, *, now_ms: float, window_s: float = TALLY_WINDOW_S) -> 
     passed.
     """
     path = _dir(home) / LEDGER
-    rows, ats = _ledger_decoded(path) if path.is_file() else ([], [])
     since = now_ms - window_s * 1000
+    rows, ats = _ledger_decoded(path, since_ms=since) if path.is_file() else ([], [])
     recent = [row for row, at in zip(rows, ats)
               if row.get("event") == "outcome" and at is not None and at >= since]
     return outcome_tally(recent, now_ms=now_ms)

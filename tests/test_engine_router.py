@@ -2080,3 +2080,51 @@ def test_legacy_record_without_marker_is_read_and_written(routed):
     eng._cool(GO, NOW_MS, force=True)
     eng._cool(GO, NOW_MS, off_ms=router.MAX_QUOTA_COOL_OFF_S * 1000, force=True, stated=True)
     assert eng.cooling_reset(now=NOW_MS / 1000) == (NOW_MS + router.MAX_QUOTA_COOL_OFF_S * 1000) / 1000
+
+
+def test_running_candidates_ignores_an_ancient_ledger_body(tmp_path):
+    """The windowed decode still counts open selections and closes them with recent outcomes."""
+    d = tmp_path / "engine"
+    d.mkdir(parents=True, exist_ok=True)
+    now = router._at_ms("2026-12-21T20:00:00Z")
+    lines = []
+    for index in range(300):
+        lines.append(json.dumps({"at": "2026-11-01T00:00:%02dZ" % (index % 60),
+                                 "event": "outcome", "key": "omp:a:-", "wake": f"old-{index}",
+                                 "outcome": "failed", "reason": "pad" * 100}))
+    lines.append(json.dumps({"at": "2026-12-21T19:30:00Z", "event": "select",
+                             "key": "omp:a:-", "wake": "w1"}))
+    lines.append(json.dumps({"at": "2026-12-21T19:40:00Z", "event": "outcome",
+                             "key": "omp:a:-", "wake": "w1"}))
+    lines.append(json.dumps({"at": "2026-12-21T19:55:00Z", "event": "select",
+                             "key": "omp:b:-", "wake": "w2"}))
+    (d / router.LEDGER).write_text("\n".join(lines) + "\n")
+    router._LEDGER_ROWS_CACHE.clear()
+
+    assert router.running_candidates(tmp_path, now_ms=now, horizon_s=3600) == {"omp:b:-": 1}
+
+
+def test_ledger_decode_window_widens_on_request_without_losing_cached_window(tmp_path, monkeypatch):
+    """A narrow read is cached; a wider window re-reads once and later narrow calls reuse it."""
+    d = tmp_path / "engine"
+    d.mkdir(parents=True, exist_ok=True)
+    now_ms = router._at_ms("2026-12-21T20:00:00Z")
+    ledger = d / router.LEDGER
+    ledger.write_text(
+        '{"at": "2026-12-21T19:59:00Z", "event": "outcome", "key": "k", "outcome": "failed"}\n'
+        '{"at": "2026-12-21T19:55:00Z", "event": "select", "key": "omp:b:-", "wake": "w2"}\n')
+    router._LEDGER_ROWS_CACHE.clear()
+    decoded = []
+    real = router.ledger_events
+    monkeypatch.setattr(router, "ledger_events", lambda p, *a, **k: (decoded.append((a, k)), real(p, *a, **k))[1])
+
+    narrow = router.running_candidates(tmp_path, now_ms=now_ms, horizon_s=3600)
+    assert narrow == {"omp:b:-": 1}
+    assert len(decoded) == 1 and decoded[0][1].get("since_ms") is not None
+
+    wide = router.measured_tally(tmp_path, now_ms=now_ms)
+    assert wide["k"]["failed"] == 1
+    assert len(decoded) == 2, "a wider window must re-read from disk"
+
+    assert router.running_candidates(tmp_path, now_ms=now_ms, horizon_s=3600) == narrow
+    assert len(decoded) == 2, "the wider cached decode serves the narrower window again"

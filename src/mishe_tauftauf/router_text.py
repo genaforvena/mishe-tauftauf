@@ -345,7 +345,62 @@ def file_lines(path: Path) -> list:
     return path.read_text(encoding="utf-8").splitlines()
 
 
-def ledger_events(path: Path, skipped: list | None = None):
+LEDGER_TAIL_BLOCK_BYTES = 64 * 1024
+LEDGER_WINDOW_INVERSION_MS = 60_000.0
+"""Slack on a windowed ledger read. The ledger is append-ordered, with 80 timestamp
+inversions over 44,950 rows and max 8 s on 2026-12-21; a backward read crosses the
+window by this margin so an out-of-order row inside the window is still seen."""
+
+
+def _ledger_line(raw: bytes):
+    """One decoded ledger row, or None when the line is not a JSON object."""
+    try:
+        event = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return None
+    return event if isinstance(event, dict) else None
+
+
+def _ledger_tail_lines(path: Path, since_ms: float) -> list:
+    """Ledger lines that can hold a row stamped at or after ``since_ms``, oldest first.
+
+    Reads fixed blocks backwards from the end and stops once an older block's newest
+    readable timestamp is below ``since_ms`` minus the inversion margin. A block with
+    no readable timestamp cannot place the window, so the read continues to the start
+    of the file and the whole ledger is returned (the full-read behaviour for old or
+    timestamp-less rows).
+    """
+    cutoff = since_ms - LEDGER_WINDOW_INVERSION_MS
+    blocks = []
+    trailing = b""
+    with path.open("rb") as handle:
+        handle.seek(0, 2)
+        pos = handle.tell()
+        while pos > 0:
+            start = max(0, pos - LEDGER_TAIL_BLOCK_BYTES)
+            handle.seek(start)
+            data = handle.read(pos - start) + trailing
+            pos = start
+            lines = data.split(b"\n")
+            if pos > 0:
+                trailing = lines[0]
+                complete = lines[1:]
+            else:
+                trailing = b""
+                complete = lines
+            blocks.append(complete)
+            newest = None
+            for raw in complete:
+                event = _ledger_line(raw)
+                at = iso_ms(event.get("at")) if event is not None else None
+                if at is not None and (newest is None or at > newest):
+                    newest = at
+            if newest is not None and newest < cutoff:
+                break
+    return [raw for block in reversed(blocks) for raw in block]
+
+
+def ledger_events(path: Path, skipped: list | None = None, *, since_ms: float | None = None):
     """The decoded routing-ledger events, oldest first.
 
     A line that is not a JSON object is not an event: it is skipped, so a
@@ -355,16 +410,28 @@ def ledger_events(path: Path, skipped: list | None = None):
     A line that is not valid UTF-8 is not decoded with replacement characters
     (that would mint a key that never ran); it is skipped and reported like any
     other unreadable row.
+
+    With ``since_ms``, only the tail that can hold a row stamped at or after that
+    epoch-millisecond time is read from disk (see :func:`_ledger_tail_lines`);
+    `skipped` line numbers are then relative to that tail. Callers that filter
+    rows by their own ``at`` timestamp use this to avoid re-decoding the whole
+    append-only ledger (16 MB by 2026-12-21; the arm tail's full decode starved
+    producers past their start timeout under a host fs stall).
     """
     if not path.exists():
         return
+    if since_ms is not None:
+        for number, raw in enumerate(_ledger_tail_lines(path, since_ms), 1):
+            event = _ledger_line(raw)
+            if event is not None:
+                yield event
+            elif skipped is not None:
+                skipped.append(number)
+        return
     with path.open("rb") as lines:
         for number, raw in enumerate(lines, 1):
-            try:
-                event = json.loads(raw.decode("utf-8"))
-            except ValueError:
-                event = None
-            if isinstance(event, dict):
+            event = _ledger_line(raw)
+            if event is not None:
                 yield event
             elif skipped is not None:
                 skipped.append(number)
