@@ -40,7 +40,7 @@ and what the two signals mean.
   prints the path of the newest brief.
 
 There is no timer or unit for the round: the novice role runs `mishe novice round` itself at the
-start of a wake when the newest round is missing or its brief is older than 2.5 hours, then reads
+start of a wake when the newest round is missing or its brief is older than 1 hour, then reads
 the new brief. A round takes a few minutes (round 19 took 160 s). If the newest round still could
 not make its sandbox, or its brief is older than 3 hours after the novice ran a round, the novice
 yields blocked and names the command that failed.
