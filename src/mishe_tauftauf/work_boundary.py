@@ -3,6 +3,7 @@ from __future__ import annotations
 import calendar
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -263,7 +264,9 @@ def failure_signature(unit):
     unit's *current* properties, and the producer's restart can reset them to
     ``Result=success|ExecMainCode=0|ExecMainStatus=0`` before this runs (2026-12-21
     05:15Z: a timed-out readings producer was reported as a success). Read the
-    unit only when the monitor variables are absent (a manual ``mishe failed``).
+    unit only when the monitor variables are absent (a manual ``mishe failed``), and
+    never accepts the reset ``Result=success|ExecMainStatus=0`` state as a failure
+    class: if the fallback sees it, the unit already restarted and the class is UNKNOWN.
     """
     monitor = os.environ
     if monitor.get("MONITOR_SERVICE_RESULT"):
@@ -278,7 +281,18 @@ def failure_signature(unit):
         fields = ("Result", "ExecMainCode", "ExecMainStatus")
         if result.returncode or any(not values.get(f) for f in fields):
             return "UNKNOWN-systemd-failure-class"
-        return "|".join(f + "=" + values[f] for f in fields)
+        signature = "|".join(f + "=" + values[f] for f in fields)
+        if values["Result"] == "success" and values["ExecMainStatus"] == "0":
+            # A report can outlive the failed invocation (a producer restarts while the
+            # report runs), and systemctl show then reads the reset Result=success|0|0.
+            # Never store that as a failure class: an absent MONITOR_* environment is the
+            # observation, and UNKNOWN is honest. 2026-12-21 17:58Z gpu-free and 18:42Z
+            # vartmp-fs-stall incidents both recorded the false success this way.
+            print(f"mishe: failure signature for {unit}: MONITOR_* absent and systemctl "
+                  f"show reports a restarted unit ({signature}); recording UNKNOWN",
+                  file=sys.stderr)
+            return "UNKNOWN-systemd-failure-class"
+        return signature
     except (OSError, subprocess.SubprocessError):
         return "UNKNOWN-systemd-failure-class"
 

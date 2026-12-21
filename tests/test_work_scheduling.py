@@ -265,7 +265,10 @@ def test_systemd_failure_signature_prefers_the_onfailure_monitor_environment(mon
     monkeypatch.setattr(b.subprocess, "run", lambda *a, **k: SimpleNamespace(
         returncode=0, stdout="Result=success\nExecMainCode=0\nExecMainStatus=0\n", stderr=""))
     monkeypatch.delenv("MONITOR_SERVICE_RESULT", raising=False)
-    assert b.failure_signature("check.service") == "Result=success|ExecMainCode=0|ExecMainStatus=0"
+    # A restarted unit reads Result=success|0|0; that is not a failure class. Live
+    # reports at 17:58Z (gpu-free) and 18:42Z (vartmp-fs-stall) stored that false
+    # success when the monitor env was absent.
+    assert b.failure_signature("check.service") == "UNKNOWN-systemd-failure-class"
     monkeypatch.setenv("MONITOR_SERVICE_RESULT", "timeout")
     monkeypatch.setenv("MONITOR_EXIT_CODE", "2")
     monkeypatch.setenv("MONITOR_EXIT_STATUS", "15")
