@@ -1103,6 +1103,7 @@ def test_a_named_quota_reset_extends_the_pause_past_the_fixed_day(tree):
     write_json(p.record_path(home, "inc-quota"), body)
     for step in (0, 1):
         p._record_inconclusive_rerun_outcome(home, "inc-quota", "inconclusive",
+                                            error=body["review_error"],
                                             clock=lambda step=step: now + step)
     ledger = p._inconclusive_rerun_ledger(home)
     assert ledger["paused_until"] == reset + p.REVIEW_QUOTA_RESET_GRACE_S
@@ -1113,6 +1114,33 @@ def test_a_named_quota_reset_extends_the_pause_past_the_fixed_day(tree):
     for step in (0, 1):
         p._record_inconclusive_rerun_outcome(home, "inc-plain", "inconclusive",
                                             clock=lambda step=step: later + step)
+    assert p._inconclusive_rerun_ledger(home)["paused_until"] == later + 1 + p.INCONCLUSIVE_RERUN_PAUSE_S
+
+
+def test_rerun_pause_ignores_a_stale_or_verdict_quota_reset(tree):
+    # The reset horizon keeps a stale dated refusal from arming a pause a year
+    # out, and a returned verdict is not a refusal even if an earlier probe left
+    # a named reset on the record: only the fresh answer fixes the pause length.
+    repo, _beside, old, sha = tree
+    home = repo / ".site"; home.mkdir()
+    (home / "work/reviews").mkdir(parents=True, exist_ok=True)
+    now = datetime(2026, 12, 21, 4, 0, tzinfo=timezone.utc).timestamp()
+    body = _inconclusive_record(home, "inc-stale", sha, old, at=100.0)
+    body["review_error"] = "reviewer exited 1; resets Dec 19, 3am (UTC)"
+    write_json(p.record_path(home, "inc-stale"), body)
+    p._record_inconclusive_rerun_outcome(home, "inc-stale", "inconclusive",
+                                        error=body["review_error"], clock=lambda: now)
+    p._record_inconclusive_rerun_outcome(home, "inc-stale", "inconclusive",
+                                        error=body["review_error"], clock=lambda: now + 1)
+    assert p._inconclusive_rerun_ledger(home)["paused_until"] == now + 1 + p.INCONCLUSIVE_RERUN_PAUSE_S
+    # Two verdicts while the record on disk still carries a future named reset
+    # keep the fixed day, not the stale reset plus grace.
+    body = _inconclusive_record(home, "inc-verdict", sha, old, at=200.0)
+    body["review_error"] = "reviewer exited 1; resets Dec 23, 3am (UTC)"
+    write_json(p.record_path(home, "inc-verdict"), body)
+    later = now + 3600
+    p._record_inconclusive_rerun_outcome(home, "inc-verdict", "inconclusive", clock=lambda: later)
+    p._record_inconclusive_rerun_outcome(home, "inc-verdict", "inconclusive", clock=lambda: later + 1)
     assert p._inconclusive_rerun_ledger(home)["paused_until"] == later + 1 + p.INCONCLUSIVE_RERUN_PAUSE_S
 
 

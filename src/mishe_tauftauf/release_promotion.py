@@ -1648,11 +1648,10 @@ def _record_inconclusive_rerun_outcome(home, identity, verdict, *, error=None, c
     reset plus ``REVIEW_QUOTA_RESET_GRACE_S``: re-arming before the provider's
     own window reopens only buys the same refusal (2026-12-21: the fixed day
     pause ended Dec 22 03:44Z, before the Dec 23 03:00Z reset the refusals
-    named). ``error`` is the answer's refusal text when the caller has it in
-    hand: an errored re-run is recorded before its record is written, so the
-    record on disk would still hold the previous error. Without one the
-    record's own text is read, and a record with no readable reset keeps the
-    fixed pause.
+    named). ``error`` is the refusal text of the answer being recorded, or
+    None when the answer was not an error. Only that fresh text can name a
+    reset: a returned verdict has no refusal, and the error left on the record
+    on disk by an earlier probe is stale text that must not extend the pause.
     """
     ledger = _inconclusive_rerun_ledger(home)
     ledger["attempts"][identity] = ledger["attempts"].get(identity, 0) + 1
@@ -1661,8 +1660,6 @@ def _record_inconclusive_rerun_outcome(home, identity, verdict, *, error=None, c
         if ledger["unknown_streak"] >= INCONCLUSIVE_RERUN_PAUSE_UNKNOWN:
             now = clock()
             pause = now + INCONCLUSIVE_RERUN_PAUSE_S
-            if error is None:
-                error = read_json(record_path(home, identity)).get("review_error")
             reset = claude_reset_at({"result": error}, now=now)
             if reset is not None:
                 pause = max(pause, reset + REVIEW_QUOTA_RESET_GRACE_S)
