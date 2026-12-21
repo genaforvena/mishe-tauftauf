@@ -395,3 +395,9 @@ heartbeat with no room sound over 120 s reads UNKNOWN with "the microphone sourc
 not the room", never GREEN. Bounded next action: check the Bose firmware/hub state
 (disconnect/reconnect the speaker and re-probe) and ask gbt whether the HFP capture path can
 report a content-level reading so a silent mic is visible in `stream-status`.
+
+14:36-14:38Z, the reconnect was tried: `bluetoothctl disconnect` then `connect` succeeded (the
+first connect failed with "br-connection-already-connected" while the card had not yet
+reappeared), the card and HFP source came back, and the mic still read RMS ~7.6 (best 0.25 s
+RMS 9.0 against the 6000-count tone played at 80%) - so the speaker side of the reconnect did
+not restore the microphone. The DM to gbt's builder is on gbt's tape (entry 381).
