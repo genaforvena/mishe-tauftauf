@@ -30,6 +30,14 @@ from .registry import check_registry
 from .state import DispatchRecord, DispatchStore
 TICKET_HANDLES: list = []
 """Open ticket handles, kept for the life of the process so their flock stays held."""
+SLOT_POLL_INITIAL_S = 0.02
+"""First retry interval for a queued start; a slot freeing promptly is taken promptly."""
+SLOT_POLL_MAX_S = 0.1
+"""Ceiling once a start has waited: 2026-12-21 Z 8-10 queued wrappers polled every 20 ms
+for minutes inside the throttled mishe-plants.slice (10% of one CPU in a 5 s sample) and
+re-read wake-concurrency.json, tickets and pressure signals at 50 Hz."""
+SLOT_POLL_SLOW_AFTER = 50
+"""Attempts at the initial interval (about 1 s) before backing off toward the ceiling."""
 
 
 def _ticket_number(ticket: Path) -> int | None:
@@ -226,7 +234,9 @@ class Supervisor:
             if ticket is not None:
                 mine, ticket = ticket, None
                 release_ticket_handle(mine)
+        attempts = 0
         while True:
+            attempts += 1
             # Re-evaluate the cap every attempt: a start that waited while host
             # pressure capped concurrency to one must use the free slots as soon
             # as the pressure reading clears (2026-12-20: eleven starts queued
@@ -316,7 +326,11 @@ class Supervisor:
                 raise DispatchBusy(
                     f"{why}; priority lane unavailable" if priority
                     else f"{why}; at most {limit} mind(s) run at a time")
-            time.sleep(0.02)
+            if attempts <= SLOT_POLL_SLOW_AFTER:
+                time.sleep(SLOT_POLL_INITIAL_S)
+            else:
+                time.sleep(min(SLOT_POLL_MAX_S,
+                               SLOT_POLL_INITIAL_S * (1 + (attempts - SLOT_POLL_SLOW_AFTER) // 25)))
         claim = dict(handles)["claim"]
         released: list[bool] = []
 
