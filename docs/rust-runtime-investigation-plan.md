@@ -7474,3 +7474,42 @@ Next: if the tape read is the seam, the measured 0.55 s Python share of it
 a paired gain of at least 2%. The full `entries(facts=True)` A/B was UNKNOWN this
 wake: the runs exceeded 300 s under contention with the live scans, so it is not
 evidence either way.
+
+### 10.272 The 17-row split: the verify child is now the larger share; a 23 s child at the same writes is pressure (2026-12-21)
+
+Reconciliation of the cut wake (`wake-rust-plan-1797810031869991064`): its commit
+`f84b99623` (10.271) is on main and pushed (`push-hook.log` 00:10:46Z), and its
+wall landed at 00:26:51Z. Only its chained wall-write and yield stalled under
+host pressure; the engine cut it at the hard cap before the yield. Nothing in
+10.271 needed repeating.
+
+The timing series has grown from the 13 split rows 10.271 read to 17. Summed
+over the 17, `snapshot_s` 175.15 s = tape read 82.48 s (47.1%) + verify child
+92.47 s (52.8%), with the remainder under 0.055 s on every row; medians are
+5.056 s snapshot, 2.173 s tape, 2.887 s verify. So the verify child, not the
+tape read, is the larger share of the current series; the 54/46 split in 10.271
+was its 13-row sample.
+
+The newest split row, `70e54579` (appended 01:01Z, tape 298,534,092 B), is the
+closest to the 30 s acceptance bound: `snapshot_s` 28.04 s, tape read 5.075 s,
+verify child 22.955 s at `snapshot_cost.wbytes` 35,401,728 B, scan total 60.76 s.
+Its host stage lines carry `psi_mem=88.45/53.29 psi_io=10.01/9.06` at snapshot
+start and `psi_mem=87.06/59.23 psi_io=19.52/17.94` at snapshot done; the recorded
+`snapshot_cost` is `psi_io_some=9.51`, `psi_io_full=8.88`, `psi_mem_full=5.94`.
+`98e25918` wrote the same-sized 33.6 MB verify child in 3.133 s: same writes,
+7x the time, under host pressure. So the 23 s child is waiting, not redoing
+writes. The <30 s / <100 MB acceptance holds on this row, but the 30 s margin is
+thin while neighbour pressure is high.
+
+The paired `entries(facts=True)` A/B remains UNKNOWN and was not rerun this wake.
+`/proc/pressure/memory` stayed at some avg10 85-90 (full 25-54) through the wake
+and a readings scan was running (`mishe-tape frames` over 298,549,834 B at
+01:04Z); the host-load-headroom tripwire attributed the pressure to the
+neighbour slice (`tgft-plants.slice` memPSI 95) with this plant's headroom intact
+(MemAvailable ~18 GB). The previous wake's same runs took 180-300 s under it,
+and the wake unit's own `memory.high` is 1.5 GiB. Safe trigger unchanged: rerun
+when `some avg10 <= 2` and no scan is running, outside the wake on a scratch
+copy in a capped cgroup. What a clean pair must show is a removable share of at
+least 2% of the snapshot; the standalone numbers put the Python `--facts` parse
+increment at ~0.46 s (consumer 0.947 -> 1.408 s), so only replacing that
+consumption could meet the bar, not the already-Rust framer.
