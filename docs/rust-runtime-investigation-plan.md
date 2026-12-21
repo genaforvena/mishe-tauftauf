@@ -7442,3 +7442,35 @@ signature. Next: profile one snapshot whose `wbytes` exceeds the tape several
 times and attribute the writes by stage (`snapshot_tape_read_s` against
 `snapshot_verify_child_s` on the row are the first split), before any Rust
 candidate: a store-path change must show a paired gain of at least 2%.
+
+### 10.271 The snapshot split accounts for the whole snapshot; the tape read is CPU, the tail is contention (2026-12-21)
+
+The 13 timing rows that carry the sub-stage split (fields exist since 22:36Z) sum
+to `snapshot_s` 128.58 s: tape read 69.37 s (54.0%), verify child 59.05 s
+(45.9%). The remainder is under 0.05 s on every row, so the two markers bound
+the snapshot; medians are 2.39 s tape, 3.12 s verify, 6.09 s snapshot.
+
+A standalone full read of the live tape (298,483,076 B) measures where that
+tape-read time goes: a raw read through the page cache is 0.172 s
+(1,739 MB/s), `mishe-tape frames` alone over the same fd 0.822 s (1.125 s with
+`--facts`), and the Python consumer of its output (header split, body decode,
+fact parse) 0.947 s (1.408 s with facts), best of three each. So the framing and
+parse are CPU-dominated (~1.3 s against 0.17 s of I/O), and the scan's 2.39 s
+median tape read is that work plus its lock and overlap.
+
+The slowest split row, `25efc58b` (snapshot 63.35 s), spent 36.9 s in the tape
+read at only 27.5 MB of writes: about 15x the median tape read, while its verify
+child (26.4 s) wrote no more than `af05cbab` (4.1 s, 28.6 MB). That scan ran
+under heavy shared pressure (`psi_mem` 54-62), so its tape read is waiting, not
+CPU, and `wbytes` does not rank these rows.
+
+The multi-GB `wbytes` rows (913 MB and 2020 MB) are from 09:09/09:20Z, before the
+split store was delivered; the split store's refresh writes 31x less (10.262),
+and every split row is under 43 MB. So that tail is plausibly already fixed and
+is not a new seam.
+
+Next: if the tape read is the seam, the measured 0.55 s Python share of it
+(facts parse included) is what a Rust consumer could remove; a change must show
+a paired gain of at least 2%. The full `entries(facts=True)` A/B was UNKNOWN this
+wake: the runs exceeded 300 s under contention with the live scans, so it is not
+evidence either way.
