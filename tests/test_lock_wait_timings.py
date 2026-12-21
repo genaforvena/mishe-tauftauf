@@ -1,4 +1,5 @@
 import fcntl
+import time
 from pathlib import Path
 
 from mishe_tauftauf import delivery_requests, release_promotion as p, roles, wake
@@ -26,6 +27,7 @@ def test_wait_records_first_holder_and_fence_start(tmp_path, monkeypatch):
 
     def sleep(_s):
         calls.append(_s)
+        time.sleep(0.01)  # a real wait so waited_s is distinguishable from the no-wait 0.0 path
         if len(calls) == 2:  # a wake ends after the hold has been placed
             fcntl.flock(blocker.fileno(), fcntl.LOCK_UN)
             blocker.close()
@@ -37,7 +39,7 @@ def test_wait_records_first_holder_and_fence_start(tmp_path, monkeypatch):
     assert timings["first_holders"] == probe(home)
     assert timings["hold_started_at"] is not None
     assert timings["hold_started_at"] >= timings["first_busy_at"]
-    assert timings["waited_s"] >= 0
+    assert timings["waited_s"] > 0
     assert not (home / "hold").exists()  # the hold this call wrote is released
 
 

@@ -19,10 +19,15 @@ def test_start_and_opened_carry_monotonic_offsets(tmp_path, capsys):
     err = capsys.readouterr().err.splitlines()
     start = next(line for line in err if line.startswith("phase=start"))
     opened = next(line for line in err if line.startswith("phase=opened"))
-    assert re.search(r"mono=\d+\.\d{6} elapsed=0\.000000$", start)
+    start_match = re.search(r"mono=(\d+\.\d{6}) elapsed=0\.000000$", start)
+    assert start_match, start
     match = re.search(r"mono=(\d+\.\d{6}) elapsed=(\d+\.\d{6})$", opened)
     assert match, opened
-    assert float(match.group(2)) >= 0.0
+    started_mono = float(start_match.group(1))
+    opened_mono, elapsed = float(match.group(1)), float(match.group(2))
+    assert opened_mono >= started_mono
+    # elapsed is the offset from the start marker's monotonic timestamp (6-decimal rounding).
+    assert abs(elapsed - (opened_mono - started_mono)) <= 2e-6
 
 
 def test_missing_directory_still_reports_start_and_unknown(tmp_path, capsys):

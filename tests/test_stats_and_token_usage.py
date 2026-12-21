@@ -432,7 +432,8 @@ def test_token_usage_aggregates_by_provider_model_folder(tmp_path):
     assert any(f["folder"] == "/home/p/proj-mishe-tauftauf" for f in rep["by_folder"])
     # cacheRate present
     assert "cacheRate" in rep["totals"]
-    assert rep["totals"]["cacheRate"] >= 0
+    # 10 cache-read tokens over 160 input + 10 cache-read tokens.
+    assert rep["totals"]["cacheRate"] == pytest.approx(10 / 170)
 
 
 def test_folder_all_alias_means_no_filter_but_grouped(tmp_path):

@@ -684,8 +684,10 @@ def test_artifact_records_the_reading(tmp_path):
     assert data["readings"][0]["role"] == "senses"
     # A fold reading that claims to bound the fold must name all of its cost.
     reading = data["readings"][0]
-    assert reading["children_cpu_s"] >= 0
-    assert reading["fold_cpu_s"] >= reading["cpu_s"]
+    assert reading["children_cpu_s"] is not None
+    # fold_cpu_s is the sum of the rounded self and children costs (rounding slack 0.002).
+    assert reading["fold_cpu_s"] == pytest.approx(
+        reading["cpu_s"] + reading["children_cpu_s"], abs=0.002)
     assert reading["record_decisions"] is None
     assert reading["checkpoint_rebuilt"] is None
     assert reading["live"]["record_decisions"] is None
@@ -806,7 +808,9 @@ def test_history_records_a_guard_skip_with_the_facts_it_saw(tmp_path):
     record = json.loads((home / "artifacts" / "rust-plan-20261107"
                          / "rust-measurement-history.jsonl").read_text().splitlines()[0])
     assert record["verdict"] == "skipped" and "loadavg" in record["skip"]
-    assert record["guard"]["load1"] >= 0
+    # The facts recorded are the ones the guard refused on: load above the -1 bar.
+    assert record["guard"]["load_bar"] == -1.0
+    assert record["guard"]["load1"] > record["guard"]["load_bar"]
 
 
 def test_history_is_bounded_to_the_newest_lines(tmp_path):
