@@ -881,6 +881,16 @@ an overnight `UNKNOWN` is sleep rather than a fault; it appears only from a fres
 as the network view), and its absence means the router did not list the Mac, has no fresh readable listing, or the address did not
 resolve to a name, not that the Mac is off.
 
+During a `mac_unreachable` reading the box also prints the retained outage rhythm,
+`rhythm: N outages >2 h in D d; starts HHZ–HHZ, back HHZ–HHZ`: consecutive
+unavailable rows in the full signatures log are grouped into runs, runs of at least
+2 h are counted, and the middle half (quartiles) of onset and return clock hours is
+shown. Start hours use a night coordinate so a run starting near midnight is not
+split across 00Z. The summary is cached until the log file's mtime or size changes;
+when fewer than five such runs exist or the retained rows span less than a day, the
+line is omitted rather than claiming a pattern. It says the outage will likely last
+hours and return in the daytime; it does not prove the cause is sleep.
+
 The senses window also carries two `budget-<account> 7d` forecast lines drawn from the live
 budget view. When no burn forecast can be drawn, the line reads `UNKNOWN` followed by the
 reason from the same view — an unreadable budget, a stale or missing 7d row, unreadable

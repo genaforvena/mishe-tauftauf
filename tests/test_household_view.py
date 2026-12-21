@@ -2119,3 +2119,66 @@ def test_a_copy_that_would_not_start_is_refused_and_the_pane_stays(tmp_path, mon
     assert calls == []
     assert hv.REFUSED is not None
     assert "EDIT REFUSED" in hv.refused_line()
+
+
+def _rhythm_rows(base):
+    """Six nightly 11 h outages: starts 21Z..02Z, returns 08Z..13Z."""
+    rows = []
+    for i in range(6):
+        start = base + i * 86400 + (21 + i) * 3600
+        end = start + 11 * 3600
+        rows.append({"room": "bedroom", "status": "ok", "grid": [10] * 48,
+                     "mean_luma": 10, "captured_at_epoch_s": start - 3600})
+        rows.append({"room": "bedroom", "status": "unavailable",
+                     "reason_code": "mac_unreachable", "captured_at_epoch_s": start})
+        rows.append({"room": "bedroom", "status": "unavailable",
+                     "reason_code": "mac_unreachable", "captured_at_epoch_s": end})
+        rows.append({"room": "bedroom", "status": "ok", "grid": [10] * 48,
+                     "mean_luma": 10, "captured_at_epoch_s": end + 3600})
+    return rows
+
+
+def test_outage_rhythm_names_the_middle_half_of_long_outages():
+    rows = _rhythm_rows(1_796_083_200)  # 2026-12-01T00:00:00Z
+    rhythm = hv.outage_rhythm(rows)
+    assert rhythm["runs"] == 6
+    assert rhythm["start"] == (22, 1)   # 21Z..02Z across midnight, not split
+    assert rhythm["end"] == (9, 12)
+
+
+def test_outage_rhythm_is_unknown_when_history_is_thin():
+    base = 1_796_083_200
+    thin = _rhythm_rows(base)[:4 * 4]  # four long runs
+    assert hv.outage_rhythm(thin) is None
+    short = hv.outage_rhythm([r for r in _rhythm_rows(base)
+                              if r["captured_at_epoch_s"] < base + 86400])
+    assert short is None
+
+
+def test_refresh_derives_outage_rhythm_from_the_full_log(tmp_path, monkeypatch):
+    import json
+
+    log = tmp_path / "signatures.jsonl"
+    rows = _rhythm_rows(1_796_083_200)
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    monkeypatch.setattr(hv, "LOG", log)
+    cam = {"reading": None, "hist": [], "dist": []}
+    hv.refresh("bedroom", cam)
+    assert cam["outage_rhythm"]["runs"] == 6
+
+
+def test_room_box_prints_the_outage_rhythm_during_a_mac_outage(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    cam = {"rows": [
+        {"room": "bedroom", "status": "ok", "captured_at_epoch_s": now - 4 * 3600},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "reason": "scp: Connection closed", "captured_at_epoch_s": now - 1200},
+    ], "reading": {"status": "unavailable", "reason_code": "mac_unreachable",
+                   "reason": "scp: Connection closed", "captured_at_epoch_s": now - 60},
+       "outage_rhythm": {"runs": 6, "days": 11, "start": (22, 1), "end": (9, 12)},
+       "dist": []}
+    lines = hv.room_box("bedroom (mac)", cam, 60)
+    joined = " ".join(l.strip() for l in lines)
+    assert "rhythm: 6 outages >2 h in 11 d" in joined, lines
+    assert "starts 22Z–01Z, back" in joined and "09Z–12Z" in joined, lines

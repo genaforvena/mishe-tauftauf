@@ -324,6 +324,10 @@ def refresh(room, cam):
     # A long outage can fill the whole retained window, so no success survives in
     # mine; the last usable frame is then found by scanning the log backwards.
     cam["last_ok"] = None if ok else last_ok_stamp(LOG, room)
+    try:
+        cam["outage_rhythm"] = outage_rhythm_file(LOG, room)
+    except Exception:
+        cam["outage_rhythm"] = None
     cam["hist"] = ok[-60:]
     recent = ok[-41:]  # consecutive pairs: each frame against the one before it
     cam["dist"] = [round(camsig.grid_distance(a["grid"], b["grid"]), 2)
@@ -411,6 +415,106 @@ def _preceding_blind_run(cam, now=None):
     if now is None:
         now = time.time()
     return max(0.0, now - start), truncated
+
+
+_RHYTHM_CACHE = {}
+
+
+def _long_outage_runs(rows, min_dur_s=7200.0):
+    """(start, end) epochs of consecutive unavailable rows lasting min_dur_s, in log order."""
+    runs = []
+    start = end = None
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        if r.get("status") == "unavailable":
+            t = r.get("captured_at_epoch_s")
+            if isinstance(t, bool) or not isinstance(t, (int, float)):
+                continue
+            if start is None:
+                start = t
+            end = t
+        elif start is not None:
+            if end - start >= min_dur_s:
+                runs.append((start, end))
+            start = end = None
+    if start is not None and end - start >= min_dur_s:
+        runs.append((start, end))
+    return runs
+
+
+def _quartile(values, p):
+    vals = sorted(values)
+    pos = (len(vals) - 1) * p
+    lo = int(pos)
+    hi = min(lo + 1, len(vals) - 1)
+    return vals[lo] + (vals[hi] - vals[lo]) * (pos - lo)
+
+
+def outage_rhythm(rows, min_dur_s=7200.0, min_runs=5):
+    """Clock windows of a room's retained long outages, or None when history is thin.
+
+    A reader seeing UNKNOWN: unreachable for twenty minutes cannot tell tonight's
+    failed upload from the Mac's recurring night outage. Group consecutive
+    unavailable rows into runs, keep runs of at least min_dur_s, and report the
+    middle half (quartiles) of onset hours in a night coordinate (12Z..next 11Z
+    so a start near midnight is not split) and of return hours, plus the run
+    count and retained span in days. Fewer than min_runs long runs, or less than
+    a day of retained rows, is UNKNOWN (None), never a claimed pattern.
+    """
+    runs = _long_outage_runs(rows, min_dur_s)
+    if len(runs) < min_runs:
+        return None
+    stamps = [r.get("captured_at_epoch_s") for r in rows
+              if isinstance(r, dict)
+              and not isinstance(r.get("captured_at_epoch_s"), bool)
+              and isinstance(r.get("captured_at_epoch_s"), (int, float))]
+    if len(stamps) < 2:
+        return None
+    span_s = max(stamps) - min(stamps)
+    if span_s < 86400:
+        return None
+    starts, ends = [], []
+    for start, end in runs:
+        h = datetime.fromtimestamp(start, timezone.utc).hour
+        starts.append(h if h >= 12 else h + 24)
+        ends.append(datetime.fromtimestamp(end, timezone.utc).hour)
+
+    def hour_window(vals):
+        a = int(round(_quartile(vals, 0.25))) % 24
+        b = int(round(_quartile(vals, 0.75))) % 24
+        return a, b
+
+    return {"runs": len(runs), "days": max(1, int(round(span_s / 86400))),
+            "start": hour_window(starts), "end": hour_window(ends)}
+
+
+def outage_rhythm_file(path, room):
+    """outage_rhythm over the whole retained log for one room, cached until the file changes."""
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return None
+    key = (str(path), room)
+    sig = (st.st_mtime_ns, st.st_size)
+    hit = _RHYTHM_CACHE.get(key)
+    if hit and hit[0] == sig:
+        return hit[1]
+    try:
+        rows = []
+        with open(path, "r", encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get("room") == room:
+                    rows.append(r)
+    except OSError:
+        return None
+    rhythm = outage_rhythm(rows)
+    _RHYTHM_CACHE[key] = (sig, rhythm)
+    return rhythm
 
 
 def ascii_grid(grid, w, h):
@@ -1857,6 +1961,17 @@ def room_box(name, cam, width):
             dbm = _wifi_presence(cam.get("target"))
             if dbm is not None:
                 lines.append("  still on Wi-Fi (%d dBm): may be asleep" % dbm)
+            # Retained history answers whether this outage is the Mac's recurring
+            # nightly pattern or a new fault; thin history prints nothing.
+            rhythm = cam.get("outage_rhythm")
+            if rhythm:
+                a, b = rhythm["start"]
+                c, d = rhythm["end"]
+                _rhythm_line = ("  rhythm: %d outages >2 h in %d d; starts %02dZ–%02dZ, "
+                                "back %02dZ–%02dZ"
+                                % (rhythm["runs"], rhythm["days"], a, b, c, d))
+                for _i, _rl in enumerate(wrap_text(_rhythm_line, max(10, width - 6))):
+                    lines.append(_rl if _i == 0 else "    " + _rl)
         elif res.get("status") == "blind":
             # Ongoing blind: the run is still current, so name its span to now
             # (live 2026-12-14 13:23Z: blind declared 13:01Z, box read generic
