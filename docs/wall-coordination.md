@@ -729,8 +729,12 @@ role whose wakes only confirm a flat dossier does not keep waking at the short p
 and 7d
 windows are FRESH, unexpired and at or above the spare floors (at least 10% of the 5h window
 and 5% of the 7d window remaining), or a free route still admitted in `routes.json` with a
-recent FREE reading in `engine/budget.json`. A free model has no account window, so an
+recent FREE reading in `engine/budget.json` and its provider's local credential available.
+A free model has no account window, so an
 exhausted Claude weekly window does not by itself cap the pace while such a route is live.
+A free route for an unset provider credential is not capacity (2026-12-21: openrouter FREE
+rows with `OPENROUTER_API_KEY` unset bought the short idle pace and owed admission while
+every wake then waited).
 Windows and free-route readings that are missing, stale, unreadable, retired or dated in the
 future are not spare, so the two-hour pace holds. Capacity that cannot be measured keeps the
 two-hour pace; neither condition is ever read as permission to skip the work.

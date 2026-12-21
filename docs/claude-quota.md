@@ -190,7 +190,8 @@ Status: no code applies a 50% gate, and the router does not read the policy.
   this role?) also accepts fresh free-route evidence from the plant's budget snapshot, but only
   from that role's own roster in `engine/routes.json` (`free: true` candidates whose
   key has a fresh FREE row), and only when the router can choose one with a free
-  slot (`engine_router.has_free_route`, `require_slot=True`). While the paid
+  slot and its provider's local credential available (`engine_router.has_free_route`,
+  `require_slot=True`). While the paid
   budget check fails, a wake admitted solely for spontaneous work can only try
   free candidates. Addressed and scheduled follow-up work uses the role's
   regular candidate roster.

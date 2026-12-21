@@ -749,7 +749,9 @@ mind's idle initiative, the wake a mind schedules for itself with no message or 
 behind it. The hold applies unless the signal is a fresh `GREEN`
 (state `OK`), so RED, UNKNOWN and STALE all hold. The one other way through is a
 fresh admitted free route (a model that costs no paid inference, `engine_router.has_free_route`): a free route has no account
-window for the Claude budget signal to describe. A role may name a different budget
+window for the Claude budget signal to describe, but it still needs its provider's local
+credential — a FREE row whose provider credential is unset is not capacity and lets no
+spontaneous wake through (2026-12-21). A role may name a different budget
 signal with `budget_signal` in `SITE_HOME/engines/ROLE.json`. Without that field the
 role falls back to the aggregate `budget` signal, which goes RED on any account alert
 (a stale or unreadable account): a paid role then waits on an unrelated account and a
