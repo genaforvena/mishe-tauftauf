@@ -7770,3 +7770,30 @@ list once handed a stream, so the candidate is a bounded projection handed to
 the three readings instead of the materialized list. Its golden contract is
 the existing one (digest and the three readings' outputs byte-identical), per
 the 10.273/10.277 notes. Not implemented this wake; recorded as the next seam.
+
+### 10.280 The streamed scan is live-shaped: 101 MB vs 692 MB, 8.0 s vs 21.9 s, readings equal (2026-12-21)
+
+Post-commit measurement of `b3b4906` on the live home (not yet the pin;
+harness `.mishe-tauftauf/artifacts/rust-plan-20261107/measure-20261221/`).
+Each run was one process in a `systemd-run --user --scope` with
+`MemoryHigh=1500M`, `MemoryMax=1900M`, `CPUQuota=100%`, on a host at
+memory pressure ~0:
+
+- The three readings each on their own tape read: 21.87 s, parent peak RSS
+  692 MB.
+- `_scan_tape_readings` (one streamed pass, then the three finalizers on its
+  accumulators): 8.03 s, parent peak RSS 101 MB, 11,542 recurrence entries,
+  174,457 named records.
+
+The golden contract holds on the same tape: the recurrence reading is
+byte-identical; the evidence reading differs only in its wall-clock
+`read_at`/`measured_at` stamps (population size 4490, records without a tape
+entry 19501, store records 193958, tape-named records 174457 all identical);
+the disposition reading differs only in `oldest_open` by one minute
+(`senses:5h53m` vs `5h54m`, a clock edge between the two runs), every count
+identical (`dms=13 open=11 stall=9 p50=49m p90=78m`).
+
+So the streamed pass is ~6.8x lower peak RSS and ~2.7x less wall time than the
+three separate reads, and it stays far under the 1 GiB `MemoryHigh` that the
+materialized list exceeded. Remaining step: carry it through the strong gate as
+the pin.
