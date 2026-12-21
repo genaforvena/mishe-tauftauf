@@ -129,7 +129,8 @@
     "tools/map_priors.py",
     "tools/network_singbox_stream.py",
     "tools/network_endpoint_rtt.py",
-    "src/mishe_tauftauf/novice_text.py"
+    "src/mishe_tauftauf/novice_text.py",
+    "tools/note3_sampler.py"
   ],
   "legacy": {
     "src/mishe_tauftauf/access.py": {
