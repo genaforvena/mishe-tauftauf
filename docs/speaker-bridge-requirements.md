@@ -401,3 +401,23 @@ first connect failed with "br-connection-already-connected" while the card had n
 reappeared), the card and HFP source came back, and the mic still read RMS ~7.6 (best 0.25 s
 RMS 9.0 against the 6000-count tone played at 80%) - so the speaker side of the reconnect did
 not restore the microphone. The DM to gbt's builder is on gbt's tape (entry 381).
+
+2026-12-21 15:03-15:28Z, the mSBC capture link was delivering comfort noise, not room
+audio; selecting `headset-head-unit-cvsd` restored usable capture. Evidence: gbt's new
+content-level fields in `stream-status` (commit `240af26`) read `capture_rms` 12-38,
+`capture_nonzero_share` 97-98 on `headset-head-unit-msbc`; a direct `pw-record` on
+`bluez_input` read RMS 14 (3 s); the listener's rows alternated RMS 12-17 with zcr ~6200
+(comfort noise; dropped by the energy gate) and occasional speech bursts. Words arrived
+only in bursts right after a profile re-selection (15:03:17-15:07:58, 15:23:39): a
+transient FIFO stall at 15:17:34 and again at 15:23:29 closed the listener's reader, the
+bridge restored `a2dp-sink` and re-selected msbc, logging a profile flap. Restarting the
+bridge at 15:24:38 with `GBT_CAPTURE_PROFILE=headset-head-unit-cvsd` (now persisted as
+`~/.config/systemd/user/goluboytooth-audio.service.d/capture-profile.conf`) gave
+`card_profile: headset-head-unit-cvsd`, `capture_rms` 550-675 at start and 42-60 in
+quiet, listener rows at zcr 1100-2700 (voice band) and RMS 50-1000, and continuous real
+room speech transcribed ("сере да хватит путать ты попутал" 15:26:53, 15:27:00) with no
+FIFO stall for 3 min. Resolver: gbt (builder) to make CVSD the shipped capture default
+(or a verified preference) with a no-radio test that the chosen profile is selected and
+reported, and to record the mSBC comfort-noise failure mode; until then the host carries
+the drop-in. Mishe's side: the listener's `silent_s`/`room_s` counters from `2310ff0d7`
+take 140 s silent / 430 s room and 15 text rows in the hour after CVSD came up.
