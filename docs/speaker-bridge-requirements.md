@@ -329,3 +329,18 @@ while the status file still reads healthy (`linked: true, flowing: true`); the p
 line in stderr is the only signal that the wideband path is gone. gbt could publish the
 card's active profile and whether `a2dp-sink` is available in `stream-status` so this state
 is observable instead of inferred.
+
+2026-12-21 11:07Z recheck, and the mouth's side of that lesson (commit `c199b71f8`). The
+Bose link was up and `stream-status` fresh and healthy (`linked: true, flowing: true`,
+volume 50, capture flowing), but the card was on `headset-head-unit-msbc` with `a2dp-sink`
+listed as available: the listener holds capture open in silence, so HFP stays selected
+(the documented tradeoff above) and playback is 16 kHz mono in between calls. The mouth
+already switches the profile before each line, so this is not a defect; what was missing
+was evidence. `ensure_play_profile()` now returns the cause when the switch fails,
+`speak()` and `ack()` write it as `profile_why` on their `responder.jsonl` rows, and
+`checks/household-mouth.py` judges a speaker line carrying `profile_why` as UNKNOWN
+instead of GREEN (UNKNOWN, not RED: the route can be fine and the line audible). Live:
+lines at 11:15Z and 11:16Z played on the Bose and read GREEN, and the room's 11:16Z call
+was answered. The bridge request stands (DM 367): publish the card's active profile and
+whether `a2dp-sink` is available in `stream-status`, so a profile failure is visible
+without the mouth's stderr.
