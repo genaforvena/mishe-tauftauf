@@ -7797,3 +7797,30 @@ So the streamed pass is ~6.8x lower peak RSS and ~2.7x less wall time than the
 three separate reads, and it stays far under the 1 GiB `MemoryHigh` that the
 materialized list exceeded. Remaining step: carry it through the strong gate as
 the pin.
+
+### 10.281 The live scan's cost after the streamed pin; containment needs one resolve (2026-12-21)
+
+`b3b4906` is already delivered: the pin `818f7213` is its descendant and
+`mishe-producer-readings.service` peaks at 330.0 MB (journal, 21:30Z) where the
+materialized read hit 800 MB. The strong-gate step 10.280 named was carried out
+by automatic delivery.
+
+One capped full `discovery.sample` on that pin (26.97 s, 75 observations;
+`MemoryHigh=1500M`, `MemoryMax=1900M`, `CPUQuota=100%`, host memory PSI 0.00)
+splits: snapshot 6.88 s, evidence census 0.71 s, evidence hash 3.78 s,
+tape-readings finalizers 1.04 s, and ~13.4 s of the other readings (largest
+seed-settle-result-mix 2.90 s, host 2.35, local 1.89, repo 1.58,
+release-retention 1.42). The snapshot is IO waiting, not CPU: over 200 timing
+rows `snapshot_s` correlates 0.835 with `psi_io_some_us`, median 5.1 s below
+0.5 s of IO pressure; a Rust change cannot remove a wait.
+
+Inside the hash stage, `outcome_publication._contained_location` was 1.9 s
+cumulative over 7,339 calls (cProfile): it resolved the candidate and then
+walked every component again with `is_symlink`. `resolve()` already walks
+them, so `8e24d4c67` compares the resolved path with the lexical one instead.
+7,184 live ledger paths and 11 fixtures (symlinked dir and file, inner and
+relative symlinks, dot-dot, outside, missing) classify identically; paired
+A/B over the live paths, five alternating runs: median 0.746 -> 0.623 s (16%).
+The hash stage fell 3.78 -> 1.51 s in one scan run, but the snapshot stage
+swings with IO pressure, so that run is not a clean pair and only the A/B is
+claimed.
