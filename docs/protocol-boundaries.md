@@ -115,12 +115,16 @@ nothing else:
 - A wall document or a body as a whole. `is_peer_copy` decides whether a note is a
   peer's wall document, so a write that would reproduce one is refused; trailing
   newline bytes at the end do not count (a trailing space or carriage return does).
-  `document_digest` gives that same document identity as
-  a digest, so notes that exist only in the write audit log still have one. The
-  audit log is decoded by `decode_audit_entries`, and `recent_audit_entries`
-  reads only its tail, backward from the end in growing chunks, for the history
-  guard on a wall write: a long-lived log is not faulted into every write.
-  `heading_present` and
+ `document_digest` gives that same document identity as
+ a digest, so notes that exist only in the write audit log still have one. The
+ audit log is decoded by `decode_audit_entries`. Two readers look at less than
+ the whole log: `recent_audit_entries` reads its tail, backward from the end in
+ growing chunks, for the history guard on a wall write, and `latest_audit_entry`
+ scans backward in growing chunks to the newest entry matching a predicate,
+ which is how a wall's provenance line finds the newest write of that exact
+ document. A long-lived log is therefore not faulted into every wall write or
+ render.
+ `heading_present` and
   `ends_with_newline` read a document's headings and its last character.
   `names_sender` looks for a role as a whole token in a body, and
   `strip_render_volatile` blanks the growing age and cache stamp in a body so a
