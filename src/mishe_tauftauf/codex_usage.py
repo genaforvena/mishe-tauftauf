@@ -187,8 +187,8 @@ def account_row(now: float, sessions: Path = SESSIONS) -> dict | None:
     if refused is not None:
         row["state"] = "STALE"
         row["reason"] = (f"provider refused at {codex_text.stamp(found['refusal']['at'])} (usage limit), "
-                         f"measured {codex_text.stamp(reading['at'])}; that window resets "
-                         f"{codex_text.stamp(refused['reset_at'])}")
+                         f"measured {codex_text.stamp(reading['at'])}; "
+                         f"{codex_text.until_stamp(refused['reset_at'])}")
     return row
 
 

@@ -11,6 +11,7 @@ A malformed line yields None and is skipped by the caller. Nothing here trusts t
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime, timezone
 
 
@@ -29,6 +30,22 @@ def stamp(epoch) -> str:
     if not isinstance(epoch, (int, float)) or isinstance(epoch, bool):
         return "?"
     return datetime.fromtimestamp(epoch, timezone.utc).strftime("%H:%MZ")
+
+
+def until_stamp(epoch, now: float | None = None) -> str:
+    """``that window resets HH:MMZ`` for a reset later today, else a UTC date: ``that window resets 22 Dec 18:10Z``.
+
+    A bare ``HH:MMZ`` reads as the next occurrence of that clock time, and codex's window resets
+    are a day or more ahead (5 h and 7 d windows), so the refusal reason said "resets 18:10Z" for
+    a reset 20 h away and every reader took it for the past (steward, 2026-12-21).
+    """
+    if not isinstance(epoch, (int, float)) or isinstance(epoch, bool):
+        return "that window resets ?"
+    at = datetime.fromtimestamp(epoch, timezone.utc)
+    today = datetime.fromtimestamp(time.time() if now is None else now, timezone.utc).date()
+    clock = at.strftime("%H:%MZ")
+    when = clock if at.date() == today else f"{at:%d %b} {clock}"
+    return f"that window resets {when}"
 
 
 def tail_lines(data: bytes, *, cut: bool) -> list[str]:

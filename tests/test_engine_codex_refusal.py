@@ -2,7 +2,7 @@
 import time
 from datetime import datetime, timezone
 
-from mishe_tauftauf import codex_usage
+from mishe_tauftauf import codex_text, codex_usage
 import json
 
 
@@ -31,6 +31,9 @@ def test_a_refusal_newer_than_the_reading_makes_the_account_stale_with_the_cause
     row = codex_usage.account_row(now, sessions=tmp_path)
     assert row["state"] == "STALE"
     assert "refused" in row["reason"]
+    # a bare HH:MMZ reads as the next occurrence of that clock time; a reset a day ahead needs its date
+    assert codex_text.until_stamp(now + 20 * 3600, now) == (
+        "that window resets " + datetime.fromtimestamp(now + 20 * 3600, timezone.utc).strftime("%d %b %H:%MZ"))
     assert "5h" in row["windows"]
 
 
