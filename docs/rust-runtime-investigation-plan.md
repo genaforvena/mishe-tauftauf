@@ -7713,3 +7713,41 @@ published `feed.index.json` payload held 2,473 checkpoints with
 
 No new measurement claim beyond the 10.276 golden contract; the next step is
 the next measured seam on the live pin.
+
+### 10.278 The live snapshot splits evenly: the Rust pass and the Python parse are each ~2 CPU-s (2026-12-21)
+
+After the 0.2 install in 10.277, the readings timing rows
+(`SITE/signals/readings-scan-timing.jsonl`) show the snapshot stage is now
+entirely tape read: `snapshot_verify_child_s` is ~0 in every row and
+`snapshot_tape_read_s` equals `snapshot_s`. Over 61 rows `snapshot_tape_read_s`
+ranges 2.2 s (median when IO `some` PSI is under 50 ms) to 15.2 s, and the
+rows' IO-pressure fields track the swing (41 ms PSI at a 2.9 s read, 1.8 s PSI
+at 15.2 s): the spread is contention, not a change in the pass.
+
+Two capped runs on the live home through the pin
+(`releases/50f0cca1b`, harness `/var/tmp/rp-snap-split-20261221.py`;
+`systemd-run --user --scope -p MemoryMax=3G -p MemoryHigh=2G
+-p CPUQuota=200% nice -n 10`; host memory PSI avg10 0.01-0.02, 16-18 GB
+available; tape 299,253,540 B, 316,496 entries):
+
+- `Feed.entries(facts=True)`: 4.907 / 2.843 s wall, parent 2.398 / 2.179,
+  child 3.126 / 2.134 CPU-s (first run cold, second warm).
+- `_snapshot_stream` alone (the Python header/body parse; the Rust child still
+  produced the stream): 2.382 / 2.092 s wall, parent 1.512 / 1.308, child
+  2.305 / 2.029 CPU-s.
+
+A `cProfile` of the parse attributes it: `_snapshot_stream` self 1.244 s,
+`BufferedReader.read` 0.612 (316k bodies + 316k separator bytes),
+`FeedEntry.__init__` 0.299, `bytes.decode` 0.242, `readline` 0.190, `split`
+0.090. So the remaining Python cost is the per-entry text protocol loop in
+`feed.py`: parse the header, read the body, decode UTF-8, build the entry. It
+is the same shape 10.274 found on the old path, now without the records feeder.
+
+The memory side is the sharper risk: the entries read peaks at 1,141,420 KB on
+the warm run, above `mishe-producer-readings.service`'s `MemoryHigh=1 GiB`
+(and the pinned `Feed.entries` materializes the whole 316k-entry list), so the
+live scan is throttled into the contention the timing rows show. Next seam:
+stream the snapshot's entries to consumers instead of materializing them, or
+emit them from Rust already projected; either needs the same golden contract
+(digest and the three consumers' outputs). The parse loop itself is the stable
+candidate for the next Rust cut if the projection does not shrink it first.
