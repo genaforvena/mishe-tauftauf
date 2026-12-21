@@ -81,6 +81,8 @@ nothing else:
 
 ## Wall text
 
+A newcomer note: `wall_text.py` is the boundary that decides what counts as a wall document,
+an addressed message or a near-miss DM. Anything else in a wall or chat body is opaque content.
 `wall_text.py` reads three kinds of text:
 
 - A message's first line. `dm_recipient` reads the canonical `[dm] to=ROLE` line:
