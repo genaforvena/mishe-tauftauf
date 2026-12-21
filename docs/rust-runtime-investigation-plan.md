@@ -7750,4 +7750,23 @@ live scan is throttled into the contention the timing rows show. Next seam:
 stream the snapshot's entries to consumers instead of materializing them, or
 emit them from Rust already projected; either needs the same golden contract
 (digest and the three consumers' outputs). The parse loop itself is the stable
-candidate for the next Rust cut if the projection does not shrink it first.
+### 10.279 A streamed snapshot cuts peak RSS ~3.4x: the materialized list is the memory risk (2026-12-21)
+
+Pre-gate measurement on the live home (pin `50f0cca1b`, tape 299,253,540 B,
+316,518 entries; harness
+`.mishe-tauftauf/artifacts/rust-plan-20261107/rss-stream-20261221.md`):
+
+- `Feed.entries(facts=True)` (the scan's current shape): 316,518 entries,
+  wall 71.7-76.6 s, child 3.83-5.25 CPU-s, parent RSS 579,120-1,138,352 KB.
+- The same `_snapshot_stream` iterated once and discarded per entry: n=316,519,
+  wall 1.94-3.05 s, child 1.87-1.98 CPU-s, parent RSS 330,216 KB.
+
+The 316k-entry list costs ~800 MB of resident RSS above the stream, above
+`mishe-producer-readings.service`'s `MemoryHigh=1 GiB` (1,141,420 KB warm),
+which is the throttle the scan rows show. The three consumers
+(`_mind_artifact_recurrence`, `_ledger_evidence_binding`,
+`_coord_dm_disposition_age`) iterate the entries exactly once and hold no whole
+list once handed a stream, so the candidate is a bounded projection handed to
+the three readings instead of the materialized list. Its golden contract is
+the existing one (digest and the three readings' outputs byte-identical), per
+the 10.273/10.277 notes. Not implemented this wake; recorded as the next seam.
