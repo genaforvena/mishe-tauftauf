@@ -410,13 +410,19 @@ def _synth_wav(text: str, wav: Path) -> tuple[bool, str]:
 
 
 _BOSE_WHY = ""  # cause of the last failed Bose send, kept so the fallback row can name it
+_BOSE_TTS: dict = {}  # synth engine and seconds of the last Bose line, for the spoken row
 
 
 def _bose_pcm(text: str) -> tuple[bool, bytes, str]:
     """Synthesize one line and convert it to the hub's raw 48 kHz stereo s16le."""
+    global _BOSE_TTS
+    _BOSE_TTS = {}
     with tempfile.TemporaryDirectory(prefix="mishe-bose-") as tmp:
         wav = Path(tmp) / "line.wav"
+        started = time.monotonic()
         ok, note = _synth_wav(text, wav)
+        _BOSE_TTS = {"tts": note if ok else "failed",
+                     "tts_s": round(time.monotonic() - started, 1)}
         if not ok:
             print(f"bose synth failed: {note}", file=sys.stderr)
             return False, b"", f"synth failed: {note}"[:200]
@@ -441,12 +447,18 @@ def _play_bose(text: str) -> int:
         _BOSE_WHY = f"send missing: {BOSE_SEND}"
         print(f"bose send missing: {BOSE_SEND}", file=sys.stderr)
         return 5
+    started = time.monotonic()
     ok, pcm, why = _bose_pcm(text)
+    synth_s = time.monotonic() - started
     if not ok:
         _BOSE_WHY = why
         return 5
+    started = time.monotonic()
     sent = subprocess.run([str(BOSE_SEND), "send", BOSE_HOST, BOSE_PORT], input=pcm,
                           capture_output=True, timeout=240)
+    send_s = time.monotonic() - started
+    _BOSE_TTS.update({"pcm_s": round(len(pcm) / (int(BOSE_RATE) * 4), 1),
+                      "synth_s": round(synth_s, 1), "send_s": round(send_s, 1)})
     if sent.returncode != 0:
         _BOSE_WHY = f"netaudio send rc={sent.returncode}: {sent.stderr[:160]!r}"
         print(f"bose send rc={sent.returncode}: {sent.stderr[:200]!r}", file=sys.stderr)
@@ -576,6 +588,7 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
             row["bose_why"] = why
         if profile_why:
             row["profile_why"] = profile_why
+        row.update(_BOSE_TTS)  # tts engine and seconds; empty when the Bose path never synthesized
         log_exchange(site, row, now)
 
 

@@ -116,6 +116,18 @@ def test_a_connected_speaker_is_the_mouth(tmp_path, monkeypatch):
     assert "profile_why" not in _log(site)[0]
 
 
+def test_the_spoken_row_names_its_synth_engine_and_timings(tmp_path, monkeypatch):
+    """A 128 s line (2026-12-21 19:10Z) left no trace of which engine ran or where the time went."""
+    site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
+    _links(tmp_path, monkeypatch, "connected")
+    monkeypatch.setattr(resp.subprocess, "run", _bose_runner([]))
+    assert resp.speak("привет", "ru", site) == (0, "bose")
+    row = _log(site)[0]
+    assert row["tts"] == "tiny-voca"
+    for field in ("tts_s", "pcm_s", "synth_s", "send_s"):
+        assert isinstance(row[field], float) and row[field] >= 0, field
+
 def test_a_failed_profile_switch_keeps_its_cause_on_the_row(tmp_path, monkeypatch):
     """A narrowband line still plays, but the row says the wideband profile was never set.
 
