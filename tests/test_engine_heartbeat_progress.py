@@ -10,6 +10,7 @@ review subagent was on its 74th tool call, and the review was discarded.
 """
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -136,6 +137,36 @@ def test_a_frozen_subagent_heartbeat_is_cut_as_silence(tmp_path: Path, monkeypat
     elapsed = time.monotonic() - started
     assert "silent 1s" in str(caught.value)
     assert elapsed < 12, f"a frozen job was tolerated {elapsed:.1f}s"
+
+
+def test_output_already_on_disk_at_the_first_poll_is_still_cut_as_stall(tmp_path: Path, monkeypatch):
+    """A child that speaks before wait_bounded's first poll and then hangs is cut at stall_gap.
+
+    The 50d0d75f delivery check caught the race: when the child wrote its real line before the
+    runner took its initial progress reading, last_growth stayed at start, so the pre-deadline
+    stall branch read the run as never having produced output and waited out the soft deadline.
+    """
+    monkeypatch.setattr(proc, "POLL_S", 0.2)
+    out = tmp_path / "stream"
+    with open(out, "wb") as handle:
+        process = subprocess.Popen([sys.executable, "-c", FROZEN_JOB], env=dict(os.environ),
+                                   cwd=tmp_path, stdin=subprocess.DEVNULL, stdout=handle,
+                                   stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        deadline = time.monotonic() + 5
+        while out.stat().st_size == 0 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert out.stat().st_size > 0, "the child never wrote its first line"
+        started = time.monotonic()
+        with pytest.raises(EngineTimeout) as caught:
+            proc.wait_bounded(process, timeout=30, watched=out, hard_timeout=60,
+                              idle_gap=1.0, stall_gap=1.0)
+        elapsed = time.monotonic() - started
+    finally:
+        if process.poll() is None:
+            proc._kill_group(process)
+    assert "silent 1s" in str(caught.value)
+    assert elapsed < 12, f"a frozen job whose output arrived early was tolerated {elapsed:.1f}s"
 
 
 def test_the_reader_waits_for_a_complete_line(tmp_path: Path):

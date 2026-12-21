@@ -550,7 +550,12 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
             # A flagged tool loop gets the shorter LOOP_STALL_GAP_S: its output no longer counts
             # as progress, so the silence it accrues is not a slow turn to wait out.
             gap = min(stall_gap, LOOP_STALL_GAP_S) if reader.repeat.get('looping') else stall_gap
-            if last_growth > start and now - last_growth >= gap:
+            # Output already on disk at the first poll was produced before the loop's first
+            # timestamp (last_growth stays == start), and must still count as "has produced
+            # output": otherwise a child that speaks and then hangs is left to the soft
+            # deadline instead of being cut at stall_gap (release 50d0d75f check failure).
+            produced = last_growth > start or (last_size or 0) > 0
+            if produced and now - last_growth >= gap:
                 awaiting = _awaiting_tools(process) is True or reader.awaiting_job(now, stall_gap)
                 if not awaiting and _awaiting_tools(process) is False:
                     code = process.poll()
@@ -560,7 +565,7 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
                     raise _cut("stall", f"silent {gap:g}s before the {timeout:g}s deadline (no live child){looped}",
                                idle_s=round(now - last_growth, 1), **_memory_state(process))
                 boundary = now + POLL_S
-            elif last_growth > start:
+            elif produced:
                 boundary = last_growth + gap
             else:
                 boundary = soft_at
