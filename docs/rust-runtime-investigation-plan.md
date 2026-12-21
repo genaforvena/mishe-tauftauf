@@ -7539,3 +7539,44 @@ built; its golden contract is this baseline: same 316,421-entry digest and
 identical outputs of the three snapshot consumers (artifact recurrence,
 DM disposition, evidence binding), paired on the same home, bar 2% of
 `snapshot_s`. The baseline arm is no longer UNKNOWN; the candidate arm is.
+
+### 10.274 Clean snapshot profile: the Python parent is two glue loops, the record feeder and the frame consumer (2026-12-21)
+
+With pressure again at `some avg10=0.00-0.02` and no scan running, one
+`cProfile` run of `Feed(home).entries(facts=True)` through
+`runtime/current/src` on the live home (tape 316,430 entries; capped scope
+`MemoryMax=3G -p MemoryHigh=2G -p CPUQuota=200%`, nice 10; harness
+`/var/tmp/rp-snap-prof-20261221.py`, output
+`/var/tmp/rp-snap-prof-20261221.out`) took 6.212 s wall, 4.80 s parent CPU,
+3.02 s child CPU, 614 MB peak RSS. cProfile inflates the 3.159 s baseline in
+10.273 about 2x, so read shares, not totals:
+
+- **Frame consumer `_iter_streamed_feed`**: 3.367 s cumulative over 316,430
+  entries (self 1.202). Inside it: `_read_facts` 0.907 s cumulative (self
+  0.562), `bytes.decode` 0.391, `stdout.read` 0.347, `FeedEntry.__init__`
+  0.330, `readline` 0.235, `split` 0.148, `endswith` 0.129.
+- **Records-child feeder**: `_RecordsChild.write` 4.361 s cumulative over
+  198,790 reference-bearing entries (self 0.561; the cumulative includes
+  blocking on the child whose own CPU is 3.02 s). Its own Python cost is
+  `BufferedWriter.write` 596,370 calls (three per entry) 1.407 s self,
+  `_child_for` 0.255 s cumulative with `_same_home` Path comparison 0.204 s,
+  `encode` 0.069, `translate` 0.069, `partition` 0.055.
+- **Kind attach** `_attach_kinds`: 0.207 s cumulative.
+
+So the snapshot's Python parent is dominated by two per-entry loops that exist
+only to bridge the two Rust children: parse the framer's text into entries and
+facts, then re-encode 198,790 of those bodies and pipe them back into
+`mishe-records`, one child lookup per entry. The 10.101-10.111 conclusion that
+"a Rust framer handing Python entries would still pay FeedEntry construction"
+now misses the larger half: a one-pass Rust snapshot reader that frames, emits
+facts and dispatches verification directly (linking the `mishe-records`
+library or owning the child) removes both loops, the re-encode and the
+parent→child→parent body round trip. The 10.109 prototype already built
+entries in Rust at 0.59-0.65 CPU-s for 310k entries against Python's 1.45
+CPU-s, so the candidate arm is a single Rust pass producing the snapshot
+(entries with facts and kinds) rather than a different wire format for the
+existing two-child pipeline. The three snapshot consumers still need the
+entries; whether their projection also moves is the following question, not a
+prerequisite for this arm. Next: build that one-pass reader against the 10.273
+golden contract (identical 316,421-entry digest and identical outputs of the
+three consumers on the same home, paired, bar 2% of `snapshot_s`).
