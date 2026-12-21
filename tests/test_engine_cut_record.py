@@ -36,8 +36,7 @@ def test_a_hard_cap_cut_is_named(tmp_path: Path):
         proc.run_bounded([sys.executable, "-c", "import time,sys\nprint('x',flush=True)\ntime.sleep(60)\n"],
                          env=dict(os.environ), cwd=tmp_path, timeout=0.5, stdout_to=tmp_path / "stream",
                          hard_timeout=1.0, idle_gap=0.5)
-    assert caught.value.cut in {"hard_cap", "idle_gap", "stall", "soft_deadline"}
-    assert caught.value.cut is not None
+    assert caught.value.cut == "hard_cap"
 
 
 def test_a_hard_cap_records_the_state_that_deferred_earlier_cuts(tmp_path: Path):
