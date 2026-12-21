@@ -52,7 +52,9 @@ def test_a_hard_cap_records_the_state_that_deferred_earlier_cuts(tmp_path: Path)
     assert detail["awaiting_tools"] is False
     assert detail["awaiting_job"] is False
     assert detail["jobs"] == {}
-    assert detail["idle_s"] >= 0
+    # idle_gap is 30 s: an idle_s well under it shows the cap fired while the engine was
+    # still producing, so the stall and idle branches really were deferred, not merely typed.
+    assert 0 <= detail["idle_s"] < 10.0, "the engine was producing, not idle, at the 1s cap"
 
 
 def test_a_cut_without_a_bound_has_no_detail():

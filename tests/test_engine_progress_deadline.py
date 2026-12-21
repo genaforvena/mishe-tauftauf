@@ -126,10 +126,13 @@ def test_a_deadline_cut_records_the_state_that_decided_it(tmp_path: Path):
         proc.run_bounded([sys.executable, "-c", GROWING], env=dict(os.environ), cwd=tmp_path,
                          timeout=1, stdout_to=out, first_output_s=60)
     detail = caught.value.detail
-    assert detail["idle_s"] >= 0
-    assert detail["awaiting_tools"] in (True, False, None)
-    assert detail["awaiting_job"] in (True, False)
-    assert isinstance(detail["jobs"], dict)
+    # The run is still producing under a real process table: the state that decided the cut
+    # is measured, not merely typed. The silence is far under the idle gap, so this was not a
+    # silence cut; the only source of None (an unreadable table) would be evidence itself.
+    assert detail["idle_s"] < 60.0, "the silence is far under the idle gap, so this was no silence cut"
+    assert detail["awaiting_tools"] is False
+    assert detail["awaiting_job"] is False
+    assert detail["jobs"] == {}
 
 
 def test_the_hard_cap_holds_within_a_tenth_of_a_second(tmp_path: Path):
