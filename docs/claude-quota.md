@@ -146,6 +146,15 @@ Status: no code applies a 50% gate, and the router does not read the policy.
   "unmeasured, route holds" reading `engine-routing` already uses. A dead credential, an
   unrouted account or an account with no counted traffic still alerts, and the accounts stay
   listed under "Unmeasured" in `SITE_HOME/operator/budget.md`.
+  An account whose provider is deliberately not routed sits in the snapshot's
+  `DISABLED_ACCOUNTS` set: its reading stays visible in `budget.md` and
+  `engine/budget.json` but does not alert. Prune the set when a provider returns
+  (`go-a` removed 2026-12-21, it had been routed and live for weeks) and add an
+  entry on retirement (`sensenova-a` added 2026-12-21: retiring its route on
+  2026-12-20 removed the counted traffic that had held its `UNREADABLE` row
+  unmeasured, so the row held the aggregate `budget` signal RED). A retired
+  candidate stays listed under role routes and is skipped through the routes
+  `retired` list, so the unmeasured rule counts only non-retired candidates.
   The pane `SITE_HOME/operator/budget/budget_view.py` has been
   render-only since 2026-11-12: it draws the producer's burn and ETA and decides
   nothing.
