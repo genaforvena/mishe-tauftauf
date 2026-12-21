@@ -248,6 +248,29 @@ def test_run_round_marks_the_first_round_after_a_fix_in_the_row_it_persists(tmp_
     assert read["verdict"] == "UNKNOWN"
 
 
+def test_a_retested_finding_does_not_mark_later_rounds_after_fix(tmp_path, monkeypatch):
+    """f-030: after a finding reaches retested, the next round counts as unaided again."""
+    home = _set(tmp_path)
+    version = novice.set_version(novice.load_set(home))
+    _round(home, {"T01": _result("PASS")})
+    novice._append(home, novice.FINDINGS, {"id": "F001", "at": 1.0, "task": "T01", "step": 1,
+                                           "kind": "program", "status": "fixed", "set": version})
+    novice._append(home, novice.FINDINGS, {"id": "F001", "at": 2.0, "task": "T01", "step": 1,
+                                           "kind": "program", "status": "retested", "set": version,
+                                           "retested_on": version, "retested_at": 2.0})
+    clone, site = tmp_path / "clone", tmp_path / "site-run"
+    clone.mkdir()
+    site.mkdir()
+    monkeypatch.setattr(novice, "sandbox", lambda *a, **k: {"state": "ready", "head": "h", "steps": [],
+                                                           "clone": clone, "site": site})
+    monkeypatch.setattr(novice, "_run_task", lambda task, c, s: _result("PASS"))
+    record = novice.run_round(home, now=2000.0, workspace_dir=tmp_path, refresh=True)
+    assert record["results"]["T01"]["after_fix"] is False
+    stored = novice.rounds(home)[-1]
+    assert stored["results"]["T01"]["after_fix"] is False
+    assert novice.unaided_read(home, now=2000.0)["verdict"] == "GREEN"
+
+
 def test_a_round_that_stops_running_does_not_leave_its_green_standing(tmp_path):
     """Measured 2026-12-19: with no age bound, two PASS rounds read GREEN forever after the round stopped."""
     home = _set(tmp_path)

@@ -392,14 +392,17 @@ def run_round(home, *, now: float, workspace_dir=None, timeout: float = RUN_TIME
         _append(home, ROUNDS, record)
         return record
     clone, site = made["clone"], made["site"]
-    prior = findings(home)
     for task in data["tasks"]:
         if only and task["id"] not in only:
             continue
         record["results"][task["id"]] = _run_task(task, clone, site)
     # Mark the round before it is written: the persisted row and the brief both read after_fix.
+    # Only a finding whose *latest* state is fixed marks a first round after the fix; once a
+    # later round retests it, later rounds are unaided again.
+    latest = latest_findings(home).values()
     for tid, result in record["results"].items():
-        result["after_fix"] = any(row.get("status") == "fixed" and row.get("task") == tid for row in prior)
+        result["after_fix"] = any(row.get("status") == "fixed" and row.get("task") == tid
+                                  for row in latest)
     record["brief"] = _write_brief(home, record, data, number)
     _append(home, ROUNDS, record)
     _retest(home, record["results"], version, now)
