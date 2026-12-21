@@ -7628,3 +7628,57 @@ the next step once pressure is low and the store is warm. Lesson recorded for
 future arms: never hard-link live records for an isolated home; use the live
 home with store snapshots or a bind-mounted/copied records tree, and verify
 store-hit identity before timing.
+
+### 10.276 Golden contract passes; rebuild checkpoint uses snapshot offsets (2026-12-21)
+
+The 10.273 golden contract is **met** on the live home with the verified store
+warm. The rewarm finished at 04:56:38Z (174,452 rows in
+`records.verified.sqlite3`; a direct `mishe-snapshot read` of the 299 MB tape
+ran rc=0 in 2.36 s wall, 1.55 u + 0.47 s), and the live site now pins release
+`823a26362` (containing `e7fb21fba`) with `bin/mishe-snapshot` installed
+(sha256 `2172c546`, peer fix `5d8fe8fd8`, tests pass).
+
+Paired arms on the live home via `runtime/current/src`
+(`/var/tmp/rp-snap-golden2.py`, full outputs
+`/var/tmp/rp-snap-golden2.json`), old path (`_iter_streamed_feed` +
+`_verify_records` + `_attach_kinds`) vs `Feed(home).entries(facts=True)`, same
+299,015,166 B tape and 316,465 entries:
+
+- Identical entry/facts/kind digest `6ed773baa47b7208`; 198,790 entries carry
+  both a digest and a cited kind on both arms.
+- `_mind_artifact_recurrence` and `_coord_dm_disposition_age` outputs are
+  byte-identical; `_ledger_evidence_binding` differs only in its wall-clock
+  `read_at` / `measured_at` stamps (same counts and samples).
+- First pair: old 6.685 s, new 5.309 s. Alternating pairs in a capped scope
+  (`CPUQuota=200%`, `MemoryMax=3G`, nice 10) while host CPU PSI was ~41 from
+  other minds and a training job: old wall 4.785/4.784 s, total CPU
+  5.544/5.560 s; new wall 3.487/4.182 s, total CPU 4.261/4.917 s. New is
+  12-28% cheaper, well past the 2% bar, digest-identical (a clean-host absolute
+  wall against the 3.159 s baseline is not claimed while CPU PSI is high).
+
+Component timing exposed a remaining duplicate pass: in `mode == "rebuild"`
+`Feed.entries` called `_frame_offsets` after `_snapshot_stream` had already
+framed the whole tape, paying a second `mishe-tape frames` pass (1.275 child
+CPU-s, 0.700 s wall in the clean smoke below) on every live scan because the
+growing tape forces a rebuild. `mishe-snapshot` now emits each entry's header
+offset as a trailing field (contract 0.2; `mishe-tape`'s `frames::Entry.offset`
+already existed), and `Feed.entries` records those offsets while parsing the
+snapshot stream and skips `_frame_offsets` when present. A 0.1 snapshot binary
+that omits the field is still parsed and falls back to `_frame_offsets`, so the
+new Python works against the old installed binary; a 0.2 binary must only be
+installed after the pin carries this Python (or the live scan briefly falls
+back to its own reads).
+
+Verified against a fresh release build of the crate on the live tape: streamed
+offsets equal the framer's `--offsets` list element-for-element (316,465 of
+316,465), entry digest equals the old composed path, `_snapshot_stream` took
+2.182 s wall and the duplicate `_frame_offsets` pass (0.700 s) is gone, full
+`Feed.entries(facts=True)` 2.660 s wall in a capped scope. Tests:
+`tests/test_discovery_shared_snapshot.py` 5 passed (one fallback test updated
+to fault `MISHE_SNAPSHOT_BIN` because the snapshot path no longer touches
+`mishe-tape`), 8 targeted `tests/test_feed.py` checkpoint/offset tests passed,
+`tools/check_parsing.py` PASS.
+
+Next: after `runtime/current` includes this commit, install the rebuilt
+`mishe-snapshot` with `tools/install-rust-binaries.sh` and observe a live scan
+using the offset field (no `mishe-tape --offsets` call).

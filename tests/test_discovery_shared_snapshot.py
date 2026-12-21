@@ -160,14 +160,15 @@ def test_a_failed_shared_read_leaves_each_reading_on_its_own_read(monkeypatch, t
     # exists even though the tape can no longer be read.
     entries = feedmod.parse_feed((home / "chat.log").read_bytes(), home=home)
 
-    # A missing framer is a fault every tape read hits, so the shared read
-    # fails and the readers fall back to their own reads.
-    monkeypatch.setenv("MISHE_TAPE_BIN", str(tmp_path / "missing-framer"))
+    # A missing snapshot reader faults the shared one-pass read, so the
+    # readers fall back to their own reads.
+    monkeypatch.setenv("MISHE_SNAPSHOT_BIN", str(tmp_path / "missing-snapshot"))
 
     assert discovery._scan_snapshot(home) is None
 
-    # Without a snapshot, the disposition reading still reads the tape and
-    # reports the fault the way it does today.
+    # Without a snapshot, the disposition reading still reads the tape; a
+    # missing framer is a fault its own read hits and reports as UNKNOWN.
+    monkeypatch.setenv("MISHE_TAPE_BIN", str(tmp_path / "missing-framer"))
     disposition = discovery._coord_dm_disposition_age(home)
     assert disposition["state"] == "unknown"
     assert "MISHE_TAPE_BIN names no executable file" in disposition["sample"]

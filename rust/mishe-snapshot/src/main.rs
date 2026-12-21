@@ -8,11 +8,12 @@
 //! Output (stdout), per entry in tape order:
 //!
 //! ```text
-//! E <sequence> <timestamp> <source> <body-bytes> <reserved> <references> <sole-final> <single-line> <digest> <kind>\n
+//! E <sequence> <timestamp> <source> <body-bytes> <reserved> <references> <sole-final> <single-line> <digest> <kind> <offset>\n
 //! <body bytes, exactly body-bytes long>\n
 //! ```
 //!
-//! `<digest>` and `<kind>` are `-` when absent. Exit status: 0 when the whole
+//! `<digest>` and `<kind>` are `-` when absent; `<offset>` is the absolute
+//! byte offset of the entry's header line in the tape. Exit status: 0 when the whole
 //! range parses and verifies; 2 on a framing fault (`FeedError` text on
 //! stderr); 3 on a verification result (`ValueError` text on stderr); 4 on a
 //! records fault that is not a verification result; 1 on a usage or I/O error.
@@ -158,7 +159,7 @@ fn main() -> ExitCode {
         }
         write!(
             out,
-            "E {} {} {} {} {} {} {} {} {} {}\n",
+            "E {} {} {} {} {} {} {} {} {} {} {}\n",
             entry.sequence,
             entry.timestamp,
             entry.source,
@@ -169,6 +170,7 @@ fn main() -> ExitCode {
             u8::from(f.single_line),
             f.digest.as_deref().unwrap_or("-"),
             kind.as_deref().unwrap_or("-"),
+            entry.offset,
         )?;
         out.write_all(entry.body.as_bytes())?;
         out.write_all(b"\n")

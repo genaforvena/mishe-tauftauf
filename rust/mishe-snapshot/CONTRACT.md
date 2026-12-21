@@ -1,4 +1,4 @@
-# mishe-snapshot contract (version 0.1, responsibility: classifying snapshot read)
+# mishe-snapshot contract (version 0.2, responsibility: classifying snapshot read)
 
 `mishe-snapshot` owns one responsibility: reading a bounded tape range once —
 framing, computing each entry's eligibility facts and verifying record
@@ -23,7 +23,7 @@ mishe-snapshot read PATH --home SITE [--start N] [--offset N] [--size N] [--reco
 For each entry in tape order:
 
 ```text
-E <sequence> <timestamp> <source> <body-bytes> <reserved> <references> <sole-final> <single-line> <digest> <kind>\n
+E <sequence> <timestamp> <source> <body-bytes> <reserved> <references> <sole-final> <single-line> <digest> <kind> <offset>\n
 <body bytes, exactly body-bytes long>\n
 ```
 
@@ -32,6 +32,10 @@ E <sequence> <timestamp> <source> <body-bytes> <reserved> <references> <sole-fin
   `sole-final`, `single-line`, `digest`), flags as `0`/`1`, absent digest `-`.
 - `kind` is the verified record kind from the `mishe-records` library, or `-`
   when the entry cites no record or verification served no kind.
+- `offset` is the absolute byte offset of the entry's header line in the tape
+  (the same value `mishe-tape frames --offsets` prints). Version 0.2 adds this
+  trailing field; a 0.1 reader's header has no offset and a v0.2 consumer must
+  fall back to `mishe-tape frames --offsets`.
 - Record verification runs in-process over every entry whose facts report at
   least one reference line, with the same `Pass::entry`/`advance`/`flush`
   semantics the `verify` binary uses.

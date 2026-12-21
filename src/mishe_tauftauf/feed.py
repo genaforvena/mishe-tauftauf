@@ -568,16 +568,20 @@ def _spawn_snapshot(handle, *, home, start_sequence: int, offset: int, size: int
                             stderr=subprocess.PIPE, pass_fds=(fd,), close_fds=True)
 
 
-def _snapshot_stream(handle, *, home, start_sequence: int = 1, offset: int = 0, size: int):
+def _snapshot_stream(handle, *, home, start_sequence: int = 1, offset: int = 0, size: int,
+                     offsets: list[int] | None = None):
     """Entries with facts and cited kinds, streamed by ``mishe-snapshot``.
 
     One header line per entry:
 
-    ``E <seq> <ts> <src> <nbytes> <reserved> <refs> <sole> <single> <digest> <kind>``
+    ``E <seq> <ts> <src> <nbytes> <reserved> <refs> <sole> <single> <digest> <kind> [<offset>]``
 
     followed by the body bytes and a newline, where absent digest/kind are
-    ``-``. A framing fault is the same ``FeedError`` the framer raises, a
-    verification result the same ``ValueError`` the records pass raises, and a
+    ``-`` and ``<offset>`` is the entry header's absolute tape offset (added in
+    contract 0.2; absent from a 0.1 binary). When ``offsets`` is given, each
+    reported offset is appended so a checkpoint rebuild need not frame the tape
+    a second time. A framing fault is the same ``FeedError`` the framer raises,
+    a verification result the same ``ValueError`` the records pass raises, and a
     records fault ``RecordsUnknown``; any other output is ``TapeUnknown``.
     """
     entry_home = Path(home)
@@ -593,7 +597,7 @@ def _snapshot_stream(handle, *, home, start_sequence: int = 1, offset: int = 0, 
             if not line.endswith(b"\n"):
                 raise TapeUnknown("mishe-snapshot output truncated mid-header")
             parts = line[:-1].split(b" ")
-            if len(parts) != 11 or parts[0] != b"E":
+            if len(parts) not in (11, 12) or parts[0] != b"E":
                 raise TapeUnknown("mishe-snapshot emitted a non-contract header")
             if (parts[5] not in (b"0", b"1") or parts[7] not in (b"0", b"1")
                     or parts[8] not in (b"0", b"1")):
@@ -601,10 +605,13 @@ def _snapshot_stream(handle, *, home, start_sequence: int = 1, offset: int = 0, 
             try:
                 sequence, nbytes, references = int(parts[1]), int(parts[4]), int(parts[6])
                 timestamp, source = parts[2].decode("ascii"), parts[3].decode("ascii")
+                frame_offset = int(parts[11]) if len(parts) == 12 else None
             except (ValueError, UnicodeDecodeError) as exc:
                 raise TapeUnknown(f"mishe-snapshot header field invalid: {exc}") from exc
             if references < 0:
                 raise TapeUnknown("mishe-snapshot fact line reference count is negative")
+            if frame_offset is not None and frame_offset < 0:
+                raise TapeUnknown("mishe-snapshot header frame offset is negative")
             digest_raw, kind_raw = parts[9], parts[10]
             if digest_raw == b"-":
                 digest = None
@@ -628,6 +635,8 @@ def _snapshot_stream(handle, *, home, start_sequence: int = 1, offset: int = 0, 
                 raise TapeUnknown(f"mishe-snapshot body is not UTF-8: {exc}") from exc
             facts = Facts(parts[5] == b"1", references, parts[7] == b"1",
                           parts[8] == b"1", digest, kind)
+            if offsets is not None and frame_offset is not None:
+                offsets.append(frame_offset)
             yield FeedEntry(sequence, timestamp, source, text, entry_home, facts)
         complete = True
     finally:
@@ -1833,13 +1842,18 @@ class Feed:
                 use_snapshot = (facts and verify_records and payloads is None
                                 and start == 1 and limit is None and self.home is not None)
                 if mode == "rebuild":
+                    offsets = None
                     if use_snapshot:
+                        snapshot_offsets: list[int] = []
                         entries = list(_snapshot_stream(handle, home=self.home, offset=offset,
-                                                        size=end_offset))
+                                                        size=end_offset, offsets=snapshot_offsets))
+                        if len(snapshot_offsets) == len(entries):
+                            offsets = snapshot_offsets
                     else:
                         entries = list(_iter_streamed_feed(handle, home=self.home, facts=facts,
                                                            offset=offset, size=end_offset))
-                    offsets = _frame_offsets(handle, offset, end_offset, start_sequence=1)
+                    if offsets is None:
+                        offsets = _frame_offsets(handle, offset, end_offset, start_sequence=1)
                     if len(offsets) != len(entries):
                         raise FeedError("feed frame index disagrees with canonical parser")
                     index = {"version": 1, "sequence": len(entries),
