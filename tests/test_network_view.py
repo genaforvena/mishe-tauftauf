@@ -3514,6 +3514,20 @@ def test_value_first_keeps_a_whole_numbered_clause_and_drops_a_long_run():
     assert short.endswith(" …; sample 46 s old"), short
 
 
+def test_value_first_ranks_a_measured_field_ahead_of_the_sparkline():
+    # Live 80x24 2026-12-21 18:06Z: the gateway row kept "0% loss" and the
+    # sparkline but dropped "jitter 0.01 ms" -- the pane showed no jitter while
+    # the probe had measured one, the same silent absence as "jitter UNKNOWN".
+    data = [{"at": "2026-12-21T17:56:00Z",
+             "gateway": {"avg_ms": 0.4, "loss_pct": 0, "jitter_ms": 0.06}}]
+    row = view.gateway_line(data)
+    short = view._value_first(row, 80)
+    assert len(short) <= 80, short
+    assert "jitter 0.06 ms" in short, short
+    assert "; sample " in short, short
+
+
+
 def test_value_first_keeps_a_short_row_untouched():
     row = "  HOME INTERNET: OK"
     assert view._value_first(row, 80) == row

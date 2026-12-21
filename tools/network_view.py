@@ -4651,51 +4651,47 @@ def _value_first(row, max_cols):
     # 10: 0") or the rest of a reading ("TCP segments sent in the last 57 min
     # were retransmissions"). A bar run is a shape and may be shortened; the
     # words after it are kept whole first.
+    # A measured field of the head (jitter, loss) ranks ahead of the sparkline:
+    # the bars are a shape and the field is a reading. Live 80x24 2026-12-21
+    # 18:06Z: "router (LAN) 0.5 ms 0% loss jitter 0.01 ms …" kept the jitter,
+    # but at 90 columns "jitter 0.06 ms" spent the room the bars needed and at
+    # 80 the bars alone pushed it off -- the pane showed a loss and no jitter
+    # while the probe had measured one. Head fields go in whole, longest first,
+    # each only if it fits, and the sparkline takes whatever room is left.
     if rest_words and room > 4:
-        first, _, after = rest_words.partition(" ")
-        bars, tail_words = first, after
-        while tail_words and all(ch in SPARK for ch in tail_words.split(" ")[0]):
-            word, _, tail_words = tail_words.partition(" ")
-            bars += " " + word
-        if bars and all(ch in SPARK for ch in bars.replace(" ", "")):
-            # A bar run may end anywhere, so it is what gets shortened; the
-            # words after it are kept whole first -- a shape is not a reading.
-            if tail_words and len(tail_words) + 2 <= room:
-                pieces.append(bars[:max(1, room - len(tail_words) - 2)])
-                pieces.append(tail_words)
-                room = 0
-            else:
-                cut = bars[:max(1, room - 1)]
-                pieces.append(cut)
-                room -= len(cut) + 2
-        else:
-            # Not a sparkline: the head's own remainder is the rest of a
-            # reading ("TCP segments sent in the last 57 min were
-            # retransmissions", "failed in last 10: 0"). Keep it whole, or cut
-            # it at a clause boundary or a word boundary, never mid-number: a
-            # plain width cut left "failed in last 1" for 10. Nothing follows
-            # it: a comma clause glued on read as "0.07% of, about usual".
-            inner = _clause_bounds(rest_words)
-            whole = rest_words if len(rest_words) + 2 <= room else ""
-            if not whole and inner:
-                fits = [i for i in inner if i + 1 <= room - 1]
-                whole = rest_words[:fits[-1] + 1].rstrip() if fits else ""
-            if not whole:
-                # End on a whole field when one fits: these rows are aligned
-                # columns separated by 2+ spaces, and a word cut inside one
-                # left "jitter 0.06" (a number with no unit) or "jitter" alone,
-                # which reads exactly like the "jitter UNKNOWN" the view prints
-                # when the probe did not measure it (live 2026-12-21 17:09Z,
-                # 80x24: the probe had jitter_ms 0.02).
-                ends = [m.start() for m in re.finditer(r"\s{2,}", rest_words) if m.start() <= room]
-                if ends:
-                    whole = rest_words[:ends[-1]].rstrip()
-                else:
-                    cut = rest_words[:max(0, room - 2)].rstrip()
-                    whole = cut[:cut.rfind(" ")] if " " in cut else cut
-            if whole:
-                pieces.append(whole)
-                room = 0
+        fields = [f for f in re.split(r"\s{2,}", rest_words.strip()) if f]
+        # A bar run is a shape, wherever it sits (its own field, or glued one
+        # space to the words after it): peel it out before the fields rank.
+        bars, words = "", []
+        for f in fields:
+            toks = f.split(" ")
+            run = 0
+            while run < len(toks) and toks[run] and all(ch in SPARK for ch in toks[run]):
+                run += 1
+            if run:
+                bars += " " + " ".join(toks[:run]) if bars else " ".join(toks[:run])
+            if run < len(toks):
+                words.append(" ".join(toks[run:]))
+        # A measured field is a reading; a plain word ("0% loss") is context.
+        # Numbered fields first, then any other word, each longest first (the
+        # most reading per column) and only if it fits whole -- a field cut
+        # mid-way drops the number it exists to show. Then they are printed in
+        # the row's own order, so the shortened row reads as written.
+        ranked = sorted(words, key=lambda f: (not any(ch.isdigit() for ch in f), -len(f)))
+        keep, left = set(), room
+        for field in ranked:
+            if len(field) + 2 <= left:
+                keep.add(field)
+                left -= len(field) + 2
+        for field in words:
+            if field in keep:
+                pieces.append(field)
+        # The sparkline is shortened while a measured field still fits, and
+        # dropped rather than shown beside a reading it pushed off the pane
+        # (live 80x24 2026-12-21 18:11Z: "0% loss █" stayed, "jitter 0.06 ms" went).
+        if bars and not any(f not in keep and any(ch.isdigit() for ch in f) for f in words):
+            pieces.append(bars[:max(1, left - 1)])
+        room = 0
     # Then the whole clauses, the numbered ones first: a clause cut mid-way
     # can drop the number it exists to show ("failed in last 10:" without its
     # 0), and a repeat is dropped, never printed twice: two bands both print
