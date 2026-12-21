@@ -139,6 +139,44 @@ def test_a_quiet_window_with_no_retained_line_says_so(tmp_path):
     assert r["verdict"] == hm.UNKNOWN and "no line in the retained log" in r["why"]
 
 
+def _talk(site, rows):
+    """Write transcript rows in the listener's own shape: ``epoch`` is the time, ``t`` is text."""
+    day = time.strftime("%Y-%m-%d", time.gmtime(NOW))
+    path = site / "private" / "text-around-us" / f"{day}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [{"epoch": t, "t": time.strftime("%H:%M:%S", time.gmtime(t)), "text": text}
+            for t, text in rows]
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+
+
+def test_room_talk_with_no_line_spoken_points_at_the_call_path(tmp_path):
+    """A quiet room and an unheard answer are different: talk in the window means someone
+    was heard and nothing was spoken back (2026-12-21: the call watcher was down from
+    19:28Z and the note still said "quiet room, not a fault")."""
+    site = _site(tmp_path, rows=[_row(NOW - hm.WINDOW_S - 120)])
+    _talk(site, [(NOW - 90, "привет миша"), (NOW - 30, "ты здесь")])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.UNKNOWN
+    assert "the room was heard" in r["why"] and "nothing was spoken back" in r["why"], r["why"]
+    assert "quiet room" not in r["why"]
+    assert time.strftime("%H:%MZ", time.gmtime(NOW - 30)) in r["why"]
+
+
+def test_room_talk_older_than_the_window_is_a_quiet_room(tmp_path):
+    site = _site(tmp_path)
+    _talk(site, [(NOW - hm.WINDOW_S - 5, "старая фраза")])
+    r = hm.measure(site, now=NOW)
+    assert "quiet room" in r["why"] and "the room was heard" not in r["why"], r["why"]
+
+
+def test_an_unreadable_transcript_stays_a_quiet_room(tmp_path):
+    """A missing transcript is not evidence of talk: the note must not claim a call path fault."""
+    site = _site(tmp_path, rows=[_row(NOW - hm.WINDOW_S - 120)])
+    (site / "private" / "text-around-us" / f"{time.strftime('%Y-%m-%d', time.gmtime(NOW))}.jsonl").unlink(missing_ok=True)
+    r = hm.measure(site, now=NOW)
+    assert "quiet room" in r["why"], r["why"]
+
+
 def test_an_unreadable_responder_log_is_unknown(tmp_path):
     site = _site(tmp_path)
     (site / hm.RESPONDER).unlink()

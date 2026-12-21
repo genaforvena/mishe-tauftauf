@@ -47,8 +47,12 @@ WINDOW_S = 900.0
 READING_MAX_AGE_S = 900.0
 
 
-def _rows(path: Path, since: float) -> list[dict] | None:
-    """Parsed rows newer than ``since``; None when the file cannot be read at all."""
+def _rows(path: Path, since: float, key: str = "t") -> list[dict] | None:
+    """Parsed rows whose numeric ``key`` is newer than ``since``; None when unreadable.
+
+    The responder log stamps rows in ``t``; a text-around-us row carries its clock time in
+    ``epoch`` and keeps ``t`` for the HH:MM:SS text, so the caller names the stamp key.
+    """
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -62,10 +66,20 @@ def _rows(path: Path, since: float) -> list[dict] | None:
             row = json.loads(line)
         except ValueError:
             continue  # a torn last line is another writer's business, not a verdict
-        t = row.get("t")
+        t = row.get(key)
         if isinstance(t, (int, float)) and t >= since:
             out.append(row)
     return out
+
+
+def _talk_rows(home: Path, now: float) -> list[dict] | None:
+    """Text-around-us rows of ``now``'s day as ``{"t": epoch, "text": ...}``; None when unreadable."""
+    day = time.strftime("%Y-%m-%d", time.gmtime(now))
+    rows = _rows(home / "private" / "text-around-us" / f"{day}.jsonl", float("-inf"), key="epoch")
+    if rows is None:
+        return None
+    return [{"t": float(row["epoch"]), "text": str(row["text"])}
+            for row in rows if str(row.get("text") or "").strip()]
 
 
 def speaker_reading(home: Path, now: float) -> tuple[str, str, float | None]:
@@ -102,18 +116,27 @@ def _age_text(age_s: float) -> str:
     return f"{age_s / 3600:.1f} h ago"
 
 
-def _last_line_note(last: dict | None, now: float, window_s: float) -> str:
+def _last_line_note(last: dict | None, now: float, window_s: float,
+                    heard: dict | None = None) -> str:
     """Why there is no line in the window, without making a quiet room look like a dead mouth.
 
     Quiet is UNKNOWN because nothing was spoken for the check to judge, not because the
     mouth failed; say that in the reason so a reader does not take UNKNOWN for broken.
+    ``heard`` is the newest room-talk row in the window: people talking with no line spoken
+    is not a quiet room -- it points at the call path between the listener and the mouth.
     """
     quiet = f"no line spoken in the last {round(window_s / 60)} min"
     if last is None:
-        return f"{quiet} (no line in the retained log) — quiet room, nothing to judge, not a fault"
-    target = "the speaker" if last.get("target") == "bose" else "the Note3 fallback"
-    return (f"{quiet} (last at {_when_text(last['t'], now)} on {target}, "
-            f"{_age_text(now - last['t'])}) — quiet room, nothing to judge, not a fault")
+        tail = f"{quiet} (no line in the retained log)"
+    else:
+        target = "the speaker" if last.get("target") == "bose" else "the Note3 fallback"
+        tail = (f"{quiet} (last at {_when_text(last['t'], now)} on {target}, "
+                f"{_age_text(now - last['t'])})")
+    if heard is None:
+        return f"{tail} — quiet room, nothing to judge, not a fault"
+    return (f"{tail} but the room was heard at {_when_text(heard['t'], now)} "
+            f"({_age_text(now - heard['t'])}) and nothing was spoken back: check the call "
+            "path (listener to call watcher to mouth), not the room")
 
 
 def lines_in(rows: list[dict]) -> list[dict]:
@@ -146,7 +169,9 @@ def measure(home: Path, now: float | None = None, window_s: float = WINDOW_S) ->
     reading = {"speaker": value, "speaker_age": None if age is None else round(age)}
     if newest is None:
         last = max(lines_in(rows), key=lambda r: r["t"], default=None)
-        reading.update(verdict=UNKNOWN, why=_last_line_note(last, now, window_s))
+        talk = _talk_rows(home, now) or []
+        heard = max((r for r in talk if r["t"] >= now - window_s), key=lambda r: r["t"], default=None)
+        reading.update(verdict=UNKNOWN, why=_last_line_note(last, now, window_s, heard))
         return reading
     on_bose = sum(1 for r in spoken if r["target"] == "bose")
     on_note3 = len(spoken) - on_bose
