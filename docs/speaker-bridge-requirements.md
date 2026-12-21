@@ -344,3 +344,14 @@ lines at 11:15Z and 11:16Z played on the Bose and read GREEN, and the room's 11:
 was answered. The bridge request stands (DM 367): publish the card's active profile and
 whether `a2dp-sink` is available in `stream-status`, so a profile failure is visible
 without the mouth's stderr.
+
+2026-12-21 13:12-13:14Z: `gbt-audio` ignores its arguments. `gbt-audio --help` does not print
+usage: it starts a second bridge beside the running service, and that copy opened its own
+`pw-record` on the Bose HFP source and its own reader of `capture.fifo` alongside the
+listener's. It looped `audio: stream did not appear; restarting` while the real bridge stayed
+linked and flowing, so the status file was honest throughout and nothing was lost; the probe's
+child pipeline outlived the command timeout (reparented) and was killed by hand. The resolver is
+gbt: `gbt-audio` should print usage and exit for unknown options instead of starting the
+service, and the documented one-shot status query stays `goluboytooth --once DEVICES.json
+STATUS_FILE` (never `gbt-audio <args>`). `netaudio` likewise has only `send`, `receive` and
+`volume`: `netaudio stream-status` prints the usage line and exits 3.
