@@ -97,6 +97,26 @@ def test_phones_are_per_device_with_stale_counted_and_no_person_keys(tmp_path):
     assert p["note3"]["ok"] == 2 and p["note3"]["accel_std"] == 1.0 and p["note3"]["battery_last"] == 79
     assert p["redmi10"]["stale"] == 1 and p["redmi10"]["lux_mean"] == 40.0
 
+def test_phones_record_wifi_rssi_min_and_last_for_ok_rows(tmp_path):
+    home, d = site(tmp_path)
+    rssi_ok = {"status": "ok", "wifi_rssi_dbm": -50}
+    rssi_ok2 = {"status": "ok", "wifi_rssi_dbm": -60}
+    put(d / "phones.jsonl", [{"t": H0 + 10, "note3": rssi_ok, "redmi10": {"status": "ok"}},
+                             {"t": H0 + 130, "note3": rssi_ok2, "redmi10": {"status": "stale"}}])
+    hf.run(home, H0 + 3601)
+    p = store_rows(tmp_path)[0]["phones"]
+    assert p["note3"]["wifi_rssi_min"] == -60 and p["note3"]["wifi_rssi_last"] == -60
+    assert "wifi_rssi_min" not in p["redmi10"]
+
+
+def test_phones_skip_null_and_unknown_status_wifi_rssi(tmp_path):
+    home, d = site(tmp_path)
+    put(d / "phones.jsonl", [{"t": H0 + 10, "note3": {"status": "unknown", "wifi_rssi_dbm": -50}},
+                             {"t": H0 + 130, "note3": {"status": "ok", "wifi_rssi_dbm": None}}])
+    hf.run(home, H0 + 3601)
+    p = store_rows(tmp_path)[0]["phones"]
+    assert "wifi_rssi_min" not in p["note3"]
+
 
 def test_no_source_files_is_unknown_not_green(tmp_path):
     code, detail = hf.run(tmp_path, H0)

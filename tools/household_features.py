@@ -192,6 +192,9 @@ def phone_features(rows):
         batt = [v["battery_pct"] for v in good if finite(v.get("battery_pct"))]
         if batt:
             feat.update(battery_min=min(batt), battery_last=batt[-1])
+        wifi = [v["wifi_rssi_dbm"] for v in good if finite(v.get("wifi_rssi_dbm"))]
+        if wifi:
+            feat.update(wifi_rssi_min=min(wifi), wifi_rssi_last=wifi[-1])
         lux = [v["lux"] for v in good if finite(v.get("lux"))]
         if lux:
             feat["lux_mean"] = round(statistics.fmean(lux), 2)
