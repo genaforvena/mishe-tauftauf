@@ -298,6 +298,16 @@ true link failure. Confirmed again at 10:15Z: `goluboytooth --once /nonexistent/
 stray file was removed from the checkout, and our consumers read the bridge's own file, not a
 CLI-written one.
 
+2026-12-21 13:55Z, the clobber reproduced directly against a good status document: with
+`/nonexistent/devices.json` and a STATUS_FILE holding the bridge's real fields
+(`{"written":...,"link":"connected","linked":true,"flowing":true,"volume":50}`), `goluboytooth
+--once` printed the UNKNOWN line, exited 0 and replaced the file with `not-connected`. The same
+command with a readable DEVICES.json replaces it with `connected`, i.e. the one-shot writes only
+the link word over whatever was there. So the window the 10:12Z note describes is not a race
+between two writers: pointed at the real `stream-status` the one-shot destroys the rich
+document until the bridge's next second. Resolver is gbt (breaker); the bounded fix stays
+"exit non-zero and write nothing when DEVICES.json cannot be read".
+
 2026-12-21 10:04-10:15Z capture state: the FIFO pair from 09:11Z has been held with no further
 profile churn (`goluboytooth-audio.service` journal shows one `capture profile ... selected`
 row since the restart), `capture_flowing: true`, volume 50, and the listener spent the hour
