@@ -48,7 +48,7 @@ the sink within one verify pass.
 Mishe's side: a spoken request reaches the `speaker` mind through the call watcher's DM
 with its text-around-us context; the answering mind sets the level with `netaudio volume N`,
 and a live set reaches the sink within one verify pass. There is no fixed volume ceiling:
-2026-12-20 to drop the earlier 50% cap and have the speaker a bit louder (70% chosen then), so
+the household asked on 2026-12-20 to drop the earlier 50% cap and have the speaker a bit louder (70% chosen then), so
 the voice follows the level they ask for across the sink's 0..100 range without clamping spoken
 requests to 50.
 
@@ -181,8 +181,13 @@ ended (missing/stale/malformed status is UNKNOWN and never blocks) before starti
 Bose playback, so a fast line does not start mid-switch. Reopening the FIFO after a
 reply costs ~2.4 s before `capture_flowing` is true again. (The ack clip's
 path changed at 20:47Z below, when it too took the speaking lock.) Remaining R6 steps:
-builder's answer on HFP playback while capture is open, breaker's re-attack of row
-4.5, and the USB camera stays as the fallback whenever the bridge status is stale.
+breaker's re-attack of row 4.5 (row 4.5 is `verified` in gbt's acceptance), and the USB
+camera stays as the fallback whenever the bridge status is stale.
+The HFP-playback question is answered, not open: while a capture listener holds the FIFO the
+card must stay in the HFP profile, so playback during capture is narrowband (gbt
+`docs/deploy.md`: the bridge "does not switch back to `a2dp-sink` behind an open FIFO because
+that removes the HFP capture source and ends the session"). The listener therefore closes the
+FIFO while `speaking.lock` holds, and the mouth switches back to `a2dp-sink` before it speaks.
 
 2026-12-20 19:20Z observation on the raspy voice: during a real spoken line (`speak` in the
 foreground, lock held, `pw-play` running) the card was sampled every 0.5 s. The first sample,
