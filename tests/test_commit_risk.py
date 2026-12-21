@@ -255,6 +255,20 @@ class CommitRiskTests(unittest.TestCase):
         self.assertIsNone(cr.system0(["rust/mishe-records/Cargo.toml"]))
 
 
+    def test_host_stage_text_lookup_decides_without_a_model(self):
+        # Replayed 2026-12-21 (727 decided rows): 5 unanimous ordinary model
+        # answers, 4 newly settled, 0 disagreements, 0 System 0 flips, 3
+        # escalations settled, 0 escape/conflict/non-additive votes.
+        path = "src/mishe_tauftauf/host_stage_text.py"
+        self.assertEqual(cr.system0([path]), "ordinary")
+        self.assertEqual(cr.system0([path, "docs/decision-rungs.md"]), "ordinary")
+        self.assertEqual(cr.system0([path, "src/mishe_tauftauf/discovery.py"]), "ordinary")
+        self.assertIsNone(cr.path_label(path + "\n"))
+        # Exact file, not a family: a sibling stays the model's residual.
+        self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/budget_producer.py"]))
+        result = cr.classify("unrelated subject", [path], None)
+        self.assertEqual((result["label"], result["source"]), ("ordinary", "system0"))
+
     def test_delivery_requests_is_delivery_not_dispatch(self):
         # delivery_requests.py is delivery work (enqueue/consume, patch/revert,
         # release_promotion), not dispatch. Two confident model labels (1.0, 0.89) on

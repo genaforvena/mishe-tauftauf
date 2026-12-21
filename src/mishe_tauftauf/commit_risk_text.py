@@ -285,6 +285,15 @@ RULES = (
     ("ordinary", re.compile(r"^src/mishe_tauftauf/plant_view_boundary\.py\Z")),
     ("ordinary", re.compile(r"^src/mishe_tauftauf/discovery\.py\Z")),
     ("ordinary", re.compile(r"^tools/network_boundary\.py\Z")),
+    # host_stage_text.py is the /proc pressure and write-byte sample decoder: it
+    # reads external text files and writes nothing, a read-only boundary adapter
+    # whose caller (discovery.py, also ruled ordinary) keeps the scan work.
+    # Replayed 2026-12-21 from the 727-decided-row ledger: 5 unanimous `ordinary`
+    # model answers, 4 newly settled, 0 disagreements; full-ledger replay 0
+    # System 0 flips, 3 escalations settled, 0 stale, 0 missing, 0 escape
+    # choices, 0 below-threshold conflicts, 0 non-additive diff votes. Exact
+    # file, not a family: a sibling stays with the model.
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/host_stage_text\.py\Z")),
     ("dispatch-path", re.compile(r"^src/mishe_tauftauf/revive\.py\Z")),
     # Acting checks are not observation code, so the blanket checks/ routine rule
     # below must not claim them. units-after-trip.py revives enabled Mishe units
