@@ -91,10 +91,12 @@ the fallback fires although the speaker path reads GREEN. A quiet window, a miss
 older-than-15-minute speaker reading, or a speaker reading that is itself UNKNOWN (no
 verdict) stays UNKNOWN, so a bridge nobody could read never blames the fallback or speaker
 line. On a window with no line it also reads that day's `text-around-us` transcript by epoch
-stamp: if someone talked in the window, the reason says the room was heard at a UTC time with
-nothing spoken back and points at the call path (listener to call watcher to mouth), because a
-call watcher that stopped reading the transcript would otherwise look like a quiet room. With no
-talk in the window (or an unreadable transcript) the reason names when and where the last line in
+stamp. Only a row whose text calls Mishe (the call watcher's wake-word rule) counts as talk;
+the listener transcribes every sound, so ordinary room speech and noise do not. If such a call
+was heard in the window, the reason says the room was heard at a UTC time with nothing spoken
+back and points at the call path (listener to call watcher to mouth), because a call watcher
+that stopped reading the transcript would otherwise look like a quiet room. With no such call
+in the window (or an unreadable transcript) the reason names when and where the last line in
 the retained log played (UTC time, dated when not today, target and age), or says there is no
 line in the retained log, and ends "quiet room, nothing to judge, not a fault" so a quiet evening
 does not read as a dead mouth. The senses view (`tools/household_view.py`) prints the same

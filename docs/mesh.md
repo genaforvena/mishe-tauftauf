@@ -585,8 +585,19 @@ sustained clear window, allows the scan.
 `mishe discover show` shows the acquisition freshness and each source's state; a new host scan
 cannot make an old phone sample current. A verified reading may also carry its own
 `expires_epoch_s`: once past it, `discover show` prints `UNKNOWN expired=verified` even inside
-a recent scan (the Note3 phone light is valid for 30 s inside the ~10-minute scan cadence).
+a recent scan (the Note3 body-app `sense.space.light` reading is valid for 30 s inside the
+~10-minute scan cadence; the adb sampler is the separate `sense.space.light.adb-sampler`
+reading and reports verified lux only inside its calibrated 0-14 lux band).
 The scan notification re-renders that light at send time, so its alert matches `discover show`.
+A sustained absence of the body-app light is named, not left as a bare gap: when the light
+channel stays absent across reads with the same session and sequence for at least a minute,
+`sense.space.light` reads UNKNOWN with `light-stream-frozen`. The first read of each freeze
+streak records its onset in `discovery/space-light-freeze.json`, appends it to
+`discovery/space-light-freeze-history.jsonl`, and routes one event from `discover` to
+`research-methods`; later reads of the same streak advance the record without a second event.
+The event's `producer tail` compares the newest light stamp in the phone's queue log with the
+delivered sample's phone stamp: a queue more than 10 s ahead names `delivery-stopped`, otherwise
+`measurement-stopped`; an absent queue log or missing delivered stamp is named, not guessed.
 
 If the chat tape (the append-only message log) cannot be read in verified form, the latency readings that
 depend on it stay UNKNOWN rather than using a partial tape as evidence. Prose direct messages (DMs) and

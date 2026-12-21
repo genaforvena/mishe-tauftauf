@@ -15,8 +15,10 @@ phone samplers:
 - audio: how many listening windows, the median and 90th-percentile loudness, and a count of
   each row status the listener wrote (`HINT`, `NO_HINT`, `NO_SPEECH`, `SPOT_UNCONFIRMED`, `SILENT_OR_DROPPED`, `UNKNOWN`)
 - phones: counts of good, stale and unknown readings per device, motion of the device, battery,
-  and a mean light reading (`lux_mean`) where the device's stream reports `lux` — Redmi10's does,
-  Note3's never does (see below)
+  Wi-Fi RSSI (`wifi_rssi_min` and `wifi_rssi_last`) where an ok reading carries
+  `wifi_rssi_dbm` (Note3's sampler supplies its link-only distance proxy; null and non-ok rows
+  are skipped), and a mean light reading (`lux_mean`) where the device's stream reports `lux` —
+  Redmi10's does, Note3's never does (see below)
 
 **A phone has two paths.** One is the sampler that reads the phone over adb; the other is the
 phone's own body app, which delivers its light and link readings to `SITE/body/space.json`. The

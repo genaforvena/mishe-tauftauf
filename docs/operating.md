@@ -475,13 +475,15 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   stall row (a timeout counts as at least 5 s even if the recorded elapsed time
   is shorter), receipts within 2 s merge into one, and the detail line notes
   `N guard io-probe stall receipt(s) (M timeout) from pressure/trip records`.
-  A pressure receipt whose timed-out probe never printed its `phase=start`
-  marker is excluded and counted on the detail line (`; excluded N guard
-  io-probe timeout(s) whose probe never printed phase=start (fork/exec or CPU
-  starvation, not /var/tmp)`): the child never entered the probe, so the wait
-  was process startup or CPU starvation, not a `/var/tmp` stall. Trip receipts
-  (`tripped-*.json`) still count without the marker, because `cgroup.kill` can
-  stop the probe and older receipts predate it.
+  A timed-out receipt whose probe never printed its `phase=start`
+  marker is excluded — pressure and trip records alike — and counted on
+  the detail line (`; excluded N guard io-probe timeout(s) whose probe
+  never printed phase=start (fork/exec or CPU starvation, not /var/tmp)`):
+  the child never entered the probe, so the wait was process startup or CPU
+  starvation, not a `/var/tmp` stall. A probe killed by `cgroup.kill` still
+  carries the marker because the timeout read keeps its flushed stderr, so
+  an entered trip probe still counts; an unstarted trip receipt had also made
+  the trip appear inside its own stall span (2026-12-21 19:28:10Z).
   A `vartmp-fs-stall` RED therefore covers the guard's fsync path without
   mixing it into root-drive measurements, and can arise from the guard's own
   receipt with no dual-probe row at all; it remains RED for 24 h after a >=5 s
