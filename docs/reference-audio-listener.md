@@ -192,6 +192,17 @@ percent is the 2026-12-14 shape -- listener running, almost nothing heard -- not
 listener, and a RED reason can still show a healthy transcriber under poor coverage. A status
 predating the field keeps the plain coverage line.
 
+Captured bytes do not prove the source hears the room. The status carries the captured
+seconds whose segments sat at digital-silence level (RMS<=50) as `silent_s`, those that
+carried room sound as `room_s`, and their share of captured time as `silent_share`: the
+camera's floor noise reads RMS ~300, but the Bose HFP microphone read RMS 4-8 for 2.5 h on
+2026-12-21 while the bridge said capture flowing and coverage stayed GREEN. So when
+coverage is GREEN and the hour has no room sound (`room_s` 0) with at least 120 s of
+silence-level capture, the reading is UNKNOWN, never GREEN, and its reason ends `- the
+microphone source is silent, not the room`. One segment of room sound makes the source
+audible again, and a status without the fields (an older release) reads as before rather
+than as silence.
+
 The status file names the capture `device` and, while capture keeps failing, the last
 `capture_error` line from arecord. A RESTARTING state with a rising restart count and
 `captured_s` 0 is a deaf listener, not a busy one: on 2026-12-11 the unit asked for
