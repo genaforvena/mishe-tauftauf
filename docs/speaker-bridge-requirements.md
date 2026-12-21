@@ -86,6 +86,13 @@ is unaffected; the resolver is gbt (builder/breaker), the bounded action is a do
 one-shot mode that prints the file's state and exits. Detection: the next consumer that
 shells out to the CLI hangs; until then this stays OPEN.
 
+2026-12-21 06:24Z resolved (gbt `main` 49b6bb5, installed at 06:21Z): `goluboytooth --once
+[DEVICES.json] [STATUS_FILE]` prints the state and exits. Live here:
+`goluboytooth --once ~/.config/goluboytooth/devices.json ~/.config/goluboytooth/stream-status`
+printed `speaker: connected` with rc 0; with no arguments it prints the usage line and exits 3.
+The bridge status file stayed fresh and correct through the change (linked to the Bose sink,
+flowing, volume 50, capture flowing, no error), so the spoken path was never affected.
+
 ## R3 — A failed send names its cause
 
 Observed: at 16:45Z Mishe's `netaudio send` to the hub failed and the line fell back to the Note3
