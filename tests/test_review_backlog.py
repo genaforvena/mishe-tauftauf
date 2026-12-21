@@ -476,3 +476,48 @@ def test_rerunnable_split_names_the_answers_that_lacked_context(tmp_path):
                for line in lines), lines
     assert any('and 1 release(s) answered unknown naming absent context without a budget word' in line
                for line in lines), lines
+
+
+def test_capped_budget_answer_from_an_earlier_builder_stays_re_armable(tmp_path):
+    """A budget-named record at the attempt cap is re-probed once by a changed builder.
+
+    Measured 2026-12-21 live: 2 of the 5 capped inconclusive records
+    (eae8fc1fcd6c, 76d39461180a) answered unknown naming the budget in
+    November, so the builder change re-opens them for one probe and the
+    detail must not count them as permanently capped.
+    """
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    def run(*argv):
+        return subprocess.run(['git', '-C', str(repo), '-c', 'user.name=x', '-c', 'user.email=x@x', *argv],
+                              capture_output=True, text=True, check=True)
+    run('init', '-q')
+    run('commit', '-q', '--allow-empty', '-m', 'base')
+    base = run('rev-parse', 'HEAD').stdout.strip()
+    home = repo / '.site'
+    home.mkdir()
+    reviews = home / 'work' / 'reviews'
+    reviews.mkdir(parents=True)
+    record(home, sha=base, pending=False, name=f'{base}-1.json')
+    path = home / 'work' / 'releases' / f'{base}-1.json'
+    body = json.loads(path.read_text())
+    body['review_state'] = 'inconclusive'
+    body['previous'] = base
+    path.write_text(json.dumps(body))
+    answer = {'id': body['id'], 'merged': True,
+              'result': {'review': {'response': {'results': [
+                  {'id': 'q1', 'verdict': 'unknown',
+                   'reason': 'context_complete is false and the caller module is not in the supplied context'}]}}}}
+    (reviews / f"{body['id']}.result.json").write_text(json.dumps(answer))
+    ledger = reviews / 'inconclusive-reruns.json'
+    # Budget answer at the cap, no builder stamped (from an earlier builder):
+    # one probe under the current builder is still owed.
+    ledger.write_text(json.dumps({'attempts': {body['id']: 3}, 'unknown_streak': 0, 'paused_until': 0}))
+    code, lines = backlog.evaluate(home, NOW)
+    assert code == 2
+    assert any('1 release(s) still re-armable, 0 at the 3-attempt cap' in line for line in lines), lines
+    # Stamped with the current builder, the same answer is capped again.
+    body['review_rerun_builder'] = backlog.release_promotion.review_request_builder_fingerprint()
+    path.write_text(json.dumps(body))
+    code, lines = backlog.evaluate(home, NOW)
+    assert any('0 release(s) still re-armable, 1 at the 3-attempt cap' in line for line in lines), lines

@@ -1134,6 +1134,42 @@ def test_inconclusive_rerun_scan_skips_a_budget_answer_until_the_builder_changes
         home, clock=lambda: 5_001.0, live_units={}, per_poll=10) == []
 
 
+def test_a_budget_answer_at_the_attempt_cap_is_probed_once_after_a_builder_change(tree, monkeypatch):
+    # A record that spent its three attempts on an older request builder was
+    # still capped out after the builder-change re-open landed: the attempt-cap
+    # check ran before the changed-builder probe. Measured 2026-12-21 live: 2
+    # of the 5 capped inconclusive records (eae8fc1fcd6c, 76d39461180a)
+    # answered unknown naming the budget in November, before 7e04b533d. A
+    # non-budget answer keeps the cap regardless of builder.
+    repo, home, old, sha = tree
+    monkeypatch.setattr(p.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, "", ""))
+    builder = p.review_request_builder_fingerprint()
+    _inconclusive_record(home, "inc-starved-capped", sha, old, at=100.0)
+    _inconclusive_record(home, "inc-vague-capped", sha, old, at=200.0)
+    for identity, reason in (
+        ("inc-starved-capped",
+         "context_complete is false; the caller module is not in the supplied context"),
+        ("inc-vague-capped", "the rationale is not in the supplied context"),
+    ):
+        write_json(home / "work/reviews" / f"{identity}.result.json", dict(
+            id=identity, merged=True, result=dict(review=dict(clear=False, response=dict(results=[
+                dict(id="PATCH", verdict="unknown", reason=reason)])))))
+    write_json(home / "work/reviews" / "inconclusive-reruns.json",
+               {"attempts": {"inc-starved-capped": 3, "inc-vague-capped": 3},
+                "unknown_streak": 0, "paused_until": 0.0})
+    assert p.schedule_inconclusive_reruns(
+        home, clock=lambda: 5_000.0, live_units={}, per_poll=10) == ["inc-starved-capped"]
+    reopened = read_json(p.record_path(home, "inc-starved-capped"))
+    assert reopened["review_rerun"]["attempt"] == 4
+    assert reopened["review_rerun_builder"] == builder
+    assert "review_rerun" not in read_json(p.record_path(home, "inc-vague-capped"))
+    # Once the probe answers and the claim clears, this builder is skipped.
+    reopened.pop("review_rerun", None)
+    write_json(p.record_path(home, "inc-starved-capped"), reopened)
+    assert p.schedule_inconclusive_reruns(
+        home, clock=lambda: 5_001.0, live_units={}, per_poll=10) == []
+
+
 def test_errored_inconclusive_rerun_is_counted_and_releases_the_claim(tree, monkeypatch):
     # Measured 2026-12-12: nine armed re-runs answered with the reviewer quota
     # error, merge_review recorded the error but left review_rerun set and the

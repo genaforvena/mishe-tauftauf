@@ -1716,7 +1716,8 @@ def schedule_inconclusive_reruns(home, *, clock=time.time,
     An answer that named the request budget is skipped only while the request
     builder that produced it is unchanged (``review_rerun_builder``): a
     delivered builder change (``7e04b533d`` shared caller windows) re-arms one
-    probe under the new builder, as ``blocked: oversize`` does.
+    probe under the new builder, as ``blocked: oversize`` does, even when the
+    record already spent its attempt cap on the old builder.
 
     Returns the identities armed. ``skipped`` collects identities a busy
     delivery lock held off, mirroring ``rearm_lost_review_retries``.
@@ -1751,9 +1752,14 @@ def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_u
             continue
         if _rerun_claim_live(record, clock(), live):
             continue
-        if _answer_named_budget(home, identity) and record.get("review_rerun_builder") == builder:
+        budget_named = _answer_named_budget(home, identity)
+        if budget_named and record.get("review_rerun_builder") == builder:
             continue
-        if ledger["attempts"].get(identity, 0) >= max_attempts:
+        # A budget-named answer from an earlier builder is re-opened for one
+        # probe even when the attempt cap is spent: those attempts went to the
+        # old request, and the builder-change rule replaces the cap for that
+        # case. A non-budget answer keeps the total-attempt cap.
+        if not budget_named and ledger["attempts"].get(identity, 0) >= max_attempts:
             continue
         if (record.get("sha") or "")[:12] in live:
             continue
@@ -1777,7 +1783,10 @@ def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_u
                 if isinstance(current.get("review_rerun"), dict) and \
                         _rerun_claim_live(current, clock(), live):
                     continue
-                if _answer_named_budget(home, identity) and current.get("review_rerun_builder") == builder:
+                current_budget = _answer_named_budget(home, identity)
+                if current_budget and current.get("review_rerun_builder") == builder:
+                    continue
+                if not current_budget and ledger["attempts"].get(identity, 0) >= max_attempts:
                     continue
                 current = dict(current)
                 current["review_rerun_builder"] = builder

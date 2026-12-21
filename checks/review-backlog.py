@@ -425,9 +425,12 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
             scan = (f"the scan is paused until {_when(pause)} after two consecutive unknown answers"
                     if pause > now else "the scan is not paused")
             cap = release_promotion.INCONCLUSIVE_RERUN_MAX_ATTEMPTS
+            builder = release_promotion.review_request_builder_fingerprint()
             used = sum(1 for r in rerunnable if ledger["attempts"].get(release_promotion._identity(r), 0))
             capped = sum(1 for r in rerunnable
-                         if ledger["attempts"].get(release_promotion._identity(r), 0) >= cap)
+                         if ledger["attempts"].get(release_promotion._identity(r), 0) >= cap
+                         and not (release_promotion._answer_named_budget(site, release_promotion._identity(r))
+                                  and r.get("review_rerun_builder") != builder))
             head = len(rerunnable) - capped
             lines.append(f"re-runnable, capped re-run scheduled by work poll: {head} release(s) still re-armable,"
                          f" {capped} at the {cap}-attempt cap; at most 3 per poll; {scan};"
