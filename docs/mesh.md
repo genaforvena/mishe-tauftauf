@@ -197,9 +197,11 @@ Every reading that changed a signal is appended to `SITE_HOME/signals/edges.json
 object per line (time, name, state, value or reason). Each such line is an *edge*: the record of
 one transition, such as a signal going from GREEN to RED. `mishe signal show NAME` prints only the
 current reading; `mishe signal show NAME --edges 10` adds the newest stored transitions (oldest
-first, with time, value/state, revision and any reason) so a reading that recovered before the wake
-ran still shows what happened. For a filtered or full history, read the file (`jq` is a JSON
-filter):
+first, with time, value/state, revision and any reason) and a run summary — how many unhealthy
+runs, their total time, and the run still open — so a reading that recovered before the wake ran
+still shows what happened. Unhealthy means the state is not OK or the value is `RED` or
+`UNKNOWN`; an `UNKNOWN` edge does not end a `RED` run because it means not measured, not recovery.
+For a filtered or full history, read the file (`jq` is a JSON filter):
 
 ```sh
 jq -r 'select(.name == "NAME") | [(.at | todate), .state, ((.value // .reason // "") | tostring)] | @tsv' \

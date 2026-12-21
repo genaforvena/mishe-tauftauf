@@ -847,7 +847,9 @@ Releasing the ticket at the cap (2026-12-18) made every waiter retake ticket
 `checks/wake-preselect-wait.py`
 keeps the wait tail visible, and also reports post-select duration (outcome
 minus first select) by the number of other selected spans at that wake's
-first select. A wake has already taken its slot before it is selected, so
+first select, plus release batch shape: starts per delivered release and how
+many selected within 60 s, queued longer, or waited at least 300 s (a batch
+larger than the `slot_max` cap queues the excess). A wake has already taken its slot before it is selected, so
 `slot_max - 1` other spans means all other slots are represented; the old
 `> slot_max` band described an impossible normal load. On 2026-12-18 12:45Z,
 335 paired wakes showed p50 282 s in the all-other-slots band (115 wakes) and

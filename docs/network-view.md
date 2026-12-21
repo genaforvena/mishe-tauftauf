@@ -51,8 +51,9 @@ Each client:
 - `dbm`: signal strength. Higher is stronger, so -9 is stronger than -36.
 - `rx`, `tx`: rates in MBit/s. These can be `null` if the router did not report them.
 
-Retention: rows older than 2 days are dropped (`KEEP_S`). Failed and skipped rows are kept,
-so a dead probe shows as UNKNOWN in the view, not as a calm network.
+Retention: rows older than 8 days are dropped (`KEEP_S`: `SLEEP_LOOKBACK_DAYS + 1` days, so the
+7-day sleep lookback sees complete prior days). Failed and skipped rows are kept, so a dead probe
+shows as UNKNOWN in the view, not as a calm network.
 
 Boot evidence: the router's `logread` ring keeps only about 14 minutes and is mostly our own
 dropbear ssh lines, so the 2026-12-20 18:10Z restart left no cause (the ring had rolled; pstore

@@ -375,7 +375,10 @@ paired wakes showed pre-select p50 282 s in that band (115 wakes) against 2 s
 below it (220), and post-select p50 508 s against 391 s. The checker separately
 reports a cap breach only when more than `slot_max` shared-slot selected spans are
 known to cover the same whole ledger second; the interactive `speaker` spans are excluded
-because that role holds a dedicated priority lane outside the shared cap. The peak was 5
+because that role holds a dedicated priority lane outside the shared cap. It also reports
+release batch shape: per delivered release, how many wake starts it produced (mean and max) and
+how many selected within 60 s, queued longer, or waited at least 300 s, showing when a release's
+batch exceeds the `slot_max` cap. The peak was 5
 of 5, with no proved breach; 26 selected wakes had no usable outcome, so their end and
 occupancy remain UNKNOWN and they were excluded.
 Key-span peak 13 still means concurrent starts,
