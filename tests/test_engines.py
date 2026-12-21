@@ -216,6 +216,17 @@ def test_omp_wakes_cap_subagents_through_their_own_overlay(tmp_path):
     assert "task:" in text and f"maxConcurrency: {engine_omp.SUBAGENT_CAP}" in text
 
 
+def test_interactive_speaker_overlay_omits_the_omp_personality_block(tmp_path):
+    """The room talks to Mishe's mind, not to omp's default terse-assistant persona."""
+    cmd = engine_omp.rpc_command("m", tmp_path)
+    overlay = Path(cmd[cmd.index("--config") + 1])
+    assert overlay == engine_omp.rpc_overlay_file() and overlay.is_file()
+    assert overlay != engine_omp.overlay_file()
+    text = overlay.read_text(encoding="utf-8")
+    assert "personality: none" in text
+    assert "task:" in text and f"maxConcurrency: {engine_omp.SUBAGENT_CAP}" in text
+
+
 def test_qwen_command_is_headless_bounded_and_unpersisted():
     cmd = engine_qwen.command("qmodel_latest")
     assert cmd[:2] == ["qwen", "-p"]

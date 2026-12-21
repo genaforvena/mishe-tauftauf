@@ -135,7 +135,13 @@ and receives new room-talk rows from the text-around-us stream and new messages 
 `speaker` as text updates while the wake is awake (a new call steers the live turn; other
 room talk is queued as a follow-up). When the wake is not running, the
 watcher's DM wakes it normally, and the dossier carries the unread DM and the recent room talk.
-There is no persistent proxy service, proxy inbox/status/config, or background worker queue:
+A transcript backlog can deliver several calls in one watcher pass; the watcher wakes the
+speaker once per call with that call's own context (the next call's row is left for its own
+DM), so a delayed batch does not fold or consume later calls. The interactive speaker session
+uses `rpc_omp_overlay.yml`, which sets omp's `personality: none`: the room talks to Mishe's
+mind, not to omp's default "Evidence-first terse engineer" personality block (operator,
+2026-12-21). There is no persistent proxy service, proxy inbox/status/config, or background
+worker queue:
 the mind does longer work in its own session and speaks every line it wants heard through the
 mouth (`.venv/bin/python tools/household_responder.py speak --site <SITE_HOME> --text "..."
 --lang ru|en`), which obeys the same quiet flags, speaking lock and Bose/Note3 fallback. Its
@@ -150,6 +156,23 @@ bespoke talk checks (`talk-voice`, `talk-unanswered`, `talk-conversation`) retir
 old call loop; wake failures are reported by the ordinary failed-wake units, and the speaker
 mind writes what it did on its wall and yields like any role.
 
+**Quiet-room self-test and calibration.** When the living room is genuinely silent,
+`tools/household_selftest.py` speaks a known Russian phrase (`Проверка слуха: раз, два, три,
+четыре, пять.`) through the Note3 and/or Bose speaker while the listener keeps capture open,
+then compares the transcribed phrase with what was said (word accuracy and character
+similarity), writing the latest calibration to `spatial/work/household/selftest.json` and each
+device test to `selftest.jsonl`. The quiet gate requires a fresh LISTENING status with no
+capture error, no quiet flag or line in flight, and at least two recent listener rows with no
+transcribed speech and RMS below 250; a loud TV with no transcribed words is therefore refused
+(2026-12-21 the room answered a test with "ничего в комнате не тихо, мы телевизор громко
+смотрим"). While `selftest.window.json` covers the test interval the listener diverts the
+transcript to `selftest-captured.jsonl` instead of the household stream and skips hint/call
+handling, so a test phrase never wakes the watcher or enters the digest; the mouth and the
+ack also refuse while the window is live. On each 30 s status tick the listener checks
+`auto_due`: when the room has been quiet for 45 s after speech heard in the last 3 h and no
+test ran in the last 6 h, it starts a detached `auto` run of both outputs (attempts are
+throttled to one per 10 min; the self-test re-checks the gate under its own lock).
+
 The rows the listener writes still live in `SITE_HOME/spatial/work/household/audio.jsonl`,
 one row per listen loop. `audio_hint.py` bounds it: once the file reaches twice
 32 MiB it is trimmed to the newest 32 MiB (whole lines, atomic replace, so a
@@ -157,10 +180,19 @@ reader mid-file finishes on the old inode). The text-around-us day files hold th
 transcript the watcher reads; the activity report keeps full history inside the audio
 bound for its hourly medians, and the household view already caps itself at 400 rows.
 
-Capture never waits for analysis: segments wait in a queue of three, and when the analysers fall
-behind the oldest queued segment is dropped and counted. Dropped audio is not counted as covered.
-Its coverage is the share of the last hour's wall time that was analysed, and it reads UNKNOWN,
-not GREEN, when its heartbeat is missing, stale or stopped.
+Capture never waits for analysis: segments wait in a queue of 300 slots (about 35
+minutes of 7 s hops), and only when that backlog fills is the oldest queued segment
+dropped and counted. A shared-host load spike (load1 up to 56 at 2026-12-21
+17:07-17:10Z) had made GigaAM take 25-62 s for a 7 s hop, so the old three-slot queue
+shed about 40 s of room talk; the backlog now keeps those segments and transcribes
+them in order, counting each segment's analysed seconds at its capture time in the
+rolling window. Dropped audio is not counted as covered. The energy gate is evaluated
+in process with the same RMS 300 default as `mesh-whisper-filter --wav`, and GigaAM is
+also sent segments at RMS >= 120 that the fixed gate drops as quiet: GigaAM normalizes
+level and transcribed quiet synthetic speech at RMS 180 in noise while returning
+nothing on pure noise at the same level (2026-12-21).
+Its coverage is the share of the last hour's wall time that was analysed, and it
+reads UNKNOWN, not GREEN, when its heartbeat is missing, stale or stopped.
 Coverage counts a segment the transcriber answered with no text (NO_SPEECH) as analysed, so it
 can read GREEN while almost nothing is heard: on 2026-12-14 the share of PASS segments carrying
 text had fallen from 64% (12-09) to 6% while coverage stayed 1.0. The status therefore carries
@@ -215,7 +247,8 @@ has no Camera mixer).
 
 The status file also carries `capture_gain` (the mic's mixer level: raw value, percent, dB
 and whether capture is on), and every row written while it is known carries `gain_pct`. The
-energy gate is a fixed RMS 300, so the gain is the scale of every RMS and every drop: the
+energy gate is the fixed RMS 300 (with the 120 soft floor for GigaAM above), so the gain is
+the scale of every RMS and every drop: the
 nightly floor of the mic moved about 4x across days (p10 1071 on 12-02, 232 on 12-12) and
 nothing recorded whether the mixer level moved with it. With the gain beside the levels, a
 floor change can be attributed to the room, the device or the gain instead of staying UNKNOWN.

@@ -558,6 +558,12 @@ parsed into a grant or a delivery decision.
 
 ## Where state lives
 
+The household self-test (`tools/household_selftest.py`) is a named boundary adapter: it
+decodes the listener status, recent listener rows, the calibration window and captured
+transcript rows, and the self-test JSON files it writes. The words in a captured row are
+compared only against the known calibration phrase; household transcript text stays in
+`text_around_us` and is not read here.
+
 Keep reusable explanations tracked in Git. Keep runtime snapshots, experiments,
 chat and local notes under the resolved site home. See [Working as a durable
 mind](wall-coordination.md) for delivery and recovery behavior.

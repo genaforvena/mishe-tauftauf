@@ -40,6 +40,7 @@ _spec.loader.exec_module(ht)
 WORK = Path("spatial/work/household")
 QUIET_FLAG = "quiet.flag"
 SPEAK_LOCK = "speaking.lock"
+SELFTEST_WINDOW = "selftest.window.json"
 EXCHANGES = "responder.jsonl"
 KEEP_S = 24 * 3600
 ACK_CLIP = "ack-yes.mp3"
@@ -179,6 +180,17 @@ def quiet(site: Path) -> bool:
     return any((site / WORK / name).exists() for name in flags)
 
 
+def selftest_active(site: Path, now: float | None = None) -> str | None:
+    """Why the mouth must stay quiet now (a calibration self-test is speaking), or None."""
+    now = time.time() if now is None else now
+    try:
+        doc = ht.parse_json((site / WORK / SELFTEST_WINDOW).read_text(encoding="utf-8"))
+        since, until = float(doc["since"]), float(doc["until"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return "self-test in progress" if since - 2.0 <= now <= until + 2.0 else None
+
+
 def _prune(path: Path, now: float) -> None:
     if not path.exists():
         return
@@ -216,6 +228,9 @@ def _ack_refusal(site: Path, heard_t: float, now: float) -> str | None:
     """Why this hearing of the name gets no "Yes", or None."""
     if quiet(site):
         return "quiet"
+    test = selftest_active(site, now)
+    if test:
+        return test
     if not (site / WORK / ACK_CLIP).exists():
         return f"no {ACK_CLIP} clip"
     lock = site / WORK / SPEAK_LOCK
@@ -358,6 +373,27 @@ def _synth_wav(text: str, wav: Path) -> tuple[bool, str]:
 _BOSE_WHY = ""  # cause of the last failed Bose send, kept so the fallback row can name it
 
 
+def _bose_pcm(text: str) -> tuple[bool, bytes, str]:
+    """Synthesize one line and convert it to the hub's raw 48 kHz stereo s16le."""
+    with tempfile.TemporaryDirectory(prefix="mishe-bose-") as tmp:
+        wav = Path(tmp) / "line.wav"
+        ok, note = _synth_wav(text, wav)
+        if not ok:
+            print(f"bose synth failed: {note}", file=sys.stderr)
+            return False, b"", f"synth failed: {note}"[:200]
+        if note == "piper":
+            print("bose synth: fast TTS unavailable, used piper fallback", file=sys.stderr)
+        pcm = subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-i", str(wav), "-f", "s16le",
+             "-ar", BOSE_RATE, "-ac", "2", "-"],
+            capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+        if pcm.returncode != 0 or not pcm.stdout:
+            print(f"bose pcm conversion failed rc={pcm.returncode}: {pcm.stderr[:200]!r}",
+                  file=sys.stderr)
+            return False, b"", f"pcm conversion rc={pcm.returncode}: {pcm.stderr[:120]!r}"
+        return True, pcm.stdout, ""
+
+
 def _play_bose(text: str) -> int:
     """Speak through the Bose speaker via the goluboytooth hub (raw 48 kHz stereo s16le)."""
     global _BOSE_WHY
@@ -366,30 +402,36 @@ def _play_bose(text: str) -> int:
         _BOSE_WHY = f"send missing: {BOSE_SEND}"
         print(f"bose send missing: {BOSE_SEND}", file=sys.stderr)
         return 5
-    with tempfile.TemporaryDirectory(prefix="mishe-bose-") as tmp:
-        wav = Path(tmp) / "line.wav"
-        ok, note = _synth_wav(text, wav)
-        if not ok:
-            _BOSE_WHY = f"synth failed: {note}"[:200]
-            print(f"bose synth failed: {note}", file=sys.stderr)
-            return 5
-        if note == "piper":
-            print("bose synth: fast TTS unavailable, used piper fallback", file=sys.stderr)
-        pcm = subprocess.run(
-            ["ffmpeg", "-nostdin", "-v", "error", "-i", str(wav), "-f", "s16le",
-             "-ar", BOSE_RATE, "-ac", "2", "-"],
-            capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
-        if pcm.returncode != 0 or not pcm.stdout:
-            _BOSE_WHY = f"pcm conversion rc={pcm.returncode}: {pcm.stderr[:120]!r}"
-            print(f"bose pcm conversion failed rc={pcm.returncode}: {pcm.stderr[:200]!r}",
-                  file=sys.stderr)
-            return 5
-        sent = subprocess.run([str(BOSE_SEND), "send", BOSE_HOST, BOSE_PORT], input=pcm.stdout,
-                              capture_output=True, timeout=240)
-        if sent.returncode != 0:
-            _BOSE_WHY = f"netaudio send rc={sent.returncode}: {sent.stderr[:160]!r}"
-            print(f"bose send rc={sent.returncode}: {sent.stderr[:200]!r}", file=sys.stderr)
-            return 5
+    ok, pcm, why = _bose_pcm(text)
+    if not ok:
+        _BOSE_WHY = why
+        return 5
+    sent = subprocess.run([str(BOSE_SEND), "send", BOSE_HOST, BOSE_PORT], input=pcm,
+                          capture_output=True, timeout=240)
+    if sent.returncode != 0:
+        _BOSE_WHY = f"netaudio send rc={sent.returncode}: {sent.stderr[:160]!r}"
+        print(f"bose send rc={sent.returncode}: {sent.stderr[:200]!r}", file=sys.stderr)
+        return 5
+    return 0
+
+
+def play_bose_while_listening(text: str) -> int:
+    """Stream a self-test line to the hub while the listener keeps capture open.
+
+    No speaking lock and no A2DP switch: the calibration needs the Bose microphone
+    capturing while its speaker plays, so the stream stays on the open bridge path.
+    """
+    if not BOSE_SEND.exists():
+        print(f"bose send missing: {BOSE_SEND}", file=sys.stderr)
+        return 5
+    ok, pcm, why = _bose_pcm(text)
+    if not ok:
+        return 5
+    sent = subprocess.run([str(BOSE_SEND), "send", BOSE_HOST, BOSE_PORT], input=pcm,
+                          capture_output=True, timeout=240)
+    if sent.returncode != 0:
+        print(f"bose send rc={sent.returncode}: {sent.stderr[:200]!r}", file=sys.stderr)
+        return 5
     return 0
 
 
@@ -446,8 +488,12 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
     if quiet(site):
         print("refused: quiet.flag present", file=sys.stderr)
         return 3, target or speak_target()
-    lock = site / WORK / SPEAK_LOCK
     now = time.time()
+    test = selftest_active(site, now)
+    if test:
+        print(f"refused: {test}", file=sys.stderr)
+        return 3, target or speak_target()
+    lock = site / WORK / SPEAK_LOCK
     if lock.exists():
         until = ht.epoch_text(lock.read_text())
         if until is not None and until > now:

@@ -36,6 +36,16 @@ def overlay_file() -> Path:
     return Path(__file__).with_name("wake_omp_overlay.yml")
 
 
+def rpc_overlay_file() -> Path:
+    """The per-run omp overlay for the live interactive speaker session.
+
+    It drops omp's default personality block ("Evidence-first terse engineer") so the
+    room talks to Mishe's mind, not to an injected assistant persona (operator,
+    2026-12-21), and keeps the same subagent cap as the one-shot overlay.
+    """
+    return Path(__file__).with_name("rpc_omp_overlay.yml")
+
+
 def command(model: str | None, cwd: Path, prompt_file: Path, thinking: str | None = None) -> list[str]:
     level = thinking if thinking in THINKING_LEVELS else DEFAULT_THINKING
     # The overlay is scoped to this process: the shared ~/.omp/agent/config.yml also serves the
@@ -56,7 +66,7 @@ def rpc_command(model: str | None, cwd: Path, thinking: str | None = None) -> li
     conversation out of ~/.omp and matches the one-shot engine's ephemeral run.
     """
     level = thinking if thinking in THINKING_LEVELS else DEFAULT_THINKING
-    cmd = ["omp", "--config", str(overlay_file()), "--no-session", "--no-extensions",
+    cmd = ["omp", "--config", str(rpc_overlay_file()), "--no-session", "--no-extensions",
            "--approval-mode", "yolo", "--mode", "rpc", "--no-ui",
            "--thinking", level, "--cwd", str(cwd)]
     if model:

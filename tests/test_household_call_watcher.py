@@ -174,3 +174,45 @@ def test_a_later_call_sends_only_the_talk_heard_since_the_last_answer(tmp_path, 
     assert out[-1]["action"] == "wake-speaker"
     assert "про погоду" in message
     assert "который час" not in message and "уже четыре" not in message
+
+
+def test_two_calls_in_one_pass_both_wake_and_get_their_own_context(tmp_path, monkeypatch):
+    """A transcript backlog can deliver several calls together; none is consumed unseen."""
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 120)
+    tau.accept(site, NOW - 60, "миша, первый вопрос", "")
+    tau.accept(site, NOW - 55, "ответ на первый", "")
+    tau.accept(site, NOW - 20, "миша, второй вопрос", "")
+    tau.accept(site, NOW - 15, "ответ на второй", "")
+    out = cw.once(site, now=NOW)
+    wakes = [d for d in out if d["action"] == "wake-speaker"]
+    assert len(wakes) == 2 and [d["t"] for d in wakes] == [NOW - 60, NOW - 20]
+    assert acks == [(NOW - 60, False), (NOW - 20, False)]
+    assert len(calls) == 2
+    first, second = calls[0][1]["input"], calls[1][1]["input"]
+    assert "первый вопрос" in first and "ответ на первый" in first and "второй" not in first
+    assert "второй вопрос" in second and "ответ на второй" in second and "первый" not in second
+    assert _cursor(site) == NOW - 15
+    assert cw.once(site, now=NOW + 1) == []
+
+
+def test_a_failed_second_call_is_retried_without_resending_the_first(tmp_path, monkeypatch):
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 120)
+    tau.accept(site, NOW - 60, "миша, первый", "")
+    tau.accept(site, NOW - 20, "миша, второй", "")
+    attempts = {"n": 0}
+
+    def flaky(cmd, **k):
+        attempts["n"] += 1
+        calls.append((cmd, k))
+        return Done(1, "", "boom") if attempts["n"] == 2 else Done(0, "43\n", "")
+
+    monkeypatch.setattr(cw.subprocess, "run", flaky)
+    out = cw.once(site, now=NOW)
+    assert [d["action"] for d in out] == ["wake-speaker", "failed"]
+    assert _cursor(site) == NOW - 60  # first call consumed, second stays fresh
+    out = cw.once(site, now=NOW + 1)
+    assert [d["action"] for d in out] == ["wake-speaker"]
+    assert attempts["n"] == 3
+    assert "второй" in calls[-1][1]["input"] and "первый" not in calls[-1][1]["input"]

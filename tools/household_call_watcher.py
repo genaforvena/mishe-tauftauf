@@ -192,31 +192,56 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
         if not dry_run:
             save_state(site, newest)
         return decisions
-    call = calls[0]
-    call_t = float(call["epoch"])
     if hr.quiet(site):
         if not dry_run:
             save_state(site, newest)
-        decisions.append({"t": call_t, "action": "skip", "reason": "quiet"})
+        for call in calls:
+            decisions.append({"t": float(call["epoch"]), "action": "skip", "reason": "quiet"})
         return _print(decisions)
-    context = [r for r in tau.recent(site, now, STREAM_CONTEXT_S)
-               if answered is None or float(r["epoch"]) > answered]
-    message = compose_message(site, call_t, context)
-    ack = hr.ack(site, call_t, now, dry_run=dry_run)
+    cursor = last
+    for i, call in enumerate(calls):
+        call_t = float(call["epoch"])
+        boundary = float(calls[i + 1]["epoch"]) if i + 1 < len(calls) else now
+        # The context of this call is the talk since the last answer up to the next call
+        # (or now): a backlog that delivers several calls in one pass must not fold them
+        # into one answer or consume the later calls unseen. The next call's own row is
+        # left out of this context so it starts the next one.
+        last_call = i + 1 == len(calls)
+        context = [r for r in rows
+                   if (answered is None or float(r["epoch"]) > answered)
+                   and (float(r["epoch"]) <= boundary if last_call
+                        else float(r["epoch"]) < boundary)]
+        message = compose_message(site, call_t, context)
+        if dry_run:
+            decisions.append({"t": call_t, "action": "dry-run",
+                              "intent": "wake-speaker",
+                              "ack": bool(hr.ack(site, call_t, now, dry_run=True)),
+                              "message": message})
+            continue
+        ack = hr.ack(site, call_t, now)
+        sent, detail = send_to_speaker(site, message)
+        if not sent:
+            # leave the cursor before the failed call so the next pass retries it, while
+            # earlier calls in this batch stay consumed
+            print(f"speaker not woken: {detail}", file=sys.stderr)
+            decisions.append({"t": call_t, "action": "failed", "reason": detail})
+            if cursor > last:
+                save_state(site, cursor, answered=answered)
+            return _print(decisions)
+        answered = max([call_t] + [float(r["epoch"]) for r in context])
+        if i + 1 < len(calls):
+            # consume only the talk before the next call; the next call row must stay
+            # fresh if that call fails, while the earlier calls stay answered
+            cursor = max([cursor] + [float(r["epoch"]) for r in fresh
+                                     if float(r["epoch"]) < boundary])
+        else:
+            cursor = newest
+        save_state(site, cursor, answered=answered)
+        decisions.append({"t": call_t, "action": "wake-speaker", "ack": bool(ack),
+                          "entry": detail, "rows": len(context)})
     if dry_run:
-        decisions.append({"t": call_t, "action": "dry-run",
-                          "intent": "wake-speaker",
-                          "ack": bool(ack), "message": message})
         return _print(decisions)
-    sent, detail = send_to_speaker(site, message)
-    if not sent:
-        # leave the cursor where it was so the next pass retries the same call
-        print(f"speaker not woken: {detail}", file=sys.stderr)
-        decisions.append({"t": call_t, "action": "failed", "reason": detail})
-        return _print(decisions)
-    save_state(site, newest, answered=max([call_t] + [float(r["epoch"]) for r in context]))
-    decisions.append({"t": call_t, "action": "wake-speaker", "ack": bool(ack),
-                      "entry": detail, "rows": len(context)})
+    save_state(site, newest, answered=answered)
     return _print(decisions)
 
 

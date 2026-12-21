@@ -5,6 +5,7 @@ import queue
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
@@ -200,7 +201,7 @@ def test_process_counts_silence_level_segments_apart_from_room_sound(monkeypatch
     monkeypatch.setattr(ah, "emit", lambda site, row: None)
     monkeypatch.setattr(ah, "gate_wav", lambda p: "DROP energy: silence")
     ledger = al.Ledger()
-    seg = al.Segment(1.0, b"\0" * (al.SEG_S * al.BPS), 7.0)
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0)
     monkeypatch.setattr(ah, "rms_of_wav", lambda p: (al.SILENT_RMS_MAX, 8 * ah.RATE))
     al.process(seg, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
     monkeypatch.setattr(ah, "rms_of_wav", lambda p: (al.SILENT_RMS_MAX + 1, 8 * ah.RATE))
@@ -551,7 +552,7 @@ def test_status_doc_reports_text_share_among_gate_passed_segments(monkeypatch, t
     monkeypatch.setattr(al, "transcribe_segment", lambda wav, v, row=None: "")
     ledger = al.Ledger()
     ledger.add("wall", 700.0)
-    seg = al.Segment(1.0, b"\0" * (al.SEG_S * al.BPS), 7.0)
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0)
     monkeypatch.setattr(ah, "gate_wav", lambda wav: "PASS rms 20")
     al.process(seg, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
     monkeypatch.setattr(ah, "gate_wav", lambda wav: "DROP rms 1")
@@ -570,7 +571,7 @@ def test_status_doc_counts_loud_gate_passed_segments_and_their_text(monkeypatch,
     monkeypatch.setattr(al, "transcribe_segment", lambda wav, v, row=None: "hello there")
     ledger = al.Ledger()
     ledger.add("wall", 700.0)
-    seg = al.Segment(1.0, b"\0" * (al.SEG_S * al.BPS), 7.0)
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0)
     monkeypatch.setattr(ah, "gate_wav", lambda wav: "PASS rms 900")
     monkeypatch.setattr(ah, "rms_of_wav", lambda p: (900.0, 8 * ah.RATE))
     al.process(seg, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
@@ -613,7 +614,7 @@ def test_hint_row_chains_call_watcher_and_silence_does_not(monkeypatch, tmp_path
     monkeypatch.setattr(ah, "gate_wav", lambda p: "PASS")
     monkeypatch.setattr(ah, "text_gate", lambda t: "PASS")
     monkeypatch.setattr(ah, "transcribe", lambda *a, **k: "Миша включи свет")
-    seg = al.Segment(1.0, b"\0" * (al.SEG_S * al.BPS), 7.0)
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0)
     al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
     assert chained == [tmp_path]
     monkeypatch.setattr(ah, "gate_wav", lambda p: "DROP rms 1")
@@ -911,7 +912,7 @@ def test_processed_row_carries_classify_elapsed_seconds(monkeypatch, tmp_path):
     monkeypatch.setattr(al.time, "monotonic", lambda: next(clock))
     monkeypatch.setattr(ah, "gate_wav", lambda wav: "PASS")
     monkeypatch.setattr(al, "transcribe_segment", lambda wav, v, row=None: "")
-    seg = al.Segment(1.0, b"\0" * (al.SEG_S * al.BPS), 7.0)
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0)
     al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
     assert rows[-1]["elapsed_s"] == 15.5
     assert rows[-1]["load1"] == round(os.getloadavg()[0], 2)
@@ -1166,8 +1167,111 @@ def test_row_source_names_the_segment_capture_path_over_the_device_arg(monkeypat
     emitted = []
     monkeypatch.setattr(ah, "emit", lambda site, row: emitted.append(row))
     monkeypatch.setattr(ah, "gate_wav", lambda p: "DROP rms 1")
-    seg = al.Segment(1.0, b"\0" * (al.SEG_S * al.BPS), 7.0, "/tmp/capture.fifo")
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0, "/tmp/capture.fifo")
     al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:Camera")
     plain = al.Segment(2.0, b"\0" * (al.SEG_S * al.BPS), 7.0)
     al.process(plain, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:Camera")
     assert [row["source"] for row in emitted] == ["/tmp/capture.fifo", "plughw:Camera"]
+
+
+def test_the_calibrated_soft_floor_moves_the_quiet_speech_gate(monkeypatch, tmp_path):
+    monkeypatch.setattr(ah, "emit", lambda site, row: None)
+    monkeypatch.setattr(ah, "chain_call_watcher", lambda site: None)
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (180.0, 8 * ah.RATE))
+    monkeypatch.setattr(ah, "gate_wav", lambda p: "DROP energy: silence (RMS 180 < threshold 300)")
+    monkeypatch.setattr(ah, "text_gate", lambda t: "PASS")
+    heard = []
+    monkeypatch.setattr(al.GIGAAM, "transcribe", lambda wav: heard.append(wav) or "тихая речь")
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0)
+    (ah.out_dir(tmp_path) / "selftest.json").write_text(json.dumps(
+        {"calibrated_listener_gate_rms": 250.0}), encoding="utf-8")
+    assert al.calibrated_soft_energy(tmp_path) == 250.0
+    al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert heard == []  # 180 < a 250 quiet-room floor
+    (ah.out_dir(tmp_path) / "selftest.json").write_text(json.dumps(
+        {"calibrated_listener_gate_rms": 100.0}), encoding="utf-8")
+    al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert len(heard) == 1
+    (ah.out_dir(tmp_path) / "selftest.json").write_text('{"calibrated_listener_gate_rms": 999}',
+                                                        encoding="utf-8")
+    assert al.calibrated_soft_energy(tmp_path) == al.SOFT_ENERGY_MIN_RMS
+
+
+def test_quiet_speech_below_the_gate_still_goes_to_gigaam(monkeypatch, tmp_path):
+    """Quiet room speech (RMS 120-300) was dropped by the fixed gate; GigaAM normalizes level."""
+    emitted = []
+    monkeypatch.setattr(ah, "emit", lambda site, row: emitted.append(row))
+    monkeypatch.setattr(ah, "chain_call_watcher", lambda site: None)
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (180.0, 8 * ah.RATE))
+    monkeypatch.setattr(ah, "gate_wav", lambda p: "DROP energy: silence (RMS 180 < threshold 300)")
+    monkeypatch.setattr(ah, "text_gate", lambda t: "PASS")
+    heard = []
+    monkeypatch.setattr(al.GIGAAM, "transcribe", lambda wav: heard.append(wav) or "тихая речь")
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0)
+    al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert len(heard) == 1
+    assert emitted[0]["gate"].startswith("PASS soft energy")
+    assert emitted[0]["status"] == "NO_HINT" and emitted[0]["stored"] == "stored"
+
+
+def test_silence_level_segment_below_the_soft_floor_is_not_transcribed(monkeypatch, tmp_path):
+    emitted = []
+    monkeypatch.setattr(ah, "emit", lambda site, row: emitted.append(row))
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (60.0, 8 * ah.RATE))
+    monkeypatch.setattr(ah, "gate_wav", lambda p: "DROP energy: silence (RMS 60 < threshold 300)")
+    heard = []
+    monkeypatch.setattr(al.GIGAAM, "transcribe", lambda wav: heard.append(wav) or "noise")
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0)
+    al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert heard == [] and emitted[0]["status"] == "SILENT_OR_DROPPED"
+
+
+def test_a_load_spike_backlogs_segments_instead_of_dropping_them(monkeypatch, tmp_path):
+    """The old 3-slot queue shed ~40 s of room talk during a host load spike (2026-12-21)."""
+    ledger = al.Ledger()
+    q = queue.Queue(maxsize=al.QUEUE_MAX)
+    segs = [al.Segment(1000.0 + i, b"\0" * (al.SEG_S * al.BPS), 7.0) for i in range(50)]
+    for seg in segs:
+        al.offer(q, seg, ledger)
+    assert ledger.drops == 0 and q.qsize() == 50
+    assert al.QUEUE_MAX >= 60  # at least ~7 minutes of 7 s hops
+    q2, ledger2 = queue.Queue(maxsize=al.QUEUE_MAX), al.Ledger()
+    for seg in range(al.QUEUE_MAX + 2):
+        al.offer(q2, f"x{seg}", ledger2)
+    assert ledger2.drops == 2 and q2.qsize() == al.QUEUE_MAX
+
+
+def test_delayed_analysis_counts_in_its_capture_window(monkeypatch, tmp_path):
+    """A backlogged segment adds its analysed seconds at capture time, not at drain time."""
+    monkeypatch.setattr(ah, "emit", lambda site, row: None)
+    monkeypatch.setattr(ah, "gate_wav", lambda p: "PASS")
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (500.0, 8 * ah.RATE))
+    monkeypatch.setattr(al, "transcribe_segment", lambda wav, v, row=None: "")
+    ledger = al.Ledger()
+    old = al.Segment(time.time() - 7200, b"\0" * (al.SEG_S * al.BPS), 7.0)
+    al.process(old, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert ledger.summary()["analysed"] == 0.0
+    fresh = al.Segment(time.time() - 20, b"\0" * (al.SEG_S * al.BPS), 7.0)
+    al.process(fresh, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert ledger.summary()["analysed"] == 7.0
+
+
+def test_a_selftest_window_diverts_the_transcript_and_never_wakes_the_mind(monkeypatch, tmp_path):
+    emitted = []
+    chained = []
+    monkeypatch.setattr(ah, "emit", lambda site, row: emitted.append(row))
+    monkeypatch.setattr(ah, "chain_call_watcher", lambda site: chained.append(site))
+    monkeypatch.setattr(ah, "gate_wav", lambda p: "PASS")
+    monkeypatch.setattr(ah, "text_gate", lambda t: "PASS")
+    now = time.time()
+    (ah.out_dir(tmp_path) / ah.SELFTEST_WINDOW).write_text(
+        json.dumps({"id": "w1", "since": now - 5, "until": now + 30}), encoding="utf-8")
+    monkeypatch.setattr(al.GIGAAM, "transcribe", lambda wav: "миша проверка слуха")
+    seg = al.Segment(now, b"\0" * (al.SEG_S * al.BPS), 7.0)
+    al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert emitted[0]["status"] == "SELFTEST" and emitted[0]["stored"] == "selftest"
+    assert chained == []  # a test phrase is never a call
+    from mishe_tauftauf import text_around_us as tau
+    assert tau.recent(tmp_path, now + 1, 60) == []
+    rows = [json.loads(x) for x in (ah.out_dir(tmp_path) / ah.SELFTEST_CAPTURE).read_text().splitlines()]
+    assert rows == [{"t": emitted[0]["t"], "id": "w1", "text": "миша проверка слуха"}]

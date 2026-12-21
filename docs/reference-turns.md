@@ -32,8 +32,10 @@ loop gap replaces the 300-second idle gap after the soft deadline (since 2026-12
 is cut at the loop gap there too, and the cut names "(tool loop)" and records `looping` in its detail.
 A role's *wake slot* is its one running wake: a role never runs two wakes at once.
 An interactive role (`speaker`) runs an `omp` engine as one live RPC session for the wake instead of a
-one-shot print run; other engines keep their normal one-shot run. The session keeps the same wake lock,
-dispatch record, dossier, time bounds and yield rule. While it is awake, room talk (unless a quiet flag
+one-shot print run; other engines keep their normal one-shot run. The live speaker session
+runs under `rpc_omp_overlay.yml`, which sets omp's `personality: none` so the room talks to
+Mishe's mind instead of omp's default coding-assistant personality block. The session keeps
+the same wake lock, dispatch record, dossier, time bounds and yield rule. While it is awake, room talk (unless a quiet flag
 is set) and tape messages addressed to the role are polled into the session as text updates: a message
 from the `household-talk` source steers the live turn, and other updates queue as follow-ups. The session
 writes its events to the wake's stream as compact JSONL, so the progress rules above count them

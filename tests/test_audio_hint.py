@@ -277,3 +277,37 @@ def test_emit_trims_the_log_to_the_newest_whole_lines(tmp_path, monkeypatch):
         assert path.stat().st_size < 2 * ah.AUDIO_KEEP_BYTES + emitted[-1]
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     assert 0 < len(rows) < 40 and rows[-1]["t"] == 39.0  # whole lines, newest kept
+
+
+def _wav(path, samples, rate=16000):
+    import wave
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"".join(int(x).to_bytes(2, "little", signed=True) for x in samples))
+    return path
+
+
+def test_gate_wav_is_local_and_matches_the_energy_thresholds(tmp_path, monkeypatch):
+    ah = load()
+    monkeypatch.setenv("MWF_ENERGY", "300")
+    loud = _wav(tmp_path / "loud.wav", [900] * 16000)
+    quiet = _wav(tmp_path / "quiet.wav", [180] * 16000)
+    short = _wav(tmp_path / "short.wav", [900] * 1000)
+    assert ah.gate_wav(loud) == "PASS"
+    assert ah.gate_wav(quiet) == "DROP energy: silence (RMS 180 < threshold 300)"
+    assert ah.gate_wav(short) == "DROP energy: too-short (1000 samples < 3200)"
+    assert ah.gate_wav(tmp_path / "missing.wav").startswith("DROP energy: wav-read-error")
+
+
+def test_selftest_window_matches_segments_overlapping_its_interval(tmp_path):
+    ah = load()
+    (ah.out_dir(tmp_path) / ah.SELFTEST_WINDOW).write_text(
+        '{"id":"w1","since":1000,"until":1020}\n', encoding="utf-8")
+    assert ah.selftest_window(tmp_path, 1010)["id"] == "w1"
+    assert ah.selftest_window(tmp_path, 1028)["id"] == "w1"  # 8 s segment starting at 1020
+    assert ah.selftest_window(tmp_path, 999) is None
+    assert ah.selftest_window(tmp_path, 1029) is None
+    (ah.out_dir(tmp_path) / ah.SELFTEST_WINDOW).write_text('{"id":"","since":1,"until":2}')
+    assert ah.selftest_window(tmp_path, 2) is None

@@ -228,8 +228,50 @@ def record(path: Path, seconds: int, device: str) -> None:
 
 
 def gate_wav(path: Path) -> str:
-    p = subprocess.run([FILTER, "--wav", str(path)], capture_output=True, text=True, errors="replace", timeout=30)
-    return p.stdout.strip() or f"rc={p.returncode}"
+    """The wav energy gate, in process (no Python subprocess spawn per segment).
+
+    Same verdict strings and defaults as ``mesh-whisper-filter --wav`` (MWF_ENERGY 300,
+    3200 samples). Under host load, spawning a Python filter process for every 7 s
+    segment cost seconds per segment and fed the listener's backlog (2026-12-21).
+    """
+    threshold = int(os.environ.get("MWF_ENERGY", "300"))
+    try:
+        rms, samples = rms_of_wav(Path(path))
+    except (OSError, ValueError, wave.Error) as exc:
+        return f"DROP energy: wav-read-error: {exc}"
+    if samples < 3200:
+        return f"DROP energy: too-short ({samples} samples < 3200)"
+    if rms < threshold:
+        return f"DROP energy: silence (RMS {int(rms)} < threshold {threshold})"
+    return "PASS"
+
+
+SELFTEST_WINDOW = "selftest.window.json"
+SELFTEST_CAPTURE = "selftest-captured.jsonl"
+
+
+def selftest_window(site: Path, t: float) -> dict | None:
+    """The active calibration window covering 8 s segment ending at ``t``, or None.
+
+    The self-test writes this marker while it speaks a known phrase so the listener can
+    divert that transcript to a calibration file instead of the household stream. A
+    missing or malformed marker is no window (never guesses).
+    """
+    try:
+        doc = json.loads((out_dir(site) / SELFTEST_WINDOW).read_text(encoding="utf-8"))
+        since, until = float(doc["since"]), float(doc["until"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not (isinstance(doc.get("id"), str) and doc["id"] and until > since):
+        return None
+    return doc if t >= since and t - 8.0 <= until else None
+
+
+def record_selftest_capture(site: Path, row: dict) -> None:
+    """Append one diverted self-test transcript row (known synthetic phrase, not household talk)."""
+    p = out_dir(site) / SELFTEST_CAPTURE
+    with p.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
 LANGS = ("ru", "en")  # pinned, never "auto": base on real English collapsed to Chinese (98.9% error)

@@ -2,16 +2,27 @@
 
 Why this exists: the one-shot `audio_hint.py window` records 8 s every 105 s, so it hears about 8 %
 of the day. This process keeps one arecord stream open and cuts it into 8 s segments that advance
-by 7 s (1 s overlap). Capture never waits for analysis: segments go into a bounded queue (3); when
-the analyser is behind, the OLDEST queued segment is dropped and counted. Dropped and unanalysed
-audio is not counted as covered.
+by 7 s (1 s overlap). Capture never waits for analysis: segments wait in a queue with a
+backlog of about half an hour (QUEUE_MAX 300); when the analyser is behind, the OLDEST
+queued segment is dropped and counted only after that backlog fills. The small three-slot
+queue dropped real speech during shared-host load spikes (2026-12-21 17:07-17:10Z, load1 up
+to 56: GigaAM took 25-62 s for a 7 s hop and the queue shed ~40 s of room talk). Dropped and
+unanalysed audio is not counted as covered, and a delayed segment's analysed seconds carry
+its own capture time (not the processing time) in the rolling window.
 
 Per segment (the gates are not bypassed):
-  RMS gate (mesh-whisper-filter --wav) -> Russian: GigaAM (tools/gigaam_worker.py, one resident
-  process). Only if GigaAM is missing or fails does whisper base (ru, then en) run instead (rows
-  say which in `engine`, because whisper base is far worse)
+  RMS gate (mesh-whisper-filter --wav energy rule, computed in process) -> Russian: GigaAM
+  (tools/gigaam_worker.py, one resident process). GigaAM normalizes level, so a segment
+  the fixed 300 RMS gate drops as quiet (RMS >= SOFT_ENERGY_MIN_RMS 120) is still sent to
+  it: the room's quiet speech reads RMS 139-272 and the fixed gate lost it (2026-12-21
+  17:01Z) while GigaAM returned empty on pure noise at the same level. Only if GigaAM is
+  missing or fails does whisper base (ru, then en) run instead (rows say which in `engine`,
+  because whisper base is far worse)
   -> text gate -> the same text feeds the digest store (text_around_us) and hint detection.
 Only hint lines keep text in the audio log. Every row records the language chosen (`lang`).
+While ``selftest.window.json`` covers a segment, its transcript goes to
+``selftest-captured.jsonl`` for calibration instead of the household stream and never wakes
+the speaker.
 
 Coverage = seconds analysed / wall seconds over the last hour, suspended time excluded.
 A silent segment that the RMS gate drops still counts as analysed (it was observed). Captured
@@ -60,7 +71,10 @@ WINDOW_S = 3600  # the coverage window: wall older than this is trimmed, so MIN_
 MIN_WALL_S = 600  # coverage reads WARMING until this much wall time has been observed
 COVERAGE_MIN = 0.5  # coverage under this reads RED (target: at least half of wall time observed)
 EXIT_GREEN, EXIT_RED, EXIT_UNKNOWN = 0, 2, 4
-QUEUE_MAX = 3
+QUEUE_MAX = 300  # ~35 min of 7 s hops; a load spike queues instead of dropping room speech
+# GigaAM normalizes each segment's level before its front end, so quiet speech below the
+# fixed whisper energy gate (300) still transcribes while pure noise returns nothing.
+SOFT_ENERGY_MIN_RMS = 120.0
 # Measured 2026-12-06 (last hour, 218 analysed segments): median classify 12.7 s per 7 s hop with
 # one worker; every gap over 8 s followed a segment that took over 7 s. Two workers halve the
 # queue's service time, so the drop-oldest policy sheds less audio.
@@ -262,9 +276,15 @@ class Ledger:
         self.gain = None  # the mic's capture level as last read; every RMS scales with it
         self.started = time.time()
 
-    def add(self, kind: str, value: float, extra=None) -> None:
+    def add(self, kind: str, value: float, extra=None, when: float | None = None) -> None:
+        """Record an event at ``when`` (epoch; default now).
+
+        A segment analysed late after a backlog carries its own capture time, so the
+        rolling window counts its seconds in the hour they were heard, not the hour the
+        backlog drained.
+        """
         with self.lock:
-            self.ev.append((time.time(), kind, value, extra))
+            self.ev.append((time.time() if when is None else float(when), kind, value, extra))
             self._trim()
 
     def count(self, attr: str) -> None:
@@ -272,9 +292,11 @@ class Ledger:
             setattr(self, attr, getattr(self, attr) + 1)
 
     def _trim(self) -> None:
+        # Events can arrive with a capture time older than the newest event (backlog), so
+        # trim by timestamp rather than only popping from the left.
         cut = time.time() - self.window_s
-        while self.ev and self.ev[0][0] < cut:
-            self.ev.popleft()
+        if self.ev and min(e[0] for e in self.ev) < cut:
+            self.ev = collections.deque(e for e in self.ev if e[0] >= cut)
 
     def summary(self) -> dict:
         with self.lock:
@@ -545,6 +567,39 @@ def write_status(site: Path, doc: dict) -> None:
     os.replace(tmp, path)
 
 
+def calibrated_soft_energy(site: Path) -> float:
+    """The GigaAM soft energy floor, calibrated by the last quiet-room self-test.
+
+    The self-test records a floor above the measured quiet noise (1.5x, clamped to
+    80..300). Missing, malformed or out-of-range evidence keeps the 120 default.
+    """
+    try:
+        doc = json.loads((ah.out_dir(site) / "selftest.json").read_text(encoding="utf-8"))
+        value = doc.get("calibrated_listener_gate_rms")
+        if (isinstance(value, (int, float)) and not isinstance(value, bool)
+                and 60.0 <= float(value) <= 300.0):
+            return float(value)
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return SOFT_ENERGY_MIN_RMS
+
+
+def maybe_auto_selftest(site: Path, doc: dict) -> None:
+    """On a quiet-room status tick, start a calibration test if due (never raises into capture).
+
+    The decision is deterministic from the listener's own status, the recent listener
+    rows and the last calibration time; the self-test re-checks the gate under its lock.
+    """
+    try:
+        import household_selftest as hs
+        due, why = hs.auto_due(site, time.time(), status=doc)
+        if due:
+            hs.spawn_auto(site)
+    except Exception as exc:  # a calibration failure must never stop listening
+        print(f"auto self-test not started: {type(exc).__name__}: {str(exc)[:200]}",
+              file=sys.stderr)
+
+
 def offer(q: queue.Queue, item, ledger: Ledger) -> None:
     """Bounded hand-off: when full, drop the OLDEST queued segment and count it."""
     while True:
@@ -679,13 +734,28 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
         row["zcr"], row["crest"] = ah.derived_wav_stats(wav)
         started = time.monotonic()
         gate = ah.gate_wav(wav)
+        # GigaAM normalizes level, so quiet speech under the fixed energy gate is still
+        # speech while pure noise at the same level transcribes as nothing (2026-12-21).
+        soft_floor = calibrated_soft_energy(site)
+        if (not gate.startswith("PASS") and gate.startswith("DROP energy: silence")
+                and float(row.get("rms") or 0) >= soft_floor):
+            gate = (f"PASS soft energy (RMS {row.get('rms')} >= "
+                    f"{soft_floor:g}; GigaAM level-normalized)")
         row["gate"] = gate
         if gate.startswith("PASS"):
             # One transcription pass per segment: its text feeds the digest store
             # (gated by text_around_us) and hint detection from the same text.
             text = transcribe_segment(wav, vocab, row)
             row["words"] = len(text.split())
-            if text:
+            window = ah.selftest_window(site, seg.t) if text else None
+            if text and window is not None:
+                # A self-test says a known phrase; keep its transcript out of the
+                # household stream and never let it look like a call.
+                row["stored"] = "selftest"
+                row["status"] = "SELFTEST"
+                ah.record_selftest_capture(site, {"t": row["t"], "id": window.get("id"),
+                                                  "text": text})
+            elif text:
                 # Whisper's prompted pass can echo the prompt ("Миша"); GigaAM takes no prompt, so
                 # its bare name is real speech and must reach the text-around-us stream.
                 prompt = "" if row.get("engine") == "gigaam" else vocab["prompt"]
@@ -704,7 +774,7 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
                 # Derived labels only (accepted hint word, house/device category + room): no sentence.
                 hint_word = tau.prompt_hint(hint) if found is not None else None
                 row["labels"] = len(tau.record_labels(site, seg.t, text, hint_word))
-            else:
+            elif text == "":
                 row["status"] = "NO_SPEECH"
         else:
             row["status"] = "SILENT_OR_DROPPED"
@@ -726,27 +796,28 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
     ah.emit(site, row)
     ledger.count("segments")
     if row["status"] != "UNKNOWN":
-        ledger.add("analysed", seg.new_s)
+        ledger.add("analysed", seg.new_s, when=seg.t)
         if str(row.get("gate", "")).startswith("PASS"):
-            ledger.add("gate_passed", 0.0)
+            ledger.add("gate_passed", 0.0, when=seg.t)
             if float(row.get("rms") or 0) >= LOUD_RMS_MIN:
-                ledger.add("loud", 0.0)
+                ledger.add("loud", 0.0, when=seg.t)
                 if row.get("words"):
-                    ledger.add("text_loud", 0.0)
+                    ledger.add("text_loud", 0.0, when=seg.t)
                 if float(row.get("rms") or 0) >= VERY_LOUD_RMS_MIN:
-                    ledger.add("very_loud", 0.0)
+                    ledger.add("very_loud", 0.0, when=seg.t)
                     if row.get("words"):
-                        ledger.add("text_very_loud", 0.0)
+                        ledger.add("text_very_loud", 0.0, when=seg.t)
         if row.get("words"):
-            ledger.add("text", 0.0)
+            ledger.add("text", 0.0, when=seg.t)
         # Room sound or digital silence: a segment at silence level is captured time that
         # carries no room audio, so a long run of it names a dead source, not a quiet house.
         if float(row.get("rms") or 0) <= SILENT_RMS_MAX:
-            ledger.add("silent", seg.new_s)
+            ledger.add("silent", seg.new_s, when=seg.t)
         else:
-            ledger.add("room", seg.new_s)
+            ledger.add("room", seg.new_s, when=seg.t)
     if row["status"] == "HINT":
-        ledger.add("hint", 0.0, {"t": row["t"], "lang": row["lang"], "text": row["text"]})
+        ledger.add("hint", 0.0, {"t": row["t"], "lang": row["lang"], "text": row["text"]},
+                   when=seg.t)
         ah.chain_call_watcher(site)  # the resident listener answers calls as the one-shot window did
 
 
@@ -898,7 +969,9 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                 # the level changed meanwhile, so keeping the old value would label new RMS
                 # with a gain that did not produce it. The Bose FIFO has no Camera mixer.
                 ledger.gain = None if using_fifo else capture_gain()
-                write_status(site, status_doc(ledger, state, cause=cause))
+                doc = status_doc(ledger, state, cause=cause)
+                write_status(site, doc)
+                maybe_auto_selftest(site, doc)
                 last_status = time.monotonic()
                 # Follow the pin: a promotion with different bytes ends this copy cleanly, and
                 # listen() re-execs onto the pinned one after the shutdown below. Checked on the

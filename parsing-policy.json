@@ -113,6 +113,7 @@
     "tools/rssi_text.py",
     "tools/household_view.py",
     "tools/household_patterns.py",
+    "tools/household_selftest.py",
     "tools/frame_label.py",
     "tools/frame_label_tick.py",
     "tools/map_render.py",
