@@ -375,3 +375,23 @@ gbt: `gbt-audio` should print usage and exit for unknown options instead of star
 service, and the documented one-shot status query stays `goluboytooth --once DEVICES.json
 STATUS_FILE` (never `gbt-audio <args>`). `netaudio` likewise has only `send`, `receive` and
 `volume`: `netaudio stream-status` prints the usage line and exits 3.
+
+2026-12-21 11:41Z onward: the Bose microphone went digitally silent. The listener's rows fell
+from RMS 300-1100 (real room audio) to RMS 4-8 at 11:41Z and stayed there; every segment since
+was dropped by the energy gate, so no room talk was transcribed for 2.5 h while `stream-status`
+correctly said `capture_flowing: true` and the listener heartbeat stayed GREEN on coverage.
+Probes at 14:17-14:25Z: the live `bluez_input` source read RMS ~6 (peak ~30) under
+`headset-head-unit-msbc` (three repeats: 46, 61, 11), ~40-47 under `headset-head-unit` and
+`-cvsd` (77 on a repeat), while the USB camera reads RMS ~315. A tone played to the Bose
+speaker at ordinary volume did not appear in the mic recording (best 0.25 s RMS 7.5 against a
+6000-count tone), so the microphone hears neither the room nor the speaker's own output. A
+fresh capture session after restarting the listener was silent too, so this is not a stale
+reader. `sbc_decode failed: -3` appears in wireplumber's journal through this period; the
+cause of the mic muting is not established yet (the speaker plays fine and the card is on
+HFP). Resolver: gbt (breaker) for the bridge side, speaker for the diagnosis. What I changed
+on my side (commit `2310ff0d7`): the listener now counts silence-level segments apart from
+segments with room sound and reports `silent_s`/`room_s`/`silent_share` in its status; a
+heartbeat with no room sound over 120 s reads UNKNOWN with "the microphone source is silent,
+not the room", never GREEN. Bounded next action: check the Bose firmware/hub state
+(disconnect/reconnect the speaker and re-probe) and ask gbt whether the HFP capture path can
+report a content-level reading so a silent mic is visible in `stream-status`.
