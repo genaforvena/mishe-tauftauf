@@ -84,6 +84,13 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path rust/mishe-role-view/Cargo.toml
           echo "MISHE_ROLE_VIEW_BIN=$CARGO_TARGET_DIR/release/mishe-role-view" >> "$GITHUB_ENV"
+      # The classifying snapshot read runs mishe-snapshot (feed._snapshot_binary fails
+      # closed to TapeUnknown without an override), so build it from the committed
+      # crate and export the override, exactly as the framer, verifier and role view.
+      - name: Build mishe-snapshot reader
+        run: |
+          cargo build --release --locked --manifest-path rust/mishe-snapshot/Cargo.toml
+          echo "MISHE_SNAPSHOT_BIN=$CARGO_TARGET_DIR/release/mishe-snapshot" >> "$GITHUB_ENV"
       - run: python tools/check_parsing.py
       - run: python tools/check_dangling.py
       - run: python checks/parsing-legacy-freeze.py

@@ -20,10 +20,11 @@ from pathlib import Path
 import pytest
 
 from mishe_tauftauf import discovery, feed as feedmod, store_census
+from tests.snapshot_binary import pin_snapshot_binary  # noqa: F401  (fixture)
 from tests.tape_binary import pin_tape_binary
 
 # Every test here reads the tape through the feed framer; pin it for the module.
-pytestmark = pytest.mark.usefixtures("pin_tape_binary")
+pytestmark = pytest.mark.usefixtures("pin_tape_binary", "pin_snapshot_binary")
 
 
 def _tape_entry(sequence: int, timestamp: str, source: str, body: str) -> bytes:
@@ -51,23 +52,33 @@ def _site(tmp_path: Path, entries) -> Path:
 
 
 def _counting_reads(monkeypatch):
-    """Count the framer spawns that read the snapshot: one spawn is one tape pass.
+    """Count the reader spawns that read the tape: one spawn is one tape pass.
 
-    A checkpoint rebuild also frames the same captured bytes through a memfd for
-    its frame offsets (``feed._frame_offsets_for_data``, the rank-1 cutover).
-    That is a second framing pass over bytes already in hand, not a second read
-    of the tape, so only an entry-stream spawn counts as the snapshot's read.
+    The classifying snapshot read runs ``mishe-snapshot`` (``_spawn_snapshot``), one
+    physical pass that frames, computes facts and verifies records. A fallback
+    shape keeps the composed framer (``_spawn_frames``). A checkpoint rebuild
+    also frames the same captured bytes through a memfd for its frame offsets
+    (``feed._frame_offsets_for_data``, the rank-1 cutover). That is a second
+    framing pass over bytes already in hand, not a second read of the tape, so
+    only an entry-stream spawn counts as the snapshot's read.
     """
     calls = []
-    original = feedmod._spawn_frames
+    original_frames = feedmod._spawn_frames
+    original_snapshot = feedmod._spawn_snapshot
 
-    def counting(handle, *, start_sequence, offset, size, extra=()):
+    def counting_frames(handle, *, start_sequence, offset, size, extra=()):
         if "--offsets" not in extra:
-            calls.append({"size": size, "offset": offset})
-        return original(handle, start_sequence=start_sequence, offset=offset,
-                        size=size, extra=extra)
+            calls.append({"reader": "frames", "size": size, "offset": offset})
+        return original_frames(handle, start_sequence=start_sequence, offset=offset,
+                               size=size, extra=extra)
 
-    monkeypatch.setattr(feedmod, "_spawn_frames", counting)
+    def counting_snapshot(handle, *, home, start_sequence, offset, size):
+        calls.append({"reader": "snapshot", "size": size, "offset": offset})
+        return original_snapshot(handle, home=home, start_sequence=start_sequence,
+                                 offset=offset, size=size)
+
+    monkeypatch.setattr(feedmod, "_spawn_frames", counting_frames)
+    monkeypatch.setattr(feedmod, "_spawn_snapshot", counting_snapshot)
     return calls
 
 

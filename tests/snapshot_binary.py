@@ -11,6 +11,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import pytest
+
 
 def resolve_snapshot_binary() -> tuple[str | None, str]:
     """Return ``(path, "")`` when a usable binary exists, else ``(None, reason)``."""
@@ -35,3 +37,21 @@ def resolve_snapshot_binary() -> tuple[str | None, str]:
     if recorded.get("sha256") != digest:
         return None, "mishe-snapshot install does not match its recorded sha256"
     return str(candidate), ""
+
+
+SNAPSHOT_BIN, SNAPSHOT_SKIP_REASON = resolve_snapshot_binary()
+
+
+@pytest.fixture
+def pin_snapshot_binary(monkeypatch):
+    """Skip when no snapshot reader resolves; otherwise pin ``MISHE_SNAPSHOT_BIN``.
+
+    Apply with ``@pytest.mark.usefixtures("pin_snapshot_binary")`` on a module
+    whose tests assert the shared snapshot read. The delivery check builds the
+    crate from the committed tree and exports the override; a plain checkout
+    without a built reader skips with the reason instead of falling back.
+    """
+    if SNAPSHOT_BIN is None:
+        pytest.skip(SNAPSHOT_SKIP_REASON)
+    monkeypatch.setenv("MISHE_SNAPSHOT_BIN", SNAPSHOT_BIN)
+
