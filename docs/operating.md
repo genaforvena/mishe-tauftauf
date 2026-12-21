@@ -398,14 +398,22 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   rule: `the scan is paused until <time> after two consecutive unknown
   answers`, or `the scan is not paused`, how many of the re-runnable
   records have already used at least one re-run attempt, and how many are
-  still re-armable versus at the attempt cap (a capped record will never be
-  armed again) — so a paused scan never reads as a re-run in progress.
+  still re-armable versus at the attempt cap (a capped record is not armed
+  again, except that a budget-named answer from an earlier builder
+  fingerprint gets one probe under the changed builder) — so a paused scan
+  never reads as a re-run in progress.
   `work poll` is the consumer that re-runs those records:
   `schedule_inconclusive_reruns` arms at most three per poll, oldest first,
   each record at most three scheduled attempts in
   total, and pauses for a day after two consecutive `unknown` answers (an
   errored re-run counts as one: the reviewer refused rather than judged), so a
-  reviewer that keeps lacking evidence is not paid for repeatedly; a manual
+  reviewer that keeps lacking evidence is not paid for repeatedly. An answer
+  that named the request budget (`context_complete` false,
+  `omitted_over_limit` or a truncated excerpt) is skipped only while the
+  request-builder fingerprint is unchanged; once a delivered change moves the
+  fingerprint, the scan arms one probe under the new builder even when the
+  record spent its attempt cap on the old one, and the re-runnable line counts
+  it as re-armable rather than capped. A manual
   `mishe release review --id <record>` still works, and its queued earlier
   result is archived rather than merged again. The caps are the point: a
   single re-run measured on 2026-12-09 answered `unknown` again, so the
