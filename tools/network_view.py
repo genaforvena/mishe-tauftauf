@@ -4502,24 +4502,34 @@ def _clause_bounds(row):
 
 
 AGE_CHARS = 30  # the longest age phrase kept: "measured 6.1 h ago", "read 112 s ago"
+_OLD_AGE_RE = re.compile(
+    r"\b\d+(?:\.\d+)?\s*(?:s|sec|secs|second|seconds|min|mins|minute|minutes"
+    r"|h|hr|hrs|hour|hours|d|day|days)\s+old\b")
+
+
+def _has_age_phrase(clause):
+    """Whether the clause carries an age, including 'N min old' before a note."""
+    return " ago" in clause or _OLD_AGE_RE.search(clause) is not None
 
 
 def _age_phrase(clause):
     """The age itself from a clause: 'measured 6 h ago (5 MB download)' -> 'measured 6 h ago'.
 
     '' when the clause carries no age. The phrase runs from the word before the
-    number to ' ago' (or the end for 'N min old'), so a parenthetical method or
-    a trailing note is dropped, never the number. When the clause is already
-    short it is returned as written.
+    number to ' ago' or ' old', even when a parenthetical method or a trailing
+    note follows it, so a note never hides the freshness. When the clause is
+    already short it is returned as written.
     """
     clause = clause.strip().lstrip(";,").strip()
     if len(clause) <= AGE_CHARS:
         return clause
     at = clause.rfind(" ago")
-    if at < 0:
-        return clause if clause.endswith(" old") and len(clause) <= AGE_CHARS else ""
-    phrase = clause[:at + len(" ago")]
-    start = max(phrase.rfind(";"), phrase.rfind("("))
+    old = _OLD_AGE_RE.search(clause)
+    if at < 0 and old is None:
+        return ""
+    end = max(at + len(" ago") if at >= 0 else -1, old.end() if old else -1)
+    phrase = clause[:end]
+    start = max(phrase.rfind(";"), phrase.rfind("("), phrase.rfind(","))
     return phrase[start + 1:].strip()
 
 
@@ -4600,7 +4610,7 @@ def _value_first(row, max_cols):
     # The row's verdict marker rides the age clause ("read 1200 s ago  STALE")
     # but is not part of the age: _verdict_tail carries it, once.
     age_at = next((i for i in range(len(clauses) - 1, -1, -1)
-                   if " ago" in clauses[i] or clauses[i].endswith(" old")), None)
+                   if _has_age_phrase(clauses[i])), None)
     if age_at is not None:
         for word in VERDICT_MARKERS:
             clauses[age_at] = clauses[age_at].replace(word, "")
@@ -4750,7 +4760,7 @@ def _wifi_radio_one_row(row, max_cols):
 
     clauses = split_semis(body)
     age_at = next((i for i in range(len(clauses) - 1, -1, -1)
-                   if " ago" in clauses[i] or clauses[i].endswith(" old")), None)
+                   if _has_age_phrase(clauses[i])), None)
     if age_at is None:
         return _value_first(row, max_cols)
     for word in VERDICT_MARKERS:

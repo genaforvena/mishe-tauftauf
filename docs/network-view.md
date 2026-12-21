@@ -157,7 +157,10 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   has room: `STALE`, `WEAK SIGNAL` and `COLLAPSE` are verdicts, not age clauses or detail, so
   the shortening reserves their width instead of letting them fall off the end. The marker is
   what survives, wherever it sits in the row (the Wi-Fi row prints `WEAK SIGNAL` before its
-  read age), and the clause around it is what the cut may spend.
+  read age), and the clause around it is what the cut may spend. An age written
+  as `N <unit> old` (EXIT NODE's `oldest 5 min old`, HOST BUSY's
+  `(probe ..., 99 s old)`) is kept even when a parenthetical or trailing note
+  follows it, so a shortened row never looks undated.
 - `N row(s) kept from lines damaged at a restart`: a log line that begins with a run of NUL bytes and
   carries a complete, valid row behind them. The decoder strips the zeros and keeps the row, and the
   header says so instead of hiding the damage. Found 2026-12-18 on the rows at 2026-12-11T10:54:03Z

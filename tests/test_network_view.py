@@ -3441,6 +3441,22 @@ def test_value_first_finds_an_age_nested_in_a_parenthetical():
 
 
 
+def test_value_first_keeps_an_old_age_before_a_trailing_note_or_inside_a_parenthetical():
+    # Live 80x24 2026-12-21 18:36Z: EXIT NODE said "all GREEN: mesh-home GREEN,
+    # note3 GREEN …" with its "oldest 5 min old" freshness cut, and HOST BUSY
+    # dropped the age nested as "(probe 18:36:47Z, 99 s old)".
+    row = ("  EXIT NODE     all GREEN: mesh-home GREEN, note3 GREEN, imac-rozalia GREEN; "
+           "oldest 5 min old   (read-only, the egress duties' files)")
+    short = view._value_first(row, 80)
+    assert len(short) <= 80, short
+    assert short.endswith(" …; oldest 5 min old"), short
+    row = ("  HOST BUSY     CPU waiting 86% of the time, disk/IO waiting 1% "
+           "(probe 2026-12-21T18:36:47Z, 99 s old)")
+    short = view._value_first(row, 80)
+    assert len(short) <= 80, short
+    assert short.endswith(" …; 99 s old"), short
+
+
 def test_value_first_keeps_the_measured_value_and_the_age():
     # Live 2026-12-13 05:52Z: a plain clause cut left "SPEED  DOWN …" with no
     # Mbps and "DNS lookup" with only its sparkline.
