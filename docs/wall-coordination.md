@@ -284,7 +284,10 @@ still runs — an unprobed refusal proves nothing about holders. The record's
 `lock_wait.quiet_poll_skipped` names that case, and the delivery view reads
 it as a hold-wait however short the drain was.
 If there is still no gap, delivery holds new wakes and waits
-for running wakes to finish. Shortening the poll starts that hold sooner. Changing the rule that
+for running wakes to finish. A wake start that lands under a live promotion hold waits in
+place for the hold to clear (bounded by the wake's own lock-wait budget) and then evaluates
+its trigger; a manual or boot hold, a stale promotion hold, and a delivery admission
+without a promotion hold still skip at once and replay. Shortening the poll starts that hold sooner. Changing the rule that
 delivery must wait for running wakes requires fresh review and deterministic
 activation, revert and reapply checks.
 

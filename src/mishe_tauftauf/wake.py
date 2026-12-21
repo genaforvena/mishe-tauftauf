@@ -17,7 +17,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import arm, claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, intentions, lock_text, owed, signal_store, units, wake_gate_log, wake_memory, work_receipts, yielding
+from . import arm, claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, hold_text, intentions, lock_text, owed, signal_store, units, wake_gate_log, wake_memory, work_receipts, yielding
 from .roles import INTERACTIVE as INTERACTIVE_ROLES
 from .engine_errors import (EngineExhausted as EngineExhausted,
                             EngineNotStarted as EngineNotStarted,
@@ -243,6 +243,51 @@ def _hold_blocks_role(home: Path, role: str) -> bool:
 def _held(home: Path, role: str) -> bool:
     """Whether a hold or delivery admission blocks ``role`` at a wake boundary."""
     return _hold_blocks_role(home, role) or delivery_requests.admission_path(home).exists()
+
+
+HOLD_WAIT_POLL_S = 1.0
+
+
+def _wait_for_promotion_hold(home: Path, *, wait_s, sleep=None, clock=None) -> bool:
+    """Wait out a live promotion activation hold at wake start instead of skipping.
+
+    A promotion hold fences every new wake start while the promotion drains running
+    wakes, up to the activation hold bound (measured p50 17 min, up to 35 min). A
+    start that lands during the fence used to skip at once, record an unserved skip
+    and a pending replay, and be started again by ``resume_owed``; that repeated a
+    trigger the wake never evaluated and filled the skip ledger (2026-12-21: one
+    13-min hold produced 10 skips and a wake-starvation RED). This keeps the start
+    process waiting without any dispatch lock until the hold clears (or ``wait_s``
+    runs out), then the caller re-checks admission and runs the same trigger.
+
+    Only a promotion hold with a live (or unnamed) writer is waited out: a manual
+    or boot hold has no known end, and a promotion hold whose writer is dead is the
+    doctor's stale hold to clear, not something to wait on. Returns whether it slept.
+    """
+    if wait_s <= 0:
+        return False
+    sleep = time.sleep if sleep is None else sleep
+    clock = time.monotonic if clock is None else clock
+    path = Path(home) / "hold"
+    deadline = clock() + wait_s
+    waited = False
+    while True:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return waited
+        except (OSError, UnicodeDecodeError):
+            return waited
+        if not hold_text.is_promotion_hold(text):
+            return waited
+        pid = hold_text.owner_pid(text)
+        if pid is not None and not process_alive(pid):
+            return waited
+        remaining = deadline - clock()
+        if remaining <= 0:
+            return waited
+        waited = True
+        sleep(min(HOLD_WAIT_POLL_S, remaining))
 
 
 def preview(home, role: str, *, engine, now: float, repo: Path | None = None) -> dict:
@@ -1209,7 +1254,7 @@ class _Worker:
 
 def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_mail_reader,
              starter=None, repo: Path | None = None, timeout: float = DEFAULT_TIMEOUT,
-             lock_wait: float = 0.0) -> WakeResult:
+             lock_wait: float = 0.0, wall_clock=time.time) -> WakeResult:
     """``lock_wait`` bounds how long this wake waits for a live wake to release the lock.
 
     The default refuses at once (``busy``). The units pass the wake timeout so a path
@@ -1248,11 +1293,17 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
             # pass rewrites the record. Report and continue (2026-12-13 08:02Z burst).
             print(f"mishe: ledger record of {role} start deferred: {exc}", file=sys.stderr)
         if _held(home, role):
-            try:
-                record_wake_unserved(home, role, now=now)
-            except TimeoutError as exc:
-                print(f"mishe: skip ledger record of {role} deferred: {exc}", file=sys.stderr)
-            return WakeResult("held", "hold or delivery admission present")
+            # A start that lands while a promotion drains running wakes waits in place:
+            # it holds no dispatch lock, so the drain finishes, and the trigger it was
+            # started for is evaluated then instead of skipped and replayed.
+            if _wait_for_promotion_hold(home, wait_s=lock_wait):
+                now = wall_clock()
+            if _held(home, role):
+                try:
+                    record_wake_unserved(home, role, now=now)
+                except TimeoutError as exc:
+                    print(f"mishe: skip ledger record of {role} deferred: {exc}", file=sys.stderr)
+                return WakeResult("held", "hold or delivery admission present")
         store = DispatchStore(home / "dispatch")
         mine = store.read(role)
         my_open = mine is not None and mine.state in (UNKNOWN, STARTED)

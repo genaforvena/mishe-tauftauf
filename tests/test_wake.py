@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -900,6 +901,72 @@ def test_promotion_hold_stops_the_speaker_and_background_roles(home):
     result = wake.run_wake(home, "speaker", roles=(*ROLES, "speaker"), engine=speaker_engine,
                            now=NOW, mail_reader=lambda *a: [], starter=[].append)
     assert result.outcome == "held" and speaker_engine.calls == []
+
+
+def test_promotion_hold_start_waits_then_runs_instead_of_skipping(home, monkeypatch):
+    from mishe_tauftauf import hold_text
+    owed.touch_inbox(home, "genome")
+    hold = home / "hold"
+    hold.write_text(hold_text.PROMOTION_PREFIX + f"\npid={os.getpid()} started=1\n")
+    monkeypatch.setattr(wake, "HOLD_WAIT_POLL_S", 0.01)
+    cleared = threading.Event()
+
+    def release():
+        time.sleep(0.05)
+        hold.unlink(missing_ok=True)
+        cleared.set()
+
+    thread = threading.Thread(target=release)
+    thread.start()
+    engine = FakeEngine(do_yield)
+    result = wake.run_wake(home, "genome", roles=ROLES, engine=engine, now=NOW,
+                           mail_reader=lambda *a: [], starter=[].append,
+                           lock_wait=30, wall_clock=lambda: NOW)
+    thread.join(5)
+    assert cleared.is_set()
+    assert result.outcome == "completed" and len(engine.calls) == 1
+    assert "genome" not in (read_json(home / wake.UNSERVED_LEDGER) or {})
+    assert "genome" not in (read_json(home / wake.REPLAY_LEDGER) or {})
+
+
+def test_promotion_hold_wait_is_bounded_and_keeps_the_skip_record(home, monkeypatch):
+    from mishe_tauftauf import hold_text
+    owed.touch_inbox(home, "genome")
+    (home / "hold").write_text(hold_text.PROMOTION_PREFIX + f"\npid={os.getpid()} started=1\n")
+    monkeypatch.setattr(wake, "HOLD_WAIT_POLL_S", 0.01)
+    engine = FakeEngine(do_yield)
+    result = wake.run_wake(home, "genome", roles=ROLES, engine=engine, now=NOW,
+                           mail_reader=lambda *a: [], starter=[].append, lock_wait=0.05,
+                           wall_clock=lambda: NOW)
+    assert result.outcome == "held" and engine.calls == []
+    assert read_json(home / wake.UNSERVED_LEDGER)["genome"] == NOW
+    assert read_json(home / wake.REPLAY_LEDGER)["genome"] == NOW
+
+
+def test_wait_for_promotion_hold_returns_at_once_for_manual_or_dead_holds(home):
+    from mishe_tauftauf import hold_text
+    slept = []
+    clock = lambda: 0.0
+    (home / "hold").write_text("held by owner")
+    assert wake._wait_for_promotion_hold(home, wait_s=60, sleep=slept.append, clock=clock) is False
+    assert slept == []
+    (home / "hold").write_text(hold_text.PROMOTION_PREFIX + "\npid=999999999 started=1\n")
+    assert wake._wait_for_promotion_hold(home, wait_s=60, sleep=slept.append, clock=clock) is False
+    assert slept == []
+
+
+def test_wait_for_promotion_hold_clears_when_file_disappears(home):
+    from mishe_tauftauf import hold_text
+    path = home / "hold"
+    path.write_text(hold_text.PROMOTION_PREFIX + f"\npid={os.getpid()} started=1\n")
+    now = [0.0]
+
+    def fake_sleep(seconds):
+        now[0] += seconds
+        path.unlink(missing_ok=True)
+
+    assert wake._wait_for_promotion_hold(home, wait_s=60, sleep=fake_sleep, clock=lambda: now[0]) is True
+    assert now[0] > 0
 
 
 def test_manual_hold_still_stops_the_speaker(home):
