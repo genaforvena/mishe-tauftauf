@@ -112,6 +112,18 @@ reset, 89% of 5 h and 65% of monthly, and no non-yield outcomes in 24 h. The
 route table now gives all 15 go-a candidates `max_parallel` 3; backup
 `routes.json.pre-steward-goa-cap3-20261220T1125Z.json`. Revert if go-a shows
 rate-limit or quota refusals or overflow picks do not fall.
+Measured 2026-12-21 (24 h to 08:30Z): `nvidia/thinkingmachines/inkling-2-mini`,
+at tier 3 since 20 Dec, took 13 outcomes — 8 yielded, 3 hard caps and 2
+loop-detector stalls (cut after the flagged loop's 120 s silence, not
+full-slot burns) — and spent 7,448 of its 11,655 s (64%) in loss wakes; over
+48 h it was 11 of 34 outcomes and 66% of its slot time. It remains the last
+admitted free overflow (qwen4 and sensenova were retired; the tier-6
+openrouter routes have no provider credential), so retiring it would strand
+about eight yielding wakes a day rather than replace them; keep the tier-3,
+`max_parallel` 2 entry. `max_parallel` is not the remaining lever (the
+2026-12-20 loss-persistence measurement found concurrency at select does not
+raise loss); the next lever is a degraded-state circuit breaker after a loss,
+tracked by Health.
 Measured 2026-12-19 from the ledger's `idle_s` (recorded on cut rows since 15
 Dec): of 37 hard-cap rows, 31 were cut within 60 s of their last progress and the
 median was 9.8 s. Only the three `inkling-2-mini` stall rows show 600 s of real
