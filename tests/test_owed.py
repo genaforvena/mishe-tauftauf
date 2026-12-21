@@ -310,7 +310,8 @@ def _free_budget(home, now, age=0, **changes):
     write_json(home / "engine" / "budget.json",
                dict(schema=1, produced_at=now, accounts={}, free_models={f"omp:{model}:-": row}))
     write_json(home / "engine" / "routes.json", {
-        "version": 1, "roles": {"genome": [{"engine": "omp", "model": model, "free": True}]},
+        "version": 1, "env": {"OPENCODE_API_KEY": "test"},
+        "roles": {"genome": [{"engine": "omp", "model": model, "free": True}]},
     })
 
 
@@ -328,6 +329,24 @@ def test_live_free_route_admits_spontaneous_work_despite_red_budget(home):
 def test_free_route_that_is_not_live_keeps_spontaneous_work_held(home, changes, age):
     store.observe(home, "budget", "RED", now=100, source="t")
     _free_budget(home, 100, age=age, **changes)
+    intentions.add(home, "genome", "idle", note="n", due=10, spontaneous=True)
+    assert owed.check(home, "genome", now=100).held == ["intention:idle"]
+
+
+def test_free_route_without_provider_credential_keeps_spontaneous_work_held(home, monkeypatch):
+    # A fresh FREE row for an openrouter route with no OPENROUTER_API_KEY is not capacity:
+    # admission refuses it, so owed must report the spontaneous work HELD, not start a wake
+    # that immediately ends waiting.
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(home / "omp-agent"))
+    store.observe(home, "budget", "RED", now=100, source="t")
+    model = "openrouter/baidu/ernie-5.5-flash-preview:free"
+    row = dict(free=True, in_routes=True, verdict="FREE", observed_at=100)
+    write_json(home / "engine" / "budget.json",
+               dict(schema=1, produced_at=100, accounts={}, free_models={f"omp:{model}:-": row}))
+    write_json(home / "engine" / "routes.json", {
+        "version": 1, "env": {}, "roles": {"genome": [{"engine": "omp", "model": model, "free": True}]},
+    })
     intentions.add(home, "genome", "idle", note="n", due=10, spontaneous=True)
     assert owed.check(home, "genome", now=100).held == ["intention:idle"]
 

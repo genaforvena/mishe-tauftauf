@@ -261,7 +261,8 @@ def _free_budget(home, now, age=0, role="genome", producer_age=0, **changes):
     write_json(home / "engine" / "budget.json",
                dict(schema=1, produced_at=now - producer_age, accounts={}, free_models={f"omp:{model}:-": row}))
     write_json(home / "engine" / "routes.json", {
-        "version": 1, "roles": {role: [{"engine": "omp", "model": model, "free": True}]},
+        "version": 1, "env": {"OPENCODE_API_KEY": "test"},
+        "roles": {role: [{"engine": "omp", "model": model, "free": True}]},
     })
 
 
@@ -435,3 +436,25 @@ def test_a_cooled_free_route_is_no_evidence_for_the_short_idle_pace(tmp_path):
     write_json(home / "engine" / "routing-state.json", {"cooling": {key: 10_000_000}})
     assert engine_router.has_free_route(home, "genome", now=1000, require_slot=False) is False
     assert yielding.idle_delay(home, "genome", 1000, yielding.DEFAULT_IDLE_SECONDS) == yielding.DEFAULT_IDLE_SECONDS
+
+
+def test_a_free_route_without_provider_credential_is_no_capacity(tmp_path, monkeypatch):
+    # openrouter free routes stayed in the roster with OPENROUTER_API_KEY unset: the ledger
+    # called them FREE and has_free_route counted them as capacity, while admission refused
+    # them "provider credential unavailable" and the wake ended waiting (2026-12-21).
+    home = tmp_path / "site"; home.mkdir()
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(tmp_path / "omp-agent"))
+    model = "openrouter/baidu/ernie-5.5-flash-preview:free"
+    row = dict(free=True, in_routes=True, verdict="FREE", observed_at=1000)
+    write_json(home / "engine" / "budget.json",
+               dict(schema=1, produced_at=1000, accounts={}, free_models={f"omp:{model}:-": row}))
+    write_json(home / "engine" / "routes.json", {
+        "version": 1, "env": {}, "hard_timeout_s": 4200,
+        "roles": {"genome": [{"engine": "omp", "model": model, "free": True, "max_parallel": 3}]},
+    })
+    from mishe_tauftauf import engine_router
+    assert engine_router.has_free_route(home, "genome", now=1000, require_slot=False) is False
+    assert engine_router.has_free_route(home, "genome", now=1000, require_slot=True) is False
+    _lane(home, "genome"); _open(home, "genome", "w1"); _settle(home, "genome", "w1", 1000)
+    assert _idle_due(home, "genome") == 1000 + yielding.DEFAULT_IDLE_SECONDS

@@ -638,11 +638,35 @@ def _free_roster(home, role: str, now: float) -> tuple[list, dict]:
     return [c for c in candidates if candidate_key(c) in keys], routes
 
 
+def _route_credential_ok(routes: dict):
+    """The same credential gate ``RoutedEngine._credential_ok`` applies at admission.
+
+    A free route in ``routes.json`` whose provider has no local credential is not capacity:
+    admission skips it with "provider credential unavailable" (2026-12-21: openrouter free
+    routes stayed in every roster with OPENROUTER_API_KEY unset and bought owed's
+    spontaneous admission and the short idle pace, then every wake ended waiting).
+    """
+    extra = routes.get("env") if isinstance(routes.get("env"), dict) else {}
+    env = dict(os.environ, **extra)
+    cache: dict[str, bool] = {}
+
+    def ok(cand: dict) -> bool:
+        if cand.get("engine") != "omp":
+            return True
+        provider = model_provider(cand["model"])
+        if provider not in cache:
+            cache[provider] = credential_available(cand["model"], env)
+        return cache[provider]
+    return ok
+
+
 def has_free_route(home, role: str, *, now: float, require_slot: bool) -> bool:
     """Check free capacity for admission, or fresh roster evidence for future pacing.
 
     The cooling table is read in both modes: a free route in a provider cool-off is not
-    capacity, so it must not buy the short idle pace either (2026-12-19).
+    capacity, so it must not buy the short idle pace either (2026-12-19). The provider
+    credential gate is read in both modes too: a route whose engine credential is missing
+    cannot admit a wake, so it is not free capacity (2026-12-21).
     """
     now_ms = now * 1000
     candidates, routes = _free_roster(home, role, now)
@@ -654,7 +678,8 @@ def has_free_route(home, role: str, *, now: float, require_slot: bool) -> bool:
         if require_slot and any(c.get("max_parallel") is not None for c in candidates):
             running = running_candidates(home, now_ms=now_ms, horizon_s=routes["hard_timeout_s"])
         return choose(role, candidates, None, cooling, now_ms, running=running,
-                      retired=retired_keys(routes))["candidate"] is not None
+                      retired=retired_keys(routes),
+                      credential_ok=_route_credential_ok(routes))["candidate"] is not None
     except (OSError, OverflowError, ValueError):
         return False
 
