@@ -632,8 +632,30 @@ def devices_state(rows, now):
         plain += (f", {res['steady_avg_ms']:.1f} ms avg spaced out" if steady is None
                   else f", steady pass {steady}")
         parts.append(plain + f", {res['loss_pct']:.0f}% loss")
+    # A device that answers but drops most echoes stays GREEN here (it is reachable), so the
+    # sustained loss is named in the message instead: iPad-Rozalia sat at a 75% median spaced
+    # loss for days while its same-band peers read 0%, and nothing in this line said so.
+    attention = []
+    for name, _ in entries:
+        median, count = nb.device_median_steady_loss(rows, name, now)
+        if median is None or count < nb.SUSTAINED_LOSS_MIN_ROWS or median < nb.SUSTAINED_LOSS_MIN:
+            continue
+        peers = [(other, nb.device_median_steady_loss(rows, other, now)[0])
+                 for other, _ in entries if other != name]
+        peer_text = ", ".join(f"{other} {value:.0f}%" if value is not None else f"{other} unmeasured"
+                              for other, value in peers)
+        if any(value is not None and value >= nb.PEER_LOSS_MAX for _, value in peers):
+            attention.append(f"{name} {median:.0f}% median spaced loss over {count} readings, "
+                             f"but other devices also lose ({peer_text}): a shared band or uplink, "
+                             f"not this device alone")
+        else:
+            attention.append(f"{name} {median:.0f}% median spaced loss over {count} readings while "
+                             f"others answer ({peer_text or 'no peer measured'}): the device drops "
+                             f"echoes, not the network")
     history = [h for name, _ in entries if (h := nb.device_outage_phrase(rows, name, now))]
     tail = f"; history: {'; '.join(history)}" if history else ""
+    if attention:
+        tail += f"; attention: {'; '.join(attention)}"
     return 0, "network-care: devices GREEN (" + "; ".join(parts) + ")" + tail
 
 

@@ -192,6 +192,33 @@ class DeviceDetector(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("Redmi-10", msg)
 
+    def _lossy_rows(self, ipad_loss, peer_loss, runs=20):
+        ok = {"ok": True, "avg_ms": 5.0, "loss_pct": 0.0, "steady_avg_ms": 5.0,
+              "steady_max_ms": 9.0}
+        rows = []
+        for i in range(runs):
+            ipad = dict(ok, steady_loss_pct=ipad_loss)
+            peer = dict(ok, steady_loss_pct=peer_loss)
+            rows.append(row(NOW - (runs - i) * 180, **{"iPad-Rozalia": ipad, "iMac-Rozalia": peer}))
+        return rows
+
+    def test_sustained_device_loss_is_named_in_the_green_message(self):
+        # Two days of 75% spaced loss on the iPad while the iMac read 0% stayed GREEN and unsaid.
+        code, msg = care.devices_state(self._lossy_rows(75.0, 0.0), NOW)
+        self.assertEqual(code, 0)
+        self.assertIn("attention: iPad-Rozalia 75% median spaced loss", msg)
+        self.assertIn("iMac-Rozalia 0%", msg)
+        self.assertIn("the device drops echoes, not the network", msg)
+
+    def test_loss_shared_with_peers_is_not_blamed_on_one_device(self):
+        code, msg = care.devices_state(self._lossy_rows(80.0, 70.0), NOW)
+        self.assertEqual(code, 0)
+        self.assertIn("a shared band or uplink, not this device alone", msg)
+
+    def test_short_or_mild_loss_gets_no_attention(self):
+        self.assertNotIn("attention", care.devices_state(self._lossy_rows(75.0, 0.0, runs=5), NOW)[1])
+        self.assertNotIn("attention", care.devices_state(self._lossy_rows(40.0, 0.0), NOW)[1])
+
     def test_run_records_every_named_device_even_when_one_times_out(self):
         import tempfile
         import time as _time

@@ -1161,3 +1161,42 @@ def device_ping_steady_problem(result):
             return "no reply"
         return "steady pass unreadable"
     return None
+
+
+# A device that answers but drops most echoes is invisible to a reach detector: it is GREEN
+# while a household device is barely usable. Attention needs both halves, sustained loss and a
+# clean comparison, so one overloaded band is not blamed on the device and one bad run is not
+# called sustained.
+SUSTAINED_LOSS_MIN = 70.0     # median spaced loss (%) over the horizon
+SUSTAINED_LOSS_HORIZON_S = 7 * 3600
+SUSTAINED_LOSS_MIN_ROWS = 12  # fewer usable spaced readings than this: no honest median
+PEER_LOSS_MAX = 30.0         # comparison devices at or above this are not clean
+
+
+def device_median_steady_loss(rows, name, now, horizon=SUSTAINED_LOSS_HORIZON_S, gap=None):
+    """(median spaced loss %, usable readings) for one device over the horizon, or (None, 0).
+
+    Same newest-run series rule as device_ping_steady_history: a gap longer than DEVICE_GAP_S
+    means the producer was not running, so only the run after the last gap is counted, and only
+    readings where the spaced pass was usable enter the median.
+    """
+    gap = DEVICE_GAP_S if gap is None else gap
+    usable = [row for row in rows
+              if isinstance(row, dict) and _nonnegative_number(row.get("ts"))
+              and row["ts"] <= now and now - row["ts"] <= horizon]
+    if not usable:
+        return None, 0
+    losses, previous = [], None
+    for row in sorted(usable, key=lambda row: row["ts"]):
+        if previous is not None and row["ts"] - previous > gap:
+            losses = []  # the series restarted: readings before the break are not this one
+        previous = row["ts"]
+        result = (row.get("devices") or {}).get(name)
+        if device_ping_steady_problem(result) is None:
+            losses.append(result["steady_loss_pct"])
+    if not losses:
+        return None, 0
+    losses.sort()
+    mid = len(losses) // 2
+    median = losses[mid] if len(losses) % 2 else (losses[mid - 1] + losses[mid]) / 2
+    return median, len(losses)
