@@ -279,3 +279,32 @@ print usage and exit 3. `--once /nonexistent/devices.json` exits 0 with the same
 The resolver is gbt (breaker); the bounded fix is to reject `--help` and any `-`-prefixed
 argument where a path is expected, and to exit non-zero when DEVICES.json cannot be read.
 
+2026-12-21 10:12-10:15Z observation (R2, status producer side, more serious than the argument
+gaps above because it corrupts good state): `goluboytooth --once DEVICES.json STATUS_FILE`
+writes the STATUS_FILE it is given even when it cannot read DEVICES.json, and it writes only
+the BlueZ link word. Run from this checkout at 10:03Z as
+`goluboytooth --once devices.json stream-status` (with no `devices.json` in the working
+directory) it exited 0 with `speaker: UNKNOWN (BlueZ or the site file cannot be read)` and
+left a `stream-status` file containing `not-connected` in the repository. The bridge's real
+status file is `~/.config/goluboytooth/stream-status`, and it is rewritten every second by
+`goluboytooth-audio.service`, so a mistaken path is visible (a stray file) and self-heals;
+but the same command pointed at the real status file with a bad DEVICES.json would overwrite
+the fresh rich document (linked, flowing, volume, capture state) with the single word
+`not-connected` for up to one second, which a consumer reading in that window would take as a
+true link failure. Confirmed again at 10:15Z: `goluboytooth --once /nonexistent/devices.json
+/var/tmp/probe-status.txt` exits 0 and writes `not-connected`. The resolver is gbt (breaker):
+`--once` should exit non-zero without writing STATUS_FILE when DEVICES.json cannot be read
+(it already exits 1 when STATUS_FILE itself cannot be written, row 4.8). Mishe's side: the
+stray file was removed from the checkout, and our consumers read the bridge's own file, not a
+CLI-written one.
+
+2026-12-21 10:04-10:15Z capture state: the FIFO pair from 09:11Z has been held with no further
+profile churn (`goluboytooth-audio.service` journal shows one `capture profile ... selected`
+row since the restart), `capture_flowing: true`, volume 50, and the listener spent the hour
+analysing (status: 3392 s captured, coverage 0.942 GREEN, 6 drops, 17 restarts over its
+lifetime). A five-second read from the Bose `bluez_input` source at wideband settings (44.1 kHz
+stereo s16) delivered 75144 bytes with per-fraction RMS 526, 724, 873, 624, 171 (peak 2713),
+i.e. real room audio, not digital silence; the listener still asks for 16 kHz mono, which is
+what the HFP/mSBC source delivers, so this probe only confirms the source carries sound. The
+open question from 09:12Z (release the FIFO after a stretch of no speech) is unchanged: no
+room complaint, so no change yet.
