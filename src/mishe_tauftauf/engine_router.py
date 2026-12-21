@@ -44,7 +44,14 @@ falls through at once and the candidate cools off
 for that role only, for ``rate_limit_cool_off_s`` (doubling on repeats within one
 window; a count whose window expired starts over, unlike a no-yield cut count kept
 for ``CUT_HISTORY_S``), because
-a rate limit is a transient provider condition and not a quota window. A 429 that arrives after the
+a rate limit is a transient provider condition and not a quota window. The one
+exception is a free route (``account`` null, ``free`` true): every role on this
+host draws on the same provider credential, so the provider cannot attribute the
+refusal to one role, and the cool-off is written for the candidate itself (every
+role) instead. Measured 2026-12-21: nvidia/thinkingmachines/inkling-2-mini, the
+last candidate on 13 roles, answered 429 to 114/114 attempts in 24 h (no yield
+from 12:00Z to 21:50Z), and the role-scoped cooling let every role run its own
+engine spawn and fail again while the same key was refusing the others. A 429 that arrives after the
 wake already acted is not retried inside the wake, but when the provider states a retry-after the
 account is cooled for it (capped at ``max_retry_after_cool_off_s``) instead of the ordinary no-yield
 wait, which is shorter than the provider's refusal. Every
@@ -1518,7 +1525,13 @@ class RoutedEngine:
                     off = min(parsed, MAX_RETRY_AFTER_COOL_OFF_S * 1000)
                 else:
                     off = self.rate_limit_cool_off_ms(self.role, key, wake=key_wake)
-                role_only = parsed is None
+                # A free route has no account window: every role on the host uses the one provider
+                # credential, so a marker-less 429 is evidence about that shared key, not about
+                # this role's task. Cooling only the role lets the next role spawn an engine and
+                # collect the same refusal while the key is still refusing (inkling-2-mini,
+                # 2026-12-21: 114 429s across 13 roles, no yield from 12:00Z to 21:50Z).
+                shared_free = cand.get("free") is True
+                role_only = parsed is None and not shared_free
                 record(self.home, {**attempt, "event": "fallback",
                                    "reason": f"rate limited: {exc}", "scope": "role" if role_only else "account",
                                    "cool_off_s": off / 1000}, now_ms=now)

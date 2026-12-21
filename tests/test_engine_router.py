@@ -1201,7 +1201,7 @@ def test_rate_limit_after_effect_reads_structured_provider_errors_only(tmp_path)
     ("rate-limited-retry-after", "account", 21600),
 ])
 def test_rate_limit_scope_controls_the_next_roles_route(routed, monkeypatch, refusal, scope, wait_s):
-    shared = {"engine": "omp", "model": "opencode-go/hungerg-free", "account": None, "free": True}
+    shared = GO  # account-bound route: a marker-less refusal stays role-scoped
     fallback = dict(MINI, tier=1)
     routes_file(routed, {"health": [shared, fallback], "docs": [shared, fallback]})
     FakeEngine.script = {shared["model"]: refusal, fallback["model"]: "yield"}
@@ -1233,6 +1233,39 @@ def test_rate_limit_scope_controls_the_next_roles_route(routed, monkeypatch, ref
     assert [e["event"] for e in events[:4]] == ["select", "fallback", "select", "outcome"]
     assert events[1]["scope"] == scope
     assert events[1]["cool_off_s"] == pytest.approx(off_s)
+
+
+def test_a_markerless_429_on_a_shared_free_route_cools_every_role(routed, monkeypatch):
+    """One provider credential serves every role: a role-only cool-off lets the next role retry the refusal.
+
+    Measured 2026-12-21: nvidia/thinkingmachines/inkling-2-mini answered 429 to 114/114
+    attempts across 13 roles in 24 h; each role's cooling was separate, so every role
+    spawned an engine and paid the same refusal after its own window.
+    """
+    shared = {"engine": "omp", "model": "opencode-go/hungerg-free", "account": None, "free": True}
+    fallback = dict(MINI, tier=1)
+    routes_file(routed, {"health": [shared, fallback], "docs": [shared, fallback]})
+    FakeEngine.script = {shared["model"]: "rate-limited", fallback["model"]: "yield"}
+    eng = router.for_role(routed, "health")
+    assert eng.run(routed / "p.md", env=_env(routed, "k30"), cwd=routed, timeout=5) == 0
+    key = router.candidate_key(shared)
+    cooling = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
+    assert list(cooling) == [key], "the free route cools for every role, not only health"
+    off_s = cooling[key] / 1000 - NOW_MS / 1000
+    assert router.DEFAULT_RATE_LIMIT_COOL_OFF_S / 2 <= off_s <= router.DEFAULT_RATE_LIMIT_COOL_OFF_S
+
+    FakeEngine.script[shared["model"]] = "yield"
+    peer = router.for_role(routed, "docs")
+    monkeypatch.setattr(router.time, "time", lambda: (NOW_MS + off_s * 1000 - 1000) / 1000)
+    assert peer.run(routed / "p.md", env=_env(routed, "peer-before"), cwd=routed, timeout=5) == 0
+    monkeypatch.setattr(router.time, "time", lambda: (NOW_MS + off_s * 1000) / 1000)
+    assert peer.run(routed / "p.md", env=_env(routed, "peer-at"), cwd=routed, timeout=5) == 0
+
+    events = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
+    selected = {e["wake"]: e["key"] for e in events if e["event"] == "select"}
+    assert selected["peer-before"] == router.candidate_key(fallback)
+    assert selected["peer-at"] == key
+    assert events[1]["scope"] == "account"
 
 
 def test_the_rate_limit_backoff_doubles_and_resets_after_a_success(routed):
