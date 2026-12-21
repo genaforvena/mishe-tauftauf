@@ -111,9 +111,11 @@ an addressed message or a near-miss DM. Anything else in a wall or chat body is 
 - A feed entry's first line. `addressed` reads it. The permission header
   `[permission] id=... decision=granted|revoked owner=...` counts only when the
   entry's source is `operator/permissions`. `addressed` is defined in
-  `wall_text.py`; `wall.py` re-exports it, `wake.py` and `plant_view.py` import it
-  from `wall.py` (`from .wall import addressed`), and `feed.py` imports it from
-  `wall_text.py` directly.
+  `wall_text.py`; the waking and mail readers import it from there by one
+  route or another: `wall.py` re-exports it for `wake.py` and `plant_view.py`
+  (`from .wall import addressed`), while `feed.py`, `engine_omp_rpc.py` (the
+  RPC engine's unread-mail scan) and `tools/check_session_watch_routing.py`
+  (through `wall.addressed`) reach the same definition.
 - A wall document or a body as a whole. `is_peer_copy` decides whether a note is a
   peer's wall document, so a write that would reproduce one is refused; trailing
   newline bytes at the end do not count (a trailing space or carriage return does).
