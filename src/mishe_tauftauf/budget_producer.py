@@ -215,6 +215,9 @@ def build_accounts(status: dict | None, tap, now: float, burn: dict | None = Non
         reason = row.get("reason")
         if isinstance(reason, str) and reason:
             accounts[name]["reason"] = reason[:200]
+        blocked_until = row.get("blocked_until")
+        if isinstance(blocked_until, str) and blocked_until:
+            accounts[name]["blocked_until"] = blocked_until[:64]
         if bad:
             accounts[name]["malformed"] = bad
     bad = []

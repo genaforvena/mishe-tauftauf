@@ -55,7 +55,11 @@ RED when some role has no working candidate. An account that is UNREADABLE
 (registered, but its provider publishes no usage window, e.g. subq-a) is not
 missing evidence: it is a known, permanently windowless account whose route
 simply holds, so it is named in ``unmeasured`` and never turns the aggregate
-UNKNOWN. A STALE or absent reading still does.
+UNKNOWN. A STALE account carrying a structured ``blocked_until`` that parses to a
+future time is also known unavailability (an OMP credential block with a stated end):
+it is named in ``blocked`` and never turns the aggregate UNKNOWN. A past, malformed
+or absent ``blocked_until`` falls through to STALE -> UNKNOWN. Any other STALE or
+absent reading still does.
 """
 
 import fcntl
@@ -938,7 +942,8 @@ def status_from_payload(data: dict, now: float | None = None) -> dict | None:
         state, reason = _row_state(row.get("state"), windows), row.get("reason")
         if malformed and state == "FRESH":
             state, reason = "UNREADABLE", "malformed window(s) without remaining/reset_at: " + ",".join(map(str, malformed))
-        out[alias] = {"provider": row.get("provider"), "state": state, "reason": reason, "windows": windows}
+        out[alias] = {"provider": row.get("provider"), "state": state, "reason": reason, "windows": windows,
+                      "blocked_until": row.get("blocked_until") if isinstance(row.get("blocked_until"), str) else None}
     return {"state": "FRESH", "unknowns": data.get("unknowns") or [], "accounts": out}
 
 
@@ -959,7 +964,7 @@ def assess(routes: dict | None, status, cooling: dict, now_ms: float, running: d
     if status is None and _windowed(routes):
         return {"state": "UNKNOWN", "reason": "live account status unavailable", "roles": {}}
     accounts = (status or {}).get("accounts") or {}
-    roles, stale, dead, unmeasured = {}, [], [], []
+    roles, stale, dead, unmeasured, blocked = {}, [], [], [], []
     cooled = cooling_table(cooling, now_ms, routes.get("cool_off_s", DEFAULT_COOL_OFF_S))
     for role, cands in routes["roles"].items():
         cands = rank_candidates(cands, tally or {})
@@ -984,20 +989,34 @@ def assess(routes: dict | None, status, cooling: dict, now_ms: float, running: d
                 # One line per account, not per role: every role names the same codex-a row, and the
                 # 14-times-repeated reason read as 14 faults. It also defeated the wake damping in
                 # owed.check, which compares the whole reason to decide a repeat is the same fault.
-                stale.append(f"{c['account']} {row.get('state')}")
+                raw_until = row.get("blocked_until")
+                until_ms = policy._parse_reset(raw_until) if isinstance(raw_until, str) else None
+                if until_ms is not None and until_ms > now_ms:
+                    # A structured, future credential block is known unavailability, not missing
+                    # evidence: the account never admits (STALE is skipped) and the route holds for
+                    # the other candidates. Mirror the UNREADABLE rule above; a past, malformed or
+                    # absent blocked_until still falls through to stale -> UNKNOWN (fail closed).
+                    entry = f"{c['account']} blocked until {raw_until}"
+                    if entry not in blocked:
+                        blocked.append(entry)
+                else:
+                    stale.append(f"{c['account']} {row.get('state')}")
     if dead:
         return {"state": "RED", "reason": "no working candidate for " + ", ".join(sorted(dead)), "roles": roles, "cooled": cooled,
-                "unmeasured": sorted(unmeasured)}
+                "unmeasured": sorted(unmeasured), "blocked": sorted(blocked)}
     if stale:
         return {"state": "UNKNOWN", "reason": "stale or missing windows: " + "; ".join(sorted(set(stale))), "roles": roles, "cooled": cooled,
-                "unmeasured": sorted(unmeasured)}
+                "unmeasured": sorted(unmeasured), "blocked": sorted(blocked)}
     if status is None:
         return {"state": "GREEN", "reason": "no candidate reads an account window", "roles": roles, "cooled": cooled,
-                "unmeasured": sorted(unmeasured)}
+                "unmeasured": sorted(unmeasured), "blocked": sorted(blocked)}
     reason = "every role has an admitted candidate on fresh windows"
     if unmeasured:
         reason += "; unmeasured accounts (route holds): " + ", ".join(sorted(unmeasured))
-    return {"state": "GREEN", "reason": reason, "roles": roles, "cooled": cooled, "unmeasured": sorted(unmeasured)}
+    if blocked:
+        reason += "; blocked accounts (known unavailable): " + ", ".join(sorted(blocked))
+    return {"state": "GREEN", "reason": reason, "roles": roles, "cooled": cooled, "unmeasured": sorted(unmeasured),
+            "blocked": sorted(blocked)}
 
 
 def observe(home, result: dict, *, now: float) -> dict:

@@ -270,7 +270,14 @@ only that file and computes nothing itself.
   safety net reads no window and is not counted), so missing collector output cannot read as
   GREEN. An account that is `UNREADABLE` because its provider publishes no usage window
   (windowless, e.g. `subq-a`, `sensenova-a` and `runcomputer-a`) is not missing evidence: its route holds and it is named in
-  `routing.unmeasured` while `routing.state` stays `GREEN` (commit `1c18bc546`). SenseNova
+  `routing.unmeasured` while `routing.state` stays `GREEN` (commit `1c18bc546`). A
+  `STALE` account that carries a structured `blocked_until` timestamp (the end of an OMP
+  credential block, carried from the engine status auth row) that parses to a time in the
+  future is known unavailability, not missing evidence: its route holds (it still never
+  admits) and it is named in `routing.blocked` while `routing.state` stays `GREEN`. A
+  past, malformed or absent `blocked_until` still reads as stale and turns `routing.state`
+  `UNKNOWN`; a role whose only candidate is blocked still reads `RED` (no working
+  candidate). SenseNova
   (`token.sensenova.ai`) publishes no usage, balance or quota endpoint (probed 2026-12-15:
   `/v1/usage`, `/v1/credits`, `/v1/balance`, `/v1/quota` all 404), so `sensenova-a` is windowless
   like `subq-a`; its selectable route is the free candidate, which needs no window, while a
@@ -281,8 +288,10 @@ only that file and computes nothing itself.
   sibling does not).
 The account row carries the source's `reason` itself, truncated to 200 characters, so the
 holder of `budget.json` reads the cause without re-deriving it (2026-12-12: an OMP credential
-blocked until a date, carried from the engine status). `tools/fleet_view.py` shows it after
-the account state, cut to 90 characters.
+blocked until a date, carried from the engine status). When the engine status auth row names
+a `blocked_until`, the account row also carries that ISO timestamp as `blocked_until`
+(truncated to 64 characters; non-strings dropped), which the router parses for the known-block
+rule above. `tools/fleet_view.py` shows `reason` after the account state, cut to 90 characters.
   Two native-tap `UNKNOWN` shapes are single-tick blips, not accounting failures:
   (1) `five_hour reset not yet reported; sample not trusted` (native `/usage` prints
   `0% used` with no reset just after a reset; the collector now probes one minimal Haiku

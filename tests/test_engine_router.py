@@ -24,10 +24,13 @@ NOW_MS = 1_792_712_432_000
 RESET = router._iso(NOW_MS + 3_600_000)
 
 
-def account(state="FRESH", provider="opencode-go", remaining=0.8, reason=None):
+def account(state="FRESH", provider="opencode-go", remaining=0.8, reason=None, blocked_until=None):
     windows = [{"limit": "rolling-5h", "window": "5h", "remaining_fraction": remaining,
                 "reset_at": RESET, "provider_status": None, "state": state, "reason": None}]
-    return {"state": state, "provider": provider, "reason": reason, "windows": windows}
+    row = {"state": state, "provider": provider, "reason": reason, "windows": windows}
+    if blocked_until is not None:
+        row["blocked_until"] = blocked_until
+    return row
 
 
 def status(**accounts):
@@ -301,6 +304,38 @@ def test_assess_unreadable_account_is_unmeasured_not_unknown():
     assert missing["state"] == "UNKNOWN" and "go-a missing" in missing["reason"]
     stale = router.assess(routes, status(**{"go-a": account(state="STALE")}), {}, NOW_MS)
     assert stale["state"] == "UNKNOWN" and "go-a STALE" in stale["reason"]
+
+
+def test_assess_future_blocked_stale_account_is_known_not_unknown():
+    """An OMP credential block with a stated future end is known unavailability, not missing
+    evidence: every role routes around it and the aggregate stays GREEN naming the block."""
+    routes = {"roles": {"health": [GO, HAIKU]}, "cool_off_s": 1800}
+    blocked = account(state="STALE", remaining=0.0, reason="OMP credential block active",
+                      blocked_until="2027-01-17T15:08:08Z")
+    result = router.assess(routes, status(**{"go-a": blocked}), {}, NOW_MS)
+    assert result["state"] == "GREEN"
+    assert result["blocked"] == ["go-a blocked until 2027-01-17T15:08:08Z"]
+    assert result["unmeasured"] == []
+    assert result["roles"]["health"]["selected"] == router.candidate_key(HAIKU)
+    assert "blocked accounts (known unavailable)" in result["reason"]
+    assert "go-a" in result["reason"]
+
+
+def test_assess_past_or_malformed_blocked_until_stays_unknown():
+    routes = {"roles": {"health": [GO, HAIKU]}, "cool_off_s": 1800}
+    for until in ("2026-01-01T00:00:00Z", "not-a-date", ""):
+        result = router.assess(routes, status(**{"go-a": account(state="STALE", blocked_until=until)}), {}, NOW_MS)
+        assert result["state"] == "UNKNOWN", until
+        assert "go-a STALE" in result["reason"], until
+        assert result["blocked"] == []
+
+
+def test_assess_a_role_with_only_a_future_blocked_candidate_is_red():
+    routes = {"roles": {"genome": [GO], "health": [GO, HAIKU]}, "cool_off_s": 1800}
+    blocked = account(state="STALE", blocked_until="2027-01-17T15:08:08Z")
+    result = router.assess(routes, status(**{"go-a": blocked}), {}, NOW_MS)
+    assert result["state"] == "RED" and "genome" in result["reason"]
+    assert result["blocked"] == ["go-a blocked until 2027-01-17T15:08:08Z"]
 
 
 def test_assess_names_a_stale_account_once_not_once_per_role():

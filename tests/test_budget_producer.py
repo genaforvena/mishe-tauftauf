@@ -128,6 +128,18 @@ def test_engine_account_with_source_reason_over_fresh_windows_is_stale():
     assert "blocked until" in accounts["go-a"]["reason"]
 
 
+def test_engine_account_blocked_until_is_carried_and_non_string_dropped():
+    s = status(**{"5h": {"remaining": 0.9, "reset_at": NOW + 3600, "state": "FRESH", "observed_at": NOW - 5}})
+    s["accounts"]["go-a"]["reason"] = "OMP credential block active; blocked until 2027-01-17T15:08:08Z"
+    s["accounts"]["go-a"]["blocked_until"] = "2027-01-17T15:08:08Z"
+    accounts = bp.build_accounts(s, tap(), NOW)
+    assert accounts["go-a"]["blocked_until"] == "2027-01-17T15:08:08Z"
+    s["accounts"]["go-a"]["blocked_until"] = 1800198488
+    assert "blocked_until" not in bp.build_accounts(s, tap(), NOW)["go-a"]
+    s["accounts"]["go-a"]["blocked_until"] = ""
+    assert "blocked_until" not in bp.build_accounts(s, tap(), NOW)["go-a"]
+
+
 def test_account_fetched_time_is_the_window_observation_and_the_top_level_at_is_never_used():
     # the collector writes the engine's fetched_at as the account observed_at; the top-level `at` is only collection time
     s = {"at": NOW - 5, "accounts": {"go-a": {"provider": "opencode-go", "state": "FRESH", "observed_at": NOW - 20,
@@ -338,6 +350,17 @@ def test_router_keeps_a_window_that_is_still_fresh_at_decision_time():
             "5h": {"remaining": 0.78, "reset_at": NOW + 600, "observed_at": NOW - 60, "state": "FRESH"}}}}}
     row = er.status_from_payload(payload, NOW)["accounts"]["codex-a"]
     assert row["state"] == "FRESH"
+
+
+def test_router_status_carries_blocked_until_through_the_payload():
+    from mishe_tauftauf import engine_router as er
+
+    payload = {"schema": 1, "produced_at": NOW - 10, "accounts": {"codex-a": {
+        "provider": "openai-codex", "state": "STALE", "blocked_until": "2027-01-17T15:08:08Z",
+        "windows": {"30d": {"remaining": 0.0, "reset_at": NOW + 600, "observed_at": NOW - 60, "state": "FRESH"}}}}}
+    row = er.status_from_payload(payload, NOW)["accounts"]["codex-a"]
+    assert row["state"] == "STALE"
+    assert row["blocked_until"] == "2027-01-17T15:08:08Z"
 
 
 def test_router_never_upgrades_a_non_fresh_row_and_drops_a_fresh_row_without_windows():
