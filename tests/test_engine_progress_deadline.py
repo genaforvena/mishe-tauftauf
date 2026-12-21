@@ -69,7 +69,7 @@ def test_an_idle_engine_is_cut_at_the_soft_deadline(tmp_path: Path):
     started = time.monotonic()
     with pytest.raises(EngineTimeout):
         proc.run_bounded([sys.executable, "-c", SILENT], env=dict(os.environ), cwd=tmp_path,
-                         timeout=1, stdout_to=out, hard_timeout=60, idle_gap=5.0)
+                         timeout=1, stdout_to=out, hard_timeout=60, idle_gap=1.0)
     assert time.monotonic() - started < 30, "an idle engine kept the wake running"
 
 
@@ -95,8 +95,8 @@ def test_a_cap_below_the_soft_deadline_changes_nothing(tmp_path: Path):
     out = tmp_path / "stream"
     with pytest.raises(EngineTimeout) as caught:
         proc.run_bounded([sys.executable, "-c", GROWING], env=dict(os.environ), cwd=tmp_path,
-                         timeout=5, stdout_to=out, hard_timeout=2)
-    assert str(caught.value) == "exceeded 5s"
+                         timeout=1, stdout_to=out, hard_timeout=0.5)
+    assert str(caught.value) == "exceeded 1s"
 
 
 def test_a_first_output_bound_without_a_hard_cap_cuts_at_the_deadline(tmp_path: Path):

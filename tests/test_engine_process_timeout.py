@@ -55,7 +55,7 @@ def test_a_cut_records_the_wake_memory_state_and_tree_size(tmp_path: Path):
     assert detail["procs"] >= 1, "the engine tree is counted at the cut, not read as empty"
 
 
-def test_a_stall_cut_records_the_wake_memory_state_too(tmp_path: Path):
+def test_a_stall_cut_records_the_wake_memory_state_too(tmp_path: Path, monkeypatch):
     """The stall cut is the most common silent cut, so it carries the same measurement.
 
     The engine prints one line and then sleeps in-process with no child: the progress loop
@@ -63,6 +63,9 @@ def test_a_stall_cut_records_the_wake_memory_state_too(tmp_path: Path):
     cuts at ``stall_gap`` of silence. Before this, only first-output/hard-cap/idle cuts
     recorded memory, and the ledger's most frequent silent-cut reason was left unmeasured.
     """
+    from mishe_tauftauf import engine_process
+
+    monkeypatch.setattr(engine_process, "POLL_S", 0.2)
     code = "import time; print('started', flush=True); time.sleep(600)"
     import sys
     with pytest.raises(EngineTimeout) as caught:
@@ -176,6 +179,7 @@ def test_a_flagged_tool_loop_is_cut_after_the_loop_stall_gap(tmp_path: Path, mon
     from mishe_tauftauf import engine_boundary, engine_process
 
     monkeypatch.setattr(engine_process, "LOOP_STALL_GAP_S", 2.0)
+    monkeypatch.setattr(engine_process, "POLL_S", 0.2)
     line = ('{"type":"tool_execution_start","toolCallId":"%s","toolName":"bash",'
             '"args":{"command":"sed -n 1p x"}}')
     code = (
