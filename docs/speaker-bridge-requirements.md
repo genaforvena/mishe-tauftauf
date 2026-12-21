@@ -421,3 +421,17 @@ FIFO stall for 3 min. Resolver: gbt (builder) to make CVSD the shipped capture d
 reported, and to record the mSBC comfort-noise failure mode; until then the host carries
 the drop-in. Mishe's side: the listener's `silent_s`/`room_s` counters from `2310ff0d7`
 take 140 s silent / 430 s room and 15 text rows in the hour after CVSD came up.
+
+2026-12-21 18:30Z: that resolver landed. gbt `main` `2d8f6d3` made CVSD the shipped capture
+default, and the installed `~/.local/bin/gbt-audio` (16:11Z) now reads
+`capture_profile="${GBT_CAPTURE_PROFILE:-headset-head-unit-cvsd}"` with the comment that mSBC
+delivers comfort noise on this Bose. The host drop-in
+`goluboytooth-audio.service.d/capture-profile.conf` therefore carried nothing the bridge does
+not already do; it was removed and `daemon-reload` run (a backup stays under `SITE_HOME`, and
+the running bridge kept its HFP session, so nothing restarted). The source itself is
+`s16le 1ch 8000Hz` (CVSD's narrow band), but gbt runs `pw-record --rate 16000 --channels 1
+--format s16`, so PipeWire resamples it and the listener's 16 kHz mono assumption matches what
+arrives; there is no rate mismatch. The real cost of CVSD is the ~4 kHz band: sibilants and
+some consonants blur, which the rough transcript above shows. The profile choice is settled;
+whether a wideband path exists on this Bose (mSBC is wideband but delivered comfort noise)
+stays with gbt.
