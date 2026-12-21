@@ -74,7 +74,10 @@ mishe novice finding add --id f-001 --status fixed --commit 6d0925894 --text "pa
 
 The next round that passes the task *on the task-set version the fix was made on* retests the
 fix automatically; a reworded task is a different question, so a pass on a new version leaves
-the finding `fixed` until its own version passes it or its owner disputes it. `novice-findings`
+the finding `fixed` until its own version passes it or its owner disputes it. A finding
+recorded without a task (a whole-program finding added with `mishe novice finding add`) has
+no task for a round to match, so no round retests it automatically; its owner records
+`--status retested` with the passing rounds on the live pin as evidence. `novice-findings`
 names every fix nobody has shown to work, and every open finding whose `check_by` date is past
 or missing, which is the check that stops a "fixed" answer from quietly standing in for a
 working one.
