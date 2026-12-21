@@ -172,7 +172,7 @@ and passed to its engine on stdin, and there is no CLI command to print that exa
 Read the role's charter and wall when you need their full text: there is no `mishe charter`
 command, so read the charter file directly at `SITE_HOME/charters/ROLE.md`; `mishe wall
 show --owner ROLE` prints the full wall, and `mishe signal show NAME` prints one signal's
-stored reading.
+stored reading plus its active disposition, if any.
 A signal reading is only as good as its freshness: one older than the signal's
 `max_age` reads UNKNOWN, so a GREEN check ages out on its own (a 15-minute signal
 reads `expired after 900s (age …)` and the role's Signals line drops to UNKNOWN) until its

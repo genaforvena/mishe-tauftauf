@@ -195,8 +195,10 @@ reported as absent, not quoted as the current cause.
 
 Every reading that changed a signal is appended to `SITE_HOME/signals/edges.jsonl`, one JSON
 object per line (time, name, state, value or reason). Each such line is an *edge*: the record of
-one transition, such as a signal going from GREEN to RED. `mishe signal show NAME` prints only the
-current reading; `mishe signal show NAME --edges 10` adds the newest stored transitions (oldest
+one transition, such as a signal going from GREEN to RED. `mishe signal show NAME` prints the current reading, followed
+by one `disposition:` line (kind, owner, recheck time and evidence) when an active, unexpired
+disposition answers it; expired or malformed dispositions are not printed.
+`mishe signal show NAME --edges 10` adds the newest stored transitions (oldest
 first, with time, value/state, revision and any reason) and a run summary — how many unhealthy
 runs, their total time, and the run still open — so a reading that recovered before the wake ran
 still shows what happened. Unhealthy means the state is not OK or the value is `RED` or
