@@ -241,6 +241,29 @@ def test_wall_write_refuses_stale_peer_document_from_audit_history(tmp_path):
     assert (tmp_path / "walls" / "witness.md").read_text() == "Wake 8219 findings; current."
 
 
+def test_recent_audit_entries_match_whole_file_tail_across_chunks(tmp_path, monkeypatch):
+    """The backward tail read returns the same recent entries as the whole-file slice."""
+    from mishe_tauftauf import wall, wall_text
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    lines = []
+    for index in range(120):
+        lines.append(json.dumps({"role": "witness" if index % 3 else "genome",
+                                 "digest": f"digest-{index}", "ts": f"ts-{index}"}))
+        if index % 11 == 0:
+            lines.append("")
+        if index % 17 == 0:
+            lines.append("{not json")
+        if index == 50:
+            lines.append(json.dumps({"role": "witness", "digest": "x" * 300, "ts": "long"}))
+    path = logs / "wall-write-audit.jsonl"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    monkeypatch.setattr(wall, "_AUDIT_HISTORY_LIMIT", 25)
+    monkeypatch.setattr(wall, "_AUDIT_TAIL_CHUNK_BYTES", 32)
+    expected = wall_text.decode_audit_entries(path.read_text(encoding="utf-8"))[-25:]
+    assert wall._recent_audit_entries(tmp_path) == expected
+
+
 def test_peer_copy_refusal_audits_to_wall_write_audit_jsonl(tmp_path):
     """A refused peer-wall paste leaves a durable record, not only pane stderr.
 

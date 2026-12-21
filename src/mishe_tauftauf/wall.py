@@ -798,19 +798,25 @@ def _reject_peer_wall_copy(home: Path, role: str, text: str, digest: str,
 _AUDIT_HISTORY_LIMIT = 4000
 """How many recent audit entries the history guard reads; bounded so a write stays cheap."""
 
+_AUDIT_TAIL_CHUNK_BYTES = 256 * 1024
+"""First backward read of the audit log; doubles until the entry limit is met or the file starts."""
+
 
 def _recent_audit_entries(home: Path) -> list[dict]:
     """Tail of the wall-write audit, oldest first; a missing log reads empty.
 
     Decoding the log's text form is the wall-text boundary's job; this only
-    reads bytes and bounds how much history one write consults.
+    bounds how much history one write consults. The boundary reads the log
+    backward from its end in growing chunks so a long-lived log (tens of MB)
+    does not fault its whole body into every wall write and yield.
     """
-    from .wall_text import decode_audit_entries
+    from .wall_text import recent_audit_entries
     try:
-        text = (home / "logs" / "wall-write-audit.jsonl").read_text(encoding="utf-8")
+        return recent_audit_entries(home / "logs" / "wall-write-audit.jsonl",
+                                    limit=_AUDIT_HISTORY_LIMIT,
+                                    chunk_bytes=_AUDIT_TAIL_CHUNK_BYTES)
     except OSError:
         return []
-    return decode_audit_entries(text)[-_AUDIT_HISTORY_LIMIT:]
 
 
 def _reject_peer_history_copy(home: Path, role: str, digest: str,

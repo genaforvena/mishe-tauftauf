@@ -20,6 +20,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import os
 import re
 
 from .slugs import validate_slug
@@ -62,6 +63,40 @@ def document_digest(notes: str) -> str:
     blank-line count keeps the document's identity.
     """
     return hashlib.sha256(notes.encode("utf-8").rstrip(b"\n")).hexdigest()
+
+
+def recent_audit_entries(path, *, limit: int, chunk_bytes: int) -> list[dict]:
+    """Decode at most the last ``limit`` entries of an audit log, reading backward.
+
+    Grows the read from ``chunk_bytes`` until enough decodable entries are
+    collected or the file start is reached, so a long-lived log does not fault
+    its whole body into every wall write and yield. A partial first line at a
+    chunk boundary is dropped until the earlier chunk completes it.
+    """
+    with open(path, "rb") as handle:
+        handle.seek(0, os.SEEK_END)
+        position = handle.tell()
+        buffer = b""
+        step = max(1, chunk_bytes)
+        while position > 0:
+            take = min(step, position)
+            position -= take
+            handle.seek(position)
+            buffer = handle.read(take) + buffer
+            start = 0
+            if position > 0:
+                handle.seek(position - 1)
+                if handle.read(1) != b"\n":
+                    newline = buffer.find(b"\n")
+                    if newline < 0:
+                        step *= 2
+                        continue
+                    start = newline + 1
+            entries = decode_audit_entries(buffer[start:].decode("utf-8", errors="replace"))
+            if len(entries) >= limit or position == 0:
+                return entries[-limit:]
+            step *= 2
+    return []
 
 
 def decode_audit_entries(text: str) -> list[dict]:
