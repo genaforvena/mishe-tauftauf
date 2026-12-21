@@ -478,6 +478,12 @@ counted progress lines; the idle seconds are always printed
 `hard cap after <n>s of silence` when the output had stopped for that long or more.
 The 300 s watchdog idle gap is not the boundary: a run that went quiet 84 s before
 the cap was no longer producing, even though the watchdog had not yet cut it.
+When the named running job's own command label is a `mishe yield` invocation
+(2026-12-21 00:26Z rust-plan, bg_12 running `bin/mishe wall write ... && bin/mishe
+yield --result changed`), the cause instead reads `hard cap over a backgrounded
+yield (<job> still running; the yield never settled)`: the bash tool moved the
+wake's own hand-back into the background and the engine was cut while the model
+polled `wait` for it, so the cap is a lost yield, not live work.
 A row from before the router recorded `idle_s`, or with no readable value,
 keeps the plain `hard cap` class.
 

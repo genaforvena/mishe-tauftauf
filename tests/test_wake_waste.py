@@ -217,6 +217,39 @@ def test_hard_cap_over_a_live_job_names_the_job(tmp_path):
     assert "hard cap over a live job (bg_7 still running)" in msg
 
 
+def test_hard_cap_over_a_backgrounded_yield_is_not_called_live_work(tmp_path):
+    # rust-plan 2026-12-21 00:26:51Z: the model backgrounded its own final
+    # `bin/mishe wall write && bin/mishe yield` as bg_12, then polled wait until the
+    # 2100 s hard cap. The job was still running, but it was the hand-back itself:
+    # "over a live job" reads as the bound working over live work, hiding a lost yield.
+    (tmp_path / "wakes").mkdir()
+    heartbeat = {"type": "tool_execution_update", "toolCallId": "call-1", "toolName": "wait", "args": {},
+                 "partialResult": {"details": {"jobs": [{
+                     "id": "bg_12", "type": "bash", "status": "running",
+                     "label": "(bin/mishe wall write --owner rust-plan --file /var/tmp/rp-wall-final.md"
+                              " && bin/mishe yield --result changed < /var/tmp/rp-wal..."}]}}}
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text(json.dumps(heartbeat) + "\n")
+    code, msg, _ = mod.evaluate([ev(cut="hard_cap", idle_s=143.6)], tmp_path, NOW)
+    assert code == 2
+    assert "hard cap over a backgrounded yield (bg_12 still running; the yield never settled)" in msg
+    assert "over a live job" not in msg
+
+
+def test_hard_cap_over_a_non_yield_live_job_still_reads_live_job(tmp_path):
+    # Only a job whose command line runs mishe yield is a lost hand-back; a test
+    # command with a label stays the bound working over live work.
+    (tmp_path / "wakes").mkdir()
+    heartbeat = {"type": "tool_execution_update", "toolCallId": "call-1", "toolName": "wait", "args": {},
+                 "partialResult": {"details": {"jobs": [{
+                     "id": "bg_3", "type": "bash", "status": "running",
+                     "label": "cargo test --workspace"}]}}}
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text(json.dumps(heartbeat) + "\n")
+    code, msg, _ = mod.evaluate([ev(cut="hard_cap")], tmp_path, NOW)
+    assert code == 2
+    assert "hard cap over a live job (bg_3 still running)" in msg
+    assert "backgrounded yield" not in msg
+
+
 def test_hard_cap_without_a_running_job_keeps_the_plain_class(tmp_path):
     # The earlier minimax flash cap had no live job: the plain class must stay.
     (tmp_path / "wakes").mkdir()

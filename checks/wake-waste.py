@@ -16,7 +16,11 @@ followed by one global no-yield cool read as ``cooled all roles`` alone).
 A hard cap is named with the background job its last ``wait`` heartbeat still
 reported running, when the retained stream shows one: that cap is the bound
 working over a live job, not a hung engine, and a reader does not have to open
-the transcript to tell them apart.
+the transcript to tell them apart. When that job's own command label is a
+``mishe yield`` invocation, the cap is named as a backgrounded yield instead:
+the bash tool moved the wake's hand-back into the background and the engine was
+cut while the model polled ``wait`` for it (2026-12-21 00:26Z rust-plan), so the
+yield receipt never settled and the cap is a lost hand-back, not live work.
 A guard or cgroup kill ends a wake before it writes an outcome row, so the ledger
 holds only its select start. Such a select-only start older than 40 min inside
 the 2 h window is RED, named with its role and guard archive reason when present
@@ -482,7 +486,7 @@ def has_yield_receipt(home, wake):
 
 
 def live_job_at_cut(stream):
-    """The job still ``running`` in the stream's last snapshot of each job, or None.
+    """(job id, command label or None) for the job still ``running`` at the last report, or None.
 
     A hard cap over a live job is the bound working (the engine was polling a
     backgrounded command), not a hung engine: the retained stream's job entries
@@ -496,7 +500,8 @@ def live_job_at_cut(stream):
     already arrived 172 s earlier (durationMs 219736 s after a snapshot taken
     47 s in), so bg_2 was a finished job too and the cap's shape was the idle
     one, not a live wait. An unreadable stream is None, and a stream with no
-    job entry keeps the plain class.
+    job entry keeps the plain class. The label is taken from the same newest
+    entry so a caller can see whether the live job was the wake's own yield.
     """
     if stream is None:
         return None
@@ -519,19 +524,28 @@ def live_job_at_cut(stream):
                 seen += 1
                 for job in details.get("jobs") or () if isinstance(details, dict) else ():
                     if isinstance(job, dict) and job.get("jobId"):
-                        status[str(job["jobId"])] = (seen, "completed")
+                        status[str(job["jobId"])] = (seen, "completed", None)
                 continue
             else:
                 continue
             seen += 1
             for job in details.get("jobs") or () if isinstance(details, dict) else ():
                 if isinstance(job, dict) and job.get("id"):
-                    # (position of the newest report, status): a later entry replaces both.
-                    status[str(job["id"])] = (seen, job.get("status"))
+                    # (position of the newest report, status, label): a later entry replaces all.
+                    label = job.get("label")
+                    status[str(job["id"])] = (seen, job.get("status"),
+                                              label if isinstance(label, str) else None)
     except OSError:
         return None
-    running = [(pos, job) for job, (pos, state) in status.items() if state == "running"]
-    return max(running)[1] if running else None
+    running = [(pos, job) for job, (pos, state, _label) in status.items() if state == "running"]
+    if not running:
+        return None
+    job = max(running)[1]
+    return job, status[job][2]
+
+
+BACKGROUNDED_YIELD = re.compile(r"(?:^|[\s/])mishe\s+yield(?:\s|$)")
+"""A background job whose command line runs the wake's own ``mishe yield``."""
 
 
 def stream_size(home, wake):
@@ -648,7 +662,12 @@ def evaluate(events, home, now):
             bound = "hard cap" if cause == "hard cap" else "deadline"
             held = live_job_at_cut(stream)
             if held:
-                cause = f"{cause} over a live job ({held} still running)"
+                job, label = held
+                if label and BACKGROUNDED_YIELD.search(label):
+                    cause = (f"{cause} over a backgrounded yield "
+                             f"({job} still running; the yield never settled)")
+                else:
+                    cause = f"{cause} over a live job ({job} still running)"
             elif isinstance(ev.get("idle_s"), (int, float)) and not isinstance(ev.get("idle_s"), bool):
                 # The router records idle_s (seconds since the output last grew) on a cap and
                 # on the deadline, so the cut's shape is in the ledger even when the stream is
