@@ -324,14 +324,16 @@ def _contained_location(home, value, *, resolved_home=None):
     candidate = path if path.is_absolute() else home_path / path
     try:
         resolved = candidate.resolve()
+        # resolve() walks every component, so a symlink anywhere in the path
+        # (the rejection this function exists for) shows as a resolved path
+        # that differs from the lexical one. The parts are taken from the
+        # resolved path, so a symlinked component would also have been
+        # stat'ed twice by a second per-component walk.
+        if resolved != candidate:
+            return None
         parts = resolved.relative_to(home_path).parts
     except (OSError, RuntimeError, ValueError):
         return None
-    current = home_path
-    for part in relative.parts:
-        current = current / part
-        if current.is_symlink():
-            return None
     return resolved, parts
 
 
