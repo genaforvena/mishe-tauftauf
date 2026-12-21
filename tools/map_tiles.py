@@ -681,7 +681,13 @@ def vantage_freshness_clause(site, now, window_s=None):
                 fresh = sum(1 for a in ages if a < bound)
                 srcs = sources.get(v, ())
                 cov = _fresh_coverage(srcs, bound, now_s)
-                share = "%s %s (%ds bound): %d%% last hour, %d%% fresh" % (
+                # "last hour" is the read-time coverage; the poll share has
+                # always been the share of recorded polls under the bound,
+                # not a second read-time number. Naming it "fresh at poll"
+                # stops "past 90s ... 100% fresh" reading as a contradiction
+                # (matters even though a wrap test shows both forms at 4 rows
+                # on the 2026-12-21 live line; re-measure if the line grows).
+                share = "%s %s (%ds bound): %d%% last hour, %d%% fresh at poll" % (
                     v, current, bound, int(100 * (cov or 0.0)), 100 * fresh // total)
                 if missing.get(v):
                     share += " (%d no value)" % missing[v]
