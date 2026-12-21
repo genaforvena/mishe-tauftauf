@@ -1,3 +1,5 @@
+import json
+import pathlib
 import sys
 
 import pytest
@@ -321,6 +323,28 @@ def test_declared_unknown_on_an_expired_signal_records_the_checks_cause_once(hom
     before = (home / "signals" / "devto.json").read_bytes()
     assert producers.run(home, "devto", [PY, "-c", script], now=NOW + 5100, timeout=10, unknown_codes=(4,)) == 0
     assert (home / "signals" / "devto.json").read_bytes() == before
+
+
+def test_a_check_that_records_its_own_unknown_cause_is_not_duplicated_by_the_runner(home):
+    # checks/novice-unaided.py records its own UNKNOWN reason and also prints "UNKNOWN <name>: ...";
+    # the runner used to store that labeled line as a second edge for the same stale round.
+    import mishe_tauftauf
+    src = str(pathlib.Path(mishe_tauftauf.__file__).resolve().parents[1])
+    script = (
+        "import sys, time\n"
+        f"sys.path.insert(0, {src!r})\n"
+        "from mishe_tauftauf import signal_store\n"
+        "print('UNKNOWN devto: the cause is X')\n"
+        "signal_store.observe_unknown(sys.argv[1], 'devto', now=time.time(),\n"
+        "                             source='checks/demo.py', reason='the cause is X')\n"
+        "sys.exit(3)\n"
+    )
+    assert producers.run(home, "devto", [PY, "-c", script, str(home)], now=NOW, timeout=10,
+                         unknown_codes=(3,)) == 0
+    edges = [json.loads(line) for line in (home / "signals" / "edges.jsonl").read_text().splitlines()]
+    assert len(edges) == 1
+    assert edges[0]["state"] == "UNKNOWN" and edges[0]["reason"] == "the cause is X"
+    assert store.recorded(home, "devto")["source"] == "checks/demo.py"
 
 
 def test_an_unknown_cause_whose_only_change_is_a_number_does_not_rewrite_the_signal(home):

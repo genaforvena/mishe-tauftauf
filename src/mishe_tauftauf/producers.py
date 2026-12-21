@@ -251,9 +251,16 @@ def _run(home, name: str, command: list, *, now: float, timeout: float, red_code
         # A signal already UNKNOWN keeps its stale reason ("expired after ...") unless the check says why now.
         current = signal_store.recorded(home, name)
         if current and current.get("state") == signal_store.UNKNOWN:
+            # Some checks record their own UNKNOWN cause while they run (checks/novice-unaided.py,
+            # checks/household-mouth.py). A reading written after this run started is theirs; the
+            # printed detail adds a label ("UNKNOWN <name>: ...") that would otherwise read as a
+            # new cause and store a second UNKNOWN edge for the same observation (2026-12-21:
+            # novice-unaided logged two edges per stale round).
+            own = (isinstance(current.get("observed_at"), (int, float))
+                   and current["observed_at"] >= started)
             reason = detail_brief(detail, REASON_MAX) or f"check exit {code}"
             # Numbers (ages, counters) change every run; only a change in the cause itself is an edge.
-            if cause_key(reason) != cause_key(str(current.get("reason") or "")):
+            if not own and cause_key(reason) != cause_key(str(current.get("reason") or "")):
                 signal_store.observe_unknown(home, name, now=now, source=f"run:{command[0]}", reason=reason)
         return 0
     if code != 0 and code not in red_codes:
