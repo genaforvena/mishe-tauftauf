@@ -805,6 +805,15 @@ the journal one receipt ahead of the rows; GREEN requires the byte witness to ag
 contradictory read is re-read rather than reported as clean). It reads the `android-body`
 home from this site's linked-site registry, the same
 place the body perception reader resolves it.
+A standing RED is not necessarily a live loss. Inspected 2026-12-21: with one consistent
+snapshot of the lane and journal, every receipt's rows summed to its byte witness except one
+6-row sensor batch (lane rows 284013-284018, device epoch 2026-12-16 03:02:05Z) whose receipt
+was never journalled; removing exactly those rows makes the whole lane pair exactly (no repairs,
+every window's bytes equal its receipt). The server writes the queue rows (fsynced) before the
+journal line, so a host stop between the two writes leaves precisely this: rows delivered,
+receipt lost. The journal cannot reconstruct the missing receipt, so the RED stands as the
+honest record of that one batch until the lane is retired; a NEW RED after this one, or a count
+above 6, means another loss and needs its own investigation.
 
 Each room box also carries a camera-coverage line, `seen N of M (P%) over <span>`:
 the share of retained duty rows in the trailing 24 h that are usable, counted in samples (the
