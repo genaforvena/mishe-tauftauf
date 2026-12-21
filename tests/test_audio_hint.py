@@ -279,6 +279,25 @@ def test_emit_trims_the_log_to_the_newest_whole_lines(tmp_path, monkeypatch):
     assert 0 < len(rows) < 40 and rows[-1]["t"] == 39.0  # whole lines, newest kept
 
 
+def test_trim_drops_a_torn_line_instead_of_keeping_it(tmp_path, monkeypatch):
+    import json
+    ah = load()
+    monkeypatch.setattr(ah, "AUDIO_KEEP_BYTES", 200)
+    path = tmp_path / "audio.jsonl"
+    good = [json.dumps({"t": float(i), "status": "NO_SPEECH"}, sort_keys=True) for i in range(20)]
+    # A corrupted write: NUL padding with one real record inside, no line of its own.
+    torn = b"\x00" * 500 + good[5].encode() + b"\x00" * 300
+    path.write_bytes(b"\n".join(g.encode() for g in good[:10]) + b"\n" + torn + b"\n"
+                     + b"\n".join(g.encode() for g in good[10:]) + b"\n")
+    ah.trim(path)
+    lines = path.read_bytes().split(b"\n")[:-1]
+    assert lines, "the trim kept the good rows"
+    for line in lines:
+        assert b"\x00" not in line
+        assert isinstance(json.loads(line), dict)
+    assert json.loads(lines[-1])["t"] == 19.0  # newest row kept
+
+
 def _wav(path, samples, rate=16000):
     import wave
     with wave.open(str(path), "wb") as w:

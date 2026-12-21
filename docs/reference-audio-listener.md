@@ -176,7 +176,11 @@ throttled to one per 10 min; the self-test re-checks the gate under its own lock
 The rows the listener writes still live in `SITE_HOME/spatial/work/household/audio.jsonl`,
 one row per listen loop. `audio_hint.py` bounds it: once the file reaches twice
 32 MiB it is trimmed to the newest 32 MiB (whole lines, atomic replace, so a
-reader mid-file finishes on the old inode). The text-around-us day files hold the
+reader mid-file finishes on the old inode). A line that is not one valid row (a
+torn write: no length bound, NUL padding, or unparseable) is dropped at the trim
+rather than carried forward, and each row is flushed and fsynced when written
+(2026-12-21: one NUL-filled line held a single real record and every reader
+skipped it; the two analysis workers append concurrently). The text-around-us day files hold the
 transcript the watcher reads; the activity report keeps full history inside the audio
 bound for its hourly medians, and the household view already caps itself at 400 rows.
 

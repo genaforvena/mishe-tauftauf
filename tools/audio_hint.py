@@ -411,12 +411,32 @@ reader's need: the call watcher only acts on calls younger than 120 s, the activ
 keeps hourly medians. Trimming at double the bound keeps the rewrite rare (one copy per
 32 MiB written) and the file bounded."""
 
+AUDIO_ROW_MAX_BYTES = 4096
+"""Longest one row may be. Rows are a few hundred bytes (measured max 884 on 2026-12-21);
+a longer line is not a row but a torn or corrupted write."""
+
+
+def emit(site: Path, row: dict) -> None:
+    line = json.dumps(row, sort_keys=True)
+    path = out_dir(site) / "audio.jsonl"
+    with path.open("a") as fh:
+        fh.write(line + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    trim(path)
+    print(line)
+
 
 def trim(path: Path, keep: int | None = None) -> None:
     """Keep the newest ``keep`` bytes of ``path`` (whole lines from the first kept line).
 
     A reader may be mid-file: the file is replaced atomically, so a reader holding the old
-    inode finishes on the old content and the next open sees the trimmed file."""
+    inode finishes on the old content and the next open sees the trimmed file.
+
+    A line with no ``\\n`` inside the kept range, or one longer than a row, is a torn or
+    corrupted write (2026-12-21: a NUL-filled line with one real record inside, which every
+    reader then skipped). Such a line is dropped rather than kept, so the damage does not
+    outlive the trim."""
     keep = AUDIO_KEEP_BYTES if keep is None else keep
     try:
         size = path.stat().st_size
@@ -428,19 +448,22 @@ def trim(path: Path, keep: int | None = None) -> None:
         fh.seek(size - keep)
         data = fh.read()
     first_end = data.find(b"\n")
-    data = data[first_end + 1:] if first_end >= 0 else data
+    if first_end >= 0:
+        data = data[first_end + 1:]
+    kept = []
+    for raw in data.split(b"\n")[:-1]:  # the last part is a line still being written
+        if not raw.strip() or len(raw) > AUDIO_ROW_MAX_BYTES:
+            continue
+        try:
+            if not isinstance(json.loads(raw), dict):
+                continue
+        except ValueError:
+            continue
+        kept.append(raw)
+    data = b"".join(line + b"\n" for line in kept)
     tmp = path.with_name(path.name + ".trim")
     tmp.write_bytes(data)
     os.replace(tmp, path)
-
-
-def emit(site: Path, row: dict) -> None:
-    line = json.dumps(row, sort_keys=True)
-    path = out_dir(site) / "audio.jsonl"
-    with path.open("a") as fh:
-        fh.write(line + "\n")
-    trim(path)
-    print(line)
 
 
 def watcher_script(site: Path) -> Path:
