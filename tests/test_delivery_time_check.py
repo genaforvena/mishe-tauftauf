@@ -244,3 +244,41 @@ def test_late_starter_count_keeps_the_age_of_the_newest_one(tmp_path):
     assert 'wait started after its hold n=2/2: 1 wait(s) with a late starter (last role started: speaker 1)' in text
     assert 'newest late-starter hold 2.0 h ago' in text
     assert 'oldest holder genome ran 60 s' in text
+
+
+def test_check_window_starter_counts_a_wake_that_started_before_the_hold_and_ended_the_drain(tmp_path):
+    root = site(tmp_path, [])
+    record = delivered(NOW - 3600, check=220.0, wait=800.0, activation=30.0)
+    created = record['created_at']
+    acquired = record['lock_wait']['acquired_at']
+    record['lock_wait']['hold_started_at'] = created + 220.0
+    (root / 'rec.json').write_text(json.dumps(record))
+    wakes = tmp_path / 'wakes'
+    wakes.mkdir()
+    def wake(role, started, ended):
+        (wakes / f'wake-{role}-{int(started * 1e9)}.work.json').write_text(json.dumps(
+            {'role': role, 'started_at': started, 'ended_at': ended}))
+    wake('genome', created - 300.0, created + 100.0)
+    wake('docs', created + 100.0, acquired)
+    rows, _, _ = dt.read_delivered(root, NOW, 86400.0)
+    loaded = dt.read_wakes(tmp_path, rows[0]['created_at'] - 3600.0)
+    assert len(loaded) == 2
+    affected, with_starter, projected, total = dt.check_window_starters(rows, loaded)
+    assert (affected, with_starter, total) == (1, 1, 1)
+    assert projected == acquired - (created + 220.0)
+    assert dt.check_window_starters(rows, None) is None
+
+
+def test_check_window_starter_ignores_a_wake_that_did_not_end_the_drain(tmp_path):
+    root = site(tmp_path, [])
+    record = delivered(NOW - 3600, check=220.0, wait=800.0, activation=30.0)
+    created = record['created_at']
+    record['lock_wait']['hold_started_at'] = created + 220.0
+    (root / 'rec.json').write_text(json.dumps(record))
+    rows, _, _ = dt.read_delivered(root, NOW, 86400.0)
+    wakes = [
+        {'role': 'genome', 'started_at': created - 300.0, 'ended_at': created + 900.0},
+        {'role': 'docs', 'started_at': created + 100.0, 'ended_at': created + 300.0},
+    ]
+    affected, with_starter, projected, total = dt.check_window_starters(rows, wakes)
+    assert with_starter == 1 and affected == 0 and projected == 0.0

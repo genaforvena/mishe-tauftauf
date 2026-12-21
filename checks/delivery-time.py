@@ -34,6 +34,15 @@ anyway, so it is what can extend a wait past the fence (2026-12-20: speaker in
 The same line prints how long ago the newest late-starter hold was, so the
 24 h count is not read as a current late starter after a fix.
 
+The check-window starter line reads the wake work records beside the release
+records: how many waits had a wake start inside the check stage (before the
+promotion wrote its hold) that then ended the drain, and the wait a fence
+written at promotion start would have saved. Measured 2026-12-21 over 45
+deliveries: 19 waits had a start inside the check, 9 (20%) ended on one, and
+the projection over the window was 3.1 min/wait (up to 25 min on one wait);
+the cost side (check p50 4 min over the 24 h, 71 check-failed records in 7 d)
+is why this is published before any change to when the hold is written.
+
 RED bounds: total p50 over --max-p50-s or p90 over --max-p90-s. They are set
 well above the 2026-12-20 measurement so the ordinary shape does not re-wake
 the resolver; a real regression (a stage that doubles, a promotion that stops
@@ -246,7 +255,80 @@ def stages(record):
         "tail_holders": tail_holders(wait),
         "late_starters": late_starters(wait),
         "hold_started_at": _number(wait.get("hold_started_at")),
+        "created_at": created,
+        "acquired_at": acquired,
     }
+
+
+def read_wakes(home: Path, since: float):
+    """Wake work records started at or after ``since``; ``None`` when the directory cannot be read.
+
+    Used only to attribute waits to a wake that started inside the check stage
+    (``created_at`` .. ``hold_started_at``), before the promotion wrote its hold.
+    A wake record without numeric ``started_at``/``ended_at`` is skipped.
+    """
+    directory = home / "wakes"
+    try:
+        paths = sorted(directory.glob("wake-*.work.json"))
+    except OSError:
+        return None
+    wakes = []
+    for path in paths:
+        stem = path.name[len("wake-"):-len(".work.json")]
+        key = stem.rsplit("-", 1)[-1]
+        if key.isdigit() and int(key) / 1e9 < since:
+            continue
+        try:
+            wake = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(wake, dict):
+            continue
+        started = _number(wake.get("started_at"))
+        ended = _number(wake.get("ended_at"))
+        if started is None or ended is None or started < since:
+            continue
+        wakes.append({"role": str(wake.get("role") or ""), "started_at": started, "ended_at": ended})
+    return wakes
+
+
+def check_window_starters(rows, wakes, *, grace: float = 15.0):
+    """How often a wake started before the hold was written and ended the drain.
+
+    The check stage runs before the promotion fences new wakes, so a wake
+    triggered inside it takes a free slot and can become the longest holder
+    (measured 2026-12-21 over 45 deliveries: 9 waits, 20%, ended on a wake
+    started inside the check, projected saving 3.1 min/wait on average and up
+    to 25 min on one wait).  Returns
+    ``(affected, with_starter, projected_saving, total_rows)``; ``affected``
+    counts waits whose acquisition was set by such a starter, ``projected_saving``
+    is seconds that a fence written at promotion start would have avoided
+    (drain ends at the last wake already running when the promotion was created
+    or at check end, whichever is later).  ``None`` when no wake data was read.
+    """
+    if wakes is None:
+        return None
+    affected = with_starter = 0
+    projected = 0.0
+    for row in rows:
+        created = row.get("created_at")
+        hold = row.get("hold_started_at")
+        acquired = row.get("acquired_at")
+        if not all(isinstance(value, (int, float)) for value in (created, hold, acquired)):
+            continue
+        started_inside = [w for w in wakes if created < w["started_at"] < hold]
+        if not started_inside:
+            continue
+        with_starter += 1
+        running_at_creation = [w["ended_at"] for w in wakes
+                               if w["started_at"] <= created < w["ended_at"]]
+        last_existing = max(running_at_creation, default=created)
+        last_starter = max(w["ended_at"] for w in started_inside)
+        if last_starter <= last_existing or acquired < last_starter - grace:
+            continue
+        affected += 1
+        projected += max(0.0, acquired - max(last_existing, hold))
+    return affected, with_starter, projected, len(rows)
 
 
 def read_delivered(directory: Path, now: float, window: float):
@@ -411,6 +493,18 @@ def main(argv=None) -> int:
                                      min_count=args.min_count)
     text = (f"delivery-time {verdict}: {detail}\n"
             f"{summarise(rows, newest, args.window, now, args.soft_deadline_s)}")
+    if rows:
+        oldest = min(row["created_at"] for row in rows)
+        wakes = read_wakes(args.home, oldest - 3600.0)
+        summary = check_window_starters(rows, wakes)
+        if summary is None:
+            text += "\ncheck-window starter: wake records unreadable"
+        else:
+            affected, with_starter, projected, total = summary
+            text += (f"\ncheck-window starter: {with_starter} of {total} wait(s) had a wake start "
+                     f"inside the check stage before the hold; {affected} of them ended at acquisition "
+                     f"(projected {_span(projected)} total, {projected / total:.0f} s/wait saving if "
+                     f"fenced at promotion start)")
     if unreadable:
         text += (f"\n{len(unreadable)} release record(s) could not be read and are missing from the split: "
                  + ", ".join(unreadable[:5]) + (" ..." if len(unreadable) > 5 else ""))
