@@ -22,7 +22,11 @@ p50 220 s, wait p50 770 s (p90 1706 s, max 2036 s), activation p50 31 s. The
 wait is about three quarters of the total and is the standing cause. The newest
 delivery's detail also names the oldest holder any lock probe sampled (role and
 elapsed run time at that sample), so the cause of a long wait is visible without
-re-opening the release record by hand. The summary's tail-holder line names the
+re-opening the release record by hand. The process age includes the dispatch slot
+queue wait before the lock is taken, so the summary also prints the oldest holder's
+lock age from each role's STARTED dispatch record mtime (``held_s``) once probes
+record it: measured 2026-12-21, a steward process aged 42 min held the lock 31 min
+after a 12 min slot wait. The summary's tail-holder line names the
 role(s) still live in the last holder sample of each wait, which is who actually
 ended the drain (2026-12-20: speaker was the last live holder in 5 of the last 5
 deliveries, four of them chaining speaker wakes during the hold).
@@ -141,6 +145,41 @@ def longest_holder(lock_wait):
     return best
 
 
+def longest_held(lock_wait):
+    """``(role, held_s)`` of the oldest holder by time actually holding the lock.
+
+    ``elapsed_s`` is the holder's process age, which includes the time the triggered
+    process waited in the dispatch slot queue before taking the shared quiet lock
+    (measured 2026-12-21: a steward holder's process age read 42 min while its engine
+    ran 31 min after a 12 min slot wait).  ``held_s`` comes from the mtime of the
+    role's STARTED dispatch record written at lock acquisition; records probed before
+    that field existed have none.  Returns ``None`` when no holder carries ``held_s``.
+    """
+    if not isinstance(lock_wait, dict):
+        return None
+    probes = [lock_wait.get("first_holders")]
+    for sample in lock_wait.get("holder_samples") or []:
+        if isinstance(sample, dict):
+            probes.append(sample.get("holders"))
+    best = None
+    for probe in probes:
+        if not isinstance(probe, dict) or probe.get("available") is not True:
+            continue
+        holders = probe.get("holders")
+        if not isinstance(holders, list):
+            continue
+        for holder in holders:
+            if not isinstance(holder, dict):
+                continue
+            held = _number(holder.get("held_s"))
+            role = _holder_role(holder)
+            if held is None or role is None:
+                continue
+            if best is None or held >= best[1]:
+                best = (role, held)
+    return best
+
+
 def holders_at_refusal(lock_wait):
     """How many holders held the dispatch lock at the first refusal, or ``None``.
 
@@ -251,6 +290,7 @@ def stages(record):
         "wait": None if busy is None or acquired is None else acquired - busy,
         "activation": None if started is None else delivered - started,
         "longest_holder": longest_holder(wait),
+        "longest_held": longest_held(wait),
         "holders_at_refusal": holders_at_refusal(wait),
         "tail_holders": tail_holders(wait),
         "late_starters": late_starters(wait),
@@ -399,6 +439,15 @@ def summarise(rows, newest, window: float, now: float,
                      f"{over} of {len(holder_ages)}")
     elif rows:
         lines.append("wait oldest holder age: no holder probe recorded")
+    held_ages = [row["longest_held"][1] for row in rows
+                 if row.get("longest_held") is not None]
+    if held_ages:
+        over = sum(1 for age in held_ages if age >= soft_deadline)
+        lines.append(f"wait oldest holder lock age n={len(held_ages)}/{len(rows)} "
+                     f"p50 {_span(_percentile(held_ages, 0.5))} "
+                     f"p90 {_span(_percentile(held_ages, 0.9))} max {_span(max(held_ages))}; "
+                     f"at or past the {_span(soft_deadline)} wake soft deadline: "
+                     f"{over} of {len(held_ages)} (process age above counts queue wait too)")
     refusal_counts = [row["holders_at_refusal"] for row in rows
                       if row.get("holders_at_refusal") is not None]
     if refusal_counts:
@@ -440,6 +489,9 @@ def summarise(rows, newest, window: float, now: float,
         holder = newest.get("longest_holder")
         if holder is not None:
             split += f"; oldest holder {holder[0]} ran {_span(holder[1])}"
+        held = newest.get("longest_held")
+        if held is not None:
+            split += f"; oldest holder {held[0]} held the lock {_span(held[1])}"
         if newest.get("holders_at_refusal") is not None:
             split += f"; {newest['holders_at_refusal']} holder(s) at first refusal"
         tail = newest.get("tail_holders")

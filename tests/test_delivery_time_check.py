@@ -133,6 +133,24 @@ def test_newest_delivery_names_the_oldest_holder_in_the_wait(tmp_path):
     assert 'oldest holder discover ran 29 min' in text
 
 
+def test_summary_reports_lock_age_separately_from_process_age(tmp_path):
+    root = site(tmp_path, [])
+    record = delivered(NOW - 600, sha='held0')
+    record['lock_wait']['first_holders'] = {'available': True, 'holders': [
+        {'argv': '/venv/bin/python -m mishe_tauftauf wake steward --timeout 1800',
+         'elapsed_s': 2500.0, 'held_s': 2000.0, 'pid': '1'}]}
+    (root / 'held.json').write_text(json.dumps(record))
+    rows, newest, _ = dt.read_delivered(root, NOW, 86400.0)
+    assert newest['longest_held'] == ('steward', 2000.0)
+    assert dt.longest_held({}) is None
+    assert dt.longest_held({'first_holders': {'available': True, 'holders': [
+        {'argv': 'not a wake', 'held_s': 100.0}]}}) is None
+    text = dt.summarise(rows, newest, 86400.0, NOW)
+    assert 'wait oldest holder lock age n=1/1 p50 33 min' in text
+    assert 'at or past the 30 min wake soft deadline: 1 of 1 (process age above' in text
+    assert 'oldest holder steward held the lock 33 min' in text
+
+
 def test_summary_counts_waits_held_past_the_soft_deadline(tmp_path):
     root = site(tmp_path, [])
     records = []

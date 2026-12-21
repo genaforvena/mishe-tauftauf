@@ -3080,6 +3080,31 @@ def test_lock_holder_info_records_unavailable_without_raising(tmp_path):
     assert [h["pid"] for h in info["holders"]] == ["1111"]
 
 
+def test_lock_holder_info_records_lock_age_from_the_started_dispatch_record(tmp_path):
+    class Result:
+        def __init__(self, code, out):
+            self.returncode = code; self.stdout = out; self.stderr = ""
+
+    def runner(argv, **kw):
+        return Result(0, " 1111 /venv/bin/python -m mishe_tauftauf wake health --timeout 1800\n")
+
+    dispatch = tmp_path / "dispatch"
+    dispatch.mkdir()
+    record = dispatch / "health.json"
+    record.write_text(json.dumps({"role": "health", "key": "k", "state": "started",
+                                  "detail": "", "pid": 9999, "attempt": 1}))
+    os.utime(record, (1000.0, 1000.0))
+    proc = tmp_path / "proc"
+    (proc / "1111").mkdir(parents=True)
+    (proc / "stat").write_text("btime 1000\n")
+    (proc / "1111" / "stat").write_text("1111 (python) S 1 1111 1111 0 -1 0 0 0 0 0 10 10 0 0 20 0 1 0 0 0 0\n")
+    info = p._lock_holder_info(tmp_path, runner=runner, clock=lambda: 1060.0,
+                               proc=proc, open_pids=lambda path, root: ["1111"])
+    holder = info["holders"][0]
+    assert holder["elapsed_s"] == 60.0
+    assert holder["held_s"] == 60.0
+
+
 def test_lock_holder_info_keeps_other_ages_when_one_holder_is_gone(tmp_path):
     """A holder that exits between the scan and the read is UNKNOWN for itself only."""
     class Result:

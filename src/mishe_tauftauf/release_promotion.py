@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 from . import hold_text, host_containment, page_paths_text, patch_text, release_boundary, units, work_boundary as boundary, wall_patch, proc_table
+from . import argv_text
 from .claude_error_text import is_oversize_review_error, is_payment_error, reset_at as claude_reset_at
 from .git_base_text import commit_intent_text
 from .state_files import read_json, write_json, write_text_atomic
@@ -295,6 +296,12 @@ def _lock_holder_info(home, *, runner=subprocess.run, clock=time.time, proc=Path
     time against ``clock``), so a long wait can be split into one long wake or several
     sequential ones: without it a holder list is a snapshot with no duration. Unreadable
     procfs is None (UNKNOWN), never an age guessed from the pid.
+
+    The process start precedes the dispatch slot wait: a triggered process queues for a
+    slot (measured 2026-12-21: steward queued 725 s before its 1837 s engine run), so
+    ``elapsed_s`` overstates how long the wake held the lock. When the role's dispatch
+    record names this pid and is in state STARTED, its mtime is the record write at lock
+    acquisition; ``held_s`` is the age of that record, the time the wake has actually run.
     """
     from .core.state import DispatchStore
     lock = DispatchStore(Path(home) / "dispatch").lock_path
@@ -327,7 +334,24 @@ def _lock_holder_info(home, *, runner=subprocess.run, clock=time.time, proc=Path
     except (OSError, subprocess.SubprocessError) as exc:
         return dict(available=True, holders=[dict(pid=p, argv=None, elapsed_s=elapsed.get(p)) for p in pids],
                     reason=f"ps unavailable: {type(exc).__name__}")
-    return dict(available=True, holders=[dict(pid=p, argv=argv_by_pid.get(p), elapsed_s=elapsed.get(p)) for p in pids])
+    held = {}
+    for pid, argv in argv_by_pid.items():
+        role = argv_text.wake_role_from_argv(argv)
+        if role is None:
+            continue
+        path = Path(home) / "dispatch" / f"{role}.json"
+        try:
+            record = read_json(path)
+            mtime = path.stat().st_mtime
+        except (OSError, ValueError):
+            continue
+        if (isinstance(record, dict) and str(record.get("state") or "").lower() == "started"):
+            held[pid] = max(0.0, round(clock() - mtime, 1))
+    holders = [dict(pid=p, argv=argv_by_pid.get(p), elapsed_s=elapsed.get(p)) for p in pids]
+    for holder in holders:
+        if holder["pid"] in held:
+            holder["held_s"] = held[holder["pid"]]
+    return dict(available=True, holders=holders)
 
 
 HOLD_TEXT = hold_text.PROMOTION_PREFIX

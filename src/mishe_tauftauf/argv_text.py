@@ -64,6 +64,18 @@ def parse_ps_row(text: str) -> tuple[int, str] | None:
     return int(etimes_text), args.strip()
 
 
+def wake_role_from_argv(text: str | None) -> str | None:
+    """The role named by a ``mishe_tauftauf wake ROLE`` argv, or None."""
+    words = (text or "").split()
+    try:
+        index = words.index("wake")
+    except ValueError:
+        return None
+    if index + 1 >= len(words) or words[index + 1].startswith("-"):
+        return None
+    return words[index + 1]
+
+
 def command_for_tree(args: list[str], repository, tree) -> list[str]:
     """Rebase repository-local paths in argv onto an isolated checkout tree.
 
