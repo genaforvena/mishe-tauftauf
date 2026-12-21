@@ -34,6 +34,7 @@ def test_a_refusal_newer_than_the_reading_makes_the_account_stale_with_the_cause
     # a bare HH:MMZ reads as the next occurrence of that clock time; a reset a day ahead needs its date
     assert codex_text.until_stamp(now + 20 * 3600, now) == (
         "that window resets " + datetime.fromtimestamp(now + 20 * 3600, timezone.utc).strftime("%d %b %H:%MZ"))
+    assert row["blocked_until"] == datetime.fromtimestamp(now + 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     assert "5h" in row["windows"]
 
 

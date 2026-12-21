@@ -86,7 +86,10 @@ different failure from a source that keeps re-observing and reporting a diagnosi
 window is not silence: when the account carries a window measured at nothing left (99% used
 or more, or no remaining) whose reset is still ahead, that measurement explains the STALE
 state, no successful reading can exist until the reset, and the row skips the silent-source
-test (`exhausted_windows` in the report still names the window). The rule
+test (`exhausted_windows` in the report still names the window). A structured future
+`blocked_until` is the same known unavailability (for example a codex provider refusal
+measured at 98% used that will not be re-read until its reset), and skips the silent-source
+test as well; a past or malformed block does not. The rule
 exists because the native `/usage` report lost its window lines upstream on 2026-11-30 and the
 claude account sat UNREADABLE 58 h with nothing on the row aging.
 
@@ -272,7 +275,8 @@ only that file and computes nothing itself.
   (windowless, e.g. `subq-a`, `sensenova-a` and `runcomputer-a`) is not missing evidence: its route holds and it is named in
   `routing.unmeasured` while `routing.state` stays `GREEN` (commit `1c18bc546`). A
   `STALE` account that carries a structured `blocked_until` timestamp (the end of an OMP
-  credential block, carried from the engine status auth row) that parses to a time in the
+  credential block or of a provider refusal, carried from the engine status auth row or the
+  codex refusal's window reset) that parses to a time in the
   future is known unavailability, not missing evidence: its route holds (it still never
   admits) and it is named in `routing.blocked` while `routing.state` stays `GREEN`. A
   past, malformed or absent `blocked_until` still reads as stale and turns `routing.state`
@@ -291,7 +295,8 @@ holder of `budget.json` reads the cause without re-deriving it (2026-12-12: an O
 blocked until a date, carried from the engine status). When the engine status auth row names
 a `blocked_until`, the account row also carries that ISO timestamp as `blocked_until`
 (truncated to 64 characters; non-strings dropped), which the router parses for the known-block
-rule above. `tools/fleet_view.py` shows `reason` after the account state, cut to 90 characters.
+rule above. The codex reader writes the same field from a provider refusal's window reset.
+`tools/fleet_view.py` shows `reason` after the account state, cut to 90 characters.
   Two native-tap `UNKNOWN` shapes are single-tick blips, not accounting failures:
   (1) `five_hour reset not yet reported; sample not trusted` (native `/usage` prints
   `0% used` with no reset just after a reset; the collector now probes one minimal Haiku

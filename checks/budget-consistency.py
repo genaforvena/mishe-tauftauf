@@ -47,6 +47,7 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 GREEN, RED, UNKNOWN = 0, 2, 3
@@ -73,6 +74,20 @@ CODEX_HISTORY_EXPECTED = {"interleaved-provider": [1800, 90]}
 
 def _num(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _iso_epoch(value) -> float | None:
+    """Epoch seconds of a ``YYYY-MM-DDTHH:MM:SSZ`` blocked_until, or None when malformed."""
+    if not isinstance(value, str) or len(value) != 20:
+        return None
+    if value[4] != "-" or value[7] != "-" or value[10] != "T" or value[13] != ":" or value[16] != ":" or value[19] != "Z":
+        return None
+    try:
+        dt = datetime(int(value[0:4]), int(value[5:7]), int(value[8:10]),
+                      int(value[11:13]), int(value[14:16]), int(value[17:19]), tzinfo=timezone.utc)
+        return dt.timestamp()
+    except (ValueError, OverflowError):
+        return None
 
 
 def check_window(account: str, name: str, w, produced_at: float, max_age: float, problems: list) -> str | None:
@@ -163,7 +178,12 @@ def check_accounts(data: dict, produced_at: float, max_age: float) -> tuple[list
             and _num(w.get("used")) and _num(w.get("remaining"))
             and (w["used"] >= 0.99 or w["remaining"] <= 0)
             for w in windows.values())
+        # A structured future blocked_until (a provider refusal, e.g. a codex usage limit at 98%
+        # used, that will not be re-measured until its reset) is a known block, not a silent source.
+        blocked_epoch = _iso_epoch(row.get("blocked_until"))
+        known_blocked = blocked_epoch is not None and blocked_epoch > produced_at
         if (isinstance(row.get("reason"), str) and row["reason"].strip() and not spent_until_reset
+                and not known_blocked
                 and not any(s == "FRESH" for s in shown) and _num(seen)):
             # The account is unmeasured AND its source has said nothing for a full cadence. A reason
             # refreshed every tick (the native tap rewriting an upstream shape change) is not a

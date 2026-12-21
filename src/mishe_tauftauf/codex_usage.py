@@ -19,6 +19,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import budget_producer, codex_text
@@ -186,6 +187,7 @@ def account_row(now: float, sessions: Path = SESSIONS) -> dict | None:
     refused = _refused_window(found)
     if refused is not None:
         row["state"] = "STALE"
+        row["blocked_until"] = datetime.fromtimestamp(refused["reset_at"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         row["reason"] = (f"provider refused at {codex_text.stamp(found['refusal']['at'])} (usage limit), "
                          f"measured {codex_text.stamp(reading['at'])}; "
                          f"{codex_text.until_stamp(refused['reset_at'])}")

@@ -10,6 +10,7 @@ import importlib.util
 import json
 import shutil
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -338,6 +339,29 @@ def test_unspent_stale_window_with_old_source_is_still_silent(tmp_path: Path):
     """Counterexample for the rule above: a window with headroom left whose source stopped speaking
     is a dead producer, and must stay RED."""
     budget = {"schema": 1, "produced_at": NOW, "accounts": _codex_row(0.5, 0.5)}
+    code, result = bc.run(_home_with(tmp_path, budget), 900.0, NOW, tmp_path / "engine" / "budget.json")
+    assert code == bc.RED
+    assert any("source silent" in p for p in result["problems"])
+
+
+def test_provider_refused_window_with_future_block_is_not_a_silent_source(tmp_path: Path):
+    """codex-a refused at 22:49Z on a window measured 98% used, resetting next day: the provider
+    will not speak again until that reset, and the refusal carries a structured blocked_until."""
+    row = _codex_row(0.98, 0.02)
+    row["codex-a"]["blocked_until"] = datetime.fromtimestamp(NOW + 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    budget = {"schema": 1, "produced_at": NOW, "accounts": row}
+    code, result = bc.run(_home_with(tmp_path, budget), 900.0, NOW, tmp_path / "engine" / "budget.json")
+    assert code == bc.GREEN, result["problems"]
+
+
+@pytest.mark.parametrize("blocked_until", [
+    datetime.fromtimestamp(NOW - 60, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "not-a-date",
+])
+def test_past_or_malformed_block_does_not_hide_a_silent_source(tmp_path: Path, blocked_until: str):
+    row = _codex_row(0.98, 0.02)
+    row["codex-a"]["blocked_until"] = blocked_until
+    budget = {"schema": 1, "produced_at": NOW, "accounts": row}
     code, result = bc.run(_home_with(tmp_path, budget), 900.0, NOW, tmp_path / "engine" / "budget.json")
     assert code == bc.RED
     assert any("source silent" in p for p in result["problems"])
