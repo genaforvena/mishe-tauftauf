@@ -430,6 +430,19 @@ def test_release_burst_split_counts_only_starts_right_after_a_release(pw):
     assert pw._release_burst_split(paired, []) == ([], [])
 
 
+def test_release_batches_group_waits_by_release_and_show_batch_size(pw):
+    releases = [1000.0, 5000.0]
+    paired = [
+        ("genome", 10.0, 0.0, 1120.0, 0.0, 10.0),    # epoch 1110: 110 s past 1000, batch 1
+        ("docs", 400.0, 0.0, 1700.0, 0.0, 10.0),     # epoch 1300: 300 s past 1000, other
+        ("pub", 500.0, 0.0, 5600.0, 0.0, 10.0),      # epoch 5100: 100 s past 5000, batch 2
+        ("health", 100.0, 0.0, 5200.0, 0.0, 10.0),   # epoch 5100: 100 s past 5000, batch 2
+        ("network", 10.0, 0.0, 9100.0, 0.0, 10.0),   # epoch 9090: no release before it
+    ]
+    assert pw._release_batches(paired, releases) == [[10.0], [100.0, 500.0]]
+    assert pw._release_batches(paired, []) == []
+
+
 def test_delivery_releases_reads_only_delivered_records_in_window(pw, tmp_path):
     home = tmp_path / ".mishe-tauftauf"
     releases = home / "work" / "releases"
@@ -493,6 +506,21 @@ def test_detail_reports_release_burst_wait_against_other_starts(pw, tmp_path):
     band = next(line for line in lines if line.startswith("starts within 120 s of a delivery"))
     assert "1 of 30 paired wakes" in band
     assert "against other starts" in band
+
+
+def test_detail_reports_release_batch_shape(pw, tmp_path):
+    home = make_home(tmp_path, [10.0] * 29 + [400.0])
+    releases = home / "work" / "releases"
+    releases.mkdir(parents=True)
+    ledger = (home / "engine" / "routing-ledger.jsonl").read_text().splitlines()
+    last_epoch = json.loads(ledger[-2])["wake"].rsplit("-", 1)[1]
+    release_at = int(last_epoch) / 1e9 - 0.5
+    (releases / "a.json").write_text(json.dumps({"phase": "delivered", "delivered_at": release_at}))
+    code, lines = pw.evaluate(home, NOW)
+    assert code == 0
+    band = next(line for line in lines if line.startswith("release batches:"))
+    assert "1 release(s) started 1 paired wake(s) (mean 1.0, max 1 per release)" in band
+    assert "per release mean 0.0 selected within 60 s, 1.0 queued longer, 1.0 waited >= 300 s" in band
 
 
 def test_detail_reports_slot_hours_per_candidate(pw, tmp_path):

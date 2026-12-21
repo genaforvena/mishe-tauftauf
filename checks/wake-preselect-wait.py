@@ -447,6 +447,28 @@ def _release_burst_split(paired: list, releases: list[float],
     return sorted(burst), sorted(other)
 
 
+#: A burst start that has not selected within this long queued behind the batch's slots.
+BATCH_ADMIT_S = 60.0
+
+
+def _release_batches(paired: list, releases: list[float],
+                     burst_s: float = BURST_AFTER_RELEASE_S) -> list[list[float]]:
+    """Sorted waits per delivery release of paired starts keyed inside its burst window.
+
+    Uses the same newest-release-at-or-before-epoch rule as
+    ``_release_burst_split``: a start belongs to the release whose key-epoch window
+    contains it. Releases with no paired start are omitted. Reporting only; it
+    shows whether a release starts more wakes than the slot cap can admit at once.
+    """
+    batches: dict[int, list[float]] = {}
+    for _role, wait, _held, at, _alive, _dur in paired:
+        epoch = at - wait
+        index = bisect.bisect_right(releases, epoch) - 1
+        if index >= 0 and epoch - releases[index] <= burst_s:
+            batches.setdefault(index, []).append(wait)
+    return [sorted(batches[index]) for index in sorted(batches)]
+
+
 def _percentile(sorted_waits: list[float], q: float) -> float:
     if not sorted_waits:
         return 0.0
@@ -716,6 +738,22 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
                                                         classes=classes)
     handoff_class = _handoff_by_class(paired, closed_spans, classes)
     releases = _delivery_releases(home, now)
+    batches = _release_batches(paired, releases)
+    batch_line = (
+        f"release batches: {len(batches)} release(s) started "
+        f"{sum(len(batch) for batch in batches)} paired wake(s) "
+        f"(mean {sum(len(b) for b in batches) / len(batches):.1f}, "
+        f"max {max(len(b) for b in batches)} per release); per release mean "
+        f"{sum(sum(1 for w in b if w < BATCH_ADMIT_S) for b in batches) / len(batches):.1f} "
+        f"selected within {BATCH_ADMIT_S:.0f} s, "
+        f"{sum(sum(1 for w in b if w >= BATCH_ADMIT_S) for b in batches) / len(batches):.1f} "
+        f"queued longer, "
+        f"{sum(sum(1 for w in b if w >= LONG_S) for b in batches) / len(batches):.1f} "
+        f"waited >= {LONG_S:.0f} s "
+        f"(a batch larger than the {slot_max}-slot cap queues the excess for a wake turn)"
+        if batches else
+        "release batches: no paired wake started in a delivery release burst"
+    )
     handoff_long, handoff_short = _handoff_share(paired, closed_spans)
     burst_waits, other_waits = _release_burst_split(paired, releases)
     burst_long = sum(1 for wait in burst_waits if wait >= LONG_S)
@@ -810,6 +848,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"{_percentile(began_free, 0.5):.0f} s "
         f"(closed select spans only, a lower bound, so 'never full' can overstate free slots)",
         burst_line,
+        batch_line,
         hold_line,
         f"long waits whose select followed another span's end within 5 s: {handoff_long} of "
         f"{len(never_full) + len(was_full)} (short waits: {handoff_short} of "
