@@ -395,6 +395,46 @@ def test_pressure_run_ignores_a_stale_or_gapped_tail(tmp_path):
     assert tw.prior_pressure_run(str(path), now=now) == 0
 
 
+def test_pressure_run_does_not_count_a_neighbour_excused_row(tmp_path):
+    # 2026-12-21: sustained neighbour-memory-only rows (verdict GREEN) were
+    # counted as pressure-only REDs, so the next single IO sample burst went
+    # RED at 01:14:38 and 01:36:56 instead of being debounced. A row judged
+    # GREEN by the neighbour proof must break the consecutive RED run.
+    import time as _time
+    now = _time.time()
+    path = tmp_path / "samples.jsonl"
+    kb = 24 * 1024 * 1024
+    path.write_text(json.dumps(
+        {"at": now - 60, "available_kb": kb, "io_avg10": 1.0, "mem_avg10": 62.52,
+         "cpu_avg10": 5.0, "cpu_full_avg10": 0.0, "holders": "", "neighbour_only": True}
+    ) + "\n")
+    assert tw.prior_pressure_run(str(path), now=now) == 0
+
+
+def test_a_lone_io_burst_after_neighbour_memory_stays_a_green_burst(tmp_path, capsys):
+    # The same shape end to end: a neighbour-memory-only reading is recorded
+    # GREEN, then one IO sample above the limit is still the first burst, not
+    # the second confirming run.
+    page = os.sysconf("SC_PAGE_SIZE") // 1024
+    path = tmp_path / "samples.jsonl"
+    root = tmp_path / "cgroup"
+    fake_slice(root, "mishe.slice/mishe-plants.slice", 0.0)
+    fake_slice(root, "gk.slice/gk-plants.slice", 54.6)
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0, mem_avg10=25.0)
+    fake_rss(proc, 20, 4096 // page, cgroup="/mishe.slice/mishe-wake@a.service")
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path),
+                    "--cgroup-root", str(root)]) == tw.GREEN
+    out = capsys.readouterr().out
+    assert "GREEN neighbour-memory-only (gk-plants.slice)" in out, out
+    assert json.loads(path.read_text().splitlines()[-1])["neighbour_only"] is True
+    # Next run: IO alone above 15 with memory quiet and no neighbour IO proof.
+    fake_proc(tmp_path, 24 * 1024 * 1024, 40.0, mem_avg10=0.0)
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path),
+                    "--cgroup-root", str(root)]) == tw.GREEN
+    out = capsys.readouterr().out
+    assert "GREEN burst (pressure-only, 1/2 runs)" in out, out
+
+
 def test_main_rejudges_pressure_after_the_window_and_keeps_the_window_reader(tmp_path, capsys, monkeypatch):
     """The reader named is the one measured in the window; the verdict is the pressure at its end."""
     io_file = tmp_path / "pressure" / "io"

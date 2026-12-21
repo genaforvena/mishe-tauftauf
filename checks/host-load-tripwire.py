@@ -206,6 +206,12 @@ def prior_pressure_run(samples_path: str | None, now: float | None = None) -> in
         mem_avg10 = row.get("mem_avg10")
         if available is None or io_avg10 is None or mem_avg10 is None:
             break
+        # A row the neighbour proof excused was judged GREEN, not a
+        # pressure-only RED; counting it confirmed a later single burst
+        # (2026-12-21: host-load-headroom RED at 01:14:38 and 01:36:56,
+        # each a lone IO sample after sustained neighbour-memory-only rows).
+        if row.get("neighbour_only"):
+            break
         if is_pressure_only(available, (io_avg10, float("nan")), (mem_avg10, float("nan"))):
             run += 1
             newer_at = at
@@ -944,6 +950,43 @@ def neighbour_only_io(cgroup_root: str | None) -> str | None:
                      MAX_IO_AVG10, strict=True)
 
 
+def neighbour_flip(code, line, available, io, mem, memory_holders: bool,
+                   cgroup_root: str | None):
+    """Excuse a pressure-only RED proven to be a neighbour's stall, or pass it through.
+
+    Returns (code, line, excused). ``excused`` is True only when this reading's
+    verdict flipped to GREEN naming a neighbour; the caller records it on the
+    sample row so the debounce streak does not count a GREEN reading as a
+    pressure-only RED (2026-12-21: lone IO bursts at 01:14:38 and 01:36:56 went
+    RED because the neighbour-memory-only rows before them confirmed the run).
+    """
+    if code != RED:
+        return code, line, False
+    if (memory_holders and available is not None and available >= MIN_AVAILABLE_KB
+            and io is not None and io[0] <= MAX_IO_AVG10):
+        # Memory-only pressure, headroom intact, IO quiet, and this slice
+        # confirmed quiet in the same fresh cgroup read: the stall is a
+        # neighbour's reclaim, not our headroom. The retained sample above
+        # still records the raw host reading for the interval gate.
+        neighbour = neighbour_only_memory(cgroup_root)
+        if neighbour is not None:
+            detail = line[len("RED "):] if line.startswith("RED ") else line
+            return GREEN, (f"GREEN neighbour-memory-only ({neighbour}): {detail}"), True
+    # The IO twin: an IO-only trip with headroom intact, our slice quiet and a
+    # neighbour above the limit in the same fresh read. On 2026-12-14 19:15Z the
+    # host read IO PSI 32 while every retained sample had 19+ GB free and the
+    # holders were our own wake I/O and gk's renders; only the per-slice reading
+    # can say whose the stall was, and without proof the RED stands.
+    if (io is not None and io[0] > MAX_IO_AVG10
+            and (mem is None or mem[0] < MAX_MEMORY_AVG10)
+            and available is not None and available >= MIN_AVAILABLE_KB):
+        neighbour_io = neighbour_only_io(cgroup_root)
+        if neighbour_io is not None:
+            detail = line[len("RED "):] if line.startswith("RED ") else line
+            return GREEN, (f"GREEN neighbour-io-only ({neighbour_io}): {detail}"), True
+    return code, line, False
+
+
 def cgroup_charges(cgroup_root: str, floor: int = 0,
                    limit: int = 3) -> list[tuple[int, str]]:
     """(memory.current, leaf unit) for the charged leaf cgroups above ``floor``, largest first.
@@ -1001,7 +1044,8 @@ def read_swap(proc: str) -> tuple[int, int, int] | None:
 
 def _append_sample(path: str, available: int | None, io, mem, holders: str = "",
                    cpu: tuple[float, float] | None = None,
-                   swap: tuple[int, int, int] | None = None) -> bool:
+                   swap: tuple[int, int, int] | None = None,
+                   neighbour_only: bool = False) -> bool:
     """Append one interval line and rewrite the file without lines older than SAMPLES_KEEP_S.
 
     ``holders`` is recorded only on an elevated reading: the top resident-memory units
@@ -1018,15 +1062,17 @@ def _append_sample(path: str, available: int | None, io, mem, holders: str = "",
     recorded has no history for the next run to debounce against and must not be softened.
     """
     now = time.time()
-    row = json.dumps({"at": round(now, 1), "available_kb": available,
-                      "swap_used_kb": None if swap is None else swap[0] - swap[1],
-                      "anon_kb": None if swap is None else swap[2],
-                      "io_avg10": None if io is None else round(io[0], 2),
-                      "mem_avg10": None if mem is None else round(mem[0], 2),
-                      "cpu_avg10": None if cpu is None else round(cpu[0], 2),
-                      "cpu_full_avg10": None if cpu is None else round(cpu[1], 2),
-                      "holders": holders},
-                     sort_keys=True)
+    data = {"at": round(now, 1), "available_kb": available,
+            "swap_used_kb": None if swap is None else swap[0] - swap[1],
+            "anon_kb": None if swap is None else swap[2],
+            "io_avg10": None if io is None else round(io[0], 2),
+            "mem_avg10": None if mem is None else round(mem[0], 2),
+            "cpu_avg10": None if cpu is None else round(cpu[0], 2),
+            "cpu_full_avg10": None if cpu is None else round(cpu[1], 2),
+            "holders": holders}
+    if neighbour_only:
+        data["neighbour_only"] = True
+    row = json.dumps(data, sort_keys=True)
     try:
         kept = []
         try:
@@ -1096,6 +1142,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.samples:
         available, io, mem = stored
     memory_holders = (mem is not None and mem[0] >= MAX_MEMORY_AVG10)
+    code, line, neighbour_excused = neighbour_flip(
+        code, line, available, io, mem, memory_holders, args.cgroup_root)
     recorded = True
     if args.samples:
         # The holders describe the same moment as the readings stored beside them, so the
@@ -1155,7 +1203,8 @@ def main(argv: list[str] | None = None) -> int:
         # CPU is recorded for the retained series only: read here, beside the stored
         # readings, and never passed to _judge (see the module docstring).
         recorded = _append_sample(args.samples, available, io, mem, holders,
-                                  cpu=read_cpu(args.proc), swap=read_swap(args.proc))
+                                  cpu=read_cpu(args.proc), swap=read_swap(args.proc),
+                                  neighbour_only=neighbour_excused)
     if memory_holders:
         attribution = stalling_slice(args.cgroup_root) + attribution
     if io_holder_str:
@@ -1163,28 +1212,6 @@ def main(argv: list[str] | None = None) -> int:
         # not only in the retained sample row: at 2026-12-19 12:44Z the printed top pid
         # was a transient neighbour gate while our own wake scanned the site home.
         attribution += f"; {io_holder_str}"
-    neighbour = neighbour_only_memory(args.cgroup_root) if memory_holders else None
-    if (code == RED and neighbour is not None and available is not None
-            and available >= MIN_AVAILABLE_KB and io is not None
-            and io[0] <= MAX_IO_AVG10):
-        # Memory-only pressure, headroom intact, IO quiet, and this slice
-        # confirmed quiet in the same fresh cgroup read: the stall is a
-        # neighbour's reclaim, not our headroom. The retained sample above
-        # still records the raw host reading for the interval gate.
-        detail = line[len("RED "):] if line.startswith("RED ") else line
-        code, line = GREEN, (f"GREEN neighbour-memory-only ({neighbour}): {detail}")
-    # The IO twin: an IO-only trip with headroom intact, our slice quiet and a
-    # neighbour above the limit in the same fresh read. On 2026-12-14 19:15Z the
-    # host read IO PSI 32 while every retained sample had 19+ GB free and the
-    # holders were our own wake I/O and gk's renders; only the per-slice reading
-    # can say whose the stall was, and without proof the RED stands.
-    if (code == RED and io is not None and io[0] > MAX_IO_AVG10
-            and (mem is None or mem[0] < MAX_MEMORY_AVG10)
-            and available is not None and available >= MIN_AVAILABLE_KB):
-        neighbour_io = neighbour_only_io(args.cgroup_root)
-        if neighbour_io is not None:
-            detail = line[len("RED "):] if line.startswith("RED ") else line
-            code, line = GREEN, (f"GREEN neighbour-io-only ({neighbour_io}): {detail}")
     code, line = debounced(code, line, available, io, mem, prior_run, recorded)
     print(f"host-load-tripwire: {line}{attribution}")
     return code
