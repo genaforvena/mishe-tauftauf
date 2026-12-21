@@ -255,15 +255,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--live-log", default=stall.LIVE_LOG)
     args = parser.parse_args(argv)
     paths = [Path(args.live_log), Path(args.home) / "operator" / "dual-probe.jsonl"]
-    # The swap rows carry no dir tag and load() keeps them only for its own root
-    # target; load that once beside the two directories so a stall can be read
-    # against swap, and dedupe the dir rows it shares with the target loads.
-    records = {(r["at"], r["event"], r.get("source")): r for r in stall.load(
-        paths, source=os.path.realpath(args.home), target=stall.TARGET)}
-    for target in (TARGET, PEER):
-        records.update({(r["at"], r["event"], r.get("source")): r for r in stall.load(
-            paths, source=os.path.realpath(args.home), target=target)})
-    records = list(records.values())
+    # The swap rows carry no dir tag and load_many keeps them for the root target,
+    # beside the two probe directories, so a stall can be read against swap.
+    records = stall.load_many(
+        paths, source=os.path.realpath(args.home), targets=(stall.TARGET, TARGET, PEER))
     code, lines = evaluate(records, time.time())
     print({0: "OK", 2: "FAIL", 3: "UNKNOWN"}[code] + ": " + "; ".join(lines))
     return code

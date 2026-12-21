@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import time
 from pathlib import Path
 
 SPEC = importlib.util.spec_from_file_location(
@@ -166,6 +168,24 @@ def test_counter_reset_in_any_span_still_reads_unmeasured():
                swap(NOW - 290, pswpout=200)]
     lines = mod.evaluate(records, NOW)[1]
     assert "swap across stalls: unmeasured (swap-out counter reset)" in lines[0]
+
+
+def test_main_loads_peer_and_swap_with_vartmp(tmp_path, capsys):
+    live = tmp_path / "live.jsonl"
+    now = time.time()
+    own = os.path.realpath(tmp_path)
+    rows = [
+        {"dir": "vartmp", "event": "minute", "at": now, "total": 1.0, "source": own},
+        {"dir": "vartmp", "event": "slow", "at": now - 60, "total": 6.33, "fsync": 6.04, "source": own},
+        {"dir": "scratch", "event": "slow", "at": now - 60.1, "total": 6.33, "fsync": 6.04, "source": own},
+        {"event": "swap", "at": now - 62, "pswpout": 1000, "pswpin": 500},
+        {"event": "swap", "at": now - 50, "pswpout": 1500, "pswpin": 600},
+    ]
+    live.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    assert mod.main(["--home", str(tmp_path), "--live-log", str(live)]) == 2
+    out = capsys.readouterr().out
+    assert "coincide with a scratch stall (shared disk, not /var/tmp-local)" in out
+    assert "swap across stalls: swap-out" in out
 
 
 def _tripped(state: Path, at: float, reason="host filesystem probe unavailable"):

@@ -659,8 +659,15 @@ nothing says a cliff follows.
 """
 
 
-def load(paths: list[Path], *, source: str, target: str = TARGET) -> list[dict]:
-    """Stream local and legacy reports for one probe directory, deduplicating mirror copies."""
+def load_many(paths: list[Path], *, source: str, targets: tuple[str, ...]) -> list[dict]:
+    """Stream local and legacy reports once for several probe directories.
+
+    Reading and parsing the shared probe log once per directory cost the
+    /var/tmp check three passes over a 40 MB log and pushed it past its 60 s
+    producer timeout on 2026-12-21.
+    """
+    wanted = set(targets)
+    keep_swap = TARGET in wanted
     records: dict[tuple[float, str, str | None], dict] = {}
     for path in paths:
         file_records: dict[tuple[float, str, str | None], dict] = {}
@@ -673,8 +680,10 @@ def load(paths: list[Path], *, source: str, target: str = TARGET) -> list[dict]:
                         continue
                     if not isinstance(record, dict):
                         continue
+                    directory = record.get("dir")
+                    event = record.get("event")
                     # Swap samples carry no dir tag; keep them so a RED can say whether swap-out drove it.
-                    if record.get("dir") != target and (target != TARGET or record.get("event") != "swap"):
+                    if directory not in wanted and not (keep_swap and event == "swap"):
                         continue
                     # Rows with no source tag come from a dual_probe.py that predates the tag
                     # (2026-11-29: 22 of 38 root cliffs >= 5 s in 24 h were untagged, and the
@@ -684,7 +693,6 @@ def load(paths: list[Path], *, source: str, target: str = TARGET) -> list[dict]:
                     if writer not in (None, source):
                         continue
                     at = record.get("at")
-                    event = record.get("event")
                     if isinstance(at, (int, float)) and isinstance(event, str):
                         # Different writers can report the same millisecond and event.
                         file_records[at, event, writer] = record
@@ -692,6 +700,11 @@ def load(paths: list[Path], *, source: str, target: str = TARGET) -> list[dict]:
             continue
         records.update(file_records)
     return list(records.values())
+
+
+def load(paths: list[Path], *, source: str, target: str = TARGET) -> list[dict]:
+    """Stream local and legacy reports for one probe directory, deduplicating mirror copies."""
+    return load_many(paths, source=source, targets=(target,))
 
 
 def main(argv: list[str] | None = None) -> int:

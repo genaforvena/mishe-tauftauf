@@ -249,6 +249,26 @@ def test_load_unions_logs_and_the_later_file_wins(tmp_path):
     assert mod.evaluate(records, NOW)[0] == 2                 # the live-log-only stall is seen
 
 
+def test_load_many_keeps_each_requested_dir_and_swap_in_one_pass(tmp_path):
+    live = tmp_path / "live.jsonl"
+    own = str(tmp_path)
+    rows = [
+        {"dir": "root", "event": "minute", "at": NOW, "total": 0.1, "source": own},
+        {"dir": "vartmp", "event": "slow", "at": NOW - 60, "total": 6.0, "source": own},
+        {"dir": "scratch", "event": "slow", "at": NOW - 60.1, "total": 6.0, "source": own},
+        {"event": "swap", "at": NOW - 120, "pswpout": 1, "pswpin": 0},
+        {"dir": "other", "event": "slow", "at": NOW - 60, "total": 9.0, "source": own},
+    ]
+    live.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    got = mod.load_many([live], source=own, targets=("root", "vartmp", "scratch"))
+    keys = {(r.get("dir"), r["event"], r["at"]) for r in got}
+    assert ("root", "minute", NOW) in keys
+    assert ("vartmp", "slow", NOW - 60) in keys
+    assert ("scratch", "slow", NOW - 60.1) in keys
+    assert (None, "swap", NOW - 120) in keys
+    assert not any(r.get("dir") == "other" for r in got)
+
+
 def test_main_reads_the_live_log(tmp_path):
     live = tmp_path / "live.jsonl"
     now = time.time()
