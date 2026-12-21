@@ -1001,6 +1001,15 @@ def test_unavailable_gigaam_falls_back_to_both_whisper_passes_and_says_so(monkey
     assert calls == ["ru", "en"] and row == {"engine": "whisper-base"}
 
 
+def test_gigaam_timeout_does_not_also_run_whisper(monkeypatch):
+    """A timed-out worker is still busy with the segment; whisper would only compete for the
+    same CPU (2026-12-21: the fallback itself timed out at 120 s under load)."""
+    calls, row = engines(monkeypatch, None, ""), {}
+    monkeypatch.setattr(al.GIGAAM, "timed_out", True)
+    assert al.transcribe_segment(Path("x.wav"), vocab(), row) == ""
+    assert calls == [] and row == {"engine": "gigaam-timeout"}
+
+
 FAKE_WORKER = """import json, sys
 for line in sys.stdin:
     path = line.rstrip("\\n")

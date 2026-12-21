@@ -145,11 +145,15 @@ class Worker:
         self.lock = threading.Lock()
         self.proc: subprocess.Popen | None = None
         self.retry_at = 0.0
+        # Why the last request got no answer: True only for a read timeout. False for a crash or a
+        # bad reply (the worker is gone or answered), so the fallback decision can tell them apart.
+        self.timed_out = False
 
     def request(self, path: str) -> str | None:
         with self.lock:
             if self.proc is None and self.clock() < self.retry_at:
                 return None
+            self.timed_out = False
             try:
                 if self.proc is None:
                     self.proc = subprocess.Popen(self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -157,6 +161,9 @@ class Worker:
                 self.proc.stdin.flush()
                 reply = json.loads(self._line())
             except (OSError, ValueError) as exc:
+                # A timeout is kept apart: the worker may still be busy on this segment, so the
+                # caller must not send the same audio to whisper and queue behind GigaAM again.
+                self.timed_out = str(exc) == "no reply in time"
                 print(f"gigaam unavailable: {type(exc).__name__}: {str(exc)[:200]}", file=sys.stderr)
                 self._drop()
                 self.retry_at = self.clock() + GIGAAM_RETRY_S
@@ -607,20 +614,27 @@ def transcribe_segment(wav: Path, vocab: dict, row: dict | None = None) -> str:
     """The one text per segment that feeds both the digest store and hint detection.
 
     GigaAM decides: when it hears no words the segment has no text. Whisper base (ru, then
-    en) runs only when GigaAM is unavailable. It used to take an English pass whenever
-    GigaAM heard nothing, and so was fed music and noise: it invented sentences and echoed
-    the prompt's "stop listening", which paused capture (2026-12-10). `row` gets the
-    accepted language as `lang` and whose answer it is as `engine`.
+    en) runs only when GigaAM is unavailable, and not after a timeout: the worker is still
+    busy with this segment, so whisper would compete with it for the same CPU and delay the
+    next segments (2026-12-21: under load the fallback itself timed out at 120 s, row
+    UNKNOWN). It used to take an English pass whenever GigaAM heard nothing, and so was fed
+    music and noise: it invented sentences and echoed the prompt's "stop listening", which
+    paused capture (2026-12-10). `row` gets the accepted language as `lang` and whose answer
+    it is as `engine`.
     """
     heard = GIGAAM.transcribe(wav)
     if row is not None:
-        row["engine"] = "whisper-base" if heard is None else "gigaam"
+        # A timeout is not whisper's answer: no fallback runs, so the row says which engine
+        # did not answer instead of naming the model that never ran.
+        row["engine"] = "gigaam-timeout" if GIGAAM.timed_out else ("whisper-base" if heard is None else "gigaam")
     if heard is not None:
         if not (heard and ah.text_gate(heard).startswith("PASS")):
             return ""
         if row is not None:
             row["lang"] = "ru"
         return heard
+    if GIGAAM.timed_out:
+        return ""
     for lang in ah.LANGS:
         text = ah.transcribe(wav, vocab["prompt"], lang, BASE)
         if text and ah.text_gate(text).startswith("PASS"):
