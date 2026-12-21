@@ -29,8 +29,14 @@ A completed scan appends one JSON line to
 snapshot stage took), `local_readings_s` (seconds the local-readings stage took),
 `total_s`, the host lines at the snapshot's start and end, and `snapshot_cost`: what
 the snapshot stage consumed, as `wbytes` (write bytes charged to it) and the
-`psi_mem_some`, `psi_mem_full`, `psi_io_some`, `psi_io_full` avg10 changes. A cost
-field is `null` when either host line lacked it or a counter went backwards, never 0.
+`psi_mem_some_us`, `psi_mem_full_us`, `psi_io_some_us`, `psi_io_full_us` stall-time
+changes (PSI `total`, in microseconds). The stage line carries each pressure as
+`avg10/total` for `some` and then for `full`; the cost uses `total` because `avg10` is a
+decaying ten-second average that falls whenever the host quiets down, so subtracting two
+samples gave a negative number and the cost read `null` on 42 of 90 rows as if pressure
+had never been measured. A cost field is `null` when either host line lacked it or a
+counter went backwards, never 0; rows written before the totals were recorded have only
+`avg10` and read every `*_us` field `null`.
 `snapshot_started_at` and `snapshot_finished_at` are the epoch seconds on the
 snapshot's `:start`/`:done` trace lines (both `null` without those markers), so a row
 joins to host logs without looking up the discovery receipt. `snapshot_memory_events`

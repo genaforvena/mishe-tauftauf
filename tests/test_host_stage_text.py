@@ -5,9 +5,14 @@ from mishe_tauftauf import host_stage_text as h
 
 
 def test_host_sample_reads_write_total_and_both_pressure_lines() -> None:
-    sample = h.parse_host_sample("| wbytes=8192 psi_mem=82.84/57.09 psi_io=17.02/12.96")
-    assert sample == {"wbytes": 8192, "psi_mem": [82.84, 57.09], "psi_io": [17.02, 12.96],
+    sample = h.parse_host_sample(
+        "| wbytes=8192 psi_mem=82.84/57.09/12.00/9.00 psi_io=17.02/12.96/1.00/0.50")
+    assert sample == {"wbytes": 8192, "psi_mem": [82.84, 57.09, 12.0, 9.0],
+                      "psi_io": [17.02, 12.96, 1.0, 0.5],
                       "cg_mem_high": None, "cg_mem_max": None}
+    # A line from before the totals were sampled keeps avg10 and reads the totals unknown.
+    old = h.parse_host_sample("| wbytes=8192 psi_mem=82.84/57.09 psi_io=17.02/12.96")
+    assert old["psi_mem"] == [82.84, None, 57.09, None]
 
 
 def test_host_sample_reads_cgroup_memory_event_counts() -> None:
@@ -26,26 +31,37 @@ def test_memory_events_parser_keeps_a_malformed_count_unknown() -> None:
 def test_host_sample_keeps_an_unreadable_field_unknown() -> None:
     sample = h.parse_host_sample("| wbytes=? psi_mem=? psi_io=1.23/?")
     assert sample["wbytes"] is None
-    assert sample["psi_mem"] == [None, None]
-    assert sample["psi_io"] == [1.23, None]
+    assert sample["psi_mem"] == [None, None, None, None]
+    assert sample["psi_io"] == [1.23, None, None, None]
     assert h.parse_host_sample(None)["wbytes"] is None
 
 
-def test_stage_deltas_subtract_counters_and_refuse_a_backwards_one() -> None:
-    start = {"wbytes": 10, "psi_mem": [1.0, 2.0], "psi_io": [0.0, None]}
-    done = {"wbytes": 30, "psi_mem": [3.5, 1.0], "psi_io": [1.0, 1.0]}
+def test_stage_deltas_subtract_the_stall_totals_and_refuse_a_backwards_one() -> None:
+    start = {"wbytes": 10, "psi_mem": [1.0, 100.0, 2.0, 50.0], "psi_io": [0.0, 10.0, None, None]}
+    done = {"wbytes": 30, "psi_mem": [0.5, 400.0, 3.5, 40.0], "psi_io": [1.0, 15.0, 1.0, 1.0]}
     assert h.stage_deltas(start, done) == {
-        "wbytes": 20, "psi_mem_some": 2.5, "psi_mem_full": None, "psi_io_some": 1.0, "psi_io_full": None}
+        "wbytes": 20, "psi_mem_some_us": 300.0, "psi_mem_full_us": None,
+        "psi_io_some_us": 5.0, "psi_io_full_us": None}
+    # The avg10 level fell between the samples, as it does whenever the host quiets down:
+    # the stall-total delta is still measured, where the old avg10 subtraction read None.
+    quieted = h.stage_deltas({"psi_mem": [5.6, 100.0, 5.44, 90.0], "psi_io": [12.31, 7.0, 12.15, 6.0]},
+                             {"psi_mem": [5.21, 260.0, 5.13, 240.0], "psi_io": [12.14, 9.0, 12.05, 8.0]})
+    assert quieted["psi_mem_some_us"] == 160.0
+    assert quieted["psi_mem_full_us"] == 150.0
+    assert quieted["psi_io_some_us"] == 2.0
+    assert quieted["psi_io_full_us"] == 2.0
 
 
 def test_snapshot_timing_records_the_snapshot_cost_when_the_stage_is_present() -> None:
-    trace = ("1.000 +0.000s enter | wbytes=0 psi_mem=0.00/0.00 psi_io=0.00/0.00\n"
-             "1.100 +0.100s stage:snapshot:start | wbytes=8192 psi_mem=1.00/0.50 psi_io=2.00/1.00\n"
-             "2.100 +1.100s stage:snapshot:done | wbytes=40960 psi_mem=4.00/1.50 psi_io=2.50/1.00\n")
+    trace = ("1.000 +0.000s enter | wbytes=0 psi_mem=0.00/0.00/0.00/0.00 psi_io=0.00/0.00/0.00/0.00\n"
+             "1.100 +0.100s stage:snapshot:start | wbytes=8192 psi_mem=1.00/10.00/0.50/8.00 "
+             "psi_io=2.00/4.00/1.00/3.00\n"
+             "2.100 +1.100s stage:snapshot:done | wbytes=40960 psi_mem=4.00/40.00/1.50/10.00 "
+             "psi_io=2.50/5.00/1.00/6.00\n")
     timing = h.snapshot_timing(trace)
     assert timing["snapshot_s"] == 1.0
-    assert timing["snapshot_cost"] == {"wbytes": 32768, "psi_mem_some": 3.0, "psi_mem_full": 1.0,
-                                       "psi_io_some": 0.5, "psi_io_full": 0.0}
+    assert timing["snapshot_cost"] == {"wbytes": 32768, "psi_mem_some_us": 30.0, "psi_mem_full_us": 2.0,
+                                       "psi_io_some_us": 1.0, "psi_io_full_us": 3.0}
 
 
 def test_snapshot_timing_has_no_cost_without_the_stage() -> None:

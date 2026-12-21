@@ -16,16 +16,28 @@ OWN_CGROUP_FILE = Path("/proc/self/cgroup")
 CGROUP_ROOT = Path("/sys/fs/cgroup")
 
 
-def parse_psi_avg10(text: str) -> str:
-    """``some avg10`` of a PSI body, with the ``full`` avg10 appended after ``/`` when the second line exists.
+def parse_psi(text: str) -> str:
+    """A PSI body as ``avg10/total`` for ``some``, then ``avg10/total`` for ``full`` after ``/``.
+
+    ``avg10`` is a decaying average over the last ten seconds, not a counter: two samples cannot
+    be subtracted to get the pressure one stage saw (the average falls whenever the host quiets
+    down, which made the snapshot delta read None on 42 of 90 cost rows). ``total`` is the
+    cumulative stall microseconds and does add up, so the stage delta uses it and keeps ``avg10``
+    only as the instantaneous level at each marker.
 
     Raises ValueError/IndexError on a malformed body; the caller turns that into ``?``."""
-    head = text.splitlines()
-    fields = dict(item.split("=", 1) for item in head[0].split()[1:])
-    full = ""
-    if len(head) > 1:
-        full = "/" + dict(item.split("=", 1) for item in head[1].split()[1:]).get("avg10", "?")
-    return fields.get("avg10", "?") + full
+    lines = text.splitlines()
+
+    def field(line: str, key: str) -> str:
+        return dict(item.split("=", 1) for item in line.split()[1:]).get(key, "?")
+
+    some = field(lines[0], "avg10") + "/" + field(lines[0], "total")
+    if len(lines) < 2:
+        # Keep the field count fixed so a reader can tell this from the two-field avg10-only
+        # sample written before the totals were recorded.
+        return some + "/?/?"
+    return some + "/" + field(lines[1], "avg10") + "/" + field(lines[1], "total")
+
 
 
 def parse_write_bytes(text: str) -> int:
@@ -34,11 +46,12 @@ def parse_write_bytes(text: str) -> int:
 
 
 def parse_host_sample(text: str | None) -> dict:
-    """The host sample that trails one stage line (``wbytes=N psi_mem=A/F psi_io=A/F``) as numbers.
+    """The host sample that trails one stage line (``wbytes=N psi_mem=… psi_io=…``) as numbers.
 
     A field that is absent or not a number (the ``?`` an unreadable file yields) reads as None,
-    so a caller can tell "not measured" from a measured zero. Pressure values keep the
-    ``avg10`` the scan recorded, ``some`` and ``full`` as a pair.
+    so a caller can tell "not measured" from a measured zero. Each pressure is a pair per line:
+    ``[some avg10, some total, full avg10, full total]``, in that order. A stage line written
+    before the totals were sampled carries only ``avg10`` per line, and its totals read None.
     """
     fields: dict[str, str] = {}
     for item in (text or "").split():
@@ -52,8 +65,13 @@ def parse_host_sample(text: str | None) -> dict:
             return None
 
     def psi(value: str | None) -> list[float | None]:
-        some, _, full = (value or "?").partition("/")
-        return [number(some), number(full)]
+        # [some avg10, some total, full avg10, full total]. A two-field sample predates the
+        # totals and carries only avg10 for some and full, so its totals read unknown.
+        parts = (value or "?").split("/")
+        if len(parts) == 2:
+            return [number(parts[0]), None, number(parts[1]), None]
+        parts += ["?"] * (4 - len(parts))
+        return [number(part) for part in parts]
 
     write_bytes = fields.get("wbytes")
 
@@ -70,10 +88,14 @@ def parse_host_sample(text: str | None) -> dict:
 
 
 def stage_deltas(start: dict, done: dict) -> dict:
-    """What one stage consumed: its write-byte total and each pressure's avg10 change.
+    """What one stage consumed: its write-byte total and each pressure's stall-microsecond total.
 
-    Each value is None when either sample lacks it or a counter went backwards (a reset
-    between the samples), never a zero standing in for missing evidence.
+    The pressure deltas come from PSI ``total`` (cumulative stall time), never ``avg10``: avg10 is
+    a decaying ten-second average, so subtracting two samples gives a negative number whenever
+    the host quieted down (42 of 90 snapshot rows lost psi_mem_some that way, and the field read
+    None as if it had never been measured). Each value is None when either sample lacks it or a
+    counter went backwards (a reset between the samples), never a zero standing in for missing
+    evidence.
     """
     def delta(before, after):
         if before is None or after is None or after < before:
@@ -82,10 +104,10 @@ def stage_deltas(start: dict, done: dict) -> dict:
 
     return {
         "wbytes": delta(start.get("wbytes"), done.get("wbytes")),
-        "psi_mem_some": delta(start["psi_mem"][0], done["psi_mem"][0]),
-        "psi_mem_full": delta(start["psi_mem"][1], done["psi_mem"][1]),
-        "psi_io_some": delta(start["psi_io"][0], done["psi_io"][0]),
-        "psi_io_full": delta(start["psi_io"][1], done["psi_io"][1]),
+        "psi_mem_some_us": delta(start["psi_mem"][1], done["psi_mem"][1]),
+        "psi_mem_full_us": delta(start["psi_mem"][3], done["psi_mem"][3]),
+        "psi_io_some_us": delta(start["psi_io"][1], done["psi_io"][1]),
+        "psi_io_full_us": delta(start["psi_io"][3], done["psi_io"][3]),
     }
 
 
@@ -212,7 +234,7 @@ def _largest_gap(events: dict[str, tuple[float, float, str]]) -> dict | None:
 
 def _psi(name: str) -> str:
     try:
-        return parse_psi_avg10((PRESSURE_DIR / name).read_text(encoding="ascii"))
+        return parse_psi((PRESSURE_DIR / name).read_text(encoding="ascii"))
     except (OSError, IndexError, ValueError):
         return "?"
 
@@ -256,7 +278,9 @@ def stage_suffix() -> str:
     ``wbytes`` includes writes charged to the scan and its reaped children. A stage delta
     can include a child's earlier writes if it was reaped during that stage. The sample
     omits ``cancelled_write_bytes`` and can include writes that never reach storage.
-    PSI ``avg10`` reports host pressure. ``cg_mem_high``/``cg_mem_max`` are the calling
+    Each pressure is ``avg10/total`` for ``some`` then for ``full``: ``avg10`` is the host's
+    ten-second level, and ``total`` (cumulative stall microseconds) is what a stage delta
+    subtracts. ``cg_mem_high``/``cg_mem_max`` are the calling
     cgroup's cumulative memory.events high/max counts, sampled at the same marker so the
     snapshot row can carry their delta.
     An unreadable file yields ``?`` and the scan continues.
