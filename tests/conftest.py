@@ -195,6 +195,12 @@ def private_tmux_server(tmp_path_factory):
     role_view_bin, _role_view_reason = resolve_role_view_binary()
     if role_view_bin and not os.environ.get("MISHE_ROLE_VIEW_BIN"):
         patch.setenv("MISHE_ROLE_VIEW_BIN", role_view_bin)
+    # And the one-pass snapshot reader: the classifying snapshot read runs it,
+    # so pin the site install that passes its sha256.
+    from tests.snapshot_binary import resolve_snapshot_binary
+    snapshot_bin, _snapshot_reason = resolve_snapshot_binary()
+    if snapshot_bin and not os.environ.get("MISHE_SNAPSHOT_BIN"):
+        patch.setenv("MISHE_SNAPSHOT_BIN", snapshot_bin)
     patch.delenv("MISHE_SEED_HOME", raising=False)
     # A mind shell also exports MISHE_WAKE_KEY, and `mishe doctor` now publishes its meta-signal
     # only outside a wake (a wake's own doctor is a diagnostic, not the liveness probe). CI has no

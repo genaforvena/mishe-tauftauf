@@ -1,0 +1,13 @@
+[package]
+name = "mishe-snapshot"
+version = "0.1.0"
+edition = "2021"
+description = "One-pass classifying snapshot reader for Mishe: frames, computes eligibility facts and verifies records in one stream"
+license = "CC0-1.0"
+
+[dependencies]
+mishe-tape = { path = "../mishe-tape" }
+mishe-records = { path = "../mishe-records" }
+
+[profile.release]
+debug = false

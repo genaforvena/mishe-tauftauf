@@ -38,6 +38,7 @@ mishe-systemd-show:mishe-systemd-show
 mishe-unit-paths:mishe-unit-paths
 mishe-signal-samples:mishe-signal-sample
 mishe-role-view:mishe-role-view
+mishe-snapshot:mishe-snapshot
 mishe-cgroup-counters:mishe-cgroup-counters"
 
 # Build output goes off the root filesystem: MISHE_BUILD_CACHE wins, then the scratch

@@ -531,6 +531,128 @@ def _role_view_stream(handle, *, role: str, start_sequence: int, offset: int, si
                 raise RoleViewUnknown(f"mishe-role-view exit {rc}: {err}")
 
 
+def _snapshot_binary() -> str:
+    """Resolve the one-pass snapshot reader. Fails closed; never falls back."""
+    override = os.environ.get("MISHE_SNAPSHOT_BIN")
+    if override:
+        if not os.path.isfile(override) or not os.access(override, os.X_OK):
+            raise TapeUnknown("MISHE_SNAPSHOT_BIN names no executable file")
+        return override
+    home = os.environ.get("MISHE_SEED_HOME") or os.environ.get("MISHE_TAUFTAUF_HOME")
+    if not home:
+        raise TapeUnknown("mishe-snapshot unavailable: no site home and no MISHE_SNAPSHOT_BIN")
+    binary = Path(home) / "bin" / "mishe-snapshot"
+    try:
+        record = json.loads((binary.parent / "mishe-snapshot.install.json").read_text(encoding="utf-8"))
+        digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+    except (OSError, ValueError) as exc:
+        raise TapeUnknown(f"mishe-snapshot install missing or unreadable: {exc}; {_INSTALL_HINT}") from exc
+    if not isinstance(record, dict):
+        raise TapeUnknown("mishe-snapshot install record is not a JSON object")
+    if not os.access(binary, os.X_OK) or record.get("sha256") != digest:
+        raise TapeUnknown("mishe-snapshot install is not executable or does not match its recorded sha256")
+    return str(binary)
+
+
+def _spawn_snapshot(handle, *, home, start_sequence: int, offset: int, size: int):
+    """Run the one-pass reader over the captured range of the caller's handle.
+
+    Like :func:`_spawn_frames`, the child reads ``/proc/self/fd/N`` so it reads
+    the inode the caller locked. The child frames, computes facts and verifies
+    record references in one pass, streaming one ``E`` line per entry.
+    """
+    fd = handle.fileno()
+    argv = [_snapshot_binary(), "read", f"/proc/self/fd/{fd}", "--home", str(home),
+            "--start", str(start_sequence), "--offset", str(offset), "--size", str(size)]
+    return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, pass_fds=(fd,), close_fds=True)
+
+
+def _snapshot_stream(handle, *, home, start_sequence: int = 1, offset: int = 0, size: int):
+    """Entries with facts and cited kinds, streamed by ``mishe-snapshot``.
+
+    One header line per entry:
+
+    ``E <seq> <ts> <src> <nbytes> <reserved> <refs> <sole> <single> <digest> <kind>``
+
+    followed by the body bytes and a newline, where absent digest/kind are
+    ``-``. A framing fault is the same ``FeedError`` the framer raises, a
+    verification result the same ``ValueError`` the records pass raises, and a
+    records fault ``RecordsUnknown``; any other output is ``TapeUnknown``.
+    """
+    entry_home = Path(home)
+    proc = _spawn_snapshot(handle, home=home, start_sequence=start_sequence,
+                           offset=offset, size=size)
+    complete = False
+    try:
+        stdout = proc.stdout
+        while True:
+            line = stdout.readline()
+            if not line:
+                break
+            if not line.endswith(b"\n"):
+                raise TapeUnknown("mishe-snapshot output truncated mid-header")
+            parts = line[:-1].split(b" ")
+            if len(parts) != 11 or parts[0] != b"E":
+                raise TapeUnknown("mishe-snapshot emitted a non-contract header")
+            if (parts[5] not in (b"0", b"1") or parts[7] not in (b"0", b"1")
+                    or parts[8] not in (b"0", b"1")):
+                raise TapeUnknown("mishe-snapshot emitted a non-contract fact flag")
+            try:
+                sequence, nbytes, references = int(parts[1]), int(parts[4]), int(parts[6])
+                timestamp, source = parts[2].decode("ascii"), parts[3].decode("ascii")
+            except (ValueError, UnicodeDecodeError) as exc:
+                raise TapeUnknown(f"mishe-snapshot header field invalid: {exc}") from exc
+            if references < 0:
+                raise TapeUnknown("mishe-snapshot fact line reference count is negative")
+            digest_raw, kind_raw = parts[9], parts[10]
+            if digest_raw == b"-":
+                digest = None
+            elif len(digest_raw) == 64 and not digest_raw.translate(None, _FACT_HEX):
+                digest = digest_raw.decode("ascii")
+            else:
+                raise TapeUnknown("mishe-snapshot fact line digest is not a digest")
+            if kind_raw == b"-":
+                kind = None
+            else:
+                try:
+                    kind = kind_raw.decode("ascii")
+                except UnicodeDecodeError as exc:
+                    raise TapeUnknown(f"mishe-snapshot kind is not ASCII: {exc}") from exc
+            body = stdout.read(nbytes)
+            if len(body) != nbytes or stdout.read(1) != b"\n":
+                raise TapeUnknown("mishe-snapshot body length disagrees with header")
+            try:
+                text = body.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise TapeUnknown(f"mishe-snapshot body is not UTF-8: {exc}") from exc
+            facts = Facts(parts[5] == b"1", references, parts[7] == b"1",
+                          parts[8] == b"1", digest, kind)
+            yield FeedEntry(sequence, timestamp, source, text, entry_home, facts)
+        complete = True
+    finally:
+        if not complete:
+            proc.kill()
+            proc.wait()
+            proc.stdout.close()
+            proc.stderr.close()
+        else:
+            proc.stdout.close()
+            rc = proc.wait()
+            err = proc.stderr.read().decode("utf-8", "replace").strip()
+            proc.stderr.close()
+            if rc == 0:
+                pass
+            elif rc == 2:
+                raise FeedError(err)
+            elif rc == 3:
+                raise ValueError(err)
+            elif rc == 4:
+                raise RecordsUnknown(f"mishe-snapshot exit {rc}: {err}")
+            else:
+                raise TapeUnknown(f"mishe-snapshot exit {rc}: {err}")
+
+
 def _close_tape(proc, *, complete: bool) -> None:
     """Reap the framer. A reader that stopped early kills it; its exit is not a result."""
     if not complete:
@@ -1703,9 +1825,20 @@ class Feed:
                     allow_extend = False
                     continue
                 offset, end_offset = captured
+                # The classifying full snapshot read runs one Rust pass:
+                # framing, facts and record verification in a single stream
+                # (mishe-snapshot), so the parent no longer re-encodes every
+                # reference-bearing body into a records child. Other shapes
+                # keep the composed framer + records path.
+                use_snapshot = (facts and verify_records and payloads is None
+                                and start == 1 and limit is None and self.home is not None)
                 if mode == "rebuild":
-                    entries = list(_iter_streamed_feed(handle, home=self.home, facts=facts,
-                                                       offset=offset, size=end_offset))
+                    if use_snapshot:
+                        entries = list(_snapshot_stream(handle, home=self.home, offset=offset,
+                                                        size=end_offset))
+                    else:
+                        entries = list(_iter_streamed_feed(handle, home=self.home, facts=facts,
+                                                           offset=offset, size=end_offset))
                     offsets = _frame_offsets(handle, offset, end_offset, start_sequence=1)
                     if len(offsets) != len(entries):
                         raise FeedError("feed frame index disagrees with canonical parser")
@@ -1717,15 +1850,23 @@ class Feed:
                     result = [entry for entry in entries if start <= entry.sequence <= target]
                 else:
                     first_seq, target = span
-                    selected = list(_iter_streamed_feed(handle, start_sequence=first_seq, home=self.home,
-                                                        offset=offset, size=end_offset, facts=facts))
-                    result = [entry for entry in selected if start <= entry.sequence <= target]
+                    if use_snapshot:
+                        result = list(_snapshot_stream(handle, start_sequence=first_seq,
+                                                       home=self.home, offset=offset, size=end_offset))
+                    else:
+                        selected = list(_iter_streamed_feed(handle, start_sequence=first_seq, home=self.home,
+                                                            offset=offset, size=end_offset, facts=facts))
+                        result = [entry for entry in selected if start <= entry.sequence <= target]
                 # Fill the sink only on a full verify pass; a cache hit leaves it
                 # empty so the caller's projection falls back to per-entry
                 # resolution, exactly as before.
                 if trace is not None:
                     trace("stage:snapshot:tape-read:done")
-                if verify_records:
+                if use_snapshot:
+                    # Facts and cited kinds arrived on the same pass.
+                    if trace is not None:
+                        trace("stage:snapshot:verify-child:done")
+                elif verify_records:
                     kinds = self._verify_records(result, payloads)
                     if facts:
                         _attach_kinds(result, kinds)

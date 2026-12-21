@@ -17,8 +17,7 @@
 //! `FeedError` text is written to stderr after the entries), 1 on a usage or
 //! I/O error. Any other status is unobserved to a caller.
 
-mod facts;
-mod frames;
+use mishe_tape::{facts, frames};
 
 use std::io::{self, BufWriter, Read, Write};
 use std::process::ExitCode;

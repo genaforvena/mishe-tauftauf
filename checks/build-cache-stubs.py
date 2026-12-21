@@ -23,6 +23,7 @@ BINARY_NAMES = {
     "mishe-tape", "mishe-records", "mishe-systemd-show",
     "mishe-signal-sample",
     "mishe-unit-paths", "mishe-cgroup-counters", "mishe-role-view",
+    "mishe-snapshot",
 }
 ELF_MAGIC = b"\x7fELF"
 
