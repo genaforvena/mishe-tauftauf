@@ -457,7 +457,11 @@ also refreshes the cached line; a failed one keeps the older number.
   the line says it cannot tell yet. A probe older than 0.2.0 carries no host reading, so the line
   says UNKNOWN for CPU rather than zero. The line shows UNKNOWN when no probe row exists yet.
 - `DEVICE PING` shows each named household device's two ping shapes and loss, along with the age
-  of the newest reading in `network/devices.jsonl`. Four devices are named (iMac-Rozalia,
+  of the newest reading in `network/devices.jsonl`. `tools/device_loss_probe.py` answers the same
+  question once, by hand: it pings every named device in `tools/network_devices.py` with one
+  bounded shape each (30 echoes a second apart; `--count`, `--interval` and `--device` narrow it)
+  and prints each device's loss and average side by side, read-only and with no address in the
+  output. Four devices are named (iMac-Rozalia,
   iPad-Rozalia, Redmi-10 and android-c8555260fe2d8f99, added 2026-12-14); the other Wi-Fi
   clients (iPhone, WIN-Q6GL9FIR3QI, DZHAMALOVA-R-01, tv8cd9ff85f1ea) are not pinged — the first
   two do not answer ICMP though associated, the last two are occasional guests — but the WI-FI
