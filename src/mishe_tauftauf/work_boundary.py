@@ -1,6 +1,7 @@
 """Literal Git/CLI protocols for work facts; human walls are never parsed."""
 from __future__ import annotations
 import calendar
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -254,7 +255,22 @@ def unit_properties(unit, *names):
 
 
 def failure_signature(unit):
-    """Only stable systemd failure classes, never timestamps or journal prose."""
+    """Only stable systemd failure classes, never timestamps or journal prose.
+
+    A report started by ``OnFailure=`` receives the failed invocation's class as
+    ``MONITOR_SERVICE_RESULT``/``MONITOR_EXIT_CODE``/``MONITOR_EXIT_STATUS``
+    (systemd.exec), frozen at the failure. Prefer it: ``systemctl show`` reads the
+    unit's *current* properties, and the producer's restart can reset them to
+    ``Result=success|ExecMainCode=0|ExecMainStatus=0`` before this runs (2026-12-21
+    05:15Z: a timed-out readings producer was reported as a success). Read the
+    unit only when the monitor variables are absent (a manual ``mishe failed``).
+    """
+    monitor = os.environ
+    if monitor.get("MONITOR_SERVICE_RESULT"):
+        fields = (("Result", "MONITOR_SERVICE_RESULT"), ("ExecMainCode", "MONITOR_EXIT_CODE"),
+                  ("ExecMainStatus", "MONITOR_EXIT_STATUS"))
+        if all(monitor.get(name) for _, name in fields):
+            return "|".join(f + "=" + monitor[name] for f, name in fields)
     try:
         result = subprocess.run(["systemctl", "--user", "show", unit, "-p",
                                  "Result,ExecMainCode,ExecMainStatus"], capture_output=True, text=True, timeout=10)

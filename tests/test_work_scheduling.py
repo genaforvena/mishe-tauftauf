@@ -256,6 +256,22 @@ def test_systemd_failure_signature_ignores_timestamp_and_tracks_exit_class(monke
     assert b.failure_signature("check.service")!=first
 
 
+def test_systemd_failure_signature_prefers_the_onfailure_monitor_environment(monkeypatch):
+    """A restarted producer reports Result=success|ExecMainCode=0|ExecMainStatus=0; the monitor
+    variables carry the failed invocation's class (2026-12-21: a timed-out readings producer was
+    reported as a success)."""
+    from mishe_tauftauf import work_boundary as b
+    from types import SimpleNamespace
+    monkeypatch.setattr(b.subprocess, "run", lambda *a, **k: SimpleNamespace(
+        returncode=0, stdout="Result=success\nExecMainCode=0\nExecMainStatus=0\n", stderr=""))
+    monkeypatch.delenv("MONITOR_SERVICE_RESULT", raising=False)
+    assert b.failure_signature("check.service") == "Result=success|ExecMainCode=0|ExecMainStatus=0"
+    monkeypatch.setenv("MONITOR_SERVICE_RESULT", "timeout")
+    monkeypatch.setenv("MONITOR_EXIT_CODE", "2")
+    monkeypatch.setenv("MONITOR_EXIT_STATUS", "15")
+    assert b.failure_signature("check.service") == "Result=timeout|ExecMainCode=2|ExecMainStatus=15"
+
+
 def test_work_notification_text_is_human(tmp_path):
     """A notification becomes mail and every pane renders it: never a dict repr and never a raw epoch.
 
