@@ -177,6 +177,38 @@ def test_reading_names_transcriber_yield_beside_green_coverage():
         "; text in 0 of 72 loud (RMS>=800) segments")  # below VERY_LOUD_MIN_N adds nothing: 0 of 1 at night is noise
 
 
+def test_a_digitally_silent_source_reads_unknown_not_green():
+    """2026-12-21: the Bose mic delivered RMS 4-8 for 2.5 h while coverage stayed GREEN."""
+    now = 1_000_000.0
+    doc = {"t": now - 10, "state": "LISTENING", "coverage_state": "GREEN", "coverage": 0.99,
+           "silent_s": 3500.0, "room_s": 0.0, "silent_share": 0.99}
+    value, why = al.reading(doc, now)
+    assert value == "UNKNOWN"
+    assert "no room sound in 3500 s of captured audio (99% of captured)" in why
+    assert "the microphone source is silent, not the room" in why
+    # Counterexample: one segment with room sound means the source hears, so the share alone
+    # is not the evidence - the room sum is.
+    assert al.reading(dict(doc, room_s=7.0), now) == ("GREEN", "coverage 0.99")
+    # A short silent stretch is not a verdict, and a status without the fields is UNKNOWN
+    # evidence, not silence.
+    assert al.reading(dict(doc, silent_s=30.0), now)[0] == "GREEN"
+    assert al.reading({"t": now - 10, "state": "LISTENING", "coverage_state": "GREEN",
+                       "coverage": 0.99}, now) == ("GREEN", "coverage 0.99")
+
+
+def test_process_counts_silence_level_segments_apart_from_room_sound(monkeypatch, tmp_path):
+    monkeypatch.setattr(ah, "emit", lambda site, row: None)
+    monkeypatch.setattr(ah, "gate_wav", lambda p: "DROP energy: silence")
+    ledger = al.Ledger()
+    seg = al.Segment(1.0, b"\0" * (al.SEG_S * al.BPS), 7.0)
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (al.SILENT_RMS_MAX, 8 * ah.RATE))
+    al.process(seg, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (al.SILENT_RMS_MAX + 1, 8 * ah.RATE))
+    al.process(seg, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
+    s = ledger.summary()
+    assert (s["silent"], s["room"]) == (7.0, 7.0)
+
+
 def test_code_state_separates_a_pin_move_from_a_stale_process(tmp_path, monkeypatch):
     now = 1_000_000.0
     assert al.code_state(tmp_path, now - 5000, now)["code_state"] == "unknown"  # no pin: no claim

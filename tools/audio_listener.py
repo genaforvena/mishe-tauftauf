@@ -71,6 +71,11 @@ STATUS_NAME = "audio-listener-status.json"
 LEDGER_NAME = "audio-listener-ledger.json"
 STALE_S = 120.0
 CODE_STALE_S = 600.0  # a resident consumer running a release the pin has replaced is named after this long
+SILENT_RMS_MAX = 50.0  # a segment at/below this is digital-silence-level, not room floor noise
+# The camera's floor noise reads RMS ~300; the Bose HFP mic read RMS 4-8 for 2.5 h on
+# 2026-12-21 while the bridge said capture_flowing, so a sustained run of these segments
+# names a silent source instead of passing as a quiet room.
+SILENT_CAPTURE_S = 120.0  # this much captured time with zero gate-passed segments reads silent
 LOUD_RMS_MIN = 800.0  # gate-passed segments at/above this level are the ones that can judge transcriber yield
 VERY_LOUD_RMS_MIN = 3400.0  # above this the post-normalization yield is a different regime (2026-12-14 19h: 0/72, crest/zcr unlike speech rows); lumped into loud it dilutes the denominator a reader judges
 VERY_LOUD_MIN_N = 10  # below this the very-loud subclause is noise, not evidence (2026-12-14 22Z: 0 of 1 at night read as failure); the split only earns its words at scale
@@ -289,6 +294,7 @@ class Ledger:
                     "text_loud_n": counts["text_loud"],
                     "very_loud_n": counts["very_loud"], "text_very_loud_n": counts["text_very_loud"],
                     "device": self.device, "capture_error": self.capture_error,
+                    "silent": sums["silent"], "room": sums["room"],
                     "gain": self.gain}
 
     def snapshot(self) -> dict:
@@ -472,6 +478,11 @@ def status_doc(ledger: Ledger, state: str, site: Path | None = None, started: fl
         # uptime, which hid a listener that had run 2h45m but was repeatedly stopped: say what is missing.
         cov = cov_cap = None
         coverage_state = "WARMING"
+    # Captured time whose segments were all at digital-silence level: a live bridge can say
+    # capture_flowing while its microphone carries nothing (2026-12-21 11:41Z-14:20Z), so the
+    # listener's own rows are the evidence for whether the source hears the room at all.
+    silent = s["silent"]
+    silent_share = round(silent / cap, 3) if cap else None
     return {
         "t": round(time.time(), 1), "pid": os.getpid(), "state": state,
         # A SUSPENDED state has two causes: a household stop (audio-suspend.json) and the
@@ -503,6 +514,11 @@ def status_doc(ledger: Ledger, state: str, site: Path | None = None, started: fl
         "restarts": s["restarts"], "hints_1h": len(s["hints"]),
         "last_hints": s["hints"][-LAST_HINTS:],
         "device": s["device"], "capture_error": s["capture_error"],
+        # Captured seconds whose segments were at digital-silence level and those that carried
+        # room sound, with the silence share: a source that delivers bytes with no room sound
+        # is silent, not quiet.
+        "silent_s": round(silent, 1), "silent_share": silent_share,
+        "room_s": round(s["room"], 1),
         # The energy gate is a fixed RMS, so the mic's capture level is the scale every
         # RMS and every drop share. It is recorded beside them so a floor change can be
         # attributed to the room, the device or the gain instead of staying UNKNOWN.
@@ -709,6 +725,12 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
                         ledger.add("text_very_loud", 0.0)
         if row.get("words"):
             ledger.add("text", 0.0)
+        # Room sound or digital silence: a segment at silence level is captured time that
+        # carries no room audio, so a long run of it names a dead source, not a quiet house.
+        if float(row.get("rms") or 0) <= SILENT_RMS_MAX:
+            ledger.add("silent", seg.new_s)
+        else:
+            ledger.add("room", seg.new_s)
     if row["status"] == "HINT":
         ledger.add("hint", 0.0, {"t": row["t"], "lang": row["lang"], "text": row["text"]})
         ah.chain_call_watcher(site)  # the resident listener answers calls as the one-shot window did
@@ -961,6 +983,8 @@ def reading(doc: dict | None, now: float) -> tuple[str, str]:
     very, tvery = doc.get("very_loud_1h"), doc.get("text_very_loud_1h")
     if isinstance(loud, (int, float)) and not isinstance(loud, bool) and isinstance(very, (int, float)) and not isinstance(very, bool) and very >= VERY_LOUD_MIN_N:
         heard += f", including {tvery or 0} of {int(very)} very loud (RMS>=3400)"
+    silent_state = silent_capture_state(doc)
+    heard += silent_clause(doc)
     code = code_clause(doc)
     if cov_state == "WARMING":
         need = doc.get("warming_need_s")
@@ -972,6 +996,11 @@ def reading(doc: dict | None, now: float) -> tuple[str, str]:
     # line alone told a reader the listener worked while almost nothing was being heard.
     if cov_state == "RED":
         return "RED", f"coverage {doc.get('coverage')} under {COVERAGE_MIN}{stopped}{heard}{code}"
+    if cov_state == "GREEN" and silent_state == "SILENT":
+        # Coverage is real (bytes arrived every second) but no segment carried room sound, so
+        # the listener heard nothing to judge: UNKNOWN, never GREEN (2026-12-21: the Bose mic
+        # delivered digital silence for 2.5 h under a GREEN coverage line).
+        return "UNKNOWN", f"coverage {doc.get('coverage')}{stopped}{heard}{code}"
     if cov_state == "GREEN":
         return "GREEN", f"coverage {doc.get('coverage')}{stopped}{heard}{code}"
     return "UNKNOWN", f"coverage_state {cov_state}{code}"
@@ -998,6 +1027,31 @@ def suspended_reasons(doc: dict) -> list[str]:
         if susp is not None and susp >= 60:
             parts.append(f"{round(susp / 60)} min of the hour suspended")
     return parts
+
+
+def silent_capture_state(doc: dict) -> str:
+    """SILENT when the hour's captured time carried no room sound, ROOM when it did, UNKNOWN without evidence.
+
+    A bridge can report capture_flowing while its microphone delivers digital silence, so
+    captured bytes alone do not prove the listener hears the room. Missing fields (an older
+    status) are UNKNOWN, never ROOM.
+    """
+    silent, room = doc.get("silent_s"), doc.get("room_s")
+    if not isinstance(silent, (int, float)) or not isinstance(room, (int, float)):
+        return "UNKNOWN"
+    if room > 0:
+        return "ROOM"
+    return "SILENT" if silent >= SILENT_CAPTURE_S else "UNKNOWN"
+
+
+def silent_clause(doc: dict) -> str:
+    """Name a source that delivered only digital silence; a source with room sound adds nothing."""
+    if silent_capture_state(doc) != "SILENT":
+        return ""
+    share = doc.get("silent_share")
+    part = f" ({round(share * 100)}% of captured)" if isinstance(share, (int, float)) else ""
+    return (f"; no room sound in {round(doc.get('silent_s') or 0)} s of captured audio{part}"
+            " - the microphone source is silent, not the room")
 
 
 def code_clause(doc: dict) -> str:
