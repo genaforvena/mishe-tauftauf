@@ -443,7 +443,8 @@ a selected wake older than 40 minutes and inside the two-hour window with no out
 receipt is a RED discard, named with its role and wake key, and with the containment-guard trip reason when
 its archive covers the wake (otherwise `guard archive absent or unreadable`). This closes the blind spot
 that hid the 2026-12-17 guard-kill cluster (78 starts with select rows only). A wake with an outcome row,
-a yield receipt, or younger than 40 minutes is not reported here.
+a yield receipt, a `work` record (`.work.json` — it reported and exited without yielding, e.g. a wait
+for an unavailable model, so it was not killed mid-run), or younger than 40 minutes is not reported here.
 
 The RED message names a cause for each timeout or discard: `timeout after yield receipt` identifies
 an older router timeout row whose retained yield receipt proves the hand-back settled; `hard cap`

@@ -115,10 +115,11 @@ in the systemd user unit directory, it is harmless; remove that empty directory
 by hand if you want it gone. `mishe wall show --owner ROLE` is not proof a role is gone: it prints the
 leftover wall file (empty if none was ever written) and exits 0 either way. The proof
 is `mishe view ROLE`, `mishe pain read ROLE` and `mishe history ROLE`: with no charter all
-exit 2 with `unknown role 'ROLE'` on stderr and nothing on stdout, unless a live
-`SITE_HOME/top-pains/ROLE` pane renderer still exists, in which case `pain read`
-renders that stale frame instead. `history` reads only the charter, so it refuses in
-every case, even while the removed role's old ledger rows remain.
+exit 2 with `unknown role 'ROLE'` on stderr and nothing on stdout. The one exception is
+`pain read` when an executable `SITE_HOME/top-pains/ROLE` script still exists: it runs
+that old renderer script and prints its output instead (exit 1 if the render fails). The
+old pane runtime no longer creates these renderers. `history` reads only the charter, so it
+refuses in every case, even while the removed role's old ledger rows remain.
 A `mishe check SLUG -- PROGRAM` run finds PROGRAM this way: a path with a slash is
 resolved against the current directory, and a bare name that is an executable file in
 the current directory runs from there; anything else is looked up on `PATH`, and a
