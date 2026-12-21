@@ -85,3 +85,20 @@ def test_snapshot_timing_records_the_tape_bytes_it_read_against() -> None:
     # A failed stat reads as None, not as a zero-byte tape.
     unread = trace.replace("tape-bytes=297093465", "tape-bytes=None")
     assert h.snapshot_timing(unread)["snapshot_tape_bytes"] is None
+
+
+def test_largest_gap_keeps_trace_order_when_markers_share_a_millisecond() -> None:
+    # 2026-12-21 23:53Z scan cd9da800 reported `local-readings:start ->
+    # body-network-readings:start 2.78 s` although local-readings:done was written in the
+    # same 3-decimal elapsed tick as body-network:start. The tie sort put the alphabetically
+    # earlier next-stage start first and named the gap after it. Keep trace order on ties.
+    trace = ("1.000 +0.000s enter | wbytes=0 psi_mem=0.00/0.00 psi_io=0.00/0.00\n"
+             "2.880 +1.880s stage:local-readings:start | wbytes=0 psi_mem=0.00/0.00 psi_io=0.00/0.00\n"
+             "5.660 +4.660s stage:local-readings:done | wbytes=0 psi_mem=0.00/0.00 psi_io=0.00/0.00\n"
+             "5.660 +4.660s stage:body-network-readings:start | wbytes=0 psi_mem=0.00/0.00 psi_io=0.00/0.00\n"
+             "5.670 +4.670s stage:body-network-readings:done | wbytes=0 psi_mem=0.00/0.00 psi_io=0.00/0.00\n"
+             "5.800 +4.800s sample:done | wbytes=0 psi_mem=0.00/0.00 psi_io=0.00/0.00\n")
+    timing = h.snapshot_timing(trace)
+    assert timing["local_readings_s"] == 2.78
+    assert timing["largest_gap"] == {"from": "stage:local-readings:start",
+                                     "to": "stage:local-readings:done", "seconds": 2.78}

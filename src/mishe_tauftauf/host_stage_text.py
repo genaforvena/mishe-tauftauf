@@ -156,7 +156,12 @@ def _largest_gap(events: dict[str, tuple[float, str]]) -> dict | None:
     stages (or inside a stage with no inner markers). The labels are the events on either side,
     so a reader can tell a snapshot-internal gap from one in an unlabelled region. None when
     fewer than two events parsed."""
-    order = sorted(((elapsed, event) for event, (elapsed, _) in events.items()))
+    # Sort by elapsed only, keeping trace order for ties: elapsed is rounded to 3 decimals, so a
+    # stage's :done and the next :start often share a millisecond. Sorting by (elapsed, event)
+    # put the alphabetical successor first and named the gap with the next stage's marker (e.g.
+    # local-readings:start -> body-network-readings:start) even though :done was recorded.
+    order = sorted(((elapsed, event) for event, (elapsed, _) in events.items()),
+                   key=lambda item: item[0])
     if len(order) < 2:
         return None
     (before, from_event), (after, to_event) = max(
