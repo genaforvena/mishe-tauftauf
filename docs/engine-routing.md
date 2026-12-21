@@ -54,6 +54,15 @@ hard cap (`nvidia/qwen/qwen4-35b-a3b`, health 16:18Z, pub 17:01Z, senses 18:18Z,
 four 2100 s slots; `sensenova/sensenova-6.9-flash`, eight cuts between 08:00 and 18:44Z on
 18 Dec). Roles absent from that file keep using
 `SITE_HOME/engines/ROLE.json`.
+Measured 2026-12-21 (7 d to 11:55Z): the 30-min role-scoped cool gap is risky only on the
+cut key itself, and mostly on a candidate whose own loss rate is already high. Selects
+within 30 min after a first role-scoped hard cap lose 12.5% (12/96) on the cut key but 2.1%
+(9/428) on other keys in the same windows, against a 4.0% overall baseline. Split by key:
+`sensenova-6.9-flash` loses 8/26 (30.8%) on re-selection versus 23.2% at other times, while
+the still-live cut keys' same-key selects lose 4/70 (5.7%) versus 2.7%. Sensenova's cuts in
+the 7-day window predate its 20 Dec retirement, so this is mostly a record of one bad
+candidate, not of the window. No evidence supports cooling every role on a first hard cap;
+the per-candidate six-hour cut history above is the mechanism that already targets repeats.
 Each route entry may carry a non-negative integer `tier` (default 0); the router
 tries lower tiers first. Within a tier, the router uses the previous seven days of outcomes to rank
 candidates: it favors candidates that yield, and full-slot cuts without a yield
