@@ -308,3 +308,24 @@ i.e. real room audio, not digital silence; the listener still asks for 16 kHz mo
 what the HFP/mSBC source delivers, so this probe only confirms the source carries sound. The
 open question from 09:12Z (release the FIFO after a stretch of no speech) is unchanged: no
 room complaint, so no change yet.
+
+2026-12-21 10:41-11:01Z, A2DP profile lost on the Bose link (resolved). The room called at
+10:36:55Z; the Bose played (three lines at 10:42-10:47Z, `target: bose`) but the mouth's
+`ensure_play_profile()` failed every time (`card profile not set rc=1: 'Failure: No such
+entity'`), the Bose mic read digital silence (RMS 0 in every listener segment), and the card
+offered only `off`, `audio-gateway` and the `headset-head-unit` profiles - no `a2dp-sink` at
+all. bluetoothd logged `a2dp-sink profile connect failed ... Device or resource busy` and
+wireplumber `sbc_decode failed: -3`. Cause: the BlueZ/hub state had wedged the A2DP endpoint
+negotiation while the HFP (mSBC) session stayed up, so capture and playback both ran
+narrowband with a silent microphone. Repairs tried in order: Bose disconnect/connect (mic
+level returned, RMS ~100, but A2DP did not), card `off` then reconnect, hub and listener
+restarts, adapter power cycle - all kept `headset-head-unit-msbc` and refused `a2dp-sink`.
+`sudo systemctl restart bluetooth` restored the A2DP endpoint registration; `pactl
+set-card-profile ... a2dp-sink` then succeeded (48 kHz stereo sink), the hub and listener
+were restarted, and the listener's gate rows went from `DROP energy: silence (RMS 0)` to
+`PASS` with RMS 650-765 on the HFP mic after capture reopened. Lesson for the bridge: the
+mouth's profile failure is printed and never blocks speech, so a line can play narrowband
+while the status file still reads healthy (`linked: true, flowing: true`); the profile error
+line in stderr is the only signal that the wideband path is gone. gbt could publish the
+card's active profile and whether `a2dp-sink` is available in `stream-status` so this state
+is observable instead of inferred.
