@@ -237,9 +237,9 @@ def test_malformed_trip_record_is_skipped_not_guessed(tmp_path):
 
 
 def test_guard_io_probe_timeout_is_a_stall_even_without_a_dual_probe_slow_row(tmp_path):
-    # 2026-12-16 10:47Z: the guard's /var/tmp io probe timed out at 5.009 s and the trip's
-    # cgroup.kill stopped the dual probe before it logged the stall. Pressure/trip receipts
-    # carry the timeout itself, so the check must not read GREEN or omit the trip.
+    # 2026-12-16 10:47Z / 2026-12-21 19:28Z shape: a guard timeout without a dual-probe
+    # slow row. The receipt whose stderr printed phase=start entered the /var/tmp probe,
+    # so the check must not read GREEN; the unstarted trip receipt beside it is excluded.
     state = tmp_path / "containment"
     state.mkdir()
     at = NOW - 300
@@ -257,7 +257,39 @@ def test_guard_io_probe_timeout_is_a_stall_even_without_a_dual_probe_slow_row(tm
     assert "1 /var/tmp stall episode" in lines[0]
     assert "worst total 5.009s: probe 5.009s" in lines[0]
     assert "1 guard io-probe stall receipt(s) (1 timeout)" in lines[0]
+    assert "excluded 1 guard io-probe timeout(s)" in lines[0]
+
+
+def test_started_trip_probe_timeout_counts_and_names_the_trip(tmp_path):
+    state = tmp_path / "containment"
+    state.mkdir()
+    at = NOW - 60
+    (state / f"tripped-{int(at * 1e9)}.json").write_text(json.dumps({
+        "at": at, "reason": "host filesystem probe unavailable",
+        "observation": {"io_pressure": 0.5, "probes": {"io": {
+            "timed_out": True, "seconds": 5.0, "stderr": "phase=start\\n"}}}}))
+    code, lines = mod.evaluate([row()], NOW, containment_state=state)
+    assert code == 2
+    assert "1 guard io-probe stall receipt(s) (1 timeout)" in lines[0]
     assert "containment trip in a stall span" in lines[0]
+
+
+def test_unstarted_trip_probe_timeout_is_excluded_not_a_stall(tmp_path):
+    # 2026-12-21 19:28:10Z: the trip archive's io probe had empty stderr and io_pressure
+    # 0.0; it never entered filesystem_probe, and its own timestamp must not make it a
+    # stall that then appears "inside a stall span".
+    state = tmp_path / "containment"
+    state.mkdir()
+    at = NOW - 60
+    (state / f"tripped-{int(at * 1e9)}.json").write_text(json.dumps({
+        "at": at, "reason": "host filesystem probe unavailable",
+        "observation": {"io_pressure": 0.0, "probes": {"io": {
+            "timed_out": True, "seconds": 5.001, "stderr": ""}}}}))
+    code, lines = mod.evaluate([row()], NOW, containment_state=state)
+    assert code == 0
+    assert "no stall >= 5s" in lines[0]
+    assert "excluded 1 guard io-probe timeout(s)" in lines[0]
+    assert "containment trip" not in lines[0]
 
 
 def test_guard_probe_timeout_only_without_any_dual_probe_stall_is_red(tmp_path):

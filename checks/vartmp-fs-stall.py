@@ -39,12 +39,19 @@ just before: reclaim I/O to a swapfile on the same disk.
 
 The check also folds in the guard's own probe receipts from
 /var/lib/mishe-containment/{pressure,tripped}-*.json: a timed-out io probe
-(``timed_out: true`` or >=5 s) is a /var/tmp stall even when the trip's
-cgroup.kill stopped the dual probe before it could log one. Observed 2026-12-16:
-the 09:34Z and 10:47Z "host filesystem probe unavailable" trips had 5.0 s io
-timeouts but no dual-probe slow row, so the probe-only check omitted both and
-reported the most recent stall as the prior afternoon's. Guard receipts are
-merged within one episode and named separately in the FAIL line.
+(``timed_out: true`` or >=5 s) whose stderr printed ``phase=start`` is a
+/var/tmp stall even when the trip's cgroup.kill stopped the dual probe before it
+could log one. Observed 2026-12-16: the 09:34Z and 10:47Z "host filesystem probe
+unavailable" trips had 5.0 s io timeouts but no dual-probe slow row, so the
+probe-only check omitted them and reported the most recent stall as the prior
+afternoon's; that is why guard receipts are folded in. A timed-out probe with no
+``phase=start`` marker never entered the
+filesystem probe: the wait was fork/exec or CPU starvation, not a /var/tmp
+stall, and it is excluded (and counted) whether the receipt is a pressure record
+or a trip archive. 2026-12-21 19:28:10Z: the trip archive's io probe had empty
+stderr and io_pressure 0.0; counting its own trip time as a stall also made the
+trip appear "inside a stall span" circularly. Guard receipts are merged within
+one episode and named separately in the FAIL line.
 
 The FAIL line also names any containment trip stamped inside a stall's span, with
 its reason, so the reader can tell a guard stop from a plain slow disk. It is
@@ -120,10 +127,12 @@ def guard_io_stalls(state: Path, now: float) -> list[dict]:
     (``pressure-*.json``) and trip archives (``tripped-*.json``) both carry
     ``observation.probes.io`` with ``seconds`` and ``timed_out``. A timeout with a short
     recorded elapsed time still means the five-second limit fired, so the row's total is
-    floored at STALL_S. A pressure receipt whose timed-out probe never printed its
-    ``phase=start`` marker is excluded: the child never entered the filesystem probe, so
-    the wait was process startup/fork/CPU starvation, not a /var/tmp stall.
-    Records within one episode cluster are merged, keeping the longest.
+    floored at STALL_S. A timed-out receipt whose probe never printed its
+    ``phase=start`` marker is excluded, pressure and trip archives alike: the child never
+    entered the filesystem probe, so the wait was process startup/fork/CPU starvation,
+    not a /var/tmp stall. ``Popen.communicate(timeout=...)`` captures flushed stderr
+    before raising TimeoutExpired, so an entered probe killed by the guard still carries
+    the marker. Records within one episode cluster are merged, keeping the longest.
     """
     receipts: list[dict] = []
     excluded_unstarted: list[str] = []
@@ -156,15 +165,17 @@ def guard_io_stalls(state: Path, now: float) -> list[dict]:
             continue
         total = max(float(seconds), STALL_S) if timed_out else float(seconds)
         if timed_out:
-            # The probe's first statement prints phase=start before it touches /var/tmp.
-            # An empty stderr on a pressure receipt (not a trip) means the child never
-            # executed — fork/exec or CPU starvation, not a filesystem stall. 2026-12-21
-            # 15:47Z: guard io timed out at 5.007 s with empty stderr, io_pressure 0, no
-            # trip, while plant CPU was 100% bound and 21 units hit timeouts; the dual
-            # probe fsynced /var/tmp in 0.3-1.0 s. A trip archive still counts without
-            # a marker: cgroup.kill can stop the probe and old pre-marker receipts exist.
+            # The probe's first statement prints phase=start (flushed) before it touches
+            # /var/tmp, and communicate(timeout=...) retains flushed stderr in
+            # TimeoutExpired even when the guard then kills the process group. An empty
+            # stderr therefore means the child never executed — fork/exec or CPU
+            # starvation, not a filesystem probe wait. 2026-12-21 15:47Z: io timed out at
+            # 5.007 s with empty stderr, io_pressure 0, while CPU was 100% bound; 19:28Z:
+            # the trip archive had the same shape. Both pressure and trip receipts are
+            # excluded; counting the trip's own timestamp also made it appear "inside a
+            # stall span" only because it had been added as a stall row.
             entered = "phase=start" in (io.get("stderr") or "")
-            if not entered and not path.name.startswith("tripped"):
+            if not entered:
                 excluded_unstarted.append(path.name)
                 continue
         row = {"dir": TARGET, "at": float(at), "event": "slow", "total": total,
