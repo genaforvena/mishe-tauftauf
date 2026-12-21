@@ -184,9 +184,15 @@ a hash of the wake key, so roles refused by one shared account do not retry
 together. The herd that motivated the spread was measured on the routing
 ledger before the provider path took its current shape (2026-11-09..12-14:
 several roles selecting together after a shared expiry were refused again
-40-50% of the time against a 0.9% baseline); every rate-limit refusal in the
-ledger carries a provider `retry-after-ms`, so the jittered marker-less path
-has no live sample yet and the stated interval is honoured exactly (below).
+40-50% of the time against a 0.9% baseline). The marker-less path now has one
+measured live sample: on 2026-12-21 02:22-07:30Z the free shared-key route
+`nvidia/thinkingmachines/inkling-2-mini` answered 429 with no retry-after to 29
+wakes across 12 roles (pairs within seconds: docs 06:24:45 and discover
+06:24:46; pub 06:27:29 and rust-plan 06:27:34), and no inkling wake yielded in
+that window until 07:31Z (45 of the plant's 24 h lost wakes were these 429s).
+Role-scoped cooling let each newly due peer select the same saturated key and
+lose its wake; whether a marker-less 429 on a shared key should cool every role
+of that key is still open (steward analysis 2026-12-21, SITE_HOME/analysis/).
 The spread is at most half the wait (150-300 s on a first refusal), and a hash
 is not an even spacing: many wakes still draw waits near the same value, so a
 burst is shortened rather than guaranteed separated.
