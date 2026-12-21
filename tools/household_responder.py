@@ -227,6 +227,19 @@ def _exchanges(site: Path) -> list[dict]:
     return found
 
 
+def _lock_refusal(site: Path, now: float) -> str | None:
+    """Why a new line cannot take the speaking lock now, or None when it can.
+
+    A line still playing blocks a new sound; an ended line's stamp is in the past, and a
+    dead writer's stamp is stale rather than in flight (see ``_stale_lock``).
+    """
+    lock = site / WORK / SPEAK_LOCK
+    until = ht.epoch_text(lock.read_text()) if lock.exists() else None
+    if until is not None and until > now and not _stale_lock(lock, until, now):
+        return "a line is in flight"
+    return None
+
+
 def _ack_refusal(site: Path, heard_t: float, now: float) -> str | None:
     """Why this hearing of the name gets no "Yes", or None."""
     if quiet(site):
@@ -236,12 +249,9 @@ def _ack_refusal(site: Path, heard_t: float, now: float) -> str | None:
         return test
     if not (site / WORK / ACK_CLIP).exists():
         return f"no {ACK_CLIP} clip"
-    lock = site / WORK / SPEAK_LOCK
-    until = ht.epoch_text(lock.read_text()) if lock.exists() else None
-    # a line still playing blocks a new sound; an ended line's lock stamp is in the past, and
-    # a dead writer's stamp is stale rather than in flight
-    if until is not None and until > now and not _stale_lock(lock, until, now):
-        return "a line is in flight"
+    held = _lock_refusal(site, now)
+    if held is not None:
+        return held
     for row in _exchanges(site):
         if row.get("kind") == "ack" and (row.get("heard") == heard_t or 0 <= now - row["t"] < ACK_GAP_S):
             return "already acknowledged"
@@ -523,11 +533,10 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
         print(f"refused: {test}", file=sys.stderr)
         return 3, target or speak_target()
     lock = site / WORK / SPEAK_LOCK
-    if lock.exists():
-        until = ht.epoch_text(lock.read_text())
-        if until is not None and until > now and not _stale_lock(lock, until, now):
-            print("refused: a line is already in flight", file=sys.stderr)
-            return 4, target or speak_target()
+    held = _lock_refusal(site, now)
+    if held is not None:
+        print(f"refused: {held}", file=sys.stderr)
+        return 4, target or speak_target()
     # the listener records nothing while this holds; the finally clause releases it when the line
     # ends. The pid beside the lock lets the next caller tell a dead writer's stamp from a live line.
     lock.with_name(lock.name + ".pid").write_text(str(os.getpid()))
