@@ -194,6 +194,7 @@ def snapshot_timing(trace_text: str) -> dict:
     done = events.get("stage:snapshot:done")
     tape_done = events.get("stage:snapshot:tape-read:done")
     verify_done = events.get("stage:snapshot:verify-child:done")
+    combined_done = events.get("stage:snapshot:combined-pass:done")
     local_start = events.get("stage:local-readings:start")
     local_done = events.get("stage:local-readings:done")
     total = max((elapsed for elapsed, _, _ in events.values()), default=None)
@@ -205,10 +206,10 @@ def snapshot_timing(trace_text: str) -> dict:
         "snapshot_memory_events": memory_events_delta(start[2] if start else None,
                                                       done[2] if done else None),
         "snapshot_s": round(done[0] - start[0], 3) if start and done else None,
-        "snapshot_tape_read_s": round(tape_done[0] - start[0], 3)
-        if start and tape_done else None,
-        "snapshot_verify_child_s": round(verify_done[0] - tape_done[0], 3)
-        if tape_done and verify_done else None,
+        "snapshot_tape_read_s": None if combined_done else (
+            round(tape_done[0] - start[0], 3) if start and tape_done else None),
+        "snapshot_verify_child_s": None if combined_done else (
+            round(verify_done[0] - tape_done[0], 3) if tape_done and verify_done else None),
         "local_readings_s": (round(local_done[0] - local_start[0], 3)
                              if local_start and local_done else None),
         "total_s": round(total, 3) if total is not None else None,

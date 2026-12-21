@@ -290,4 +290,4 @@ def test_snapshot_stage_records_the_tape_size_it_reads(tmp_path: Path) -> None:
     events.clear()
     discovery._scan_snapshot(tmp_path, trace=events.append)
     assert events[0].startswith("stage:snapshot:tape-bytes=")
-    assert events[1:] == ["stage:snapshot:tape-read:done", "stage:snapshot:verify-child:done"]
+    assert events[1:] == ["stage:snapshot:combined-pass:done"]

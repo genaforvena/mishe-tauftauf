@@ -50,6 +50,9 @@ the fields reads both `null` with its reason. The same line adds
 `snapshot_verify_child_s` (`tape-read:done` to `verify-child:done`). Both are `null`
 when the trace has no such markers (an old trace, or a snapshot served from cache);
 they split the snapshot even when a scan under the 30 s threshold deletes its trace.
+On the one-pass snapshot path framing, facts and record verification share one Rust
+stream and the trace carries `stage:snapshot:combined-pass:done` instead: both fields
+are `null` and the split is unknown, never 0, while `snapshot_s` is the whole pass.
 `snapshot_tape_bytes` is the tape's size before the read (`null` when the stat
 failed), so `snapshot_cost.wbytes` can be read against the tape even after the
 trace is gone. `pre_snapshot_s` and `post_snapshot_s` are the scan's seconds outside
@@ -72,8 +75,8 @@ plants slice), so a slow scan can be read against its own memory/CPU stall time.
 On 2026-12-20 the 19:38Z
 scan took 27.974 s with `psi_mem` 88.57/0.69, while the 19:48Z scan took 6.245 s
 at 96.86/75.71 during the same neighbor memory-throttled cgroup. Treat root PSI as
-host background; use `snapshot_cost.wbytes` and the tape-read/verify-child split for
-what this scan did.
+host background; use `snapshot_cost.wbytes`, and the tape-read/verify-child split
+when the trace has it (a `combined-pass` trace has no split), for what this scan did.
 
 A scan can write several times the tape. On 2026-12-20 the 09:09Z snapshot wrote
 913 MB over a 297 MB tape in 82.2 s and the 09:20Z one wrote 2020 MB over the same
@@ -119,9 +122,12 @@ it reached.
 2. `sample:start` and `sample:done`: the host sample for the readings. Between them the
    sample writes its own stages, in this order: `stage:snapshot:start`,
    `stage:snapshot:tape-bytes=N` (the tape's byte size before the read, `N` in bytes;
-   `None` if it could not be stat'ed), `stage:snapshot:tape-read:done` (the tape framing
-   finished), `stage:snapshot:verify-child:done` (the `mishe-records` child finished
-   verifying and kinds were attached) and `stage:snapshot:done` (the one tape snapshot),
+   `None` if it could not be stat'ed), then either `stage:snapshot:tape-read:done`
+   (the tape framing finished) and `stage:snapshot:verify-child:done` (the
+   `mishe-records` child finished verifying and kinds were attached), or
+   `stage:snapshot:combined-pass:done` when framing, facts and verification ran in
+   one `mishe-snapshot` pass (no split is observable), and `stage:snapshot:done`
+   (the one tape snapshot),
    then `stage:tape-readings` and
    `stage:tape-readings:done` (the whole-tape readings), with the evidence stages —
    `stage:evidence:named-records`, `stage:evidence:census` and `stage:evidence:hash`

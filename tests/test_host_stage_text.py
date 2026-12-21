@@ -204,6 +204,24 @@ def test_snapshot_timing_splits_tape_read_and_verify_child_when_marked() -> None
                                      "to": "stage:snapshot:verify-child:done", "seconds": 1.5}
 
 
+def test_snapshot_timing_combined_pass_leaves_the_split_unknown_not_zero() -> None:
+    # The one-pass Rust snapshot frames, derives facts and verifies records in one
+    # stream: a single marker must not be read as tape-read taking the whole time
+    # and verification costing ~0 s.
+    trace = ("1.000 +0.000s enter | wbytes=0 psi_mem=0.00/0.00 psi_io=0.00/0.00\n"
+             "1.100 +0.100s stage:snapshot:start | wbytes=8192 psi_mem=1.00/0.50 psi_io=2.00/1.00\n"
+             "2.100 +1.100s stage:snapshot:tape-bytes=299238511 | wbytes=8192 psi_mem=1.00/0.50 psi_io=2.00/1.00\n"
+             "3.600 +2.600s stage:snapshot:combined-pass:done | wbytes=21921792 psi_mem=4.00/1.50 psi_io=2.50/1.00\n"
+             "3.700 +2.700s stage:snapshot:done | wbytes=21921792 psi_mem=4.00/1.50 psi_io=2.50/1.00\n")
+    timing = h.snapshot_timing(trace)
+    assert timing["snapshot_s"] == 2.6
+    assert timing["snapshot_tape_read_s"] is None
+    assert timing["snapshot_verify_child_s"] is None
+    assert timing["snapshot_tape_bytes"] == 299238511
+    assert timing["largest_gap"] == {"from": "stage:snapshot:tape-bytes=299238511",
+                                     "to": "stage:snapshot:combined-pass:done", "seconds": 1.5}
+
+
 def test_snapshot_timing_split_is_unknown_on_an_older_trace_without_markers() -> None:
     trace = ("1.000 +0.000s enter | wbytes=0 psi_mem=0.00/0.00 psi_io=0.00/0.00\n"
              "1.100 +0.100s stage:snapshot:start | wbytes=8192 psi_mem=1.00/0.50 psi_io=2.00/1.00\n"

@@ -1844,7 +1844,10 @@ class Feed:
         trace, when given, receives ``stage:snapshot:tape-read:done`` after the
         tape framing and (with verification) ``stage:snapshot:verify-child:done``
         after the records child and kind attach, so a scan's retained or timing
-        trace can split the snapshot into tape-read and verify-child seconds."""
+        trace can split the snapshot into tape-read and verify-child seconds. On
+        the one-pass snapshot path framing and verification share a single Rust
+        stream, so the trace carries ``stage:snapshot:combined-pass:done`` and
+        neither split marker: the split is unknown, not zero."""
         if start < 1 or limit is not None and limit < 0:
             raise ValueError("start must be positive and limit nonnegative")
         if not self.path.exists():
@@ -1924,12 +1927,15 @@ class Feed:
                 # empty so the caller's projection falls back to per-entry
                 # resolution, exactly as before.
                 if trace is not None:
-                    trace("stage:snapshot:tape-read:done")
-                if use_snapshot:
-                    # Facts and cited kinds arrived on the same pass.
-                    if trace is not None:
-                        trace("stage:snapshot:verify-child:done")
-                elif verify_records:
+                    if use_snapshot:
+                        # Framing, facts and record verification share one Rust
+                        # pass, so there is no observable tape-read/verify split:
+                        # one marker leaves both split fields unknown instead of
+                        # reporting the whole pass as tape read and ~0 s verify.
+                        trace("stage:snapshot:combined-pass:done")
+                    else:
+                        trace("stage:snapshot:tape-read:done")
+                if not use_snapshot and verify_records:
                     kinds = self._verify_records(result, payloads)
                     if facts:
                         _attach_kinds(result, kinds)
