@@ -5263,10 +5263,17 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
     at most one per target wake can earn wall credit, holding stall above
     zero for the whole window. They are excluded the same way and reported
     as ``sensor_excluded``; the stream's need is carried by its own producer
-    signal, not by a reply edge that cannot exist (discover #313663).
-    Targets with no charter at this site — a watcher or feed shell such as
-    ``ci``, ``operator-view``, ``session-watch`` or ``silence-watch`` — are
-    excluded the same way and reported as ``nonmind_excluded``: they have no
+    signal, not by a reply edge that cannot exist (discover #313663). Any
+    other sender with no charter at this site — the ``mishe`` signal-failure
+    notifier, the ``household-talk`` room-call feed, or a watcher shell — is
+    also one-way and excluded as ``nonmind_sender_excluded``: it can never
+    reply as a mind or record a wall outcome, so its notices would otherwise
+    stall the count and pin ``gate-latency`` drift on an unresolvable head
+    (live 2026-12-21: 42 of 48 counted DMs were ``mishe`` failure notices and
+    ``household-talk`` room calls; only 6 were mind-to-mind). Targets with no
+    charter at this site — a watcher or feed shell such as ``ci``,
+    ``operator-view``, ``session-watch`` or ``silence-watch`` — are excluded
+    the same way and reported as ``nonmind_excluded``: they have no
     reply edge to give and no wall outcome to record, so their DMs would
     otherwise hold the stall count above zero for the rest of the window
     while every real mind-to-mind request was answered. Seated means the
@@ -5331,7 +5338,9 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
     nonmind_excluded = sum(1 for dm in scoped if dm[2] not in seated)
     mind_dms = [dm for dm in scoped if dm[2] in seated]
     sensor_excluded = sum(1 for dm in mind_dms if is_sensor_source(dm[1]))
-    dms = [dm for dm in mind_dms if not is_sensor_source(dm[1])]
+    reply_dms = [dm for dm in mind_dms if not is_sensor_source(dm[1])]
+    nonmind_sender_excluded = sum(1 for dm in reply_dms if dm[1] not in seated)
+    dms = [dm for dm in reply_dms if dm[1] in seated]
     pair_dms: dict[tuple[str, str], list[datetime]] = {}
     for ts, source, target, _seq in all_dms:
         pair_dms.setdefault((source, target), []).append(ts)
@@ -5343,12 +5352,14 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
                            f"wall_only=0 dispositioned=0 open=0 stall=0 "
                            f"broadcast_excluded={broadcast_excluded} "
                            f"nonmind_excluded={nonmind_excluded} "
+                           f"nonmind_sender_excluded={nonmind_sender_excluded} "
                            f"sensor_excluded={sensor_excluded}"),
                 "kind": "read", "dms": 0, "reply_edge": 0, "seq_credit": 0,
                 "credit_only": 0, "wall_only": 0, "wall_cited": 0,
                 "dispositioned": 0, "open": 0,
                 "stall": 0, "broadcast_excluded": broadcast_excluded,
                 "nonmind_excluded": nonmind_excluded,
+                "nonmind_sender_excluded": nonmind_sender_excluded,
                 "sensor_excluded": sensor_excluded}
     outcomes: list[tuple[datetime, str]] = []
     for sha, ots in ref_time.items():
@@ -5481,6 +5492,7 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
               f"p50={_fmt_minutes(p50)} p90={_fmt_minutes(p90)} "
               f"broadcast_excluded={broadcast_excluded} "
               f"nonmind_excluded={nonmind_excluded} "
+              f"nonmind_sender_excluded={nonmind_sender_excluded} "
               f"sensor_excluded={sensor_excluded}")
     if oldest:
         sample += f" oldest_open={oldest}"
@@ -5493,6 +5505,7 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
             "p50_minutes": _round_minutes(p50), "p90_minutes": _round_minutes(p90),
             "oldest_open": oldest, "broadcast_excluded": broadcast_excluded,
             "nonmind_excluded": nonmind_excluded,
+            "nonmind_sender_excluded": nonmind_sender_excluded,
             "sensor_excluded": sensor_excluded}
 
 

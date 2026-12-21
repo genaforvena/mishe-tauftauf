@@ -2795,7 +2795,9 @@ def test_dm_disposition_age_replied_outcome_and_open(tmp_path):
     assert result["sample"] == ("dms=4 reply_edge=1 seq_credit=0 credit_only=0 "
                                 "wall_only=1 dispositioned=2 open=2 stall=2 "
                                 "p50=18m p90=28m broadcast_excluded=0 "
-                                "nonmind_excluded=0 sensor_excluded=0 oldest_open=health:5h25m")
+                                "nonmind_excluded=0 "
+                                "nonmind_sender_excluded=0 "
+                                "sensor_excluded=0 oldest_open=health:5h25m")
 
 
 def test_dm_disposition_age_reply_to_third_party_does_not_disposition(tmp_path):
@@ -2925,7 +2927,8 @@ def test_dm_disposition_age_empty_window(tmp_path):
     assert result["open"] == 0
     assert result["sample"] == ("dms=0 reply_edge=0 seq_credit=0 credit_only=0 "
                                 "wall_only=0 dispositioned=0 open=0 stall=0 "
-                                "broadcast_excluded=0 nonmind_excluded=0 sensor_excluded=0")
+                                "broadcast_excluded=0 nonmind_excluded=0 "
+                                "nonmind_sender_excluded=0 sensor_excluded=0")
 
 def test_dm_disposition_age_uses_earliest_outcome(tmp_path):
     home = tmp_path / "site"
@@ -3065,16 +3068,19 @@ def test_dm_disposition_age_counts_a_site_declared_seat(tmp_path):
     """A role the site actually declares counts as seated; an unnamed one does not.
 
     Seating is the site's own notion (charters/<slug>.md plus an executable
-    minds/<slug>), so a declared resident's DMs are resolver waits while a DM
-    to a role with no charter stays excluded.
+    minds/<slug>) and applies to both ends of the exchange: a declared
+    sender's DM to a declared resident is a resolver wait, while a DM to (or
+    from) a role with no charter stays excluded.
     """
     home = tmp_path / "site"
     home.mkdir(parents=True, exist_ok=True)
     (home / "records").mkdir(parents=True, exist_ok=True)
     (home / "charters").mkdir()
     (home / "charters" / "researcher.md").write_text("# researcher\n", encoding="utf-8")
+    (home / "charters" / "health.md").write_text("# health\n", encoding="utf-8")
     (home / "minds").mkdir()
     (home / "minds" / "researcher").write_text("#!/bin/sh\n", encoding="utf-8")
+    (home / "minds" / "health").write_text("#!/bin/sh\n", encoding="utf-8")
     entries = [
         (1, "2026-10-06T12:30:00Z", "health", "[dm] to=researcher\n# ask\n"),
         (2, "2026-10-06T12:35:00Z", "health", "[dm] to=stranger\n# ask\n"),
@@ -3118,6 +3124,39 @@ def test_dm_disposition_age_excludes_sensor_senders(tmp_path):
     assert result["sensor_excluded"] == 2
     assert result["oldest_open"] == "genome:5h30m"
     assert "sensor_excluded=2" in result["sample"]
+
+
+def test_dm_disposition_age_excludes_nonmind_senders(tmp_path):
+    """One-way system/feed senders cannot answer, so their DMs cannot stall.
+
+    Live 2026-12-21: ``mishe`` producer-failure notices and
+    ``household-talk`` room calls made up 42 of the 48 counted DMs; none can
+    be replied to as a mind or record a wall outcome. They are excluded as
+    ``nonmind_sender_excluded`` while a similar DM from a seated mind to the
+    same target still counts.
+    """
+    home = tmp_path / "site"
+    from mishe_tauftauf import roles as _roles; _roles.install_defaults(home)
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "records").mkdir(parents=True, exist_ok=True)
+    entries = [
+        (1, "2026-10-06T12:00:00Z", "mishe",
+         "[dm] to=health\nmishe-producer-gpu-free.service failed.\n"),
+        (2, "2026-10-06T12:10:00Z", "household-talk",
+         "[dm] to=speaker\nMishe was called in the room at 12:10:00Z.\n"),
+        (3, "2026-10-06T12:30:00Z", "genome", "[dm] to=health\n# ask\n"),
+    ]
+    (home / "chat.log").write_bytes(
+        b"".join(_tape_entry(seq, ts, src, body) for seq, ts, src, body in entries))
+    result = discovery._coord_dm_disposition_age(home, now=_dm_now())
+    assert result["state"] == "verified"
+    assert result["dms"] == 1
+    assert result["open"] == 1
+    assert result["stall"] == 1
+    assert result["nonmind_sender_excluded"] == 2
+    assert result["sensor_excluded"] == 0
+    assert result["oldest_open"] == "health:5h30m"
+    assert "nonmind_sender_excluded=2" in result["sample"]
 
 
 def _settle_tape(home: Path, settlements: list[tuple[str, str, str]]) -> None:
