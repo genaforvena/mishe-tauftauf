@@ -78,7 +78,11 @@ or disconnected link word goes straight to the Note3, so a line is never silentl
 The exchange log records the `target` that actually played it, and when a
 Bose send fails and the line falls back to the Note3, the row also carries `bose_why`
 naming the failed step (synth, PCM conversion, or the send's exit code and stderr), so
-the cause stays in the log rather than only in a wake's stderr.
+the cause stays in the log rather than only in a wake's stderr. Every Bose-path spoken row also
+carries the synth engine (`tts`), synth time (`tts_s`), the PCM clip's playback duration
+(`pcm_s`), the whole synthesis path (`synth_s`: synth plus conversion), and the hub send time
+(`send_s`) — so a slow line names which stage cost the time; the fields are absent when the Bose
+path never synthesized.
 `checks/household-mouth.py` (duty `household-mouth`) reads those targets against the
 speaker path's own reading: GREEN when a line in the last 15 minutes played on the speaker
 while that path reads GREEN; RED when a line went out on the speaker while the speaker path

@@ -1472,16 +1472,20 @@ The map draws a `rssi vantages` line first among the derived status lines, direc
 core status: which vantage is answering decides whether the RSSI evidence means anything, so
 sensor validity survives the pane cut ahead of the daily-pattern notes (until 2026-12-12 it sat
 12th of 13 derived lines and was cut invisibly while the stale Redmi core line showed). It shows
-each vantage's latest state and age (found over seven days), then its hourly fresh coverage and its
-fresh-row share over the last hour, judged against that reader's own staleness bound, and — for a
+each vantage's latest state and age (found over seven days), then its time-weighted
+read-time coverage over the last hour (`% last hour`) and the share of recorded polls that came
+back under that reader's own staleness bound (`% fresh at poll`), and — for a
 vantage that still has a usable poll — the median age of those rows, or, when the last hour shows a
-hole between polls (below), the hole instead.
+hole between polls (below), the hole instead. The poll share was labeled `% fresh` until
+2026-12-21; "fresh at poll" names that it is judged at poll time, so `past 90s … 0% last hour,
+100% fresh at poll` no longer reads as a contradiction (the newest poll can be stale now while
+every recorded poll was fresh when written; the line still fits four wrapped rows at live width).
 A vantage with no usable poll in the hour carries neither: its verdict is the gap itself
 (`no usable poll for ...`), so a median over the one age at the hour edge beside it would read as a
 healthy stream:
-`redmi10 stale 2.9d (60s bound): 0% last hour, 38% fresh, median 7h;
-router-station current 4min (330s bound): 97% last hour, 92% fresh (1 no value), median 2min;
-note3 current 60s (180s bound): 98% last hour, 100% fresh, median 1min`.
+`redmi10 stale 2.9d (60s bound): 0% last hour, 38% fresh at poll, median 7h;
+router-station current 4min (330s bound): 97% last hour, 92% fresh at poll (1 no value), median 2min;
+note3 current 60s (180s bound): 98% last hour, 100% fresh at poll, median 1min`.
 
 Both ages in that clause are compact: the median (`31s`, `2min`, `7h`) and the
 vantage's own current/past/stale age band the same way (`current 4min`,
@@ -1517,9 +1521,9 @@ current on a rerender. A latest poll without a numeric age reads `UNKNOWN`; its 
 counts failed polls in the denominator: they lower the share, they do not vanish from
 it. The named no-value count shows how much of the (hour's) miss is failed polls rather
 than old rows:
-`77% fresh (6 no value)` is of the hour's attempts, answered and failed together. The two shares answer different questions.
+`77% fresh at poll (6 no value)` is of the hour's attempts, answered and failed together. The two shares answer different questions.
 
-The `fresh` share counts the age each row recorded when it was written, so it says how many polls
+The `fresh at poll` share counts the age each row recorded when it was written, so it says how many polls
 came back fresh, not how much of the retained history is fresh now: every row ages while it sits
 in the file. The `last hour` share is time-weighted over the trailing hour: each
 usable row (one that carried a value) contributes `[source, source+bound)`, where the source time is the row time
