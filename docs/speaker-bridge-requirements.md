@@ -256,3 +256,23 @@ recorded: at 21:22:48Z the transcript heard "слышно да да д стал�
 21:24Z reply acknowledged it; the rasp is gone on the live path. The room's verdict on the
 short "Yes" ack clip is still unasked.
 
+2026-12-21 09:05-09:12Z observations after the 04:45Z capture stall. The listener's FIFO reader
+(`cat capture.fifo`, child of the listener) held the FIFO with no consumer on its stdout pipe
+for 4 h 25 m: `pw-record` kept writing and the card stayed `headset-head-unit-msbc`, so playback
+was narrowband the whole time while `stream-status` said `capture_flowing: true`. Restarting
+`goluboytooth-audio.service` at 09:11Z released the stale pair; the listener reopened the FIFO
+within a second and the bridge restored `a2dp-sink` (capture ended, playback back on the speaker
+sink, volume 50). So `capture_flowing` alone does not prove the listener is consuming: the
+status describes the bridge side. A listener-side check (bytes read since the last status tick,
+or a capture silence timeout) would turn that silent stall into RED; the listener is the
+resolver. Separately, the persisted volume survived the restart at 50 (`netaudio volume` reads
+it), so R1's persistence held across a real reconnect here.
+
+`goluboytooth --help` and `goluboytooth /nonexistent/devices.json` do not exit: `invocation()`
+(`src/main.zig:109`) accepts them as DEVICES.json and the loop runs every 5 s with
+`speaker: UNKNOWN (BlueZ or the site file cannot be read)` (rc 124 under a 3 s timeout). Only a
+bare `goluboytooth` prints the usage line and exits 3, while `docs/deploy.md` says bad arguments
+print usage and exit 3. `--once /nonexistent/devices.json` exits 0 with the same UNKNOWN line.
+The resolver is gbt (breaker); the bounded fix is to reject `--help` and any `-`-prefixed
+argument where a path is expected, and to exit non-zero when DEVICES.json cannot be read.
+
