@@ -202,6 +202,7 @@ def test_process_counts_silence_level_segments_apart_from_room_sound(monkeypatch
     monkeypatch.setattr(ah, "gate_wav", lambda p: "DROP energy: silence")
     ledger = al.Ledger()
     seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0)
+    monkeypatch.setattr(al, "transcribe_segment", lambda wav, v, row=None: "")
     monkeypatch.setattr(ah, "rms_of_wav", lambda p: (al.SILENT_RMS_MAX, 8 * ah.RATE))
     al.process(seg, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
     monkeypatch.setattr(ah, "rms_of_wav", lambda p: (al.SILENT_RMS_MAX + 1, 8 * ah.RATE))
