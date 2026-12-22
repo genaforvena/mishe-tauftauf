@@ -92,6 +92,7 @@ UNSERVED_LEDGER = "wake-skip-ledger.json"
 REPLAY_LEDGER = "wake-replay-ledger.json"
 MODEL_WAIT_ID = "engine-wait"
 MODEL_WAIT_DETAIL = "no routed model available"
+HOLD_DEFERRED_DETAIL = "hold arrived after this start queued; slot handed back"
 # Recheck after the normal per-role start spacing. A running candidate can free a slot sooner, but
 # the next path/producer edge still performs the same read-only admission check.
 MODEL_WAIT_SECONDS = START_SPACING_SECONDS
@@ -250,6 +251,29 @@ def _hold_blocks_role(home: Path, role: str) -> bool:
 def _held(home: Path, role: str) -> bool:
     """Whether a hold or delivery admission blocks ``role`` at a wake boundary."""
     return _hold_blocks_role(home, role) or delivery_requests.admission_path(home).exists()
+
+
+def _promotion_hold_pending(home: Path, *, wait_s) -> bool:
+    """Whether a live promotion hold fences every role and is worth waiting out.
+
+    A start re-reads the hold at every admission attempt, so leaving the queue
+    when this is true keeps it from occupying a slot through the hold. Only a
+    promotion hold with a live (or unnamed) writer counts: a manual or boot hold
+    has no known end, and a dead writer's hold is the doctor's stale hold to clear.
+    ``wait_s`` <= 0 keeps the old immediate skip.
+    """
+    if wait_s <= 0:
+        return False
+    try:
+        text = (Path(home) / "hold").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False
+    except (OSError, UnicodeDecodeError):
+        return False
+    if not hold_text.is_promotion_hold(text):
+        return False
+    pid = hold_text.owner_pid(text)
+    return pid is None or process_alive(pid)
 
 
 HOLD_WAIT_POLL_S = 1.0
@@ -1289,6 +1313,18 @@ class _Worker:
     def run(self, dispatch):
         role, key = dispatch.role, dispatch.key
         if _held(Path(self.home), role):
+            # This start holds a slot and the hold arrived after it entered the queue
+            # (2026-12-22 06:03Z/06:39Z: 15 starts skipped in an hour, one per role).
+            # It must not keep the slot: a slot holder holds the promotion's shared
+            # dispatch lock, and the promotion is draining exactly those holders, so
+            # waiting here would extend the hold. For a live promotion hold, hand the
+            # slot back as a provably effect-free poll (the record is restored, nothing
+            # is dispatched) and let run_wake wait the hold out without a slot or
+            # ticket, then retry the same trigger; nothing ran, so no unserved skip is
+            # recorded. A delivery admission or a manual/boot/stale hold has no known
+            # end, so it keeps the old skip and its replay.
+            if _promotion_hold_pending(self.home, wait_s=self.timeout):
+                return WorkerResult("skipped", HOLD_DEFERRED_DETAIL)
             try:
                 record_wake_unserved(self.home, role, now=self.now)
             except TimeoutError as exc:
@@ -1430,17 +1466,55 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
             # minutes (2026-12-19 11:26-11:57 docs: 31 min while younger starts
             # selected).
             replay_start = role in pending_replays(home)
-            admission = (supervisor.running(role, replay=True) if replay_start
-                         else supervisor.running(role))
-            with admission as release_claim:      # role lock and a free slot
-                current = store.read(role)
-                if current is not None and current.state in (UNKNOWN, STARTED):
-                    result = _reconcile(home, role, current, supervisor, engine, now,
-                                        mail_reader, repo, timeout, release_claim=release_claim)
-                else:
-                    record = supervisor.dispatch(role, _key(role, int(now * 1e9) + os.getpid()),
-                                                 discard_skipped_poll=True, slot=release_claim)
-                    result = WakeResult(record.state.name, record.detail)
+            # A start that meets a promotion hold (at entry, in the slot queue or after
+            # it takes a slot) leaves the queue and waits the hold out here, without a
+            # slot or ticket: the promotion is draining running wakes, and a new holder
+            # of the shared dispatch lock would extend the drain. The queue gets the
+            # usual budget, and time spent waiting out a hold is on top of it (the wake
+            # unit's TimeoutStartSec is 3x the wake timeout). Without a relevant hold
+            # the old result stands: busy for a saturated queue, held for a hold or
+            # delivery admission.
+            queue_deadline = time.monotonic() + lock_wait
+            overall_deadline = queue_deadline + lock_wait
+            while True:
+                budget = max(0.0, queue_deadline - time.monotonic())
+                supervisor.lock_timeout = budget
+                replay_start = role in pending_replays(home)
+                admission = (supervisor.running(role, replay=True) if replay_start
+                             else supervisor.running(role))
+                try:
+                    with admission as release_claim:      # role lock and a free slot
+                        current = store.read(role)
+                        if current is not None and current.state in (UNKNOWN, STARTED):
+                            result = _reconcile(home, role, current, supervisor, engine, now,
+                                                mail_reader, repo, timeout, release_claim=release_claim)
+                        else:
+                            record = supervisor.dispatch(role, _key(role, int(now * 1e9) + os.getpid()),
+                                                         discard_skipped_poll=True, slot=release_claim)
+                            result = WakeResult(record.state.name, record.detail)
+                    if result.outcome == "skipped" and result.detail == HOLD_DEFERRED_DETAIL:
+                        # The worker took a slot, saw the hold and handed the slot back
+                        # without recording a skip: wait the hold out below and retry.
+                        result = WakeResult("held", "hold or delivery admission present")
+                    if result.outcome not in ("held",):
+                        break
+                except DispatchBusy as exc:
+                    result = WakeResult("busy", str(exc) or "another wake is running")
+                left = overall_deadline - time.monotonic()
+                if not _promotion_hold_pending(home, wait_s=left):
+                    return result
+                if _wait_for_promotion_hold(home, wait_s=left):
+                    now = wall_clock()
+                if _held(home, role):
+                    try:
+                        record_wake_unserved(home, role, now=now)
+                    except TimeoutError as exc:
+                        print(f"mishe: skip ledger record of {role} deferred: {exc}", file=sys.stderr)
+                    return WakeResult("held", "hold or delivery admission present")
+                # A new queue window and a new start budget for the next round: the
+                # hold just waited out was not the queue's doing.
+                queue_deadline = time.monotonic() + lock_wait
+                overall_deadline = queue_deadline + lock_wait
         except DispatchBusy as exc:
             return WakeResult("busy", str(exc) or "another wake is running")
         except SupervisorError as exc:

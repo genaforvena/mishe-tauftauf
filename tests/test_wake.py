@@ -1016,6 +1016,41 @@ def test_promotion_hold_wait_is_bounded_and_keeps_the_skip_record(home, monkeypa
     assert read_json(home / wake.REPLAY_LEDGER)["genome"] == NOW
 
 
+def test_a_start_queued_for_a_slot_waits_out_a_promotion_hold_instead_of_skipping(home, monkeypatch):
+    import fcntl
+    from mishe_tauftauf import hold_text
+    owed.touch_inbox(home, "genome")
+    monkeypatch.setattr(wake, "HOLD_WAIT_POLL_S", 0.01)
+    # 2026-12-22 06:03Z/06:39Z: starts queued for a slot when the next promotion's hold
+    # was written were recorded as unserved skips. A queued start must leave the queue,
+    # wait the hold out without a slot, and then run the same trigger.
+    slot = DispatchStore(home / "dispatch").slot_lock_path(0)
+    slot.parent.mkdir(parents=True, exist_ok=True)
+    hold = home / "hold"
+    slot_busy = threading.Event()
+    result = {}
+    engine = FakeEngine(do_yield)
+
+    def hold_slot():
+        with slot.open("a+") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            slot_busy.set()
+            time.sleep(0.4)               # the start below is queued by now
+            hold.write_text(hold_text.PROMOTION_PREFIX + f"\npid={os.getpid()} started=1\n")
+            time.sleep(1.2)               # the start waits this out without a slot
+            hold.unlink(missing_ok=True)
+    holder = threading.Thread(target=hold_slot)
+    holder.start()
+    assert slot_busy.wait(5)
+    result["r"] = wake.run_wake(home, "genome", roles=ROLES, engine=engine, now=NOW, timeout=60,
+                                mail_reader=lambda *a: [], starter=[].append, lock_wait=1.5,
+                                wall_clock=lambda: NOW)
+    holder.join(10)
+    assert result["r"].outcome == "completed" and len(engine.calls) == 1
+    assert "genome" not in (read_json(home / wake.UNSERVED_LEDGER) or {})
+    assert "genome" not in (read_json(home / wake.REPLAY_LEDGER) or {})
+
+
 def test_wait_for_promotion_hold_returns_at_once_for_manual_or_dead_holds(home):
     from mishe_tauftauf import hold_text
     slept = []
