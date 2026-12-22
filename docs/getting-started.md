@@ -240,9 +240,11 @@ A site can instead list ordered *candidates* (one engine and account pair each) 
 
 A *manual hold* is a site-wide stop: while it stands no model is called and owed wakes wait,
 though the installed units stay in place. `mishe hold off` (step 5) releases it. A
-promotion's short activation hold fences every wake, including the interactive `speaker`
-wake: a speaker turn can run near the wake timeout, so starting one during the hold would
-add a new shared-lock holder and extend delivery's wait for running wakes to settle.
+promotion writes its hold at promotion start, before the release check runs; the check
+runs without the dispatch lock, so a wake triggered during the check cannot take a slot
+and extend the later activation wait, and a check failure releases the hold and resumes
+owed wakes. A speaker turn started during the hold waits in place for the hold to clear
+(bounded by the wake's own lock-wait budget) and then evaluates its trigger.
 
 The command below uses the default prefix (`mishe`) and the default user unit
 directory. It is for the only Mishe plant using that manager. If another plant

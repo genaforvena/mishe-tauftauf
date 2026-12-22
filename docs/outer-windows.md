@@ -402,17 +402,18 @@ saturation nor the pressure cap explains it alone. Both counts are lower bounds 
 closed select spans only, and the line is reporting only.
 The detail also splits starts by whether the key epoch falls within 120 s of a
 delivered promotion's hold release (`work/releases` `delivered_at`). A promotion
-fences new wakes with the `hold` file while it waits for the dispatch lock, then
-`resume_owed` starts every owed role together, so the hold hides starts and its
-release appears here as queue wait. On 2026-12-19 (489 paired wakes, 137 long
-waits) 189 starts and 48 long waits fell in the 120 s after a release; burst
+writes its hold at promotion start, before the release check runs, fencing new wakes
+with the `hold` file; the check runs without the dispatch lock, so a wake triggered
+during the check cannot take a slot and extend the later activation wait, and a check
+failure releases the hold and resumes owed wakes. On 2026-12-19 (489 paired wakes,
+137 long waits) 189 starts and 48 long waits fell in the 120 s after a release; burst
 starts read p50 23 s, p90 817 s against other starts p50 85 s, p90 883 s. The
 line is reporting only.
 The detail also splits long waits by whether the key-epoch-to-select interval
-overlaps a delivered promotion's activation hold (`lock_wait.hold_started_at` to
+overlaps a delivered promotion's promotion hold (`lock_wait.hold_started_at` to
 `delivered_at`). A start skipped by a hold returns before any select row, so its
 delay shows in `wake-starvation`'s pending-replay age instead, and the overlap
-split is the direct measurement of the fence in this tail. At 2026-12-20 07:22Z,
+split is the direct measurement of the fence in this tail.
 0 of 107 long waits overlapped a hold, and the 47 never-full waits all ended
 within 5 s of a span end: the never-full tail is not the promotion fence, and
 hidden holders missing from the paired select spans (the occupancy lower bound)
