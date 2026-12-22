@@ -4999,11 +4999,15 @@ def _device_ping_one_row(row, max_cols, suffix=""):
             # Wi-Fi entirely (live 2026-12-15 16:28Z), which reads as a fault on our side.
             gone = rest.startswith("off the Wi-Fi")
             if bare:
-                return f"{name} silent"
-            if short_problem:
-                word = "silent"
-            elif gone:
+                return f"{name} {'left Wi-Fi' if gone else 'silent'}"
+            # A device that left the Wi-Fi is not merely silent: the household can
+            # turn a sleeping device on, but a gone one is off the network. Keep that
+            # distinction even in the short tier (live 2026-12-22 07:17Z at 100
+            # columns: "android-… silent" hid that the phone had left the Wi-Fi).
+            if gone:
                 word = "left Wi-Fi"
+            elif short_problem:
+                word = "silent"
             else:
                 word = "not answering" if "not answering" in rest else "no reply"
             # How long the device has been gone is what separates "left the Wi-Fi" from

@@ -757,3 +757,21 @@ def test_80_column_row_names_both_problem_devices_not_just_the_first():
     assert "iMac" in line and "android" in line, line
     assert "left Wi-Fi" in line, line
     assert "read 2 min ago" in line, line
+
+
+def test_short_tier_keeps_left_wifi_apart_from_silent():
+    """Live 2026-12-22 07:17Z at 100-120 columns: the short tier said
+    "android-… silent" although the phone had left the Wi-Fi entirely. A
+    household can wake a silent device; a gone one is off the network, so the
+    short word must not flatten the two."""
+    row = ("  DEVICE PING   UNKNOWN: iMac-Rozalia not answering the LAN (no ARP answer), "
+           "still on Wi-Fi (associated since 12-21 23:31Z, 1.3 h); "
+           "android-c8555260fe2d8f99 off the Wi-Fi (not listed by the router) and not "
+           "answering the LAN, not answering since 00:08Z (43 min); "
+           "Redmi-10 196 ms burst avg, 148 ms spaced avg, 0% loss; "
+           "iPad-Rozalia 78 ms burst avg, 109 ms spaced avg, 80% loss burst, "
+           "92% loss spaced out; read 2 min ago")
+    for cols in (100, 120):
+        line = view._device_ping_one_row(row, cols)
+        assert len(line) <= cols, (cols, line)
+        assert "android" in line and "left Wi-Fi" in line, (cols, line)
