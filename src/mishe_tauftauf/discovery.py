@@ -8081,21 +8081,48 @@ def _scan_tape_readings(home: Path, trace=None) -> dict | None:
             role: [] for role in roles}
         seen = 0
 
-        def observe(entry: FeedEntry) -> None:
+        def observe(entry) -> None:
             nonlocal seen
             if seen == 0:
                 try:
                     tape_start.append(decode_timestamp(entry.timestamp))
                 except (ValueError, TypeError):
                     pass
-            store_census._add_named(entry.body, named_records)
-            _recurrence_observe(wake_history, entry)
-            _disposition_observe(disp, entry, window_start)
+            named_records.update(entry.named)
+            if entry.source == "seed" and entry.wake is not None:
+                role, observation = entry.wake
+                if role in wake_history:
+                    wake_history[role].append((observation, _entry_timestamp(entry)))
+            try:
+                ts = datetime.fromisoformat(entry.timestamp.replace("Z", "+00:00"))
+                in_window = ts >= window_start
+                if entry.dm_target is not None and in_window:
+                    disp["all_dms"].append(
+                        (ts, entry.source, entry.dm_target, entry.sequence))
+                if entry.ref_digest is not None:
+                    disp["ref_time"].setdefault(entry.ref_digest, ts)
+                if in_window and entry.outcome_role is not None:
+                    if entry.body is None:
+                        raise TapeUnknown("projection omitted a wall-outcome body")
+                    disp["outcome_entries"].append(
+                        (ts, entry.outcome_role, entry.body))
+            except (OSError, ValueError, TapeUnknown) as exc:
+                if disp["fault"] is None:
+                    disp["fault"] = exc
             seen += 1
 
+        def projected_entries():
+            for entry in feed.iter_projection(trace=report):
+                observe(entry)
+                # classify_outcomes skips every entry with no reserved header
+                # and no reference line before reading its body; only the rest
+                # need an entry, and the projection kept their bodies.
+                if entry.facts.reserved or entry.facts.reference_lines > 0:
+                    yield FeedEntry(entry.sequence, entry.timestamp, entry.source,
+                                    entry.body or "", Path(home), entry.facts)
+
         coverage = classify_outcomes(
-            home, EVIDENCE_BINDING_CLAUSE_TIME,
-            entries=feed.iter_entries(trace=report), on_entry=observe)
+            home, EVIDENCE_BINDING_CLAUSE_TIME, entries=projected_entries())
     except (OSError, ValueError, RecordsUnknown, TapeUnknown):
         return None
     if coverage.get("unavailable"):

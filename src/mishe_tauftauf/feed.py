@@ -554,16 +554,20 @@ def _snapshot_binary() -> str:
     return str(binary)
 
 
-def _spawn_snapshot(handle, *, home, start_sequence: int, offset: int, size: int):
+def _spawn_snapshot(handle, *, home, start_sequence: int, offset: int, size: int,
+                    project: bool = False):
     """Run the one-pass reader over the captured range of the caller's handle.
 
     Like :func:`_spawn_frames`, the child reads ``/proc/self/fd/N`` so it reads
     the inode the caller locked. The child frames, computes facts and verifies
-    record references in one pass, streaming one ``E`` line per entry.
+    record references in one pass, streaming one ``E`` line per entry, or the
+    scan's ``P`` projection lines when ``project`` is set.
     """
     fd = handle.fileno()
     argv = [_snapshot_binary(), "read", f"/proc/self/fd/{fd}", "--home", str(home),
             "--start", str(start_sequence), "--offset", str(offset), "--size", str(size)]
+    if project:
+        argv.append("--project")
     return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, pass_fds=(fd,), close_fds=True)
 
@@ -638,6 +642,145 @@ def _snapshot_stream(handle, *, home, start_sequence: int = 1, offset: int = 0, 
             if offsets is not None and frame_offset is not None:
                 offsets.append(frame_offset)
             yield FeedEntry(sequence, timestamp, source, text, entry_home, facts)
+        complete = True
+    finally:
+        if not complete:
+            proc.kill()
+            proc.wait()
+            proc.stdout.close()
+            proc.stderr.close()
+        else:
+            proc.stdout.close()
+            rc = proc.wait()
+            err = proc.stderr.read().decode("utf-8", "replace").strip()
+            proc.stderr.close()
+            if rc == 0:
+                pass
+            elif rc == 2:
+                raise FeedError(err)
+            elif rc == 3:
+                raise ValueError(err)
+            elif rc == 4:
+                raise RecordsUnknown(f"mishe-snapshot exit {rc}: {err}")
+            else:
+                raise TapeUnknown(f"mishe-snapshot exit {rc}: {err}")
+
+
+@dataclass
+class ProjectedEntry:
+    """One entry's ``--project`` line: framing facts plus the scan's fold fields.
+
+    ``body`` is present only when the entry's facts do not settle classification
+    or the disposition reading needs the prose (a wall outcome), exactly as the
+    Rust projection emits it; otherwise it is ``None``.
+    """
+    sequence: int
+    offset: int
+    timestamp: str
+    source: str
+    facts: Facts
+    named: list[str]
+    wake: tuple[str, int] | None
+    dm_target: str | None
+    ref_digest: str | None
+    outcome_role: str | None
+    body: str | None
+    home: Path | None = field(default=None, compare=False, repr=False)
+
+
+def _snapshot_projection_stream(handle, *, home, start_sequence: int = 1, offset: int = 0,
+                                size: int, offsets: list[int] | None = None):
+    """The scan's per-entry projection, streamed by ``mishe-snapshot --project``.
+
+    One line per entry, then the body only when the projection says the
+    classifier or the disposition reading still needs it:
+
+    ``P <seq> <offset> <ts> <src> <nbytes> <reserved> <refs> <sole> <single>
+    <digest> <kind> <named,...|-> <wake-role:wake-obs|-> <dm-target|->
+    <ref-digest|-> <outcome-role|->``
+
+    Any non-contract line is ``TapeUnknown``; faults exit as in
+    :func:`_snapshot_stream`. When ``offsets`` is given, each reported offset
+    is appended for a checkpoint rebuild.
+    """
+    entry_home = Path(home)
+    proc = _spawn_snapshot(handle, home=home, start_sequence=start_sequence,
+                           offset=offset, size=size, project=True)
+    complete = False
+    try:
+        stdout = proc.stdout
+        while True:
+            line = stdout.readline()
+            if not line:
+                break
+            if not line.endswith(b"\n"):
+                raise TapeUnknown("mishe-snapshot output truncated mid-header")
+            parts = line[:-1].split(b" ")
+            if len(parts) != 17 or parts[0] != b"P":
+                raise TapeUnknown("mishe-snapshot emitted a non-contract projection header")
+            if (parts[6] not in (b"0", b"1") or parts[8] not in (b"0", b"1")
+                    or parts[9] not in (b"0", b"1")):
+                raise TapeUnknown("mishe-snapshot projection fact flag is not 0/1")
+            try:
+                sequence, frame_offset, nbytes = int(parts[1]), int(parts[2]), int(parts[5])
+                references = int(parts[7])
+                timestamp, source = parts[3].decode("ascii"), parts[4].decode("ascii")
+            except (ValueError, UnicodeDecodeError) as exc:
+                raise TapeUnknown(f"mishe-snapshot projection field invalid: {exc}") from exc
+            if nbytes < 0 or frame_offset < 0 or references < 0:
+                raise TapeUnknown("mishe-snapshot projection count is negative")
+            digest_raw, kind_raw = parts[10], parts[11]
+            if digest_raw == b"-":
+                digest = None
+            elif len(digest_raw) == 64 and not digest_raw.translate(None, _FACT_HEX):
+                digest = digest_raw.decode("ascii")
+            else:
+                raise TapeUnknown("mishe-snapshot projection digest is not a digest")
+            if kind_raw == b"-":
+                kind = None
+            else:
+                try:
+                    kind = kind_raw.decode("ascii")
+                except UnicodeDecodeError as exc:
+                    raise TapeUnknown(f"mishe-snapshot projection kind is not ASCII: {exc}") from exc
+            try:
+                named_raw = parts[12]
+                named = [] if named_raw == b"-" else [
+                    item.decode("utf-8") for item in named_raw.split(b",")]
+                wake_raw = parts[13]
+                if wake_raw == b"-":
+                    wake = None
+                else:
+                    role_raw, sep, obs_raw = wake_raw.partition(b":")
+                    if not sep or not role_raw or not obs_raw:
+                        raise TapeUnknown("mishe-snapshot projection wake field is malformed")
+                    wake = (role_raw.decode("ascii"), int(obs_raw))
+                dm_target = None if parts[14] == b"-" else parts[14].decode("utf-8")
+                ref_digest = None if parts[15] == b"-" else parts[15].decode("ascii")
+                outcome_role = None if parts[16] == b"-" else parts[16].decode("utf-8")
+            except (ValueError, UnicodeDecodeError) as exc:
+                raise TapeUnknown(f"mishe-snapshot projection field invalid: {exc}") from exc
+            if wake is not None and wake[1] <= 0:
+                raise TapeUnknown("mishe-snapshot projection observation is not positive")
+            reserved = parts[6] == b"1"
+            facts = Facts(reserved, references, parts[8] == b"1", parts[9] == b"1",
+                          digest, kind)
+            keep_body = (reserved or outcome_role is not None
+                         or (references > 0 and (kind is None or kind == "wall-outcome")))
+            body = None
+            if keep_body:
+                raw = stdout.read(nbytes)
+                if len(raw) != nbytes or stdout.read(1) != b"\n":
+                    raise TapeUnknown("mishe-snapshot projection body length disagrees with header")
+                try:
+                    body = raw.decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    raise TapeUnknown(f"mishe-snapshot projection body is not UTF-8: {exc}") from exc
+            if offsets is not None:
+                offsets.append(frame_offset)
+            yield ProjectedEntry(sequence, frame_offset, timestamp, source, facts,
+                                 named, wake, dm_target, ref_digest, outcome_role,
+                                 body, entry_home)
         complete = True
     finally:
         if not complete:
@@ -1979,6 +2122,52 @@ class Feed:
             offsets: list[int] = []
             count = 0
             for entry in _snapshot_stream(
+                    handle, home=self.home, offset=offset, size=end_offset,
+                    offsets=offsets if mode == "rebuild" else None):
+                count += 1
+                yield entry
+            if mode == "rebuild":
+                if len(offsets) != count:
+                    offsets = _frame_offsets(handle, offset, end_offset, start_sequence=1)
+                if len(offsets) != count:
+                    raise FeedError("feed frame index disagrees with canonical parser")
+                index = {
+                    "version": 1, "sequence": count,
+                    "tail_offset": offsets[-1] if offsets else 0,
+                    "checkpoints": [[1 + n * INDEX_STRIDE, offsets[n]]
+                                    for n in range(0, count, INDEX_STRIDE)],
+                }
+                self._publish_checkpoint(index, list(metadata))
+            if trace is not None:
+                trace("stage:snapshot:combined-pass:done")
+
+    def iter_projection(self, *, trace=None):
+        """Yield the scan's projected entries from one verified snapshot pass.
+
+        Same captured range and checkpoint rebuild as :meth:`iter_entries`, but
+        the child emits the ``--project`` lines the three readings fold, keeping
+        a body only where classification or disposition still reads it.
+        """
+        if not self.path.exists():
+            if self.index_path.exists():
+                raise FeedError("feed missing while checkpoint exists")
+            return
+        with self.path.open("rb") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_SH)
+            try:
+                mode, captured, _span = self._capture(
+                    handle, 1, None, True, True, True)
+                metadata = tuple(self._metadata(handle))
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            if mode == "empty":
+                return
+            if mode not in ("range", "rebuild"):
+                raise FeedError(f"unexpected snapshot capture mode: {mode}")
+            offset, end_offset = captured
+            offsets: list[int] = []
+            count = 0
+            for entry in _snapshot_projection_stream(
                     handle, home=self.home, offset=offset, size=end_offset,
                     offsets=offsets if mode == "rebuild" else None):
                 count += 1

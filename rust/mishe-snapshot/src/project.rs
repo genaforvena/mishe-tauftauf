@@ -83,7 +83,7 @@ pub fn named(body: &str, out: &mut Vec<String>) {
 /// catches it and skips); both skip the entry, so a non-decoding header is
 /// simply `None` here.
 fn wake(body: &str) -> Option<(String, u64)> {
-    let header = body.split('\n').next().unwrap_or("");
+    let header = first_line(body);
     let rest = header.strip_prefix(WAKE_PREFIX)?;
     let (role, rest) = take_while(rest, is_role_byte);
     if role.is_empty() {
@@ -109,6 +109,17 @@ fn wake(body: &str) -> Option<(String, u64)> {
     // A trailing '\r' is not a fullmatch: `\Z` is the true end and `\S`/digits
     // do not accept it. The header split above keeps it, so the checks fail it.
     Some((role.to_string(), observation))
+}
+
+/// Python `str.splitlines()`'s first line: the header ends at the first line
+/// break, including a bare `\r`, and a `\r\n` pair still yields the text
+/// before the `\r` (Python strips it; splitting on `\n` alone kept it and
+/// failed a valid CRLF wake header).
+fn first_line(body: &str) -> &str {
+    body.char_indices()
+        .find(|&(_, c)| matches!(c, '\n' | '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}'))
+        .map(|(i, _)| &body[..i])
+        .unwrap_or(body)
 }
 
 /// `[a-z0-9-]+` for the wake role.
@@ -277,7 +288,9 @@ pub fn write(
         p.ref_digest.as_deref().unwrap_or("-"),
         p.outcome_role.as_deref().unwrap_or("-"),
     )?;
-    let keep_body = f.reserved || (f.references > 0 && (kind.is_none() || kind == Some("wall-outcome")));
+    let keep_body = f.reserved
+        || p.outcome_role.is_some()
+        || (f.references > 0 && (kind.is_none() || kind == Some("wall-outcome")));
     out.write_all(b"\n")?;
     if keep_body {
         out.write_all(entry.body.as_bytes())?;
@@ -328,6 +341,8 @@ mod tests {
         assert_eq!(wake("seed wake genome observation=0\n"), None, "observation is [1-9]");
         assert_eq!(wake("seed wake genome observation=7 extra\n"), None, "fullmatch");
         assert_eq!(wake("seed yield genome wake=7\n"), None);
+        assert_eq!(wake("seed wake genome observation=9\r\n").map(|(r, o)| (r, o)), Some(("genome".to_string(), 9)));
+        assert_eq!(wake("seed wake genome observation=9\r"), Some(("genome".to_string(), 9)));
     }
 
     #[test]

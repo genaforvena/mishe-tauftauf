@@ -1468,29 +1468,6 @@
       "replaces": []
     },
     {
-      "name": "note3-body-app",
-      "command": [
-        "{python}",
-        "{repo}/checks/note3-body-app.py",
-        "--home",
-        "{home}",
-        "--state",
-        "{home}/health/note3-body-app.json"
-      ],
-      "every": 300,
-      "timeout": 30,
-      "max_age": 900,
-      "red_codes": [
-        2
-      ],
-      "unknown_codes": [
-        3
-      ],
-      "resolver": "senses",
-      "covers": "the Note3 body app's own perception stream (light and wifi_link_rssi receipts in body/space.json); a receipt older than 3600 s is RED (the stream stopped while the adb sampler may stay fresh, so household-phones cannot see it), an unreadable or receipt-less boundary is UNKNOWN; on RED the line also names the delivery chain unit-file states (android-body-usb masked 2026-12-10 was the Dec-2026 silent-stream cause); the standing verdict lives in unit-load-active",
-      "replaces": []
-    },
-    {
       "name": "engine-roster-health",
       "command": [
         "{python}",
@@ -3198,6 +3175,15 @@
         "checks/talk-conversation.py"
       ],
       "why": "retired 2026-12-19 with the bespoke call loop (0acc80169): reply templates, exchange windows and the separate household_voice_mind unit went away. A called name in the text-around-us stream now wakes the speaker role as an ordinary mind with the streamed talk, so no ack-grace/pending-answer check or conversation-end record exists to measure. The checks, tests, duties and their talk-* signals were removed; sync prunes the orphaned registrations."
+    },
+    {
+      "units": [
+        "mishe-producer-note3-body-app.service"
+      ],
+      "checks": [
+        "checks/note3-body-app.py"
+      ],
+      "why": "retired 2026-12-22 (senses): the Note3 body app is dead (silent since 2026-10-14; last receipt 2026-10-14T06:13:52Z). The adb sampler (tools/note3_sampler.py) supplies light/RSSI/wifi; household-phones reports both paths side by side and exits UNKNOWN when either is bad; unit-load-active (resolver health) still alarms the masked android-body-usb keeper that caused the Dec-2026 silence. Retired with its check and tests. Sync prunes the orphaned registration."
     }
   ],
   "kept": [
