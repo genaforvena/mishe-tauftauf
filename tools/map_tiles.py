@@ -3208,20 +3208,53 @@ def _other_room_day_gate_clause(rooms):
 
     The day guess is the max over both rooms, so the other room's adopted day
     gate still drives it; only when that is down too does the day prior fall
-    back to the hand-set 0.4. Names the other room's held-out counts so the
-    clause is evidence, not a promise; missing counts stay UNKNOWN.
+    back to the window's measured level or the hand-set 0.4. Names the other
+    room's held-out counts so the clause is evidence, not a promise; missing
+    counts stay UNKNOWN.
+
+    The floor is not always the constant. A refused window keeps its measured
+    ``level`` when that beat 0.4 on held-out hours (map_render.level_fallback),
+    for either room: the guess takes each room's value for the hour, so the
+    living room's 0.53 level can be the floor while this line reads the
+    bedroom's gate. Live 2026-12-22: living-room day gate refused (clustered t
+    0.48, base side), its level 0.526 kept, every day hour 05-08Z, 16Z, 18-20Z
+    read 0.53, and this line said "hand-set 0.4 is the floor".
     """
     other_key = next((k for k in ("bedroom", "living_room") if k != DAY_PRIOR_ROOM), None)
     other = rooms.get(other_key) if isinstance(rooms, dict) and other_key else None
     gate = other.get("day_gate") if isinstance(other, dict) else None
+    floor = _day_floor(rooms)
     if not (isinstance(gate, dict) and gate.get("adopted") is True):
-        return " — day prior falls back to hand-set 0.4"
+        return " — day prior falls back to " + floor
     hours = gate.get("heldout_n")
     days = gate.get("heldout_days")
     counts = ("held-out %dh/%dd" % (hours, days)
               if _num(hours) and _num(days) else "held-out counts UNKNOWN")
-    return ("; %s day gate adopted (%s) still drives day guesses; hand-set 0.4 is the floor"
-            % (ROOM_NAME[other_key], counts))
+    return ("; %s day gate adopted (%s) still drives day guesses; %s is the floor"
+            % (ROOM_NAME[other_key], counts, floor))
+
+
+def _day_floor(rooms):
+    """The highest value a refused day window keeps: a room's level, else hand-set 0.4.
+
+    Mirrors map_render.room_prior: a window's ``level`` is read only when that
+    window's gate is refused (an adopted gate with a thin hour cell keeps the
+    hand-set constant), and only when it carries a numeric p_level (the producer
+    records it only when it beat the constant on held-out hours). The day guess
+    takes the max over both rooms, so the floor is the highest level either
+    refused window keeps, and the constant when none does.
+    """
+    best = None
+    for key in ("bedroom", "living_room"):
+        room = rooms.get(key) if isinstance(rooms, dict) else None
+        gate = room.get("day_gate") if isinstance(room, dict) else None
+        if not isinstance(gate, dict) or gate.get("adopted") is True:
+            continue
+        level = gate.get("level")
+        value = level.get("p_level") if isinstance(level, dict) else None
+        if _num(value) and (best is None or value > best):
+            best = value
+    return "hand-set 0.4" if best is None else "room level %.2f" % best
 
 
 def learned_day_prior_line(site, now):

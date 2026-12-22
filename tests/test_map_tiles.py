@@ -2592,6 +2592,41 @@ def test_learned_day_prior_line_keeps_the_other_rooms_adopted_day_gate(tmp_path)
     assert "held-out counts UNKNOWN" in mt.learned_day_prior_line(site, NOW)
 
 
+def test_learned_day_prior_line_names_the_level_not_the_constant_as_the_floor(tmp_path):
+    """A refused day gate with a measured level does not fall back to 0.4.
+
+    Live 2026-12-22: the living-room day gate was refused (clustered t 0.48,
+    base side) but its level 0.526 beat the hand-set 0.4, and map_render
+    returned that level for every day hour 05-08Z, 16Z, 18-20Z. The line said
+    "hand-set 0.4 is the floor", which a reader would take as the day prior
+    being the constant.
+    """
+    site, path = _priors_site(tmp_path)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["living_room"] = {
+        "by_hour_utc": {},
+        "night_gate": {"adopted": False},
+        "day_gate": {"adopted": False,
+                     "level": {"p_level": 0.526, "brier_level": 0.2457,
+                               "brier_hand_set": 0.2654, "heldout_n": 670,
+                               "heldout_days": 46}}}
+    doc["rooms"]["bedroom"]["day_gate"] = {"adopted": False}
+    path.write_text(json.dumps(doc))
+    line = mt.learned_day_prior_line(site, NOW)
+    assert line.endswith("not adopted — day prior falls back to room level 0.53"), line
+    # The other room's adopted gate still wins the clause, but names the level floor.
+    doc["rooms"]["bedroom"]["day_gate"] = {"adopted": True, "heldout_n": 456,
+                                           "heldout_days": 45}
+    path.write_text(json.dumps(doc))
+    line = mt.learned_day_prior_line(site, NOW)
+    assert "bedroom day gate adopted (held-out 456h/45d)" in line, line
+    assert "room level 0.53 is the floor" in line, line
+    # A non-numeric level is not a level: the constant stays.
+    doc["rooms"]["living_room"]["day_gate"]["level"] = {"p_level": "0.526"}
+    path.write_text(json.dumps(doc))
+    assert "hand-set 0.4 is the floor" in mt.learned_day_prior_line(site, NOW)
+
+
 def test_learned_prior_line_rejects_legacy_validation_and_missing_day_counts(tmp_path):
     site, path = _priors_site(tmp_path)
     doc = json.loads(path.read_text())

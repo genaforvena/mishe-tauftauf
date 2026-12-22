@@ -2014,8 +2014,11 @@ bedroom and living-room hour priors, each room under its own window's gate
 `hand-set only` for the bedroom while a guess is driven by an adopted living-room
 value, or the reverse. The `learned day prior (living room)` line names the living
 room as its scope, its day adoption verdict (`adopted; 8 hours usable, 5 drive
-a guess`) and the held-out counts behind that verdict, or `not adopted — guesses
-use hand-set 0.4` when the day gate is absent or not adopted.
+a guess`) and the held-out counts behind that verdict, or `not adopted` plus the
+value a day guess keeps when the day gate is absent or not adopted: the other
+room's adopted day gate when it has one, otherwise the refused window's measured
+level (`room level 0.53 is the floor`) or `hand-set 0.4` when no level beat the
+constant.
 The usable count follows the renderer exactly: only a cell whose hour clears the
 same 20-hour/20-day and accuracy gates and has a numeric `p_active` counts,
 because those are the only cells `room_prior` consumes: a cell that clears the
