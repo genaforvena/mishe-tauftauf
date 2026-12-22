@@ -1106,3 +1106,25 @@ normalization both sit above what CVSD delivers at 100%. Open: the best gain (15
 needs one speech sample at 150 to decide, and clipping at 200 is the risk. Next bounded
 action: on the next call, read at 150% and compare its GigaAM text with the camera's
 transcript row for the same seconds.
+
+2026-12-22 16:50-16:58Z: 150% source gain kept, and what it has and has not shown.
+- The bluez_input source exists only while a listener has the capture FIFO open
+  (the bridge switches the card to `headset-head-unit-cvsd` then and restores
+  `a2dp-sink` when the reader closes). A probe that opens the FIFO itself:
+  `timeout 25 cat ~/.config/goluboytooth/capture.fifo > /var/tmp/fifo-probe.raw`.
+- The 150% setting persisted across that HFP close/reopen: the source read
+  `mono: 98304 / 150% / 10.57 dB` when it reappeared, and the card was back on
+  `a2dp-sink` two seconds after the reader closed.
+- A 21 s FIFO read at 150% with the house quiet: overall RMS 517 (peak 18204,
+  one sample at the rail). So 150% is not clipping in ordinary room audio, unlike
+  the 1126 clipped samples at 200%.
+- Not yet shown: that 150% transcribes speech. The room was quiet (GigaAM empty
+  on that read), and an acoustic loopback through the Bose is confounded: the
+  speaker's own echo cancellation nearly removes its playback from its mic (a
+  7 s direct capture during a 4 s playback read RMS 79-107). Scaling the same
+  captured PCM to 100/150/200% and transcribing it gave no text at any level,
+  but that window was playback residue, not speech, so it decides nothing.
+Open: best gain for speech. Next bounded action: on the next real call (or the
+next loud conversation), read the FIFO at 150% and compare its GigaAM text with
+the camera's transcript row for the same seconds; if 150% still drops speech,
+retest 200% with its clipping cost.
