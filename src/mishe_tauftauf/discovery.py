@@ -5896,7 +5896,7 @@ def _rebind_links(events: list[dict], checked: list[tuple],
     return links, stats, byte_relations
 
 
-SITE_COPY_MAX_FILES = 200_000
+SITE_COPY_MAX_FILES = 400_000
 """Entries one bounded site walk visits while looking for an owed row's bytes."""
 
 
