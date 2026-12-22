@@ -128,6 +128,21 @@ def test_passage_limit_is_reported_not_silently_truncated(tmp_path):
             docs_naming(root, [], passages=bad)
 
 
+def test_candidate_docs_are_not_hidden_by_an_earlier_docs_passage_count(tmp_path):
+    root = tmp_path / "repo"
+    (root / "docs").mkdir(parents=True)
+    (root / "README.md").write_text(
+        "budget_producer one\nbudget_producer two\nbudget_producer three\nbudget_producer four\n",
+        encoding="utf-8",
+    )
+    (root / "docs" / "late.md").write_text("budget_producer lives here too.\n", encoding="utf-8")
+    result = docs_naming(root, ["src/mishe_tauftauf/budget_producer.py"])
+    assert result["doc_paths"] == ["README.md", "docs/late.md"]
+    assert result["summary"]["truncated"] is True
+    late = next(doc for doc in result["changes"][0]["docs"] if doc["path"] == "docs/late.md")
+    assert late["passages"][0]["text"] == "budget_producer lives here too."
+
+
 def test_symlink_doc_outside_the_corpus_is_not_followed(tmp_path):
     root = _corpus(tmp_path)
     outside = tmp_path / "private.md"

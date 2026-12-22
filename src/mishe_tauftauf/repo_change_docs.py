@@ -62,19 +62,20 @@ def _token_pattern(identifier: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!{_TOKEN_EDGE}){re.escape(identifier)}(?!{_TOKEN_EDGE})", re.IGNORECASE)
 
 
-def _named_matches(root: Path, identifier: str, limit: int) -> dict:
-    """One corpus read -> token-hits with doc path, line and text in corpus order."""
+def _token_hits(root: Path, identifier: str) -> dict:
+    """Every token-hit naming `identifier` in corpus order, before any cap."""
     pattern = _token_pattern(identifier)
     found = search_docs(root, identifier, limit=_CORPUS_LIMIT)
-    kept: list[dict] = []
-    hits = 0
-    for match in found["matches"]:
-        if not pattern.search(match["text"]):
-            continue
-        hits += 1
-        if len(kept) < limit:
-            kept.append(match)
-    return {"passages": kept, "truncated": found["truncated"] or hits > len(kept)}
+    matches = [match for match in found["matches"] if pattern.search(match["text"])]
+    return {"matches": matches, "truncated": found["truncated"]}
+
+
+def _named_matches(root: Path, identifier: str, limit: int) -> dict:
+    """One corpus read -> token-hits with doc path, line and text in corpus order."""
+    found = _token_hits(root, identifier)
+    kept = found["matches"][:limit]
+    return {"passages": kept,
+            "truncated": found["truncated"] or len(found["matches"]) > len(kept)}
 
 
 def passages_for(root: Path, identifier: str, *, limit: int = 3) -> dict:
@@ -95,6 +96,10 @@ def passages_for(root: Path, identifier: str, *, limit: int = 3) -> dict:
 
 def docs_naming(root: Path, changed_paths: list[str], *, passages: int = 3) -> dict:
     """Group the reader docs that name each changed path. Pure; no wake, no model.
+
+    Every doc naming a token is a candidate: ``passages`` caps the retained
+    passages *per doc* and marks ``truncated`` when a doc has more, so an
+    earlier doc's passage count cannot hide a later candidate doc.
 
     Results are deterministic: changed paths deduplicate in first-seen order,
     identifiers run longest first, and doc paths and passages keep the corpus
@@ -117,13 +122,17 @@ def docs_naming(root: Path, changed_paths: list[str], *, passages: int = 3) -> d
         per_doc: dict[str, list[dict]] = {}
         identifiers = identifiers_for(relative)
         for identifier in identifiers:
-            found = _named_matches(root, identifier, passages)
+            found = _token_hits(root, identifier)
             truncated = truncated or found["truncated"]
-            for passage in found["passages"]:
+            for passage in found["matches"]:
                 entry = {"line": passage["line"], "text": passage["text"]}
                 bucket = per_doc.setdefault(passage["path"], [])
-                if entry not in bucket:
+                if entry in bucket:
+                    continue
+                if len(bucket) < passages:
                     bucket.append(entry)
+                else:
+                    truncated = True
         doc_paths.update(per_doc)
         docs = [{"path": path, "passages": sorted(per_doc[path], key=lambda p: p["line"])}
                 for path in sorted(per_doc)]

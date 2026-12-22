@@ -285,7 +285,15 @@ also refreshes the cached line; a failed one keeps the older number.
   shortened to `silent`, and a final bare tier drops the millisecond values
   (the read age is kept when it still fits) and shortens long names
   (`android-…`, first 8 chars plus `…` when longer than 11), keeping every
-  device, the silent marker and any loss pair. A burst-dead device whose spaced
+  device, the silent marker and any loss pair. Only when no all-device tier
+  fits does it fall back to leading-device prefixes: the full-word prefixes
+  naming two or more devices (descending device count) come first, then the
+  shortened-name and short-problem prefixes naming two or more devices, then
+  the single-device prefixes last (full wording before shortened), so one
+  device's full clause never hides a second problem device that could still
+  be named (live 2026-12-22 00:50Z at 80 columns: `iMac-Rozalia not
+  answering …` had won over the two-device row naming `android-… left
+  Wi-Fi`, the fact that made the line UNKNOWN). A burst-dead device whose spaced
   pass answered is never shortened to `silent` or `no reply` in any tier: the
   compact and short tiers name it `burst dead, spaced N% loss` (short:
   `burst-dead spaced N% loss`) and the bare tier names the loss alone (`N% loss`,
