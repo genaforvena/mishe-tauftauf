@@ -22,6 +22,7 @@ import time
 
 from pathlib import Path
 
+from . import release_records
 from .claude_error_text import is_oversize_review_error
 from .state_files import read_json, write_json
 
@@ -261,16 +262,16 @@ def _pending_review_release_names(home: Path) -> set[str]:
     release_root = os.path.abspath(Path(home) / "releases")
     protected: set[str] = set()
     try:
-        paths = sorted(records.glob("*.json"))
-    except OSError:
-        raise
-    for path in paths:
-        try:
-            record = read_json(path)
-        except (OSError, ValueError, TypeError):
-            raise ValueError(f"pending-review ledger unreadable: {path.name}") from None
-        if not isinstance(record, dict):
-            raise ValueError(f"pending-review ledger is not an object: {path.name}")
+        rows = release_records.records(Path(home), records)
+    except release_records.ReleaseRecordsUnknown as exc:
+        raise ValueError(f"pending-review ledger unreadable: {exc}") from None
+    for row in rows:
+        name = row["file"]
+        if "error" in row:
+            if row["error"] == "not-object":
+                raise ValueError(f"pending-review ledger is not an object: {name}")
+            raise ValueError(f"pending-review ledger unreadable: {name}")
+        record = row["fields"]
         if record.get("review_pending") is not True:
             continue
         phase = record.get("phase")
@@ -283,13 +284,13 @@ def _pending_review_release_names(home: Path) -> set[str]:
             if phase in {"UNKNOWN", "activating", "check-failed", "check-mutated-command",
                          "checking", "delivery-busy", "rolled-back", "waiting-for-wakes"}:
                 continue
-            raise ValueError(f"pending-review phase is unknown: {path.name}")
+            raise ValueError(f"pending-review phase is unknown: {name}")
         source = record.get("source")
         if not isinstance(source, str) or not Path(source).is_absolute():
-            raise ValueError(f"pending-review source is missing or not absolute: {path.name}")
+            raise ValueError(f"pending-review source is missing or not absolute: {name}")
         normalized = os.path.abspath(source)
         if os.path.dirname(normalized) != release_root:
-            raise ValueError(f"pending-review source is outside the release store: {path.name}")
+            raise ValueError(f"pending-review source is outside the release store: {name}")
         protected.add(os.path.basename(normalized))
     return protected
 

@@ -201,6 +201,13 @@ def private_tmux_server(tmp_path_factory):
     snapshot_bin, _snapshot_reason = resolve_snapshot_binary()
     if snapshot_bin and not os.environ.get("MISHE_SNAPSHOT_BIN"):
         patch.setenv("MISHE_SNAPSHOT_BIN", snapshot_bin)
+    # The release-ledger hold scan runs mishe-release-records and fails closed
+    # (ReleaseRecordsUnknown) without an override or a verified site install.
+    from mishe_tauftauf.release_records import site_install as release_records_install
+    site_home = os.environ.get("MISHE_SEED_HOME") or ""
+    release_bin = release_records_install(site_home) if site_home else None
+    if release_bin and not os.environ.get("MISHE_RELEASE_RECORDS_BIN"):
+        patch.setenv("MISHE_RELEASE_RECORDS_BIN", str(release_bin))
     patch.delenv("MISHE_SEED_HOME", raising=False)
     # A mind shell also exports MISHE_WAKE_KEY, and `mishe doctor` now publishes its meta-signal
     # only outside a wake (a wake's own doctor is a diagnostic, not the liveness probe). CI has no

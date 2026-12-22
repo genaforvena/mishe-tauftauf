@@ -1,0 +1,13 @@
+[package]
+name = "mishe-release-records"
+version = "0.1.0"
+edition = "2021"
+description = "Extract the review-state fields of release ledger records without decoding their payload blobs"
+license = "CC0-1.0"
+
+[dependencies]
+serde = "1.0.228"
+serde_json = "1.0.154"
+
+[profile.release]
+debug = false

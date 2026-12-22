@@ -39,7 +39,8 @@ mishe-unit-paths:mishe-unit-paths
 mishe-signal-samples:mishe-signal-sample
 mishe-role-view:mishe-role-view
 mishe-snapshot:mishe-snapshot
-mishe-cgroup-counters:mishe-cgroup-counters"
+mishe-cgroup-counters:mishe-cgroup-counters
+mishe-release-records:mishe-release-records"
 
 # Build output goes off the root filesystem: MISHE_BUILD_CACHE wins, then the scratch
 # mount when it is a writable mountpoint, else the site cache. Same policy as delivery_check.py.

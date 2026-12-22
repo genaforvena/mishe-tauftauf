@@ -7824,3 +7824,28 @@ A/B over the live paths, five alternating runs: median 0.746 -> 0.623 s (16%).
 The hash stage fell 3.78 -> 1.51 s in one scan run, but the snapshot stage
 swings with IO pressure, so that run is not a clean pair and only the A/B is
 claimed.
+
+### 10.282 The release ledger's 745 MB parse moves to Rust: 1.17 s -> 0.22 s (2026-12-21)
+
+Warm profile of the live scan (`nice -n 10`, memory PSI 0.00, source `ed3b2e449`):
+`_repo_release_retention` 1.55 s, of which `disk_budget._pending_review_release_names`
+takes 1.37 s reading 1,482 `work/releases/*.json` files (745 MB, median 600 KB) and
+spending 1.07 s in Python's `json.decoder.raw_decode`. The hold decision reads six
+top-level scalars; the bulk is `check`, `config_before`/`config_after` base64 blobs.
+
+New command `rust/mishe-release-records` (contract next to it) streams each record
+through serde_json, decodes only those six keys and discards every other value
+unallocated while still validating the document. On the live ledger: exact golden
+differential against Python `json.loads` over all 1,482 records, 0 mismatches; the
+protected set the caller computes is identical (97 names). Paired A/B, three runs over
+the live directory: Python reader 1.184/1.170/1.157 s, Rust 0.223/0.214/0.221 s
+(5.3x). `disk_budget._pending_review_release_names` now invokes the binary through
+`release_records.py` (fail-closed resolver, sha256-pinned site install; no Python
+fallback). Build/install wired in `tools/install-rust-binaries.sh` and CI;
+`tests/test_rust_release_records.py` (3 tests) plus `test_disk_budget.py` pass
+(26 passed); `tools/check_parsing.py` PASS with the adapter registered.
+
+Bounds: strict RFC 8259 rejects NaN/Infinity and nesting past 128 levels that
+Python accepted; both turn a record into a visible unreadable ledger, never an
+absent hold. Other readers of the same records (`release_promotion._rearm_scan`,
+`work_metrics`) still parse in Python and are the next candidate for this command.
