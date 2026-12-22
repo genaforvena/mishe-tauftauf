@@ -885,6 +885,19 @@ def test_select_only_start_is_red_and_names_wake_and_role(tmp_path):
     assert wake in msg and "pub" in msg
     assert "no outcome row" in msg
 
+def test_select_only_ages_from_the_select_not_a_stale_started_at(tmp_path):
+    # 2026-12-22 15:40Z: work_receipts.begin stamps the CLI-start clock, read before the start
+    # queued for a dispatch slot, so started_at was 28 min before the select; aging by it
+    # named a live 15-min wake killed (DM #317004). The select time is the run's start.
+    wake = "wake-genome-1000"
+    work_start(tmp_path, wake=wake, role="genome", at=NOW - 2640)
+    code, msg, _ = mod.evaluate([sel(wake=wake, role="genome", at=NOW - 900)], tmp_path, NOW)
+    assert code == 0 and "GREEN" in msg
+    # Without a usable select time the record's own clock is the fallback.
+    code, msg, _ = mod.evaluate([{"event": "select", "wake": wake, "role": "genome", "at": None}],
+                               tmp_path, NOW)
+    assert code == 2 and "1 select-only start(s)" in msg
+
 
 def test_select_only_guard_trip_is_attributed(tmp_path, monkeypatch):
     wake = "wake-pub-2000"

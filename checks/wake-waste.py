@@ -329,11 +329,16 @@ def select_only_starts(home, events, now, *, state=None):
     not killed mid-run (2026-12-20: eleven provider-429 waits named as guard-less kills); one
     younger than 40 min may still run, and so may one whose role still holds its dispatch or run
     lock (``wake_still_running``): a wake cut at the 4200 s hard cap has no outcome row for 70 min.
+
+    The age is the time since the ledger's ``select``, not since the work-start ``started_at``:
+    that field is the CLI-startup clock (work_receipts.begin), read before a start may queue for
+    a dispatch slot, so it can precede the run by half an hour (2026-12-22 15:25Z genome:
+    started_at 14:56:54Z, select 15:25:15Z) and age a live wake past the bound (DM #317004).
     """
     wakes = Path(home) / "wakes"
     if not wakes.is_dir():
         return []
-    selected, ended = set(), set()
+    selected, ended = {}, set()
     for ev in events:
         if ev is None:
             continue
@@ -341,7 +346,11 @@ def select_only_starts(home, events, now, *, state=None):
         if not isinstance(wake, str) or not wake:
             continue
         if ev["event"] == "select":
-            selected.add(wake)
+            at = ev.get("at")
+            if isinstance(at, (int, float)) and not isinstance(at, bool):
+                selected[wake] = at if wake not in selected else min(selected[wake], at)
+            else:
+                selected.setdefault(wake, None)
         elif ev["event"] == "outcome":
             ended.add(wake)
     found = []
@@ -364,7 +373,9 @@ def select_only_starts(home, events, now, *, state=None):
             record = json.loads((wakes / name).read_text())
         except (OSError, ValueError):
             record = None
-        start = record.get("started_at") if isinstance(record, dict) else None
+        start = selected[key]
+        if start is None:
+            start = record.get("started_at") if isinstance(record, dict) else None
         if not isinstance(start, (int, float)) or isinstance(start, bool):
             try:
                 start = entry.stat().st_mtime

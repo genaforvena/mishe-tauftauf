@@ -452,7 +452,11 @@ for an unavailable model, so it was not killed mid-run), younger than 40 minutes
 is not reported here: a wake cut at the 4200 s hard cap has no outcome row for up to 70 minutes, so the
 check also treats a role whose dispatch record reads `started`/`unknown`, or whose `.dispatch.run-<role>`
 lock is held, as still running, and an unreadable record or lock as no evidence of a kill (2026-12-22
-15:40Z: a genome wake that settled normally at 15:49Z was named killed while it ran).
+15:40Z: a genome wake that settled normally at 15:49Z was named killed while it ran). The 40 minutes are
+counted from the ledger's `select` event, the moment the wake took its dispatch slot, not from the
+`work-start` `started_at`: that field is the CLI-startup clock, read before a start may queue, so it can
+precede the run by half an hour (2026-12-22: `started_at` 14:56:54Z, select 15:25:15Z) and age a live wake
+past the bound.
 
 The RED message names a cause for each timeout or discard: `timeout after yield receipt` identifies
 a router timeout row whose retained yield receipt, stamped at or before the row, proves the hand-back
