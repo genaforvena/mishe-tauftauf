@@ -175,28 +175,28 @@ the decided band (the `12 of 13` below) falls below roughly 80%, raise `ORDINARY
 toward 0.70; the 56-of-61 figure is the escalation band, which no cut decides.
 
 The gate's cut is a measured number, so the evidence check prints a ladder over every
-paired `ordinary` offer at 0.3, 0.4, the live 0.5 and 0.6: 76/89, 61/70, 47/51,
+paired `ordinary` offer at 0.3, 0.4, the live 0.5 and 0.6: 77/90, 61/70, 47/51,
 and 26/30 confirmed respectively on the latest read. These counts show how many offers
 each cut would decide and how many a mind confirmed; read both together, never the
 decided count alone. The sample does not separate the cuts, so the gate stays at 0.5
 until a cut decides more at the same or better confirmation.
 
-Read 2026-12-22 00:40Z (latest; supersedes the 2026-12-21 20:55Z read and earlier passes):
-the 0.50-0.70 gate band has 28 decided rows, 13 paired, 12 of 13 matching
+Read 2026-12-22 01:14Z (latest; supersedes the 2026-12-22 00:40Z read and earlier passes):
+the 0.50-0.70 gate band has 29 decided rows, 13 paired, 12 of 13 matching
 the mind's label (by offer `ordinary` 12 of 13), and 0 of 11 matured fix-or-revert
-outcomes followed, with 17 still inside the 72 h window. The aged
-control reads 0 of 11 followed in the band against 38 of 397 at the 0.7 gate, so
+outcomes followed, with 18 still inside the 72 h window. The aged
+control reads 0 of 11 followed in the band against 38 of 399 at the 0.7 gate, so
 nothing yet says the low gate behaves worse than the model's own decisions. Across
-the post-cutoff escalations 199 are paired, 131 agreeing with the offer (72.9
+the post-cutoff escalations 200 are paired, 132 agreeing with the offer (73.6
 expected by chance, one-sided p<0.001); both offer texts are fully paired (old 70 of
-93 agree, 2026-12-12 text 61 of 106). Pairing is still a mind's job: only
+93 agree, 2026-12-12 text 62 of 107). Pairing is still a mind's job: only
 `commit-risk-final` writes a `final_label`, so the duty reports
 `N escalation(s) still unpaired` as a fact and a sweep is the whole repair; the
-2026-12-21 23:41Z wake paired the last escalation (`8e24d4c67a21` labeled
-`ordinary`) after the 20:55Z wake paired `958ec2242` (`ordinary`) and
-`a25bb1e11` (`dispatch-path`), and the debt reads zero at 2026-12-22 00:35Z
+2026-12-22 01:14Z wake paired `17b55c5d8` (`ordinary`), after the
+2026-12-21 23:41Z wake paired `8e24d4c67a21` (`ordinary`) and
+`a25bb1e11` (`dispatch-path`), and the debt reads zero at 2026-12-22 01:14Z
 (`commit_risk.pairing_debt` returns 0). The
-ladder is 0.3: 76/89, 0.4: 61/70, 0.5: 47/51, 0.6: 26/30 confirmed ordinary
+ladder is 0.3: 77/90, 0.4: 61/70, 0.5: 47/51, 0.6: 26/30 confirmed ordinary
 offers, still not separating the cuts. The 0.50 gate stays. What
 would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
 a materially better aged 0.7-gate rate (the gate is too permissive), or paired
