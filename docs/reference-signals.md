@@ -482,9 +482,12 @@ producer timeout — is what the second sample now settles.
   `discovery/`) next to the reclaimed bytes; a `--dry-run` reports that rate but
   leaves the stored baseline where it was. The rate is reported, not gated on,
   because no measured threshold separates useful from churning reclaim.
-  `memory.events high` keeps growing while the slice sits at its watermark (the
-  panes refill what was dropped within ~2 minutes), so it is not a reclaim-failure
-  signal by itself; unreadable inputs block the write. The `memory.reclaim` write
+  `memory.events.local high` keeps growing while the slice sits at its watermark
+  (the panes refill what was dropped within ~2 minutes), so it is not a
+  reclaim-failure signal by itself; unreadable inputs block the write. The slice's
+  own `.local` counter is read, not the hierarchical `memory.events` that child
+  cgroups crossing their own `memory.high` inflate; its delta is kept under
+  `memory_events_local_high` in the refault baseline (2026-12-22). The `memory.reclaim` write
   itself is synchronous and can outlast the duty's 30 s watchdog under thrash
   (2026-12-16 09:32Z: the run reached the write and was killed after 31.7 s,
   firing OnFailure): it now runs with a 20 s deadline (`WRITE_TIMEOUT_S`) and a

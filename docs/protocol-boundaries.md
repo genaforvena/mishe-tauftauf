@@ -407,7 +407,8 @@ read fails.
 `slice_memory_reclaim.py` is the other cgroup-memory adapter: it decodes the
 numeric `memory.current`/`memory.high` files (`max`, missing or garbled all
 decode to `None`), the `some avg10`/`avg60` line of `memory.pressure`, the
-`high` counter of `memory.events`, and the single `workingset_refault_file`
+`high` counter of `memory.events.local` (the slice's own, not the hierarchical
+`memory.events`), and the single `workingset_refault_file`
 counter of `memory.stat` (absent, unreadable or non-numeric decode to `None`)
 for `mishe-plants.slice`. Only the three gate inputs — current, high and
 pressure — block the write on an unknown: unreadable is never read as calm.
