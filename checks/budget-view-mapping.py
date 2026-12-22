@@ -37,12 +37,13 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
-import json
 import os
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "src"))
+from mishe_tauftauf.router_text import ledger_tail_events
 
 
 def site_home(argv: list[str]) -> Path:
@@ -138,16 +139,16 @@ def ledger_running(home: Path) -> tuple[dict | None, str | None]:
     """Per-role engine running now: an open select, closed by its matching fallback or outcome."""
     path = home / "engine" / "routing-ledger.jsonl"
     try:
-        lines = path.read_text().splitlines()[-600:]
+        # Read backwards for the newest 600 decoded rows instead of reading the whole
+        # 16 MB append-only ledger (by 2026-12-21) to slice its last 600 lines. The full
+        # read blocked this five-minute producer past its 60 s unit timeout under a host
+        # fs stall (2026-12-21 19:26Z class; router_text.ledger_tail_events).
+        events = ledger_tail_events(path, 600)
     except OSError as exc:
         return None, f"ledger unreadable: {exc}"
     running: dict[str, tuple[str | None, str]] = {}
-    for line in lines:
-        try:
-            ev = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(ev, dict) or not isinstance(ev.get("role"), str):
+    for ev in events:
+        if not isinstance(ev.get("role"), str):
             continue
         role = ev["role"]
         if ev.get("event") == "select":

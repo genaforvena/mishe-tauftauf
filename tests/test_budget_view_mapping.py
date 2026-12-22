@@ -150,6 +150,18 @@ def test_ledger_running_keeps_the_new_selection_after_an_older_outcome(tmp_path)
     assert mod.ledger_running(home) == ({"genome": "same"}, None)
 
 
+def test_ledger_running_reads_only_a_bounded_tail(tmp_path, monkeypatch):
+    home = tmp_path / "site"
+    (home / "engine").mkdir(parents=True)
+    events = [{"event": "select", "role": "genome", "key": "old"}]
+    events += [{"event": "outcome", "role": "other", "key": "k", "wake": f"w{i}"} for i in range(700)]
+    _ledger(home, events)
+    def forbidden(self, *args, **kwargs):
+        raise AssertionError("ledger_running must not read the whole ledger")
+    monkeypatch.setattr(Path, "read_text", forbidden)
+    assert mod.ledger_running(home) == ({}, None)
+
+
 def test_main_cannot_decide_without_the_window_module(tmp_path):
     home = _site(tmp_path, {})
     (home / "operator" / "budget" / "budget_view.py").unlink()
