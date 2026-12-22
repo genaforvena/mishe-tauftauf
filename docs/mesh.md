@@ -530,7 +530,7 @@ wake.
 - **`git` window.** Replays recent canonical Git history, then follows new commits.
 - **`wakes` window.** Replays recent wake starts, settlements and outputs, then follows.
   - A finished wake prints its final answer here. For an `omp` (oh-my-pi) wake — one of the
-    four coding agents a role can wake on, with `claude`, `codex` and `qwen` — a terse
+    four coding agents a role can wake on, with `claude`, `omp`, `codex` and `qwen` — a terse
     closing line is shown with what the mind said just before it. An `omp` wake's
     parallel tool calls keep their own output lines, so one call's late progress cannot
     replace another's result. Repeated finished results for one tool call are shown once with
