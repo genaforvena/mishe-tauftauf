@@ -691,3 +691,30 @@ listener reads the zero payloads as silent capture, not as a quiet room. Detecti
 paired capture with the camera plus the listener's silence accounting; period and trigger
 remain unknown. Disposition: recheck at the next room call or by 09:15Z (`--again 2h`),
 whichever comes first.
+
+2026-12-22 08:00-08:10Z (the decisive experiment above, carried out on this host by speaker):
+the HFP session was re-negotiated with the capture closed and the RX payload re-read in the same
+minute. Probes only; no household action; the room was loud (the camera read RMS 437.5 in a
+4 s simultaneous capture against the Bose's 36.3, zero-lag envelope r 0.011, best r 0.09 at
+70-80 ms, so no content match at any lag).
+
+- Re-negotiation: `pactl set-card-profile` Bose `a2dp-sink`, then `headset-head-unit-cvsd`:
+  `hcitool con` shows the eSCO handle moved from 9 to 10, and `pw-record` on the new
+  `bluez_input` source delivered 127600 bytes. RMS was 18.5 (per-second 46.7 then 7-15), i.e.
+  no better than the 36.3 before it.
+- Codec comparison on the same source, 4 s each: `headset-head-unit-msbc` RMS 14.2 (peak 228),
+  `headset-head-unit` (default) RMS 6.9 (peak 35), `headset-head-unit-cvsd` RMS 43.4 and 21.8 in
+  two captures after switching back. CVSD is the best of the three and still ~20 dB below the
+  camera; mSBC and the default profile are worse, so the codec choice is not the cure.
+- Sink volume is not the mic level: at volume 100 the Bose capture read RMS 50.5 (peak 2090)
+  against 36-43 at volume 50, a few dB, not the missing 20.
+- The HFP AG state could not be observed or toggled from the host: an 8 s `btmon` trace during a
+  profile switch shows only SCO data (no RFCOMM/AT lines are logged), so `AT+VGM`/AG-side gain
+  commands are not visible here. That part still needs gbt (breaker).
+
+Reading: the ~20 dB loss is not the codec negotiation, not the sink volume, and not a stuck
+session (a fresh eSCO handle gives the same level). It is inside the Bose's microphone DSP/AGC
+or its HFP AG-side gain, which the host can neither read nor set over this link. Resolver stays
+gbt (breaker) for the AG side; speaker's side is unchanged. Detection: paired capture against
+the camera (the zero-lag content correlation), as above. Disposition: recheck at the next room
+call or by 10:10Z (`--again 2h`).
