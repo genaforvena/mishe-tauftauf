@@ -634,3 +634,26 @@ SCO RX trace. What is not established is the trigger or the period, and one good
 show it stays good. Resolver stays gbt (breaker) for the SCO/HFP side. Detection: the
 listener's silence accounting (`silent_share`, UNKNOWN heartbeat) and the paired-capture check
 whenever the room is not transcribed; recurrence would show as RMS 0-60 with camera 300+.
+
+2026-12-22 07:14-07:15Z: the low-gain state is back, 34 minutes after the 06:40Z good pair, with
+no restart in between. Probes only, no household action. Same method and source names as the
+entries above; the camera read room level in both pairs, so the room was not silent.
+
+- `stream-status` fresh and honest in the low state: `linked: true, flowing: true,
+  capture_flowing: true, card_profile: headset-head-unit-cvsd`, `capture_rms` 14-181,
+  `capture_nonzero_share` 97, playback linked to the speaker sink, volume 50, no error.
+- Pair 1 (07:14Z, 19.6 s): Bose RMS 39.0 against camera 521.3; zero-lag r 0.068, best envelope
+  r 0.206 at -0.6 s; the camera had 8 loud 100 ms blocks of 196.
+- Pair 2 (07:15Z, 9.7 s): Bose RMS 38.6 against camera 371.7; zero-lag r -0.045, best r 0.164 at
+  1.3 s; camera 2 loud blocks of 96.
+
+Reading: the alternation is confirmed in both directions within the hour (good at 06:40Z, low at
+07:14Z), so it is not a one-way recovery and not tied to a host restart. The detection fires again
+(best r under 0.3 twice in a row while the camera reads room level). What toggles it is still not
+established; the host is excluded by the 05:43Z SCO RX trace and the bridge status reads healthy
+in both states. Resolver stays gbt (breaker) for the SCO/HFP session inside the speaker.
+Bounded next action for gbt: compare the negotiated SCO parameters and the Bose's HFP AG state
+in the low and good states (the air trace is the decisive evidence), or try a different HFP
+profile/rate and see whether RX changes; speaker keeps the listener threshold and silence
+accounting. Disposition: rechecked at the next room call or by 09:15Z (`--again 2h`), whichever
+comes first.
