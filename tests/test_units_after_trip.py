@@ -677,3 +677,45 @@ def test_restart_no_non_signal_failure_is_not_revived():
                                       act=True, grace=0, trip_stamps=[1000.0])
     assert code == 0 and state == {}
     assert not any(c[:1] == ["start"] for c in calls)
+
+
+def _rotated_journal_host(*, exit_stamp, journal=""):
+    calls = []
+
+    def run(args):
+        calls.append(list(args))
+        if args[:1] == ["list-unit-files"]:
+            return _Result("mishe-drill-probe.service enabled enabled\n")
+        if args[:1] == ["show"] and args[1] == "mishe-drill-probe.service":
+            exited = f"ExecMainExitTimestamp=@{exit_stamp}" if exit_stamp is not None else "ExecMainExitTimestamp="
+            return _Result("ActiveState=inactive\nResult=success\nRestart=always\n"
+                           "Slice=mishe-plants.slice\n" + exited + "\n")
+        if args[:1] == ["start"]:
+            return _Result()
+        return _Result()
+
+    def runj(args):
+        return _Result(journal)
+
+    return calls, run, runj
+
+
+def test_rotated_journal_restart_unit_exit_inside_trip_interval_is_dead_after_trip():
+    # 2026-12-22: light-cycle-monitor was killed by the 15:04-15:23Z explicit-stop trip; the journal
+    # rotated past its latch skip, so only its exit timestamp still places the death in the trip.
+    mod = _load()
+    calls, run, runj = _rotated_journal_host(exit_stamp=1005.0)
+    code, lines, state = mod.evaluate({}, now=1100.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=0, trip_intervals=[(1000.0, 1090.0)])
+    assert code == 2 and lines[0] == "dead after trip: 1"
+    assert any(c[:1] == ["start"] and c[1] == "mishe-drill-probe.service" for c in calls)
+
+
+def test_rotated_journal_exit_outside_trip_or_live_journal_is_not_revived():
+    mod = _load()
+    for exit_stamp, journal in ((900.0, ""), (1200.0, ""), (1005.0, "Stopped drill\n")):
+        calls, run, runj = _rotated_journal_host(exit_stamp=exit_stamp, journal=journal)
+        code, lines, state = mod.evaluate({}, now=1300.0, latch_present=False, run=run, runj=runj,
+                                          act=True, grace=0, trip_intervals=[(1000.0, 1090.0)])
+        assert code == 0 and state == {}, (exit_stamp, journal)
+        assert not any(c[:1] == ["start"] for c in calls)

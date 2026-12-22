@@ -669,6 +669,13 @@ A `Restart=on-failure` or `always` unit can also settle after the trip kill with
 inactive and no latch-skip line (the guard's stop transaction stops it). It is revived once as
 well, but only when its latest kill timestamp falls inside a recorded trip's sweep window; a clean
 stop, a later start or an old kill stays untouched.
+The journal rotates (about a week), so an old trip's skip line can be gone while the unit is still
+dead: observed 2026-12-22, `light-cycle-monitor.service` died at 15:06Z inside the 15:04-15:23Z
+explicit-stop trip, its journal was empty, and the check read it as clean for six days. When the
+journal has no entries at all for an enabled `Restart=always` unit in the stopped subtrees, its
+`ExecMainExitTimestamp` falling inside a recorded trip's latch-held interval (archive write to
+clear) is the corroboration instead; a unit with journal evidence still follows the rules above,
+so a clean stop still wins.
 Every run also names the most recent containment trip — its age and reason,
 read read-only from the live latch and the `tripped-*.json` archives in
 `/var/lib/mishe-containment` (malformed records skipped, future stamps

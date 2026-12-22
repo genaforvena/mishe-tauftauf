@@ -107,10 +107,58 @@ def enabled_units(run):
 
 
 def unit_props(run, name):
-    res = run(["show", name, "-p", "ActiveState,Result,Restart,Slice,Slices,LoadState"])
+    res = run(["show", name, "-p", "ActiveState,Result,Restart,Slice,Slices,LoadState,ExecMainExitTimestamp",
+               "--timestamp=unix"])
     if res.returncode != 0:
         raise RuntimeError(f"show {name} failed: {res.stderr.strip()}")
     return dict(line.split("=", 1) for line in res.stdout.splitlines() if "=" in line)
+
+
+def parse_unix_timestamp(value):
+    """Unix seconds from ``systemctl show --timestamp=unix`` (``@1797347198``), or None."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.startswith("@"):
+        text = text[1:]
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def journal_empty(runj, name):
+    """True when the journal has no entries for the unit (rotated past its last start, or never ran)."""
+    res = runj(["-u", name, "-n", "1", "-o", "cat", "--no-pager"])
+    if res.returncode != 0:
+        raise RuntimeError(f"journalctl {name} failed: {res.stderr.strip()}")
+    return not res.stdout.strip()
+
+
+def trip_intervals(state: Path, now: float) -> list[tuple[float, float]]:
+    """(start, cleared) intervals for recorded trips: a unit exiting with the latch held died in a sweep."""
+    rows = []
+    try:
+        paths = sorted(state.glob("tripped-*.json"))
+    except OSError:
+        return rows
+    for path in paths:
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        at = record.get("at") if isinstance(record, dict) else None
+        if not isinstance(at, (int, float)) or isinstance(at, bool) or at > now:
+            continue
+        cleared = now
+        stem = path.stem
+        if stem.startswith("tripped-"):
+            try:
+                cleared = float(stem.split("-", 1)[1]) / 1e9
+            except ValueError:
+                continue
+        rows.append((float(at), min(float(cleared), now)))
+    return rows
 
 
 def in_stopped_subtree(props: dict, name: str) -> bool:
@@ -258,7 +306,7 @@ def latest_trip(state: Path, now: float) -> str | None:
     at, reason = max(rows)
     return f"latest containment trip {(now - at) / 60:.1f} min ago: {reason}"
 def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bool, grace: float, persist=None,
-             trip_stamps=()):
+             trip_stamps=(), trip_intervals=()):
     """Return (exit_code, lines, new_state). Pure except for the injected run/runj/persist calls.
 
     ``trip_stamps`` are the recorded containment trip times: a Restart=no unit killed by the sweep
@@ -321,6 +369,14 @@ def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bo
                     skip = killed is not None and any(
                         at - TRIP_KILL_BEFORE_SECONDS <= killed <= at + TRIP_KILL_AFTER_SECONDS
                         for at in trip_stamps)
+                if not skip and journal_empty(runj, name):
+                    # The journal rotated past this unit's last start/skip (2026-12-22: light-cycle-monitor
+                    # died at 15:06Z inside the 15:04-15:23Z trip, restart skipped by the latch, journal
+                    # then rotated and the check read it as clean). The unit's own exit timestamp still
+                    # places the death inside a recorded trip interval, between latch write and clear.
+                    exit_ts = parse_unix_timestamp(props.get("ExecMainExitTimestamp"))
+                    skip = exit_ts is not None and any(
+                        start <= exit_ts <= cleared for start, cleared in trip_intervals)
                 if not (skip or (start_limit and died_to_trip_sweep(runj, name))):
                     continue
             episode = state.get(name, {"dead_since": now, "started": False})
@@ -378,7 +434,8 @@ def main(argv=None) -> int:
         code, lines, new_state = evaluate(load_state(state_path), now=now, latch_present=LATCH.exists(),
                                           run=run_systemctl, runj=run_journal, act=args.act, grace=args.grace,
                                           persist=lambda st: save_state(state_path, st),
-                                          trip_stamps=[at for at, _ in trip_records(GUARD_STATE, now)])
+                                          trip_stamps=[at for at, _ in trip_records(GUARD_STATE, now)],
+                                          trip_intervals=trip_intervals(GUARD_STATE, now))
     except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
         print(f"units-after-trip: cannot observe: {exc}")
         return 3
