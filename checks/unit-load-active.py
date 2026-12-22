@@ -14,8 +14,7 @@ wrong one to trust:
   reads GREEN over its absence. Observed 2026-12-10: ``android-body-usb``
   (the Note3 USB loopback keeper) was masked, the host lost the
   ``adb reverse`` mapping, and the Note3 body-app stream stayed silent for
-  weeks behind a fresh adb sampler. The ``note3-body-app`` duty named the
-  silence; nothing named the masked keeper.
+  weeks behind a fresh adb sampler. Nothing named the masked keeper then;
 
 This check reads both lanes and trusts the worse one:
 

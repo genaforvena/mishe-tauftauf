@@ -1201,7 +1201,7 @@
         3
       ],
       "resolver": "health",
-      "covers": "loaded android-body/note3 units systemd refuses (load != loaded, e.g. bad-setting while still active from an older generation) and the watched delivery chain unit files (masked/disabled/missing = RED). Added 2026-12-16: android-body-usb masked 2026-12-10 stopped the Note3 body-app stream for weeks while note3-body-app named only the silence; a masked unit is absent from list-units, so this reads list-unit-files too. UNKNOWN when systemctl unreadable. Failed-state verdicts stay with failed-unit-residue.",
+      "covers": "loaded android-body/note3 units systemd refuses (load != loaded, e.g. bad-setting while still active from an older generation) and the watched delivery chain unit files (masked/disabled/missing = RED). Added 2026-12-16: android-body-usb masked 2026-12-10 stopped the Note3 body-app stream for weeks while nothing named the masked keeper; a masked unit is absent from list-units, so this reads list-unit-files too. UNKNOWN when systemctl unreadable. Failed-state verdicts stay with failed-unit-residue.",
       "replaces": []
     },
     {
@@ -1446,7 +1446,7 @@
       "max_age": 180,
       "resolver": "senses",
       "replaces": [],
-      "covers": "one age-stamped Wi-Fi RSSI row per vantage (Redmi10 body queue, router-station view of Redmi-10, and Note3 adb sampler link) appended to senses/map/rssi-history.jsonl every two minutes (120 s keeps the timer under the host start limit of 3 per 5 min); GREEN while the newest row is under three minutes old, UNKNOWN when the writer stops or fails. The Note3 vantage is the sampler path only; the silent Note3 body-app stream is watched by the note3-body-app duty."
+      "covers": "one age-stamped Wi-Fi RSSI row per vantage (Redmi10 body queue, router-station view of Redmi-10, and Note3 adb sampler link) appended to senses/map/rssi-history.jsonl every two minutes (120 s keeps the timer under the host start limit of 3 per 5 min); GREEN while the newest row is under three minutes old, UNKNOWN when the writer stops or fails. The Note3 vantage is the sampler path only; the silent Note3 body-app stream is a different path that household-phones reports."
     },
     {
       "name": "household-phones",

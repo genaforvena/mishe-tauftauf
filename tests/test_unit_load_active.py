@@ -107,4 +107,4 @@ def test_the_duty_is_declared_with_bounded_timing():
     assert item["max_age"] <= 6 * item["every"]
     assert item.get("red_codes") == [2] and item.get("unknown_codes") == [3]
     # the failure it names must be stated against the silence it hid
-    assert "masked" in item["covers"] and "note3-body-app" in item["covers"]
+    assert "masked" in item["covers"] and "Note3 body-app stream" in item["covers"]

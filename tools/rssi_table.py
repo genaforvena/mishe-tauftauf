@@ -10,7 +10,7 @@ Vantages:
   note3           the Note3 adb sampler's own Wi-Fi link RSSI (host wall_ts,
                   one row per minute). This is the sampler path, NOT the
                   Note3 body-app perception stream (silent since 2026-10-14;
-                  `note3-body-app` duty watches that path). Stale bound is
+                  the `household-phones` duty names it). Stale bound is
                   NOTE3_STALE_S, wider than the sampler's 300 s row gate in
                   tools/household_collector.py only in that a 2-minute poll
                   may legitimately see a row up to ~2 intervals old.
@@ -243,8 +243,8 @@ def note3_vantage():
     `rssi_dbm`, and judges it against NOTE3_STALE_S. A disconnected or
     unknown wifi row is UNKNOWN naming the sampler's reason; an older ok
     value is never substituted. This is the sampler path only: the Note3
-    body-app stream (silent since 2026-10-14) is a different path watched
-    by the `note3-body-app` duty and must not be answered for here.
+    body-app stream (silent since 2026-10-14) is a different path, reported
+    by the `household-phones` duty, and must not be answered for here.
     """
 
     base = {"vantage": "note3", "source": NOTE3_GLOB}

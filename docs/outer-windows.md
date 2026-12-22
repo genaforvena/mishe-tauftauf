@@ -778,22 +778,15 @@ thinnest-hour naming when hours differ and `(N hour uncounted)` instead when an 
 has no count, exactly as the room lines above — or `day depth UNKNOWN (curve has no day
 count)` for a curve written before the count existed.
 
-The silence of the Note3 body app is also a duty, not only a line in this pane. The
-`note3-body-app` duty ages the `light` and `wifi_link_rssi` consumer receipts of the `note3`
-node in `body/space.json` and goes RED when the stalest of them is older than an hour: a
-receipt that exists and is dated is a stream that stopped, not an absent measurement, so a
-missing or unreadable boundary file is UNKNOWN and never RED. A channel with no numeric receipt
-is UNKNOWN and is named in the line; the other channel's fresh receipt never turns the duty GREEN
-by itself. The `household-phones`
-producer records the same silence in its detail and, since c665f0a68, does not answer GREEN on a
+The silence of the Note3 body app is visible in this pane and in the `household-phones` duty, whose
+`covers` states it: the body app has been silent since 2026-10-14 (last receipt 06:13:52Z) and its
+receipt-ageing duty was retired 2026-12-22, because the adb sampler supplies
+the light, RSSI and link readings instead. The `household-phones`
+producer records the silence in its detail and, since c665f0a68, does not answer GREEN on a
 fresh adb sampler alone: it exits UNKNOWN when the Note3 body-app stream is silent, so the signal
-ages to UNKNOWN instead of masking the silence (the case that went unnoticed for 47.6 days, last
-receipt 2026-10-14T06:13:52Z). The `note3-body-app` duty remains the RED alarm; the adb sampler and
+ages to UNKNOWN instead of masking the silence (the case that went unnoticed for 47.6 days). The adb sampler and
 the body app are two different paths; a fresh raw light sample from one never answers for the other.
-On RED its line also names the host-side delivery chain's unit-file states, read live from
-systemctl: a masked `android-body-usb` keeper (masked 2026-12-10) is named `UNSTARTABLE`, and an
-unreadable systemctl reads as delivery chain unobserved — the diagnosis qualifies the RED and
-never changes its verdict. The standing verdict on those units is the `unit-load-active` duty:
+The standing verdict on the delivery-chain units is the `unit-load-active` duty:
 RED when a loaded android-body or Note3 unit fails to load (a bad fragment can still read
 `active (running)` from an older generation), or a watched delivery-chain unit file is masked,
 disabled or missing; UNKNOWN when systemctl is unreadable. A masked unit vanishes from
@@ -1524,8 +1517,7 @@ two hours, hours to 48 h, days beyond (`10 min old`, `3 h old`, `2.3d`) — not 
 banded age elsewhere on the pane; the numeric `*_age_s` fields and the stale
 bounds stay exact. The Note3
 vantage is the sampler path only — it never answers for the Note3 body-app
-stream, silent since 2026-10-14 and watched by the `note3-body-app` duty
-(see the NOTE3 sampler line below). Live 2026-12-15 12:02Z the table read
+stream, silent since 2026-10-14 (the `household-phones` duty states it; see the NOTE3 sampler line below). Live 2026-12-15 12:02Z the table read
 note3 at -15 dBm, 24 s old, from `note3_samples_run_unit.jsonl`.
 
 The suffix counts the polls in that same last hour that carried no usable value: a poll with

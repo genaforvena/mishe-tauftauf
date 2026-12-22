@@ -40,12 +40,13 @@ stamp) and read from a bounded tail. A residual over 0.5 lux (outside a light tr
 excluded by name) makes the row UNKNOWN with `ch0-body-app-disagreement` instead of verified; when the
 body-app stream is stale or unpaired the historical band calibration stands alone. Redmi10's row does
 carry `lux_mean`, because its stream
-log reports a `lux` value directly. The `note3-body-app` duty
-reports the other path and goes RED when its own receipts are older than an hour; on RED its line
-also names the host-side delivery chain's unit-file states (a masked `android-body-usb` keeper was
-the Dec-2026 silent-stream cause, named `UNSTARTABLE`; unreadable systemctl reads unobserved, and
-the verdict itself never changes), while the standing alarm for a unit systemd refuses to load or
-a watched delivery unit that is masked, disabled or missing is `unit-load-active`; read it beside
+log reports a `lux` value directly. The Note3 body app has been silent since 2026-10-14, so its
+receipt-ageing duty was retired 2026-12-22; the
+adb sampler supplies its light, RSSI and link readings instead. The standing alarm for a unit systemd
+refuses to load or a watched delivery unit that is masked, disabled or missing is `unit-load-active`
+(it reads `list-unit-files` too, since a masked unit vanishes from `list-units`; a masked
+`android-body-usb` keeper was the Dec-2026 silent-stream cause, and unreadable systemctl reads
+UNKNOWN); read it beside
 the store, as the senses window does in [Outer windows](outer-windows.md). The `household-phones`
 duty is GREEN only when both phones read `ok`; a silent body app no longer masks a healthy adb
 sampler, because the two paths are reported side by side in the row.
