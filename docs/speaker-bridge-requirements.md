@@ -527,3 +527,33 @@ is a content-level reading across a profile reselect (the card still sits on
 `headset-head-unit-cvsd`) and whether the ~0.5 s Bose-mic latency can shrink. No gbt action
 is requested from this alone; speaker reopens with evidence if a reselect drops the
 content-correlation.
+
+2026-12-22 04:57-05:06Z: the intermittent low-gain state of the Bose mic, with content
+evidence. Probes only, no household action. Sources named exactly from
+`pactl list short sources`: `bluez_input.28_11_A5_B8_9E_A2.0` (the Bose HFP mic, card on
+`headset-head-unit-cvsd`) against `alsa_input.usb-AVEO_Technology_Corp._USB2.0_Camera-02.mono-fallback`
+(the listener's fallback, same room); 12-14 s paired `pw-record` captures at 16 kHz mono.
+
+- High gain (04:59Z): Bose RMS 141.5, camera 875.8, and the 300-3400 Hz envelope (8 ms
+  frames) correlates at r 0.949 with the Bose about 0.56 s later (zero-lag r -0.009). So in
+  this state the Bose mic hears the room's content clearly.
+- The gain then fell with no profile reselect: Bose RMS 141.5 at 04:59Z, 8.4 at 05:01Z,
+  22.7 at 05:06Z, while `pactl` read the source at 100%, unmuted, and `stream-status` kept
+  `card_profile: headset-head-unit-cvsd`, `capture_flowing: true`, `capture_rms` 6.
+- In the low state the *content* collapses too, not only the level: two paired captures read
+  Bose RMS 29.8 and 53.4 against camera 285.6 and 271.4, best envelope r 0.141 at 0.26 s and
+  0.091 at 0.71 s. A pure attenuation would keep the correlation; this does not.
+- The listener's rows in the same minutes read `DROP energy: silence (RMS 21-107 < threshold
+  300)` with crest 51-79 (impulsive clicks), so the room is not transcribed while the source
+  is in this state.
+
+Reading: the Bose mic alternates between a usable state (r ~0.95, RMS ~150) and a state where
+it carries clicks at RMS under ~110 with almost no room content, without a profile change and
+with the source gain at 100%. gbt/breaker's 03:32Z finding (gain ~15 dB low, recovers on its
+own) is the same state seen from the level side. What is not established is what toggles it
+(Bose DSP/AGC, the HFP session, or the CVSD link). Resolver: gbt (breaker) for the bridge/HFP
+session side; speaker keeps the listener's threshold and silence accounting. Bounded next
+action: the next time the listener's DROP rows sit at RMS under 110 with crest above 40 for
+more than two minutes, pair a Bose/camera capture and record which state the envelope
+correlation is in, then compare across a bridge restart. Detection: envelope r at the best
+positive lag below 0.3 while the camera reads room level (RMS above 200), twice in a row.
