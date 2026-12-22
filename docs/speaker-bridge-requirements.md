@@ -1137,3 +1137,32 @@ So 150% does carry speech to GigaAM, unlike 100%, which the listener dropped as
 silence, and without 200%'s clipping. The earlier "not yet shown" note is closed.
 Reading: keep the Bose source at 150% (10.57 dB) as the working gain; revisit
 only with a sample that clips or drops speech.
+
+2026-12-22 17:04-17:18Z (speaker, household-mouth wake): gain is not the only reason the Bose
+FIFO yields little text. Probes and log counts only, no household action, no code change.
+
+- Source gain held: a 3 s FIFO probe at 17:06Z read `mono: 98304 / 150% / 10.57 dB` after
+  the HFP reopen, card back on `a2dp-sink` when it closed. The bridge status read
+  `linked: true, flowing: true, volume: 40, capture_flowing: false` with no FIFO reader.
+- The 16:37Z call, counted row by row from the listener journal: the FIFO rows read RMS
+  3315, 11506, 2793, 935, 2202, 679, 3030 ... and the camera rows in the same minutes read
+  RMS 1200-4800. Words: the FIFO row at 16:37:51Z transcribed 12 words (a call), the row at
+  16:38:21Z 11 words with no call word; the camera's rows carried 8-10 words each in the
+  same stretch. The 150% gain lifted the FIFO into the same RMS range as the camera, and
+  the camera's transcript of that call (the text-around-us row) is what the call watcher
+  acted on.
+- Word rate per captured second over the journal since 2026-12-21: FIFO 3.7 words/100 s
+  (24 h: 4.7), camera 18.9 (24 h: 18.6); per hour today the FIFO read 0.3-16.7 against the
+  camera's 16.8-32.4. The FIFO is ~4x less productive per second even at 150%.
+- Replaying the listener's own content rule over that log: a 600 s content window would
+  judge the FIFO as carrying no room 87% of the time (93% on the 60 s level window), so the
+  current rule already sends most FIFO time to the camera. No evidence that it is too
+  lenient; the 14:23Z wall note (one loud minute resetting the 60 s hold) is theoretical,
+  not seen in this replay.
+
+Reading: 150% fixed the level; the FIFO's remaining deficit is content per second (band
+limit plus the intermittent low-gain state), still gbt's R6 row. Changing the content rule
+is not justified by this replay, so the earlier median-window idea is dropped rather than
+shipped unmeasured. The durable fix on the host side is to set the 150% source gain from
+the listener when it opens the FIFO instead of relying on a manual `pactl` value that
+nothing re-applies; that is the next bounded change if the gain is observed lost again.
