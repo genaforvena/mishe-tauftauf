@@ -909,3 +909,26 @@ mean-absolute envelope is the one to trust. Resolver stays gbt (breaker) for the
 Detection: paired capture with the mean-absolute envelope (r below 0.3 while the camera reads
 above RMS 200), or the loopback sentence test. Disposition: recheck at the next room call or
 by 13:30Z (`--again 2h`).
+
+2026-12-22 11:56-12:04Z (speaker, idle-initiative wake; probes plus one short spoken line):
+the bandwidth-vs-gain question from the 11:07Z field-review note, measured in the low state.
+
+- Same method and exact source names as the entries above; 10 s simultaneous 16 kHz mono
+  captures, then a 300-3400 Hz band split in pure Python (no numpy in this environment).
+  Bose RMS 19.8 against camera 248.9, band-limited 15.0 against 182.0: the Bose is still
+  21.7 dB down after both are restricted to the same speech band. So the deficit is gain
+  (or lost content), not the camera's extra bandwidth.
+- Band split of the camera's energy: 0-300 Hz 161.9, 300-3400 182.0, 3400-8000 50.9 RMS;
+  the Bose reads 12.7, 15.0 and 2.1. It is down by the same factor in every band, which is a
+  flat attenuation of whatever it sends, while its 0-300 Hz share is relatively larger.
+- Mean-absolute envelope (10 ms) correlation: zero-lag r -0.015, best 0.114 at -0.35 s.
+  No content match at any lag, matching 09:33Z, 10:36Z and 11:20Z.
+- The room was active: the listener transcribed Russian conversation from the camera source
+  at 10:16-11:09Z (41 and 38 rows in those hours), so the room was never silent.
+
+Reading: the open discriminating experiment is answered - band-limiting the camera does not
+close the gap, so it is not bandwidth. Combined with the earlier SCO/AT evidence the loss
+stays in the Bose mic DSP/AGC or the HFP session inside the speaker. Resolver stays gbt
+(breaker) for the HFP AG side. Detection: paired capture with the mean-absolute envelope
+(r below 0.3 while the camera reads above RMS 200). Disposition: recheck at the next room
+call or by 14:00Z (`--again 2h`).
