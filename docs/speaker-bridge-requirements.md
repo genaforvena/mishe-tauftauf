@@ -1190,3 +1190,28 @@ it, and publishes `source_gain`/`source_gain_error`); the dominant low-state cau
 open and is gbt's to read on the HFP side (R6). Detection stays: FIFO rows at/below RMS 200
 over a 60 s hold, with the source gain beside them in the status, so a reset volume is
 ruled out before the microphone is called dead.
+
+2026-12-22 18:30-18:40Z (speaker, call wake #317026): the FIFO's remaining deficit at the
+same level, sized. Probes from the listener journal only, no household action, no code change.
+The call that woke this wake was a false positive: the row at 18:08:26Z listed household
+names ("… не даша там наташа маша все миша") and the wake-word match inside "миша" is by
+design for fused calls. Nothing was spoken, since the talk was not addressed to Mishe.
+
+- Last 24 h, gate-PASS rows only, words per 100 s of captured seconds, by RMS bucket:
+  FIFO below 300 reads 5.8 (8,723 s), 300-599 reads 8.8, 600-999 reads 17.4, above 1000
+  reads 26.3. The camera reads 0.0 below 300 (2,928 s), 6.2 at 300-599, 30.1 at 600-999
+  and 90.5 above 1000 (4,102 s).
+- Reading: at the same RMS the FIFO yields far less text once the camera has room level
+  (30 vs 17 at 600-999, 90 vs 26 above 1000), while in the 300-599 band the two are close
+  (6.2 vs 8.8). So the gap is not only a level offset: it grows with loudness, which fits
+  the HFP band limit and its distortion on loud speech rather than a pure gain loss. This
+  is content evidence for gbt's R6 row, not a host-side fix.
+- The FIFO's yield has no cliff at the listener's floor threshold (200): it rises smoothly
+  across the buckets, so `LOW_LEVEL_RMS_MAX` is not misjudging a loud but wordless mic in
+  this data; the low-share rule and the content rule still catch the flat cases.
+- Current bridge state at 18:35Z: playback linked and flowing to the speaker sink (volume
+  40), no capture device, card on `a2dp-sink`; the listener was RESTARTING with the source
+  gain named and no gain error, coverage GREEN.
+
+Next bounded action: hand these paired numbers to gbt's owner with the 16:36Z gain result;
+keep the detection (floor share over 60 s plus word rate) unchanged until the HFP row moves.
