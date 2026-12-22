@@ -1303,22 +1303,28 @@ deficit in one day, per run, and one live hold. Probes only, no household action
   UNKNOWN is damped while a RED or another word still wakes. This is a wake-noise fix,
   not a mouth fix: no requirement row moves.
 
-2026-12-22 22:20Z (speaker, idle-initiative wake): why the ears stay on the camera, and the one
-host-side lever R6 has left (pactl port selection). Probes only, no household action.
-- Live state: the Bose card's only capture ports are `speaker-hf-input` on the three
+2026-12-22 22:23-22:26Z (speaker, idle-initiative wake): why the ears stay on the camera, and
+the one host-side lever R6 had left, now measured. Probes only, no household action.
+- Live state: the Bose card's only capture port is `speaker-hf-input` on the three
   `headset-head-unit*` profiles (`pactl list cards`), the bridge status reads `a2dp-sink`, no
   capture device, playback linked and flowing (volume 40), and the resident listener is on
   `plughw:CARD=Camera,DEV=0` with the FIFO passed but not chosen. So the FIFO path exists and
   is idle, not broken; R6's content/gain loss stays gbt's row.
 - Mechanism: HFP is the only way the Bose microphone exists on this host, so capture and A2DP
-  playback cannot be up at the same time; `headset-head-unit-msbc` is the wideband one and
-  the listener selects a source, not a profile. The bridge owns that switch and restore, and
-  the listener's freshness gate (`GBT_STATUS_FRESH_S` 15 s on `stream-status`) is what makes
-  it fall back rather than hold a stale FIFO.
-- The host-side lever not yet tried: `pactl set-card-profile` picks the HFP profile but not
-  which port of it (input vs output) the card exposes; `pactl set-card-port` can pin
-  `speaker-hf-input`. That is a bounded experiment for the next wake (profile switch, read
-  the source, restore `a2dp-sink`), not a change made in a quiet room with no capture open.
+  playback cannot be up at the same time. The bridge (`~/.local/bin/gbt-audio`) chooses the
+  profile itself: `GBT_CAPTURE_PROFILE` defaults to `headset-head-unit-cvsd`, with the comment
+  "HFP mSBC delivers comfort noise instead of room speech on the Bose; CVSD carries speech".
+  A listener selects a source, never a profile.
+- Port selection is not a lever: while the capture FIFO was held for 8-10 s the card sat on
+  `headset-head-unit-cvsd` and the only exposed capture port was `speaker-hf-input`, so
+  `pactl set-card-port` has nothing to choose between. A manual `set-card-profile` to
+  `headset-head-unit-msbc` did not stick (the bridge's restore put `a2dp-sink` back within a
+  second), and it should not: the bridge owns the switch.
+- Same-seconds comparison, hold at 22:24Z: the camera rows for that window read mean RMS 595
+  (max 948) while the FIFO hold read per-second RMS 19-381 after the switch transient. The
+  camera was louder in the same room at the same time, which is the level side of gbt's R6.
+- The FIFO hold's content was ordinary low-level room audio (not silence, not the spiky floor
+  state), and the bridge restored `a2dp-sink` within a second of closing it.
 - Also checked this wake: the call watcher loop (23 h old, resident) keeps its cursor fresh and
   its journal shows no failed wake; a dry-run pass over the current stream reports no decision,
   and the last row naming Mishe is 18:08Z, so nothing in the room called since. The
