@@ -31,9 +31,11 @@ def test_a_refusal_newer_than_the_reading_makes_the_account_stale_with_the_cause
     row = codex_usage.account_row(now, sessions=tmp_path)
     assert row["state"] == "STALE"
     assert "refused" in row["reason"]
-    # a bare HH:MMZ reads as the next occurrence of that clock time; a reset a day ahead needs its date
-    assert codex_text.until_stamp(now + 20 * 3600, now) == (
-        "that window resets " + datetime.fromtimestamp(now + 20 * 3600, timezone.utc).strftime("%d %b %H:%MZ"))
+    # a bare HH:MMZ reads as the next occurrence of that clock time; a reset on another day needs its date.
+    # Fixed base: a same-day reset keeps the clock, a next-day reset carries the date, whatever the wall clock.
+    base = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc).timestamp()
+    assert codex_text.until_stamp(base + 3600, base) == "that window resets 13:00Z"
+    assert codex_text.until_stamp(base + 20 * 3600, base) == "that window resets 22 Dec 08:00Z"
     assert row["blocked_until"] == datetime.fromtimestamp(now + 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     assert "5h" in row["windows"]
 
