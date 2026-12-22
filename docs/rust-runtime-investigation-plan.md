@@ -7952,3 +7952,38 @@ contract: identical 316,855-entry digest; equal `classify_outcomes` events
 disposition state, and byte-identical three readings outputs (modulo
 `read_at`/`measured_at` stamps and clock-edge minute); paired on the same
 tape, bar 2% of `snapshot_s` with parent CPU below half.
+
+Implemented later the same day in `4a5f51ce9` and measured against the
+pre-projection scan in 10.286 (28% less parent CPU, same readings).
+
+### 10.286 The projected scan fold is live and 28% cheaper in parent CPU (2026-12-22)
+
+10.285's specified slice is already implemented: `4a5f51ce9` (07:46Z) folds the
+scan through `mishe-snapshot --project` (`feed.iter_projection`,
+`discovery._scan_tape_readings`), and it is in the pin
+`5ca549494` (`runtime/current/src`) as well as HEAD. What 10.285 lacked was the
+measured A/B of the delivered path against the pre-projection scan, which this
+entry records.
+
+Harness `/var/tmp/rp-ab-scan-20261222.py`: one `_scan_tape_readings(site)` per
+process, `RUSAGE_SELF`/`RUSAGE_CHILDREN` CPU, in a capped scope
+(`MemoryMax=2G MemoryHigh=1500M CPUQuota=200%`, nice 10) against the live home.
+OLD is the parent of `4a5f51ce9` unpacked from git (`git archive`), NEW is the
+checkout `src`; three alternating pairs (NEW, OLD, NEW, OLD, NEW, OLD), warm
+after the first:
+
+- parent CPU: NEW 2.618/2.533/2.434 (median 2.533), OLD 3.489/3.532/3.568
+  (median 3.532) -> 28% less parent CPU.
+- wall: NEW 4.09/2.95/2.81, OLD 3.72/3.80/3.85; the child (`mishe-snapshot`)
+  is 2.39-2.53 CPU-s in every run, so the wall is dominated by it and by
+  host IO pressure, not by the fold.
+
+Golden differential: on all runs `named_records` 174,468, `classify_outcomes`
+events 7,193 and incomplete 1, wake history identical per role, 27 windowed
+DMs, and `unavailable` None. `outcome_entries` read 2,2,2,2,2,1: that is the
+six-hour window edge (the last OLD run crossed it), not a fold difference, and
+it also puts the entry count under the wall-outcome minute.
+
+Limits: the NEW leg uses the installed `mishe-snapshot` (install record certifies
+clean `2d908416b`), so a later crate change needs a rebuild before re-measuring;
+the tape grows between runs, and the DMs/outcomes are window-dependent.
