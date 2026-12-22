@@ -759,6 +759,39 @@ def test_80_column_row_names_both_problem_devices_not_just_the_first():
     assert "read 2 min ago" in line, line
 
 
+def test_80_column_row_keeps_the_lossy_device_before_healthy_ones(monkeypatch, tmp_path):
+    """Live 2026-12-22 10:21Z at 80 columns: android left the Wi-Fi and iPad-Rozalia
+    dropped 85% burst / 75% spaced, yet the prefix cut kept android and healthy
+    Redmi-10 and hid the lossy iPad entirely. A lossy device must precede a healthy
+    one in the row so the narrow pane still names it with its loss."""
+    now = 10_000.0
+    point_at(monkeypatch, tmp_path, [
+        {"ts": now - 60, "devices": {
+            "Redmi-10": {"ok": True, "avg_ms": 221.0, "loss_pct": 0.0,
+                         "steady_loss_pct": 0.0, "steady_avg_ms": 129.0,
+                         "neigh": "REACHABLE", "wifi": "ASSOCIATED"},
+            "android-c8555260fe2d8f99": {"ok": False, "why": "no reply", "loss_pct": 100.0,
+                                         "neigh": "INCOMPLETE", "wifi": "ABSENT"},
+            "iMac-Rozalia": {"ok": True, "avg_ms": 93.0, "loss_pct": 0.0,
+                             "steady_loss_pct": 0.0, "steady_avg_ms": 22.0,
+                             "neigh": "REACHABLE", "wifi": "ASSOCIATED"},
+            "iPad-Rozalia": {"ok": True, "avg_ms": 7.0, "loss_pct": 85.0,
+                             "steady_loss_pct": 75.0, "steady_avg_ms": 85.0,
+                             "neigh": "REACHABLE", "wifi": "ASSOCIATED",
+                             "radio": "2.4 GHz -33 dBm"},
+        }},
+    ])
+    monkeypatch.setattr(view, "router_rows", lambda: [])
+    monkeypatch.setattr(view, "containment_pause", lambda a, b: None)
+    line = view.devices_line(now=now)
+    row = "  DEVICE PING   " + line + "   (named household devices, read-only pings)"
+    fitted = view._device_ping_one_row(row, 80)
+    assert len(fitted) <= 80, fitted
+    assert "android" in fitted and "left Wi-Fi" in fitted, fitted
+    assert "iPad" in fitted and "85/75% loss" in fitted, fitted
+    assert "read 1 min ago" in fitted, fitted
+
+
 def test_short_tier_keeps_left_wifi_apart_from_silent():
     """Live 2026-12-22 07:17Z at 100-120 columns: the short tier said
     "android-… silent" although the phone had left the Wi-Fi entirely. A

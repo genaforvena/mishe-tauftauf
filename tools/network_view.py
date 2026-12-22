@@ -1665,7 +1665,9 @@ def devices_line(now=None):
     if problem:
         return f"UNKNOWN ({problem})"
 
-    parts = []
+    problem_parts = []
+    lossy_parts = []
+    healthy_parts = []
     trend_parts = []
     try:
         frozen = set(frozen_clients(router_rows(), require_moving_other=False))
@@ -1707,7 +1709,7 @@ def devices_line(now=None):
                     problem += (f", not answering since "
                                 f"{nb.since_clock(silence_start, now)}"
                                 f" ({covered(now - silence_start)})")
-            parts.insert(0, f"{name} {problem}")  # problems first: with several named devices the pane cut keeps the head clauses, so a silent device must not sit behind healthy ones
+            problem_parts.append(f"{name} {problem}")  # problems first: with several named devices the pane cut keeps the head clauses, so a silent device must not sit behind healthy ones
             unknown = True
         else:
             # Two shapes on one line: the spaced pass is the latency the device lives on, and the
@@ -1765,8 +1767,15 @@ def devices_line(now=None):
             day_trend = device_day_trend_text(rows, name, now)
             if day_trend:
                 trends.append(day_trend)
-            parts.append(plain)
+            # A lossy device is the one a reader must see before a healthy one fits in the
+            # same narrow row: at 80 columns live 2026-12-22 10:21Z the prefix cut kept
+            # android off Wi-Fi and healthy Redmi-10, and hid iPad-Rozalia at 85/75% loss.
+            if result.get("loss_pct") or result.get("steady_loss_pct") or steady is not None:
+                lossy_parts.append(plain)
+            else:
+                healthy_parts.append(plain)
             trend_parts.extend(trends)
+    parts = problem_parts + lossy_parts + healthy_parts
     status = "UNKNOWN: " if unknown else ""
     history = [h for name in sorted(devices)
                if (h := nb.device_outage_phrase(rows, name, now, paused=containment_pause))]
@@ -5100,15 +5109,16 @@ def _device_ping_one_row(row, max_cols, suffix=""):
     # silent device (android-… left Wi-Fi) that made the line UNKNOWN.
     full = _prefix_tiers(lambda hs: ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h) for h in hs))
     short_name = _prefix_tiers(lambda hs: "; ".join(_compact(h, short_name=True) for h in hs))
+    short_compact = _prefix_tiers(lambda hs: "; ".join(_compact(h, short_name=True, no_place=True) for h in hs))
     plain = _prefix_tiers(lambda hs: "; ".join(_compact(h) for h in hs))
     short_problem = _prefix_tiers(lambda hs: "; ".join(_compact(h, short_problem=True) for h in hs))
     # A richer 2-device prefix (full names, timestamps) beats a 4-device shortened
     # one; only when no full multi-device prefix fits does a shortened 2-device
     # prefix beat the single-device n=1 full prefix.
     tiers += full[:-1]
-    tiers += [t for group in zip(short_name, plain, short_problem) for t in group[:-1]]
+    tiers += [t for group in zip(short_name, short_compact, plain, short_problem) for t in group[:-1]]
     tiers += full[-1:]
-    tiers += [t for group in zip(short_name, plain, short_problem) for t in group[-1:]]
+    tiers += [t for group in zip(short_name, short_compact, plain, short_problem) for t in group[-1:]]
     if heads:
         second = _name(heads[1]) if len(heads) > 1 else ""
         tiers.append(label + _compact(heads[0], short_problem=True) + (f"; {second}" if second else ""))
