@@ -89,6 +89,18 @@ def test_note3_vantage_missing_file_is_unknown(tmp_path):
     assert "no Note3 sampler file" in out["reason"]
 
 
+def test_note3_vantage_unknown_row_names_row_reason_not_no_value(tmp_path):
+    # The sampler row can be status "unknown" with no wifi key at all
+    # (live: adb device not found). The reason must name that diagnostic,
+    # not fall back to opaque "no value".
+    t = NOW.timestamp()
+    _site(tmp_path, [{"wall_ts": t - 10, "status": "unknown",
+                      "reason": "adb: adb rc=1: adb: device '4d00553d61ab90b7' not found"}])
+    out = rt.note3_vantage()
+    assert out["rssi"] == "UNKNOWN"
+    assert "adb: adb rc=1: adb: device '4d00553d61ab90b7' not found" in out["reason"]
+    assert "no value" not in out["reason"]
+
 def test_adapter_parses_rssi_and_ble_lines():
     assert rt.rt.parse_rssi_line("0 100 wifi_link_rssi_dbm=-52") == ("value", -52, 100)
     assert rt.rt.parse_rssi_line("0 100 wifi_link_rssi_dbm unavailable reason=disconnected")[0] == "unavailable"

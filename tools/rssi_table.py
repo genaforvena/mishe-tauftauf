@@ -276,7 +276,10 @@ def note3_vantage():
     wifi = rec.get("wifi") or {}
     if wifi.get("status") != "ok" or not isinstance(wifi.get("rssi_dbm"), (int, float)):
         out["rssi"] = "UNKNOWN"
-        out["reason"] = f"Note3 sampler wifi {wifi.get('reason') or wifi.get('status') or 'no value'}"
+        # Name the row's own diagnostic (e.g. adb device not found) before the
+        # per-channel reason, so a reader sees why the sampler has no RSSI.
+        out["reason"] = ("Note3 sampler %s" % (rec.get("reason")
+               or wifi.get("reason") or wifi.get("status") or "no value"))
         return out
     if age > NOTE3_STALE_S:
         out["rssi"] = "UNKNOWN"
