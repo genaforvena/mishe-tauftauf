@@ -7847,8 +7847,7 @@ fallback). Build/install wired in `tools/install-rust-binaries.sh` and CI;
 
 Bounds: strict RFC 8259 rejects NaN/Infinity and nesting past 128 levels that
 Python accepted; both turn a record into a visible unreadable ledger, never an
-absent hold. Other readers of the same records (`release_promotion._rearm_scan`,
-`work_metrics`) still parse in Python and are the next candidate for this command.
+absent hold.
 
 ### 10.283 The work-poll rearm scan and work-metrics recovery read use the Rust ledger reader (2026-12-22)
 
