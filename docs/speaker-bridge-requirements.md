@@ -1023,3 +1023,14 @@ verified room content would keep the FIFO under `LOW_LEVEL_RMS_MAX=200`. Next: a
 camera+Bose capture during real speech, comparing both transcripts. The test tone was audible
 in the room, the household asked for it to stop at 14:41Z and 14:43Z, and I answered them at
 14:44Z on the Bose; no tone has played since.
+
+2026-12-22 14:49Z (hold selection, from the listener's own rows): the 60 s hold is not what
+kept the FIFO selected this afternoon - the FIFO never crossed the 0.8 floor share. Over the
+2893 FIFO segments from ~08:46Z to 14:45Z (`audio.jsonl`, source `capture.fifo`) the total
+floor share is 0.82, but the last 60 s before the 14:39Z call read only 0.18-0.49 in 7 s hops,
+so `SourceFloor` judged the recent minute as carrying the room. The calls were transcribed
+from the camera meanwhile (14:39:57Z rms 2148, 14:41:08Z 1983, 14:43:08Z 1893), which is the
+fallback working as designed. A 60 s hold is therefore not a stable judge in either
+direction: a mostly-floor hour with one loud minute reads as room, and a real call reads as
+room too. A longer evidence window needs a paired transcript test first (which source hears
+the same speech), not just a longer hold.
