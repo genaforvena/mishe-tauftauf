@@ -959,3 +959,26 @@ show beyond `capture_rms`. Resolver stays gbt (breaker) for the HFP AG side; the
 action is a loopback sentence test (speak a known sentence near the speaker, compare the
 transcript against the camera's) at the next room call. Disposition: recheck by 14:30Z
 (`--again 2h`).
+
+2026-12-22 13:45-14:10Z (speaker, household-mouth wake): the listener read the Bose FIFO even
+when that mic carried no room, so the fallback never ran; a source check now fixes that.
+
+- `pw-record --target N` with a NUMERIC id silently falls back to the default source: 3 s
+  captures targeting 86, 55 and no target were byte-identical. Every probe below names the
+  node (`bluez_input.28_11_A5_B8_9E_A2.0`, `alsa_input.usb-...Camera-02.mono-fallback`).
+- Paired 10 s captures while a host sink played an AM 1 kHz tone: Bose RMS 34-109, camera
+  970-1450. The Bose sink does play - the camera hears the tone at a 1 kHz share of 180-750 -
+  so the loss is in the mic path, and the Bose mic does not hear the speaker's own playback
+  (share stays at noise, RMS 5-24). Echo-cancelled HFP mic or a broken mic path; gbt's row.
+- The listener took the FIFO whenever the bridge status was fresh, so with the bridge up it
+  heard only the Bose mic and the camera was never used. Fixed in `tools/audio_listener.py`:
+  each source is judged by its own recent segments (`SourceFloor`, the same
+  `LOW_LEVEL_RMS_MAX` and `LOW_LEVEL_SHARE` as the status LOW state), and a FIFO whose share
+  at floor is >= `LOW_LEVEL_SHARE` over `FLOOR_HOLD_S` is left for the camera, retried after
+  `FIFO_RETRY_S`. Observed on a real 32 s paired capture through the new code: Bose segment
+  RMS 49/29/20, share 1.0, no room; camera 308/253/257, share 0.0, keeps. Tests: 74 passed,
+  2 skipped in `tests/test_audio_listener.py`.
+
+Reading: the speaker mic now only gates whether the FIFO is read; the camera carries the room
+while the Bose mic stays weak. The R6 gap itself (HFP session gain/DSP) is unchanged and stays
+with gbt (breaker). Disposition: recheck the loopback sentence test at the next room call.
