@@ -2124,6 +2124,10 @@ def _whole_clauses(rows):
     Live pinned frame 2026-12-16 08:09Z wrapped note3's parenthetical between
     `100% fresh,` and `median <v>`, so the cut row ended on a bare comma no
     label rule caught. A row of prose never legitimately ends on `,` or `;`.
+    A row that ends inside an unclosed parenthetical (`fresh share UNKNOWN (no`)
+    shows a reader half a clause with no closing value, so an open `(` is
+    trimmed back to its opening too, leaving the clause whole and the cut note
+    to account for the dropped rows.
     """
     rows = list(rows)
     if rows:
@@ -2137,6 +2141,9 @@ def _whole_clauses(rows):
         stripped = tail.rstrip(",; ")
         if stripped != tail:
             rows[-1] = stripped
+        if tail.count("(") > tail.count(")"):
+            cut = tail.rfind("(")
+            rows[-1] = tail[:cut].rstrip(" ;,")
     return rows
 
 

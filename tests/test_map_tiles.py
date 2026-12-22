@@ -4445,6 +4445,20 @@ def test_whole_clauses_trims_headless_median_and_hole():
         ["note3: 100% fresh, median 37s"]
 
 
+def test_whole_clauses_trims_open_parenthetical():
+    # Live 2026-12-22 15:16Z: the note3 vantage clause ended mid-parenthetical,
+    # `fresh share UNKNOWN (no`, showing a reader half a clause with no closing
+    # value. Trim back to the opening paren and let the cut note account for
+    # the dropped rows.
+    assert mt._whole_clauses(["note3 UNKNOWN; no usable poll for 17 h; fresh share UNKNOWN (no"]) == \
+        ["note3 UNKNOWN; no usable poll for 17 h; fresh share UNKNOWN"]
+    # Balanced parens are left whole.
+    assert mt._whole_clauses(["note3: 100% fresh (good), median 37s"]) == \
+        ["note3: 100% fresh (good), median 37s"]
+    # An unclosed paren after a trailing separator is trimmed there too.
+    assert mt._whole_clauses(["fresh share UNKNOWN (no,"]) == \
+        ["fresh share UNKNOWN"]
+
 def test_night_reserve_keeps_the_share_whole_when_it_wraps_to_a_third_row():
     # Naming the camera lengthened the clause: at pane width the live shape
     # wraps `; bedroom camera 59%` onto row 2 and `unavailable)` onto row 3,
