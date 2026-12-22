@@ -5088,9 +5088,23 @@ def _device_ping_one_row(row, max_cols, suffix=""):
             out.append(label + make(heads[:n]))
         return out
     # Prefix tiers after the all-devices tiers: a 2-of-4 compact row must not
-    # beat an all-devices "silent" row that fits with the bare marker.
-    tiers += _prefix_tiers(lambda hs: ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h) for h in hs))
-    tiers += _prefix_tiers(lambda hs: "; ".join(_compact(h, short_problem=True) for h in hs))
+    # beat an all-devices "silent" row that fits with the bare marker. Within the
+    # prefixes, try every tier naming n devices (full words, then shortened names
+    # so the read age survives, then the short "silent" wording) before n-1: at
+    # 80 columns live 2026-12-22 00:50Z the first n=1 prefix ("iMac-Rozalia not
+    # answering …; read 2 min ago") won over the n=2 prefix and hid the other
+    # silent device (android-… left Wi-Fi) that made the line UNKNOWN.
+    full = _prefix_tiers(lambda hs: ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h) for h in hs))
+    short_name = _prefix_tiers(lambda hs: "; ".join(_compact(h, short_name=True) for h in hs))
+    plain = _prefix_tiers(lambda hs: "; ".join(_compact(h) for h in hs))
+    short_problem = _prefix_tiers(lambda hs: "; ".join(_compact(h, short_problem=True) for h in hs))
+    # A richer 2-device prefix (full names, timestamps) beats a 4-device shortened
+    # one; only when no full multi-device prefix fits does a shortened 2-device
+    # prefix beat the single-device n=1 full prefix.
+    tiers += full[:-1]
+    tiers += [t for group in zip(short_name, plain, short_problem) for t in group[:-1]]
+    tiers += full[-1:]
+    tiers += [t for group in zip(short_name, plain, short_problem) for t in group[-1:]]
     if heads:
         second = _name(heads[1]) if len(heads) > 1 else ""
         tiers.append(label + _compact(heads[0], short_problem=True) + (f"; {second}" if second else ""))

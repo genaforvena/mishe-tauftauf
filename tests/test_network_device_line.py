@@ -738,3 +738,22 @@ def test_compact_row_keeps_a_dated_since_stamp():
            "Redmi-10 2 ms burst avg, 4 ms spaced avg, 0% loss; read 1 min ago")
     line = view._device_ping_one_row(row, 192)
     assert "iPad-Rozalia left Wi-Fi since 12-19 12:12Z" in line, line
+
+
+def test_80_column_row_names_both_problem_devices_not_just_the_first():
+    """Live 2026-12-22 00:50Z at 80 columns: iMac-Rozalia asleep and android off the
+    Wi-Fi made the line UNKNOWN, but the n=1 full prefix won and hid android's
+    "left Wi-Fi" behind the cut. More named problem devices must beat fuller
+    words for one, and the read age stays."""
+    row = ("  DEVICE PING   UNKNOWN: iMac-Rozalia not answering the LAN (no ARP answer), "
+           "still on Wi-Fi (associated since 12-21 23:31Z, 1.3 h; counters unchanged, "
+           "sleep or dead link); android-c8555260fe2d8f99 off the Wi-Fi (not listed by "
+           "the router) and not answering the LAN, not answering since 00:08Z (43 min); "
+           "Redmi-10 196 ms burst avg, 148 ms spaced avg, 0% loss; "
+           "iPad-Rozalia 78 ms burst avg, 109 ms spaced avg, 80% loss burst, "
+           "92% loss spaced out; read 2 min ago")
+    line = view._device_ping_one_row(row, 80)
+    assert len(line) <= 80, line
+    assert "iMac" in line and "android" in line, line
+    assert "left Wi-Fi" in line, line
+    assert "read 2 min ago" in line, line
