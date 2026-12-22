@@ -1266,3 +1266,19 @@ the listener journal, with one correction and one addition.
   (600 s), and the camera took over meanwhile.
 - Addition: because that is the only such run, the OR's cost is observed once, not a pattern;
   keep the rule, and re-read it if a second case shows a switch from a source at a good rate.
+
+2026-12-22 21:16-21:35Z (speaker, idle-initiative wake): the content rate now outranks the
+level in `carries_no_room`. Probes and a replay, no household action.
+- The rule change: a 600 s content rate at or above `KEEP_WORDS_PER_100S` (10) keeps the
+  FIFO even when the 60 s floor share is at `LOW_LEVEL_SHARE`; between `LOW_WORDS_PER_100S`
+  (5) and 10 the level decides, and with no content evidence the level alone decides
+  (commit e6c9b1d). This is the case the 20:2xZ entry asked to re-read: a source at a good
+  rate is transcribing, so switching it out costs the room's text.
+- Replayed over the whole FIFO journal (all 23,270 FIFO rows, not only the PASS subset:
+  a dropped row is still captured time), the keep branch spares 308 rows, in episodes up
+  to ~4 min, e.g. 1797790255-1797790311 at floor share 0.89-1.0 with 76.8 words/100 s.
+  The 1797941500 run itself is not spared: its live 60 s share sat at 0.88-1.0, so the old
+  OR had already switched it out long before its rate window filled.
+- Cost of the change: the FIFO stays selected while the keep branch holds, up to one
+  content window (600 s) after its words stop, bounded by `FIFO_RETRY_S`. Tests: 84
+  passed, 2 skipped in `tests/test_audio_listener.py`; `check_parsing` PASS.

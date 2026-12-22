@@ -1174,14 +1174,27 @@ def test_source_floor_words_judge_content_over_the_long_window():
 
 
 def test_source_floor_quiet_hour_with_speech_keeps_the_source():
+    """A floor-level window that still transcribes at the keep rate is being heard.
+
+    The observed case is the 2026-12-22 run 1797941500: 0.89 floor share at 13.0 words/100 s,
+    where the level rule alone would have dropped the FIFO.
+    """
     floor = al.SourceFloor(hold_s=30.0, content_s=100.0)
     for i in range(15):
         floor.add(8.0, 120.0, now=i * 7.0)  # below the floor threshold most of the time
-        floor.heard(8.0, 3, now=i * 7.0)  # but it transcribes speech
-    assert floor.floor_share() == 1.0  # the level check would abandon it
-    assert floor.words_per_100s() > al.LOW_WORDS_PER_100S
-    # The level still wins when it says the source is at floor: a quiet mic is not
-    # trusted on text alone (a floor-only source can transcribe noise as words).
+        floor.heard(8.0, 3, now=i * 7.0)  # but it transcribes speech: 37.5 words/100 s
+    assert floor.floor_share() == 1.0  # the level check alone would abandon it
+    assert floor.words_per_100s() >= al.KEEP_WORDS_PER_100S
+    assert not floor.carries_no_room()
+
+
+def test_source_floor_few_words_at_floor_still_abandons():
+    """Between the low and keep rates the level decides: a floor source with a few words goes."""
+    floor = al.SourceFloor(hold_s=30.0, content_s=100.0)
+    for i in range(15):
+        floor.add(8.0, 120.0, now=i * 7.0)
+        floor.heard(8.0, 1 if i % 2 else 0, now=i * 7.0)  # ~6.7 words/100 s
+    assert al.LOW_WORDS_PER_100S < floor.words_per_100s() < al.KEEP_WORDS_PER_100S
     assert floor.carries_no_room()
 
 

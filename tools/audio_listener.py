@@ -122,6 +122,7 @@ CONTENT_HOLD_S = 600.0  # wall seconds of FIFO rows the content rate is read ove
 # holds 600 s of audio; the rate is judged over half the window's worth of captured seconds.
 CONTENT_MIN_SHARE = 0.5
 LOW_WORDS_PER_100S = 5.0  # words per 100 s at which the FIFO is judged not to carry speech
+KEEP_WORDS_PER_100S = 10.0  # words per 100 s that keep a FIFO past a floor-level window
 FIFO_RETRY_S = 600.0  # how long the camera runs before the bridge FIFO is tried again
 GAIN_EVERY_S = 30.0  # how often the held FIFO's source volume is checked (set only when it differs)
 GAIN_RETRY_S = 5.0  # after a failed check, read the source again sooner
@@ -1094,9 +1095,15 @@ class SourceFloor:
 
     def carries_no_room(self) -> bool:
         share = self.floor_share()
+        rate = self.words_per_100s()
+        # Transcribed speech outranks the level: a floor-level window still yielding words
+        # at the keep rate is being heard (the 2026-12-22 1797941500 run: 13.0 words/100 s
+        # at 0.89 floor share, where the level rule alone would have dropped it). Between
+        # the low and keep rates the level decides; with no content evidence it alone does.
+        if rate is not None and rate >= KEEP_WORDS_PER_100S:
+            return False
         if share is not None and share >= LOW_LEVEL_SHARE:
             return True
-        rate = self.words_per_100s()
         return rate is not None and rate < LOW_WORDS_PER_100S
 
 
