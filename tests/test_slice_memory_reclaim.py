@@ -41,12 +41,16 @@ def test_amount_never_reclaims_below_half_of_high(tmp_path):
     record = smr.run_reclaim(tmp_path, write=False)
     assert record["amount"] == 400
     assert record["write"] is False
-def test_hot_psi_blocks_even_above_trigger(tmp_path):
+def test_hot_psi_writes_bounded_chunk_instead_of_skipping(tmp_path):
+    # Hot slice-memory PSI no longer skips: a bounded 256 MiB reclaim is
+    # written instead, so the slice does not stay pinned at memory.high for
+    # the ~5.5-min duty cadence.
     base = _slice(tmp_path, current=int(0.95 * HIGH),
                   psi="some avg10=1.50 avg60=0.10 total=100\nfull avg10=0.00 avg60=0.00 total=0\n")
     record = smr.run_reclaim(tmp_path)
-    assert record["write"] is False and "not calm" in record["reason"]
-    assert not (base / "memory.reclaim").exists()
+    assert record["write"] is True and "PSI hot" in record["reason"]
+    assert record["amount"] == smr.HOT_PSI_RECLAIM_BYTES
+    assert (base / "memory.reclaim").read_text().strip() == str(smr.HOT_PSI_RECLAIM_BYTES)
 
 
 @pytest.mark.parametrize("psi,marker", [

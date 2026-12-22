@@ -43,6 +43,9 @@ TRIGGER_FRACTION = 0.85
 FLOOR_FRACTION = 0.50
 PSI_CALM_MAX = 1.0
 MAX_RECLAIM_BYTES = 2 * 1024 * 1024 * 1024
+HOT_PSI_RECLAIM_BYTES = 256 * 1024 * 1024
+"""Bounded reclaim written while slice-memory PSI is hot: a small 256 MiB
+chunk instead of skipping; the 2 GiB write is kept when PSI is calm."""
 STATE_NAME = "slice-memory-reclaim-prev.json"
 MIN_GAP_SECONDS = 60.0
 MAX_GAP_SECONDS = 900.0
@@ -94,7 +97,15 @@ def reclaim_decision(current: int | None, high: int | None,
     if current <= TRIGGER_FRACTION * high:
         return False, f"current {current} at or below {TRIGGER_FRACTION:.0%} of high {high}", 0
     if psi_avg10 >= PSI_CALM_MAX or psi_avg60 >= PSI_CALM_MAX:
-        return False, f"PSI not calm (some avg10={psi_avg10} avg60={psi_avg60})", 0
+        # Hot slice-memory PSI: the slice is pinned at memory.high and direct
+        # reclaim/refault in allocating tasks drives 30-40x signal slowdown and
+        # producer EngineTimeout bursts. Skipping the reclaim leaves it pinned
+        # for the ~5.5-min duty cadence, so write a bounded small chunk instead
+        # of skipping; the 2 GiB write is kept when PSI is calm.
+        amount = min(HOT_PSI_RECLAIM_BYTES, current - int(FLOOR_FRACTION * high))
+        if amount <= 0:
+            return False, f"PSI hot but no headroom above floor (avg10={psi_avg10} avg60={psi_avg60})", 0
+        return True, f"PSI hot (some avg10={psi_avg10} avg60={psi_avg60}); bounded reclaim {amount}", amount
     amount = min(MAX_RECLAIM_BYTES, current - int(FLOOR_FRACTION * high))
     if amount <= 0:
         return False, "no headroom above floor", 0
