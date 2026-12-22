@@ -135,8 +135,10 @@ reading) is abandoned for the camera, and so is one whose transcribed word rate 
 on 2026-12-22 the FIFO read 60-99% of its energy in 300 Hz-1 kHz with a 0.77 floor share
 and 3.1 words/100 s while the camera read 30.8, so level alone kept a murmur selected.
 The word counts come from the transcription workers, which is why the judge is shared
-between the capture loop and the workers. The FIFO is retried after `FIFO_RETRY_S`
-(600 s) so a repaired Bose microphone takes over again. Closing the reader on stop or speaking-lock suspension lets the bridge
+between the capture loop and the workers; a segment counts only when its source is the
+FIFO's own path, so camera segments transcribed during a FIFO session do not raise its rate.
+The FIFO is retried after `FIFO_RETRY_S` (600 s) so a repaired Bose microphone takes over
+again. Closing the reader on stop or speaking-lock suspension lets the bridge
 restore the playback profile. The resident unit passes `--capture-fifo
 /home/mesh-home/.config/goluboytooth/capture.fifo` since 15:17:53Z; its status names the
 FIFO when that is the active source and captures the Bose microphone while the speaker is not talking. While capture
