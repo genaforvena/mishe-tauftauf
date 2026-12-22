@@ -37,7 +37,8 @@ plain rate-limit 429 with no stated delay keeps the ordinary doubling wait. A
 yield clears the candidate's cool-off, but only one written before that wake started: a wake
 that overlaps a peer's failure cannot erase the cool-off the failure wrote, so a silently
 failing candidate stays out of rotation for its window even if an older wake on it yields
-afterwards. It also clears the rate-limit backoff (role-scoped and any shared free-route count), but not the
+afterwards. It also clears the rate-limit backoff (role-scoped and any shared free-route
+count) under the same guard -- only counts written before that wake started -- but not the
 no-yield cut repeat count or its history: a candidate that yields between full-slot cuts is not recovered, so
 each cut inside six hours counts as a repeat (measured 2026-12-20: `inkling-2-mini` yielded
 on 14 of 19 wakes yet burned 5 hard-cap cuts, 66% of measured engine time, because every
