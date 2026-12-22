@@ -300,6 +300,13 @@ reboot as `(killed by containment trip at ...: <reason>)` or `(killed by host
 reboot at ...)` when one applies. A missing, unreadable or malformed trip record
 or boot list is skipped, never guessed: an unreadable boot list explains nothing
 and the select stays RED.
+A select that lands inside a cool-off its own scope covers is a routing defect, not
+demand noise: `engine-cooloff-violations` scans the same 2,000-row tail and is RED
+naming each cool-off and select, GREEN when none is in the tail, UNKNOWN when the
+ledger cannot be read. A `role` cool-off blocks only its role; `account` and `all`
+block every role (2026-11-28: one senses select followed a no-yield outcome before
+no-yield cool-off recording was fixed; 2026-12-21: role-scoped 429 cooling let
+every role re-enter the same shared-account hazard).
 A candidate named in the `retired` list of `engine/routes.json` is always skipped:
 no role may select it, whatever its capacity, budget or credentials.
 Before opening a dispatch, Mishe checks the same route admission rules the engine

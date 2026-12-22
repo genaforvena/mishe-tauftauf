@@ -1566,6 +1566,32 @@
       "replaces": []
     },
     {
+      "name": "engine-cooloff-violations",
+      "command": [
+        "{python}",
+        "{repo}/checks/engine-cooloff-violations.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 900,
+      "timeout": 60,
+      "max_age": 1800,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "health",
+      "signal": {
+        "subscribers": [
+          "field-review"
+        ]
+      },
+      "covers": "selects in the newest 2000 routing-ledger rows of a candidate while an outcome or fallback cool-off its own scope covers is still active (start < select < start + cool_off_s): a role cool-off blocks only its role, account/all block every role; 2026-11-28 one senses select followed a no-yield outcome before no-yield cool-off recording was fixed (cfec2cecd), and 2026-12-21 role-scoped 429 cooling let every role re-enter the same shared-account hazard; RED names each cool-off and select, GREEN when none or no cooling window is in the tail, UNKNOWN when the ledger is unreadable; malformed cool-off fields are not a claim",
+      "replaces": []
+    },
+    {
       "name": "household-daylight",
       "command": [
         "{python}",

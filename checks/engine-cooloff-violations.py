@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Detector: a select of a candidate while its own cool-off should have blocked it.
+
+The router cools a candidate after a fallback or loss outcome (``scope`` role,
+account or all, for ``cool_off_s`` seconds) and must skip it while that window
+runs.  A select that lands inside a cool-off its own scope covers is a routing
+defect, not demand noise: on 2026-11-28 (19:13Z, senses) one select followed a
+no-yield outcome one minute before no-yield cool-off recording was fixed, and
+the role-scoped 429 cooling on 2026-12-21 let every role re-enter the same
+shared-account hazard until it was made account-scoped.
+
+A ``role`` cool-off blocks only the role that recorded it; ``account`` and
+``all`` block every role.  The window runs from the fallback/outcome row's
+``at`` to ``at + cool_off_s``; a select at either boundary is checked (the end
+is exclusive).  Only the newest 2,000 ledger rows are read, the same tail the
+router scans; an older violation is out of the observation window.
+
+Exit: 0 GREEN, 2 RED, 3 UNKNOWN.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+GREEN, RED, UNKNOWN = 0, 2, 3
+LEDGER_RELATIVE = Path("engine/routing-ledger.jsonl")
+TAIL_ROWS = 2000
+MAX_REPORTED = 5
+SCOPES = ("role", "all", "account")
+EVENTS = ("outcome", "fallback")
+
+
+def _num(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _at_s(value):
+    """Epoch seconds for a ledger ``at`` stamp (ISO-8601), or None when unusable."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.timestamp()
+
+
+def _tail_rows(path: Path, max_rows: int) -> list:
+    """The newest decoded ledger rows, read backwards by the shared literal boundary."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from mishe_tauftauf.router_text import ledger_tail_events
+    return ledger_tail_events(path, max_rows)
+
+
+def violations(rows: list) -> list[tuple]:
+    """(cool-off row, select row) pairs where the select falls inside the cool-off."""
+    cools = []
+    selects = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        at = _at_s(row.get("at"))
+        key = row.get("key")
+        if not isinstance(key, str) or at is None:
+            continue
+        if row.get("event") == "select":
+            selects.append((at, key, row))
+        elif row.get("event") in EVENTS:
+            scope = row.get("scope")
+            off = row.get("cool_off_s")
+            if scope not in SCOPES or not _num(off) or off <= 0:
+                continue
+            cooled = [key]
+            extra = row.get("cooled_key")
+            if isinstance(extra, str) and extra and extra not in cooled:
+                cooled.append(extra)
+            cools.append((at, at + float(off), scope, row.get("role"), cooled, row))
+    hits = []
+    for start, end, scope, role, keys, crow in cools:
+        for at, key, srow in selects:
+            if not (start < at < end) or key not in keys:
+                continue
+            if scope == "role" and srow.get("role") != role:
+                continue
+            hits.append((crow, srow))
+    hits.sort(key=lambda pair: pair[1].get("at") or "")
+    return hits
+
+
+def evaluate(home: Path, now_s: float | None = None) -> tuple[int, str]:
+    """(exit code, line) for selects inside their own active cool-off in the tail."""
+    path = home / LEDGER_RELATIVE
+    try:
+        rows = _tail_rows(path, TAIL_ROWS)
+    except (OSError, ValueError, ImportError) as exc:
+        return UNKNOWN, (f"engine-cooloff-violations: ledger unreadable "
+                         f"({type(exc).__name__}: {exc}); UNKNOWN")
+    hits = violations(rows)
+    if hits:
+        shown = "; ".join(
+            f"{srow.get('at')} {srow.get('role')} selected {srow.get('key')} inside "
+            f"{crow.get('scope')} cool-off from {crow.get('at')} ({crow.get('cool_off_s')}s)"
+            for crow, srow in hits[:MAX_REPORTED])
+        more = f" (+{len(hits) - MAX_REPORTED} more)" if len(hits) > MAX_REPORTED else ""
+        return RED, (f"engine-cooloff-violations: RED {len(hits)} select(s) ran inside "
+                     f"a cool-off their own scope covers: {shown}{more}")
+    cools = sum(1 for r in rows if isinstance(r, dict) and r.get("event") in EVENTS
+                and r.get("scope") in SCOPES and _num(r.get("cool_off_s")) and r["cool_off_s"] > 0)
+    selects = sum(1 for r in rows if isinstance(r, dict) and r.get("event") == "select")
+    return GREEN, (f"engine-cooloff-violations: GREEN no select inside a same-scope cool-off "
+                   f"in the newest {len(rows)} ledger row(s) ({cools} cool-off row(s), {selects} select(s))")
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--home", type=Path, required=True, help="the site home")
+    args = parser.parse_args(argv)
+    code, line = evaluate(args.home)
+    print(line, file=sys.stdout if code == GREEN else sys.stderr)
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
