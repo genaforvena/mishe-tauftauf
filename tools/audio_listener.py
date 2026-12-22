@@ -43,6 +43,8 @@ Rows: SITE_HOME/spatial/work/household/audio.jsonl (same file as the window prod
 """
 from __future__ import annotations
 
+import array
+
 import argparse
 import collections
 import json
@@ -101,6 +103,14 @@ LOW_LEVEL_CAPTURE_S = 120.0  # this much floor-level captured time before the sh
 # (2026-12-22 11-12Z), and good hours 21-95% (12-21 16-22Z). 0.8 is under every low hour and
 # over the ordinary ones; a spike above the floor does not clear a low hour.
 LOW_LEVEL_SHARE = 0.8
+# The bridge FIFO is only worth reading while the Bose mic carries the room. The camera is
+# the fallback source, so when the FIFO's recent segments are mostly at floor level (the
+# same LOW_LEVEL_RMS_MAX and share the status reading uses) the listener switches to the
+# camera instead of transcribing a near-dead microphone. FLOOR_HOLD_S of FIFO audio must
+# accumulate before judging, and the FIFO is retried after FIFO_RETRY_S so a repaired
+# speaker mic takes over again.
+FLOOR_HOLD_S = 60.0  # FIFO-captured seconds judged before preferring the camera
+FIFO_RETRY_S = 600.0  # how long the camera runs before the bridge FIFO is tried again
 LOUD_RMS_MIN = 800.0  # gate-passed segments at/above this level are the ones that can judge transcriber yield
 VERY_LOUD_RMS_MIN = 3400.0  # above this the post-normalization yield is a different regime (2026-12-14 19h: 0/72, crest/zcr unlike speech rows); lumped into loud it dilutes the denominator a reader judges
 VERY_LOUD_MIN_N = 10  # below this the very-loud subclause is noise, not evidence (2026-12-14 22Z: 0 of 1 at night read as failure); the split only earns its words at scale
@@ -912,13 +922,58 @@ def stop_proc(proc: subprocess.Popen | None) -> None:
         proc.wait()
 
 
+
+class SourceFloor:
+    """Recent level of one capture source, to judge whether it carries the room.
+
+    Segments are judged by RMS against LOW_LEVEL_RMS_MAX, the same floor and share the
+    status reading uses, so the capture decision and the published LOW state agree. Only
+    seconds inside FLOOR_HOLD_S are kept: after a switch the old source's evidence must not
+    decide for the new one.
+    """
+
+    def __init__(self, hold_s: float | None = None):
+        self.hold_s = FLOOR_HOLD_S if hold_s is None else hold_s
+        self.ev: collections.deque = collections.deque()
+
+    def add(self, seconds: float, rms: float, now: float) -> None:
+        self.ev.append((now, seconds, rms))
+        cut = now - self.hold_s
+        while self.ev and self.ev[0][0] < cut:
+            self.ev.popleft()
+
+    def floor_share(self) -> float | None:
+        """Share of held seconds at/below the floor level, or None before enough evidence."""
+        total = sum(s for _, s, _ in self.ev)
+        if total < self.hold_s:
+            return None
+        low = sum(s for _, s, r in self.ev if r <= LOW_LEVEL_RMS_MAX)
+        return low / total
+
+    def carries_no_room(self) -> bool:
+        share = self.floor_share()
+        return share is not None and share >= LOW_LEVEL_SHARE
+
+
+def pcm_rms(pcm: bytes) -> float:
+    """RMS of one 16-bit mono PCM segment, the same scale as the row's rms."""
+    samples = array.array("h")
+    samples.frombytes(pcm[: len(pcm) - len(pcm) % 2])
+    if not samples:
+        return 0.0
+    return (sum(s * s for s in samples) / len(samples)) ** 0.5
+
+
 def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: threading.Event,
                  capture_fifo: str | None = None) -> bool:
     """Capture until stopped; True when the stop was a pin reload, False for a real stop.
 
     With `capture_fifo` set and a fresh gbt bridge status, the Bose microphone through the
-    bridge FIFO is the primary source; the camera `device` is the fallback when the bridge
+    bridge FIFO is the first source; the camera `device` is the fallback when the bridge
     is absent or stale. Closing the FIFO reader restores the speaker's a2dp-sink profile.
+    The FIFO is abandoned for the camera when its own recent segments are mostly at floor
+    level (SourceFloor): a live bridge can say capture_flowing while the Bose mic carries
+    almost nothing, and the camera hears the room. The FIFO is retried after FIFO_RETRY_S.
     """
     reload = False
     proc = None
@@ -928,6 +983,8 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
     last_status = 0.0
     cause = None
     using_fifo = False
+    fifo_floor = SourceFloor()
+    fifo_skip_until = 0.0  # monotonic time before which the FIFO is not retried
     try:
         while not stop.is_set():
             mono = time.monotonic()
@@ -953,7 +1010,9 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                 cause = None
                 ledger.add("wall", delta)
                 if proc is None:
-                    using_fifo = bool(capture_fifo) and gbt_capture_ready(Path(capture_fifo))
+                    wants_fifo = (bool(capture_fifo) and time.monotonic() >= fifo_skip_until
+                                  and gbt_capture_ready(Path(capture_fifo)))
+                    using_fifo = wants_fifo
                     err = tempfile.TemporaryFile()
                     if using_fifo:
                         proc = start_fifo(Path(capture_fifo), err)
@@ -977,8 +1036,24 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                 else:
                     ledger.capture_error = None
                     ledger.add("captured", 1.0)
-                    for item in seg.feed(chunk, time.time(), source):
+                    segs = seg.feed(chunk, time.time(), source)
+                    for item in segs:
                         offer(q, item, ledger)
+                    if using_fifo:
+                        for item in segs:
+                            fifo_floor.add(item.new_s, pcm_rms(item.pcm), time.monotonic())
+                        if fifo_floor.carries_no_room():
+                            # The bridge is live but its microphone carries only floor:
+                            # switch to the camera and give the FIFO a bounded rest.
+                            stop_proc(proc)
+                            proc = None
+                            if err is not None:
+                                err.close()
+                                err = None
+                            fifo_floor = SourceFloor()
+                            fifo_skip_until = time.monotonic() + FIFO_RETRY_S
+                            ledger.count("restarts")
+                            state = "RESTARTING"
             if time.monotonic() - last_status >= STATUS_EVERY:
                 # One amixer read per status tick: the level can change under a restore,
                 # and every RMS in the window scales with it, so it is sampled beside them.

@@ -1098,6 +1098,40 @@ def test_bare_name_is_a_call_unless_the_recognizer_was_prompted():
     assert reason is None and found[0] == 0
 
 
+def test_source_floor_needs_held_seconds_before_judging():
+    floor = al.SourceFloor(hold_s=30.0)
+    assert floor.floor_share() is None and not floor.carries_no_room()
+    for i in range(3):
+        floor.add(8.0, 30.0, now=i)
+    # 24 s held is still less than the hold, so the share stays undecided.
+    assert floor.floor_share() is None
+    floor.add(8.0, 30.0, now=4)
+    assert floor.floor_share() == 1.0 and floor.carries_no_room()
+
+
+def test_source_floor_room_sound_keeps_the_source():
+    floor = al.SourceFloor(hold_s=30.0)
+    for i, rms in enumerate([30.0, 400.0, 30.0, 400.0, 30.0]):
+        floor.add(8.0, rms, now=i)
+    # Half the held seconds are at floor: below LOW_LEVEL_SHARE, so this source still
+    # carries room sound and must not be abandoned.
+    assert floor.floor_share() == pytest.approx(0.6)
+    assert not floor.carries_no_room()
+
+
+def test_source_floor_forgets_evidence_older_than_the_hold():
+    floor = al.SourceFloor(hold_s=20.0)
+    floor.add(20.0, 30.0, now=0)
+    floor.add(28.0, 400.0, now=100)  # the old floor evidence falls outside the hold
+    assert floor.floor_share() == 0.0
+
+
+def test_pcm_rms_matches_16_bit_samples():
+    pcm = b"\x00\x00" * 4 + b"\x10\x00" * 4  # four zeros then four samples of 16
+    assert al.pcm_rms(pcm) == pytest.approx((4 * 16 * 16 / 8) ** 0.5)
+    assert al.pcm_rms(b"") == 0.0
+
+
 def test_gbt_capture_ready_requires_a_live_bridge_status_and_fifo(tmp_path):
     fifo = tmp_path / "capture.fifo"
     fifo.write_text("")
@@ -1109,6 +1143,38 @@ def test_gbt_capture_ready_requires_a_live_bridge_status_and_fifo(tmp_path):
     assert al.gbt_capture_ready(tmp_path / "missing", status, now) is False
     status.unlink()
     assert al.gbt_capture_ready(fifo, status, now) is False
+
+
+def test_capture_loop_leaves_a_floor_level_gbt_fifo_for_the_camera(monkeypatch, tmp_path):
+    """A live bridge whose microphone carries only floor must not starve the listener."""
+    started = []
+    monkeypatch.setattr(al, "start_fifo", lambda fifo, err: started.append(("fifo", str(fifo))) or object())
+    monkeypatch.setattr(al, "start_arecord", lambda device, err: started.append(("arecord", device)) or object())
+    monkeypatch.setattr(al, "stop_proc", lambda proc: None)
+    monkeypatch.setattr(al, "arecord_reason", lambda err: None)
+    monkeypatch.setattr(al, "capture_gain", lambda: None)
+    monkeypatch.setattr(al, "write_status", lambda site, doc: None)
+    monkeypatch.setattr(al, "STATUS_EVERY", 1e9)
+    monkeypatch.setattr(al, "gbt_capture_ready", lambda fifo: True)
+    monkeypatch.setattr(al, "FLOOR_HOLD_S", 8.0)
+    floor_chunk = b"\0" * (al.SEG_S * al.BPS)
+    reads = iter([floor_chunk, floor_chunk, None])
+    monkeypatch.setattr(al, "read_chunk", lambda proc, n=al.BPS, timeout=5.0: next(reads))
+    stop = al.threading.Event()
+
+    def wait(seconds=None):
+        stop.set()
+        return False
+
+    monkeypatch.setattr(stop, "wait", wait)
+    q = queue.Queue()
+    fifo = tmp_path / "capture.fifo"
+    ledger = al.Ledger()
+    assert al.capture_loop(tmp_path, ledger, q, "plughw:Camera", stop, str(fifo)) is False
+    assert started == [("fifo", str(fifo)), ("arecord", "plughw:Camera")]
+    assert ledger.device == "plughw:Camera"
+    # The floor-level FIFO segment is still handed on (it was observed), then the camera's.
+    assert [q.get_nowait().source for _ in range(q.qsize())] == [str(fifo), "plughw:Camera"]
 
 
 def test_capture_loop_prefers_the_gbt_fifo_and_falls_back_to_the_camera(monkeypatch, tmp_path):
