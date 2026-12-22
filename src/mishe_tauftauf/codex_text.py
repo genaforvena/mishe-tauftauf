@@ -11,7 +11,6 @@ A malformed line yields None and is skipped by the caller. Nothing here trusts t
 from __future__ import annotations
 
 import json
-import time
 from datetime import datetime, timezone
 
 
@@ -32,20 +31,19 @@ def stamp(epoch) -> str:
     return datetime.fromtimestamp(epoch, timezone.utc).strftime("%H:%MZ")
 
 
-def until_stamp(epoch, now: float | None = None) -> str:
-    """``that window resets HH:MMZ`` for a reset later today, else a UTC date: ``that window resets 22 Dec 18:10Z``.
+def until_stamp(epoch) -> str:
+    """UTC date and clock of a window reset: ``that window resets 22 Dec 18:10Z``.
 
-    A bare ``HH:MMZ`` reads as the next occurrence of that clock time, and codex's window resets
-    are a day or more ahead (5 h and 7 d windows), so the refusal reason said "resets 18:10Z" for
-    a reset 20 h away and every reader took it for the past (steward, 2026-12-21).
+    The date is always carried, never omitted because the reset falls on the wall clock's
+    UTC date: the reason text is a signal cause, so a same reset must print the same words
+    across midnight. measured 2026-12-22 00:10Z: the spent codex-a refusal reason flipped
+    from "resets 22 Dec 18:10Z" to "resets 18:10Z" at midnight, producing a new UNKNOWN
+    edge and waking the steward for an unchanged cause.
     """
     if not isinstance(epoch, (int, float)) or isinstance(epoch, bool):
         return "that window resets ?"
     at = datetime.fromtimestamp(epoch, timezone.utc)
-    today = datetime.fromtimestamp(time.time() if now is None else now, timezone.utc).date()
-    clock = at.strftime("%H:%MZ")
-    when = clock if at.date() == today else f"{at:%d %b} {clock}"
-    return f"that window resets {when}"
+    return f"that window resets {at:%d %b %H:%MZ}"
 
 
 def tail_lines(data: bytes, *, cut: bool) -> list[str]:

@@ -31,11 +31,11 @@ def test_a_refusal_newer_than_the_reading_makes_the_account_stale_with_the_cause
     row = codex_usage.account_row(now, sessions=tmp_path)
     assert row["state"] == "STALE"
     assert "refused" in row["reason"]
-    # a bare HH:MMZ reads as the next occurrence of that clock time; a reset on another day needs its date.
-    # Fixed base: a same-day reset keeps the clock, a next-day reset carries the date, whatever the wall clock.
+    # The reset always carries its UTC date so the reason text is stable across midnight
+    # (a same-day short form flipped the cause and woke subscribers at 00:10Z on 2026-12-22).
     base = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc).timestamp()
-    assert codex_text.until_stamp(base + 3600, base) == "that window resets 13:00Z"
-    assert codex_text.until_stamp(base + 20 * 3600, base) == "that window resets 22 Dec 08:00Z"
+    assert codex_text.until_stamp(base + 3600) == "that window resets 21 Dec 13:00Z"
+    assert codex_text.until_stamp(base + 20 * 3600) == "that window resets 22 Dec 08:00Z"
     assert row["blocked_until"] == datetime.fromtimestamp(now + 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     assert "5h" in row["windows"]
 
