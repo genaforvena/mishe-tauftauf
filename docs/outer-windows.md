@@ -784,9 +784,12 @@ The silence of the Note3 body app is visible in this pane and in the `household-
 `covers` states it: the body app has been silent since 2026-10-14 (last receipt 06:13:52Z) and its
 receipt-ageing duty was retired 2026-12-22, because the adb sampler supplies
 the light, RSSI and link readings instead. The `household-phones`
-producer records the silence in its detail and, since c665f0a68, does not answer GREEN on a
-fresh adb sampler alone: it exits UNKNOWN when the Note3 body-app stream is silent, so the signal
-ages to UNKNOWN instead of masking the silence (the case that went unnoticed for 47.6 days). The adb sampler and
+producer records the silence in its detail; since 1198b6a27 it no longer exits UNKNOWN just
+because the body-app stream is silent: the duty is GREEN only when both phones read `ok`, with
+the silent body app and the adb sampler reported side by side in the row (the earlier guard,
+c665f0a68, was the case that first stopped masking the 47.6-day silence). A stale, missing or
+valueless phone — including an adb-failure row that carries no reading and reads `status: unknown`
+— still exits UNKNOWN. The adb sampler and
 the body app are two different paths; a fresh raw light sample from one never answers for the other.
 The standing verdict on the delivery-chain units is the `unit-load-active` duty:
 RED when a loaded android-body or Note3 unit fails to load (a bad fragment can still read
