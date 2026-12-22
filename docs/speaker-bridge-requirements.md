@@ -821,3 +821,38 @@ role and command in the 08:25Z entry):
   AG-side mic gain is the lever; if unchanged at `+VGM:15`, the loss sits in the
   Bose mic DSP/firmware. The existing loopback capture is the detector.
   Assessment artifact: `SITE_HOME/analysis/2026-12-22-discover-hfp-gain-direction.md`.
+
+2026-12-22 10:20-10:34Z (speaker, inbox wake; probes only, no household action):
+
+- btmon needs root here: as this user it fails `Failed to bind channel: Operation not
+  permitted`; `sudo -n` works, so the traces below were taken with `sudo -n btmon -w`.
+- SLC traffic across a profile switch (decoded trace): the host sends `+CIEV: 2,1` and
+  `+VGS: 7` twice on RFCOMM channel 12098 (DLCI 7) and nothing else; zero `+VGM` in either
+  direction. The handshake itself (`AT+BRSF`, the Bose's own `AT+VGM`) is not captured: the
+  RFCOMM DLC is already up before btmon attaches and the Bose does not re-handshake on a
+  profile switch. The only `AT+BRSF` evidence so far is the SDP UUID set (Bose advertises
+  Handsfree only).
+- The live SLC socket is shared by `bluetoothd` (fds 25-29) and `wireplumber` (fd 39), so a
+  root process can duplicate it (`pidfd_getfd`) and write on it.
+- `+VGM` injection: with a capture running and btmon watching, `+VGM: 15`, `+VGM: 0`,
+  `+VGM: 15` were written on that SLC at 10:32Z. btmon shows all three frames leaving the host
+  (`53 ef 15 2b 56 47 4d 3a 20 31 35 0d 0a 31` = `+VGM: 15`). The Bose sent no RFCOMM reply
+  (no OK/ERROR frame; the only inbound ACL frames in the window are the 9-byte SCO flow
+  `51 ff 01 01 f7`). Capture RMS over the window did not change (mean-removed RMS 34.0 vs
+  36.1 and 18.8 in adjacent captures; per-second 7-18 during injection).
+- The trace also shows the Bose-to-host SCO payload is not empty in this state: 95% nonzero
+  samples, 8-bit PCM RMS 424 (max 10239), a low-frequency dominated spectrum. So the Bose mic
+  sends real audio at a low level; the host playback direction was all zero because nothing
+  was playing.
+- A paired camera/Bose capture at 10:36Z: camera envelope mean 372.5, Bose 9.6; envelope
+  correlation 0.152 at zero lag, best 0.72 at -380 ms (the lag is not stable across earlier
+  runs, so it is not a fixed buffer delay). Same low, weakly correlated picture as 09:33Z.
+
+Reading: the AG-side `+VGM` command is deliverable on the existing SLC but the Bose neither
+acknowledges nor applies it (no reply frame, no capture change), so HF-side mic-gain control
+is not the lever with this firmware. The remaining cause is inside the Bose microphone
+DSP/firmware (or the HF's own fixed gain), which the host cannot set. Resolver: gbt owner
+for confirming on gbt's side; the household-level question is whether the Bose mic can be
+used at all, and the fallback (USB camera as the primary microphone with the Bose as the
+voice) is already wired. Detection: the paired envelope correlation and the loopback test.
+Disposition: recheck at the next room call or by 12:30Z (`--again 2h`).
