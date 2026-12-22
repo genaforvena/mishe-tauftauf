@@ -610,6 +610,9 @@ def test_wake_engine_env_excludes_the_site_home_from_grep(home):
     shim = guard / "grep"
     assert shim.is_file() and os.access(shim, os.X_OK)
     assert f"--exclude-dir={home.name}" in shim.read_text()
+    # The omp bash tool resolves grep to a shell builtin, which beats PATH; the exported
+    # function is what actually shadows it (2026-12-22 07:54Z health wake).
+    assert seen[wake.GREP_FUNCTION_ENV] == f'() {{ {shim} "$@"; }}'
 
 
 def test_grep_guard_is_effective_against_real_grep(tmp_path):
@@ -630,6 +633,30 @@ def test_grep_guard_is_effective_against_real_grep(tmp_path):
                           capture_output=True, text=True)
     found = done.stdout.split()
     assert "kept.txt" in found or "./kept.txt" in found
+    assert not any("inside.txt" in line for line in found)
+
+
+def test_grep_guard_function_shadows_a_bash_grep_builtin(tmp_path):
+    # The grep the omp bash tool resolves is a shell builtin, which beats PATH; bash gives a
+    # function precedence over both a builtin and a PATH file, and imports an exported function
+    # into every child. This bash has no grep builtin to shadow, so the test asserts the
+    # function is what resolves and that the search skips the site home.
+    if shutil.which("bash") is None:
+        pytest.skip("bash is not installed")
+    repo = tmp_path / "repo"
+    site = repo / ".mishe-tauftauf"
+    site.mkdir(parents=True)
+    (repo / "kept.txt").write_text("needle\n", encoding="utf-8")
+    (site / "inside.txt").write_text("needle\n", encoding="utf-8")
+    guard = wake._grep_guard(site)
+    assert guard is not None
+    env = dict(os.environ, PATH=f"{guard}{os.pathsep}{os.environ.get('PATH', '')}",
+               **{wake.GREP_FUNCTION_ENV: f'() {{ {guard / "grep"} "$@"; }}'})
+    done = subprocess.run(["bash", "-c", "type -t grep; grep -rl needle ."], cwd=repo, env=env,
+                          capture_output=True, text=True)
+    assert done.stdout.splitlines()[0] == "function"
+    found = done.stdout.splitlines()[1:]
+    assert any("kept.txt" in line for line in found)
     assert not any("inside.txt" in line for line in found)
 
 

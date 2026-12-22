@@ -1184,6 +1184,14 @@ def _grep_guard(home) -> Path | None:
     return directory
 
 
+# Bash imports exported functions from the environment (``BASH_FUNC_grep%%``). The omp bash
+# tool ships uutils as shell builtins, and a builtin wins over PATH: the grep-guard shim was
+# inert in every wake (2026-12-22 07:54Z health wake: ``type grep`` -> shell builtin, recursive
+# grep still walked a site-home-shaped dir). A function wins over the builtin and is inherited
+# by every bash child, including nested ones; ``command grep`` still reaches the real binary.
+GREP_FUNCTION_ENV = "BASH_FUNC_grep%%"
+
+
 def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, repo, timeout, on_start=None):
     snap.tape_seq = max([owed.tape_cursor(home, role)] + [seq for seq, _ in mail])
     routed = bool(getattr(engine, "routed", False))
@@ -1228,6 +1236,10 @@ def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, r
         if grep_guard is not None:
             env["PATH"] = os.pathsep.join(
                 part for part in (str(grep_guard), env.get("PATH", "")) if part)
+            # A shell builtin beats PATH, so the shim alone is not enough: shadow grep with a
+            # function that runs the shim. Bash imports this from the environment in every child.
+            env[GREP_FUNCTION_ENV] = (
+                f"() {{ {shlex.quote(str(grep_guard / 'grep'))} \"$@\"; }}")
         engine_started = time.monotonic()
         cut = {"kind": "none", "at": None}
         try:
