@@ -252,6 +252,18 @@ class DeviceDetector(unittest.TestCase):
                                      "iMac-Rozalia": dict(ok, steady_loss_pct=0.0)}))
         self.assertNotIn("attention", care.devices_state(rows, NOW)[1])
 
+    def test_open_loss_session_is_named_while_another_device_is_silent(self):
+        # 2026-12-22: iMac-Rozalia asleep must not hide the iPad's open 80% spaced-loss
+        rows, _ok = self._young_session_rows()
+        rows.append(row(NOW - 30, **{"iPad-Rozalia": dict(_ok, steady_loss_pct=80.0),
+                                     "iMac-Rozalia": {"ok": False, "why": "no reply",
+                                                      "neigh": "FAILED", "wifi": "ASSOCIATED"}}))
+        code, msg = care.devices_state(rows, NOW)
+        self.assertEqual(code, 3)
+        self.assertIn("iMac-Rozalia not answering the LAN (no ARP answer), still on Wi-Fi", msg)
+        self.assertIn("attention: iPad-Rozalia 80% median spaced loss", msg)
+        self.assertIn("in an open loss session since at least", msg)
+
     def test_run_records_every_named_device_even_when_one_times_out(self):
         import tempfile
         import time as _time

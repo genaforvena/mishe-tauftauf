@@ -612,29 +612,10 @@ def devices_state(rows, now):
     entries = sorted(readings.items())
     silent = [(name, problem) for name, result in entries
               if (problem := nb.device_ping_plain_problem(result))]
-    if silent:
-        problems = [f"{name} {problem}" for name, problem in silent]
-        # Say when each silent device last answered, so "asleep since 02:21Z" is distinguishable
-        # from "never answered in the last day". Plain text only; no addresses.
-        seen = [t for name, _ in silent if (t := last_answer_phrase(rows, name, now))]
-        tail = ("; " + "; ".join(seen)) if seen else ""
-        # The GREEN branch keeps outage history visible; the UNKNOWN branch needs it more: one
-        # answered ping inside a long silence (live 2026-12-15: iMac silent 22:41-00:42Z, one ok
-        # ping, silent again) otherwise reads as just-answered from the tail alone.
-        history = [h for name, _ in silent if (h := nb.device_outage_phrase(rows, name, now))]
-        if history:
-            tail += f"; history: {'; '.join(history)}"
-        return 3, "network-care: per-device ping UNKNOWN (" + "; ".join(problems) + ")" + tail
-    parts = []
-    for name, res in entries:
-        plain = f"{name} {res['avg_ms']:.1f} ms burst avg"
-        steady = nb.device_ping_steady_problem(res)
-        plain += (f", {res['steady_avg_ms']:.1f} ms avg spaced out" if steady is None
-                  else f", steady pass {steady}")
-        parts.append(plain + f", {res['loss_pct']:.0f}% loss")
-    # A device that answers but drops most echoes stays GREEN here (it is reachable), so the
-    # sustained loss is named in the message instead: iPad-Rozalia sat at a 75% median spaced
-    # loss for days while its same-band peers read 0%, and nothing in this line said so.
+    # Sustained loss is named even while another device is silent: a sleeping iMac or a phone
+    # off the Wi-Fi must not hide an open loss session (the iPad read 70-85% spaced loss for
+    # hours on 2026-12-22 while iMac-Rozalia was asleep and android-… left the Wi-Fi). Silent
+    # devices have no usable steady loss, so they contribute nothing here.
     attention = []
     for name, _ in entries:
         median, count = nb.device_median_steady_loss(rows, name, now)
@@ -664,6 +645,28 @@ def devices_state(rows, now):
             attention.append(f"{name} {median:.0f}% median spaced loss over {count} readings{span} "
                              f"while others answer ({peer_text or 'no peer measured'}): the device "
                              f"drops echoes, not the network")
+    if silent:
+        problems = [f"{name} {problem}" for name, problem in silent]
+        # Say when each silent device last answered, so "asleep since 02:21Z" is distinguishable
+        # from "never answered in the last day". Plain text only; no addresses.
+        seen = [t for name, _ in silent if (t := last_answer_phrase(rows, name, now))]
+        tail = ("; " + "; ".join(seen)) if seen else ""
+        # The UNKNOWN branch needs outage history more: one answered ping inside a long silence
+        # (live 2026-12-15: iMac silent 22:41-00:42Z, one ok ping, silent again) otherwise reads
+        # as just-answered from the tail alone.
+        history = [h for name, _ in silent if (h := nb.device_outage_phrase(rows, name, now))]
+        if history:
+            tail += f"; history: {'; '.join(history)}"
+        if attention:
+            tail += f"; attention: {'; '.join(attention)}"
+        return 3, "network-care: per-device ping UNKNOWN (" + "; ".join(problems) + ")" + tail
+    parts = []
+    for name, res in entries:
+        plain = f"{name} {res['avg_ms']:.1f} ms burst avg"
+        steady = nb.device_ping_steady_problem(res)
+        plain += (f", {res['steady_avg_ms']:.1f} ms avg spaced out" if steady is None
+                  else f", steady pass {steady}")
+        parts.append(plain + f", {res['loss_pct']:.0f}% loss")
     history = [h for name, _ in entries if (h := nb.device_outage_phrase(rows, name, now))]
     tail = f"; history: {'; '.join(history)}" if history else ""
     if attention:
