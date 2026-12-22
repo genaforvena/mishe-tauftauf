@@ -318,6 +318,9 @@ def _load_state(home, now_ms: float | None = None) -> dict:
     longer expires with it (measured 2026-12-19: 209 first-cut rows within 6 h of the same
     candidate's previous cut, because the 30 min window expired before the next role tried).
 
+    ``rate_limit_at`` records when each rate-limit count was last written, so a success can
+    clear only the counts older than the wake that succeeded (see ``_clear``).
+
     ``self_cooling`` marks the cooling entries the router computed for itself (a timeout or
     refusal doubling, a rate-limit backoff, a plain rejection cool-off). ``cooling_reset`` must
     not wait for one of those: it is an ordinary retry, and a provider-stated reset is written
@@ -330,7 +333,8 @@ def _load_state(home, now_ms: float | None = None) -> dict:
     path = _dir(home) / STATE
     if not path.is_file():
         return {"cooling": {}, "cooled_at": {}, "self_cooling": {}, "rate_limits": {},
-                "rate_limit_expiry": {}, "timeouts": {}, "timeout_expiry": {}, "cut_history": []}
+                "rate_limit_expiry": {}, "rate_limit_at": {}, "timeouts": {},
+                "timeout_expiry": {}, "cut_history": []}
     value = load_json(path)
     cooling = value.get("cooling") if isinstance(value, dict) else None
     cooled_at = value.get("cooled_at") if isinstance(value, dict) else None
@@ -348,6 +352,8 @@ def _load_state(home, now_ms: float | None = None) -> dict:
     history = [row for row in history if isinstance(row, dict)] if isinstance(history, list) else []
     rate_limits = rate_limits if isinstance(rate_limits, dict) else {}
     rate_expiry = rate_expiry if isinstance(rate_expiry, dict) else {}
+    rate_at = value.get("rate_limit_at") if isinstance(value, dict) else None
+    rate_at = rate_at if isinstance(rate_at, dict) else {}
     if now_ms is not None:
         cutoff = now_ms - CUT_HISTORY_S * 1000
         history = [row for row in history if _row_at(row) > cutoff]
@@ -361,14 +367,18 @@ def _load_state(home, now_ms: float | None = None) -> dict:
         expiry = {key: until for key, until in expiry.items() if key in timeouts}
         rate_limits = {key: count for key, count in rate_limits.items() if now_ms <= rate_expiry.get(key, 0)}
         rate_expiry = {key: until for key, until in rate_expiry.items() if key in rate_limits}
-    return {"cooling": cooling if isinstance(cooling, dict) else {},
-            "cooled_at": cooled_at if isinstance(cooled_at, dict) else {},
-            "self_cooling": self_cooling,
-            "rate_limits": rate_limits,
-            "rate_limit_expiry": rate_expiry,
-            "timeouts": timeouts,
-            "timeout_expiry": expiry,
-            "cut_history": history}
+    state = {"cooling": cooling if isinstance(cooling, dict) else {},
+             "cooled_at": cooled_at if isinstance(cooled_at, dict) else {},
+             "self_cooling": self_cooling,
+             "rate_limits": rate_limits,
+             "rate_limit_expiry": rate_expiry,
+             "rate_limit_at": rate_at,
+             "timeouts": timeouts,
+             "timeout_expiry": expiry,
+             "cut_history": history}
+    if now_ms is not None:
+        state["rate_limit_at"] = {key: at for key, at in rate_at.items() if key in rate_limits}
+    return state
 
 
 def _marks(state: dict) -> dict:
@@ -1359,14 +1369,22 @@ class RoutedEngine:
             # 14 of 19 wakes yet burned 5 hard-cap cuts (66% of engine time); each yield wiped
             # the history, so every new role read past==0, paid its own 2100 s cut and cooled
             # only itself for 30 min. The cut history ages out after CUT_HISTORY_S on its own.
-            count = state["rate_limits"].pop(role_key(self.role, key), None)
-            state["rate_limit_expiry"].pop(role_key(self.role, key), None)
-            # A shared free route's refusals count under the candidate key across roles; a
-            # success on the route clears that shared count too, so the next refusal starts
-            # at the base wait instead of inheriting an outage's backoff.
-            shared = state["rate_limits"].pop(key, None)
-            state["rate_limit_expiry"].pop(key, None)
-            if any(v is not None for v in hit) or count is not None or shared is not None:
+            # A success also resets the rate-limit backoff, but only the counts written before the
+            # wake that succeeded started: a wake that overlaps a refusal says nothing about the
+            # route after it (review finding on ea51b2c03). Without the guard an older wake's
+            # yield wiped a newer shared refusal count, and the next role paid a fresh 151-300 s
+            # refusal -- the herding the shared count exists to stop.
+            cleared = False
+            for k in (role_key(self.role, key), key):
+                at = state["rate_limit_at"].get(k)
+                if k not in state["rate_limits"] or (since_ms is not None and at is not None
+                                                   and at > since_ms):
+                    continue
+                state["rate_limits"].pop(k, None)
+                state["rate_limit_expiry"].pop(k, None)
+                state["rate_limit_at"].pop(k, None)
+                cleared = True
+            if any(v is not None for v in hit) or cleared:
                 _save_state(self.home, state)
 
     def rate_limit_cool_off_ms(self, role: str, key: str, *, wake: str | None = None,
@@ -1400,6 +1418,7 @@ class RoutedEngine:
             off = min(self.rate_limit_cool_off_ms_base * (2 ** past), self.rate_limit_cool_off_ms_max)
             wait = _jittered_ms(off, wake)
             state["rate_limits"][pair] = past + 1
+            state["rate_limit_at"][pair] = now_ms
             state["rate_limit_expiry"][pair] = now_ms + (max(wait, SHARED_RATE_LIMIT_HISTORY_S * 1000)
                                                          if shared else wait)
             _save_state(self.home, state)

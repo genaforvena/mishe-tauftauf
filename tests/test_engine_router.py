@@ -1327,6 +1327,23 @@ def test_a_shared_free_route_backoff_escalates_across_roles_and_clears_on_succes
     assert 150 <= third <= 300
 
 
+def test_a_success_before_a_refusal_does_not_clear_the_newer_shared_count(routed, monkeypatch):
+    """Review finding on ea51b2c03: an overlapping wake's yield wiped a newer 429 count.
+
+    Wake A starts at T; role B is refused at T+60 s (shared count=1); wake A yields. Without
+    the write-time guard the count is popped, and the next role pays a fresh first refusal --
+    the herding the shared count exists to stop.
+    """
+    clock = {"now": NOW_MS}
+    monkeypatch.setattr(router.time, "time", lambda: clock["now"] / 1000)
+    eng = router.for_role(routed, "health")
+    key = "omp:opencode-go/hungerg-free:-"
+    clock["now"] = NOW_MS + 60_000
+    first = eng.rate_limit_cool_off_ms("health", key, shared=True)
+    eng._clear(key, NOW_MS)   # a wake that started before the refusal yields
+    assert eng.rate_limit_cool_off_ms("docs", key, shared=True) == 2 * first
+
+
 def test_a_shared_free_rate_limit_count_ages_out_after_its_history_window(routed, monkeypatch):
     clock = {"now": NOW_MS}
     monkeypatch.setattr(router.time, "time", lambda: clock["now"] / 1000)

@@ -199,7 +199,10 @@ candidate key for every role, and its refusal count is keyed by the candidate ac
 every role and kept for six hours (`SHARED_RATE_LIMIT_HISTORY_S`), like the no-yield cut
 count above (`CUT_HISTORY_S`). Successive refusals by any role therefore escalate the
 shared backoff up to the 30-minute ceiling instead of each newly due role paying a fresh
-first refusal; a success on the route clears the count. The wait is jittered between half
+first refusal; a success on the route clears the count, but only a count written before
+that wake started (each count records its write time): an older wake yielding over a
+newer refusal must not erase it, or the next role pays a fresh first refusal again. The
+wait is jittered between half
 that value and the value itself by a hash of the wake key, so roles refused by one shared
 account do not retry together. The herd that motivated the spread was measured on the
 routing ledger before the provider path took its current shape (2026-11-09..12-14:
