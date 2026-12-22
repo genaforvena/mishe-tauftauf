@@ -1126,6 +1126,53 @@ def test_source_floor_forgets_evidence_older_than_the_hold():
     assert floor.floor_share() == 0.0
 
 
+def test_source_floor_words_judge_content_over_the_long_window():
+    """A murmur above the floor but with no words is abandoned; speech keeps the source.
+
+    From 2026-12-22: the FIFO read 60-99% of its energy in 300 Hz-1 kHz, floor share 0.77,
+    and only 3.1 words/100 s, while the camera read 30.8. Level alone kept it selected.
+    """
+    floor = al.SourceFloor(hold_s=30.0, content_s=100.0)
+    for i in range(15):
+        floor.add(8.0, 900.0, now=i * 7.0)  # loud, never at floor
+        floor.heard(8.0, 0, now=i * 7.0)
+    # Level says the source carries room, but 120 s with no words of 100 s judged is empty
+    assert floor.floor_share() == 0.0
+    assert floor.words_per_100s() == 0.0
+    assert floor.carries_no_room()
+
+
+def test_source_floor_quiet_hour_with_speech_keeps_the_source():
+    floor = al.SourceFloor(hold_s=30.0, content_s=100.0)
+    for i in range(15):
+        floor.add(8.0, 120.0, now=i * 7.0)  # below the floor threshold most of the time
+        floor.heard(8.0, 3, now=i * 7.0)  # but it transcribes speech
+    assert floor.floor_share() == 1.0  # the level check would abandon it
+    assert floor.words_per_100s() > al.LOW_WORDS_PER_100S
+    # The level still wins when it says the source is at floor: a quiet mic is not
+    # trusted on text alone (a floor-only source can transcribe noise as words).
+    assert floor.carries_no_room()
+
+
+def test_source_floor_content_needs_its_own_window_before_judging():
+    floor = al.SourceFloor(hold_s=8.0, content_s=600.0)
+    for i in range(3):
+        floor.add(8.0, 900.0, now=i * 7.0)
+        floor.heard(8.0, 0, now=i * 7.0)
+    assert floor.floor_share() == 0.0
+    assert floor.words_per_100s() is None  # 24 s of content evidence is not 600
+    assert not floor.carries_no_room()
+
+
+def test_source_floor_reset_forgets_level_and_words():
+    floor = al.SourceFloor(hold_s=8.0, content_s=8.0)
+    floor.add(8.0, 30.0, now=0)
+    floor.heard(8.0, 0, now=0)
+    assert floor.carries_no_room()
+    floor.reset()
+    assert floor.floor_share() is None and floor.words_per_100s() is None
+
+
 def test_pcm_rms_matches_16_bit_samples():
     pcm = b"\x00\x00" * 4 + b"\x10\x00" * 4  # four zeros then four samples of 16
     assert al.pcm_rms(pcm) == pytest.approx((4 * 16 * 16 / 8) ** 0.5)

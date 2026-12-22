@@ -130,7 +130,12 @@ the FIFO exists and gbt's `stream-status` is fresh (≤15 s), otherwise it falls
 `--device`. Even with a fresh bridge, a FIFO whose own recent segments are at floor level
 (share at or below RMS 200 reaching `LOW_LEVEL_SHARE` once `FLOOR_HOLD_S`, 60 s of
 FIFO-captured audio, has accumulated — the same floor and share as the status LOW
-reading) is abandoned for the camera, and the FIFO is retried after `FIFO_RETRY_S`
+reading) is abandoned for the camera, and so is one whose transcribed word rate over
+`CONTENT_HOLD_S` (600 s of FIFO rows) stays under `LOW_WORDS_PER_100S` (5 words per 100 s):
+on 2026-12-22 the FIFO read 60-99% of its energy in 300 Hz-1 kHz with a 0.77 floor share
+and 3.1 words/100 s while the camera read 30.8, so level alone kept a murmur selected.
+The word counts come from the transcription workers, which is why the judge is shared
+between the capture loop and the workers. The FIFO is retried after `FIFO_RETRY_S`
 (600 s) so a repaired Bose microphone takes over again. Closing the reader on stop or speaking-lock suspension lets the bridge
 restore the playback profile. The resident unit passes `--capture-fifo
 /home/mesh-home/.config/goluboytooth/capture.fifo` since 15:17:53Z; its status names the

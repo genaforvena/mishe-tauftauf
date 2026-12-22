@@ -103,13 +103,25 @@ LOW_LEVEL_CAPTURE_S = 120.0  # this much floor-level captured time before the sh
 # (2026-12-22 11-12Z), and good hours 21-95% (12-21 16-22Z). 0.8 is under every low hour and
 # over the ordinary ones; a spike above the floor does not clear a low hour.
 LOW_LEVEL_SHARE = 0.8
+# Level alone is not content. On 2026-12-22 the FIFO's floor share was 0.77 over 11:03-14:02Z
+# with 3.1 words/100 s, while good FIFO hours on 12-20/21 read floor 0.06-0.17 at 25 words/100 s
+# and the camera reads 30.8 words/100 s: a low floor share can be a band-limited murmur that
+# transcribes as nothing, and a high one can be a mostly-quiet hour that still carries speech.
+# So the FIFO is judged by what it transcribes, not only by its RMS.
 # The bridge FIFO is only worth reading while the Bose mic carries the room. The camera is
-# the fallback source, so when the FIFO's recent segments are mostly at floor level (the
-# same LOW_LEVEL_RMS_MAX and share the status reading uses) the listener switches to the
-# camera instead of transcribing a near-dead microphone. FLOOR_HOLD_S of FIFO audio must
-# accumulate before judging, and the FIFO is retried after FIFO_RETRY_S so a repaired
-# speaker mic takes over again.
+# the fallback source, so when the FIFO's recent segments are mostly at floor level or yield
+# almost no text over a long enough hold, the listener switches to the camera instead of
+# transcribing a near-dead microphone. FLOOR_HOLD_S of FIFO audio must accumulate before
+# judging, and the FIFO is retried after FIFO_RETRY_S so a repaired speaker mic takes over.
 FLOOR_HOLD_S = 60.0  # FIFO-captured seconds judged before preferring the camera
+# Content check over a longer window than the 60 s level hold (one loud minute must not
+# reset it): below this many words per 100 s of FIFO-captured time the source is not
+# carrying speech, whatever its level. The camera reads 30.8 and good FIFO hours 25.
+CONTENT_HOLD_S = 600.0  # wall seconds of FIFO rows the content rate is read over
+# A hop delivers 7 s per 8 s, and the FIFO is not always active, so a full 600 s window never
+# holds 600 s of audio; the rate is judged over half the window's worth of captured seconds.
+CONTENT_MIN_SHARE = 0.5
+LOW_WORDS_PER_100S = 5.0  # words per 100 s at which the FIFO is judged not to carry speech
 FIFO_RETRY_S = 600.0  # how long the camera runs before the bridge FIFO is tried again
 LOUD_RMS_MIN = 800.0  # gate-passed segments at/above this level are the ones that can judge transcriber yield
 VERY_LOUD_RMS_MIN = 3400.0  # above this the post-normalization yield is a different regime (2026-12-14 19h: 0/72, crest/zcr unlike speech rows); lumped into loud it dilutes the denominator a reader judges
@@ -744,7 +756,8 @@ def stop_action(site: Path, row: dict, text: str, now: float, vocab: dict,
     row["action"] = "suspended audio 1 h"
 
 
-def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, device: str) -> None:
+def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, device: str) -> int:
+    """Transcribe and record one segment; returns the words the transcriber heard (0 if none)."""
     tmp = Path(tempfile.mkdtemp(prefix="audio-listen-"))
     wav = tmp / "segment.wav"
     row = {"t": round(seg.t, 1), "room": room, "source": seg.source or device, "seconds": SEG_S,
@@ -846,14 +859,19 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
         ledger.add("hint", 0.0, {"t": row["t"], "lang": row["lang"], "text": row["text"]},
                    when=seg.t)
         ah.chain_call_watcher(site)  # the resident listener answers calls as the one-shot window did
+    return int(row.get("words") or 0)
 
 
-def worker(q: queue.Queue, ledger: Ledger, site: Path, vocab: dict, room: str, device: str) -> None:
+def worker(q: queue.Queue, ledger: Ledger, site: Path, vocab: dict, room: str, device: str,
+           fifo_floor: SourceFloor | None = None) -> None:
     while True:
         seg = q.get()
         if seg is None:
             return
-        process(seg, ledger, site, vocab, room, device)
+        words = process(seg, ledger, site, vocab, room, device)
+        if fifo_floor is not None and seg.source.endswith("capture.fifo"):
+            # The transcriber's word count is the content evidence the capture side cannot see.
+            fifo_floor.heard(seg.new_s, words, time.monotonic())
 
 
 def start_arecord(device: str, err) -> subprocess.Popen:
@@ -924,35 +942,74 @@ def stop_proc(proc: subprocess.Popen | None) -> None:
 
 
 class SourceFloor:
-    """Recent level of one capture source, to judge whether it carries the room.
+    """Recent level and text yield of one capture source, to judge whether it carries the room.
 
-    Segments are judged by RMS against LOW_LEVEL_RMS_MAX, the same floor and share the
-    status reading uses, so the capture decision and the published LOW state agree. Only
-    seconds inside FLOOR_HOLD_S are kept: after a switch the old source's evidence must not
-    decide for the new one.
+    Two questions with different windows. Level: segments are judged by RMS against
+    LOW_LEVEL_RMS_MAX, the same floor and share the status reading uses, over FLOOR_HOLD_S.
+    Content: words per 100 s of captured time over CONTENT_HOLD_S, because a band-limited
+    murmur (low floor share, no words) and a quiet hour with speech pass or fail the level
+    test in the wrong direction (2026-12-22). Only evidence inside each window is kept: after
+    a switch the old source's rows must not decide for the new one.
     """
 
-    def __init__(self, hold_s: float | None = None):
+    def __init__(self, hold_s: float | None = None, content_s: float | None = None):
         self.hold_s = FLOOR_HOLD_S if hold_s is None else hold_s
+        self.content_s = CONTENT_HOLD_S if content_s is None else content_s
         self.ev: collections.deque = collections.deque()
+        self.words: collections.deque = collections.deque()  # (now, seconds, words) from the transcriber
 
     def add(self, seconds: float, rms: float, now: float) -> None:
         self.ev.append((now, seconds, rms))
-        cut = now - self.hold_s
+        cut = now - max(self.hold_s, self.content_s)
         while self.ev and self.ev[0][0] < cut:
             self.ev.popleft()
 
+    def reset(self) -> None:
+        """Forget all evidence (after a switch: the old source must not decide for the new one)."""
+        self.ev.clear()
+        self.words.clear()
+
+    def heard(self, seconds: float, words: int, now: float) -> None:
+        """Record one transcribed segment's captured seconds and word count.
+
+        Text is known only after transcription, while the level is known at capture, so the
+        content evidence arrives late and is kept by its own window; a segment that yields
+        no text is still captured time (it counts against the rate).
+        """
+        self.words.append((now, seconds, words))
+        cut = now - self.content_s
+        while self.words and self.words[0][0] < cut:
+            self.words.popleft()
+
     def floor_share(self) -> float | None:
         """Share of held seconds at/below the floor level, or None before enough evidence."""
-        total = sum(s for _, s, _ in self.ev)
+        cut = (self.ev[-1][0] - self.hold_s) if self.ev else 0.0
+        held = [e for e in self.ev if e[0] >= cut]
+        total = sum(s for _, s, _ in held)
         if total < self.hold_s:
             return None
-        low = sum(s for _, s, r in self.ev if r <= LOW_LEVEL_RMS_MAX)
+        low = sum(s for _, s, r in held if r <= LOW_LEVEL_RMS_MAX)
         return low / total
+
+    def words_per_100s(self) -> float | None:
+        """Words per 100 s of captured time over the content window, or None before enough.
+
+        Enough is CONTENT_MIN_SHARE of the window's seconds captured: a full window of wall
+        time cannot hold a full window of audio (7 s per 8 s hop, inactive stretches).
+        """
+        cut = (self.words[-1][0] - self.content_s) if self.words else 0.0
+        held = [e for e in self.words if e[0] >= cut]
+        total = sum(s for _, s, _ in held)
+        if total < self.content_s * CONTENT_MIN_SHARE:
+            return None
+        return 100.0 * sum(w for _, _, w in held) / total
 
     def carries_no_room(self) -> bool:
         share = self.floor_share()
-        return share is not None and share >= LOW_LEVEL_SHARE
+        if share is not None and share >= LOW_LEVEL_SHARE:
+            return True
+        rate = self.words_per_100s()
+        return rate is not None and rate < LOW_WORDS_PER_100S
 
 
 def pcm_rms(pcm: bytes) -> float:
@@ -965,15 +1022,16 @@ def pcm_rms(pcm: bytes) -> float:
 
 
 def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: threading.Event,
-                 capture_fifo: str | None = None) -> bool:
+                 capture_fifo: str | None = None, fifo_floor: SourceFloor | None = None) -> bool:
     """Capture until stopped; True when the stop was a pin reload, False for a real stop.
 
     With `capture_fifo` set and a fresh gbt bridge status, the Bose microphone through the
     bridge FIFO is the first source; the camera `device` is the fallback when the bridge
     is absent or stale. Closing the FIFO reader restores the speaker's a2dp-sink profile.
     The FIFO is abandoned for the camera when its own recent segments are mostly at floor
-    level (SourceFloor): a live bridge can say capture_flowing while the Bose mic carries
-    almost nothing, and the camera hears the room. The FIFO is retried after FIFO_RETRY_S.
+    level or yield almost no text (SourceFloor, fed by the workers through `fifo_floor`): a
+    live bridge can say capture_flowing while the Bose mic carries a band-limited murmur, and
+    the camera hears the room. The FIFO is retried after FIFO_RETRY_S.
     """
     reload = False
     proc = None
@@ -983,7 +1041,8 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
     last_status = 0.0
     cause = None
     using_fifo = False
-    fifo_floor = SourceFloor()
+    if fifo_floor is None:
+        fifo_floor = SourceFloor()
     fifo_skip_until = 0.0  # monotonic time before which the FIFO is not retried
     try:
         while not stop.is_set():
@@ -1043,14 +1102,14 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                         for item in segs:
                             fifo_floor.add(item.new_s, pcm_rms(item.pcm), time.monotonic())
                         if fifo_floor.carries_no_room():
-                            # The bridge is live but its microphone carries only floor:
-                            # switch to the camera and give the FIFO a bounded rest.
+                            # The bridge is live but its microphone carries only floor or almost no
+                            # text: switch to the camera and give the FIFO a bounded rest.
                             stop_proc(proc)
                             proc = None
                             if err is not None:
                                 err.close()
                                 err = None
-                            fifo_floor = SourceFloor()
+                            fifo_floor.reset()
                             fifo_skip_until = time.monotonic() + FIFO_RETRY_S
                             ledger.count("restarts")
                             state = "RESTARTING"
@@ -1075,6 +1134,9 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
         stop_proc(proc)
         if err is not None:
             err.close()
+        # The workers stop after this returns, so their late word counts must not judge
+        # the next FIFO session.
+        fifo_floor.reset()
     return reload
 
 
@@ -1089,7 +1151,9 @@ def listen(args: argparse.Namespace) -> int:
     ledger = restore_ledger(site)
     ledger.device = args.device
     q: queue.Queue = queue.Queue(maxsize=QUEUE_MAX)
-    threads = [threading.Thread(target=worker, args=(q, ledger, site, vocab, args.room, args.device),
+    fifo_floor = SourceFloor()  # shared: capture adds levels, the workers add word counts
+    threads = [threading.Thread(target=worker,
+                                args=(q, ledger, site, vocab, args.room, args.device, fifo_floor),
                                 daemon=True) for _ in range(WORKERS)]
     for th in threads:
         th.start()
@@ -1097,7 +1161,7 @@ def listen(args: argparse.Namespace) -> int:
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     try:
         fifo = getattr(args, "capture_fifo", None)
-        reload = (capture_loop(site, ledger, q, args.device, stop, fifo) if fifo
+        reload = (capture_loop(site, ledger, q, args.device, stop, fifo, fifo_floor) if fifo
                   else capture_loop(site, ledger, q, args.device, stop))
     except KeyboardInterrupt:
         reload = False
