@@ -2158,6 +2158,32 @@ def test_a_later_shorter_cool_off_does_not_shorten_an_active_longer_one(routed):
     assert state["cooling"][key] == NOW_MS + 2_010_000
     assert state["cooled_at"][key] == NOW_MS + 10_000
 
+def test_a_later_shorter_cool_off_does_not_move_the_self_cooling_mark(routed):
+    # The active window's author owns the mark: a shorter newer refusal returns early
+    # from _raise_cooling and must neither pop a stated mark nor add an unmarked one,
+    # else cooling_reset would wait out a self-computed backoff as if provider-stated
+    # (the 9fabe6b75f0e defect) or drop a genuine provider reset.
+    routes_file(routed, {"docs": [GO], "discover": [GO]})
+    docs = router.for_role(routed, "docs")
+    discover = router.for_role(routed, "discover")
+    key = router.candidate_key(GO)
+    # docs writes a provider-stated long window: pops the mark.
+    docs._cool(GO, NOW_MS, off_ms=1_800_000, stated=True)
+    # discover's shorter unmarked refusal is later in at but shorter: early return.
+    discover._cool(GO, NOW_MS + 6_000, off_ms=900_000, stated=False)
+    state = json.loads((routed / "engine" / router.STATE).read_text())
+    assert state["cooling"][key] == NOW_MS + 1_800_000
+    assert state["cooled_at"][key] == NOW_MS + 6_000
+    assert key not in state["self_cooling"], "shorter unmarked refusal must not mark the active stated window"
+
+    # Inverse: a stated refusal must not pop a mark left by the active unmarked window.
+    state["self_cooling"][key] = True
+    (routed / "engine" / router.STATE).write_text(json.dumps(state))
+    docs2 = router.for_role(routed, "docs")
+    docs2._cool(GO, NOW_MS + 12_000, off_ms=600_000, stated=True)
+    state = json.loads((routed / "engine" / router.STATE).read_text())
+    assert state["cooling"][key] == NOW_MS + 1_800_000
+    assert key in state["self_cooling"], "shorter stated refusal must not pop the active unmarked mark"
 def _retry_after_failure(routed, role="health", times=3):
     """Write the self-computed failure doubling `times` times (30 min, 1 h, 2 h)."""
     eng = router.for_role(routed, role)
