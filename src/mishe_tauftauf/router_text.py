@@ -467,7 +467,9 @@ def ledger_events(path: Path, skipped: list | None = None, *, since_ms: float | 
             event = _ledger_line(raw)
             if event is not None:
                 yield event
-            elif skipped is not None:
+            elif skipped is not None and raw.strip():
+                # The split of the last block leaves an empty element after the final newline;
+                # it is not a row, so it is not reported as a skipped one.
                 skipped.append(number)
         return
     with path.open("rb") as lines:

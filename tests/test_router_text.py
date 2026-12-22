@@ -217,6 +217,20 @@ def test_ledger_tail_events_skips_malformed_lines_and_missing_file_raises(tmp_pa
         raise AssertionError("a missing ledger must raise OSError, not read as empty")
 
 
+
+def test_ledger_events_window_reports_each_bad_row_once(tmp_path):
+    # Blocks are read backwards and split at arbitrary byte offsets, so the first line of a
+    # block is a fragment completed by the older block. Only whole lines are rows: a fragment
+    # or the empty element after the final newline must not be counted as a skipped row.
+    path = tmp_path / "routing-ledger.jsonl"
+    good = json.dumps({"at": _iso(1_800_000_000), "event": "outcome", "key": "k"})
+    path.write_text(good + "\n{truncated\n[1, 2]\n" + good + "\n", encoding="utf-8")
+    skipped = []
+    events = list(router_text.ledger_events(path, skipped, since_ms=1_799_999_000_000.0))
+    assert len(events) == 2
+    assert len(skipped) == 2
+
+
 def test_ledger_events_window_falls_back_to_full_read_without_timestamps(tmp_path):
     path = tmp_path / "routing-ledger.jsonl"
     path.write_text('{"event":"outcome","key":"a"}\n{"event":"outcome","key":"b"}\n', encoding="utf-8")
