@@ -127,10 +127,14 @@ sender as row 4.6.
 zero-byte probe fixes landed in gbt main `35ccb5c` and the hub was reinstalled at 15:15Z.
 `audio_listener.py listen --capture-fifo PATH` reads the bridge FIFO through `cat` when
 the FIFO exists and gbt's `stream-status` is fresh (≤15 s), otherwise it falls back to
-`--device`. Closing the reader on stop or speaking-lock suspension lets the bridge
+`--device`. Even with a fresh bridge, a FIFO whose own recent segments are at floor level
+(share at or below RMS 200 reaching `LOW_LEVEL_SHARE` once `FLOOR_HOLD_S`, 60 s of
+FIFO-captured audio, has accumulated — the same floor and share as the status LOW
+reading) is abandoned for the camera, and the FIFO is retried after `FIFO_RETRY_S`
+(600 s) so a repaired Bose microphone takes over again. Closing the reader on stop or speaking-lock suspension lets the bridge
 restore the playback profile. The resident unit passes `--capture-fifo
 /home/mesh-home/.config/goluboytooth/capture.fifo` since 15:17:53Z; its status names the
-FIFO and captures the Bose microphone whenever the speaker is not talking. While capture
+FIFO when that is the active source and captures the Bose microphone while the speaker is not talking. While capture
 is open the card stays on `headset-head-unit-msbc` and playback is HFP, so the mouth's
 `wait_capture_released()` waits briefly for the listener to close the FIFO and the bridge
 to restore `a2dp-sink` before playing a line. See R6 in
