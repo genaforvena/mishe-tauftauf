@@ -97,3 +97,13 @@ def test_malformed_cooloff_is_not_a_claim(tmp_path):
     rows = [{**_cool(), "cool_off_s": "1800"}, {**_cool(), "scope": "none"}, _select()]
     code, _ = check.evaluate(_site(tmp_path, rows), NOW)
     assert code == 0
+
+
+def test_cooled_key_select_inside_shared_cooloff_is_red(tmp_path):
+    # A provider-evidence cool-off names the candidate it measured in cooled_key
+    # while the row's own key is the candidate that failed; a select of either
+    # is inside the window.
+    row = {**_cool(scope="all", key="omp:b:-"), "cooled_key": "omp:a:-"}
+    code, line = check.evaluate(_site(tmp_path, [row, _select(role="health")]), NOW)
+    assert code == 2 and "omp:a:-" in line
+
