@@ -25,6 +25,9 @@ A guard or cgroup kill ends a wake before it writes an outcome row, so the ledge
 holds only its select start. Such a select-only start older than 40 min inside
 the 2 h window is RED, named with its role and guard archive reason when present
 (2026-12-17: 78 starts survived only as select rows through the guard trip).
+A start whose role still runs (an open dispatch record, or a held role run lock)
+is not a kill and is skipped: a wake cut at the 4200 s hard cap has no outcome row
+for up to 70 minutes (2026-12-22 15:40Z: a genome wake named killed while running).
 The declared event names the newest arrival, not the whole window: an older discard aging out leaves
 the event alone while the reading stays RED, so expiry does not wake a subscriber on its own.
 

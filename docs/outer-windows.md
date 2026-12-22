@@ -448,7 +448,11 @@ receipt is a RED discard, named with its role and wake key, and with the contain
 its archive covers the wake (otherwise `guard archive absent or unreadable`). This closes the blind spot
 that hid the 2026-12-17 guard-kill cluster (78 starts with select rows only). A wake with an outcome row,
 a yield receipt, a `work` record (`.work.json` — it reported and exited without yielding, e.g. a wait
-for an unavailable model, so it was not killed mid-run), or younger than 40 minutes is not reported here.
+for an unavailable model, so it was not killed mid-run), younger than 40 minutes, or whose role still runs
+is not reported here: a wake cut at the 4200 s hard cap has no outcome row for up to 70 minutes, so the
+check also treats a role whose dispatch record reads `started`/`unknown`, or whose `.dispatch.run-<role>`
+lock is held, as still running, and an unreadable record or lock as no evidence of a kill (2026-12-22
+15:40Z: a genome wake that settled normally at 15:49Z was named killed while it ran).
 
 The RED message names a cause for each timeout or discard: `timeout after yield receipt` identifies
 a router timeout row whose retained yield receipt, stamped at or before the row, proves the hand-back
