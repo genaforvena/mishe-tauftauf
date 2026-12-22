@@ -673,6 +673,25 @@ def test_pending_replay_clear_respects_newer_skip(tmp_path):
     assert json.loads((tmp_path / wake.REPLAY_LEDGER).read_text()) == {}
 
 
+def test_young_replay_is_not_restarted_while_a_promotion_hold_fences_starts(tmp_path, monkeypatch):
+    # 2026-12-22 09:09-09:51Z: the wake units carry ConditionPathExists=!hold, so a start
+    # requested under a promotion hold is condition-skipped without running the replay, yet
+    # the start ledger records it. rust-plan and system1 replays stayed pending 41 min
+    # through a 33-min hold, with starts skipped at 09:42/09:43/09:54Z.
+    started = []
+    monkeypatch.setattr(wake, "systemd_starter", lambda role: started.append(role) or True)
+    monkeypatch.setattr(owed, "check", lambda home, role, now: type("S", (), {"reasons": []})())
+    wake.record_wake_unserved(tmp_path, "rust-plan", now=1000.0)
+    (tmp_path / "hold").write_text(f"promotion: short activation hold; wakes resume automatically\npid={__import__('os').getpid()} started=1000\n")
+    at = 1000 + wake.REPLAY_HOLD_AGE_S - 1
+    wake.resume_owed(tmp_path, ["rust-plan"], now=at, clock=lambda: at)
+    assert started == []
+    # An old replay is still requested: the hold is no reason to let it age past the bound.
+    t = 1000 + wake.REPLAY_HOLD_AGE_S
+    wake.resume_owed(tmp_path, ["rust-plan"], now=t, clock=lambda: t)
+    assert started == ["rust-plan"]
+
+
 def test_starter_uses_the_callers_site_prefix_not_the_ambient_env(tmp_path, monkeypatch):
     from types import SimpleNamespace
     home = tmp_path / "gk"

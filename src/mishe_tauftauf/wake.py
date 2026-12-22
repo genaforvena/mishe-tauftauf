@@ -41,6 +41,10 @@ DEFAULT_TIMEOUT = 1800.0
 # Minimum gap between two starts of the same role from resume_owed. 150 s keeps two starts in any
 # 300 s window, under the protected host StartLimitBurst of 3, with one start of headroom for path units.
 START_SPACING_SECONDS = 150.0
+# A pending replay this old is re-requested even while a promotion hold fences starts (see
+# resume_owed): young replays would only be condition-skipped and re-stamped, and 25 min
+# leaves one start of margin under the 30-min wake-starvation bound for the oldest.
+REPLAY_HOLD_AGE_S = 1500.0
 # Interactive roles (the room speaker) keep their own short spacing lane: the
 # debounce window already coalesces a burst of calls, so a second call arrives
 # with its own wake without waiting out the 150 s background spacing.
@@ -1054,8 +1058,19 @@ def resume_owed(home, roles, *, now: float, clock=time.time, starter=None) -> li
     # system1/health entered behind fresh wakes and waited ~20 min, aging 38-41 min.
     # Start request order is not the ticket order: run_wake also marks pending-replay
     # starts in the supervisor's ticket queue so startup races cannot invert them.
+    # While a promotion hold fences starts, the wake unit's ConditionPathExists=!hold turns
+    # every requested start into a condition skip that never runs the replay, yet _start
+    # still records it in the start ledger: a start every 150 s only re-stamps the role
+    # (2026-12-22 09:09-09:51Z: rust-plan and system1 replays stayed pending 41 min through
+    # a 33-min promotion hold, starts skipped at 09:42/09:43/09:54Z). Request only the
+    # replays already older than REPLAY_HOLD_AGE_S then (oldest first, so they age no
+    # further than they must); every producer arm calls this again after the hold clears.
     ordered = sorted(roles, key=lambda role: (0, replay_stamps[role]) if role in replay_stamps else (1, 0.0))
-    candidates = [role for role in ordered if role in replays]
+    replay_now = now if now is not None else clock()
+    fenced = _promotion_hold_pending(home, wait_s=1)
+    candidates = [role for role in ordered
+                  if role in replays
+                  and (not fenced or replay_now - replay_stamps[role] >= REPLAY_HOLD_AGE_S)]
     candidates += [role for role in stale if role not in replays]
     candidates += [role for role in ordered if role not in replays and role not in stale]
     started: list[str] = []
