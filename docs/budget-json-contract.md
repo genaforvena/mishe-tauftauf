@@ -560,7 +560,10 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   `errored` row whose stream tail carries a terminal provider error is named instead with
   its short provider class (e.g. `28 errored (HTTP 429)`): the class keeps an `HTTP NNN`
   status, or the label truncated to 60 characters, so one cause stays one key (rtail,
-  2026-12-16: 79 errored were 51 routing-discovery failures and 28 HTTP 429s).
+  2026-12-16: 79 errored were 51 routing-discovery failures and 28 HTTP 429s). A tail
+  the harness retried and then cut ends `aborted` ("Request was aborted"); the label
+  then comes from the newest refusal before it (2026-12-21: 26 such wakes in this
+  plant read `HTTP 429` instead of a bare `errored`).
   (since 2026-12-15: 13 such starts in this plant, 13 in bssh, 16 in gk, 2 in
   finest-tunes; the parts are whatever the split finds, so an `errored` part
   appears the same way). The split is the wake's own work record: `lost` has no
