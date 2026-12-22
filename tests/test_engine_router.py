@@ -2145,7 +2145,12 @@ def test_a_later_shorter_cool_off_does_not_shorten_an_active_longer_one(routed):
     discover._cool(GO, NOW_MS + 6_000, off_ms=900_000)
     state = json.loads((routed / "engine" / router.STATE).read_text())
     assert state["cooling"][key] == NOW_MS + 1_800_000
-    assert state["cooled_at"][key] == NOW_MS
+    assert state["cooled_at"][key] == NOW_MS + 6_000
+
+    # A success that started before the shorter refusal cannot clear the shared entry,
+    # even though the longer window's end predates that refusal.
+    docs._clear(key, NOW_MS + 3_000)
+    assert json.loads((routed / "engine" / router.STATE).read_text())["cooling"][key] == NOW_MS + 1_800_000
 
     # A genuinely longer later window still extends the same key.
     discover._cool(GO, NOW_MS + 10_000, off_ms=2_000_000)

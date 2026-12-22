@@ -401,7 +401,13 @@ def _raise_cooling(state: dict, key: str, until_ms: float, at_ms: float, *, stat
     selected inside the first window at 18:07:30Z once the shorter one expired).
     """
     current = state["cooling"].get(key)
+    prev_at = state["cooled_at"].get(key)
+    if isinstance(prev_at, (int, float)) and not isinstance(prev_at, bool) and prev_at > at_ms:
+        at_ms = prev_at
     if isinstance(current, (int, float)) and not isinstance(current, bool) and current >= until_ms:
+        # Still record when this key was last reported cooling: a success must have started
+        # after every cooling row, including a shorter one that did not extend the window.
+        state["cooled_at"][key] = at_ms
         return
     state["cooling"][key] = until_ms
     state["cooled_at"][key] = at_ms
