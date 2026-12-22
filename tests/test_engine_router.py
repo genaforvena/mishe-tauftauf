@@ -2133,6 +2133,26 @@ def test_success_started_after_a_cool_off_still_clears_it(routed):
     assert router.candidate_key(GO) not in state["cooling"]
     assert router.candidate_key(GO) not in state["cooled_at"]
 
+
+def test_a_later_shorter_cool_off_does_not_shorten_an_active_longer_one(routed):
+    # Two roles refused by one shared account draw different jittered waits; the shorter
+    # refusal must not let the shared key expire before the longer window it already had.
+    routes_file(routed, {"docs": [GO], "discover": [GO]})
+    docs = router.for_role(routed, "docs")
+    discover = router.for_role(routed, "discover")
+    key = router.candidate_key(GO)
+    docs._cool(GO, NOW_MS, off_ms=1_800_000)
+    discover._cool(GO, NOW_MS + 6_000, off_ms=900_000)
+    state = json.loads((routed / "engine" / router.STATE).read_text())
+    assert state["cooling"][key] == NOW_MS + 1_800_000
+    assert state["cooled_at"][key] == NOW_MS
+
+    # A genuinely longer later window still extends the same key.
+    discover._cool(GO, NOW_MS + 10_000, off_ms=2_000_000)
+    state = json.loads((routed / "engine" / router.STATE).read_text())
+    assert state["cooling"][key] == NOW_MS + 2_010_000
+    assert state["cooled_at"][key] == NOW_MS + 10_000
+
 def _retry_after_failure(routed, role="health", times=3):
     """Write the self-computed failure doubling `times` times (30 min, 1 h, 2 h)."""
     eng = router.for_role(routed, role)

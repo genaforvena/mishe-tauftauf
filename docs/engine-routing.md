@@ -205,7 +205,11 @@ that wake started (each count records its write time): an older wake yielding ov
 newer refusal must not erase it, or the next role pays a fresh first refusal again. The
 wait is jittered between half
 that value and the value itself by a hash of the wake key, so roles refused by one shared
-account do not retry together. The herd that motivated the spread was measured on the
+account do not retry together; a second refusal on the same key only extends the cooling
+entry, never shortens a longer window already recorded (2026-12-22: docs cooled
+inkling-2-mini for 1779 s and field-review's refusal 6 s later overwrote it with 924 s,
+so discover and docs selected inside the first window at 18:07:30Z once the shorter one
+expired and were refused again). The herd that motivated the spread was measured on the
 routing ledger before the provider path took its current shape (2026-11-09..12-14:
 several roles selecting together after a shared expiry were refused again 40-50% of the
 time against a 0.9% baseline). The marker-less path has two measured live samples on the

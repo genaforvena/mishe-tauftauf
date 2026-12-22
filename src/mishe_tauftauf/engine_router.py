@@ -392,6 +392,25 @@ def _marks(state: dict) -> dict:
     return state["self_cooling"]
 
 
+def _raise_cooling(state: dict, key: str, until_ms: float, at_ms: float, *, stated: bool) -> None:
+    """Keep the later of the active and new cooling windows for ``key``.
+
+    A later refusal with a shorter jittered wait must not shorten a longer window already
+    recorded for the same candidate (2026-12-22: docs cooled inkling-2-mini for 1779 s,
+    field-review's refusal 6 s later overwrote it with 924 s, and discover and docs
+    selected inside the first window at 18:07:30Z once the shorter one expired).
+    """
+    current = state["cooling"].get(key)
+    if isinstance(current, (int, float)) and not isinstance(current, bool) and current >= until_ms:
+        return
+    state["cooling"][key] = until_ms
+    state["cooled_at"][key] = at_ms
+    if stated:
+        _marks(state).pop(key, None)
+    else:
+        _marks(state)[key] = True
+
+
 def _save_state(home, state: dict) -> None:
     directory = _dir(home)
     directory.mkdir(parents=True, exist_ok=True)
@@ -1329,12 +1348,7 @@ class RoutedEngine:
         with _state_lock(self.home):
             state = _load_state(self.home)
             cooling_key = role_key(self.role, key) if role_only else key
-            state["cooling"][cooling_key] = now_ms + (off_ms or self.cool_off_ms)
-            state["cooled_at"][cooling_key] = now_ms
-            if stated:
-                _marks(state).pop(cooling_key, None)
-            else:
-                _marks(state)[cooling_key] = True
+            _raise_cooling(state, cooling_key, now_ms + (off_ms or self.cool_off_ms), now_ms, stated=stated)
             _save_state(self.home, state)
 
     def quota_cool_off_ms(self, engine, now_ms: float) -> float:
@@ -1447,9 +1461,7 @@ class RoutedEngine:
             written = 0.0
             if not _is_safety_net(cand):
                 cooling_key = role_key(self.role, key) if (timed_out and past == 0 and not silent) else key
-                state["cooling"][cooling_key] = now_ms + off
-                state["cooled_at"][cooling_key] = now_ms
-                _marks(state)[cooling_key] = True
+                _raise_cooling(state, cooling_key, now_ms + off, now_ms, stated=False)
                 written = off
             _save_state(self.home, state)
         return written, past + 1
