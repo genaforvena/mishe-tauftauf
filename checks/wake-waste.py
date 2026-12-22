@@ -34,6 +34,7 @@ import argparse
 import calendar
 import hashlib
 import json
+import fcntl
 import os
 import re
 import stat
@@ -280,6 +281,40 @@ def containment_stop(home, wake, at, *, state=None):
     return None
 
 
+
+def wake_still_running(home, role, *, dispatch_dir=None) -> bool:
+    """Whether a wake of ``role`` still runs: an open dispatch record, or its role run lock held.
+
+    The dispatch record of a role that is running right now is ``started`` (or ``unknown`` after
+    an engine exception), and the process holds ``.dispatch.run-<role>`` for the whole run. An
+    unreadable record or lock is not evidence of a kill either: fail toward "may be running" and
+    let the outcome row or the guard archive decide, rather than naming a live wake killed
+    (2026-12-22 15:40Z: a 53-min genome wake was named killed with "guard archive absent").
+    """
+    if not isinstance(role, str) or not role or role == "?":
+        return False
+    root = Path(dispatch_dir) if dispatch_dir is not None else Path(home) / "dispatch"
+    try:
+        record = json.loads((root / f"{role}.json").read_text())
+    except (OSError, ValueError):
+        record = None
+    if isinstance(record, dict) and record.get("state") in ("started", "unknown"):
+        return True
+    try:
+        handle = (root / f".dispatch.run-{role}").open("a+")
+    except OSError:
+        return False
+    try:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except OSError:
+            return True
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        return False
+    finally:
+        handle.close()
+
+
 def select_only_starts(home, events, now, *, state=None):
     """Select-only starts older than 40 min inside the 2 h window, newest first, or None unreadable.
 
@@ -289,7 +324,8 @@ def select_only_starts(home, events, now, *, state=None):
     that row's business; one with a yield receipt is closed; one that wrote its ``work`` record
     reported and exited without yielding (e.g. "waiting (no routed model available)"), so it was
     not killed mid-run (2026-12-20: eleven provider-429 waits named as guard-less kills); one
-    younger than 40 min may still run.
+    younger than 40 min may still run, and so may one whose role still holds its dispatch or run
+    lock (``wake_still_running``): a wake cut at the 4200 s hard cap has no outcome row for 70 min.
     """
     wakes = Path(home) / "wakes"
     if not wakes.is_dir():
@@ -338,6 +374,8 @@ def select_only_starts(home, events, now, *, state=None):
         if not isinstance(role, str) or not role:
             role = "?"
         stopped = containment_stop(home, key, start, state=state)
+        if not stopped and wake_still_running(home, role):
+            continue
         cause = (f"stopped by the containment guard ({stopped})" if stopped
                  else "no outcome row (killed before reporting; guard archive absent or unreadable)")
         found.append({"wake": key, "role": role, "start": start, "age": age, "cause": cause})

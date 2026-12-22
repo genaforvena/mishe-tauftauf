@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
+import fcntl
 from time import gmtime, strftime
 
 import pytest
@@ -932,3 +933,28 @@ def test_select_only_is_counted_with_outcome_incidents(tmp_path):
     assert code == 2
     assert "2 timeout/discard incident(s)" in msg
     assert "hard cap" in msg and "1 select-only start(s)" in msg
+
+
+
+def test_select_only_skips_a_start_whose_role_is_still_running(tmp_path):
+    # 2026-12-22 15:40Z: a 53-min genome wake (a 4200 s hard cap plus queue) has no outcome row
+    # yet; it was named killed with "guard archive absent". The role's run lock is the evidence.
+    wake = "wake-genome-1000"
+    work_start(tmp_path, wake=wake, role="genome")
+    dispatch = tmp_path / "dispatch"
+    dispatch.mkdir()
+    (dispatch / "genome.json").write_text(json.dumps({"role": "genome", "state": "started"}))
+    code, msg, _ = mod.evaluate([sel(wake=wake, role="genome")], tmp_path, NOW)
+    assert code == 0 and "GREEN" in msg
+    # A held role run lock alone (record already settled) is the same evidence.
+    (dispatch / "genome.json").write_text(json.dumps({"role": "genome", "state": "completed"}))
+    with (dispatch / ".dispatch.run-genome").open("a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            code, msg, _ = mod.evaluate([sel(wake=wake, role="genome")], tmp_path, NOW)
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    assert code == 0 and "GREEN" in msg
+    # Once the role is neither open nor locked, the same start is the kill it looks like.
+    code, msg, _ = mod.evaluate([sel(wake=wake, role="genome")], tmp_path, NOW)
+    assert code == 2 and "1 select-only start(s)" in msg
