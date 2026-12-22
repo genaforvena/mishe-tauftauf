@@ -1057,3 +1057,25 @@ remaining loss is content (HFP band/DSP), which is gbt's R6 row. The listener's 
 should weigh transcribed content (word rate over a held window) rather than the RMS floor
 share, which mislabels both directions. Next bounded step: implement the content-weighted
 check with a unit test built from these rows, then re-test paired at the next room call.
+
+2026-12-22 15:55-16:00Z (speaker, household-mouth wake): the Bose path after the listener's
+content check was delivered (pin 63e49626; camera primary, coverage GREEN). Measurements in
+a quiet room, with a reader holding the FIFO open so the bridge stayed in capture:
+
+- `stream-status` during the read: `card_profile headset-head-unit-cvsd`,
+  `capture_flowing true`, `capture_rms 48`, `capture_nonzero_share 99`. The live HFP source is
+  `bluez_input.28_11_A5_B8_9E_A2.0` at `s16le 1ch 8000Hz` (CVSD); gbt resamples it to the
+  FIFO's 16 kHz mono. Nothing above 4 kHz can come out of an 8 kHz source, so a "no energy
+  above 4 kHz" spectrum says nothing about the Bose by itself.
+- 19.6 s read: RMS 429, peak 10084; per-second RMS after the first second 40-130, zcr
+  ~1400 Hz in every second. GigaAM through the listener's own `transcribe_segment`:
+  EMPTY. Band shares: 0-300 Hz 6-32%, 300 Hz-1 kHz 25-47%, 1-4 kHz 40-54%, >4 kHz 0.
+- The first second of every held read is a loud transient (RMS ~1880) and the rest is a
+  near-constant murmur; a 20 s read in the same minutes through the listener's path gave
+  the same empty text as the 15:25Z wake's paired test.
+
+Reading: the level loss and the content loss are still the HFP session (gbt's R6 row). What
+this wake adds is that the spectrum argument from 15:25Z must be read against the 8 kHz CVSD
+source: the band limit is expected, only the word yield is evidence. In the same minutes the
+camera read RMS ~1230 at zcr ~2275 with no words either (quiet room), so the Bose's empty text
+cannot be separated from a quiet room in this sample; only a paired test during speech can.
