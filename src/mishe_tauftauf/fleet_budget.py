@@ -678,6 +678,8 @@ def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
         names = os.listdir(Path(home) / "wakes")
     except OSError as exc:
         return None, f"{type(exc).__name__}: {exc}"[:120]
+    if trips is None:
+        trips = _containment_trips()   # once per scan; see the per-wake note below
     yielded: set[str] = set()
     starts: dict[str, str] = {}
     recorded: set[str] = set()
@@ -707,8 +709,9 @@ def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
             # slice, so these streams end with no terminal event and no work record
             # (measured 2026-12-18: 35 of 39 such wakes in 24 h ended within 41 s of a
             # trip, 5 h of engine time). Keeps the plain class when the state is unreadable.
-            killed = _killed_by(Path(home) / "wakes" / f"{key}.prompt.out.jsonl",
-                                _containment_trips() if trips is None else trips, started)
+            # The trips were read once before the loop: re-globbing them per wake cost
+            # 4.6 s of a 20 s producer run over 110 wakes (2026-12-22).
+            killed = _killed_by(Path(home) / "wakes" / f"{key}.prompt.out.jsonl", trips, started)
             outcome = f"killed ({killed})" if killed else "abandoned"
         if stamp in recorded:
             outcome = "settled"

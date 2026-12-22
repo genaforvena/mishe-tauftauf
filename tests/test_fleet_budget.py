@@ -808,6 +808,24 @@ def test_fleet_findings_name_the_containment_trip_that_killed_a_wake(tmp_path):
     assert fleet_budget._unanswered_starts(home, now, trips=[])[0] == {"abandoned": 2}
 
 
+def test_unanswered_starts_reads_the_containment_state_once_per_scan(tmp_path, monkeypatch):
+    # The state dir holds 24926 entries: one glob per unanswered wake cost 4.6 s of a 20 s
+    # producer run over this plant (2026-12-22). A scan reads it once, whatever its start count.
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    for started in (7200, 7000, 6800):
+        key = f"wake-pub-{int((now - started) * 1e9)}"
+        (home / "wakes" / f"{key}.prompt.md").write_text("")
+        (home / "wakes" / f"{key}.prompt.out.jsonl").write_text("{}")
+    reads = []
+    monkeypatch.setattr(fleet_budget, "_containment_trips",
+                        lambda state=None: reads.append(state) or [(now - 500, "host filesystem probe unavailable")])
+    counts, error = fleet_budget._unanswered_starts(home, now)
+    assert error is None, error
+    assert counts == {"abandoned": 3}, counts
+    assert len(reads) == 1, reads
+
+
 def test_fleet_findings_do_not_count_a_start_inside_the_grace(tmp_path):
     # The engine hard cap is 35 min: a wake started a minute ago has not failed yet.
     now = NOW
