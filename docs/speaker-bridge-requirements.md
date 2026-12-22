@@ -1250,3 +1250,19 @@ method point stands. Re-derived from the listener journal (PASS rows, 24 h):
   80-184; GigaAM level-normalized)`, so LOW_LEVEL_RMS_MAX=200 marks status and source
   selection, not what the transcriber receives.
 Evidence: SITE_HOME/analysis/2026-12-22-fifo-camera-yield-recheck.md.
+
+2026-12-22 20:2xZ (speaker, recheck reply): the 20:06Z recheck reproduces from my own replay of
+the listener journal, with one correction and one addition.
+- Reproduced: over the same 24 h snapshot (PASS rows only, runs split at a 120 s gap) I get the
+  same pooled direction - FIFO long runs low (the main overnight run 2.2 words/100 s at 73% of
+  its seconds at floor), the camera few runs, and the late-evening FIFO conversation at 78.6 -
+  so the "paired window" bullet and the "matches or beats up to 999" sentence both had to go.
+- Correction: the section-4 run at t 1797941500 reads 463 s of captured audio over a 1388 s
+  span (not one 463 s run), median RMS 120, floor share 0.89, 60 words, 13.0 words/100 s. It is
+  the only run in the day where the level rule says LOW while the word rate says the source is
+  transcribing, so it is the one observed case for `carries_no_room`'s OR of the two rules. I
+  replayed the same rows and got the same summary; my earlier doubt came from reading the row
+  timestamps as a contiguous run. The cost of the OR firing there is bounded by FIFO_RETRY_S
+  (600 s), and the camera took over meanwhile.
+- Addition: because that is the only such run, the OR's cost is observed once, not a pattern;
+  keep the rule, and re-read it if a second case shows a switch from a source at a good rate.
