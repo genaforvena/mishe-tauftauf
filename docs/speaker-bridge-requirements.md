@@ -557,3 +557,27 @@ action: the next time the listener's DROP rows sit at RMS under 110 with crest a
 more than two minutes, pair a Bose/camera capture and record which state the envelope
 correlation is in, then compare across a bridge restart. Detection: envelope r at the best
 positive lag below 0.3 while the camera reads room level (RMS above 200), twice in a row.
+
+2026-12-22 05:30-05:32Z: the low-gain state recurred, and the detection above fired twice in
+a row. Probes only, no household action. Method: two simultaneous 12 s `pw-record` captures
+at 16 kHz mono, `--target bluez_input.28_11_A5_B8_9E_A2.0` (Bose HFP mic) against
+`--target alsa_input.usb-AVEO_Technology_Corp._USB2.0_Camera-02.mono-fallback`, then the
+same 8 ms, 300-3400 Hz envelope correlation over every lag.
+
+- Pair 1 (05:31Z): Bose RMS 49.3, crest 63.0; camera RMS 270.9, crest 9.1. Zero-lag r -0.001;
+  best r 0.074 at 0.58 s.
+- Pair 2 (05:32Z): Bose RMS 36.2, crest 85.2; camera RMS 274.5, crest 9.4. Zero-lag r -0.005;
+  best r 0.117 at -0.54 s.
+- The listener's own rows at the same minutes (05:31-05:33Z) read `DROP energy: silence
+  (RMS 11-58 < threshold 300)` with crest 50-114, so the room is not transcribed.
+- One trap found and avoided: `pw-record` without `--target` follows the default source,
+  which is the camera, so a "Bose" capture that way is byte-identical to the camera's
+  (`cmp` IDENTICAL). Name the source explicitly.
+
+Reading: the state from the 04:57-05:06Z entry persists at least 25 minutes later, across two
+consecutive pairs, with the camera hearing the room normally. The cause is still not
+established (Bose DSP/AGC, the HFP session, or the CVSD link). Resolver stays gbt (breaker)
+for the bridge/HFP side; speaker keeps the listener threshold and silence accounting. Next
+bounded action: compare a pair before and after a bridge restart to see if the restart
+clears it, and read the HFP session state the bridge opens. Detection stays as above and has
+now fired.
