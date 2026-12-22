@@ -300,3 +300,22 @@ def test_check_window_starter_ignores_a_wake_that_did_not_end_the_drain(tmp_path
     ]
     affected, with_starter, projected, total = dt.check_window_starters(rows, wakes)
     assert with_starter == 1 and affected == 0 and projected == 0.0
+
+
+def test_drain_attribution_measures_the_running_wake_not_the_poll(tmp_path):
+    """The hold ends with the last running wake, so the remaining run is the drain."""
+    root = site(tmp_path, [])
+    record = delivered(NOW - 3600, check=220.0, wait=800.0, activation=30.0)
+    hold = record['lock_wait']['hold_started_at'] = record['created_at'] + 220.0
+    acquired = record['lock_wait']['acquired_at']
+    (root / 'rec.json').write_text(json.dumps(record))
+    rows, _, _ = dt.read_delivered(root, NOW, 86400.0)
+    wakes = [{'role': 'genome', 'started_at': hold - 900.0, 'ended_at': acquired - 3.0}]
+    measured, at_end, rem_p50, rem_p90, hold_p50 = dt.drain_attribution(rows, wakes)
+    assert (measured, at_end) == (1, 1)
+    assert rem_p50 == rem_p90 == acquired - 3.0 - hold
+    assert hold_p50 == acquired - hold
+    # A wake that started after the hold is not a holder the drain waited for.
+    late = [{'role': 'docs', 'started_at': hold + 60.0, 'ended_at': acquired}]
+    assert dt.drain_attribution(rows, late)[:2] == (0, 0)
+    assert dt.drain_attribution(rows, None) is None

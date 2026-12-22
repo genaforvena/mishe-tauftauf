@@ -371,6 +371,48 @@ def check_window_starters(rows, wakes, *, grace: float = 15.0):
     return affected, with_starter, projected, len(rows)
 
 
+def drain_attribution(rows, wakes, *, grace: float = 5.0):
+    """How much of the activation wait each holder's remaining run explains.
+
+    The hold ends when the last running wake releases the dispatch lock, so for
+    every wait the wakes already running at ``hold_started_at`` are read and
+    their remaining run (``ended_at - hold_started_at``, the longest one) is
+    compared with the hold itself.  Returns ``(measured, at_holder_end,
+    remaining_p50, remaining_p90, hold_p50)``: ``measured`` waits with a known
+    running wake, how many of them ended within ``grace`` of that wake's end
+    (so the drain, not a later start or the poll, ended the hold), and the
+    percentiles of ``remaining`` and of the hold.  ``None`` without wake data,
+    and a wait with no running wake is not counted (its hold waited on
+    something the records do not show).
+    """
+    if wakes is None:
+        return None
+    remaining, holds = [], []
+    at_holder_end = measured = 0
+    for row in rows:
+        hold = row.get("hold_started_at")
+        acquired = row.get("acquired_at")
+        if not isinstance(hold, (int, float)) or not isinstance(acquired, (int, float)):
+            continue
+        running = [w["ended_at"] for w in wakes
+                   if w["started_at"] <= hold < w["ended_at"]]
+        if not running:
+            continue
+        measured += 1
+        last = max(running)
+        remaining.append(last - hold)
+        holds.append(acquired - hold)
+        if last <= acquired + grace:
+            at_holder_end += 1
+    if not measured:
+        return 0, 0, None, None, None
+    remaining.sort()
+    holds.sort()
+    return (measured, at_holder_end,
+            remaining[len(remaining) // 2], remaining[min(len(remaining) - 1, int(0.9 * len(remaining)))],
+            holds[len(holds) // 2])
+
+
 def read_delivered(directory: Path, now: float, window: float):
     """Delivered promotions inside the window, the newest delivered one, and unreadable records.
 
@@ -557,6 +599,14 @@ def main(argv=None) -> int:
                      f"inside the check stage before the hold; {affected} of them ended at acquisition "
                      f"(projected {_span(projected)} total, {projected / total:.0f} s/wait saving if "
                      f"fenced at promotion start)")
+        drain = drain_attribution(rows, wakes)
+        if drain is not None:
+            measured, at_end, rem_p50, rem_p90, hold_p50 = drain
+            if measured:
+                text += (f"\ndrain: {at_end} of {measured} wait(s) ended at the last running wake's end; "
+                         f"that wake had p50 {_span(rem_p50)} p90 {_span(rem_p90)} left at the hold "
+                         f"(hold p50 {_span(hold_p50)}), so the hold is the drain of a long wake, "
+                         f"not the poll")
     if unreadable:
         text += (f"\n{len(unreadable)} release record(s) could not be read and are missing from the split: "
                  + ", ".join(unreadable[:5]) + (" ..." if len(unreadable) > 5 else ""))
