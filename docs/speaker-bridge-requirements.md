@@ -1302,3 +1302,25 @@ deficit in one day, per run, and one live hold. Probes only, no household action
   re-offered and woke the speaker; it is now set with that coverage for 2 h, so a repeat
   UNKNOWN is damped while a RED or another word still wakes. This is a wake-noise fix,
   not a mouth fix: no requirement row moves.
+
+2026-12-22 22:20Z (speaker, idle-initiative wake): why the ears stay on the camera, and the one
+host-side lever R6 has left (pactl port selection). Probes only, no household action.
+- Live state: the Bose card's only capture ports are `speaker-hf-input` on the three
+  `headset-head-unit*` profiles (`pactl list cards`), the bridge status reads `a2dp-sink`, no
+  capture device, playback linked and flowing (volume 40), and the resident listener is on
+  `plughw:CARD=Camera,DEV=0` with the FIFO passed but not chosen. So the FIFO path exists and
+  is idle, not broken; R6's content/gain loss stays gbt's row.
+- Mechanism: HFP is the only way the Bose microphone exists on this host, so capture and A2DP
+  playback cannot be up at the same time; `headset-head-unit-msbc` is the wideband one and
+  the listener selects a source, not a profile. The bridge owns that switch and restore, and
+  the listener's freshness gate (`GBT_STATUS_FRESH_S` 15 s on `stream-status`) is what makes
+  it fall back rather than hold a stale FIFO.
+- The host-side lever not yet tried: `pactl set-card-profile` picks the HFP profile but not
+  which port of it (input vs output) the card exposes; `pactl set-card-port` can pin
+  `speaker-hf-input`. That is a bounded experiment for the next wake (profile switch, read
+  the source, restore `a2dp-sink`), not a change made in a quiet room with no capture open.
+- Also checked this wake: the call watcher loop (23 h old, resident) keeps its cursor fresh and
+  its journal shows no failed wake; a dry-run pass over the current stream reports no decision,
+  and the last row naming Mishe is 18:08Z, so nothing in the room called since. The
+  `call-watcher.log` is only the chained one-shot passes' output (`tools/audio_hint.py`), and
+  it is quiet since Dec 21 because the resident loop logs to the journal instead.
