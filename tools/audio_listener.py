@@ -123,6 +123,8 @@ CONTENT_HOLD_S = 600.0  # wall seconds of FIFO rows the content rate is read ove
 CONTENT_MIN_SHARE = 0.5
 LOW_WORDS_PER_100S = 5.0  # words per 100 s at which the FIFO is judged not to carry speech
 FIFO_RETRY_S = 600.0  # how long the camera runs before the bridge FIFO is tried again
+GAIN_EVERY_S = 30.0  # how often the held FIFO's source volume is checked (set only when it differs)
+GAIN_RETRY_S = 5.0  # after a failed check, read the source again sooner
 LOUD_RMS_MIN = 800.0  # gate-passed segments at/above this level are the ones that can judge transcriber yield
 VERY_LOUD_RMS_MIN = 3400.0  # above this the post-normalization yield is a different regime (2026-12-14 19h: 0/72, crest/zcr unlike speech rows); lumped into loud it dilutes the denominator a reader judges
 VERY_LOUD_MIN_N = 10  # below this the very-loud subclause is noise, not evidence (2026-12-14 22Z: 0 of 1 at night read as failure); the split only earns its words at scale
@@ -157,6 +159,13 @@ MIC_CONTROL = "Mic"
 GBT_CAPTURE_FIFO = Path.home() / ".config" / "goluboytooth" / "capture.fifo"
 GBT_STATUS = Path.home() / ".config" / "goluboytooth" / "stream-status"
 GBT_STATUS_FRESH_S = 15.0
+GBT_SOURCE = "bluez_input"  # the Bose HFP microphone source's name prefix, as PipeWire lists it
+# What the bridge's capture source should sit at. The 150% was set by hand and nothing
+# re-applies it: a reconnect or a profile reselect can drop it back to 100%, which reads
+# exactly like the intermittent low-gain state (2026-12-22: the same mic alternates between
+# RMS ~150 and ~2000 with the gain unchanged). The listener sets it whenever it opens the FIFO,
+# so a lost gain cannot masquerade as a dead microphone for hours.
+GBT_SOURCE_VOLUME = 150
 
 
 def capture_gain(card: str = MIC_CARD, control: str = MIC_CONTROL) -> dict | None:
@@ -307,6 +316,8 @@ class Ledger:
         self.capture_error = None  # arecord's last stderr line, so RESTARTING says why
         self.device = None
         self.gain = None  # the mic's capture level as last read; every RMS scales with it
+        self.source_gain = None  # the Bose HFP source named by the last gain check, or None
+        self.source_gain_error = None  # why the last gain check could not be applied, or None
         self.started = time.time()
 
     def add(self, kind: str, value: float, extra=None, when: float | None = None) -> None:
@@ -357,7 +368,8 @@ class Ledger:
                     "very_loud_n": counts["very_loud"], "text_very_loud_n": counts["text_very_loud"],
                     "device": self.device, "capture_error": self.capture_error,
                     "silent": sums["silent"], "room": sums["room"], "level": sums["level"],
-                    "gain": self.gain}
+                    "gain": self.gain, "source_gain": self.source_gain,
+                    "source_gain_error": self.source_gain_error}
 
     def snapshot(self) -> dict:
         with self.lock:
@@ -589,6 +601,10 @@ def status_doc(ledger: Ledger, state: str, site: Path | None = None, started: fl
         # RMS and every drop share. It is recorded beside them so a floor change can be
         # attributed to the room, the device or the gain instead of staying UNKNOWN.
         "capture_gain": s["gain"],
+        # The Bose HFP source's gain as last checked (set to GBT_SOURCE_VOLUME while the FIFO
+        # is held): the FIFO's RMS scales with it, and a reset volume is the first thing to
+        # rule out before calling its microphone dead. The error is None only when applied.
+        "source_gain": s["source_gain"], "source_gain_error": s["source_gain_error"],
         # Which release this process runs against the pin. A resident consumer keeps its
         # started code (2026-12-14: the level fix sat in the pin while the listener ran
         # unnormalized for 2 h), so the code's identity is a sensor fact beside coverage.
@@ -896,6 +912,46 @@ def gbt_capture_ready(fifo: Path = GBT_CAPTURE_FIFO, status: Path = GBT_STATUS,
     return 0 <= age <= GBT_STATUS_FRESH_S
 
 
+def source_gain(volume: int = GBT_SOURCE_VOLUME, prefix: str = GBT_SOURCE) -> tuple[str | None, str]:
+    """Make the Bose capture source's volume ``volume``; returns (source name, cause).
+
+    The source appears only after the bridge has switched the card to its HFP profile, so a
+    missing source is (None, "") - nothing to set yet, not a failure. The volume is set only
+    when it differs: a reconnect or a profile reselect can reset it, and the reminder runs
+    while the FIFO is held, but an unchanged source is not rewritten every tick. pactl
+    missing or failing returns the reason in the second slot, so the status records UNKNOWN
+    instead of pretending the gain was applied.
+    """
+    try:
+        listed = subprocess.run(["pactl", "list", "short", "sources"],
+                                capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, f"pactl: {exc}"[:200]
+    if listed.returncode != 0:
+        return None, f"pactl list rc={listed.returncode}"[:200]
+    names = [parts[1] for parts in (ln.split("\t") for ln in listed.stdout.splitlines())
+             if len(parts) > 1 and parts[1].startswith(prefix)]
+    if not names:
+        return None, ""
+    for name in names:
+        try:
+            now = subprocess.run(["pactl", "get-source-volume", name],
+                                 capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return name, f"pactl: {exc}"[:200]
+        m = re.search(r"(\d+)%", now.stdout) if now.returncode == 0 else None
+        if m is not None and int(m.group(1)) == volume:
+            continue
+        try:
+            done = subprocess.run(["pactl", "set-source-volume", name, f"{volume}%"],
+                                  capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return name, f"pactl: {exc}"[:200]
+        if done.returncode != 0:
+            return name, f"set-source-volume rc={done.returncode}: {done.stderr.strip()[:160]}"
+    return names[0], ""
+
+
 def start_fifo(fifo: Path, err) -> subprocess.Popen:
     """Read the bridge FIFO through cat: closing stdout on stop closes the reader, so gbt restores playback."""
     return subprocess.Popen(["cat", str(fifo)], stdout=subprocess.PIPE, stderr=err)
@@ -1044,6 +1100,7 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
     if fifo_floor is None:
         fifo_floor = SourceFloor()
     fifo_skip_until = 0.0  # monotonic time before which the FIFO is not retried
+    gain_next = 0.0  # monotonic time of the next Bose source gain check while the FIFO is held
     try:
         while not stop.is_set():
             mono = time.monotonic()
@@ -1113,6 +1170,15 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                             fifo_skip_until = time.monotonic() + FIFO_RETRY_S
                             ledger.count("restarts")
                             state = "RESTARTING"
+                if using_fifo and proc is not None and time.monotonic() >= gain_next:
+                    # The bridge's source appears a moment after the card switches, and a
+                    # reconnect can reset its volume: keep the pactl gain applied while the
+                    # FIFO is held. Only a failed read is retried sooner; an unchanged source
+                    # costs one read per tick, not a write.
+                    name, why = source_gain()
+                    ledger.source_gain = name
+                    ledger.source_gain_error = why or None
+                    gain_next = time.monotonic() + (GAIN_RETRY_S if why else GAIN_EVERY_S)
             if time.monotonic() - last_status >= STATUS_EVERY:
                 # One amixer read per status tick: the level can change under a restore,
                 # and every RMS in the window scales with it, so it is sampled beside them.

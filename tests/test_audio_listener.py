@@ -1214,6 +1214,8 @@ def test_capture_loop_leaves_a_floor_level_gbt_fifo_for_the_camera(monkeypatch, 
     monkeypatch.setattr(al, "stop_proc", lambda proc: None)
     monkeypatch.setattr(al, "arecord_reason", lambda err: None)
     monkeypatch.setattr(al, "capture_gain", lambda: None)
+    monkeypatch.setattr(al, "source_gain",
+                        lambda: ("bluez_input.28_11_A5_B8_9E_A2.0", ""))
     monkeypatch.setattr(al, "write_status", lambda site, doc: None)
     monkeypatch.setattr(al, "STATUS_EVERY", 1e9)
     monkeypatch.setattr(al, "gbt_capture_ready", lambda fifo: True)
@@ -1266,6 +1268,79 @@ def test_capture_loop_prefers_the_gbt_fifo_and_falls_back_to_the_camera(monkeypa
     assert al.capture_loop(tmp_path, ledger, queue.Queue(), "plughw:Camera", stop, str(fifo)) is False
     assert started == [("fifo", str(fifo)), ("arecord", "plughw:Camera")]
     assert ledger.device == "plughw:Camera"
+
+
+def test_capture_loop_keeps_the_bose_gain_applied_while_the_fifo_is_held(monkeypatch, tmp_path):
+    """A FIFO session checks the source gain and puts a failure on the ledger, not in a log."""
+    checks = []
+    answers = iter([("bluez_input.x", "set-source-volume rc=1: No such entity"),
+                    ("bluez_input.x", "")])
+    monkeypatch.setattr(al, "source_gain", lambda: checks.append(1) or next(answers, ("bluez_input.x", "")))
+    monkeypatch.setattr(al, "start_fifo", lambda fifo, err: object())
+    monkeypatch.setattr(al, "stop_proc", lambda proc: None)
+    monkeypatch.setattr(al, "capture_gain", lambda: None)
+    monkeypatch.setattr(al, "write_status", lambda site, doc: None)
+    monkeypatch.setattr(al, "STATUS_EVERY", 1e9)
+    monkeypatch.setattr(al, "GAIN_EVERY_S", 0.0)
+    monkeypatch.setattr(al, "GAIN_RETRY_S", 0.0)
+    monkeypatch.setattr(al, "gbt_capture_ready", lambda fifo: True)
+    reads = iter([b"\x01\x00" * al.BPS, b"\x01\x00" * al.BPS, None])
+    monkeypatch.setattr(al, "read_chunk", lambda proc, n=al.BPS, timeout=5.0: next(reads))
+    stop = al.threading.Event()
+
+    def wait(seconds=None):
+        if len(checks) >= 2:
+            stop.set()
+        return False
+
+    monkeypatch.setattr(stop, "wait", wait)
+    ledger = al.Ledger()
+    assert al.capture_loop(tmp_path, ledger, queue.Queue(), "plughw:Camera", stop, str(tmp_path / "capture.fifo")) is False
+    assert len(checks) >= 2  # a failure is retried, so the next check ran
+    assert ledger.source_gain == "bluez_input.x"
+    assert ledger.source_gain_error is None  # the last applied check cleared the error
+    assert al.status_doc(ledger, "LISTENING")["source_gain"] == "bluez_input.x"
+
+
+def test_source_gain_sets_a_drifted_volume_and_leaves_a_correct_one(monkeypatch):
+    """The Bose source is put back to 150% only when it differs; a missing source is no error."""
+    calls = []
+
+    def run(argv, **k):
+        calls.append(argv)
+        if argv[1:3] == ["list", "short"]:
+            out = "42\tbluez_input.28_11_A5_B8_9E_A2.0\tPipeWire\ts16le 1ch 8000Hz\tRUNNING\n"
+            return al.subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
+        if argv[1] == "get-source-volume":
+            return al.subprocess.CompletedProcess(argv, 0, stdout="Volume: mono: 65536 / 100%\n", stderr="")
+        return al.subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(al.subprocess, "run", run)
+    assert al.source_gain() == ("bluez_input.28_11_A5_B8_9E_A2.0", "")
+    assert ["pactl", "set-source-volume", "bluez_input.28_11_A5_B8_9E_A2.0", "150%"] in calls
+    calls.clear()
+    monkeypatch.setattr(al.subprocess, "run", lambda argv, **k: (
+        al.subprocess.CompletedProcess(argv, 0, stdout="Volume: mono: 98304 / 150%\n", stderr="")
+        if argv[1] == "get-source-volume" else run(argv, **k)))
+    assert al.source_gain() == ("bluez_input.28_11_A5_B8_9E_A2.0", "")
+    assert not any("set-source-volume" in c for c in calls)
+    # No Bose source listed (the card is on A2DP): nothing to set, and not a failure.
+    monkeypatch.setattr(al.subprocess, "run", lambda argv, **k: al.subprocess.CompletedProcess(
+        argv, 0, stdout="42\talsa_input.usb-Camera\tPipeWire\ts16le 1ch 48000Hz\tSUSPENDED\n", stderr=""))
+    assert al.source_gain() == (None, "")
+
+
+def test_source_gain_names_a_failed_set_as_unknown(monkeypatch):
+    def run(argv, **k):
+        if argv[1:3] == ["list", "short"]:
+            return al.subprocess.CompletedProcess(argv, 0, stdout="42\tbluez_input.x\tPipeWire\ts16le 1ch 8000Hz\tRUNNING\n", stderr="")
+        if argv[1] == "get-source-volume":
+            return al.subprocess.CompletedProcess(argv, 0, stdout="Volume: mono: 65536 / 100%\n", stderr="")
+        return al.subprocess.CompletedProcess(argv, 1, stdout="", stderr="No such entity")
+
+    monkeypatch.setattr(al.subprocess, "run", run)
+    name, why = al.source_gain()
+    assert name == "bluez_input.x" and "rc=1" in why and "No such entity" in why
 
 
 def test_start_fifo_reads_the_bridge_stream(tmp_path):
