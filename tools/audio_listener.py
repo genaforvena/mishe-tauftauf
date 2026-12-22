@@ -369,6 +369,8 @@ class Ledger:
                     "very_loud_n": counts["very_loud"], "text_very_loud_n": counts["text_very_loud"],
                     "device": self.device, "capture_error": self.capture_error,
                     "silent": sums["silent"], "room": sums["room"], "level": sums["level"],
+                    "captured_fifo": sums["captured_fifo"],
+                    "captured_camera": sums["captured_camera"],
                     "gain": self.gain, "source_gain": self.source_gain,
                     "source_gain_error": self.source_gain_error}
 
@@ -599,6 +601,10 @@ def status_doc(ledger: Ledger, state: str, site: Path | None = None, started: fl
         "suspend_cause": cause if state == "SUSPENDED" else None,
         "window_s": WINDOW_S, "wall_s": round(wall, 1), "analysed_s": round(ana, 1),
         "captured_s": round(cap, 1), "coverage": cov, "coverage_captured": cov_cap,
+        # Captured seconds per source: the FIFO hold and the camera run are otherwise only
+        # replayable from the rows, so a source decision could not be priced from the status.
+        "captured_fifo_s": round(s["captured_fifo"], 1),
+        "captured_camera_s": round(s["captured_camera"], 1),
         "warming_need_s": round(max(0.0, MIN_WALL_S - wall), 1) if coverage_state == "WARMING" else None,
         "suspended_s": round(susp, 1),
         "suspended_stop_s": round(s["suspended_stop"], 1),
@@ -1198,6 +1204,7 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                 else:
                     ledger.capture_error = None
                     ledger.add("captured", 1.0)
+                    ledger.add("captured_fifo" if using_fifo else "captured_camera", 1.0)
                     segs = seg.feed(chunk, time.time(), source)
                     for item in segs:
                         offer(q, item, ledger)

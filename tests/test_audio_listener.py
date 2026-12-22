@@ -76,6 +76,18 @@ def test_coverage_is_analysed_over_wall_and_reads_red_under_50():
     assert al.status_doc(ledger, "LISTENING")["coverage_state"] == "GREEN"
 
 
+def test_status_doc_splits_captured_seconds_by_source():
+    """A source decision is priced from the status: FIFO hold against camera run."""
+    ledger = al.Ledger()
+    ledger.add("wall", 700.0)
+    ledger.add("captured", 700.0)
+    ledger.add("captured_fifo", 400.0)
+    ledger.add("captured_camera", 300.0)
+    doc = al.status_doc(ledger, "LISTENING")
+    assert doc["captured_fifo_s"] == 400.0 and doc["captured_camera_s"] == 300.0
+    assert al.status_doc(al.Ledger(), "LISTENING")["captured_fifo_s"] == 0.0
+
+
 def test_status_doc_records_suspend_cause_and_splits_paused_seconds():
     ledger = al.Ledger()
     ledger.add("wall", 700.0)
