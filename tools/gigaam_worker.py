@@ -25,7 +25,7 @@ RATE = 16000
 N_FFT = 400
 HOP = 160
 N_MELS = 64
-THREADS = 4
+THREADS = 2  # 4 threads cost ~25% more CPU per segment for no wall-time gain (2026-12-22)
 
 
 def mel_filters() -> np.ndarray:
