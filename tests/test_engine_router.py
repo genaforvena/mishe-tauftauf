@@ -2299,3 +2299,27 @@ def test_ledger_decode_window_widens_on_request_without_losing_cached_window(tmp
 
     assert router.running_candidates(tmp_path, now_ms=now_ms, horizon_s=3600) == narrow
     assert len(decoded) == 2, "the wider cached decode serves the narrower window again"
+
+
+def test_running_candidates_does_not_count_the_exempt_interactive_role(tmp_path):
+    """The priority lane runs above the cap, so the speaker's own open selects must not raise it.
+
+    Replay 2026-12-22: the one-slot free key was held by two speaker wakes, every background
+    role read "2 running wake(s) reach the cap of 1", and 59% of started wakes that day
+    skipped with no routed model.
+    """
+    d = tmp_path / "engine"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / router.LEDGER).write_text(
+        '{"at": "2026-12-22T21:00:00Z", "event": "select", "key": "omp:a:-", "wake": "sp1", "role": "speaker"}\n'
+        '{"at": "2026-12-22T21:01:00Z", "event": "select", "key": "omp:a:-", "wake": "sp2", "role": "speaker"}\n'
+        '{"at": "2026-12-22T21:02:00Z", "event": "select", "key": "omp:b:-", "wake": "h1", "role": "health"}\n')
+    now = router._at_ms("2026-12-22T21:03:00Z")
+    # a background role counts every holder, the speaker included
+    assert router.running_candidates(tmp_path, now_ms=now, horizon_s=3600) == {"omp:a:-": 2, "omp:b:-": 1}
+    # the speaker's own lane is exempt from its own count, but still sees the background wake
+    assert router.running_candidates(tmp_path, now_ms=now, horizon_s=3600,
+                                     exempt_role="speaker") == {"omp:b:-": 1}
+    # a non-interactive role is never exempt
+    assert router._exempt_role("health") is None
+    assert router._exempt_role("speaker") == "speaker"

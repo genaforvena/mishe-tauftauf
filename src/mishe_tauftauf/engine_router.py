@@ -451,7 +451,8 @@ def _at_ms(value) -> float | None:
     return iso_ms(value)
 
 
-def running_candidates(home, *, now_ms: float, horizon_s: float) -> dict:
+def running_candidates(home, *, now_ms: float, horizon_s: float,
+                       exempt_role: str | None = None) -> dict:
     """Candidates with a wake still running, counted from the ledger's open selections.
 
     A ``select`` opens an attempt on a candidate; the matching ``outcome`` or ``fallback``
@@ -463,6 +464,11 @@ def running_candidates(home, *, now_ms: float, horizon_s: float) -> dict:
     none rows; per-ceiling expiry would have changed 2 of 350 at-capacity verdicts, so most
     cap denials are wakes genuinely still running — the residual risk is a wake dying with
     no outcome row at all, which this bounds at ceiling+grace instead of the site horizon).
+
+    ``exempt_role`` is the interactive role choosing now: its earlier open selections are
+    not counted, because the priority lane lets it run above the shared cap anyway and
+    counting them would raise the cap it is exempt from (see ``choose``). Every other
+    role's selections still count, so a background wake sees the slot the speaker holds.
     """
     counts: dict = {}
     open_at: dict = {}
@@ -476,6 +482,8 @@ def running_candidates(home, *, now_ms: float, horizon_s: float) -> dict:
         if at is None:
             continue
         if event.get("event") == "select":
+            if exempt_role is not None and event.get("role") == exempt_role:
+                continue
             open_at[(wake, key)] = (at, event.get("ceiling_s"))
         elif event.get("event") in ("outcome", "fallback"):
             open_at.pop((wake, key), None)
@@ -670,7 +678,8 @@ def _admit(home, role: str, candidates: list, *, status, now_ms: float, exclude:
     """
     with _state_lock(home):
         cooling = _load_state(home)["cooling"]
-        running = running_candidates(home, now_ms=now_ms, horizon_s=horizon_s)
+        running = running_candidates(home, now_ms=now_ms, horizon_s=horizon_s,
+                                     exempt_role=_exempt_role(role))
         choice = choose(role, candidates, status, cooling, now_ms, exclude=exclude, running=running,
                         credential_ok=credential_ok, retired=retired_keys(load_routes(home)))
         if choice["candidate"] is not None:
@@ -694,6 +703,18 @@ def _free_roster(home, role: str, now: float) -> tuple[list, dict]:
         return [], routes
     keys = yielding.fresh_free_keys(home, now)
     return [c for c in candidates if candidate_key(c) in keys], routes
+
+
+def _exempt_role(role: str) -> str | None:
+    """The role whose own open selections are not counted against a shared cap, or None.
+
+    Only the interactive role (the room speaker) has a priority lane above the shared
+    ``max_parallel`` cap. Its earlier open selections are excluded from the running count
+    so that re-entering the lane does not raise the cap it is exempt from: without this,
+    two speaker wakes open at once made a cap-1 key read "2 running" to every background
+    role, halving the slots they saw (2026-12-22).
+    """
+    return role if role in INTERACTIVE_ROLES else None
 
 
 def _route_credential_ok(routes: dict):
@@ -734,7 +755,8 @@ def has_free_route(home, role: str, *, now: float, require_slot: bool) -> bool:
         cooling = _load_state(home)["cooling"]
         running = {}
         if require_slot and any(c.get("max_parallel") is not None for c in candidates):
-            running = running_candidates(home, now_ms=now_ms, horizon_s=routes["hard_timeout_s"])
+            running = running_candidates(home, now_ms=now_ms, horizon_s=routes["hard_timeout_s"],
+                                         exempt_role=_exempt_role(role))
         return choose(role, candidates, None, cooling, now_ms, running=running,
                       retired=retired_keys(routes),
                       credential_ok=_route_credential_ok(routes))["candidate"] is not None
@@ -1233,7 +1255,8 @@ class RoutedEngine:
         roster, routes, status, _scope = self._admission_inputs(now, spontaneous_only)
         ranked = rank_candidates(roster, measured_tally(self.home, now_ms=now_ms))
         running = running_candidates(self.home, now_ms=now_ms,
-                                     horizon_s=routes.get("hard_timeout_s", DEFAULT_HARD_TIMEOUT_S))
+                                     horizon_s=routes.get("hard_timeout_s", DEFAULT_HARD_TIMEOUT_S),
+                                     exempt_role=_exempt_role(self.role))
         return choose(self.role, ranked, status, _load_state(self.home)["cooling"], now_ms,
                       running=running, credential_ok=self._credential_ok, retired=retired_keys(routes))
 
@@ -1480,7 +1503,8 @@ class RoutedEngine:
         """
         status = live_status(self.home)
         running = running_candidates(self.home, now_ms=now_ms,
-                                     horizon_s=self.routes.get("hard_timeout_s", DEFAULT_HARD_TIMEOUT_S))
+                                     horizon_s=self.routes.get("hard_timeout_s", DEFAULT_HARD_TIMEOUT_S),
+                                     exempt_role=_exempt_role(self.role))
         result = assess(self.routes, status, _load_state(self.home)["cooling"], now_ms, running=running,
                         tally=measured_tally(self.home, now_ms=now_ms))
         observe(self.home, result, now=now_ms / 1000)
