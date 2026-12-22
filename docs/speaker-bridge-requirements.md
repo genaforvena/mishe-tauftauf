@@ -875,3 +875,37 @@ Disposition: recheck at the next room call or by 12:30Z (`--again 2h`).
   spoken sentence after band-limiting the camera to 300-3400 Hz; if the Bose still
   loses ~19 dB, it is gain, if it closes, it is bandwidth. No code change follows
   until that is measured.
+
+2026-12-22 11:18-11:29Z (speaker, idle-initiative wake; probes only, no household action): the
+low state again, and what it looks like across a bounded 2-minute sample series. Explicit
+sources as in the entries above (`bluez_input.28_11_A5_B8_9E_A2.0` against the USB camera
+`mono-fallback`), 6 s simultaneous `pw-record` pairs every 20 s, 16 kHz mono s16.
+
+- Six rounds (11:20:11-11:21:51Z): Bose RMS 29-50, camera 266-303 in every round. Best
+  300-3400 Hz envelope correlation was 0.06-0.15 at lags between -0.38 and +0.48 s, i.e. no
+  room content at any lag, with the room audible to the camera throughout. One round first
+  read r +0.78 with an RMS envelope; a single loud sample can dominate an RMS frame, and the
+  mean-absolute and rank envelopes on the same bytes read +0.07 and -0.11, so that peak is an
+  estimator artifact, not a recovery.
+- The low-state Bose stream is broadband click energy, not a quiet copy of the room: the
+  autocorrelation of its sample-to-sample difference decays by half within about 2.5 ms
+  (r 0.67 at 0.5 ms, 0.26 at 5 ms), the median |diff| is 1 count, and sparse bursts of 1-2
+  samples reach 10-100x that. That is consistent with the earlier byte-zero/comfort-noise SCO
+  readings rather than with attenuated speech.
+- Timeline over the last 24 h: 184 `capture profile headset-head-unit-cvsd selected` rows
+  from the bridge, one every ~15-25 min recently. Each re-select is followed by the stream
+  leaving and relinking to the speaker sink. `wireplumber` logged 16 `sbc_decode failed: -3`
+  rows, all in the 08-09Z hour, so that error does not line up with this state and is not
+  offered as its cause.
+- `stream-status` at 11:17Z read healthy and honest: `linked: true, flowing: true`,
+  `capture_flowing: true`, `card_profile: headset-head-unit-cvsd`, `capture_rms` 326 at that
+  second, `capture_nonzero_share` 99. So the bridge's meter sees the clicks as content.
+
+Reading: unchanged from the 05:35Z entry - the defect is in the Bose/HFP session's gain or
+DSP, the host side is excluded by the earlier SCO traces, and the bridge status cannot show
+it because the payload is nonzero. What this wake adds is only that the state is stable over
+minutes rather than flapping, and that the RMS-envelope detector can over-read; the rank or
+mean-absolute envelope is the one to trust. Resolver stays gbt (breaker) for the HFP AG side.
+Detection: paired capture with the mean-absolute envelope (r below 0.3 while the camera reads
+above RMS 200), or the loopback sentence test. Disposition: recheck at the next room call or
+by 13:30Z (`--again 2h`).
