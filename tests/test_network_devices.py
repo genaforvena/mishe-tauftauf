@@ -219,6 +219,39 @@ class DeviceDetector(unittest.TestCase):
         self.assertNotIn("attention", care.devices_state(self._lossy_rows(75.0, 0.0, runs=5), NOW)[1])
         self.assertNotIn("attention", care.devices_state(self._lossy_rows(40.0, 0.0), NOW)[1])
 
+    def _young_session_rows(self):
+        """Clean history, then 8 readings (24 min) at 80%: too young for a 7 h median."""
+        ok = {"ok": True, "avg_ms": 5.0, "loss_pct": 0.0, "steady_avg_ms": 5.0,
+              "steady_max_ms": 9.0}
+        rows = []
+        for i in range(60):  # 3 h of clean history, inside the 7 h median window
+            rows.append(row(NOW - 12240 + i * 180, **{
+                "iPad-Rozalia": dict(ok, steady_loss_pct=0.0),
+                "iMac-Rozalia": dict(ok, steady_loss_pct=0.0)}))
+        for i in range(8):
+            rows.append(row(NOW - 1440 + i * 180, **{
+                "iPad-Rozalia": dict(ok, steady_loss_pct=80.0),
+                "iMac-Rozalia": dict(ok, steady_loss_pct=0.0)}))
+        return rows, ok
+
+    def test_young_open_loss_session_is_named_below_the_median_horizon(self):
+        # 2026-12-22: the iPad read 70-93% spaced loss from 00:15Z, but clean readings from the
+        # evening before pulled the 12 h median to 5% and the 7 h median was the only measure;
+        # a session younger than that horizon has to be named on its own.
+        rows, _ok = self._young_session_rows()
+        code, msg = care.devices_state(rows, NOW)
+        self.assertEqual(code, 0)
+        self.assertIn("attention: iPad-Rozalia 80% median spaced loss", msg)
+        self.assertIn("in an open loss session since at least", msg)
+        self.assertIn("the device drops echoes, not the network", msg)
+
+    def test_ended_loss_session_is_not_named(self):
+        # A session that ended (one clean reading after it) is history, not attention.
+        rows, ok = self._young_session_rows()
+        rows.append(row(NOW - 30, **{"iPad-Rozalia": dict(ok, steady_loss_pct=0.0),
+                                     "iMac-Rozalia": dict(ok, steady_loss_pct=0.0)}))
+        self.assertNotIn("attention", care.devices_state(rows, NOW)[1])
+
     def test_run_records_every_named_device_even_when_one_times_out(self):
         import tempfile
         import time as _time

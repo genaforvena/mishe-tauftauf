@@ -1200,3 +1200,45 @@ def device_median_steady_loss(rows, name, now, horizon=SUSTAINED_LOSS_HORIZON_S,
     mid = len(losses) // 2
     median = losses[mid] if len(losses) % 2 else (losses[mid - 1] + losses[mid]) / 2
     return median, len(losses)
+
+
+SUSTAINED_BLOCK_MIN_ROWS = 6  # a trailing high-loss block shorter than this is a moment, not a session
+
+
+def device_steady_loss_session(rows, name, now, horizon=SUSTAINED_LOSS_HORIZON_S, gap=None):
+    """(median loss %, readings, oldest ts) of the open high-loss session, or (None, 0, None).
+
+    The 7 h median above hides a session younger than the horizon: on 2026-12-22 the iPad's
+    spaced pass read 70-93% from 00:15Z on, but twelve hours held enough clean readings from
+    before that to pull the median to 5%, so nothing was said while the device was barely
+    usable. This measures the session itself: the trailing block of usable readings whose
+    loss is at or above SUSTAINED_LOSS_MIN, counted back from the newest reading in the same
+    newest run (a gap ends it, like the median). One clean reading ends the block, so a
+    recovered device reports nothing rather than its last bad hour.
+    """
+    gap = DEVICE_GAP_S if gap is None else gap
+    usable = [row for row in rows
+              if isinstance(row, dict) and _nonnegative_number(row.get("ts"))
+              and row["ts"] <= now and now - row["ts"] <= horizon]
+    if not usable:
+        return None, 0, None
+    series, previous = [], None
+    for row in sorted(usable, key=lambda row: row["ts"]):
+        if previous is not None and row["ts"] - previous > gap:
+            series = []  # the series restarted: readings before the break are not this one
+        previous = row["ts"]
+        result = (row.get("devices") or {}).get(name)
+        if device_ping_steady_problem(result) is None:
+            series.append((row["ts"], result["steady_loss_pct"]))
+    block = []
+    for ts, loss in reversed(series):
+        if loss < SUSTAINED_LOSS_MIN:
+            break
+        block.append((ts, loss))
+    if len(block) < SUSTAINED_BLOCK_MIN_ROWS:
+        return None, 0, None
+    block.reverse()
+    losses = sorted(loss for _ts, loss in block)
+    mid = len(losses) // 2
+    median = losses[mid] if len(losses) % 2 else (losses[mid - 1] + losses[mid]) / 2
+    return median, len(block), block[0][0]
