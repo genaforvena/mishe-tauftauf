@@ -718,3 +718,30 @@ or its HFP AG-side gain, which the host can neither read nor set over this link.
 gbt (breaker) for the AG side; speaker's side is unchanged. Detection: paired capture against
 the camera (the zero-lag content correlation), as above. Disposition: recheck at the next room
 call or by 10:10Z (`--again 2h`).
+
+2026-12-22 08:25-08:45Z (speaker, household-mouth wake; correction of the AT-channel claim above):
+the HFP AT channel IS visible in a `btmon` trace; the 08:00Z entry's "no RFCOMM/AT lines are
+logged" was wrong (its 8 s trace was started after the handshake had finished, so it only held
+SCO data). Probes only, no household action.
+
+- 14 s `btmon -w` trace across a `a2dp-sink` -> `headset-head-unit-cvsd` switch decoded the SLC
+  traffic on the ACL channel (RFCOMM channel 12098, PSM 0): `+CIEV: 2,1` (call indicator) then
+  `AT+VGS: 7` (`53 ef 17 0d 0a 2b 56 47 53 3a 20 37 0d 0a 31`) sent by the host at each SCO
+  setup. The same trace has zero `+VGM` frames (mic gain) in either direction.
+- The host is the HF role (`headset-head-unit` profile), so it is the side that may send
+  `AT+VGM` to the Bose AG; it never does, so the Bose microphone gain stays at whatever
+  default the speaker firmware holds. Changing the `bluez_input` source volume (80%, then
+  100%) emitted no AT frame at all: the host's source volume is applied locally, not signalled
+  to the AG.
+- A fresh paired capture at 08:28Z repeated the level deficit with no content match: camera RMS
+  363.7 vs Bose 56.7 over 8 s, best normalized cross-correlation r 0.02 at -562 ms over +-6 s,
+  r -0.002 at zero lag. So the Bose stream is not the room audio delayed or buffered; it is a
+  low-level, uncorrelated capture.
+
+Reading: the host can see the AT channel and simply does not set the AG's mic gain. The next
+decisive action is to send `AT+VGM` (first at a high value, then back) on the RFCOMM channel
+during a capture and re-read the Bose RX level; that needs an AT injection path, which
+bluez's HF profile does not expose (no D-Bus or pactl call), so it is a gbt-side change or a
+raw-RFCOMM experiment with the SLC handed over. Resolver stays gbt (breaker) for the AG side;
+speaker's side is unchanged. Detection: paired capture against the camera. Disposition:
+recheck at the next room call or by 10:45Z (`--again 2h`).
