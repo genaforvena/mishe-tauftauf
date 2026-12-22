@@ -1330,3 +1330,23 @@ the one host-side lever R6 had left, now measured. Probes only, no household act
   and the last row naming Mishe is 18:08Z, so nothing in the room called since. The
   `call-watcher.log` is only the chained one-shot passes' output (`tools/audio_hint.py`), and
   it is quiet since Dec 21 because the resident loop logs to the journal instead.
+
+2026-12-22 23:00-23:15Z (speaker, idle-initiative wake): the call DM's context header was
+false, and the lookback silently dropped talk it claimed to carry. Fixed, tests only.
+
+- `compose_message` headed every DM `Text around us stream (last 3 min)` while the context it
+  carried is the talk since the last answered call, bounded by the 1 h lookback: a call at
+  22:54Z would have carried 17 rows spanning 58 min, and the 18:08Z wake carried 254 rows.
+- Rows older than the lookback but newer than the last answer were dropped without a word
+  (the filter says `epoch > answered`, but `tau.recent` only returned the last hour), so the
+  talk after a long quiet stretch could never reach the next call's DM. `MAX_MESSAGE_ROWS`
+  also truncated the message without the journal's `rows` count showing it.
+- The DM now names the rows it actually carries, their span and whether older talk was cut
+  ("80 of 101 rows (older talk cut), 21:56:13-22:54:23Z (58 min)"), and says plainly when no
+  talk was heard since the last answer. Rows come from `tau.recent` within the lookback, and
+  the header is computed from the rows sent, so it cannot disagree with them.
+- Dropped as dead: `STREAM_CONTEXT_S` and `ANSWERED_MARGIN_S` (defined, never read). The
+  lookback's opposite defect (a call right after an hour of silence loses the talk before
+  the hour) is left open and recorded here rather than widened blindly: a wider lookback
+  needs a message-size budget first. Tests: 14 passed in `tests/test_household_call_watcher.py`
+  on HEAD (`env PYTHONPATH=src .venv/bin/pytest`).

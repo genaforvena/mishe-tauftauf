@@ -54,11 +54,8 @@ STATE = "speaker-calls.json"
 LOCK = "call-watcher.lock"
 #: How far back a pass looks for unseen transcript rows; one hour covers a stopped loop.
 STREAM_LOOKBACK_S = 3600.0
-#: How much of the text-around-us stream travels with a call in the DM to the speaker mind.
-STREAM_CONTEXT_S = 180.0
-#: Room talk already answered by an earlier call is left out, so a mind woken again by
-#: "мише" sees what is new instead of re-reading (and re-answering) the same exchange.
-ANSWERED_MARGIN_S = 5.0
+#: Ceiling on one DM's context. A backlog of hours of talk is cut to its tail; the DM says
+#: how many rows it carries, so the speaker mind knows what it did not see.
 MAX_MESSAGE_ROWS = 80
 
 
@@ -123,16 +120,26 @@ def _own_spans(site: Path) -> list[tuple[float, float]]:
 
 
 def compose_message(site: Path, call_t: float, context: list[dict]) -> str:
-    """The DM sent to the speaker: the call time and the streamed text around it."""
-    lines = [
-        "[dm] to=speaker",
-        f"Mishe was called in the room at {ht.stamp_utc(call_t)}Z. "
-        f"Text around us stream (last {int(STREAM_CONTEXT_S // 60)} min):",
-    ]
-    for row in context[-MAX_MESSAGE_ROWS:]:
-        text = str(row.get("text") or "").strip()
-        if text:
-            lines.append(f"{ht.stamp_utc(float(row['epoch']))} {text}")
+    """The DM sent to the speaker: the call time and the streamed text around it.
+
+    The header names the span and count of the rows actually carried (the context is the
+    talk since the last answer, cut to `MAX_MESSAGE_ROWS`), so the mind reads how much of
+    the stream it got instead of assuming a fixed window.
+    """
+    lines = ["[dm] to=speaker", f"Mishe was called in the room at {ht.stamp_utc(call_t)}Z."]
+    kept = context[-MAX_MESSAGE_ROWS:]
+    rows = [r for r in kept if str(r.get("text") or "").strip()]
+    if rows:
+        first, last = float(rows[0]["epoch"]), float(rows[-1]["epoch"])
+        span = max(1, round((last - first) / 60))
+        cut = len(kept) < len(context)
+        carried = f"{len(rows)} of {len(context)} rows (older talk cut)" if cut else f"{len(rows)} rows"
+        lines.append(f"Text around us stream, {carried}, "
+                     f"{ht.stamp_utc(first)}-{ht.stamp_utc(last)}Z ({span} min):")
+        for row in rows:
+            lines.append(f"{ht.stamp_utc(float(row['epoch']))} {str(row['text']).strip()}")
+    else:
+        lines.append("Text around us stream: no room talk heard since the last answer.")
     day = tau.day_of(call_t)
     lines.append(f"Transcript: {tau.private_dir(site)}/{day}.jsonl")
     return "\n".join(lines) + "\n"

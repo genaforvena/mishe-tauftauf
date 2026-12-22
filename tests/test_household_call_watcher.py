@@ -216,3 +216,21 @@ def test_a_failed_second_call_is_retried_without_resending_the_first(tmp_path, m
     assert [d["action"] for d in out] == ["wake-speaker"]
     assert attempts["n"] == 3
     assert "второй" in calls[-1][1]["input"] and "первый" not in calls[-1][1]["input"]
+
+
+def test_the_dm_header_names_the_rows_it_carries_not_a_fixed_window(tmp_path, monkeypatch):
+    """A context longer than the row cap is labelled with its real span and a cut notice."""
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 7200)
+    # 100 rows inside the lookback hour, then the call 5 s ago: the cap carries the newest 80.
+    for i in range(100):  # 10 s apart: inside the stream's 8 s duplicate window none merges
+        tau.accept(site, NOW - 3500 + 10 * i, f"болтовня номер {i}", "")
+    tau.accept(site, NOW - 5, "миша, ты здесь", "")
+    out = cw.once(site, now=NOW)
+    assert out[-1]["action"] == "wake-speaker"
+    message = calls[-1][1]["input"]
+    head = message.splitlines()[2]
+    assert "80 of 101 rows (older talk cut)" in head
+    assert "болтовня номер 21" in message and "болтовня номер 20" not in message
+    assert "миша, ты здесь" in message
+    assert "last 3 min" not in message
