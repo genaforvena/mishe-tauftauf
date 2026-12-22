@@ -4,6 +4,7 @@ A stub cargo records cwd and argv and writes the expected binary under the
 --target-dir it is given, so the script is exercised end to end without a real build.
 """
 
+import json
 import os
 import shutil
 import stat
@@ -115,4 +116,43 @@ def test_relative_cargo_resolves_from_caller_cwd(stub_env, tmp_path):
     result = run_script(env, site, cwd=rel_dir)
     assert result.returncode == 0, result.stderr
     assert len(log.read_text().splitlines()) == 9
+
+
+def test_install_record_marks_dirty_crate_source(stub_env, tmp_path):
+    env, site, cache, log = stub_env
+    repo = tmp_path / "repo"
+    (repo / "tools").mkdir(parents=True)
+    shutil.copy2(SCRIPT, repo / "tools" / "install-rust-binaries.sh")
+    script = repo / "tools" / "install-rust-binaries.sh"
+    crates = ["mishe-tape", "mishe-records", "mishe-systemd-show", "mishe-unit-paths",
+              "mishe-signal-samples", "mishe-role-view", "mishe-snapshot",
+              "mishe-cgroup-counters", "mishe-release-records"]
+    for crate in crates:
+        (repo / "rust" / crate).mkdir(parents=True)
+        (repo / "rust" / crate / "src.rs").write_text("clean\n")
+    git = ["git", "-c", "user.email=a@b", "-c", "user.name=a"]
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(git + ["add", "."], cwd=repo, check=True)
+    subprocess.run(git + ["commit", "-q", "-m", "init"], cwd=repo, check=True)
+
+    def run():
+        return subprocess.run(["bash", str(script), str(site)], cwd=repo, env=env,
+                              capture_output=True, text=True, timeout=60)
+
+    def records():
+        return {p.name: json.loads((site / "bin" / p.name).read_text())
+                for p in (site / "bin").glob("*.install.json")}
+
+    result = run()
+    assert result.returncode == 0, result.stderr
+    assert all(r["source_dirty"] is False for r in records().values())
+
+    (repo / "rust" / "mishe-tape" / "src.rs").write_text("dirty\n")
+    (repo / "rust" / "mishe-records" / "extra.rs").write_text("untracked\n")
+    result = run()
+    assert result.returncode == 0, result.stderr
+    got = {name: rec["source_dirty"] for name, rec in records().items()}
+    assert len(got) == len(crates)
+    assert got == {name: name in {"mishe-tape.install.json", "mishe-records.install.json"}
+                   for name in got}
 

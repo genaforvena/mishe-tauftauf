@@ -83,6 +83,12 @@ fi
 while IFS=: read -r crate binary; do
   crate_dir="$repo/rust/$crate"
   echo "build $crate -> $binary"
+  # A build from uncommitted or untracked crate source is not HEAD's bytes even
+  # though its install record still names HEAD; say so instead of certifying it.
+  dirty=false
+  if [ -n "$(git -C "$repo" status --porcelain --untracked-files=all -- "rust/$crate")" ]; then
+    dirty=true
+  fi
   # Build from the crate directory: rustup resolves rust-toolchain.toml from cwd,
   # so --manifest-path from the caller's cwd would build with the default toolchain.
   (cd "$crate_dir" && "${build_wrap[@]}" "$cargo_bin" build --release --locked \
@@ -101,8 +107,8 @@ while IFS=: read -r crate binary; do
   chmod 0755 "$tmp"
   mv -f "$tmp" "$bin_dir/$binary"
   digest="$(sha256sum "$bin_dir/$binary" | cut -d' ' -f1)"
-  printf '{"binary":"%s","sha256":"%s","source_commit":"%s","built":"%s","installed_by":"tools/install-rust-binaries.sh"}\n' \
-    "$binary" "$digest" "$commit" "$(date -u +%Y-%m-%dT%H:%MZ)" > "$bin_dir/$binary.install.json.tmp"
+  printf '{"binary":"%s","sha256":"%s","source_commit":"%s","source_dirty":%s,"built":"%s","installed_by":"tools/install-rust-binaries.sh"}\n' \
+    "$binary" "$digest" "$commit" "$dirty" "$(date -u +%Y-%m-%dT%H:%MZ)" > "$bin_dir/$binary.install.json.tmp"
   mv -f "$bin_dir/$binary.install.json.tmp" "$bin_dir/$binary.install.json"
   echo "installed $bin_dir/$binary sha256=$digest"
 done <<EOF
