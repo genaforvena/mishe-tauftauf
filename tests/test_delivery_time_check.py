@@ -302,6 +302,44 @@ def test_check_window_starter_ignores_a_wake_that_did_not_end_the_drain(tmp_path
     assert with_starter == 1 and affected == 0 and projected == 0.0
 
 
+def test_fence_regime_splits_early_hold_from_legacy_and_reports_wait_and_starters(tmp_path):
+    root = site(tmp_path, [])
+    legacy = delivered(NOW - 7200, sha='aaaa', check=220.0, wait=800.0)
+    legacy['lock_wait']['hold_started_at'] = legacy['check']['at']
+    early = delivered(NOW - 3600, sha='bbbb', check=220.0, wait=500.0)
+    early['lock_wait']['hold_started_at'] = early['created_at']
+    uncovered = delivered(NOW - 1800, sha='cccc', check=220.0, wait=500.0)
+    (root / 'legacy.json').write_text(json.dumps(legacy))
+    (root / 'early.json').write_text(json.dumps(early))
+    (root / 'gap.json').write_text(json.dumps(uncovered))
+    rows, _, _ = dt.read_delivered(root, NOW, 86400.0)
+    early_rows, legacy_rows = dt.fence_regimes(rows)
+    assert [row['sha'] for row in early_rows] == ['bbbb']
+    assert [row['sha'] for row in legacy_rows] == ['aaaa']
+    wakes = [
+        {'role': 'docs', 'started_at': legacy['created_at'] + 100.0,
+         'ended_at': legacy['lock_wait']['acquired_at']},
+    ]
+    line = dt.fence_regime_line(rows, wakes)
+    assert 'fence regime: 1 of 2 record(s) fenced at creation' in line
+    assert 'early-fenced n=1 wait p50' in line and 'check-window starters 0' in line
+    assert 'legacy n=1' in line and 'check-window starters 1' in line
+    assert dt.fence_regime_line([], wakes) == ''
+
+
+def test_main_prints_the_fence_regime_line(tmp_path, capsys):
+    root = site(tmp_path, [
+        delivered(NOW - 3600, sha='aaaa', check=220.0, wait=500.0),
+    ])
+    record = json.loads((root / 'rec-0.json').read_text())
+    record['lock_wait']['hold_started_at'] = record['created_at']
+    (root / 'rec-0.json').write_text(json.dumps(record))
+    code = dt.main(['--home', str(root.parent.parent), '--now', str(NOW),
+                    '--min-count', '1'])
+    assert code == 0
+    assert 'fence regime: 1 of 1 record(s) fenced at creation' in capsys.readouterr().out
+
+
 def test_drain_attribution_measures_the_running_wake_not_the_poll(tmp_path):
     """The hold ends with the last running wake, so the remaining run is the drain."""
     root = site(tmp_path, [])

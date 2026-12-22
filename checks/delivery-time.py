@@ -49,6 +49,12 @@ is why this was published before the change. Commit 2026-12-22 writes the
 promotion hold at promotion start, so this line measures starts inside the
 pre-fence window that remain (expected 0).
 
+The fence-regime line splits the delivered records by whether the hold was
+written before ``check.at`` (``fence_regimes``): early-fenced records against
+legacy records, each with its wait p50 and check-window starters, so the
+before/after comparison is printed directly instead of re-deriving it when
+judging whether the early fence shortened the wait.
+
 RED bounds: total p50 over --max-p50-s or p90 over --max-p90-s. They are set
 well above the 2026-12-20 measurement so the ordinary shape does not re-wake
 the resolver; a real regression (a stage that doubles, a promotion that stops
@@ -374,6 +380,54 @@ def check_window_starters(rows, wakes, *, grace: float = 15.0):
     return affected, with_starter, projected, len(rows)
 
 
+def fence_regimes(rows):
+    """Split delivered rows by whether the promotion fenced wakes before its check.
+
+    Commit 64312ea968 (2026-12-22) writes the hold at promotion start, so
+    ``hold_started_at`` precedes ``check.at``; earlier records wrote the hold
+    after the check, so the two stamps are equal within probe granularity or
+    ``hold_started_at`` follows ``check.at``. A record with no hold (a quiet gap
+    took the lock without fencing) or no check stamp belongs to neither regime.
+    Returns ``(early, legacy)``, each a list of rows in record order.
+    """
+    early, legacy = [], []
+    for row in rows:
+        hold = row.get("hold_started_at")
+        check = row.get("check_at")
+        if hold is None or check is None:
+            continue
+        (early if hold < check else legacy).append(row)
+    return early, legacy
+
+
+def fence_regime_line(rows, wakes):
+    """The before/after comparison for the early fence, or ``""`` with neither regime.
+
+    Prints the count fenced at creation, each regime's wait p50 (the stage the
+    fence can shorten) and check-window starters (what the fence removes). With
+    only one regime so far this reads as the baseline; once records exist on
+    both sides the same line answers the keep/revise question.
+    """
+    early, legacy = fence_regimes(rows)
+    if not early and not legacy:
+        return ""
+    parts = []
+    for label, group in (("early-fenced", early), ("legacy", legacy)):
+        waits = [row["wait"] for row in group if row.get("wait") is not None]
+        wait = _percentile(waits, 0.5) if waits else None
+        starters = None
+        if wakes is not None:
+            summary = check_window_starters(group, wakes)
+            starters = summary[1] if summary is not None else None
+        part = f"{label} n={len(group)}"
+        if wait is not None:
+            part += f" wait p50 {_span(wait)}"
+        if starters is not None:
+            part += f", check-window starters {starters}"
+        parts.append(part)
+    return f"fence regime: {len(early)} of {len(early) + len(legacy)} record(s) fenced at creation; " + " vs ".join(parts)
+
+
 def drain_attribution(rows, wakes, *, grace: float = 5.0):
     """How much of the activation wait each holder's remaining run explains.
 
@@ -606,6 +660,9 @@ def main(argv=None) -> int:
                      f"inside the check stage before the hold; {affected} of them ended at acquisition "
                      f"(projected {_span(projected)} total, {projected / total:.0f} s/wait saving if "
                      f"fenced at promotion start)")
+        regime = fence_regime_line(rows, wakes)
+        if regime:
+            text += f"\n{regime}"
         drain = drain_attribution(rows, wakes)
         if drain is not None:
             measured, at_end, rem_p50, rem_p90, hold_p50 = drain
