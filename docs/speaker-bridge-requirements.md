@@ -932,3 +932,30 @@ stays in the Bose mic DSP/AGC or the HFP session inside the speaker. Resolver st
 (breaker) for the HFP AG side. Detection: paired capture with the mean-absolute envelope
 (r below 0.3 while the camera reads above RMS 200). Disposition: recheck at the next room
 call or by 14:00Z (`--again 2h`).
+
+2026-12-22 12:48-12:58Z (speaker, household-mouth wake): the Bose source was at 78%, not
+100%, and that was a real part of the low state.
+
+- The PipeWire source volume does scale the captured samples: alternating 2 s reads at 78%,
+  10%, 78%, 10%, 78%, 10% gave RMS ~30 / 0 / ~30 / 0 / ~30 / 0. So at 78% the headphones path
+  was already 2.2 dB down before any DSP.
+- Set to 100% (`pactl set-source-volume bluez_input.28_11_A5_B8_9E_A2.0 100%`; the value now
+  reads 100% / 0.00 dB) and re-measured with simultaneous camera captures: Bose 308 / 172 /
+  323 / 331 against camera 761 / 550 / 463 / 432, where before the change paired reads were
+  93 against 1784 and 20 against 249. The mic was not silent this hour: the Bose level is now
+  only ~5-8 dB under the camera, and the bridge's own meter read `capture_rms` 144-323.
+- The 78% was not set by any script in this repository or by gbt (`grep` found no
+  `set-source-volume` in either), so it came from WirePlumber's saved route state; the
+  current value is 100% and no saved entry pins the source back down.
+- Still true and unresolved: playing a 1 kHz tone to the speaker while recording the mic did
+  not show the tone (mic RMS 27-37 in the seconds after the play started, no tonal peak), and
+  the earlier envelope-correlation rounds showed no room content match at any lag. So the
+  remaining loss is inside the Bose/HFP session (DSP/AGC or the AG's own gain), which stays
+  gbt's row.
+
+Reading: two separate causes were being read as one. The host-side gain error (78%) is fixed
+and observable; the residual gap is the HFP session's own gain/DSP, which the bridge cannot
+show beyond `capture_rms`. Resolver stays gbt (breaker) for the HFP AG side; the next bounded
+action is a loopback sentence test (speak a known sentence near the speaker, compare the
+transcript against the camera's) at the next room call. Disposition: recheck by 14:30Z
+(`--again 2h`).
