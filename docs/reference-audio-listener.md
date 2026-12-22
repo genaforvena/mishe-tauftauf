@@ -325,13 +325,19 @@ evidence about the pinned code. Coverage alone cannot tell these apart.
 
 The listener now follows the pin itself instead of waiting for a restart. On
 each status tick (every 30 s) a release-loaded listener compares its own loaded
-copy with `runtime/current`'s copy of this script; when the bytes differ it ends
+copy with `runtime/current`'s copy of this script, and also compares the
+resident worker's file (`tools/gigaam_worker.py`, read from the release this
+process was started from) with the pinned one; when either differs it ends
 capture cleanly (workers joined, arecord closed, the resident GigaAM worker
 stopped) and re-execs onto the pinned copy with the same arguments, keeping the
-pid and so the unit's start time. A `SIGTERM` stop stays stopped: only the pin
-check triggers the re-exec. A promotion that leaves this file byte-identical is
-not a reload -- the in-memory coverage window and the warm worker survive it --
-and a checkout run is never moved onto the pin. A reload of different bytes saves
+pid and so the unit's start time. The worker check exists because the worker is
+a child of the release, not of this script: a pin that changed only the worker
+left it running the old bytes (2026-12-22: `THREADS` 4 -> 2 pinned while the
+resident worker kept the 4-thread copy). A `SIGTERM` stop stays stopped: only
+the pin check triggers the re-exec. A promotion that leaves both files
+byte-identical is not a reload -- the in-memory coverage window and the warm
+worker survive it -- and a checkout run is never moved onto the pin. A reload
+of different bytes saves
 the rolling window to `SITE_HOME/spatial/work/household/audio-listener-ledger.json`
 before `os.execv` and restores it only when the same pid reads it back, so the
 hour's coverage and yield carry across the reload instead of reading UNKNOWN

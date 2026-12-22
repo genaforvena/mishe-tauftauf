@@ -122,12 +122,12 @@ them. Updated 2026-11-15 after the operator DM 301336.
    0.051 CPU-s, and the former verifier could delay re-arming by 20 seconds in
    the controlled split stall. See [the comparison](rust-runtime-migration-plan.md#1071-in-process-freshness-removes-the-verifier-delay-2026-11-20).
 
-3. **Duty runner** (`src/mishe_tauftauf/duties.py`, 49 lines, plus the producer
+3. **Duty runner** (`src/mishe_tauftauf/duties.py`, 50 lines, plus the producer
    launch path). Input: `duties.json` and a duty name. Output: the producer's
    status and its `timeout`-bounded exit. Stable: the file format is fixed.
    Testable: a fixture duties file with a stub producer. Measured 2026-11-15: the
-   Python part only expands the manifest at timer generation (`runtime_cli.py:468`, the sync path,
-   `plant_boot.py:103`), not per run. 60 duties expand in 4.5 ms, so it does not
+   Python part only expands the manifest at timer generation (`runtime_cli.py:818`, the sync path,
+   `plant_boot.py:186`), not per run. 60 duties expand in 4.5 ms, so it does not
    pay as a binary and is not a candidate. Duties run as systemd units, not through
    this module.
 
