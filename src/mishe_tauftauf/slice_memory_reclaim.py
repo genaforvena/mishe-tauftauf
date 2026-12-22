@@ -26,7 +26,12 @@ is expected to keep growing while the slice sits at its watermark: observed
 the slice was back at high within ~2 minutes, so a rising high counter is not
 by itself a reclaim failure. What would make the write pointless is a refault
 rate as high as the reclaim rate; the rate is reported, not yet gated on,
-because no measured threshold separates useful from churning reclaim.
+because no measured threshold separates useful from churning reclaim. The
+``memory.events high`` counter is also sampled every run and its delta rate
+reported beside the refault rate (not gated on): the kernel holds
+``memory.current`` just below the watermark while the slice is pinned, so a
+point ``> 85%`` sample misses most pinned windows, while ``high`` keeps
+counting crossings. Its interval rate names those windows for later calibration.
 """
 from __future__ import annotations
 
@@ -189,6 +194,30 @@ def refault_rate(previous: dict | None, refault_now: int | None, now: float) -> 
     return delta / (elapsed / 60.0), f"{delta} refaults in {elapsed:.0f}s"
 
 
+def high_event_rate(previous: dict | None, high_now: int | None, now: float) -> tuple[float | None, str]:
+    """``memory.events high`` events per minute since the previous sample; (None, why) when unknown.
+
+    Same baseline validity as ``refault_rate``: a missing key, a counter that
+    went backwards or a stale/too-recent gap is UNKNOWN, never zero. ``high``
+    crosses the watermark exactly when the slice is pinned there, so its
+    interval delta sees pinned windows that an instantaneous ``memory.current``
+    sample misses; reported only, not gated on.
+    """
+    if high_now is None:
+        return None, "memory.events high unreadable"
+    if not isinstance(previous, dict) or "at" not in previous or "memory_events_high" not in previous:
+        return None, "no high-event baseline yet"
+    elapsed = now - float(previous["at"])
+    if elapsed < MIN_GAP_SECONDS:
+        return None, f"baseline too recent ({elapsed:.0f}s)"
+    if elapsed > MAX_GAP_SECONDS:
+        return None, f"baseline stale ({elapsed:.0f}s)"
+    delta = high_now - int(previous["memory_events_high"])
+    if delta < 0:
+        return None, "high-event counter reset"
+    return delta / (elapsed / 60.0), f"{delta} high events in {elapsed:.0f}s"
+
+
 def read_baseline(path: Path) -> dict:
     """Persisted previous sample; an empty dict when missing or malformed."""
     try:
@@ -216,22 +245,33 @@ def run_reclaim(cgroup_root: Path, slice_name: str = SLICE, *, write: bool = Tru
     refault_now = _read_stat_counter(base / "memory.stat", "workingset_refault_file")
     previous = read_baseline(state_path) if state_path is not None else {}
     rate, rate_note = refault_rate(previous if state_path is not None else None, refault_now, now)
-    # A dry run reports the rate but never advances the baseline: advancing it
-    # would move the next real run's window, and its own help promises no write.
-    if state_path is not None and refault_now is not None and write:
+    high_rate, high_rate_note = high_event_rate(
+        previous if state_path is not None else None, high_before, now)
+    # A dry run reports the rates but never advances the baseline: advancing
+    # it would move the next real run's window, and its own help promises no
+    # write. Both cumulative counters are sampled together on every real run
+    # (not only writes), so the high-event rate covers skipped pinned windows.
+    if state_path is not None and write and (refault_now is not None or high_before is not None):
+        baseline = {"at": now}
+        if refault_now is not None:
+            baseline["workingset_refault_file"] = refault_now
+        if high_before is not None:
+            baseline["memory_events_high"] = high_before
         try:
             state_path.parent.mkdir(parents=True, exist_ok=True)
-            state_path.write_text(json.dumps(
-                {"at": now, "workingset_refault_file": refault_now}, sort_keys=True))
+            state_path.write_text(json.dumps(baseline, sort_keys=True))
         except OSError:
             rate, rate_note = None, "refault baseline unwritable"
+            high_rate, high_rate_note = None, "high-event baseline unwritable"
     ok, reason, amount = reclaim_decision(current, high, psi10, psi60)
     record = {"slice": slice_name, "current_before": current, "high": high,
               "psi_some_avg10": psi10, "psi_some_avg60": psi60,
               "events_high_before": high_before, "write": False, "amount": 0,
               "current_after": None, "events_high_after": None,
               "refault_per_min": None if rate is None else round(rate),
-              "refault_note": rate_note, "reason": reason}
+              "refault_note": rate_note,
+              "events_high_per_min": None if high_rate is None else round(high_rate),
+              "events_high_note": high_rate_note, "reason": reason}
     if not ok:
         return record
     record["amount"] = amount
@@ -285,7 +325,8 @@ def main(argv: list[str] | None = None) -> int:
     record = run_reclaim(args.cgroup_root or default_cgroup_root(), args.slice,
                          write=not args.dry_run, state_path=state)
     print(f"{record['slice']} reclaim: {record['reason']}; "
-          f"refault_per_min={record['refault_per_min']} ({record['refault_note']})")
+          f"refault_per_min={record['refault_per_min']} ({record['refault_note']}); "
+          f"events_high_per_min={record['events_high_per_min']} ({record['events_high_note']})")
     return 1 if "error" in record else 0
 
 

@@ -99,7 +99,41 @@ def test_refault_rate_reported_from_baseline(tmp_path):
     assert record["refault_per_min"] == 25000
     assert record["write"] is True
     saved = smr.read_baseline(state)
-    assert saved == {"at": 1060.0, "workingset_refault_file": 125000}
+    assert saved == {"at": 1060.0, "workingset_refault_file": 125000,
+                     "memory_events_high": 3882784}
+
+
+def test_high_event_rate_reported_on_skipped_run_and_baseline_advances(tmp_path):
+    # The point gate reads 0.80 and skips, but the interval high-event delta
+    # still reports crossings during the window (observation only, no write).
+    _slice(tmp_path, current=int(0.80 * HIGH),
+           events="low 0\nhigh 3882784\nmax 10018\noom_kill 37\n")
+    state = tmp_path / "discovery" / smr.STATE_NAME
+    state.parent.mkdir()
+    state.write_text('{"at": 1000.0, "workingset_refault_file": 100000, "memory_events_high": 3800000}')
+    record = smr.run_reclaim(tmp_path, state_path=state, now=1060.0)
+    assert record["write"] is False and record["amount"] == 0
+    assert record["events_high_per_min"] == 82784
+    assert "82784 high events in 60s" == record["events_high_note"]
+    assert smr.read_baseline(state) == {
+        "at": 1060.0, "workingset_refault_file": 5000,
+        "memory_events_high": 3882784}
+
+
+@pytest.mark.parametrize("previous,now_high,note", [
+    ({"at": 1050.0, "memory_events_high": 1}, 10, "too recent"),
+    ({"at": 0.0, "memory_events_high": 1}, 10, "stale"),
+    ({"at": 1000.0, "memory_events_high": 99}, 10, "reset"),
+    ({"at": 1000.0, "workingset_refault_file": 1}, 10, "no high-event baseline"),
+])
+def test_high_event_rate_unknown_on_invalid_baseline(previous, now_high, note):
+    rate, why = smr.high_event_rate(previous, now_high, 1060.0)
+    assert rate is None and note in why
+
+
+def test_high_event_rate_unknown_when_counter_unreadable():
+    rate, why = smr.high_event_rate({"at": 1000.0, "memory_events_high": 1}, None, 1060.0)
+    assert rate is None and "unreadable" in why
 
 
 def test_refault_rate_unknown_without_baseline_but_gate_still_runs(tmp_path):
