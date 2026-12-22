@@ -19,6 +19,8 @@
 //! records fault that is not a verification result; 1 on a usage or I/O error.
 //! Every entry before a fault is written before the fault is reported.
 
+mod project;
+
 use mishe_records::{Decision, Fault, Pass};
 use mishe_tape::{facts, frames};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -60,6 +62,7 @@ fn main() -> ExitCode {
     let mut base_offset: u64 = 0;
     let mut size: Option<u64> = None;
     let mut records_fd: Option<RawFd> = None;
+    let mut project_mode = false;
     let mut i = 2;
     while i < args.len() {
         match args[i].as_str() {
@@ -97,6 +100,10 @@ fn main() -> ExitCode {
                 };
                 records_fd = Some(value);
                 i += 2;
+            }
+            "--project" => {
+                project_mode = true;
+                i += 1;
             }
             _ => return usage(),
         }
@@ -156,6 +163,9 @@ fn main() -> ExitCode {
                 record_fault = Some(fault);
                 return Err(io::Error::new(io::ErrorKind::Other, "records fault"));
             }
+        }
+        if project_mode {
+            return project::write(&mut out, entry, &f, kind.as_deref());
         }
         write!(
             out,

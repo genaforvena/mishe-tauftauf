@@ -7,7 +7,7 @@ references — and streaming the entries with their facts and cited kinds.
 ## Invocation
 
 ```text
-mishe-snapshot read PATH --home SITE [--start N] [--offset N] [--size N] [--records-fd N]
+mishe-snapshot read PATH --home SITE [--start N] [--offset N] [--size N] [--records-fd N] [--project]
 ```
 
 - `PATH`: a tape file, or `/proc/self/fd/N` when the caller holds an open handle.
@@ -17,6 +17,7 @@ mishe-snapshot read PATH --home SITE [--start N] [--offset N] [--size N] [--reco
 - `--home SITE`: site home; records live in `SITE/records` and the verified
   store in `SITE/records.verified.sqlite3`, as in `mishe-records`.
 - `--records-fd N`: a pre-opened records directory descriptor.
+- `--project`: emit the scan's projection (below) instead of the entry stream.
 
 ## Output (stdout)
 
@@ -41,6 +42,35 @@ E <sequence> <timestamp> <source> <body-bytes> <reserved> <references> <sole-fin
   semantics the `verify` binary uses.
 
 Every entry before a fault is written before the fault is reported.
+
+## Projection (`--project`)
+
+One line per entry, for the folds `discovery._scan_tape_readings` runs:
+
+```text
+P <seq> <offset> <timestamp> <source> <body-bytes> <reserved> <refs> <sole-final> <single-line> <digest> <kind> <named,...|-> <wake-role:wake-obs|-> <dm-target|-> <ref-digest|-> <outcome-role|->
+```
+
+- The fields through `kind` are the entry-stream facts above, so a consumer
+  reads them without re-deriving anything; `timestamp` stays verbatim.
+- `named`: every `[record] records/<slice>` the body names, as
+  `store_census._add_named` slices and tests it (64 characters, repeats kept,
+  short tails kept). The consumer folds them into a set.
+- `wake-role:wake-obs`: for a `seed` entry whose body's first line fullmatches
+  `seed wake <role> observation=<n>[ event=<n>][ task=<t>]`, the role and
+  observation (`chat_protocol._WAKE_RE`).
+- `dm-target`: the `[dm] to=<target>` match at the body start.
+- `ref-digest`: the first `[record] records/<d>.json sha256=<d>` match's digest.
+- `outcome-role`: the role in a `Wall outcome <kind> by <role>` body start.
+- The body follows the line only when the facts do not settle the
+  classification (a reserved header, or a reference-bearing entry whose kind is
+  unresolved or a wall outcome): those are the entries the classifier still
+  reads line by line.
+
+Differential evidence: the live tape's three readings are identical from the
+projection and from Python's own folds (named set, wake history, disposition
+DMs/outcome entries within one window, record times); `project`'s unit tests
+cross-check every matcher against the Python regexes.
 
 ## Exit status
 
