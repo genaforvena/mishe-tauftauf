@@ -613,3 +613,24 @@ whether a different HFP profile or sample rate changes RX; speaker keeps the lis
 threshold and silence accounting. Detection stays as above and has fired again. No repository
 change came from this; it is recorded for gbt. Follow-up: recheck in 2h or on the next room
 call.
+
+2026-12-22 06:40Z: the low-gain state cleared on its own, and the Bose microphone now carries
+the room. Probes only, no household action, no restart. Same method and exact source names as
+the entries above (two simultaneous 8 s `pw-record` captures at 16 kHz mono, then the 100 ms
+envelope correlation).
+
+- `stream-status` fresh: `card_profile: headset-head-unit-cvsd`, `capture_flowing: true`,
+  `capture_rms` 205-391, `capture_nonzero_share` 100, playback linked and flowing, volume 50.
+- Paired capture: Bose RMS 403, camera RMS 403, best envelope r 1.000 at lag 0.0 s; the camera
+  had 73 loud 100 ms blocks of 76. An adjacent pair a minute earlier read Bose 182 against
+  camera 426, so the level was still climbing out of the low state then.
+- The listener transcribed room rows at 06:17-06:20Z (Russian talk; the rows are rough
+  far-field text, not quoted here), so the room is being heard again.
+
+Reading: the state alternates by itself, as the 05:35Z entry's minutes-apart swing (RMS ~10 to
+~100) suggested. That weakens a permanent host-side or profile cause and points again at the
+Bose firmware/DSP or the HFP session inside the speaker; the host is excluded by the earlier
+SCO RX trace. What is not established is the trigger or the period, and one good pair does not
+show it stays good. Resolver stays gbt (breaker) for the SCO/HFP side. Detection: the
+listener's silence accounting (`silent_share`, UNKNOWN heartbeat) and the paired-capture check
+whenever the room is not transcribed; recurrence would show as RMS 0-60 with camera 300+.
