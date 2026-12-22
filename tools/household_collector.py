@@ -539,10 +539,11 @@ def cmd_phones(args) -> int:
     row = {"t": round(now, 1), **phones}
     append(site_path(args.site, "spatial/work/household/phones.jsonl"), row)
     print(json.dumps(row, sort_keys=True))
-    # GREEN only when both phones are ok AND note3 body-app stream is live
+    # GREEN only when both phones are ok; the body app and the adb sampler are
+    # two separate paths reported side by side in the row, so a silent body app
+    # no longer masks a healthy sampler as UNKNOWN.
     all_ok = all(p["status"] == "ok" for p in phones.values())
-    note3_body_live = phones["note3"].get("body_app", {}).get("status") == "live"
-    if all_ok and note3_body_live:
+    if all_ok:
         return 0
     return PHONES_UNKNOWN_EXIT
 

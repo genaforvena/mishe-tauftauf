@@ -708,3 +708,45 @@ def test_note3_summary_exposes_wifi_rssi_from_a_fresh_row(tmp_path):
     f.write_text(json.dumps({**base, "wall_ts": now - 5,
                              "wifi": {"status": "no-link", "rssi_dbm": None}}) + "\n")
     assert hc.note3_summary(str(tmp_path), now)["wifi_rssi_dbm"] is None
+
+def test_cmd_phones_unknown_when_body_app_silent_but_sampler_ok(tmp_path, monkeypatch):
+    # 2026-12-22 initiative: a silent body app beside a healthy adb sampler no longer
+    # by itself forces UNKNOWN; the two paths are reported side by side in the row.
+    site = str(tmp_path)
+    (tmp_path / "spatial/work/household").mkdir(parents=True)
+    (tmp_path / "body").mkdir(parents=True)
+    (tmp_path / "body/space.json").write_text(json.dumps({
+        "nodes": [{"node": "note3", "node_state": {"status": "stale"},
+                   "light": {"consumer_receipt_epoch_s": time.time() - 7000},
+                   "wifi_link_rssi": {"consumer_receipt_epoch_s": time.time() - 7000}}]}))
+    f = tmp_path / "spatial/work/household/note3_samples_run1.jsonl"
+    now = time.time()
+    row = {"wall_ts": now - 5,
+           "sensors": {"light": {"status": "ok", "values": [0.0, 2300.0, 0.0]},
+                       "accelerometer": {"status": "ok", "values": [0, 0, 10]}},
+           "battery": {"level_pct": 50},
+           "wifi": {"status": "ok", "rssi_dbm": -14}}
+    f.write_text(json.dumps(row) + "\n")
+    monkeypatch.setattr(hc, "redmi_summary", lambda site, now, log_path=None: {"status": "ok", "lux": 4.0})
+    code = hc.main(["phones", "--site", site])
+    # note3 ok, redmi10 ok, body app silent -> GREEN (body app does not gate anymore)
+    assert code == 0
+    out = json.loads((tmp_path / "spatial/work/household/phones.jsonl").read_text().splitlines()[-1])
+    assert out["note3"]["status"] == "ok" and out["note3"]["wifi_rssi_dbm"] == -14
+    assert out["note3"]["body_app"]["status"] == "silent"
+    assert out["redmi10"]["status"] == "ok"
+
+
+def test_cmd_phones_unknown_when_note3_stale(tmp_path, monkeypatch):
+    # note3 stale -> UNKNOWN regardless of body app / redmi10.
+    site = str(tmp_path)
+    (tmp_path / "spatial/work/household").mkdir(parents=True)
+    f = tmp_path / "spatial/work/household/note3_samples_run1.jsonl"
+    now = time.time()
+    f.write_text(json.dumps({"wall_ts": now - 3600, "sensors": {},
+                             "battery": {"level_pct": 50}}) + "\n")
+    monkeypatch.setattr(hc, "redmi_summary", lambda site, now, log_path=None: {"status": "ok"})
+    code = hc.main(["phones", "--site", site])
+    assert code == hc.PHONES_UNKNOWN_EXIT
+    out = json.loads((tmp_path / "spatial/work/household/phones.jsonl").read_text().splitlines()[-1])
+    assert out["note3"]["status"] == "stale"

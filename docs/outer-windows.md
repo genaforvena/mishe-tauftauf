@@ -699,10 +699,11 @@ claims no presence or live phone link.
 
 The `phone bodies` line answers the joint question the two separate rows leave open: how many
 phones can supply a current body reading. A note3 collector row marked `ok` is a sampler reading,
-so it counts only when the detail says its body app is live; Redmi10 counts when its detail says
-`ok`. The trailing percentage is Redmi10's fresh-row share over 24 hours of collector rows, the
-same population as the seven-day stability line. When Redmi10 has a non-ok run inside the
-last seven days, the line also names the longest such span (`longest non-ok span at least … h in 7d`),
+not a body-app receipt; it counts only when the detail says its body app is live. Redmi10 counts
+when its detail says `ok`. The trailing percentage is Redmi10's fresh-row share over 24 hours of
+collector rows, the same population as the seven-day stability line. When Redmi10 has a non-ok run
+inside the last seven days, the line also names the longest such span (`longest non-ok span at
+least … h in 7d`).
 so a multi-day phone-vantage outage is visible beside the 24 h base rate instead of looking
 like an ordinary hourly dip; the span is a lower bound (first to last row of the run), and when the
 run begins at the 7d window's oldest row the line says its onset predates the window. The span is

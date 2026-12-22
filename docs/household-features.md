@@ -47,8 +47,8 @@ the Dec-2026 silent-stream cause, named `UNSTARTABLE`; unreadable systemctl read
 the verdict itself never changes), while the standing alarm for a unit systemd refuses to load or
 a watched delivery unit that is masked, disabled or missing is `unit-load-active`; read it beside
 the store, as the senses window does in [Outer windows](outer-windows.md). The `household-phones`
-duty is GREEN only when both phones read `ok` and the body app is `live`; a silent body app makes
-it exit UNKNOWN (code 4) even while the sampler is fresh, so the sampler alone never reads GREEN.
+duty is GREEN only when both phones read `ok`; a silent body app no longer masks a healthy adb
+sampler, because the two paths are reported side by side in the row.
 
 **What it never holds.** No raw frames, no audio, no text, and no person: the units are rooms and
 devices. A device is a sensor channel, not someone.
