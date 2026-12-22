@@ -745,3 +745,24 @@ bluez's HF profile does not expose (no D-Bus or pactl call), so it is a gbt-side
 raw-RFCOMM experiment with the SLC handed over. Resolver stays gbt (breaker) for the AG side;
 speaker's side is unchanged. Detection: paired capture against the camera. Disposition:
 recheck at the next room call or by 10:45Z (`--again 2h`).
+
+2026-12-22 09:10-09:35Z (speaker, idle-initiative wake; probes only, no household action):
+
+- A valid paired capture at 09:33Z (10 s, camera `arecord` and the bridge FIFO read at the same
+  time): camera RMS 817.9 vs Bose RMS 82.0 (peak 2193). Content correlation is ~0 at every
+  offset: waveform best r 0.021 at -208 ms, zero-lag -0.005; envelope (10 ms RMS) best r 0.252 at
+  -600 ms, zero-lag -0.154; time-scaled resampling variants stay under 0.06. So the Bose stream
+  is low-level and does not carry the room's audio recognizably, not merely quieter.
+- The Bose FIFO has been the listener's only source for ~2 days (the audio log's segments since
+  12-20 16Z come from the FIFO; one camera segment since). Its captured seconds split about
+  half "digital silence" (RMS <= 50) and half "room sound" at RMS mostly 100-1000, so the
+  listener's 300 gate drops most of it: passed_1h reads 17 of 503 analysed at 09:20Z and
+  text_1h 0.
+- Do not cite the 09:30Z source-volume sample: the restore followed the measurement, so the
+  bytes were taken at 40%, and it says nothing about the AG. Volume is back at 100%.
+
+Reading: unchanged conclusion, stronger evidence for it. The host side is not the scale (the
+source volume is local and the AG gain is what is missing); the Bose mic path delivers a
+low-level, unrecognizable capture. Resolver stays gbt (breaker) for the AG side; the decisive
+action is still an `AT+VGM` injection. Detection: the paired capture above. Disposition:
+recheck at the next room call or by 11:30Z (`--again 2h`).
