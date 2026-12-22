@@ -208,6 +208,27 @@ def test_process_counts_silence_level_segments_apart_from_room_sound(monkeypatch
     al.process(seg, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
     s = ledger.summary()
     assert (s["silent"], s["room"]) == (7.0, 7.0)
+    level = al.Ledger()
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (al.LOW_LEVEL_RMS_MAX, 8 * ah.RATE))
+    al.process(seg, level, tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert (level.summary()["room"], level.summary()["level"]) == (7.0, 7.0)
+
+
+def test_a_source_stuck_at_floor_level_reads_unknown_not_green():
+    """2026-12-22: the Bose HFP mic read RMS 20-180 against the camera's 400-800 in one room."""
+    now = 1_000_000.0
+    doc = {"t": now - 10, "state": "LISTENING", "coverage_state": "GREEN", "coverage": 0.99,
+           "silent_s": 0.0, "room_s": 600.0, "level_s": 600.0}
+    value, why = al.reading(doc, now)
+    assert value == "UNKNOWN"
+    assert "600 s of captured audio stayed at or below RMS 200" in why
+    # The share decides: a single loud segment does not clear a low hour, a mostly audible
+    # hour does.
+    assert al.reading(dict(doc, room_s=607.0), now)[0] == "UNKNOWN"
+    assert al.reading(dict(doc, room_s=600.0, level_s=120.0), now)[0] == "GREEN"
+    # A short stretch is not a verdict, and a status without level_s is UNKNOWN evidence.
+    assert al.reading(dict(doc, level_s=30.0), now)[0] == "GREEN"
+    assert al.reading({k: v for k, v in doc.items() if k != "level_s"}, now)[0] == "GREEN"
 
 
 def test_code_state_separates_a_pin_move_from_a_stale_process(tmp_path, monkeypatch):

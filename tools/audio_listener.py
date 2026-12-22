@@ -90,6 +90,17 @@ SILENT_RMS_MAX = 50.0  # a segment at/below this is digital-silence-level, not r
 # 2026-12-21 while the bridge said capture_flowing, so a sustained run of these segments
 # names a silent source instead of passing as a quiet room.
 SILENT_CAPTURE_S = 120.0  # this much captured time with zero gate-passed segments reads silent
+# A source that delivers bytes but only floor-level audio: not digital silence, so SILENT does
+# not name it, yet far below the camera's room floor (~300). The Bose HFP mic reads RMS 20-180
+# against a camera reading 400-800 in the same room (2026-12-22: paired captures 19-50 vs 250-830,
+# envelope r ~0), so a run of these segments means the source is not carrying the room even
+# though the bridge says capture_flowing.
+LOW_LEVEL_RMS_MAX = 200.0  # a segment at/below this is floor-level audio, not a room conversation
+LOW_LEVEL_CAPTURE_S = 120.0  # this much floor-level captured time before the share can read low
+# Over one hour of FIFO rows the low state read 89-100% of room seconds at floor level
+# (2026-12-22 11-12Z), and good hours 21-95% (12-21 16-22Z). 0.8 is under every low hour and
+# over the ordinary ones; a spike above the floor does not clear a low hour.
+LOW_LEVEL_SHARE = 0.8
 LOUD_RMS_MIN = 800.0  # gate-passed segments at/above this level are the ones that can judge transcriber yield
 VERY_LOUD_RMS_MIN = 3400.0  # above this the post-normalization yield is a different regime (2026-12-14 19h: 0/72, crest/zcr unlike speech rows); lumped into loud it dilutes the denominator a reader judges
 VERY_LOUD_MIN_N = 10  # below this the very-loud subclause is noise, not evidence (2026-12-14 22Z: 0 of 1 at night read as failure); the split only earns its words at scale
@@ -323,7 +334,7 @@ class Ledger:
                     "text_loud_n": counts["text_loud"],
                     "very_loud_n": counts["very_loud"], "text_very_loud_n": counts["text_very_loud"],
                     "device": self.device, "capture_error": self.capture_error,
-                    "silent": sums["silent"], "room": sums["room"],
+                    "silent": sums["silent"], "room": sums["room"], "level": sums["level"],
                     "gain": self.gain}
 
     def snapshot(self) -> dict:
@@ -548,6 +559,10 @@ def status_doc(ledger: Ledger, state: str, site: Path | None = None, started: fl
         # is silent, not quiet.
         "silent_s": round(silent, 1), "silent_share": silent_share,
         "room_s": round(s["room"], 1),
+        # Captured seconds whose segments never rose above floor level (LOW_LEVEL_RMS_MAX): the
+        # source delivered bytes but no room conversation. Separate from silent_s, which is
+        # digital-silence level only.
+        "level_s": round(s["level"], 1),
         # The energy gate is a fixed RMS, so the mic's capture level is the scale every
         # RMS and every drop share. It is recorded beside them so a floor change can be
         # attributed to the room, the device or the gain instead of staying UNKNOWN.
@@ -815,6 +830,8 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
             ledger.add("silent", seg.new_s, when=seg.t)
         else:
             ledger.add("room", seg.new_s, when=seg.t)
+            if float(row.get("rms") or 0) <= LOW_LEVEL_RMS_MAX:
+                ledger.add("level", seg.new_s, when=seg.t)
     if row["status"] == "HINT":
         ledger.add("hint", 0.0, {"t": row["t"], "lang": row["lang"], "text": row["text"]},
                    when=seg.t)
@@ -1072,6 +1089,7 @@ def reading(doc: dict | None, now: float) -> tuple[str, str]:
         heard += f", including {tvery or 0} of {int(very)} very loud (RMS>=3400)"
     silent_state = silent_capture_state(doc)
     heard += silent_clause(doc)
+    heard += low_level_clause(doc)
     code = code_clause(doc)
     if cov_state == "WARMING":
         need = doc.get("warming_need_s")
@@ -1087,6 +1105,11 @@ def reading(doc: dict | None, now: float) -> tuple[str, str]:
         # Coverage is real (bytes arrived every second) but no segment carried room sound, so
         # the listener heard nothing to judge: UNKNOWN, never GREEN (2026-12-21: the Bose mic
         # delivered digital silence for 2.5 h under a GREEN coverage line).
+        return "UNKNOWN", f"coverage {doc.get('coverage')}{stopped}{heard}{code}"
+    if cov_state == "GREEN" and low_level_capture_state(doc) == "LOW":
+        # Bytes arrived and carried nonzero audio, but never above floor level: the source is
+        # not hearing the room (the Bose HFP mic state, 2026-12-22), so this is UNKNOWN, not a
+        # quiet GREEN room. A single segment above the floor clears it.
         return "UNKNOWN", f"coverage {doc.get('coverage')}{stopped}{heard}{code}"
     if cov_state == "GREEN":
         return "GREEN", f"coverage {doc.get('coverage')}{stopped}{heard}{code}"
@@ -1139,6 +1162,31 @@ def silent_clause(doc: dict) -> str:
     part = f" ({round(share * 100)}% of captured)" if isinstance(share, (int, float)) else ""
     return (f"; no room sound in {round(doc.get('silent_s') or 0)} s of captured audio{part}"
             " - the microphone source is silent, not the room")
+
+
+def low_level_capture_state(doc: dict) -> str:
+    """LOW when most captured room audio stayed at floor level, CLEAR when it mostly rose above.
+
+    Not the same as SILENT: the source delivers nonzero audio, but almost never above
+    LOW_LEVEL_RMS_MAX, so no conversation can reach the gate. The Bose HFP mic reads RMS
+    20-180 against a camera reading 400-800 in the same room (2026-12-22), and the bridge
+    reports capture_flowing and a nonzero share throughout. The share, not a single loud
+    segment, decides: in a low hour isolated spikes reach above the floor while the speech is
+    still lost. Missing fields are UNKNOWN.
+    """
+    level, room = doc.get("level_s"), doc.get("room_s")
+    if not isinstance(level, (int, float)) or not isinstance(room, (int, float)):
+        return "UNKNOWN"
+    share = level / room if room else 0.0
+    return "LOW" if share >= LOW_LEVEL_SHARE and level >= LOW_LEVEL_CAPTURE_S else "CLEAR"
+
+
+def low_level_clause(doc: dict) -> str:
+    """Name a source stuck at floor level; a source that reached above it adds nothing."""
+    if low_level_capture_state(doc) != "LOW":
+        return ""
+    return (f"; {round(doc.get('level_s') or 0)} s of captured audio stayed at or below RMS "
+            f"{LOW_LEVEL_RMS_MAX:g} - the microphone source carries no room conversation")
 
 
 def code_clause(doc: dict) -> str:

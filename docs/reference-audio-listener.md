@@ -255,6 +255,15 @@ silence-level capture, the reading is UNKNOWN, never GREEN, and its reason ends 
 microphone source is silent, not the room`. One segment of room sound makes the source
 audible again, and a status without the fields (an older release) reads as before rather
 than as silence.
+Floor-level audio is the second half of that gap. A segment above digital silence but at or
+below RMS 200 counts in `room_s` and also in `level_s`; when at least 120 s was captured and
+80% or more of the room seconds are floor-level, the reading is UNKNOWN with a reason ending
+`- the microphone source carries no room conversation`. The Bose HFP microphone reads RMS
+20-180 against the camera's 400-800 in the same room (2026-12-22 paired captures, envelope
+r ~0), and the bridge reports capture flowing with a 98% nonzero share throughout, so neither
+the silence check nor the bridge's own meter can see this state. The share decides rather
+than a single loud segment: a low hour still has isolated spikes. A status without `level_s`
+reads as before.
 
 The status file names the capture `device` and, while capture keeps failing, the last
 `capture_error` line from arecord. A RESTARTING state with a rising restart count and
