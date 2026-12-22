@@ -581,3 +581,35 @@ for the bridge/HFP side; speaker keeps the listener threshold and silence accoun
 bounded action: compare a pair before and after a bridge restart to see if the restart
 clears it, and read the HFP session state the bridge opens. Detection stays as above and has
 now fired.
+
+2026-12-22 05:35-05:44Z: the same low-gain state, and it survives every host-side restart. Probes
+only, no household action. Same method and exact source names as the entry above; the camera
+read room level (RMS 286-336) throughout, so the room was not silent.
+
+- State at wake: `stream-status` fresh and honest (`linked: true, flowing: true`,
+  `capture_flowing: true`, `card_profile: headset-head-unit-cvsd`, `capture_rms` 7-110,
+  `capture_nonzero_share` ~95); source volume 100%, unmuted.
+- Restarts do not clear it: disconnecting and reconnecting the Bose left the level low; a
+  `goluboytooth-audio.service` restart left it low (before/after 4 s captures both mostly RMS
+  7-15); a `sudo systemctl restart bluetooth` plus reconnect did not clear it either (best
+  seconds RMS 49-118, still crest 60-87 against camera 300).
+- Two paired 12 s captures after those restarts: Bose RMS 40.2 / 46.3, crest 60.7 / 87.5,
+  camera 300.3 / 300.0, best envelope r 0.062 / 0.055. A 44.5 s pair at 05:43-05:44Z: Bose
+  RMS 35.8 against camera 286.6, best r 0.022; on the 340 camera env frames above
+  median+2 sigma, the Bose env at the +0.45 s lag averaged 12 against its overall mean 12,
+  so the Bose mic shows no room content at all in this state.
+- HCI trace (`sudo btmon -w`, 6 s of capture): SCO RX packets from the Bose carry RMS 39
+  with per-second 72, 7, 59, 11, 18, 8 (peak 2337) - the same silent-with-bursts shape at the
+  air interface, before any PipeWire resampling. So the host stack is not discarding room
+  audio: the Bose is sending near-silence over SCO. SCO TX from the host was byte-zero
+  (expected: nothing is played in HFP while capturing, and the speaker runs its own AEC).
+
+Reading: this narrows the cause. The kernel logs `SCO packet for unknown connection handle N`
+at each capture open, and the RX stream is continuous and correctly framed, so the air
+interface and host are delivering what the Bose sends; the remaining candidates are the Bose
+firmware/DSP (its own noise suppression or AGC latching low) and the SCO link's payload being
+discarded inside the speaker. gbt (breaker) can check the negotiated SCO parameters and
+whether a different HFP profile or sample rate changes RX; speaker keeps the listener
+threshold and silence accounting. Detection stays as above and has fired again. No repository
+change came from this; it is recorded for gbt. Follow-up: recheck in 2h or on the next room
+call.
