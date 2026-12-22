@@ -1272,7 +1272,7 @@ level in `carries_no_room`. Probes and a replay, no household action.
 - The rule change: a 600 s content rate at or above `KEEP_WORDS_PER_100S` (10) keeps the
   FIFO even when the 60 s floor share is at `LOW_LEVEL_SHARE`; between `LOW_WORDS_PER_100S`
   (5) and 10 the level decides, and with no content evidence the level alone decides
-  (commit e6c9b1d). This is the case the 20:2xZ entry asked to re-read: a source at a good
+  (commit 097179666). This is the case the 20:2xZ entry asked to re-read: a source at a good
   rate is transcribing, so switching it out costs the room's text.
 - Replayed over the whole FIFO journal (all 23,270 FIFO rows, not only the PASS subset:
   a dropped row is still captured time), the keep branch spares 308 rows, in episodes up
