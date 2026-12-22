@@ -7912,3 +7912,43 @@ loop (either the `_snapshot_stream` protocol decode or the three reading folds
 that consume each entry), keeping 10.273's golden contract: identical
 316k-entry digest and byte-identical outputs of the three readings on the same
 home, paired, bar 2% of `snapshot_s`.
+
+### 10.285 The scan profile splits: snapshot parse ~2.2 CPU-s, folds ~1.9; lifecycle guard refuted (2026-12-22)
+
+Profile of `discovery._scan_tape_readings` on the live pin `3f3498dfd`
+(`.mishe-tauftauf/artifacts/rust-plan-20261107/` scratch under
+`/var/tmp/rp-scan-prof-20261222/`), one capped scope per run
+(`MemoryHigh=1500M MemoryMax=2G CPUQuota=100% nice -n 10`, host memory PSI
+0.01, 20 GB available), tape 316,855 entries. Plain warm run: 8.91 s wall,
+parent 4.28 CPU-s, `mishe-snapshot` child 3.80 CPU-s, 413 MB peak RSS. A
+cProfile run (parent 7.92 s profiled vs 4.28 plain) splits the parent CPU,
+scaling each share to the plain total:
+
+- `_snapshot_stream` loop (body `read` 2.30 prof, self 2.07, utf-8 decode,
+  `split`, `FeedEntry`): ~2.2 CPU-s (50%).
+- `classify_outcomes` (~0.6): 198,803 reference-bearing entries decode a
+  timestamp and discard, 7,190 outcome envelopes, 1 incomplete.
+- `_disposition_observe` (~0.49): 316,855 timestamp parses + three regex
+  searches.
+- `_recurrence_observe` / `decode_lifecycle` (~0.46): 234,574 `source=seed`
+  entries, 206,053 `_decode` cache misses, each `splitlines()` + fullmatch.
+- `_add_named` (~0.30): record-marker scan of every body.
+
+Candidate refuted: a cheap `_RESERVED.match(body)` guard before
+`splitlines()` in `chat_protocol._decode`. Over 51,971 live bodies its CPU
+was 0.043/0.067 s guarded vs 0.057/0.058 s unguarded — ~0.085 CPU-s across
+the tape, below the noise and the bar. Reverted, no commit.
+
+Next Rust slice, specified from this split: one Rust projection pass over the
+snapshot entries that emits (1) the named record digests,
+(2) seed wake-history events (role, observation, timestamp),
+(3) disposition matches (`ref_time`, windowed `all_dms`, windowed wall-outcome
+entries — or the seq/role tokens the reading needs instead of whole bodies),
+and (4) keeps bodies only for entries whose facts need body-level
+classification (reserved, or unresolved/wall-outcome kind). Python's scan then
+reads structured facts instead of decoding 316k bodies. Golden differential
+contract: identical 316,855-entry digest; equal `classify_outcomes` events
+(7,190) and incomplete (1); equal `named_records` set (174,465), wake history,
+disposition state, and byte-identical three readings outputs (modulo
+`read_at`/`measured_at` stamps and clock-edge minute); paired on the same
+tape, bar 2% of `snapshot_s` with parent CPU below half.
