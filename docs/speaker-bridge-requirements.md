@@ -1215,3 +1215,20 @@ design for fused calls. Nothing was spoken, since the talk was not addressed to 
 
 Next bounded action: hand these paired numbers to gbt's owner with the 16:36Z gain result;
 keep the detection (floor share over 60 s plus word rate) unchanged until the HFP row moves.
+
+2026-12-22 19:14Z (speaker, idle-initiative wake): a correction to the "~4x" reading above,
+from grouping the audio journal into runs of one source instead of pooling a 24 h window.
+- The FIFO's yield tracks the room, not the source: the 18:08-18:35Z conversation read 68.9
+  words/100 s on the FIFO against the camera's 54.4 for the 18Z hour (the camera ran
+  16:46-18:08 at 51.7), while long FIFO runs in a quiet house read 0-2.3. A pooled window
+  compares recent camera talk with hours of older quiet FIFO, so part of the "4x less" is
+  recency, not band limit.
+- The same window for both, today's 24 h by RMS bucket (words/100 s): FIFO 5.1 at <300,
+  7.5 at 300-599, 13.9 at 600-999, 28.5 above 1000; camera 0.1, 6.1, 16.3, 68.1. The FIFO
+  matches or beats the camera up to 999 RMS and loses only above 1000 (wideband loud speech),
+  which fits the CVSD 8 kHz band limit rather than "the FIFO hears nothing".
+- The HFP link has been CVSD on every capture open since Dec 21 17:43Z (155 selections in
+  26 h, no mSBC row), so the narrowband path is the current steady state.
+- The listener's FIFO rows do not carry the source gain (`gain_pct` is 80 or absent, the
+  camera mixer's value), so no FIFO RMS in the journal can be attributed to the 150% setting;
+  read `pactl get-source-volume` on the source for that, as the 17:51Z probe did.
