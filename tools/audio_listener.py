@@ -1035,7 +1035,7 @@ class SourceFloor:
 
     Two questions with different windows. Level: segments are judged by RMS against
     LOW_LEVEL_RMS_MAX, the same floor and share the status reading uses, over FLOOR_HOLD_S.
-    Content: words per 100 s of captured time over CONTENT_HOLD_S, because a band-limited
+    Content: words per 100 s of transcribed time over CONTENT_HOLD_S, because a band-limited
     murmur (low floor share, no words) and a quiet hour with speech pass or fail the level
     test in the wrong direction (2026-12-22). Only evidence inside each window is kept: after
     a switch the old source's rows must not decide for the new one.
@@ -1073,7 +1073,10 @@ class SourceFloor:
     def floor_share(self) -> float | None:
         """Share of held seconds at/below the floor level, or None before enough evidence."""
         cut = (self.ev[-1][0] - self.hold_s) if self.ev else 0.0
-        held = [e for e in self.ev if e[0] >= cut]
+        # Snapshot before iterating: a worker thread trims self.ev in add() while this loop
+        # runs (the capture thread and the transcription workers share one SourceFloor), and
+        # a deque popleft during iteration raises RuntimeError, which would end the listener.
+        held = [e for e in list(self.ev) if e[0] >= cut]
         total = sum(s for _, s, _ in held)
         if total < self.hold_s:
             return None
@@ -1081,13 +1084,17 @@ class SourceFloor:
         return low / total
 
     def words_per_100s(self) -> float | None:
-        """Words per 100 s of captured time over the content window, or None before enough.
+        """Words per 100 s of transcribed time over the content window, or None before enough.
 
-        Enough is CONTENT_MIN_SHARE of the window's seconds captured: a full window of wall
-        time cannot hold a full window of audio (7 s per 8 s hop, inactive stretches).
+        The denominator is the seconds the workers actually transcribed (`heard`), not all
+        captured seconds: a segment dropped from the queue (drop-oldest under load) is in
+        neither the word count nor the denominator, and one that yields no text is still
+        counted against the rate. Enough is CONTENT_MIN_SHARE of the window's seconds
+        captured: a full window of wall time cannot hold a full window of audio (7 s per
+        8 s hop, inactive stretches).
         """
         cut = (self.words[-1][0] - self.content_s) if self.words else 0.0
-        held = [e for e in self.words if e[0] >= cut]
+        held = [e for e in list(self.words) if e[0] >= cut]  # snapshot: see floor_share
         total = sum(s for _, s, _ in held)
         if total < self.content_s * CONTENT_MIN_SHARE:
             return None

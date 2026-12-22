@@ -140,6 +140,11 @@ the FIFO exists and gbt's `stream-status` is fresh (≤15 s), otherwise it falls
 `transcription workers, which is why the judge is shared between the capture loop and the
 `workers; a segment counts only when its source is the FIFO's own path, so camera segments
 `transcribed during a FIFO session do not raise its rate.
+The judge is read by the capture thread while the workers add to it, so both windows
+snapshot their rows before iterating: a deque trimmed mid-iteration would raise and end
+the listener (2026-12-22). The content rate's denominator is the seconds the workers
+transcribed, so a segment dropped from a full queue counts in neither its words nor its
+seconds.
 The FIFO is retried after `FIFO_RETRY_S` (600 s) so a repaired Bose microphone takes over
 again. Closing the reader on stop or speaking-lock suspension lets the bridge
 restore the playback profile. The resident unit passes `--capture-fifo

@@ -1231,6 +1231,61 @@ def test_source_floor_reset_forgets_level_and_words():
     assert floor.floor_share() is None and floor.words_per_100s() is None
 
 
+def test_source_floor_between_the_rates_without_floor_evidence_keeps():
+    """Between LOW and KEEP words/100 s, a source below the floor share is still kept.
+
+    The level rule can only abandon a source at LOW_LEVEL_SHARE; a middling word rate at
+    ordinary level is not evidence against it (only a floor-level window lets the level
+    decide against a middling rate).
+    """
+    floor = al.SourceFloor(hold_s=30.0, content_s=100.0)
+    for i in range(15):
+        floor.add(8.0, 900.0, now=i * 7.0)  # never at floor
+        floor.heard(8.0, 1 if i % 2 else 0, now=i * 7.0)  # ~6.7 words/100 s
+    assert al.LOW_WORDS_PER_100S < floor.words_per_100s() < al.KEEP_WORDS_PER_100S
+    assert floor.floor_share() == 0.0
+    assert not floor.carries_no_room()
+
+
+def test_source_floor_reading_while_a_worker_trims_does_not_raise():
+    """The capture thread reads the windows while workers add and trim: no RuntimeError.
+
+    A deque popleft during iteration raises, and an uncaught one ends the listener, so the
+    readers snapshot the deque first. The deque must be long (a real hold is ~86 levels at
+    7 s per row) and the thread switch short, or the window closes before a switch lands;
+    at 60 s and 50 reads the unsnapshotted copy fails every time in about 0.2 s.
+    """
+    import threading
+
+    floor = al.SourceFloor(hold_s=60.0, content_s=60.0)
+    for i in range(100):
+        floor.add(8.0, 30.0, now=i * 0.01)
+        floor.heard(8.0, 1, now=i * 0.01)
+    stop = threading.Event()
+
+    def trim():
+        n = 0.0
+        while not stop.is_set():
+            n += 0.01
+            floor.add(8.0, 30.0, now=100.0 + n)  # trims the oldest rows as add() always does
+
+    switch = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    t = threading.Thread(target=trim)
+    t.start()
+    try:
+        for _ in range(50):
+            floor.floor_share()
+            floor.words_per_100s()
+            floor.carries_no_room()
+    finally:
+        stop.set()
+        t.join()
+        sys.setswitchinterval(switch)
+
+
+
+
 def test_pcm_rms_matches_16_bit_samples():
     pcm = b"\x00\x00" * 4 + b"\x10\x00" * 4  # four zeros then four samples of 16
     assert al.pcm_rms(pcm) == pytest.approx((4 * 16 * 16 / 8) ** 0.5)
