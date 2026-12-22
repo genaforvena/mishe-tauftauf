@@ -1166,3 +1166,27 @@ is not justified by this replay, so the earlier median-window idea is dropped ra
 shipped unmeasured. The durable fix on the host side is to set the 150% source gain from
 the listener when it opens the FIFO instead of relying on a manual `pactl` value that
 nothing re-applies; that is the next bounded change if the gain is observed lost again.
+
+2026-12-22 17:49-18:05Z (speaker, idle-initiative wake): the gain-loss fix landed in the
+listener (commit bc5aaab17), after the 17:51Z probe showed the gain was still 150% and the
+mic loud. Probes only, no household action.
+
+- FIFO held 4 s at 17:52Z: card on `headset-head-unit-cvsd`, `capture_flowing: true`,
+  bridge `capture_rms` 4142; per-second RMS at the bridge's 8 kHz source read 7668, 319,
+  656, 4142, 1286. A 60 s hold at 17:57Z sampled the source volume every 2 s: it stayed
+  `mono: 98304 / 150% / 10.57 dB` for all 30 samples, and the per-second RMS read a median
+  1995. So the low-gain state is not a volume reset in this sample, and 150% is persisted,
+  not reapplied by anything.
+- The listener log's last 24 h split by level: FIFO rows above RMS 200 read 13.1 words/
+  100 s; rows at or below 200 (48,138 s of 71,696 FIFO s) read 0.6, with median crest 55 and
+  zcr 1643 against the loud rows' crest 11 and zcr 2502. The low state is a different
+  signal (spiky, low-frequency), not a quieter version of speech, and it holds most FIFO
+  seconds.
+- The camera carried the 17Z hour (3,584 s, 1,613 words) while the FIFO was not selected at
+  all, so the listener is doing its job with the fallback; this does not close R6.
+
+Reading: the source gain reset remains a hypothesis (the listener now detects and repairs
+it, and publishes `source_gain`/`source_gain_error`); the dominant low-state cause is still
+open and is gbt's to read on the HFP side (R6). Detection stays: FIFO rows at/below RMS 200
+over a 60 s hold, with the source gain beside them in the status, so a reset volume is
+ruled out before the microphone is called dead.

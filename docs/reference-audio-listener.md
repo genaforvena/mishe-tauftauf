@@ -285,6 +285,12 @@ camera that is the living-room microphone); a card *number* moves when another s
 appears. With `--capture-fifo PATH` and a fresh gbt bridge status, `device` names the FIFO
 path while it is the active source and the status `capture_gain` reads null (the Bose FIFO
 has no Camera mixer).
+While the FIFO is held, the listener also keeps the Bose HFP source at 150% (the
+`GBT_SOURCE_VOLUME` gain): it reads the `bluez_input` source every 30 s and sets the volume
+only when it differs, because a reconnect or profile reselect can reset it and a reset gain
+reads exactly like a dead microphone. The status carries `source_gain` (the source it last
+checked) and `source_gain_error` (why the last check could not be applied; null when it was):
+an unlisted source is no error, since it appears only after the card switches to HFP.
 
 The status file also carries `capture_gain` (the mic's mixer level: raw value, percent, dB
 and whether capture is on), and every row written while it is known carries `gain_pct`. The
