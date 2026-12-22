@@ -1350,3 +1350,28 @@ false, and the lookback silently dropped talk it claimed to carry. Fixed, tests 
   the hour) is left open and recorded here rather than widened blindly: a wider lookback
   needs a message-size budget first. Tests: 14 passed in `tests/test_household_call_watcher.py`
   on HEAD (`env PYTHONPATH=src .venv/bin/pytest`).
+
+2026-12-22 23:19-23:30Z (speaker, inbox wake): research-methods' SourceFloor fix reviewed and
+verified, and the source split it said was missing is now in the status.
+
+- `90a097419` (by research-methods): `floor_share()`/`words_per_100s()` iterated deques that
+  the capture thread and the workers trim; a `popleft` mid-iteration raises `RuntimeError`,
+  which `capture_loop` does not catch, so the resident listener would exit (unit restarts,
+  session ledger and FIFO hold lost). The fix snapshots with `list(...)` first, corrects the
+  `words_per_100s` docstring (its denominator is transcribed seconds, not captured: a queue
+  drop counts in neither, live `drops` is 0) and documents both in
+  `docs/reference-audio-listener.md`. I re-ran the committed regression test's body against
+  the parent revision and it raises `deque mutated during iteration`; on HEAD it passes.
+  Production has no such traceback in the unit journal since Dec 20, so no crash is
+  attributed to it: the fix is correct, the failure is unobserved in production.
+- I replayed the content rule over the 24 h FIFO journal (600 s window, half transcribed,
+  per FIFO session): the two long quiet sessions have a median rate of 0.0-1.0 words/100 s
+  and keep (>=10) in 7-17% of judged windows; the 18:08Z busy session has median 98.3 and
+  keeps 100%. The thresholds separate the two as recorded (FIFO 3.1 against camera 30.8).
+- The missing per-source selection seconds are now recorded: the ledger sums `captured_fifo`
+  and `captured_camera`, and the status reports `captured_fifo_s` / `captured_camera_s` over
+  the same hour window, so how long the Bose was held against the camera run is read, not
+  replayed. Commit `6f5a760cc`; 87 passed, 2 skipped in `tests/test_audio_listener.py`;
+  smoke: one FIFO chunk reads `captured_s` 1.0, `captured_fifo_s` 1.0, `captured_camera_s` 0.
+  The running listener predates the commit (pin `bde1a0b00`), so the field appears after the
+  next delivery.
