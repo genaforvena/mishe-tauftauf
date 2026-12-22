@@ -1743,7 +1743,7 @@ def _save_inconclusive_rerun_ledger(home, ledger):
     write_json(path, ledger)
 
 
-def _record_inconclusive_rerun_outcome(home, identity, verdict, *, error=None, clock=time.time):
+def _record_inconclusive_rerun_outcome(home, identity, verdict, *, error=None, clock=None):
     """Count one scheduled inconclusive re-run answer in the ledger.
 
     An unknown answer advances the consecutive-unknown streak; reaching
@@ -1759,7 +1759,16 @@ def _record_inconclusive_rerun_outcome(home, identity, verdict, *, error=None, c
     None when the answer was not an error. Only that fresh text can name a
     reset: a returned verdict has no refusal, and the error left on the record
     on disk by an earlier probe is stale text that must not extend the pause.
+
+    ``clock`` defaults to ``time.time`` resolved at call time, not in the
+    signature: a default argument binds the function once at import, so a
+    caller (or test) that patches ``time.time`` after import would be ignored
+    and the pause would be computed from the real clock (measured 2026-12-22:
+    the promotion test's paused_until was now+24h from the wall clock instead
+    of the named reset plus grace).
     """
+    if clock is None:
+        clock = time.time
     ledger = _inconclusive_rerun_ledger(home)
     ledger["attempts"][identity] = ledger["attempts"].get(identity, 0) + 1
     if verdict == "inconclusive":
