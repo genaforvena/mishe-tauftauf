@@ -7987,3 +7987,38 @@ it also puts the entry count under the wall-outcome minute.
 Limits: the NEW leg uses the installed `mishe-snapshot` (install record certifies
 clean `2d908416b`), so a later crate change needs a rebuild before re-measuring;
 the tape grows between runs, and the DMs/outcomes are window-dependent.
+
+### 10.287 The 28% parent-CPU claim for the projected fold did not reproduce; the seam is the P-line parse (2026-12-22)
+
+Re-measured 10.286's A/B with the same harness (`/var/tmp/rp-ab-scan-20261222.py`)
+and scope (`MemoryMax=2G MemoryHigh=1500M CPUQuota=200%`, nice 10), but with the
+true pre-projection parent: the first run used `git archive 4a5f51ce9` itself,
+which already contains the projection, so both legs were NEW. The correct OLD is
+`4a5f51ce9^` = `9201db56e` (`iter_projection` absent from its discovery.py and
+feed.py).
+
+Three alternating pairs (NEW, OLD, NEW, OLD, NEW, OLD), live home:
+
+- parent CPU: NEW 2.155/2.270/2.330 (median 2.270), OLD 2.463/2.261/2.433
+  (median 2.433) -> ~7% less, inside the spread; 10.286's 2.533 vs 3.532 (28%)
+  did not reproduce on today's tape.
+- child (`mishe-snapshot`) CPU: 2.10-2.23 NEW vs 2.19-2.40 OLD; wall 2.60-2.70
+  both. The child dominates the scan.
+- readings equal on every run: named 174,468, events 7,193, incomplete 1,
+  identical wake history per role, 23 windowed DMs, `unavailable` None.
+
+The projection is still live and correct; what is refuted is its size, not it.
+cProfile of the NEW leg (5.17 s inflated): `_snapshot_projection_stream`
+1.320 s self over 316,961 P lines, `projected_entries` 0.373 s self over
+198,808 classifier entries, `observe` 0.297 s, `classify_outcomes` 0.244 s self.
+The P-line parse is the largest single seam; the classifier forwards 198,807 of
+316,960 entries (191,613 reference-bearing, 7,194 reserved), so "only the rest
+need an entry" is most of the tape.
+
+Conclusion: don't wire the classifier through the projection only. Either make
+the projection line cheaper (fewer fields / binary-free parse), or have the Rust
+pass do the fold itself and hand Python aggregates. The fold-in-Rust option
+needs `facts.single_line` and the window-relative timestamp to decide which
+bodies the classifier needs, plus the DM window start. UNKNOWN: whether the
+real 10.286 effect was tape/window variance; a paired re-run on a quieter host
+would settle it.
