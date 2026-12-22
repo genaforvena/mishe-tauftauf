@@ -266,12 +266,16 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   - the byte source is a fresh detached worktree of HEAD under `SITE_HOME/releases/<SHA>`;
   - the repository-wide gates run first on it — the parsing-boundary, shipped-book
     path/link/program-path, and shipped-command tests, serially with `-x` before the Rust build —
-    then the Rust build and the whole suite run without holding wakes back; a gate
-    failure fails the delivery in seconds instead of after the build and the suite,
-  - activation then holds new wakes while it waits for the dispatch lock: up to the longest
+    then the Rust build and the whole suite run; a gate failure fails the delivery in
+    seconds instead of after the build and the suite,
+  - the promotion writes its hold at promotion start, before the gate and check stages run,
+    so a wake triggered during the check cannot extend the later activation wait; the check
+    runs without the dispatch lock, and a check failure releases the hold and resumes owed
+    wakes,
+  - activation takes the dispatch lock and waits for running wakes: up to the longest
     candidate wake ceiling in the site route table plus the 120 s quiet poll (here every
     candidate carries a 2100 s ceiling, so 2100 s + 120 s = 2220 s; the poll is skipped at any
-    known lock holder, so the hold can start at once), so a wake running to its legal hard cap
+    known lock holder, so the activation hold starts at once), so a wake running to its legal hard cap
     is waited out; 2400 s only when that table is unreadable;
   - the live consumers are observed; a failed observation rolls the pin back automatically.
   - Read the record `SITE_HOME/work/releases/<sha>-<ns>.json`. The delivery is done when `phase` is `delivered`. The failure phases are

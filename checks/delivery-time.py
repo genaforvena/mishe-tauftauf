@@ -45,7 +45,9 @@ written at promotion start would have saved. Measured 2026-12-21 over 45
 deliveries: 19 waits had a start inside the check, 9 (20%) ended on one, and
 the projection over the window was 3.1 min/wait (up to 25 min on one wait);
 the cost side (check p50 4 min over the 24 h, 71 check-failed records in 7 d)
-is why this is published before any change to when the hold is written.
+is why this was published before the change. Commit 2026-12-22 writes the
+promotion hold at promotion start, so this line measures starts inside the
+pre-fence window that remain (expected 0).
 
 RED bounds: total p50 over --max-p50-s or p90 over --max-p90-s. They are set
 well above the 2026-12-20 measurement so the ordinary shape does not re-wake
@@ -296,6 +298,7 @@ def stages(record):
         "late_starters": late_starters(wait),
         "hold_started_at": _number(wait.get("hold_started_at")),
         "created_at": created,
+        "check_at": check,
         "acquired_at": acquired,
     }
 
@@ -377,13 +380,15 @@ def drain_attribution(rows, wakes, *, grace: float = 5.0):
     The hold ends when the last running wake releases the dispatch lock, so for
     every wait the wakes already running at ``hold_started_at`` are read and
     their remaining run (``ended_at - hold_started_at``, the longest one) is
-    compared with the hold itself.  Returns ``(measured, at_holder_end,
-    remaining_p50, remaining_p90, hold_p50)``: ``measured`` waits with a known
-    running wake, how many of them ended within ``grace`` of that wake's end
-    (so the drain, not a later start or the poll, ended the hold), and the
-    percentiles of ``remaining`` and of the hold.  ``None`` without wake data,
-    and a wait with no running wake is not counted (its hold waited on
-    something the records do not show).
+    compared with the hold itself. The drain can only finish once the check is
+    done, so the anchor is ``max(hold_started_at, check_at)``: a promotion that
+    fences at its start includes the check time while wakes settle during it.
+    Returns ``(measured, at_holder_end, remaining_p50, remaining_p90,
+    hold_p50)``: ``measured`` waits with a known running wake, how many of them
+    ended within ``grace`` of that wake's end (so the drain, not a later start
+    or the poll, ended the hold), and the percentiles of ``remaining`` and of
+    the hold.  ``None`` without wake data, and a wait with no running wake is
+    not counted (its hold waited on something the records do not show).
     """
     if wakes is None:
         return None
@@ -394,14 +399,16 @@ def drain_attribution(rows, wakes, *, grace: float = 5.0):
         acquired = row.get("acquired_at")
         if not isinstance(hold, (int, float)) or not isinstance(acquired, (int, float)):
             continue
+        check_at = row.get("check_at")
+        anchor = max(hold, check_at) if isinstance(check_at, (int, float)) else hold
         running = [w["ended_at"] for w in wakes
-                   if w["started_at"] <= hold < w["ended_at"]]
+                   if w["started_at"] <= anchor < w["ended_at"]]
         if not running:
             continue
         measured += 1
         last = max(running)
-        remaining.append(last - hold)
-        holds.append(acquired - hold)
+        remaining.append(last - anchor)
+        holds.append(acquired - anchor)
         if last <= acquired + grace:
             at_holder_end += 1
     if not measured:

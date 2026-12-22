@@ -2777,6 +2777,80 @@ def test_held_lock_gives_up_when_the_wake_never_settles_and_still_releases_the_h
     assert not (tmp_path / "hold").exists()
 
 
+def test_held_lock_adopts_a_preheld_promotion_hold_and_releases_it(tmp_path, monkeypatch):
+    """The hold written at promotion start is owned by held_delivery_lock, not rewritten."""
+    from mishe_tauftauf import wake
+    resumed = []
+    monkeypatch.setattr(wake, "resume_owed", lambda *a, **k: resumed.append(True))
+    monkeypatch.setattr("mishe_tauftauf.roles.declared", lambda home: [])
+    text, started = p.write_promotion_hold(tmp_path)
+    assert text is not None and (tmp_path / "hold").read_text() == text
+    assert p.write_promotion_hold(tmp_path) == (None, None)  # exclusive: never overwrites
+    timings = {}
+    with p.held_delivery_lock(tmp_path, 60, timings=timings, preheld=text, preheld_at=started):
+        assert (tmp_path / "hold").read_text() == text
+    assert not (tmp_path / "hold").exists()
+    assert timings["hold_started_at"] == started
+    assert resumed == [True]
+
+
+def test_promote_fences_new_wakes_during_the_check_and_releases_on_failure(tree, monkeypatch):
+    repo, home, old, sha = tree
+    from mishe_tauftauf import wake
+    resumed = []
+    monkeypatch.setattr(wake, "resume_owed", lambda *a, **k: resumed.append(True))
+    monkeypatch.setattr("mishe_tauftauf.roles.declared", lambda home: [])
+    script = ("import os,pathlib,sys\n"
+              "h=pathlib.Path(os.environ['MISHE_SEED_HOME'])/'hold'\n"
+              "sys.exit(1 if h.exists() and h.read_text().startswith('promotion:') else 7)\n")
+    r = p.promote(home, repo, sha, check=[sys.executable, "-c", script], observe=["probe"],
+                  previous=old, activate=lambda *a: None, probe=lambda *a, **k: dict(code=0, output="ok"),
+                  closure=lambda *a: None)
+    assert r["phase"] == "check-failed" and r["check"]["code"] == 1
+    assert not (home / "hold").exists()
+    assert resumed == [True]
+
+
+def test_promote_keeps_one_hold_from_check_through_activation(tree, monkeypatch):
+    repo, home, old, sha = tree
+    from mishe_tauftauf import wake
+    resumed = []
+    monkeypatch.setattr(wake, "resume_owed", lambda *a, **k: resumed.append(True))
+    monkeypatch.setattr("mishe_tauftauf.roles.declared", lambda home: [])
+    script = ("import os,pathlib,sys\n"
+              "h=pathlib.Path(os.environ['MISHE_SEED_HOME'])/'hold'\n"
+              "if not h.exists(): sys.exit(7)\n"
+              "(h.parent/'check_hold.txt').write_text(h.read_text())\n")
+    seen = {}
+    def activate(source, target):
+        seen["hold"] = (home / "hold").read_text()
+    def probe(argv, **kw):
+        return dict(code=0, output="ok")
+    r = p.promote(home, repo, sha, check=[sys.executable, "-c", script], observe=["probe"],
+                  previous=old, activate=activate, probe=probe, reviewer=lambda *a: None,
+                  closure=lambda *a: None, wait_s=60)
+    assert r["phase"] == "delivered"
+    assert seen["hold"] == (home / "check_hold.txt").read_text()
+    assert r["lock_wait"]["hold_started_at"] <= r["check"]["at"]
+    assert not (home / "hold").exists()
+    assert resumed == [True]
+
+
+def test_promote_does_not_clobber_or_release_a_manual_hold(tree, monkeypatch):
+    repo, home, old, sha = tree
+    (home / "hold").write_text("operator: covered 16:00-16:10\n")
+    from mishe_tauftauf import wake
+    resumed = []
+    monkeypatch.setattr(wake, "resume_owed", lambda *a, **k: resumed.append(True))
+    monkeypatch.setattr("mishe_tauftauf.roles.declared", lambda home: [])
+    r = p.promote(home, repo, sha, check=[sys.executable, "-c", "import sys; sys.exit(3)"],
+                  observe=["probe"], previous=old, activate=lambda *a: None,
+                  probe=lambda *a, **k: dict(code=0, output="ok"), closure=lambda *a: None)
+    assert r["phase"] == "check-failed"
+    assert (home / "hold").read_text() == "operator: covered 16:00-16:10\n"
+    assert resumed == []
+
+
 def test_a_manual_hold_written_in_the_claim_window_is_neither_overwritten_nor_released(tmp_path):
     handle = _hold_dispatch_lock(tmp_path)
     from mishe_tauftauf import wake

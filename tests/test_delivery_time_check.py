@@ -319,3 +319,19 @@ def test_drain_attribution_measures_the_running_wake_not_the_poll(tmp_path):
     late = [{'role': 'docs', 'started_at': hold + 60.0, 'ended_at': acquired}]
     assert dt.drain_attribution(rows, late)[:2] == (0, 0)
     assert dt.drain_attribution(rows, None) is None
+
+
+def test_drain_attribution_anchors_an_early_hold_at_check_end(tmp_path):
+    """A hold written at promotion start includes the check; the drain starts at check end."""
+    root = site(tmp_path, [])
+    record = delivered(NOW - 3600, check=220.0, wait=283.0, activation=30.0)
+    created = record['created_at']
+    record['lock_wait']['hold_started_at'] = created
+    acquired = record['lock_wait']['acquired_at']
+    (root / 'rec.json').write_text(json.dumps(record))
+    rows, _, _ = dt.read_delivered(root, NOW, 86400.0)
+    wakes = [{'role': 'genome', 'started_at': created - 900.0, 'ended_at': acquired - 3.0}]
+    measured, at_end, rem_p50, rem_p90, hold_p50 = dt.drain_attribution(rows, wakes)
+    assert (measured, at_end) == (1, 1)
+    assert rem_p50 == rem_p90 == acquired - 3.0 - (created + 220.0)
+    assert hold_p50 == acquired - (created + 220.0)

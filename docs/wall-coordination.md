@@ -287,9 +287,13 @@ If there is still no gap, delivery holds new wakes and waits
 for running wakes to finish. A wake start that lands under a live promotion hold waits in
 place for the hold to clear (bounded by the wake's own lock-wait budget) and then evaluates
 its trigger; a manual or boot hold, a stale promotion hold, and a delivery admission
-without a promotion hold still skip at once and replay. Shortening the poll starts that hold sooner. Changing the rule that
-delivery must wait for running wakes requires fresh review and deterministic
-activation, revert and reapply checks.
+without a promotion hold still skip at once and replay. Shortening the poll starts that hold
+sooner. Since 2026-12-22 the promotion writes its hold at promotion start, before the
+release check runs (the check still runs without taking the dispatch lock, so running wakes
+settle meanwhile); a wake triggered during the check stage can no longer take a slot and
+extend the later activation wait, and a check failure releases the hold and resumes owed
+wakes. Changing the rule that delivery must wait for running wakes requires fresh review
+and deterministic activation, revert and reapply checks.
 
 ```sh
 mishe release request --sha FULL_SHA --previous FULL_SHA \

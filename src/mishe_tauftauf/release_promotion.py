@@ -357,6 +357,49 @@ def _lock_holder_info(home, *, runner=subprocess.run, clock=time.time, proc=Path
 HOLD_TEXT = hold_text.PROMOTION_PREFIX
 
 
+def write_promotion_hold(home):
+    """Fence new wakes at promotion start, before the release check runs.
+
+    Returns ``(text, started_at)`` when this call created the hold, else
+    ``(None, None)``. The create is exclusive: an existing manual, boot or
+    other promotion's hold is never overwritten, and only the exact bytes
+    written here are removed by ``release_promotion_hold`` (or adopted and
+    removed by ``held_delivery_lock``).
+    """
+    hold = Path(home) / "hold"
+    hold.parent.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    candidate = f"{HOLD_TEXT}\npid={os.getpid()} started={int(now)}\n"
+    try:
+        fd = os.open(hold, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError:
+        return None, None
+    with os.fdopen(fd, "w") as fh:
+        fh.write(candidate)
+    return candidate, now
+
+
+def release_promotion_hold(home, text):
+    """Remove this promotion's early hold when it still carries exactly our bytes.
+
+    Returns whether the hold was removed; owed wakes resume only when it was ours.
+    """
+    if text is None:
+        return False
+    hold = Path(home) / "hold"
+    try:
+        still_ours = hold.read_text() == text
+    except FileNotFoundError:
+        return False
+    if not still_ours:
+        return False
+    hold.unlink(missing_ok=True)
+    from . import wake
+    from .roles import declared
+    wake.resume_owed(home, declared(home), now=time.time())
+    return True
+
+
 def _pid_alive(pid):
     try:
         os.kill(pid, 0)
@@ -445,7 +488,7 @@ def _adoptable_promotion_hold(home, seen_text):
 
 
 @contextmanager
-def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_S, clock=time.monotonic, holder_probe=None, timings=None, sample_every_s=300, max_samples=12):
+def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_S, clock=time.monotonic, holder_probe=None, timings=None, sample_every_s=300, max_samples=12, preheld=None, preheld_at=None):
     """The dispatch lock: first a quiet gap without holding anything, then (``wait_s`` > 0) under a short hold of new wakes.
 
     Wakes are short but a gap found after ``patience_s`` is not free: a wake that starts inside the
@@ -475,17 +518,49 @@ def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_
                    quiet_poll_skipped=False, quiet_poll_skip_holders=None)
     timings.update(holder_samples=[])
     wait_started = time.time()
+    hold = Path(home) / "hold"
     if not wait_s:
-        with delivery_lock(home):
+        pre_text = None
+        if preheld:
+            try:
+                if hold.read_text() == preheld:
+                    pre_text = preheld
+                    timings["hold_started_at"] = preheld_at if preheld_at is not None else time.time()
+            except FileNotFoundError:
+                pass
+        lock_cm = delivery_lock(home)
+        lock_cm.__enter__()
+        released_hold = False
+        try:
             timings["acquired_at"] = time.time()
             timings["waited_s"] = 0.0
             yield
+        finally:
+            if pre_text is not None:
+                try:
+                    if hold.read_text() == pre_text:
+                        hold.unlink(missing_ok=True)
+                        released_hold = True
+                except FileNotFoundError:
+                    pass
+            lock_cm.__exit__(None, None, None)
+            if released_hold:
+                from . import wake
+                from .roles import declared
+                wake.resume_owed(home, declared(home), now=time.time())
         return
     stack = ExitStack()
-    hold = Path(home) / "hold"
     held = False
     held_text = None      # the exact bytes this call wrote or adopted, so it removes only its own hold
     seen_hold = None      # the hold read in this busy poll; adoption never claims one it did not see
+    if preheld:
+        try:
+            if hold.read_text() == preheld:
+                held = True
+                held_text = preheld
+                timings["hold_started_at"] = preheld_at if preheld_at is not None else time.time()
+        except FileNotFoundError:
+            pass
     # Only a promotion hold with a dead writer is stale; a manual hold is not eligible.
     if clear_stale_hold(home):
         from . import wake
@@ -493,6 +568,7 @@ def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_
         wake.resume_owed(home, declared(home), now=time.time())
     try:
         patience_until = clock() + patience_s
+        deadline = clock() + wait_s if held else None
         while True:
             try:
                 stack.enter_context(delivery_lock(home))
@@ -1936,6 +2012,19 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
         path = home/"work/releases"/f"{identity}.json"
         def save(): write_json(path, record)
         save()
+        # Fence new wakes from promotion start rather than only after the check stage. The check
+        # (the whole suite) runs before the dispatch lock is taken, so a wake starting inside it
+        # used to take a slot and become the longest holder the later activation hold had to
+        # drain (measured 2026-12-21: 14 of 53 waits ended on a check-window starter, projected
+        # 3.9 h saved over the window by fencing at promotion start). The hold is created
+        # exclusively, so a manual/boot/other promotion hold is left untouched; the callback
+        # releases only our exact bytes if the promotion ends before held_delivery_lock adopts it.
+        early_hold = {"text": None}
+        def release_early_hold():
+            if early_hold["text"] is not None:
+                release_promotion_hold(home, early_hold["text"])
+        stack.callback(release_early_hold)
+        early_hold["text"], early_hold_at = write_promotion_hold(home)
         env = dict(os.environ, PYTHONPATH=str(source/"src"), MISHE_SEED_HOME=str(home))
         # check and observe run with cwd=source, so relative argv binds to the release tree.
         commands = wall_patch.command_artifacts(home, [check, observe], cwd=source)
@@ -1961,7 +2050,8 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
             record["phase"]="check-mutated-command"; record["failure"]="command changed during check"
             publish_outcome(home, record); save(); raise ValueError(record["failure"])
         record["tests_passed"]=True
-        # Only now the dispatch lock: the check above ran the whole suite without holding wakes back.
+        # New wakes were fenced from promotion start (above); the check ran the whole suite
+        # without taking the dispatch lock so running wakes could settle meanwhile.
         # waiting_since lets checks/pin-delivery.py age this phase from its own start: a healthy
         # wait spans QUIET_POLL_S (120s) plus the activation hold (the longest candidate wake
         # ceiling in the route table plus the poll), and the check stage before it may take
@@ -1975,7 +2065,8 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
         lock_timings = record["lock_wait"] = {}
         wait_started = time.time()
         try:
-            stack.enter_context(held_delivery_lock(home, wait_s, timings=lock_timings))
+            stack.enter_context(held_delivery_lock(home, wait_s, timings=lock_timings,
+                                                   preheld=early_hold["text"], preheld_at=early_hold_at))
         except (DeliveryBusy, DeliveryOwned) as exc:
             # delivery-busy is a DEAD run for checks/pin-delivery.py. An admission refusal
             # raised here used to escape (it is a ValueError, not DeliveryBusy), leaving the
