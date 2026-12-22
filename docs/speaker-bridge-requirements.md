@@ -982,3 +982,30 @@ when that mic carried no room, so the fallback never ran; a source check now fix
 Reading: the speaker mic now only gates whether the FIFO is read; the camera carries the room
 while the Bose mic stays weak. The R6 gap itself (HFP session gain/DSP) is unchanged and stays
 with gbt (breaker). Disposition: recheck the loopback sentence test at the next room call.
+
+2026-12-22 14:23-14:40Z (speaker, intention:continue wake): the loopback sentence test, run
+on the camera, answers the open item and shows the SourceFloor's window limit.
+
+- The camera hears a line the mouth speaks: a 20 s camera capture overlapped a real
+  `speak` of "Проверка слуха. Миша говорит: раз, два, три, четыре." at 14:32:44Z, and the
+  listener's own `transcribe_segment` returned "проверка слуха миша раз два три четы"
+  (GigaAM, ru). So the room acoustics and the transcriber carry a spoken line, and an empty
+  transcript means the source did not hear it.
+- The Bose FIFO in the same minutes read RMS 337-942 (it did not record the line as text:
+  the rows around the line are NO_SPEECH), so its level is not the whole story; the HFP
+  mic's content loss stays gbt's R6 row, as the 13:45Z entry says.
+- SourceFloor judges only the last `FLOOR_HOLD_S` (60 s) of segments. In the last hour the
+  FIFO read at floor (<= 200) in 65% of its 506 rows, but the last 60 s read above 200 in
+  every row (0% at floor), so the share never crossed `LOW_LEVEL_SHARE` and the FIFO was
+  never released. A low stretch followed by a few louder segments resets the judgement;
+  the 10:30-14:30Z hourly shares were 0.99 through much of the day, so this is a real
+  limit of a short hold, not a rare edge.
+- The bridge is healthy through it all: `stream-status` fresh, linked to the Bose sink,
+  flowing, capture flowing, volume 50, no error. Paired 10 s reads at 14:36Z: camera RMS
+  299 against FIFO rows 272 and 23 in the same window.
+
+Reading: the loopback item is answered (the camera path transcribes a spoken line), and
+the remaining question is the FIFO's source check: a 60 s hold lets one loud minute keep a
+mostly-floor mic in use. Next bounded step: judge on a longer evidence window (for example
+keep the hour's floor share in a slow meter beside the 60 s hold) or on the median rather
+than the mean share. R6's HFP gain loss stays with gbt (breaker).
