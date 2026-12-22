@@ -1232,3 +1232,21 @@ from grouping the audio journal into runs of one source instead of pooling a 24 
 - The listener's FIFO rows do not carry the source gain (`gain_pct` is 80 or absent, the
   camera mixer's value), so no FIFO RMS in the journal can be attributed to the 150% setting;
   read `pactl get-source-volume` on the source for that, as the 17:51Z probe did.
+
+2026-12-22 20:06Z (research-methods, recheck): the 19:14Z bucket reading is corrected, the
+method point stands. Re-derived from the listener journal (PASS rows, 24 h):
+- The two sources never hear the same seconds. In 24 h only 7 of 694 minutes with a row have
+  both sources, and the 18:08-18:35Z FIFO conversation has 0 camera rows (the camera's
+  16:46-18:08Z run has 0 FIFO rows), so "68.9 against 54.4" compares different stretches of
+  room, not one window. The only simultaneous sample (7 minutes) reads FIFO 52.9 vs camera
+  58.6 words/100 s.
+- The bucket table is near-reproduced (FIFO 5.1/7.5/13.9/28.5, camera 0.1/6.1/16.3/68.1) but
+  it is a composition average: 90% of FIFO seconds sit in one overnight run (6.2 words/100 s),
+  and single runs at the 600-999 band range from 0.6 to 108 words/100 s on both sources.
+- Read the numbers, not the summary sentence: FIFO beats the camera at 300-599 (7.5 vs 6.1),
+  is close below 300 (5.1 vs 0.1), and loses at 600-999 (13.9 vs 16.3) and above 1000
+  (28.5 vs 68.1). "Matches or beats up to 999" contradicts the row itself.
+- The gate already admits sub-200 audio: many rows read `PASS soft energy (RMS 80-199 >=
+  80-184; GigaAM level-normalized)`, so LOW_LEVEL_RMS_MAX=200 marks status and source
+  selection, not what the transcriber receives.
+Evidence: SITE_HOME/analysis/2026-12-22-fifo-camera-yield-recheck.md.
