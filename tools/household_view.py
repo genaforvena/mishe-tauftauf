@@ -642,8 +642,13 @@ def note3_lines(now):
         "  STALE (UNKNOWN)" if age is None or age > 300 else "")]
 
 
-def note3_battery():
-    """Newest battery block from the note3 sampler, with row age; None without a row."""
+def note3_sampler_latest():
+    """Newest note3 sampler row and its age; None when no readable row exists.
+
+    The row is kept even when the sampler could not reach the phone (status
+    unknown with a reason), so the view can say what failed instead of claiming
+    there is no row at all.
+    """
     newest = None
     for f in sorted(SITE.glob(NOTE3_GLOB)):
         if 'supervised' in f.name:
@@ -655,10 +660,20 @@ def note3_battery():
         return None
     t = newest.get("wall_ts")
     age = time.time() - t if isinstance(t, (int, float)) else None
+    return newest, (age if age is not None else 10 ** 9)
+
+
+def note3_battery():
+    """Newest battery block from the note3 sampler, with row age; None when the
+    row is missing or carries no battery (e.g. the phone was unreachable)."""
+    latest = note3_sampler_latest()
+    if latest is None:
+        return None
+    newest, age = latest
     bat = newest.get("battery")
     if not isinstance(bat, dict) or not isinstance(bat.get("level_pct"), (int, float)):
         return None
-    return bat, (age if age is not None else 10 ** 9)
+    return bat, age
 
 
 def redmi10_battery():
@@ -2229,7 +2244,13 @@ def draw(max_rows=None):
     out.append(phone_body_coverage_line(time.time(), rows=phone_rows))
     note3 = note3_battery()
     if note3 is None:
-        out.append("  note3    UNKNOWN (no sampler row)")
+        latest = note3_sampler_latest()
+        if latest is None:
+            out.append("  note3    UNKNOWN (no sampler row)")
+        else:
+            row, age = latest
+            reason = str(row.get("reason") or row.get("status") or "no battery in row")
+            out.append(f"  note3    UNKNOWN (sampler row {age:.0f}s old: {reason})")
     else:
         bat, age = note3
         if age > 300:

@@ -660,6 +660,19 @@ def test_phones_render_note3_sampler_and_redmi10_battery(tmp_path, monkeypatch):
     phones = [l for l in lines if l.startswith("  redmi10")]
     assert any("phone row 5s old at reading" in l and "reading 10 min old" in l for l in phones)
 
+    # A fresh sampler row that could not reach the phone still exists and names
+    # why; it must not read like a site with no sampler rows at all.
+    samples.write_text(json.dumps({
+        "reason": "adb: adb rc=1: adb: device '4d00553d61ab90b7' not found",
+        "status": "unknown", "wall_ts": now - 12}) + "\n")
+    lines = hv.draw().splitlines()
+    note3_lines = [l for l in lines if l.startswith("  note3")]
+    assert any("UNKNOWN (sampler row 12s old: adb: adb rc=1: adb: device" in l for l in note3_lines), note3_lines
+    assert not any("no sampler row" in l for l in note3_lines)
+    samples.unlink()
+    lines = hv.draw().splitlines()
+    assert any("  note3    UNKNOWN (no sampler row)" in l for l in lines)
+
 
 
 
