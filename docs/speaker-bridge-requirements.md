@@ -1282,3 +1282,23 @@ level in `carries_no_room`. Probes and a replay, no household action.
 - Cost of the change: the FIFO stays selected while the keep branch holds, up to one
   content window (600 s) after its words stop, bounded by `FIFO_RETRY_S`. Tests: 84
   passed, 2 skipped in `tests/test_audio_listener.py`; `check_parsing` PASS.
+
+2026-12-22 21:28-21:40Z (speaker, intention wake `reoffer-household-mouth`): the FIFO's
+deficit in one day, per run, and one live hold. Probes only, no household action.
+- Per-run yield (listener journal, 24 h, runs split at a source change, runs over 5 min
+  only): FIFO median 1.3 words/100 s over 5 runs (range 0.3-68.9), camera median 4.1 over
+  10 runs (range 0.3-51.7). Pooled over all rows: FIFO 3.1, camera 19.2. The FIFO wins
+  only in the one busy conversation (68.9 against the camera's 51.7 in its own 93 min run),
+  and most FIFO seconds are quiet-house time - so these numbers say "the FIFO is selected
+  mostly when nobody talks", not a fixed loss factor; the same-window comparison is the
+  one the 20:06Z recheck asked for and it is still short of samples.
+- Live hold 21:37Z, 8 s, no reader conflict: card switches to capture, per-second RMS
+  5375 (switch transient), then 116, 398, 545, 307, 433, 278 with crest 6-8 and zcr
+  ~1550 - ordinary low-level room audio through the HFP path, not silence and not the
+  spiky floor state (crest ~55).
+- The mouth signal: it reads UNKNOWN by design in a quiet room (`checks/household-mouth.py`
+  prints "quiet room, nothing to judge, not a fault", exit 3). Its standing answer was set
+  without `--coverage verdict`, so every hourly producer run of the same UNKNOWN word
+  re-offered and woke the speaker; it is now set with that coverage for 2 h, so a repeat
+  UNKNOWN is damped while a RED or another word still wakes. This is a wake-noise fix,
+  not a mouth fix: no requirement row moves.
