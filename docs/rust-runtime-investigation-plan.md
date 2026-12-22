@@ -7871,3 +7871,44 @@ candidate set is identical (395 records `review_pending` with an identity).
 `tests/test_release_promotion.py` pass (203 passed); `tools/check_parsing.py`
 PASS. The systemd-capturing test fakes now delegate non-systemd argv to the
 real `subprocess.run` so the binary call is not swallowed.
+### 10.284 633ba51f4 delivered and observed; the scan's largest CPU seam is the snapshot's Python parse (2026-12-22)
+
+**Delivery observed.** Release record
+`work/releases/633ba51f4...-1797904816546283576.json` is `phase: delivered`,
+`activated: true`, `observed: true`, `delivered_at` 02:17:29Z, previous pin
+`af9ed94ce`. `runtime/current` points at `releases/633ba51f4...`; the
+`pin_observation` run exited 0 and its `consumer_invocation` is
+`mishe-arm.service` `result: success`. A fresh `rust-measurement` row at
+02:19Z checked 9 binaries with no drift or breakage. The fresh review is still
+`review_pending: true`: `wall_review` failed on the codex weekly limit and the
+retry is scheduled (independent review is asynchronous and does not hold
+delivery).
+
+**Stage profile on the delivered pin** (02:29Z, one capped `discovery.sample`,
+`MemoryMax=2G MemoryHigh=1500M CPUQuota=100% nice -n 10`, host memory PSI 0.00,
+~20 GB available; 75 observations, 19.83 s wall, 8.67 parent CPU-s):
+
+- snapshot 3.59 parent CPU-s (6.72 s wall)
+- evidence:hash 1.39 CPU-s; evidence:census 0.61
+- tape-readings finalizers ~0.66; seed-settle-result-mix 0.47
+- local-readings 0.41; session-readings 0.41; import-roots 0.39;
+  release-retention 0.36; host-readings 0.11 CPU / 2.43 wall (probes wait)
+- repo-readings 0.00 CPU / 1.37 wall; coord-readings 0.01 CPU / 0.83 wall
+
+**The snapshot split.** Two warm capped runs of `_scan_tape_readings` on the
+same tape (300.7 MB): parent Python 3.51/3.38 CPU-s against the
+`mishe-snapshot` child 2.65/2.28 CPU-s (child peak RSS 109 MB). With the
+finalizers at ~1.04 CPU-s (10.281), the per-entry Python protocol parse in
+`feed.py::_snapshot_stream` is ~2.4 CPU-s — the single largest Python cost in
+the scan and still above the ~1 CPU-s bar.
+
+**Refuted candidate: seed-settle-result-mix.** It took 15-23 s *wall* in the
+retained slow traces (`readings-scan-trace-*`), but a warm probe on the live
+home (9,968 `wakes/*.yield.json`, 1.5 MB) is 0.49-0.69 CPU-s; the wall is I/O
+wait under host pressure like the other slow stages, not a CPU seam.
+
+**Next seam.** Move the scan's per-entry parse/projection out of the Python
+loop (either the `_snapshot_stream` protocol decode or the three reading folds
+that consume each entry), keeping 10.273's golden contract: identical
+316k-entry digest and byte-identical outputs of the three readings on the same
+home, paired, bar 2% of `snapshot_s`.
