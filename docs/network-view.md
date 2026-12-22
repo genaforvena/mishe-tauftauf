@@ -560,6 +560,12 @@ listed directly before the tier that would otherwise carry the 24 h median (the 
 statement answers the band figure beside it); each peer variant precedes its peerless
 twin because the tiers are first-fit, so a shorter peerless tier listed earlier would
 always win and the peer evidence would never reach the pane.
+The `network-device-reach` duty reason also carries an `attention:` clause when a device is losing
+  echoes day- or week-long: `attention: <name> N% median spaced loss over M readings over the last 7
+  h (or in an open loss session since at least HH:MMZ) while others answer (<peer figures>): the
+  device drops echoes, not the network`. The median needs at least 12 readings and a 70% floor. A
+  younger open session is named with its own 6-reading floor. When a same-band peer also loses at
+  least 30%, the clause says a shared band or uplink instead; silent devices get no clause.
 In the 192-column compact row the band survives as `2.4GHz-24dBm` while the wordier figures go.
 A narrower pane drops the band, then the millisecond values, before giving up the labels: the
 labelled pair with all four names, the read age and `(trend cut)` fits from about 137 columns.
