@@ -863,13 +863,13 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
 
 
 def worker(q: queue.Queue, ledger: Ledger, site: Path, vocab: dict, room: str, device: str,
-           fifo_floor: SourceFloor | None = None) -> None:
+           fifo_floor: SourceFloor | None = None, fifo_source: str | None = None) -> None:
     while True:
         seg = q.get()
         if seg is None:
             return
         words = process(seg, ledger, site, vocab, room, device)
-        if fifo_floor is not None and seg.source.endswith("capture.fifo"):
+        if fifo_floor is not None and fifo_source is not None and seg.source == fifo_source:
             # The transcriber's word count is the content evidence the capture side cannot see.
             fifo_floor.heard(seg.new_s, words, time.monotonic())
 
@@ -1151,16 +1151,17 @@ def listen(args: argparse.Namespace) -> int:
     ledger = restore_ledger(site)
     ledger.device = args.device
     q: queue.Queue = queue.Queue(maxsize=QUEUE_MAX)
+    fifo = getattr(args, "capture_fifo", None)
     fifo_floor = SourceFloor()  # shared: capture adds levels, the workers add word counts
     threads = [threading.Thread(target=worker,
-                                args=(q, ledger, site, vocab, args.room, args.device, fifo_floor),
+                                args=(q, ledger, site, vocab, args.room, args.device,
+                                      fifo_floor, fifo),
                                 daemon=True) for _ in range(WORKERS)]
     for th in threads:
         th.start()
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     try:
-        fifo = getattr(args, "capture_fifo", None)
         reload = (capture_loop(site, ledger, q, args.device, stop, fifo, fifo_floor) if fifo
                   else capture_loop(site, ledger, q, args.device, stop))
     except KeyboardInterrupt:

@@ -1164,6 +1164,20 @@ def test_source_floor_content_needs_its_own_window_before_judging():
     assert not floor.carries_no_room()
 
 
+def test_worker_counts_words_only_from_the_fifo(monkeypatch):
+    """The shared content meter must hear the FIFO's words, never the camera's."""
+    floor = al.SourceFloor(hold_s=8.0, content_s=8.0)
+    monkeypatch.setattr(al, "process", lambda seg, *a: 4)
+    q = queue.Queue()
+    q.put(al.Segment(0.0, b"\0\0" * 8, 7.0, source="plughw:Camera"))
+    q.put(al.Segment(1.0, b"\0\0" * 8, 7.0, source="/home/mesh-home/.config/goluboytooth/capture.fifo"))
+    q.put(None)
+    al.worker(q, al.Ledger(), None, {}, "livingroom", "plughw:Camera", floor,
+              "/home/mesh-home/.config/goluboytooth/capture.fifo")
+    # One 7 s FIFO row with 4 words: the camera's row was not counted.
+    assert floor.words_per_100s() == pytest.approx(100.0 * 4 / 7.0)
+
+
 def test_source_floor_reset_forgets_level_and_words():
     floor = al.SourceFloor(hold_s=8.0, content_s=8.0)
     floor.add(8.0, 30.0, now=0)
