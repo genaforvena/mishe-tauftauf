@@ -673,23 +673,37 @@ def test_pending_replay_clear_respects_newer_skip(tmp_path):
     assert json.loads((tmp_path / wake.REPLAY_LEDGER).read_text()) == {}
 
 
-def test_young_replay_is_not_restarted_while_a_promotion_hold_fences_starts(tmp_path, monkeypatch):
-    # 2026-12-22 09:09-09:51Z: the wake units carry ConditionPathExists=!hold, so a start
-    # requested under a promotion hold is condition-skipped without running the replay, yet
-    # the start ledger records it. rust-plan and system1 replays stayed pending 41 min
-    # through a 33-min hold, with starts skipped at 09:42/09:43/09:54Z.
+def test_no_start_is_requested_while_a_hold_fences_the_wake_units(tmp_path, monkeypatch):
+    # 2026-12-22: the wake units carry ConditionPathExists=!hold, so a start requested under a
+    # promotion hold is condition-skipped without running anything, yet the start ledger
+    # records it: 68 skips in 80 min across two holds, each burning the role's spacing and the
+    # host start budget, and a pending replay (rust-plan/system1, 41 min) never ran.
     started = []
     monkeypatch.setattr(wake, "systemd_starter", lambda role: started.append(role) or True)
-    monkeypatch.setattr(owed, "check", lambda home, role, now: type("S", (), {"reasons": []})())
+    monkeypatch.setattr(owed, "check", lambda home, role, now: type("S", (), {"reasons": ["owed"]})())
     wake.record_wake_unserved(tmp_path, "rust-plan", now=1000.0)
-    (tmp_path / "hold").write_text(f"promotion: short activation hold; wakes resume automatically\npid={__import__('os').getpid()} started=1000\n")
-    at = 1000 + wake.REPLAY_HOLD_AGE_S - 1
-    wake.resume_owed(tmp_path, ["rust-plan"], now=at, clock=lambda: at)
+    (tmp_path / "hold").write_text("promotion: short activation hold; wakes resume automatically\n"
+                                   f"pid={__import__('os').getpid()} started=1000\n")
+    wake.resume_owed(tmp_path, ["rust-plan", "genome"], now=2000, clock=lambda: 2000)
     assert started == []
-    # An old replay is still requested: the hold is no reason to let it age past the bound.
-    t = 1000 + wake.REPLAY_HOLD_AGE_S
-    wake.resume_owed(tmp_path, ["rust-plan"], now=t, clock=lambda: t)
-    assert started == ["rust-plan"]
+    assert wake.pending_replays(tmp_path) == {"rust-plan"}    # the replay is kept, not re-stamped
+    assert not (tmp_path / wake.START_LEDGER).exists()      # no spacing or start budget spent
+    # Released: the same arm starts the replay first, then the owed role.
+    (tmp_path / "hold").unlink()
+    wake.resume_owed(tmp_path, ["genome", "rust-plan"], now=2100, clock=lambda: 2100)
+    assert started == ["rust-plan", "genome"]   # replay first, then the owed role
+    assert wake.pending_replays(tmp_path) == {"rust-plan"}   # cleared only by the wake that runs it
+
+def test_debounced_start_requests_nothing_while_held(tmp_path):
+    # The path-triggered start must not spend its spacing and the host start budget on a
+    # start the wake unit's ConditionPathExists will skip; the trigger is retried after release.
+    started, slept = [], []
+    (tmp_path / "hold").write_text("promotion: short activation hold; wakes resume automatically\n")
+    assert wake.debounced_start(tmp_path, "senses", 120, sleep=slept.append,
+                               starter=lambda role: started.append(role) or True) is None
+    assert (started, slept) == ([], [120])
+    assert not (tmp_path / wake.START_LEDGER).exists()
+
 
 
 def test_starter_uses_the_callers_site_prefix_not_the_ambient_env(tmp_path, monkeypatch):

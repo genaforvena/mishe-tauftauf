@@ -41,10 +41,10 @@ DEFAULT_TIMEOUT = 1800.0
 # Minimum gap between two starts of the same role from resume_owed. 150 s keeps two starts in any
 # 300 s window, under the protected host StartLimitBurst of 3, with one start of headroom for path units.
 START_SPACING_SECONDS = 150.0
-# A pending replay this old is re-requested even while a promotion hold fences starts (see
-# resume_owed): young replays would only be condition-skipped and re-stamped, and 25 min
-# leaves one start of margin under the 30-min wake-starvation bound for the oldest.
-REPLAY_HOLD_AGE_S = 1500.0
+# A pending replay is started oldest first (see resume_owed). A start requested while the
+# site's hold or a delivery admission fences it is skipped by the wake unit's own
+# ConditionPathExists without running anything, so no start is requested then (see
+# _ledger_start): the role stays owed and the next arm after release starts it.
 # Interactive roles (the room speaker) keep their own short spacing lane: the
 # debounce window already coalesces a burst of calls, so a second call arrives
 # with its own wake without waiting out the 150 s background spacing.
@@ -920,8 +920,14 @@ def _start(home, role: str, starter, clock, *, lock_timeout: float | None = None
 
     ``lock_timeout`` bounds each ledger wait (default LEDGER_LOCK_WAIT_SECONDS); a caller that
     must fit inside one unit timeout passes the time it has left. A reserve that cannot take
-    the lock reports "wait" and never requests a start it could not reserve.
+    the lock reports "wait" and never requests a start it could not reserve. While the site's
+    hold or a delivery admission fences the role, the wake unit's ConditionPathExists would
+    skip the start without running anything while the request still spent the role's spacing
+    and the host start budget (2026-12-22: 68 condition skips in 80 min across two promotion
+    holds), so this reports "held" and requests nothing: the role stays owed for the next arm.
     """
+    if _held(Path(home), role):
+        return "held", None
     seen: dict = {}
 
     def _reserve(ledger: dict) -> None:
@@ -1020,6 +1026,10 @@ def debounced_start(home, role: str, window: float, *, clock=time.time, sleep=ti
         kind, value = _start(home, role, starter, clock)
         if kind == "start":
             return value
+        if kind == "held":
+            # The unit would be condition-skipped: the trigger stays with the role's owed
+            # state (or its pending replay) and the next arm after release starts it.
+            return None
         if kind == "refused":
             raise RuntimeError(f"systemd refused the wake start for {role}; it stays owed for the next arm")
         if clock() + value >= deadline:
@@ -1058,19 +1068,11 @@ def resume_owed(home, roles, *, now: float, clock=time.time, starter=None) -> li
     # system1/health entered behind fresh wakes and waited ~20 min, aging 38-41 min.
     # Start request order is not the ticket order: run_wake also marks pending-replay
     # starts in the supervisor's ticket queue so startup races cannot invert them.
-    # While a promotion hold fences starts, the wake unit's ConditionPathExists=!hold turns
-    # every requested start into a condition skip that never runs the replay, yet _start
-    # still records it in the start ledger: a start every 150 s only re-stamps the role
-    # (2026-12-22 09:09-09:51Z: rust-plan and system1 replays stayed pending 41 min through
-    # a 33-min promotion hold, starts skipped at 09:42/09:43/09:54Z). Request only the
-    # replays already older than REPLAY_HOLD_AGE_S then (oldest first, so they age no
-    # further than they must); every producer arm calls this again after the hold clears.
+    # A start requested while the site is held is skipped by the wake unit's own
+    # ConditionPathExists, so _ledger_start requests none then and each role stays owed
+    # (see there); the next arm after release starts them, replays first.
     ordered = sorted(roles, key=lambda role: (0, replay_stamps[role]) if role in replay_stamps else (1, 0.0))
-    replay_now = now if now is not None else clock()
-    fenced = _promotion_hold_pending(home, wait_s=1)
-    candidates = [role for role in ordered
-                  if role in replays
-                  and (not fenced or replay_now - replay_stamps[role] >= REPLAY_HOLD_AGE_S)]
+    candidates = [role for role in ordered if role in replays]
     candidates += [role for role in stale if role not in replays]
     candidates += [role for role in ordered if role not in replays and role not in stale]
     started: list[str] = []
@@ -1096,11 +1098,15 @@ def resume_owed(home, roles, *, now: float, clock=time.time, starter=None) -> li
     # so a failure or exit inside a later starter cannot erase an earlier accepted start. The shared
     # deadline keeps the sum of the ledger waits at one unit's worst case (see the docstring).
     deadline = time.monotonic() + LEDGER_LOCK_WAIT_SECONDS
+    requested: list[str] = []
     for role in started:
-        _ledger_start(home, role, starter, clock=clock,
-                      lock_timeout=max(0.0, deadline - time.monotonic()),
-                      snap=snaps.get(role))
-    return started
+        # A held start is not requested: report the role as not started so the caller's
+        # list stays what actually went out (the role stays owed in its own ledgers).
+        if _ledger_start(home, role, starter, clock=clock,
+                         lock_timeout=max(0.0, deadline - time.monotonic()),
+                         snap=snaps.get(role)) != "held":
+            requested.append(role)
+    return requested
 
 
 def _restore_memory_floor(home, role, key) -> dict:
