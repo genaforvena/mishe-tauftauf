@@ -129,14 +129,17 @@ zero-byte probe fixes landed in gbt main `35ccb5c` and the hub was reinstalled a
 the FIFO exists and gbt's `stream-status` is fresh (≤15 s), otherwise it falls back to
 `--device`. Even with a fresh bridge, a FIFO whose own recent segments are at floor level
 (share at or below RMS 200 reaching `LOW_LEVEL_SHARE` once `FLOOR_HOLD_S`, 60 s of
-FIFO-captured audio, has accumulated — the same floor and share as the status LOW
-reading) is abandoned for the camera, and so is one whose transcribed word rate over
-`CONTENT_HOLD_S` (600 s of FIFO rows) stays under `LOW_WORDS_PER_100S` (5 words per 100 s):
-on 2026-12-22 the FIFO read 60-99% of its energy in 300 Hz-1 kHz with a 0.77 floor share
-and 3.1 words/100 s while the camera read 30.8, so level alone kept a murmur selected.
-The word counts come from the transcription workers, which is why the judge is shared
-between the capture loop and the workers; a segment counts only when its source is the
-FIFO's own path, so camera segments transcribed during a FIFO session do not raise its rate.
+`FIFO-captured audio, has accumulated — the same floor and share as the status LOW
+`reading) is not abandoned on level alone: the transcribed word rate over
+`CONTENT_HOLD_S` (600 s of FIFO rows) is read first, and at or above `KEEP_WORDS_PER_100S`
+(10 words per 100 s) the FIFO is kept even while floor-level, because a source still
+`transcribing speech is being heard. Between `LOW_WORDS_PER_100S` (5) and 10 words per
+`100 s the level decides; below 5 the level alone abandons it for the camera, as on
+`2026-12-22 when the FIFO read 60-99% of its energy in 300 Hz-1 kHz with a 0.77 floor
+`share and 3.1 words/100 s while the camera read 30.8. The word counts come from the
+`transcription workers, which is why the judge is shared between the capture loop and the
+`workers; a segment counts only when its source is the FIFO's own path, so camera segments
+`transcribed during a FIFO session do not raise its rate.
 The FIFO is retried after `FIFO_RETRY_S` (600 s) so a repaired Bose microphone takes over
 again. Closing the reader on stop or speaking-lock suspension lets the bridge
 restore the playback profile. The resident unit passes `--capture-fifo
