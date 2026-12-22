@@ -4,6 +4,7 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from threading import Barrier, Event, Timer, local
 
 import pytest
@@ -448,6 +449,25 @@ def routed(tmp_path, monkeypatch):
 
 def _env(home, key):
     return {"MISHE_SEED_HOME": str(home), "MISHE_WAKE_KEY": key}
+
+
+def test_run_keeps_the_wake_path_over_the_route_env(routed):
+    # The wake PATH carries the site bin and the per-wake tool guards (the GNU grep shim);
+    # the live route table restates PATH, so a plain dict(wake env, **route env) would drop
+    # the guard. The wake's PATH wins, while every other route value still overrides.
+    seen = {}
+
+    def run(prompt_file, *, env, cwd, timeout, on_start=None, hard_timeout=None):
+        seen.update(env)
+        return 0
+
+    eng = router.for_role(routed, "health")
+    eng.extra_env = {"PATH": "/route/bin:/usr/bin", "ROUTE_ONLY": "yes"}
+    eng._build = lambda cand: SimpleNamespace(run=run)
+    eng.run(routed / "p.md", env=dict(_env(routed, "k1"), PATH="/guard/bin:/usr/bin"),
+            cwd=routed, timeout=5)
+    assert seen["PATH"] == "/guard/bin:/usr/bin"
+    assert seen["ROUTE_ONLY"] == "yes"
 
 
 @pytest.mark.parametrize("ceiling", [5, router.DEFAULT_HARD_TIMEOUT_S])

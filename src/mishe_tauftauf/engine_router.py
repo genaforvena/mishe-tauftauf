@@ -1493,7 +1493,13 @@ class RoutedEngine:
             attempt = {"role": self.role, "wake": key_wake, "key": key, "ceiling_s": hard or limit}
             try:
                 self._tell_cut(prompt_file, base, timeout, attempt["ceiling_s"])
-                code = engine.run(prompt_file, env=dict(env, **self.extra_env), cwd=cwd, timeout=limit,
+                engine_env = dict(env, **self.extra_env)
+                # The caller's PATH wins: it carries the site bin and the per-wake tool guards
+                # (the GNU grep shim), and a route table that restates PATH must not drop a guard.
+                # Every other route value still overrides the wake environment.
+                if env.get("PATH"):
+                    engine_env["PATH"] = env["PATH"]
+                code = engine.run(prompt_file, env=engine_env, cwd=cwd, timeout=limit,
                                   on_start=on_start, hard_timeout=hard)
             except EngineExhausted as exc:
                 # The account is out of quota: no effect, and every role on that account would fail the same
