@@ -657,3 +657,37 @@ in the low and good states (the air trace is the decisive evidence), or try a di
 profile/rate and see whether RX changes; speaker keeps the listener threshold and silence
 accounting. Disposition: rechecked at the next room call or by 09:15Z (`--again 2h`), whichever
 comes first.
+
+2026-12-22 07:41-07:51Z (bounded next action above, carried out): the low state was still
+present at 07:41Z start, and the HCI air trace in it reads the same near-silence at the SCO
+interface as the 05:43Z trace. Probes only, no household action, no profile change (the
+capture was live and a profile switch would have cut it).
+
+- Paired captures against the camera at 07:42Z (8 s), 07:43Z (12 s) and 07:50Z (10 s): Bose
+  RMS 30.3, 104.6 and 76.3 against camera 442.7, 1211.5 and 654.4; zero-lag r 0.068, 0.063 and
+  0.018; best envelope r 0.735, 0.86 and 0.524 at lags of 0.6, -0.5 and -0.6 s. The camera read
+  room level in every pair (76 to 116 loud 100 ms blocks), so the room was not silent. The
+  level drifts upward but the content stays wrong: best r at a non-zero lag only means a slow
+  envelope drift matches, while the zero-lag content correlation stays ~0.
+- SCO debugfs (`/sys/kernel/debug/bluetooth/sco`) during the low state: three entries for
+  `28:11:a5:b8:9e:a2` (eSCO parameters 9 = T2, retransmissions 1 and 4). `hcitool con` shows one
+  ACL and one eSCO connection; the negotiated parameters are the same as the 05:43Z state.
+- 8 s `btmon` trace (`/var/tmp/sco-low-0746.snoop`, sudo, probes only): 2666 SCO RX packets
+  from handle 7, 48-byte payloads, packet status flag 0 (valid). Every RX payload after the
+  first few is byte-zero PCM and the TX side carries nothing (nothing is played while
+  capturing). Per-50-packet RMS: 476 in the first group, 0.0 in all the rest, with one burst
+  peak of 23808. So the Bose sends digitally silent SCO frames, not merely quiet room audio,
+  and the host stack receives them intact. This is the decisive air-interface evidence: the
+  loss is on the speaker's side of the link (its DSP/firmware or the HFP session inside it)
+  before the host, not in PipeWire's resampling or the listener gate.
+
+Reading: the defect is inside the Bose/HFP session, and the host side (kernel, PipeWire, gbt
+profile selection, listener) is excluded by three independent observations (valid framed
+packets, byte-zero payloads, healthy stream-status). Resolver: gbt (breaker) owns the HFP AG
+side; the remaining decisive experiment is toggling the Bose's HFP AG state (or re-negotiating
+the eSCO link) and re-reading the RX payloads in the same minute, which needs the capture
+closed for a profile switch. Speaker's part (gate, silence accounting) is already correct: the
+listener reads the zero payloads as silent capture, not as a quiet room. Detection stays the
+paired capture with the camera plus the listener's silence accounting; period and trigger
+remain unknown. Disposition: recheck at the next room call or by 09:15Z (`--again 2h`),
+whichever comes first.
