@@ -452,6 +452,19 @@ def loaded_bytes() -> bytes | None:
         return LOADED_BYTES
 
 
+def release_file_bytes(path: str) -> bytes | None:
+    """The bytes of ``path`` (site-relative) in the release this process was loaded from, or None.
+
+    The resident worker is started from this release's tools directory, so this is the copy it
+    runs while that release worktree still exists; release retention can reclaim it, which is
+    no evidence either way.
+    """
+    try:
+        return (Path(LOADED_FILE.parent.parent) / path).read_bytes()
+    except OSError:
+        return None
+
+
 def same_loaded_bytes(site: Path) -> bool | None:
     """Whether the pinned copy of this script is byte-identical to the one this process loaded.
 
@@ -462,7 +475,7 @@ def same_loaded_bytes(site: Path) -> bool | None:
     process follows never reads stale, and an unreadable copy is never a reload.
 
     The loaded copy is compared through ``loaded_bytes()``: a resident process keeps running
-    after its release directory is reclaimed, and the import-time bytes still decide whether
+    after its release directory has been reclaimed, and the import-time bytes still decide whether
     the pin supersedes it (otherwise every later pin move would never reload).
     """
     target = Path(site, "runtime", "current", "tools", "audio_listener.py")
@@ -474,6 +487,25 @@ def same_loaded_bytes(site: Path) -> bool | None:
     if loaded is None:
         return None
     return pinned == loaded
+
+
+def helper_reload_due(site: Path) -> bool:
+    """Whether the pinned copy of the resident worker differs from the one this process started.
+
+    The listener reloads only when its own script changes, so a pin that changes the worker
+    (tools/gigaam_worker.py) left the resident worker on the old release (2026-12-22: THREADS
+    4 -> 2 pinned at 792d15937 while pid 275421 kept running a532386's 4-thread copy). The
+    worker is spawned from this release's tools directory, so its loaded bytes are read there.
+    A missing loaded copy, pin or pinned worker is no evidence: no reload.
+    """
+    if loaded_release() is None or pinned_release(site) is None:
+        return False
+    loaded = release_file_bytes("tools/gigaam_worker.py")
+    try:
+        pinned = (Path(site, "runtime", "current", "tools", "gigaam_worker.py")).read_bytes()
+    except OSError:
+        return False
+    return loaded is not None and pinned != loaded
 
 
 def code_state(site: Path, started: float | None, now: float) -> dict:
@@ -1192,8 +1224,10 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                 last_status = time.monotonic()
                 # Follow the pin: a promotion with different bytes ends this copy cleanly, and
                 # listen() re-execs onto the pinned one after the shutdown below. Checked on the
-                # status tick, so a reload costs at most one tick of old code.
-                if pin_reload_due(site) is not None:
+                # status tick, so a reload costs at most one tick of old code. The resident
+                # worker is a child of this release, not of this script: a pin that changed only
+                # tools/gigaam_worker.py must reload too, or the worker keeps its old bytes.
+                if pin_reload_due(site) is not None or helper_reload_due(site):
                     reload = True
                     stop.set()
     finally:
@@ -1241,12 +1275,12 @@ def listen(args: argparse.Namespace) -> int:
         write_status(site, status_doc(ledger, "STOPPED"))
     # After the clean shutdown, not before: the re-exec keeps the pid, so a half-closed
     # arecord stream or worker would leak into the new copy. Only the pin check sets this,
-    # so a SIGTERM stop stays stopped.
+    # so a SIGTERM stop stays stopped. A worker-only pin move re-execs this script's pinned
+    # copy (identical bytes) to respawn the worker from the pin.
     if reload:
-        target = pin_reload_due(site)
-        if target is not None:
-            save_ledger(site, ledger)
-            exec_pinned(target)
+        target = pin_reload_due(site) or Path(site, "runtime", "current", "tools", "audio_listener.py")
+        save_ledger(site, ledger)
+        exec_pinned(target)
     else:
         # A clean stop ends this pid's listening stream; a later process must start its own
         # window rather than adopt this one if it happens to reuse the pid.

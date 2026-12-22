@@ -391,6 +391,37 @@ def test_pin_reload_only_when_the_pinned_copy_differs(tmp_path, monkeypatch):
     assert al.pin_reload_due(site) is None
 
 
+def test_helper_reload_follows_a_worker_only_pin_move(tmp_path, monkeypatch):
+    """A pin that changed only the resident worker's file still reloads the listener.
+
+    Reproduces 2026-12-22: THREADS 4 -> 2 was pinned while the resident GigaAM worker kept
+    the old release's copy, because the reload compared only tools/audio_listener.py.
+    """
+    site = tmp_path
+    old_rel, new_rel = site / "releases" / "older", site / "releases" / "newer"
+    for rel in (old_rel, new_rel):
+        (rel / "tools").mkdir(parents=True)
+        (rel / "tools" / "audio_listener.py").write_text("same")
+        (rel / "tools" / "gigaam_worker.py").write_text("THREADS = 4")
+    (site / "runtime").mkdir()
+    (site / "runtime" / "current").symlink_to(new_rel)
+    monkeypatch.setattr(al, "site_root", lambda: site)
+    monkeypatch.setattr(al, "LOADED_FILE", old_rel / "tools" / "audio_listener.py")
+    monkeypatch.setattr(al, "LOADED_BYTES", b"same")
+    # The listener's own script is identical under the pin: the old check says no reload.
+    assert al.pin_reload_due(site) is None
+    assert al.helper_reload_due(site) is False
+    # The worker file changed under the pin: the worker already started is superseded.
+    (new_rel / "tools" / "gigaam_worker.py").write_text("THREADS = 2")
+    assert al.helper_reload_due(site) is True
+    # A checkout run or a missing loaded copy is no evidence.
+    monkeypatch.setattr(al, "loaded_release", lambda: None)
+    assert al.helper_reload_due(site) is False
+    monkeypatch.setattr(al, "loaded_release", lambda: "older")
+    monkeypatch.setattr(al, "release_file_bytes", lambda path: None)
+    assert al.helper_reload_due(site) is False
+
+
 def test_capture_loop_flags_a_pin_reload_but_a_stop_stays_stopped(monkeypatch, tmp_path):
     monkeypatch.setattr(al, "start_arecord", lambda device, err: None)
     monkeypatch.setattr(al, "read_chunk", lambda proc, n=al.BPS, timeout=5.0: None)
