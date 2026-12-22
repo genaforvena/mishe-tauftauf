@@ -27,7 +27,8 @@ mishe view ROLE [--follow]                    # the same plant view in a termina
 
 `mishe signal show NAME` shows one reading; add `--edges N` to print its newest stored transitions
 (the trigger for a wake whose reading already recovered) followed by a run summary: unhealthy run
-count, total time, and the open run (an `UNKNOWN` edge does not end a `RED` run). To see which
+count, total time, the longest closed run (start, length and reason) and the open run (an
+`UNKNOWN` edge does not end a `RED` run). To see which
 signals a role subscribes to, run
 `mishe view ROLE` and read its `Signals` section, which groups them by reading and names at
 most two per group (`+N more` hides the rest). For the complete list, read the registry

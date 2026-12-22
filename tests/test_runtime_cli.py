@@ -157,6 +157,25 @@ def test_edge_runs_counts_red_through_unknown_and_the_open_run():
         runtime_cli.edge_runs(rows[:4]), now=400.0)
 
 
+def test_edge_runs_text_names_the_longest_run_not_only_the_total():
+    """A flap count plus a total hid a day-long hold (gpu-free 2026-12-22).
+
+    The summary read "166 unhealthy run(s), 70.30h in total" while one neighbour
+    run was 19.0 h of it. The longest closed run is named with its start, length
+    and reason; a single run is not repeated as "longest" beside the open line.
+    """
+    rows = [{"at": 100.0, "state": "OK", "value": "RED", "reason": "short 10m"},
+            {"at": 700.0, "state": "OK", "value": "GREEN"},
+            {"at": 760.0, "state": "OK", "value": "RED", "reason": "long 2h"},
+            {"at": 7960.0, "state": "OK", "value": "GREEN"},
+            {"at": 8020.0, "state": "OK", "value": "RED", "reason": "open"}]
+    text = runtime_cli.edge_runs_text(runtime_cli.edge_runs(rows), now=8080.0)
+    assert "longest 2.00h from 01-01 00:12Z - long 2h" in text
+    one = runtime_cli.edge_runs_text(runtime_cli.edge_runs(rows[4:]), now=8080.0)
+    assert "longest" not in one
+    assert "unhealthy since 02:13:40Z (1m)" in one
+
+
 def test_wake_with_nothing_owed_does_not_start_the_engine(site):
     assert cli("wake", "genome") == 0
     assert not (site / "engine-saw-prompt.txt").exists()

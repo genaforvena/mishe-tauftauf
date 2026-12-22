@@ -251,7 +251,14 @@ def edge_runs(rows) -> list[dict]:
 
 
 def edge_runs_text(runs, now: float) -> str:
-    """One line: how many unhealthy runs, their total time, and the run still open."""
+    """One line: the unhealthy runs, their total time, and the run still open.
+
+    The total alone hides the longest incidents: gpu-free read "166 unhealthy
+    run(s), 70.30h in total" on 2026-12-22 while one neighbour run
+    (row37-pool-05.service) was 19.0 h of it, so a resolver saw a flap count and
+    missed a day-long hold. The longest closed unhealthy run is named with its
+    start, length and reason.
+    """
     def dur(seconds: float) -> str:
         minutes = seconds / 60
         return f"{minutes:.0f}m" if minutes < 90 else f"{minutes / 60:.2f}h"
@@ -262,6 +269,13 @@ def edge_runs_text(runs, now: float) -> str:
     if open_run is not None and open_run["unhealthy"]:
         total += max(0.0, now - open_run["start"])
     parts = [f"  {len(incidents)} unhealthy run(s), {dur(total)} in total"]
+    closed = [r for r in incidents if r["seconds"] is not None]
+    if closed and len(incidents) > 1:
+        longest = max(closed, key=lambda r: r["seconds"])
+        since = time.strftime("%m-%d %H:%MZ", time.gmtime(longest["start"]))
+        reason = longest.get("reason")
+        parts.append(f"longest {dur(longest['seconds'])} from {since}"
+                     + (f" - {reason}" if reason else ""))
     if open_run is None:
         parts.append("none open")
     else:
