@@ -11,9 +11,11 @@ shared-account hazard until it was made account-scoped.
 
 A ``role`` cool-off blocks only the role that recorded it; ``account`` and
 ``all`` block every role.  The window runs from the fallback/outcome row's
-``at`` to ``at + cool_off_s``; a select at either boundary is checked (the end
-is exclusive).  Only the newest 2,000 ledger rows are read, the same tail the
-router scans; an older violation is out of the observation window.
+``at`` to ``at + cool_off_s``: a select recorded after that row in ledger order
+and at the start second is inside the window, the end is exclusive (ledger
+``at`` stamps have one-second resolution, so the row order resolves a select in
+the same second).  Only the newest 2,000 ledger rows are read, the same tail
+the router scans; an older violation is out of the observation window.
 
 Exit: 0 GREEN, 2 RED, 3 UNKNOWN.
 """
@@ -60,7 +62,7 @@ def violations(rows: list) -> list[tuple]:
     """(cool-off row, select row) pairs where the select falls inside the cool-off."""
     cools = []
     selects = []
-    for row in rows:
+    for pos, row in enumerate(rows):
         if not isinstance(row, dict):
             continue
         at = _at_s(row.get("at"))
@@ -68,7 +70,7 @@ def violations(rows: list) -> list[tuple]:
         if not isinstance(key, str) or at is None:
             continue
         if row.get("event") == "select":
-            selects.append((at, key, row))
+            selects.append((pos, at, key, row))
         elif row.get("event") in EVENTS:
             scope = row.get("scope")
             off = row.get("cool_off_s")
@@ -78,11 +80,11 @@ def violations(rows: list) -> list[tuple]:
             extra = row.get("cooled_key")
             if isinstance(extra, str) and extra and extra not in cooled:
                 cooled.append(extra)
-            cools.append((at, at + float(off), scope, row.get("role"), cooled, row))
+            cools.append((pos, at, at + float(off), scope, row.get("role"), cooled, row))
     hits = []
-    for start, end, scope, role, keys, crow in cools:
-        for at, key, srow in selects:
-            if not (start < at < end) or key not in keys:
+    for cpos, start, end, scope, role, keys, crow in cools:
+        for spos, at, key, srow in selects:
+            if spos <= cpos or not (start <= at < end) or key not in keys:
                 continue
             if scope == "role" and srow.get("role") != role:
                 continue

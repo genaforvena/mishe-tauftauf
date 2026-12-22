@@ -59,6 +59,24 @@ def test_select_after_cooloff_end_is_green(tmp_path):
     assert code == 0
 
 
+def test_select_in_cooloff_start_second_after_row_is_red(tmp_path):
+    rows = [_cool(at="2026-12-22T01:00:00Z"), _select(at="2026-12-22T01:00:00Z")]
+    code, line = check.evaluate(_site(tmp_path, rows), NOW)
+    assert code == 2 and "RED" in line
+
+
+def test_select_in_cooloff_start_second_before_row_is_green(tmp_path):
+    rows = [_select(at="2026-12-22T01:00:00Z"), _cool(at="2026-12-22T01:00:00Z")]
+    code, _ = check.evaluate(_site(tmp_path, rows), NOW)
+    assert code == 0
+
+
+def test_select_at_cooloff_end_exact_second_is_green(tmp_path):
+    rows = [_cool(off=600), _select(at="2026-12-22T01:10:00Z")]
+    code, _ = check.evaluate(_site(tmp_path, rows), NOW)
+    assert code == 0
+
+
 def test_outcome_cooloff_is_detected(tmp_path):
     rows = [_cool(scope="all"), {"at": "2026-12-22T01:00:00Z", "event": "outcome",
                                  "key": "omp:a:-", "role": "docs", "scope": "all",
