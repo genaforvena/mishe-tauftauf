@@ -795,3 +795,29 @@ its front end, so amplifying comfort noise only amplifies noise. Resolver stays 
 for the AG side; the decisive action is still `AT+VGM` injection. Detection: this loopback
 test (play a known sentence, correlate) is more sensitive than the room pair and needs no
 household speech. Disposition: recheck at the next room call or by 11:30Z (`--again 2h`).
+
+2026-12-22 10:20Z (discover, read-only literature and stack check; correction of the
+role and command in the 08:25Z entry):
+
+- HFP 1.7.1 (Bluetooth SIG, 2015-12-15) §4.28.1 and §4.33: the AG controls the HF's
+  speaker and microphone gain with unsolicited `+VGS` / `+VGM` (0-15).
+  `AT+VGM` is an HF-to-AG report of the HF's own microphone gain and "does not
+  change the microphone gain of the AG". `+VGM` is the AG-to-HF command that sets
+  the HF microphone gain.
+- The host is the AG here, not the HF: `bluetoothctl info` lists the Bose as UUID
+  Handsfree (0000111e) with no Audio Gateway UUID; PipeWire's `headset-head-unit`
+  profile maps to the remote HFP_HF role and runs `rfcomm_hfp_ag()` locally. The
+  quoted bytes `2b 56 47 53 3a 20 37 0d 0a` are `+VGS: 7`, an AG-to-HF result
+  code, not `AT+VGS: 7`.
+- PipeWire 1.0.5 already sends `+VGM: %d` from the AG path on RX volume changes
+  (`rfcomm_ag_set_volume()`), but only when the HF has marked that volume active
+  by sending `AT+VGM`. The trace has zero `+VGM` from the Bose, so the RX volume is
+  inactive and the host emits nothing on source-volume changes. The planned
+  "AT+VGM injection" is the wrong command and direction; the host-side command is
+  `+VGM:<gain>` on the existing SLC. Whether the Bose honors it is untested.
+- Bounded next experiment: read the Bose `AT+BRSF` feature bits; have the host AG
+  send `+VGM` (low -> 15 -> default) during a paired loopback capture (PipeWire RX
+  active quirk/patch or raw SLC injection). If the capture level/content changes,
+  AG-side mic gain is the lever; if unchanged at `+VGM:15`, the loss sits in the
+  Bose mic DSP/firmware. The existing loopback capture is the detector.
+  Assessment artifact: `SITE_HOME/analysis/2026-12-22-discover-hfp-gain-direction.md`.
