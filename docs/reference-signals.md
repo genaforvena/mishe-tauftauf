@@ -465,11 +465,17 @@ producer timeout — is what the second sample now settles.
   baseline-stale UNKNOWN when scans land 20–32 minutes apart; the scan still owns the
   verdict.
 - The `slice-memory-reclaim` duty (`duties.json`, every 300 s, `max_age` 900 s, resolver
-  senses) is the one deliberate write in this family: it writes at most 2 GiB to the
+  senses) is the one deliberate write in this family: it writes to the
   plants slice's `memory.reclaim` only when `memory.current` is above 85% of
-  `memory.high` and the slice's memory PSI is calm (`some` avg10 and avg60 below 1.0),
-  never reclaiming below 50% of `memory.high`. It changes no limit; stopping the duty is
-  the undo. Measured 2026-12-16: bounded writes reclaimed 2.1-2.7 GiB in ~2 s each
+  `memory.high`, never reclaiming below 50% of `memory.high`. When the slice's
+  memory PSI is calm (`some` avg10 and avg60 below 1.0) the write is capped at
+  2 GiB per run; when PSI is hot it writes a bounded 256 MiB chunk
+  (`HOT_PSI_RECLAIM_BYTES`, still capped by the 50% floor) instead of skipping.
+  Skipping used to leave the slice pinned at `memory.high` for the ~5.5-min
+  duty cadence, where direct reclaim in allocating tasks drove 30-40x signal
+  slowdown and producer `EngineTimeout` bursts (2026-12-21). It changes no
+  limit; stopping the duty is the undo. Measured 2026-12-16: bounded writes
+  reclaimed 2.1-2.7 GiB in ~2 s each
   with no new `max`/OOM event — the slice fills with file cache from long-lived
   panes, not wake working sets. Detector: each run prints the file-cache refault
   rate since the previous run (`workingset_refault_file`, persisted under

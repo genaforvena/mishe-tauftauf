@@ -6,12 +6,14 @@ on stale file cache held by long-lived panes, not on wake working sets
 two bounded ``echo 4G > memory.reclaim`` writes each reclaimed ~4 GiB in ~2 s
 with no new ``max``/OOM event and no limit changed).
 
-This duty runs every 300 s and writes to ``memory.reclaim`` only when all gates
-hold: the slice is ``mishe-plants.slice``, ``memory.current`` is above 85% of a
-finite ``memory.high``, and slice memory PSI is calm (``some`` avg10 and avg60
-both below 1.0). The write is capped at 2 GiB per run and never asks to reclaim
-below half of ``memory.high``. It changes no limit; stopping the duty is the
-whole undo. Unreadable inputs are reported, never treated as calm.
+This duty runs every 300 s and writes to ``memory.reclaim`` only when both gates
+hold: the slice is ``mishe-plants.slice`` and ``memory.current`` is above 85% of a
+finite ``memory.high``. The write never asks to reclaim below half of
+``memory.high``: up to 2 GiB when slice memory PSI is calm (``some`` avg10 and
+avg60 both below 1.0), or a bounded 256 MiB chunk when PSI is hot, instead of
+skipping and leaving the slice pinned at ``memory.high``. It changes no limit;
+stopping the duty is the whole undo. Unreadable inputs are reported, never
+treated as calm.
 
 Detector: after a write the run prints current before/after and the delta of
 ``memory.events high``, plus the file-cache refault rate since the previous run
