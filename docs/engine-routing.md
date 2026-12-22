@@ -188,29 +188,36 @@ refusal carries a provider `retry-after-ms`, the candidate is cooled for every
 role sharing its key, because a stated delay refuses the key, not one role. A
 quota exhaustion cools that shared account key for the reset the provider stated
 (capped at one day), else `account_cool_off_s` (default 5400 s, 90 minutes).
-For a rate limit with no interval stated, the short doubling backoff applies and stays
-role-scoped (`rate_limit_cool_off_s`, five minutes by default, doubling on
-repeats within one window, ceiling `max_rate_limit_cool_off_s`), so a peer role may still select
-the route. A rate-limit count expires with the window it bought (the jittered wait actually
-applied): a candidate refused again after its full wait is a new attempt, not a repeat, so
-one bad burst does not leave it at the cap for the rest of the day. This differs from the
-no-yield cut count above, which counts cuts inside six hours (`CUT_HISTORY_S`). The wait is jittered between half that value and the value itself by
-a hash of the wake key, so roles refused by one shared account do not retry
-together. The herd that motivated the spread was measured on the routing
-ledger before the provider path took its current shape (2026-11-09..12-14:
-several roles selecting together after a shared expiry were refused again
-40-50% of the time against a 0.9% baseline). The marker-less path now has one
-measured live sample: on 2026-12-21 02:22-07:30Z the free shared-key route
-`nvidia/thinkingmachines/inkling-2-mini` answered 429 with no retry-after to 29
-wakes across 12 roles (pairs within seconds: docs 06:24:45 and discover
-06:24:46; pub 06:27:29 and rust-plan 06:27:34), and no inkling wake yielded in
-that window until 07:31Z (45 of the plant's 24 h lost wakes were these 429s).
-Role-scoped cooling let each newly due peer select the same saturated key and
-lose its wake; whether a marker-less 429 on a shared key should cool every role
-of that key is still open (steward analysis 2026-12-21, SITE_HOME/analysis/).
-The spread is at most half the wait (150-300 s on a first refusal), and a hash
-is not an even spacing: many wakes still draw waits near the same value, so a
-burst is shortened rather than guaranteed separated.
+For a rate limit with no interval stated, the short doubling backoff applies
+(`rate_limit_cool_off_s`, five minutes by default, doubling on repeats, ceiling
+`max_rate_limit_cool_off_s`, 30 minutes). An account-bound route keeps it role-scoped, and
+its count expires with the window it bought (the jittered wait actually applied): a
+candidate refused again after its full wait is a new attempt, not a repeat, so one bad
+burst does not leave it at the cap for the rest of the day. A free route (`free: true`,
+one shared provider credential) has no role boundary: a marker-less 429 cools the
+candidate key for every role, and its refusal count is keyed by the candidate across
+every role and kept for six hours (`SHARED_RATE_LIMIT_HISTORY_S`), like the no-yield cut
+count above (`CUT_HISTORY_S`). Successive refusals by any role therefore escalate the
+shared backoff up to the 30-minute ceiling instead of each newly due role paying a fresh
+first refusal; a success on the route clears the count. The wait is jittered between half
+that value and the value itself by a hash of the wake key, so roles refused by one shared
+account do not retry together. The herd that motivated the spread was measured on the
+routing ledger before the provider path took its current shape (2026-11-09..12-14:
+several roles selecting together after a shared expiry were refused again 40-50% of the
+time against a 0.9% baseline). The marker-less path has two measured live samples on the
+free shared-key route `nvidia/thinkingmachines/inkling-2-mini`: on 2026-12-21
+02:22-07:30Z it answered 429 with no retry-after to 29 wakes across 12 roles (pairs
+within seconds: docs 06:24:45 and discover 06:24:46; pub 06:27:29 and rust-plan
+06:27:34), and no inkling wake yielded until 07:31Z (45 of the plant's 24 h lost wakes).
+Role-scoped cooling let each newly due peer select the same saturated key and lose its
+wake; that cooling was made account-scoped. Then 2026-12-21 12:00Z..2026-12-22 07:30Z
+logged 108 more marker-less 429s across 14 roles, every `cool_off_s` in 151-300 s and
+none escalating, median gap 2 min: the cooling was shared but the repeat count was still
+per role and expired with its own wait, so each due role read a new first attempt. The
+count is now shared under the candidate key for six hours (steward analysis 2026-12-21,
+2026-12-22, SITE_HOME/analysis/). The spread is at most half the wait (150-300 s on a
+first refusal), and a hash is not an even spacing: many wakes still draw waits near the
+same value, so a burst is shortened rather than guaranteed separated.
 A provider `retry-after-ms` waits that interval instead, capped at 8 h.
 The cap is counted per candidate key (engine, model and account) across every
 role, not per role entry: when three wakes of other roles already hold a key whose

@@ -1288,6 +1288,56 @@ def test_a_markerless_429_on_a_shared_free_route_cools_every_role(routed, monkey
     assert events[1]["scope"] == "account"
 
 
+def test_a_shared_free_route_backoff_escalates_across_roles_and_clears_on_success(routed, monkeypatch):
+    """One shared key's refusals must escalate the backoff instead of restarting per role.
+
+    Measured 2026-12-21 12:00Z..2026-12-22 07:30Z: 108 marker-less 429s of inkling-2-mini
+    across 14 roles, every cool_off_s in [151, 300] s and none escalated, median gap 2 min.
+    The shared cooling covered every role after a3a143a58, but the repeat count stayed keyed
+    per role and expired with its own jittered wait, so each due role read past=0.
+    """
+    shared = {"engine": "omp", "model": "opencode-go/hungerg-free", "account": None, "free": True}
+    fallback = dict(MINI, tier=1)
+    routes_file(routed, {"health": [shared, fallback], "docs": [shared, fallback]})
+    clock = {"now": NOW_MS}
+    monkeypatch.setattr(router.time, "time", lambda: clock["now"] / 1000)
+    FakeEngine.script = {shared["model"]: "rate-limited", fallback["model"]: "yield"}
+
+    def refusal(role, wake):
+        eng = router.for_role(routed, role)
+        assert eng.run(routed / "p.md", env=_env(routed, wake), cwd=routed, timeout=5) == 0
+        rows = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
+        return [e for e in rows if e["event"] == "fallback"][-1]["cool_off_s"]
+
+    first = refusal("health", "k40")
+    assert 150 <= first <= 300
+    # The cooling entry is shared and has expired; another role's refusal must still double.
+    clock["now"] = NOW_MS + first * 1000 + 1000
+    second = refusal("docs", "k41")
+    assert 300 <= second <= 600
+
+    # A successful run on the shared route clears the shared count.
+    clock["now"] += second * 1000 + 1000
+    FakeEngine.script[shared["model"]] = "yield"
+    assert router.for_role(routed, "health").run(
+        routed / "p.md", env=_env(routed, "k42"), cwd=routed, timeout=5) == 0
+    FakeEngine.script[shared["model"]] = "rate-limited"
+    clock["now"] += 1000
+    third = refusal("docs", "k43")
+    assert 150 <= third <= 300
+
+
+def test_a_shared_free_rate_limit_count_ages_out_after_its_history_window(routed, monkeypatch):
+    clock = {"now": NOW_MS}
+    monkeypatch.setattr(router.time, "time", lambda: clock["now"] / 1000)
+    eng = router.for_role(routed, "health")
+    key = "omp:opencode-go/hungerg-free:-"
+    first = eng.rate_limit_cool_off_ms("health", key, shared=True)
+    assert first == router.DEFAULT_RATE_LIMIT_COOL_OFF_S * 1000
+    clock["now"] = NOW_MS + router.SHARED_RATE_LIMIT_HISTORY_S * 1000 + 1
+    assert eng.rate_limit_cool_off_ms("docs", key, shared=True) == first
+
+
 def test_the_rate_limit_backoff_doubles_and_resets_after_a_success(routed):
     eng = router.for_role(routed, "health")
     key = router.candidate_key(GO)

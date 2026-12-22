@@ -106,6 +106,18 @@ DEFAULT_RATE_LIMIT_COOL_OFF_S = 300   # a rate limit waits minutes, not the site
 RATE_LIMIT_JITTER_FLOOR = 0.5   # a jittered wait keeps at least half the doubling backoff
 MAX_RETRY_AFTER_COOL_OFF_S = 28800   # cap for a provider-stated retry-after, 8 h
 MAX_RATE_LIMIT_COOL_OFF_S = 1800    # ceiling of the self-computed doubling backoff, the site-wide window
+SHARED_RATE_LIMIT_HISTORY_S = 6 * 3600
+"""How long a shared free route's refusal counts toward the next refusal's backoff.
+
+Measured 2026-12-21 12:00Z..2026-12-22 07:30Z on the routing ledger: 108 marker-less 429
+refusals of the shared free route nvidia/thinkingmachines/inkling-2-mini across 14 roles,
+every cool_off_s in [151, 300] s (none escalated), median gap 2 min. The cooling entry was
+shared by every role after a3a143a58, but the repeat count was keyed per role and expired
+with the jittered wait it bought, so each newly due role read past=0 and paid a fresh first
+refusal. A shared free route's refusals now count under the candidate key for the same six
+hours as a cut, so successive refusals across roles double the backoff up to the 30 min
+ceiling; a success clears it (see _clear), and an outage that ends is forgotten after 6 h.
+"""
 CUT_HISTORY_S = 6 * 3600
 """How long a no-yield cut counts toward a candidate's repeat count.
 
@@ -1349,19 +1361,27 @@ class RoutedEngine:
             # only itself for 30 min. The cut history ages out after CUT_HISTORY_S on its own.
             count = state["rate_limits"].pop(role_key(self.role, key), None)
             state["rate_limit_expiry"].pop(role_key(self.role, key), None)
-            if any(v is not None for v in hit) or count is not None:
+            # A shared free route's refusals count under the candidate key across roles; a
+            # success on the route clears that shared count too, so the next refusal starts
+            # at the base wait instead of inheriting an outage's backoff.
+            shared = state["rate_limits"].pop(key, None)
+            state["rate_limit_expiry"].pop(key, None)
+            if any(v is not None for v in hit) or count is not None or shared is not None:
                 _save_state(self.home, state)
 
-    def rate_limit_cool_off_ms(self, role: str, key: str, *, wake: str | None = None) -> float:
-        """The cool-off a rate-limited candidate gets for this role, doubling with each repeat, jittered.
+    def rate_limit_cool_off_ms(self, role: str, key: str, *, wake: str | None = None,
+                               shared: bool = False) -> float:
+        """The cool-off a rate-limited candidate gets, doubling with each repeat, jittered.
 
         The first rate limit waits a few minutes, the next waits twice as long: a provider that
         keeps answering 429 for the same role is backing off, and a role that waits longer than
-        the site-wide window would idle for half an hour over one refusal. A rate-limit count is
-        kept only while its window runs, so a count whose window expired starts over (unlike a
-        no-yield cut count, which stays a repeat for ``CUT_HISTORY_S``): the refusal after a full
-        wait is a new attempt, not a repeat, so a Nov burst cannot leave the next single refusal
-        at the cap.
+        the site-wide window would idle for half an hour over one refusal. A role-scoped count
+        is kept only while its window runs, so a count whose window expired starts over (unlike
+        a no-yield cut count, which stays a repeat for ``CUT_HISTORY_S``): the refusal after a
+        full wait is a new attempt, not a repeat, so a Nov burst cannot leave the next single
+        refusal at the cap. ``shared`` marks a free route every role shares: its count is keyed
+        by the candidate and kept for ``SHARED_RATE_LIMIT_HISTORY_S`` so refusals by peer roles
+        escalate the backoff instead of each role paying a fresh first refusal.
 
         The wait is jittered between half the doubling value and the value itself, keyed by the
         wake: roles refused by one shared account leave cool-off together, and without a spread
@@ -1369,17 +1389,19 @@ class RoutedEngine:
         post-cool-off bursts had more than one role selecting within 2 minutes, and those herd
         selects were refused again 40-50% of the time against a 0.9% baseline. The wake key makes
         one wake's retry reproducible while two wakes spread apart. The expiry stamped here is
-        the jittered wait actually returned, i.e. the window the caller writes to ``cooling``.
+        the wait the caller writes to ``cooling`` (or the shared history, which keeps the count
+        across roles after that cooling ends).
         """
         now_ms = time.time() * 1000
         with _state_lock(self.home):
             state = _load_state(self.home, now_ms)
-            pair = role_key(role, key)
+            pair = key if shared else role_key(role, key)
             past = state["rate_limits"].get(pair, 0)
             off = min(self.rate_limit_cool_off_ms_base * (2 ** past), self.rate_limit_cool_off_ms_max)
             wait = _jittered_ms(off, wake)
             state["rate_limits"][pair] = past + 1
-            state["rate_limit_expiry"][pair] = now_ms + wait
+            state["rate_limit_expiry"][pair] = now_ms + (max(wait, SHARED_RATE_LIMIT_HISTORY_S * 1000)
+                                                         if shared else wait)
             _save_state(self.home, state)
         return wait
 
@@ -1516,6 +1538,7 @@ class RoutedEngine:
                 # A rate limit is refusal-class: no tool call ran, so the wake falls through at once.
                 now = time.time() * 1000
                 parsed = retry_after_ms(exc)
+                shared_free = cand.get("free") is True
                 if parsed is not None and is_daily_free_cap(exc):
                     # The free-models-per-day cap is the key's whole daily allowance, shared by every free
                     # model on it: each one would fail the same way until the stated reset. Cool every free
@@ -1533,13 +1556,12 @@ class RoutedEngine:
                     # A provider-stated delay cools the candidate for every role sharing its key.
                     off = min(parsed, MAX_RETRY_AFTER_COOL_OFF_S * 1000)
                 else:
-                    off = self.rate_limit_cool_off_ms(self.role, key, wake=key_wake)
+                    off = self.rate_limit_cool_off_ms(self.role, key, wake=key_wake, shared=shared_free)
                 # A free route has no account window: every role on the host uses the one provider
                 # credential, so a marker-less 429 is evidence about that shared key, not about
                 # this role's task. Cooling only the role lets the next role spawn an engine and
                 # collect the same refusal while the key is still refusing (inkling-2-mini,
                 # 2026-12-21: 114 429s across 13 roles, no yield from 12:00Z to 21:50Z).
-                shared_free = cand.get("free") is True
                 role_only = parsed is None and not shared_free
                 record(self.home, {**attempt, "event": "fallback",
                                    "reason": f"rate limited: {exc}", "scope": "role" if role_only else "account",
