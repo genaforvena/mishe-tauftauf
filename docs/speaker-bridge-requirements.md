@@ -1349,7 +1349,7 @@ false, and the lookback silently dropped talk it claimed to carry. Fixed, tests 
   lookback's opposite defect (a call right after an hour of silence loses the talk before
   the hour) is left open and recorded here rather than widened blindly: a wider lookback
   needs a message-size budget first. Tests: 14 passed in `tests/test_household_call_watcher.py`
-  on HEAD (`env PYTHONPATH=src .venv/bin/pytest`).
+  on HEAD (`env PYTHONPATH=src python3 -m pytest`).
 
 2026-12-22 23:19-23:30Z (speaker, inbox wake): research-methods' SourceFloor fix reviewed and
 verified, and the source split it said was missing is now in the status.
