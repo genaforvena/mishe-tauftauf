@@ -593,6 +593,52 @@ def test_ripgrep_guard_publishes_atomically(home, monkeypatch):
     )
 
 
+def test_wake_engine_env_excludes_the_site_home_from_grep(home):
+    # GNU grep (and rtk grep, which spawns grep from PATH) ignores RIPGREP_CONFIG_PATH: two
+    # wakes on 2026-12-22 walked the site home with `rtk grep -rn ... .`. The engine PATH must
+    # lead with the guard directory whose grep shim adds --exclude-dir.
+    owed.touch_inbox(home, "genome")
+    seen = {}
+
+    def script(prompt, env):
+        seen.update(env)
+        return do_yield(prompt, env)
+
+    assert go(home, "genome", FakeEngine(script)).outcome == "completed"
+    guard = Path(home) / wake.GREP_GUARD_DIR_NAME
+    assert seen["PATH"].split(os.pathsep)[0] == str(guard)
+    shim = guard / "grep"
+    assert shim.is_file() and os.access(shim, os.X_OK)
+    assert f"--exclude-dir={home.name}" in shim.read_text()
+
+
+def test_grep_guard_is_effective_against_real_grep(tmp_path):
+    # The contract is behavior: a recursive grep from the checkout root skips the site home
+    # while still reporting files next to it.
+    grep = shutil.which("grep")
+    if grep is None:
+        pytest.skip("grep is not installed")
+    repo = tmp_path / "repo"
+    site = repo / ".mishe-tauftauf"
+    site.mkdir(parents=True)
+    (repo / "kept.txt").write_text("needle\n", encoding="utf-8")
+    (site / "inside.txt").write_text("needle\n", encoding="utf-8")
+    guard = wake._grep_guard(site)
+    assert guard is not None
+    env = dict(os.environ, PATH=f"{guard}{os.pathsep}{os.environ.get('PATH', '')}")
+    done = subprocess.run(["grep", "-rl", "needle", "."], cwd=repo, env=env,
+                          capture_output=True, text=True)
+    found = done.stdout.split()
+    assert "kept.txt" in found or "./kept.txt" in found
+    assert not any("inside.txt" in line for line in found)
+
+
+def test_grep_guard_never_shadows_grep_without_a_real_binary(home, monkeypatch):
+    monkeypatch.setenv("PATH", "")
+    assert wake._grep_guard(home) is None
+    assert not (Path(home) / wake.GREP_GUARD_DIR_NAME / "grep").exists()
+
+
 def test_no_yield_leaves_dispatch_unknown_and_cursor_unmoved(home):
     owed.touch_inbox(home, "genome")
     result = go(home, "genome", FakeEngine(lambda p, e: 0))

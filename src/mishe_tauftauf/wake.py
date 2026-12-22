@@ -10,6 +10,8 @@ from __future__ import annotations
 import inspect
 import math
 import os
+import shlex
+import shutil
 import sys
 import time
 import subprocess
@@ -126,6 +128,11 @@ LEDGER_LOCK_WAIT_SECONDS = 30.0
 # 2026-11-16). The config is a deterministic guard that does not depend on a mind reading its
 # dossier warning.
 RIPGREP_CONFIG_NAME = "ripgreprc"
+# Directory under the site home holding the per-wake GNU grep shim. GNU grep (and `rtk grep`,
+# which spawns `grep` from PATH) ignores RIPGREP_CONFIG_PATH, so on 2026-12-22 01:37Z two wakes
+# ran `rtk grep -rn ... .` from the checkout root and walked the 59k-file, 2.8 GiB site home,
+# driving host-load-headroom RED. The shim prepends --exclude-dir=<site-home basename>.
+GREP_GUARD_DIR_NAME = "grep-guard"
 
 
 @dataclass
@@ -1136,6 +1143,47 @@ def _ripgrep_guard(home) -> Path:
     return path
 
 
+def _real_grep(home) -> Path | None:
+    """The executable ``grep`` to shim, or None; never the shim itself."""
+    found = shutil.which("grep")
+    if found is None:
+        return None
+    guard_dir = (Path(home) / GREP_GUARD_DIR_NAME).resolve()
+    try:
+        if Path(found).resolve().parent == guard_dir:
+            found = shutil.which("grep", path="/usr/local/bin:/usr/bin:/bin")
+    except OSError:
+        return None
+    if found is None:
+        return None
+    path = Path(found)
+    return path if path.is_file() and os.access(path, os.X_OK) else None
+
+
+def _grep_guard(home) -> Path | None:
+    """Write and return a directory whose ``grep`` shim excludes the site home from searches.
+
+    GNU grep ignores ``RIPGREP_CONFIG_PATH``; ``rtk grep`` forwards to it via PATH. The
+    engine PATH has this directory prepended, so a recursive grep from the checkout root
+    skips the site home's directory while ordinary searches behave as before. Returns None
+    when the site home has no usable name or no real grep is reachable, so a broken shim
+    can never shadow grep.
+    """
+    name = Path(home).name or Path(home).resolve().name
+    real = _real_grep(home)
+    if not name or real is None:
+        return None
+    directory = Path(home) / GREP_GUARD_DIR_NAME
+    path = directory / "grep"
+    body = ("#!/bin/sh\n"
+            "# Mishe per-wake guard: keep recursive grep out of the site home.\n"
+            f"exec {shlex.quote(str(real))} --exclude-dir={shlex.quote(name)} \"$@\"\n")
+    write_text_atomic(path, body)
+    if not os.access(path, os.X_OK):
+        path.chmod(0o755)
+    return directory
+
+
 def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, repo, timeout, on_start=None):
     snap.tape_seq = max([owed.tape_cursor(home, role)] + [seq for seq, _ in mail])
     routed = bool(getattr(engine, "routed", False))
@@ -1176,6 +1224,10 @@ def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, r
             begin_records()
         env = dict(os.environ, MISHE_SEED_HOME=str(home), MISHE_ROLE=role, MISHE_WAKE_KEY=key,
                    RIPGREP_CONFIG_PATH=str(_ripgrep_guard(home)))
+        grep_guard = _grep_guard(home)
+        if grep_guard is not None:
+            env["PATH"] = os.pathsep.join(
+                part for part in (str(grep_guard), env.get("PATH", "")) if part)
         engine_started = time.monotonic()
         cut = {"kind": "none", "at": None}
         try:
