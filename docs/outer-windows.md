@@ -546,10 +546,11 @@ candidate. The router's repeat count is one candidate's failures inside its
 window: the no-yield cut count is kept while the cool-off it bought is running or a cut
 inside six hours (`CUT_HISTORY_S`) is recorded, and a yield does not clear it (only the
 role's rate-limit backoff and cool-offs written before the wake started clear on a yield);
-a rate-limit count expires with the jittered wait it bought (`rate_limit_expiry` in
-`routing-state.json`), so a next single cut after six clean hours or a refusal after its
-full wait is a new attempt, not a repeat at the cap (see
-[engine routing](engine-routing.md)) — so on 2026-12-13 the
+a role-scoped rate-limit count expires with the jittered wait it bought (`rate_limit_expiry` in
+`routing-state.json`), so a refusal after its full wait is a new attempt, not a repeat at the
+cap, while a shared free route's count is kept under the candidate key across roles for six
+hours (`SHARED_RATE_LIMIT_HISTORY_S`), so its refusals escalate even after the wait
+(see [engine routing](engine-routing.md)) — so on 2026-12-13 the
 muse-ember free candidate showed `repeat 1` on every row while it had lost 8 first-output wakes
 across 7 roles in a day, each cooled for that role only then (since 2026-12-13 a first-output cut
 cools globally on the first occurrence). The longer count is read from the same
