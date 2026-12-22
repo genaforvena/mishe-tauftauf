@@ -3377,6 +3377,35 @@ def test_evidence_binding_splits_owed_by_recoverable_bytes(tmp_path):
             + result["owed_undecided"]) == result["owed_rows"]
 
 
+def test_evidence_binding_does_not_call_a_row_lost_after_a_cut_search(
+        tmp_path, monkeypatch):
+    """A site search that stopped early cannot say a copy is absent.
+
+    The walk is capped so a huge site stays bounded. When it is cut, an unheld
+    row's ``lost``/``missing`` would claim the bytes are gone from a search
+    that never finished; the row must stay ``unknown`` instead, and ``unknown``
+    is counted in ``owed_undecided`` rather than in ``owed_permanent``.
+    """
+    home = tmp_path / "site"
+    (home / "artifacts").mkdir(parents=True)
+    (home / "records").mkdir(parents=True)
+    evidence = home / "artifacts" / "wake-rewritten.md"
+    evidence.write_text("bound bytes\n")
+    digest = _write_evidenced_outcome(home, "carol", evidence)
+    evidence.write_text("edited\n")
+    _binding_tape(home, [
+        (1, "2026-10-06T17:20:00Z", "carol",
+         f"[record] records/{digest}.json sha256={digest}\n"),
+    ])
+    # Fill the site past a one-entry cap so the walk is cut before finishing.
+    (home / "artifacts" / "other.md").write_text("other\n")
+    monkeypatch.setattr(discovery, "SITE_COPY_MAX_FILES", 1)
+    result = discovery._ledger_evidence_binding(home)
+    assert result["owed_recovery"] == {"unknown": 1}
+    assert result["owed_permanent"] == 0
+    assert result["owed_undecided"] == 1
+
+
 def test_evidence_binding_counts_a_verified_copy_outside_the_store(tmp_path):
     """An owed row's bytes archived elsewhere on the site are recoverable too.
 

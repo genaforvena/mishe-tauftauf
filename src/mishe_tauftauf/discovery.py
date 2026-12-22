@@ -5900,7 +5900,7 @@ SITE_COPY_MAX_FILES = 200_000
 """Entries one bounded site walk visits while looking for an owed row's bytes."""
 
 
-def _site_copies(home: Path, wanted: dict[str, str]) -> dict[str, str]:
+def _site_copies(home: Path, wanted: dict[str, str]) -> tuple[dict[str, str], bool]:
     """``digest -> path`` for bound files whose bytes survive elsewhere on the site.
 
     ``wanted`` maps each bound file's digest to its name. The bound-bytes store
@@ -5911,21 +5911,24 @@ def _site_copies(home: Path, wanted: dict[str, str]) -> dict[str, str]:
     hashes only files whose name is wanted; a same-named but different file is
     never counted because the whole file is hashed and compared. The walk stops
     after ``SITE_COPY_MAX_FILES`` visited entries so a huge site cannot make one
-    scan unbounded.
+    scan unbounded; the second value says whether it stopped that way, because
+    a search that did not finish is no evidence that a copy is absent.
     """
     by_name: dict[str, str] = {}
     for wanted_digest, name in wanted.items():
         by_name.setdefault(name, wanted_digest)
     if not by_name:
-        return {}
+        return {}, False
     skip = {"runtime", "records", "wakes", "releases", "bound-bytes", "cache",
             "chat", "__pycache__", "worktrees", "backups", "node_modules"}
     found: dict[str, str] = {}
     seen = 0
+    truncated = False
     for root, dirs, files in os.walk(home):
         dirs[:] = [d for d in dirs if d not in skip and d[:1] != "."]
         seen += len(files) + len(dirs)
         if seen > SITE_COPY_MAX_FILES:
+            truncated = True
             break
         for name in files:
             digest = by_name.get(name)
@@ -5937,11 +5940,12 @@ def _site_copies(home: Path, wanted: dict[str, str]) -> dict[str, str]:
                     found[digest] = str(candidate)
             except OSError:
                 continue
-    return found
+    return found, truncated
 
 
 def _owed_recovery(home: Path, event: dict, path: str | None, *,
-                   site_copies: dict[str, str] | None = None) -> str:
+                   site_copies: dict[str, str] | None = None,
+                   site_search_truncated: bool = False) -> str:
     """Whether an owed row's bound bytes can still be recovered.
 
     An owed row is work the gate says was lost. Whether it can be repaired
@@ -5953,10 +5957,11 @@ def _owed_recovery(home: Path, event: dict, path: str | None, *,
     ``lost`` means the path exists but the bytes are gone and no copy was
     found; ``missing`` means the path does not exist and no copy was found;
     ``unknown`` means the recorded digest is not a sha256, the copy is
-    unreadable or does not match, or the path cannot be resolved. ``held`` and
-    ``present`` are recoverable work. A row whose path carries the bound bytes
-    again is not owed at all (its class-B defect is gone), so that case is not
-    a value here.
+    unreadable or does not match, the path cannot be resolved, or the site
+    search stopped before it finished (``site_search_truncated``: absence was
+    not observed, so it is not evidence). ``held`` and ``present`` are
+    recoverable work. A row whose path carries the bound bytes again is not
+    owed at all (its class-B defect is gone), so that case is not a value here.
     """
     from .wall import BOUND_BYTES_DIR
 
@@ -5977,6 +5982,8 @@ def _owed_recovery(home: Path, event: dict, path: str | None, *,
         return "unknown"
     if site_copies and digest in site_copies:
         return "present"
+    if site_search_truncated:
+        return "unknown"
     candidate = Path(path) if os.path.isabs(path) else home / path
     return "lost" if candidate.exists() else "missing"
 
@@ -6452,13 +6459,15 @@ def _ledger_evidence_binding(home: Path, entries=None, trace=None, *,
             path = (event.get("evidence") or {}).get("path")
             if isinstance(digest, str) and len(digest) == 64 and path:
                 wanted[digest] = os.path.basename(path)
+    site_search_truncated = False
     if wanted:
-        site_copies = _site_copies(home, wanted)
+        site_copies, site_search_truncated = _site_copies(home, wanted)
     for _sequence, _recovery, row in unresolved_owed:
         event = row.pop("_event")
         recovery = _owed_recovery(
             home, event, (event.get("evidence") or {}).get("path"),
-            site_copies=site_copies)
+            site_copies=site_copies,
+            site_search_truncated=site_search_truncated)
         row["recovery"] = recovery
         owed_recovery[recovery] = owed_recovery.get(recovery, 0) + 1
         gate_rows.append(row)
