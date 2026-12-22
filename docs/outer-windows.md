@@ -1630,6 +1630,9 @@ never stated; with no receipt ages it falls back to bare `ok`. It fails closed â
 phone row at all the line is simply absent, never `ok`. Like the `NOTE3 sampler` line in
 the `senses` window above, this is the
 body-app path, not the adb sampler: a fresh `phone Redmi10` row never answers for it.
+When the phone row's `note3.status` is `unknown`, the newest sampler row is an adb-failure
+record, not a reading; the map then prints `; separate adb sampler tried N s ago: UNKNOWN
+(<reason>)` instead of a bare age that reads as a working sampler.
 
 
 The `rssi` line uses the Wi-Fi level only. A study beside it asks whether the

@@ -1164,6 +1164,23 @@ def test_note3_silent_app_line_separates_fresh_sampler_row(tmp_path):
                "adb sampler row 24 s old" in s for s in model["status"])
 
 
+def test_note3_failed_adb_sampler_row_is_named_unknown(tmp_path):
+    # Live 2026-12-22: a fresh adb-failure row (collector status unknown) beside
+    # the silent body app printed only "sampler row N s old", which reads as a
+    # working second path; the map must say the row carries no reading and why.
+    path = tmp_path / "phones.jsonl"
+    row = {"t": NOW.timestamp() - 10,
+           "redmi10": {"status": "ok", "age_s": 4.0},
+           "note3": {"status": "unknown", "age_s": 14.0,
+                     "reason": "Note3 sampler row unknown: adb: adb rc=1: adb: device 'abc' not found",
+                     "body_app": {"status": "silent", "app_state_unknown": False,
+                                  "reason": "Note3 body-app stream silent 15.0 h (light and RSSI)"}}}
+    path.write_text(json.dumps(row) + "\n")
+    model = _model(_state(FRESH_ILYA), phone=mt.read_phone_row(str(path)), now=NOW)
+    line = next(s for s in model["status"] if s.startswith("phone Note3 body app silent"))
+    assert "adb sampler tried 24 s ago: UNKNOWN (adb: adb rc=1: adb: device 'abc' not found)" in line, line
+
+
 def test_note3_body_app_line_names_unknown_app_state(tmp_path):
     path = tmp_path / "phones.jsonl"
     row = {"t": NOW.timestamp() - 100,

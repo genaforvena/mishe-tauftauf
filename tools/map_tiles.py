@@ -175,15 +175,23 @@ def read_phone_row(path):
         r = row["redmi10"]
         note3_app = None
         note3_sample_age_s = None
+        note3_sample_status = None
+        note3_sample_reason = None
         note3 = row.get("note3")
         if isinstance(note3, dict):
             if isinstance(note3.get("body_app"), dict):
                 note3_app = note3["body_app"]
             if _num(note3.get("age_s")):
                 note3_sample_age_s = note3["age_s"]
+            if isinstance(note3.get("status"), str):
+                note3_sample_status = note3["status"]
+            if isinstance(note3.get("reason"), str):
+                note3_sample_reason = note3["reason"]
         phone = {"age_s": r.get("age_s"), "status": r.get("status"),
                  "collector_t": row.get("t"), "note3_body_app": note3_app,
                  "note3_sample_age_s": note3_sample_age_s,
+                 "note3_sample_status": note3_sample_status,
+                 "note3_sample_reason": note3_sample_reason,
                  "phone_stamp_lag_s": r.get("phone_stamp_lag_s")}
         # Also fetch acceleration status from the stream log
         try:
@@ -1763,7 +1771,18 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         if _num(sample_age) and sample_age >= 0:
             sample_age_text = ("%s s" % int(sample_age) if sample_age < 120
                                else _gap_text(sample_age))
-            sample_clause = "; separate adb sampler row %s old" % sample_age_text
+            sample_status = (phone or {}).get("note3_sample_status")
+            if sample_status == "unknown":
+                # A fresh adb-failure row carries no reading (collector status unknown);
+                # naming only its age reads as a working sampler beside the silent app.
+                sample_reason = str((phone or {}).get("note3_sample_reason") or "")
+                prefix = "Note3 sampler row unknown: "
+                if sample_reason.startswith(prefix):
+                    sample_reason = sample_reason[len(prefix):]
+                sample_clause = ("; separate adb sampler tried %s ago: UNKNOWN (%s)"
+                                 % (sample_age_text, sample_reason or "no reading"))
+            else:
+                sample_clause = "; separate adb sampler row %s old" % sample_age_text
         m["status"].append("phone Note3 body app %s%s: %s" % (
             app.get("status"), app_state_qualifier, reason + sample_clause))
     elif app is not None:
