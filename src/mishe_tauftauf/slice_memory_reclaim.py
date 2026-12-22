@@ -16,8 +16,8 @@ stopping the duty is the whole undo. Unreadable inputs are reported, never
 treated as calm.
 
 Detector: after a write the run prints current before/after and the delta of
-``memory.events high``, plus the file-cache refault rate since the previous run
-(``workingset_refault_file``, persisted under ``discovery/``). A write still
+``memory.events.local high``, plus the file-cache refault rate since the previous
+run (``workingset_refault_file``, persisted under ``discovery/``). A write still
 blocked after ``WRITE_TIMEOUT_S`` is reported as a request with unknown
 ``current_after`` and exits 0 (the request was issued; partial reclaim is
 safe), so the 30 s duty watchdog does not kill it and trip OnFailure. The high counter
@@ -27,7 +27,7 @@ the slice was back at high within ~2 minutes, so a rising high counter is not
 by itself a reclaim failure. What would make the write pointless is a refault
 rate as high as the reclaim rate; the rate is reported, not yet gated on,
 because no measured threshold separates useful from churning reclaim. The
-``memory.events high`` counter is also sampled every run and its delta rate
+``memory.events.local high`` counter is also sampled every run and its delta rate
 reported beside the refault rate (not gated on): the kernel holds
 ``memory.current`` just below the watermark while the slice is pinned, so a
 point ``> 85%`` sample misses most pinned windows, while ``high`` keeps
@@ -147,7 +147,7 @@ def _read_psi_some(path: Path) -> tuple[float | None, float | None]:
 
 
 def _read_high_event(path: Path) -> int | None:
-    """``high`` counter from memory.events; None when unreadable."""
+    """``high`` counter from memory.events.local; None when unreadable."""
     try:
         lines = path.read_text().splitlines()
     except OSError:
@@ -195,7 +195,7 @@ def refault_rate(previous: dict | None, refault_now: int | None, now: float) -> 
 
 
 def high_event_rate(previous: dict | None, high_now: int | None, now: float) -> tuple[float | None, str]:
-    """``memory.events high`` events per minute since the previous sample; (None, why) when unknown.
+    """``memory.events.local high`` events per minute since the previous sample; (None, why) when unknown.
 
     Same baseline validity as ``refault_rate``: a missing key, a counter that
     went backwards or a stale/too-recent gap is UNKNOWN, never zero. ``high``
@@ -204,15 +204,15 @@ def high_event_rate(previous: dict | None, high_now: int | None, now: float) -> 
     sample misses; reported only, not gated on.
     """
     if high_now is None:
-        return None, "memory.events high unreadable"
-    if not isinstance(previous, dict) or "at" not in previous or "memory_events_high" not in previous:
+        return None, "memory.events.local high unreadable"
+    if not isinstance(previous, dict) or "at" not in previous or "memory_events_local_high" not in previous:
         return None, "no high-event baseline yet"
     elapsed = now - float(previous["at"])
     if elapsed < MIN_GAP_SECONDS:
         return None, f"baseline too recent ({elapsed:.0f}s)"
     if elapsed > MAX_GAP_SECONDS:
         return None, f"baseline stale ({elapsed:.0f}s)"
-    delta = high_now - int(previous["memory_events_high"])
+    delta = high_now - int(previous["memory_events_local_high"])
     if delta < 0:
         return None, "high-event counter reset"
     return delta / (elapsed / 60.0), f"{delta} high events in {elapsed:.0f}s"
@@ -241,7 +241,7 @@ def run_reclaim(cgroup_root: Path, slice_name: str = SLICE, *, write: bool = Tru
     current = _read_int(base / "memory.current")
     high = _read_int(base / "memory.high")
     psi10, psi60 = _read_psi_some(base / "memory.pressure")
-    high_before = _read_high_event(base / "memory.events")
+    high_before = _read_high_event(base / "memory.events.local")
     refault_now = _read_stat_counter(base / "memory.stat", "workingset_refault_file")
     previous = read_baseline(state_path) if state_path is not None else {}
     rate, rate_note = refault_rate(previous if state_path is not None else None, refault_now, now)
@@ -256,7 +256,7 @@ def run_reclaim(cgroup_root: Path, slice_name: str = SLICE, *, write: bool = Tru
         if refault_now is not None:
             baseline["workingset_refault_file"] = refault_now
         if high_before is not None:
-            baseline["memory_events_high"] = high_before
+            baseline["memory_events_local_high"] = high_before
         try:
             state_path.parent.mkdir(parents=True, exist_ok=True)
             state_path.write_text(json.dumps(baseline, sort_keys=True))
@@ -294,7 +294,7 @@ def run_reclaim(cgroup_root: Path, slice_name: str = SLICE, *, write: bool = Tru
                             f"{WRITE_TIMEOUT_S:g}s, current_after unknown")
         return record
     current_after = _read_int(base / "memory.current")
-    events_after = _read_high_event(base / "memory.events")
+    events_after = _read_high_event(base / "memory.events.local")
     record["current_after"] = current_after
     record["events_high_after"] = events_after
     if current_after is not None and current is not None:
