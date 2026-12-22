@@ -1,8 +1,8 @@
 """Consumer-side reader for release-ledger review fields (``mishe-release-records``).
 
-The binary ``rust/mishe-release-records`` prints the six top-level review-state
-fields of each ``work/releases/*.json`` record while skipping the large
-``check``/``config_before``/``config_after`` blobs without allocating them. This
+The binary ``rust/mishe-release-records`` prints every top-level field of each
+``work/releases/*.json`` record except the large ``check``/``config_before``/
+``config_after`` blobs, which are validated and skipped without allocating. This
 module owns binary resolution and the stdout contract; callers apply the hold
 decision to the decoded fields and never interpret the record text themselves.
 

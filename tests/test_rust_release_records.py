@@ -9,7 +9,7 @@ import pytest
 
 from mishe_tauftauf import release_records
 
-WANT = ["review_pending", "phase", "review_retry_state", "review_error", "observed", "source"]
+SKIP = {"check", "config_before", "config_after"}
 
 
 def _reference(directory):
@@ -23,7 +23,7 @@ def _reference(directory):
         if not isinstance(value, dict):
             out[path.name] = "not-object"
             continue
-        out[path.name] = {k: value[k] for k in WANT if k in value}
+        out[path.name] = {k: v for k, v in value.items() if k not in SKIP}
     return out
 
 

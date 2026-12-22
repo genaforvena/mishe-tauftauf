@@ -1,9 +1,10 @@
-//! mishe-release-records: read `work/releases/*.json` and print the six
-//! review-state fields of each record, skipping every other value unallocated.
+//! mishe-release-records: read `work/releases/*.json` and print every top-level
+//! field of each record except the three large payload blobs, while still
+//! validating the full document. Skipped blobs are not allocated.
 //!
 //! Contract: see CONTRACT.md. Usage: `mishe-release-records DIR`.
 //! stdout is one JSON object per `*.json` file in DIR, sorted by file name:
-//!   {"file":"<name>","fields":{<present wanted keys>}}
+//!   {"file":"<name>","fields":{<present non-blob keys>}}
 //!   {"file":"<name>","error":"unreadable|invalid|not-object"}
 //! Exit 0 on a completed directory scan (per-file errors are data lines),
 //! 2 when DIR exists but cannot be listed, 1 on usage/argv error.
@@ -17,15 +18,9 @@ use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// The six top-level keys the pending-review hold decision reads.
-const WANT: [&str; 6] = [
-    "review_pending",
-    "phase",
-    "review_retry_state",
-    "review_error",
-    "observed",
-    "source",
-];
+/// The three top-level keys the caller never reads: large payload blobs whose
+/// contents are skipped without allocation.
+const SKIP: [&str; 3] = ["check", "config_before", "config_after"];
 
 struct Rec(BTreeMap<String, Value>);
 
@@ -38,15 +33,14 @@ impl<'de> Visitor<'de> for RecVisitor {
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
         let mut out = BTreeMap::new();
         while let Some(key) = map.next_key::<String>()? {
-            if WANT.contains(&key.as_str()) {
+            if SKIP.contains(&key.as_str()) {
+                // Payload blobs: validate without allocating strings or containers.
+                let _: IgnoredAny = map.next_value()?;
+            } else {
                 // Duplicate keys: Python json.loads keeps the last, so inserting
                 // again after decoding this one does the same.
                 let value: Value = map.next_value()?;
                 out.insert(key, value);
-            } else {
-                // Values of unused keys are validated and discarded without
-                // allocating their strings or containers.
-                let _: IgnoredAny = map.next_value()?;
             }
         }
         Ok(out)
@@ -58,6 +52,7 @@ impl<'de> Deserialize<'de> for Rec {
         d.deserialize_map(RecVisitor).map(Rec)
     }
 }
+
 
 fn first_non_ws(bytes: &[u8]) -> Option<u8> {
     bytes
