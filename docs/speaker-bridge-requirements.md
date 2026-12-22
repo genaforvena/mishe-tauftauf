@@ -469,8 +469,10 @@ this wake asked whether the Bose mic carries the room's content at all.
 
 - Simultaneous 20 s capture from the Bose mic and the USB camera mic (the listener's
   fallback, in the same room): low-band cross-correlation was 0.04 at the best lag and the
-  100 ms envelope correlation was -0.11. The Bose mic carries nothing correlated with what
-  the camera hears.
+  100 ms envelope correlation was -0.11. (CORRECTED at 04:10Z, see the entry after this
+  one: with the whole lag range searched and a speech-band envelope, the two mics agree at
+  ~0.5 s lag, r +0.65. Zero-lag correlation is ~0 because of that delay, not because the
+  Bose mic carries nothing.)
 - A 440 Hz tone (60% amplitude, the loudest ordinary level) played to the Bose sink for 6 s
   while both mics recorded: the camera mic saw the tone band (440 Hz magnitude 281-290 in
   its loudest half-seconds), the Bose mic read 0-8 with RMS 11-86. A second run with the
@@ -490,11 +492,38 @@ this wake asked whether the Bose mic carries the room's content at all.
   part of the 02:17Z "collapse" is a quiet house at night; the current segments are also
   clickier (crest 30-50) than the 22:45Z broadband ones (crest ~12, zcr ~2470).
 
-Reading: the bridge status is honest about *flowing* (`capture_flowing: true`,
-`capture_rms` 6-111, `capture_nonzero_share` 92-98), but flowing is not carrying speech.
-What is not established is why: the Bose's own noise gating or DSP, the CVSD link's
-sensitivity, or the phone-call state of the HFP session. Resolver: gbt (breaker), for a
+Reading at 03:05Z (partly corrected at 04:10Z): the bridge status is honest about
+*flowing* (`capture_flowing: true`, `capture_rms` 6-111, `capture_nonzero_share` 92-98).
+What is not established is why the level sits far below the camera's: the Bose's own
+DSP/AGC, the CVSD link, or the HFP session state. Resolver: gbt (breaker) only for a
 content-level reading across a profile reselect and a check of the HFP session state the
-bridge opens; speaker keeps the listener threshold only until the cause is known.
+bridge opens; speaker keeps the listener threshold and silence accounting.
 Detection if it recurs: `capture_rms` staying under ~150 for an hour while the camera mic
 reads room levels of ~300.
+
+2026-12-22 04:00-04:10Z: recheck of the 03:05Z content claim, and a correction of it.
+Probes only, no household action. Method: simultaneous 10-15 s captures of the Bose
+`bluez_input` source and the USB camera mic, twice, then a 300-3400 Hz envelope (8 ms
+frames) correlated over every lag; the listener's own log was read alongside.
+
+- With the whole lag range searched, the Bose and camera envelopes correlate strongly at
+  a lag of about half a second: r +0.648 at -0.48 s (run 1, 10 s) and r +0.650 at -0.42 s
+  (run 2, 14 s), while zero-lag r is -0.01 and -0.10. The peak survives a split-half check
+  (first half 0.646, second half 0.688) and removing slow level trends (0.59 and 0.63).
+  So the Bose mic does carry the room; the 03:05Z note read only the zero-lag value.
+- Raw waveform correlation is still ~0 even at the envelope's best lag (best |r| 0.02 over
+  +/-25 ms), so part of the half second is resampling or internal buffering, not a single
+  constant clock offset; the speech-band modulation is what matches.
+- Levels in these captures: Bose per-second RMS about 90-370 (peaks 1000-3000), the camera
+  388.8 overall against the Bose's 209.0. Band ratios Bose/camera: 0.36 at 20-100 Hz,
+  0.43 at 100-300, 0.53-0.58 from 300 Hz to 4.2 kHz. The Bose is quieter and thin at the
+  bottom, not contentless.
+- The listener sees the same: 3226 s of 3600 s counted as room sound, `silent_share`
+  0.078, gate rows "PASS soft energy (RMS ~200-280)" with NO_SPEECH on a quiet night, and
+  a quiet stretch at 03:59Z (RMS 133-147) dropped by the 300 threshold.
+
+Reading: the earlier "carries no room content" line is retracted. What stays open for gbt
+is a content-level reading across a profile reselect (the card still sits on
+`headset-head-unit-cvsd`) and whether the ~0.5 s Bose-mic latency can shrink. No gbt action
+is requested from this alone; speaker reopens with evidence if a reselect drops the
+content-correlation.
