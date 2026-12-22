@@ -56,7 +56,7 @@ MIN_ACTIVE = 20
 SHIFT_DAYS = [d for d in range(-12, 13) if d != 0]   # 24 shifts: smallest possible p is 0.04
 AUC_MIN, P_MAX, LEAD_MIN = 0.60, 0.05, 0.03
 STALE_S = 6 * 3600     # newest RSSI row older than this: the log stopped, say so
-ROUTER_FRESH_S = 330   # the map's own router-station freshness bound (map_tiles RSSI_FRESH_S): past two bounds the verdict is retained history, not current, however fresh the 6 h study bound still finds it; one bound past is the ordinary poll race before the next router poll
+ROUTER_FRESH_S = 450   # the map's own router-station freshness bound (map_tiles RSSI_FRESH_S): past two bounds the verdict is retained history, not current, however fresh the 6 h study bound still finds it; one bound past is the ordinary poll race before the next router poll
 FEATURES = ("rssi_std", "rssi_step", "level_dev")
 DIM_LUMA = 20.0  # mirrors household_activity.QUIET_MIN_LUMA / map_tiles.DIM_LUMA: below this mean luma motion is unmeasurable (sensor floor)
 MIN_HOUR_POS, MIN_HOUR_NEG = 3, 5   # per hour-of-day stratum: active and calm buckets needed

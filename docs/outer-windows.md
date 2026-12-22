@@ -1507,10 +1507,10 @@ banded `median 2min`. Compact
 units also keep the clause on its rows: at live widths the spaced `median 31 s`
 split its unit onto a lone fourth wrapped row, and the pane cut showed `median
 31` with no unit and no sign of the loss. The bound parenthetical stays raw
-seconds (`(330s bound)`).
+seconds (`(450s bound)`).
 
 Three vantages are written by `tools/rssi_table.py`: the Redmi10 body queue
-(60 s bound), the router's view of Redmi-10 (330 s), and the Note3 adb
+(60 s bound), the router's view of Redmi-10 (450 s), and the Note3 adb
 sampler's own Wi-Fi link (180 s, one sampler row per minute). A stale reason
 names the age in the map's bands — seconds under two minutes, minutes under
 two hours, hours to 48 h, days beyond (`10 min old`, `3 h old`, `2.3d`) — not raw seconds beside a
@@ -1668,12 +1668,12 @@ result is separate from the Redmi10 phone-vantage result, which remains UNKNOWN
 when its RSSI row is stale.
 The one aggregate line the duty prints follows the phone vantage, carrying the
 router-station verdict when the phone is `UNKNOWN` and the router is not. That
-clause says "vantage is current" within the map's 330 s router freshness
+clause says "vantage is current" within the map's 450 s router freshness
 bound, and also within two bounds (the same ordinary poll race the map calls
 "past": the router polls about every 5.6 min), where it says "current (newest
-row 5 min old, ordinary poll race past the 5 min bound)"; past two bounds, or
+row 7 min old, ordinary poll race past the 7 min bound)"; past two bounds, or
 with no recorded age, it reads "verdict retained (newest row 60 min old, past
-the 5 min freshness bound; not current)" and still carries
+the 8 min freshness bound; not current)" and still carries
 the router's numbers, since the hourly producer makes the retained verdict the
 common case most of the hour. The 6 h study validity bound is unchanged.
 

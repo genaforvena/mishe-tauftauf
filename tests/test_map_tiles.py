@@ -3444,18 +3444,18 @@ def test_vantage_freshness_clause_names_each_vantage(tmp_path):
     ])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert line == ("rssi vantages: redmi10 past 85s (60s bound): 3% last hour, 66% fresh at poll, "
-                    "median 30s; router-station current 3min (330s bound): 19% last hour, "
+                    "median 30s; router-station current 3min (450s bound): 19% last hour, "
                     "100% fresh at poll, median 2min; note3 UNKNOWN (no rows)")
 
 
 def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
     # The router polls every ~5.6 min: a 200 s old row is normal there and stale for the phone.
     t = NOW.timestamp()
-    _write_rssi_history(tmp_path, [_rssi_row(t - 60, 61, 200), _rssi_row(t - 60, 30, 331)])
+    _write_rssi_history(tmp_path, [_rssi_row(t - 60, 61, 200), _rssi_row(t - 60, 30, 451)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert line == ("rssi vantages: redmi10 past 90s (60s bound): 2% last hour, 50% fresh at poll, "
-                    "median 45s; router-station past 6min (330s bound): 10% last hour, "
-                    "50% fresh at poll, median 4min; note3 UNKNOWN (no rows)")
+                    "median 45s; router-station past 8min (450s bound): 14% last hour, "
+                    "50% fresh at poll, median 5min; note3 UNKNOWN (no rows)")
 
 
 def test_vantage_stale_starts_at_two_bounds(tmp_path):
@@ -3466,10 +3466,10 @@ def test_vantage_stale_starts_at_two_bounds(tmp_path):
     # is one syllable ("past", not "past bound"): the 2-row pane-fit test
     # below shows the longer form wraps the live line to 3 rows.
     t = NOW.timestamp()
-    _write_rssi_history(tmp_path, [_rssi_row(t - 60, 120, 640)])
+    _write_rssi_history(tmp_path, [_rssi_row(t - 60, 120, 901)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert "redmi10 stale 3min (60s bound)" in line
-    assert "router-station stale 11min (330s bound)" in line
+    assert "router-station stale 16min (450s bound)" in line
     assert " past " not in line
 
 
@@ -3482,7 +3482,7 @@ def test_vantage_freshness_names_latest_failed_poll_as_unknown(tmp_path):
     _write_rssi_history(tmp_path, [row, failed])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     # The failed poll is one attempt of two: it must lower the share, not vanish from the denominator.
-    assert ("router-station UNKNOWN (330s bound): 5% last hour, 50% fresh at poll (1 no value), "
+    assert ("router-station UNKNOWN (450s bound): 5% last hour, 50% fresh at poll (1 no value), "
             "median 2min") in line
     # The redmi10 newest poll is itself an aged UNKNOWN (age 30, no value): dead, not current.
     assert "redmi10 UNKNOWN (60s bound)" in line
@@ -3495,7 +3495,7 @@ def test_vantage_median_age_shows_typical_age_beside_the_share(tmp_path):
     _write_rssi_history(tmp_path, [_rssi_row(t - 600, 40, 170), _rssi_row(t - 300, 45, 175),
                                    _rssi_row(t - 60, 50, 180)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert ("router-station current 4min (330s bound): 21% last hour, 100% fresh at poll, "
+    assert ("router-station current 4min (450s bound): 21% last hour, 100% fresh at poll, "
             "median 2min") in line
 
 
@@ -3526,11 +3526,11 @@ def test_vantage_freshness_names_the_gap_after_skipped_polls(tmp_path):
     _write_rssi_history(tmp_path, rows)
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     # the last usable poll's source is t-1600 (row t-1500 with age 100), 26 min before NOW
-    assert "router-station UNKNOWN; no usable poll for 26 min (330s bound)" in line
+    assert "router-station UNKNOWN; no usable poll for 26 min (450s bound)" in line
     # One failed poll right after a usable one is the ordinary race: keep the short word.
     rows = [_rssi_row(t - 60, 30, 100), _rssi_row(t - 30, 30, None)]
     _write_rssi_history(tmp_path, rows)
-    assert "router-station UNKNOWN (330s bound)" in mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "router-station UNKNOWN (450s bound)" in mt.vantage_freshness_clause(str(tmp_path), NOW)
 
 
 def test_vantage_freshness_aged_unknown_is_not_current(tmp_path):
@@ -3551,13 +3551,13 @@ def test_vantage_freshness_aged_unknown_is_not_current(tmp_path):
     rows += [station(t - 30 - 90 * i, 45, "UNKNOWN", absent) for i in range(18)]
     _write_rssi_history(tmp_path, rows)
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "router-station UNKNOWN; no usable poll for 31 min (330s bound)" in line, line
+    assert "router-station UNKNOWN; no usable poll for 31 min (450s bound)" in line, line
     assert "current" not in line.split("router-station")[1].split(";")[0], line
     # One aged-UNKNOWN poll right after a usable one stays short (ordinary race).
     rows = [station(t - 120, 60, -30), station(t - 30, 45, "UNKNOWN", absent)]
     _write_rssi_history(tmp_path, rows)
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "router-station UNKNOWN (330s bound)" in line, line
+    assert "router-station UNKNOWN (450s bound)" in line, line
     assert "no usable poll for" not in line, line
     # A usable row after the aged-UNKNOWN run restores the age verdict.
     rows = [station(t - 1800, 100, -30), station(t - 900, 45, "UNKNOWN", absent),
@@ -3724,17 +3724,17 @@ def test_vantage_age_is_banded_like_its_median(tmp_path):
     t = NOW.timestamp()
     _write_rssi_history(tmp_path, [_rssi_row(t - 60, 30, 150)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "router-station current 3min (330s bound)" in line, line
+    assert "router-station current 3min (450s bound)" in line, line
     assert "redmi10 past 90s (60s bound)" in line, line
     assert "current 210s" not in line and "past 444s" not in line, line
     # Hours-long stale stays decimal hours, not raw seconds or "11h".
     _write_rssi_history(tmp_path, [_rssi_row(t - 60, 30, 40000)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "router-station stale 11.1h (330s bound)" in line, line
+    assert "router-station stale 11.1h (450s bound)" in line, line
     # Multi-day stale bands to days like the legend; _age_text shares the band.
     _write_rssi_history(tmp_path, [_rssi_row(t - 60, 30, 200000)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "router-station stale 2.3d (330s bound)" in line, line
+    assert "router-station stale 2.3d (450s bound)" in line, line
     assert mt._age_text(30 * 3600) == "30 h"
     assert mt._age_text(49 * 3600) == "2.0d"
     assert mt._age_text(72 * 3600) == "3.0d"
@@ -3744,16 +3744,15 @@ def test_vantage_age_is_banded_like_its_median(tmp_path):
 def test_vantage_names_an_interior_hole_in_a_dense_poll_stream(tmp_path):
     # The live outage shape (2026-12-12 18:30-18:41Z): regular router polls, two
     # failed reads, so a long uncovered run sits between polls. Coverage is under
-    # 90% and the run is past the ordinary race, so the hole is named with where
-    # it ended instead of the median.
+    # 90% and the run is past the ordinary race (1.5x the 450 s bound), so the hole
+    # is named with where it ended instead of the median.
     t = NOW.timestamp()
     rows = [_rssi_row(t - 2000, 30, 100), _rssi_row(t - 1664, 30, 100),
-            _rssi_row(t - 1328, 30, 100), _rssi_row(t - 992, 30, 100),
-            _rssi_row(t - 60, 30, 100)]
+            _rssi_row(t - 1328, 30, 100), _rssi_row(t - 60, 30, 100)]
     _write_rssi_history(tmp_path, rows)
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert "router-station" in line
-    assert ", hole 10 min to " in line
+    assert ", hole 13 min to " in line
     assert "median" not in line.split("router-station")[1]
 
 
@@ -3841,7 +3840,7 @@ def test_frame_keeps_note3_silent_line_above_the_cut():
              "note3_sample_age_s": 240.0}
     model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
                            stability=(8, 1115, 2857))
-    model["status"].append("rssi vantages: redmi10 stale (65.0h ago) (< 60s bound); fresh at poll in 38% of 4273 rows (median 7 h; 0% last hour); router-station current (139s ago) (< 330s bound); fresh at poll in 92% of 4273 rows (median 2 min; 95% last hour)")
+    model["status"].append("rssi vantages: redmi10 stale (65.0h ago) (< 60s bound); fresh at poll in 38% of 4273 rows (median 7 h; 0% last hour); router-station current (139s ago) (< 450s bound); fresh at poll in 92% of 4273 rows (median 2 min; 95% last hour)")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
     text = mt.frame(model, NOW, color=False)
@@ -3867,7 +3866,7 @@ def test_frame_keeps_rssi_vantages_line_above_the_cut():
              "note3_sample_age_s": 46.0}
     model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
                            stability=(8, 1115, 2857))
-    model["status"].append("rssi vantages: redmi10 stale (65.0h ago) (< 60s bound); fresh at poll in 38% of 4273 rows (median 7 h; 0% last hour); router-station current (139s ago) (< 330s bound); fresh at poll in 92% of 4273 rows (median 2 min; 95% last hour)")
+    model["status"].append("rssi vantages: redmi10 stale (65.0h ago) (< 60s bound); fresh at poll in 38% of 4273 rows (median 7 h; 0% last hour); router-station current (139s ago) (< 450s bound); fresh at poll in 92% of 4273 rows (median 2 min; 95% last hour)")
     model["status"].append("night prior 21-05Z derived detail follows")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
@@ -3894,7 +3893,7 @@ def test_frame_keeps_bedroom_attempt_line_above_the_cut():
              "note3_sample_age_s": 46.0}
     model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
                            stability=(8, 1115, 2857))
-    model["status"].append("rssi vantages: redmi10 stale (68.7h ago) (< 60s bound); fresh at poll in 38% of 4273 rows (median 7 h; 0% last hour); router-station current (139s ago) (< 330s bound); fresh at poll in 92% of 4273 rows (median 2 min; 95% last hour)")
+    model["status"].append("rssi vantages: redmi10 stale (68.7h ago) (< 60s bound); fresh at poll in 38% of 4273 rows (median 7 h; 0% last hour); router-station current (139s ago) (< 450s bound); fresh at poll in 92% of 4273 rows (median 2 min; 95% last hour)")
     model["status"].append("latest bedroom camera attempt 11 s ago: UNKNOWN (Mac connection unavailable during source upload; last usable image 49 min ago)")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
@@ -3923,7 +3922,7 @@ def test_frame_keeps_audio_verdict_above_the_cut():
                            stability=(8, 1115, 2857))
     assert model["phone_history"].startswith("phone history:")
     assert not any(s.startswith("phone history") for s in model["status"])
-    model["status"].append("rssi vantages: redmi10 stale (68.7h ago) (< 60s bound); fresh at poll in 38% of 4273 rows (median 7 h; 0% last hour); router-station current (139s ago) (< 330s bound); fresh at poll in 92% of 4273 rows (median 2 min; 95% last hour)")
+    model["status"].append("rssi vantages: redmi10 stale (68.7h ago) (< 60s bound); fresh at poll in 38% of 4273 rows (median 7 h; 0% last hour); router-station current (139s ago) (< 450s bound); fresh at poll in 92% of 4273 rows (median 2 min; 95% last hour)")
     model["status"].append("latest bedroom camera attempt 11 s ago: image captured")
     model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room); bedroom camera 59% unavailable); window mean luma 37, activity 0.003")
     model["status"].append("audio livingroom: speech 19 s ago; listener row 11 s old; wake-word hints 40 in 7d, newest 47 s ago (not a person claim)")
@@ -3956,7 +3955,7 @@ def test_frame_audio_reserve_survives_three_row_vantages():
              "note3_sample_age_s": 46.0}
     model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
                            stability=(8, 1115, 2857))
-    model["status"].append("rssi vantages: redmi10 past 108s (60s bound): 26% last hour, 70% fresh (4 no value), median 32 s; router-station current 151s (330s bound): 70% last hour, 85% fresh (3 no value), hole 17 min to 14:44Z; note3 current 131s (180s bound): 68% last hour, 90% fresh (2 no value), hole 13 min to 14:43Z")
+    model["status"].append("rssi vantages: redmi10 past 108s (60s bound): 26% last hour, 70% fresh (4 no value), median 32 s; router-station current 151s (450s bound): 70% last hour, 85% fresh (3 no value), hole 17 min to 14:44Z; note3 current 131s (180s bound): 68% last hour, 90% fresh (2 no value), hole 13 min to 14:43Z")
     model["status"].append("latest bedroom camera attempt 2 min ago: image captured")
     model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room)); window mean luma 37, activity 0.003")
     model["status"].append("audio livingroom: speech 56 s ago; listener row 0 s old; wake-word hints 43 in 7d, newest 3 h ago (not a person claim)")
@@ -3987,7 +3986,7 @@ def test_frame_audio_reserve_keeps_unheard_clause_and_whole_clauses():
              "note3_sample_age_s": 46.0}
     model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
                            stability=(8, 1115, 2857))
-    model["status"].append("rssi vantages: redmi10 current 45s (60s bound): 36% last hour, 88% fresh (3 no value), median 30s; router-station current 3min (330s bound): 86% last hour, 92% fresh (2 no value), median 2min; note3 current 59s (180s bound): 83% last hour, 92% fresh (2 no value), hole 8 min to 13:15Z")
+    model["status"].append("rssi vantages: redmi10 current 45s (60s bound): 36% last hour, 88% fresh (3 no value), median 30s; router-station current 3min (450s bound): 86% last hour, 92% fresh (2 no value), median 2min; note3 current 59s (180s bound): 83% last hour, 92% fresh (2 no value), hole 8 min to 13:15Z")
     model["status"].append("latest bedroom camera attempt 60 s ago: image captured")
     model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled median; 75% living room); bedroom camera 60% unavailable; window mean luma 38, activity 0.004; darkest near-ties, 04Z 18")
     model["status"].append("audio livingroom: speech 67 s ago; listener row 4 s old; unheard 96 min of the last 24 h; newest segment dropped at the energy gate; last analysed 34 s ago; dropped rows here median RMS 257 (gate 300); wake-word hints 54 in 7d, newest 71 min ago (not a person claim)")
@@ -4024,7 +4023,7 @@ def test_frame_keeps_full_vantages_tail_when_attempt_line_shows():
         "leave-one-out 0/3, majority 0.33 (all 3 labels -60 dBm, no room spread)")}
     model = mt.build_model(FLOOR, None, state, None, phone, NOW,
                            stability=(8, 1115, 2857))
-    model["status"].append("rssi vantages: redmi10 stale (69.5h ago) (< 60s bound); fresh at poll in 38% of 4274 rows (median 7 h; 0% last hour); router-station current (309s ago) (< 330s bound); fresh at poll in 92% of 4274 rows (143 rows with no age) (median 2 min; 97% last hour)")
+    model["status"].append("rssi vantages: redmi10 stale (69.5h ago) (< 60s bound); fresh at poll in 38% of 4274 rows (median 7 h; 0% last hour); router-station current (309s ago) (< 450s bound); fresh at poll in 92% of 4274 rows (143 rows with no age) (median 2 min; 97% last hour)")
     model["status"].append("latest bedroom camera attempt 4 min ago: image captured")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
@@ -4055,7 +4054,7 @@ def test_frame_keeps_each_vantage_start_above_the_cut():
              "note3_sample_age_s": 46.0}
     model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
                            stability=(8, 1115, 2857))
-    model["status"].append("rssi vantages: redmi10 UNAVAILABLE; no usable poll for 84 min; fresh share UNKNOWN (no numeric ages; 27 rows with no value); router-station UNKNOWN; no usable poll for 13 min (330s bound): 81% last hour, 77% fresh (6 no value); note3 current 75s (180s bound): 97% last hour, 100% fresh, median 35 s")
+    model["status"].append("rssi vantages: redmi10 UNAVAILABLE; no usable poll for 84 min; fresh share UNKNOWN (no numeric ages; 27 rows with no value); router-station UNKNOWN; no usable poll for 13 min (450s bound): 81% last hour, 77% fresh (6 no value); note3 current 75s (180s bound): 97% last hour, 100% fresh, median 35 s")
     model["status"].append("latest bedroom camera attempt 3 min ago: image captured")
     model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16, 02/04Z 18; quietest 03Z activity 0.003 (pooled median; 74% living room); bedroom camera 60% unavailable); window mean luma 37, activity 0.003")
     model["status"].append("audio livingroom: speech 19 min ago; listener row 0 s old; newest segment dropped at the energy gate")
@@ -4089,7 +4088,7 @@ def test_frame_vantage_starts_outrank_audio_night_when_attempt_is_long():
              "note3_sample_age_s": 46.0}
     model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
                            stability=(8, 1115, 2857))
-    model["status"].append("rssi vantages: redmi10 UNKNOWN (60s bound): 36% last hour, 84% fresh (4 no value), median 31 s; router-station current 115s (330s bound): 93% last hour, 96% fresh (1 no value), median 2 min; note3 current 101s (180s bound): 96% last hour, 100% fresh, median 21 s")
+    model["status"].append("rssi vantages: redmi10 UNKNOWN (60s bound): 36% last hour, 84% fresh (4 no value), median 31 s; router-station current 115s (450s bound): 93% last hour, 96% fresh (1 no value), median 2 min; note3 current 101s (180s bound): 96% last hour, 100% fresh, median 21 s")
     model["status"].append("latest bedroom camera attempt 3 min ago: UNKNOWN (Mac connection unavailable during source upload; no answer for 2 h; host listed on Wi-Fi 114 s ago, but it did not answer a network probe (asleep, off or off the network all fit); last usable image 2 h ago)")
     model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled median; 74% living room); bedroom camera 59% unavailable; window mean luma 38, activity 0.004; darkest near-ties, 02/04Z 18")
     model["status"].append("audio livingroom: speech 21 min ago; listener row 6 s old; wake-word hints 42 in 7d, newest 3 h ago (not a person claim)")
@@ -4121,7 +4120,7 @@ def test_frame_long_attempt_shows_verdict_rows_and_keeps_audio():
              "note3_sample_age_s": 46.0}
     model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
                            stability=(8, 1115, 2857))
-    model["status"].append("rssi vantages: redmi10 UNKNOWN (60s bound): 36% last hour, 84% fresh (4 no value), median 31 s; router-station current 115s (330s bound): 93% last hour, 96% fresh (1 no value), median 2 min; note3 current 101s (180s bound): 96% last hour, 100% fresh, median 21 s")
+    model["status"].append("rssi vantages: redmi10 UNKNOWN (60s bound): 36% last hour, 84% fresh (4 no value), median 31 s; router-station current 115s (450s bound): 93% last hour, 96% fresh (1 no value), median 2 min; note3 current 101s (180s bound): 96% last hour, 100% fresh, median 21 s")
     model["status"].append("latest bedroom camera attempt 3 min ago: UNKNOWN (Mac connection unavailable during source upload; no answer for 2 h; host listed on Wi-Fi 114 s ago, but it did not answer a network probe (asleep, off or off the network all fit); last usable image 2 h ago)")
     model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled median; 74% living room); bedroom camera 59% unavailable; window mean luma 38, activity 0.004; darkest near-ties, 02/04Z 18")
     model["status"].append("audio livingroom: speech 21 min ago; listener row 6 s old; wake-word hints 42 in 7d, newest 3 h ago (not a person claim)")
@@ -4197,7 +4196,7 @@ def test_derived_cut_note_omits_fully_shown_audio_section():
              "note3_sample_age_s": 46.0}
     model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
                            stability=(8, 1115, 2857))
-    model["status"].append("rssi vantages: redmi10 UNKNOWN (60s bound): 36% last hour, 84% fresh (4 no value), median 31 s; router-station current 115s (330s bound): 93% last hour, 96% fresh (1 no value), median 2 min; note3 current 101s (180s bound): 96% last hour, 100% fresh, median 21 s")
+    model["status"].append("rssi vantages: redmi10 UNKNOWN (60s bound): 36% last hour, 84% fresh (4 no value), median 31 s; router-station current 115s (450s bound): 93% last hour, 96% fresh (1 no value), median 2 min; note3 current 101s (180s bound): 96% last hour, 100% fresh, median 21 s")
     model["status"].append("latest bedroom camera attempt 3 min ago: UNKNOWN (Mac connection unavailable during source upload; no answer for 2 h; host listed on Wi-Fi 114 s ago, but it did not answer a network probe (asleep, off or off the network all fit); last usable image 2 h ago)")
     model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); quietest 03Z activity 0.003 (pooled median; 74% living room); bedroom camera 59% unavailable; window mean luma 38, activity 0.004; darkest near-ties, 02/04Z 18")
     model["status"].append("audio livingroom UNKNOWN (no fresh listener row)")
@@ -4277,7 +4276,7 @@ def test_frame_keeps_night_prior_verdict_above_the_cut():
                            stability=(8, 1115, 2857))
     # Live-shaped vantages (2 wrapped rows; a longer stale clause wraps to
     # 3 and eats the whole budget before the night reserve runs).
-    model["status"].append("rssi vantages: redmi10 stale 76.5h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (330s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
+    model["status"].append("rssi vantages: redmi10 stale 76.5h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (450s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
     model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
     model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16; quietest 03Z activity 0.002 (luma from the living room camera only); window mean luma 37, activity 0.003")
     for i in range(10):
@@ -4314,7 +4313,7 @@ def test_frame_keeps_night_prior_exposure_row_above_the_cut():
         "leave-one-out 0/3, majority 0.33 (all 3 labels -60 dBm, no room spread)")}
     model = mt.build_model(FLOOR, None, state, None, phone, NOW,
                            stability=(8, 1115, 2857))
-    model["status"].append("rssi vantages: redmi10 stale 81.3h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (330s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
+    model["status"].append("rssi vantages: redmi10 stale 81.3h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (450s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
     model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
     model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room)); window mean luma 37, activity 0.003")
     for i in range(10):
@@ -4342,7 +4341,7 @@ def test_frame_never_shows_a_headless_clause_label_at_the_cut():
              "note3_sample_age_s": 46.0}
     model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
                            stability=(8, 1115, 2857))
-    model["status"].append("rssi vantages: redmi10 stale 81.3h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (330s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
+    model["status"].append("rssi vantages: redmi10 stale 81.3h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (450s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
     model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
     model["status"].append("night prior 21-05Z fits: darkest 03Z luma 16 (living-room); "
                            "quietest 03Z activity 0.003 (pooled median; 74% living room); "
@@ -4379,8 +4378,8 @@ def test_whole_clauses_trims_headless_median_and_hole():
     # comma that no label rule matched. A trailing separator is never kept.
     assert mt._whole_clauses(["note3 current 3min: 96% last hour, 100% fresh,"]) == \
         ["note3 current 3min: 96% last hour, 100% fresh"]
-    assert mt._whole_clauses(["router-station past 7min (330s bound): 72% last hour;"]) == \
-        ["router-station past 7min (330s bound): 72% last hour"]
+    assert mt._whole_clauses(["router-station past 7min (450s bound): 72% last hour;"]) == \
+        ["router-station past 7min (450s bound): 72% last hour"]
     assert mt._whole_clauses(["note3: 100% fresh, median 37s"]) == \
         ["note3: 100% fresh, median 37s"]
 
@@ -4421,7 +4420,7 @@ def test_frame_keeps_bedroom_unavailable_row_above_the_cut():
         "leave-one-out 0/3, majority 0.33 (all 3 labels -60 dBm, no room spread)")}
     model = mt.build_model(FLOOR, None, state, None, phone, NOW,
                            stability=(8, 1115, 2857))
-    model["status"].append("rssi vantages: redmi10 stale 81.3h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (330s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
+    model["status"].append("rssi vantages: redmi10 stale 81.3h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (450s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
     model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
     model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room); bedroom camera 59% unavailable); window mean luma 37, activity 0.003")
     for i in range(10):
@@ -4498,7 +4497,7 @@ def test_frame_day_prior_without_clustered_caveat_is_not_reserved():
         "leave-one-out 0/3, majority 0.33 (all 3 labels -60 dBm, no room spread)")}
     model = mt.build_model(FLOOR, None, state, None, phone, NOW,
                            stability=(8, 1115, 2857))
-    model["status"].append("rssi vantages: redmi10 stale 81.3h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (330s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
+    model["status"].append("rssi vantages: redmi10 stale 81.3h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (450s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
     model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
     model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room); bedroom camera 59% unavailable); window mean luma 37, activity 0.003")
     model["status"].append("learned day prior (living room): adopted; 15 hours usable, 12 drive a guess (living room by day, competing with the night prior 21-05Z; held-out 593h/38d)")
@@ -4524,7 +4523,7 @@ def test_fit_pane_trims_attempt_to_fund_night_verdict_row():
     tail = ["+-- legend " + "-" * 60] + ["legend %d" % i for i in range(8)]
     derived = [
         "rssi vantages: redmi10 UNAVAILABLE; no usable poll for 18 min (60s bound): 16% last hour, 50%",
-        "    fresh (10 no value); router-station UNKNOWN; no usable poll for 11 min (330s bound): 64%",
+        "    fresh (10 no value); router-station UNKNOWN; no usable poll for 11 min (450s bound): 64%",
         "    last hour, 85% fresh (3 no value); note3 current 2min (180s bound): 68% last hour, 90% fresh",
         "    (2 no value), hole 17 min to 17:39Z",
         "latest bedroom camera attempt 103 s ago: UNKNOWN (Mac connection unavailable during source",

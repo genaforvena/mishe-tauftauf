@@ -435,8 +435,8 @@ def host_uptime_clause(now, gaps, uptime_s=None):
     return ("host rebooted %s ago (%sZ): longer camera ages include downtime, not only camera loss"
             % (_gap_text(uptime_s), booted.strftime("%H:%M")))
 
-RSSI_FRESH_S = {"redmi10": 60, "router-station": 330, "note3": 180}  # each vantage's own staleness bound, as its reader applies it (tools/rssi_table.py)
-RSSI_ROUTER_POLL_S = 336  # measured median row gap of the router's RSSI polls (5.6 min); a cadence, not a bound
+RSSI_FRESH_S = {"redmi10": 60, "router-station": 450, "note3": 180}  # each vantage's own staleness bound, as its reader applies it (tools/rssi_table.py)
+RSSI_ROUTER_POLL_S = 338  # measured median row gap of the router's RSSI polls (5.6 min, 511 rows to 2026-12-22); a cadence, not a bound
 RSSI_COVERAGE_WINDOW_S = 3600  # trailing hour for the time-weighted fresh-coverage share
 
 def _fresh_coverage(sources, bound_s, now_s, window_s=RSSI_COVERAGE_WINDOW_S):

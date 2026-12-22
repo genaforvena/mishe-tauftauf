@@ -106,3 +106,32 @@ def test_adapter_parses_rssi_and_ble_lines():
     assert rt.rt.parse_rssi_line("0 100 wifi_link_rssi_dbm unavailable reason=disconnected")[0] == "unavailable"
     assert rt.rt.parse_ble_line("0 100 ble_scan_state adapter=x phase=window") == (100, "adapter=x phase=window")
     assert rt.rt.parse_kv_fields("adapter=x phase=window") == {"adapter": "x", "phase": "window"}
+
+
+def _router_site(tmp_path, row_age_s):
+    """A site whose newest router row is row_age_s old and lists the Redmi-10."""
+    (tmp_path / "network").mkdir(parents=True)
+    row = {"ts": NOW.timestamp() - row_age_s, "ok": True, "wan": {"up": True},
+           "clients": [{"name": rt.ROUTER_DEVICE, "dbm": -31, "band": "5"}]}
+    (tmp_path / "network" / "router.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    rt.configure(str(tmp_path), now=NOW)
+    return tmp_path
+
+
+def test_router_vantage_tolerates_an_ordinary_poll_gap(tmp_path):
+    # The producer runs on a 5-min timer: measured row gaps over its two-day
+    # log are median 338 s, p99 375 s, 61% above 330 s. A row 400 s old is a
+    # healthy feed between polls, and must still give the station's reading.
+    _router_site(tmp_path, 400)
+    out = rt.router_vantage()
+    assert out["rssi"] == -31 and out["rssi_age_s"] == 400.0
+    assert "reason" not in out
+
+
+def test_router_vantage_stale_row_is_unknown_never_old_value(tmp_path):
+    # Past one missed poll (450 s) the feed is not current: UNKNOWN with the
+    # age, never the last known number.
+    _router_site(tmp_path, rt.ROUTER_STALE_S + 1)
+    out = rt.router_vantage()
+    assert out["rssi"] == "UNKNOWN"
+    assert "stale > %d s" % rt.ROUTER_STALE_S in out["reason"]

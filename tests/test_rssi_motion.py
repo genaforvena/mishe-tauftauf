@@ -224,7 +224,7 @@ def test_router_archive_keeps_each_poll_once_and_only_the_named_client(tmp_path)
 def test_aggregate_line_names_the_current_router_verdict_with_its_numbers_when_phone_is_unknown():
     m = rm
     phone = {"vantage": "redmi10", "state": "UNKNOWN", "reason": "newest RSSI row is 999 s old"}
-    router = {"state": "SIGNAL", "newest_rssi_age_s": 100, "house": {"auc": {"rssi_step": 0.6, "rssi_std": 0.64, "level_dev": 0.5},
+    router = {"state": "SIGNAL", "newest_rssi_age_s": 400, "house": {"auc": {"rssi_step": 0.6, "rssi_std": 0.64, "level_dev": 0.5},
                                            "p_shift_null": {"std": 0.04}, "best_variance_feature": "std",
                                            "stratified_by_hour": {"p_shift_null": {"std": 0.11}},
                                            "joined": 80, "active": 9}}
@@ -248,17 +248,17 @@ def test_aggregate_line_names_the_current_router_verdict_with_its_numbers_when_p
     assert "router-station vantage is current: rssi-motion: UNKNOWN (router-station) too few joined buckets" in \
         m.aggregate_line({"redmi10": phone, "router-station": thin})
     # One bound past is the ordinary poll race: the router polls about every 5.6 min
-    # against this 330 s bound, so the verdict is still current, named as a race.
-    racing = dict(router, newest_rssi_age_s=331)
+    # against this 450 s bound, so the verdict is still current, named as a race.
+    racing = dict(router, newest_rssi_age_s=451)
     race_line = m.aggregate_line({"redmi10": phone, "router-station": racing})
-    assert ("router-station vantage is current (newest row 5 min old, ordinary poll race "
-            "past the 5 min bound)") in race_line
+    assert ("router-station vantage is current (newest row 7 min old, ordinary poll race "
+            "past the 7 min bound)") in race_line
     assert "retained" not in race_line and "not current" not in race_line
     # A retained router verdict past two bounds is history, not current,
     # even though the 6 h study bound still calls it valid (the live map calls the same vantage stale).
     retained = dict(router, newest_rssi_age_s=3600)
     retained_line = m.aggregate_line({"redmi10": phone, "router-station": retained})
-    assert "router-station verdict retained (newest row 60 min old, past the 5 min freshness bound; not current)" in retained_line
+    assert "router-station verdict retained (newest row 60 min old, past the 7 min freshness bound; not current)" in retained_line
     assert "vantage is current" not in retained_line
     assert "rssi-motion: SIGNAL house auc step 0.6" in retained_line
     # No recorded age cannot claim freshness either.

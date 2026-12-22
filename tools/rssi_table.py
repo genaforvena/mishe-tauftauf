@@ -50,8 +50,13 @@ REDMI10_LOG = os.environ.get(
 )
 ROUTER_LOG = ""      # SITE/network/router.jsonl, set by configure()
 NOTE3_GLOB = ""      # SITE/spatial/work/household/note3_samples_run*.jsonl
-# The router producer writes every 5 min, so its own freshness bound is wider.
-ROUTER_STALE_S = 330
+# The router producer writes on a 5-minute timer, so its own freshness bound is
+# wider. Measured over the two-day log it keeps (511 rows to 2026-12-22): row
+# gaps median 338 s, p99 375 s, and 61% of gaps exceed 330 s -- a 330 s bound
+# read a healthy feed as stale most of the time (08:53Z live: 333.8 s old,
+# UNKNOWN). 450 s is one missed poll beyond the p99 gap; a real outage (the
+# 713 s max gap, or a failed poll) still reads UNKNOWN.
+ROUTER_STALE_S = 450
 # The Note3 sampler writes one row per minute; a 2-minute poll sees rows up
 # to ~2 intervals old. 180 s (three samples) is the vantage bound.
 NOTE3_STALE_S = 180
