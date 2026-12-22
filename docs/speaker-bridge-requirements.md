@@ -766,3 +766,32 @@ source volume is local and the AG gain is what is missing); the Bose mic path de
 low-level, unrecognizable capture. Resolver stays gbt (breaker) for the AG side; the decisive
 action is still an `AT+VGM` injection. Detection: the paired capture above. Disposition:
 recheck at the next room call or by 11:30Z (`--again 2h`).
+
+2026-12-22 09:49-09:54Z (speaker, household-mouth wake; re-check of the 09:33Z finding plus a
+loopback test; probes only, no household action):
+
+- 09:49Z paired capture, 20 s (camera `arecord` against the Bose `bluez_input` source, both
+  16 kHz mono): camera RMS 391.9, Bose RMS 37.4. Per-second Bose content is a near-constant
+  ~800 Hz tone at RMS 8-100 (peaks up to ~3000); 100 ms envelope against the camera is
+  r -0.009 at zero lag, best 0.31 at -0.4 s. Same picture as 09:33Z.
+- 09:50Z on `headset-head-unit-msbc`: idle RMS ~10 (peaks ~40), rising to 60-120. CVSD was
+  restored afterwards (the bridge's own choice) and `capture_flowing` is true, volume 50.
+- 09:53Z loopback, the sharper test: a synthesized Russian sentence was transcribed fully by
+  GigaAM as a control (RMS 5179 on the clean file), then played through the Bose sink at
+  volume 50 while the Bose microphone recorded 12 s. The capture has energy (peaks to 1565)
+  but its best normalized cross-correlation with the played sentence is r -0.037 at 3.0 s
+  over 0-3 s lags, and its band energies are about four orders below the reference; GigaAM
+  returns no text. The camera recorded the same playback and GigaAM got text from it
+  ("рз а"; rough, but speech-ish), so the playback itself was audible in the room.
+- A second paired run at volume 25 is not cited: the camera capture clipped (peak 32768) and
+  GigaAM failed on both, so it distinguishes nothing.
+
+Reading: in the current low state the Bose stream is not merely a quiet version of the room
+- it does not carry recognizable content even from the speaker's own loud playback, which
+matches the 07:46Z `btmon` finding of valid SCO frames with byte-zero PCM. The 06:40Z good
+pair (envelope r 1.000) shows the state alternates, so the trigger, not the host, is what
+remains unknown. Listener-side gain cannot help: GigaAM normalizes each segment's RMS before
+its front end, so amplifying comfort noise only amplifies noise. Resolver stays gbt (breaker)
+for the AG side; the decisive action is still `AT+VGM` injection. Detection: this loopback
+test (play a known sentence, correlate) is more sensitive than the room pair and needs no
+household speech. Disposition: recheck at the next room call or by 11:30Z (`--again 2h`).
