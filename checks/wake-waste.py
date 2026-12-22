@@ -82,6 +82,16 @@ muse-ember free candidate had 8 first-output cuts across 7 roles in 24 h and eve
 "repeat 1", because the router's timeout count is cleared by the next successful yield. Counted
 from the same ledger rows over a longer window, so it adds context and never changes the RED.
 """
+RETRIED_AFTER_TIMEOUT_S = 60
+"""How soon after a timeout row a receipt can exist and still be the timeout's own.
+
+Measured 2026-12-22: senses' first-output timeout at 10:40:54Z was retried on another
+candidate and settled at 11:01:12Z (20 min later), system1's at 10:41:55Z (1 min) and
+docs' at 10:45:56Z (5 min). A receipt stamped after the row is the retry's settled
+wake under the same key, so the row is a timeout that was recovered, not a hand-back
+lost after the wake had already yielded; only a receipt at or before the row (plus
+this slack for clock order between the two writes) is the runner's settle of that run.
+"""
 
 
 def decode(line):
@@ -475,14 +485,27 @@ def rejected_call_run(stream):
     return run
 
 
-def has_yield_receipt(home, wake):
-    """Whether a retained wake key has the receipt the runner uses to settle dispatch."""
+def has_yield_receipt(home, wake, at=None):
+    """Whether a retained wake key has the receipt the runner uses to settle dispatch.
+
+    ``at`` is the timeout row's own time: a receipt stamped later than that is the
+    retry's settle under the same key (RETRIED_AFTER_TIMEOUT_S says why), so it is not
+    evidence about this run. An unreadable receipt falls back to its existence.
+    """
     if not isinstance(wake, str) or not wake or Path(wake).name != wake:
         return False
+    path = Path(home) / "wakes" / f"{wake}.yield.json"
     try:
-        return (Path(home) / "wakes" / f"{wake}.yield.json").is_file()
-    except OSError:
-        return False
+        if not path.is_file():
+            return False
+        if at is None:
+            return True
+        settled = json.loads(path.read_text()).get("settled_at")
+    except (OSError, ValueError, AttributeError):
+        return path.is_file()
+    if not isinstance(settled, (int, float)) or isinstance(settled, bool):
+        return True
+    return settled <= at + RETRIED_AFTER_TIMEOUT_S
 
 
 def live_job_at_cut(stream):
@@ -626,7 +649,7 @@ def evaluate(events, home, now):
             continue
         timed_out = ev["outcome"].startswith("timeout")
         if timed_out:
-            ev["yield_receipt"] = has_yield_receipt(home, ev["wake"])
+            ev["yield_receipt"] = has_yield_receipt(home, ev["wake"], ev["at"])
         key = ev["key"]
         try:
             stream, size = stream_size(home, ev["wake"])

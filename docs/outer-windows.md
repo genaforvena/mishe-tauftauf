@@ -451,7 +451,9 @@ a yield receipt, a `work` record (`.work.json` — it reported and exited withou
 for an unavailable model, so it was not killed mid-run), or younger than 40 minutes is not reported here.
 
 The RED message names a cause for each timeout or discard: `timeout after yield receipt` identifies
-an older router timeout row whose retained yield receipt proves the hand-back settled; `hard cap`
+a router timeout row whose retained yield receipt, stamped at or before the row, proves the hand-back
+settled before the engine was cut (a receipt stamped after the row belongs to the retry the timeout
+started under the same key, so such a row keeps its real cut class, e.g. `no first output`); `hard cap`
 (the recorded cap), `silent stall` (a
 childless engine silent for 600 seconds before its soft deadline, or 120 seconds once its calls are
 flagged as a loop), `no output` (the idle-gap watchdog past the deadline, after 300 seconds or

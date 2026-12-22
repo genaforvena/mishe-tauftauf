@@ -42,13 +42,31 @@ def test_hard_cap_timeout_is_red_and_names_candidate(tmp_path):
 
 def test_timeout_with_yield_receipt_is_separately_classified(tmp_path):
     (tmp_path / "wakes").mkdir()
-    (tmp_path / "wakes" / "settled.yield.json").write_text('{"result":"changed"}')
+    (tmp_path / "wakes" / "settled.yield.json").write_text(
+        json.dumps({"result": "changed", "settled_at": NOW - 120}))
 
     code, msg, _ = mod.evaluate([ev(wake="settled"), ev(wake="unsettled")], tmp_path, NOW)
 
     assert code == 2
     assert "1x timeout after yield receipt" in msg
     assert "1x hard cap" in msg
+
+
+def test_a_receipt_from_the_retry_after_a_timeout_is_not_the_row_s_hand_back(tmp_path):
+    # 2026-12-22 10:40Z: senses/docs/system1 timed out on no first output, were retried on
+    # another candidate, and settled under the same key 20/5/1 min later. The receipt is
+    # the retry's, so the row is an ordinary first-output cut, not a lost hand-back.
+    (tmp_path / "wakes").mkdir()
+    (tmp_path / "wakes" / "retried.yield.json").write_text(
+        json.dumps({"result": "verified", "settled_at": NOW + 1200}))
+
+    code, msg, _ = mod.evaluate(
+        [ev(wake="retried", reason="engine timed out: no first output within 120s")], tmp_path, NOW)
+
+    assert code == 2
+    assert "timeout after yield receipt" not in msg
+    assert "1x no first output" in msg
+
 
 def test_a_live_tool_wait_past_grace_is_not_named_no_output(tmp_path):
     # The witness wake 2026-12-08 14:50Z was cut at the tool-wait grace bound with live jobs; that is
