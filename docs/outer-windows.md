@@ -1679,10 +1679,16 @@ it. The first run (2026-11-25, 881 buckets) read `NO_SIGNAL`: variance scored
 map footer now reports the fresh router-station house result, its pooled and
 hour-stratified p values, and the number of buckets with phone motion UNKNOWN;
 it labels this as a house-wide correlation only, not room presence or occupancy.
-The null uses 24 whole-day shifts, so the smallest p it can report is 0.04: a
-`p=0.04` means the observed score beat every shift, not that it was 24 times
-stronger, and one lucky shift would move it to 0.08. Read it beside the AUC,
-which has no such floor. The hour-stratified p compares a mean over hour
+The day-shift null uses 24 whole-day shifts, so the smallest p it can report is
+0.04: a `p=0.04` means the observed score beat every shift, not that it was 24
+times stronger, and one lucky shift would move it to 0.08. Beside it the line
+carries `p ... vs rotation null`: 200 circular rotations of the RSSI series by
+random whole-bucket offsets, which keep the series contiguous (and so its own
+autocorrelation) while breaking its alignment with the label. It is not limited
+to 24 draws (smallest p 0.005) and does not assume the only confound is the
+daily rhythm; on the 2026-12-22 router-station report the day-shift p was 0.04
+(the floor) while the rotation p was 0.01. Read either p beside the AUC, which
+has no such floor. The hour-stratified p compares a mean over hour
 strata, and each shift can keep a different set of hours usable
 (`hours_used`; on the 2026-12-09 router-station report the observed set had 18
 hours and the shifts kept 0 to 21), so it is a coarser screen than the pooled p.

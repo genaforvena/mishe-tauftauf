@@ -24,6 +24,10 @@ Method and honesty rules:
   - Score: AUC (Mann-Whitney) of each feature for the label. 0.5 is chance.
   - Null: the same AUC with the RSSI series shifted by 1..12 whole days either way, which
     keeps the daily rhythm but breaks the real coincidence. p = (1+#null>=obs)/(1+N).
+  - Second null beside it: 200 circular rotations by random whole-bucket offsets, reported as
+    p_rotation_null for the best variance feature. It keeps the series contiguous and its
+    autocorrelation, is not floored at 0.04 by 24 shifts, and does not assume the only
+    confound is the daily rhythm. The verdict above is unchanged by it.
   - Verdict SIGNAL needs a variance feature AUC >= 0.60, p <= 0.05 and a lead of >= 0.03 over
     the level feature. Otherwise NO_SIGNAL. Too little data, a missing input or a stale input
     is UNKNOWN. A SIGNAL here means correlation with camera activity, not presence or a room.
@@ -35,6 +39,7 @@ import importlib.util
 import json
 import math
 import os
+import random
 import sys
 from pathlib import Path
 
@@ -54,6 +59,12 @@ MIN_ACCEL = 20
 MIN_JOINED = 300
 MIN_ACTIVE = 20
 SHIFT_DAYS = [d for d in range(-12, 13) if d != 0]   # 24 shifts: smallest possible p is 0.04
+# Rotation null: the RSSI series circularly shifted by a random whole-bucket offset, so the
+# series keeps its continuity (an autocorrelated feature keeps its autocorrelation) while its
+# coincidence with the label breaks. The day-shift null moves the series by whole days only,
+# which keeps the daily rhythm but can miss a signal whose real alignment is not at 24 h.
+ROTATIONS = 200
+ROTATION_SEED = 11
 AUC_MIN, P_MAX, LEAD_MIN = 0.60, 0.05, 0.03
 STALE_S = 6 * 3600     # newest RSSI row older than this: the log stopped, say so
 ROUTER_FRESH_S = 450   # the map's own router-station freshness bound (map_tiles RSSI_FRESH_S): past two bounds the verdict is retained history, not current, however fresh the 6 h study bound still finds it; one bound past is the ordinary poll race before the next router poll
@@ -210,6 +221,34 @@ def score(feats, label, shift_s=0):
     n_pos, n_neg = len(pos[FEATURES[0]]), len(neg[FEATURES[0]])
     return {f: auc(pos[f], neg[f]) for f in FEATURES}, n_pos, n_neg
 
+def p_rotation(feats, label, feature, rotations=ROTATIONS, seed=ROTATION_SEED):
+    """p of the observed AUC under a circular-rotation null: (1 + #null >= obs) / (1 + N).
+
+    Each null circularly shifts the RSSI buckets by a random whole-bucket offset, so every
+    bucket keeps its neighbours and the series keeps its autocorrelation; only the alignment
+    with the label changes. Unlike the day-shift null this is not limited to 24 shifts, so its
+    smallest p is 1/(1 + rotations), and it does not assume the only confound is the daily
+    rhythm. Returns None when too few rotations produce a score to judge.
+    """
+    obs = score(feats, label)[0][feature]
+    if obs is None or len(feats) < 2:
+        return None
+    ts = sorted(feats)
+    lo, span = ts[0], ts[-1] - ts[0]
+    if span <= 0:
+        return None
+    rng = random.Random(seed)
+    nulls = []
+    for _ in range(rotations):
+        off = rng.randrange(1, span // BUCKET_S + 1) * BUCKET_S
+        shifted = {(t + off - lo) % span + lo: v for t, v in feats.items()}
+        r = score(shifted, label)[0][feature]
+        if r is not None:
+            nulls.append(r)
+    if len(nulls) < 10:
+        return None
+    return round((1 + sum(1 for x in nulls if x >= obs)) / (1 + len(nulls)), 3)
+
 
 def stratified(feats, label, shift_s=0):
     """Mean over hours of day (UTC) of the per-hour AUC, so the daily rhythm cannot carry the score.
@@ -251,6 +290,7 @@ def study(feats, label):
     p = {f: round((1 + sum(1 for x in nulls[f] if x >= obs[f])) / (1 + len(nulls[f])), 3) for f in FEATURES}
     best = max(("rssi_std", "rssi_step"), key=lambda f: obs[f])
     lead = obs[best] - obs["level_dev"]
+    p_rot = p_rotation(feats, label, best)
     sig = obs[best] >= AUC_MIN and p[best] <= P_MAX and lead >= LEAD_MIN
     hours, s_obs = stratified(feats, label)
     s_nulls = {f: [] for f in FEATURES}
@@ -262,7 +302,7 @@ def study(feats, label):
     s_p = {f: round((1 + sum(1 for x in s_nulls[f] if x >= s_obs[f])) / (1 + len(s_nulls[f])), 3)
            if s_obs[f] is not None else None for f in FEATURES}
     return {"state": "SIGNAL" if sig else "NO_SIGNAL", "joined": n_pos + n_neg, "active": n_pos,
-            "auc": {f: round(obs[f], 3) for f in FEATURES}, "p_shift_null": p,
+            "auc": {f: round(obs[f], 3) for f in FEATURES}, "p_shift_null": p, "p_rotation_null": p_rot,
             "null_auc_median": {f: round(sorted(nulls[f])[len(nulls[f]) // 2], 3) for f in FEATURES},
             "best_variance_feature": best, "lead_over_level": round(lead, 3),
             "stratified_by_hour": {"hours_used": hours,
@@ -345,6 +385,7 @@ def summary(res):
         # h.reason ("too few joined buckets") read as if the whole signal had no evidence.
         return f"rssi-motion: UNKNOWN ({vantage}) {h.get('reason') or 'no auc in the study'}"
     a, p = h["auc"], h["p_shift_null"][h["best_variance_feature"]]
+    rot_p = h.get("p_rotation_null")
     strat = h.get("stratified_by_hour") or {}
     strat_p = (strat.get("p_shift_null") or {}).get(h["best_variance_feature"])
     # The pooled p alone overstates the verdict: the rssi-motion experiment was adopted on a pooled
@@ -352,8 +393,11 @@ def summary(res):
     # UNKNOWN) instead of hiding the caveat a reader would otherwise only see on the map SVG.
     strat_text = (f"{strat_p}" if isinstance(strat_p, (int, float)) and not isinstance(strat_p, bool)
                   else "UNKNOWN")
+    rot_text = (f"{rot_p}" if isinstance(rot_p, (int, float)) and not isinstance(rot_p, bool)
+                else "UNKNOWN")
     return (f"rssi-motion: {res['state']} house auc step {a['rssi_step']} std {a['rssi_std']} level {a['level_dev']}, "
-            f"p {p} vs day-shift null, hour-stratified p {strat_text}, {h['joined']} buckets, {h['active']} active")
+            f"p {p} vs day-shift null, p {rot_text} vs rotation null, hour-stratified p {strat_text}, "
+            f"{h['joined']} buckets, {h['active']} active")
 
 
 def aggregate_line(results):

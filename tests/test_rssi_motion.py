@@ -225,7 +225,8 @@ def test_aggregate_line_names_the_current_router_verdict_with_its_numbers_when_p
     m = rm
     phone = {"vantage": "redmi10", "state": "UNKNOWN", "reason": "newest RSSI row is 999 s old"}
     router = {"state": "SIGNAL", "newest_rssi_age_s": 400, "house": {"auc": {"rssi_step": 0.6, "rssi_std": 0.64, "level_dev": 0.5},
-                                           "p_shift_null": {"std": 0.04}, "best_variance_feature": "std",
+                                          "p_shift_null": {"std": 0.04}, "p_rotation_null": 0.005,
+                                          "best_variance_feature": "std",
                                            "stratified_by_hour": {"p_shift_null": {"std": 0.11}},
                                            "joined": 80, "active": 9}}
     line = m.aggregate_line({"redmi10": phone, "router-station": router})
@@ -233,8 +234,8 @@ def test_aggregate_line_names_the_current_router_verdict_with_its_numbers_when_p
     # The signal keeps only this line as the UNKNOWN cause, so the router verdict must carry its
     # evidence (auc, pooled and hour-stratified p, buckets), not just the word SIGNAL.
     assert ("| router-station vantage is current: rssi-motion: SIGNAL house auc step 0.6 std 0.64 "
-            "level 0.5, p 0.04 vs day-shift null, hour-stratified p 0.11, 80 buckets, 9 active "
-            "(its line follows)") in line
+            "level 0.5, p 0.04 vs day-shift null, p 0.005 vs rotation null, hour-stratified p 0.11, "
+            "80 buckets, 9 active (its line follows)") in line
     # A missing stratified section is said UNKNOWN, never omitted or filled with the pooled p.
     no_strat = {"state": "SIGNAL", "house": {k: v for k, v in router["house"].items()
                                             if k != "stratified_by_hour"}}
@@ -294,6 +295,24 @@ def test_summary_names_the_stale_vantage_and_never_reads_as_fresh_signal():
     # Missing vantage key defaults to the phone vantage, never a bare UNKNOWN.
     assert m.summary({"state": "UNKNOWN", "reason": "log missing"}) == \
         "rssi-motion: UNKNOWN (redmi10) log missing"
+
+def test_rotation_null_keeps_continuity_and_is_not_floored_at_the_day_shift_minimum():
+    """A rotation shift breaks the label alignment but keeps the series contiguous.
+
+    Counterexample this guards: a variance feature whose real alignment is not at 24 h would
+    read p=0.04 under the 24 day-shift null (the smallest it can give) whether or not the
+    coincidence is real; the rotation null has 200 draws, so it can say 0.01 or 0.5.
+    """
+    f, lab = make(18, planted=True)
+    p_rot = rm.p_rotation(f, lab, "rssi_step")
+    assert p_rot is not None and p_rot < 0.05
+    f, lab = make(18, planted=False)
+    p_rot = rm.p_rotation(f, lab, "rssi_step")
+    assert p_rot is not None and p_rot > 0.05
+    # Deterministic: same seed, same answer; too few buckets is UNKNOWN (None), never a guess.
+    assert rm.p_rotation(f, lab, "rssi_step") == rm.p_rotation(f, lab, "rssi_step")
+    assert rm.p_rotation({T0: {"rssi_std": 1.0, "rssi_step": 1.0, "level_dev": 0.0, "phone_acc_std": None}},
+                         {T0: True}, "rssi_step") is None
 
 def test_camera_buckets_drop_sensor_floor_buckets():
     import datetime as dt
