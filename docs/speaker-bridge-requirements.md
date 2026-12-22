@@ -1079,3 +1079,30 @@ this wake adds is that the spectrum argument from 15:25Z must be read against th
 source: the band limit is expected, only the word yield is evidence. In the same minutes the
 camera read RMS ~1230 at zcr ~2275 with no words either (quiet room), so the Bose's empty text
 cannot be separated from a quiet room in this sample; only a paired test during speech can.
+
+2026-12-22 16:36-16:40Z: the paired test during real speech, and the source gain as the
+variable. Probes and two answered calls, no code change. The room was talking (16:35-16:38Z
+rows in the text-around-us stream) and called "миша миша ..." at 16:37:07Z and 16:37:51Z.
+
+- FIFO vs direct `bluez_input`, same minutes, source at 100%: per-second RMS through the
+  FIFO [7.8, 9.4, 6.3, 74.7, 71.4, 9.2, 23.8, 19.8, 5.3, 108.4, 144.6] against the direct
+  source [9.5, 7.0, 73.5, 68.4, 26.1, 11.2, 29.0, 5.4, 104.8]. The bridge FIFO does not
+  attenuate; the level is what the HFP source delivers.
+- Source volume was 100% (0 dB), unmuted. Raised to 200% (18.06 dB) with `pactl
+  set-source-volume bluez_input.28_11_A5_B8_9E_A2.0 200%`, the same room read RMS 60-2200
+  per second (peaks up to 21788), and a 25 s FIFO read during speech transcribed by GigaAM
+  as "миша миша скажи пожалуйста ты зачем так громко тпишишь раньше ты мне отвечал что" -
+  the call's actual words. At 100% the listener dropped the same source as silence.
+- The volume persists across HFP close/reopen (read 200% after the card returned to
+  `a2dp-sink` and back), so it is a durable setting, not a session accident.
+- Cost of the extra gain: at 200% the speech read clipped (1126 of 161792 samples at the
+  32767 rail, peak 32768). At 150% (10.57 dB) the next read had peak 21563 and no clipped
+  samples, but the room had gone quiet by then (RMS 175-2645, GigaAM empty) so 150% is not
+  yet shown to transcribe speech; only 200% is.
+
+Reading: the "low-gain state" entries above were measured with the source at 100%. The Bose
+mic does carry the room's speech; the listener's fixed RMS 300 gate and GigaAM's level
+normalization both sit above what CVSD delivers at 100%. Open: the best gain (150 vs 200)
+needs one speech sample at 150 to decide, and clipping at 200 is the risk. Next bounded
+action: on the next call, read at 150% and compare its GigaAM text with the camera's
+transcript row for the same seconds.
