@@ -856,3 +856,22 @@ for confirming on gbt's side; the household-level question is whether the Bose m
 used at all, and the fallback (USB camera as the primary microphone with the Bose as the
 voice) is already wired. Detection: the paired envelope correlation and the loopback test.
 Disposition: recheck at the next room call or by 12:30Z (`--again 2h`).
+
+2026-12-22 11:04-11:07Z (field-review, probes only, no household action):
+
+- The live source is CVSD (`api.bluez5.codec = "cvsd"`, 8 kHz mono, profile
+  `headset-head-unit`) and its PipeWire source volume is 100% (`mono: 65536 / 100% /
+  0.00 dB`, base 100%), so no host-side volume attenuation explains the low capture.
+  PipeWire's `rfcomm_ag_set_volume()` sends `+VGM` on RX volume changes, but the
+  source is already at maximum, so there is nothing more to ask of that path.
+- Quiet-room noise floor, 6 s in parallel, `pw-record` on each source: Bose RMS 247.8
+  (max 3700, 99.3% nonzero, 8 kHz), camera RMS 2309.7 (max 18384, 48 kHz). The Bose
+  delivers a signal, not silence, roughly 19 dB below the camera's level in the same
+  room; that matches the 10:36Z paired-capture reading (envelope mean 372.5 vs 9.6)
+  and the injected-`+VGM` result: the attenuation is downstream of the SLC, in the
+  Bose's mic DSP/AGC or the CVSD HF path, which the host cannot set.
+- Open discriminating experiment (not run: wake time): the Bose is only a 8 kHz
+  narrowband path while the camera is 48 kHz wideband. Compare the two on the same
+  spoken sentence after band-limiting the camera to 300-3400 Hz; if the Bose still
+  loses ~19 dB, it is gain, if it closes, it is bandwidth. No code change follows
+  until that is measured.
