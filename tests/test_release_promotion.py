@@ -15,6 +15,18 @@ def git(repo, *args):
     return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
 
 
+_REAL_SUBPROCESS_RUN = subprocess.run
+
+
+def _delegate_non_systemd(fake):
+    """Let release-ledger reads reach the real binary while a test fakes systemd."""
+    def run(argv, **kw):
+        if argv and argv[0] in ("systemd-run", "systemctl"):
+            return fake(argv, **kw)
+        return _REAL_SUBPROCESS_RUN(argv, **kw)
+    return run
+
+
 @pytest.fixture
 def tree(tmp_path):
     repo=tmp_path / "repo"; repo.mkdir(); home=tmp_path / "home"; home.mkdir()
@@ -882,7 +894,7 @@ def test_rearm_scan_rearms_a_destroyed_payment_probe(tmp_path,monkeypatch):
     (tmp_path/"dispatch").mkdir()
     (tmp_path/"work/reviews").mkdir(parents=True)
     calls=[]
-    monkeypatch.setattr(p.subprocess,"run",lambda argv,**kw:calls.append(argv))
+    monkeypatch.setattr(p.subprocess,"run",_delegate_non_systemd(lambda argv,**kw:calls.append(argv)))
     identity="pay-lost"
     now=time.time()
     write_json(p.record_path(tmp_path,identity),
@@ -1697,7 +1709,7 @@ def test_scan_arms_a_legacy_review_that_failed_without_a_recorded_retry(tmp_path
     (tmp_path/"work/reviews").mkdir(parents=True)
     (tmp_path/"work/releases").mkdir(parents=True)
     calls=[]
-    monkeypatch.setattr(p.subprocess,"run",lambda argv,**kw:calls.append(argv))
+    monkeypatch.setattr(p.subprocess,"run",_delegate_non_systemd(lambda argv,**kw:calls.append(argv)))
     now=time.time()
     write_json(p.record_path(tmp_path,"rel-failed"),
                dict(id="rel-failed",sha="b"*40,source=str(tmp_path),phase="delivered",
@@ -1727,7 +1739,7 @@ def test_work_poll_scan_rearms_only_a_lost_retry(tmp_path,monkeypatch):
         if argv[0]=="systemd-run":
             launched.append(argv)
         return NoUnits()
-    monkeypatch.setattr(p.subprocess,"run",fake)
+    monkeypatch.setattr(p.subprocess,"run",_delegate_non_systemd(fake))
     now=time.time()
     def record(identity, **extra):
         payload=dict(id=identity,sha=(identity*40)[:40],source=str(tmp_path),review_pending=True)
@@ -1765,7 +1777,7 @@ def test_scan_rearms_a_record_whose_merged_attempt_never_advanced_it(tmp_path,mo
         if argv[0]=="systemd-run":
             launched.append(argv)
         return NoUnits()
-    monkeypatch.setattr(p.subprocess,"run",fake)
+    monkeypatch.setattr(p.subprocess,"run",_delegate_non_systemd(fake))
     now=time.time()
     due=int(now-p.REVIEW_RETRY_REARM_GRACE_S-1)
     for identity, merged in (("rel-merged",True),("rel-unmerged",False)):
@@ -1799,7 +1811,7 @@ def test_a_malformed_record_does_not_fail_the_work_poll(tmp_path,monkeypatch):
         if argv[0]=="systemd-run":
             launched.append(argv)
         return NoUnits()
-    monkeypatch.setattr(p.subprocess,"run",fake)
+    monkeypatch.setattr(p.subprocess,"run",_delegate_non_systemd(fake))
     now=time.time()
     write_json(p.record_path(tmp_path,"rel-good"),
                dict(id="rel-good",sha="9"*40,source=str(tmp_path),review_pending=True,
@@ -1820,7 +1832,7 @@ def test_a_record_with_a_live_retry_unit_is_not_armed_again(tmp_path,monkeypatch
     (tmp_path/"work/releases").mkdir(parents=True)
     (tmp_path/"work/reviews").mkdir(parents=True)
     launched=[]
-    monkeypatch.setattr(p.subprocess,"run",lambda argv,**kw:launched.append(argv))
+    monkeypatch.setattr(p.subprocess,"run",_delegate_non_systemd(lambda argv,**kw:launched.append(argv)))
     now=time.time()
     legacy_sha,overdue_sha="2"*40,"3"*40
     write_json(p.record_path(tmp_path,"rel-legacy"),
@@ -1856,7 +1868,7 @@ def test_a_timer_postponed_past_its_deadline_is_replaced(tmp_path,monkeypatch):
     (tmp_path/"work/reviews").mkdir(parents=True)
     (tmp_path/"work/releases").mkdir(parents=True)
     calls=[]
-    monkeypatch.setattr(p.subprocess,"run",lambda argv,**kw:calls.append(argv))
+    monkeypatch.setattr(p.subprocess,"run",_delegate_non_systemd(lambda argv,**kw:calls.append(argv)))
     now=time.time()
     stale,running,spent="4"*40,"5"*40,"6"*40
     for name,sha,attempts in (("rel-stale",stale,0),("rel-running",running,0),
@@ -1898,7 +1910,7 @@ def test_a_failed_rearm_leaves_the_postponed_timer_running(tmp_path,monkeypatch)
         calls.append(argv)
         if argv[0]=="systemd-run":
             raise subprocess.CalledProcessError(1,argv)
-    monkeypatch.setattr(p.subprocess,"run",run)
+    monkeypatch.setattr(p.subprocess,"run",_delegate_non_systemd(run))
     now=time.time(); sha="4"*40
     stale_due=int(now-p.REVIEW_RETRY_REARM_GRACE_S-1)
     write_json(p.record_path(tmp_path,"rel-stale"),
@@ -1933,7 +1945,7 @@ def test_rearm_scan_runs_while_a_wake_holds_the_quiet_lock(tmp_path,monkeypatch)
     import fcntl
     (tmp_path/"dispatch").mkdir()
     calls=[]
-    monkeypatch.setattr(p.subprocess,"run",lambda argv,**kw:calls.append(argv))
+    monkeypatch.setattr(p.subprocess,"run",_delegate_non_systemd(lambda argv,**kw:calls.append(argv)))
     now=time.time(); timer=_overdue_retry(tmp_path,now)
     quiet=(tmp_path/"dispatch/.dispatch.lock").open("a+")
     fcntl.flock(quiet.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -1956,7 +1968,7 @@ def test_rearm_scan_counts_records_an_exclusive_holder_blocks(tmp_path,monkeypat
     import fcntl
     (tmp_path/"dispatch").mkdir()
     calls=[]
-    monkeypatch.setattr(p.subprocess,"run",lambda argv,**kw:calls.append(argv))
+    monkeypatch.setattr(p.subprocess,"run",_delegate_non_systemd(lambda argv,**kw:calls.append(argv)))
     now=time.time(); timer=_overdue_retry(tmp_path,now)
     quiet=(tmp_path/"dispatch/.dispatch.lock").open("a+")
     fcntl.flock(quiet.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1976,7 +1988,7 @@ def test_a_held_scan_lock_skips_the_poll_instead_of_arming_twice(tmp_path,monkey
     # the fresh deadline.
     import fcntl
     calls=[]
-    monkeypatch.setattr(p.subprocess,"run",lambda argv,**kw:calls.append(argv))
+    monkeypatch.setattr(p.subprocess,"run",_delegate_non_systemd(lambda argv,**kw:calls.append(argv)))
     now=time.time(); timer=_overdue_retry(tmp_path,now)
     live={("a"*12):{"timers":(timer,),"services":()}}
     scan=(tmp_path/"work/.review-records.lock").open("a+")

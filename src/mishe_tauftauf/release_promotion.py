@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 import time
-from . import hold_text, host_containment, page_paths_text, patch_text, release_boundary, units, work_boundary as boundary, wall_patch, proc_table
+from . import hold_text, host_containment, page_paths_text, patch_text, release_boundary, release_records, units, work_boundary as boundary, wall_patch, proc_table
 from . import argv_text
 from .claude_error_text import is_oversize_review_error, is_payment_error, reset_at as claude_reset_at
 from .git_base_text import commit_intent_text
@@ -1550,9 +1550,16 @@ def _rearm_scan(home, *, clock, live_units, stop, skipped):
     timer_shas = frozenset(sha for sha, groups in live.items() if groups.get("timers"))
     stop = _stop_timers if stop is None else stop
     armed = []
-    for path in sorted((Path(home)/"work/releases").glob("*.json")):
+    records_dir = Path(home)/"work/releases"
+    for row in release_records.records(home, records_dir):
+        if "error" in row:
+            # A record being rewritten or malformed keeps its evidence; the next
+            # poll re-reads it. A malformed record is not this scan's to repair,
+            # and must not fail the whole poll.
+            continue
+        path = records_dir / row["file"]
         try:
-            current = read_json(path)
+            current = row["fields"]
             if not current or current.get("review_pending") is not True:
                 continue
             identity = _identity(current)

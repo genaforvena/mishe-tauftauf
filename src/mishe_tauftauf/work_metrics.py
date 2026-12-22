@@ -141,17 +141,22 @@ def report(home, *, start, end):
                 if accounting.state != "OK" or accounting.value != "GREEN":
                     fault_facts["coverage"] = "UNKNOWN"
         if covered and experiment.get("recovery_events_version") == 1:
+            from . import release_records
             releases, states = [], []
-            for path in sorted((Path(home)/"work/releases").glob("*.json")):
-                entry = read_json(path)
+            records_dir = Path(home)/"work/releases"
+            for row in release_records.records(home, records_dir):
+                if "error" in row:
+                    raise ValueError(f"release record unreadable: {row['file']}")
+                entry = row["fields"]
                 if not isinstance(entry, dict) or _time(entry, "created_at") is None:
                     raise ValueError("release record lacks factual event time")
                 event_keys = ("created_at", "delivered_at", "rollback_at", "rollback_completed_at", "rollback_failed_at",
                               "revert_started_at", "reverted_at", "revert_failed_at", "reviewed_at")
                 if any(_during(entry, key, start, end) for key in event_keys):
                     state = _release_state(entry, end)
-                    releases.append(entry); states.append(dict(sha=entry["sha"], state=state, record=str(path.relative_to(home))))
-                    inventory.append(str(path.relative_to(home)))
+                    record_name = f"work/releases/{row['file']}"
+                    releases.append(entry); states.append(dict(sha=entry["sha"], state=state, record=record_name))
+                    inventory.append(record_name)
             delivered = [x for x in releases if _release_state(x, end) == "delivered"]
             delivery_events = [x for x in releases if _during(x, "delivered_at", start, end)]
             recovery_facts = dict(

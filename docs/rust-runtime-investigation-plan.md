@@ -7849,3 +7849,26 @@ Bounds: strict RFC 8259 rejects NaN/Infinity and nesting past 128 levels that
 Python accepted; both turn a record into a visible unreadable ledger, never an
 absent hold. Other readers of the same records (`release_promotion._rearm_scan`,
 `work_metrics`) still parse in Python and are the next candidate for this command.
+
+### 10.283 The work-poll rearm scan and work-metrics recovery read use the Rust ledger reader (2026-12-22)
+
+Both remaining ledger scans now call `release_records.records` instead of
+`json.loads` on every `work/releases/*.json`.
+`release_promotion._rearm_scan` takes each record's non-blob fields from the
+binary for the initial candidate gate; a row the binary marks `unreadable`/
+`invalid`/`not-object` is skipped exactly like a malformed Python read, and the
+write path under the delivery lock still re-reads the full record with
+`read_json` so the skipped blobs survive a rewrite. `work_metrics.report`
+turns any error row into the same `ValueError` a malformed read raised, so the
+outer catch still records `fault/recovery coverage unreadable` and leaves
+`reverts_rework` None; none of the fields it aggregates are among the skipped
+blobs. A missing or failing binary propagates `ReleaseRecordsUnknown` (visible
+failure), with no quiet Python fallback.
+
+Live smoke on the 1,488-record ledger (2026-12-22, CPU-s, same process):
+binary reader 0.239 vs Python 1.183 (4.9x), 0 error rows, and the rearm
+candidate set is identical (395 records `review_pending` with an identity).
+`tests/test_rust_release_records.py`, `tests/test_work_metrics.py` and
+`tests/test_release_promotion.py` pass (203 passed); `tools/check_parsing.py`
+PASS. The systemd-capturing test fakes now delegate non-systemd argv to the
+real `subprocess.run` so the binary call is not swallowed.
