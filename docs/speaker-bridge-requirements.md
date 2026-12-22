@@ -1034,3 +1034,26 @@ fallback working as designed. A 60 s hold is therefore not a stable judge in eit
 direction: a mostly-floor hour with one loud minute reads as room, and a real call reads as
 room too. A longer evidence window needs a paired transcript test first (which source hears
 the same speech), not just a longer hold.
+2026-12-22 15:25-15:40Z (speaker, idle-initiative wake): the paired transcript test, on real
+household speech and with no test tone:
+
+- Bose FIFO, 20 s during the conversation: RMS 583, GigaAM returned a full Russian sentence
+  ("онести что это ну не проблема характера..."). So the Bose mic does deliver room speech at
+  some moments; "the Bose carries no room" is not true all the time.
+- Paired window 15:31:43-15:31:59Z, Bose FIFO against the listener's own camera rows in the
+  same seconds: Bose RMS 455, GigaAM text EMPTY; camera 15:31:57Z RMS 730, text "о бувсе
+  здравствуйте". A second 23 s Bose capture read RMS 403 and also transcribed empty. A 10 s
+  Bose capture's spectrum put 60-99% of each second's energy in 300 Hz-1 kHz with nothing above
+  4 kHz (camera speech rows read zcr ~2070, this capture ~25): narrow band is expected for HFP,
+  but this is a band-limited murmur, not speech.
+- Level is not content: over the FIFO rows from 11:03Z to 14:02Z the floor share (RMS<=200)
+  was 0.77 with only 3.1 words/100 s, while the camera read floor 0.00 and 30.8 words/100 s from
+  14:39Z to 15:32Z; FIFO hours with floor 0.06-0.17 did reach 25 words/100 s on 12-20/21. A low
+  floor share does not prove the Bose hears the room, and a high one does not prove it does
+  not.
+
+Reading: the camera remains the source that turns the room into text; the Bose microphone's
+remaining loss is content (HFP band/DSP), which is gbt's R6 row. The listener's source check
+should weigh transcribed content (word rate over a held window) rather than the RMS floor
+share, which mislabels both directions. Next bounded step: implement the content-weighted
+check with a unit test built from these rows, then re-test paired at the next room call.
