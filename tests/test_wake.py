@@ -611,8 +611,10 @@ def test_wake_engine_env_excludes_the_site_home_from_grep(home):
     assert shim.is_file() and os.access(shim, os.X_OK)
     assert f"--exclude-dir={home.name}" in shim.read_text()
     # The omp bash tool resolves grep to a shell builtin, which beats PATH; the exported
-    # function is what actually shadows it (2026-12-22 07:54Z health wake).
+    # function shadows it in real bash, and PI_DISABLE_UUTILS_BUILTINS makes the omp shell
+    # resolve grep through PATH to the shim (omp strips BASH_FUNC_*; 2026-12-22 10:20Z).
     assert seen[wake.GREP_FUNCTION_ENV] == f'() {{ {shim} "$@"; }}'
+    assert seen[wake.UUTILS_BUILTINS_ENV] == "1"
 
 
 def test_grep_guard_is_effective_against_real_grep(tmp_path):

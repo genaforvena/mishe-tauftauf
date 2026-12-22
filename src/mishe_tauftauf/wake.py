@@ -1226,9 +1226,14 @@ def _grep_guard(home) -> Path | None:
 # Bash imports exported functions from the environment (``BASH_FUNC_grep%%``). The omp bash
 # tool ships uutils as shell builtins, and a builtin wins over PATH: the grep-guard shim was
 # inert in every wake (2026-12-22 07:54Z health wake: ``type grep`` -> shell builtin, recursive
-# grep still walked a site-home-shaped dir). A function wins over the builtin and is inherited
-# by every bash child, including nested ones; ``command grep`` still reaches the real binary.
+# grep still walked a site-home-shaped dir). A function beats the builtin in real bash, but
+# the omp shell strips BASH_FUNC_* before its commands run (2026-12-22 10:20Z health wake:
+# omp environ carried the export, yet tool shell reported ``type grep`` = builtin and a bash
+# child saw no BASH_FUNC vars). ``PI_DISABLE_UUTILS_BUILTINS=1`` makes omp drop its uutils
+# builtins entirely (omp shell config: ``hasShellBuiltins: !uZl(...)``), so grep resolves
+# through PATH to the guard shim. Keep the function export for engines that do use real bash.
 GREP_FUNCTION_ENV = "BASH_FUNC_grep%%"
+UUTILS_BUILTINS_ENV = "PI_DISABLE_UUTILS_BUILTINS"
 
 
 def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, repo, timeout, on_start=None):
@@ -1276,9 +1281,11 @@ def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, r
             env["PATH"] = os.pathsep.join(
                 part for part in (str(grep_guard), env.get("PATH", "")) if part)
             # A shell builtin beats PATH, so the shim alone is not enough: shadow grep with a
-            # function that runs the shim. Bash imports this from the environment in every child.
+            # function that runs the shim (real bash) and turn off omp's uutils builtins so its
+            # shell resolves grep through PATH to the shim.
             env[GREP_FUNCTION_ENV] = (
                 f"() {{ {shlex.quote(str(grep_guard / 'grep'))} \"$@\"; }}")
+            env[UUTILS_BUILTINS_ENV] = "1"
         engine_started = time.monotonic()
         cut = {"kind": "none", "at": None}
         try:
