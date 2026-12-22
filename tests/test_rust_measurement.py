@@ -1139,6 +1139,28 @@ def test_installed_binary_drift_is_red_not_green(tmp_path):
     assert record["verdict"] == "red" and record["binaries"]["drift"]
 
 
+def test_installed_binary_from_dirty_source_is_red(tmp_path):
+    home = tmp_path / "site"
+    home.mkdir()
+    repo = _rust_release(tmp_path)
+    _install(home, repo)
+    record_path = home / "bin" / "mishe-tape.install.json"
+    record = json.loads(record_path.read_text())
+    record["source_dirty"] = True
+    record_path.write_text(json.dumps(record))
+    facts = check_module().binary_provenance(home, repo)
+    assert len(facts["dirty"]) == 1 and "mishe-tape" in facts["dirty"][0]
+    proc = subprocess.run(
+        [sys.executable, str(CHECK), "--home", str(home), "--repo", str(repo),
+         "--roles", "senses", "--cpu-trigger", "1000", "--rss-trigger-kb", "10000000",
+         "--max-load", "100000", "--max-cpu-pressure", "100000",
+         "--max-mem-pressure", "100000", "--max-io-pressure", "100000",
+         "--max-slice-cpu-full", "100000", "--min-free-kb", "0", "--no-artifact"],
+        capture_output=True, text=True, timeout=120)
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert "built from uncommitted source" in proc.stderr and "mishe-tape" in proc.stderr
+
+
 def test_sample_records_verified_release_and_imported_feed(tmp_path):
     repo = _rust_release(tmp_path)
     home = tmp_path / "site"

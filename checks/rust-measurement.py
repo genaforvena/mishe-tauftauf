@@ -896,7 +896,7 @@ def binary_provenance(home: Path, repo: Path) -> dict:
     unreadable fact is named: one crate's unreadable record does not hide
     another's, because a person diagnosing the gap needs both.
     """
-    facts: dict = {"checked": 0, "drift": [], "ahead": [], "broken": [], "unknown": None, "digests": {}}
+    facts: dict = {"checked": 0, "drift": [], "ahead": [], "broken": [], "dirty": [], "unknown": None, "digests": {}}
     missing: list[str] = []
     unknowns: list[str] = []
     bin_dir = home / "bin"
@@ -930,6 +930,9 @@ def binary_provenance(home: Path, repo: Path) -> dict:
         if digest != recorded:
             facts["broken"].append(
                 f"{binary}: sha256 {digest[:12]} != install record {recorded[:12]}")
+        if record.get("source_dirty") is True:
+            facts["dirty"].append(
+                f"{binary}: built from uncommitted crate source (record names {install_commit[:8]})")
         component = home / "components" / binary / "current"
         if component.exists() or component.is_symlink():
             if not component.is_symlink():
@@ -1561,10 +1564,12 @@ def main(argv: list[str] | None = None) -> int:
     summary += f" [context: {_fold_context(readings, guard)}]"
     drift = provenance["drift"]
     broken = provenance["broken"]
+    dirty = provenance["dirty"]
     unknown = "; ".join(filter(None, (provenance["unknown"], release_error))) or None
     binaries = (f"{provenance['checked']} checked"
                 + (f", {len(drift)} drift" if drift else "")
                 + (f", {len(broken)} broken" if broken else "")
+                + (f", {len(dirty)} dirty" if dirty else "")
                 + (f", unknown: {unknown}" if unknown else ""))
 
     if not args.no_artifact:
@@ -1611,7 +1616,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"rust-measurement: artifact not written: {exc.strerror or exc}", file=sys.stderr)
         append_history(home, {
             "measured_at": measured_at,
-            "verdict": "red" if over or disagree or drift or broken else
+            "verdict": "red" if over or disagree or drift or broken or dirty else
                        ("unknown" if unknown or raced else "green"),
             "release": release,
             "provenance_error": release_error,
@@ -1628,6 +1633,10 @@ def main(argv: list[str] | None = None) -> int:
     if disagree:
         print("rust-measurement: RED the cached role view a wake receives is not the "
               f"view the canonical tape rebuilds: {'; '.join(disagree)}", file=sys.stderr)
+        return 2
+    if dirty:
+        print("rust-measurement: RED installed Rust bytes were built from uncommitted "
+              f"source: {'; '.join(dirty)}", file=sys.stderr)
         return 2
     if drift or broken:
         print("rust-measurement: RED installed Rust bytes do not match the release source: "
