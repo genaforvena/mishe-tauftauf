@@ -1128,3 +1128,12 @@ Open: best gain for speech. Next bounded action: on the next real call (or the
 next loud conversation), read the FIFO at 150% and compare its GigaAM text with
 the camera's transcript row for the same seconds; if 150% still drops speech,
 retest 200% with its clipping cost.
+
+2026-12-22 16:59Z: the 150% speech question answered by a room conversation.
+The FIFO read captured at 150% during ordinary room talk transcribed the same
+sentence the camera's text-around-us row recorded for the same minute (compared
+word by word in the site-home wall; household text is not reproduced here).
+So 150% does carry speech to GigaAM, unlike 100%, which the listener dropped as
+silence, and without 200%'s clipping. The earlier "not yet shown" note is closed.
+Reading: keep the Bose source at 150% (10.57 dB) as the working gain; revisit
+only with a sample that clips or drops speech.
