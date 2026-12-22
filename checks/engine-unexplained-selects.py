@@ -169,6 +169,13 @@ def _at_s(value):
     return None
 
 
+def _tail_rows(path: Path, max_rows: int) -> list:
+    """The newest decoded ledger rows, read backwards by the shared literal boundary."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from mishe_tauftauf.router_text import ledger_tail_events
+    return ledger_tail_events(path, max_rows)
+
+
 def evaluate(home: Path, now_s: float, *,
              containment_state: Path = CONTAINMENT_STATE, reboots: list | None = None) -> tuple[int, str]:
     """(exit code, line) for expired unexplained selects in the ledger tail."""
@@ -183,18 +190,10 @@ def evaluate(home: Path, now_s: float, *,
     if not _num(horizon) or not horizon > 0:
         horizon = DEFAULT_HORIZON_S
     try:
-        lines = ledger_path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError as exc:
+        rows = _tail_rows(ledger_path, TAIL_ROWS)
+    except (OSError, ValueError, ImportError) as exc:
         return UNKNOWN, (f"engine-unexplained-selects: ledger unreadable "
                          f"({type(exc).__name__}: {exc}); UNKNOWN")
-    rows = []
-    for line in lines[-TAIL_ROWS:]:
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict):
-            rows.append(row)
     latest_row_at: dict = {}
     opens: dict = {}
     for event in rows:

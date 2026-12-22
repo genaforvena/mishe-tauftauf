@@ -187,6 +187,36 @@ def test_ledger_events_window_reads_only_the_relevant_tail(tmp_path):
     assert {event["wake"] for event in events if event.get("at", "") >= _iso(now - 60)} >= {"b2", "b3"}
 
 
+def test_ledger_tail_events_reads_only_the_newest_rows(tmp_path, monkeypatch):
+    path = tmp_path / "routing-ledger.jsonl"
+    rows = [{"at": _iso(1_800_000_000 + i), "event": "outcome", "key": "k", "wake": f"w{i}",
+             "reason": "x" * 500} for i in range(3000)]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    calls = []
+    original = router_text._ledger_line
+
+    def counting(raw):
+        calls.append(raw)
+        return original(raw)
+
+    monkeypatch.setattr(router_text, "_ledger_line", counting)
+    events = router_text.ledger_tail_events(path, 10)
+    assert [event["wake"] for event in events] == [f"w{i}" for i in range(2990, 3000)]
+    assert len(calls) < 200, "the 1.5 MB body before the newest blocks must not be decoded"
+
+
+def test_ledger_tail_events_skips_malformed_lines_and_missing_file_raises(tmp_path):
+    path = tmp_path / "routing-ledger.jsonl"
+    path.write_text('{"wake": "a"}\nnot json\n{"wake": "b"}\n', encoding="utf-8")
+    assert [event["wake"] for event in router_text.ledger_tail_events(path, 2)] == ["a", "b"]
+    try:
+        router_text.ledger_tail_events(tmp_path / "absent.jsonl", 2)
+    except FileNotFoundError:
+        pass
+    else:
+        raise AssertionError("a missing ledger must raise OSError, not read as empty")
+
+
 def test_ledger_events_window_falls_back_to_full_read_without_timestamps(tmp_path):
     path = tmp_path / "routing-ledger.jsonl"
     path.write_text('{"event":"outcome","key":"a"}\n{"event":"outcome","key":"b"}\n', encoding="utf-8")

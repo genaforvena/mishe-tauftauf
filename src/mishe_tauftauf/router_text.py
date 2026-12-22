@@ -400,6 +400,48 @@ def _ledger_tail_lines(path: Path, since_ms: float) -> list:
     return [raw for block in reversed(blocks) for raw in block]
 
 
+def ledger_tail_events(path: Path, max_rows: int) -> list:
+    """The newest ``max_rows`` decoded ledger events, oldest first, read backwards in blocks.
+
+    A caller bounded to a row tail (``engine_router.unexplained_opens`` and the
+    engine-unexplained-selects check) keeps only the newest rows; reading the whole
+    16 MB ledger to slice it made those calls block behind the 2026-12-21 host fs
+    stall that already timed out producer arm tails. Malformed lines are skipped,
+    the same contract as :func:`ledger_events`. A missing or unreadable file raises
+    ``OSError`` so the caller decides whether it is UNKNOWN or an empty ledger.
+    """
+    if max_rows <= 0:
+        return []
+    blocks = []
+    trailing = b""
+    found = 0
+    with path.open("rb") as handle:
+        handle.seek(0, 2)
+        pos = handle.tell()
+        while pos > 0 and found < max_rows:
+            start = max(0, pos - LEDGER_TAIL_BLOCK_BYTES)
+            handle.seek(start)
+            data = handle.read(pos - start) + trailing
+            pos = start
+            lines = data.split(b"\n")
+            if pos > 0:
+                trailing = lines[0]
+                complete = lines[1:]
+            else:
+                trailing = b""
+                complete = lines
+            block = []
+            for raw in complete:
+                event = _ledger_line(raw)
+                if event is not None:
+                    block.append(event)
+            if block:
+                blocks.append(block)
+                found += len(block)
+    events = [event for block in reversed(blocks) for event in block]
+    return events[-max_rows:]
+
+
 def ledger_events(path: Path, skipped: list | None = None, *, since_ms: float | None = None):
     """The decoded routing-ledger events, oldest first.
 

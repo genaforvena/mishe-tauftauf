@@ -80,7 +80,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import engine_policy as policy
-from .router_text import ROUTE_TORN_READ_RETRY_S, file_lines, is_daily_free_cap, iso_ms, ledger_events, load_json, model_provider, retry_after_ms, split_cooling_key
+from .router_text import ROUTE_TORN_READ_RETRY_S, file_lines, is_daily_free_cap, iso_ms, ledger_events, ledger_tail_events, load_json, model_provider, retry_after_ms, split_cooling_key
 from . import owed, signal_store
 from . import yielding
 from .model_policy import refuse_banned_model
@@ -456,8 +456,11 @@ def unexplained_opens(home, *, now_ms: float, horizon_s: float) -> list:
     a run past its ceiling, but it is still a row, so it is not reported here; read it from the
     outcome itself. Returns ``(at_ms, role, key, wake)``.
     """
-    rows, ats = _ledger_decoded(_dir(home) / LEDGER)
-    rows, ats = rows[-UNEXPLAINED_TAIL_ROWS:], ats[-UNEXPLAINED_TAIL_ROWS:]
+    try:
+        rows = ledger_tail_events(_dir(home) / LEDGER, UNEXPLAINED_TAIL_ROWS)
+    except FileNotFoundError:
+        rows = []
+    ats = [_at_ms(row.get("at")) for row in rows]
     latest_row_at: dict = {}
     opens: dict = {}
     for event, at in zip(rows, ats):
