@@ -2977,7 +2977,7 @@
       "red_codes": [],
       "resolver": "senses",
       "replaces": [],
-      "covers": "bounded page-cache reclaim on mishe-plants.slice: writes memory.reclaim (<=2 GiB, never below 50% of memory.high) only when current >85% of high and slice memory PSI some avg10/avg60 <1.0; changes no limit, stopping the duty is the undo. Detector: current stays below high and memory.events high stops growing between writes (2026-12-16 operator measurement: echo 4G reclaimed ~4 GiB in ~2 s; file cache from long-lived panes, not wake working sets, fills the slice). Unreadable inputs block the write and read as correctly-skipped, never calm."
+      "covers": "bounded page-cache reclaim on mishe-plants.slice: writes memory.reclaim (never below 50% of memory.high) only when current >85% of high; 2 GiB when slice memory PSI some avg10 and avg60 are both <1.0, a bounded 256 MiB chunk when PSI is hot, so a pinned slice is not left unreclaimed for the whole duty cadence; changes no limit, stopping the duty is the undo. Detector: current stays below high and memory.events high stops growing between writes (2026-12-16 operator measurement: echo 4G reclaimed ~4 GiB in ~2 s; file cache from long-lived panes, not wake working sets, fills the slice). Unreadable inputs block the write and read as correctly-skipped, never calm."
     },
     {
       "name": "redmi10-clock-bound",
