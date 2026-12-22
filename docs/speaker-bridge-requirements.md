@@ -439,3 +439,24 @@ arrives; there is no rate mismatch. The real cost of CVSD is the ~4 kHz band: si
 some consonants blur, which the rough transcript above shows. The profile choice is settled;
 whether a wideband path exists on this Bose (mSBC is wideband but delivered comfort noise)
 stays with gbt.
+
+2026-12-22 02:17-02:30Z diagnosis of a level collapse after a profile reselect. From
+22:27-22:55Z every 7 s segment passed the gate at RMS ~400-670 (crest ~12, zcr ~2470);
+at 22:56:40Z the bridge logged "capture profile headset-head-unit-cvsd selected" again,
+and from 22:57Z every segment read RMS 20-125 (median 38, crest ~62 = impulsive clicks,
+zcr ~1600), with only ~1 spike/minute above RMS 130 (each a single segment at RMS 600-700)
+for the next 3.5 h while `stream-status` stayed `capture_flowing: true`,
+`capture_nonzero_share` ~92-95 and `capture_rms` 6-10. Live probes at 02:19-02:31Z
+agree: a 30 s direct `parecord` of `bluez_input` read RMS 44 (79.7% of samples under 10
+counts, no periodic clicks), the bridge FIFO read RMS 34 over 154 s, and a 1 kHz tone
+played twice to the Bose did not appear in the mic (best 1 s RMS 13 vs a 30%-amplitude
+tone). So the source now delivers room sound far below the RMS 300 gate with long
+stretches of nothing, and the bridge's level fields read the same low level rather than
+being stale. The CVSD profile is selected (card_profile is right), so this is not the old
+mSBC comfort-noise case; what changed at 22:56 is not established. AirPods-style
+auto-gain or the speaker's own DSP could move the level, but that is a hypothesis. Resolver:
+gbt (breaker) to read the source's content level and compare it across a profile
+reselect, with speaker owning the listener-side threshold and silence accounting. Bounded
+next action: on the next real call, compare its transcript with mic RMS around it, and if
+a call is missed while RMS stays under 200, check `bluez_input` dump and the bridge's
+level meter before changing the listener.
