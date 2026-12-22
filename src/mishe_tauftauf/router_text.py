@@ -186,20 +186,31 @@ def _tail_events(path: Path) -> list[dict] | None:
     return events
 
 
+def _last_message(event: dict) -> dict:
+    """The assistant message an event carries: ``message``, else the last ``messages`` entry."""
+    message = event.get("message")
+    if isinstance(message, dict):
+        return message
+    messages = event.get("messages")
+    return messages[-1] if isinstance(messages, list) and messages and isinstance(messages[-1], dict) else {}
+
+
 def _terminal_error(path: Path) -> tuple[bool, str | None]:
     """(is terminal provider error, shortlabel) for a stream's last decodable record.
 
     One rule for both readers: ``ends_on_provider_error`` returns only the flag and
     ``terminal_error_label`` the label, so they can never disagree about whether a tail
     is terminal. A failed ``auto_retry_end``, or a final assistant message with
-    ``stopReason: error`` carrying an error field (``message`` on a
-    ``message_end``/``turn_end``, or the last entry of ``messages`` on an ``agent_end``),
-    or a codex CLI stream's final ``error``/``turn.failed`` event (decoded by
-    :func:`codex_text.error_message`: rtail's spent-window wakes of 2026-12-19 ended
-    ``You've hit your usage limit`` and previously read as a plain ``errored`` with no
-    cause). A missing or undecodable tail is terminal with no label: no tail, no claim the
-    work was still live. The label is the error text of the newest record that carries
-    one, preferring an HTTP status from :func:`opencode_go_terminal_error`.
+    ``stopReason`` ``error`` or ``aborted`` carrying an error field (``message`` on a
+    ``message_end``/``turn_end``, or the last entry of ``messages`` on an ``agent_end``;
+    an ``aborted`` record is a retry the harness cut, and the refusal that caused it
+    stays in the tail), or a codex CLI stream's final ``error``/``turn.failed`` event
+    (decoded by :func:`codex_text.error_message`: rtail's spent-window wakes of
+    2026-12-19 ended ``You've hit your usage limit`` and previously read as a plain
+    ``errored`` with no cause). A missing or undecodable tail is terminal with no
+    label: no tail, no claim the work was still live. The label is the error text of
+    the newest record that carries one, preferring an HTTP status from
+    :func:`opencode_go_terminal_error`.
     """
     from . import codex_text
     events = _tail_events(path)
@@ -209,12 +220,11 @@ def _terminal_error(path: Path) -> tuple[bool, str | None]:
     terminal = (event.get("type") == "auto_retry_end" and event.get("success") is False)
     if codex_text.error_message(event) is not None:
         terminal = True
-    message = event.get("message")
-    if not isinstance(message, dict):
-        messages = event.get("messages")
-        message = (messages[-1] if isinstance(messages, list) and messages
-                   and isinstance(messages[-1], dict) else {})
-    if message.get("stopReason") == "error" and {"error", "errorStatus", "errorMessage"} & set(message):
+    message = _last_message(event)
+    # A provider refusal that the harness retried and then cut reads ``aborted``
+    # with the abort text, not the refusal: the cut keeps errorMessage, so a
+    # stopReason of error or aborted with any error field is terminal.
+    if message.get("stopReason") in ("error", "aborted") and {"error", "errorStatus", "errorMessage"} & set(message):
         terminal = True
     if not terminal:
         return False, None
@@ -228,11 +238,9 @@ def _terminal_error(path: Path) -> tuple[bool, str | None]:
         text = codex_text.error_message(event)
         if text:
             return True, text.splitlines()[0][:120]
-        message = event.get("message")
-        if not isinstance(message, dict):
-            messages = event.get("messages")
-            message = (messages[-1] if isinstance(messages, list) and messages
-                       and isinstance(messages[-1], dict) else {})
+        message = _last_message(event)
+        # An ``aborted`` record is the harness cutting a retry, not a cause: the
+        # provider error that made it retry is earlier in the same tail.
         if message.get("stopReason") != "error":
             continue
         status = message.get("errorStatus")

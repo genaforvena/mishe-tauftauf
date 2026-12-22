@@ -158,6 +158,37 @@ def test_codex_completed_turn_is_not_a_terminal_provider_error(tmp_path):
     assert router_text.terminal_error_label(stream) is None
 
 
+def test_retried_then_aborted_tail_keeps_the_refusal_that_caused_the_retry(tmp_path):
+    # 2026-12-21: 29 no-yield wakes ended on the harness cutting a 429 retry
+    # ("Request was aborted"), and the last-record rule labelled them all bare
+    # "errored". The refusal is still in the tail, one retry earlier.
+    stream = tmp_path / "wake.out.jsonl"
+    refusal = {"role": "assistant", "content": [], "stopReason": "error",
+               "errorStatus": 429, "errorMessage": '429 {"status":429,"title":"Too Many Requests"}'}
+    aborted = {"role": "assistant", "content": [], "stopReason": "aborted",
+               "errorMessage": "Request was aborted"}
+    stream.write_text("\n".join([
+        json.dumps({"type": "turn_end", "message": refusal}),
+        json.dumps({"type": "auto_retry_start", "attempt": 1,
+                    "errorMessage": refusal["errorMessage"]}),
+        json.dumps({"type": "turn_end", "message": aborted}),
+        json.dumps({"type": "agent_end", "messages": [aborted]}),
+    ]) + "\n")
+    assert router_text.ends_on_provider_error(stream) is True
+    assert router_text.terminal_error_label(stream) == (
+        'HTTP 429: 429 {"status":429,"title":"Too Many Requests"}')
+    assert router_text.provider_class(stream) == "HTTP 429"
+
+
+def test_aborted_message_without_an_error_field_is_not_terminal(tmp_path):
+    # A user-cancelled turn is not a provider error: no label, no terminal claim.
+    stream = tmp_path / "wake.out.jsonl"
+    stream.write_text(json.dumps(
+        {"type": "agent_end", "messages": [{"role": "assistant", "stopReason": "aborted"}]}) + "\n")
+    assert router_text.ends_on_provider_error(stream) is False
+    assert router_text.terminal_error_label(stream) is None
+
+
 def _iso(epoch_s: float) -> str:
     from datetime import datetime, timezone
     return datetime.fromtimestamp(epoch_s, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
