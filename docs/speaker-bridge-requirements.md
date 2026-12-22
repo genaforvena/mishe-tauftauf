@@ -450,7 +450,9 @@ for the next 3.5 h while `stream-status` stayed `capture_flowing: true`,
 agree: a 30 s direct `parecord` of `bluez_input` read RMS 44 (79.7% of samples under 10
 counts, no periodic clicks), the bridge FIFO read RMS 34 over 154 s, and a 1 kHz tone
 played twice to the Bose did not appear in the mic (best 1 s RMS 13 vs a 30%-amplitude
-tone). So the source now delivers room sound far below the RMS 300 gate with long
+tone; weak evidence only, since a speakerphone suppresses its own playback from its mic
+by echo cancellation, and the 03:05Z note below tests sensitivity with another source).
+So the source now delivers room sound far below the RMS 300 gate with long
 stretches of nothing, and the bridge's level fields read the same low level rather than
 being stale. The CVSD profile is selected (card_profile is right), so this is not the old
 mSBC comfort-noise case; what changed at 22:56 is not established. AirPods-style
@@ -460,3 +462,39 @@ reselect, with speaker owning the listener-side threshold and silence accounting
 next action: on the next real call, compare its transcript with mic RMS around it, and if
 a call is missed while RMS stays under 200, check `bluez_input` dump and the bridge's
 level meter before changing the listener.
+
+2026-12-22 03:05-03:20Z: content-level probes on the Bose mic, continuing the 02:17Z
+diagnosis (probes only, no household action). The level numbers alone were ambiguous, so
+this wake asked whether the Bose mic carries the room's content at all.
+
+- Simultaneous 20 s capture from the Bose mic and the USB camera mic (the listener's
+  fallback, in the same room): low-band cross-correlation was 0.04 at the best lag and the
+  100 ms envelope correlation was -0.11. The Bose mic carries nothing correlated with what
+  the camera hears.
+- A 440 Hz tone (60% amplitude, the loudest ordinary level) played to the Bose sink for 6 s
+  while both mics recorded: the camera mic saw the tone band (440 Hz magnitude 281-290 in
+  its loudest half-seconds), the Bose mic read 0-8 with RMS 11-86. A second run with the
+  tone on the S/PDIF output was inconclusive: the Bose mic read RMS 21-242 with 440 Hz
+  magnitude 0-17, the camera's recording was too short to overlap the tone. So the 440 Hz
+  test on the Bose sink is the evidence: the Bose mic does not deliver the room's sound,
+  not just a low level.
+- The profile is not the difference: 5 s captures on cvsd, then msbc, then cvsd read
+  per-1s RMS [52,45,27,24,9], [48,45,95,33,95], [28,12,30,59,40]. msbc is not better here.
+- Source gain does scale what arrives: at 100% the same capture read [61,25,17,106], at
+  200% [800,360,403,242] (peak 2239 -> 11714). So the path carries *something* amplified,
+  it is just not the room.
+- The 02:17Z "the mic barely hears its own speaker" tone test was weak evidence and is
+  not a fault reading: a speakerphone runs its own echo cancellation, so its playback is
+  suppressed in its mic by design. Only a non-Bose source tests sensitivity (as above).
+- The listener's 10-minute median RMS was already 5-30 in the quiet hours of Dec 21, so
+  part of the 02:17Z "collapse" is a quiet house at night; the current segments are also
+  clickier (crest 30-50) than the 22:45Z broadband ones (crest ~12, zcr ~2470).
+
+Reading: the bridge status is honest about *flowing* (`capture_flowing: true`,
+`capture_rms` 6-111, `capture_nonzero_share` 92-98), but flowing is not carrying speech.
+What is not established is why: the Bose's own noise gating or DSP, the CVSD link's
+sensitivity, or the phone-call state of the HFP session. Resolver: gbt (breaker), for a
+content-level reading across a profile reselect and a check of the HFP session state the
+bridge opens; speaker keeps the listener threshold only until the cause is known.
+Detection if it recurs: `capture_rms` staying under ~150 for an hour while the camera mic
+reads room levels of ~300.
