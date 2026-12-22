@@ -280,7 +280,7 @@ class DeliveryBusy(ValueError):
     """No effect: the existing dispatch exclusion is owned elsewhere."""
 
 
-def _lock_holder_info(home, *, runner=subprocess.run, clock=time.time, proc=Path("/proc"), open_pids=None):
+def _lock_holder_info(home, *, runner=subprocess.run, clock=None, proc=Path("/proc"), open_pids=None):
     """Best-effort pid+argv+age of whoever holds the dispatch lock, for the give-up record.
 
     Diagnostic only: it never raises and never touches the lock. A missing ``ps``,
@@ -303,6 +303,7 @@ def _lock_holder_info(home, *, runner=subprocess.run, clock=time.time, proc=Path
     record names this pid and is in state STARTED, its mtime is the record write at lock
     acquisition; ``held_s`` is the age of that record, the time the wake has actually run.
     """
+    clock = time.time if clock is None else clock
     from .core.state import DispatchStore
     lock = DispatchStore(Path(home) / "dispatch").lock_path
     pids = (open_pids or (lambda path, proc_root: proc_table.open_file_pids(path, proc_root=proc_root)))(lock, proc)

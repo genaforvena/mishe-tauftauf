@@ -3209,6 +3209,27 @@ def test_lock_holder_info_keeps_other_ages_when_one_holder_is_gone(tmp_path):
     assert [(h["pid"], h["elapsed_s"]) for h in info["holders"]] == [("1111", 60.0), ("2222", None)]
 
 
+
+def test_lock_holder_info_clock_default_resolves_at_call_time(tmp_path, monkeypatch):
+    """A patched ``p.time.time`` must reach the default clock, not an import-time binding.
+
+    ``def f(clock=time.time)`` binds the function object at import, so every test
+    that patches ``p.time.time`` would silently read the real wall clock. The
+    default is a sentinel resolved inside the call instead.
+    """
+    class Result:
+        def __init__(self, code, out):
+            self.returncode = code; self.stdout = out; self.stderr = ""
+
+    proc = tmp_path / "proc"
+    (proc / "1111").mkdir(parents=True)
+    (proc / "stat").write_text("btime 1000\n")
+    (proc / "1111" / "stat").write_text("1111 (wake) S 1 1111 1111 0 -1 0 0 0 0 0 10 10 0 0 20 0 1 0 0 0 0\n")
+    monkeypatch.setattr(p.time, "time", lambda: 1060.0)
+    info = p._lock_holder_info(tmp_path, runner=lambda argv, **kw: Result(0, " 1111 wake a\n"),
+                               proc=proc, open_pids=lambda path, root: ["1111"])
+    assert info["holders"][0]["elapsed_s"] == 60.0
+
 def test_held_lock_give_up_attaches_holder_info_to_delivery_busy(tmp_path):
     handle = _hold_dispatch_lock(tmp_path)
     seen = {}
