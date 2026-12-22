@@ -285,7 +285,6 @@ than a single loud segment: a low hour still has isolated spikes. A status witho
 reads as before.
 
 The status file names the capture `device` and, while capture keeps failing, the last
-`capture_error` line from arecord. A RESTARTING state with a rising restart count and
 `capture_error` line from arecord. `captured_s` is split by source in `captured_fifo_s` and
 `captured_camera_s` (the same hour window), so how long the FIFO was held against the camera
 run is readable from the status instead of replayed from the rows. A RESTARTING state with a
