@@ -1677,6 +1677,8 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
             cause_suffix = "; camera answering, blind"
         elif cause.startswith("camera host unreachable"):
             cause_suffix = "; camera host unreachable"
+        elif cause.startswith("camera host reachable but has no camera device"):
+            cause_suffix = "; camera device unavailable"
         elif cause.startswith("camera delivered rows whose capture or upload failed"):
             cause_suffix = "; rows delivered, capture/upload failed"
         elif cause.startswith("camera delivered rows with no usable frame"):

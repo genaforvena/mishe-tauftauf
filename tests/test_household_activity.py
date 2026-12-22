@@ -428,6 +428,27 @@ def test_dark_gap_is_named_dark_not_unreachable_in_the_summary():
     assert "camera unreachable or blind" not in text
 
 
+def test_no_camera_gap_is_not_called_host_unreachable():
+    # Live 2026-12-22: the bedroom Mac answered ssh again at 09:47Z but reported
+    # "Mac has no camera device: nodevice" (mac_no_camera). The room summary must
+    # say the host answered without a camera, not that it could not be reached.
+    usable = _frames("bedroom", T0, T0 + 600, lambda t: 60, moving_at=lambda t: False)
+    rows = usable + [
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_no_camera",
+         "captured_at_epoch_s": float(T0 + 1200)}]
+    arrived = ha.arrived_rows(rows, "bedroom")
+    assert ha.gap_class(T0 + 600, T0 + 1200, arrived) == ("no_camera", 1)
+    report = ha.build(rows, [], float(T0 + 1300))
+    spans = report["summary"]["unknown_intervals"]["bedroom"]
+    no_cam = [s for s in spans if s["class"] == "no_camera"]
+    assert len(no_cam) == 1
+    assert "no camera device" in no_cam[0]["reason"]
+    assert "camera host unreachable" not in no_cam[0]["reason"]
+    text = ha.gap_text(report["summary"])
+    assert "1 camera device unavailable" in text
+    assert "camera host unreachable" not in text
+
+
 def test_silent_gap_keeps_unreachable_and_the_open_tail_is_listed():
     # Frames stop for good: no row arrives after the last usable frame, so the open span
     # to now is the honest UNKNOWN, and it must be listed (it used to be invisible).

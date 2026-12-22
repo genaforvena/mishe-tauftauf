@@ -378,6 +378,9 @@ def room_activity():
             elif newest_gap_class(unknown.get(original_room)) == "unreachable":
                 # Rows were delivered but every attempt failed to reach the camera host.
                 cause = "camera host unreachable (ssh/scp failed, no frame)"
+            elif newest_gap_class(unknown.get(original_room)) == "no_camera":
+                # The Mac answered ssh but reported no camera device: reachable, not asleep.
+                cause = "camera host reachable but has no camera device (device missing, not unreachable)"
             elif newest_gap_class(unknown.get(original_room)) == "failed":
                 cause = "camera delivered rows whose capture or upload failed (no frame)"
             elif newest_gap_class(unknown.get(original_room)) == "attempted":

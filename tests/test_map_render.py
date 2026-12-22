@@ -1562,6 +1562,22 @@ def test_historical_room_with_unreachable_interval_names_the_host(tmp_path):
     state, _ = _render(site)
     assert state["room_activity"]["bedroom"]["cause"] == "camera host unreachable (ssh/scp failed, no frame)"
 
+def test_historical_room_with_no_camera_interval_names_missing_device(tmp_path):
+    # Live 2026-12-22: the Mac answered ssh and reported no camera device
+    # (mac_no_camera). Calling that "host unreachable" would be false.
+    now = _now()
+    yesterday = now - datetime.timedelta(days=1)
+    activity = _activity({"bedroom": [_bucket(yesterday, 0.2)]})
+    activity["summary"] = {"unknown_intervals": {"bedroom": [
+        {"from_utc": "09:47Z", "to_utc": "10:04Z", "minutes": 17, "class": "no_camera", "arrived": 5,
+         "reason": "camera host answered but had no camera device: 5 row(s) (device missing, not unreachable)"}]}}
+    site = _site(tmp_path, activity)
+    state, svg = _render(site)
+    assert state["room_activity"]["bedroom"]["cause"] == (
+        "camera host reachable but has no camera device (device missing, not unreachable)")
+    assert "camera host unreachable" not in state["room_activity"]["bedroom"]["reason"]
+    assert "no camera device" in svg
+
 def test_historical_room_with_blind_interval_says_the_camera_answered(tmp_path):
     now = _now()
     yesterday = now - datetime.timedelta(days=1)

@@ -175,19 +175,22 @@ def _row_cause(r: dict) -> str:
 
     "dark": an ok frame too dark to use (the camera works, the room is dark).
     "blind": the camera answered and judged its own view blind (status blind).
-    "unreachable": the camera host could not be reached (mac_unreachable, mac_no_camera).
+    "unreachable": the camera host could not be reached (mac_unreachable).
+    "no_camera": the Mac answered ssh but reported no camera device (mac_no_camera).
     "failed": any other delivered row that is not a usable frame (a failed capture or upload).
     """
     if r.get("status") == "ok":
         return "dark" if _dark_row(r) else "usable"
     if r.get("status") == "blind":
         return "blind"
-    if r.get("reason_code") in ("mac_unreachable", "mac_no_camera"):
+    if r.get("reason_code") == "mac_unreachable":
         return "unreachable"
+    if r.get("reason_code") == "mac_no_camera":
+        return "no_camera"
     return "failed"
 
 
-ATTEMPTED_CAUSES = ("blind", "unreachable", "failed")
+ATTEMPTED_CAUSES = ("blind", "unreachable", "no_camera", "failed")
 
 
 def gap_class(a: float, b: float, arrived: list[dict]) -> tuple[str, int]:
@@ -197,7 +200,8 @@ def gap_class(a: float, b: float, arrived: list[dict]) -> tuple[str, int]:
     rows the reading cannot use count: "dark" when every one is an ok frame too dark to use (the
     camera delivered, the room was dark); "blind" when a blind row arrived and none of the
     attempted causes disagree (the camera answered and saw nothing); "unreachable" when the
-    camera host could not be reached; "failed" for other failed captures/uploads; "silent" when
+    camera host could not be reached; "no_camera" when the Mac answered but had no camera
+    device (reachable host, missing device); "failed" for other failed captures/uploads; "silent" when
     none arrived at all, where unreachable-or-blind stays the honest UNKNOWN. A span with more
     than one attempted cause reads "attempted": the row causes are listed in `causes` instead
     of picking one. Returns (class, rows that count).
@@ -313,6 +317,7 @@ def _interval(a: float, b: float, cls: str = "silent", arrived: int = 0, open_en
     reason = {"dark": "camera delivered %d frame(s), all too dark to use (dark, not unreachable)" % arrived,
               "blind": "camera answered and saw nothing: %d blind row(s) (lens covered or too dark for it)" % arrived,
               "unreachable": "camera host unreachable: %d row(s) could not reach it (ssh/scp failed, no frame)" % arrived,
+              "no_camera": "camera host answered but had no camera device: %d row(s) (device missing, not unreachable)" % arrived,
               "failed": "camera delivered %d row(s) whose capture or upload failed (no frame)" % arrived,
               "attempted": "camera delivered %d row(s) in the span, none a usable frame (%s)"
                            % (arrived, " then ".join(causes) or "mixed causes"),
@@ -546,6 +551,7 @@ def gap_text(summary: dict) -> str:
             counts[s.get("class", "silent")] = counts.get(s.get("class", "silent"), 0) + 1
         labels = (("dark", "%d dark"), ("blind", "%d camera answered, blind"),
                   ("unreachable", "%d camera host unreachable"),
+                  ("no_camera", "%d camera device unavailable"),
                   ("failed", "%d capture/upload failed"),
                   ("attempted", "%d delivered no usable frame (mixed causes)"),
                   ("silent", "%d camera unreachable or blind"))

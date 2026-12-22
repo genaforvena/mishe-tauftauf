@@ -486,6 +486,15 @@ def test_activity_line_names_historical_cause_from_producer():
     bedroom2 = [s for s in status2 if s.startswith("activity bedroom")][0]
     assert "some novel" not in living2 and "frame recent" not in living2
     assert bedroom2.endswith("; camera unreachable/blind")
+    rooms3 = {"living_room": {"last_usable_utc": "2026-11-13T23:15:00+00:00",
+                              "activity": 0.01, "state": "historical",
+                              "cause": "camera frame recent, newest 7 min old, but no usable activity bucket"},
+              "bedroom": {"last_usable_utc": "2026-11-13T20:00:00+00:00",
+                          "activity": 0.02, "state": "historical",
+                          "cause": "camera host reachable but has no camera device (device missing, not unreachable)"}}
+    bedroom3 = [s for s in _model(_state(FRESH_ILYA, rooms=rooms3))["status"]
+                if s.startswith("activity bedroom")][0]
+    assert bedroom3.endswith("; camera device unavailable")
 
 
 def test_camera_attempt_line_separates_latest_failure_from_last_usable_frame(tmp_path):

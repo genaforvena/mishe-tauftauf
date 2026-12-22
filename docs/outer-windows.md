@@ -972,7 +972,9 @@ frames fell below the luma floor (frames kept arriving; the room went dark),
 `; frames arriving, too dark to use` when rows kept arriving but every
 frame sat below the motion floor, `; camera answering, blind` when the camera
 answered and judged its own view blind, `; camera host unreachable` when the
-delivered rows all failed to reach the camera host (ssh/scp), `; rows
+delivered rows all failed to reach the camera host (ssh/scp), `; camera device
+unavailable` when the host answered but reported no camera device
+(`mac_no_camera`, reachable Mac, not asleep), `; rows
 delivered, capture/upload failed` for other failed captures, and `; rows
 delivered, no usable frame (mixed causes)` when one span mixed them;
 `; camera unreachable/blind` is kept only for a span with no row. Unknown
@@ -1005,7 +1007,9 @@ is named for what the camera did inside it, from the rows it delivered: frames
 arriving too dark to use read `camera frames arriving too dark to use (dark, not
 unreachable)`, a camera that answered and saw nothing reads `camera answering
 but blind (lens covered or too dark for it)`, rows that never reached the
-camera host read `camera host unreachable (ssh/scp failed, no frame)`, other
+camera host read `camera host unreachable (ssh/scp failed, no frame)`, rows where
+the Mac answered but had no camera device read `camera host reachable but has
+no camera device (device missing, not unreachable)`, other
 failed captures read `camera delivered rows whose capture or upload failed (no
 frame)`, and only a span with no row at all reads `camera unreachable or
 blind`. A span whose rows change cause is split at those boundaries and each
