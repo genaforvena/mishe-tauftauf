@@ -23,6 +23,12 @@ BPS = al.BPS
 def no_real_gigaam(monkeypatch):
     """Tests never start the host's model; each GigaAM test says what it answers."""
     monkeypatch.setattr(al.GIGAAM, "transcribe", lambda wav: None)
+    # The GigaAM double above answers None, which sends the real transcribe_segment to
+    # whisper (a 120 s subprocess). A test that reaches it has not said what the
+    # transcriber answers, and on a loaded host it flakes as a UNKNOWN row
+    # (2026-12-22 delivery edf7898c). Fail loudly instead; patch al.transcribe_segment.
+    monkeypatch.setattr(ah, "transcribe", lambda *a, **k: pytest.fail(
+        "test reached the real whisper transcriber; patch al.transcribe_segment"))
 
 
 def chunk(seconds=1):
