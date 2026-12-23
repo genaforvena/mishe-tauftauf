@@ -45,7 +45,10 @@ ORDINARY_CUT = 0.5
 # The `ordinary` gate is a measured cut, so a move is read off a ladder, not one
 # number: at each cut, how many ordinary offers it would decide and how many of
 # those a mind confirmed. `ORDINARY_CUT` is the live gate; the others show whether
-# a lower cut would gain decisions without losing confirmation.
+# a lower cut would gain decisions without losing confirmation. Each cut is split
+# by offer text like every other reading here (``CRITERIA_CHANGE``): pooling the
+# pre-2026-12-12 rows, which were confirmed 34 of 34 at 0.5, with the current
+# text's 88 of 101 lifts every cut's confirmation (Fisher p 0.04 at 0.5).
 ORDINARY_LADDER = (0.3, 0.4, ORDINARY_CUT, 0.6)
 # `commit_risk_outcomes.WINDOW`: the age after which the hourly duty scores a row. Read
 # here only to say how much of the band is still unscored.
@@ -438,11 +441,15 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     prob_bands: list[tuple[float, bool]] = []
     prob_disagreements: list[float] = []
     # The `ordinary` ladder's population: every paired row whose offer was `ordinary`,
-    # from either source. Reading only escalation rows froze the 0.5 and 0.6 lines at the
-    # pre-gate sample once the 0.50 gate landed (ae4191b56, 2026-12-15): an ordinary offer
-    # at or above it is now a decided `system1` row, which the escalation loop never sees.
-    ordinary_offers = [(float(row["confidence"]), row.get("final_label") == row["proposed_label"])
-                       for row in all_rows
+    # from either source, tagged with its offer-text era. Reading only escalation rows
+    # froze the 0.5 and 0.6 lines at the pre-gate sample once the 0.50 gate landed
+    # (ae4191b56, 2026-12-15): an ordinary offer at or above it is now a decided
+    # `system1` row, which the escalation loop never sees. The era tag keeps the two
+    # texts apart, as every other reading does: the old text's rows were confirmed
+    # 34 of 34 at 0.5, so pooling them lifts every cut's confirmation.
+    ordinary_offers = [(float(row["confidence"]), row.get("final_label") == row["proposed_label"],
+                        at >= CRITERIA_CHANGE)
+                       for row, at in ((row, _time(row, path)) for row in all_rows)
                        if row.get("proposed_label") == "ordinary"
                        and isinstance(row.get("final_label"), str) and row["final_label"].strip()
                        and isinstance(row.get("confidence"), (int, float))
@@ -670,9 +677,24 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             if prob_disagreements:
                 detail += f"; disagree at chosen probability {', '.join(f'{p:.2f}' for p in sorted(prob_disagreements))}"
         if ordinary_offers:
+            # Both texts printed for each cut, with the two-sided Fisher p on the split:
+            # the cut question ("would a cut gain decisions without losing confirmation")
+            # is asked of the current text, and the old side's perfect record must not
+            # answer it. A cut with one era only prints that era, and a split with an
+            # empty margin reads p 1 as elsewhere.
             def _ladder(cut: float) -> str:
-                rows = [hit for confidence, hit in ordinary_offers if confidence >= cut]
-                return f"{cut:g}: {sum(rows)} of {len(rows)}"
+                old = [hit for confidence, hit, is_new in ordinary_offers
+                       if confidence >= cut and not is_new]
+                new = [hit for confidence, hit, is_new in ordinary_offers
+                       if confidence >= cut and is_new]
+                total = f"{sum(old + new)} of {len(old + new)}"
+                # A cut with one era only prints that era's count: a parenthetical
+                # repeating the same number (and p 1 on an empty margin) is noise.
+                if not old or not new:
+                    return f"{cut:g}: {total}"
+                split_p = _fisher(sum(old), len(old) - sum(old), sum(new), len(new) - sum(new))
+                return (f"{cut:g}: {total} (old {sum(old)} of {len(old)}, 2026-12-12 text "
+                        f"{sum(new)} of {len(new)}; two-sided p={split_p:.3f})")
             detail += ("; `ordinary` offers by cut (" + ", ".join(_ladder(cut) for cut in ORDINARY_LADDER)
                        + " confirmed)")
         if outcome_bands:

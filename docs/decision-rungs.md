@@ -179,11 +179,15 @@ escalation band, which no cut decides. "Clearly" is the printed tail: at a true 
 
 The gate's cut is a measured number, so the evidence check prints a ladder over every
 paired `ordinary` offer, from escalation and decided rows alike, at 0.3, 0.4, the live
-0.5 and 0.6: 155/178, 136/155, 121/134 and 88/99 confirmed respectively on the
-2026-12-23 15:20Z read. These counts show how many offers each cut would decide and how
-many a mind confirmed; read both together, never the decided count alone. The sample
-does not separate the cuts, so the gate stays at 0.5 until a cut decides more at the
-same or better confirmation.
+0.5 and 0.6. Each cut is split by offer text, because the two texts answer differently and
+pooling them mixes two questions: on the 2026-12-23 15:39Z read, 0.3: 156 of 179 (old 48 of
+50, 2026-12-12 text 108 of 129), 0.4: 137 of 156 (41 of 43, 96 of 113), 0.5: 122 of 135 (34
+of 34, 88 of 101, two-sided p 0.04) and 0.6: 89 of 100 (19 of 19, 70 of 81). The old text
+has no disagreement at the live cut, so its rows lift every cut's pooled confirmation; read
+the current text's column when asking what a cut would decide. These counts show how many
+offers each cut would decide and how many a mind confirmed; read both together, never the
+decided count alone. The current text's sample does not separate the cuts, so the gate
+stays at 0.5 until a cut decides more at the same or better confirmation.
 
 Read 2026-12-23 14:10Z (latest; supersedes the 2026-12-23 13:23Z read and earlier passes):
 the 0.50-0.70 gate band has 32 decided rows, all 32 paired, 25 of 32 matching
@@ -201,9 +205,10 @@ read 68 rows at 2026-12-23 14:38Z (all `ordinary` offers, oldest 99 h)
 (`commit_risk.pairing_debt`, the hourly duty line). The 2026-12-23 07:51Z read of
 0 after a five-commit sweep was escalation rows only; `c21652cf3` widened the count
 to every row with a `proposed_label` and no `final_label`, so the same ledger now
-shows the decided rows the 0.50 gate calibrates on. The ladder is 0.3: 155/178, 0.4: 136/155,
-0.5: 121/134, 0.6: 88/99 confirmed ordinary
-offers, still not separating the cuts. The 0.50 gate stays. What
+shows the decided rows the 0.50 gate calibrates on. The ladder is 0.3: 156/179, 0.4: 137/156,
+0.5: 122/135, 0.6: 89/100 confirmed ordinary
+offers, split by offer text at each cut (the passage above), still not separating
+the cuts on the current text. The 0.50 gate stays. What
 would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
 a materially better aged 0.7-gate rate (the gate is too permissive), or paired
 agreement low enough that P(X<=A) at 0.8 falls to about 0.05 (move it directly);

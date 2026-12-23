@@ -661,6 +661,27 @@ def test_ordinary_ladder_counts_only_paired_ordinary_offers(tmp_path):
     assert "`ordinary` offers by cut (0.3: 1 of 1, 0.4: 0 of 0, 0.5: 0 of 0, 0.6: 0 of 0 confirmed)" in detail
 
 
+def test_ordinary_ladder_splits_the_two_offer_texts(tmp_path):
+    # The ladder pools escalation and decided rows, and the two offer texts answer
+    # differently: two old-text ordinary offers a mind confirmed at 0.55 and 0.58
+    # sit beside a current-text one it overrode. The cut's total alone would read
+    # 2 of 3; the split must show old 2 of 2 against the 2026-12-12 text 0 of 1,
+    # with the two-sided p on that table (Fisher exact here is 1/3).
+    home = _home(
+        tmp_path,
+        _escalation(sha="old-ok", confidence=0.55, proposed_label="ordinary",
+                    probabilities={"ordinary": 0.6}, final_label="ordinary"),
+        _escalation(sha="old-ok2", confidence=0.58, proposed_label="ordinary",
+                    probabilities={"ordinary": 0.6}, final_label="ordinary"),
+        _escalation(sha="new-no", at=check.CRITERIA_CHANGE + 1, confidence=0.56,
+                    proposed_label="ordinary", probabilities={"ordinary": 0.6},
+                    final_label="dispatch-path"),
+    )
+    code, detail = check.evaluate(home)
+    assert code == 0
+    assert "0.5: 2 of 3 (old 2 of 2, 2026-12-12 text 0 of 1; two-sided p=0.333)" in detail
+
+
 def test_unexercised_or_unreadable_contract_stays_unknown(tmp_path):
     assert check.evaluate(tmp_path)[0] == 3  # no ledger
     assert check.evaluate(_home(tmp_path))[0] == 3  # no post-cutoff row
