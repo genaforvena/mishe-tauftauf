@@ -791,11 +791,15 @@ the affected device.
   or `phase UNKNOWN` when the checkpoints are too sparse. It is a reading, not trend commentary,
   so the fitting spares it while the surrounding trend rows go. Wide panes do not get it: there
   the full line above already names the phase and its baseline span.
-  When the newest handshake is at least twice the direct WAN figure (`DIRECT_HANDSHAKE_MS`, 200 ms:
-  measured 0.15-0.17 s on 2026-12-11 and 0.086 s on 2026-12-09 from the router, source-bound curl
-  on eth0, to ordinary hosts), one more indented line names the exit endpoint's own direct
-  handshake: `direct WAN path was ~200 ms; the exit endpoint's own handshake, measured 20 min ago,
-  was 790 ms, so the endpoint is the slow leg`. That figure comes from the `network-endpoint-rtt`
+  When the newest handshake is at least twice the direct WAN figure (`DIRECT_HANDSHAKE_MS`, 200 ms,
+  the upper of `DIRECT_HANDSHAKE_LO_MS`-`DIRECT_HANDSHAKE_MS` = 90-200 ms: measured 0.15-0.17 s on
+  2026-12-11 and 0.086 s on 2026-12-09 from the router, source-bound curl on eth0, to ordinary
+  hosts), one more indented line names the exit endpoint's own direct handshake:
+  `direct WAN path 90-200 ms (12-09/11); the exit endpoint's own handshake, measured
+  20 min ago, was 790 ms, so the endpoint is the slow leg`. The range and its dates are printed
+  because these are two old readings, not a live figure: they set the "clearly slower" threshold,
+  and a reader must not take them for today's path. The endpoint figure
+  comes from the `network-endpoint-rtt`
   producer, which every 2 h measures the endpoint's direct TLS handshake outside the tunnel from
   router eth0 (`curl --interface eth0` to the sing-box `server_name`, stored as `handshake_ms` in
   `network/endpoint-rtt.jsonl`). The usual figure beside it is the median of earlier same-target

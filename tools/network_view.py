@@ -3186,8 +3186,10 @@ def _direct_path_clause(hs, endpoint_rows=None, now=None):
 
     A person cannot tell where a slow secure handshake sits from the measured number alone. The
     direct path (eth0, outside the tunnel) was measured read-only from the router with
-    `curl --interface eth0`: 0.15-0.17 s on 2026-12-11 and 0.086 s on 2026-12-09 to ordinary hosts
-    (network/direct-vs-tunnel-2026-12-09.md, network/tunnel-handshake-step-2026-12-11.md). The
+    `curl --interface eth0`: 0.086 s on 2026-12-09 (network/direct-vs-tunnel-2026-12-09.md) and
+    0.149-0.170 s on 2026-12-11 (network/tunnel-handshake-step-2026-12-11.md) to ordinary hosts.
+    It is a range from two days, not a live number, so the clause prints the range and the dates
+    (12-09/11) rather than one old figure that would read as today's path. The
     exit endpoint's own handshake is measured by the endpoint-rtt producer every 2 h with the same
     read-only curl outside the tunnel; on 2026-12-15 it took 0.73-0.84 s while plain HTTP through
     the tunnel (no site TLS at all) still waited ~1 s for its first byte against 0.017 s direct,
@@ -3218,12 +3220,14 @@ def _direct_path_clause(hs, endpoint_rows=None, now=None):
                 conclusion = ", so not the slow leg now"
             endpoint = (f"the exit endpoint's own handshake, measured {age} ago, was {ms:.0f} ms"
                         f"{usual_txt}{conclusion}")
-    return f"\n                direct WAN path was ~{DIRECT_HANDSHAKE_MS} ms; {endpoint}"
+    return (f"\n                direct WAN path {DIRECT_HANDSHAKE_LO_MS}-{DIRECT_HANDSHAKE_MS} ms"
+            f" (12-09/11); {endpoint}")
 
 
 SLOW_HANDSHAKE_MS = 600     # the secure handshake was about 430 ms median in the 3.6-day baseline, but the last 24 h run about 800-900 ms median (cloudflare steady near 910 ms, 2026-12-10); an hour above this is slow
 ENDPOINT_USUAL_MIN = 3      # fewer earlier same-target endpoint handshakes make the usual figure UNKNOWN, not a typical from one read
-DIRECT_HANDSHAKE_MS = 200  # direct WAN (eth0) handshake from the router: 0.15-0.17 s on 2026-12-11, 0.086 s on 2026-12-09 to ordinary hosts
+DIRECT_HANDSHAKE_MS = 200  # the upper direct WAN (eth0) handshake from the router: 0.15-0.17 s on 2026-12-11, 0.086 s on 2026-12-09 to ordinary hosts; it marks the "clearly slower" threshold and is not a live figure
+DIRECT_HANDSHAKE_LO_MS = 90  # the lower end of the same two direct measurements (0.086 s on 2026-12-09)
 SLOW_SINCE_MIN_ROWS = 3      # fewer measured rows in an hour make that hour UNKNOWN, not slow or fast
 
 

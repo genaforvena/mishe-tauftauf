@@ -1798,7 +1798,8 @@ def test_phase_line_names_the_direct_path_only_when_the_tunnel_is_clearly_slower
     stamp = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(now - 600))
     rows = [{"at": stamp, "handshake_ms": 834.0}]
     slow = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rows)
-    assert f"direct WAN path was ~{view.DIRECT_HANDSHAKE_MS} ms" in slow
+    assert (f"direct WAN path {view.DIRECT_HANDSHAKE_LO_MS}-{view.DIRECT_HANDSHAKE_MS} ms"
+            " (12-09/11)" in slow)
     assert "exit endpoint's own handshake, measured 10 min ago, was 834 ms" in slow
     assert "so the endpoint is the slow leg" in slow
     assert "tunnel is the slow leg" not in slow
@@ -1860,7 +1861,8 @@ def test_phase_line_does_not_blame_the_endpoint_when_its_own_handshake_is_fast()
 def test_phase_line_endpoint_handshake_unknown_when_missing_or_stale():
     now = time.time()
     slow_no_rows = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=[])
-    assert "direct WAN path was ~200 ms" in slow_no_rows
+    assert (f"direct WAN path {view.DIRECT_HANDSHAKE_LO_MS}-200 ms (12-09/11)"
+            in slow_no_rows)
     assert "exit endpoint's own handshake is UNKNOWN" in slow_no_rows
     assert "endpoint is the slow leg" not in slow_no_rows
     old = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(now - 5 * 3600))
