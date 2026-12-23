@@ -665,9 +665,14 @@ def test_fleet_findings_name_failed_units_and_unassigned(tmp_path):
     tgft = _fleet_home(tmp_path, "tgft", yields=[now - 60])
     findings = fleet_budget.fleet_findings(
         now, plants={"tgft": str(tgft)},
-        runner=_fake_systemctl("tgft-producer-x.service loaded failed failed\nother-thing.service loaded failed failed\n"))
-    assert any("tgft: 1 failed" in f and "tgft-producer-x.service" in f for f in findings), findings
-    assert any("unassigned" in f and "other-thing.service" in f for f in findings), findings
+        runner=_fake_systemctl("tgft-producer-x.service loaded failed failed\n"
+                               "plant-tgft-revive.service loaded failed failed\n"
+                               "plant-other-revive.service loaded failed failed\n"
+                               "other-thing.service loaded failed failed\n"))
+    assert any("tgft: 2 failed" in f and "tgft-producer-x.service" in f
+               and "plant-tgft-revive.service" in f for f in findings), findings
+    assert any("unassigned" in f and "other-thing.service" in f
+               and "plant-other-revive.service" in f for f in findings), findings
     assert fleet_budget.fleet_verdict(findings)[0] == 2
 
 

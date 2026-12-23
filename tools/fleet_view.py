@@ -241,11 +241,14 @@ FAILED_UNIT_S = 3600.0
 def _unit_prefixes(plants: dict) -> dict:
     """{"<prefix>-": plant} for every plant, so a failed user unit is charged to its plant.
 
-    A unit is named ``<prefix>-<unit>`` (``tgft-producer-budget.service``). Two plants whose
-    prefixes nest (``mishe`` and ``mishe-tauftauf``) are separated by the ``-`` that follows
-    the prefix, and the longest prefix wins, exactly like stats folder labels.
+    A unit is named ``<prefix>-<unit>`` (``tgft-producer-budget.service``) or, for the
+    plant's own self-revival/keeper/UI units, ``plant-<prefix>-<unit>``
+    (``plant-bssh-revive.service``). Two plants whose prefixes nest (``mishe`` and
+    ``mishe-tauftauf``) are separated by the ``-`` that follows the prefix, and the
+    longest prefix wins, exactly like stats folder labels. Without the ``plant-`` form a
+    failed revive unit read ``unassigned to any plant`` (2026-12-23 bssh revive).
     """
-    return {f"{name}-": name for name in plants}
+    return {f"{name}-": name for name in plants} | {f"plant-{name}-": name for name in plants}
 
 
 def failed_units(plants: dict) -> tuple[dict, str | None]:

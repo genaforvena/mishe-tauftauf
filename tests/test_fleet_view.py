@@ -216,12 +216,15 @@ def test_yield_rate_of_a_missing_directory_is_unknown_not_zero(tmp_path):
 def test_failed_units_are_charged_by_unit_prefix(monkeypatch):
     output = ("tgft-producer-budget.service  loaded failed failed Mishe producer budget\n"
               "gk-bot-watch.service loaded failed failed check gk-bot\n"
+              "plant-gk-revive.service loaded failed failed revive\n"
+              "plant-nobody-revive.service loaded failed failed unregistered\n"
               "stray.service loaded failed failed nobody\n")
     monkeypatch.setattr(view.subprocess, "run", lambda *a, **k: __import__("subprocess").CompletedProcess(a, 0, output, ""))
     names, error = view.failed_units({"mishe": {}, "gk": {}, "tgft": {}})
     assert error is None
-    assert names == {"mishe": [], "gk": ["gk-bot-watch.service"],
-                     "tgft": ["tgft-producer-budget.service"], "unassigned": ["stray.service"]}
+    assert names == {"mishe": [], "gk": ["gk-bot-watch.service", "plant-gk-revive.service"],
+                     "tgft": ["tgft-producer-budget.service"],
+                     "unassigned": ["plant-nobody-revive.service", "stray.service"]}
 
 
 def test_failed_units_read_failure_is_unknown_never_zero(monkeypatch):

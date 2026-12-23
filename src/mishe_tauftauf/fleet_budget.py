@@ -785,6 +785,7 @@ def _failed_units_by_prefix(plants: dict, *, runner=None) -> tuple[dict, str | N
     if result.returncode != 0:
         return {}, f"systemctl exit {result.returncode}: {plant_view_boundary.first_line(result.stderr or '')}"
     prefixes = {f"{name}-": name for name in plants}
+    prefixes.update({f"plant-{name}-": name for name in plants})
     names: dict[str, list[str]] = {name: [] for name in plants}
     unassigned: list[str] = []
     for unit in plant_view_boundary.failed_unit_names(result.stdout):
