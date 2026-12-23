@@ -1188,7 +1188,7 @@ def test_source_floor_words_judge_content_over_the_long_window():
 def test_source_floor_quiet_hour_with_speech_keeps_the_source():
     """A floor-level window that still transcribes at the keep rate is being heard.
 
-    The observed case is the 2026-12-22 run 1797941500: 0.89 floor share at 13.0 words/100 s,
+    The documented case is a run reading 0.89 floor share at 13.0 words/100 s (2026-12-22),
     where the level rule alone would have dropped the FIFO.
     """
     floor = al.SourceFloor(hold_s=30.0, content_s=100.0)

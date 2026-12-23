@@ -1110,9 +1110,9 @@ class SourceFloor:
         share = self.floor_share()
         rate = self.words_per_100s()
         # Transcribed speech outranks the level: a floor-level window still yielding words
-        # at the keep rate is being heard (the 2026-12-22 1797941500 run: 13.0 words/100 s
-        # at 0.89 floor share, where the level rule alone would have dropped it). Between
-        # the low and keep rates the level decides; with no content evidence it alone does.
+        # at the keep rate is being heard (a 2026-12-22 run read 13.0 words/100 s at 0.89
+        # floor share, where the level rule alone would have dropped it). Between the low
+        # and keep rates the level decides; with no content evidence it alone does.
         if rate is not None and rate >= KEEP_WORDS_PER_100S:
             return False
         if share is not None and share >= LOW_LEVEL_SHARE:
