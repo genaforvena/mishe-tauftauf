@@ -1039,6 +1039,20 @@ def test_select_only_skips_a_start_whose_role_is_still_running(tmp_path):
     code, msg, _ = mod.evaluate([sel(wake=wake, role="genome")], tmp_path, NOW)
     assert code == 2 and "1 select-only start(s)" in msg
 
+
+def test_unreadable_run_lock_counts_as_may_be_running(tmp_path):
+    # A lock path that cannot be opened (here it is a directory, raising EISDIR) is
+    # unreadable evidence, not proof the role is idle: fail toward may-be-running
+    # instead of naming the start killed.
+    wake = "wake-genome-2000"
+    work_start(tmp_path, wake=wake, role="genome")
+    dispatch = tmp_path / "dispatch"
+    dispatch.mkdir()
+    (dispatch / ".dispatch.run-genome").mkdir()
+    assert mod.wake_still_running(tmp_path, "genome") is True
+    code, msg, _ = mod.evaluate([sel(wake=wake, role="genome")], tmp_path, NOW)
+    assert code == 0 and "GREEN" in msg
+
 def test_ledger_tail_reaches_back_past_the_select_only_bound(tmp_path):
     # Review of 0a7d0db0: a fixed 4000-line tail could cut a receiptless select older than the
     # 24 h retention out of view and read GREEN. The reader must grow until it covers the bound.

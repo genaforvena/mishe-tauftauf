@@ -895,8 +895,8 @@ peak 6 of cap 5 before the fix). The peak is 5 of 5, with no proved breach. Twen
 selected wakes had no usable outcome, so their end and occupancy remain UNKNOWN and they
 were excluded; select spans without an outcome row are likewise excluded from the mean,
 making it a lower bound on slot use.
-Key-span peak 13 still describes concurrent starts, including
-queued starts, not running minds. The check was RED on its existing wait-tail thresholds
+The 2026-12-18 key-span peak of 13 (keys then carried the CLI startup clock, so the spans
+included queued starts) described concurrent starts, not running minds. The check was RED on its existing wait-tail thresholds
 (p90 935 s, 16% of the last 100 at least 900 s, maximum 2377 s); the occupancy detail does
 not alter those thresholds.
 

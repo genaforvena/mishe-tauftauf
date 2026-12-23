@@ -140,11 +140,14 @@ out of the window, even if the wake wrote a yield receipt. Finished wakes enter 
 window by outcome time and missing finishes by key minting time. A duration pairs the first select
 with the outcome. This starts after dispatch admission and can include routing fallbacks.
 The `key-span count` line spans a wake from its key epoch to its outcome as concurrent-start
-context. It is not slot occupancy: the key epoch comes from the CLI startup time, while
-`Supervisor._running` claims a slot later. A queued wake is therefore counted before it holds
-one. Starts with no first select are absent, and starts with no outcome are included only up to
+context. The key epoch is the clock the key was minted from: CLI startup for an immediate
+admission, refreshed to admission time after a real (at least 1 s) hold or slot wait, so a waited
+start's span excludes the wait before admission. Keys minted before that refresh keep the CLI
+startup clock and can include the wait for a slot. It is not slot occupancy: the span ends at the
+outcome (or the cut when no outcome exists), not at a recorded slot release, and a start with no
+first select is absent. Starts with no outcome are included only up to
 the cut the attempt can reach: the select row's recorded ceiling, or 30 minutes when it carries
-none. The count can include queued starts and miss other starts; it does not bound slot use.
+none. It does not bound slot use.
 An outcome with no retained select has an UNKNOWN duration. A candidate key suffixed `[not routed]` is no longer selectable by `engine/routes.json`;
 its retained wakes still count in the report. When the ledger itself is missing or unreadable, or the window holds no outcomes, the whole window reads
 `wake-view: UNKNOWN` with that reason; an empty result set is never shown as a clean zero.
@@ -390,8 +393,8 @@ how many selected within 60 s, queued longer, or waited at least 300 s, showing 
 batch exceeds the `slot_max` cap. The peak was 5
 of 5, with no proved breach; 26 selected wakes had no usable outcome, so their end and
 occupancy remain UNKNOWN and they were excluded.
-Key-span peak 13 still means concurrent starts,
-including queued starts, not running minds. The detector was RED on existing
+The 2026-12-18 key-span peak of 13 (keys then carried the CLI startup clock, so the spans
+included queued starts) described concurrent starts, not running minds. The detector was RED on existing
 wait-tail thresholds (p90 935 s, 16% of the last 100 waited at least 900 s,
 maximum 2377 s). These occupancy details do not change the verdict thresholds
 or identify the cause of long waits.

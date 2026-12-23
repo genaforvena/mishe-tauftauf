@@ -321,8 +321,12 @@ def wake_still_running(home, role, *, dispatch_dir=None) -> bool:
         return True
     try:
         handle = (root / f".dispatch.run-{role}").open("a+")
-    except OSError:
+    except FileNotFoundError:
+        # No dispatch directory (or no run-lock parent) means no wake holds a run lock here.
         return False
+    except OSError:
+        # An existing lock path that cannot be opened is unreadable evidence, not a kill.
+        return True
     try:
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -347,7 +351,8 @@ def select_only_starts(home, events, now, *, state=None):
     lock (``wake_still_running``): a wake cut at the 4200 s hard cap has no outcome row for 70 min.
 
     The age is the time since the ledger's ``select``, not since the work-start ``started_at``:
-    that field is the CLI-startup clock (work_receipts.begin), read before a start may queue for
+    that field is the admission clock the wake key was minted from (work_receipts.begin);
+    historical records kept the CLI-startup request clock there, read before a start may queue for
     a dispatch slot, so it can precede the run by half an hour (2026-12-22 15:25Z genome:
     started_at 14:56:54Z, select 15:25:15Z) and age a live wake past the bound (DM #317004).
     """

@@ -31,15 +31,18 @@ the baseline tail is a standing condition awaiting a scheduler decision, and
 re-waking its resolver hourly for it would hide a real worsening.
 
 The detail also splits the tail by concurrent key-span count at the wake's
-key epoch, compared with ``wake-concurrency.json`` max. A key span begins before
-the supervisor claims a slot, so this is not a slot-full/slot-free split.
-Measurements from 2026-12-12 and 2026-12-13 reported that count under the old
-slot-full label; those historical counts do not establish slot occupancy or
-causation. Because the key span mixes queued starts with running ones, the
-detail also splits the wait by the count of OTHER wakes between their select
-and outcome at this wake's select: those are the wakes actually holding slots
-(this wake holds one itself, so ``slot_max - 1`` others means every other slot
-is busy). At 2026-12-18 09:58Z (278 paired) pre-select p50 was 223 s with four
+key epoch, compared with ``wake-concurrency.json`` max. The key epoch is the
+clock the key was minted from: CLI startup for an immediate admission (just
+before the slot claim), refreshed to admission time after a real hold or slot
+wait; keys minted before that refresh keep the CLI startup clock and include
+the wait for a slot. The count is therefore still not a clean
+slot-full/slot-free split, and measurements from 2026-12-12 and 2026-12-13
+under the old key clock do not establish slot occupancy or causation. Because
+historical key spans include queued starts and current ones include pre-select
+admission time, the detail also splits the wait by the count of OTHER wakes
+between their select and outcome at this wake's select: those are the wakes
+actually holding slots (this wake holds one itself, so ``slot_max - 1`` others
+means every other slot is busy). At 2026-12-18 09:58Z (278 paired) pre-select p50 was 223 s with four
 or more others running (81 wakes) against 2 s below that (197 wakes); 32 and 36
 waited at least 300 s, so the running band is a strong but not a complete
 explanation of the tail. That count excludes starts not yet selected and
@@ -256,9 +259,11 @@ def paired_waits_detailed(
     ``key_spans_at_key`` counts paired wakes whose [key epoch, outcome) span
     covers this wake's key epoch. This is concurrent-start context, not a
     slot-holder count: the key epoch is the admission clock (CLI startup time
-    for immediate admissions, refreshed after a real hold or slot wait), before
-    ``Supervisor._running`` claims a slot, so a queued start is counted before
-    it holds one. Paired wakes also omit starts without a matching outcome.
+    for an immediate admission, just before ``Supervisor._running`` claims a
+    slot; refreshed to admission time after a real hold or slot wait).
+    Historical keys minted before that refresh carry the CLI startup clock and
+    count a queued start before it holds a slot. Paired wakes also omit starts
+    without a matching outcome.
 
     ``other_key_spans`` counts the same paired wakes, but by [first select,
     outcome) spans active at this wake's first select: a span only starts when
@@ -267,14 +272,15 @@ def paired_waits_detailed(
     point-in-time, paired lower bound on other running wakes.
 
     The span end is the outcome row, which a ledger can lose (a wake killed
-    before it reports), and the start is the key epoch, before the wake has a
-    slot. The set therefore counts observed starts, including starts still
-    waiting. Measured 2026-12-18 on the site ledger it peaked at 13 against a
-    cap of 5, while the select-to-outcome spans of the same wakes peaked at
-    exactly 5, and at the key-span peak only 5 starts had selected and 8 were
-    not yet selected. So the peak is observed pre-select demand (inflated by
-    queued starts and limited by missing history), not a count of running minds;
-    ``evaluate`` reports it next to the cap for that reading.
+    before it reports), and the span starts at the key epoch (at admission for
+    refreshed keys; at CLI startup for historical keys, before the wake had a
+    slot). Measured 2026-12-18 on the site ledger under the then CLI-start
+    keys it peaked at 13 against a cap of 5, while the select-to-outcome spans
+    of the same wakes peaked at exactly 5, and at the key-span peak only 5
+    starts had selected and 8 were not yet selected. So that peak was observed
+    pre-select demand (inflated by queued starts and limited by missing
+    history), not a count of running minds; ``evaluate`` reports it next to the
+    cap for that reading.
 
     ``post_select_duration_s`` is outcome minus first select. The detail bands
     it by whether the wake had at least ``slot_max - 1`` other paired selected
@@ -544,9 +550,11 @@ def _wake_spans(events: list[dict], now: float, window_s: float = WINDOW_S) -> l
     """Observed [key epoch, outcome] spans, used as concurrent-start context.
 
     These are not slot occupancy spans. The key epoch is the admission clock
-    (CLI startup time for an immediate start, refreshed after a real wait);
-    ``Supervisor._running`` claims a slot later, so queued starts count before
-    they hold one. Starts with no first select are absent; starts without an outcome
+    (CLI startup time for an immediate start, just before the slot claim;
+    refreshed to admission time after a real hold or slot wait), and historical
+    keys minted before that refresh keep the CLI startup clock, so those spans
+    count queued starts before they hold a slot. Starts with no first select are
+    absent; starts without an outcome
     are included only up to the cut the attempt can reach -- the select row's
     ``ceiling_s`` when it carries one, else the 30-minute fallback (route caps here
     run to 4200 s, so a fixed 30 minutes dropped wakes still inside their real
