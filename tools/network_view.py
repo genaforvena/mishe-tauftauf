@@ -3108,7 +3108,7 @@ def phase_line(data, now=None, facts=None, baseline_data=None, endpoint_rows=Non
 
 
 def endpoint_handshake_reading(rows, now=None):
-    """Newest direct endpoint TLS handshake from the endpoint-rtt log: (ms, age_s) or None.
+    """Newest direct endpoint TLS handshake from the endpoint-rtt log: (ms, age_s, ts, target) or None.
 
     The producer measures it outside the tunnel (router eth0 curl to the endpoint's REALITY
     front) in the same 2 h pass as the round trip. A missing or unreadable value is no
@@ -3128,10 +3128,40 @@ def endpoint_handshake_reading(rows, now=None):
         except (KeyError, TypeError, ValueError):
             continue
         if best is None or ts > best[0]:
-            best = (ts, float(ms))
+            best = (ts, float(ms), row.get("target"))
     if best is None:
         return None
-    return best[1], max(0.0, now - best[0])
+    ts, ms, target = best
+    return ms, max(0.0, now - ts), ts, target
+
+
+def endpoint_handshake_usual(rows, target, newest_ts):
+    """Median of earlier direct endpoint handshakes for the same target: (ms, count) or None.
+
+    The newest reading alone cannot say whether the endpoint is always this slow or just became
+    slow, and the log keeps the 2 h readings. Only earlier reads of the newest target count, so
+    a rotated-out address does not set the usual figure. Fewer than ENDPOINT_USUAL_MIN earlier
+    reads returns None rather than a typical from one read.
+    """
+    import calendar
+    vals = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        if target is not None and row.get("target") != target:
+            continue
+        ms = row.get("handshake_ms")
+        if not isinstance(ms, (int, float)) or isinstance(ms, bool) or ms <= 0:
+            continue
+        try:
+            ts = calendar.timegm(time.strptime(row["at"], "%Y-%m-%dT%H:%MZ"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if ts < newest_ts:
+            vals.append(float(ms))
+    if len(vals) < ENDPOINT_USUAL_MIN:
+        return None
+    return statistics.median(vals), len(vals)
 
 
 def _direct_path_clause(hs, endpoint_rows=None, now=None):
@@ -3156,18 +3186,22 @@ def _direct_path_clause(hs, endpoint_rows=None, now=None):
     if reading is None:
         endpoint = "the exit endpoint's own handshake is UNKNOWN (not measured outside the tunnel)"
     else:
-        ms, age_s = reading
+        ms, age_s, ts, target = reading
         age = f"{int(age_s // 60)} min" if age_s < 3600 else f"{age_s / 3600:.0f} h"
         if age_s > ENDPOINT_RTT_MAX_AGE_S:
             endpoint = (f"the exit endpoint's own handshake is UNKNOWN "
                         f"(last measured {age} ago at {ms:.0f} ms)")
         else:
-            endpoint = (f"the exit endpoint's own handshake, measured {age} ago, was {ms:.0f} ms, "
-                        f"so the endpoint is the slow leg")
+            usual = endpoint_handshake_usual(endpoint_rows, target, ts)
+            usual_txt = (f" (usually {usual[0]:.0f} ms; {usual[1]} reads)"
+                         if usual else "")
+            endpoint = (f"the exit endpoint's own handshake, measured {age} ago, was {ms:.0f} ms"
+                        f"{usual_txt}, so the endpoint is the slow leg")
     return f"\n                direct WAN path was ~{DIRECT_HANDSHAKE_MS} ms; {endpoint}"
 
 
 SLOW_HANDSHAKE_MS = 600     # the secure handshake was about 430 ms median in the 3.6-day baseline, but the last 24 h run about 800-900 ms median (cloudflare steady near 910 ms, 2026-12-10); an hour above this is slow
+ENDPOINT_USUAL_MIN = 3      # fewer earlier same-target endpoint handshakes make the usual figure UNKNOWN, not a typical from one read
 DIRECT_HANDSHAKE_MS = 200  # direct WAN (eth0) handshake from the router: 0.15-0.17 s on 2026-12-11, 0.086 s on 2026-12-09 to ordinary hosts
 SLOW_SINCE_MIN_ROWS = 3      # fewer measured rows in an hour make that hour UNKNOWN, not slow or fast
 

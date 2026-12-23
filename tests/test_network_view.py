@@ -1807,6 +1807,31 @@ def test_phase_line_names_the_direct_path_only_when_the_tunnel_is_clearly_slower
     assert all(len(part) <= 172 for part in slow.split("\n"))
 
 
+def test_phase_line_endpoint_handshake_names_its_usual_from_same_target_reads():
+    # The newest endpoint handshake alone cannot say whether the endpoint is always this slow or
+    # just became slow; earlier reads of the same address give the usual figure, and a rotated-out
+    # address's reads must not set it.
+    now = time.time()
+
+    def stamp(age_s):
+        return time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(now - age_s))
+
+    rows = [
+        {"at": stamp(600), "target": "144.225.67.241", "handshake_ms": 800.0},
+        {"at": stamp(2 * 3600 + 10), "target": "144.225.67.241", "handshake_ms": 700.0},
+        {"at": stamp(4 * 3600 + 10), "target": "144.225.67.241", "handshake_ms": 900.0},
+        {"at": stamp(6 * 3600 + 10), "target": "144.225.67.241", "handshake_ms": 1200.0},
+        {"at": stamp(8 * 3600 + 10), "target": "198.51.100.7", "handshake_ms": 150.0},
+    ]
+    line = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rows)
+    assert "was 800 ms (usually 900 ms; 3 reads), so the endpoint is the slow leg" in line
+    assert "150" not in line
+    rotated = [{"at": stamp(600), "target": "198.51.100.7", "handshake_ms": 700.0}] + rows[1:]
+    line = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rotated)
+    assert "(usually" not in line
+    assert all(len(part) <= 172 for part in line.split("\n"))
+
+
 def test_phase_line_endpoint_handshake_unknown_when_missing_or_stale():
     now = time.time()
     slow_no_rows = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=[])

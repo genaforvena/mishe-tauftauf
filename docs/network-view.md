@@ -793,7 +793,11 @@ the affected device.
   was 790 ms, so the endpoint is the slow leg`. That figure comes from the `network-endpoint-rtt`
   producer, which every 2 h measures the endpoint's direct TLS handshake outside the tunnel from
   router eth0 (`curl --interface eth0` to the sing-box `server_name`, stored as `handshake_ms` in
-  `network/endpoint-rtt.jsonl`). The first manual measurement was 0.73-0.84 s on 2026-12-15 while
+  `network/endpoint-rtt.jsonl`). The usual figure beside it is the median of earlier same-target
+  handshake reads in that log (`usually 767 ms; 29 reads`), so the reader can tell an endpoint that
+  is always this slow from one that just became slow; a rotated-out address's reads do not set it,
+  and fewer than `ENDPOINT_USUAL_MIN` (3) earlier reads names no usual. The first manual
+  measurement was 0.73-0.84 s on 2026-12-15 while
   plain HTTP through the tunnel (no site TLS at all) still waited ~1 s for its first byte against
   0.017 s direct, so sing-box is not what the handshake waits on; it separates an endpoint problem
   from an ISP one, which the measured number alone cannot. The clause prints the age of the newest
