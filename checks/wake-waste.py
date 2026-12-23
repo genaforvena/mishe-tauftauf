@@ -351,7 +351,7 @@ def unit_timeout(role, at, *, run=None):
 
 
 
-def wake_still_running(home, role, *, dispatch_dir=None) -> bool:
+def wake_still_running(home, role, *, key=None, dispatch_dir=None) -> bool:
     """Whether a wake of ``role`` still runs: an open dispatch record, or its role run lock held.
 
     The dispatch record of a role that is running right now is ``started`` (or ``unknown`` after
@@ -359,6 +359,11 @@ def wake_still_running(home, role, *, dispatch_dir=None) -> bool:
     unreadable record or lock is not evidence of a kill either: fail toward "may be running" and
     let the outcome row or the guard archive decide, rather than naming a live wake killed
     (2026-12-22 15:40Z: a 53-min genome wake was named killed with "guard archive absent").
+
+    When ``key`` names the receiptless wake being examined, a started record for a different
+    wake key shows another wake of the role runs, not this one: it must not hide this kill
+    (2026-12-23: a stale pub select-only start oscillated 4<->5 depending on whether the next
+    pub wake happened to be running). The caller also bounds the wait by the wake's own ceiling.
     """
     if not isinstance(role, str) or not role or role == "?":
         return False
@@ -368,6 +373,9 @@ def wake_still_running(home, role, *, dispatch_dir=None) -> bool:
     except (OSError, ValueError):
         record = None
     if isinstance(record, dict) and record.get("state") in ("started", "unknown"):
+        rec_key = record.get("key")
+        if key is not None and isinstance(rec_key, str) and rec_key and rec_key != key:
+            return False
         return True
     try:
         handle = (root / f".dispatch.run-{role}").open("a+")
@@ -399,6 +407,9 @@ def select_only_starts(home, events, now, *, state=None, journal=None):
     not killed mid-run (2026-12-20: eleven provider-429 waits named as guard-less kills); one
     younger than 40 min may still run, and so may one whose role still holds its dispatch or run
     lock (``wake_still_running``): a wake cut at the 4200 s hard cap has no outcome row for 70 min.
+    That role-running skip is bounded by the wake's own ``ceiling_s`` (select row, else
+    ``HORIZON_S``) plus settle slack: past its attempt ceiling a wake cannot still be running,
+    and the role's dispatch record or run lock may belong to a later wake of the same role.
 
     The age is the time since the ledger's ``select``, not since the work-start ``started_at``:
     that field is the admission clock the wake key was minted from (work_receipts.begin);
@@ -422,9 +433,16 @@ def select_only_starts(home, events, now, *, state=None, journal=None):
         if ev["event"] == "select":
             at = ev.get("at")
             if isinstance(at, (int, float)) and not isinstance(at, bool):
-                selected[wake] = at if wake not in selected else min(selected[wake], at)
+                ceiling = ev.get("ceiling_s")
+                if not isinstance(ceiling, (int, float)) or isinstance(ceiling, bool) or ceiling <= 0:
+                    ceiling = None
+                prior = selected.get(wake)
+                if prior is None or prior[0] is None or at < prior[0]:
+                    selected[wake] = (at, ceiling)
+                elif at == prior[0] and prior[1] is None:
+                    selected[wake] = (at, ceiling)
             else:
-                selected.setdefault(wake, None)
+                selected.setdefault(wake, (None, None))
         elif ev["event"] == "outcome":
             ended.add(wake)
     found = []
@@ -447,7 +465,7 @@ def select_only_starts(home, events, now, *, state=None, journal=None):
             record = json.loads((wakes / name).read_text())
         except (OSError, ValueError):
             record = None
-        start = selected[key]
+        start, ceiling = selected[key]
         if start is None:
             start = record.get("started_at") if isinstance(record, dict) else None
         if not isinstance(start, (int, float)) or isinstance(start, bool):
@@ -462,7 +480,14 @@ def select_only_starts(home, events, now, *, state=None, journal=None):
         if not isinstance(role, str) or not role:
             role = "?"
         stopped = containment_stop(home, key, start, state=state)
-        if not stopped and wake_still_running(home, role):
+        # A wake cannot still be running past its own attempt ceiling plus settle slack. The
+        # role-wide dispatch record or run lock may belong to a later wake of the same role;
+        # using it past that bound hid an old receiptless start whenever the role happened to
+        # be busy again (2026-12-23 pub select-only start read 4 or 5 depending on the next
+        # pub wake), and a stale "started" record hid a kill for the full 24 h retention.
+        ceiling_s = ceiling if ceiling is not None else HORIZON_S
+        may_still_run = age <= ceiling_s + GUARD_SLACK_S
+        if not stopped and may_still_run and wake_still_running(home, role, key=key):
             continue
         timed_out = None if stopped else unit_timeout(role, start, run=journal)
         cause = (f"stopped by the containment guard ({stopped})" if stopped

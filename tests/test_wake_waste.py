@@ -914,10 +914,13 @@ def test_fleet_day_line_counts_a_retried_and_settled_timeout_apart():
     assert "retried and settled" not in mod.fleet_day_note(earlier, NOW)
 
 
-def sel(wake="wake-pub-1000", role="pub", at=NOW - 3000):
-    return {"event": "select", "outcome": "", "reason": "", "cut": None, "role": role,
-            "key": HARD, "wake": wake, "at": at, "scope": None, "cool_off_s": None,
-            "repeats": None, "first_output_s": None, "idle_s": None, "local_startup": False}
+def sel(wake="wake-pub-1000", role="pub", at=NOW - 3000, ceiling_s=None):
+    row = {"event": "select", "outcome": "", "reason": "", "cut": None, "role": role,
+           "key": HARD, "wake": wake, "at": at, "scope": None, "cool_off_s": None,
+           "repeats": None, "first_output_s": None, "idle_s": None, "local_startup": False}
+    if ceiling_s is not None:
+        row["ceiling_s"] = ceiling_s
+    return row
 
 
 def work_start(tmp_path, wake="wake-pub-1000", role="pub", at=NOW - 3000, with_yield=False):
@@ -1051,15 +1054,38 @@ def test_select_only_retains_a_receiptless_start_past_the_two_hour_window(tmp_pa
     assert code == 0 and "GREEN" in msg
 
 
-def test_select_only_old_start_still_skipped_while_its_role_runs(tmp_path):
+def test_select_only_old_start_not_hidden_by_a_running_role_or_stale_started_record(tmp_path):
+    # 2026-12-23: pub's 17:19Z select-only start (TimeoutStartSec kill at 17:38Z) vanished from
+    # the count (5 -> 4) while the next pub wake ran and returned (4 -> 5) when it completed,
+    # because wake_still_running skipped any start of a role that currently runs. A wake cannot
+    # still be running past its select ceiling plus settle slack, and a started record for
+    # another wake key is a later wake, not this one.
     wake = "wake-genome-old"
     at = NOW - 3 * 3600
     work_start(tmp_path, wake=wake, role="genome", at=at)
     dispatch = tmp_path / "dispatch"
     dispatch.mkdir()
-    (dispatch / "genome.json").write_text(json.dumps({"role": "genome", "state": "started"}))
-    code, msg, _ = mod.evaluate([sel(wake=wake, role="genome", at=at)], tmp_path, NOW)
-    assert code == 0 and "GREEN" in msg
+    (dispatch / "genome.json").write_text(json.dumps(
+        {"role": "genome", "state": "started", "key": "wake-genome-later"}))
+    code, msg, _ = mod.evaluate([sel(wake=wake, role="genome", at=at, ceiling_s=2100)], tmp_path, NOW)
+    assert code == 2 and "1 select-only start(s)" in msg and wake in msg
+    # Even a still-started record naming this wake cannot hide it past its ceiling.
+    (dispatch / "genome.json").write_text(json.dumps(
+        {"role": "genome", "state": "started", "key": wake}))
+    code, msg, _ = mod.evaluate([sel(wake=wake, role="genome", at=at, ceiling_s=2100)], tmp_path, NOW)
+    assert code == 2 and "1 select-only start(s)" in msg and wake in msg
+
+
+def test_select_only_another_wakes_started_record_does_not_hide_this_start(tmp_path):
+    wake = "wake-pub-killed"
+    at = NOW - 3000
+    work_start(tmp_path, wake=wake, role="pub", at=at)
+    dispatch = tmp_path / "dispatch"
+    dispatch.mkdir()
+    (dispatch / "pub.json").write_text(json.dumps(
+        {"role": "pub", "state": "started", "key": "wake-pub-other"}))
+    code, msg, _ = mod.evaluate([sel(wake=wake, role="pub", at=at, ceiling_s=2100)], tmp_path, NOW)
+    assert code == 2 and "1 select-only start(s)" in msg and wake in msg
 
 
 def test_select_only_skips_a_wake_that_recorded_its_work(tmp_path):

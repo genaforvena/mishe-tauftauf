@@ -480,7 +480,12 @@ for an unavailable model, so it was not killed mid-run), younger than 40 minutes
 is not reported here: a wake cut at the 4200 s hard cap has no outcome row for up to 70 minutes, so the
 check also treats a role whose dispatch record reads `started`/`unknown`, or whose `.dispatch.run-<role>`
 lock is held, as still running, and an unreadable record or lock as no evidence of a kill (2026-12-22
-15:40Z: a genome wake that settled normally at 15:49Z was named killed while it ran). The 40 minutes are
+15:40Z: a genome wake that settled normally at 15:49Z was named killed while it ran). That skip is
+bounded by the wake's own attempt ceiling (the select row's `ceiling_s`, else the 4200 s horizon) plus
+120 s settle slack: past it the wake cannot still be running, and the dispatch record or run lock may
+belong to a later wake of the same role. A `started` record naming a different wake key likewise does
+not hide this start (2026-12-23: pub's 17:19Z select-only start read 4 or 5 depending on whether the
+next pub wake was running). The 40 minutes are
 counted from the ledger's `select` event, the moment the wake took its dispatch slot, not from the
 `work-start` record's clocks: `started_at` is the admission clock the wake key was minted from
 (refreshed to admission time after a real hold or queue wait), and `requested_at` is the CLI-start
