@@ -224,26 +224,6 @@ pub fn project(body: &str) -> Projection {
     }
 }
 
-/// The sortable fixed-width form of a tape timestamp, `YYYYMMDDhhmmssffffff`,
-/// so a consumer compares and windows entries as bytes instead of parsing each
-/// timestamp back into a datetime. The framer already rejected a timestamp out
-/// of `datetime`'s range, so every field is in range; a missing fraction is
-/// zero.
-pub fn stamp(timestamp: &str) -> String {
-    let core = timestamp.strip_suffix('Z').unwrap_or(timestamp);
-    let (main, fraction) = match core.split_once('.') {
-        Some((main, fraction)) => (main, fraction),
-        None => (core, ""),
-    };
-    let digits: String = main.chars().filter(|c| c.is_ascii_digit()).collect();
-    let mut micros = fraction.to_string();
-    micros.truncate(6);
-    while micros.len() < 6 {
-        micros.push('0');
-    }
-    format!("{}{}", digits, micros)
-}
-
 /// Write one entry's projection line:
 ///
 /// ```text
@@ -264,18 +244,7 @@ pub fn write(
     f: &facts::Facts,
     kind: Option<&str>,
 ) -> io::Result<()> {
-    write_projected(out, entry, f, kind, &project(&entry.body))
-}
-
-/// [`write`] over an already computed projection, so a caller that folds the
-/// same fields does not parse the body twice.
-pub fn write_projected(
-    out: &mut impl Write,
-    entry: &frames::Entry,
-    f: &facts::Facts,
-    kind: Option<&str>,
-    p: &Projection,
-) -> io::Result<()> {
+    let p = project(&entry.body);
     write!(
         out,
         "P {} {} {} {} {} {} {} {} {} {} {} ",
@@ -411,11 +380,4 @@ mod tests {
         assert_eq!(outcome_role(" Wall outcome accepted by genome\n"), None, "^ anchors");
     }
 
-    #[test]
-    fn stamp_is_fixed_width_and_ordered() {
-        assert_eq!(stamp("2026-10-10T15:51:56.625536Z"), "20261010155156625536");
-        assert_eq!(stamp("2026-10-10T15:51:56Z"), "20261010155156000000");
-        assert!(stamp("2026-10-10T15:51:56.9Z") > stamp("2026-10-10T15:51:56.625536Z"));
-        assert!(stamp("2026-10-10T15:51:57Z") > stamp("2026-10-10T15:51:56.9Z"));
-    }
 }

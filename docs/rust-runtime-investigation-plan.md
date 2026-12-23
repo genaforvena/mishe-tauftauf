@@ -8400,3 +8400,20 @@ stays because it exercises the restored Python observe fold's `D`-line path
 through the scan's readings. Suites: `tests/test_discovery_shared_snapshot.py`
 and `tests/test_scan_stage_trace.py` pass against HEAD source, and the crate
 `cargo check` passes.
+
+### 10.299 The unconsumed `--fold` removed from the crate (2026-12-23)
+
+10.298 left `mishe-snapshot read --fold` in the binary with no Python caller and
+no measured bar cleared. Nothing else in the tree referenced `--fold`, `fold.rs`
+or `parse_fold_aggregates`, so the capability is retired rather than accumulated:
+`fold.rs` and its unit tests are deleted, `main.rs` no longer parses `--fold` or
+constructs a `Fold`, `project::write_projected` and `project::stamp` (fold-only)
+are removed, and `CONTRACT.md` drops the flag and its Fold section. `--project`
+is unchanged: `project::write` now computes the projection inline.
+
+Checks: crate `cargo test` 7 pass (the 5 fold tests went with `fold.rs`), a
+debug `mishe-snapshot read x --home /nonexistent --fold` exits 1 with the usage
+line. No Python changed. The installed binary still carries the old `--fold`
+(no caller passes it); when the release pin includes this commit the
+rust-measurement source comparison will flag it until the binary is rebuilt and
+reinstalled from the new source, the same action 10.294 took.
