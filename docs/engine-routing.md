@@ -325,7 +325,10 @@ naming each cool-off and select, GREEN when none is in the tail, UNKNOWN when th
 ledger cannot be read. A `role` cool-off blocks only its role; `account` and `all`
 block every role (2026-11-28: one senses select followed a no-yield outcome before
 no-yield cool-off recording was fixed; 2026-12-21: role-scoped 429 cooling let
-every role re-enter the same shared-account hazard).
+every role re-enter the same shared-account hazard). A fallback or outcome row
+names only the cool-off it actually persisted, so the detector can see it: an
+ordinary model refusal (`refused:`) records `scope: "all"` and its `cool_off_s`,
+while the Claude safety net, which the router never cools, records neither.
 A candidate named in the `retired` list of `engine/routes.json` is always skipped:
 no role may select it, whatever its capacity, budget or credentials.
 Before opening a dispatch, Mishe checks the same route admission rules the engine

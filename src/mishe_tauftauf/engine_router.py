@@ -1632,10 +1632,15 @@ class RoutedEngine:
                 continue
             except EngineRejected as exc:
                 # The model refused before any tool call: no effect, so fall through now, and cool this
-                # candidate so the next wake does not pick it first again.
+                # candidate so the next wake does not pick it first again. The row states the
+                # scope and window actually persisted so the cool-off detector can see it;
+                # the safety net is never cooled and makes no such claim.
+                now = time.time() * 1000
+                refused_window = ({} if _is_safety_net(cand)
+                                  else {"scope": "all", "cool_off_s": self.cool_off_ms / 1000})
                 record(self.home, {**attempt, "event": "fallback",
-                                   "reason": f"refused: {exc}"}, now_ms=time.time() * 1000)
-                self._cool(cand, time.time() * 1000)
+                                   "reason": f"refused: {exc}", **refused_window}, now_ms=now)
+                self._cool(cand, now)
                 tried.add(key)
                 continue
             except EngineNotStarted as exc:

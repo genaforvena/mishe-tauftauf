@@ -529,6 +529,27 @@ def test_no_yield_on_safety_net_records_no_cooling(routed):
     assert outcome["cool_off_s"] == 0 and "cooled_key" not in outcome
 
 
+def test_refused_safety_net_records_no_cooloff_claim(routed):
+    # A refusal cools the candidate for every role, and the fallback row states that scope
+    # and window so the cool-off detector can see it. The safety net is never cooled, so
+    # its refusal row must make no such claim.
+    from mishe_tauftauf.engine_errors import EngineUnavailable
+    FakeEngine.script = {HAIKU["model"]: "refused"}
+    (routed / "engine").mkdir(exist_ok=True)
+    far = time.time() * 1000 + 3600_000
+    (routed / "engine" / router.STATE).write_text(json.dumps(
+        {"timeouts": {}, "cooling": {router.candidate_key(GO): far, router.candidate_key(MINI): far}}))
+    eng = router.for_role(routed, "health")
+    with pytest.raises(EngineUnavailable):
+        eng.run(routed / "p.md", env=_env(routed, "k9"), cwd=routed, timeout=5)
+    fallback = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()
+                if json.loads(x)["event"] == "fallback"][-1]
+    assert fallback["reason"].startswith("refused:")
+    assert "scope" not in fallback and "cool_off_s" not in fallback
+    state = routed / "engine" / router.STATE
+    assert router.candidate_key(HAIKU) not in json.loads(state.read_text())["cooling"]
+
+
 def test_not_started_falls_through_within_same_wake(routed):
     FakeEngine.script = {GO["model"]: "not-started", MINI["model"]: "yield"}
     eng = router.for_role(routed, "health")
@@ -1056,6 +1077,8 @@ def test_refused_candidate_falls_through_within_same_wake_and_is_cooled(routed):
     events = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
     assert [e["event"] for e in events] == ["select", "fallback", "select", "outcome"]
     assert events[1]["reason"].startswith("refused:")
+    assert events[1]["scope"] == "all"
+    assert events[1]["cool_off_s"] == eng.cool_off_ms / 1000
     cooling = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
     assert router.candidate_key(GO) in cooling
     assert router.candidate_key(MINI) not in cooling
