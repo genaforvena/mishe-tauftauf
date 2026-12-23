@@ -898,7 +898,7 @@ def test_rearm_scan_rearms_a_destroyed_payment_probe(tmp_path,monkeypatch):
     identity="pay-lost"
     now=time.time()
     write_json(p.record_path(tmp_path,identity),
-               dict(id=identity,sha="a"*40,source=str(tmp_path),review_pending=True,
+               dict(id=identity,sha="a"*40,source=str(tmp_path),phase="delivered",review_pending=True,
                     review_error="payment is past due",review_retry_attempts=3,
                     review_ladder_since=now-3600))
     write_json(tmp_path/"work/reviews"/f"{identity}.result.json",
@@ -1740,10 +1740,10 @@ def test_scan_arms_a_first_review_whose_transient_unit_vanished(tmp_path, monkey
         lambda argv,**kw: calls.append(argv) or type("R",(),{"stdout":"","returncode":0})()))
     now=1798015621.0
     old=now - p.REVIEW_FIRST_STRAND_S - 60
-    for name,sha,delivered in (("rel-strand","d"*40,old),("rel-fresh","e"*40,now-60),
-                               ("rel-running","f"*40,old)):
+    for name,sha,delivered,phase in (("rel-strand","d"*40,old,"delivered"),("rel-fresh","e"*40,now-60,"delivered"),
+                                     ("rel-running","f"*40,old,"delivered"),("rel-refused","9"*40,old,"check-failed")):
         write_json(p.record_path(tmp_path,name),
-                   dict(id=name,sha=sha,source=str(tmp_path),phase="delivered",
+                   dict(id=name,sha=sha,source=str(tmp_path),phase=phase,
                         review_pending=True,delivered_at=delivered))
     live={"f"*12:{"timers":(),"services":(f"mishe-release-review-{'f'*12}-{'a'*12}.service",)}}
     armed=p.rearm_lost_review_retries(tmp_path,clock=lambda: now,live_units=live)
@@ -1751,6 +1751,10 @@ def test_scan_arms_a_first_review_whose_transient_unit_vanished(tmp_path, monkey
     assert read_json(p.record_path(tmp_path,"rel-strand"))["review_retry_due"]>now
     assert "review_retry_state" not in read_json(p.record_path(tmp_path,"rel-fresh"))
     assert "review_retry_state" not in read_json(p.record_path(tmp_path,"rel-running"))
+    # review() refuses a check-failed record, so arming it would only start a unit that
+    # exits 2 -- and the scan would re-arm it every poll forever (2026-12-23: 136 of
+    # 188 unique retry starts in two hours landed on such records).
+    assert "review_retry_state" not in read_json(p.record_path(tmp_path,"rel-refused"))
     assert len([c for c in calls if c[0]=="systemd-run"])==1
 
 
@@ -1771,7 +1775,7 @@ def test_work_poll_scan_rearms_only_a_lost_retry(tmp_path,monkeypatch):
     monkeypatch.setattr(p.subprocess,"run",_delegate_non_systemd(fake))
     now=time.time()
     def record(identity, **extra):
-        payload=dict(id=identity,sha=(identity*40)[:40],source=str(tmp_path),review_pending=True)
+        payload=dict(id=identity,sha=(identity*40)[:40],source=str(tmp_path),phase="delivered",review_pending=True)
         payload.update(extra)
         write_json(p.record_path(tmp_path,identity),payload)
     record("rel-legacy",review_retry_attempts=0,review_retry_state="scheduled in 1800s")
@@ -1843,13 +1847,13 @@ def test_a_malformed_record_does_not_fail_the_work_poll(tmp_path,monkeypatch):
     monkeypatch.setattr(p.subprocess,"run",_delegate_non_systemd(fake))
     now=time.time()
     write_json(p.record_path(tmp_path,"rel-good"),
-               dict(id="rel-good",sha="9"*40,source=str(tmp_path),review_pending=True,
+               dict(id="rel-good",sha="9"*40,source=str(tmp_path),phase="delivered",review_pending=True,
                     review_retry_attempts=0,review_retry_state="scheduled in 1800s"))
     write_json(p.record_path(tmp_path,"rel-noid"),
-               dict(sha="8"*40,source=str(tmp_path),review_pending=True,
+               dict(sha="8"*40,source=str(tmp_path),phase="delivered",review_pending=True,
                     review_retry_attempts=0,review_retry_state="scheduled in 1800s"))
     write_json(p.record_path(tmp_path,"rel-empty-id"),
-               dict(id="",sha="7"*40,source=str(tmp_path),review_pending=True,
+               dict(id="",sha="7"*40,source=str(tmp_path),phase="delivered",review_pending=True,
                     review_retry_attempts=0,review_retry_state="scheduled in 1800s"))
     assert p.rearm_lost_review_retries(tmp_path,clock=lambda: now,live_units={})==["rel-good"]
     assert len(launched)==1, launched
@@ -1865,10 +1869,10 @@ def test_a_record_with_a_live_retry_unit_is_not_armed_again(tmp_path,monkeypatch
     now=time.time()
     legacy_sha,overdue_sha="2"*40,"3"*40
     write_json(p.record_path(tmp_path,"rel-legacy"),
-               dict(id="rel-legacy",sha=legacy_sha,source=str(tmp_path),review_pending=True,
+               dict(id="rel-legacy",sha=legacy_sha,source=str(tmp_path),phase="delivered",review_pending=True,
                     review_retry_attempts=0,review_retry_state="scheduled in 1800s"))
     write_json(p.record_path(tmp_path,"rel-overdue"),
-               dict(id="rel-overdue",sha=overdue_sha,source=str(tmp_path),review_pending=True,
+               dict(id="rel-overdue",sha=overdue_sha,source=str(tmp_path),phase="delivered",review_pending=True,
                     review_retry_attempts=0,review_retry_state="scheduled in 1800s",
                     review_retry_due=int(now-p.REVIEW_RETRY_REARM_GRACE_S-1)))
     armed=p.rearm_lost_review_retries(tmp_path,clock=lambda: now,
@@ -1903,7 +1907,7 @@ def test_a_timer_postponed_past_its_deadline_is_replaced(tmp_path,monkeypatch):
     for name,sha,attempts in (("rel-stale",stale,0),("rel-running",running,0),
                               ("rel-spent",spent,p.REVIEW_RETRY_MAX_ATTEMPTS)):
         write_json(p.record_path(tmp_path,name),
-                   dict(id=name,sha=sha,source=str(tmp_path),review_pending=True,
+                   dict(id=name,sha=sha,source=str(tmp_path),phase="delivered",review_pending=True,
                         review_retry_attempts=attempts,review_retry_state="scheduled in 7200s",
                         review_retry_due=int(now-p.REVIEW_RETRY_REARM_GRACE_S-1)))
     for attempt in range(p.REVIEW_RETRY_MAX_ATTEMPTS):
@@ -1943,7 +1947,7 @@ def test_a_failed_rearm_leaves_the_postponed_timer_running(tmp_path,monkeypatch)
     now=time.time(); sha="4"*40
     stale_due=int(now-p.REVIEW_RETRY_REARM_GRACE_S-1)
     write_json(p.record_path(tmp_path,"rel-stale"),
-               dict(id="rel-stale",sha=sha,source=str(tmp_path),review_pending=True,
+               dict(id="rel-stale",sha=sha,source=str(tmp_path),phase="delivered",review_pending=True,
                     review_retry_attempts=0,review_retry_state="scheduled in 7200s",
                     review_retry_due=stale_due))
     timer=f"mishe-release-review-retry-{sha[:12]}-1794930448.timer"
@@ -1959,7 +1963,7 @@ def _overdue_retry(tmp_path, now, sha="a"*40, identity="rel-overdue"):
     (tmp_path/"work/reviews").mkdir(parents=True, exist_ok=True)
     (tmp_path/"work/releases").mkdir(parents=True, exist_ok=True)
     write_json(p.record_path(tmp_path,identity),
-               dict(id=identity,sha=sha,source=str(tmp_path),review_pending=True,
+               dict(id=identity,sha=sha,source=str(tmp_path),phase="delivered",review_pending=True,
                     review_retry_attempts=0,review_retry_state="scheduled in 7200s",
                     review_retry_due=int(now-p.REVIEW_RETRY_REARM_GRACE_S-1)))
     return f"mishe-release-review-retry-{sha[:12]}-1794930448.timer"

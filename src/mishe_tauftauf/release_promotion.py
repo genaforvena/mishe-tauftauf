@@ -1583,6 +1583,12 @@ def _identity(record):
     return identity if isinstance(identity, str) and identity else None
 
 
+def reviewable(record):
+    """Whether ``review()`` can act on this record: a committed delivery or observation."""
+    return (record.get("phase") in ("delivered", "reverting", "reverted")
+            or record.get("observed") is True)
+
+
 def _postponed_retry_timers(record, live):
     """The live ``.timer`` units for ``record``'s sha."""
     return list(live.get((record.get("sha") or "")[:12], {}).get("timers", ()))
@@ -1668,6 +1674,14 @@ def _rearm_scan(home, *, clock, live_units, stop, skipped):
         try:
             current = row["fields"]
             if not current or current.get("review_pending") is not True:
+                continue
+            if not reviewable(current):
+                # review() refuses any phase but delivered/reverting/reverted (or an
+                # observed record), so a rung armed here could only start a unit that
+                # exits 2 without a model call -- and the scan would re-arm it every
+                # poll forever. Measured 2026-12-23: 136 of 188 unique retry starts in
+                # two hours landed on check-failed/delivery-busy/activating/...
+                # records with no result file, each one refused.
                 continue
             identity = _identity(current)
             if identity is None:
