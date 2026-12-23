@@ -71,6 +71,21 @@ def test_change_wake_signal_still_owes_on_a_value_change(tmp_path):
     assert owed.check(tmp_path, "genome", now=101.0).reasons == ["signal:ci"]
 
 
+def test_note_wake_signal_records_verdict_flips_without_waking(tmp_path):
+    """A wake_on=note watch (root-fs-band) records GREEN/RED without waking; a failed read still wakes."""
+    store.register(tmp_path, "band", max_age=600, subscribers=["health"], wake_on="note")
+    store.observe(tmp_path, "band", "GREEN", now=100.0, source="t")
+    owed.advance(tmp_path, "health", owed.check(tmp_path, "health", now=100.0), now=100.0)
+    store.observe(tmp_path, "band", "RED", now=200.0, source="t")
+    assert owed.check(tmp_path, "health", now=200.0).reasons == []
+    owed.advance(tmp_path, "health", owed.check(tmp_path, "health", now=200.0), now=200.0)
+    store.observe(tmp_path, "band", "GREEN", now=300.0, source="t")
+    assert owed.check(tmp_path, "health", now=300.0).reasons == []
+    owed.advance(tmp_path, "health", owed.check(tmp_path, "health", now=300.0), now=300.0)
+    store.expire(tmp_path, now=1000.0)
+    assert owed.check(tmp_path, "health", now=1000.0).reasons == ["signal:band"]
+
+
 def test_register_refuses_an_unknown_wake_on(home):
     with pytest.raises(ValueError):
         store.register(home, "x", max_age=10, subscribers=[], wake_on="sometimes")

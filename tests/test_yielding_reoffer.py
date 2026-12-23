@@ -44,6 +44,20 @@ def test_settle_retires_the_reoffer_once_the_signal_is_clear(tmp_path):
     assert "reoffer-view-readability" not in _ids(home, "genome")    # recovered: the re-offer is residue
 
 
+def test_settle_does_not_reoffer_a_note_signals_red_observation(tmp_path):
+    # A note-only watch's RED is an observation, not a fault: it must not arm an hourly
+    # re-offer that would wake its resolver on the next arm. A not-OK reading still does.
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "root-fs-band", max_age=600, subscribers=["health"], reoffer=3600,
+                          now=10, wake_on="note")
+    signal_store.observe(home, "root-fs-band", "RED", now=10, source="test")
+    _open(home, "health", "wake-h-1"); _settle(home, "health", "wake-h-1", 20)
+    assert "reoffer-root-fs-band" not in _ids(home, "health")
+    signal_store.observe_unknown(home, "root-fs-band", now=30, reason="no readable probe log", source="test")
+    _open(home, "health", "wake-h-2"); _settle(home, "health", "wake-h-2", 40)
+    assert "reoffer-root-fs-band" in _ids(home, "health")
+
+
 def test_settle_keeps_the_reoffer_while_the_signal_is_unreadable(tmp_path):
     home = tmp_path / "site"; home.mkdir()
     signal_store.register(home, "observer-checks", max_age=900, subscribers=["genome"], reoffer=3600, now=10)

@@ -154,7 +154,11 @@ The `wake_on` entry in a signal's registration says which changes wake its role:
 (the default) wakes on any new revision, while `state` is for a reading whose value drifts
 with every sample, so the role is woken only on an actionable reading — a not-OK reading
 (stale or unreadable) or a fresh RED/UNKNOWN verdict. A fresh GREEN on a `state` signal
-does not wake. Inside a signal's reoffer, a repeated actionable reading is damped instead
+does not wake. `note` wakes only on a not-OK reading (silence, expiry or a failed read) and
+never on a GREEN/RED verdict flip, for a watch whose fires are the common state rather than
+a fault (`root-fs-band`); its RED is still recorded and shown, and `signal-coverage` counts
+it as a note rather than an unattended or ignored fault. Inside a signal's reoffer, a
+repeated actionable reading is damped instead
 of waking again: for a `state` signal the verdict word is what must repeat, so the large-load
 gate's flapping RED is one condition to consult even though each RED carries a new host-I/O
 measurement; an UNKNOWN reading stores no value, so it is compared by its state word and

@@ -780,6 +780,13 @@ def run(home: Path, now: float, *, repo: Path | None = None,
         observed_at = reading.get("observed_at") if isinstance(reading, dict) else None
         if (value in ("RED", "UNKNOWN") or state not in (None, "OK")) and \
                 isinstance(observed_at, (int, float)):
+            # A wake_on=note signal's RED verdict is an observation, not a fault owed a
+            # response: it never wakes its subscriber, so judging it unattended/ignored
+            # would wake that subscriber through this check instead. A not-OK/UNKNOWN
+            # reading is still a fault and is judged below.
+            if entry.get("wake_on") == "note" and value == "RED" and state == "OK":
+                counts["notes"].append(f"{name}: RED observation recorded with wake_on=note")
+                continue
             # Only a state word (RED/UNKNOWN) or a failed observation is owed a
             # response; a drifting reading (footprint, VERIFIED, samples=…) is
             # healthy data, not an alert, whatever its text says.

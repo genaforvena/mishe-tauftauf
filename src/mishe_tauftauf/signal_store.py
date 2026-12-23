@@ -142,16 +142,18 @@ def register(home, name: str, *, max_age: float, subscribers=(), reoffer: float 
 
     ``wake_on`` decides when a subscriber is woken by an edge: ``"change"`` (the default) on any
     change to the stored value, the rule that fits a signal whose value is a state word; ``"state"``
-    only when the reading is not OK (silence, expiry or a failed read), for a signal whose value is a
-    drifting measurement (``footprint``) that must never wake its resolver on every sample.
+    only when the reading is not OK (silence, expiry or a failed read), or its verdict word is
+    RED/UNKNOWN, for a signal whose value is a drifting measurement (``footprint``) that must never
+    wake its resolver on every sample; ``"note"`` only when the reading is not OK, never on a
+    GREEN/RED verdict flip, for a watch whose fires are the common state and not a fault (root-fs-band).
     ``ack`` is an optional command template a subscriber runs after reading the signal detail;
     it is copied into the wake dossier so the step is not left to the mind's memory.
     """
     _check_name(name)
     if not max_age > 0:
         raise ValueError("max_age must be positive")
-    if wake_on not in ("change", "state"):
-        raise ValueError("wake_on must be 'change' or 'state'")
+    if wake_on not in ("change", "state", "note"):
+        raise ValueError("wake_on must be 'change', 'state' or 'note'")
     data = _registry_for_write(home)
     previous = data[name] if isinstance(data.get(name), dict) else {}
     registered_at = previous.get("registered_at", time.time() if now is None else now)

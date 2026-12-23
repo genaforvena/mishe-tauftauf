@@ -292,7 +292,9 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
                            note=f"Known disposition for {name} expires; in the wake that carries this "
                                 f"intention re-read `mishe signal show {name}` and renew or clear it before yielding")
             intentions.remove(home, role, f"reoffer-{name}")
-        elif sig.state != "OK" or sig.value == "RED":       # level: a standing fault returns
+        elif sig.state != "OK" or (sig.value == "RED" and entry.get("wake_on", "change") != "note"):
+            # level: a standing fault returns. A wake_on=note signal's RED is an observation,
+            # not a fault to re-offer (its wake policy never wakes on the verdict word).
             intentions.remove(home, role, f"disposition-{name}")
             # Another role's live answer is that fault's follow-up: its own recheck intention is
             # the path back, so a second re-offer under this role only buys a wake that re-reads

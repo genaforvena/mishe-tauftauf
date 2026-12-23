@@ -405,6 +405,9 @@ def _clear_reoffer(home, intention_id: str, *, now: float) -> bool:
         reading = signal_store.read(home, name, now=now)
     except (OSError, ValueError):
         return False
+    entry = signal_store.registry(home).get(name) or {}
+    if entry.get("wake_on") == "note":
+        return reading.state == signal_store.OK
     return reading.state == signal_store.OK and not _actionable(reading)
 
 
@@ -447,7 +450,12 @@ def check(home, role: str, *, now: float, guard_state=None, prune: bool = True) 
         # only when the reading is actionable: not OK (silence, expiry or a failed read), or a
         # fresh OK reading whose verdict word is RED or UNKNOWN (signal-coverage, DM #304212:
         # a fresh RED is observation state OK, so the state test alone never woke its resolver).
-        state_wake = entry.get("wake_on", "change") == "state"
+        # A signal registered ``wake_on="note"`` is a watch whose GREEN/RED flips are observations,
+        # not faults (root-fs-band fires 7.2 times a day): it wakes only when the reading is not OK
+        # (silence, expiry or a failed read), and its fault word is damped like a state signal's.
+        wake_on = entry.get("wake_on", "change")
+        state_wake = wake_on == "state"
+        note_wake = wake_on == "note"
         reading = signal_store.read(home, name, now=now)
         last = cursor.get("owed_at", {}).get(name)
         if guard_spans is None:
@@ -470,8 +478,8 @@ def check(home, role: str, *, now: float, guard_state=None, prune: bool = True) 
                 snap.owed_at[name] = last
             continue
         snap.guard_expiry.pop(name, None)
-        actionable = _actionable(reading)
-        if not state_wake or actionable:
+        actionable = (reading.state != signal_store.OK) if note_wake else _actionable(reading)
+        if wake_on == "change" or actionable:
             # Flap damping: a non-OK edge that repeats the value which last owed a wake, inside the
             # registered reoffer of that wake, is recorded as damped, not owed. A different value is a
             # different fault and always owes. Recovery (OK) edges still owe, so the resolver sees the close.
@@ -481,7 +489,7 @@ def check(home, role: str, *, now: float, guard_state=None, prune: bool = True) 
             # identity: a load gate flapping RED/GREEN on ordinary host I/O prints a new IO PSI number each
             # time (large-load-gate, 2026-12-12: 11 flips in 6 h), and each was a wake with nothing to do.
             reoffer = entry.get("reoffer")
-            same_fault = (_same_state_fault(reading, last[1]) if state_wake
+            same_fault = (_same_state_fault(reading, last[1]) if (state_wake or note_wake)
                           else last[1:] == [reading.value, reading.reason]) if last is not None else False
             inside_reoffer = (last is not None and bool(reoffer)
                               and now - last[0] < float(reoffer))

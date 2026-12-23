@@ -246,6 +246,19 @@ def test_red_reading_unchanged_past_bound_is_ignored(tmp_path, monkeypatch):
     assert not any(c.startswith("unattended-red") for c in report["causes"])
 
 
+def test_note_red_observation_is_not_unattended_or_ignored(tmp_path, monkeypatch):
+    """A wake_on=note watch records RED without waking, so coverage must not wake its owner either."""
+    _clear_systemctl(monkeypatch)
+    entry = register_entry()
+    entry["wake_on"] = "note"
+    home, sigdir = site(tmp_path, {"band": entry})
+    observed(sigdir, "band", "RED", at=NOW - 3 * MAX_AGE, seen=NOW - 60)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 0
+    assert not any("band" in c for c in report["causes"])
+    assert any("band" in n and "wake_on=note" in n for n in report["counts"]["notes"])
+
+
 def test_unexpired_disposition_parks_an_ignored_reading(tmp_path, monkeypatch):
     """The resolver's recorded answer is read back: a past-bound UNKNOWN with an unexpired
     disposition is a note, not an ignored cause (household-phones was flagged despite one)."""

@@ -211,12 +211,15 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   `change`): `change` wakes on any new value, which suits a signal whose value is a
   state word like GREEN/RED; `state` wakes only on an actionable reading (not OK, or a
   fresh RED/UNKNOWN verdict) and is for a reading that drifts every sample, so it never
-  wakes its resolver in a storm. A duty in `duties.json` declares its own `wake_on`
-  under `signal`; the stored registration is the record, and
-  [Signal reference](reference-signals.md) explains the two rules in full. For a check
-  that only flips between GREEN and RED, the default `change` is right: the RED edge
-  wakes. Choose `state` when the value drifts every sample and only a bad reading should
-  wake.
+  wakes its resolver in a storm; `note` wakes only when the reading is not OK (silence,
+  expiry or a failed read) and never on a GREEN/RED flip, for a watch whose fires are
+  the common state rather than a fault (`root-fs-band`). A duty in `duties.json`
+  declares its own `wake_on` under `signal`; the stored registration is the record, and
+  [Signal reference](reference-signals.md) explains the rules in full. For a check
+  that only flips between GREEN and RED and whose RED is a fault, the default `change`
+  is right: the RED edge wakes. Choose `state` when the value drifts every sample and
+  only a bad reading should wake, and `note` when even the RED verdict is just an
+  observation.
 
   By default, a producer exit of 0 means GREEN and 2 means RED; `--red-codes` can
   declare a different RED exit, as in the example. An exit not listed under RED,
@@ -551,7 +554,10 @@ unreadable or malformed trip record adds no clause, never a guessed cause.
   with its rate rule replayed minute by minute: 58 RED onsets (7.2 a day, so
   a fire every ~3.3 h), 52% followed by a >= 5 s stall within 60 min, and 54
   of 118 stalls preceded by a fire within 30 min. Read every fire against
-  that: a fire is the common state of a busy host, not an event. A probe-second is one
+  that: a fire is the common state of a busy host, not an event. Its duty is registered
+  `wake_on: note` (2026-12-23): the GREEN/RED verdict is recorded and shown, not woken on;
+  only an unreadable or expired reading wakes `health`, and `root-fs-stall` stays the RED
+  for a cliff. A probe-second is one
   second in which some probe was slow, not one log record: probes closer
   than 0.5 s are one cluster, because the probe interval is 1 s (so
   distinct probe-seconds sit about 1 s apart and must not merge) while a

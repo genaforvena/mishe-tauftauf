@@ -48,6 +48,17 @@ def test_no_unit_is_both_replaced_and_retired_or_kept():
 def test_red_reaches_the_resolver(tmp_path, name, monkeypatch):
     item = next(i for i in declared(tmp_path) if i["name"] == name)
     resolver = item["signal"]["subscribers"][0]
+    if item["signal"].get("wake_on") == "note":
+        # A note-only watch records its RED/GREEN verdict without waking its resolver; a
+        # not-OK reading still wakes (covered by the silence test below).
+        if item.get("builtin"):
+            monkeypatch.setitem(producers.BUILTIN, name, lambda home, now, **kw: "RED")
+            producers.produce(tmp_path, name, now=NOW)
+        else:
+            producers.run(tmp_path, name, [PY, "-c", "import sys; sys.exit(2)"], now=NOW, timeout=10,
+                          red_codes=tuple(item.get("red_codes", [2])) or (2,))
+        assert f"signal:{name}" not in owed.check(tmp_path, resolver, now=NOW).reasons
+        return
     if item["signal"].get("wake_on") == "state":
         # A reading signal (footprint) carries no RED state: its fault channel is UNKNOWN (silence or a
         # failed read), covered by test_silence_ages_to_unknown_and_wakes_the_resolver and by the
