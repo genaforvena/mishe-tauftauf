@@ -353,7 +353,7 @@ GREEN when none is, UNKNOWN when the ledger or routes cannot be read.
 When a host-stopping event on record happened while a reported select's attempt
 could still have been running, the event explains that select: it is not counted
 RED, and the GREEN line names it, for example `role=health wake=... by trip
-2026-12-13T02:05:21Z`. Two event kinds are read. A containment trip
+2026-12-13T02:05:21Z`. Three event kinds are read. A containment trip
 (`/var/lib/mishe-containment/tripped`, or an archived `tripped-*.json`) stops the
 plant and kills every wake in the slice, so the wake writes no outcome row at all.
 A host reboot (the previous boot's journal end and the current boot's kernel
@@ -364,6 +364,15 @@ none, so the journal line names the reboot for that select. While the attempt is
 open the handler records `terminated` (systemd `TimeoutStartSec` or host
 shutdown), closing the select; `outcome_tally` ignores that row because a host
 stop is not a candidate failure. A containment SIGKILL still writes nothing.
+The third is read from the wake unit's own journal: a `start operation timed out`
+line for `mishe-wake@<role>.service` inside the select's window is systemd's
+`TimeoutStartSec` kill, named as `by unit mishe-wake@<role>.service TimeoutStartSec
+at <stamp>` (2026-12-23: pub selected at 17:19:23Z, terminated at 17:38:20Z, 95 min
+after its 16:03:19Z start). Only that unit's line inside that window is attributed;
+another unit's or another day's timeout is never borrowed, and a missing, failing or
+unreadable journal explains nothing, so the select stays RED. An explained select is
+not counted RED, but it cannot be told from one more wake killed in the same sweep:
+the explanation names the cause, not the work.
 The window is the select's own bound (its stamped ceiling, else the
 site horizon) plus 120 s of grace and 600 s of kill-observation slack; an event
 outside it is never borrowed, so a select opened after the event is still an

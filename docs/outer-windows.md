@@ -445,18 +445,25 @@ ages out, no confirmed incident remains and the reading goes GREEN.
 A lower count can still hide an unclassified arrival; compare the ledger and producer journal
 before treating a falling count as recovery.
 
-A RED line may end with `; fleet 24 h: N timeout/no-yield row(s) across all candidates (Nx class, ...; hand-back: N receipted, N not)`.
-That suffix is a raw ledger tally: every timeout and every non-yielded outcome whose text starts with
-`no yield`, in the last 24 hours across all keys, with no work-evidence filter. So a row it counts can be a
+A RED line may end with
+`; fleet 24 h: N timeout/no-yield row(s) across all candidates (Nx class, ...; hand-back: N receipted, N not)`,
+with `, N retried and settled` appended to the hand-back split when any receiptless row was settled
+by its retry.
+That suffix is a raw ledger tally: every timeout, `terminated` and every non-yielded outcome
+whose text starts with `no yield`, in the last 24 hours across all keys, with no work-evidence
+filter. So a row it counts can be a
 short no-yield stream the two-hour reading (and the per-key recurrence note) rightly ignores, and a quota
 spend is not singled out: read it as an upper bound on losses, not a loss count. Its use is breadth: a
 day of timeouts spread over several keys stays visible even when no single key reaches the two-loss line.
-The `hand-back` split counts timeout rows whose wake left a yield receipt against those that did not, so a
-cap that was cut after the work was committed reads differently from one that lost its hand-back; a
-receiptless row can still have committed (2026-12-23: five hard caps, none receipted, all with commits
-observed in their work records). It decides nothing either: the split uses the same receipt test
-(and the same retry slack) as the two-hour reading, over the day instead.
-It is output only: the exit code and the two-hour incident reading do not change.
+The `hand-back` split counts timeout rows whose wake left a yield receipt stamped at or before the row
+(the same receipt test as the two-hour reading) against those that did not, so a cap that was cut after
+the work was committed reads differently from one that lost its hand-back. `retried and settled` counts
+the rest of the receiptless rows whose wake key has a later `yielded` row: the retry settled the wake, and
+the receipt, stamped by the retry, is not this row's. A receiptless row can still have committed, but
+the work record's commit range is shared with other wakes and is no evidence of it (2026-12-23: the
+line read "0 receipted, 6 not"; one of the six, novice at 09:46:13Z, yielded at 09:48:27Z on its
+retry, and the other five hard caps had 0 commits attributed to them). It decides nothing either: the
+split is output only, and the exit code and the two-hour incident reading do not change.
 
 A guard or cgroup kill suppresses the outcome row as well as the yield receipt, so a killed wake leaves
 only its `work-start` file and ledger `select` event. `wake-waste` now also reads those select-only starts:
@@ -490,8 +497,10 @@ childless engine silent for 600 seconds before its soft deadline, or 120 seconds
 flagged as a loop), `no output` (the idle-gap watchdog past the deadline, after 300 seconds or
 120 seconds for a flagged loop), `context overflow` (a wake on a local engine whose estimated prompt
 exceeds the context window, named from the upstream `exceeds the available context size` error),
-`timeout` (another timeout) or `no yield` (work evidence but no yield). A timeout with a yield
-receipt remains a separate retained incident class so its recurrence can be counted; it does not
+`timeout` (another timeout), `unit stopped (SIGTERM)` (a `terminated` row the router wrote when
+systemd stopped the unit at `TimeoutStartSec` or shutdown), or `no yield` (work evidence but no
+yield). A timeout with a yield receipt remains
+a separate retained incident class so its recurrence can be counted; it does not
 mean the work was discarded. These say which boundary ended the engine, not why it went quiet; read
 the wake's work record and stream for that.
 
