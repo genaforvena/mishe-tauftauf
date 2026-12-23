@@ -46,6 +46,27 @@ def configured_model_text(value: object) -> str | None:
     return None
 
 
+_WALL_PLACEHOLDER_LINE = re.compile(r"^<\(see SITE_HOME/walls/[a-z0-9-]+\.md\)>$")
+_WALL_TIME_LINE = re.compile(r"^Wall time: [0-9.]+ seconds$")
+
+
+def is_placeholder_only(notes: str) -> bool:
+    """Report whether ``notes`` are only the dossier's "YOUR WALL" pointer.
+
+    The wake dossier points at the wall file instead of echoing a long wall; a
+    mind that passes that pointer back as its yield text would replace the wall
+    with the pointer (health 2026-12-23 04:45Z). A document counts only when
+    every non-empty line is the placeholder itself or the runner's ``Wall time``
+    line, so prose quoting the pointer is not caught.
+    """
+    lines = [line.strip() for line in notes.splitlines() if line.strip()]
+    has_placeholder = any(_WALL_PLACEHOLDER_LINE.fullmatch(line) for line in lines)
+    return has_placeholder and all(
+        _WALL_PLACEHOLDER_LINE.fullmatch(line) or _WALL_TIME_LINE.fullmatch(line)
+        for line in lines
+    )
+
+
 def is_peer_copy(notes: str, peer_wall: bytes) -> bool:
     """Report whether ``notes`` are another role's wall document.
 

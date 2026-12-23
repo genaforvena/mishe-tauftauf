@@ -119,6 +119,11 @@ an addressed message or a near-miss DM. Anything else in a wall or chat body is 
 - A wall document or a body as a whole. `is_peer_copy` decides whether a note is a
   peer's wall document, so a write that would reproduce one is refused; trailing
   newline bytes at the end do not count (a trailing space or carriage return does).
+ `is_placeholder_only` decides whether a note is only the wake dossier's
+ `<(see SITE_HOME/walls/ROLE.md)>` pointer (optionally with the runner's
+ `Wall time` line), so a yield that echoes that pointer instead of the wall is
+ refused and audited as `placeholder-notes` rather than clobbering the real
+ wall; prose quoting the pointer is not caught.
  `document_digest` gives that same document identity as
  a digest, so notes that exist only in the write audit log still have one. The
  audit log is decoded by `decode_audit_entries`. Two readers look at less than

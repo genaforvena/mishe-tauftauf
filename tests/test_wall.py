@@ -141,6 +141,28 @@ def test_wall_write_audit_log_works_without_source_path(tmp_path):
     assert entry["source"] is None
 
 
+def test_wall_write_rejects_dossier_placeholder_only(tmp_path):
+    setup_wall(tmp_path)
+    from mishe_tauftauf import wall
+    wall.write(tmp_path, "health", "Plate: real wall text.")
+    with pytest.raises(ValueError, match="dossier placeholder"):
+        wall.write(tmp_path, "health", "<(see SITE_HOME/walls/health.md)>\n")
+    with pytest.raises(ValueError, match="dossier placeholder"):
+        wall.write(tmp_path, "health", "<(see SITE_HOME/walls/health.md)>\nWall time: 0.24 seconds\n")
+    assert (tmp_path / "walls" / "health.md").read_text() == "Plate: real wall text."
+    assert (tmp_path / "handoffs" / "health.md").read_text() == "Plate: real wall text."
+    audit = [json.loads(line) for line in (tmp_path / "logs" / "wall-write-audit.jsonl").read_text().splitlines()]
+    assert any(row.get("reason") == "placeholder-notes" for row in audit)
+
+
+def test_wall_write_allows_prose_that_quotes_the_placeholder(tmp_path):
+    setup_wall(tmp_path)
+    from mishe_tauftauf import wall
+    text = "Recovered: the wall was clobbered with <(see SITE_HOME/walls/health.md)>.\nNext: guard it."
+    wall.write(tmp_path, "health", text)
+    assert (tmp_path / "walls" / "health.md").read_text() == text
+
+
 def test_wall_write_rejects_peer_wall_copy(tmp_path):
     setup_wall(tmp_path)
     from mishe_tauftauf import wall

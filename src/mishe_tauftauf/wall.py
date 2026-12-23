@@ -736,6 +736,7 @@ def write(home: Path, role: str, text: str, source_path: str | None = None) -> N
             "genuinely too small."
         )
     wall_path = home / "walls" / f"{role}.md"
+    _reject_placeholder_notes(home, role, text, wall_path, source_path)
     from .wall_text import document_digest
     digest = document_digest(text)
     _reject_peer_wall_copy(home, role, text, digest, source_path)
@@ -752,6 +753,24 @@ def write(home: Path, role: str, text: str, source_path: str | None = None) -> N
     # two files cannot diverge; _write_handoff skips an identical rewrite.
     _write_handoff(home / "handoffs" / f"{role}.md", text)
     _audit_log(home, role, source_path, wall_path, digest, text)
+
+
+def _reject_placeholder_notes(home: Path, role: str, text: str, wall_path: Path,
+                              source_path: str | None = None) -> None:
+    """Reject a wall that is only the dossier's own "YOUR WALL" placeholder.
+
+    2026-12-23 health: the previous 2341-byte wall was clobbered with
+    ``<(see SITE_HOME/walls/health.md)>`` at 04:45Z and the next wake read the
+    pointer as its wall. The boundary adapter decides; this call acts.
+    """
+    from .wall_text import is_placeholder_only
+    if is_placeholder_only(text):
+        _audit_refusal(home, role, source_path, wall_path, "placeholder-notes")
+        raise ValueError(
+            f"refusing to write wall {role}: notes are only the dossier placeholder "
+            f"`<(see SITE_HOME/walls/{role}.md)>`; pass the wall's real text "
+            "(your plate, evidence and next action), not the pointer to your wall"
+        )
 
 
 def _reject_peer_wall_copy(home: Path, role: str, text: str, digest: str,
