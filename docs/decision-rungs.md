@@ -226,6 +226,13 @@ at 26 of 32 (81%), at the line rather than below it, and 25 of 32 is not disting
 independent support: `802cf829bd` was itself an `ordinary` offer at 0.41 that a mind
 escalated to `dispatch-path`, and `0acc80169c` agreed with a `dispatch-path` offer at 0.41.
 So the 80% line has not fallen: the gate stays until more band rows are decided.
+Six more near-gate rows paired (Witness, 2026-12-23 14:08Z), read from their diffs; none is in
+the 0.50-0.70 band, so the band stays 25 of 32: `b2551a38e3` (0.76) is `dispatch-path` (another
+role's live answer now damps a signal's re-offer, so a second subscriber is no longer woken),
+`02de12d37e` (0.71) is `dispatch-path` (the watcher's own-voice filter no longer masks the call
+that wakes the speaker mind), and `79f68d0e7d`, `9d00bbd23e`, `e2a938fa1e`, `a0e0abaf67` (all
+`ordinary`: a clock-bound memo, dossier wording, a docstring example, and a display-only expiry
+mark) keep the offer.
 
 The band line now prints the 80% line's own tail beside the count: `at the 80% line
 P(X<=A) = p`, the chance of A or fewer agreements in P paired rows when the low gate truly agrees
@@ -237,15 +244,18 @@ the gate: only more paired band rows can.
 The same split is printed by the evidence check instead of a throwaway script: the
 `decided system1 rows:` clause counts every post-cutoff row the model decided (including legacy
 rows without `proposed_label`), pairs its `label` with a mind's `final_label`, and reports
-agreement per label. Read 2026-12-23 13:23Z: of 404 decided rows, 118 are paired and 103 agree —
-`ordinary` 70 of 77, `dispatch-path` 22 of 28, `delivery-path` 7 of 8, and `routine` 4 of 5.
+agreement per label. Read 2026-12-23 14:08Z (Witness paired six more): of 405 decided rows,
+124 are paired and 107 agree — `ordinary` 74 of 83, `dispatch-path` 22 of 28,
+`delivery-path` 7 of 8, and `routine` 4 of 5.
 The six `dispatch-path` misses were decided at 0.70-0.91; the `routine` miss is `588130ebfd`,
 a docs-plus-`tools/` checker commit the model called `routine` at 0.79 and a mind called
 `ordinary` (a `tools/` checker is a tool outside docs/tests/checks, following `68adc32381`).
-Pairing is uneven: 215 of the 404 decided rows predate proposal retention and can never pair,
-and 71 pairable decided rows (all `ordinary` offers) still wait for a mind
+The nine `ordinary` misses include `a82a2ec551` (final `delivery-path`) and the six speaker
+/call-watcher rows read below.
+Pairing is uneven: 215 of the 405 decided rows predate proposal retention and can never pair,
+and 66 pairable decided rows (all `ordinary` offers, oldest 98 h) still wait for a mind
 (`commit-risk-final`), so the check counts grow only as someone sweeps.
-The paired finals are mostly `ordinary` (93). At roughly 20 paired rows the plan was to move the
+The paired finals are mostly `ordinary` (81 of 124). At roughly 20 paired rows the plan was to move the
 gate if `dispatch-path` agreement stayed near half; it reads 22 of 28 (79%), so the 0.7 gate
 stays where it is.
 What would move it: `dispatch-path` paired agreement staying near half once it reaches roughly
