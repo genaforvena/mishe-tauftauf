@@ -1081,7 +1081,7 @@ def enqueue_review(home, record):
 REVIEW_RETRY_BASE_S = 1800
 """First delay before a failed asynchronous review is re-run."""
 
-REVIEW_RETRY_SPREAD_S = 1800
+REVIEW_RETRY_SPREAD_S = 7200
 """Deterministic per-release stagger added to a retry rung (0..this many seconds).
 
 A batch re-arm (the work poll's rearm_lost_review_retries scan, or a merge poll)
@@ -1092,6 +1092,15 @@ fsync (11.39 s), which timed out the host containment probe and tripped the guar
 killing every user unit (the retries and mishe-producer-view-readability with
 signal 9). A hash of the release identity spreads one batch across the window
 without any random state.
+
+The 30-minute window was still too narrow once the provider quota reset at
+2026-12-23 03:00Z released 100 rungs (3-7 starts per minute): the plants slice's
+4.5-core quota stayed 92-100% throttled, mishe-producer-review-backlog hit its
+45 s budget (49.7 s), and the containment sentinel went stale and tripped at
+03:17:29Z, killing every user unit including pin-delivery and a genome wake.
+Doubling the window to two hours cuts the same batch to about one start per
+minute; each rung's latency grows by at most 90 minutes, against a 30-minute
+base wait and a provider outage measured in hours.
 """
 
 
