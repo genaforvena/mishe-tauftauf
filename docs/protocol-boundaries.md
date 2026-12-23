@@ -372,7 +372,12 @@ router consumes:
   (2026-12-16: a past "resets Dec 16, 3am (UTC)" advanced to 2027-12-16
   armed 76 review rungs a year out; a rung due beyond 31 days is now treated
   as misarmed and re-armed on the next work poll). A time-only weekly reset
-  has no weekday and remains unknown. Quota cool-off
+  has no weekday and remains unknown. The year-dated ChatGPT refusal form
+  (`try again at Dec 24th, 2026 6:22 PM`, added 2026-12-23) is read exactly
+  in UTC with no year inference or daily roll-over, so a dated reset already
+  past is stale text and yields `None`; Codex and omp record the decoded
+  reset from a quota refusal (after the effect or before any tool call) so
+  the router cools the account to the provider's window. Quota cool-off
   (`quota_cool_off_ms`) uses a decoded reset capped at one day
   (`MAX_QUOTA_COOL_OFF_S`); with no decoded reset it falls back to the site's
   `account_cool_off_s` (default 5400 s), so an unknown weekly reset is retried

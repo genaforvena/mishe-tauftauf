@@ -128,10 +128,12 @@ loose requirement as a bounded follow-up.
 Goal (Ilya, 2026-12-19): the household wants to talk to Mishe and hear it through the Bose
 speaker alone, operating it through the goluboytooth bridge. Today the mouth already goes to the
 Bose through the gbt hub (R1–R3), but the ears do not: the listener captures the USB camera
-microphone (`plughw:CARD=Camera,DEV=0`), while the Bose card's HFP microphone source delivered
-only a short profile-switch transient and then digital silence in the 2026-12-19 probe; from
-2026-12-20 the bridge's FIFO carries room audio, but GigaAM transcribes nothing from it in
-either HFP codec (details in `docs/reference-audio-listener.md` and the dated entries below).
+microphone (`plughw:CARD=Camera,DEV=0`). The Bose card's HFP microphone source delivered
+only a short profile-switch transient and then digital silence in the 2026-12-19 probe;
+from 2026-12-20 the bridge's FIFO carries room audio, but the 18:32Z probe holds decoded
+no speech in either HFP codec, and the listener's rows since show FIFO speech transcribed
+in bursts (17Z 1799 words against 18Z 0), so the path is intermittent, not silent (details
+in `docs/reference-audio-listener.md` and the dated entries below).
 Switching the card to an HFP profile also pulls the live
 playback stream off the A2DP sink unless the bridge handles it.
 

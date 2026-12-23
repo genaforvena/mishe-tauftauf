@@ -501,12 +501,17 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   nginx2root a 2026-11-20 pin while the pin leg judged agreement only), or a dead root-fs probe,
   or a role config (`engines/*.json` in a plant's site home) that is readable JSON
   but names no `budget_signal`, or names one its site's `signals/registry.json` does
-  not register. The first falls back to the aggregate `budget` signal instead of a
+  not register, or names one it registers whose reading was observed and has since
+  expired (`UNKNOWN`/`STALE` with a last observation: the gate exists but its producer
+  stopped). The first falls back to the aggregate `budget` signal instead of a
   role-specific reading; the second holds exactly as hard, since `signal_store.read`
   raises "not registered", so every spontaneous wake of that role waits with no
   producer able to make the signal green (bssh, 2026-12-20: four free-model roles
   named `budget-free`, which only a fleet mirror registers, and bssh is outside
-  `fleet.json`). An unreadable registry skips only this leg. Unreadable or non-object
+  `fleet.json`). The expired case names the roles sharing the gate and the last
+  observation (rtail's `budget-codex`/`budget-free` read `UNKNOWN` since 2026-12-16);
+  a mirrored plant's own stale mirror signals are skipped there because
+  `_mirror_problem` already reports the stale mirror. An unreadable registry skips only this leg. Unreadable or non-object
   configs are left to their own validator), and 3 (UNKNOWN) when no plant is
   bound, or when the working-tree script runs ahead of the pinned library (during
   pin lag the script checks `fleet_findings`' signature first and exits 3 naming
