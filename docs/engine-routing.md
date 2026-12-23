@@ -167,8 +167,25 @@ reached 100% and the router cooled claude to 13:00Z (reset 12:20Z); selects
 from 09:10Z on went to tokenrouter. So the subq-free cap controls how often the
 router reaches tier 2, not which tier-2 candidate wins; keeping Haiku only as
 fallback behind working free models needs claude ranked below them (a tier 3
-entry or an explicit ordering), a separate decision at the 12:20Z reset when
-the window reopens.
+entry or an explicit ordering). Applied 2026-12-23 10:16Z: claude-haiku-5-5
+moved from tier 2 to tier 4 in the 15 roles that list it (backup
+`routes.json.bak-pre-steward-claude-tier4-20261223T1016Z.json`), so the
+ranked order places it after every free candidate (tier 4, below the tier-3
+nemotron/inkling fallbacks) while keeping it available when free capacity is
+spent. This follows the 2026-11-29 standing disposition (free before Haiku
+while paid quota is tight) and closes the 09:02Z select gap before the 12:20Z
+5 h reset, which would otherwise have re-opened tier-2 ranker access to it.
+
+Measured 2026-12-23 10:14Z (cap 3 in use): the first provider symptom since
+the raise is one first-output timeout, novice on subq-savant at 09:46:13Z
+(`no first output within 120s`, `startup_s` 10.1, scope all, 1800 s cool-off).
+Three roles selected on the key at 09:44:11Z (system1, novice, docs), filling
+the new cap; system1 yielded at 09:46:33Z and docs at 09:55:48Z. Since 08:57Z
+the key has 9 yields and 1 timeout, against 20 timeouts / 709 yields over the
+prior 7 days. One sample in one 3-way batch (the 09:27Z batch of field-review,
+witness and speaker yielded all three) is consistent with contention but does
+not establish it; no provider 429 has been seen, so the revert trigger stands
+and the cap stays 3.
 
 Measured 2026-12-19 from the ledger's `idle_s` (recorded on cut rows since 15
 Dec): of 37 hard-cap rows, 31 were cut within 60 s of their last progress and the
