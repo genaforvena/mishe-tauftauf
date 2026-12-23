@@ -1681,7 +1681,30 @@ def _rearm_scan(home, *, clock, live_units, stop, skipped):
                 # exits 2 without a model call -- and the scan would re-arm it every
                 # poll forever. Measured 2026-12-23: 136 of 188 unique retry starts in
                 # two hours landed on check-failed/delivery-busy/activating/...
-                # records with no result file, each one refused.
+                # records with no result file, each one refused. Retire any rung an
+                # earlier scan already armed for such a record (2026-12-23 11:37Z:
+                # 213 still had a future due): its timer would fire once, exit 2
+                # without a model call, and clear nothing. The due is dropped with
+                # the timer; if the record is delivered again the scan's
+                # first-strand path (or merge_review) arms a fresh rung.
+                try:
+                    with delivery_lock(home, shared=True):
+                        fresh = read_json(path)
+                        if (not fresh or fresh.get("review_pending") is not True
+                                or reviewable(fresh)):
+                            continue
+                        current = fresh
+                        timers = _postponed_retry_timers(current, live)
+                        if timers:
+                            stop(timers)
+                        if "review_retry_due" in current:
+                            current.pop("review_retry_due", None)
+                            write_json(path, current)
+                except DeliveryBusy:
+                    if skipped is not None:
+                        identity = _identity(current)
+                        if identity is not None:
+                            skipped.append(identity)
                 continue
             identity = _identity(current)
             if identity is None:

@@ -1758,6 +1758,32 @@ def test_scan_arms_a_first_review_whose_transient_unit_vanished(tmp_path, monkey
     assert len([c for c in calls if c[0]=="systemd-run"])==1
 
 
+def test_scan_retires_a_live_rung_for_a_record_review_refuses(tmp_path,monkeypatch):
+    # The pre-fix scan armed 213 refused records with future due times (2026-12-23
+    # 11:37Z, last due 13:13Z). Each timer would fire once, exit 2 without a model
+    # call, and leave the due in the past. The scan now stops that timer and drops
+    # the due; the record stays pending for the backlog but arms nothing until it
+    # is delivered again.
+    from mishe_tauftauf import release_promotion as p
+    (tmp_path/"work/reviews").mkdir(parents=True)
+    (tmp_path/"work/releases").mkdir(parents=True)
+    calls=[]
+    monkeypatch.setattr(p.subprocess,"run",_delegate_non_systemd(lambda argv,**kw:calls.append(argv)))
+    now=1798025600.0; sha="7"*40
+    write_json(p.record_path(tmp_path,"rel-refused"),
+               dict(id="rel-refused",sha=sha,source=str(tmp_path),phase="check-failed",
+                    review_pending=True,review_retry_attempts=0,
+                    review_retry_state="scheduled in 1800s",review_retry_due=now+600))
+    timer=f"mishe-release-review-retry-{sha[:12]}-1798026200.timer"
+    armed=p.rearm_lost_review_retries(tmp_path,clock=lambda: now,
+                                      live_units={sha[:12]:{"timers":(timer,),"services":()}})
+    assert armed==[], armed
+    assert [c for c in calls if c[0]=="systemctl"]==[["systemctl","--user","stop",timer]], calls
+    assert not [c for c in calls if c[0]=="systemd-run"], calls
+    record=read_json(p.record_path(tmp_path,"rel-refused"))
+    assert "review_retry_due" not in record and record["review_pending"] is True
+
+
 def test_work_poll_scan_rearms_only_a_lost_retry(tmp_path,monkeypatch):
     # A destroyed retry unit leaves no result, so merge_review never reaches the
     # record: work poll's scan is the deterministic detector. It must arm a
