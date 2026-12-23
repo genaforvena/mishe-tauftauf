@@ -265,6 +265,14 @@ row pays the ONNX model load — seconds of disk I/O with low CPU PSI — rather
 contention (2026-12-23 17:19:15 and 18:31:45Z slow rows were both first rows after a
 reload). Exclude cold rows before reading `elapsed_s` as contention.
 
+Each row also carries `own_cpu_stall_s`: the microseconds the `mishe.slice` CPU
+pressure `total` counter grew during that classify, in seconds. The `*_psi10` fields
+are trailing averages read at row end and lag a burst onset (2026-12-23: slow rows
+that open a burst read own PSI median 19.6 against 42.3 for later rows in the same
+burst), while this counter is exact over the interval. It is absent, never zero, when
+either read was unreadable, and it counts only the slice's own tasks: throttling of
+the slice's children shows in `mishe-plants.slice`, not here.
+
 Capture never waits for analysis: segments wait in a queue of 300 slots (about 35
 minutes of 7 s hops), and only when that backlog fills is the oldest queued segment
 dropped and counted. A shared-host load spike (load1 up to 56 at 2026-12-21

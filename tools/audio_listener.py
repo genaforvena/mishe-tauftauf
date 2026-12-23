@@ -64,7 +64,7 @@ from pathlib import Path
 
 import audio_hint as ah
 from mishe_tauftauf import text_around_us as tau
-from mishe_tauftauf.memory_reading import psi_some_avg
+from mishe_tauftauf.memory_reading import psi_some_avg, psi_some_total
 
 SEG_S = 8
 HOP_S = 7
@@ -832,6 +832,20 @@ def _psi_windows(path: Path) -> tuple[float | None, float | None]:
     return psi_some_avg(text, "avg10"), psi_some_avg(text, "avg60")
 
 
+def slice_root() -> Path:
+    """This user service's cgroup directory, the parent of mishe.slice and its siblings."""
+    return Path(f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service")
+
+
+def _psi_total(path: Path) -> int | None:
+    """The ``some`` line's cumulative stall microseconds; unreadable or malformed stays None."""
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        return None
+    return psi_some_total(text)
+
+
 def memory_pressure_snapshot(root: Path | None = None) -> dict[str, object]:
     """Host, own-slice and hottest-sibling memory PSI at the end of a row.
 
@@ -849,7 +863,7 @@ def memory_pressure_snapshot(root: Path | None = None) -> dict[str, object]:
     host_cpu10, host_cpu60 = _psi_windows(Path("/proc/pressure/cpu"))
     host_io10, host_io60 = _psi_windows(Path("/proc/pressure/io"))
     if root is None:
-        root = Path(f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service")
+        root = slice_root()
     try:
         slices = sorted(root.glob("*.slice"))
     except OSError:
@@ -904,6 +918,12 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
         row["rms"], row["samples"] = ah.rms_of_wav(wav)
         row["zcr"], row["crest"] = ah.derived_wav_stats(wav)
         started = time.monotonic()
+        # The slice's cumulative CPU stall at classify start: the avg10 windows are
+        # trailing averages read at row end and lag a burst onset (2026-12-23: the
+        # first slow row of a burst carries own_cpu_psi10 median 19.6 against 42.3
+        # within the burst). Their total counter is exact by subtraction, so the row
+        # gets the slice's own stall seconds for this classify next to elapsed_s.
+        cpu_stall_start = _psi_total(slice_root() / "mishe.slice" / "cpu.pressure")
         gate = ah.gate_wav(wav)
         # GigaAM normalizes level, so quiet speech under the fixed energy gate is still
         # speech while pure noise at the same level transcribes as nothing (2026-12-21).
@@ -956,6 +976,12 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
         # Classify wall time per segment: compare with SEG_S to see whether the
         # single worker can keep up (drop-oldest sheds audio when it cannot).
         row["elapsed_s"] = round(time.monotonic() - started, 2)
+        # Slice CPU stall during this classify, from the counter read at start: exact
+        # waiting time, unlike the trailing avg10 windows below. Absent (never zero)
+        # when either read was unreadable.
+        cpu_stall_end = _psi_total(slice_root() / "mishe.slice" / "cpu.pressure")
+        if cpu_stall_start is not None and cpu_stall_end is not None:
+            row["own_cpu_stall_s"] = round(max(0, cpu_stall_end - cpu_stall_start) / 1e6, 2)
         # Host 1-min load at the end of classify: lets the elapsed tail be tied
         # to CPU contention from other minds' wakes (health wall 2026-12-06).
         row["load1"] = round(os.getloadavg()[0], 2)

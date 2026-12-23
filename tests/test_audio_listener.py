@@ -991,6 +991,33 @@ def test_processed_row_carries_classify_elapsed_seconds(monkeypatch, tmp_path):
     assert rows[-1]["worker_cold"] is False
 
 
+def test_processed_row_records_slice_cpu_stall_seconds_from_the_counter(monkeypatch, tmp_path):
+    """The row's stall seconds are the counter's growth over the classify, not an avg10 window."""
+    rows = []
+    monkeypatch.setattr(ah, "emit", lambda site, row: rows.append(dict(row)))
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (1234.0, 8 * ah.RATE))
+    monkeypatch.setattr(ah, "gate_wav", lambda wav: "PASS")
+    monkeypatch.setattr(al, "transcribe_segment", lambda wav, v, row=None: "")
+    reads = iter([1_000_000, 3_500_000])
+    monkeypatch.setattr(al, "_psi_total", lambda p: next(reads))
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0)
+    al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert rows[-1]["own_cpu_stall_s"] == 2.5
+
+
+def test_processed_row_omits_stall_seconds_when_a_counter_read_is_unreadable(monkeypatch, tmp_path):
+    """An unreadable counter leaves the field absent, never a zero that reads as no waiting."""
+    rows = []
+    monkeypatch.setattr(ah, "emit", lambda site, row: rows.append(dict(row)))
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (1234.0, 8 * ah.RATE))
+    monkeypatch.setattr(ah, "gate_wav", lambda wav: "PASS")
+    monkeypatch.setattr(al, "transcribe_segment", lambda wav, v, row=None: "")
+    monkeypatch.setattr(al, "_psi_total", lambda p: None)
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0)
+    al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert "own_cpu_stall_s" not in rows[-1]
+
+
 def test_processed_row_marks_a_cold_worker(monkeypatch, tmp_path):
     """The first inference after a listener reload or worker drop carries worker_cold=True."""
     rows = []

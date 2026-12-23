@@ -13,6 +13,9 @@ def test_parsers_read_the_kernel_shapes():
     assert _psi_avg10(psi) == 1.25
     assert memory_reading.psi_some_avg(psi, "avg60") == 0.5
     assert memory_reading.psi_some_avg(psi, "avg300") == 0.1
+    assert memory_reading.psi_some_total(psi) == 12345
+    assert memory_reading.psi_some_total("garbage") is None
+    assert memory_reading.psi_some_total("some avg10=1.0 total=bad\n") is None
     assert memory_reading.psi_some_avg(psi, "avg60=") is None
     assert _psi_avg10("garbage") is None
     meminfo = "MemTotal:       100 kB\nAnonPages:      2398200 kB\n"

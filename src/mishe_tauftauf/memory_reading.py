@@ -33,6 +33,24 @@ def psi_some_avg(text: str, window: str = "avg10") -> float | None:
     return None
 
 
+def psi_some_total(text: str) -> int | None:
+    """The ``some`` line's cumulative stall microseconds from PSI text.
+
+    Unlike ``avg10`` this is a monotonic counter, so a caller that reads it at
+    two moments gets the exact stall time between them by subtraction. A missing
+    or malformed value is None, never zero.
+    """
+    for line in text.splitlines():
+        if line.startswith("some "):
+            for part in line.split():
+                if part.startswith("total="):
+                    try:
+                        return int(part[len("total="):])
+                    except ValueError:
+                        return None
+    return None
+
+
 def psi_some_avg10(text: str) -> float | None:
     return psi_some_avg(text, "avg10")
 
