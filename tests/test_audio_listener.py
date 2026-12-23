@@ -1231,6 +1231,26 @@ def test_source_floor_decayed_rate_does_not_keep_a_silent_source():
     assert floor.carries_no_room()
 
 
+def test_source_floor_silent_source_with_no_transcriptions_is_abandoned():
+    """A source that goes silent but transcribes nothing must still be abandoned.
+
+    The energy gate drops digital-silence rows before transcription, so after speech stops
+    `heard` is never called and the newest word entry stays at the end of the speech. The
+    recent window is cut from that entry, so it keeps reading the last minute of speech
+    however long the silence lasts (journal replay: 267 s of RMS 85 FIFO rows held). The
+    cut belongs to the newest captured row, `ev`, not the newest word entry.
+    """
+    floor = al.SourceFloor()  # the real 60 s hold and 600 s content window
+    for i in range(50):
+        floor.add(8.0, 900.0, now=i * 7.0)
+        floor.heard(8.0, 3, now=i * 7.0)  # speech: 37.5 words/100 s
+    for i in range(50, 120):
+        floor.add(8.0, 0.0, now=i * 7.0)  # 490 s of digital silence, none of it transcribed
+    assert floor.floor_share() == 1.0
+    assert floor.words_per_100s() >= al.KEEP_WORDS_PER_100S  # the long window still remembers
+    assert floor.carries_no_room()
+
+
 def test_source_floor_content_needs_its_own_window_before_judging():
     floor = al.SourceFloor(hold_s=8.0, content_s=600.0)
     for i in range(3):

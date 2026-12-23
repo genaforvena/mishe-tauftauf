@@ -1108,14 +1108,20 @@ class SourceFloor:
         return 100.0 * sum(w for _, _, w in held) / total
 
     def recent_words_per_100s(self) -> float | None:
-        """Words per 100 s over the last KEEP_RECENT_S of transcribed time, or None before enough.
+        """Words per 100 s over the last KEEP_RECENT_S before the newest captured row, or None.
 
         The 600 s rate lags: after the source goes silent, speech from minutes ago still
         holds it above the keep rate for up to the window. This shorter rate answers whether
         the source is transcribing now, which is what a keep claims. Same denominator and
         minimum evidence as words_per_100s, over its own span.
+
+        The span ends at the newest captured row (`ev`), not the newest transcription: a
+        silent source's rows are dropped by the energy gate before transcription, so `words`
+        stops growing while `ev` keeps arriving, and a cut from `words` would keep reading
+        the last minute of speech for as long as the silence lasts.
         """
-        cut = (self.words[-1][0] - KEEP_RECENT_S) if self.words else 0.0
+        newest = self.ev[-1][0] if self.ev else (self.words[-1][0] if self.words else 0.0)
+        cut = newest - KEEP_RECENT_S
         held = [e for e in list(self.words) if e[0] >= cut]  # snapshot: see floor_share
         total = sum(s for _, s, _ in held)
         if total < KEEP_RECENT_S * CONTENT_MIN_SHARE:
