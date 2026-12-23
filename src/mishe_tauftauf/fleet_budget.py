@@ -26,9 +26,9 @@ import os
 import time
 from pathlib import Path
 
-from . import (budget_producer, cross_plant, engine_router, git_base_text, omp_usage_text,
-               plant_lock, plant_view_boundary, signal_store, stats_boundary, token_usage,
-               units, verdict_text)
+from . import (budget_producer, claude_error_text, cross_plant, engine_router, git_base_text,
+               omp_usage_text, plant_lock, plant_view_boundary, signal_store, stats_boundary,
+               token_usage, units, verdict_text)
 from .state_files import read_json, write_json
 
 SOURCE = "fleet-budget"
@@ -577,17 +577,39 @@ def _stream_ends_on_provider_error(home, key: str) -> bool:
 
 
 def _stream_provider_label(home, key: str) -> str | None:
-    """A short provider class for a wake stream's terminal error, or None (see router_text)."""
+    """A short provider class for a wake's terminal error, or None (see router_text).
+
+    A Claude CLI wake keeps no event stream, only its one result document
+    (``.prompt.out.json``), so a refusal there is read from that document through its own
+    boundary.  Without this a spent weekly window settled as a flat ``errored`` with no
+    cause (this plant, 2026-12-23: 9 of 11 unlabelled errored starts were Claude CLI runs
+    refused ``usage_limit_reached``).
+    """
     from . import router_text
-    return router_text.provider_class(Path(home) / "wakes" / f"{key}.prompt.out.jsonl")
+    stream = Path(home) / "wakes" / f"{key}.prompt.out.jsonl"
+    if stream.exists():
+        return router_text.provider_class(stream)
+    document = claude_error_text.load(Path(home) / "wakes" / f"{key}.prompt.out.json")
+    text = claude_error_text.refusal(document)
+    if not text:
+        return None
+    status = claude_error_text.api_status(document)
+    return f"HTTP {status}" if status else text[:60]
 
 
 def _has_stream(home, key: str) -> bool:
-    """True when the wake left engine output, so its process ran."""
-    try:
-        return (Path(home) / "wakes" / f"{key}.prompt.out.jsonl").stat().st_size > 0
-    except OSError:
-        return False
+    """True when the wake left engine output, so its process ran.
+
+    A Claude CLI wake's output is its result document (``.prompt.out.json``), so a
+    document-only wake has run too: without it such a start read ``lost`` (a vanished
+    process) while its refusal sat on disk.
+    """
+    for suffix in (".prompt.out.jsonl", ".prompt.out.json"):
+        try:
+            return (Path(home) / "wakes" / f"{key}{suffix}").stat().st_size > 0
+        except OSError:
+            continue
+    return False
 
 
 CONTAINMENT_STATE = Path("/var/lib/mishe-containment")

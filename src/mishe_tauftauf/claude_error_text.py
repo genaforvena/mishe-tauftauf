@@ -97,6 +97,20 @@ def is_quota_error(text: str | None) -> bool:
     return any(marker in low for marker in QUOTA_MARKERS)
 
 
+def api_status(document) -> int | None:
+    """The HTTP status of a failed run's API error, or None when the document names none.
+
+    Read for a short cause class in a summary (``fleet_budget``'s no-yield split), where
+    the refusal text would split one cause into a row per sample.
+    """
+    if not isinstance(document, dict):
+        return None
+    status = document.get("api_error_status")
+    if isinstance(status, bool) or not isinstance(status, int):
+        return None
+    return status
+
+
 def is_rate_limit_error(text: str | None) -> bool:
     """True when the refusal says the provider is rate limiting the request."""
     if not text:

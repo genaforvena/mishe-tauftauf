@@ -564,6 +564,11 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   the harness retried and then cut ends `aborted` ("Request was aborted"); the label
   then comes from the newest refusal before it (2026-12-21: 26 such wakes in this
   plant read `HTTP 429` instead of a bare `errored`).
+  A Claude CLI wake keeps no stream, only its result document (`.prompt.out.json`), so
+  the same class is read from that document's `api_error_status` (`errored (HTTP 429)`
+  for a spent weekly window, 2026-12-23), and such a document counts as engine output
+  when the start is split: a document-only start with no work record is `abandoned`,
+  not `lost`.
   (since 2026-12-15: 13 such starts in this plant, 13 in bssh, 16 in gk, 2 in
   finest-tunes; the parts are whatever the split finds, so an `errored` part
   appears the same way). The split is the wake's own work record: `lost` has no

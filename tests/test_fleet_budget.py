@@ -1120,3 +1120,30 @@ def test_fleet_findings_name_codex_usage_limit_on_no_yield_wake(tmp_path):
     counts, error = fleet_budget._unanswered_starts(home, now)
     assert error is None, error
     assert counts == {"errored (You've hit your usage limit. Try again at Jan 17th, 2027 3:0)": 1}, counts
+
+
+def test_fleet_findings_name_claude_refusal_on_no_yield_wake(tmp_path):
+    # This plant, 2026-12-23: 9 of 11 unlabelled errored starts ran the Claude CLI and were
+    # refused a spent weekly window. Their only output is the result document, so the split
+    # called each a flat "errored" (and a document-only start with no work record "lost").
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    refused = json.dumps({"is_error": True, "api_error_status": 429,
+                          "api_error": "usage_limit_reached",
+                          "result": "You've hit your weekly limit · resets 3am (UTC)"})
+    wakes = home / "wakes"
+    key = f"wake-docs-{int((now - 7000) * 1e9)}"
+    (wakes / f"{key}.prompt.md").write_text("")
+    (wakes / f"{key}.work.json").write_text(json.dumps(
+        {"cut": {"kind": "none"}, "claimed_result": None}))
+    (wakes / f"{key}.prompt.out.json").write_text(refused)
+    counts, error = fleet_budget._unanswered_starts(home, now)
+    assert error is None, error
+    assert counts == {"errored (HTTP 429)": 1}, counts
+    # No work record, only the document: the engine ran, so it is not a vanished process.
+    bare = f"wake-pub-{int((now - 6900) * 1e9)}"
+    (wakes / f"{bare}.prompt.md").write_text("")
+    (wakes / f"{bare}.prompt.out.json").write_text(refused)
+    counts, error = fleet_budget._unanswered_starts(home, now)
+    assert error is None, error
+    assert counts == {"errored (HTTP 429)": 1, "abandoned": 1}, counts
