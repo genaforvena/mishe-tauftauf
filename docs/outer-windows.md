@@ -1183,6 +1183,14 @@ width first shortens `; last label` to `; label` (keeping both the hand-set
 provenance and `unvalidated`), and only if that still overflows shortens
 to `(40% hand-set)` rather than wrapping.
 
+The SVG/PNG token has no legend sentence beside it, so a prior-placed
+`UNKNOWN` marker names its source on the token itself
+(`ilya best guess bedroom 0.62 UNKNOWN (learned hour prior, camera-motion
+proxy, not occupancy)`; the same `map_tiles.guess_source` witnesses name
+hand-set, room-level and an aged last label). A fresh label token still
+reads only `best guess <room> <conf>`, and the static SVG line no longer
+calls every guess "room level".
+
 At night and by day the guess takes the higher of the bedroom and living-room hour
 priors (each room read under its own window's gate), and on an exact tie it keeps the
 bedroom (the first candidate) but the evidence reads

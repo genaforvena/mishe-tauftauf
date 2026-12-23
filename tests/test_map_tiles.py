@@ -168,6 +168,27 @@ def test_guess_line_fails_closed_on_missing_or_malformed_label():
         assert "I Ilya: guess bedroom (40% unvalidated); last label UNKNOWN" in text
         assert "last label bedroom" not in text
 
+def test_guess_source_mirrors_the_legend_witnesses():
+    # The SVG token has room for the source, not the full legend sentence; the
+    # short source must agree with the witnesses _person_line reads and must
+    # never claim one from malformed or empty evidence.
+    assert mt.guess_source(
+        "day prior 10 UTC (learned camera-motion proxy, not occupancy; bedroom; "
+        "learned prior 0.62 (n=29, heldout_n=29, heldout_days=29)); last label: ghost"
+    ) == "learned hour prior, camera-motion proxy, not occupancy"
+    assert mt.guess_source(
+        "night prior 21-05 UTC (assumed local night, bedroom; learned camera-motion "
+        "proxy, not occupancy; hand-set prior 0.4 (hand-set kept)); last label: ghost"
+    ) == "hand-set prior, unvalidated"
+    assert mt.guess_source(
+        "night prior 21-05 UTC (assumed local night, living_room; room level prior 0.43 "
+        "(refused)); last label: ghost"
+    ) == "room level prior"
+    assert mt.guess_source("ghost: label bedroom_at_mac is 5.0d old; camera") == "aged last label"
+    assert mt.guess_source("no room label ever; camera") is None
+    assert mt.guess_source(42) is None
+
+
 def test_guess_line_names_hand_set_when_evidence_proves_it():
     # Live 2026-12-13: the bedroom night gate was rejected on held-out Brier
     # (learned 0.227 vs hand-set 0.222, night base 0.216), so room_prior kept

@@ -1035,9 +1035,13 @@ def svg(rows, activity, rssi, fp_doc, fp_error):
         else:
             out.append('<circle cx="%g" cy="%g" r="10" fill="%s" fill-opacity="0.85"/>' % (cx, cy, colour))
         # labels stack under the room name, so neighbouring halos cannot hide them
+        src = map_tiles.guess_source(g.get("evidence")) if unknown else None
+        suffix = " UNKNOWN" if unknown else ""
+        if src:
+            suffix += " (%s)" % src
         out.append('<text x="%g" y="%g" fill="%s" font-size="10">%s best guess %s %.2f%s</text>' %
                    (X(room["x"]) + 6, Y(room["y"]) + 50 + 14 * k, colour, person, ROOM_LABEL[room["id"]],
-                    conf, " UNKNOWN" if unknown else ""))
+                    conf, suffix))
     # footer: what the picture says and what it does not
     ly = plan_bottom + 30
     lines = ["Rendered %s (this picture is as of that time; an old time means the map has not refreshed)."
@@ -1078,7 +1082,7 @@ def svg(rows, activity, rssi, fp_doc, fp_error):
     head = ['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" font-family="monospace" font-size="12">'
             % (width, height), '<rect width="100%" height="100%" fill="#1b1d24"/>']
     out = head + out
-    out.append('<text x="%d" y="%g" fill="#c9d1e0">Ilya / Rozalia / Bruno: best guess, room level. Halo radius = uncertainty; hollow = UNKNOWN.</text>'
+    out.append('<text x="%d" y="%g" fill="#c9d1e0">Ilya / Rozalia / Bruno: best guess; source beside each prior guess. Halo radius = uncertainty; hollow = UNKNOWN.</text>'
                % (pad, ly - 16))
     for i, line in enumerate(lines):
         colour = colours.get(line.split(":", 1)[0], "#c9d1e0")

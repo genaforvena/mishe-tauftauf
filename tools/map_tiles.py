@@ -141,6 +141,29 @@ def ghost_stale(marker):
     return _num(age) and age >= GHOST_STALE_LABEL_H
 
 
+def guess_source(evidence):
+    """Short, person-facing provenance for a guess's evidence phrase, or None.
+
+    Mirrors the witnesses _person_line reads off the renderer's guess evidence:
+    a learned hour prior is a camera-motion proxy, not occupancy; a refused
+    gate keeps the measured room level; a hand-set prior is unvalidated. A
+    surface with room for the source but not the full legend sentence (the SVG
+    token) uses this; unknown or malformed evidence returns None rather than a
+    claimed source.
+    """
+    if not isinstance(evidence, str):
+        return None
+    if "learned camera-motion proxy, not occupancy" in evidence and "learned prior" in evidence:
+        return "learned hour prior, camera-motion proxy, not occupancy"
+    if "hand-set prior" in evidence:
+        return "hand-set prior, unvalidated"
+    if "room level prior" in evidence:
+        return "room level prior"
+    if evidence.startswith("ghost:"):
+        return "aged last label"
+    return None
+
+
 def _near_black_ok(row):
     """True when an ok bedroom row carries no usable image: flagged dark_flat, or mean luma under DARK_LUMA.
 

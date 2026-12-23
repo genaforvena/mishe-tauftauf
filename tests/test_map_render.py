@@ -886,6 +886,26 @@ def test_ghost_age_bands_to_days_beyond_two_days():
     assert mr._ghost_age(30.0) == "30 h"
 
 
+def test_svg_token_names_the_learned_hour_prior_and_not_occupancy(tmp_path, monkeypatch):
+    # The SVG/PNG is what a person opens: the tile legend already reads
+    # "learned hour prior: bedroom 62%; not occupancy", while the SVG token
+    # read only "best guess bedroom 0.62 UNKNOWN" and the static legend called
+    # every guess "room level". A prior-placed UNKNOWN marker now names its
+    # source beside the token.
+    site = _site(tmp_path, _activity({}))
+    _floorplan(site)
+    monkeypatch.setattr(mr, "in_night", lambda hour: False)
+    monkeypatch.setattr(mr, "phone_home", lambda: (None, "phone: test"))
+    monkeypatch.setattr(mr, "room_prior",
+                        lambda room, hour: (0.9 if room == "bedroom" else 0.7,
+                                            "learned prior 0.90 (n=30, heldout_n=30, heldout_days=30)"))
+    state, svg = _render(site)
+    assert "learned hour prior, camera-motion proxy, not occupancy" in svg
+    assert "ilya best guess bedroom 0.90 UNKNOWN (learned hour prior" in svg
+    assert "rozalia best guess bedroom 0.90 UNKNOWN (learned hour prior" in svg
+    assert "best guess, room level" not in svg
+
+
 def test_week_old_ghost_label_is_history_not_a_guess_room(tmp_path):
     # A 42-day-old label used to place Bruno in the bedroom through the 0.15
     # ghost floor. Past 168 h the marker keeps the last label as history for
