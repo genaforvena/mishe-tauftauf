@@ -203,7 +203,14 @@ def evaluate(routes: dict, models: set[str], prices: dict | None = None) -> tupl
         if provider and provider not in sectioned:
             out_of_scope.append(model)
             continue
-        if model in models or model.split("/")[-1] in models:
+        if provider and provider in sectioned:
+            # A provider that has its own catalogue block must list the id itself.  A bare
+            # name from another provider must not redeem a qualified candidate: on
+            # 2026-12-23 opencode-go dropped subq-savant-1.4-free while runcomputer still
+            # listed the bare name, and this check read GREEN through the 16 routed roles.
+            if model in models:
+                continue
+        elif model in models or model.split("/")[-1] in models:
             continue
         dead.setdefault(model, []).append(cand["role"])
     if dead:

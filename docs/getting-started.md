@@ -138,7 +138,7 @@ only if you need another engine or ordered routes.
 An *engine* is the coding-agent CLI a role's wake runs through (the program and login
 that give it a model). By default a role wakes on `claude` with `claude-haiku-5-5`. To change one, create
 the settings directory, then write `SITE_HOME/engines/ROLE.json` (for example
-`{"engine": "omp", "model": "opencode-go/subq-savant-1.4-free"}`):
+`{"engine": "omp", "model": "opencode-go/iceman-contributor-free"}`):
 
 ```sh
 mkdir -p "$MISHE_SEED_HOME/engines"

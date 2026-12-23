@@ -461,3 +461,16 @@ Compare candidates on matched work by role. Check the result independently, incl
 retries, corrections, time to completion, quota use and interference with other work.
 A yield records that a turn finished. A changed file alone cannot establish that the
 task was done well.
+
+Measured 2026-12-23 23:20Z: the provider withdrew `opencode-go/subq-savant-1.4-free`;
+`omp models` now lists `subq-savant-1.4` and `subq-savant-1.5` under `opencode-go` and
+the `-free` names under `runcomputer`, which answered `402 Insufficient balance` for
+`runcomputer/subq-savant-1.5-free`. Because the withdrawn id was the tier-1 workhorse in
+all 16 roles, network and senses ended "engine exit 1 without a yield" and eight manager
+units repeated `410 Model subq-savant-1.4-free has been deprecated`. `engine-roster-health`
+read GREEN through the withdrawal: its bare-name fallback matched `runcomputer`'s
+`subq-savant-1.4-free` against the routed `opencode-go/...` id. The check now requires
+the id under the candidate's own provider when that provider has a catalogue block. The
+16 dead entries were replaced with `opencode-go/iceman-contributor-free` (free, live tool
+smoke returned `TOOL_OK_ICEMAN`); `opencode-go/subq-savant-1.5` answers on the go-a
+subscription account if the steward prefers the named successor.

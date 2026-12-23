@@ -51,6 +51,19 @@ def test_a_retired_candidate_is_not_reported_dead(tmp_path):
     assert code == 0 and "opencode-go/hungerg-free" not in lines[0]
 
 
+def test_a_bare_name_under_another_provider_does_not_redeem_a_qualified_candidate(tmp_path):
+    # 2026-12-23: opencode-go dropped subq-savant-1.4-free, which still appeared under
+    # runcomputer.  The bare-name fallback matched the other provider's row, so the
+    # roster check read GREEN while every wake on the 16 routed roles died at start.
+    catalogue = {"opencode-go/subq-savant-1.4", "opencode-go/subq-savant-1.5",
+                 "runcomputer/subq-savant-1.4-free", "subq-savant-1.4-free",
+                 "subq-savant-1.5-free", "runcomputer/subq-savant-1.5-free"}
+    path = _routes(tmp_path, live=["opencode-go/subq-savant-1.4-free"])
+    code, lines = erh.evaluate(json.loads(path.read_text()), catalogue)
+    assert code == 2 and lines[0].startswith("RED:")
+    assert "opencode-go/subq-savant-1.4-free" in lines[0]
+
+
 def test_a_provider_qualified_id_resolves_against_its_provider_block(tmp_path):
     # omp lists "stepfun-ai/step-5-preview" under provider nvidia, so the roster's
     # "nvidia/stepfun-ai/step-5-preview" resolves; a bare suffix match would pass a
