@@ -135,28 +135,32 @@ zero-byte probe fixes landed in gbt main `35ccb5c` and the hub was reinstalled a
 the FIFO exists and gbt's `stream-status` is fresh (≤15 s), otherwise it falls back to
 `--device`. Even with a fresh bridge, a FIFO whose own recent segments are at floor level
 (share at or below RMS 200 reaching `LOW_LEVEL_SHARE` once `FLOOR_HOLD_S`, 60 s of
-`FIFO-captured audio, has accumulated — the same floor and share as the status LOW
-`reading) is not abandoned on level alone: the transcribed word rate over
+FIFO-captured audio, has accumulated — the same floor and share as the status LOW
+reading) is not abandoned on level alone: the transcribed word rate over
 `CONTENT_HOLD_S` (600 s of FIFO rows) is read first, and at or above `KEEP_WORDS_PER_100S`
 (10 words per 100 s) the FIFO is kept even while floor-level, because a source still
 transcribing speech is being heard. The rate must also hold over the last `KEEP_RECENT_S`
 (60 s) before the newest captured row: the long window decays slowly, so after the source
 goes silent it can stay above the keep rate for minutes and hold a dead FIFO open
 (2026-12-21: 210 s of digital silence kept). The cut follows captured rows, not
-transcriptions, because a silent source's rows are dropped before transcription and a cut
-at the last word would keep reading the last minute of speech for the whole silence.
+transcriptions: the worker records every processed FIFO segment with its captured seconds
+and word count, including a 0-word segment the energy gate dropped, so the transcription
+side normally advances with capture; it falls behind when transcription completions lag
+capture by more than `KEEP_RECENT_S` (a worker blocked on the 60 s `GIGAAM_TIMEOUT_S` or a
+queue backlog), and a cut at the last completion would keep reading the last minute of
+speech before the stall for the whole stall.
 Between `LOW_WORDS_PER_100S` (5) and 10 the level decides; below 5 the word rate
 abandons it for the camera whatever the level, as on
-`2026-12-22 when the FIFO read 60-99% of its energy in 300 Hz-1 kHz with a 0.77 floor
-`share and 3.1 words/100 s while the camera read 30.8. The word counts come from the
-`transcription workers, which is why the judge is shared between the capture loop and the
-`workers; a segment counts only when its source is the FIFO's own path, so camera segments
-`transcribed during a FIFO session do not raise its rate.
+2026-12-22 when the FIFO read 60-99% of its energy in 300 Hz-1 kHz with a 0.77 floor
+share and 3.1 words/100 s while the camera read 30.8. The word counts come from the
+transcription workers, which is why the judge is shared between the capture loop and the
+workers; a segment counts only when its source is the FIFO's own path, so camera segments
+transcribed during a FIFO session do not raise its rate.
 The judge is read by the capture thread while the workers add to it, so both windows
 snapshot their rows before iterating: a deque trimmed mid-iteration would raise and end
-the listener (2026-12-22). The content rate's denominator is the seconds the workers
-transcribed, so a segment dropped from a full queue counts in neither its words nor its
-seconds.
+the listener (2026-12-22). The content rate's denominator is the captured seconds the
+workers reported through `heard`, so a segment dropped from a full queue counts in neither
+its words nor its seconds, while a 0-word segment still counts its seconds against the rate.
 The FIFO is retried after `FIFO_RETRY_S` (600 s) so a repaired Bose microphone takes over
 again. Closing the reader on stop or speaking-lock suspension lets the bridge
 restore the playback profile. The resident unit passes `--capture-fifo
