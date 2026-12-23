@@ -29,7 +29,11 @@ during the stall. ``queue_wait_s`` (since 5073d2088) splits a slow row into queu
 backlog and classify time, and the line reports both maxima: 2026-12-23 20:59Z, all
 10 rows over 3 s had queue_wait <= 0.49 s while classify reached 5.75 s, so the
 backlog half was ruled out for that window and the classify half was not. A row
-without it is reported as elapsed alone, as before.
+without it is reported as elapsed alone, as before. A GREEN or RED line also names a
+slow tail: FIFO rows over 3 s, how many of those were ``worker_cold`` and the largest
+``own_cpu_stall_s`` among them, so a reader can tell a cold worker (model load) from
+slice CPU stall during a burst of simultaneous unit starts (2026-12-23 21:42-22:26Z:
+11 non-cold slow rows, slice stall 2.25-6.07 s; the one row under 0.5 s stall was cold).
 
 Exit: 0 GREEN, 2 RED, 3 UNKNOWN. One line on stdout becomes the duty detail.
 Usage: audio-transcription-lag.py [--home SITE_HOME] [--window-min 60]
@@ -49,6 +53,8 @@ JOURNAL = Path("spatial/work/household") / "audio.jsonl"
 TAIL_BYTES = 4 * 1024 * 1024
 #: Must match KEEP_RECENT_S in tools/audio_listener.py (pinned by the check's test).
 LAG_S = 60.0
+#: Informational slow tail: a row over this is named on the line, never a RED on its own.
+SLOW_S = 3.0
 DEFAULT_WINDOW_MIN = 60
 
 
@@ -102,6 +108,31 @@ def _split(rows: list[dict]) -> str:
             f"{q_max:g} s, classify {c_max:g} s")
 
 
+def _slow_tail(rows: list[dict]) -> str:
+    """Informational tail over ``SLOW_S``: how many rows, how many cold, worst slice stall.
+
+    The 60 s RED line is a different class (a completion that lags the capture anchor);
+    the 3-7 s tail is what a reader sees on a GREEN hour. On 2026-12-23 21:42-22:26Z
+    every non-cold slow row carried ``own_cpu_stall_s`` 2.25-6.07 s and sat in a burst
+    of simultaneous systemd unit starts (wakes, doctors, relays), while the only slow
+    row under 0.5 s stall was ``worker_cold`` (model load after a reload). Naming the
+    split keeps those two causes distinct without changing the verdict.
+    """
+    slow = [r for r in rows
+            if isinstance(r.get("elapsed_s"), (int, float)) and r["elapsed_s"] > SLOW_S]
+    if not slow:
+        return ""
+    parts = [f"{len(slow)} over {SLOW_S:g} s"]
+    cold = sum(1 for r in slow if r.get("worker_cold") is True)
+    if cold:
+        parts.append(f"{cold} cold worker")
+    stalls = [r["own_cpu_stall_s"] for r in slow
+              if isinstance(r.get("own_cpu_stall_s"), (int, float))]
+    if stalls:
+        parts.append(f"max slice CPU stall {max(stalls):g} s")
+    return ", ".join(parts)
+
+
 def measure(home: Path, now: float | None = None,
             window_s: float = DEFAULT_WINDOW_MIN * 60) -> dict:
     now = time.time() if now is None else now
@@ -145,11 +176,17 @@ def measure(home: Path, now: float | None = None,
         split = _split(slow)
         if split:
             why += "; " + split
+        tail = _slow_tail(fifo)
+        if tail:
+            why += "; " + tail
         return {"verdict": RED, "why": why}
     worst = max(r["elapsed_s"] for r in fifo)
-    return {"verdict": GREEN,
-            "why": f"{len(fifo)} FIFO transcription(s) in the last {int(window_s // 60)} min; "
-                   f"max elapsed {worst:g} s"}
+    why = (f"{len(fifo)} FIFO transcription(s) in the last {int(window_s // 60)} min; "
+           f"max elapsed {worst:g} s")
+    tail = _slow_tail(fifo)
+    if tail:
+        why += "; " + tail
+    return {"verdict": GREEN, "why": why}
 
 
 def main(argv: list[str] | None = None) -> int:

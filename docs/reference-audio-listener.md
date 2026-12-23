@@ -161,7 +161,17 @@ window all stayed under the threshold, or when the window held only camera rows 
 the line names how long ago the newest FIFO row was (`last FIFO row 3h55m ago at
 06:35Z`) or `no FIFO row in the journal tail`, so an idle FIFO source is not read as a
 healthy FIFO judge; UNKNOWN when the journal is unreadable or no listener rows fell in
-the window.
+the window. A GREEN or RED line also names the slow tail when any FIFO row in the
+window took over 3 s: how many rows, how many were `worker_cold`, and the largest
+`own_cpu_stall_s` among them (`7 over 3 s, 1 cold worker, max slice CPU stall 4.05 s`).
+The 3-7 s tail is below the 60 s lag class and stays GREEN, but it has two distinct
+causes a reader would otherwise conflate: on 2026-12-23 21:42-22:26Z every non-cold
+slow row carried slice CPU stall 2.25-6.07 s of a 3.4-7.25 s classify and sat in a
+burst starting seconds after several `mishe-wake@*`/doctor/relay units started at once
+(same-quarter fan-out: e.g. eight wakes at 22:26:13Z, slow rows 22:26:16-45Z), while
+the only slow row under 0.5 s stall was `worker_cold` (the 7.13 s model load after a
+reload). Queue wait stayed <= 0.15 s in every slow row carrying `queue_wait_s` (25 rows),
+so neither class is backlog.
 senses resolves it and research-methods subscribes.
 Between `LOW_WORDS_PER_100S` (5) and 10 the level decides; below 5 the word rate
 abandons it for the camera whatever the level, as on

@@ -29,11 +29,15 @@ def write_journal(home: Path, rows: list[dict]) -> Path:
 
 
 def row(t: float, source: str = FIFO, *, elapsed_s=1.0, mode="listen",
-        queue_wait_s=None) -> dict:
+        queue_wait_s=None, worker_cold=None, own_cpu_stall_s=None) -> dict:
     r = {"mode": mode, "source": source, "t": t, "elapsed_s": elapsed_s,
          "status": "NO_SPEECH"}
     if queue_wait_s is not None:
         r["queue_wait_s"] = queue_wait_s
+    if worker_cold is not None:
+        r["worker_cold"] = worker_cold
+    if own_cpu_stall_s is not None:
+        r["own_cpu_stall_s"] = own_cpu_stall_s
     return r
 
 
@@ -60,6 +64,37 @@ def test_untagged_slow_rows_keep_the_plain_elapsed_line(tmp_path):
     r = check.measure(tmp_path, now=NOW)
     assert r["verdict"] == check.RED
     assert "queue_wait_s" not in r["why"] and "77 s" in r["why"]
+
+
+def test_green_line_names_the_slow_tail_cold_vs_cpu_stall(tmp_path):
+    # Live 2026-12-23 21:42-22:26Z: every non-cold slow row carried slice CPU stall
+    # (2.25-6.07 s) while the one row under 0.5 s stall was a cold worker. The GREEN
+    # hour line must keep the two causes apart without turning into RED.
+    write_journal(tmp_path, [
+        row(NOW - 300, elapsed_s=7.13, worker_cold=True, own_cpu_stall_s=0.2),
+        row(NOW - 250, elapsed_s=4.84, worker_cold=False, own_cpu_stall_s=3.89),
+        row(NOW - 200, elapsed_s=5.10, worker_cold=False, own_cpu_stall_s=4.05),
+        row(NOW - 150, elapsed_s=0.64, worker_cold=False, own_cpu_stall_s=0.07),
+    ])
+    r = check.measure(tmp_path, now=NOW)
+    assert r["verdict"] == check.GREEN
+    assert "3 over 3 s, 1 cold worker, max slice CPU stall 4.05 s" in r["why"]
+
+
+def test_slow_tail_is_omitted_when_no_row_is_slow(tmp_path):
+    write_journal(tmp_path, [row(NOW - 100, elapsed_s=0.7),
+                             row(NOW - 50, elapsed_s=1.2, worker_cold=True)])
+    r = check.measure(tmp_path, now=NOW)
+    assert r["verdict"] == check.GREEN
+    assert " over 3 s" not in r["why"] and "stall" not in r["why"]
+
+
+def test_slow_tail_without_stall_field_still_counts_rows(tmp_path):
+    # Older rows have no own_cpu_stall_s; the count is still named, without a stall clause.
+    write_journal(tmp_path, [row(NOW - 100, elapsed_s=4.0)])
+    r = check.measure(tmp_path, now=NOW)
+    assert r["verdict"] == check.GREEN
+    assert "1 over 3 s" in r["why"] and "stall" not in r["why"]
 
 def test_fifo_row_over_sixty_seconds_is_red(tmp_path):
     write_journal(tmp_path, [row(NOW - 300, elapsed_s=7.0),
