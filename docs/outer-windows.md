@@ -184,9 +184,10 @@ is named as stuck on that tool instead: the model was retrying a call shape it
 could not get accepted, not declining to yield (2026-12-15 22:58Z novice, six
 rejected bash calls). A tool that ran and failed is not counted.
 
-The two-hour `wake-waste` and `wake-wait-stall` signals describe retained incidents, not live
-processes or pending reconciliation. A later yield can reconcile the dispatch while these signals
-stay RED until the incident ages out; a reported running job was running when the wake was cut.
+The `wake-waste` and `wake-wait-stall` signals describe retained incidents (discarded wakes for two hours,
+receiptless select-only starts for 24 hours), not live processes or pending reconciliation. A later yield can
+reconcile the dispatch while these signals stay RED until the incident ages out; a reported running job was
+running when the wake was cut.
 Read the current dispatch and later yield receipts to establish recovery separately.
 
 `wake-compaction-loop` also flags a recently written active stream on any engine after 20 assistant
@@ -443,10 +444,14 @@ It is output only: the exit code and the two-hour incident reading do not change
 
 A guard or cgroup kill suppresses the outcome row as well as the yield receipt, so a killed wake leaves
 only its `work-start` file and ledger `select` event. `wake-waste` now also reads those select-only starts:
-a selected wake older than 40 minutes and inside the two-hour window with no outcome row and no yield
+a selected wake older than 40 minutes and no more than 24 hours old with no outcome row and no yield
 receipt is a RED discard, named with its role and wake key, and with the containment-guard trip reason when
-its archive covers the wake (otherwise `guard archive absent or unreadable`). This closes the blind spot
-that hid the 2026-12-17 guard-kill cluster (78 starts with select rows only). A wake with an outcome row,
+its archive covers the wake (otherwise `guard archive absent or unreadable`). Retention is 24 hours, matching
+the recurrence window, because a guard kill leaves no outcome row to resolve the start: before 2026-12-23
+the 2 h window let the four wakes killed at 03:17Z age out to GREEN at 05:22Z while still unreconciled
+(the same two-hour window and GREEN-on-expiry rule described above still govern ordinary discarded wakes,
+not select-only starts). This also covers the 2026-12-17 guard-kill cluster (78 starts with select rows
+only). A wake with an outcome row,
 a yield receipt, a `work` record (`.work.json` — it reported and exited without yielding, e.g. a wait
 for an unavailable model, so it was not killed mid-run), younger than 40 minutes, or whose role still runs
 is not reported here: a wake cut at the 4200 s hard cap has no outcome row for up to 70 minutes, so the
