@@ -155,7 +155,7 @@ def _is_loss(ev, home):
     (evaluate ignores it or reports it UNKNOWN-unclassified); counting it beside the
     2 h window would inflate the recurrence beside the count it qualifies.
     """
-    if ev["outcome"].startswith("timeout"):
+    if ev["outcome"].startswith(("timeout", "terminated")):
         return True, None, 0
     try:
         stream, size = stream_size(home, ev["wake"])
@@ -515,6 +515,8 @@ def classify(ev):
         return "silent stall"
     if "context overflow" in reason or "exceeds the available context" in reason:
         return "context overflow"
+    if ev["outcome"].startswith("terminated"):
+        return "unit stopped (SIGTERM)"
     if ev["outcome"].startswith("timeout"):
         return "timeout"
     return "no yield"
@@ -759,8 +761,9 @@ def fleet_day_note(events, now, home=None):
             continue
         if not 0 <= now - ev["at"] <= RECURRENCE_S:
             continue
-        if ev["outcome"].startswith("timeout"):
-            cuts[ev.get("cut") or "timeout"] += 1
+        if ev["outcome"].startswith(("timeout", "terminated")):
+            cut = ev.get("cut") or ("terminated" if ev["outcome"].startswith("terminated") else "timeout")
+            cuts[cut] += 1
             settled = ev.get("yield_receipt")
             if settled is None and home is not None:
                 settled = has_yield_receipt(home, ev["wake"], ev["at"])
@@ -792,7 +795,7 @@ def evaluate(events, home, now):
             continue
         if ev["event"] != "outcome" or ev["outcome"] == "yielded" or not 0 <= now - ev["at"] <= WINDOW_S:
             continue
-        timed_out = ev["outcome"].startswith("timeout")
+        timed_out = ev["outcome"].startswith(("timeout", "terminated"))
         if timed_out:
             ev["yield_receipt"] = has_yield_receipt(home, ev["wake"], ev["at"])
         key = ev["key"]

@@ -598,6 +598,34 @@ def test_probe_backed_quality_rows_repeat_the_sample_age():
     assert "STALE" in view.gateway_line([old_stamp])
 
 
+def _site_rows(ms_by_site):
+    """Rows sharing one stamp, one per index: site -> its sequence of page times."""
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    length = max(len(seq) for seq in ms_by_site.values())
+    out = []
+    for i in range(length):
+        out.append({"at": at, "internet": {name: {"ok": True, "total_ms": seq[min(i, len(seq) - 1)]}
+                                           for name, seq in ms_by_site.items()}})
+    return out
+
+
+def test_web_row_names_a_host_far_above_its_own_usual():
+    # Live 2026-12-23 22:02Z: gstatic 1752 ms beside cloudflare 986 ms read "about usual" on
+    # the mean, so the slow site was not named. Each host is judged against its own median.
+    data = _site_rows({"gstatic": [900.0] * 159 + [1800.0],
+                       "cloudflare": [900.0] * 160})
+    gstatic = view.web_line("gstatic.com", "gstatic", data)
+    cloudflare = view.web_line("cloudflare.com", "cloudflare", data)
+    assert "newest 2.0x usual 900 ms" in gstatic
+    assert "usual" not in cloudflare
+
+
+def test_web_row_usual_is_silent_without_a_baseline():
+    data = _site_rows({"gstatic": [900.0] * 64 + [5000.0]})
+    line = view.web_line("gstatic.com", "gstatic", data)
+    assert "usual" not in line and "sample " in line
+
+
 def test_gateway_worst_loss_names_loaded_span_not_the_sparkline():
     rows = [{"at": f"2026-11-18T{h:02d}:00:00Z", "gateway": {"avg_ms": 0.5, "loss_pct": 0.0}}
             for h in range(24)]

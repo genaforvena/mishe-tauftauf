@@ -2420,3 +2420,37 @@ def test_running_candidates_does_not_count_the_exempt_interactive_role(tmp_path)
     # a non-interactive role is never exempt
     assert router._exempt_role("health") is None
     assert router._exempt_role("speaker") == "speaker"
+
+
+def test_outcome_tally_ignores_terminated_unit_stop_rows():
+    # SIGTERM from systemd (TimeoutStartSec / host shutdown) is host scheduling, not a
+    # candidate failure: the select closes, the candidate's failure tally does not move.
+    rows = [
+        {"event": "outcome", "key": "omp:m:-", "outcome": "yielded", "at": "2026-12-23T22:00:00Z"},
+        {"event": "outcome", "key": "omp:m:-", "outcome": "terminated",
+         "reason": "SIGTERM 15 before outcome (unit stopped)", "at": "2026-12-23T22:01:00Z"},
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout", "reason": "hard cap",
+         "at": "2026-12-23T22:02:00Z"},
+    ]
+    assert router.outcome_tally(rows) == {"omp:m:-": {"yielded": 1, "failed": 1, "cuts": 1}}
+
+
+def test_sigterm_mid_attempt_records_terminated_outcome(tmp_path):
+    import signal
+    old = signal.getsignal(signal.SIGTERM)
+    killed = []
+    attempt = {"role": "pub", "wake": "wake-pub-k", "key": "omp:m:-", "ceiling_s": 4200}
+    try:
+        with router._outcome_on_sigterm(tmp_path, attempt,
+                                        kill=lambda pid, sig: killed.append((pid, sig))):
+            handler = signal.getsignal(signal.SIGTERM)
+            assert handler is not signal.SIG_DFL
+            handler(signal.SIGTERM, None)
+        assert killed and killed[0][1] == signal.SIGTERM
+        assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+        rows = router._ledger_rows(tmp_path / "engine" / "routing-ledger.jsonl")
+        last = rows[-1]
+        assert last["event"] == "outcome" and last["outcome"] == "terminated"
+        assert last["wake"] == "wake-pub-k" and "SIGTERM" in last["reason"]
+    finally:
+        signal.signal(signal.SIGTERM, old)

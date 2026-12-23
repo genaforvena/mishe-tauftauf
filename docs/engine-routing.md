@@ -357,9 +357,14 @@ RED, and the GREEN line names it, for example `role=health wake=... by trip
 (`/var/lib/mishe-containment/tripped`, or an archived `tripped-*.json`) stops the
 plant and kills every wake in the slice, so the wake writes no outcome row at all.
 A host reboot (the previous boot's journal end and the current boot's kernel
-start, from `journalctl --list-boots`) SIGTERMs every wake unit at shutdown, so
-none of them writes an outcome row either; the line names it as `by host reboot
-<stamp>`. The window is the select's own bound (its stamped ceiling, else the
+start, from `journalctl --list-boots`) SIGTERMs every wake unit at shutdown;
+a routed attempt whose handler is installed writes a `terminated` outcome row
+before the process dies, and a wake killed before it reached the router writes
+none, so the journal line names the reboot for that select. While the attempt is
+open the handler records `terminated` (systemd `TimeoutStartSec` or host
+shutdown), closing the select; `outcome_tally` ignores that row because a host
+stop is not a candidate failure. A containment SIGKILL still writes nothing.
+The window is the select's own bound (its stamped ceiling, else the
 site horizon) plus 120 s of grace and 600 s of kill-observation slack; an event
 outside it is never borrowed, so a select opened after the event is still an
 unexplained death. This matching belongs to the signal alone: `mishe engine

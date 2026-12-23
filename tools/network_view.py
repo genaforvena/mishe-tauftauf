@@ -2778,13 +2778,37 @@ def gateway_line(data):
             f"{probe_sample_age(data)}")
 
 
+WEB_USUAL_MIN = 60      # earlier answered page times a host needs before its usual means anything
+WEB_USUAL_RATIO = 1.5   # the newest page time this many times the earlier median is named
+
+
+def web_usual_clause(data, name):
+    """This host's newest page time against its own usual, or '' when it is unremarkable or thin.
+
+    USUAL judges the mean of both secure hosts, so one slow site hides behind the other's
+    faster answer (live 2026-12-23 22:02Z: gstatic 1752 ms beside cloudflare 986 ms still read
+    "about usual"). Each host is compared with the median of its earlier answers, the newest
+    `USUAL_EXCLUDE` left out so a spike cannot set its own baseline. Only a clear rise is
+    named: a host at its usual adds nothing and the row stays short.
+    """
+    answered = [v for v in (web_ms(r, name) for r in data) if v is not None]
+    base = answered[:-USUAL_EXCLUDE]
+    if len(base) < WEB_USUAL_MIN or len(answered) <= USUAL_EXCLUDE:
+        return ""
+    typical = statistics.median(base)
+    ratio = answered[-1] / typical if typical else None
+    if ratio is None or ratio < WEB_USUAL_RATIO:
+        return ""
+    return f"; newest {ratio:.1f}x usual {typical:.0f} ms"
+
+
 def web_line(label, name, data):
     vals = [web_ms(r, name) for r in data]
     cur = vals[-1] if vals else None
     now = f"{cur:.0f} ms" if cur is not None else "UNKNOWN"
     failed = sum(1 for v in vals[-40:] if v is None)
     return (f"  {label:<22}{now:>10}  {spark(vals)}  failed in last {min(len(vals), 40)}: {failed}; "
-            f"{probe_sample_age(data)}")
+            f"{probe_sample_age(data)}{web_usual_clause(data, name)}")
 
 
 def host_busy_line(data):

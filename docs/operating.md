@@ -701,7 +701,12 @@ A wake start that waits for a queue slot or a promotion hold is capped by the
 unit's own start budget: `TimeoutStartSec` minus the engine's ceiling and a
 teardown margin. Chained holds therefore end `held` with the replay recorded
 rather than outrunning the timeout (2026-12-23: a pub start waited 76 min and was
-killed at `TimeoutStartSec` mid-wake, firing its failure signal).
+killed at `TimeoutStartSec` mid-wake, firing its failure signal). If a wake is
+still SIGTERMed while an engine attempt is open (a later `TimeoutStartSec` or a
+host shutdown), the router writes a `terminated` outcome row for that attempt
+before dying, so the routing ledger closes the select itself; the wake-waste
+check counts it as a unit stop and candidate ranking does not count it as a
+failure.
 
 Clearing without a repair is the failure this system is built to make visible.
 

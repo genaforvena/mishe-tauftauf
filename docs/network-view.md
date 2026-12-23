@@ -153,6 +153,13 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   of view. Both the repeated age and header say `STALE` after five minutes; a dead probe leaves the
   last numbers on screen, and `failed in last 40: 0` is not calm.
 
+  A per-site row also names its own host's usual when the newest page time is 1.5x or more the
+  median of that host's earlier answers (the newest 60 left out, at least 60 earlier answers):
+  `gstatic.com ... ; sample 0 s old; newest 2.0x usual 900 ms`. `USUAL` judges the mean of both
+  hosts, so one slow site could hide behind the other's faster answer (live 2026-12-23 22:02Z:
+  gstatic 1752 ms beside cloudflare 986 ms read `about usual`). Below that ratio, or with too few
+  earlier answers, the row adds nothing.
+
   A shortened row (below 120 columns) keeps a verdict marker beside its reading when the pane
   has room: `STALE`, `WEAK SIGNAL` and `COLLAPSE` are verdicts, not age clauses or detail, so
   the shortening reserves their width instead of letting them fall off the end. The marker is

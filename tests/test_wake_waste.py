@@ -1120,3 +1120,11 @@ def test_ledger_tail_reaches_back_past_the_select_only_bound(tmp_path):
     events = [mod.decode(line) for line in lines]
     assert any(ev and ev["event"] == "select" and ev["wake"] == "wake-old-1" for ev in events)
     assert len(lines) > mod.LEDGER_TAIL_LINES
+
+
+def test_terminated_unit_stop_outcome_is_a_loss_and_classed(tmp_path):
+    row = ev(outcome="terminated", reason="SIGTERM 15 before outcome (unit stopped)")
+    assert mod._is_loss(row, tmp_path) == (True, None, 0)
+    assert mod.classify(row) == "unit stopped (SIGTERM)"
+    code, msg, _ = mod.evaluate([row], tmp_path, NOW)
+    assert code == 2 and "unit stopped (SIGTERM)" in msg

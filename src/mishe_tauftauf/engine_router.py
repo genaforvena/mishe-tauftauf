@@ -74,6 +74,8 @@ import hashlib
 import json
 import math
 import os
+import signal
+import threading
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -455,6 +457,42 @@ def record(home, event: dict, *, now_ms: float) -> None:
         handle.write(json.dumps(line, sort_keys=True) + "\n")
 
 
+@contextmanager
+def _outcome_on_sigterm(home, attempt: dict, *, kill=os.kill):
+    """Record an outcome row when the wake is SIGTERMed while this attempt is open.
+
+    systemd stops a wake unit with SIGTERM at its TimeoutStartSec or at host shutdown,
+    and the process dies before the normal outcome write: the ledger keeps only the
+    select and detectors have to reconstruct the kill from the unit journal (2026-12-23
+    pub spent 76 min queued, then died at 17:38:20Z by TimeoutStartSec). Write one
+    ``terminated`` outcome while an attempt is open, then restore the default action so
+    systemd still sees the stop. ``terminated`` closes the select without penalising the
+    candidate in ``outcome_tally``: the stop is host scheduling, not the model's failure.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        # signal.signal is main-thread only; an off-main call (tests, in-process
+        # workers) keeps the existing stop semantics rather than raising.
+        yield
+        return
+
+    def _on_sigterm(signum, _frame):
+        try:
+            record(home, {**attempt, "event": "outcome", "outcome": "terminated",
+                          "reason": f"SIGTERM {signum} before outcome (unit stopped)"},
+                   now_ms=time.time() * 1000)
+        finally:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            kill(os.getpid(), signal.SIGTERM)
+
+    previous = signal.getsignal(signal.SIGTERM)
+    signal.signal(signal.SIGTERM, _on_sigterm)
+    try:
+        yield
+    finally:
+        if signal.getsignal(signal.SIGTERM) is _on_sigterm:
+            signal.signal(signal.SIGTERM, previous)
+
+
 RUNNING_SETTLE_GRACE_S = 120.0
 """Settling slack past a select's own ceiling before it stops counting as running."""
 def _at_ms(value) -> float | None:
@@ -814,6 +852,10 @@ def outcome_tally(rows, *, since_ms: float | None = None, now_ms: float | None =
             slot = tally.setdefault(key, {"yielded": 0, "failed": 0, "cuts": 0})
         if row.get("outcome") == "yielded":
             slot["yielded"] += 1
+        elif row.get("outcome") == "terminated":
+            # The unit was stopped (SIGTERM: TimeoutStartSec/host shutdown); that is host
+            # scheduling, not a candidate failure, and must not lower the candidate's rate.
+            continue
         else:
             is_cut = ((row.get("cut") in ("hard_cap", "soft_deadline", "idle_gap"))
                       if row.get("cut") else HARD_CAP_REASON in str(row.get("reason") or ""))
@@ -1607,8 +1649,9 @@ class RoutedEngine:
                 # Every other route value still overrides the wake environment.
                 if env.get("PATH"):
                     engine_env["PATH"] = env["PATH"]
-                code = engine.run(prompt_file, env=engine_env, cwd=cwd, timeout=limit,
-                                  on_start=on_start, hard_timeout=hard)
+                with _outcome_on_sigterm(self.home, attempt):
+                    code = engine.run(prompt_file, env=engine_env, cwd=cwd, timeout=limit,
+                                      on_start=on_start, hard_timeout=hard)
             except EngineExhausted as exc:
                 # The account is out of quota: no effect, and every role on that account would fail the same
                 # way, so cool the account key (shared by all roles) for a window rather than a role retry.
