@@ -86,6 +86,16 @@ def test_outcome_cooloff_is_detected(tmp_path):
     assert code == 2
 
 
+def test_shorter_later_cooloff_does_not_hide_the_longer_window(tmp_path):
+    # Two overlapping cool-off rows of the same candidate cover one select: it is one
+    # violation, reported once with the longer window, not one per row.
+    long_row = _cool(scope="account", off=1677)
+    short_row = _cool(at="2026-12-22T01:00:01Z", scope="account", off=1317)
+    rows = [long_row, short_row, _select(at="2026-12-22T01:25:00Z", role="health")]
+    code, line = check.evaluate(_site(tmp_path, rows), NOW)
+    assert code == 2 and line.count("health selected") == 1
+
+
 def test_missing_ledger_is_unknown(tmp_path):
     home = _site(tmp_path, [])
     (home / "engine" / "routing-ledger.jsonl").unlink()

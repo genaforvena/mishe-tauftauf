@@ -83,13 +83,21 @@ def violations(rows: list) -> list[tuple]:
             cools.append((pos, at, at + float(off), scope, row.get("role"), cooled, row))
     hits = []
     for cpos, start, end, scope, role, keys, crow in cools:
+        # Every cool-off row counts on its own: the router keeps the later window, so a
+        # shorter row written after a longer one was still a real window for its full span
+        # (2026-12-22: the 1677 s account row at 19:09:16Z was overwritten by 1317 s at
+        # 19:09:17Z and the selects at 19:35:23Z landed inside the first).
         for spos, at, key, srow in selects:
             if spos <= cpos or not (start <= at < end) or key not in keys:
                 continue
             if scope == "role" and srow.get("role") != role:
                 continue
             hits.append((crow, srow))
-    hits.sort(key=lambda pair: pair[1].get("at") or "")
+    unique = {}
+    for crow, srow in hits:
+        unique.setdefault((id(crow), id(srow)), (crow, srow))
+    hits = list(unique.values())
+    hits.sort(key=lambda pair: (pair[1].get("at") or "", pair[0].get("at") or ""))
     return hits
 
 
