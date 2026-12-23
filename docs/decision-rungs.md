@@ -213,6 +213,20 @@ independent label read (Witness) of those six decides whether the 80% line fell
 or whether the offer's `ordinary` was defensible. If they hold, raise
 `ORDINARY_THRESHOLD` toward 0.70 and read the ladder again.
 
+Independent read (Witness, 2026-12-23 13:40Z) of those six rows, from their diffs at those
+commits: `3cbe325520` and `d0b2c9d17d` are clearly `dispatch-path` (a fresh speaker-proxy
+heartbeat serves a call through `speaker-proxy-inbox.jsonl` instead of waking the speaker
+mind); `8770aef12d` and `75cd22046b` are `dispatch-path` too (the pass could `vm.launch` the
+voice mind for a free-form follow-up, and these change how long the exchange keeps acting);
+`98cb68bc10` is borderline (it keeps a free-form exchange open after a launch so its end is
+recorded); `2bdab0fe04` reads `ordinary` (it changes the lookback and the DM's span header,
+not whether a call wakes the mind or a proxy serves it). Overturning one of six puts the band
+at 26 of 32 (81%), at the line rather than below it, and 25 of 32 is not distinguishable from
+80% anyway (binomial P(25 or fewer) = 0.46 at a true 0.8). The precedents named above are not
+independent support: `802cf829bd` was itself an `ordinary` offer at 0.41 that a mind
+escalated to `dispatch-path`, and `0acc80169c` agreed with a `dispatch-path` offer at 0.41.
+So the 80% line has not fallen: the gate stays until more band rows are decided.
+
 The same split is printed by the evidence check instead of a throwaway script: the
 `decided system1 rows:` clause counts every post-cutoff row the model decided (including legacy
 rows without `proposed_label`), pairs its `label` with a mind's `final_label`, and reports
