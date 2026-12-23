@@ -418,8 +418,9 @@ def fence_wake_spans(events: list[dict] | None, delivered: list[dict]) -> dict |
     clipped to this fence. ``origin`` classifies the wake's start against this fence's
     own quiet poll. ``over_cap`` comes from the wake's individual attempts and is None
     when their evidence is incomplete and no overrun is confirmed. Unpaired wakes are
-    excluded; a fence with no paired wake is counted in ``unmeasured``. Returns None when
-    the ledger has no paired wake at all.
+    excluded; a fence with no paired wake is kept as a row with no ``wakes`` (so the newest
+    fence is still known to ``_tail_holder``) and counted in ``unmeasured``. Returns None
+    when the ledger has no paired wake at all.
     """
     spans = _paired_wake_spans(events)
     if not spans:
@@ -451,6 +452,9 @@ def fence_wake_spans(events: list[dict] | None, delivered: list[dict]) -> dict |
                                     "quiet-poll start" if a < poll_end else "after hold")})
         if not rows:
             unmeasured += 1
+            fences.append({"sha": str(rec.get("sha") or "?"), "at": ws,
+                           "fence_s": ac - ws, "patience_s": patience,
+                           "distinct_wakes": 0, "holder_s": 0.0, "wakes": []})
             continue
         rows.sort(key=lambda row: (row["start"], row["wake"]))
         fences.append({"sha": str(rec.get("sha") or "?"), "at": ws,
@@ -1248,13 +1252,14 @@ def render(home: Path, repo: Path, window_s: float, now: float, *, max_rows: int
             spans = fence_wake_spans(events, delivered)
             if spans is not None and spans["fences"]:
                 rows = [row for fence in spans["fences"] for row in fence["wakes"]]
-                full = sum(row["span_s"] for row in rows) / len(rows)
-                clipped = sum(row["overlap_s"] for row in rows) / len(rows)
                 unknown = (f"; {spans['unmeasured']} fence(s) UNKNOWN (no paired wake span)"
                            if spans["unmeasured"] else "")
-                lines.append(f"  fence wake spans: mean full {fmt_s(full)} vs clipped"
-                             f" {fmt_s(clipped)} per holder, {len(rows)} holders in"
-                             f" {len(spans['fences'])} fences{unknown}")
+                if rows:
+                    full = sum(row["span_s"] for row in rows) / len(rows)
+                    clipped = sum(row["overlap_s"] for row in rows) / len(rows)
+                    lines.append(f"  fence wake spans: mean full {fmt_s(full)} vs clipped"
+                                 f" {fmt_s(clipped)} per holder, {len(rows)} holders in"
+                                 f" {len(spans['fences'])} fences{unknown}")
                 tail = holder_span_tail(spans)
                 if tail is not None:
                     lines.append(holder_span_tail_line(tail))

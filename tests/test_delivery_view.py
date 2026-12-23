@@ -1072,8 +1072,8 @@ def test_fence_wake_spans_excludes_unpaired_select_and_counts_unmeasured_fences(
               _holder_event("w1", "outcome", 2500.0, "health", "hy4"),
               _holder_event("w2", "select", 3000.0, "docs", "haiku")]
     out = view.fence_wake_spans(events, [covered, bare])
-    assert len(out["fences"]) == 1
-    assert out["fences"][0]["distinct_wakes"] == 1
+    assert [fence["sha"] for fence in out["fences"]] == ["a" * 40, "b" * 40]
+    assert out["fences"][0]["distinct_wakes"] == 1 and out["fences"][1]["wakes"] == []
     assert out["unmeasured"] == 1
 
 
@@ -1273,6 +1273,27 @@ def test_report_prints_newest_fence_tail_holder(tmp_path):
     write_ledger(home, events)
     text = view.render(home, Path("/nope"), 86400.0, 6000.0)
     assert "newest fence waited last for health" in text and "(10m00s yielded)" in text
+
+
+def test_tail_holder_reports_unknown_for_a_newest_fence_with_no_paired_wake():
+    # Review of 18c50f8b: excluding an unmeasured fence from the list let _tail_holder
+    # pick an older fence and confidently name its holder for the newest wait.
+    older = {"at": 1000.0, "sha": "a" * 40, "wakes": [
+        {"role": "health", "start": 900.0, "end": 1500.0, "span_s": 600.0,
+         "overlap_s": 100.0, "over_cap": False, "outcome": "yielded"}]}
+    newest_unmeasured = {"at": 5000.0, "sha": "b" * 40, "wakes": []}
+    assert view._tail_holder([older, newest_unmeasured])["role"] == ""
+
+
+def test_fence_wake_spans_keeps_an_unmeasured_fence_row_so_the_newest_is_known():
+    covered = record(quiet_poll_s=120, waiting_since=2010.0, activation_started_at=2410.0, sha="a" * 40)
+    bare = record(quiet_poll_s=120, waiting_since=3010.0, activation_started_at=3410.0, sha="b" * 40)
+    events = [_holder_event("w1", "select", 2000.0, "health", "hy4"),
+              _holder_event("w1", "outcome", 2500.0, "health", "hy4")]
+    out = view.fence_wake_spans(events, [covered, bare])
+    assert [fence["sha"] for fence in out["fences"]] == ["a" * 40, "b" * 40]
+    assert out["fences"][1]["wakes"] == [] and out["unmeasured"] == 1
+    assert view._tail_holder(out["fences"])["role"] == ""
 
 
 @pytest.mark.parametrize(("ceiling", "cap_summary"), [
