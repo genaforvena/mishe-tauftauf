@@ -154,8 +154,11 @@ that stall class: every 5 min it reads a 4 MB tail of `audio.jsonl` and reads RE
 FIFO row completed in the last hour took over 60 s (`KEEP_RECENT_S`) or failed without a
 lag reading (a worker exception or timeout writes no `elapsed_s`, and a timeout is
 exactly a stall), naming the count, worst lag and time; GREEN when FIFO rows in the
-window all stayed under the threshold (or the window held only camera rows); UNKNOWN
-when the journal is unreadable or no listener rows fell in the window.
+window all stayed under the threshold, or when the window held only camera rows and
+the line names how long ago the newest FIFO row was (`last FIFO row 3h55m ago at
+06:35Z`) or `no FIFO row in the journal tail`, so an idle FIFO source is not read as a
+healthy FIFO judge; UNKNOWN when the journal is unreadable or no listener rows fell in
+the window.
 senses resolves it and research-methods subscribes.
 Between `LOW_WORDS_PER_100S` (5) and 10 the level decides; below 5 the word rate
 abandons it for the camera whatever the level, as on
