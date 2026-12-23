@@ -17,13 +17,19 @@ Reads the newest rows of SITE_HOME/spatial/work/household/audio.jsonl (bounded 4
            the line names how long ago the newest FIFO row was, so an idle FIFO source
            is not read as a healthy FIFO judge)
   RED      at least one FIFO row in the window has ``elapsed_s`` > 60 s, or a FIFO row
-           failed without one (a worker exception or timeout writes no ``elapsed_s``)
+           failed without one (a worker exception or timeout writes no ``elapsed_s``).
+           When a slow row carries ``queue_wait_s``, the line names how much of its
+           wait was queue backlog and how much was classify time
   UNKNOWN  journal missing or unreadable, or no listener rows at all in the window
 
 The lag reading is the symptom that made the anchor fix necessary, not proof the fix
 failed: while completions lag, the ev anchor still keeps the right decision; RED asks
 senses to look at the transcriber/queue and research-methods to check the keep decisions
-during the stall.
+during the stall. ``queue_wait_s`` (since 5073d2088) splits a slow row into queue
+backlog and classify time, and the line reports both maxima: 2026-12-23 20:59Z, all
+10 rows over 3 s had queue_wait <= 0.49 s while classify reached 5.75 s, so the
+backlog half was ruled out for that window and the classify half was not. A row
+without it is reported as elapsed alone, as before.
 
 Exit: 0 GREEN, 2 RED, 3 UNKNOWN. One line on stdout becomes the duty detail.
 Usage: audio-transcription-lag.py [--home SITE_HOME] [--window-min 60]
@@ -82,6 +88,20 @@ def _age_words(seconds: float) -> str:
     return f"{h}h{m:02d}m" if h else f"{m}m"
 
 
+def _split(rows: list[dict]) -> str:
+    """Queue backlog vs classify time over the slow rows that carry ``queue_wait_s``.
+
+    Empty when no slow row carries it, so an older journal keeps the plain elapsed line.
+    """
+    tagged = [r for r in rows if isinstance(r.get("queue_wait_s"), (int, float))]
+    if not tagged:
+        return ""
+    q_max = max(r["queue_wait_s"] for r in tagged)
+    c_max = max(r["elapsed_s"] - r["queue_wait_s"] for r in tagged)
+    return (f"over the {len(tagged)} carrying queue_wait_s: queue "
+            f"{q_max:g} s, classify {c_max:g} s")
+
+
 def measure(home: Path, now: float | None = None,
             window_s: float = DEFAULT_WINDOW_MIN * 60) -> dict:
     now = time.time() if now is None else now
@@ -120,9 +140,12 @@ def measure(home: Path, now: float | None = None,
     if slow:
         worst = max(slow, key=lambda r: r["elapsed_s"])
         at = time.strftime("%H:%MZ", time.gmtime(worst["t"]))
-        return {"verdict": RED,
-                "why": f"{len(slow)} FIFO row(s) took over {LAG_S:g} s to transcribe in the "
-                       f"last {int(window_s // 60)} min; max {worst['elapsed_s']:g} s at {at}"}
+        why = (f"{len(slow)} FIFO row(s) took over {LAG_S:g} s to transcribe in the "
+               f"last {int(window_s // 60)} min; max {worst['elapsed_s']:g} s at {at}")
+        split = _split(slow)
+        if split:
+            why += "; " + split
+        return {"verdict": RED, "why": why}
     worst = max(r["elapsed_s"] for r in fifo)
     return {"verdict": GREEN,
             "why": f"{len(fifo)} FIFO transcription(s) in the last {int(window_s // 60)} min; "

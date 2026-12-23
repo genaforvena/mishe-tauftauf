@@ -28,9 +28,13 @@ def write_journal(home: Path, rows: list[dict]) -> Path:
     return path
 
 
-def row(t: float, source: str = FIFO, *, elapsed_s=1.0, mode="listen") -> dict:
-    return {"mode": mode, "source": source, "t": t, "elapsed_s": elapsed_s,
-            "status": "NO_SPEECH"}
+def row(t: float, source: str = FIFO, *, elapsed_s=1.0, mode="listen",
+        queue_wait_s=None) -> dict:
+    r = {"mode": mode, "source": source, "t": t, "elapsed_s": elapsed_s,
+         "status": "NO_SPEECH"}
+    if queue_wait_s is not None:
+        r["queue_wait_s"] = queue_wait_s
+    return r
 
 
 def test_lag_threshold_matches_the_listener_anchor():
@@ -40,6 +44,22 @@ def test_lag_threshold_matches_the_listener_anchor():
     import audio_listener
     assert check.LAG_S == audio_listener.KEEP_RECENT_S
 
+
+def test_slow_row_line_splits_queue_from_classify(tmp_path):
+    # Live 2026-12-23 20:59Z: all 10 rows over 3 s had queue_wait <= 0.49 s while
+    # classify reached 5.75 s. The RED line must say which half is slow.
+    write_journal(tmp_path, [row(NOW - 200, elapsed_s=70.0, queue_wait_s=0.4),
+                             row(NOW - 100, elapsed_s=65.0, queue_wait_s=2.0),
+                             row(NOW - 50, elapsed_s=1.0)])
+    r = check.measure(tmp_path, now=NOW)
+    assert r["verdict"] == check.RED
+    assert "over the 2 carrying queue_wait_s: queue 2 s, classify 69.6 s" in r["why"]
+
+def test_untagged_slow_rows_keep_the_plain_elapsed_line(tmp_path):
+    write_journal(tmp_path, [row(NOW - 200, elapsed_s=77.0)])
+    r = check.measure(tmp_path, now=NOW)
+    assert r["verdict"] == check.RED
+    assert "queue_wait_s" not in r["why"] and "77 s" in r["why"]
 
 def test_fifo_row_over_sixty_seconds_is_red(tmp_path):
     write_journal(tmp_path, [row(NOW - 300, elapsed_s=7.0),

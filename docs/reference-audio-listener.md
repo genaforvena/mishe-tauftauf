@@ -153,9 +153,10 @@ speech before the stall for the whole stall. The `audio-transcription-lag` duty 
 that stall class: every 5 min it reads a 4 MB tail of `audio.jsonl` and reads RED when a
 FIFO row completed in the last hour took over 60 s (`KEEP_RECENT_S`) or failed without a
 lag reading (a worker exception or timeout writes no `elapsed_s`, and a timeout is
-exactly a stall), naming the count, worst lag and time. It judges `elapsed_s`, the
-classify, so a segment that sat in the worker queue is not counted there: read
-`queue_wait_s` beside it before blaming the transcriber for a backlog. GREEN when FIFO rows in the
+exactly a stall), naming the count, worst lag and time. A slow row's `elapsed_s`
+includes any time it sat in the worker queue, so for rows that carry `queue_wait_s`
+the line also reports the two maxima apart (`queue 8 s, classify 70.1 s`): a backlog
+shows up as queue, a slow transcriber as classify. GREEN when FIFO rows in the
 window all stayed under the threshold, or when the window held only camera rows and
 the line names how long ago the newest FIFO row was (`last FIFO row 3h55m ago at
 06:35Z`) or `no FIFO row in the journal tail`, so an idle FIFO source is not read as a
