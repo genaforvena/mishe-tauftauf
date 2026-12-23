@@ -236,8 +236,9 @@ refusal carries a provider `retry-after-ms`, the candidate is cooled for every
 role sharing its key, because a stated delay refuses the key, not one role. A
 provider error that escapes the router's typed engine failures (for example a raw
 HTTP 404 or 500 from the provider) is treated like a refusal too: the router records
-a `provider error:` fallback, cools the candidate for the role, and falls through to
-the next candidate instead of crashing the wake without a yield. A
+a `provider error:` fallback, cools the candidate for every role, and falls through to
+the next candidate instead of crashing the wake without a yield. The safety net is
+never cooled, so its fallback row claims no window. A
 quota exhaustion cools that shared account key for the reset the provider stated
 (capped at one day), else `account_cool_off_s` (default 5400 s, 90 minutes).
 For a rate limit with no interval stated, the short doubling backoff applies
