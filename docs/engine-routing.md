@@ -157,6 +157,18 @@ capacity behind go-a's pace hold, and the uncapped, never-cooled Claude safety
 net absorbed every overflow. The site raised the shared key to 3 in every role
 (backup `routes.json.pre-steward-subqfree-cap3-20261223T0857Z.json`), matching
 the 3 it had before 19 Dec; revert if the provider answers 429s on it.
+Measured 2026-12-23 09:45Z (same morning, after the cap raise): the cap raise
+alone did not stop claude selects. At 09:02:56Z, with subq-free already at its
+new cap of 3, docs and pub both still selected `claude-haiku-5-5` over the
+eligible free `tokenrouter/deepseek-v4.1-flash-1214-free`: both sit in tier 2
+and the seven-day ranker scores claude 0.995 (206 yields, 0 failures) above
+tokenrouter 0.950 (305 yields, 13.98 aged failures). The 5 h window then
+reached 100% and the router cooled claude to 13:00Z (reset 12:20Z); selects
+from 09:10Z on went to tokenrouter. So the subq-free cap controls how often the
+router reaches tier 2, not which tier-2 candidate wins; keeping Haiku only as
+fallback behind working free models needs claude ranked below them (a tier 3
+entry or an explicit ordering), a separate decision at the 12:20Z reset when
+the window reopens.
 
 Measured 2026-12-19 from the ledger's `idle_s` (recorded on cut rows since 15
 Dec): of 37 hard-cap rows, 31 were cut within 60 s of their last progress and the
