@@ -193,20 +193,20 @@ offers each cut would decide and how many a mind confirmed; read both together, 
 decided count alone. The current text's sample does not separate the cuts, so the gate
 stays at 0.5 until a cut decides more at the same or better confirmation.
 
-Read 2026-12-23 14:10Z (latest; supersedes the 2026-12-23 13:23Z read and earlier passes):
+Read 2026-12-23 18:20Z (latest; supersedes the 2026-12-23 14:10Z read and earlier passes):
 the 0.50-0.70 gate band has 32 decided rows, all 32 paired, 25 of 32 matching
-the mind's label (by offer `ordinary` 25 of 32), and 3 of 23 matured fix-or-revert
-outcomes followed, with 9 still inside the 72 h window. The aged
-control reads 3 of 23 followed in the band against 41 of 437 at the 0.7 gate
-(one-sided p 0.38 on the band following more), so
+the mind's label (by offer `ordinary` 25 of 32), and 3 of 25 matured fix-or-revert
+outcomes followed, with 7 still inside the 72 h window. The aged
+control reads 3 of 25 followed in the band against 41 of 439 at the 0.7 gate
+(one-sided p 0.43 on the band following more), so
 nothing yet says the low gate behaves worse than the model's own decisions. Across
-the post-cutoff escalations 208 are paired, 137 agreeing with the offer (77.7
+the post-cutoff escalations 209 are paired, 138 agreeing with the offer (78.4
 expected by chance, one-sided p<0.001); both offer texts are fully paired (old 70 of
-93 agree, 2026-12-12 text 67 of 115). Pairing is still a mind's job: only
+93 agree, 2026-12-12 text 68 of 116). Pairing is still a mind's job: only
 `commit-risk-final` writes a `final_label`, so the duty reports
 `N row(s) still unpaired` as a fact and a sweep is the whole repair; the debt
-read 0 rows at 2026-12-23 16:41Z after a 59-row sweep by this mind
-(all `ordinary` offers but one decided escalation; the oldest was 91 h)
+read 0 rows at 2026-12-23 18:17Z (this mind's 59-row sweep, all `ordinary`
+offers but one decided escalation, the oldest 91 h, ran earlier the same day)
 (`commit_risk.pairing_debt`, the hourly duty line). The 2026-12-23 07:51Z read of
 0 after a five-commit sweep was escalation rows only; `c21652cf3` widened the count
 to every row with a `proposed_label` and no `final_label`, so the same ledger now
@@ -1192,6 +1192,15 @@ followed a verified one 6-12 h later (6 changed, 0.46), so the long-gap side is 
 `same_dossier_as_last` already requires that `verified` predecessor, so this is the existing
 System 0 verdict's measured value, not a new rule: it is a third of the base rate, and still not
 near zero.
+
+Re-read 2026-12-23 18:22Z over all 21,294 starts in the ledger (`work/system1-20261223-same-dossier/measure.py`
+under the site home): 565 same-dossier starts (2.7%), of which 76 changed, 460 verified,
+5 blocked and 18 kept no result (6 with no end row). The older half reads 402 same-dossier
+starts with 36 changed (0.09), the newer half 163 with 40 changed (0.24): the changed share
+has risen as the population shrank, so the old quiet figure is not a current skip rate and
+the 2.7% volume is small. The savings report over the last 24 h agrees in kind: 14 settled
+skip-eligible wakes changed at 0.21, against 0.42 for all wakes, so the same-dossier set is
+about half the base rate, not near zero. No rule.
 
 Any future live gate needs three escapes: force a wake if a role has had none for more than 3 hours; a human DM or a RED signal always wakes; the gate
 disables itself if the changed-rate among wakes still running falls below the ungated baseline. Wake dispatch is high-impact, so a gate also needs a
