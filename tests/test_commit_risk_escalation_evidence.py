@@ -86,7 +86,7 @@ def test_decided_ordinary_band_is_reported_with_its_pairing(tmp_path):
     # Both paired rows propose `ordinary` (band-miss only changes the mind's final
     # label), so the per-offer split must read 1 of 2 under that one offer.
     assert ("; decided ordinary at 0.5-0.7 gate: 3 row(s), 2 paired, 1 of 2 agree "
-            "(by offer `ordinary` 1 of 2), by outcome 0 of 0 followed (3 still inside the 72 h window; "
+            "(by offer `ordinary` 1 of 2), at the 80% line P(X<=1) = 0.36, by outcome 0 of 0 followed (3 still inside the 72 h window; "
             "lower is better), against aged ordinary rows: 0 of 0 followed in the band, "
             "0 of 0 at the 0.7 gate") in detail
 
@@ -135,7 +135,7 @@ def test_decided_ordinary_band_without_proposal_is_not_failed(tmp_path):
     code, detail = check.evaluate(home)
     assert code == 0
     assert ("decided ordinary at 0.5-0.7 gate: 0 row(s), 0 paired, 0 of 0 agree "
-            "(by offer none paired), by outcome 0 of 0 followed (0 still inside the 72 h window; "
+            "(by offer none paired), at the 80% line P(X<=0) = 1.00, by outcome 0 of 0 followed (0 still inside the 72 h window; "
             "lower is better)") in detail
 
 
@@ -150,9 +150,20 @@ def test_decided_ordinary_band_counts_its_outcome_without_a_mind_label(tmp_path)
     code, detail = check.evaluate(home)
     assert code == 0
     assert ("decided ordinary at 0.5-0.7 gate: 3 row(s), 0 paired, 0 of 0 agree "
-            "(by offer none paired), by outcome 1 of 2 followed (1 still inside the 72 h window; "
+            "(by offer none paired), at the 80% line P(X<=0) = 1.00, by outcome 1 of 2 followed (1 still inside the 72 h window; "
             "lower is better), against aged ordinary rows: 1 of 2 followed in the band, "
             "0 of 0 at the 0.7 gate") in detail
+
+
+def test_tail_at_is_the_lower_binomial_tail():
+    # The live band read 25 of 32 agreed: P(X <= 25 | p 0.8) = 0.46, so the count
+    # is no evidence against the line; at p 0.9 the same count is 0.036, the
+    # strongest reading the sample can give. No rows means no evidence (1.0).
+    assert abs(check._tail_at(25, 32, 0.8) - 0.4645) < 1e-3
+    assert abs(check._tail_at(25, 32, 0.9) - 0.0358) < 1e-3
+    assert check._tail_at(0, 0, 0.8) == 1.0
+    # Every row agreeing can never be evidence against the line.
+    assert check._tail_at(32, 32, 0.8) == 1.0
 
 
 def test_band_offer_split_keeps_each_offer_apart(tmp_path):
@@ -167,7 +178,7 @@ def test_band_offer_split_keeps_each_offer_apart(tmp_path):
     code, detail = check.evaluate(home)
     assert code == 0
     assert ("3 row(s), 3 paired, 2 of 3 agree (by offer `ordinary` 2 of 2, `routine` 0 of 1), "
-            "by outcome 0 of 0 followed") in detail
+            "at the 80% line P(X<=2) = 0.49, by outcome 0 of 0 followed") in detail
 
 
 def test_band_outcome_is_compared_with_the_rows_the_model_decides(tmp_path):

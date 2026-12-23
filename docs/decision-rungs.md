@@ -227,6 +227,13 @@ independent support: `802cf829bd` was itself an `ordinary` offer at 0.41 that a 
 escalated to `dispatch-path`, and `0acc80169c` agreed with a `dispatch-path` offer at 0.41.
 So the 80% line has not fallen: the gate stays until more band rows are decided.
 
+The band line now prints the 80% line's own tail beside the count: `at the 80% line
+P(X<=A) = p`, the chance of A or fewer agreements in P paired rows when the low gate truly agrees
+80% of the time (`_tail_at` in the check). The live read is 25 of 32, so p = 0.46: the count is
+no evidence against 0.8, and the same count would be p = 0.036 against 0.9. A reader no longer
+does that arithmetic by hand, and the line says plainly that 25 of 32 neither confirms nor refutes
+the gate: only more paired band rows can.
+
 The same split is printed by the evidence check instead of a throwaway script: the
 `decided system1 rows:` clause counts every post-cutoff row the model decided (including legacy
 rows without `proposed_label`), pairs its `label` with a mind's `final_label`, and reports

@@ -162,6 +162,20 @@ def _constant(pairs: list[tuple[float, bool]], cut: float, majority: str,
     return below, above
 
 
+def _tail_at(hits: int, rows: int, rate: float) -> float:
+    """P(X <= hits) for X ~ Binomial(rows, rate); 1.0 with no rows.
+
+    The 80% line for the band's paired agreement is a hypothesis about the low
+    gate, not a cut a reader can judge from 25 of 32 by eye: at a true 0.8 that
+    count happens 46% of the time, so the line has not been separated from yet.
+    Printed beside the count so the judgment is a number, not arithmetic in a
+    mind's head.
+    """
+    if rows <= 0:
+        return 1.0
+    return min(1.0, sum(math.comb(rows, k) * rate ** k * (1 - rate) ** (rows - k)
+                       for k in range(hits + 1)))
+
 
 def _fisher(a: int, b: int, c: int, d: int) -> float:
     """Two-sided Fisher exact p for a 2x2 table, summing outcomes no likelier than observed.
@@ -392,7 +406,8 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                              in sorted(band_by_offer.items())) or "none paired")
     band_detail = (f"; decided ordinary at {ORDINARY_CUT:g}-{GATE_CUT:g} gate: {len(decided_band)} row(s), "
                    f"{len(band_paired)} paired, {band_agree} of {len(band_paired)} agree "
-                   f"(by offer {offer_split}), "
+                   f"(by offer {offer_split}), at the 80% line P(X<={band_agree}) = "
+                   f"{_tail_at(band_agree, len(band_paired), 0.8):.2f}, "
                    f"by outcome {band_followed} of {len(band_scored)} followed ({aged_pending} still inside the "
                    f"{OUTCOME_WINDOW_H} h window; lower is better), "
                    f"against aged ordinary rows: {_band_against_gate(aged_offers)}")
