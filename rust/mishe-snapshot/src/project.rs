@@ -252,7 +252,18 @@ pub fn write(
     f: &facts::Facts,
     kind: Option<&str>,
 ) -> io::Result<()> {
-    let p = project(&entry.body);
+    write_projected(out, entry, f, kind, &project(&entry.body))
+}
+
+/// [`write`] over an already computed projection, so a caller that folds the
+/// same fields does not parse the body twice.
+pub fn write_projected(
+    out: &mut impl Write,
+    entry: &frames::Entry,
+    f: &facts::Facts,
+    kind: Option<&str>,
+    p: &Projection,
+) -> io::Result<()> {
     write!(
         out,
         "P {} {} {} {} {} {} {} {} {} {} {} ",

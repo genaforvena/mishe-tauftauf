@@ -19,6 +19,7 @@
 //! records fault that is not a verification result; 1 on a usage or I/O error.
 //! Every entry before a fault is written before the fault is reported.
 
+mod fold;
 mod project;
 
 use mishe_records::{Decision, Fault, Pass};
@@ -63,6 +64,7 @@ fn main() -> ExitCode {
     let mut size: Option<u64> = None;
     let mut records_fd: Option<RawFd> = None;
     let mut project_mode = false;
+    let mut fold_mode = false;
     let mut i = 2;
     while i < args.len() {
         match args[i].as_str() {
@@ -105,6 +107,11 @@ fn main() -> ExitCode {
                 project_mode = true;
                 i += 1;
             }
+            "--fold" => {
+                fold_mode = true;
+                project_mode = true;
+                i += 1;
+            }
             _ => return usage(),
         }
     }
@@ -140,6 +147,14 @@ fn main() -> ExitCode {
         pass.set_records_fd(fd);
     }
     let mut record_fault: Option<Fault> = None;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut fold = fold::Fold::new(
+        fold::seated_roles(&home),
+        fold::utc_stamp(now.saturating_sub(fold::DM_DISPOSITION_WINDOW_SECONDS)),
+    );
 
     let result = frames::read(input, start, base_offset, |entry| {
         if record_fault.is_some() {
@@ -165,6 +180,18 @@ fn main() -> ExitCode {
             }
         }
         if project_mode {
+            if fold_mode {
+                let p = project::project(&entry.body);
+                fold.observe(&fold::Entry::new(
+                    entry,
+                    &p,
+                    f.reserved
+                        || p.outcome_role.is_some()
+                        || (f.references > 0
+                            && (kind.is_none() || kind.as_deref() == Some("wall-outcome"))),
+                ));
+                return project::write_projected(&mut out, entry, &f, kind.as_deref(), &p);
+            }
             return project::write(&mut out, entry, &f, kind.as_deref());
         }
         write!(
@@ -199,6 +226,14 @@ fn main() -> ExitCode {
                 let code = records_code(&fault);
                 eprintln!("{}", records_message(fault));
                 return ExitCode::from(code as u8);
+            }
+            if fold_mode {
+                let stderr = io::stderr();
+                let mut err_out = BufWriter::new(stderr.lock());
+                if let Err(err) = fold.write(&mut err_out).and_then(|()| err_out.flush()) {
+                    eprintln!("mishe-snapshot: fold write failed: {}", err);
+                    return ExitCode::from(1);
+                }
             }
             match out.flush() {
                 Ok(()) => ExitCode::from(0),

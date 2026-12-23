@@ -7,7 +7,7 @@ references — and streaming the entries with their facts and cited kinds.
 ## Invocation
 
 ```text
-mishe-snapshot read PATH --home SITE [--start N] [--offset N] [--size N] [--records-fd N] [--project]
+mishe-snapshot read PATH --home SITE [--start N] [--offset N] [--size N] [--records-fd N] [--project] [--fold]
 ```
 
 - `PATH`: a tape file, or `/proc/self/fd/N` when the caller holds an open handle.
@@ -18,6 +18,8 @@ mishe-snapshot read PATH --home SITE [--start N] [--offset N] [--size N] [--reco
   store in `SITE/records.verified.sqlite3`, as in `mishe-records`.
 - `--records-fd N`: a pre-opened records directory descriptor.
 - `--project`: emit the scan's projection (below) instead of the entry stream.
+- `--fold`: with the projection, also fold it and write the aggregates on
+  stderr (below); implies `--project`.
 
 ## Output (stdout)
 
@@ -71,6 +73,37 @@ Differential evidence: the live tape's three readings are identical from the
 projection and from Python's own folds (named set, wake history, disposition
 DMs/outcome entries within one window, record times); `project`'s unit tests
 cross-check every matcher against the Python regexes.
+
+## Fold (`--fold`, with `--project`)
+
+`--fold` emits the same `P` lines (and bodies) on stdout as `--project`, and
+after a clean pass writes the scan's fold aggregates on **stderr**, one block:
+
+```text
+N <named,...|->                       the named-record set, first-seen order
+R <digest> <timestamp>                one line per first-cited record digest
+W <role> <observation> <timestamp>    wake history for a tracked role
+D <sequence> <timestamp> <source> <target>   a DM at or after the window start
+O <timestamp> <role> <body-bytes>     then the body bytes and \n
+X omitted-outcome-body|-             a wall-outcome body the projection omitted
+S <seen> <tape-start|->               entries folded and the first timestamp
+```
+
+- The window is the six hours before the run; `D` and `O` keep only entries
+  inside it, compared as padded timestamps (`project::stamp`), which sort like
+  the decoded datetimes Python compares.
+- `W` tracks the roles seated in `SITE/charters` (`roles.declared`), exactly
+  the recurrence reading's set.
+- `R` keeps the first citation of every record digest, not only those whose
+  body the projection kept: a consumer that needs the body-text citation must
+  keep filtering as `_disposition_observe` does, and every digest the field
+  adds is first cited before the window start, which the disposition reading
+  skips anyway (10.290).
+- `X omitted-outcome-body` means the projection kept no body for a windowed
+  wall outcome: the consumer records the same fault rather than a shorter
+  reading.
+- Aggregates are written only when the pass exited 0; on any fault the exit
+  status is the fault's and stderr carries only the fault text.
 
 ## Exit status
 
