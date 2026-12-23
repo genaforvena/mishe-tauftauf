@@ -463,6 +463,90 @@ def test_lapsed_disposition_with_stale_queued_resolver_start_stays_ignored(tmp_p
     assert any(c.startswith("ignored: phones") for c in report["causes"])
 
 
+def _hold_site(tmp_path, *, pid=None, mtime=None, reason="promotion: short activation hold; "
+               "wakes resume automatically"):
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"phones": {**register_entry(), "reoffer": 3600.0}})
+    observed(sigdir, "phones", value=None, state="UNKNOWN", at=NOW - 3 * MAX_AGE, seen=NOW - 60)
+    due = NOW - 600
+    dispositions.set_disposition(home, "phones", "known", "senses", "stale",
+                                 ttl=600, now=due - 600)
+    text = reason + (f" pid={pid}" if pid is not None else "")
+    hold = home / "hold"
+    hold.write_text(text)
+    stamp = mtime if mtime is not None else due - 100
+    os.utime(hold, (stamp, stamp))
+    return home, sigdir, due
+
+
+def test_lapsed_disposition_fenced_by_promotion_hold_is_held(tmp_path, monkeypatch):
+    """A routine promotion hold fences every wake start until release; the resolver's
+    recheck stays owed (wake._start reports held and requests nothing), so the lapsed
+    disposition is held, not ignored. 2026-12-23 household-*, disk-budget and others."""
+    _clear_systemctl(monkeypatch)
+    home, sigdir, _due = _hold_site(tmp_path, pid=os.getpid())
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 0, report["causes"]
+    assert not any(c.startswith("ignored: phones") for c in report["causes"])
+    assert any("phones: UNKNOWN recheck held" in n and "promotion hold active" in n
+               for n in report["counts"]["notes"])
+
+
+def test_lapsed_disposition_hold_with_dead_writer_stays_ignored(tmp_path, monkeypatch):
+    """A promotion hold whose writer is gone cannot defer the lapse; the doctor clears it."""
+    _clear_systemctl(monkeypatch)
+    home, sigdir, _due = _hold_site(tmp_path, pid=999999999)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("ignored: phones") for c in report["causes"])
+
+
+def test_lapsed_disposition_hold_past_activation_bound_stays_ignored(tmp_path, monkeypatch):
+    """A hold that outlived the activation hold bound no longer defers the lapse."""
+    _clear_systemctl(monkeypatch)
+    home, sigdir, due = _hold_site(tmp_path, pid=os.getpid(), mtime=NOW - 3000)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("ignored: phones") for c in report["causes"])
+
+
+def test_lapsed_disposition_hold_started_after_deadline_stays_ignored(tmp_path, monkeypatch):
+    """A hold that began after the disposition lapsed cannot excuse the lapse."""
+    _clear_systemctl(monkeypatch)
+    home, sigdir, _due = _hold_site(tmp_path, pid=os.getpid())
+    due = NOW - 600
+    os.utime(home / "hold", (due + 100, due + 100))
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("ignored: phones") for c in report["causes"])
+
+
+def test_lapsed_disposition_manual_hold_stays_ignored(tmp_path, monkeypatch):
+    """Only a promotion hold has a known release; a manual hold has none and fails closed."""
+    _clear_systemctl(monkeypatch)
+    home, sigdir, _due = _hold_site(tmp_path, pid=os.getpid(), reason="manual maintenance")
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("ignored: phones") for c in report["causes"])
+
+
+def test_lapsed_disposition_under_hold_without_recheck_wake_stays_ignored(tmp_path, monkeypatch):
+    """A hold cannot defer a disposition whose recheck is never armed."""
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"phones": register_entry()})  # no reoffer
+    observed(sigdir, "phones", value=None, state="UNKNOWN", at=NOW - 3 * MAX_AGE, seen=NOW - 60)
+    due = NOW - 600
+    dispositions.set_disposition(home, "phones", "known", "senses", "stale",
+                                 ttl=600, now=due - 600)
+    hold = home / "hold"
+    hold.write_text(f"promotion: short activation hold; wakes resume automatically pid={os.getpid()}")
+    os.utime(hold, (due - 100, due - 100))
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("ignored: phones") for c in report["causes"])
+
+
 def test_known_disposition_without_recheck_wake_is_a_cause(tmp_path, monkeypatch):
     """2026-11-20 budget-claude: a recorded answer is only an answer if its recheck can
     wake someone. settle (yielding.py:220) arms the recheck only with a reoffer and a

@@ -53,6 +53,7 @@ RESPONSE_MULT = 2     # a RED/UNKNOWN reading unanswered past 2 * max_age is ign
 RESPONSE_MIN = 1800   # ... but never judged quicker than half an hour
 UNATTENDED_S = 900    # a RED older than this with no owner wake since it turned is unattended
 QUEUE_WAIT_S = 1800   # mirrors units.WAKE_TIMEOUT: run_wake's lock_wait bound for a queued unit
+HOLD_SPAN_BOUND_S = 2400   # mirrors release_promotion.ACTIVATION_HOLD_S when routes are unreadable
 UNIT_PREFIX = "mishe"   # the plant's own unit prefix; _unit_prefix replaces it from plant.json
 EVENT_MARK = "signal-event: "   # last detail line: producers.run reads it as the RED's event identity
 RESERVED_FILES = ("registry.json",)   # non-signal json in signals/ besides *.memory.json
@@ -564,6 +565,64 @@ def _hold_spanning_deadline(home: Path, deadline: float) -> str | None:
     return "current hold predates the recheck deadline; resolver wakes may be suppressed"
 
 
+def _hold_writer_alive(pid) -> bool:
+    """Whether a hold's writer pid is still running; an unnamed writer is treated as live."""
+    if pid is None:
+        return True
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    return Path(f"/proc/{pid}").exists()
+
+
+def _recheck_fenced_by_promotion_hold(home: Path, entry, deadline: float, now: float):
+    """Describe a live promotion hold that fences the resolver's due recheck, or None.
+
+    ``wake._start`` returns "held" and requests no unit while a promotion hold is active,
+    leaving the role owed: the next arm retries after release, the same situation as a
+    wake queued behind the dispatch holder. A lapsed known disposition whose resolver is
+    fenced that way is held, not ignored (2026-12-23: household-*, disk-budget,
+    boot-admission and others lapsed inside routine promotions and woke health for a hold
+    that released minutes later). Fail closed: only a servable recheck, a promotion hold
+    that started before the deadline, a live or unnamed writer, and a hold age within the
+    activation hold bound defer; any other hold leaves the lapse RED.
+    """
+    if not _recheck_servable(entry):
+        return None
+    hold = Path(home) / "hold"
+    try:
+        stat = hold.stat()
+    except OSError:
+        return None
+    if stat.st_mtime > deadline:
+        return None
+    try:
+        text = hold.read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        return None
+    try:
+        src = str(Path(__file__).resolve().parents[1] / "src")
+        if src not in sys.path:
+            sys.path.insert(0, src)
+        from mishe_tauftauf import hold_text, release_promotion
+        if not hold_text.is_promotion_hold(text):
+            return None
+        if not _hold_writer_alive(hold_text.owner_pid(text)):
+            return None
+        try:
+            bound = release_promotion.activation_hold_s(Path(home))
+        except Exception:  # noqa: BLE001 - fall back to the documented default bound
+            bound = float(HOLD_SPAN_BOUND_S)
+    except Exception:  # noqa: BLE001 - an unreadable hold never defers a lapse
+        return None
+    if not isinstance(bound, (int, float)) or bound <= 0:
+        return None
+    age = now - stat.st_mtime
+    if age > bound:
+        return None
+    return (f"promotion hold active {age / 60:.0f} min, within the "
+            f"{bound / 60:.0f} min activation bound")
+
+
 def _recheck_servable(entry) -> bool:
     """Can ``yielding.settle`` arm this signal's known-disposition recheck wake?
 
@@ -804,6 +863,17 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                         counts["notes"].append(
                             f"{name}: {value or state} recheck queued — {queued} for the "
                             f"{lapse:%H:%MZ} lapse; not counted as ignored")
+                        continue
+                    held = _recheck_fenced_by_promotion_hold(
+                        Path(home), entry, inactive["recheck_at"], now)
+                    if held:
+                        # A promotion hold fences every wake start until it releases; the
+                        # resolver's recheck stays owed and the next arm starts it. Counted
+                        # as held, not ignored, under the same fail-closed bounds.
+                        counts["notes"].append(
+                            f"{name}: {value or state} recheck held — resolver {owner} "
+                            f"fenced by {held} since the {lapse:%H:%MZ} lapse; "
+                            f"not counted as ignored")
                         continue
                 counts["ignored"] += 1
                 cause = (f"ignored: {name} reading {value or state} unchanged "
