@@ -203,16 +203,20 @@ agreement under 80% (move it directly).
 The same split is printed by the evidence check instead of a throwaway script: the
 `decided system1 rows:` clause counts every post-cutoff row the model decided (including legacy
 rows without `proposed_label`), pairs its `label` with a mind's `final_label`, and reports
-agreement per label. Read 2026-12-23 12:15Z: of 404 decided rows, 75 are paired and 68 agree —
-`ordinary` 57 of 58, `routine` 2 of 2, `delivery-path` 4 of 5, and `dispatch-path` 5 of 10.
-All five `dispatch-path` misses were decided at 0.71-0.91, and today's path rules still leave
-those paths to the model, so they are model errors, not rule gaps. The ten finals split five
-`dispatch-path` and five `ordinary`: the sample is too small to separate the 0.7 gate, which
-stays where it is, and that check line is the continuing sample. What would move it:
-`dispatch-path` paired agreement staying near half once it reaches roughly 20 paired rows, or
-its followed rate falling clearly below `ordinary`'s; a gate change would then be a reviewed
-change with its own drill. No escalation offers a label at or above 0.7 because the gate
-escalates those rows, so that region is calibrated only by decided rows like these.
+agreement per label. Read 2026-12-23 12:33Z: of 404 decided rows, 92 are paired and 84 agree —
+`ordinary` 57 of 58, `dispatch-path` 21 of 27, `delivery-path` 4 of 5, and `routine` 2 of 2.
+The six `dispatch-path` misses were decided at 0.70-0.91, and today's path rules still leave
+those paths to the model, so they are model errors, not rule gaps. Pairing is uneven: 215 of
+the 404 decided rows predate proposal retention and can never pair, and the remaining pairable
+rows wait for a mind (`commit-risk-final`), so the check counts grow only as someone sweeps.
+The paired finals are mostly `ordinary` (63). At roughly 20 paired rows the plan was to move the
+gate if `dispatch-path` agreement stayed near half; it reads 21 of 27 (78%), so the 0.7 gate
+stays where it is.
+What would move it: `dispatch-path` paired agreement staying near half once it reaches roughly
+40 paired rows, or its followed rate falling clearly below `ordinary`'s; a gate change would
+then be a reviewed change with its own drill. No escalation offers a label at or above 0.7
+because the gate escalates those rows, so that region is calibrated only by decided rows like
+these.
 
 A cut on the model's `probabilities` instead of its `confidence` was measured and
 not adopted (2026-12-23; artifact `SITE_HOME/artifacts/system1-pordinary-cut-20261223.txt`):
