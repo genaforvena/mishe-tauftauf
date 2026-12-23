@@ -174,30 +174,30 @@ so its follow-up rate is bounded by that cut's and the band against itself would
 read equal. The like-for-like control printed beside it is the aged rows above the 0.7 gate,
 which the model decides without the low gate; a band that follows clearly more than those
 rows is what would argue the low gate is too permissive, and the printed one-sided p is
-that judgment as a number (3 of 23 against 41 of 437 is p 0.38, no evidence either way). No
+that judgment as a number (3 of 25 against 41 of 440 is p 0.43, no evidence either way). No
 aged set exists below the 0.5 cut to compare with, because a row offered there keeps
-`label: null`. If paired agreement in the decided band (the `25 of 32` below) falls
+`label: null`. If paired agreement in the decided band (the `26 of 33` below) falls
 clearly below 80%, raise `ORDINARY_THRESHOLD` back toward 0.70; the 56-of-61 figure is the
-escalation band, which no cut decides. "Clearly" is the printed tail: at a true 0.8, 25 of
-32 or fewer happens 46% of the time, so read below.
+escalation band, which no cut decides. "Clearly" is the printed tail: at a true 0.8, 26 of
+33 or fewer happens 50% of the time, so read below.
 
 The gate's cut is a measured number, so the evidence check prints a ladder over every
 paired `ordinary` offer, from escalation and decided rows alike, at 0.3, 0.4, the live
 0.5 and 0.6. Each cut is split by offer text, because the two texts answer differently and
-pooling them mixes two questions: on the 2026-12-23 15:39Z read, 0.3: 156 of 179 (old 48 of
-50, 2026-12-12 text 108 of 129), 0.4: 137 of 156 (41 of 43, 96 of 113), 0.5: 122 of 135 (34
-of 34, 88 of 101, two-sided p 0.04) and 0.6: 89 of 100 (19 of 19, 70 of 81). The old text
+pooling them mixes two questions: on the 2026-12-23 18:53Z read, 0.3: 227 of 251 (old 48 of
+50, 2026-12-12 text 179 of 201), 0.4: 208 of 228 (41 of 43, 167 of 185), 0.5: 192 of 206 (34
+of 34, 158 of 172) and 0.6: 159 of 171 (19 of 19, 140 of 152). The old text
 has no disagreement at the live cut, so its rows lift every cut's pooled confirmation; read
 the current text's column when asking what a cut would decide. These counts show how many
 offers each cut would decide and how many a mind confirmed; read both together, never the
 decided count alone. The current text's sample does not separate the cuts, so the gate
 stays at 0.5 until a cut decides more at the same or better confirmation.
 
-Read 2026-12-23 18:20Z (latest; supersedes the 2026-12-23 14:10Z read and earlier passes):
-the 0.50-0.70 gate band has 32 decided rows, all 32 paired, 25 of 32 matching
-the mind's label (by offer `ordinary` 25 of 32), and 3 of 25 matured fix-or-revert
-outcomes followed, with 7 still inside the 72 h window. The aged
-control reads 3 of 25 followed in the band against 41 of 439 at the 0.7 gate
+Read 2026-12-23 18:53Z (latest; supersedes the 2026-12-23 18:20Z read and earlier passes):
+the 0.50-0.70 gate band has 33 decided rows, all 33 paired, 26 of 33 matching
+the mind's label (by offer `ordinary` 26 of 33), and 3 of 25 matured fix-or-revert
+outcomes followed, with 8 still inside the 72 h window. The aged
+control reads 3 of 25 followed in the band against 41 of 440 at the 0.7 gate
 (one-sided p 0.43 on the band following more), so
 nothing yet says the low gate behaves worse than the model's own decisions. Across
 the post-cutoff escalations 209 are paired, 138 agreeing with the offer (78.4
@@ -205,19 +205,18 @@ expected by chance, one-sided p<0.001); both offer texts are fully paired (old 7
 93 agree, 2026-12-12 text 68 of 116). Pairing is still a mind's job: only
 `commit-risk-final` writes a `final_label`, so the duty reports
 `N row(s) still unpaired` as a fact and a sweep is the whole repair; the debt
-read 0 rows at 2026-12-23 18:17Z (this mind's 59-row sweep, all `ordinary`
-offers but one decided escalation, the oldest 91 h, ran earlier the same day)
-(`commit_risk.pairing_debt`, the hourly duty line). The 2026-12-23 07:51Z read of
-0 after a five-commit sweep was escalation rows only; `c21652cf3` widened the count
-to every row with a `proposed_label` and no `final_label`, so the same ledger now
-shows the decided rows the 0.50 gate calibrates on. The ladder is 0.3: 226/250, 0.4: 207/227,
-0.5: 191/205, 0.6: 158/170 confirmed ordinary
+read 0 rows at 2026-12-23 18:53Z (`commit_risk.pairing_debt`), so every row with a
+`proposed_label` has its mind's label and nothing waits. `c21652cf3` widened that
+count from escalation rows to every row with a `proposed_label` and no
+`final_label`, which is why the decided rows the 0.50 gate calibrates on appear in
+it. The ladder is 0.3: 227/251, 0.4: 208/228,
+0.5: 192/206, 0.6: 159/171 confirmed ordinary
 offers, split by offer text at each cut (the passage above), still not separating
 the cuts on the current text. The 0.50 gate stays. What
 would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
 a materially better aged 0.7-gate rate (the gate is too permissive), or paired
 agreement low enough that P(X<=A) at 0.8 falls to about 0.05 (move it directly);
-25 of 32 is 0.46, so it does not.
+26 of 33 is 0.50, so it does not.
 
 The 13:23Z pairing sweep brought the decided band from 13 paired to all 32, and
 agreement reads 25 of 32 (78%), below the 80% line stated above. Seven rows
