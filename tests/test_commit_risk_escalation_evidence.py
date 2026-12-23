@@ -91,6 +91,41 @@ def test_decided_ordinary_band_is_reported_with_its_pairing(tmp_path):
             "0 of 0 at the 0.7 gate") in detail
 
 
+def test_decided_rows_report_agreement_per_label(tmp_path):
+    # The gate above 0.7 is calibrated by the model's own decided rows, and a weak
+    # label must stay visible beside the pooled escalation rate. Count all decided
+    # rows, including unpaired and legacy ones, while pairing each on its label.
+    home = _home(
+        tmp_path,
+        _escalation(),
+        {"sha": "d1", "at": SINCE + 10, "source": "system1", "label": "dispatch-path",
+         "confidence": 0.8, "final_label": "dispatch-path"},
+        {"sha": "d2", "at": SINCE + 10, "source": "system1", "label": "dispatch-path",
+         "confidence": 0.8, "final_label": "ordinary"},
+        {"sha": "d3", "at": SINCE + 10, "source": "system1", "label": "ordinary",
+         "confidence": 0.6, "final_label": "ordinary"},
+        {"sha": "d4", "at": SINCE + 10, "source": "system1", "label": "routine",
+         "confidence": 0.75},
+    )
+    code, detail = check.evaluate(home)
+    assert code == 0
+    assert ("decided system1 rows: 4 row(s), 3 paired, 2 agree "
+            "(by label `dispatch-path` 1 of 2 paired (2 decided), "
+            "`ordinary` 1 of 1 paired (1 decided), "
+            "`routine` 0 of 0 paired (1 decided))") in detail
+
+
+def test_bad_final_label_on_a_decided_row_fails(tmp_path):
+    home = _home(
+        tmp_path,
+        _escalation(),
+        {"sha": "bad", "at": SINCE + 10, "source": "system1", "label": "ordinary",
+         "confidence": 0.6, "final_label": "  "},
+    )
+    code, detail = check.evaluate(home)
+    assert code == 2 and "final_label" in detail
+
+
 def test_decided_ordinary_band_without_proposal_is_not_failed(tmp_path):
     # Legacy decided rows predate proposal retention; failing them would
     # make the detector red over rows no future write can repair.

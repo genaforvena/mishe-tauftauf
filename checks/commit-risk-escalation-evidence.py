@@ -317,13 +317,16 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         all_rows = _rows(path)
         selected = []
         decided_band: list[tuple] = []
+        decided_rows: list[dict] = []
         for row in all_rows:
             at = _time(row, path)
             if at < since:
                 continue
             if row.get("source") == "escalate":
                 selected.append((row, at))
-            elif (row.get("source") == "system1" and row.get("label") == "ordinary"
+            if row.get("source") == "system1" and isinstance(row.get("label"), str) and row["label"].strip():
+                decided_rows.append(row)
+            if (row.get("source") == "system1" and row.get("label") == "ordinary"
                     and isinstance(row.get("proposed_label"), str) and row.get("proposed_label").strip()
                     and isinstance(row.get("confidence"), (int, float))
                     and not isinstance(row.get("confidence"), bool)
@@ -331,6 +334,33 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                 decided_band.append(row)
     except (OSError, ValueError) as exc:
         return UNKNOWN, f"{exc}; cannot decide the escalation-evidence contract"
+    # Decided rows are the model's own answers, and their per-label pairing is what
+    # calibrates a label's gate above 0.7. A weak label must stay visible beside the
+    # pooled escalation rate, so count every decided label, including legacy rows
+    # that predate proposal retention. ``final_label`` is a mind's confirmation of
+    # the decided ``label``, not ``proposed_label``.
+    decided_by_label: dict[str, list[int]] = {}
+    decided_paired = decided_agree = 0
+    for row in decided_rows:
+        label = row["label"]
+        tally = decided_by_label.setdefault(label, [0, 0, 0])
+        tally[2] += 1
+        final_label = row.get("final_label")
+        if final_label is None:
+            continue
+        if not isinstance(final_label, str) or not final_label.strip():
+            return FAIL, f"{row.get('sha', '<no sha>')}: decided row final_label is not a label string"
+        tally[0] += 1
+        tally[1] += final_label == label
+        decided_paired += 1
+        decided_agree += final_label == label
+    decided_split = ", ".join(
+        f"`{label}` {agree} of {paired} paired ({decided} decided)"
+        for label, (paired, agree, decided) in sorted(
+            decided_by_label.items(), key=lambda item: (-item[1][0], item[0])))
+    decided_detail = (
+        f"; decided system1 rows: {len(decided_rows)} row(s), {decided_paired} paired, "
+        f"{decided_agree} agree (by label {decided_split})" if decided_rows else "")
     band_paired = [row for row in decided_band if isinstance(row.get("final_label"), str) and row["final_label"].strip()]
     band_agree = sum(1 for row in band_paired if row["final_label"] == row["proposed_label"])
     # Per-offer split: the band's threshold is the 0.50 ordinary gate, but a band
@@ -633,7 +663,7 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                 s_f, s_n, n_f, n_n, s_p = _stratified_fisher(escape_strata)
                 detail += (f"; within confidence bands {s_f} of {s_n} against {n_f} of {n_n} "
                            f"(two-sided p={s_p:.3f})")
-    return OK, (f"{detail}{band_detail}; newest {newest:.3f}"
+    return OK, (f"{detail}{band_detail}{decided_detail}; newest {newest:.3f}"
                 f"{'' if newest_paired is None else f'; newest paired {newest_paired:.3f}'}")
 
 

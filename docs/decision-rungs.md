@@ -200,15 +200,19 @@ would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
 a materially better aged 0.7-gate rate (the gate is too permissive), or paired
 agreement under 80% (move it directly).
 
-The same split read on the decided rows themselves (every `system1` answer, 2026-12-23): of the
-404 post-cutoff decided rows, 75 carry a mind's `final_label`. `ordinary` agrees 57 of 58,
-`routine` 2 of 2, `delivery-path` 4 of 5, and `dispatch-path` only 5 of 10, all five decided at
-0.71-0.91. The five misses are model errors, not rule gaps: today's path rules still leave those
-paths to the model. Five of the ten finals are `dispatch-path` and five `ordinary`, so a constant
-`dispatch-path` answer would score the same 5 of 10: the row set is too small to separate the gate,
-which is why it stays at 0.7, and it is the sample to grow before any per-label gate moves. No
-escalation offers `dispatch-path` at or above 0.7, so the gate's upper region has no escalation
-evidence either way.
+The same split is printed by the evidence check instead of a throwaway script: the
+`decided system1 rows:` clause counts every post-cutoff row the model decided (including legacy
+rows without `proposed_label`), pairs its `label` with a mind's `final_label`, and reports
+agreement per label. Read 2026-12-23 12:15Z: of 404 decided rows, 75 are paired and 68 agree —
+`ordinary` 57 of 58, `routine` 2 of 2, `delivery-path` 4 of 5, and `dispatch-path` 5 of 10.
+All five `dispatch-path` misses were decided at 0.71-0.91, and today's path rules still leave
+those paths to the model, so they are model errors, not rule gaps. The ten finals split five
+`dispatch-path` and five `ordinary`: the sample is too small to separate the 0.7 gate, which
+stays where it is, and that check line is the continuing sample. What would move it:
+`dispatch-path` paired agreement staying near half once it reaches roughly 20 paired rows, or
+its followed rate falling clearly below `ordinary`'s; a gate change would then be a reviewed
+change with its own drill. No escalation offers a label at or above 0.7 because the gate
+escalates those rows, so that region is calibrated only by decided rows like these.
 
 A cut on the model's `probabilities` instead of its `confidence` was measured and
 not adopted (2026-12-23; artifact `SITE_HOME/artifacts/system1-pordinary-cut-20261223.txt`):
