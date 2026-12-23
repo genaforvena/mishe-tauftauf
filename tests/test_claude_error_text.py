@@ -101,6 +101,20 @@ def test_a_reset_already_past_moves_to_the_next_year(tmp_path):
     assert when is not None and when > 1794960000.0
 
 
+def test_codex_year_dated_reset_is_read_exactly():
+    # The ChatGPT-account refusal, measured 2026-12-23 on the pub and senses streams.
+    document = {"result": "You\u2019ve hit your usage limit. Upgrade to Plus to continue using Codex "
+                           "(https://chatgpt.com/explore/plus), or try again at Dec 24th, 2026 6:22 PM."}
+    now = 1798050800.0  # 2026-12-23T18:33:20Z
+    assert text.reset_at(document, now=now) == 1798136520.0  # 2026-12-24T18:22:00Z
+
+
+def test_codex_year_dated_reset_already_past_is_stale_not_tomorrow():
+    document = {"result": "or try again at Dec 20th, 2026 6:22 PM."}
+    now = 1798050800.0  # 2026-12-23T18:33:20Z
+    assert text.reset_at(document, now=now) is None
+
+
 def test_a_stale_dated_reset_more_than_a_year_past_is_unknown(tmp_path):
     # Measured 2026-12-16: refusals recorded after the named "resets Dec 16,
     # 3am (UTC)" window had closed were read as Dec 16 next year, arming 76

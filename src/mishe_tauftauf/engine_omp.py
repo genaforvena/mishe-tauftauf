@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import engine_boundary, engine_process
 from .model_policy import refuse_banned_model
+from .claude_error_text import reset_at
 from .router_text import RETRY_START, model_provider, stream_events
 from .engine_errors import EngineExhausted, EngineRateLimited, EngineRejected, EngineTimeout
 
@@ -264,6 +265,8 @@ class OmpEngine:
         self.model, self.extra_env, self.thinking = model, env or {}, thinking
         self.interactive = interactive
         self.stream: Path | None = None
+        self.reset_at: float | None = None
+        """Epoch seconds of the reset a quota error named (set with spent_quota), else None."""
         self.first_output_s: float | None = None
         """Seconds from engine start to the first provider event's detection (None if never seen)."""
 
@@ -275,8 +278,15 @@ class OmpEngine:
         return {"engine": self.name, "model": self.model, "argv": argv}
 
     def spent_quota(self) -> str | None:
-        """After a run: the quota error that ended it after acting, for the router to cool the account."""
-        return spent_quota_after_effect(self.stream) if self.stream else None
+        """After a run: the quota error that ended it after acting, for the router to cool the account.
+
+        Also records the reset the error names in ``reset_at``, so the router's cool-off ends
+        at the provider's window instead of the flat account default.
+        """
+        error = spent_quota_after_effect(self.stream) if self.stream else None
+        if error is not None:
+            self.reset_at = reset_at({"result": error}, now=time.time())
+        return error
 
     def rate_limited_after_effect(self) -> str | None:
         """After a run: the provider's 429 that ended it after acting, for the router to cool the account."""

@@ -12,9 +12,10 @@ protected limits are the boundary, not ``-s``.
 """
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
-from . import codex_text, engine_process
+from . import claude_error_text, codex_text, engine_process
 from .engine_omp import is_quota_error, is_rate_limit_error
 from .model_policy import refuse_banned_model
 from .engine_errors import EngineExhausted, EngineRateLimited, EngineRejected
@@ -131,6 +132,8 @@ class CodexEngine:
         refuse_banned_model(model)
         self.model, self.extra_env, self.thinking, self.sandbox = model, env or {}, thinking, sandbox
         self.stream: Path | None = None
+        self.reset_at: float | None = None
+        """Epoch seconds of the reset a quota error named (set with spent_quota), else None."""
         self.first_output_s: float | None = None
         """Seconds from engine start to the first item event's detection (None if never seen)."""
 
@@ -140,7 +143,16 @@ class CodexEngine:
                 "argv": command(self.model, Path(cwd), self.sandbox, self.thinking)}
 
     def spent_quota(self) -> str | None:
-        return spent_quota_after_effect(self.stream) if self.stream else None
+        """After a run: the quota error that ended it after acting, for the router to cool the account.
+
+        Also records the reset the error names in ``reset_at``: the ChatGPT-account refusal says
+        when its window reopens ("try again at Dec 24th, 2026 6:22 PM"), so the router's cool-off
+        ends at the provider's window instead of the flat account default.
+        """
+        error = spent_quota_after_effect(self.stream) if self.stream else None
+        if error is not None:
+            self.reset_at = claude_error_text.reset_at({"result": error}, now=time.time())
+        return error
 
     def run(self, prompt_file, *, env, cwd, timeout, on_start=None, hard_timeout=None) -> int:
         prompt_file = Path(prompt_file)

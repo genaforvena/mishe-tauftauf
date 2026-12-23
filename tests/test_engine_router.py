@@ -369,6 +369,7 @@ class FakeEngine:
     spent = None
     limited = None
     hard_timeout = None
+    reset_at = None
 
     def __init__(self, model):
         self.model = model
@@ -1219,6 +1220,19 @@ def test_quota_spent_after_tool_calls_cools_account_without_fall_through(routed)
     assert "quota spent after acting" in ledger[-1]["outcome"]
     state = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
     assert state[router.candidate_key(GO)] == NOW_MS + 5_400_000
+
+
+def test_a_named_quota_reset_sets_the_cooloff_end_not_the_flat_default(routed):
+    FakeEngine.script = {GO["model"]: "spent-after-effect", MINI["model"]: "yield"}
+    reset = NOW_MS / 1000 + 600
+    FakeEngine.reset_at = reset
+    try:
+        eng = router.for_role(routed, "health")
+        assert eng.run(routed / "p.md", env=_env(routed, "k21"), cwd=routed, timeout=5) == 0
+    finally:
+        FakeEngine.reset_at = None
+    state = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
+    assert state[router.candidate_key(GO)] == reset * 1000
 
 
 def test_spent_quota_reads_structured_provider_errors_only(tmp_path):

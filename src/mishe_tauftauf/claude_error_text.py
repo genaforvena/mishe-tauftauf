@@ -37,6 +37,11 @@ RATE_LIMIT_MARKERS = ("rate_limit_error", "rate limit", "too many requests", "42
 
 RESET = re.compile(r"resets\s+(?:(?P<month>[A-Z][a-z]{2})\s+(?P<day>\d{1,2}),\s*)?"
                     r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<period>am|pm)\s*\(UTC\)")
+# Codex's ChatGPT-account refusal names the date with a year and a comma and no zone:
+# "... or try again at Dec 24th, 2026 6:22 PM." (measured 2026-12-23 pub/senses streams).
+# Read separately from RESET so the Claude message's form stays unaffected.
+RESET_DATED = re.compile(r"try again at\s+(?P<month>[A-Z][a-z]{2})\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?,\s*"
+                        r"(?P<year>\d{4})\s+(?P<hour>\d{1,2}):(?P<minute>\d{2})\s*(?P<period>[AaPp][Mm])")
 
 
 def load(path: Path) -> dict | None:
@@ -176,6 +181,26 @@ def reset_at(document, *, now: float) -> float | None:
     text = document.get("result")
     if not isinstance(text, str):
         return None
+    dated = RESET_DATED.search(text)
+    if dated is not None:
+        # A year-dated reset ("Dec 24th, 2026 6:22 PM", codex) is exact: no year inference
+        # and no daily roll-over, so a date already past is stale text, not tomorrow.
+        parts = dated.groupdict()
+        month = MONTHS.get(parts["month"])
+        hour, minute = int(parts["hour"]), int(parts["minute"])
+        if month is None or hour > 12 or minute > 59:
+            return None
+        period = parts["period"].lower()
+        if period == "pm" and hour != 12:
+            hour += 12
+        elif period == "am" and hour == 12:
+            hour = 0
+        try:
+            exact = datetime(int(parts["year"]), month, int(parts["day"]), hour, minute,
+                             tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            return None
+        return exact if now < exact <= now + RESET_HORIZON_S else None
     match = RESET.search(text)
     if match is None:
         return None

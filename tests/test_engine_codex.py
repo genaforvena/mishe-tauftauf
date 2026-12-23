@@ -64,6 +64,19 @@ def test_a_tool_effect_means_no_refusal_is_reported(tmp_path):
     assert engine_codex.spent_quota_after_effect(stream) == "usage limit reached"
 
 
+def test_spent_quota_records_the_reset_the_refusal_names(tmp_path):
+    # Measured 2026-12-23 (pub/senses): the ChatGPT-account refusal names its reopen time.
+    stream = _stream(tmp_path, [
+        {"type": "item.started", "item": {"type": "command_execution", "command": "ls"}},
+        {"type": "turn.failed", "error": {"message": "You\u2019ve hit your usage limit. Upgrade to Plus to "
+                                                     "continue using Codex, or try again at Dec 24th, 2026 6:22 PM."}}])
+    eng = engine_codex.CodexEngine("gpt-6-luna")
+    eng.stream = stream
+    now = time.time()
+    assert eng.spent_quota()
+    assert eng.reset_at is not None and eng.reset_at > now + 3600
+
+
 def test_tool_output_quoting_quota_text_is_not_an_error(tmp_path):
     stream = _stream(tmp_path, [
         {"type": "item.completed", "item": {"type": "agent_message", "text": "usage limit reached in docs"}}])
