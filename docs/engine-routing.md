@@ -46,7 +46,14 @@ yield reset its count and let each role pay its own first cut). A count measures
 candidate's cuts inside six hours
 (`CUT_HISTORY_S`), so a candidate cut again by another role inside that window is a repeat
 even after its 30-minute first cool-off has expired; past six hours it starts over at the base
-window, so one bad burst does not leave it at the cap for the rest of the day. The six-hour
+window, so one bad burst does not leave it at the cap for the rest of the day. A cut of the same
+candidate within 120 s (`SAME_OUTAGE_S`) of the incident's first cut is that same provider
+incident, not a repeat: concurrent wakes hit by one stall share one count (`2026-12-22 16:29Z`
+pub, health and field-review all cut tokenrouter with "no first output within 120s"; 21:11/21:13Z
+senses and steward both "silent 600s before the 1800s deadline"), and the window is fixed from
+the first cut rather than slid by later duplicates. Replaying the ledger's cut rows with a 120 s
+cluster window, 37 of 85 7200 s cool-offs would have paid a lower tier, so one incident no longer
+buys the 2 h cap by itself. The six-hour
 window replaced an expiry tied to the cool-off each count bought: measured 2026-12-19, 209
 first-cut rows (a role-scoped 30 min cool at repeats 1) followed the same candidate's previous
 cut within six hours — 11 under 30 min, 32 at 30-60 min, 64 at 1-3 h and 102 at 3-6 h — so a

@@ -130,6 +130,17 @@ sensenova-6.9-flash 08:00-18:44Z on 18 Dec (eight cuts, ~12 engine-hours). Six h
 both, while an occasional single cut that ages out is forgotten; a yield does not erase the
 count (2026-12-20: inkling-2-mini's interleaved yields reset it and every role paid a cut).
 """
+SAME_OUTAGE_S = 120
+"""Cuts of one candidate within this window are one provider incident, not repeats.
+
+Concurrent wakes hit by one provider stall each cut the same candidate seconds apart and each
+incremented the shared repeat counter (2026-12-22 16:29:02-05Z: pub, health and field-review
+all cut tokenrouter with "no first output within 120s"; 21:11:43Z senses and 21:13:04Z
+steward both "silent 600s before the 1800s deadline"). Replaying the ledger's cut rows with a
+120 s cluster window: 37 of 85 7200 s cool-offs would have paid a lower tier, so one incident
+no longer buys the 2 h cap by itself. The window is fixed from the incident's first cut and
+not refreshed by later duplicates, which remain distinct incidents once outside it.
+"""
 ENGINES = ("claude", "omp", "codex", "qwen")
 STALE_STATES = ("STALE", "UNKNOWN", "UNATTRIBUTED", "UNREADABLE")
 UNREADABLE_STATE = "UNREADABLE"  # registered, but the provider publishes no usage window: known, not missing
@@ -1477,23 +1488,37 @@ class RoutedEngine:
         no role may select it. Before the history, a candidate cut every 40-130 min read
         ``past == 0`` each time and every new role paid its own first cut (qwen4-35b-a3b, four
         2100 s slots on 2026-12-19; sensenova-6.9-flash, eight cuts on 18 Dec).
+
+        A cut of the same candidate inside ``SAME_OUTAGE_S`` of the incident's first cut does
+        not add a repeat: concurrent wakes hit by one provider stall (2026-12-22 16:29Z and
+        21:11/21:13Z) share one count and keep the first cut's timestamp, so the window does
+        not slide while an outage lasts.
         """
         key = candidate_key(cand)
         with _state_lock(self.home):
             state = _load_state(self.home, now_ms)
             past = state["timeouts"].get(key, 0)
-            off = self.cool_off_ms * (2 ** min(past, 2))
-            state["timeouts"][key] = past + 1
+            prior = next((row for row in state["cut_history"] if _row_key(row) == key), None)
+            same_incident = prior is not None and now_ms - _row_at(prior) <= SAME_OUTAGE_S * 1000
+            if same_incident:
+                # A concurrent wake cut the same candidate inside the same-outage window: one
+                # provider incident, so keep the repeat count and the incident's first timestamp.
+                repeats = past if past > 0 else 1
+                off = self.cool_off_ms * (2 ** min(repeats - 1, 2))
+            else:
+                off = self.cool_off_ms * (2 ** min(past, 2))
+                repeats = past + 1
+                state["timeouts"][key] = repeats
+                state["cut_history"] = [row for row in state["cut_history"] if _row_key(row) != key] + [
+                    {"key": key, "at": now_ms, "role": self.role}]
             state["timeout_expiry"][key] = now_ms + off
-            state["cut_history"] = [row for row in state["cut_history"] if _row_key(row) != key] + [
-                {"key": key, "at": now_ms, "role": self.role}]
             written = 0.0
             if not _is_safety_net(cand):
-                cooling_key = role_key(self.role, key) if (timed_out and past == 0 and not silent) else key
+                cooling_key = role_key(self.role, key) if (timed_out and repeats == 1 and not silent) else key
                 _raise_cooling(state, cooling_key, now_ms + off, now_ms, stated=False)
                 written = off
             _save_state(self.home, state)
-        return written, past + 1
+        return written, repeats
 
     def _observe(self, now_ms: float) -> None:
         """Re-assess the signal against current evidence, not the snapshot that chose the candidate.

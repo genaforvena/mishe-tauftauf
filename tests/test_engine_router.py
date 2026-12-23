@@ -712,7 +712,7 @@ def test_first_output_timeout_falls_through_to_next_candidate(routed):
     assert cooling[router.candidate_key(GO)] == NOW_MS + 1_800_000
 
 
-def test_repeat_timeout_cools_candidate_globally_with_a_doubled_window(routed):
+def test_repeat_timeout_cools_candidate_globally_with_a_doubled_window(routed, monkeypatch):
     """A second no-yield on one candidate must not let a peer role reuse it.
 
     The 2026-11-19 wake-waste recurrence: docs timed out, cooled 30 min role-scoped, then
@@ -730,10 +730,11 @@ def test_repeat_timeout_cools_candidate_globally_with_a_doubled_window(routed):
     assert key not in state["cooling"]
     assert state["timeouts"][key] == 1
 
+    monkeypatch.setattr(router.time, "time", lambda: (NOW_MS + 130_000) / 1000)
     with pytest.raises(EngineTimeout):
         router.for_role(routed, "senses").run(routed / "p.md", env=_env(routed, "kwt2"), cwd=routed, timeout=5)
     state = json.loads((routed / "engine" / router.STATE).read_text())
-    assert state["cooling"][key] == NOW_MS + 3_600_000
+    assert state["cooling"][key] == NOW_MS + 130_000 + 3_600_000
     assert state["timeouts"][key] == 2
     # a third role cannot select the candidate at all while the repeat cool-off is live
     st = router.live_status(routed)
@@ -743,7 +744,13 @@ def test_repeat_timeout_cools_candidate_globally_with_a_doubled_window(routed):
     assert (timeouts[-1]["scope"], timeouts[-1]["repeats"]) == ("all", 2)
 
 
-def test_overlapping_timeouts_count_both_roles_and_cool_globally(routed, monkeypatch):
+def test_overlapping_timeouts_count_one_incident_and_keep_role_coolings(routed, monkeypatch):
+    """Two wakes cut within the same-outage window are one incident, not one repeat each.
+
+    The lock harness still forces an overlapping read so an unlocked update would lose a role's
+    cool-off; each role keeps its own 30 min window, the shared repeat count stays at one, and
+    a peer role that neither wake touched may still select the candidate.
+    """
     routes_file(routed, {role: [GO, HAIKU] for role in ("health", "senses", "docs")})
     FakeEngine.script = {GO["model"]: "timeout"}
     started = Barrier(2, timeout=5)
@@ -798,11 +805,12 @@ def test_overlapping_timeouts_count_both_roles_and_cool_globally(routed, monkeyp
 
     key = router.candidate_key(GO)
     state = load_state(routed)
-    assert state["timeouts"][key] == 2
+    assert state["timeouts"][key] == 1
     assert state["cooling"][router.role_key("health", key)] == NOW_MS + 1_800_000
-    assert state["cooling"][key] == NOW_MS + 3_600_000
+    assert state["cooling"][router.role_key("senses", key)] == NOW_MS + 1_800_000
+    assert key not in state["cooling"]
     assert router.choose("docs", [GO, HAIKU], router.live_status(routed), state["cooling"], NOW_MS)["key"] == (
-        router.candidate_key(HAIKU)
+        router.candidate_key(GO)
     )
 
 
@@ -821,7 +829,7 @@ def test_timeout_is_recorded_when_routing_state_cannot_be_saved(routed, monkeypa
     assert json.loads(rows[-1])["outcome"] == "timeout"
 
 
-def test_no_yield_repeat_doubles_the_global_cool_off(routed):
+def test_no_yield_repeat_doubles_the_global_cool_off(routed, monkeypatch):
     routes_file(routed, {"health": [GO]})
     FakeEngine.script = {GO["model"]: "exit-no-yield"}
     key = router.candidate_key(GO)
@@ -833,9 +841,11 @@ def test_no_yield_repeat_doubles_the_global_cool_off(routed):
     state = json.loads(path.read_text())
     state["cooling"].clear()
     path.write_text(json.dumps(state))
+    # The second wake is a second incident: move past SAME_OUTAGE_S.
+    monkeypatch.setattr(router.time, "time", lambda: (NOW_MS + 130_000) / 1000)
     router.for_role(routed, "health").run(routed / "p.md", env=_env(routed, "kwn2"), cwd=routed, timeout=5)
     state = json.loads(path.read_text())
-    assert state["cooling"][key] == NOW_MS + 3_600_000
+    assert state["cooling"][key] == NOW_MS + 130_000 + 3_600_000
     assert state["timeouts"][key] == 2
 
 
@@ -846,16 +856,47 @@ def test_a_yield_does_not_clear_the_timeout_repeat_count(routed):
     key = router.candidate_key(GO)
     first, _ = eng._cool_after_failure(GO, NOW_MS, timed_out=True)
     eng._clear(key)
-    off, repeats = eng._cool_after_failure(GO, NOW_MS + 1000, timed_out=True)
+    # Outside SAME_OUTAGE_S: a cut this much later is a new incident, not the same outage.
+    off, repeats = eng._cool_after_failure(GO, NOW_MS + 130_000, timed_out=True)
     assert (off, repeats) == (2 * first, 2)
     state = json.loads((routed / "engine" / router.STATE).read_text())
-    assert state["cooling"][key] == NOW_MS + 1000 + off
+    assert state["cooling"][key] == NOW_MS + 130_000 + off
 
 
 def test_timeout_cool_off_escalation_is_capped_at_four_windows(routed):
     eng = router.for_role(routed, "health")
-    offs = [eng._cool_after_failure(GO, NOW_MS, timed_out=True)[0] for _ in range(6)]
+    # Each cut past SAME_OUTAGE_S is its own incident.
+    offs = [eng._cool_after_failure(GO, NOW_MS + i * 130_000, timed_out=True)[0] for i in range(6)]
     assert offs == [1_800_000, 3_600_000, 7_200_000, 7_200_000, 7_200_000, 7_200_000]
+
+
+def test_concurrent_cuts_inside_the_same_outage_count_once(routed):
+    """2026-12-22 16:29:02-05Z: pub, health and field-review each cut tokenrouter with
+    "no first output within 120s" and each incremented the shared repeat counter. One provider
+    stall reached the 2 h cap as if it were three incidents.
+    """
+    routes_file(routed, {"health": [GO], "senses": [GO], "docs": [GO]})
+    key = router.candidate_key(GO)
+    health = router.for_role(routed, "health")
+    senses = router.for_role(routed, "senses")
+    docs = router.for_role(routed, "docs")
+    first, repeats = health._cool_after_failure(GO, NOW_MS, timed_out=True, silent=True)
+    assert (first, repeats) == (1_800_000, 1)
+    assert senses._cool_after_failure(GO, NOW_MS + 2_000, timed_out=True, silent=True) == (first, 1)
+    assert docs._cool_after_failure(GO, NOW_MS + 3_000, timed_out=True, silent=True) == (first, 1)
+    state = json.loads((routed / "engine" / router.STATE).read_text())
+    assert state["timeouts"][key] == 1
+    assert state["cut_history"] == [{"key": key, "at": NOW_MS, "role": "health"}]
+    assert state["cooling"][key] == NOW_MS + 3_000 + first
+
+
+def test_a_duplicate_cut_does_not_slide_the_same_outage_window(routed):
+    """The window runs from the incident's first cut: a cut 121 s after it starts a new repeat."""
+    eng = router.for_role(routed, "health")
+    first, _ = eng._cool_after_failure(GO, NOW_MS, timed_out=True)
+    assert eng._cool_after_failure(GO, NOW_MS + 60_000, timed_out=True) == (first, 1)
+    off, repeats = eng._cool_after_failure(GO, NOW_MS + 121_000, timed_out=True)
+    assert (off, repeats) == (2 * first, 2)
 
 
 def test_a_cut_inside_the_history_window_still_counts_as_a_repeat(routed):
@@ -931,7 +972,8 @@ def test_a_peer_roles_cut_inside_the_window_cools_the_candidate_globally(routed)
 def test_two_cuts_inside_one_cool_off_still_double(routed):
     eng = router.for_role(routed, "health")
     first, _ = eng._cool_after_failure(GO, NOW_MS, timed_out=True)
-    assert eng._cool_after_failure(GO, NOW_MS + 1000, timed_out=True)[0] == 2 * first
+    # A second distinct incident (outside SAME_OUTAGE_S) inside the 30 min cool-off still doubles.
+    assert eng._cool_after_failure(GO, NOW_MS + 300_000, timed_out=True)[0] == 2 * first
 
 
 def test_a_legacy_count_survives_an_unrelated_state_write(routed):
@@ -2210,8 +2252,10 @@ def test_a_later_shorter_cool_off_does_not_move_the_self_cooling_mark(routed):
 def _retry_after_failure(routed, role="health", times=3):
     """Write the self-computed failure doubling `times` times (30 min, 1 h, 2 h)."""
     eng = router.for_role(routed, role)
-    for _ in range(times):
-        eng._cool_after_failure(eng.candidates[0], NOW_MS, timed_out=True)
+    for i in range(times):
+        eng._cool_after_failure(eng.candidates[0],
+                                NOW_MS + i * (router.SAME_OUTAGE_S * 1000 + 1000),
+                                timed_out=True)
     return eng
 
 
@@ -2226,7 +2270,8 @@ def test_a_timeout_doubling_is_not_a_provider_reset(routed):
     eng = _retry_after_failure(routed)
     cooling = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
     # the third failure is the 2 h window, global (repeat >= 2)
-    assert cooling[router.candidate_key(GO)] - NOW_MS == 7_200_000
+    last = NOW_MS + 2 * (router.SAME_OUTAGE_S * 1000 + 1000)
+    assert cooling[router.candidate_key(GO)] - last == 7_200_000
     assert eng.cooling_reset(now=NOW_MS / 1000) is None
 
 
