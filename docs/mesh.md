@@ -679,9 +679,10 @@ trial window that ran in November 2026 (`work_trial.py`, whose deterministic
 producer — the script that writes the reading, here a fixed script making no
 model call — wrote a checkpoint report at six hours and another at 24 hours
 under `work/experiment/` in the site home, and told the steward each time) —
-reported these facts at those two checkpoints; reports stop at 24h and are
-retained as final evidence. Missing usage and unbound check timings stayed
-UNKNOWN in them, and the trial keeps no live reading.
+counted each wake's attributed commits, engine time and dirty paths left at a
+cut; reports stop at 24h and are retained as final evidence. Missing usage and
+unbound check timings stayed UNKNOWN in them, and the trial keeps no live
+reading.
 
 See the [README](../README.md) for an introduction and setup, and
 [Getting started](getting-started.md) for `wall write`, `wall outcome`, `wall dm` and
