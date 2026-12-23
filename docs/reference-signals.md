@@ -471,10 +471,12 @@ producer timeout — is what the second sample now settles.
   from the slice's `cpu.pressure` `some` total (recursive, so it includes waits on limits
   above the slice). Read together they attribute the wait: measured 2026-12-23 in short
   windows, own throttle is most of the stall while the quota binds, so a high `stall_cpus`
-  with a low `own_cpus` points at contention outside this slice's quota. Both are UNKNOWN,
-  never zero, without `cpu.max` or a readable pressure file, and a baseline written before
-  these fields existed reads them UNKNOWN once. Observation only: it never changes a
-  quota or trips a guard.
+  with a low `own_cpus` points at contention outside this slice's quota. Without `cpu.max`
+  (or when the period changed between samples) both are UNKNOWN, never zero; a missing or
+  unreadable `cpu.pressure` makes only `stall_cpus` UNKNOWN, because `own_cpus` reads
+  `cpu.stat` and `cpu.max` alone. A baseline written before `stall_cpus` existed reads it
+  UNKNOWN once; `own_cpus` still verifies. Observation only: it never changes a quota or
+  trips a guard.
   Since 2026-12-15 the `slice-throttle` duty (`duties.json`, every 300 s, `max_age` 900 s,
   resolver senses) runs the same sampler (`env PYTHONPATH=src python3 -m mishe_tauftauf.slice_throttle --home SITE`)
   between scans, refreshing the baseline so the next scan's delta is verified instead of
