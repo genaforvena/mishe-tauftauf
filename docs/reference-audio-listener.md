@@ -182,7 +182,8 @@ reader on stop or speaking-lock suspension lets the bridge
 restore the playback profile. The resident unit passes `--capture-fifo
 /home/mesh-home/.config/goluboytooth/capture.fifo` since 15:17:53Z; its status names the
 FIFO when that is the active source and captures the Bose microphone while the speaker is not talking. While capture
-is open the card stays on `headset-head-unit-msbc` and playback is HFP, so the mouth's
+is open the card is on the bridge's HFP capture profile (`headset-head-unit-cvsd` by default,
+`GBT_CAPTURE_PROFILE` can change it; both HFP profiles are 8 kHz) and playback is HFP, so the mouth's
 `wait_capture_released()` waits briefly for the listener to close the FIFO and the bridge
 to restore `a2dp-sink` before playing a line. See R6 in
 [speaker-bridge-requirements.md](speaker-bridge-requirements.md) for the remaining builder
