@@ -703,9 +703,20 @@ also reads `mishe-containment-check.service` in the system journal from 5
 min before to 1 min after the archive stamp and states how many start
 timeouts it hit (a host stall starved the check and the 20 s sentinel aged
 out), says none occurred when the journal covers the window, or marks the
-evidence unavailable when the journal rotated past it. It does not change
-the check's exit code: a trip is a fact to read, not a fault this check
-judges.
+evidence unavailable when the journal rotated past it. That past-trip
+attribution does not change the check's exit code: a trip is a fact to read,
+not a fault this check judges.
+
+Every run also prints the sentinel's pre-trip margin from the last hour:
+the current status age, the longest gap between sentinel loop samples
+against the 20 s `MAX_AGE`, and the `mishe-containment-check.service` start
+timeout count (`sentinel margin: ...`, read-only; unreadable margin evidence
+prints `UNKNOWN` and never alerts). With the latch absent, a check-unit
+start timeout or a loop gap of 15 s or more inside the last 10 minutes, and
+no containment trip in that same window, exits the check RED
+(`sentinel at risk: ...`) naming the margin, so Health sees the shrinking
+margin before the next trip kills live wakes (the 2026-12-23 03:17Z trip
+followed loop gaps up to 18.4 s).
 
 The `TEXT AROUND US` section below the sound rows is the one place the senses window shows
 transcript text: the last 30 lines of today's private transcript, newest last, each wrapped to the

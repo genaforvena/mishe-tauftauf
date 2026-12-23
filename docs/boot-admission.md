@@ -36,7 +36,11 @@ journalctl --user -u mishe-producer-boot-admission.service -n 20 --no-pager
   the unit can clear without erasing the pending decision it names.
 - **UNKNOWN.** Read the user producer journal for the missing, stale or unusable
   input. The check requires fresh guard evidence and a readable boot-admission
-  unit. Use a fresh sample to establish the current state.
+  unit. A `systemctl` read that times out on a transient user-manager stall is
+  retried once after 5 s before it becomes UNKNOWN (the bulk show over idle
+  producers can take 30 s on a stalled manager and 0.2 s four minutes later);
+  a missing binary is not retried. Use a fresh sample to establish the current
+  state.
 
 After a later boot, confirm the system unit's result and a fresh producer
 reading from that boot. The check reports GREEN once the guard is READY/NORMAL,
