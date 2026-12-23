@@ -37,11 +37,13 @@ from .cpu_stat_text import (
     read_cpu_stat_file,
     slice_sense_id,
 )
+from .host_stage_text import parse_psi
 
 SLICES = ("mishe-plants.slice", "mishe-lifeline.slice")
 MIN_GAP_SECONDS = 20.0
 MAX_GAP_SECONDS = 900.0
 STATE_NAME = "slice-throttle-prev.json"
+PRESSURE_NAME = "cpu.pressure"
 
 
 def default_cgroup_root() -> Path:
@@ -75,7 +77,32 @@ def throttle_verdict(previous: dict, current: dict, now: float) -> dict:
             "throttled_per_min": round(deltas["nr_throttled"] / minutes, 1),
             "throttled_usec_per_min": round(deltas["throttled_usec"] / minutes, 1),
             "throttled_cpus": _throttled_cpus(previous, current, deltas),
+            "stall_cpus": _stall_cpus(previous, current, periods),
             "inherited": _inherited_throttle(previous, current, deltas["throttled_usec"], minutes)}
+
+
+def _stall_cpus(previous: dict, current: dict, periods: int) -> dict:
+    """Runnable-wait (cpu.pressure ``some`` total) as CPU-equivalents over the same periods.
+
+    ``throttled_cpus`` counts only the time our own quota enforced; this counts every
+    microsecond a task in the slice was runnable but waiting. Read together they say which
+    share of the wait is ours: stall far above throttle is contention outside our quota.
+    ``some`` aggregates up the hierarchy (kernel PSI is recursive), so this includes time a
+    child task waited on a limit above the slice. UNKNOWN, never zero, when either pressure
+    total is missing.
+    """
+    before = previous.get("pressure_some_usec")
+    after = current.get("pressure_some_usec")
+    period_us = current.get("period_us")
+    if before is None or after is None:
+        return {"state": "unknown", "reason": "cpu.pressure total unavailable"}
+    stalled = int(after) - int(before)
+    if stalled < 0:
+        return {"state": "unknown", "reason": "cpu.pressure total went backwards"}
+    if period_us is None or previous.get("period_us") != period_us:
+        return {"state": "unknown", "reason": "cpu.max period unavailable or changed"}
+    cpus = stalled / (periods * int(period_us))
+    return {"state": "verified", "cpus": round(cpus, 3)}
 
 
 def _throttled_cpus(previous: dict, current: dict, deltas: dict) -> dict:
@@ -129,7 +156,9 @@ def read_slice_throttle(home: Path, cgroup_root: Path | None = None,
             continue
         local_usec = parse_cpu_stat_local(read_cpu_stat_file(root / name / "cpu.stat.local"))
         period_us = parse_cpu_max_period(read_cpu_stat_file(root / name / "cpu.max"))
-        current = {"at": now, **counters, "local_throttled_usec": local_usec, "period_us": period_us}
+        pressure_usec = _pressure_some_usec(root / name / PRESSURE_NAME)
+        current = {"at": now, **counters, "local_throttled_usec": local_usec, "period_us": period_us,
+                   "pressure_some_usec": pressure_usec}
         next_state[name] = current
         previous = previous_state.get(name)
         verdict: dict
@@ -141,10 +170,16 @@ def read_slice_throttle(home: Path, cgroup_root: Path | None = None,
             inherited: dict = verdict["inherited"]
             inherited_text = (f"inherited_usec/min={inherited['throttled_usec_per_min']}"
                               if inherited["state"] == "verified" else "inherited=unknown")
+            own: dict = verdict["throttled_cpus"]
+            stall: dict = verdict["stall_cpus"]
+            cpus_text = (f"own_cpus={own['cpus']}" if own["state"] == "verified" else "own_cpus=unknown")
+            stall_text = (f"stall_cpus={stall['cpus']}" if stall["state"] == "verified"
+                          else "stall_cpus=unknown")
             sample = (f"{name} window={verdict['window_seconds']}s ratio={verdict['ratio']} "
                       f"periods/min={verdict['periods_per_min']} "
                       f"throttled/min={verdict['throttled_per_min']} "
                       f"throttled_usec/min={verdict['throttled_usec_per_min']} "
+                      f"{cpus_text} {stall_text} "
                       f"{inherited_text}")
         else:
             sample = f"{name} throttle unknown: {verdict['reason']}"
@@ -152,6 +187,17 @@ def read_slice_throttle(home: Path, cgroup_root: Path | None = None,
                          "kind": "read", "throttle": verdict})
     _write_state(state_path, next_state)
     return readings
+
+
+def _pressure_some_usec(path: Path) -> int | None:
+    """Cumulative ``some`` stall microseconds from a cpu.pressure body, or None if unreadable."""
+    text = read_cpu_stat_file(path)
+    if text is None:
+        return None
+    try:
+        return int(parse_psi(text).split("/")[1])
+    except (IndexError, ValueError):
+        return None
 
 
 def main(argv: list[str] | None = None) -> int:

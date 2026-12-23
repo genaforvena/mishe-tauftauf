@@ -231,3 +231,56 @@ def test_sampler_between_scans_keeps_next_scan_verified(tmp_path, capsys, monkey
     plants = next(r for r in readings if r["id"] == "sense.cgroup.mishe-plants.throttle")
     assert plants["state"] == "verified"
     assert plants["throttle"]["window_seconds"] == 900.0
+
+
+def _pressure(root: Path, some_total: int, slice_name="mishe-plants.slice") -> None:
+    (root / slice_name / "cpu.pressure").write_text(
+        f"some avg10=0.00 avg60=0.00 avg300=0.00 total={some_total}\n"
+        "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
+
+
+def test_stall_cpus_is_pressure_delta_over_the_same_period_budget():
+    # 600 periods x 100 ms is 60 s of window: 60 s of runnable wait is 1 CPU-equivalent.
+    previous = {"at": 1000.0, "nr_periods": 600, "nr_throttled": 0, "throttled_usec": 0,
+                "period_us": 100000, "pressure_some_usec": 5_000_000}
+    current = {"at": 1060.0, "nr_periods": 1200, "nr_throttled": 0, "throttled_usec": 0,
+               "period_us": 100000, "pressure_some_usec": 65_000_000}
+    verdict = st.throttle_verdict(previous, current, 1060.0)
+    assert verdict["stall_cpus"] == {"state": "verified", "cpus": 1.0}
+    assert verdict["throttled_cpus"] == {"state": "verified", "cpus": 0.0}
+
+
+def test_missing_pressure_is_unknown_not_zero():
+    previous = {"at": 1000.0, "nr_periods": 600, "nr_throttled": 0, "throttled_usec": 0,
+                "period_us": 100000, "pressure_some_usec": None}
+    current = {"at": 1060.0, "nr_periods": 1200, "nr_throttled": 0, "throttled_usec": 0,
+               "period_us": 100000, "pressure_some_usec": 15_000_000}
+    verdict = st.throttle_verdict(previous, current, 1060.0)
+    assert verdict["stall_cpus"]["state"] == "unknown"
+    assert "unavailable" in verdict["stall_cpus"]["reason"]
+    backwards = st.throttle_verdict({**previous, "pressure_some_usec": 20_000_000}, current, 1060.0)
+    assert backwards["stall_cpus"]["state"] == "unknown"
+    assert "backwards" in backwards["stall_cpus"]["reason"]
+
+
+def test_read_reports_own_and_stall_cpus_in_the_sample_line(tmp_path):
+    home = tmp_path / "home"
+    root = tmp_path / "cg"
+    _cgroup(root, 600, 0, 0)
+    (root / "mishe-plants.slice" / "cpu.max").write_text("450000 100000\n")
+    _pressure(root, 5_000_000)
+    st.read_slice_throttle(home, root, now=1000.0)
+    _cgroup(root, 1200, 300, 90_000_000)
+    _pressure(root, 65_000_000)
+    readings = st.read_slice_throttle(home, root, now=1060.0)
+    plants = next(r for r in readings if r["id"] == "sense.cgroup.mishe-plants.throttle")
+    assert plants["throttle"]["throttled_cpus"]["cpus"] == 1.5
+    assert plants["throttle"]["stall_cpus"]["cpus"] == 1.0
+    assert "own_cpus=1.5 stall_cpus=1.0" in plants["sample"]
+    # An unreadable pressure file on the next read keeps the field UNKNOWN, never zero.
+    (root / "mishe-plants.slice" / "cpu.pressure").unlink()
+    _cgroup(root, 1800, 300, 90_000_000)
+    readings = st.read_slice_throttle(home, root, now=1120.0)
+    plants = next(r for r in readings if r["id"] == "sense.cgroup.mishe-plants.throttle")
+    assert plants["throttle"]["stall_cpus"]["state"] == "unknown"
+    assert "stall_cpus=unknown" in plants["sample"]

@@ -465,7 +465,16 @@ producer timeout — is what the second sample now settles.
   The verdict is the slice's own limit only; throttling inherited from an ancestor limit is
   reported separately (`inherited`, from `cpu.stat.local`, measured 2026-12-23 as exactly the
   slice's own throttle plus its ancestor's) and is UNKNOWN, never zero, when
-  that file is absent. Observation only: it never changes a quota or trips a guard.
+  that file is absent. Two CPU-equivalent fields (throttled_usec or PSI stall microseconds
+  divided by the periods x period budget of the same window) share one denominator:
+  `own_cpus` is the time the slice's own quota enforced, and `stall_cpus` is runnable wait
+  from the slice's `cpu.pressure` `some` total (recursive, so it includes waits on limits
+  above the slice). Read together they attribute the wait: measured 2026-12-23 in short
+  windows, own throttle is most of the stall while the quota binds, so a high `stall_cpus`
+  with a low `own_cpus` points at contention outside this slice's quota. Both are UNKNOWN,
+  never zero, without `cpu.max` or a readable pressure file, and a baseline written before
+  these fields existed reads them UNKNOWN once. Observation only: it never changes a
+  quota or trips a guard.
   Since 2026-12-15 the `slice-throttle` duty (`duties.json`, every 300 s, `max_age` 900 s,
   resolver senses) runs the same sampler (`env PYTHONPATH=src python3 -m mishe_tauftauf.slice_throttle --home SITE`)
   between scans, refreshing the baseline so the next scan's delta is verified instead of

@@ -204,6 +204,9 @@ class Worker:
         self.lock = threading.Lock()
         self.proc: subprocess.Popen | None = None
         self.retry_at = 0.0
+        # True only when the request that just ran spawned the worker process: that inference
+        # pays the ONNX model load (seconds, disk I/O) and is not a contention slow row.
+        self.cold = False
         # Why the last request got no answer: True only for a read timeout. False for a crash or a
         # bad reply (the worker is gone or answered), so the fallback decision can tell them apart.
         self.timed_out = False
@@ -214,11 +217,13 @@ class Worker:
             # the previous timeout, or every segment of the window reads gigaam-timeout and skips
             # the whisper fallback.
             self.timed_out = False
+            self.cold = False
             if self.proc is None and self.clock() < self.retry_at:
                 return None
             try:
                 if self.proc is None:
                     self.proc = subprocess.Popen(self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                    self.cold = True
                 self.proc.stdin.write((path + "\n").encode())
                 self.proc.stdin.flush()
                 reply = json.loads(self._line())
@@ -912,6 +917,10 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
             # One transcription pass per segment: its text feeds the digest store
             # (gated by text_around_us) and hint detection from the same text.
             text = transcribe_segment(wav, vocab, row)
+            # True when this inference spawned the resident worker: the first segment after a
+            # listener self-reload or worker drop pays the ONNX model load (~5 s, disk I/O with
+            # low CPU PSI) and must not be read as contention.
+            row["worker_cold"] = GIGAAM.cold
             row["words"] = len(text.split())
             window = ah.selftest_window(site, seg.t) if text else None
             if text and window is not None:

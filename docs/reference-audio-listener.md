@@ -258,6 +258,12 @@ before classify started. `elapsed_s` is the classify itself, so a slow row split
 the two (a backlog shows as a large `queue_wait_s`, a slow transcribe as a large
 `elapsed_s`). The field is absent when the segment was never queued.
 
+A gate-passed row also carries `worker_cold`: true when this inference spawned the
+resident GigaAM worker (first row after a listener self-reload or a worker drop), so the
+row pays the ONNX model load — seconds of disk I/O with low CPU PSI — rather than slice
+contention (2026-12-23 17:19:15 and 18:31:45Z slow rows were both first rows after a
+reload). Exclude cold rows before reading `elapsed_s` as contention.
+
 Capture never waits for analysis: segments wait in a queue of 300 slots (about 35
 minutes of 7 s hops), and only when that backlog fills is the oldest queued segment
 dropped and counted. A shared-host load spike (load1 up to 56 at 2026-12-21

@@ -988,6 +988,21 @@ def test_processed_row_carries_classify_elapsed_seconds(monkeypatch, tmp_path):
     assert rows[-1]["elapsed_s"] == 15.5
     assert rows[-1]["load1"] == round(os.getloadavg()[0], 2)
     assert isinstance(rows[-1]["load1"], float)
+    assert rows[-1]["worker_cold"] is False
+
+
+def test_processed_row_marks_a_cold_worker(monkeypatch, tmp_path):
+    """The first inference after a listener reload or worker drop carries worker_cold=True."""
+    rows = []
+    monkeypatch.setattr(ah, "emit", lambda site, row: rows.append(dict(row)))
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (1234.0, 8 * ah.RATE))
+    monkeypatch.setattr(ah, "gate_wav", lambda wav: "PASS")
+    monkeypatch.setattr(al, "transcribe_segment",
+                        lambda wav, v, row=None: row.update(engine="gigaam") or "")
+    monkeypatch.setattr(al.GIGAAM, "cold", True)
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0)
+    al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert rows[-1]["worker_cold"] is True
 
 
 def test_shared_transcript_stores_one_pass_and_skips_the_spot(tmp_path, monkeypatch):
@@ -1136,6 +1151,28 @@ def test_gigaam_client_answers_reports_failure_as_none_and_restarts_later(tmp_pa
         assert c.timed_out is False
         clock[0] = al.GIGAAM_RETRY_S + 1
         assert c.request("c.wav") == "heard c.wav"
+    finally:
+        c.close()
+
+
+def test_worker_cold_marks_only_the_request_that_spawned_the_process(tmp_path):
+    """A fresh worker pays the model load once; later requests and a retry-window skip stay warm."""
+    script = tmp_path / "w.py"
+    script.write_text(FAKE_WORKER)
+    clock = [0.0]
+    c = al.Worker([sys.executable, "-I", str(script)], clock=lambda: clock[0])
+    try:
+        assert c.request("a.wav") == "heard a.wav"
+        assert c.cold is True
+        assert c.request("b.wav") == "heard b.wav"
+        assert c.cold is False
+        assert c.request("die") is None  # the worker exited; the next sent request respawns
+        assert c.cold is False
+        assert c.request("c.wav") is None  # inside the retry delay: nothing spawned
+        assert c.cold is False
+        clock[0] = al.GIGAAM_RETRY_S + 1
+        assert c.request("c.wav") == "heard c.wav"
+        assert c.cold is True
     finally:
         c.close()
 
