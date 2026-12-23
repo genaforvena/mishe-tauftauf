@@ -200,6 +200,17 @@ would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
 a materially better aged 0.7-gate rate (the gate is too permissive), or paired
 agreement under 80% (move it directly).
 
+A cut on the model's `probabilities` instead of its `confidence` was measured and
+not adopted (2026-12-23; artifact `SITE_HOME/artifacts/system1-pordinary-cut-20261223.txt`):
+deciding `ordinary` whenever `P(ordinary) >= t` looked strong over all 208 paired
+escalations (at t=0.40, 91 of 110 decided rows matched the mind, 0.83), but 143
+of those 208 predate the 2026-12-15 gate and include `ordinary` offers the gate
+now decides. On the 65 paired escalations since then the same cut decides 25
+rows with 16 matching the mind (0.64) at t=0.40, against a 29-of-65 `ordinary`
+base rate and 34-of-65 offer agreement, and no cut reaches 0.80 at any t from
+0.20 to 0.50. The residual escalations are the genuinely ambiguous rows, so the
+gate stays on `confidence` at 0.50 and the probabilities add no decision rule.
+
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
 proxy (a later fix or revert on the same paths within 72 h). The hourly
 `commit-risk` duty calls that measurement on its own ledger and fills scored
