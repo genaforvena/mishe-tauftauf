@@ -93,6 +93,43 @@ def test_queued_wake_refreshes_its_clock_before_dossier(home, monkeypatch):
     assert "this wake started at 1970-01-01T01:23:20Z" in engine.calls[0][1]
 
 
+def test_wake_that_waits_out_a_hold_reports_its_clock_after_the_wait(home, monkeypatch):
+    """A start that waited out a promotion hold counts its wake from the wait's end.
+
+    The hold wait refreshes ``now`` (and finished_at adds engine time to it), so a
+    stale pre-wait clock would date the wake's own trigger check a whole hold early
+    and miss an edge that landed during the wait. 2026-12-23: five roles' dossiers
+    stated 15:41Z while their work-start records, written 16:03Z, show a 22 min wait."""
+    import types
+    owed.touch_inbox(home, "genome")
+    (home / "hold").write_text("promotion: short activation hold; wakes resume automatically\n")
+    base = time.monotonic()
+
+    def monotonic():
+        return base
+
+    fake_time = types.SimpleNamespace(monotonic=monotonic)
+    for name in dir(time):
+        if not name.startswith("__") and name != "monotonic":
+            setattr(fake_time, name, getattr(time, name))
+    monkeypatch.setattr(wake, "time", fake_time)
+    waits = []
+
+    def wait_hold(home, *, wait_s):
+        waits.append(wait_s)
+        (home / "hold").unlink()      # the promotion finished during the wait
+        return True
+
+    monkeypatch.setattr(wake, "_wait_for_promotion_hold", wait_hold)
+    engine = FakeEngine(do_yield)
+    result = wake.run_wake(home, "genome", roles=ROLES, engine=engine, now=NOW,
+                           mail_reader=lambda *a: [], starter=lambda *_: None,
+                           wall_clock=lambda: 5000.0)
+    assert result.outcome == "completed"
+    assert waits
+    assert "this wake started at 1970-01-01T01:23:20Z" in engine.calls[0][1]
+
+
 def test_no_routed_model_waits_without_dispatch_or_engine_call(home, monkeypatch):
     write_json(home / "engine" / "routes.json", {"version": 1, "roles": {
         "genome": [{"engine": "omp", "model": "provider/model", "account": "missing"}],
