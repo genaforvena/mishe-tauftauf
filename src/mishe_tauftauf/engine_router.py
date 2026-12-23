@@ -1733,6 +1733,18 @@ class RoutedEngine:
                     tried.add(key)
                     continue
                 raise
+            except Exception as exc:
+                # A provider error that is not one of the typed engine failures (e.g. a raw HTTP
+                # 404/500 from the model provider) must not crash the wake without a yield. Treat it
+                # like a refusal: no confirmed effect, cool the candidate, fall through to the next
+                # candidate now instead of letting the wake die with exit 3 and no yield.
+                now = time.time() * 1000
+                record(self.home, {**attempt, "event": "fallback",
+                                   "reason": f"provider error: {exc}", "scope": "role",
+                                   "cool_off_s": self.cool_off_ms / 1000}, now_ms=now)
+                self._cool(cand, now)
+                tried.add(key)
+                continue
             yielded = bool(key_wake) and yielding.receipt_path(self.home, key_wake).exists()
             # Quota spent after the run acted: the effect is unknown (no yield), so the wake stays unknown and does
             # not fall through, but the account is out for every role until its window resets.
