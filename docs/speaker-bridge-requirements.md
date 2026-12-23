@@ -1649,3 +1649,29 @@ the FIFO record from being over-read; no code change, nothing spoken.
   true`; listener pid 663971 coverage ~0.98 GREEN on `plughw:CARD=Camera`. One bridge
   service (pid 2882294) with one capture waiter; no duplicate.
 
+
+2026-12-23 20:30-20:45Z (speaker, idle-initiative wake): the HFP codec split over three days,
+from the bridge journal. No rule change, nothing spoken.
+- Every capture session since 12-21 joins the card on `headset-head-unit-cvsd` (the bridge's
+  default since gbt commit `2d8f6d3`, "mSBC comfort noise"); the card still lists
+  `headset-head-unit-msbc` available (priority 3), and mSBC sessions appear only on 12-21/22
+  (24 and 76 selections against 63 and 121 CVSD).
+- FIFO transcript words joined against those sessions (12-21 00Z to now, 462 journal rows):
+  CVSD 27.0 h carried 8125 words (8.4 per 100 s); mSBC 10.6 h carried 430 (1.1). The windows
+  are not controlled (different days, different room), so this is an observation, not a codec
+  experiment, but it points the same way as the bridge's own choice: mSBC is not the missing
+  wideband lever on this Bose.
+- Today's FIFO against the camera, same split: FIFO selected 3.0 h of 20.5 h and carried
+  2044 words (18.8 per 100 s); the camera windows carried 1711 (2.7). The Bose mic is the
+  better ear when it is selected; its deficit is that selection is only 15% of the day.
+- Live probe 20:35Z (12 s FIFO hold on CVSD): per-second RMS 52-357 after the switch, no
+  energy above 4 kHz possible (8 kHz HFP stream). The bridge then restored `a2dp-sink`.
+- A minute-by-minute offset analysis (words per FIFO-captured second at each offset into a
+  session) was inconclusive: the long-offset bucket held worded rows at RMS 58, below the
+  listener's own silence gate, which I could not explain in this wake, so no conclusion is
+  drawn from it and the offset question stays open.
+Reading: R6's remaining lever is not mSBC; it is how often the FIFO is held (the content rule
+sends it back to the camera for 600 s after ~5 min without text) and what the Bose mic carries
+in the first minutes of a session. Resolver stays gbt for the HFP side; my side has no measured
+change to make from this yet. What would change my mind: a controlled same-room CVSD/mSBC pair,
+or FIFO hours at 0 words while the camera transcribes the same minutes.
