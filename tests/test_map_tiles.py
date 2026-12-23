@@ -308,9 +308,25 @@ def test_ghost_line_dates_the_last_label_instead_of_opaque_hours():
                  "label_utc": "2026-11-11T13:39Z",
                  "guess": {"room": "bedroom", "confidence": 0.15}},
     }
-    text = mt.frame(_model(_state(markers)), NOW)
-    assert "? Ilya: UNKNOWN, last known bedroom (label on 2026-11-11, 8.7d ago)" in text
+    model = _model(_state(markers))
+    text = mt.frame(model, NOW)
+    assert "? Ilya: UNKNOWN, last label bedroom on 2026-11-11, 8.7d ago; too old to place" in text
     assert "208.9 h old" not in text
+    assert not any(p == "ilya" for _, _, _, p in model["sprites"])
+
+
+def test_ghost_label_stops_placing_a_token_at_168h_but_keeps_history():
+    for age_h, placed in ((167.9, True), (168.0, False)):
+        marker = {"room": "bedroom", "confidence": "UNKNOWN", "age_h": age_h,
+                  "label_utc": "2026-11-05T07:02Z",
+                  "guess": {"room": "bedroom", "confidence": 0.15}}
+        model = _model(_state({"ilya": marker}))
+        assert any(p == "ilya" for _, _, _, p in model["sprites"]) is placed, age_h
+        line = [l for l in mt.frame(model, NOW).splitlines() if "Ilya:" in l][0]
+        if placed:
+            assert "last known bedroom" in line and "too old" not in line
+        else:
+            assert "last label bedroom" in line and "too old to place" in line
 
 
 def test_guess_line_dates_the_last_label_beside_the_guess_room():
@@ -332,7 +348,7 @@ def test_legend_fails_closed_on_missing_or_malformed_label_date():
             marker["label_utc"] = lutc
         text = mt.frame(_model(_state({"ilya": marker})), NOW)
         ilya_line = [line for line in text.splitlines() if "Ilya:" in line][0]
-        assert "(label 8.7d old)" in ilya_line
+        assert "last label bedroom 8.7d old; too old to place" in ilya_line
         assert "208.9 h old" not in ilya_line
         assert "2026-" not in ilya_line
 
@@ -345,8 +361,8 @@ def test_undrawn_room_names_the_recorded_place_instead_of_no_place():
     }
     model = _model(_state(markers))
     text = mt.frame(model, NOW)
-    assert ("? Rozalia: UNKNOWN, last known kitchen stall "
-            "(not drawn on this map; label on 2026-11-05, 8.7d ago)") in text
+    assert ("? Rozalia: UNKNOWN, last label kitchen stall "
+            "(not drawn) on 2026-11-05, 8.7d ago; too old to place") in text
     assert "Rozalia: no place recorded" not in text
     assert not any(p == "rozalia" for _, _, _, p in model["sprites"])
     assert all(len(line) <= mt.MAX_WIDTH for line in text.splitlines())
@@ -372,7 +388,7 @@ def test_undrawn_room_fails_closed_on_missing_or_malformed_marker():
               "label_utc": "garbage"}
     line = [line for line in mt.frame(_model(_state({"rozalia": marker})), NOW).splitlines()
             if "Rozalia:" in line][0]
-    assert "not drawn on this map; label 8.7d old" in line
+    assert "last label kitchen stall (not drawn) 8.7d old; too old to place" in line
     assert "2026-" not in line
 
 

@@ -22,7 +22,8 @@ Rules:
   - A marker's room comes only from the newest label for that person.
   - Freshness: <= 2 h  -> confidence "medium"; <= 24 h -> "low"; older or missing -> UNKNOWN.
   - Two rooms named in one label -> "low" and the marker sits in the first room named.
-  - UNKNOWN markers are drawn as a grey ghost at the last known room (or in the side panel).
+  - UNKNOWN markers are drawn as a grey ghost at the last known room (or in the side panel),
+    unless the label is older than 168 h: then it is history in the legend, no token.
   - Best guess per person: room from the newest room label, confidence from its
     freshness (medium 0.8, low 0.5, ghost decays by half-life 12 h). Camera activity
     is cited in the evidence phrase but never raises a person's number.
@@ -690,13 +691,18 @@ def add_guesses(rows, activity):
         r = rows[person]
         base_room, base_conf, base_why = None, 0.0, "no room label ever"
         if r.get("room") is not None:
-            if r["confidence"] == "medium":
-                base_conf = 0.8
+            base_why = r["why"]
+            if map_tiles.ghost_stale(r):
+                # A week-old ghost label is history, not a position: it stays in the
+                # evidence phrase, and only an independent prior may guess a room.
+                pass
+            elif r["confidence"] == "medium":
+                base_conf, base_room = 0.8, r["room"]
             elif r["confidence"] == "low":
-                base_conf = 0.5
+                base_conf, base_room = 0.5, r["room"]
             else:
                 base_conf = max(FLOOR, 0.6 * 0.5 ** (r["age_h"] / 12.0))
-            base_room, base_why = r["room"], r["why"]
+                base_room = r["room"]
         best_room, best_conf, why = base_room, base_conf, base_why
         if night and person in ("ilya", "rozalia"):
             prior, prior_room, where = _best_hour_prior(NOW.hour)
@@ -1045,7 +1051,11 @@ def svg(rows, activity, rssi, fp_doc, fp_error):
     for person in PEOPLE:
         r = rows[person]
         place = ROOM_LABEL[r["room"]] if r["room"] else "UNKNOWN"
-        lines.append("%s: %s, marker confidence %s (%s)" % (person, place, r["confidence"], r["why"]))
+        if map_tiles.ghost_stale(r) and r["room"]:
+            lines.append("%s: UNKNOWN, last label %s, marker confidence %s (%s)"
+                         % (person, place, r["confidence"], r["why"]))
+        else:
+            lines.append("%s: %s, marker confidence %s (%s)" % (person, place, r["confidence"], r["why"]))
     lines.append(rssi["text"])
     lines.append(activity_footer(activity))
     lines.append(rssi_history_footer())

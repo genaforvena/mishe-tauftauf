@@ -886,6 +886,27 @@ def test_ghost_age_bands_to_days_beyond_two_days():
     assert mr._ghost_age(30.0) == "30 h"
 
 
+def test_week_old_ghost_label_is_history_not_a_guess_room(tmp_path):
+    # A 42-day-old label used to place Bruno in the bedroom through the 0.15
+    # ghost floor. Past 168 h the marker keeps the last label as history for
+    # the window/footer, but no guess room or SVG token comes from it.
+    site = _site(tmp_path, _activity({}))
+    _floorplan(site)
+    old = (_now() - datetime.timedelta(hours=169)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    (site / "spatial/work/household/labels.tsv").write_text(
+        "%s\tbruno=bedroom_window\n" % old)
+    state, svg = _render(site)
+    mk = state["markers"]["bruno"]
+    assert mk["room"] == "bedroom" and mk["confidence"] == "UNKNOWN"
+    assert mk["why"].startswith("ghost: label ")
+    assert mk["guess"]["room"] is None
+    assert mk["guess"]["confidence"] == 0.0
+    assert "ghost: label" in mk["guess"]["evidence"]
+    assert "bruno best guess" not in svg
+    assert "bruno: UNKNOWN, last label bedroom" in svg
+    assert "bruno: no position, ghost: label" in svg
+
+
 def test_fingerprint_that_is_a_list_is_unknown_and_render_completes(tmp_path):
     site = _site(tmp_path, _activity({}))
     _floorplan(site)

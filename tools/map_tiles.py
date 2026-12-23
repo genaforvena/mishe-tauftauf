@@ -90,6 +90,7 @@ CAMERA_SUPPLY_TAIL_BYTES = 512 * 1024  # a week of rows is ~112 KiB; four times 
 AUDIO_SPEECH = frozenset(("HINT", "NO_HINT"))  # NO_HINT = speech heard, no hint word
 
 GHOST_BELOW = 0.3     # a guess under this number is shown as a ghost, not a letter
+GHOST_STALE_LABEL_H = 168  # mirrors household_view.BRUNO_STALE_LABEL_H: a week-old ghost label no longer places a person
 PEOPLE = ["ilya", "rozalia", "bruno"]
 NAMES = {"ilya": "Ilya", "rozalia": "Rozalia", "bruno": "Bruno"}
 LETTER = {"ilya": "I", "rozalia": "R", "bruno": "B"}
@@ -124,6 +125,20 @@ CHARS = {
 
 def _num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def ghost_stale(marker):
+    """True when an UNKNOWN marker's last label is too old to place a person.
+
+    A ghost is history once its label is older than GHOST_STALE_LABEL_H: the
+    map and legend still name the last label and its age, but draw no token in
+    that room and let no guess inherit the position from it. Matches the
+    household window's BRUNO rule (household_view.BRUNO_STALE_LABEL_H).
+    """
+    if not isinstance(marker, dict) or marker.get("confidence") != "UNKNOWN":
+        return False
+    age = marker.get("age_h")
+    return _num(age) and age >= GHOST_STALE_LABEL_H
 
 
 def _near_black_ok(row):
@@ -1561,6 +1576,9 @@ def _draw_sprites(m, state, now):
             kind, at = "fresh", room
         elif _num(gconf) and gconf >= GHOST_BELOW and g.get("room") in m["rooms"]:
             kind, at = "guess", g["room"]
+        elif ghost_stale(mk):
+            # A week-old ghost label is history, not a place: no token in the room.
+            kind, at = None, None
         elif room in m["rooms"]:
             kind, at = "ghost", room
         else:
@@ -1973,6 +1991,14 @@ def _person_line(person, m):
                 line = "%s %s: guess %s (%d%% %s)%s" % (
                     LETTER[person], name, guess_room, pct, short_suffix, last)
         return line
+    if kind is None and ghost_stale(mk) and isinstance(mk.get("room"), str) and mk.get("room"):
+        raw_room = mk.get("room")
+        if raw_room in UNDRAWN_ROOM_NAME:
+            label_room, extra = UNDRAWN_ROOM_NAME[raw_room], " (not drawn)"
+        else:
+            label_room, extra = ROOM_NAME.get(raw_room, raw_room), ""
+        when = "" if dated is None else " " + dated
+        return "? %s: UNKNOWN, last label %s%s%s; too old to place" % (name, label_room, extra, when)
     if kind == "ghost":
         when = "" if dated is None else " (label %s)" % dated
         return "? %s: UNKNOWN, last known %s%s" % (name, ROOM_NAME.get(info["room"], info["room"]), when)
