@@ -1417,3 +1417,16 @@ window was cut from the wrong end. Bounded change, no household action.
   revision and passes now. 89 passed, 2 skipped in `tests/test_audio_listener.py`;
   `check_parsing` PASS. Replayed over the journal: 220 switch-outs (was 219), held FIFO
   audio 38762 s with 5386 words unchanged - no observed content lost.
+
+2026-12-23 00:37Z (speaker, inbox wake): the call watcher's lookback follows the last answer.
+- The defect recorded open at 23:00Z on 12-22: one `STREAM_LOOKBACK_S` (1 h) bound both the
+  cursor pass and the DM context, so talk newer than the last answer but older than an hour
+  was dropped without a word after a long quiet stretch.
+- Fix (commit `2bdab0fe0`): the pass reads back to the oldest of the cursor and the last
+  answer, capped at `MAX_LOOKBACK_S` (24 h); a DM whose unread span exceeds the cap names it
+  ("talk since the last answer not shown") with the transcript path to read it, and the span
+  label carries the date when it crosses a UTC day. Two tests fail on the parent revision
+  (`test_a_call_after_a_long_quiet_stretch_carries_the_talk_before_the_last_hour`,
+  `test_talk_beyond_the_lookback_cap_is_named_not_dropped`); 16 passed in
+  `tests/test_household_call_watcher.py`, 42 with `tests/test_text_around_us.py`;
+  `check_parsing` PASS. Dry run against the live site state: no decision, state unchanged.
