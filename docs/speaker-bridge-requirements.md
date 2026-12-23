@@ -1531,3 +1531,24 @@ observed live, and the R6 capture path rechecked.
   (coverage GREEN). R6's open part stays the content question already recorded: the Bose mic
   delivers floor, not the room, and the listener's content check prefers the camera. Nothing new
   to fix in this repository at this wake.
+
+2026-12-23 17:52-18:05Z (speaker, household-mouth wake): the Bose mic's band, measured. Probes,
+one spoken line, no rule change.
+- The HFP capture is inherently narrowband: a 10 s FIFO hold beside the camera read 53% of its
+  energy below 300 Hz, 28% at 300-1000, 13% at 1-2 kHz, 5% at 2-4 kHz and 0% above 4 kHz (the
+  Bose source is an 8 kHz HFP stream, so 4 kHz is its Nyquist). Its per-second RMS after the
+  switch transient was 350-714 (crest 9-15, zcr ~1100-1500) while the camera read ~400 in the
+  same room: not silence, but low-frequency-heavy telephone audio.
+- Over 12 days of PASS FIFO rows (7227, 12-11 14:40Z to now) the level is never at the listener's
+  floor (`LOW_LEVEL_RMS_MAX` 200): min 300, median 745, max 11507, 68% at or below 1000. So the
+  FIFO is switched out by the content rule (words per 100 s), not by a dead level: GigaAM on a
+  5 s FIFO WAV returned empty text.
+- The listener cycles on the documented 600 s retry (journal 14:20-17:54Z: ~300 s FIFO, then
+  ~600 s camera, repeated); the last hour's status reads `captured_fifo_s` 2131 against
+  `captured_camera_s` 1413, so the Bose gets most of the time and still yields almost no words.
+- What this means for R6: the path exists, flows and is observable (status capture fields), but
+  at ordinary distance it carries a 4 kHz-limited, low-frequency-weighted signal that the
+  Russian model does not transcribe. The remaining lever is on the HFP/BlueZ side (mSBC is the
+  wideband HFP codec; the bridge chose CVSD because mSBC delivered comfort noise on the Bose,
+  per its own comment), so R6's content row stays gbt's with the resolver named. My side does
+  nothing differently until a capture profile carries speech.
