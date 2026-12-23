@@ -8417,3 +8417,39 @@ line. No Python changed. The installed binary still carries the old `--fold`
 (no caller passes it); when the release pin includes this commit the
 rust-measurement source comparison will flag it until the binary is rebuilt and
 reinstalled from the new source, the same action 10.294 took.
+
+### 10.300 The installed `mishe-snapshot` is rebuilt from HEAD; `--project` and `E` output are byte-identical (2026-12-23)
+
+10.299 left the installed binary carrying the retired `--fold`. Before
+changing it, the drift was computed the way `checks/rust-measurement.py` does:
+the install record named source `3be08cabf`, which is an ancestor of the
+release pin `dbfcfe63c`, and the pin does not contain `4cd7dee16` (19:19Z,
+after the pin's 18:56Z), so the release source has no `--fold` removal either
+and the drift paths (`rust/mishe-snapshot/src/**`, manifests) are clean between
+the install source and the pin. The signal was GREEN (`rust-measurement.json`
+state OK, `binaries 9 checked`) for that reason, but the binary would have gone
+RED once a pin included `4cd7dee16`, as 10.299 predicted.
+
+Bounded action taken now, before the RED: a capped release build from HEAD
+(`cargo build --release --locked -j 2`, `nice -n 19`, `MemoryMax=3G` scope,
+target under `SITE/cache/cargo-target`; memory pressure 0.00, 20 GB available
+before it started; 37 s), then a differential on a frozen copy of the live tape
+(304 MB, `/var/tmp/rp-reinstall-20261223/`) before installing:
+
+- `--project` stdout: old and new binaries both 84,989,056 B, `cmp` identical
+  (522,888 lines);
+- the default `E` stream: `cmp` identical;
+- `read ... --fold`: the new binary exits 1 with the usage line.
+
+Installed to `SITE/bin/mishe-snapshot` (old binary and record kept as
+`.prev-20261223T2040Z` / `.install.json.prev-1798058400`; sha256
+`0bc9ba21ea05def7ca2314b5e5fff196ce514b4ab4a22b88ae27f1d53dfeaba4`, source
+`45fe7bc50`, `source_dirty: false`). Then the check itself was run against
+HEAD: GREEN, 9 binaries checked, no drift, no over-trigger, both live views
+equal to the rebuilt ones; senses reader 0.258 + children 0.996 CPU-s at 77 MB,
+genome 0.205 + 0.995 at 67 MB. `_scan_tape_readings` keeps the same projection
+bytes, so the readings are unchanged by this install.
+
+Next: 10.287's second option (fold state in Rust) stays the open slice, its
+paired scan A/B UNKNOWN until built; 10.289/10.290 put its Python half at ~0.6
+CPU-s of the parse and observe, above the 2% bar in principle.
