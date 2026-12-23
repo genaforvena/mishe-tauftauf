@@ -165,6 +165,9 @@ class CodexEngine:
             on_first_output=lambda s: setattr(self, "first_output_s", s))
         error = refused_before_effect(stream) if code != 0 else None
         if error is not None and is_quota_error(error):
+            # The refusal still names the window that reopens: record it before raising so the
+            # router cools the account to the provider's reset, not the flat default (same as spent_quota).
+            self.reset_at = claude_error_text.reset_at({"result": error}, now=time.time())
             raise EngineExhausted(f"account out of quota before any tool call: {error}")
         if error is not None and is_rate_limit_error(error):
             raise EngineRateLimited(f"provider rate limit before any tool call: {error}")

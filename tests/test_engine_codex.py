@@ -77,6 +77,24 @@ def test_spent_quota_records_the_reset_the_refusal_names(tmp_path):
     assert eng.reset_at is not None and eng.reset_at > now + 3600
 
 
+def test_a_pre_effect_quota_refusal_still_records_the_reset_it_names(tmp_path, monkeypatch):
+    # The refusal arrives before any tool call, so run() raises EngineExhausted; the router cools
+    # the account for that error, and must use the named window, not the flat 5400 s default.
+    message = ("You\u2019ve hit your usage limit. Upgrade to Plus to continue using Codex, "
+               "or try again at Dec 24th, 2026 6:22 PM.")
+    def run(command, **kw):
+        Path(kw["stdout_to"]).write_text(json.dumps({"type": "turn.failed", "error": {"message": message}}) + "\n")
+        return 1
+    monkeypatch.setattr(engine_codex.engine_process, "run_bounded", run)
+    prompt = tmp_path / "p.md"
+    prompt.write_text("work")
+    eng = engine_codex.CodexEngine("gpt-6-luna")
+    now = time.time()
+    with pytest.raises(EngineExhausted):
+        eng.run(prompt, env={}, cwd=tmp_path, timeout=5)
+    assert eng.reset_at is not None and eng.reset_at > now + 3600
+
+
 def test_tool_output_quoting_quota_text_is_not_an_error(tmp_path):
     stream = _stream(tmp_path, [
         {"type": "item.completed", "item": {"type": "agent_message", "text": "usage limit reached in docs"}}])

@@ -177,6 +177,25 @@ def test_omp_wakes_use_the_default_first_output_window(tmp_path, monkeypatch):
     assert seen["first_output_s"] == engine_omp.FIRST_OUTPUT_S
     assert "idle_gap" not in seen and "stall_gap" not in seen
 
+
+def test_omp_pre_effect_quota_refusal_records_the_reset_it_names(tmp_path, monkeypatch):
+    # A quota refusal before any tool call raises EngineExhausted; the router cools the account
+    # for that error, so the named window must be recorded like the after-effect path does.
+    rows = ('{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error",'
+            '"errorMessage":"You\\u2019ve hit your usage limit. Upgrade to Plus to continue using Codex, '
+            'or try again at Dec 24th, 2026 6:22 PM."}}\n')
+    def run(command, **kw):
+        Path(kw["stdout_to"]).write_text(rows)
+        return 1
+    monkeypatch.setattr(proc, "run_bounded", run)
+    prompt = tmp_path / "wake.prompt.md"
+    prompt.write_text("work")
+    eng = engine_omp.OmpEngine("opencode-go/subq-savant-1.4-free")
+    now = time.time()
+    with pytest.raises(wake.EngineExhausted):
+        eng.run(prompt, env={}, cwd=tmp_path, timeout=10)
+    assert eng.reset_at is not None and eng.reset_at > now + 3600
+
 def test_codex_wakes_use_the_default_first_output_window(tmp_path, monkeypatch):
     seen = {}
 

@@ -328,6 +328,9 @@ class OmpEngine:
             # refused; classify that refusal the same way the one-shot engine does.
             error = refused_before_effect(stream)
             if error is not None and is_quota_error(error):
+                # The refusal names when the window reopens: record it before raising so the
+                # router cools the account to the provider's reset, not the flat default.
+                self.reset_at = reset_at({"result": error}, now=time.time())
                 raise EngineExhausted(f"account out of quota before any tool call: {error}")
             if error is not None and is_rate_limit_error(error):
                 raise EngineRateLimited(f"provider rate limit before any tool call: {error}")
@@ -351,6 +354,7 @@ class OmpEngine:
             raise
         error = refused_before_effect(stream) if code != 0 else None
         if error is not None and is_quota_error(error):
+            self.reset_at = reset_at({"result": error}, now=time.time())
             raise EngineExhausted(f"account out of quota before any tool call: {error}")
         if error is not None and is_rate_limit_error(error):
             raise EngineRateLimited(f"provider rate limit before any tool call: {error}")
