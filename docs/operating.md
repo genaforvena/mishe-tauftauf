@@ -352,7 +352,13 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
 - **Review backlog:** a review runs after delivery, so a delivered record can
   sit with `review_pending` true. `checks/review-backlog.py` counts those
   records: GREEN when every delivered release's review merged, and RED once any
-  delivered release owes a review — the signal detail carries the count, the
+  delivered release owes a review or still carries a retry rung for a review
+  whose verdict has already merged (a future `review_retry_due` on a record
+  whose `review_pending` is false; `merge_review` clears and stops the rung
+  since 2026-12-23, and the past dues left on 434 already-reviewed records are
+  inert history, not RED). It names that armed-on-a-reviewed-release case apart
+  from review debt, so a regression of the clear-and-stop step reads RED again.
+  The signal detail carries the count, the
   next retry rung (one scheduled retry attempt on the review ladder, eight
   attempts at most) and the newest reviewer failure reason (a spent reviewer quota
   shows there, verbatim, instead of hiding behind the ladder), and names the
