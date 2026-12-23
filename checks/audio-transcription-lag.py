@@ -13,7 +13,9 @@ its idle cadence.
 Reads the newest rows of SITE_HOME/spatial/work/household/audio.jsonl (bounded 4 MB tail):
 
   GREEN    FIFO rows exist in the window and every ``elapsed_s`` is <= 60 s, or the
-           window has listener rows but none from the FIFO (camera active, no FIFO judge)
+           window has listener rows but none from the FIFO (camera active, no FIFO judge;
+           the line names how long ago the newest FIFO row was, so an idle FIFO source
+           is not read as a healthy FIFO judge)
   RED      at least one FIFO row in the window has ``elapsed_s`` > 60 s, or a FIFO row
            failed without one (a worker exception or timeout writes no ``elapsed_s``)
   UNKNOWN  journal missing or unreadable, or no listener rows at all in the window
@@ -44,7 +46,8 @@ LAG_S = 60.0
 DEFAULT_WINDOW_MIN = 60
 
 
-def _rows_in_window(path: Path, since: float) -> list[dict] | None:
+def _tail_rows(path: Path) -> list[dict] | None:
+    """Every listener row in the bounded tail (no window filter), or None when unreadable."""
     try:
         with path.open("rb") as fh:
             fh.seek(0, 2)
@@ -67,26 +70,43 @@ def _rows_in_window(path: Path, since: float) -> list[dict] | None:
             continue
         if not isinstance(row, dict) or row.get("mode") != "listen":
             continue
-        t = row.get("t")
-        if isinstance(t, (int, float)) and t >= since:
+        if isinstance(row.get("t"), (int, float)):
             rows.append(row)
     return rows
+
+
+def _age_words(seconds: float) -> str:
+    """"3h54m" style age, rounding down to the minute."""
+    minutes = int(max(0.0, seconds) // 60)
+    h, m = divmod(minutes, 60)
+    return f"{h}h{m:02d}m" if h else f"{m}m"
 
 
 def measure(home: Path, now: float | None = None,
             window_s: float = DEFAULT_WINDOW_MIN * 60) -> dict:
     now = time.time() if now is None else now
-    rows = _rows_in_window(home / JOURNAL, now - window_s)
-    if rows is None:
+    tail = _tail_rows(home / JOURNAL)
+    if tail is None:
         return {"verdict": UNKNOWN, "why": "audio journal missing or unreadable"}
+    rows = [r for r in tail if r["t"] >= now - window_s]
     if not rows:
         return {"verdict": UNKNOWN,
                 "why": f"no listener rows in the last {int(window_s // 60)} min"}
     fifo = [r for r in rows if "capture.fifo" in str(r.get("source"))]
     if not fifo:
+        # Naming the newest FIFO row's age separates "the FIFO judge heard nothing to
+        # flag" from "no FIFO audio arrived at all": on 2026-12-23 the bridge fed no
+        # FIFO from 06:35Z and this line read GREEN all day with no hint of that.
+        older = [r for r in tail if "capture.fifo" in str(r.get("source"))]
+        if older:
+            last = max(older, key=lambda r: r["t"])
+            when = (f"last FIFO row {_age_words(now - last['t'])} ago at "
+                    f"{time.strftime('%H:%MZ', time.gmtime(last['t']))}")
+        else:
+            when = "no FIFO row in the journal tail"
         return {"verdict": GREEN,
                 "why": f"no FIFO transcriptions in the last {int(window_s // 60)} min "
-                       f"({len(rows)} listener rows from other sources)"}
+                       f"({len(rows)} listener rows from other sources; {when})"}
     # A FIFO row without a numeric elapsed_s is a transcription that raised (a
     # timeout row is exactly this class): it failed, so it is RED, never "no FIFO".
     failed = [r for r in fifo if not isinstance(r.get("elapsed_s"), (int, float))]

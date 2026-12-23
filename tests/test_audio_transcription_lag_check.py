@@ -63,6 +63,25 @@ def test_camera_only_hour_is_green_and_names_no_fifo(tmp_path):
     r = check.measure(tmp_path, now=NOW)
     assert r["verdict"] == check.GREEN
     assert "no FIFO transcriptions" in r["why"]
+    # The tail holds no FIFO row at all: the line must say that, not imply a healthy FIFO.
+    assert "no FIFO row in the journal tail" in r["why"]
+
+
+def test_no_fifo_in_window_names_the_age_of_the_newest_fifo_row(tmp_path):
+    # 2026-12-23: the bridge fed no FIFO from 06:35Z and the detail read only "no FIFO
+    # transcriptions", which a reader takes as a healthy FIFO judge. The age separates them.
+    write_journal(tmp_path, [row(NOW - 4 * 3600 - 300, elapsed_s=1.0),
+                             row(NOW - 60, source=CAMERA, elapsed_s=120.0)])
+    r = check.measure(tmp_path, now=NOW)
+    assert r["verdict"] == check.GREEN
+    assert "last FIFO row 4h05m ago" in r["why"]
+
+
+def test_age_words_rounds_down_to_the_minute():
+    assert check._age_words(59) == "0m"
+    assert check._age_words(60) == "1m"
+    assert check._age_words(3 * 3600 + 54 * 60 + 59) == "3h54m"
+    assert check._age_words(-5) == "0m"
 
 
 def test_old_lag_outside_the_window_is_green(tmp_path):
