@@ -676,7 +676,7 @@ def short_stream_work(stream, key):
     return False if ended and not malformed else None
 
 
-def fleet_day_note(events, now):
+def fleet_day_note(events, now, home=None):
     """Every timeout and no-yield outcome in 24 h across all candidates, or empty.
 
     The RED line is per candidate: ``recurrence_note`` names a key only when it has two
@@ -684,8 +684,16 @@ def fleet_day_note(events, now):
     the check read "3 losses of 8 outcome(s)" while the ledger held 20 timeouts and 3
     quota-spent no-yields in 24 h). This adds the fleet total by cut class. It is output
     only and does not change the exit code.
+
+    Timeout rows are also split by whether a yield receipt settles them: a cut that still
+    handed its work back is a different cost from one that lost it. 2026-12-23: five
+    hard-cap rows in 24 h left no receipt while their work records show commits observed,
+    so the cut class alone cannot say whether the cap lost anything. ``home`` is needed for
+    rows older than the incident window, which evaluate never annotated; without it only
+    its annotations are used.
     """
     cuts = defaultdict(int)
+    receipted = unreceipted = 0
     for ev in events:
         if ev is None or ev["event"] != "outcome" or ev["outcome"] == "yielded":
             continue
@@ -693,12 +701,21 @@ def fleet_day_note(events, now):
             continue
         if ev["outcome"].startswith("timeout"):
             cuts[ev.get("cut") or "timeout"] += 1
+            settled = ev.get("yield_receipt")
+            if settled is None and home is not None:
+                settled = has_yield_receipt(home, ev["wake"], ev["at"])
+            if settled:
+                receipted += 1
+            else:
+                unreceipted += 1
         elif ev["outcome"].startswith("no yield"):
             cuts["no-yield"] += 1
     if not cuts:
         return ""
     parts = ", ".join(f"{n}x {c}" for c, n in sorted(cuts.items(), key=lambda kv: (-kv[1], kv[0])))
-    return f"; fleet 24 h: {sum(cuts.values())} timeout/no-yield row(s) across all candidates ({parts})"
+    handback = f"; hand-back: {receipted} receipted, {unreceipted} not" if receipted or unreceipted else ""
+    return (f"; fleet 24 h: {sum(cuts.values())} timeout/no-yield row(s) across all candidates "
+            f"({parts}{handback})")
 
 
 def evaluate(events, home, now):
@@ -883,7 +900,7 @@ def evaluate(events, home, now):
         if select_only:
             arrivals = [f"select-only:{c['wake']}" for c in select_only]
             event = hashlib.sha256("\n".join(sorted(arrivals)).encode("utf-8")).hexdigest()[:16]
-            return 2, (f"wake-waste: {select_note}" + fleet_day_note(events, now) + missing_detail), event
+            return 2, (f"wake-waste: {select_note}" + fleet_day_note(events, now, home) + missing_detail), event
         if unavailable:
             return 3, "wake-waste: UNKNOWN" + missing_detail, None
         return 0, "wake-waste: GREEN no timeout or no-yield wake with work evidence in the last 2 h", None
@@ -907,7 +924,7 @@ def evaluate(events, home, now):
     else:
         event = None
     return 2, (f"wake-waste: {total} timeout/discard incident(s) in the last 2 h -> " + "; ".join(parts)
-               + fleet_day_note(events, now) + missing_detail), event
+               + fleet_day_note(events, now, home) + missing_detail), event
 
 
 LEDGER_TAIL_LINES = 4000

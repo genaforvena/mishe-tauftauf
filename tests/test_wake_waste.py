@@ -881,6 +881,24 @@ def test_fleet_day_line_counts_timeouts_across_candidates_and_keeps_exit(tmp_pat
     assert mod.fleet_day_note([], NOW) == ""
 
 
+def test_fleet_day_line_splits_timeouts_by_hand_back(tmp_path):
+    # 2026-12-23: five hard caps in 24 h, none with a receipt, though the repo gained their
+    # commits. The fleet line states whether each timeout handed its work back, reading the
+    # receipt for rows evaluate never annotated (outside the 2 h incident window).
+    (tmp_path / "wakes").mkdir()
+    (tmp_path / "wakes" / "settled.yield.json").write_text(
+        json.dumps({"result": "changed", "settled_at": NOW - 3 * 3600}))
+    rows = [ev(wake="settled", cut="hard_cap", at=NOW - 3 * 3600 - 60),
+            ev(wake="lost-1", cut="hard_cap", at=NOW - 4 * 3600),
+            ev(wake="lost-2", cut="stall", at=NOW - 5 * 3600)]
+    note = mod.fleet_day_note(rows, NOW, tmp_path)
+    assert "3 timeout/no-yield row(s)" in note
+    assert "hand-back: 1 receipted, 2 not" in note
+    # No home: only the annotations evaluate made are available, and a 2 h row is annotated.
+    annotated = ev(wake="settled", cut="hard_cap", yield_receipt=True)
+    assert "hand-back: 1 receipted, 0 not" in mod.fleet_day_note([annotated], NOW)
+
+
 def sel(wake="wake-pub-1000", role="pub", at=NOW - 3000):
     return {"event": "select", "outcome": "", "reason": "", "cut": None, "role": role,
             "key": HARD, "wake": wake, "at": at, "scope": None, "cool_off_s": None,

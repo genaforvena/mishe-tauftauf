@@ -434,12 +434,17 @@ ages out, no confirmed incident remains and the reading goes GREEN.
 A lower count can still hide an unclassified arrival; compare the ledger and producer journal
 before treating a falling count as recovery.
 
-A RED line may end with `; fleet 24 h: N timeout/no-yield row(s) across all candidates (Nx class, ...)`.
+A RED line may end with `; fleet 24 h: N timeout/no-yield row(s) across all candidates (Nx class, ...; hand-back: N receipted, N not)`.
 That suffix is a raw ledger tally: every timeout and every non-yielded outcome whose text starts with
 `no yield`, in the last 24 hours across all keys, with no work-evidence filter. So a row it counts can be a
 short no-yield stream the two-hour reading (and the per-key recurrence note) rightly ignores, and a quota
 spend is not singled out: read it as an upper bound on losses, not a loss count. Its use is breadth: a
 day of timeouts spread over several keys stays visible even when no single key reaches the two-loss line.
+The `hand-back` split counts timeout rows whose wake left a yield receipt against those that did not, so a
+cap that was cut after the work was committed reads differently from one that lost its hand-back; a
+receiptless row can still have committed (2026-12-23: five hard caps, none receipted, all with commits
+observed in their work records). It decides nothing either: the split uses the same receipt test
+(and the same retry slack) as the two-hour reading, over the day instead.
 It is output only: the exit code and the two-hour incident reading do not change.
 
 A guard or cgroup kill suppresses the outcome row as well as the yield receipt, so a killed wake leaves
