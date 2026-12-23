@@ -18,7 +18,9 @@ quality band-row order rechecked 2026-12-14; the sing-box LOG retried-handshake 
 the per-device reach row's day median loss token rechecked 2026-12-15; the PAPERVPN END loss ping count rechecked 2026-12-16;
 the Wi-Fi channel-survey crowd count and the `network-wifi` UNKNOWN it adds rechecked 2026-12-19;
 the 80-column DEVICE PING prefix order (every multi-device prefix before a single device)
-rechecked 2026-12-22.
+rechecked 2026-12-22; the WHERE TIME GOES live direct WAN handshake (newest ordinary-host batch,
+median with age, 2.5 h UNKNOWN, and the endpoint detector requiring at least one answer)
+rechecked 2026-12-23.
 
 Status words: **BUILT** (the window shows it with an age or UNKNOWN), **PARTLY** (some of it is
 shown), **MISSING** (not measured or not shown).
