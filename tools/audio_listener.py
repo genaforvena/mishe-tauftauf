@@ -271,13 +271,15 @@ GIGAAM = Worker([str(GIGAAM_PYTHON), "-I", str(Path(__file__).resolve().with_nam
 
 
 class Segment:
-    __slots__ = ("t", "pcm", "new_s", "source")
+    __slots__ = ("t", "pcm", "new_s", "source", "queued_at")
 
-    def __init__(self, t: float, pcm: bytes, new_s: float, source: str = ""):
+    def __init__(self, t: float, pcm: bytes, new_s: float, source: str = "",
+                 queued_at: float | None = None):
         self.t = t
         self.pcm = pcm
         self.new_s = new_s
         self.source = source
+        self.queued_at = queued_at
 
 
 class Segmenter:
@@ -883,6 +885,11 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
     wav = tmp / "segment.wav"
     row = {"t": round(seg.t, 1), "room": room, "source": seg.source or device, "seconds": SEG_S,
            "new_s": round(seg.new_s, 2), "mode": "listen"}
+    if seg.queued_at is not None:
+        # Seconds the segment waited for a worker before classify started: separates a
+        # queue backlog (capture ahead of transcription) from a slow classify itself,
+        # which elapsed_s alone cannot. Absent when the segment was never queued.
+        row["queue_wait_s"] = round(max(0.0, time.monotonic() - seg.queued_at), 2)
     try:
         with wave.open(str(wav), "wb") as w:
             w.setnchannels(1)
@@ -1316,6 +1323,7 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                     ledger.add("captured_fifo" if using_fifo else "captured_camera", 1.0)
                     segs = seg.feed(chunk, time.time(), source)
                     for item in segs:
+                        item.queued_at = time.monotonic()
                         offer(q, item, ledger)
                     if using_fifo:
                         for item in segs:

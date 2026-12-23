@@ -1007,6 +1007,20 @@ def test_shared_transcript_stores_one_pass_and_skips_the_spot(tmp_path, monkeypa
     assert "на кухне холодно" in rows[-1]["hint"]
 
 
+def test_processed_row_carries_queue_wait_apart_from_classify_elapsed(monkeypatch, tmp_path):
+    rows = []
+    monkeypatch.setattr(ah, "emit", lambda site, row: rows.append(dict(row)))
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (1234.0, 8 * ah.RATE))
+    clock = iter([100.0, 104.25, 111.0])
+    monkeypatch.setattr(al.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(ah, "gate_wav", lambda wav: "PASS")
+    monkeypatch.setattr(al, "transcribe_segment", lambda wav, v, row=None: "")
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0, queued_at=96.0)
+    al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert rows[-1]["queue_wait_s"] == 4.0
+    assert rows[-1]["elapsed_s"] == 6.75
+
+
 def test_shared_transcript_still_honours_a_stop_phrase(tmp_path, monkeypatch):
     from mishe_tauftauf import text_around_us as tau
     monkeypatch.setattr(al, "transcribe_segment", lambda wav, vocab, row=None: "стоп")
