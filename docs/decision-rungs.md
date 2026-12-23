@@ -88,6 +88,18 @@ the label (`ci.yml`, `mishe-records/src/lib.rs`), so the shape condition buys on
 escalation across 17 paths while making the rule's decision depend on the diff it is reading. It is
 measured and not adopted: the plain path rule keeps its bar, and the remaining candidates stay with
 the model, which decides them inside its own threshold.
+Re-measured 2026-12-23 22:04Z on the live ledger (783 decided model rows; artifact
+`SITE_HOME/artifacts/system1-shape-veto-20261223.txt`): for 17 of the 23 live candidates the shape
+veto is the only exclusion; the other six also have a below-threshold proposal conflict. Those 17
+would settle 3 escalations together if it were dropped, so the veto is not a formality: each is a
+3-to-9-vote path with one label. It rests on a caution, not an observed disagreement: every
+decided vote on a candidate path agrees with that path's label, whether its diff added (32 of 32)
+or removed (74 of 74) lines. On all 415 paired rows a mind agreed
+with the offer 34 of 48 times (0.708) where the commit only added lines and 290 of 365 (0.795)
+where it removed some (two-sided Fisher p 0.191), so removals are not the harder case. On the 234
+paths that saw both shapes, the model's majority label is the same for both 185 times. The veto
+stays because a path rule cannot see the shape it is reading, but its cost is now measured:
+relaxing it is a reviewed change to the bar, not a reading.
 The rules in force are the `RULES`
 table in `src/mishe_tauftauf/commit_risk_text.py`, which is the authority; the dated replay counts behind each rule are in this file's git history
 (`git log -- docs/decision-rungs.md`), not here.
