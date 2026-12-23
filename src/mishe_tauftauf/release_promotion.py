@@ -1117,6 +1117,18 @@ REVIEW_EXHAUSTED_DUE_S = 21600
 """How long an owner has to answer a spent review-retry ladder before the intention returns."""
 
 REVIEW_RETRY_REARM_GRACE_S = 900
+REVIEW_FIRST_STRAND_S = 7200
+"""How old a delivery must be before an unarmed, result-less first review counts as lost.
+
+The first review runs as one transient unit that leaves only a queue file with
+``state: pending``. A stop/collect cycle or host restart can remove that unit
+before it writes a result, leaving no failed-attempt archive and no
+``review_error``, so the record looks like a first review still in flight for
+good (measured 2026-12-23: 8726520d1159 delivered 2026-12-21 19:07Z had been
+pending 37 h and review-backlog named it stranded). Two hours is well beyond a
+normal review's model call, and a live review unit is checked before this
+threshold re-arms anything.
+"""
 REVIEW_RETRY_DUE_MAX_S = 31 * 86400
 """A retry due farther out than this is a misarmed rung, not a patient wait.
 
@@ -1269,11 +1281,15 @@ def _review_retry_lost(current, now, live_units=frozenset(), timer_shas=frozense
       answers that exactly, where the record cannot, or
     * the record names no retry at all but already carries a ``review_error``:
       the review finished with an error before the ladder existed, and a merged
-      record is never revisited, so it is as lost as a destroyed unit.
+      record is never revisited, so it is as lost as a destroyed unit, or
+    * the record was never armed and names no ``review_error``, but its
+      delivery is older than ``REVIEW_FIRST_STRAND_S``: the first review's
+      transient unit vanished without writing a result. A live unit for its
+      sha was excluded by ``live_units`` above, so a review still running is
+      never duplicated.
 
-    A record with neither a due time, a recorded retry state nor a
-    ``review_error`` was never armed: its first review is still running and
-    nothing is lost.
+    A fresh record with neither a due time, a recorded retry state nor a
+    ``review_error`` is left alone: its first review is still running.
     """
     sha = (current.get("sha") or "")[:12]
     due = current.get("review_retry_due")
@@ -1309,8 +1325,13 @@ def _review_retry_lost(current, now, live_units=frozenset(), timer_shas=frozense
     # revisits a merged record, so it would keep review_pending true for good
     # (2026-11-17: two delivered records with merged: true, a reviewer error,
     # no attempts and no retry state). A fresh record has no review_error and is
-    # still left alone.
-    return "review_error" in current
+    # still left alone; once its delivery is older than REVIEW_FIRST_STRAND_S the
+    # first review's transient unit was collected without a result, so the scan
+    # must arm a retry or the release stays stranded (8726520d1159, 2026-12-23).
+    if "review_error" in current:
+        return True
+    delivered = current.get("delivered_at") or current.get("created_at")
+    return isinstance(delivered, (int, float)) and now - delivered >= REVIEW_FIRST_STRAND_S
 
 
 def review_retry_delay(home, identity, base=REVIEW_RETRY_BASE_S, attempts_max=REVIEW_RETRY_MAX_ATTEMPTS,

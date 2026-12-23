@@ -354,7 +354,13 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   attempts at most) and the newest reviewer failure reason (a spent reviewer quota
   shows there, verbatim, instead of hiding behind the ladder), and names the
   records that cannot recover on their own: ladder exhausted, no rung recorded
-  past the grace, or a rung that never fired.
+  past the grace, or a rung that never fired. The work poll's re-arm scan also
+  arms a record that was never armed once its delivery is older than
+  `REVIEW_FIRST_STRAND_S` (2 h) and no review unit for its sha is live: the
+  first review's transient unit can be collected without writing a result, and
+  without this the record looked like a first review still in flight for good
+  (measured 2026-12-23: `8726520d1159`, delivered 2026-12-21 19:07Z, stayed
+  `review_pending` for 37 h and read as stranded).
   A review request larger than the checker's input budget is a further
   lane, named apart since 2026-12-14: `schedule_review_retry_if_needed`
   marks the record `blocked: oversize` and records a fingerprint of the

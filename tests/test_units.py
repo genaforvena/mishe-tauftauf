@@ -957,7 +957,8 @@ def test_live_review_retry_units_reads_only_units_that_will_still_fire():
     listing = (
         "mishe-release-review-retry-2c6380ae6925-1794914557.timer loaded active waiting A timer\n"
         "mishe-release-review-retry-aaaaaaaaaaaa-1794914557.timer loaded inactive dead A timer\n"
-        "mishe-release-review-retry-bbbbbbbbbbbb-1794914557.service loaded activating start A service\n")
+        "mishe-release-review-retry-bbbbbbbbbbbb-1794914557.service loaded activating start A service\n"
+        "mishe-release-review-cccccccccccc-123456789abc.service loaded active running A service\n")
 
     class Answered:
         stdout = listing
@@ -968,6 +969,8 @@ def test_live_review_retry_units_reads_only_units_that_will_still_fire():
                          "services": ()},
         "bbbbbbbbbbbb": {"timers": (),
                          "services": ("mishe-release-review-retry-bbbbbbbbbbbb-1794914557.service",)},
+        "cccccccccccc": {"timers": (),
+                         "services": ("mishe-release-review-cccccccccccc-123456789abc.service",)},
     }
 
     def broken(argv, **kw):

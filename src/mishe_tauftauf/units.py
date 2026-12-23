@@ -556,6 +556,9 @@ def legacy_next_due_base(base: str) -> str | None:
     return f"mishe-next-due-{tag}"
 
 
+REVIEW_UNIT_PREFIX = "mishe-release-review-"
+"""Unit-name prefix shared by a first review and its retry units."""
+
 REVIEW_RETRY_UNIT_PREFIX = "mishe-release-review-retry-"
 """Unit-name prefix a failed release review's transient retry unit is started under."""
 
@@ -563,13 +566,14 @@ REVIEW_RETRY_LIVE_STATES = frozenset({"active", "activating", "reloading"})
 """``ACTIVE`` column values that mean a retry rung still exists and will still fire."""
 
 
-def live_review_retry_units(prefix: str = REVIEW_RETRY_UNIT_PREFIX, *, run=None) -> dict[str, dict[str, tuple[str, ...]]]:
-    """``sha[:12]`` → ``{"timers": (...), "services": (...)}`` of live retry units.
+def live_review_retry_units(prefix: str = REVIEW_UNIT_PREFIX, *, run=None) -> dict[str, dict[str, tuple[str, ...]]]:
+    """``sha[:12]`` → ``{"timers": (...), "services": (...)}`` of live review units.
 
-    A retry unit is named ``<prefix><sha[:12]>-<epoch>``, so the name carries the
-    record it retries. ``--all`` also lists units that were stopped, which is how
-    a rung a stop/collect cycle removed is told apart from one that merely has not
-    fired yet (``active``/``waiting``) or is running now (``active``/``activating``).
+    A first review runs as ``<prefix><sha[:12]>[-<previous[:12]>]`` and a retry
+    unit as ``<prefix>retry-<sha[:12]>-<epoch>``, so the name carries the record
+    it reviews. ``--all`` also lists units that were stopped, which is how a rung
+    a stop/collect cycle removed is told apart from one that merely has not fired
+    yet (``active``/``waiting``) or is running now (``active``/``activating``).
     The groups let a caller replace a pending deadline without killing work: a
     ``.timer`` may be stopped and re-armed, a ``.service`` is a review running now
     and must never be duplicated.
@@ -587,7 +591,10 @@ def live_review_retry_units(prefix: str = REVIEW_RETRY_UNIT_PREFIX, *, run=None)
         columns = row.split()
         if len(columns) > 2 and columns[0].startswith(prefix) \
                 and columns[2] in REVIEW_RETRY_LIVE_STATES:
-            sha = columns[0][len(prefix):].split("-", 1)[0]
+            rest = columns[0][len(prefix):]
+            if rest.startswith("retry-"):
+                rest = rest[len("retry-"):]
+            sha = rest.split("-", 1)[0]
             group = found.setdefault(sha, {"timers": [], "services": []})
             group["timers" if columns[0].endswith(".timer") else "services"].append(columns[0])
     return {sha: {key: tuple(names) for key, names in groups.items()}

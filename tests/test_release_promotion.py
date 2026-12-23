@@ -1725,6 +1725,35 @@ def test_scan_arms_a_legacy_review_that_failed_without_a_recorded_retry(tmp_path
     assert "review_retry_state" not in read_json(p.record_path(tmp_path,"rel-fresh"))
 
 
+def test_scan_arms_a_first_review_whose_transient_unit_vanished(tmp_path, monkeypatch):
+    # 2026-12-23 live: 8726520d1159 was delivered 2026-12-21 19:07Z and its first
+    # review queue file stayed state=pending with no error and no retry rung, so
+    # review-backlog named it stranded. The transient first-review unit can be
+    # collected without writing a result; the scan re-arms an unarmed record once
+    # its delivery is past REVIEW_FIRST_STRAND_S, leaves a fresh delivery alone,
+    # and never duplicates a live first-review service.
+    from mishe_tauftauf import release_promotion as p
+    (tmp_path/"work/reviews").mkdir(parents=True)
+    (tmp_path/"work/releases").mkdir(parents=True)
+    calls=[]
+    monkeypatch.setattr(p.subprocess,"run",_delegate_non_systemd(
+        lambda argv,**kw: calls.append(argv) or type("R",(),{"stdout":"","returncode":0})()))
+    now=1798015621.0
+    old=now - p.REVIEW_FIRST_STRAND_S - 60
+    for name,sha,delivered in (("rel-strand","d"*40,old),("rel-fresh","e"*40,now-60),
+                               ("rel-running","f"*40,old)):
+        write_json(p.record_path(tmp_path,name),
+                   dict(id=name,sha=sha,source=str(tmp_path),phase="delivered",
+                        review_pending=True,delivered_at=delivered))
+    live={"f"*12:{"timers":(),"services":(f"mishe-release-review-{'f'*12}-{'a'*12}.service",)}}
+    armed=p.rearm_lost_review_retries(tmp_path,clock=lambda: now,live_units=live)
+    assert armed==["rel-strand"], armed
+    assert read_json(p.record_path(tmp_path,"rel-strand"))["review_retry_due"]>now
+    assert "review_retry_state" not in read_json(p.record_path(tmp_path,"rel-fresh"))
+    assert "review_retry_state" not in read_json(p.record_path(tmp_path,"rel-running"))
+    assert len([c for c in calls if c[0]=="systemd-run"])==1
+
+
 def test_work_poll_scan_rearms_only_a_lost_retry(tmp_path,monkeypatch):
     # A destroyed retry unit leaves no result, so merge_review never reaches the
     # record: work poll's scan is the deterministic detector. It must arm a
