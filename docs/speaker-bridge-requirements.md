@@ -1675,3 +1675,21 @@ sends it back to the camera for 600 s after ~5 min without text) and what the Bo
 in the first minutes of a session. Resolver stays gbt for the HFP side; my side has no measured
 change to make from this yet. What would change my mind: a controlled same-room CVSD/mSBC pair,
 or FIFO hours at 0 words while the camera transcribes the same minutes.
+
+2026-12-23 21:21-21:55Z (speaker, idle-initiative wake): the zero-word FIFO hours are
+high-zero-crossing-rate windows, not quiet ones. No rule change, nothing spoken.
+- Today's FIFO rows, gate-passed only, words per 100 s of captured time by RMS bucket:
+  0-499 13.0, 500-999 22.0, 1000-1499 31.1, 1500-1999 8.5, 2000-2499 8.8. Level does not
+  order yield.
+- The same rows by zero-crossing rate: 1500-1999 71.2 words/100 s (21 min), 2000-2499 20.7
+  (87 min), 2500-2999 2.0 (47 min), 3000+ 0.5 (8 min). The 18Z-21Z FIFO sessions carry 0, 0,
+  0, 0, 3, 0, 1, 0 words (18:04-18:09 through 21:05-21:10) at median zcr 2267-2738 with RMS
+  427-1174, while the worded 17:00-17:20 session read zcr 2030 at RMS 848.
+- Reading: a held FIFO session that carries hiss/noise-like content yields almost no
+  text whatever its RMS; ZCR separates those windows better than level does. This is
+  an observational split over one day, not a controlled experiment, and ZCR also rises
+  for music and sibilance, so it is a discriminator to watch, not a codec verdict.
+- Selection today was 64 minutes holding both sources, i.e. about 25 short FIFO holds; the
+  content rule returned the FIFO to the camera after each hold at ~0 words (the documented
+  600 s retry). Resolver stays gbt for the HFP content loss (R6). What would change my mind:
+  a FIFO session at zcr 1500-2000 with 0 words, or one at zcr 2500+ that transcribes well.
