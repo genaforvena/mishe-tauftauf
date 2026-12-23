@@ -219,10 +219,29 @@ signal has changed a reading, not that the command is wrong. The same file with
 
 The exact rule for each built-in signal is in [the reference for the built-in signals](reference-signals.md).
 
-The exact rules for the household audio listener are in [its reference](reference-audio-listener.md).
+### The household audio listener
 
-The exact rules for hold, the host guard (the check that enforces the plant's protected
-limits and can latch it into a hold) and revive are in [their reference](reference-hold-guard-revive.md).
+**In plain words.** The household audio listener is a long-running process that keeps a
+microphone open and cuts it into short, overlapping segments. It transcribes each segment
+of Russian speech with a local GigaAM model, falling back to the smaller Whisper model
+when GigaAM is unavailable, and keeps the passing transcript in a private day file under
+`SITE_HOME/private/text-around-us/`. It only hears: a separate call watcher reads that
+file, and when a row names Mishe it plays the "Yes" clip and sends the call to the
+`speaker` mind. The listener's coverage signal reports how much of the last hour was
+analysed, which can read GREEN while almost nothing was heard, so it also reports what
+share of the segments returned text. The exact rules are in [its
+reference](reference-audio-listener.md).
+
+### Hold, the host guard and revive
+
+**In plain words.** A *hold* is an operator's site-wide stop: owed wakes wait, no model is
+called and the installed units stay in place. A *trip* is different: the host guard sets a
+latch when the plant exceeds a protected limit (heavy load, memory pressure, a stuck
+sentinel) and holds Mishe's units off, killing long-running residents too. A rearm clears
+the latch, and *revive* does that automatically once its checks pass and healthy readings
+hold; a trip can also be cleared by an explicit rearm. A rearm does not restart residents
+the trip killed, so check the `units-after-trip` reading and start any dead resident by
+hand. The exact rules are in [their reference](reference-hold-guard-revive.md).
 
 ## Minds and wakes
 

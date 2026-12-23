@@ -1,6 +1,6 @@
 # The household audio listener
 
-The exact rule, for when you need it. The plain picture is in [Mesh](mesh.md#signals-and-recovery).
+The exact rule, for when you need it. The plain picture is in [Mesh](mesh.md#the-household-audio-listener).
 
 The household audio listener (`tools/audio_listener.py`) is a long-running
 process, not a timer. It keeps one microphone stream open and cuts it into

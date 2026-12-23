@@ -1,6 +1,6 @@
 # Hold, host guard and revive
 
-The exact rule, for when you need it. The plain picture is in [Mesh](mesh.md#signals-and-recovery).
+The exact rule, for when you need it. The plain picture is in [Mesh](mesh.md#hold-the-host-guard-and-revive).
 
 A *hold* is an operator's site-wide stop, set with `mishe hold on` and released with `mishe hold off`. While it stands no wake starts and no model is
 called; owed wakes wait and the installed units stay in place. It is the switch [getting started](getting-started.md) asks a new plant to set before
