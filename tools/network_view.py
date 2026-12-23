@@ -5647,6 +5647,17 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         while j >= 0 and groups[j][0].startswith(" " * 16):
             j -= 1
         return j >= 0 and groups[j][0].startswith("  WI-FI QUALITY")
+    def _exit_node_continuation(i):
+        # exit_line's reasons for non-GREEN clients ride on 17-space rows right
+        # after EXIT NODE: they explain the verdict row itself, not detail the
+        # fallback may spend (live 80x24 02:25Z: "2 of 3 not GREEN: note3
+        # UNKNOWN …" survived while note3's UNKNOWN reason row was cut).
+        if not groups[i][0].startswith(" " * 17):
+            return False
+        j = i - 1
+        while j >= 0 and groups[j][0].startswith(" " * 17):
+            j -= 1
+        return j >= 0 and groups[j][0].startswith("  EXIT NODE")
     # The Wi-Fi rows are promised never cut, but this fallback's last pass drops any
     # middle group except EXIT NODE and the note, so a Wi-Fi block whose wrapped
     # continuations no longer fit lost its reading row while DEVICE PING stayed
@@ -5667,7 +5678,8 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                   if groups[i][0].strip()
                   and not _fallback_spare(groups[i][0])
                   and not _outage_reading(i)
-                  and not _wifi_quality_continuation(i)),
+                  and not _wifi_quality_continuation(i)
+                  and not _exit_node_continuation(i)),
                  None)
         if i is None:
             i = next((i for i in range(len(groups) - 2, 1, -1)
@@ -5679,6 +5691,7 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             i = next((i for i in range(len(groups) - 2, 1, -1)
                       if groups[i][0].strip()
                       and not groups[i][0].startswith("  EXIT NODE")
+                      and not _exit_node_continuation(i)
                       and not groups[i][0].startswith("  note: ")),
                      None)
         if i is None:

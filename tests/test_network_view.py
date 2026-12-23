@@ -2998,6 +2998,21 @@ def test_fit_pane_wifi_quality_rows_survive_a_crowded_pane():
     assert "WI-FI QUALITY" in joined, rows
     assert "5 GHz 10.0% of attempts failed" in joined, rows
 
+def test_fit_pane_keeps_the_exit_node_reason_rows():
+    # Live 80x24 02:25Z: "2 of 3 not GREEN: note3 UNKNOWN …" survived while
+    # note3's reason row, a 17-space continuation of EXIT NODE, was dropped
+    # by the fallback as if it were expendable section detail.
+    rows = ["MISHE NETWORK", "  HOME INTERNET: OK"]
+    rows += [f"  filler{i} a reading" for i in range(30)]
+    rows += ["  EXIT NODE     2 of 3 not GREEN: note3 UNKNOWN",
+             "                 note3 UNKNOWN: egress file stale",
+             "  note: end"]
+    fitted = view._fit_pane(rows, max_rows=8, max_cols=200)
+    joined = "\n".join(fitted)
+    assert "  EXIT NODE" in joined, fitted
+    assert "egress file stale" in joined, fitted
+
+
 def test_fit_pane_keeps_the_wifi_head_when_its_continuations_do_not_fit():
     # Review of release ba60db70: the last middle-drop pass removed any group
     # except EXIT NODE and the note, so a wrapped WI-FI block lost its reading row
