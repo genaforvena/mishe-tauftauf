@@ -1091,6 +1091,22 @@ for line in sys.stdin:
 """
 
 
+def test_retry_window_is_not_a_timeout(tmp_path):
+    """A request skipped inside the retry window was never sent, so it is not a read timeout:
+    otherwise every segment of the window reads gigaam-timeout and skips the whisper fallback."""
+    script = tmp_path / "w.py"
+    script.write_text(FAKE_WORKER)
+    clock = [0.0]
+    c = al.Worker([sys.executable, "-I", str(script)], clock=lambda: clock[0])
+    try:
+        assert c.request("die") is None
+        c.timed_out = True  # as a real read timeout would leave it
+        assert c.request("a.wav") is None
+        assert c.timed_out is False
+    finally:
+        c.close()
+
+
 def test_gigaam_client_answers_reports_failure_as_none_and_restarts_later(tmp_path):
     script = tmp_path / "w.py"
     script.write_text(FAKE_WORKER)
@@ -1102,6 +1118,8 @@ def test_gigaam_client_answers_reports_failure_as_none_and_restarts_later(tmp_pa
         assert c.request("b.wav") == "heard b.wav"
         assert c.request("die") is None
         assert c.request("c.wav") is None  # inside the retry delay: no respawn storm
+        # Not sent, so not a timeout: a stale flag would make transcribe_segment skip whisper.
+        assert c.timed_out is False
         clock[0] = al.GIGAAM_RETRY_S + 1
         assert c.request("c.wav") == "heard c.wav"
     finally:

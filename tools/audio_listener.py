@@ -209,9 +209,12 @@ class Worker:
 
     def request(self, path: str) -> str | None:
         with self.lock:
+            # Reset first: a request that is not sent (inside the retry window) must not inherit
+            # the previous timeout, or every segment of the window reads gigaam-timeout and skips
+            # the whisper fallback.
+            self.timed_out = False
             if self.proc is None and self.clock() < self.retry_at:
                 return None
-            self.timed_out = False
             try:
                 if self.proc is None:
                     self.proc = subprocess.Popen(self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
