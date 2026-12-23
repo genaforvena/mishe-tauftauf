@@ -42,6 +42,8 @@ BUDGET_FILE = SITE / "engine" / "budget.json"
 MAP_STATE_FILE = SITE / "senses" / "map" / "map-state.json"
 RSSI_FP_FILE = SITE / "senses" / "map" / "rssi-fingerprint.json"
 MAP_EVIDENCE_MAX_AGE_S = 1800
+# A ghost label older than this no longer places a person; the window says so plainly.
+BRUNO_STALE_LABEL_H = 168
 STABILITY_WINDOW_S = 7 * 24 * 3600
 XTTS_DIR = Path.home() / ".local/share/tts/tts_models--multilingual--multi-dataset--xtts_v2"
 XTTS_SIZE = 1867929118
@@ -1189,6 +1191,12 @@ def bruno_line(now=None):
     if not isinstance(mk, dict):
         return "BRUNO: no observation yet."
     why = mk.get("why")
+    age = mk.get("age_h")
+    if isinstance(age, (int, float)) and not isinstance(age, bool) and age >= BRUNO_STALE_LABEL_H \
+            and isinstance(why, str) and why.startswith("ghost: label "):
+        # A label this old no longer says where he is; name the age, do not place him.
+        return ("BRUNO: UNKNOWN; last label %.1f d old (%s), too old to place him."
+                % (age / 24.0, mk.get("room") or "room UNKNOWN"))
     if isinstance(why, str) and why.startswith("ghost: label ") and why.endswith(" old"):
         label_age = why[len("ghost: label "):]
         label_age = label_age.replace(" is ", " ", 1)

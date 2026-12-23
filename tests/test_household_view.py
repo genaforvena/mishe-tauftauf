@@ -1274,16 +1274,36 @@ def test_bruno_line_names_the_map_ghost_instead_of_no_observation(tmp_path, monk
     state = tmp_path / "map-state.json"
     state.write_text(json.dumps({"markers": {
         "bruno": {"room": "bedroom",
-                  "why": "ghost: label bedroom_window_watching_rozalia is 41.8d old",
-                  "age_h": 1003.3}}}))
+                  "why": "ghost: label bedroom_window_watching_rozalia is 2.0d old",
+                  "age_h": 48.0}}}))
     monkeypatch.setattr(hv, "MAP_STATE_FILE", state)
     line = hv.bruno_line(time.time())
     assert line.startswith("BRUNO: UNKNOWN;")
-    assert "bedroom_window_watching_rozalia 41.8d old" in line
+    assert "bedroom_window_watching_rozalia 2.0d old" in line
     assert "(bedroom)" in line
     assert "no current observation" in line
     assert "no observation yet" not in line
     assert len(("PATTERNS: collecting (signatures.jsonl); none claimed yet.  " + line)) <= hv.MAX_COLS
+
+
+def test_bruno_line_says_a_week_old_ghost_label_cannot_place_him(tmp_path, monkeypatch):
+    import json
+    import time
+    state = tmp_path / "map-state.json"
+    state.write_text(json.dumps({"markers": {
+        "bruno": {"room": "bedroom",
+                  "why": "ghost: label bedroom_window_watching_rozalia is 41.8d old",
+                  "age_h": 1003.3}}}))
+    monkeypatch.setattr(hv, "MAP_STATE_FILE", state)
+    line = hv.bruno_line(time.time())
+    assert line == "BRUNO: UNKNOWN; last label 41.8 d old (bedroom), too old to place him."
+    assert "ghost label" not in line
+    # A young ghost still names the label, as before.
+    state.write_text(json.dumps({"markers": {
+        "bruno": {"room": "bedroom",
+                  "why": "ghost: label bedroom_window_watching_rozalia is 2.0d old",
+                  "age_h": 48.0}}}))
+    assert "ghost label bedroom_window_watching_rozalia 2.0d old" in hv.bruno_line(time.time())
 
 
 def test_bruno_line_reads_no_observation_only_without_a_fresh_marker(tmp_path, monkeypatch):
