@@ -1734,3 +1734,48 @@ def test_a_selftest_window_diverts_the_transcript_and_never_wakes_the_mind(monke
     assert tau.recent(tmp_path, now + 1, 60) == []
     rows = [json.loads(x) for x in (ah.out_dir(tmp_path) / ah.SELFTEST_CAPTURE).read_text().splitlines()]
     assert rows == [{"t": emitted[0]["t"], "id": "w1", "text": "миша проверка слуха"}]
+
+
+def _psi(avg10: float, avg60: float) -> str:
+    return f"some avg10={avg10:.2f} avg60={avg60:.2f} avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
+
+
+def test_memory_pressure_snapshot_names_host_own_and_hottest_sibling(tmp_path, monkeypatch):
+    root = tmp_path / "user.slice"
+    root.mkdir()
+    (root / "mishe.slice").mkdir()
+    (root / "mishe.slice" / "memory.pressure").write_text(_psi(0.00, 0.00))
+    for name, v10, v60 in (("other.slice", 0.0, 0.5), ("tgft.slice", 2.5, 9.5), ("third.slice", 4.0, 3.0)):
+        (root / name).mkdir()
+        (root / name / "memory.pressure").write_text(_psi(v10, v60))
+    real = al._psi_windows
+    monkeypatch.setattr(al, "_psi_windows", lambda p: (7.5, 12.25)
+                        if str(p) == "/proc/pressure/memory" else real(p))
+    snap = al.memory_pressure_snapshot(root)
+    assert snap == {
+        "host_mem_psi10": 7.5, "host_mem_psi60": 12.25,
+        "own_mem_psi10": 0.0, "own_mem_psi60": 0.0,
+        "sibling_mem_name": "tgft.slice",
+        "sibling_mem_psi10": 2.5, "sibling_mem_psi60": 9.5,
+    }
+
+
+def test_memory_pressure_snapshot_keeps_unreadable_sources_none_not_zero(tmp_path, monkeypatch):
+    monkeypatch.setattr(al, "_psi_windows", lambda p: (None, None))
+    snap = al.memory_pressure_snapshot(tmp_path / "absent")
+    assert snap == {
+        "host_mem_psi10": None, "host_mem_psi60": None,
+        "own_mem_psi10": None, "own_mem_psi60": None,
+        "sibling_mem_name": None,
+        "sibling_mem_psi10": None, "sibling_mem_psi60": None,
+    }
+    root = tmp_path / "partial"
+    (root / "mishe.slice").mkdir(parents=True)
+    (root / "mishe.slice" / "memory.pressure").write_text("garbage\n")
+    (root / "eaten.slice").mkdir()
+    (root / "eaten.slice" / "memory.pressure").write_text("some avg10=bad avg60=1.00 avg300=0.0 total=1\n")
+    monkeypatch.setattr(al, "_psi_windows", lambda p: (None, None)
+                        if str(p).startswith(str(tmp_path)) else (None, None))
+    # A slice with no parseable avg60 is skipped, not named as the hottest.
+    snap = al.memory_pressure_snapshot(root)
+    assert snap["sibling_mem_name"] is None and snap["own_mem_psi60"] is None

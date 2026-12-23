@@ -64,6 +64,7 @@ from pathlib import Path
 
 import audio_hint as ah
 from mishe_tauftauf import text_around_us as tau
+from mishe_tauftauf.memory_reading import psi_some_avg
 
 SEG_S = 8
 HOP_S = 7
@@ -815,6 +816,56 @@ def stop_action(site: Path, row: dict, text: str, now: float, vocab: dict,
     row["action"] = "suspended audio 1 h"
 
 
+def _psi_windows(path: Path) -> tuple[float | None, float | None]:
+    """(avg10, avg60) of the ``some`` line; unreadable or malformed stays None."""
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        return None, None
+    return psi_some_avg(text, "avg10"), psi_some_avg(text, "avg60")
+
+
+def memory_pressure_snapshot(root: Path | None = None) -> dict[str, object]:
+    """Host, own-slice and hottest-sibling memory PSI at the end of a row.
+
+    The 2026-12-23 11:52-13:08Z host memory-PSI episode came from a sibling
+    plant while mishe.slice read 0.00, and GigaAM's worst tail cluster sat
+    inside it (SITE_HOME/discovery/assessment-gigaam-host-psi-composite-20261223.md).
+    The 10-minute discovery scan cannot tie one slow row to an episode, so
+    each row carries the host ``some`` avg10/avg60 and the same windows for
+    mishe.slice and the hottest sibling slice by avg60. Unreadable sources
+    stay None; they are never reported as zero pressure.
+    """
+    host10, host60 = _psi_windows(Path("/proc/pressure/memory"))
+    if root is None:
+        root = Path(f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service")
+    try:
+        slices = sorted(root.glob("*.slice"))
+    except OSError:
+        slices = []
+    own10, own60 = _psi_windows(root / "mishe.slice" / "memory.pressure")
+    sib_name: str | None = None
+    sib10: float | None = None
+    sib60: float | None = None
+    for slice_dir in slices:
+        if slice_dir.name == "mishe.slice":
+            continue
+        value10, value60 = _psi_windows(slice_dir / "memory.pressure")
+        if value60 is None:
+            continue
+        if sib60 is None or value60 > sib60:
+            sib_name, sib10, sib60 = slice_dir.name, value10, value60
+    return {
+        "host_mem_psi10": host10,
+        "host_mem_psi60": host60,
+        "own_mem_psi10": own10,
+        "own_mem_psi60": own60,
+        "sibling_mem_name": sib_name,
+        "sibling_mem_psi10": sib10,
+        "sibling_mem_psi60": sib60,
+    }
+
+
 def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, device: str) -> int:
     """Transcribe and record one segment; returns the words the transcriber heard (0 if none)."""
     tmp = Path(tempfile.mkdtemp(prefix="audio-listen-"))
@@ -881,6 +932,9 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
         # Host 1-min load at the end of classify: lets the elapsed tail be tied
         # to CPU contention from other minds' wakes (health wall 2026-12-06).
         row["load1"] = round(os.getloadavg()[0], 2)
+        # Per-row host/own/sibling memory PSI: joins GigaAM tail latency to a
+        # foreign pressure episode exactly instead of through 10-min scans.
+        row.update(memory_pressure_snapshot())
         # The level the RMS above was measured at: same field on every row so a day's
         # floor can be compared to the gain that produced it (see capture_gain).
         if ledger.gain is not None:
