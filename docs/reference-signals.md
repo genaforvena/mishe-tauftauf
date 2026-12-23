@@ -463,7 +463,8 @@ producer timeout — is what the second sample now settles.
   verified only when no counter went backwards and the gap is 20 seconds to 15 minutes;
   otherwise the sense is UNKNOWN for that slice and the new sample becomes the baseline.
   The verdict is the slice's own limit only; throttling inherited from an ancestor limit is
-  reported separately (`inherited`, from `cpu.stat.local`) and is UNKNOWN, never zero, when
+  reported separately (`inherited`, from `cpu.stat.local`, measured 2026-12-23 as exactly the
+  slice's own throttle plus its ancestor's) and is UNKNOWN, never zero, when
   that file is absent. Observation only: it never changes a quota or trips a guard.
   Since 2026-12-15 the `slice-throttle` duty (`duties.json`, every 300 s, `max_age` 900 s,
   resolver senses) runs the same sampler (`env PYTHONPATH=src python3 -m mishe_tauftauf.slice_throttle --home SITE`)
