@@ -38,6 +38,9 @@ from .runtime_cli import default_home
 from .state_files import read_json, write_json, write_text_atomic
 
 DEFAULT_TIMEOUT = 1800.0
+# Headroom kept under the unit's TimeoutStartSec for settlement, the guard stop and systemd
+# teardown; waiting for a queue slot or a promotion hold must never spend it.
+WAKE_TEARDOWN_MARGIN_S = 60.0
 # A start that waited this long in the dispatch queue refreshes its wall clock before it
 # evaluates owed work and builds the dossier; the clock read at request time otherwise
 # misstates the wake start by the whole queue wait.
@@ -1410,6 +1413,16 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
     guard = wake_memory.MemoryFloorGuard(unit, floor=units.wake_memory_high_bytes(role)).start()
     entered_at = time.time()
     entered_mono = time.monotonic()
+    # systemd's TimeoutStartSec runs from unit start, including any wait for a slot or out
+    # a promotion hold. Waiting can chain holds indefinitely (2026-12-23 pub: 76 min before
+    # the prompt was written), and when it outran the unit budget systemd killed the wake
+    # mid-run and fired the failure signal. Stop waiting cleanly ("held", replay recorded)
+    # once the wait budget is spent, always leaving the engine its ceiling and teardown room.
+    try:
+        engine_budget = max(float(timeout), dossier.engine_ceiling(home, role, timeout))
+    except (OSError, ValueError):
+        engine_budget = float(timeout)
+    wait_deadline = entered_mono + max(0.0, units.WAKE_START_TIMEOUT - WAKE_TEARDOWN_MARGIN_S - engine_budget)
     # Raw non-GREEN reading at entry, not recovery-in-effect: a wake that merely starts inside
     # the 180 s recovery window must not extend it on release (chained wakes otherwise pin the
     # single-slot cap forever on a healthy host).
@@ -1428,7 +1441,7 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
             # A start that lands while a promotion drains running wakes waits in place:
             # it holds no dispatch lock, so the drain finishes, and the trigger it was
             # started for is evaluated then instead of skipped and replayed.
-            if _wait_for_promotion_hold(home, wait_s=lock_wait):
+            if _wait_for_promotion_hold(home, wait_s=min(lock_wait, max(0.0, wait_deadline - time.monotonic()))):
                 now = wall_clock()
             if _held(home, role):
                 try:
@@ -1503,12 +1516,12 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
             # it takes a slot) leaves the queue and waits the hold out here, without a
             # slot or ticket: the promotion is draining running wakes, and a new holder
             # of the shared dispatch lock would extend the drain. The queue gets the
-            # usual budget, and time spent waiting out a hold is on top of it (the wake
-            # unit's TimeoutStartSec is 3x the wake timeout). Without a relevant hold
-            # the old result stands: busy for a saturated queue, held for a hold or
-            # delivery admission.
-            queue_deadline = time.monotonic() + lock_wait
-            overall_deadline = queue_deadline + lock_wait
+            # usual budget, and time spent waiting out a hold is on top of it, but both
+            # stay under wait_deadline so the engine keeps its ceiling inside the unit's
+            # TimeoutStartSec. Without a relevant hold the old result stands: busy for a
+            # saturated queue, held for a hold or delivery admission.
+            queue_deadline = min(time.monotonic() + lock_wait, wait_deadline)
+            overall_deadline = min(queue_deadline + lock_wait, wait_deadline)
             while True:
                 budget = max(0.0, queue_deadline - time.monotonic())
                 supervisor.lock_timeout = budget
@@ -1543,8 +1556,14 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
                         break
                 except DispatchBusy as exc:
                     result = WakeResult("busy", str(exc) or "another wake is running")
-                left = overall_deadline - time.monotonic()
+                left = min(overall_deadline - time.monotonic(), wait_deadline - time.monotonic())
                 if not _promotion_hold_pending(home, wait_s=left):
+                    if result.outcome == "held" and time.monotonic() >= wait_deadline:
+                        try:
+                            record_wake_unserved(home, role, now=now)
+                        except TimeoutError as exc:
+                            print(f"mishe: skip ledger record of {role} deferred: {exc}", file=sys.stderr)
+                        return WakeResult("held", "start budget spent waiting for the queue or a hold")
                     return result
                 if _wait_for_promotion_hold(home, wait_s=left):
                     now = wall_clock()
@@ -1554,10 +1573,10 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
                     except TimeoutError as exc:
                         print(f"mishe: skip ledger record of {role} deferred: {exc}", file=sys.stderr)
                     return WakeResult("held", "hold or delivery admission present")
-                # A new queue window and a new start budget for the next round: the
-                # hold just waited out was not the queue's doing.
-                queue_deadline = time.monotonic() + lock_wait
-                overall_deadline = queue_deadline + lock_wait
+                # A new queue window and a new start budget for the next round, capped by
+                # wait_deadline so chained holds cannot outrun the unit's TimeoutStartSec.
+                queue_deadline = min(time.monotonic() + lock_wait, wait_deadline)
+                overall_deadline = min(queue_deadline + lock_wait, wait_deadline)
         except DispatchBusy as exc:
             return WakeResult("busy", str(exc) or "another wake is running")
         except SupervisorError as exc:

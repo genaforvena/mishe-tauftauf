@@ -1115,6 +1115,30 @@ def test_a_start_queued_for_a_slot_waits_out_a_promotion_hold_instead_of_skippin
     assert "genome" not in (read_json(home / wake.REPLAY_LEDGER) or {})
 
 
+def test_promotion_hold_wait_stops_at_the_unit_start_budget(home, monkeypatch):
+    """Chained holds must not consume the unit's TimeoutStartSec so the engine gets killed.
+
+    2026-12-23 pub: a start queued at 16:03 waited 76 min in holds/queue, wrote its prompt at
+    17:19, and systemd killed it at 17:38 (TimeoutStartSec=5700) mid-wake, firing the failure
+    signal. The wait must stop cleanly with the replay recorded once its budget is spent."""
+    from mishe_tauftauf import hold_text
+    owed.touch_inbox(home, "genome")
+    (home / "hold").write_text(hold_text.PROMOTION_PREFIX + f"\npid={os.getpid()} started=1\n")
+    monkeypatch.setattr(wake, "HOLD_WAIT_POLL_S", 0.01)
+    # Unit budget 70.3 s, engine ceiling 10 s (legacy engine), 60 s teardown margin -> 0.3 s to wait.
+    monkeypatch.setattr(wake.units, "WAKE_START_TIMEOUT", 70.3)
+    monkeypatch.setattr(wake, "WAKE_TEARDOWN_MARGIN_S", 60.0)
+    engine = FakeEngine(do_yield)
+    started = time.monotonic()
+    result = wake.run_wake(home, "genome", roles=ROLES, engine=engine, now=NOW, timeout=10,
+                           mail_reader=lambda *a: [], starter=[].append, lock_wait=30,
+                           wall_clock=lambda: NOW)
+    assert time.monotonic() - started < 3.0
+    assert result.outcome == "held" and engine.calls == []
+    assert read_json(home / wake.UNSERVED_LEDGER)["genome"] == NOW
+    assert read_json(home / wake.REPLAY_LEDGER)["genome"] == NOW
+
+
 def test_wait_for_promotion_hold_returns_at_once_for_manual_or_dead_holds(home):
     from mishe_tauftauf import hold_text
     slept = []

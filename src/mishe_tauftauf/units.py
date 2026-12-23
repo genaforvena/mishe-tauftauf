@@ -55,6 +55,10 @@ def marker_prefix_problem(prefix: str) -> str | None:
             f"run from that plant's pinned release (its runtime/current) so its marker is imported")
 WAKE_TIMEOUT = 1800
 SLACK = 300
+# The wake unit's systemd TimeoutStartSec: initial serialization check, dispatch/reconcile
+# wait budget and the engine's own ceiling all run inside it. wake.run_wake reserves the
+# engine ceiling from this before waiting so a long hold/queue wait ends "held", not killed.
+WAKE_START_TIMEOUT = 3 * WAKE_TIMEOUT + SLACK
 # Doctor is a read-only comparison, but it parses the pin's whole package for import
 # problems (~13 s measured on the live 2636-file pin) and reads the unit dir and every
 # release under it. A 120 s start limit killed it mid-GREEN on a loaded host
@@ -304,7 +308,7 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
         + f"ExecStart={_cmd(cfg, 'wake', '%i', '--repo', str(cfg.repo), '--timeout', str(WAKE_TIMEOUT))}\n"
         # Initial serialization check and dispatch/reconcile each have a
         # bounded lock wait. The engine retains its full configured budget.
-        f"TimeoutStartSec={3 * WAKE_TIMEOUT + SLACK}\nTimeoutStopSec=20\nKillMode=control-group\n"
+        f"TimeoutStartSec={WAKE_START_TIMEOUT}\nTimeoutStopSec=20\nKillMode=control-group\n"
         # MemoryHigh throttles a wake before MemoryMax kills it: an engine plus a 760 MB tape scan
         # otherwise sits at the 1G prefix default and stalls on memory pressure. A protected host
         # drop-in can shadow this value; the wake restores its own floor at runtime (wake_memory).
