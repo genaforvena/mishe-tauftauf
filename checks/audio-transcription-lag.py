@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Detector: a FIFO transcription completion that lagged capture past the recent-window anchor.
+
+Why this exists: the FIFO keep judge (``tools/audio_listener.py``,
+``recent_words_per_100s``) cuts its recent-rate window at the newest captured row since
+commit bc450b56d. That fix matters only when transcription completions lag capture by
+more than ``KEEP_RECENT_S`` (60 s) while the FIFO is carrying speech: the journal of
+2026-12-21 17:40-19:30Z shows 21 FIFO rows with ``elapsed_s`` 60-111 s (worker blocked on
+the 60 s GigaAM timeout or a queue backlog). Nothing watched that lag class before this
+check, so research-methods could only find a recurrence by re-reading the journal on
+its idle cadence.
+
+Reads the newest rows of SITE_HOME/spatial/work/household/audio.jsonl (bounded 4 MB tail):
+
+  GREEN    FIFO rows exist in the window and every ``elapsed_s`` is <= 60 s, or the
+           window has listener rows but none from the FIFO (camera active, no FIFO judge)
+  RED      at least one FIFO row in the window has ``elapsed_s`` > 60 s
+  UNKNOWN  journal missing or unreadable, or no listener rows at all in the window
+
+The lag reading is the symptom that made the anchor fix necessary, not proof the fix
+failed: while completions lag, the ev anchor still keeps the right decision; RED asks
+senses to look at the transcriber/queue and research-methods to check the keep decisions
+during the stall.
+
+Exit: 0 GREEN, 2 RED, 3 UNKNOWN. One line on stdout becomes the duty detail.
+Usage: audio-transcription-lag.py [--home SITE_HOME] [--window-min 60]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+GREEN, RED, UNKNOWN = 0, 2, 3
+SIGNAL = "audio-transcription-lag"
+JOURNAL = Path("spatial/work/household") / "audio.jsonl"
+TAIL_BYTES = 4 * 1024 * 1024
+#: Must match KEEP_RECENT_S in tools/audio_listener.py (pinned by the check's test).
+LAG_S = 60.0
+DEFAULT_WINDOW_MIN = 60
+
+
+def _rows_in_window(path: Path, since: float) -> list[dict] | None:
+    try:
+        with path.open("rb") as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            start = max(0, size - TAIL_BYTES)
+            fh.seek(start)
+            text = fh.read().decode("utf-8", "replace")
+    except OSError:
+        return None
+    lines = text.splitlines()
+    if start:
+        lines = lines[1:]  # the first line may begin mid-record
+    rows = []
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or row.get("mode") != "listen":
+            continue
+        t = row.get("t")
+        if isinstance(t, (int, float)) and t >= since:
+            rows.append(row)
+    return rows
+
+
+def measure(home: Path, now: float | None = None,
+            window_s: float = DEFAULT_WINDOW_MIN * 60) -> dict:
+    now = time.time() if now is None else now
+    rows = _rows_in_window(home / JOURNAL, now - window_s)
+    if rows is None:
+        return {"verdict": UNKNOWN, "why": "audio journal missing or unreadable"}
+    if not rows:
+        return {"verdict": UNKNOWN,
+                "why": f"no listener rows in the last {int(window_s // 60)} min"}
+    fifo = [r for r in rows
+            if "capture.fifo" in str(r.get("source"))
+            and isinstance(r.get("elapsed_s"), (int, float))]
+    if not fifo:
+        return {"verdict": GREEN,
+                "why": f"no FIFO transcriptions in the last {int(window_s // 60)} min "
+                       f"({len(rows)} listener rows from other sources)"}
+    slow = [r for r in fifo if r["elapsed_s"] > LAG_S]
+    if slow:
+        worst = max(slow, key=lambda r: r["elapsed_s"])
+        at = time.strftime("%H:%MZ", time.gmtime(worst["t"]))
+        return {"verdict": RED,
+                "why": f"{len(slow)} FIFO row(s) took over {LAG_S:g} s to transcribe in the "
+                       f"last {int(window_s // 60)} min; max {worst['elapsed_s']:g} s at {at}"}
+    worst = max(r["elapsed_s"] for r in fifo)
+    return {"verdict": GREEN,
+            "why": f"{len(fifo)} FIFO transcription(s) in the last {int(window_s // 60)} min; "
+                   f"max elapsed {worst:g} s"}
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=SIGNAL)
+    ap.add_argument("--home", default=None)
+    ap.add_argument("--window-min", type=int, default=DEFAULT_WINDOW_MIN)
+    args = ap.parse_args(argv)
+    raw = args.home or os.environ.get("MISHE_SEED_HOME") or os.environ.get("MISHE_TAUFAUF_HOME")
+    if not raw:
+        print(f"UNKNOWN {SIGNAL}: no site home")
+        return UNKNOWN
+    reading = measure(Path(raw), window_s=args.window_min * 60)
+    word = {GREEN: "GREEN", RED: "RED", UNKNOWN: "UNKNOWN"}[reading["verdict"]]
+    print(f"{word} {SIGNAL}: {reading['why']}")
+    return reading["verdict"]
+
+
+if __name__ == "__main__":
+    sys.exit(main())

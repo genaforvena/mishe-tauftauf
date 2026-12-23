@@ -1,0 +1,80 @@
+"""checks/audio-transcription-lag.py: a FIFO transcription lag past the recent-window anchor.
+
+The lag of 60 s is the threshold that motivated bc450b56d (the recent-rate cut follows
+captured rows). These tests drive the reading on synthetic journals: the 2026-12-21
+stall class is RED, a normal hour is GREEN, a camera-only hour is GREEN with the reason
+naming no FIFO rows, and missing or empty evidence is UNKNOWN.
+"""
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location(
+    "audio_transcription_lag", REPO / "checks/audio-transcription-lag.py")
+check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(check)
+
+FIFO = "/home/mesh-home/.config/goluboytooth/capture.fifo"
+CAMERA = "plughw:CARD=Camera,DEV=0"
+NOW = 1_800_000_000.0
+
+
+def write_journal(home: Path, rows: list[dict]) -> Path:
+    path = home / check.JOURNAL
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    return path
+
+
+def row(t: float, source: str = FIFO, *, elapsed_s=1.0, mode="listen") -> dict:
+    return {"mode": mode, "source": source, "t": t, "elapsed_s": elapsed_s,
+            "status": "NO_SPEECH"}
+
+
+def test_lag_threshold_matches_the_listener_anchor():
+    tools = str(REPO / "tools")
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    import audio_listener
+    assert check.LAG_S == audio_listener.KEEP_RECENT_S
+
+
+def test_fifo_row_over_sixty_seconds_is_red(tmp_path):
+    write_journal(tmp_path, [row(NOW - 300, elapsed_s=7.0),
+                             row(NOW - 200, elapsed_s=77.38),
+                             row(NOW - 100, elapsed_s=8.0)])
+    r = check.measure(tmp_path, now=NOW)
+    assert r["verdict"] == check.RED
+    assert "1 FIFO row(s) took over 60 s" in r["why"]
+    assert "77.38 s" in r["why"]
+
+
+def test_normal_fifo_hour_is_green(tmp_path):
+    write_journal(tmp_path, [row(NOW - 300), row(NOW - 293, elapsed_s=60.0)])
+    r = check.measure(tmp_path, now=NOW)
+    assert r["verdict"] == check.GREEN
+    assert "2 FIFO transcription(s)" in r["why"]
+
+
+def test_camera_only_hour_is_green_and_names_no_fifo(tmp_path):
+    write_journal(tmp_path, [row(NOW - 60, source=CAMERA, elapsed_s=120.0)])
+    r = check.measure(tmp_path, now=NOW)
+    assert r["verdict"] == check.GREEN
+    assert "no FIFO transcriptions" in r["why"]
+
+
+def test_old_lag_outside_the_window_is_green(tmp_path):
+    write_journal(tmp_path, [row(NOW - 7200, elapsed_s=111.0), row(NOW - 60, elapsed_s=5.0)])
+    r = check.measure(tmp_path, now=NOW)
+    assert r["verdict"] == check.GREEN
+
+
+def test_missing_or_empty_journal_is_unknown(tmp_path):
+    assert check.measure(tmp_path, now=NOW)["verdict"] == check.UNKNOWN
+    write_journal(tmp_path, [row(NOW - 60, source=CAMERA)])
+    assert check.measure(tmp_path, now=NOW, window_s=30)["verdict"] == check.UNKNOWN
+    # Only non-listen rows in the window also count as no evidence.
+    write_journal(tmp_path, [row(NOW - 10, mode="hint")])
+    assert check.measure(tmp_path, now=NOW)["verdict"] == check.UNKNOWN

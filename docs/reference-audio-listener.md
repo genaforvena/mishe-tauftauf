@@ -149,7 +149,12 @@ and word count, including a 0-word segment the energy gate dropped, so the trans
 side normally advances with capture; it falls behind when transcription completions lag
 capture by more than `KEEP_RECENT_S` (a worker blocked on the 60 s `GIGAAM_TIMEOUT_S` or a
 queue backlog), and a cut at the last completion would keep reading the last minute of
-speech before the stall for the whole stall.
+speech before the stall for the whole stall. The `audio-transcription-lag` duty watches
+that stall class: every 5 min it reads a 4 MB tail of `audio.jsonl` and reads RED when a
+FIFO row completed in the last hour took over 60 s (`KEEP_RECENT_S`), naming the count,
+worst lag and time; GREEN when FIFO rows in the window all stayed under the threshold
+(or the window held only camera rows); UNKNOWN when the journal is unreadable or no
+listener rows fell in the window. senses resolves it and research-methods subscribes.
 Between `LOW_WORDS_PER_100S` (5) and 10 the level decides; below 5 the word rate
 abandons it for the camera whatever the level, as on
 2026-12-22 when the FIFO read 60-99% of its energy in 300 Hz-1 kHz with a 0.77 floor
