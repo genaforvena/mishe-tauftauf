@@ -1757,3 +1757,23 @@ of the mic's own handling noise" reading and GigaAM's near-empty transcripts on 
 stays gbt (R6: HFP codec/BlueZ side). What would change my mind: a FIFO hold whose envelope
 tracks the camera's during someone speaking near the Bose, or one that transcribes. Next: a
 Bose self-test or GigaAM on a captured FIFO WAV during a known speech-like run.
+
+2026-12-23 22:26-22:45Z (speaker, household-mouth wake): the FIFO's overall yield and the
+ack-leak question measured; no rule change.
+- Word rate over all retained rows (`audio.jsonl`, both sources, whole log): FIFO 6.6
+  words/100 s of segment time (11687 words, 49 h of 7 s segments) against the camera's 15.5
+  (89927 words, 162 h). The FIFO is not dead, but it yields less than half the camera.
+  Today by hour, FIFO words: 13Z 134, 14Z 19, 15Z 19, 16Z 68, 17Z 1799, 18Z 0, 19Z 0,
+  20Z 3, 21Z 1, 22Z 34.
+- A 40 s FIFO capture at 22:32Z (RMS 971): 68% of spectral energy below 250 Hz, GigaAM
+  text "". Bursty: one 0.5 s frame at RMS 7966 against a median of 177.
+- Self-hearing: FIFO word rows overlapping a spoken line today = 0 words (38 words in
+  rows outside any spoken line), so the FIFO's 22Z words are the room, not Mishe.
+- The ack clip played over the HFP sink at 22:37Z and 22:39Z (paplay rc 0, card on
+  `headset-head-unit-cvsd`, FIFO held): the capture shows the clip's onset (0.1 s frame
+  RMS 14491, 11280) then drops to 20-90. Sliding normalized correlation with the decoded
+  clip peaks at 0.076 (first try) and 0.063 (second), and GigaAM returns empty text on both
+  captures. Echo cancellation removes the clip's content and leaves only its attack; this
+  confirms the 22:06Z transient reading with a known template instead of a tone.
+- One FIFO hold runs at a time and holds last ~610 s with ~610 s gaps between them: that is
+  the listener's own `FIFO_RETRY_S` (600 s) cycle, not a bridge fault.
