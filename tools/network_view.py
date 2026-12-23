@@ -1495,7 +1495,7 @@ def plain_reason(text):
     can act on and ``adb`` is machinery; the fact worth showing is that the phone
     is not attached over USB.  Other reasons keep the producer's own words.
     """
-    plain = "the phone is not connected over USB (adb cannot see it)"
+    plain = "the phone is not connected over USB"
     if text.startswith("the client could not be reached:") and ADB_ABSENT.search(text):
         return plain
     return ADB_ABSENT.sub(plain, text)

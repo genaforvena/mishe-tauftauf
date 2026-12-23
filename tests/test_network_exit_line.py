@@ -101,7 +101,7 @@ def test_an_absent_phone_is_plain_words_without_its_serial(tmp_path):
          "reasons": ["the client could not be reached: adb: device '4d00553d61ab90b7' not found"]},
     ])
     detail = view.exit_line(now=now, paths=[path], presence={}).split("\n")[1]
-    assert detail.strip() == "note3 UNKNOWN: the phone is not connected over USB (adb cannot see it)"
+    assert detail.strip() == "note3 UNKNOWN: the phone is not connected over USB"
     assert "4d00553d61ab90b7" not in detail
 
 
