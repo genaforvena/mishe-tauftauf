@@ -65,6 +65,21 @@ FOLLOWED = "followed"
 ESCAPE_LABEL = "unclear"
 OK, FAIL, UNKNOWN = 0, 2, 3
 
+def _upper_tail(hits: int, rows: int, other_hits: int, other_rows: int) -> float:
+    """P(this side's followed count >= observed) with both sides' totals fixed.
+
+    The band-versus-gate control compares two followed counts, and the raw split
+    reads as a reversal even when the sample cannot tell it from chance: 3 of 23 in
+    the band against 41 of 437 at the gate is one-sided p 0.38. The null is the
+    hypergeometric draw of which rows followed, so the marginals stay as observed.
+    """
+    total, all_hits = rows + other_rows, hits + other_hits
+    if not rows or not other_rows or not all_hits or all_hits == total:
+        return 1.0
+    return sum(math.comb(all_hits, i) * math.comb(total - all_hits, rows - i)
+               for i in range(hits, min(all_hits, rows) + 1)) / math.comb(total, rows)
+
+
 def _band_against_gate(aged: list[tuple[float, bool]]) -> str:
     """Follow-up count for aged ordinary rows: the 0.5-0.7 band against the 0.7 gate's rows.
 
@@ -73,10 +88,15 @@ def _band_against_gate(aged: list[tuple[float, bool]]) -> str:
     low gate decides behave worse than the rows the model decides itself. Both sides are
     already aged, so the counts are like for like. A row offered below the low gate keeps
     ``label: null``, so there is no aged set below it to compare with and none is printed.
+    The tail is printed beside the split so "the band follows more" is a number, not a
+    reading of two fractions.
     """
     band = [hit for value, hit in aged if ORDINARY_CUT <= value < GATE_CUT]
     gate = [hit for value, hit in aged if value >= GATE_CUT]
-    return f"{sum(band)} of {len(band)} followed in the band, {sum(gate)} of {len(gate)} at the {GATE_CUT:g} gate"
+    tail = _upper_tail(sum(band), len(band), sum(gate), len(gate))
+    shown = "p<0.001" if tail < 0.001 else f"p={tail:.3f}"
+    return (f"{sum(band)} of {len(band)} followed in the band, {sum(gate)} of {len(gate)} at the "
+            f"{GATE_CUT:g} gate (one-sided {shown} on the band following more)")
 
 
 def _reject_constant(name):

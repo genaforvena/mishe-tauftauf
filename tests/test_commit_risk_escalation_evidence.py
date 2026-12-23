@@ -88,7 +88,7 @@ def test_decided_ordinary_band_is_reported_with_its_pairing(tmp_path):
     assert ("; decided ordinary at 0.5-0.7 gate: 3 row(s), 2 paired, 1 of 2 agree "
             "(by offer `ordinary` 1 of 2), at the 80% line P(X<=1) = 0.36, by outcome 0 of 0 followed (3 still inside the 72 h window; "
             "lower is better), against aged ordinary rows: 0 of 0 followed in the band, "
-            "0 of 0 at the 0.7 gate") in detail
+            "0 of 0 at the 0.7 gate (one-sided p=1.000 on the band following more)") in detail
 
 
 def test_decided_rows_report_agreement_per_label(tmp_path):
@@ -152,7 +152,7 @@ def test_decided_ordinary_band_counts_its_outcome_without_a_mind_label(tmp_path)
     assert ("decided ordinary at 0.5-0.7 gate: 3 row(s), 0 paired, 0 of 0 agree "
             "(by offer none paired), at the 80% line P(X<=0) = 1.00, by outcome 1 of 2 followed (1 still inside the 72 h window; "
             "lower is better), against aged ordinary rows: 1 of 2 followed in the band, "
-            "0 of 0 at the 0.7 gate") in detail
+            "0 of 0 at the 0.7 gate (one-sided p=1.000 on the band following more)") in detail
 
 
 def test_tail_at_is_the_lower_binomial_tail():
@@ -196,7 +196,19 @@ def test_band_outcome_is_compared_with_the_rows_the_model_decides(tmp_path):
     code, detail = check.evaluate(home)
     assert code == 0
     assert ("against aged ordinary rows: 1 of 2 followed in the band, "
-            "1 of 3 at the 0.7 gate") in detail
+            "1 of 3 at the 0.7 gate (one-sided p=0.700 on the band following more)") in detail
+
+
+def test_upper_tail_reads_the_band_split_as_a_number():
+    # The live control read 3 of 23 followed in the band against 41 of 437 at the gate:
+    # one-sided p 0.38, so the raw fractions are not a reversal. An empty side, or every
+    # row on both sides following, has no contrast and reads p 1.
+    assert abs(check._upper_tail(3, 23, 41, 437) - 0.3806) < 1e-3
+    assert check._upper_tail(0, 0, 0, 0) == 1.0
+    assert check._upper_tail(4, 4, 4, 4) == 1.0
+    # Every band row following and none at the gate is the strongest split the sample can
+    # give: 1 / C(10, 5) over five band rows in ten.
+    assert abs(check._upper_tail(5, 5, 0, 5) - 1 / 252) < 1e-9
 
 
 def test_chance_agreement_is_exact_under_the_permutation_null():

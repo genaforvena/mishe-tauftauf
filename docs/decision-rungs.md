@@ -169,10 +169,12 @@ row. The band cannot calibrate itself on consequences: every band row is also a 
 so its follow-up rate is bounded by that cut's and the band against itself would always
 read equal. The like-for-like control printed beside it is the aged rows above the 0.7 gate,
 which the model decides without the low gate; a band that follows clearly more than those
-rows is what would argue the low gate is too permissive. No aged set exists below the 0.5
-cut to compare with, because a row offered there keeps `label: null`. If paired agreement in
-the decided band (the `25 of 32` below) falls below roughly 80%, raise `ORDINARY_THRESHOLD` back
-toward 0.70; the 56-of-61 figure is the escalation band, which no cut decides.
+rows is what would argue the low gate is too permissive, and the printed one-sided p is
+that judgment as a number (3 of 23 against 41 of 437 is p 0.38, no evidence either way). No
+aged set exists below the 0.5 cut to compare with, because a row offered there keeps
+`label: null`. If paired agreement in the decided band (the `25 of 32` below) falls below
+roughly 80%, raise `ORDINARY_THRESHOLD` back toward 0.70; the 56-of-61 figure is the
+escalation band, which no cut decides.
 
 The gate's cut is a measured number, so the evidence check prints a ladder over every
 paired `ordinary` offer at 0.3, 0.4, the live 0.5 and 0.6: 81/95, 62/72, 47/51,
@@ -181,11 +183,12 @@ each cut would decide and how many a mind confirmed; read both together, never t
 decided count alone. The sample does not separate the cuts, so the gate stays at 0.5
 until a cut decides more at the same or better confirmation.
 
-Read 2026-12-23 13:23Z (latest; supersedes the 2026-12-23 07:51Z read and earlier passes):
+Read 2026-12-23 14:10Z (latest; supersedes the 2026-12-23 13:23Z read and earlier passes):
 the 0.50-0.70 gate band has 32 decided rows, all 32 paired, 25 of 32 matching
-the mind's label (by offer `ordinary` 25 of 32), and 3 of 22 matured fix-or-revert
-outcomes followed, with 10 still inside the 72 h window. The aged
-control reads 3 of 22 followed in the band against 41 of 434 at the 0.7 gate, so
+the mind's label (by offer `ordinary` 25 of 32), and 3 of 23 matured fix-or-revert
+outcomes followed, with 9 still inside the 72 h window. The aged
+control reads 3 of 23 followed in the band against 41 of 437 at the 0.7 gate
+(one-sided p 0.38 on the band following more), so
 nothing yet says the low gate behaves worse than the model's own decisions. Across
 the post-cutoff escalations 208 are paired, 137 agreeing with the offer (77.7
 expected by chance, one-sided p<0.001); both offer texts are fully paired (old 70 of
