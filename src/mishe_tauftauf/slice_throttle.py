@@ -132,15 +132,20 @@ def read_slice_throttle(home: Path, cgroup_root: Path | None = None,
         current = {"at": now, **counters, "local_throttled_usec": local_usec, "period_us": period_us}
         next_state[name] = current
         previous = previous_state.get(name)
+        verdict: dict
         if not isinstance(previous, dict) or "at" not in previous:
             verdict = {"state": "unknown", "reason": "no prior sample (first read after start)"}
         else:
             verdict = throttle_verdict(previous, current, now)
         if verdict["state"] == "verified":
+            inherited: dict = verdict["inherited"]
+            inherited_text = (f"inherited_usec/min={inherited['throttled_usec_per_min']}"
+                              if inherited["state"] == "verified" else "inherited=unknown")
             sample = (f"{name} window={verdict['window_seconds']}s ratio={verdict['ratio']} "
                       f"periods/min={verdict['periods_per_min']} "
                       f"throttled/min={verdict['throttled_per_min']} "
-                      f"throttled_usec/min={verdict['throttled_usec_per_min']}")
+                      f"throttled_usec/min={verdict['throttled_usec_per_min']} "
+                      f"{inherited_text}")
         else:
             sample = f"{name} throttle unknown: {verdict['reason']}"
         readings.append({"id": sense_id, "state": verdict["state"], "sample": sample,

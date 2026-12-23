@@ -139,6 +139,7 @@ def test_read_carries_cpu_stat_local_into_inherited_field(tmp_path):
     plants = next(r for r in readings if r["id"] == "sense.cgroup.mishe-plants.throttle")
     assert plants["throttle"]["inherited"]["throttled_usec"] == 60_000_000
     assert plants["sample"].startswith("mishe-plants.slice window=60.0s ratio=0.5")
+    assert "inherited_usec/min=60000000.0" in plants["sample"]
     # Missing cpu.stat.local on the lifeline slice: the own verdict stands, inherited is UNKNOWN.
     _cgroup(root, 489, 0, 0, "mishe-lifeline.slice")
     st.read_slice_throttle(home, root, now=1000.0)
