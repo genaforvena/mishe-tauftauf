@@ -1458,6 +1458,47 @@ def test_capture_loop_prefers_the_gbt_fifo_and_falls_back_to_the_camera(monkeypa
     assert ledger.device == "plughw:Camera"
 
 
+def test_capture_loop_retries_the_fifo_while_the_camera_keeps_delivering(monkeypatch, tmp_path):
+    """The FIFO retry is a deadline: a camera that never errors must not hold the FIFO out forever.
+
+    2026-12-23: one fallback at 07:05Z left the camera running for 6 h+ because the retry was
+    only read when proc was None, so the documented FIFO_RETRY_S rest never ended.
+    """
+    started = []
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(al.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(al, "start_fifo", lambda fifo, err: started.append("fifo") or object())
+    monkeypatch.setattr(al, "start_arecord", lambda device, err: started.append("arecord") or object())
+    monkeypatch.setattr(al, "stop_proc", lambda proc: None)
+    monkeypatch.setattr(al, "arecord_reason", lambda err: None)
+    monkeypatch.setattr(al, "capture_gain", lambda: None)
+    monkeypatch.setattr(al, "source_gain", lambda: (None, ""))
+    monkeypatch.setattr(al, "write_status", lambda site, doc: None)
+    monkeypatch.setattr(al, "STATUS_EVERY", 1e9)
+    monkeypatch.setattr(al, "gbt_capture_ready", lambda fifo: True)
+    monkeypatch.setattr(al, "FIFO_RETRY_S", 600.0)
+    monkeypatch.setattr(al, "FLOOR_HOLD_S", 8.0)
+    floor_chunk = b"\0" * (al.SEG_S * al.BPS)
+    fifo_reads = iter([floor_chunk, floor_chunk])  # enough floor to hand the FIFO to the camera
+    stop = al.threading.Event()
+    reads = {"n": 0}
+
+    def read(proc, n=al.BPS, timeout=5.0):
+        reads["n"] += 1
+        clock["t"] += 100.0  # a chunk is a second of audio, but the deadline needs crossing
+        if reads["n"] > 8:
+            stop.set()
+        # The camera keeps delivering: no error, no stall, so proc never clears on its own.
+        return next(fifo_reads, b"\x01\x00" * al.BPS)
+
+    monkeypatch.setattr(al, "read_chunk", read)
+    assert al.capture_loop(tmp_path, al.Ledger(), queue.Queue(), "plughw:Camera", stop,
+                           str(tmp_path / "capture.fifo")) is False
+    assert started[:2] == ["fifo", "arecord"]
+    # Past the 600 s deadline the FIFO is reopened; before it, the camera is left alone.
+    assert started.count("fifo") == 2 and started.count("arecord") == 1
+
+
 def test_capture_loop_keeps_the_bose_gain_applied_while_the_fifo_is_held(monkeypatch, tmp_path):
     """A FIFO session checks the source gain and puts a failure on the ledger, not in a log."""
     checks = []

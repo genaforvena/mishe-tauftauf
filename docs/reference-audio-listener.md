@@ -173,7 +173,10 @@ the listener (2026-12-22). The content rate's denominator is the captured second
 workers reported through `heard`, so a segment dropped from a full queue counts in neither
 its words nor its seconds, while a 0-word segment still counts its seconds against the rate.
 The FIFO is retried after `FIFO_RETRY_S` (600 s) so a repaired Bose microphone takes over
-again. Closing the reader on stop or speaking-lock suspension lets the bridge
+again. The retry is a deadline, not a condition of the capture process exiting: at the deadline
+the camera is released and the source chosen again, so a camera that keeps delivering cannot
+hold the FIFO out (2026-12-23: one fallback at 07:05Z kept the camera for 6 h+). Closing the
+reader on stop or speaking-lock suspension lets the bridge
 restore the playback profile. The resident unit passes `--capture-fifo
 /home/mesh-home/.config/goluboytooth/capture.fifo` since 15:17:53Z; its status names the
 FIFO when that is the active source and captures the Bose microphone while the speaker is not talking. While capture

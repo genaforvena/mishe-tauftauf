@@ -124,7 +124,7 @@ CONTENT_MIN_SHARE = 0.5
 LOW_WORDS_PER_100S = 5.0  # words per 100 s at which the FIFO is judged not to carry speech
 KEEP_WORDS_PER_100S = 10.0  # words per 100 s that keep a FIFO past a floor-level window
 KEEP_RECENT_S = 60.0  # the recent window a keep must also hold in: a decaying 600 s rate must not outvote a dead source
-FIFO_RETRY_S = 600.0  # how long the camera runs before the bridge FIFO is tried again
+FIFO_RETRY_S = 600.0  # the camera runs this long before the bridge FIFO is tried again; a deadline, even while the camera keeps delivering
 GAIN_EVERY_S = 30.0  # how often the held FIFO's source volume is checked (set only when it differs)
 GAIN_RETRY_S = 5.0  # after a failed check, read the source again sooner
 LOUD_RMS_MIN = 800.0  # gate-passed segments at/above this level are the ones that can judge transcriber yield
@@ -1208,6 +1208,19 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                 state = "LISTENING"
                 cause = None
                 ledger.add("wall", delta)
+                if proc is not None and not using_fifo and capture_fifo and mono >= fifo_skip_until:
+                    if gbt_capture_ready(Path(capture_fifo)):
+                        # The retry is a deadline, not a condition of proc being None: while
+                        # the camera keeps delivering, proc never clears and the FIFO rest
+                        # would never end (2026-12-23: one fallback at 07:05Z held the camera
+                        # for 6 h+, so the documented retry could not happen). Release the
+                        # camera and let the choice below reopen the FIFO.
+                        stop_proc(proc)
+                        proc = None
+                    else:
+                        # Bridge not ready: re-arm so the camera is not torn down and
+                        # restarted on every chunk while the bridge stays absent.
+                        fifo_skip_until = mono + FIFO_RETRY_S
                 if proc is None:
                     wants_fifo = (bool(capture_fifo) and time.monotonic() >= fifo_skip_until
                                   and gbt_capture_ready(Path(capture_fifo)))
