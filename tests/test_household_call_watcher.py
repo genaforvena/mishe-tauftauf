@@ -161,6 +161,21 @@ def test_fused_call_wakes_and_lookalikes_do_not():
     assert not resp.ht.names_mishe("misery is real")
 
 
+def test_the_rooms_own_name_forms_wake_it_but_lookalike_words_do_not():
+    """Heard calls "мускис"/"муски" and the dialogue name "Муся" wake it, word-exact.
+
+    From the 14-day transcript: "эй мускис мускис" (2026-12-23 04:27Z) and "муски" right
+    after "миша сделайте потише", and "Муся, как называется..." addressing Mishe. The same
+    corpus holds "мускулы"/"мускулатура" (muscles) and "осуществляющемуся", which contain
+    the variants as substrings and must not wake it.
+    """
+    for said in ("эй мускис мускис", "муски", "Муся, как называется по-английски"):
+        assert resp.ht.names_mishe(said), said
+    for said in ("как накачивать мускулы", "его мускулатура состоит из людей",
+                 "объясняется осуществляющемуся в них действию"):
+        assert not resp.ht.names_mishe(said), said
+
+
 def test_a_later_call_sends_only_the_talk_heard_since_the_last_answer(tmp_path, monkeypatch):
     """Being called again must not re-send (and so re-answer) the exchange already answered."""
     site, calls, acks = _site(tmp_path, monkeypatch)

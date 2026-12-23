@@ -49,8 +49,14 @@ the text-around-us stream (`private/text-around-us/YYYY-MM-DD.jsonl`, written by
 names Mishe, it plays the pre-recorded "Yes" clip and sends the call (call time and the last
 three minutes of the stream) to the `speaker` mind as a DM on the plant's chat tape
 (`mishe append --source household-talk`), which touches its inbox and wakes it like any other
-role. The full transcript stays in the day files. The watcher does no intent matching, reply
-templates, or model calls of its own, and its cursor
+role. "Names Mishe" is `household_text.names_mishe`: the wake words in
+`hint_vocabulary.json` (Cyrillic ones of four letters or more also inside a word, because the
+transcriber fuses a call into the previous one as "даамиша"; Latin ones word-level, one edit
+away) plus the room's own forms "мускис", "муски" and "Муся", matched word-exact only, since
+"муски" also sits inside "мускулы" (muscles) and "муся" inside "осуществляющемуся". The room
+was heard calling "эй мускис мускис" on 2026-12-23 04:27Z and addressing Mishe as "Муся" in
+dialogue, and neither woke it before. The full transcript stays in the day files. The watcher
+does no intent matching, reply templates, or model calls of its own, and its cursor
 (`spatial/work/household/speaker-calls.json`) sends a call once. While `quiet.flag` or
 `speech-quiet.json` exists, a call is consumed without an acknowledgement or a wake. Stop
 phrases suspend the microphone in `text_around_us`. The speaking lock keeps the listener deaf

@@ -27,6 +27,12 @@ ROZ_BED_RE = re.compile(r"\brozalia=bedroom")
 
 #: The wake name, matching hint_vocabulary.json's hint_words; Latin forms also match one edit away.
 HINT_WORDS = ("mishe", "миша", "мише", "мишка", "мишей", "мишу", "миш", "misha", "meshie", "mishi")
+#: The room's own forms of the name, matched word-exact only. The transcriber hears a call
+#: as "мускис"/"муски" ("эй мускис мускис", 2026-12-23 04:27Z, and 19:33Z right after
+#: "миша сделайте потише"), and the household addresses Mishe as "Муся" in dialogue. They
+#: stay out of HINT_WORDS because that list matches Cyrillic hints inside a word: "муски"
+#: would fire on "мускулы" (muscles) and "муся" on "осуществляющемуся" (14-day corpus).
+CALL_VARIANTS = ("мускис", "муски", "муся")
 _LATIN_HINTS = tuple(w for w in HINT_WORDS if w.isascii())
 _WORD_RE = re.compile(r"[\w']+", re.UNICODE)
 
@@ -186,13 +192,14 @@ def names_mishe(text: str) -> bool:
     Cyrillic wake words of four letters or more match inside the text: the transcriber fuses
     the call into the previous word ("даамиша"), and a fused call is still a call. The short
     "миш" stays word-exact, and Latin hints stay word-level (exact or one edit away), so
-    "Мишин" and English "misery" (which contains "mishe") never wake the mind.
+    "Мишин" and English "misery" (which contains "mishe") never wake the mind. The room's own
+    forms (CALL_VARIANTS) are word-exact too: "муски" inside a word is "мускулы".
     """
     lowered = text.lower()
     if any(word in lowered for word in HINT_WORDS if not word.isascii() and len(word) >= 4):
         return True
     for word in _WORD_RE.findall(lowered):
-        if is_hint_word(word):
+        if is_hint_word(word) or word in CALL_VARIANTS:
             return True
     return False
 
