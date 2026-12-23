@@ -97,6 +97,18 @@ def _scan(home: Path, now: float) -> dict:
     return fresh
 
 
+def _same_filesystem(a: str, b: str) -> bool:
+    """True when both paths live on one filesystem, so their free-space readings are one pool.
+
+    /var/tmp and /mnt/mishe-scratch are both nvme1n1p1 here (2026-12-23: 8 GiB free read
+    twice), and an unreadable path is reported as separate rather than guessed.
+    """
+    try:
+        return os.stat(a).st_dev == os.stat(b).st_dev
+    except OSError:
+        return False
+
+
 def read(home, *, now: float, scratch: str = "/var/tmp") -> tuple[str, str]:
     """(GREEN|RED, reason). Raises when a reading cannot be taken, so the signal reads UNKNOWN."""
     home = Path(home)
@@ -127,7 +139,9 @@ def read(home, *, now: float, scratch: str = "/var/tmp") -> tuple[str, str]:
         problems.append(f"releases {sizes['releases'] / GIB:.1f} GiB > "
                         f"{RELEASES_LIMIT // GIB} GiB ({'; '.join(parts)})")
     detail = (f"root_free={root_free // GIB}GiB scratch_free={scratch_free // GIB}GiB "
-              f"owned={sizes['owned'] // GIB}GiB releases={sizes['releases'] // GIB}GiB")
+              f"owned={sizes['owned'] // GIB}GiB releases={sizes['releases'] // GIB}GiB"
+              + (f" ({scratch} shares the root filesystem: the two free readings are one pool)"
+                 if _same_filesystem(scratch, "/") else ""))
     return ("RED", "; ".join(problems) + " | " + detail) if problems else ("GREEN", detail)
 
 def spare_releases(home) -> tuple[list[Path], list[Path]]:

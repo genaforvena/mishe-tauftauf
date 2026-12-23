@@ -29,6 +29,22 @@ def test_green_within_limits(tmp_path, monkeypatch):
     assert value == "GREEN" and "root_free=100GiB" in reason
 
 
+
+def test_one_pool_is_named_when_scratch_shares_root(tmp_path, monkeypatch):
+    home = _setup(monkeypatch, tmp_path)
+    monkeypatch.setattr(disk_budget, "_same_filesystem", lambda a, b: True)
+    value, reason = disk_budget.read(home, now=1000.0)
+    assert value == "GREEN" and "shares the root filesystem" in reason
+
+
+def test_same_filesystem_reads_devices_not_names(tmp_path):
+    child = tmp_path / "child"
+    child.mkdir()
+    assert disk_budget._same_filesystem(str(tmp_path), str(child))
+    assert not disk_budget._same_filesystem(str(tmp_path), "/nonexistent-path")
+
+
+
 @pytest.mark.parametrize("kw,needle", [
     ({"root_free": 25}, "root free 25 GiB"),
     ({"scratch_free": 5}, "free 5 GiB"),
