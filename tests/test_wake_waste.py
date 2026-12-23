@@ -952,6 +952,58 @@ def test_select_only_guard_trip_is_attributed(tmp_path, monkeypatch):
     assert "stopped by the containment guard (host filesystem probe unavailable)" in msg
 
 
+class _Journal:
+    def __init__(self, lines, returncode=0):
+        self.stdout = "\n".join(lines)
+        self.returncode = returncode
+
+
+def test_select_only_unit_timeout_is_named_not_a_guard_less_kill(tmp_path, monkeypatch):
+    # 2026-12-23 pub: started 16:03, selected 17:19, systemd terminated the unit at
+    # TimeoutStartSec (95 min) with no outcome row; the guard archive it never had read as
+    # a mystery. The unit's own journal line is the cause.
+    wake = "wake-pub-1798046361851160272"
+    work_start(tmp_path, wake=wake, at=NOW - 3000)
+    calls = []
+
+    def journal(args):
+        calls.append(args)
+        return _Journal([f"{int(NOW - 2900)} host systemd[1]: mishe-wake@pub.service: start operation timed out. Terminating."])
+
+    monkeypatch.setattr(mod, "run_journal", journal)
+    code, msg, _ = mod.evaluate([sel(wake=wake)], tmp_path, NOW)
+    assert code == 2
+    assert "unit mishe-wake@pub.service hit TimeoutStartSec" in msg
+    assert "guard archive absent" not in msg
+    assert calls and calls[0][:2] == ["-u", "mishe-wake@pub.service"]
+
+
+def test_select_only_timeout_outside_the_attempt_window_is_not_borrowed(tmp_path, monkeypatch):
+    # A later unit's timeout must not be attributed to this start: only lines inside
+    # [select - slack, select + WAKE_START_TIMEOUT + slack] count.
+    wake = "wake-genome-1000"
+    work_start(tmp_path, wake=wake, role="genome", at=NOW - 5000)
+    monkeypatch.setattr(mod, "run_journal",
+                        lambda args: _Journal([f"{int(NOW + 2000)} mishe-wake@genome.service: start operation timed out"]))
+    code, msg, _ = mod.evaluate([sel(wake=wake, role="genome", at=NOW - 5000)], tmp_path, NOW)
+    assert code == 2 and "no outcome row" in msg
+    assert "TimeoutStartSec" not in msg
+
+
+def test_select_only_unreadable_journal_keeps_the_plain_cause(tmp_path, monkeypatch):
+    # journalctl failing is unreadable evidence, not a kill: the start keeps its
+    # unclassified cause rather than being attributed on a guess.
+    wake = "wake-pub-1000"
+    work_start(tmp_path, wake=wake)
+
+    def journal(args):
+        raise OSError("journal unavailable")
+
+    monkeypatch.setattr(mod, "run_journal", journal)
+    code, msg, _ = mod.evaluate([sel(wake=wake)], tmp_path, NOW)
+    assert code == 2 and "no outcome row" in msg
+
+
 def test_select_only_ignores_running_old_yielded_and_ended_wakes(tmp_path):
     work_start(tmp_path, wake="wake-recent-1", at=NOW - 1000)      # still inside 40 min
     work_start(tmp_path, wake="wake-old-2", at=NOW - mod.SELECT_ONLY_MAX_S - 60)

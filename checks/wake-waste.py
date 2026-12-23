@@ -44,12 +44,14 @@ import fcntl
 import os
 import re
 import stat
+import subprocess
 import sys
 import time
 from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from mishe_tauftauf import units as unit_text
 from mishe_tauftauf.coverage_event import EVENT_MARK
 from mishe_tauftauf.engine_boundary import background_left_running
 from mishe_tauftauf.engine_codex import EFFECT_ITEM_TYPES, spent_quota_after_effect
@@ -300,6 +302,54 @@ def containment_stop(home, wake, at, *, state=None):
     return None
 
 
+UNIT_TIMEOUT_MARK = "start operation timed out"
+
+
+def run_journal(args):
+    return subprocess.run(["journalctl", "--user", *args], capture_output=True, text=True,
+                          errors="replace", timeout=30)
+
+
+def unit_timeout(role, at, *, run=None):
+    """The systemd start timeout that killed this wake's unit, or None.
+
+    A wake whose start waited in the dispatch queue or out a chain of promotion holds
+    spends the unit's ``TimeoutStartSec`` from the unit start, not from its ledger
+    ``select``: 2026-12-23 pub started at 16:03:19Z, selected at 17:19:23Z and systemd
+    logged "mishe-wake@pub.service: start operation timed out. Terminating." at 17:38:20Z
+    (95 min = ``units.WAKE_START_TIMEOUT``), killing it mid-wake with no outcome row.
+    The guard archive is absent for such a kill, so without this evidence the start is
+    named "killed before reporting; guard archive absent or unreadable", which invites a
+    hunt for a guard trip that never happened.
+
+    Only a timeout line inside ``[at - slack, at + WAKE_START_TIMEOUT + slack]`` is
+    attributed, so a later unit's timeout is never borrowed. ``run`` is the journal
+    runner (args -> CompletedProcess), injectable for tests.
+    """
+    if not isinstance(role, str) or not role or role == "?":
+        return None
+    unit = f"mishe-wake@{role}.service"
+    runner = run if run is not None else run_journal
+    try:
+        result = runner(["-u", unit, "--since", f"@{int(at - GUARD_SLACK_S)}",
+                         "--until", f"@{int(at + unit_text.WAKE_START_TIMEOUT + GUARD_SLACK_S)}",
+                         "-o", "short-unix", "--no-pager"])
+    except (OSError, ValueError, TypeError):
+        return None
+    if getattr(result, "returncode", 1) != 0:
+        return None
+    for line in (result.stdout or "").splitlines():
+        if UNIT_TIMEOUT_MARK not in line:
+            continue
+        try:
+            when = float(line.split(None, 1)[0])
+        except (ValueError, IndexError):
+            continue
+        if at - GUARD_SLACK_S <= when <= at + unit_text.WAKE_START_TIMEOUT + GUARD_SLACK_S:
+            return f"unit {unit} hit TimeoutStartSec ({unit_text.WAKE_START_TIMEOUT // 60} min) and was terminated"
+    return None
+
+
 
 def wake_still_running(home, role, *, dispatch_dir=None) -> bool:
     """Whether a wake of ``role`` still runs: an open dispatch record, or its role run lock held.
@@ -338,7 +388,7 @@ def wake_still_running(home, role, *, dispatch_dir=None) -> bool:
         handle.close()
 
 
-def select_only_starts(home, events, now, *, state=None):
+def select_only_starts(home, events, now, *, state=None, journal=None):
     """Select-only starts 40 min to 24 h old, newest first, or None unreadable.
 
     A guard or cgroup kill suppresses the outcome row as well as the yield receipt, so the wake
@@ -355,6 +405,9 @@ def select_only_starts(home, events, now, *, state=None):
     historical records kept the CLI-startup request clock there, read before a start may queue for
     a dispatch slot, so it can precede the run by half an hour (2026-12-22 15:25Z genome:
     started_at 14:56:54Z, select 15:25:15Z) and age a live wake past the bound (DM #317004).
+    A start whose unit hit its ``TimeoutStartSec`` (``unit_timeout``) is named with that
+    instead of a guard-less kill: on 2026-12-23 pub spent 76 min queued for a slot and was
+    terminated by systemd mid-wake, with no guard archive because no guard trip happened.
     """
     wakes = Path(home) / "wakes"
     if not wakes.is_dir():
@@ -411,7 +464,9 @@ def select_only_starts(home, events, now, *, state=None):
         stopped = containment_stop(home, key, start, state=state)
         if not stopped and wake_still_running(home, role):
             continue
+        timed_out = None if stopped else unit_timeout(role, start, run=journal)
         cause = (f"stopped by the containment guard ({stopped})" if stopped
+                 else timed_out if timed_out
                  else "no outcome row (killed before reporting; guard archive absent or unreadable)")
         found.append({"wake": key, "role": role, "start": start, "age": age, "cause": cause})
     found.sort(key=lambda c: c["start"], reverse=True)
