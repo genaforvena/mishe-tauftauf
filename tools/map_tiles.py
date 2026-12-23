@@ -1946,23 +1946,32 @@ def _person_line(person, m):
                     % (LETTER[person], name, ROOM_NAME.get(info["room"], info["room"]),
                        round(g.get("confidence", 0) * 100), label_room,
                        date, prox_age))
-        suffix = ("hand-set, unvalidated"
-                  if isinstance(evidence, str) and "hand-set prior" in evidence
-                  else "unvalidated")
+        if isinstance(evidence, str) and "hand-set prior" in evidence:
+            suffix = "hand-set, unvalidated"
+            short_suffix = "hand-set"
+        elif isinstance(evidence, str) and "room level prior" in evidence:
+            # A refused gate keeps the window's measured level (adopted but no
+            # hour cell in use); name it "room level" so the legend does not
+            # read as an unvalidated guess and does not hide the refusal.
+            suffix = "room level"
+            short_suffix = "room level"
+        else:
+            suffix = "unvalidated"
+            short_suffix = suffix
         guess_room = ROOM_NAME.get(info["room"], info["room"])
         pct = round(g.get("confidence", 0) * 100)
         line = "%s %s: guess %s (%d%% %s)%s" % (
             LETTER[person], name, guess_room, pct, suffix, last)
-        if suffix != "unvalidated" and len(line) > MAX_WIDTH:
+        if len(line) > MAX_WIDTH:
             # Cheaper shortening first: "; last label" -> "; label" keeps
             # both provenance and unvalidated facts (live Rozalia 104->99).
             short_last = last.replace("; last label", "; label", 1) if last.startswith("; last label") else last
             line = "%s %s: guess %s (%d%% %s)%s" % (
                 LETTER[person], name, guess_room, pct, suffix, short_last)
             if len(line) > MAX_WIDTH:
-                suffix = "hand-set"
+                # Over-wide fallback: shorten rather than wrap and evict a row.
                 line = "%s %s: guess %s (%d%% %s)%s" % (
-                    LETTER[person], name, guess_room, pct, suffix, last)
+                    LETTER[person], name, guess_room, pct, short_suffix, last)
         return line
     if kind == "ghost":
         when = "" if dated is None else " (label %s)" % dated

@@ -1149,7 +1149,10 @@ withheld, rejected or stale learned value) reads
 `(40% unvalidated)`, so the legend names that provenance even when the
 `learned night prior` / `learned Brier` lines fall in the pane cut; a learned
 value in use without a camera-motion witness, or absent or malformed evidence,
-keeps the plain form, never claiming hand-set without that witness. When the
+keeps the plain form, never claiming hand-set without that witness. A refused
+gate keeps the window's measured level instead (`room level prior` in the
+evidence), and the legend reads `guess living room (43% room level)` — naming
+the measured level, never hand-set. When the
 evidence names a learned camera-motion proxy and the label date and age are
 available, the legend says
 `learned hour prior: living room 57%; not occupancy; label bedroom 2026-11-11 32.3d`:

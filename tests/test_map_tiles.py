@@ -253,8 +253,33 @@ def test_guess_line_names_hand_set_when_evidence_proves_it():
     text = mt.frame(_model(_state(living)), NOW)
     assert "I Ilya: guess living room (40% hand-set, unvalidated); last label bedroom 2026-11-11, 31.6d ago" in text
     assert "R Rozalia: guess living room (40% hand-set, unvalidated); label kitchen_stall 2026-11-11, 31.6d ago" in text
-    assert all(len(line) <= mt.MAX_WIDTH for line in text.splitlines())
 
+
+def test_guess_line_names_room_level_when_gate_refused():
+    # Live 2026-12-23: the living-room night gate is adopted but refused on the
+    # newest 7 days (forward_confirmed false), so room_prior keeps the window's
+    # measured level 0.43 instead of the hand-set 0.4. The legend must name
+    # "room level", not "(43% unvalidated)".
+    evidence = ("night prior 21-05 UTC (assumed local night, living_room; room level prior 0.43 "
+                "(learned hour prior beats hand-set 0.4 and the night base rate on held-out night "
+                "hours; pooled win; not significant once hours are clustered by date (t -0.28, "
+                "learned side); refused: the newest 7 days (27 hours) scored learned 0.2549 against "
+                "hand-set 0.2119)); last label: ghost")
+    markers = {
+        "ilya": {"room": "bedroom", "confidence": "UNKNOWN", "age_h": 757.8,
+                 "label_utc": "2026-11-11T13:39Z",
+                 "guess": {"room": "living_room", "confidence": 0.43,
+                           "evidence": evidence}},
+        "rozalia": {"room": "living_room", "confidence": "UNKNOWN", "age_h": 757.8,
+                    "label_utc": "2026-11-11T13:45Z",
+                    "guess": {"room": "living_room", "confidence": 0.43,
+                              "evidence": evidence}},
+    }
+    text = mt.frame(_model(_state(markers)), NOW)
+    assert "I Ilya: guess living room (43% room level); last label bedroom 2026-11-11, 31.6d ago" in text, text
+    assert "R Rozalia: guess living room (43% room level); last label living room 2026-11-11, 31.6d ago" in text, text
+    assert "(43% unvalidated)" not in text, text
+    assert all(len(line) <= mt.MAX_WIDTH for line in text.splitlines()), text
 
 def test_learned_camera_motion_guess_names_proxy_and_not_occupancy_within_width():
     evidence = ("day prior 20 UTC (learned camera-motion proxy, not occupancy; "
