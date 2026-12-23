@@ -54,7 +54,8 @@ from mishe_tauftauf.coverage_event import EVENT_MARK
 from mishe_tauftauf.engine_boundary import background_left_running
 from mishe_tauftauf.engine_codex import EFFECT_ITEM_TYPES, spent_quota_after_effect
 from mishe_tauftauf.engine_process import POLL_S
-from mishe_tauftauf.router_text import opencode_go_terminal_error, stream_events, unresolved_model_error
+from mishe_tauftauf.router_text import (opencode_go_terminal_error, stream_events,
+                                       terminal_error_label, unresolved_model_error)
 
 
 WINDOW_S = 2 * 3600
@@ -784,6 +785,12 @@ def evaluate(events, home, now):
         if cause == "no yield" and isinstance(key, str) and key.startswith("omp:"):
             try:
                 provider_error = opencode_go_terminal_error(stream)
+                # An error followed by another turn is not terminal; only a stream that
+                # ended on agent_end can take the shared terminal-error label. This names
+                # raw refusals outside opencode-go (tokenrouter HTTP 404, 2026-12-23) that
+                # would otherwise fall through to the clean-turn-completion label.
+                if not provider_error and ended_without_yield(stream):
+                    provider_error = terminal_error_label(stream)
             except OSError:
                 provider_error = None
                 unavailable.append(f"{ev['role']} {ev['wake']}: provider detail unavailable")

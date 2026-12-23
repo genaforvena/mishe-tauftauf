@@ -471,6 +471,28 @@ def test_opencode_loss_names_the_terminal_provider_error(tmp_path, error, label)
     assert f"1x no yield: {label}" in msg
 
 
+def test_no_yield_on_a_raw_provider_error_is_not_blamed_on_the_model(tmp_path):
+    # 2026-12-23 14:39Z: steward and research-methods died when tokenrouter answered the
+    # model request with a raw HTTP 404. The stream still ended on ``agent_end``, so the
+    # clean-turn label blamed the model that never yielded; the provider error is the cause.
+    (tmp_path / "wakes").mkdir()
+    err = {"role": "assistant", "content": [], "stopReason": "error", "errorStatus": 404,
+           "errorMessage": "404 Not found.\nNot found. (type=bad_response_status_code param=bad_response_status_code)"}
+    events = [
+        {"type": "tool_execution_end", "toolCallId": "call-1", "toolName": "bash"},
+        {"type": "message_end", "message": err},
+        {"type": "agent_end", "messages": [err], "isTerminal": True},
+    ]
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_bytes(
+        b"x" * (2 * 1024 * 1024) + b"\n" + "\n".join(map(json.dumps, events)).encode() + b"\n")
+    code, msg, _ = mod.evaluate(
+        [ev(key="omp:tokenrouter/deepseek/deepseek-v4.1-flash-1214-free:-",
+            outcome="no yield (exit 3)", reason="", wake="w1")], tmp_path, NOW)
+    assert code == 2
+    assert "no yield: HTTP 404: 404 Not found." in msg
+    assert "model never yielded" not in msg
+
+
 def test_no_yield_names_a_tool_call_written_as_prose(tmp_path):
     # 2026-12-03 22:46Z: the health wake ended with "read ayant{"path": ...}" as assistant text.
     # The engine saw a completed turn, the wake had already run twelve tools and could not
