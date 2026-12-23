@@ -538,6 +538,23 @@ def test_parallel_calls_with_equal_output_are_not_counted_as_one_repeat():
     assert text.count('[tool output] GREEN') == 2 and '(repeated 2 times)' in text
 
 
+def test_one_call_with_different_finished_texts_keeps_both_results():
+    # A background call finishes at launch ("Task launched") and again with its outcome
+    # ("Task failed"); different texts are different work, never one result printed twice.
+    from mishe_tauftauf.plant_view_boundary import stream_text
+    events = [
+        {'type': 'tool_execution_start', 'toolCallId': 'bg', 'toolName': 'bash', 'args': {'command': 'run'}},
+        {'type': 'tool_execution_end', 'toolCallId': 'bg', 'toolName': 'bash',
+         'result': {'content': [{'type': 'text', 'text': 'Task launched'}]}},
+        {'type': 'tool_execution_end', 'toolCallId': 'bg', 'toolName': 'bash',
+         'result': {'content': [{'type': 'text', 'text': 'Task failed'}]}},
+    ]
+    text = stream_text('\n'.join(json.dumps(e) for e in events))
+    assert text.count('[tool output] Task launched') == 1
+    assert text.count('[tool output] Task failed') == 1
+    assert '(repeated' not in text
+
+
 def test_live_pane_stamps_seconds_and_exact_ages(tmp_path):
     # The refresh loop used minute-resolution text; a fresh pane looked stale until the next minute.
     import time

@@ -237,11 +237,13 @@ def _collapse_repeated_results(lines: list[str], finished_outputs: set[int],
 
     With call ids, a call's results are grouped by call, not by adjacency: parallel calls finish out
     of order and can land between one call's own repeats. Two equal results from different calls (two
-    scans both printing GREEN) are different work, not one result printed twice.
+    scans both printing GREEN) are different work, not one result printed twice. A call whose finished
+    text changes (a background call that says "Task launched" and later "Task failed") keeps both
+    texts: only a repeat of the same text is counted, because distinct outcomes are not repetitions.
     A stream with no call ids is rendered serially, so there only an adjacent repeat is counted, as before.
     """
     rendered = list(lines)
-    counted: dict[str, tuple[int, int]] = {}  # call id -> (slot, times seen)
+    counted: dict[str, tuple[int, int, str]] = {}  # call id -> (slot, times seen, last result text)
     last_anon = None  # (slot, result text, times seen, index of the previous finished output)
     for index, line in enumerate(lines):
         if index not in finished_outputs:
@@ -260,9 +262,12 @@ def _collapse_repeated_results(lines: list[str], finished_outputs: set[int],
             else:
                 last_anon = (index, text, 1, index)
         else:
-            slot, count = counted.get(call, (index, 0))
+            slot, count, previous = counted.get(call, (index, 0, text))
+            if previous != text:
+                counted[call] = (index, 1, text)
+                continue
             count += 1
-            counted[call] = (slot, count)
+            counted[call] = (slot, count, text)
             if slot != index:
                 rendered[slot] = f'{line} (repeated {count} times)'
                 rendered[index] = ''
