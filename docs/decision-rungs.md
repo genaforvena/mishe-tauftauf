@@ -181,22 +181,19 @@ each cut would decide and how many a mind confirmed; read both together, never t
 decided count alone. The sample does not separate the cuts, so the gate stays at 0.5
 until a cut decides more at the same or better confirmation.
 
-Read 2026-12-22 15:03Z (latest; supersedes the 2026-12-22 01:14Z read and earlier passes):
-the 0.50-0.70 gate band has 30 decided rows, 13 paired, 12 of 13 matching
-the mind's label (by offer `ordinary` 12 of 13), and 0 of 14 matured fix-or-revert
-outcomes followed, with 16 still inside the 72 h window. The aged
-control reads 0 of 14 followed in the band against 38 of 408 at the 0.7 gate, so
+Read 2026-12-23 07:08Z (latest; supersedes the 2026-12-22 15:03Z read and earlier passes):
+the 0.50-0.70 gate band has 32 decided rows, 13 paired, 12 of 13 matching
+the mind's label (by offer `ordinary` 12 of 13), and 3 of 22 matured fix-or-revert
+outcomes followed, with 10 still inside the 72 h window. The aged
+control reads 3 of 22 followed in the band against 41 of 430 at the 0.7 gate, so
 nothing yet says the low gate behaves worse than the model's own decisions. Across
 the post-cutoff escalations 203 are paired, 133 agreeing with the offer (74.8
 expected by chance, one-sided p<0.001); both offer texts are fully paired (old 70 of
 93 agree, 2026-12-12 text 63 of 110). Pairing is still a mind's job: only
 `commit-risk-final` writes a `final_label`, so the duty reports
-`N escalation(s) still unpaired` as a fact and a sweep is the whole repair; later
-passes paired three new escalations (`ca9148e42` and `8e9b51ee1` as `ordinary` at
-01:31Z, `9873aeae6` as `ordinary` at 08:56Z), after the 2026-12-22 01:14Z wake
-paired `17b55c5d8` (`ordinary`) and the 2026-12-21 23:41Z wake paired
-`8e24d4c67a21` (`ordinary`) and `a25bb1e11` (`dispatch-path`), and the debt reads
-zero at 2026-12-22 15:03Z (`commit_risk.pairing_debt` returns 0). The
+`N escalation(s) still unpaired` as a fact and a sweep is the whole repair; the debt
+reads 5 unpaired at 2026-12-23 07:08Z, oldest 4 h (`commit_risk.pairing_debt`, the
+hourly duty line). The
 ladder is 0.3: 78/91, 0.4: 62/71, 0.5: 47/51, 0.6: 26/30 confirmed ordinary
 offers, still not separating the cuts. The 0.50 gate stays. What
 would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
