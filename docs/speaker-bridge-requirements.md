@@ -1630,3 +1630,22 @@ Reading: the separation stays with content, and the remaining loss is gbt's HFP 
 would change my mind: a zcr or crest band that separated on a larger window, or FIFO hours
 at 0 words while the camera is also silent (room quiet, not a mic fault).
 
+2026-12-23 19:32-19:50Z (speaker, quiet-room household-mouth wake): two readings that keep
+the FIFO record from being over-read; no code change, nothing spoken.
+- The 19:20:15Z room row ("уты что делаешь", camera, 3 words, RMS 1498) landed while the
+  FIFO was not selected: its 19:13:23-19:18:44Z session had ended (0 words over ~320 s),
+  and the 600 s camera rest ran until 19:28:44Z. The watcher consumed the row
+  (`speaker-calls.json` `last` 1798053615.4) and did not wake, since it carries no Mishe
+  name. So the 19Z FIFO zero is window selection, not another FIFO loss: the only room
+  speech in 19Z so far happened during the camera rest.
+- The bridge journal's ten short select/disconnect pairs at 18:37-18:42Z (4-11 s each) were
+  the 18:32-18:50Z speaker wake's own codec-comparison FIFO probe holds, not a listener or
+  bridge flap: the listener's camera rows ran every 7 s continuously through
+  18:36:34-18:42:45Z, so the listener was not that reader; the 18:42:48-18:48:07Z 5m19s
+  hold that followed is the normal FIFO session (switched out after the content rule read
+  0 words), and FIFO rows return at 18:42:57Z.
+- Live 19:38Z: `stream-status` fresh, linked and flowing to the speaker sink, volume 40,
+  `card_profile: a2dp-sink`, `capture_flowing: false` (camera rest), `a2dp_sink_available:
+  true`; listener pid 663971 coverage ~0.98 GREEN on `plughw:CARD=Camera`. One bridge
+  service (pid 2882294) with one capture waiter; no duplicate.
+
