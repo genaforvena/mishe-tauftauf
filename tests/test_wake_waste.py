@@ -899,6 +899,21 @@ def test_fleet_day_line_splits_timeouts_by_hand_back(tmp_path):
     assert "hand-back: 1 receipted, 0 not" in mod.fleet_day_note([annotated], NOW)
 
 
+def test_fleet_day_line_counts_a_retried_and_settled_timeout_apart():
+    # 2026-12-23: wake-novice-1798019049766408611 timed out at 09:46:13Z and its retry on
+    # another candidate yielded at 09:48:27Z. The receipt is the retry's (128 s later), so
+    # has_yield_receipt refuses it for the timeout row, yet nothing was lost. A later
+    # yielded row under the same wake key is that evidence; the lost rows stay counted.
+    rows = [ev(wake="retried", at=NOW - 900),
+            ev(wake="retried", outcome="yielded", cut=None, at=NOW - 800),
+            ev(wake="lost", at=NOW - 4 * 3600)]
+    note = mod.fleet_day_note(rows, NOW)
+    assert "hand-back: 0 receipted, 1 not, 1 retried and settled" in note
+    # A yielded row BEFORE the timeout (an earlier attempt's) does not settle this one.
+    earlier = [ev(wake="same", outcome="yielded", cut=None, at=NOW - 1000), ev(wake="same", at=NOW - 900)]
+    assert "retried and settled" not in mod.fleet_day_note(earlier, NOW)
+
+
 def sel(wake="wake-pub-1000", role="pub", at=NOW - 3000):
     return {"event": "select", "outcome": "", "reason": "", "cut": None, "role": role,
             "key": HARD, "wake": wake, "at": at, "scope": None, "cool_off_s": None,

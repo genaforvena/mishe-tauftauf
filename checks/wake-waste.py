@@ -748,14 +748,14 @@ def fleet_day_note(events, now, home=None):
     only and does not change the exit code.
 
     Timeout rows are also split by whether a yield receipt settles them: a cut that still
-    handed its work back is a different cost from one that lost it. 2026-12-23: five
-    hard-cap rows in 24 h left no receipt while their work records show commits observed,
-    so the cut class alone cannot say whether the cap lost anything. ``home`` is needed for
+    handed its work back is a different cost from one that lost it. ``home`` is needed for
     rows older than the incident window, which evaluate never annotated; without it only
-    its annotations are used.
+    its annotations are used. A timeout whose wake key has a later ``yielded`` row was
+    retried and settled, so it counts apart from the lost ones (see ``retried_timeouts``).
     """
     cuts = defaultdict(int)
-    receipted = unreceipted = 0
+    receipted = unreceipted = resettled = 0
+    retried = retried_timeouts(events)
     for ev in events:
         if ev is None or ev["event"] != "outcome" or ev["outcome"] == "yielded":
             continue
@@ -769,6 +769,8 @@ def fleet_day_note(events, now, home=None):
                 settled = has_yield_receipt(home, ev["wake"], ev["at"])
             if settled:
                 receipted += 1
+            elif (ev["wake"], ev["at"]) in retried:
+                resettled += 1
             else:
                 unreceipted += 1
         elif ev["outcome"].startswith("no yield"):
@@ -776,9 +778,39 @@ def fleet_day_note(events, now, home=None):
     if not cuts:
         return ""
     parts = ", ".join(f"{n}x {c}" for c, n in sorted(cuts.items(), key=lambda kv: (-kv[1], kv[0])))
-    handback = f"; hand-back: {receipted} receipted, {unreceipted} not" if receipted or unreceipted else ""
+    handback = ""
+    if receipted or unreceipted or resettled:
+        handback = f"; hand-back: {receipted} receipted, {unreceipted} not"
+        if resettled:
+            handback += f", {resettled} retried and settled"
     return (f"; fleet 24 h: {sum(cuts.values())} timeout/no-yield row(s) across all candidates "
             f"({parts}{handback})")
+
+
+def retried_timeouts(events):
+    """{(wake, at)} of timeout rows whose wake key has a later ``yielded`` outcome row.
+
+    A timeout row is one attempt; the router may retry the same wake key on another
+    candidate, and that retry's ``yielded`` row settles the wake. The receipt is
+    stamped by the retry (``RETRIED_AFTER_TIMEOUT_S``), so ``has_yield_receipt``
+    rightly refuses it for this row, but the work WAS handed back and a reader had
+    nothing to reconcile: 2026-12-23 the 24 h line read "0 receipted, 6 not" while
+    ``wake-novice-1798019049766408611`` timed out at 09:46:13Z, was retried and
+    yielded at 09:48:27Z. Ledger rows alone decide this; no work record is read.
+    """
+    rows = defaultdict(list)
+    for ev in events:
+        if ev is not None:
+            rows[ev.get("wake")].append(ev)
+    out = set()
+    for wake, wake_rows in rows.items():
+        for ev in wake_rows:
+            if not str(ev.get("outcome") or "").startswith(("timeout", "terminated")):
+                continue
+            if any(later.get("at", 0) > ev.get("at", 0) and later.get("outcome") == "yielded"
+                   for later in wake_rows):
+                out.add((wake, ev.get("at")))
+    return out
 
 
 def evaluate(events, home, now):
