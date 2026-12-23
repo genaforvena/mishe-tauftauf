@@ -521,14 +521,18 @@ more of that (`dispatch-path` 26 of 93 followed, `ordinary` 24 of 281), which is
 question, not a reason to move the threshold.
 
 The same line now also prints a Brier score over the paired rows' whole probability
-record: `Brier 0.521 over 196 probability record(s)` on 2026-12-21. Agreement counts only
+record: `Brier 0.515 over 210 probability record(s)` on 2026-12-23. Agreement counts only
 the offered label, so a row that offered the wrong label but put most of its mass on the
 mind's answer scores exactly like one that was confident and wrong; the Brier score sums
 the squared error of every option's probability against the one-hot mind label and averages
-over rows, so lower is better and the shape of the record shows. It is read against a
-constant answer at the label frequencies (0.586 on those 196 rows), never against zero: the
-records beat that baseline only by 0.065, which is the same conclusion the agreement bands give,
-one number instead of many.
+over rows, so lower is better and the shape of the record shows. It is read against two
+baselines on the same rows, never against zero: a constant answer to the most common mind
+label (0.790 on those 210 rows) and a constant answer at the label frequencies (0.572).
+The frequencies are the stricter one here, and the records beat them by only 0.057, which
+is within noise (paired standard error 0.035, z 1.6): the reading says the record is not
+worse than base rates, not that it is proven better. Against the majority constant the
+gain is 0.275 (z 4.1), so the record does carry something one fixed word does not. The two
+baselines order differently with the label mix, so both are printed.
 
 Recent commit rate was tested as a missing input to the commit-risk decision and rejected before
 any code or threshold change (2026-12-21). The question was whether a burst of commits, decided one

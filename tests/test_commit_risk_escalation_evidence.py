@@ -295,9 +295,27 @@ def test_brier_reads_the_whole_record_not_just_the_offered_label():
     # The Brier score must separate them: 2.0 for the confident miss (1 off the
     # wrong option, 1 off the mind's), 0.5 for the split (0.25 off each option).
     rows = [({"routine": 1.0}, "ordinary"), ({"routine": 0.5, "ordinary": 0.5}, "ordinary")]
-    assert check._brier(rows) == (1.25, 2)
+    assert check._brier(rows) == (1.25, 2, 0.0, 0.0)
     # A record with no finite number is left out, never counted as perfect.
-    assert check._brier([({"routine": "high"}, "ordinary"), ({"ordinary": 0.0}, "ordinary")]) == (1.0, 1)
+    assert check._brier([({"routine": "high"}, "ordinary"), ({"ordinary": 0.0}, "ordinary")]) == (1.0, 1, 0.0, 0.0)
+
+
+def test_brier_baselines_separate_base_rates_from_a_constant():
+    # The record splits its mass between the majority label and the mind's answer,
+    # so it beats the majority constant but loses to base rates: both baselines
+    # must be printed, since only the constant one says whether the record carries
+    # anything a fixed word does not.
+    rows = [({"ordinary": 0.6, "routine": 0.4}, "ordinary"),
+            ({"ordinary": 0.6, "routine": 0.4}, "ordinary"),
+            ({"ordinary": 0.6, "routine": 0.4}, "routine")]
+    score, n, one_hot, frequency = check._brier(rows)
+    assert n == 3
+    assert round(score, 4) == round(1.36 / 3, 4)   # 0.72 off each row, averaged
+    assert round(one_hot, 4) == round(2 / 3, 4)    # the 2-of-3 constant
+    assert round(frequency, 4) == round(4 / 9, 4)  # answering at the label frequencies
+    assert frequency < score < one_hot
+    # A record with no finite number contributes to no figure, not just the score.
+    assert check._brier([({"routine": "high"}, "ordinary"), ({"ordinary": 0.0}, "ordinary")]) == (1.0, 1, 0.0, 0.0)
 
 
 def test_paired_detail_reports_the_brier_score(tmp_path):

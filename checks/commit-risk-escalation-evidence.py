@@ -263,30 +263,50 @@ def _gate_cut(pairs: list[tuple[float, bool]], gate: float) -> tuple[int, int, i
     return _bands(pairs, gate)
 
 
-def _brier(rows: list[tuple[dict, str]]) -> tuple[float, int]:
-    """(Brier score, rows) of the offered probability record against the mind's label.
+def _brier(rows: list[tuple[dict, str]]) -> tuple[float, int, float, float]:
+    """(Brier score, rows, majority one-hot, label-frequency record) for the records.
 
     Agreement counts only the offered label, so a row that offered the wrong label
     but put most of its mass on the mind's answer scores exactly like one that was
     confident and wrong: the single number the threshold reads hides the shape of the
     distribution. The Brier score sums, over every option in the record plus the
     mind's label, the squared error of the probability against the one-hot outcome,
-    and averages over rows. Lower is better; a constant answer at the label
-    frequencies is the baseline to read it against, not zero. Rows whose record is
-    not an object of finite numbers are left out rather than counted as perfect.
+    and averages over rows. Lower is better, and the two baselines that say whether
+    the record carries anything are computed on the same rows: always naming the
+    most common final label, and answering the final-label frequencies. Read the
+    score against both, because they order differently with the label mix: a score
+    above the frequency baseline is worse than knowing nothing but the base rates,
+    and one above the majority one-hot is worse than one constant word. Rows whose
+    record is not an object of finite numbers are left out of every figure rather
+    than counted as perfect.
     """
     total = 0.0
     counted = 0
+    kept: list[tuple[dict[str, float], str]] = []
     for probabilities, final in rows:
         values = {str(option): value for option, value in probabilities.items()
                   if isinstance(value, (int, float)) and not isinstance(value, bool)
                   and math.isfinite(value)}
         if not values:
             continue
+        kept.append((values, final))
+        counted += 1
+    if not counted:
+        return 0.0, 0, 0.0, 0.0
+    for values, final in kept:
         total += sum((values.get(option, 0.0) - (1.0 if option == final else 0.0)) ** 2
                      for option in set(values) | {final})
-        counted += 1
-    return (total / counted if counted else 0.0), counted
+    counts = collections.Counter(final for _, final in kept)
+    majority = counts.most_common(1)[0][0]
+    frequency = {option: n / counted for option, n in counts.items()}
+    one_hot = 0.0
+    at_frequency = 0.0
+    for values, final in kept:
+        one_hot += sum(((1.0 if option == majority else 0.0) - (1.0 if option == final else 0.0)) ** 2
+                       for option in set(values) | {final, majority})
+        at_frequency += sum((frequency.get(option, 0.0) - (1.0 if option == final else 0.0)) ** 2
+                            for option in set(values) | {final})
+    return total / counted, counted, one_hot / counted, at_frequency / counted
 
 
 def _chance_agreement(proposed: list[str], finals: list[str]) -> tuple[float, float]:
@@ -609,9 +629,10 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         majority_label, majority_hits = counts.most_common(1)[0]
         detail += (f"; a constant {majority_label!r} would agree {majority_hits} "
                    f"({majority_hits / calibrated:.2f})")
-        brier, brier_n = _brier(brier_rows)
+        brier, brier_n, one_hot_brier, frequency_brier = _brier(brier_rows)
         detail += (f"; Brier {brier:.3f} over {brier_n} probability record(s) "
-                   f"(lower is better; a constant answer at the label frequencies is the baseline)")
+                   f"(lower is better; {one_hot_brier:.3f} for a constant {majority_label!r}, "
+                   f"{frequency_brier:.3f} at the label frequencies)")
         old, new = text_sides["old"], text_sides["new"]
         # The pooled 0.5-cut band can be one era's doing, so each era's own band p is
         # printed beside its agree count: a separation that vanished after the text
