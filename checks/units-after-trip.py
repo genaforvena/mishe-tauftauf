@@ -34,8 +34,11 @@ not mishe-*, so a name-pattern watch never saw its 2026-12-13 death), while the 
 
 While the latch is present, the units are held by design: GREEN, and every episode is cleared.
 Every run also names the most recent containment trip (reason and age, from the latch and its archives
-in the guard's state directory) so a trip is not invisible once its latch is cleared. A trip is a fact
-to read, not a fault this check judges: it does not change the exit code.
+in the guard's state directory) so a trip is not invisible once its latch is cleared. A generic
+sentinel-stale trip within the last day also states whether mishe-containment-check.service hit start
+timeouts in the system journal around it (a host stall starved the check and the 20 s sentinel aged
+out), or that the journal rotated past the window. A trip is a fact to read, not a fault this check
+judges: it does not change the exit code.
 
 Only stdlib is used, so the check runs from committed HEAD bytes without importing the pinned release.
 
@@ -81,6 +84,14 @@ GRACE_SECONDS = 120
 # its kill timestamp with a recorded trip: the sweep lands seconds before the archive is written.
 TRIP_KILL_BEFORE_SECONDS = 60
 TRIP_KILL_AFTER_SECONDS = 30
+CHECK_UNIT = "mishe-containment-check.service"
+CHECK_TIMEOUT_MARK = "start operation timed out"
+SENTINEL_TRIP_REASON = "external sentinel missing/stale/failed"
+# The check runs every few seconds; when a host stall starves it past its start timeout the
+# 20 s sentinel ages out, so its timeouts precede the archive stamp by up to a few minutes.
+STALL_BEFORE_SECONDS = 300
+STALL_AFTER_SECONDS = 60
+ATTRIBUTION_MAX_AGE = 86400
 
 
 def run_systemctl(args):
@@ -91,6 +102,11 @@ def run_journal(args):
     # A journal line that is not valid UTF-8 must not make the unit undecidable: decode it leniently.
     return subprocess.run(["journalctl", "--user", *args], capture_output=True, text=True, errors="replace",
                           timeout=30)
+
+
+def run_system_journal(args):
+    """Read the system journal: the containment check is a system unit, not a user unit."""
+    return subprocess.run(["journalctl", *args], capture_output=True, text=True, errors="replace", timeout=30)
 
 
 def enabled_units(run):
@@ -320,17 +336,54 @@ def trip_records(state: Path, now: float) -> list[tuple[float, str]]:
     return rows
 
 
-def latest_trip(state: Path, now: float) -> str | None:
+def check_service_timeouts(run_sysj, at: float) -> tuple[int, bool]:
+    """(timeout count, journal covered the window) for the containment check around a trip stamp.
+
+    Observed 2026-12-23 03:17Z: a host stall starved mishe-containment-check.service past its
+    start timeout twice in 40 s, the 20 s sentinel status aged out, and the next successful
+    check tripped with the generic reason "external sentinel missing/stale/failed". The reason
+    alone cannot tell a starved sentinel from a dead guard, so read the check unit's own system
+    journal lines in the window before the archive stamp. A journal that rotated past the
+    window is reported as uncovered, never as "no timeout".
+    """
+    since, until = int(at - STALL_BEFORE_SECONDS), int(at + STALL_AFTER_SECONDS)
+    res = run_sysj(["-u", CHECK_UNIT, "--since", f"@{since}", "--until", f"@{until}",
+                    "-o", "short-unix", "--no-pager"])
+    if res.returncode != 0:
+        raise RuntimeError(f"system journal {CHECK_UNIT} failed: {res.stderr.strip()}")
+    count = sum(1 for line in res.stdout.splitlines() if CHECK_TIMEOUT_MARK in line)
+    cover = run_sysj(["--since", f"@{since}", "--until", f"@{until}", "-n", "1", "-o", "cat", "--no-pager"])
+    if cover.returncode != 0:
+        raise RuntimeError(f"system journal coverage failed: {cover.stderr.strip()}")
+    return count, bool(cover.stdout.strip())
+
+
+def latest_trip(state: Path, now: float, run_sysj=None) -> str | None:
     """Reason and age of the most recent trip record, or None when none is readable.
 
     Read-only and optional: a missing directory or an unreadable record is skipped, never guessed.
     The live latch carries its own reason; an archive keeps the original record unchanged.
+    When ``run_sysj`` is given, a generic sentinel-stale trip within the last day also carries
+    what the containment check's own system journal says about start timeouts around it.
     """
     rows = trip_records(state, now)
     if not rows:
         return None
     at, reason = max(rows)
-    return f"latest containment trip {(now - at) / 60:.1f} min ago: {reason}"
+    note = f"latest containment trip {(now - at) / 60:.1f} min ago: {reason}"
+    if run_sysj is not None and reason == SENTINEL_TRIP_REASON and now - at <= ATTRIBUTION_MAX_AGE:
+        try:
+            count, covered = check_service_timeouts(run_sysj, at)
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            return note + f"; {CHECK_UNIT} timeout evidence unreadable"
+        if count:
+            note += (f"; {CHECK_UNIT} start timed out {count}x in the {STALL_BEFORE_SECONDS}s before the trip"
+                     " (host stall starved the check and the 20 s sentinel aged out)")
+        elif covered:
+            note += f"; no {CHECK_UNIT} start timeout in the journal around the trip"
+        else:
+            note += f"; {CHECK_UNIT} timeout evidence unavailable (journal rotated past the trip)"
+    return note
 def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bool, grace: float, persist=None,
              trip_stamps=(), trip_intervals=()):
     """Return (exit_code, lines, new_state). Pure except for the injected run/runj/persist calls.
@@ -476,7 +529,7 @@ def main(argv=None) -> int:
         print("\n".join(lines))
         print(f"units-after-trip: cannot save state, a start may not be recorded: {exc}")
         return 3
-    trip = latest_trip(GUARD_STATE, time.time())
+    trip = latest_trip(GUARD_STATE, now, run_sysj=run_system_journal)
     print("\n".join(lines + ([trip] if trip else [])))
     return code
 

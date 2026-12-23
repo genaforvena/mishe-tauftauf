@@ -660,6 +660,84 @@ def test_latest_trip_is_none_without_records_and_never_future(tmp_path):
     assert mod.latest_trip(tmp_path, 1000.0) is None, "a future stamp is not evidence of a past trip"
 
 
+class _FakeSystemJournal:
+    """System journal reader for the check unit window and the coverage probe."""
+
+    def __init__(self, timeout_lines=(), coverage_line="host journal line\n", returncode=0):
+        self.timeout_lines = list(timeout_lines)
+        self.coverage_line = coverage_line
+        self.returncode = returncode
+        self.calls = []
+
+    def __call__(self, args):
+        self.calls.append(list(args))
+        if self.returncode != 0:
+            return _Result("", returncode=self.returncode)
+        if "-u" in args:
+            return _Result("\n".join(self.timeout_lines) + ("\n" if self.timeout_lines else ""))
+        return _Result(self.coverage_line)
+
+
+def test_latest_trip_attributes_sentinel_trip_to_check_timeouts(tmp_path):
+    import json
+    mod = _load()
+    (tmp_path / "tripped-900.json").write_text(
+        json.dumps({"at": 900.0, "reason": "external sentinel missing/stale/failed"}))
+    journal = _FakeSystemJournal(
+        ["1797995570.1 x: mishe-containment-check.service: start operation timed out. Terminating."] * 4)
+    note = mod.latest_trip(tmp_path, 1000.0, run_sysj=journal)
+    assert note == (
+        "latest containment trip 1.7 min ago: external sentinel missing/stale/failed; "
+        "mishe-containment-check.service start timed out 4x in the 300s before the trip "
+        "(host stall starved the check and the 20 s sentinel aged out)")
+    unit_query = next(call for call in journal.calls if "-u" in call)
+    assert "--since" in unit_query and "@600" in unit_query and "@960" in unit_query, "reads the window before the trip"
+    assert "--user" not in unit_query, "the containment check is a system unit, not a user unit"
+
+
+def test_latest_trip_says_no_timeout_when_journal_covers_window(tmp_path):
+    import json
+    mod = _load()
+    (tmp_path / "tripped-900.json").write_text(
+        json.dumps({"at": 900.0, "reason": "external sentinel missing/stale/failed"}))
+    note = mod.latest_trip(tmp_path, 1000.0, run_sysj=_FakeSystemJournal())
+    assert note.endswith("; no mishe-containment-check.service start timeout in the journal around the trip")
+
+
+def test_latest_trip_marks_rotated_journal_unavailable(tmp_path):
+    import json
+    mod = _load()
+    (tmp_path / "tripped-900.json").write_text(
+        json.dumps({"at": 900.0, "reason": "external sentinel missing/stale/failed"}))
+    note = mod.latest_trip(tmp_path, 1000.0, run_sysj=_FakeSystemJournal(coverage_line=""))
+    assert note.endswith("; mishe-containment-check.service timeout evidence unavailable (journal rotated past the trip)")
+
+
+def test_latest_trip_reports_unreadable_journal(tmp_path):
+    import json
+    mod = _load()
+    (tmp_path / "tripped-900.json").write_text(
+        json.dumps({"at": 900.0, "reason": "external sentinel missing/stale/failed"}))
+    note = mod.latest_trip(tmp_path, 1000.0, run_sysj=_FakeSystemJournal(returncode=1))
+    assert note.endswith("; mishe-containment-check.service timeout evidence unreadable")
+
+
+def test_latest_trip_leaves_non_sentinel_reason_alone_and_skips_old_trips(tmp_path):
+    import json
+    mod = _load()
+
+    def must_not_be_called(args):
+        raise AssertionError("the check journal is only read for a recent sentinel-stale trip")
+
+    (tmp_path / "tripped-900.json").write_text(json.dumps({"at": 900.0, "reason": "cgroup OOM"}))
+    assert mod.latest_trip(tmp_path, 1000.0, run_sysj=must_not_be_called) == (
+        "latest containment trip 1.7 min ago: cgroup OOM")
+    (tmp_path / "tripped-900.json").write_text(
+        json.dumps({"at": 900.0, "reason": "external sentinel missing/stale/failed"}))
+    assert mod.latest_trip(tmp_path, 900.0 + mod.ATTRIBUTION_MAX_AGE + 1, run_sysj=must_not_be_called) == (
+        "latest containment trip 1440.0 min ago: external sentinel missing/stale/failed")
+
+
 def _oneshot_host(journal_lines, *, result="signal", slice_name="mishe-plants.slice"):
     calls = []
     active = {"up": False}

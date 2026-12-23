@@ -697,9 +697,15 @@ so a clean stop still wins.
 Every run also names the most recent containment trip — its age and reason,
 read read-only from the live latch and the `tripped-*.json` archives in
 `/var/lib/mishe-containment` (malformed records skipped, future stamps
-ignored) — so a trip is not invisible once its latch is cleared. It does
-not change the check's exit code: a trip is a fact to read, not a fault
-this check judges.
+ignored) — so a trip is not invisible once its latch is cleared. For a
+generic `external sentinel missing/stale/failed` trip from the last day it
+also reads `mishe-containment-check.service` in the system journal from 5
+min before to 1 min after the archive stamp and states how many start
+timeouts it hit (a host stall starved the check and the 20 s sentinel aged
+out), says none occurred when the journal covers the window, or marks the
+evidence unavailable when the journal rotated past it. It does not change
+the check's exit code: a trip is a fact to read, not a fault this check
+judges.
 
 The `TEXT AROUND US` section below the sound rows is the one place the senses window shows
 transcript text: the last 30 lines of today's private transcript, newest last, each wrapped to the
