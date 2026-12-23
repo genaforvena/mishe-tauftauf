@@ -66,6 +66,15 @@ def test_a_new_edge_replaces_a_refreshed_cause(home):
     assert store.read(home, "ci", now=1004.0).reason == ""
     assert not (home / "signals" / "ci.cause").exists()
 
+def test_cleared_cause_stays_cleared_on_reread(home):
+    # A cleared cause ("") must not resurrect the stale stored reason: _cause()
+    # returns "" (a str), which is falsy, so read() must treat "not None" as
+    # present, not truthy (signal_store.read OK branch).
+    store.observe(home, "ci", "GREEN", now=1000.0, source="t", reason="first cause")
+    assert store.read(home, "ci", now=1001.0).reason == "first cause"
+    # Same reading, cleared cause: not an edge, refreshes the .cause file only.
+    assert store.observe(home, "ci", "GREEN", now=1002.0, source="t", reason="") is False
+    assert store.read(home, "ci", now=1003.0).reason == ""
 
 def test_observe_defaults_to_no_reason(home):
     store.observe(home, "ci", "GREEN", now=1000.0, source="t")

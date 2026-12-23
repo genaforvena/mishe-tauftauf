@@ -566,7 +566,8 @@ def read(home, name: str, *, now: float) -> Signal:
         reason = (_declared_unknown_reason(home, name, now=now, max_age=max_age)
                   or f"expired after {max_age:g}s (age {now - seen:.1f}s)")
         return Signal(None, seen, name, UNKNOWN, reason)
-    reason = _cause(home, name) or data.get("reason") or ""
+    cause = _cause(home, name)
+    reason = cause if cause is not None else (data.get("reason") or "")
     event = data.get("event")
     return Signal(data.get("value"), seen, data.get("source") or name, OK, reason,
                   event if isinstance(event, str) and event else None)
