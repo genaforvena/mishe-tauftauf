@@ -8022,3 +8022,36 @@ needs `facts.single_line` and the window-relative timestamp to decide which
 bodies the classifier needs, plus the DM window start. UNKNOWN: whether the
 real 10.286 effect was tape/window variance; a paired re-run on a quieter host
 would settle it.
+
+### 10.288 The P-line loop is already tight; named cannot become a count without moving the fold (2026-12-23)
+
+10.287 named the P-line parse as the largest seam. A first bounded check before
+touching it, on the live projection captured from the installed
+`mishe-snapshot` (`read chat.log --project`, 302,841,593 B tape, rc 0 in a
+capped scope): 85 MB, 317,119 P lines, 7,202 entries with a kept body
+(harness and artifact
+`SITE/artifacts/rust-plan-20261107/pline-bench-20261223.py`, findings in
+`pline-parse-20261223.md`).
+
+Replaying the `feed._snapshot_projection_stream` loop body over that stream
+offline (`io.BytesIO`, parent CPU-s, alternating runs):
+
+- the current formulation: 0.581 / 0.621 / 0.669
+- an unpack-all-fields variant that assigns every field at once: 0.871 / 0.778 / 0.830
+
+So restructuring the loop is refuted: it is already the tight form. The
+cProfile split (inflated 1.449 s) is loop self 0.923, `bytes.decode` 1,520,041
+calls 0.208, `bytes.split` 515,933 calls 0.143, `translate` 198,814 calls 0.057.
+
+The obvious contract win, folding `named` to a count, is not available on its
+own: `named_records` is a set the reading accumulates across the whole tape
+(`named_records.update(entry.named)`), so the digests must still cross the
+boundary per entry unless the set fold itself moves into the Rust pass. That
+leaves 10.287's second option as the real next slice: the Rust pass keeps the
+fold state (named set, wake history per role, windowed DMs, record times,
+outcome entries) and hands Python aggregates, with the DM window start and the
+tracked roles passed in, while the classifier still receives the 7,202 kept
+bodies. Its golden contract stays 10.273's (identical readings byte for byte
+modulo stamps), and it is a bigger change than this wake's remaining time, so
+it is recorded, not started. UNKNOWN: whether the fold's Rust share falls below
+the 2% bar of `snapshot_s`; the A/B above is the only measurement yet.
