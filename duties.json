@@ -3014,7 +3014,7 @@
         "note3"
       ],
       "every": 300,
-      "timeout": 60,
+      "timeout": 120,
       "max_age": 900,
       "red_codes": [
         2
