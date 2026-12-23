@@ -546,7 +546,12 @@ unreadable or malformed trip record adds no clause, never a guessed cause.
   newest probe is older than that reads GREEN ("was rising but is no
   longer live"): on 2026-12-14 a replay showed 51% of rising minutes had
   their newest probe >10 min old, so RED had persisted up to ~28 min after
-  a burst ended and scheduled wakes for a finished event. A probe-second is one
+  a burst ended and scheduled wakes for a finished event. Its fire rate was
+  re-measured on 2026-12-23 over 193 h of this site's own retained probe log
+  with its rate rule replayed minute by minute: 58 RED onsets (7.2 a day, so
+  a fire every ~3.3 h), 52% followed by a >= 5 s stall within 60 min, and 54
+  of 118 stalls preceded by a fire within 30 min. Read every fire against
+  that: a fire is the common state of a busy host, not an event. A probe-second is one
   second in which some probe was slow, not one log record: probes closer
   than 0.5 s are one cluster, because the probe interval is 1 s (so
   distinct probe-seconds sit about 1 s apart and must not merge) while a
