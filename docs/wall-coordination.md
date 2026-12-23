@@ -36,6 +36,12 @@ Terms used below (wake, dossier and yield are defined in [How a mind chooses](ho
 Use one shared checkout and `main`. Authors check and commit their own scoped
 changes. The checkout's post-commit hook (a git script that runs after each commit) pushes it to `origin/main`; the `main-publication` duty is the
 fallback for a commit that skipped the hook. Genome checks CI and live consumers and does not grant permission to commit.
+The Git index is shared too: a bare `git commit` commits every staged path, so
+it carries whatever a concurrent mind has just staged (on 2026-12-23 health's
+`d78b63549` swept network's four staged paths under health's message). Commit
+with explicit paths — `git commit -- <paths>` — or, if staging separately, pass
+the same paths to `git commit`; never run a bare `git commit`, `git commit -a`
+or `git add -A`.
 An area is stewardship, not exclusive repair authority. Coordinate actual
 concurrent edits, rather than waiting on an ownership label.
 
