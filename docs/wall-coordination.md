@@ -648,7 +648,10 @@ At yield the settle step also walks the signals you subscribe to that declare a 
 remains; see [Mesh](mesh.md#signals-and-recovery)).
 If one still reads RED or otherwise not-OK and you have not acknowledged its incident wait,
 it arms a `reoffer-NAME` intention for that signal's own reoffer interval: the wake returns
-because the signal is still not clear, not because a timer you set is stuck. A reoffer
+because the signal is still not clear, not because a timer you set is stuck. A `wake_on=note`
+signal's fresh RED is an observation, not a fault, so it arms no reoffer; a leftover reoffer
+for it clears on any fresh reading, whatever its GREEN/RED word, and only a stale, expired or
+unreadable reading keeps it. A reoffer
 already on disk that this wake did not consume — it was due after the wake started, even if
 the wake ran past it — keeps its due instead of sliding another full interval forward; a
 consumed reoffer is re-armed from this yield. A known

@@ -118,11 +118,13 @@ report alone: each step leaves a record someone can read afterwards.
 current; its verdict says GREEN (all well), RED (a problem, with its cause) or UNKNOWN ("cannot
 tell"). A fresh reading can still have a RED verdict. UNKNOWN is never counted as a pass: when a
 script stops reporting, its signal becomes stale and its verdict becomes UNKNOWN. When a signal's
-verdict is RED or UNKNOWN, the role that answers for it is woken — with one exception: a signal
-registering `wake_on: state` (a condition to consult, such as the large-load gate) is not re-woken
-while the same RED verdict merely repeats with a new measurement; its first RED and a stale or
-unreadable reading still wake, but a fresh GREEN does not. The rest of this section gives the
-exact rules.
+verdict is RED or UNKNOWN, the role that answers for it is woken, with two exceptions: a
+signal registering `wake_on: state` (a condition to consult, such as the large-load gate) is
+not re-woken while the same RED verdict merely repeats with a new measurement — its first RED
+and a stale or unreadable reading still wake, but a fresh GREEN does not; and a signal
+registering `wake_on: note` (a watch whose GREEN/RED fires are the common state, such as
+`root-fs-band`) wakes only on a stale, expired or unreadable reading, never on a verdict
+word. The rest of this section gives the exact rules.
 
 A *signal* is a named reading, such as the CI status or the budget. A check
 records a new reading when its value changes; some checks also mark a new incident
