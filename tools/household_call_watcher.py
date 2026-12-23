@@ -29,6 +29,7 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import fcntl
 import importlib.util
 import json
@@ -52,8 +53,12 @@ from mishe_tauftauf import text_around_us as tau  # noqa: E402
 WORK = hr.WORK
 STATE = "speaker-calls.json"
 LOCK = "call-watcher.lock"
-#: How far back a pass looks for unseen transcript rows; one hour covers a stopped loop.
+#: How far back a pass looks for unseen transcript rows at least; one hour covers a stopped loop.
 STREAM_LOOKBACK_S = 3600.0
+#: Ceiling on that lookback when the last answer or cursor is older: a call after a long quiet
+#: stretch still carries the talk since the last answer, while a pass every few seconds does not
+#: re-read days of day files. Talk older than this is named in the DM, never dropped silently.
+MAX_LOOKBACK_S = 24 * 3600.0
 #: Ceiling on one DM's context. A backlog of hours of talk is cut to its tail; the DM says
 #: how many rows it carries, so the speaker mind knows what it did not see.
 MAX_MESSAGE_ROWS = 80
@@ -119,12 +124,25 @@ def _own_spans(site: Path) -> list[tuple[float, float]]:
     return spans
 
 
-def compose_message(site: Path, call_t: float, context: list[dict]) -> str:
+def _span_label(first: float, last: float, now: float) -> str:
+    """A row span as a clock range, preceded by the date when it is not `now`'s UTC day."""
+    day = dt.datetime.fromtimestamp(now, dt.timezone.utc).strftime("%Y-%m-%d")
+    parts = []
+    for epoch in (first, last):
+        d = dt.datetime.fromtimestamp(epoch, dt.timezone.utc)
+        parts.append(f"{d:%H:%M:%S}" if f"{d:%Y-%m-%d}" == day else f"{d:%m-%d} {d:%H:%M:%S}")
+    return f"{parts[0]}-{parts[1]}Z"
+
+
+def compose_message(site: Path, call_t: float, context: list[dict],
+                    missed_since: float | None = None) -> str:
     """The DM sent to the speaker: the call time and the streamed text around it.
 
     The header names the span and count of the rows actually carried (the context is the
     talk since the last answer, cut to `MAX_MESSAGE_ROWS`), so the mind reads how much of
-    the stream it got instead of assuming a fixed window.
+    the stream it got instead of assuming a fixed window. `missed_since` is the last answer
+    when the bounded lookback could not reach it: the unread span is named in the header,
+    never silently dropped, and the transcript path is where to read it.
     """
     lines = ["[dm] to=speaker", f"Mishe was called in the room at {ht.stamp_utc(call_t)}Z."]
     kept = context[-MAX_MESSAGE_ROWS:]
@@ -133,9 +151,15 @@ def compose_message(site: Path, call_t: float, context: list[dict]) -> str:
         first, last = float(rows[0]["epoch"]), float(rows[-1]["epoch"])
         span = max(1, round((last - first) / 60))
         cut = len(kept) < len(context)
-        carried = f"{len(rows)} of {len(context)} rows (older talk cut)" if cut else f"{len(rows)} rows"
+        old = f"{len(context) - len(kept)} rows" if cut else ""
+        if missed_since is not None:
+            old += (", " if old else "") + "talk since the last answer"
+        if old:
+            carried = f"{len(rows)} rows, {old} not shown"
+        else:
+            carried = f"{len(rows)} rows"
         lines.append(f"Text around us stream, {carried}, "
-                     f"{ht.stamp_utc(first)}-{ht.stamp_utc(last)}Z ({span} min):")
+                     f"{_span_label(first, last, call_t)} ({span} min):")
         for row in rows:
             lines.append(f"{ht.stamp_utc(float(row['epoch']))} {str(row['text']).strip()}")
     else:
@@ -178,9 +202,15 @@ def once(site: Path, dry_run: bool = False, now: float | None = None) -> list[di
 def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
     now = time.time() if now is None else now
     decisions: list[dict] = []
-    rows = tau.recent(site, now, STREAM_LOOKBACK_S)
+    # Read back to the oldest point the pass still needs (the last answer or cursor), so a
+    # call after a long quiet stretch carries the talk since the last answer instead of
+    # losing everything older than an hour. MAX_LOOKBACK_S bounds the day files read.
     last = load_cursor(site)
     answered = answered_until(site)
+    oldest = min([e for e in (last, answered) if e is not None], default=None)
+    lookback = STREAM_LOOKBACK_S if oldest is None else min(
+        max(STREAM_LOOKBACK_S, now - oldest + 1.0), MAX_LOOKBACK_S)
+    rows = tau.recent(site, now, lookback)
     if last is None:
         # First pass ever: start from the newest row on disk and never replay old talk.
         newest = max((float(r["epoch"]) for r in rows), default=now)
@@ -218,7 +248,11 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
                    if (answered is None or float(r["epoch"]) > answered)
                    and (float(r["epoch"]) <= boundary if last_call
                         else float(r["epoch"]) < boundary)]
-        message = compose_message(site, call_t, context)
+        # The lookback is capped at MAX_LOOKBACK_S: when the last answer lies beyond it, the
+        # header names the unread span instead of letting it vanish.
+        missed = answered if (answered is not None
+                              and call_t - answered > MAX_LOOKBACK_S) else None
+        message = compose_message(site, call_t, context, missed)
         if dry_run:
             decisions.append({"t": call_t, "action": "dry-run",
                               "intent": "wake-speaker",

@@ -230,7 +230,40 @@ def test_the_dm_header_names_the_rows_it_carries_not_a_fixed_window(tmp_path, mo
     assert out[-1]["action"] == "wake-speaker"
     message = calls[-1][1]["input"]
     head = message.splitlines()[2]
-    assert "80 of 101 rows (older talk cut)" in head
+    assert "80 rows, 21 rows not shown" in head
     assert "болтовня номер 21" in message and "болтовня номер 20" not in message
     assert "миша, ты здесь" in message
     assert "last 3 min" not in message
+
+
+def test_a_call_after_a_long_quiet_stretch_carries_the_talk_before_the_last_hour(tmp_path, monkeypatch):
+    """The lookback follows the last answer, not a fixed hour: 80 min of talk is still sent."""
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 7200)
+    tau.accept(site, NOW - 5400, "миша, первый вопрос", "")
+    assert cw.once(site, now=NOW - 5000)[-1]["action"] == "wake-speaker"
+    tau.accept(site, NOW - 4800, "мы обсуждали поездку", "")
+    # 80 min later, with no room talk in between: that row is older than an hour at the
+    # next call but newer than the last answer, so it must reach the next call's DM.
+    tau.accept(site, NOW - 5, "миша, ты помнишь", "")
+    out = cw.once(site, now=NOW)
+    assert out[-1]["action"] == "wake-speaker"
+    message = calls[-1][1]["input"]
+    assert "миша, ты помнишь" in message
+    assert "не показано" not in message and "not shown" not in message
+    assert "мы обсуждали поездку" in message
+    assert "первый вопрос" not in message  # already answered
+
+
+def test_talk_beyond_the_lookback_cap_is_named_not_dropped(tmp_path, monkeypatch):
+    """With the last answer over a day back, the DM says the unread span instead of hiding it."""
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 7200)
+    tau.accept(site, NOW - 60, "миша, ты здесь", "")
+    assert cw.once(site, now=NOW - 50)[-1]["action"] == "wake-speaker"
+    cw.save_state(site, NOW - 50, answered=NOW - 26 * 3600)
+    tau.accept(site, NOW - 5, "миша, снова", "")
+    out = cw.once(site, now=NOW)
+    assert out[-1]["action"] == "wake-speaker"
+    head = calls[-1][1]["input"].splitlines()[2]
+    assert "talk since the last answer" in head and "not shown" in head
