@@ -8169,3 +8169,35 @@ either fold `ref_time` from the field and rely on that skip, or keep the
 body-text match; the golden contract for byte-identical readings is satisfied
 either way, and the field version is the cheaper one (0.048 CPU-s of dict
 inserts already measured, versus reading 7,202 bodies).
+
+### 10.291 The fold prototyped in Rust is differential-equal; its marginal cost is +0.3 CPU-s (2026-12-23)
+
+10.290 named the fold-in-Rust slice and its Python half. This builds it out of
+tree and proves the contract before any production wiring.
+
+`fold.rs` in `mishe-snapshot` (not committed: it was reverted out of
+`main.rs` and parked at
+`SITE_HOME/artifacts/rust-plan-20261107/rp-fold-20261223.rs`) folds each entry
+while the projection is written: the named set, first-citation `ref_time` from
+the P line's ref-digest field, per-role wake history, windowed DMs and
+wall-outcome entries, the omitted-outcome-body fault, the entry count and the
+tape start. It emits `N`/`R`/`W`/`D`/`O`/`X`/`S` lines with timestamps verbatim,
+so Python still builds the same datetimes. The window test is
+`project::stamp()` against a padded window stamp (10.289's pad rule). Ten crate
+unit tests pass; it builds in a capped scope (`MemoryMax=3G`, 2 jobs).
+
+Differential on a frozen copy of the live tape (317,188 entries; harness
+`/var/tmp/rp-fold-check-20261223.py`, both sides over the same bytes): entry
+count, tape start `2026-10-10T15:51:56.625536Z`, named 174,478, wake history for
+all ten active roles, 20 windowed DMs, 2 wall-outcome entries, `ref_time`
+174,478 keys with identical first-citation times, and the fault state all equal
+to the scan's own observe body. This also corrects 10.290's ref_time sizes: its
+older capture kept bodies for fewer entries, and on the frozen tape the Python
+observe reads 174,478 references too (it reads the ref-digest field, not the
+body text - only `_disposition_observe`'s whole-entry path does the regex).
+
+Measured cost: the fold binary alone is 2.687 child CPU-s and 109 MB peak RSS on
+the live tape; the projection-only child is ~2.4 CPU-s, so the fold's marginal
+cost is the body parse it already did for `named`/`wake`/DM/ref/outcome (~+0.3
+CPU-s) against ~0.6 CPU-s of Python folding removed. The bar is a paired A/B of
+the whole scan at 2% of `snapshot_s`; that A/B is UNKNOWN until the wiring exists.
