@@ -147,6 +147,17 @@ about eight yielding wakes a day rather than replace them; keep the tier-3,
 2026-12-20 loss-persistence measurement found concurrency at select does not
 raise loss); the next lever is a degraded-state circuit breaker after a loss,
 tracked by Health.
+Measured 2026-12-23 (1 h to 08:50Z): `opencode-go/subq-savant-1.4-free` was
+`max_parallel` 1 in all 16 roles while it was the plant's workhorse (2,527
+yields, 57 timeouts, no rate-limit rows in the ledger), so 19 of that hour's 19
+claude selects happened only after it read at-capacity; all 19 claude wakes
+yielded, but claude's 5 h window reached 88% used with ~6 min of eta left
+before its 12:20Z reset. Clamped to 1, one free slot was the whole free
+capacity behind go-a's pace hold, and the uncapped, never-cooled Claude safety
+net absorbed every overflow. The site raised the shared key to 3 in every role
+(backup `routes.json.pre-steward-subqfree-cap3-20261223T0857Z.json`), matching
+the 3 it had before 19 Dec; revert if the provider answers 429s on it.
+
 Measured 2026-12-19 from the ledger's `idle_s` (recorded on cut rows since 15
 Dec): of 37 hard-cap rows, 31 were cut within 60 s of their last progress and the
 median was 9.8 s. Only the three `inkling-2-mini` stall rows show 600 s of real
