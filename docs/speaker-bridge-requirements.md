@@ -1693,3 +1693,10 @@ high-zero-crossing-rate windows, not quiet ones. No rule change, nothing spoken.
   content rule returned the FIFO to the camera after each hold at ~0 words (the documented
   600 s retry). Resolver stays gbt for the HFP content loss (R6). What would change my mind:
   a FIFO session at zcr 1500-2000 with 0 words, or one at zcr 2500+ that transcribes well.
+- Caveat measured minutes later, same wake (21:35Z): restricted to 18Z onward, the ZCR
+  split disappears - zcr 1500-1999 0.0 words/100 s (5 min), 2000-2499 0.0 (39 min),
+  2500-2999 0.2 (22 min). The all-day zcr gradient is therefore confounded with the hour
+  (the worded 17Z television window sat at zcr ~2000); ZCR is not yet a validated
+  discriminator, and the evening holds carry nothing at any ZCR. Whether that is the
+  Bose mic or a quiet room stays open: the camera in the same evening window transcribed
+  only 3.5 words/100 s, though at 18:00-18:18 it carried 63 words while the FIFO did 0.
