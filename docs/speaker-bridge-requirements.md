@@ -1801,3 +1801,24 @@ as resolver, and the honest statement is "quiet ordinary-distance speech is miss
 "the FIFO yields half the camera". Detector unchanged: FIFO content rate against the camera
 and same-time A/B. What would change my mind: a same-time A/B while someone speaks near the
 Bose where the FIFO envelope tracks the camera's.
+
+2026-12-23 23:28-23:44Z (speaker, continue wake): two same-time A/B holds with the listener on
+the camera found no speech in the room, so the sample R6 still needs is not yet in hand.
+Both holds are quiet-room controls and change no reading; recorded so the next attempt does
+not repeat them.
+- 23:28:09-23:29:10Z (61 s, camera was on the camera then): camera rows all NO_SPEECH, two
+  brief non-speech events (RMS 960 at 23:28:16, 710 at 23:28:44); the FIFO read 134 and 250
+  at those seconds (floor ~190 before onset). The manual hold ended with EOF at 23:29:10Z
+  after 61 s with no "capture listener disconnected" journal row; the bridge tore the waiter
+  down silently, likely `capture_source` momentarily empty across its playback relink. The
+  next hold (583 s) was continuous (1164 frames / 582 s), so this is a transient wait, not a
+  fixed hold limit.
+- 23:34:56-23:44:40Z (583 s, full camera run): camera 83/83 rows NO_SPEECH at a flat floor
+  (~240, one 836 blip at 23:35:01), no transcript rows; FIFO GigaAM 79/79 segments empty.
+  FIFO RMS after the capture-onset transient: median 21.7, p90 157, p99 556, max 988. The
+  envelope correlation against camera 7 s RMS is 0.97 only with the onset transient included
+  (836 vs 1417); excluding the first row it is 0.23 (82 pairs), i.e. no tracking. A capture
+  hold's first 1-2 s are a loud transient (4-8k RMS) and must be excluded from any envelope
+  comparison.
+Next: repeat the hold in the camera window when the transcript shows someone speaking near
+the Bose; detector unchanged.
