@@ -1468,3 +1468,25 @@ in-process, as the listener does.
   pinned copy, which printed its marker and exited.
 - Not exercised: a real pin move of the installed unit (the pin currently carries the same
   watcher bytes, so the next move that touches this file is the observation).
+
+
+2026-12-23 05:24Z wake (inbox; wake-speaker-1798003463259243807): the call watcher reloads on a
+helper change, not only on its own file.
+- Finding: the pin moved to `f76a5e386` (05:23Z) carrying the new wake-name forms in
+  `tools/household_text.py`, while `tools/household_call_watcher.py` was byte-identical. The
+  watcher's `pin_reload_due` compared only its own script, so the resident loop (pid 2947734,
+  started 03:25Z) kept the old `names_mishe` and would have dropped "мускис/муски/Муся" calls
+  indefinitely. The listener (pid 2992595) runs byte-identical `audio_listener.py`,
+  `audio_hint.py` and `text_around_us` between the two releases, so it kept running correctly.
+- Bounded recovery: restarted `mishe-household-call-watcher.service` at 05:30:55Z; new pid
+  495857, active, cursor `speaker-calls.json` unchanged (`last` 1798000930.6,
+  `answered` 1797962906.6), so no talk was consumed or replayed.
+- Fix: `HELPER_FILES` (`household_responder.py`, `household_text.py`) and `LOADED_HELPERS` in
+  `tools/household_call_watcher.py`; `pin_reload_due` now re-execs when the pinned helper
+  bytes differ from the import-time ones, with the same no-evidence rules (unreadable pin or
+  helper, checkout run: no reload).
+- Checks: 21 passed in `tests/test_household_call_watcher.py`; the new
+  `test_the_loop_follows_a_helper_module_change_under_an_identical_watcher` fails on the
+  parent revision's rule (smoke against `f76a5e386`'s copy: `pin_reload_due` returned None
+  with a changed helper) and passes now (returns the pinned watcher path; None when the
+  helper matches or the pinned helper is missing).

@@ -320,6 +320,27 @@ def test_a_checkout_run_never_reloads_onto_the_pin(tmp_path, monkeypatch):
     assert cw.pin_reload_due(tmp_path) is None
 
 
+def test_the_loop_follows_a_helper_module_change_under_an_identical_watcher(tmp_path, monkeypatch):
+    """2026-12-23: a pin changed household_text.py only; the loop must still reload onto it.
+
+    The wake-name rule lives in household_text, imported once at start, so comparing only
+    this script's bytes kept the old rule running after the pin moved.
+    """
+    pinned = _pin(tmp_path, "same", "same")
+    cur = pinned.parent
+    monkeypatch.setattr(cw, "LOADED_FILE",
+                        tmp_path / "releases" / "older" / "tools" / "household_call_watcher.py")
+    monkeypatch.setattr(cw, "LOADED_BYTES", b"same")
+    monkeypatch.setattr(cw, "LOADED_HELPERS", {"household_text.py": b"old rule"})
+    (cur / "household_text.py").write_bytes(b"old rule")
+    assert cw.pin_reload_due(tmp_path) is None  # helper matches: nothing superseded
+    (cur / "household_text.py").write_bytes(b"new rule")
+    assert cw.pin_reload_due(tmp_path) == pinned
+    # A missing pinned helper is no evidence: no reload on a guess.
+    (cur / "household_text.py").unlink()
+    assert cw.pin_reload_due(tmp_path) is None
+
+
 def test_the_loop_reexecs_after_the_pass_and_releases_the_lock_first(tmp_path, monkeypatch):
     """main()'s loop follows the pin after a pass; a refused exec keeps the lock and the loop."""
     site, calls, acks = _site(tmp_path, monkeypatch)

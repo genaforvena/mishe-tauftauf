@@ -69,10 +69,23 @@ MAX_MESSAGE_ROWS = 80
 # release however long this process has run; the import-time reads are what the process runs.
 START_FILE = Path(__file__).absolute()
 LOADED_FILE = START_FILE.resolve()
-try:
-    LOADED_BYTES: bytes | None = LOADED_FILE.read_bytes()
-except OSError:
-    LOADED_BYTES = None
+
+
+def _read(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+LOADED_BYTES: bytes | None = _read(LOADED_FILE)
+#: The helper modules this loop imports once at start (the wake name lives in household_text,
+#: loaded through household_responder): a pin that changes one of them supersedes this process
+#: even when the watcher file itself is byte-identical. Their import-time bytes are compared the
+#: same way, from the release this process was loaded from.
+HELPER_FILES = ("household_responder.py", "household_text.py")
+LOADED_HELPERS: dict[str, bytes | None] = {
+    name: _read(LOADED_FILE.parent / name) for name in HELPER_FILES}
 
 
 def loaded_release(site: Path) -> str | None:
@@ -89,8 +102,11 @@ def pin_reload_due(site: Path) -> Path | None:
 
     A resident loop keeps the code it started from; the pin move does not restart it (the same
     gap the listener had, 2026-12-14). The loop follows the pin itself: a different pinned copy
-    of this one file is re-exec'd after the pass. A checkout run is never moved onto the pin,
-    and an unreadable pin or loaded copy is no evidence, so no reload.
+    of this file, or of a helper module it imported once at start (HELPER_FILES), is re-exec'd
+    after the pass. 2026-12-23: the pin carried a changed household_text.py while this file was
+    byte-identical, so the loop kept the old wake-name rule until a manual restart. A checkout
+    run is never moved onto the pin, and an unreadable pin or loaded copy is no evidence, so no
+    reload.
     """
     if loaded_release(site) is None or LOADED_BYTES is None:
         return None
@@ -99,7 +115,17 @@ def pin_reload_due(site: Path) -> Path | None:
         pinned = target.read_bytes()
     except OSError:
         return None
-    return target if pinned != LOADED_BYTES else None
+    if pinned != LOADED_BYTES:
+        return target
+    for name, loaded in LOADED_HELPERS.items():
+        helper = Path(site, "runtime", "current", "tools", name)
+        try:
+            pinned_helper = helper.read_bytes()
+        except OSError:
+            return None
+        if loaded is not None and pinned_helper != loaded:
+            return target
+    return None
 
 
 def exec_pinned(script: Path, argv: list[str]) -> bool:
