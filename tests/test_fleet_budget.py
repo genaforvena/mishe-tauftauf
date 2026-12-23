@@ -660,6 +660,31 @@ def test_fleet_findings_name_budget_signal_the_site_does_not_register(tmp_path):
     assert not any("'builder'" in f for f in findings), findings
 
 
+def test_fleet_findings_group_roles_sharing_a_budget_signal(tmp_path):
+    # 2026-12-23: bssh's four free-model roles naming budget-free each repeated the same
+    # 295-char sentence, crowding every other plant out of the fleet detail. One finding
+    # per (signal, kind, engine, model) names every role in it.
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    engines = home / "engines"
+    engines.mkdir()
+    for role in ("breaker", "builder", "docs", "novice"):
+        (engines / f"{role}.json").write_text(json.dumps(
+            {"engine": "omp", "model": "opencode-go/subq-savant-1.4-free",
+             "budget_signal": "budget-free"}))
+    (engines / "speaker.json").write_text(json.dumps(
+        {"engine": "codex", "model": "gpt-6-luna", "budget_signal": "budget-free"}))
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
+    lines = [f for f in findings if "budget-free" in f]
+    assert len(lines) == 2, lines
+    free_line = next(f for f in lines if "free-model role" in f)
+    for role in ("breaker", "builder", "docs", "novice"):
+        assert repr(role) in free_line, (role, free_line)
+    assert free_line.count("does not register") == 1, free_line
+    paid_line = next(f for f in lines if "paid role" in f)
+    assert "'speaker'" in paid_line and "spontaneous wakes wait with no producer" in paid_line
+
+
 def test_fleet_findings_name_failed_units_and_unassigned(tmp_path):
     now = NOW
     tgft = _fleet_home(tmp_path, "tgft", yields=[now - 60])

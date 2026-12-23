@@ -1122,11 +1122,14 @@ def _engine_budget_problems(home, signals: set[str] | None = None) -> list[str]:
     Unreadable or non-object files are left to their own validator; only readable configs
     are judged here.  ``signals`` is the site's registered names; None skips that leg.
     """
-    out: list[str] = []
+    # Roles sharing one (signal, kind, engine, model) are one finding, not one per role: bssh's
+    # four free-model roles naming budget-free said the same 295-char sentence four times and
+    # crowded every other plant out of the fleet detail (2026-12-23).  Order is first seen.
+    grouped: dict[tuple, list[str]] = {}
     try:
         paths = sorted((Path(home) / "engines").glob("*.json"))
     except OSError:
-        return out
+        return []
     for path in paths:
         try:
             config = read_json(path)
@@ -1141,14 +1144,23 @@ def _engine_budget_problems(home, signals: set[str] | None = None) -> list[str]:
         signal = config.get("budget_signal")
         if isinstance(signal, str) and signal:
             if signals is not None and signal not in signals:
-                effect = ("its spontaneous wakes still admit on a free route with a slot, but its "
-                          "paid inference waits on a signal this site can never turn green" if free
-                          else "its spontaneous wakes wait with no producer to make it green")
-                out.append(f"role {path.stem!r} ({kind}, engine {engine}, model {model}) names "
-                           f"budget_signal {signal!r}, which this site does not register: {effect}")
+                grouped.setdefault((signal, kind, engine, model), []).append(path.stem)
             continue
-        out.append(f"role {path.stem!r} ({kind}, engine {engine}, model {model}) has no "
-                   f"budget_signal; it falls back to the aggregate 'budget' signal")
+        grouped.setdefault((None, kind, engine, model), []).append(path.stem)
+    out: list[str] = []
+    for (signal, kind, engine, model), roles in grouped.items():
+        named = (f"role {roles[0]!r}" if len(roles) == 1
+                 else "roles " + ", ".join(repr(r) for r in roles))
+        who = f"{named} ({kind}, engine {engine}, model {model})"
+        if signal is None:
+            out.append(f"{who} has no budget_signal; it falls back to the aggregate 'budget' signal")
+            continue
+        effect = ("its spontaneous wakes still admit on a free route with a slot, but its "
+                  "paid inference waits on a signal this site can never turn green" if kind == "free-model role"
+                  else "its spontaneous wakes wait with no producer to make it green")
+        out.append(f"{who} "
+                   f"{'names' if len(roles) == 1 else 'name'} budget_signal {signal!r}, which this site "
+                   f"does not register: {effect}")
     return out
 
 
