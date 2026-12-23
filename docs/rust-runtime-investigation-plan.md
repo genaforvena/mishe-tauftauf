@@ -8313,3 +8313,40 @@ entries, no fault. Harness `/var/tmp/rp-fold-check-wired4-20261223.py`.
 
 Still open: the capped paired scan A/B at 2% of `snapshot_s` (the keep/retire
 decision), and the install of the new binary through the ordinary path.
+
+### 10.296 The wired fold's paired A/B: the Python parent loses 0.21 CPU-s and the Rust child gains 0.2, so the scan total is flat (2026-12-23)
+
+10.295 wired `_scan_tape_readings` to the `--fold` aggregates and left the
+keep/retire A/B open. This measures it: the pre-wiring source is a `git archive`
+of `411228101` (the commit before `5b148fece`) unpacked at
+`/var/tmp/rp-old-src-20261223`, the new side is the checkout's `src`, and both
+run the same harness (`/var/tmp/rp-ab-scan-20261222.py`, one call to
+`discovery._scan_tape_readings` on the live site, parent and child CPU-s from
+`getrusage`), alternating old/new, nice 10, host quiet before starting.
+
+Ten paired rounds (parent CPU-s, child CPU-s):
+
+- old: 2.247/2.326, 2.042/1.835, 2.074/1.866, 2.129/1.907, 2.114/1.971,
+  2.141/1.925, 2.032/1.834, 2.088/1.863, 2.195/1.905, 2.110/1.859 - means
+  2.12 parent, 1.93 child.
+- new: 1.943/2.172, 1.848/2.103, 1.951/2.118, 1.915/2.118, 1.887/2.129,
+  1.907/2.179, 1.905/2.153, 1.870/2.079, 1.885/2.104, 1.931/2.149 - means
+  1.90 parent, 2.13 child.
+
+Every pair has the same readings (named 174,481, 7,206 events, 1 incomplete, the
+same wake history, 32 DMs, 3 outcome entries), so this is a cost question only.
+The parent saving is real and consistent (-0.22, about -10%), but the child
+grows by +0.20: the Rust fold pays for what Python stopped doing, and the scan's
+total CPU (parent + child) is 4.05 old versus 4.03 new - inside the noise of
+these ten rounds. Wall time is equally flat (medians about 2.39 s both sides).
+The `snapshot_s` bar (2% of the recent median 6.28 s, i.e. 0.126 CPU-s) is not
+cleared by a total that does not move.
+
+So the keep decision is not supported by this measurement, whatever the
+arithmetic of 10.292 predicted: moving the fold into the projection pass saves
+parent work but adds the same work to the Rust child. Next: either a scan A/B
+that isolates the snapshot stage's own timing (the trace's per-stage seconds,
+not the whole call) to see whether the parent saving lands inside
+`snapshot_s`, or revert `5b148fece` and keep `--fold` only if another consumer
+needs it. UNKNOWN until that is measured; the binary and wiring stay as they are
+until then, and rust-measurement is GREEN on them.
