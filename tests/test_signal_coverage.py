@@ -976,6 +976,25 @@ def test_ignored_red_after_new_turn_honors_verdict_coverage(tmp_path, monkeypatc
                for n in report["counts"]["notes"])
 
 
+def test_ignored_unknown_after_new_turn_honors_verdict_coverage(tmp_path, monkeypatch):
+    """An UNKNOWN reading's owed anchor stores value None; a coverage=verdict answer for that
+    verdict word still covers a later UNKNOWN turn after a GREEN gap (household-mouth quiet room)."""
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"mouth": register_entry(max_age=1200, subscribers=("speaker",))})
+    observed(sigdir, "mouth", None, at=NOW - 4000, seen=NOW - 60, state="UNKNOWN")
+    (home / "cursors").mkdir()
+    (home / "cursors" / "speaker.json").write_text(json.dumps(
+        {"owed_at": {"mouth": [NOW - 7200, None, "UNKNOWN mouth: quiet room"]}}))
+    dispositions.set_disposition(home, "mouth", "known", "speaker", "quiet room by design",
+                                 ttl=12 * 3600, now=NOW - 5000, coverage="verdict")
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 0, report["causes"]
+    assert not any(c.startswith("ignored: mouth") for c in report["causes"])
+    assert any("mouth: UNKNOWN dispositioned known by speaker (verdict coverage)" in n
+               for n in report["counts"]["notes"])
+
+
 def _wake_systemctl(monkeypatch, tmp_path, state="activating"):
     """Fake systemctl: no failed producers, and wake units report the given ActiveState."""
     fake = tmp_path / "fake-systemctl"

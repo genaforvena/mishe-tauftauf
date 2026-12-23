@@ -138,7 +138,11 @@ def verdict_covered(home, name, reading, last, *, now: float) -> bool:
     if last is None:
         return False
     word = _verdict(reading)
-    if not word or word != verdict_text.verdict_word(last[1]):
+    # An UNKNOWN anchor stores value=None (observe_unknown), whose verdict word is the
+    # state itself; verdict_word(None) is "", so compare it as "UNKNOWN" or a
+    # coverage=verdict answer for a standing UNKNOWN reading never covers a repeat.
+    last_word = "UNKNOWN" if last[1] is None else verdict_text.verdict_word(last[1])
+    if not word or word != last_word:
         return False
     record = dispositions.active(home, name, now=now)
     return bool(record and record.get("kind") == "known" and record.get("coverage") == "verdict")

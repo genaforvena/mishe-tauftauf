@@ -635,6 +635,22 @@ def test_verdict_coverage_answer_damps_a_red_after_a_recovery(tmp_path):
     assert snap.reasons == [] and snap.damped == ["gate"]
 
 
+def test_verdict_coverage_answer_damps_an_unknown_after_a_recovery(tmp_path):
+    """An UNKNOWN anchor stores value=None. A coverage=verdict answer for a standing UNKNOWN
+    verdict (household-mouth quiet room is by design) must damp the next UNKNOWN turn too."""
+    from mishe_tauftauf import dispositions
+    store.register(tmp_path, "mouth", max_age=1200, subscribers=["speaker"], reoffer=3600, wake_on="state")
+    store.observe_unknown(tmp_path, "mouth", now=100.0, reason="UNKNOWN mouth: quiet room", source="t")
+    owed.advance(tmp_path, "speaker", owed.check(tmp_path, "speaker", now=100.0), now=100.0)
+    store.observe(tmp_path, "mouth", "GREEN", now=200.0, source="t")
+    owed.advance(tmp_path, "speaker", owed.check(tmp_path, "speaker", now=200.0), now=200.0)
+    dispositions.set_disposition(tmp_path, "mouth", "known", "speaker", "quiet room is by design",
+                                ttl=12 * 3600, now=250.0, coverage="verdict")
+    store.observe_unknown(tmp_path, "mouth", now=5000.0, reason="UNKNOWN mouth: quiet room", source="t")
+    snap = owed.check(tmp_path, "speaker", now=5000.0)
+    assert snap.reasons == [] and snap.damped == ["mouth"]
+
+
 def test_verdict_coverage_does_not_damp_a_new_verdict_word(tmp_path):
     from mishe_tauftauf import dispositions
     store.register(tmp_path, "gate", max_age=10000, subscribers=["operator"], reoffer=3600, wake_on="state")
