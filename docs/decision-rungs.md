@@ -172,9 +172,10 @@ which the model decides without the low gate; a band that follows clearly more t
 rows is what would argue the low gate is too permissive, and the printed one-sided p is
 that judgment as a number (3 of 23 against 41 of 437 is p 0.38, no evidence either way). No
 aged set exists below the 0.5 cut to compare with, because a row offered there keeps
-`label: null`. If paired agreement in the decided band (the `25 of 32` below) falls below
-roughly 80%, raise `ORDINARY_THRESHOLD` back toward 0.70; the 56-of-61 figure is the
-escalation band, which no cut decides.
+`label: null`. If paired agreement in the decided band (the `25 of 32` below) falls
+clearly below 80%, raise `ORDINARY_THRESHOLD` back toward 0.70; the 56-of-61 figure is the
+escalation band, which no cut decides. "Clearly" is the printed tail: at a true 0.8, 25 of
+32 or fewer happens 46% of the time, so read below.
 
 The gate's cut is a measured number, so the evidence check prints a ladder over every
 paired `ordinary` offer at 0.3, 0.4, the live 0.5 and 0.6: 81/95, 62/72, 47/51,
@@ -204,7 +205,8 @@ shows the decided rows the 0.50 gate calibrates on. The ladder is 0.3: 81/95, 0.
 offers, still not separating the cuts. The 0.50 gate stays. What
 would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
 a materially better aged 0.7-gate rate (the gate is too permissive), or paired
-agreement under 80% (move it directly).
+agreement low enough that P(X<=A) at 0.8 falls to about 0.05 (move it directly);
+25 of 32 is 0.46, so it does not.
 
 The 13:23Z pairing sweep brought the decided band from 13 paired to all 32, and
 agreement reads 25 of 32 (78%), below the 80% line stated above. Seven rows
@@ -243,9 +245,11 @@ mark) keep the offer.
 The band line now prints the 80% line's own tail beside the count: `at the 80% line
 P(X<=A) = p`, the chance of A or fewer agreements in P paired rows when the low gate truly agrees
 80% of the time (`_tail_at` in the check). The live read is 25 of 32, so p = 0.46: the count is
-no evidence against 0.8, and the same count would be p = 0.036 against 0.9. A reader no longer
-does that arithmetic by hand, and the line says plainly that 25 of 32 neither confirms nor refutes
-the gate: only more paired band rows can.
+no evidence against 0.8. The tail is the lower one, P(X<=A), because the question is whether
+agreement is too low: the chance of 25 or more is 0.70, and against a higher rate 0.9 the lower
+tail is 0.036 while the upper is 0.99, so the printed number separates a too-low line, never a
+too-high one. A reader no longer does that arithmetic by hand, and the line says plainly
+that 25 of 32 neither confirms nor refutes the gate: only more paired band rows can.
 
 The same split is printed by the evidence check instead of a throwaway script: the
 `decided system1 rows:` clause counts every post-cutoff row the model decided (including legacy
