@@ -117,7 +117,7 @@ the fallback when the bridge status is stale.
 speaks one line by hand; without `--target` it follows the same routing. The transcript window
 comes from `text_around_us.recent()`, which crosses midnight and leaves out a row it cannot
 place rather than guessing its time.
-The Bose card's HFP profiles (`headset-head-unit-msbc`, `headset-head-unit`) expose a
+The Bose card's HFP profiles (`headset-head-unit-cvsd`, `headset-head-unit-msbc`, `headset-head-unit`) expose a
 `bluez_input` source; an early 2026-12-19 probe saw only a profile-switch transient and
 digital silence, but on 2026-12-20 the bridge's `capture.fifo` carries ordinary room audio
 (7.17 s with nonzero RMS ~1127). Switching the card away from `a2dp-sink` while
