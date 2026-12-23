@@ -273,6 +273,18 @@ burst), while this counter is exact over the interval. It is absent, never zero,
 either read was unreadable, and it counts only the slice's own tasks: throttling of
 the slice's children shows in `mishe-plants.slice`, not here.
 
+A low counter does not by itself clear a slow row: `elapsed_s` also contains
+transcription the slice was not throttled for. Over the 390 rows carrying the field
+(2026-12-23 21:42-22:27Z) every row with more than 1 s of stall was slow, and slow
+rows took two shapes. Bursts of 3-5 slow rows started within 3-31 s of a wake batch:
+summed there, stall was 65% of elapsed (e.g. 4.8 s elapsed with 3.9 s stall), falling
+to about 1 s once the batch's share was spent. Isolated slow rows (1.7-2.0 s elapsed)
+carried about 1 s of work beyond their 0.6-1.1 s stall, against a 0.56 s median for
+fast rows, so read them as inference jitter, not a contention episode. The
+`mishe.slice` CPU quota is 4.5 cores of 16 (`cpu.max=450000 100000`, long since
+throttling) and every service, this listener and each wake included, carries
+`CPUWeight=25`.
+
 Capture never waits for analysis: segments wait in a queue of 300 slots (about 35
 minutes of 7 s hops), and only when that backlog fills is the oldest queued segment
 dropped and counted. A shared-host load spike (load1 up to 56 at 2026-12-21
