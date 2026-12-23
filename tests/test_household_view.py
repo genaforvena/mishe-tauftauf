@@ -1170,6 +1170,104 @@ def test_map_evidence_line_fails_closed(tmp_path, monkeypatch):
     assert hv.map_evidence_line(now) is None                        # stale renderer
 
 
+def test_where_is_ilya_line_states_the_weak_test_and_stale_phone(tmp_path, monkeypatch):
+    import json
+    import time
+    fp = tmp_path / "rssi-fingerprint.json"
+    state = tmp_path / "map-state.json"
+    fp.write_text(json.dumps({
+        "loo": {"n": 3, "correct": 0, "majority_baseline_accuracy": 0.33},
+        "confidence": "UNKNOWN",
+        "live": {"state": "UNKNOWN", "rssi_age_s": 107362.9,
+                 "reason": "redmi10 rssi stale"}}))
+    state.write_text(json.dumps({"markers": {"ilya": {"age_h": 999.8}}}))
+    monkeypatch.setattr(hv, "RSSI_FP_FILE", fp)
+    monkeypatch.setattr(hv, "MAP_STATE_FILE", state)
+    line = hv.where_is_ilya_line(time.time())
+    assert line.startswith("WHERE IS ILYA: UNKNOWN.")
+    assert "Room placement is no better than a guess (MAP EVIDENCE below)" in line
+    assert "no current phone RSSI reading (last one 29 h old)" in line
+    assert "Not validated against labels yet" not in line
+    assert len(line) <= hv.MAX_COLS
+
+
+def test_where_is_ilya_line_does_not_claim_a_validated_location(tmp_path, monkeypatch):
+    import json
+    import time
+    fp = tmp_path / "rssi-fingerprint.json"
+    state = tmp_path / "map-state.json"
+    fp.write_text(json.dumps({
+        "loo": {"n": 10, "correct": 9, "majority_baseline_accuracy": 0.5},
+        "confidence": 0.9,
+        "live": {"state": "fresh", "rssi_age_s": 30.0, "dbm": -55.0}}))
+    state.write_text(json.dumps({"markers": {"ilya": {"age_h": 2.0}}}))
+    monkeypatch.setattr(hv, "RSSI_FP_FILE", fp)
+    monkeypatch.setattr(hv, "MAP_STATE_FILE", state)
+    line = hv.where_is_ilya_line(time.time())
+    assert "Room placement beats the guessing baseline, but an RSSI room guess " \
+           "is not a validated location" in line
+    assert "a live phone RSSI reading exists" in line
+    assert len(line) <= hv.MAX_COLS
+
+
+def test_where_is_ilya_line_names_unknown_map_confidence(tmp_path, monkeypatch):
+    import json
+    import time
+    fp = tmp_path / "rssi-fingerprint.json"
+    state = tmp_path / "map-state.json"
+    fp.write_text(json.dumps({
+        "loo": {"n": 3, "correct": 2, "majority_baseline_accuracy": 0.33},
+        "confidence": "UNKNOWN",
+        "live": {"state": "UNKNOWN", "reason": "no redmi10 rssi"}}))
+    state.write_text(json.dumps({"markers": {}}))
+    monkeypatch.setattr(hv, "RSSI_FP_FILE", fp)
+    monkeypatch.setattr(hv, "MAP_STATE_FILE", state)
+    line = hv.where_is_ilya_line(time.time())
+    assert "Room placement beats the guessing baseline, but the map's room " \
+           "confidence is UNKNOWN" in line
+    assert "no usable live phone RSSI reading" in line
+    assert len(line) <= hv.MAX_COLS
+
+
+def test_where_is_ilya_line_fails_closed_without_fresh_map_evidence(tmp_path, monkeypatch):
+    import json
+    import os
+    import time
+    fp = tmp_path / "rssi-fingerprint.json"
+    state = tmp_path / "map-state.json"
+    monkeypatch.setattr(hv, "RSSI_FP_FILE", fp)
+    monkeypatch.setattr(hv, "MAP_STATE_FILE", state)
+    now = time.time()
+    line = hv.where_is_ilya_line(now)
+    assert line.startswith("WHERE IS ILYA: UNKNOWN.")
+    assert "No fresh map evidence" in line
+    fp.write_text(json.dumps({"loo": {"n": 3, "correct": 0,
+                                      "majority_baseline_accuracy": 0.67}}))
+    state.write_text(json.dumps({"markers": {}}))
+    os.utime(fp, (now - hv.MAP_EVIDENCE_MAX_AGE_S - 120,) * 2)
+    assert "No fresh map evidence" in hv.where_is_ilya_line(now)
+
+
+def test_draw_uses_the_derived_where_is_ilya_line(tmp_path, monkeypatch):
+    import json
+    fp = tmp_path / "rssi-fingerprint.json"
+    state = tmp_path / "map-state.json"
+    fp.write_text(json.dumps({
+        "loo": {"n": 3, "correct": 0, "majority_baseline_accuracy": 0.33},
+        "confidence": "UNKNOWN",
+        "live": {"state": "UNKNOWN", "rssi_age_s": 107362.9}}))
+    state.write_text(json.dumps({"markers": {"ilya": {"age_h": 999.8}}}))
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    monkeypatch.setattr(hv, "RSSI_FP_FILE", fp)
+    monkeypatch.setattr(hv, "MAP_STATE_FILE", state)
+    monkeypatch.setattr(hv, "CAMERAS", {})
+    monkeypatch.setattr(hv, "AUDIO_STATUS", tmp_path / "missing-heartbeat.json")
+    out = hv.draw(max_rows=hv.MAX_ROWS)
+    line = next(l for l in out.splitlines() if l.startswith("WHERE IS ILYA"))
+    assert "no better than a guess" in line and "last one 29 h old" in line
+    assert "Not validated against labels yet" not in out
+
+
 def test_audio_listener_line_reports_process_state(tmp_path, monkeypatch):
     import json
     import os

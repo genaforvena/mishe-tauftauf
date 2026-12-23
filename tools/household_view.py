@@ -1078,14 +1078,11 @@ def budget_forecast_unknown_reason(now=None, account="claude"):
         return "7d forecast fields unreadable"
     return "7d burn forecast unavailable"
 
-def map_evidence_line(now=None):
-    """How much room evidence the map actually has, or None (UNKNOWN).
+def map_evidence(now=None):
+    """Parsed room-placement evidence shared by MAP EVIDENCE and WHERE IS ILYA.
 
-    The map draws people in rooms with a confidence number. That number is a
-    heuristic, not a validated probability: this reports the only room test we
-    retain — the fingerprint's leave-one-out score against its majority
-    baseline — beside the number and age of the labels behind it. Reads the
-    renderer's derived files; missing, stale, malformed or empty data is None.
+    Reads the renderer's derived files; missing, stale, malformed or empty data
+    is None. Never returns a guessed field.
     """
     now = time.time() if now is None else now
     fp, fp_mtime = read_json_file(RSSI_FP_FILE)
@@ -1111,12 +1108,66 @@ def map_evidence_line(now=None):
             if isinstance(mk, dict) and isinstance(mk.get("age_h"), (int, float)) \
                     and not isinstance(mk.get("age_h"), bool):
                 ages.append(mk["age_h"])
-    age_text = "newest label %.0f h old" % min(ages) if ages else "label ages UNKNOWN"
+    return {"n": int(n), "correct": int(correct), "baseline": baseline,
+            "min_age_h": min(ages) if ages else None,
+            "beats_baseline": correct / n > baseline,
+            "confidence": fp.get("confidence"),
+            "live": fp.get("live") if isinstance(fp.get("live"), dict) else {}}
+
+
+def map_evidence_line(now=None):
+    """How much room evidence the map actually has, or None (UNKNOWN).
+
+    The map draws people in rooms with a confidence number. That number is a
+    heuristic, not a validated probability: this reports the only room test we
+    retain — the fingerprint's leave-one-out score against its majority
+    baseline — beside the number and age of the labels behind it. Reads the
+    renderer's derived files; missing, stale, malformed or empty data is None.
+    """
+    ev = map_evidence(now)
+    if ev is None:
+        return None
+    age_text = ("newest label %.0f h old" % ev["min_age_h"]
+                if ev["min_age_h"] is not None else "label ages UNKNOWN")
     base = ("  MAP EVIDENCE: RSSI room test %d/%d correct vs %.0f%% by always guessing; "
-            "%d labels, %s" % (correct, n, 100 * baseline, n, age_text))
-    if correct / n <= baseline:
+            "%d labels, %s" % (ev["correct"], ev["n"], 100 * ev["baseline"],
+                               ev["n"], age_text))
+    if not ev["beats_baseline"]:
         return base + " — room placement is no better than a guess"
     return base + " — room placement beats the majority baseline"
+
+
+def where_is_ilya_line(now=None):
+    """One plain sentence on why no person's room is claimed, from map evidence.
+
+    The location stays UNKNOWN: the sentence states the room test's standing
+    and whether a live phone RSSI exists, instead of the old static "not
+    validated against labels yet" that contradicted a month-old label set.
+    """
+    now = time.time() if now is None else now
+    ev = map_evidence(now)
+    if ev is None:
+        return ("WHERE IS ILYA: UNKNOWN. No fresh map evidence "
+                "(RSSI fingerprint or map state missing or stale).")
+    conf = ev["confidence"]
+    conf_ok = isinstance(conf, (int, float)) and not isinstance(conf, bool)
+    if not ev["beats_baseline"]:
+        test_txt = "room placement is no better than a guess (MAP EVIDENCE below)"
+    elif conf_ok:
+        test_txt = ("room placement beats the guessing baseline, but an RSSI room guess "
+                    "is not a validated location")
+    else:
+        test_txt = ("room placement beats the guessing baseline, but the map's room "
+                    "confidence is UNKNOWN")
+    live = ev["live"]
+    age = live.get("rssi_age_s")
+    if live.get("state") == "fresh":
+        live_txt = "a live phone RSSI reading exists"
+    elif isinstance(age, (int, float)) and not isinstance(age, bool) and age >= 0:
+        live_txt = "no current phone RSSI reading (last one %s old)" % _age_text(age)
+    else:
+        live_txt = "no usable live phone RSSI reading"
+    return "WHERE IS ILYA: UNKNOWN. %s; %s." % (test_txt[0].upper() + test_txt[1:], live_txt)
 
 
 def redmi10_hourly(rows=None):
@@ -2350,7 +2401,7 @@ def draw(max_rows=None):
     out += daylight_lines(now)
     out += rhythm_lines(now)
     out.append("")
-    out.append("WHERE IS ILYA: UNKNOWN. Not validated against labels yet.")
+    out.append(where_is_ilya_line(time.time()))
     out.append(map_evidence_line(time.time()) or
                "  MAP EVIDENCE: UNKNOWN (no fresh RSSI fingerprint or map state)")
     best = None
