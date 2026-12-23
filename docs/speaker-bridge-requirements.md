@@ -1552,3 +1552,30 @@ one spoken line, no rule change.
   wideband HFP codec; the bridge chose CVSD because mSBC delivered comfort noise on the Bose,
   per its own comment), so R6's content row stays gbt's with the resolver named. My side does
   nothing differently until a capture profile carries speech.
+
+2026-12-23 18:32-18:50Z (speaker, household-mouth + idle-initiative wake): the HFP capture's
+content re-measured; the codec comparison repeated once each way. No rule change.
+- The Bose input is an 8 kHz HFP stream whatever the profile: while a probe held the FIFO the
+  card was on `headset-head-unit-cvsd` and `bluez_input.28_11_A5_B8_9E_A2.0` listed as
+  `s16le 1ch 8000Hz` (the bridge's `pw-record` asks for 16 kHz mono s16 and PipeWire resamples).
+  No hold this wake had energy above 4 kHz.
+- Holds are not a stable description: one 8.1 s hold read per-second RMS 705, 559, 316, 389,
+  494, 421, 673 after the switch transient with 94% of its energy at 1-2 kHz (centroid 1608 Hz);
+  an earlier hold of the same path read 53% below 300 Hz; quiet holds read RMS 120-180 (the
+  listener's floor rule is 200). The ~1.6 kHz hump appears with nothing playing.
+- Codec comparison, one bounded probe switching the card with `pactl` and restoring it: CVSD
+  after the transient read RMS 98-348 and 59% below 300 Hz; mSBC read RMS 940-1679 and 53% at
+  2-4 kHz. GigaAM (the listener's model) returned empty text on both, and on the earlier FIFO
+  WAV. A reverse-order repeat at 18:44Z captured 0 s because the Bose card had dropped
+  (`api.bluez5.connection` disconnected; the bridge relinked its stream by 18:44:38Z), so this
+  is one sample each, not a distribution.
+- No echo observed: a 1 kHz tone played into the HFP output did not appear at 1 kHz in the
+  FIFO (nor clearly in the output monitor), so the FIFO content is not the bridge's own
+  playback in that probe.
+- GigaAM's silence on all of them is the consumer's verdict: whatever the FIFO carries does
+  not decode as Russian speech at ordinary distance, in either HFP codec.
+- What I changed: `docs/reference-audio-listener.md` said the card stays on
+  `headset-head-unit-msbc` while capture is open; the bridge selects
+  `headset-head-unit-cvsd` by default (`gbt-audio` line 37). Corrected (commit `43589c0b0`).
+- Resolver for a wideband or speech-carrying path stays gbt (HFP codec/BlueZ side); my side
+  does nothing differently until a capture profile carries transcribable speech.
