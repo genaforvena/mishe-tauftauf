@@ -171,7 +171,7 @@ read equal. The like-for-like control printed beside it is the aged rows above t
 which the model decides without the low gate; a band that follows clearly more than those
 rows is what would argue the low gate is too permissive. No aged set exists below the 0.5
 cut to compare with, because a row offered there keeps `label: null`. If paired agreement in
-the decided band (the `12 of 13` below) falls below roughly 80%, raise `ORDINARY_THRESHOLD` back
+the decided band (the `25 of 32` below) falls below roughly 80%, raise `ORDINARY_THRESHOLD` back
 toward 0.70; the 56-of-61 figure is the escalation band, which no cut decides.
 
 The gate's cut is a measured number, so the evidence check prints a ladder over every
@@ -181,11 +181,11 @@ each cut would decide and how many a mind confirmed; read both together, never t
 decided count alone. The sample does not separate the cuts, so the gate stays at 0.5
 until a cut decides more at the same or better confirmation.
 
-Read 2026-12-23 07:51Z (latest; supersedes the 2026-12-23 07:08Z read and earlier passes):
-the 0.50-0.70 gate band has 32 decided rows, 13 paired, 12 of 13 matching
-the mind's label (by offer `ordinary` 12 of 13), and 3 of 22 matured fix-or-revert
+Read 2026-12-23 13:23Z (latest; supersedes the 2026-12-23 07:51Z read and earlier passes):
+the 0.50-0.70 gate band has 32 decided rows, all 32 paired, 25 of 32 matching
+the mind's label (by offer `ordinary` 25 of 32), and 3 of 22 matured fix-or-revert
 outcomes followed, with 10 still inside the 72 h window. The aged
-control reads 3 of 22 followed in the band against 41 of 431 at the 0.7 gate, so
+control reads 3 of 22 followed in the band against 41 of 434 at the 0.7 gate, so
 nothing yet says the low gate behaves worse than the model's own decisions. Across
 the post-cutoff escalations 208 are paired, 137 agreeing with the offer (77.7
 expected by chance, one-sided p<0.001); both offer texts are fully paired (old 70 of
@@ -200,17 +200,32 @@ would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
 a materially better aged 0.7-gate rate (the gate is too permissive), or paired
 agreement under 80% (move it directly).
 
+The 13:23Z pairing sweep brought the decided band from 13 paired to all 32, and
+agreement reads 25 of 32 (78%), below the 80% line stated above. Seven rows
+disagree with the offer: one earlier `delivery-path` (`a82a2ec551`, 0.65) and six
+rows this sweep labelled `dispatch-path` on the speaker/call-watcher wake path
+(`8770aef12d`, `98cb68bc10`, `75cd22046b`, `3cbe325520`, `d0b2c9d17d`,
+`2bdab0fe04`, offered `ordinary` at 0.50-0.69) — each changes when a call wakes
+the speaker mind or whether a call is served without a wake, and an earlier mind
+labelled the same trigger changes `dispatch-path` (`0acc80169c`, `802cf829bd`).
+That is one mind's judgment on six grey rows, so the gate is not raised here: an
+independent label read (Witness) of those six decides whether the 80% line fell
+or whether the offer's `ordinary` was defensible. If they hold, raise
+`ORDINARY_THRESHOLD` toward 0.70 and read the ladder again.
+
 The same split is printed by the evidence check instead of a throwaway script: the
 `decided system1 rows:` clause counts every post-cutoff row the model decided (including legacy
 rows without `proposed_label`), pairs its `label` with a mind's `final_label`, and reports
-agreement per label. Read 2026-12-23 12:33Z: of 404 decided rows, 92 are paired and 84 agree —
-`ordinary` 57 of 58, `dispatch-path` 21 of 27, `delivery-path` 4 of 5, and `routine` 2 of 2.
-The six `dispatch-path` misses were decided at 0.70-0.91, and today's path rules still leave
-those paths to the model, so they are model errors, not rule gaps. Pairing is uneven: 215 of
-the 404 decided rows predate proposal retention and can never pair, and the remaining pairable
-rows wait for a mind (`commit-risk-final`), so the check counts grow only as someone sweeps.
-The paired finals are mostly `ordinary` (63). At roughly 20 paired rows the plan was to move the
-gate if `dispatch-path` agreement stayed near half; it reads 21 of 27 (78%), so the 0.7 gate
+agreement per label. Read 2026-12-23 13:23Z: of 404 decided rows, 118 are paired and 103 agree —
+`ordinary` 70 of 77, `dispatch-path` 22 of 28, `delivery-path` 7 of 8, and `routine` 4 of 5.
+The six `dispatch-path` misses were decided at 0.70-0.91; the `routine` miss is `588130ebfd`,
+a docs-plus-`tools/` checker commit the model called `routine` at 0.79 and a mind called
+`ordinary` (a `tools/` checker is a tool outside docs/tests/checks, following `68adc32381`).
+Pairing is uneven: 215 of the 404 decided rows predate proposal retention and can never pair,
+and 71 pairable decided rows (all `ordinary` offers) still wait for a mind
+(`commit-risk-final`), so the check counts grow only as someone sweeps.
+The paired finals are mostly `ordinary` (93). At roughly 20 paired rows the plan was to move the
+gate if `dispatch-path` agreement stayed near half; it reads 22 of 28 (79%), so the 0.7 gate
 stays where it is.
 What would move it: `dispatch-path` paired agreement staying near half once it reaches roughly
 40 paired rows, or its followed rate falling clearly below `ordinary`'s; a gate change would
