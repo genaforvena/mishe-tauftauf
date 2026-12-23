@@ -23,7 +23,8 @@ Terms used below:
   services append rows; commit-risk pairs outcomes in the same hourly duty pass, rewriting the file atomically without changing row order (see below).
   Every commit-risk writer (the append, the final-label pairing and the outcome fill) holds an exclusive
   lock on the ledger across its read-modify-write, so a concurrent append or another mind's sweep
-  between them is not lost.
+  between them is not lost; the append checks the sha under that lock, so two concurrent advisory
+  passes write one row per commit instead of a duplicate that the pairing then refuses.
 - **Outcome**: a later measured result joined to a ledger row. It stays null until one exists. For commit-risk, the hourly duty joins a fix/revert
   proxy and records `outcome_basis` so a later calibration can tell it from a stronger outcome.
 - **Wake**: one run of a mind on its engine, from its start to its yield. See [how a mind chooses](how-a-mind-chooses.md).

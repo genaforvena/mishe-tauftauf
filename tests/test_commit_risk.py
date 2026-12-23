@@ -490,6 +490,38 @@ class RecordNewTest(unittest.TestCase):
             cr.classify = original
         self.assertEqual(len(cr.recorded_shas(self.home)), 0)
 
+    def test_two_concurrent_passes_do_not_append_duplicate_rows(self):
+        # Both passes read the ledger before either appended, so each classified the
+        # same residual commits; the second append made a duplicate row, and
+        # record_final_label then refuses that sha (probe: 8 rows, 4 shas).
+        import threading
+        barrier = threading.Barrier(2)
+
+        def stub(subject, paths, provider, *, post=None, threshold=cr.THRESHOLD):
+            result = {"label": "ordinary", "source": "system1", "confidence": 0.9,
+                      "reason": "stub", "proposed_label": "ordinary", "probabilities": {"ordinary": 0.9}}
+            barrier.wait(5)  # both passes have read the ledger before either appends
+            return result
+
+        original = cr.classify
+        cr.classify = stub
+        written = []
+        try:
+            threads = [threading.Thread(target=lambda: written.append(len(cr.record_new(self.repo, self.home, object()))))
+                       for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(10)
+        finally:
+            cr.classify = original
+        shas = [row["sha"] for row in cr.text.load_rows(self.home / "decision-log" / "commit-risk.jsonl")]
+        self.assertEqual(len(shas), len(set(shas)))
+        # Each sha got exactly one row however the two passes interleaved, and the
+        # pass reports only the rows it itself wrote.
+        self.assertEqual(len(shas), 4)
+        self.assertEqual(sum(written), 4)
+
     def test_a_merge_reads_the_paths_of_both_parents(self):
         # A merge has no diff against HEAD alone, so git show --name-only printed
         # nothing and the merge was escalated with n_paths 0 (ledger 5901e2cc5).

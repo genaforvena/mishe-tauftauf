@@ -122,14 +122,25 @@ def classify(subject: str, paths: list[str], provider: dp.Provider | None, *, po
     return result
 
 
-def record(home: pathlib.Path, sha: str, result: dict, *, now: float | None = None) -> None:
-    """Append one answer to the ledger. ``outcome`` stays null until a later observation fills it."""
+def record(home: pathlib.Path, sha: str, result: dict, *, now: float | None = None) -> bool:
+    """Append one answer to the ledger unless the sha already has a row. ``outcome`` stays null
+    until a later observation fills it.
+
+    The check and the append share the ledger lock: two advisory passes that both read the
+    ledger before either appended used to write two rows for one sha (probe: 8 rows, 4 shas),
+    and a duplicate makes ``record_final_label`` refuse both rows. Returns whether a row was
+    written.
+    """
     ledger = pathlib.Path(home) / "decision-log" / "commit-risk.jsonl"
     ledger.parent.mkdir(parents=True, exist_ok=True)
     row = dict(sha=sha, at=time.time() if now is None else now, outcome=None, **result)
+    line = json.dumps(row, sort_keys=True) + "\n"
     with state_files.exclusive_lock(ledger):
+        if sha in text.ledger_shas(ledger):
+            return False
         with ledger.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(row, sort_keys=True) + "\n")
+            handle.write(line)
+    return True
 
 
 def record_final_label(home: pathlib.Path, sha: str, label: str, *, now: float | None = None) -> bool:
@@ -191,8 +202,8 @@ def record_new(repo: pathlib.Path, home: pathlib.Path, provider: dp.Provider | N
         result = dict(classify(subject, paths, provider, post=post), subject=subject, n_paths=len(paths))
         if result["confidence"] is None:
             continue  # the service gave no answer (refused, failed or unconfigured): ask again on a later pass
-        record(home, sha, result)
-        rows.append(dict(result, sha=sha))
+        if record(home, sha, result):
+            rows.append(dict(result, sha=sha))
     return rows
 
 
