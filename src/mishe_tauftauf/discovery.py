@@ -102,6 +102,7 @@ from .revive_boundary import pinned_path
 from .unit_properties import SITE_UNIT_PREFIX, is_site_unit
 from .release_boundary import unit_blocks
 from .state_files import read_json as _read_state_json, write_json as _write_state_json
+from .memory_reading import psi_some_avg
 
 COMMANDS = ("rg", "git", "tmux", "python3", "systemctl", "journalctl", "ps", "df",
             "lsusb", "lspci", "bluetoothctl", "sensors", "upower", "evtest", "tailscale")
@@ -182,6 +183,50 @@ def _read(path: Path, limit: int = 65536) -> str | None:
             return handle.read(limit)
     except OSError:
         return None
+
+
+def _memory_pressure_attribution(root: Path | None = None) -> str:
+    """Attribute host memory pressure to its cgroup: own slice vs the hottest sibling.
+
+    Consumer: the operator and health, who read ``sense.proc.memory-pressure``.
+    The global ``/proc/pressure/memory`` value cannot tell Mishe's own stall
+    from another cgroup's: on 2026-12-23 11:52Z the host read 19-28 % while
+    ``mishe.slice`` read 0.00 and a sibling plant's benchmark sat at its
+    ``memory.high`` (SITE/discovery/assessment-host-memory-pressure-attribution-20261223.md).
+    So beside the global lines this names ``own`` (mishe.slice) and the hottest
+    sibling slice by avg60, both from per-cgroup ``memory.pressure``.
+
+    Read-only sysfs under this user's cgroup tree; the uid is derived, never
+    assumed. Anything unreadable is named ``unavailable``, never zero.
+    """
+    if root is None:
+        root = Path(f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service")
+    try:
+        slices = sorted(root.glob("*.slice"))
+    except OSError:
+        slices = []
+    if not slices:
+        return "attribution=unavailable (no per-slice memory.pressure readable)"
+
+    def avg60(slice_dir: Path) -> float | None:
+        return psi_some_avg(_read(slice_dir / "memory.pressure", 512) or "", "avg60")
+
+    own = avg60(root / "mishe.slice")
+    readings: dict[str, float] = {}
+    for slice_dir in slices:
+        if slice_dir.name == "mishe.slice":
+            continue
+        value = avg60(slice_dir)
+        if value is not None:
+            readings[slice_dir.name] = value
+    own_text = f"{own:.2f}%" if own is not None else "unavailable"
+    if readings:
+        top_name, top_value = max(readings.items(), key=lambda item: item[1])
+        top_text = f"{top_name}:{top_value:.2f}%"
+    else:
+        top_text = "none-readable"
+    return f"attribution: own(mishe.slice) avg60={own_text} hottest-sibling={top_text}"
+
 
 def _chat_tape_tail(path: Path, chars: int) -> str:
     """The last ``chars`` characters of the chat tape, read without the whole tape.
@@ -8249,7 +8294,8 @@ def sample(home: Path, trace=None) -> dict[str, object]:
     pressure_ok = any(line.startswith("some ") for line in pressure_lines)
     observed.append({"id": "sense.proc.memory-pressure",
                      "state": "verified" if pressure_ok else "unknown",
-                     "sample": "; ".join(pressure_lines) if pressure_ok else "pressure data unavailable",
+                     "sample": ("; ".join(pressure_lines) + "; " + _memory_pressure_attribution())
+                     if pressure_ok else "pressure data unavailable",
                      "kind": "read"})
     cpu_pressure = _read(Path("/proc/pressure/cpu"), 512)
     cpu_pressure_lines = [line.strip() for line in (cpu_pressure or "").splitlines()

@@ -125,6 +125,41 @@ def test_memory_pressure_reports_unavailable_source_as_unknown(tmp_path: Path) -
     }
 
 
+def test_memory_pressure_attribution_names_own_slice_and_hottest_sibling(tmp_path: Path) -> None:
+    # On 2026-12-23 the global PSI read 25 % while mishe.slice read 0.00 and a sibling
+    # plant's benchmark sat at its memory.high; the global row alone read like Mishe distress.
+    from mishe_tauftauf import discovery
+
+    root = tmp_path / "cgroups"
+    rows = {"mishe.slice": "some avg10=0.00 avg60=0.10 avg300=0.00 total=1",
+            "tgft.slice": "some avg10=29.86 avg60=34.32 avg300=37.59 total=2",
+            "gbt.slice": "some avg10=0.00 avg60=0.00 avg300=0.00 total=3"}
+    for name, text in rows.items():
+        (root / name).mkdir(parents=True)
+        (root / name / "memory.pressure").write_text(text + "\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=4\n")
+
+    sample = discovery._memory_pressure_attribution(root)
+
+    assert sample == "attribution: own(mishe.slice) avg60=0.10% hottest-sibling=tgft.slice:34.32%"
+
+
+def test_memory_pressure_attribution_unreadable_slices_are_unavailable(tmp_path: Path) -> None:
+    # An unread file must read as unavailable, never as 0 % calm pressure.
+    from mishe_tauftauf import discovery
+
+    root = tmp_path / "cgroups"
+    (root / "mishe.slice").mkdir(parents=True)
+    (root / "tgft.slice").mkdir()
+    (root / "tgft.slice" / "memory.pressure").write_text(
+        "some avg10=1.00 avg60=2.00 avg300=3.00 total=4\n")
+
+    sample = discovery._memory_pressure_attribution(root)
+
+    assert sample == "attribution: own(mishe.slice) avg60=unavailable hottest-sibling=tgft.slice:2.00%"
+    assert discovery._memory_pressure_attribution(tmp_path / "absent") == \
+        "attribution=unavailable (no per-slice memory.pressure readable)"
+
+
 def test_sample_brackets_each_mind_reading_with_stage_markers(tmp_path: Path) -> None:
     # A slow scan's largest_gap used to span the whole mind block (19.5 s in the 22:14Z scan),
     # so the timing row could not name which reading held the time.

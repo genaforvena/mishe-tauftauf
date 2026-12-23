@@ -11,6 +11,9 @@ from mishe_tauftauf.memory_reading import meminfo_kib as _meminfo_kb, psi_some_a
 def test_parsers_read_the_kernel_shapes():
     psi = "some avg10=1.25 avg60=0.5 avg300=0.1 total=12345\nfull avg10=0.0 avg60=0 avg300=0 total=0\n"
     assert _psi_avg10(psi) == 1.25
+    assert memory_reading.psi_some_avg(psi, "avg60") == 0.5
+    assert memory_reading.psi_some_avg(psi, "avg300") == 0.1
+    assert memory_reading.psi_some_avg(psi, "avg60=") is None
     assert _psi_avg10("garbage") is None
     meminfo = "MemTotal:       100 kB\nAnonPages:      2398200 kB\n"
     assert _meminfo_kb(meminfo, "AnonPages") == 2398200

@@ -16,16 +16,25 @@ def meminfo_kib(text: str, key: str) -> int | None:
     return None
 
 
-def psi_some_avg10(text: str) -> float | None:
+def psi_some_avg(text: str, window: str = "avg10") -> float | None:
+    """The ``some`` line's ``window`` value (``avg10``/``avg60``/``avg300``) from PSI text.
+
+    A missing or malformed window is None: callers leave a gap rather than
+    read an unparsed value as calm pressure.
+    """
     for line in text.splitlines():
         if line.startswith("some "):
             for part in line.split():
-                if part.startswith("avg10="):
+                if part.startswith(window + "="):
                     try:
-                        return float(part[len("avg10="):])
+                        return float(part[len(window) + 1:])
                     except ValueError:
                         return None
     return None
+
+
+def psi_some_avg10(text: str) -> float | None:
+    return psi_some_avg(text, "avg10")
 
 
 def charged_kib(text: str) -> int | None:
