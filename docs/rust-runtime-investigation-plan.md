@@ -8350,3 +8350,31 @@ not the whole call) to see whether the parent saving lands inside
 `snapshot_s`, or revert `5b148fece` and keep `--fold` only if another consumer
 needs it. UNKNOWN until that is measured; the binary and wiring stay as they are
 until then, and rust-measurement is GREEN on them.
+
+### 10.297 The paired A/B with the per-entry path hoisted on both sides: the fold's trade is 1:1 (2026-12-23)
+
+10.296 left the keep/retire decision UNKNOWN on a flat total. A profile of the
+scan (`python3 -m cProfile` on the harness, live site) showed the parent's own
+time in `_snapshot_projection_stream` (1.47 s of 4.6 s parent CPU over 317,282
+calls) and `Path(home)` built 198,820 times inside the yield.
+
+Hoisting it (`entry_home = Path(home)` before the generator, commit
+`6111f20a7`) was measured first against the checkout: six alternating paired
+scans, parent CPU mean 2.292 -> 2.097, every pair lower; readings unchanged.
+
+The fold decision was then re-measured with the hoist applied to both sides
+(the old side is `/var/tmp/rp-old-src-20261223`, the pre-wiring `411228101`
+archive, patched the same way; the new side is the checkout), eight alternating
+rounds, identical readings every round (named 174,481, 7,206 events, 1
+incomplete):
+
+- old: parent 1.93, 1.87, 1.94, 2.12, 1.98, 1.97, 1.93, 1.91 - mean 1.958;
+  child 2.07, 1.82, 1.93, 1.99, 1.95, 1.93, 1.94, 1.95 - mean 1.946.
+- new: parent 1.74, 1.75, 1.73, 1.89, 1.80, 1.72, 1.71, 1.72 - mean 1.757;
+  child 2.15, 2.10, 2.13, 2.29, 2.23, 2.09, 2.09, 2.15 - mean 2.153.
+
+Parent -0.20, child +0.21, total 3.904 vs 3.910, wall flat. The parent saving
+is real and consistent, but the fold does the same work in the child: the trade
+is 1:1, so the `snapshot_s` bar (2% of 6.28 s, 0.126 CPU-s) is not cleared by a
+total that does not move. This confirms 10.296 on a second, cleaner pair and
+does not support keeping the wiring on performance grounds.
