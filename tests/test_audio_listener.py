@@ -1749,14 +1749,19 @@ def test_memory_pressure_snapshot_names_host_own_and_hottest_sibling(tmp_path, m
         (root / name).mkdir()
         (root / name / "memory.pressure").write_text(_psi(v10, v60))
     real = al._psi_windows
-    monkeypatch.setattr(al, "_psi_windows", lambda p: (7.5, 12.25)
-                        if str(p) == "/proc/pressure/memory" else real(p))
+    proc = {"/proc/pressure/memory": (7.5, 12.25), "/proc/pressure/cpu": (3.25, 4.5),
+            "/proc/pressure/io": (0.5, 1.75)}
+    monkeypatch.setattr(al, "_psi_windows", lambda p: proc[str(p)]
+                        if str(p) in proc else real(p))
     snap = al.memory_pressure_snapshot(root)
     assert snap == {
         "host_mem_psi10": 7.5, "host_mem_psi60": 12.25,
         "own_mem_psi10": 0.0, "own_mem_psi60": 0.0,
         "sibling_mem_name": "tgft.slice",
         "sibling_mem_psi10": 2.5, "sibling_mem_psi60": 9.5,
+        "host_cpu_psi10": 3.25, "host_cpu_psi60": 4.5,
+        "own_cpu_psi10": None, "own_cpu_psi60": None,
+        "host_io_psi10": 0.5, "host_io_psi60": 1.75,
     }
 
 
@@ -1768,6 +1773,9 @@ def test_memory_pressure_snapshot_keeps_unreadable_sources_none_not_zero(tmp_pat
         "own_mem_psi10": None, "own_mem_psi60": None,
         "sibling_mem_name": None,
         "sibling_mem_psi10": None, "sibling_mem_psi60": None,
+        "host_cpu_psi10": None, "host_cpu_psi60": None,
+        "own_cpu_psi10": None, "own_cpu_psi60": None,
+        "host_io_psi10": None, "host_io_psi60": None,
     }
     root = tmp_path / "partial"
     (root / "mishe.slice").mkdir(parents=True)

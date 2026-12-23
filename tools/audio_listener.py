@@ -833,10 +833,14 @@ def memory_pressure_snapshot(root: Path | None = None) -> dict[str, object]:
     inside it (SITE_HOME/discovery/assessment-gigaam-host-psi-composite-20261223.md).
     The 10-minute discovery scan cannot tie one slow row to an episode, so
     each row carries the host ``some`` avg10/avg60 and the same windows for
-    mishe.slice and the hottest sibling slice by avg60. Unreadable sources
-    stay None; they are never reported as zero pressure.
+    mishe.slice and the hottest sibling slice by avg60. The 15:09:50/57 and
+    15:41:48/55Z slow pairs sat at zero memory PSI, so each row also carries
+    host and own-slice CPU PSI and host IO PSI; all ``some`` windows stay None
+    when a source is unreadable, never zero.
     """
     host10, host60 = _psi_windows(Path("/proc/pressure/memory"))
+    host_cpu10, host_cpu60 = _psi_windows(Path("/proc/pressure/cpu"))
+    host_io10, host_io60 = _psi_windows(Path("/proc/pressure/io"))
     if root is None:
         root = Path(f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service")
     try:
@@ -844,6 +848,7 @@ def memory_pressure_snapshot(root: Path | None = None) -> dict[str, object]:
     except OSError:
         slices = []
     own10, own60 = _psi_windows(root / "mishe.slice" / "memory.pressure")
+    own_cpu10, own_cpu60 = _psi_windows(root / "mishe.slice" / "cpu.pressure")
     sib_name: str | None = None
     sib10: float | None = None
     sib60: float | None = None
@@ -863,6 +868,12 @@ def memory_pressure_snapshot(root: Path | None = None) -> dict[str, object]:
         "sibling_mem_name": sib_name,
         "sibling_mem_psi10": sib10,
         "sibling_mem_psi60": sib60,
+        "host_cpu_psi10": host_cpu10,
+        "host_cpu_psi60": host_cpu60,
+        "own_cpu_psi10": own_cpu10,
+        "own_cpu_psi60": own_cpu60,
+        "host_io_psi10": host_io10,
+        "host_io_psi60": host_io60,
     }
 
 
