@@ -1573,9 +1573,12 @@ content re-measured; the codec comparison repeated once each way. No rule change
   WAV. A reverse-order repeat at 18:44Z captured 0 s because the Bose card had dropped
   (`api.bluez5.connection` disconnected; the bridge relinked its stream by 18:44:38Z), so this
   is one sample each, not a distribution.
-- No echo observed: a 1 kHz tone played into the HFP output did not appear at 1 kHz in the
-  FIFO (nor clearly in the output monitor), so the FIFO content is not the bridge's own
-  playback in that probe.
+- No echo observed in the FIFO: a 1 kHz tone played into the HFP output did not appear at
+  1 kHz in the FIFO, so the FIFO content is not the bridge's own playback in that probe. (The
+  parenthetical "nor clearly in the output monitor" does not hold: a 22:07Z repeat of the tone
+  probe read the monitor at 393x the frame energy at 1 kHz against 0 at 500 Hz, while the FIFO
+  read ~1x at both, and the Bose's echo cancellation is a plausible reason the FIFO misses it.
+  The monitor claim was a read error, not a bridge fact.)
 - GigaAM's silence on all of them is the consumer's verdict: whatever the FIFO carries does
   not decode as Russian speech at ordinary distance, in either HFP codec.
 - What I changed: `docs/reference-audio-listener.md` said the card stays on
@@ -1723,3 +1726,34 @@ Reading: the FIFO's evening deficit stays a content question on the HFP side (gb
 now with a stronger exclusion of level and selection as causes. What would change my mind:
 a FIFO hold that transcribes text after 18Z at ordinary room level, or a controlled source
 (a person speaking near the Bose) that the FIFO still misses.
+
+2026-12-23 22:00Z (speaker, intention:continue wake): what the FIFO's evening energy is -
+first same-time A/B against the camera and a band profile. No rule change, nothing spoken
+(the one mouth test line, "Проверка звука, сорок четыреста герц.", went to the Bose at 22:05Z
+and the responder log records it as spoken; room was otherwise quiet and unnamed).
+- Same 12 s, FIFO (8 kHz HFP) and camera captured together at 22:01Z: FIFO median RMS 61,
+  p90 311, zcr 0.283; camera at the same time median 268, p90 369, zcr 0.239. The FIFO's
+  energy is bursty (log-envelope sd 0.90 vs camera 0.22) and its envelope does not track the
+  camera's at any lag within +-2 s (same-time correlation -0.06, best 0.22 at -440 ms), so the
+  two are not hearing the same thing: the FIFO carries something event-like, not the room.
+- Band profile (mean of 168 non-floor 256-sample frames, relative to the strongest band): the
+  FIFO peaks near 0-250 Hz, falls off steadily and still has a floor to 3 kHz (spiky bins at
+  94-1000 Hz and 1844 Hz); the camera peaks at 500-750 Hz with essentially nothing above 2 kHz.
+  The FIFO's top bins (94/125/156/250 Hz...) are low-frequency and its flatness is low
+  (median 0.03), so the content is tonal/low rumble, not broadband hiss.
+- Our own playback does leak into the FIFO, briefly: during a 22:06Z spoken line the HFP
+  capture's only loud frames were 847 and 1992 RMS at 4.9-5.0 s, and a 440 Hz Goertzel on the
+  3.0 s frame (the tone's start) read 63x the frame energy against 2x or less elsewhere - a
+  short echo transient, not a sustained echo of the line. In a 22:07Z 1 kHz tone probe the
+  FIFO read ~1x the frame energy at 1 kHz while the output monitor read 393x (0 at 500 Hz).
+  So the Bose's echo cancellation (or the HFP path) removes most of what it plays from the
+  FIFO, and the FIFO's ordinary bursts are not explained by our playback either.
+- Practical note: captures on the HFP source return 0 bytes unless `capture.fifo` is held open
+  (the source exists only while the bridge runs capture). Each probe here held it with `cat`
+  for its duration and released it after.
+Reading: at ordinary distance the Bose HFP stream is a low-frequency, event-bursty signal that
+correlates with neither the room (camera) nor our playback; that matches the "telephone audio
+of the mic's own handling noise" reading and GigaAM's near-empty transcripts on it. Resolver
+stays gbt (R6: HFP codec/BlueZ side). What would change my mind: a FIFO hold whose envelope
+tracks the camera's during someone speaking near the Bose, or one that transcribes. Next: a
+Bose self-test or GigaAM on a captured FIFO WAV during a known speech-like run.
