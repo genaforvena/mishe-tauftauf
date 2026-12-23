@@ -925,9 +925,11 @@ def _pin_problem(home, now: float | None = None, *, runner=None, name: str | Non
     behind = (f"pin stale (pin {pin[:9]}, {len(times)} commit(s) behind HEAD, "
               f"oldest unreleased {_age_phrase(age)} old, limit {_age_phrase(PIN_LAG_RED_S)})")
     if name and not _promoter_units(unit_dir, name):
-        return (f"{behind}; no promotion unit ({name}-producer-delivery-cadence.timer or "
-                f"{name}-producer-pin-delivery.timer) installed for {name}: "
-                f"this pin cannot move until one is")
+        # Short on purpose: one mirrored signal is capped at producers.REASON_MAX (1200 chars),
+        # and the long sentence once pushed the last plants' findings out of the reading
+        # entirely (mishe's no-yield split was cut mid-word at 20:15Z, 2026-12-23). The pin
+        # line above already names the lag; this adds only why it cannot move.
+        return f"{behind}; no promotion unit installed for {name}, so this pin cannot move"
     return behind
 
 

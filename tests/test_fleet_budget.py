@@ -974,15 +974,15 @@ def test_fleet_findings_name_a_stale_pin_whose_plant_has_no_promoter(tmp_path):
     findings = fleet_budget.fleet_findings(now, plants={"gbt": str(home)}, runner=runner,
                                           unit_dir=str(units))
     row = next(f for f in findings if "gbt: pin stale" in f)
-    assert "no promotion unit (gbt-producer-delivery-cadence.timer" in row, findings
-    assert "cannot move until one is" in row, findings
+    assert "no promotion unit installed for gbt" in row, findings
+    assert "cannot move" in row, findings
     # The same stale pin with a cadence installed is the plain stall finding.
     (units / "gbt-producer-delivery-cadence.timer").write_text("")
     findings = fleet_budget.fleet_findings(now, plants={"gbt": str(home)}, runner=runner,
                                           unit_dir=str(units))
     row = next(f for f in findings if "gbt: pin stale" in f)
     assert "no promotion unit" not in row, findings
-    assert "cannot move until one is" not in row, findings
+    assert "cannot move" not in row, findings
 
 
 def test_fleet_findings_pin_age_reads_one_log_entry_per_line(tmp_path):
