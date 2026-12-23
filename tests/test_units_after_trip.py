@@ -502,6 +502,73 @@ def test_start_limit_unit_killed_by_the_trip_sweep_is_red_then_reset_and_started
                                       act=True, grace=120)
     assert code == 0 and state == {}
 
+
+def test_sweep_unit_with_result_signal_but_refused_start_is_red_then_reset_and_started_once():
+    # 2026-12-23 03:17-03:20Z: the containment trip's sweep killed light-cycle-monitor's six
+    # restarts, the seventh start was refused ("Start request repeated too quickly"), and systemd
+    # kept the killed run's Result=signal. The check only consulted the sweep evidence when Result
+    # was start-limit-hit, so the unit stayed failed 70 min until a mind reset it. RED, one
+    # reset-failed + start, driven by the refusal line rather than Result.
+    mod = _load()
+    calls = []
+    active = {"up": False}
+
+    def run(args):
+        calls.append(list(args))
+        if args[:1] == ["list-unit-files"]:
+            return _Result("light-cycle-monitor.service enabled enabled\n")
+        if args[:1] == ["show"]:
+            state = "active" if active["up"] else "failed"
+            result = "success" if active["up"] else "signal"
+            return _Result(f"ActiveState={state}\nResult={result}\nRestart=always\nSlice=mishe-plants.slice\n")
+        if args[:1] == ["start"]:
+            active["up"] = True
+        return _Result()
+
+    def runj(args):
+        lines = []
+        for n in range(1, 7):
+            lines.append("Started light-cycle-monitor.service - drill")
+            lines.append("light-cycle-monitor.service: Main process exited, code=killed, status=9/KILL")
+            lines.append(f"light-cycle-monitor.service: Scheduled restart job, restart counter is at {n}.")
+        lines.append("light-cycle-monitor.service: Start request repeated too quickly.")
+        lines.append("light-cycle-monitor.service: Failed with result 'signal'.")
+        return _Result("\n".join(lines) + "\n")
+
+    code, lines, state = mod.evaluate({}, now=1000.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=0)
+    assert code == 2 and lines[0] == "dead after trip: 1" and "light-cycle-monitor.service" in lines[1]
+    assert "reset-failed exit 0; started once (exit 0)" in lines[1]
+    assert [c[:1] for c in calls if c[:1] in (["reset-failed"], ["start"])] == [["reset-failed"], ["start"]]
+
+
+def test_repeated_kills_without_a_start_refusal_are_not_revived():
+    # An OOM or crash loop also shows Started -> KILL repeats; only systemd's start-limit refusal
+    # is the trip-sweep shape (the unit cannot restart until reset-failed), so this stays untouched.
+    mod = _load()
+    calls = []
+
+    def run(args):
+        calls.append(list(args))
+        if args[:1] == ["list-unit-files"]:
+            return _Result("mishe-drill-loop.service enabled enabled\n")
+        if args[:1] == ["show"]:
+            return _Result("ActiveState=failed\nResult=signal\nRestart=always\nSlice=mishe-plants.slice\n")
+        return _Result()
+
+    def runj(args):
+        lines = []
+        for n in range(1, 5):
+            lines.append("Started mishe-drill-loop.service - drill")
+            lines.append("mishe-drill-loop.service: Main process exited, code=killed, status=9/KILL")
+            lines.append(f"mishe-drill-loop.service: Scheduled restart job, restart counter is at {n}.")
+        return _Result("\n".join(lines) + "\n")
+
+    code, lines, state = mod.evaluate({}, now=1000.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=0)
+    assert code == 0 and state == {}
+    assert not any(c[:1] in (["start"], ["reset-failed"]) for c in calls)
+
 def test_android_slice_unit_dead_after_trip_is_red_then_started_once():
     # 2026-12-14 02:13Z boot: the guard latched before the user manager started, so
     # mishe-note3-sampler (Slice=mishe-plants-android.slice) was condition-skipped and

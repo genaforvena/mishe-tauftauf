@@ -660,12 +660,17 @@ follows the standing approval. A trip outside the gap, or unreadable trip record
 The `units-after-trip` duty also recovers this case without a mind waiting for the next wake: while
 the guard latch is clear, an enabled unit in the containment's stopped subtrees whose latest start
 was skipped by that latch is started once after a 120-second grace, and a unit whose restarts the
-kill sweep took down to the start limit is reset-failed, then started once. The stopped subtrees are
-the cgroups the guard kills on a trip (`mishe-plants.slice` and `mishe-repair.slice`, from the
-containment's stop list): a unit belongs when its slice is one of those or sits under one — for
-example `mishe-note3-sampler` in `mishe-plants-android.slice`, a descendant of `mishe-plants.slice`
-even though its name does not contain the stopped name. A sibling plant's slices (for example
-`gk-plants.slice`) are not watched. Ilya's standing "enable"
+kill sweep took down to the start limit is reset-failed, then started once. The start limit is
+read from the journal's refusal line ("Start request repeated too quickly" after the kills), not
+only from the unit's `Result`: systemd keeps the killed run's `Result=signal` when the next start
+is refused (observed 2026-12-23: `light-cycle-monitor` was killed six times by the 03:17Z trip
+sweep, the seventh start was refused, `Result` stayed `signal`, and the unit stayed failed 70 min
+until a mind reset it). Repeated kills without a refusal (an OOM or crash loop) are not revived.
+The stopped subtrees are the cgroups the guard kills on a trip (`mishe-plants.slice` and
+`mishe-repair.slice`, from the containment's stop list): a unit belongs when its slice is one of
+those or sits under one — for example `mishe-note3-sampler` in `mishe-plants-android.slice`, a
+descendant of `mishe-plants.slice` even though its name does not contain the stopped name. A
+sibling plant's slices (for example `gk-plants.slice`) are not watched. Ilya's standing "enable"
 grant covers the listener restart; the guard itself remains untouched. A unit stopped without a
 containment skip or sweep is not revived, so an explicit stop still wins.
 A one-shot unit with `Restart=no` is never restarted by systemd after a kill: when the sweep

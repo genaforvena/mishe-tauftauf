@@ -238,6 +238,32 @@ def died_to_trip_sweep(runj, name):
     return repeats >= FAIL_FAST_REPEATS
 
 
+def refused_after_kills(runj, name):
+    """True when the journal's latest start ladder ended in systemd's start-limit refusal after kills.
+
+    systemd keeps the killed run's ``Result=signal`` when the *start request* is later refused, so
+    ``Result`` alone does not say a unit hit its start limit: observed 2026-12-23 03:20Z,
+    light-cycle-monitor was killed 6 times by the trip sweep (03:17-03:20Z), the next start was
+    refused with "Start request repeated too quickly" and Result stayed ``signal``. units-after-trip
+    only consulted the sweep evidence when Result was ``start-limit-hit``, so the unit stayed failed
+    for 70 min until a mind reset it. The refusal line next to the kills is the evidence; a unit
+    killed repeatedly without it (an OOM loop) is not this case, and the revive stays bounded to
+    one per episode.
+    """
+    res = runj(["-u", name, "-n", "60", "-o", "cat", "--no-pager"])
+    if res.returncode != 0:
+        raise RuntimeError(f"journalctl {name} failed: {res.stderr.strip()}")
+    repeats = 0
+    for line in res.stdout.splitlines():
+        if START_MARK in line:
+            repeats = 0
+        elif KILL_MARK in line:
+            repeats += 1
+        elif repeats and "Start request repeated too quickly" in line:
+            return True
+    return False
+
+
 def last_kill_time(runj, name):
     """Unix time of the unit's latest Started->KILL event when it is still the last start event, else None.
 
@@ -351,6 +377,7 @@ def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bo
             elif not in_stopped_subtree(props, name):
                 continue
             start_limit = props.get("Result") == "start-limit-hit"
+            refused = start_limit
             if props.get("Restart", "no") != "no":
                 skip = last_event_is_skip(runj, name)
                 if not skip and last_event_is_generic_skip(runj, name):
@@ -377,7 +404,9 @@ def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bo
                     exit_ts = parse_unix_timestamp(props.get("ExecMainExitTimestamp"))
                     skip = exit_ts is not None and any(
                         start <= exit_ts <= cleared for start, cleared in trip_intervals)
-                if not (skip or (start_limit and died_to_trip_sweep(runj, name))):
+                refused = start_limit or (props.get("Result") == "signal"
+                                          and refused_after_kills(runj, name))
+                if not (skip or (refused and died_to_trip_sweep(runj, name))):
                     continue
             episode = state.get(name, {"dead_since": now, "started": False})
             age = now - float(episode["dead_since"])
@@ -400,7 +429,7 @@ def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bo
                         lines.append(f"{name} dead {age / 60:.1f} min after trip; not started: state not saved ({exc})")
                         continue
                 detail = ""
-                if start_limit:
+                if refused:
                     # A plain start is refused until the start limit resets; reset-failed clears it.
                     res = run(["reset-failed", name])
                     detail += f"reset-failed exit {res.returncode}; "
