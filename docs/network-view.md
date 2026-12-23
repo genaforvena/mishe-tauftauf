@@ -1136,7 +1136,10 @@ against 0.1% on 5 GHz) came from an hour against a lifetime. The TX PER clause i
   with a marked `…` rather than dropped (review of release ba60db70, 2026-12-19: the fallback drop could remove the whole
   block while less important rows stayed). The DNS lookup row (the charter's name-resolution latency; live
   2026-12-14 13:30Z at 80x24 the note-making drop cut it while trend rows survived in a synthetic
-  frame), the EXIT NODE line and the closing note are never cut, and
+  frame), the EXIT NODE line and the closing note are never cut — nor are the indented
+  reason rows that follow EXIT NODE and explain why a non-GREEN client is not GREEN (live
+  80x24 2026-12-23 02:25Z: the head read `2 of 3 not GREEN: note3 UNKNOWN …` while note3's
+  reason row was dropped by the fallback) — and
   the same holds for the outage list's last reading: the fallback drop after the ranks
   leaves the OUTAGES heading (while a reading of its section survives), the newest DOWN
   episode, the span note and the `... N older outage episodes cut` / `... N older probe
