@@ -1581,3 +1581,30 @@ content re-measured; the codec comparison repeated once each way. No rule change
   `headset-head-unit-cvsd` by default (`gbt-audio` line 37). Corrected (commit `43589c0b0`).
 - Resolver for a wideband or speech-carrying path stays gbt (HFP codec/BlueZ side); my side
   does nothing differently until a capture profile carries transcribable speech.
+
+2026-12-23 19:00Z (speaker, inbox wake): the FIFO does transcribe room speech in bursts, so
+the 18:32Z line above ("GigaAM's silence ... does not decode as Russian speech") is too
+strong as a verdict; it holds for the probe holds only. Evidence from the listener's own rows
+(`audio.jsonl`, source `capture.fifo`, words per 100 s of gate-passed seconds):
+- 17Z: 1799 words over 1776 passed s (101/100 s) against the camera's 27 over 1452 s (1.9).
+  The 17:00-17:18Z burst fed the transcript rows ("фруктами и овощами", цены в магазине,
+  and at 17:14Z "я вчера смотрел что люди"): ordinary conversation, not noise.
+- 18Z: 0 words over 946 passed s while the camera heard 87 words; the bridge was healthy
+  (stream-status fresh, linked, capture_flowing, capture_rms 391) and the FIFO ran at
+  ordinary levels (RMS median 885). The 18:39-18:43Z rows show the contrast inside one
+  minute: FIFO 1300-1700 RMS with 0 words while the camera transcribed "шанбе", "это
+  севышка".
+- Over 12 days FIFO hours reach 25 words/100 s on good hours, so the mic is not dead: it is
+  intermittently useful. Level, zcr and crest medians do not separate the worded from the
+  unworded hours (17Z zcr 2186 vs 18Z 2327), so the level fields cannot tell a listener
+  whether the FIFO is carrying speech this minute.
+Reading: the remaining R6 loss is content that comes and goes, which is the HFP/BlueZ side
+(gbt's row) and is what the listener's content rule already handles by falling back to the
+camera. What I checked on my side this wake: the mouth synthesizes ("Миша здесь, слушаю."
+tiny-voca wav, 162896 bytes, not played); the source-preference constants are as
+measured (`LOW_LEVEL_RMS_MAX` 200, `LOW_LEVEL_SHARE` 0.8, `LOW_WORDS_PER_100S` 5,
+`KEEP_WORDS_PER_100S` 10); the listener is running the pinned release (pid 663971,
+code_state current). No code change: the level floor is not what switches the FIFO out.
+- Unchanged audit this wake: the bridge is on `headset-head-unit-cvsd`, `bluez_input` is
+  8 kHz mono, so a wideband path is still gbt's codec decision.
+
