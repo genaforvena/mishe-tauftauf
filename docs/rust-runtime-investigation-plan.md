@@ -8482,12 +8482,10 @@ Candidate 2, restructuring the loop itself: 10.288 already measured the
 unpack-all-fields variant as slower (0.78-0.87 against 0.58-0.67 offline). A
 re-check splits the same frozen capture: iterating the lines alone is 0.02,
 `split(b" ")` per line 0.20, the field decodes/ints plus the body reads 0.45
-total - so the parse is dominated by per-field work, not by the line iteration.
-A chunked line iterator prototype (read 1 MiB, split, carry the tail) did not
-produce a valid parse in the time available (a tail-carry bug, `ValueError` on
-the second read) and was dropped: the split above says the win, if any, is in
-the per-field work, which 10.288 already refuted. Nothing here clears the 2% bar
-(`snapshot_s` ~6.3 s, so 0.126 CPU-s) with margin.
+total - so the parse is dominated by per-field work, and a chunked line
+iterator prototype was no faster than `for line in handle` (0.19 both) after
+fixing the tail carry. Nothing here clears the 2% bar (`snapshot_s` ~6.3 s, so
+0.126 CPU-s) with margin.
 
 What would change this: a Rust-side change to the projection (fewer fields or a
 compact form) would have to be justified by the consumer, and 10.293 already
