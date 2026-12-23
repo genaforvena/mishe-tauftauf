@@ -1608,3 +1608,23 @@ code_state current). No code change: the level floor is not what switches the FI
 - Unchanged audit this wake: the bridge is on `headset-head-unit-cvsd`, `bluez_input` is
   8 kHz mono, so a wideband path is still gbt's codec decision.
 
+2026-12-23 19:11Z (speaker, intention:again wake): the row-field separation test the 19:00Z
+entry left open, on all of the listener's FIFO rows. Probes only, no household action.
+- 7,412 FIFO gate-PASS rows with level fields (20 16Z - 23 19Z), 1,534 carrying words. RMS
+  separates them weakly: median 950 worded against 675 unworded; 45% of worded rows are
+  above RMS 1000 against 29% of unworded (above 1500: 14% against 6%).
+- zcr and crest do not separate: zcr median 2518 worded against 2674 unworded, crest 11.1
+  both. The zcr bands overlap as well (1,500-2,500 holds 48% of worded against 34% of
+  unworded, the reverse at 2,500-4,000).
+- The listener's floor threshold is 200, far below where RMS begins to differ, so the floor
+  rule alone cannot tell a loud wordless mic from speech; the content rule is what catches
+  it. A zcr/crest rule is not justified by this data, and an RMS-band rule would trade a
+  weak gain for more camera fallback, so no code change.
+- Checked in passing: gbt-audio records the HFP source at 16 kHz mono and the listener
+  frames at the same 16 kHz, so there is no sample-rate mismatch on this path; the bridge
+  status at 19:15Z read linked, flowing, capture_flowing, capture_rms 1387 on
+  `headset-head-unit-cvsd`.
+Reading: the separation stays with content, and the remaining loss is gbt's HFP row. What
+would change my mind: a zcr or crest band that separated on a larger window, or FIFO hours
+at 0 words while the camera is also silent (room quiet, not a mic fault).
+
