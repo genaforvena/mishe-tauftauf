@@ -523,6 +523,68 @@ def test_detail_reports_release_batch_shape(pw, tmp_path):
     assert "per release mean 0.0 selected within 60 s, 1.0 queued longer, 1.0 waited >= 300 s" in band
 
 
+def test_admission_hold_split_separates_fenced_waits(pw):
+    records = [
+        ("wake-genome-1000000000000000000", "genome", 0.0, 2000.0, 2000.0, 2100.0),
+        ("wake-docs-1000000000000000000", "docs", 0.0, 1500.0, 1500.0, 1600.0),
+        ("wake-pub-1000000000000000000", "pub", 0.0, 900.0, 900.0, 1000.0),
+        ("wake-health-1000000000000000000", "health", 0.0, 500.0, 500.0, 600.0),
+    ]
+    clocks = {
+        "wake-genome-1000000000000000000": 1200.0,  # 1200..2000 overlaps the hold
+        "wake-docs-1000000000000000000": 1300.0,    # 1300..1500 overlaps
+        "wake-pub-1000000000000000000": 900.0,      # 900..900 does not overlap
+        "wake-health-1000000000000000000": 0.0,     # 0..500 ends before the hold
+    }
+    inside, outside = pw._admission_hold_split(records, clocks, [(1100.0, 1700.0)])
+    assert inside == [200.0, 800.0]
+    assert outside == [0.0, 500.0]
+    inside, outside = pw._admission_hold_split(records, clocks, [])
+    assert inside == [] and outside == [0.0, 200.0, 500.0, 800.0]
+
+
+def test_hold_union_merges_and_clips_to_window(pw):
+    holds = [(100.0, 300.0), (250.0, 400.0), (1000.0, 1200.0), (5000.0, 6000.0)]
+    covered, merged = pw._hold_union(holds, 5200.0, window_s=1000.0)
+    # Window is 4200..5200: only 5000..5200 survives the clip.
+    assert merged == [(5000.0, 5200.0)]
+    assert covered == 200.0
+    covered, merged = pw._hold_union(holds, 5000.0, window_s=10_000.0)
+    assert merged == [(100.0, 400.0), (1000.0, 1200.0)]
+    assert covered == 500.0
+
+
+def test_detail_reports_admission_hold_split_and_coverage(pw, tmp_path):
+    home = make_home(tmp_path, [10.0] * 30)
+    rows = [json.loads(line) for line in
+            (home / "engine" / "routing-ledger.jsonl").read_text().splitlines()]
+    wakes = home / "wakes"
+    wakes.mkdir(parents=True)
+    select_rows = [r for r in rows if r["event"] == "select"]
+    epochs = [int(r["wake"].rsplit("-", 1)[1]) / 1e9 for r in select_rows]
+    for index, row in enumerate(select_rows):
+        requested = epochs[index] - (400.0 if index == 0 else 0.0)
+        (wakes / f"{row['wake']}.work-start.json").write_text(json.dumps({
+            "wake_key": row["wake"], "role": "genome", "started_at": epochs[index],
+            "requested_at": requested}))
+    releases = home / "work" / "releases"
+    releases.mkdir(parents=True)
+    # The first wake's 400 s wait overlaps a 1000 s hold; the others have no wait.
+    (releases / "a.json").write_text(json.dumps({
+        "phase": "delivered", "delivered_at": epochs[0] - 50,
+        "lock_wait": {"hold_started_at": epochs[0] - 900, "acquired_at": epochs[0] - 100}}))
+    code, lines = pw.evaluate(home, NOW)
+    assert code == 0
+    split = next(line for line in lines if line.startswith(
+        "request-to-admission wait by promotion hold overlap"))
+    assert "1 of 30 wake(s) overlap a hold" in split
+    assert "outside holds 29" in split
+    coverage = next(line for line in lines if line.startswith("promotion hold coverage:"))
+    assert "1 hold window(s)" in coverage
+    assert "p50 850 s" in coverage
+    assert "waits in place for the release" in coverage
+
+
 def test_detail_reports_request_to_admission_wait_from_work_request_clock(pw, tmp_path):
     # wake.py refreshes the key epoch to admission time after a hold or slot wait, so
     # key-to-select misses that wait. The work record's request clock carries it; one

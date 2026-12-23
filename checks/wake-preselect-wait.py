@@ -98,7 +98,21 @@ slot cap are scheduler territory, so the split reports the shape and leaves
 thresholds alone.
 
 These splits are reporting only and do not change any verdict threshold. The
-waiting band (occupancy 30 s before each long wait's select) exists because the
+
+On 2026-12-23 the request-to-admission wait was split by overlap with a promotion
+hold window (``lock_wait.hold_started_at`` to ``delivered_at``). Over the 3.3 h
+with explicit ``requested_at`` records, 43 of 45 waits of 300 s+ overlapped a
+hold and the overlap was 80-98% of each wait; the holds themselves covered 85%
+of the last 24 h (76 delivered promotions, p50 14.7 min each, p50 gap 107 s).
+A start requested during a hold waits in place until the release, and during the
+drain the wake slots ran at a mean of 2.3 of 5 (p50 1), so the hold, not the
+pre-select gap, is the standing pre-engine wait. A queued or hold-waiting start
+holds no shared dispatch lock: ``core.supervisor._running`` tries the quiet lock
+non-blocking and closes it with the other handles on any failed attempt, so only
+a wake that already holds a slot keeps the drain alive. The hold-coverage and
+admission-split lines expose both; policy on hold frequency is delivery's call.
+
+The waiting band (occupancy 30 s before each long wait's select) exists because the
 window mean is a clock average: on 2026-12-18 it read 2.79 of 5 while the band
 read p50 5 of 5, and 41 of 106 long waits still had a slot open at their own
 band instant. That last number, not the clock mean, is what separates a queue
@@ -245,6 +259,44 @@ def _request_to_admission(records: list[tuple[str, str, float, float, float, flo
         if requested is not None:
             waits.append(max(0.0, epoch - requested))
     return sorted(waits)
+
+
+def _admission_hold_split(records: list[tuple[str, str, float, float, float, float]],
+                          request_clocks: dict[str, float],
+                          holds: list[tuple[float, float]]) -> tuple[list[float], list[float]]:
+    """(request-to-admission waits overlapping a hold, waits outside one).
+
+    The interval is [request clock, key epoch]. A promotion hold fences new wake
+    starts, so a unit requested inside the window waits in place until the release.
+    """
+    inside: list[float] = []
+    outside: list[float] = []
+    for wake, _role, _wait, epoch, _at, _outcome in records:
+        requested = request_clocks.get(wake)
+        if requested is None:
+            continue
+        wait = max(0.0, epoch - requested)
+        if any(start < epoch and end > requested for start, end in holds):
+            inside.append(wait)
+        else:
+            outside.append(wait)
+    return sorted(inside), sorted(outside)
+
+
+def _hold_union(holds: list[tuple[float, float]], now: float,
+                window_s: float = WINDOW_S) -> tuple[float, list[tuple[float, float]]]:
+    """(seconds covered, merged intervals) of holds clipped to the trailing window."""
+    low = now - window_s
+    merged: list[tuple[float, float]] = []
+    for start, end in sorted(holds):
+        start, end = max(start, low), min(end, now)
+        if end <= start:
+            continue
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return sum(end - start for start, end in merged), merged
 
 
 def paired_waits_detailed(
@@ -835,6 +887,31 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     burst_long = sum(1 for wait in burst_waits if wait >= LONG_S)
     holds = _delivery_holds(home, now)
     hold_inside, hold_outside = _hold_overlap_split(paired, holds)
+    admission_inside, admission_outside = _admission_hold_split(records, request_clocks, holds)
+    covered_s, merged_holds = _hold_union(holds, now)
+    hold_durations = sorted(end - start for start, end in merged_holds)
+    hold_gaps = sorted(merged_holds[i + 1][0] - merged_holds[i][1]
+                       for i in range(len(merged_holds) - 1))
+    hold_coverage_line = (
+        f"promotion hold coverage: {covered_s / WINDOW_S:.0%} of the last 24 h "
+        f"({len(merged_holds)} hold window(s), p50 "
+        f"{_percentile(hold_durations, 0.5):.0f} s, max "
+        f"{hold_durations[-1]:.0f} s, p50 gap {_percentile(hold_gaps, 0.5):.0f} s); "
+        f"every covered wake start waits in place for the release"
+        if holds else
+        "promotion hold coverage: no readable delivered release hold window in the window"
+    )
+    admission_hold_line = (
+        f"request-to-admission wait by promotion hold overlap: {len(admission_inside)} of "
+        f"{len(admission_inside) + len(admission_outside)} wake(s) overlap a hold "
+        f"(p50 {_percentile(admission_inside, 0.5):.0f} s, "
+        f"{sum(1 for w in admission_inside if w >= LONG_S)} waited >= {LONG_S:.0f} s); "
+        f"outside holds {len(admission_outside)} (p50 "
+        f"{_percentile(admission_outside, 0.5):.0f} s, "
+        f"{sum(1 for w in admission_outside if w >= LONG_S)} waited >= {LONG_S:.0f} s); "
+        f"a hold fences new starts until the drain releases (the drain is kept alive only "
+        f"by wakes already holding a slot, not by queued starts)"
+    )
     hold_line = (
         f"long waits overlapping a promotion activation hold: {len(hold_inside)} of "
         f"{len(hold_inside) + len(hold_outside)} p50 {_percentile(hold_inside, 0.5):.0f} s; "
@@ -900,6 +977,8 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"pre-select wait p50 {_percentile(waits, 0.5):.0f} s, "
         f"p90 {p90:.0f} s, max {waits[-1]:.0f} s ({worst_role})",
         admission_line,
+        admission_hold_line,
+        hold_coverage_line,
         f"last {len(recent_waits)} paired: {long_recent} waited >= {LONG_S:.0f} s ({share:.0%}), "
         f"{red_recent} waited >= {RED_S:.0f} s ({red_share:.0%})",
         f"key-span count at least {slot_max} at key: {len(full)} wake(s), "
