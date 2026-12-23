@@ -8224,3 +8224,34 @@ the +61 MB is the aggregate buffers (the named set and 174k ref times). The
 Python half it can retire is ~0.6 CPU-s (10.290), so the arithmetic is in
 favour, but the bar is the paired scan A/B at 2% of `snapshot_s` and that is
 UNKNOWN until `_scan_tape_readings` consumes the aggregates.
+
+### 10.293 The wiring seam: the consumer drops pre-window references, so `R` need not cross whole (2026-12-23)
+
+10.292 left the wiring of `_scan_tape_readings` as the next step. Reading the
+two consumers before editing fixes the shape of the seam and shows the committed
+`--fold` contract can be narrowed before it is wired:
+
+- `_coord_dm_disposition_age` skips every `ref_time` entry first cited before
+  the window start (`discovery.py:5438-5446`, `if ots < window_start: continue`,
+  because no DM in the window can be credited by an earlier citation). On the
+  live tape (10.291/10.292) 174,478 first citations are folded and 10.290 found
+  1 inside the window. The full `R` stream is ~17 MB of stderr that Python would
+  parse and turn back into datetimes only to discard; emitting `R` for in-window
+  first citations only leaves the reading byte-identical and shrinks the
+  aggregate stream to a handful of lines. `N` (named records) is still read
+  whole by the census, and `W`/`D`/`O`/`X`/`S` stay as committed.
+- `outcome_events.classify_outcomes` only reads `FeedEntry` for entries with
+  `facts.reserved` or `facts.reference_lines > 0` (198,815 of 317,119), and
+  `FeedEntry` carries sequence, timestamp, source, body and facts - not
+  `named`, `wake`, `dm_target`, `ref_digest` or `outcome_role`
+  (`feed.py:178`, `outcome_events.py:113-135`). In `--fold` mode the P-line
+  parser can decode fields 1-11 plus whether a body follows and skip fields
+  12-15, while `observe()` in `discovery.py:8093` is deleted rather than
+  duplicated.
+
+So the slice is two changes: narrow `fold.rs`'s `R` output to in-window first
+citations and re-verify aggregate equality on the frozen tape, then add a
+`--fold` branch to `_spawn_snapshot`/`_snapshot_projection_stream` that exposes
+the parsed stderr block and have `_scan_tape_readings` consume it. The paired
+scan A/B at 2% of `snapshot_s` stays UNKNOWN until both are wired; the
+arithmetic now excludes ~17 MB of aggregate traffic Python no longer parses.
