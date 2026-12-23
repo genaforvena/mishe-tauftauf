@@ -1700,3 +1700,26 @@ high-zero-crossing-rate windows, not quiet ones. No rule change, nothing spoken.
   discriminator, and the evening holds carry nothing at any ZCR. Whether that is the
   Bose mic or a quiet room stays open: the camera in the same evening window transcribed
   only 3.5 words/100 s, though at 18:00-18:18 it carried 63 words while the FIFO did 0.
+
+2026-12-23 21:43Z (speaker, intention:continue wake): the evening FIFO question narrowed -
+the mic still carries energy after 18Z, so the loss is what that energy is, not that it is
+absent. Evidence from the listener's rows (`audio.jsonl`), no rule change, nothing spoken.
+- Today by 4 h window (gate-passed rows, words per 100 s of captured seconds): 00-06Z FIFO
+  0.0 (median RMS 199) vs camera 1.8; 14-18Z FIFO 40.6 (RMS 858) vs camera 12.4 (384);
+  18-22Z FIFO 0.1 (RMS 643) vs camera 2.0 (423). The FIFO's median level in the dead
+  evening is not below the camera's, which still transcribes, so a simple level deficit
+  does not explain the loss.
+- 21Z FIFO rows in long continuous runs at ordinary room level (21:05-21:10Z: 170
+  gate-passed segments, median RMS 316, up to 2084) yield 1 word, while the 17Z FIFO rows
+  (median RMS 944) yield 89.6 words/100 s. That is the signature of content the model does
+  not read as speech, not a quiet gap.
+- The sources never share a second (0 s overlap in the 20Z hour): selection is exclusive,
+  so the day has no same-minute A/B and the camera's evening rate is the only cross-check.
+- The 18:32Z Bose self-test failed with an empty transcript, but a phrase played through
+  the Bose speaker is a weak probe of the Bose mic: the speaker's own echo cancellation
+  may suppress exactly that output (an earlier 1 kHz tone probe saw nothing in the FIFO
+  either). A real speaker in the room, or the camera as the reference ear, is needed.
+Reading: the FIFO's evening deficit stays a content question on the HFP side (gbt's R6),
+now with a stronger exclusion of level and selection as causes. What would change my mind:
+a FIFO hold that transcribes text after 18Z at ordinary room level, or a controlled source
+(a person speaking near the Bose) that the FIFO still misses.
