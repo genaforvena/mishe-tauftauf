@@ -200,6 +200,16 @@ would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
 a materially better aged 0.7-gate rate (the gate is too permissive), or paired
 agreement under 80% (move it directly).
 
+The same split read on the decided rows themselves (every `system1` answer, 2026-12-23): of the
+404 post-cutoff decided rows, 75 carry a mind's `final_label`. `ordinary` agrees 57 of 58,
+`routine` 2 of 2, `delivery-path` 4 of 5, and `dispatch-path` only 5 of 10, all five decided at
+0.71-0.91. The five misses are model errors, not rule gaps: today's path rules still leave those
+paths to the model. Five of the ten finals are `dispatch-path` and five `ordinary`, so a constant
+`dispatch-path` answer would score the same 5 of 10: the row set is too small to separate the gate,
+which is why it stays at 0.7, and it is the sample to grow before any per-label gate moves. No
+escalation offers `dispatch-path` at or above 0.7, so the gate's upper region has no escalation
+evidence either way.
+
 A cut on the model's `probabilities` instead of its `confidence` was measured and
 not adopted (2026-12-23; artifact `SITE_HOME/artifacts/system1-pordinary-cut-20261223.txt`):
 deciding `ordinary` whenever `P(ordinary) >= t` looked strong over all 208 paired
