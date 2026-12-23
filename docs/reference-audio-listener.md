@@ -295,6 +295,16 @@ fast rows, so read them as inference jitter, not a contention episode. The
 throttling) and every service, this listener and each wake included, carries
 `CPUWeight=25`.
 
+The slice throttle counter confirms the quota is what a burst spends. A six-row burst
+at 2026-12-23 23:25:55-23:26:31Z opened 0.5 s after the wake engines started (summed
+stall 25.4 s of 32.1 s elapsed); the 5-min `mishe-plants.slice` sample covering it
+read own throttle 1.016 CPU-equivalents against 0.21 before and 0.11 after, and slice
+`cpu.pressure` stall 0.147 against 0.038 and 0.023. Both `mishe-plants.slice` and its
+parent `mishe.slice` carry the same 4.5-core cap, so both own and inherited throttle
+rose. The burst rows held about 63% of the window's slice stall; the rest sat in the
+wake engines. `CPUWeight` can rebalance shares inside the quota but cannot lift
+throttling once the slice exhausts it.
+
 Capture never waits for analysis: segments wait in a queue of 300 slots (about 35
 minutes of 7 s hops), and only when that backlog fills is the oldest queued segment
 dropped and counted. A shared-host load spike (load1 up to 56 at 2026-12-21
