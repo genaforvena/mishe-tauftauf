@@ -198,7 +198,12 @@ timestamp: the check prints the 0.50-0.70 band's paired agreement, the lower bin
 aged rows above the 0.7 gate as a one-sided p. Raise `ORDINARY_THRESHOLD` toward 0.70 when
 paired agreement in the decided band falls clearly below 80% (the printed lower tail is
 the number; "clearly" means about 0.05), or when matured band outcomes follow clearly
-more than the aged 0.7-gate control. The band pools every offer under the one 0.50 cut,
+more than the aged 0.7-gate control. The lower-tail rule's own power is small at the
+band's current size: at a true agreement rate of 0.70 it needs 116 paired band rows for
+80% power (threshold agrees at most 85; 115 gives 0.79), and at 0.75 it needs 433
+(threshold at most 332; 2026-12-23 arithmetic in the research-methods gate-power
+artifact under `SITE_HOME/artifacts/`), so rechecking on a clock before the disagreement
+trigger changes nothing. The band pools every offer under the one 0.50 cut,
 so read each offer's own a-of-p before raising it. `0 of 0 agree` beside `0 of 0 followed`
 means nothing is measured yet: the hourly scoring fills the outcome once a row's 72 h
 window closes, so a followed count is consequence evidence even before anyone pairs the
