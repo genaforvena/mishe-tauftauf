@@ -509,8 +509,13 @@ that composes it:
   bounded tape range, computes each entry's facts and verifies record references in
   one pass, writing one `E` header line (sequence, timestamp, source, body bytes,
   fact flags, digest, cited kind and, since contract 0.2, the header's absolute
-  offset) then the body. `feed._spawn_snapshot`/`_snapshot_stream` compose it for the
-  full classifying read `Feed.entries(facts=True)`; `feed._snapshot_binary` fails
+  offset) then the body. With `--project` it writes the scan's projection
+  (`P` lines, one per entry, carrying the derived classification fields and the
+  body only where the classifier still needs it), consumed by
+  `Feed.iter_projection`; `--fold` adds the scan's fold aggregates on stderr
+  after a clean pass. `feed._spawn_snapshot`/`_snapshot_stream` compose the
+  classifying read for `Feed.entries(facts=True)` and
+  `_snapshot_projection_stream` the projection; `feed._snapshot_binary` fails
   closed with `TapeUnknown` when the binary is missing or does not match its
   recorded sha256, and a caller that shares this read falls back to its own read.
 - `rust/mishe-unit-paths` (`mishe-unit-paths`, contract
