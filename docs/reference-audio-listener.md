@@ -50,9 +50,10 @@ names Mishe, it plays the pre-recorded "Yes" clip and sends the call (call time 
 three minutes of the stream) to the `speaker` mind as a DM on the plant's chat tape
 (`mishe append --source household-talk`), which touches its inbox and wakes it like any other
 role. "Names Mishe" is `household_text.names_mishe`: the wake words in
-`hint_vocabulary.json` (Cyrillic ones of four letters or more also inside a word, because the
-transcriber fuses a call into the previous one as "даамиша"; Latin ones word-level, one edit
-away) plus the room's own forms "мускис", "муски" and "Муся", matched word-exact only, since
+`hint_vocabulary.json` (Cyrillic ones of four letters or more also at the end of a word,
+because the transcriber fuses a call into the previous one as "даамиша" but a hint
+inside a longer ordinary word such as "мишура" is not a call; Latin ones word-level, one
+edit away) plus the room's own forms "мускис", "муски" and "Муся", matched word-exact only, since
 "муски" also sits inside "мускулы" (muscles) and "муся" inside "осуществляющемуся". The room
 was heard calling "эй мускис мускис" on 2026-12-23 04:27Z and addressing Mishe as "Муся" in
 dialogue, and neither woke it before. The full transcript stays in the day files. The watcher
