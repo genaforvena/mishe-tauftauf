@@ -731,6 +731,13 @@ finding, but its cause says the wake is queued behind the live dispatch holder
 (`wake unit started for ROLE is queued behind …`) instead of reporting
 `resolver ROLE not woken since the lapse`. A dead, unmeasured or pre-lapse
 resolver wake still raises the ignored finding, which stays RED either way.
+A lapsed known disposition whose due recheck is fenced by a live promotion hold
+(started before the deadline, with a live or unnamed writer, still inside the
+activation hold bound) is a `recheck held` note rather than an ignored finding:
+`wake._start` requests no unit while the hold is active, the role stays owed and
+the next arm starts it after release. A dead writer, a manual hold, a hold that
+began after the lapse or outlived the bound, or an unserveable recheck still
+raises the ignored finding.
 
 A yield also sets the idle pace. The default idle initiative returns in two hours. A role
 with fresh spare capacity returns sooner: in ten minutes when its work record has a ready

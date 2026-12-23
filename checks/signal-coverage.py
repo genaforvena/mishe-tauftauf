@@ -24,7 +24,10 @@ bytes on disk:
 - ignored: a RED or UNKNOWN reading unchanged for longer than ``max(2 * max_age,
   1800)`` — no wake, outcome or state change inside the bound. The age is measured
   from the turn of the RED/UNKNOWN run, not the newest re-observation, so a live
-  producer that keeps declaring its input UNKNOWN cannot reset the bound.
+  producer that keeps declaring its input UNKNOWN cannot reset the bound. A lapsed
+  known disposition is not counted ignored while its resolver's recheck is active,
+  queued behind dispatch, or fenced by a live promotion hold inside the activation
+  bound (the role stays owed for the next arm after release).
 - unheard: a signal file on disk with no registry entry — nobody subscribes. Reported
   in the detail, never a RED cause by itself (legacy names age out as files).
 - failing-producer: a failed ``mishe-producer-*`` user unit (systemctl --user
