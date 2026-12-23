@@ -796,7 +796,10 @@ the affected device.
   `network/endpoint-rtt.jsonl`). The usual figure beside it is the median of earlier same-target
   handshake reads in that log (`usually 767 ms; 29 reads`), so the reader can tell an endpoint that
   is always this slow from one that just became slow; a rotated-out address's reads do not set it,
-  and fewer than `ENDPOINT_USUAL_MIN` (3) earlier reads names no usual. The first manual
+  and fewer than `ENDPOINT_USUAL_MIN` (3) earlier reads names no usual. The slow-leg conclusion is
+  printed only when that newest reading is at least twice the direct path; a newest handshake under
+  that mark beside a slow page handshake reads `so not the slow leg now` instead, because the usual
+  alone must not blame an endpoint that is fast right now. The first manual
   measurement was 0.73-0.84 s on 2026-12-15 while
   plain HTTP through the tunnel (no site TLS at all) still waited ~1 s for its first byte against
   0.017 s direct, so sing-box is not what the handshake waits on; it separates an endpoint problem

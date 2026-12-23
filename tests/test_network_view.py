@@ -1832,6 +1832,31 @@ def test_phase_line_endpoint_handshake_names_its_usual_from_same_target_reads():
     assert all(len(part) <= 172 for part in line.split("\n"))
 
 
+def test_phase_line_does_not_blame_the_endpoint_when_its_own_handshake_is_fast():
+    # A fast endpoint handshake beside a slow page handshake must not read as "the endpoint is the
+    # slow leg": the newest value (170 ms, under twice the 200 ms direct path) contradicts it,
+    # even when earlier same-target reads were slow.
+    now = time.time()
+
+    def stamp(age_s):
+        return time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(now - age_s))
+
+    rows = [
+        {"at": stamp(600), "target": "144.225.67.241", "handshake_ms": 170.0},
+        {"at": stamp(2 * 3600 + 10), "target": "144.225.67.241", "handshake_ms": 800.0},
+        {"at": stamp(4 * 3600 + 10), "target": "144.225.67.241", "handshake_ms": 900.0},
+        {"at": stamp(6 * 3600 + 10), "target": "144.225.67.241", "handshake_ms": 700.0},
+    ]
+    line = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rows)
+    assert "was 170 ms (usually 800 ms; 3 reads)" in line
+    assert "not the slow leg now" in line
+    assert "endpoint is the slow leg" not in line
+    assert all(len(part) <= 172 for part in line.split("\n"))
+    bare = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rows[:1])
+    assert "was 170 ms" in bare and "not the slow leg now" in bare
+    assert "(usually" not in bare
+
+
 def test_phase_line_endpoint_handshake_unknown_when_missing_or_stale():
     now = time.time()
     slow_no_rows = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=[])

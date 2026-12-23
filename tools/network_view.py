@@ -3195,8 +3195,12 @@ def _direct_path_clause(hs, endpoint_rows=None, now=None):
             usual = endpoint_handshake_usual(endpoint_rows, target, ts)
             usual_txt = (f" (usually {usual[0]:.0f} ms; {usual[1]} reads)"
                          if usual else "")
+            if ms >= 2 * DIRECT_HANDSHAKE_MS:
+                conclusion = ", so the endpoint is the slow leg"
+            else:
+                conclusion = ", so not the slow leg now"
             endpoint = (f"the exit endpoint's own handshake, measured {age} ago, was {ms:.0f} ms"
-                        f"{usual_txt}, so the endpoint is the slow leg")
+                        f"{usual_txt}{conclusion}")
     return f"\n                direct WAN path was ~{DIRECT_HANDSHAKE_MS} ms; {endpoint}"
 
 
