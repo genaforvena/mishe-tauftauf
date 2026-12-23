@@ -19,8 +19,10 @@ still have been running, the event explains it: the wake was SIGTERMed/SIGKILLed
 everything else, so no outcome row could ever appear. Two event kinds are recorded:
 containment trips (``/var/lib/mishe-containment/tripped-*.json``) and host reboots
 (the previous boot's journal end and the current boot's kernel start, both read from
-``journalctl --list-boots``). An explained select is not counted RED (it still cannot
-be distinguished from one more wake killed in the same sweep, but the cause is
+``journalctl --list-boots``); a third is read from the wake unit's own journal: a
+``start operation timed out`` line inside the select's attempt window is systemd's
+``TimeoutStartSec`` kill. An explained select is not counted RED (it still cannot be
+distinguished from one more wake killed in the same sweep, but the cause is
 known); the line names the event and any unexplained selects (2026-12-13: the
 02:05:21Z trip explains all four reported wakes; the 14:55:56Z reboot explains the
 steward/genome/senses/pub wakes whose selects opened 14:45–14:54Z and whose units
@@ -153,6 +155,49 @@ def _reboot_note(reboots: list, opened_s: float, bound_s: float) -> str:
     return f" (killed by host reboot at {stamp})" if stamp else ""
 
 
+UNIT_TIMEOUT_MARK = "start operation timed out"
+
+
+def _run_journal(args):
+    return subprocess.run(["journalctl", "--user", *args], capture_output=True, text=True,
+                          errors="replace", timeout=30)
+
+
+def _unit_timeout(role, opened_s: float, bound_s: float, *, run=None) -> str:
+    """The unit TimeoutStartSec kill that explains this select, or ''.
+
+    systemd kills a wake unit whose start exceeds ``TimeoutStartSec`` with SIGTERM
+    (then SIGKILL), so the wake writes no outcome row: 2026-12-23 pub selected at
+    17:19:23Z and the unit was terminated at 17:38:20Z, 95 min after its 16:03:19Z
+    start. Only a timeout line inside the select's own window is attributed, so
+    another unit's or another day's timeout is never borrowed. Missing, failing or
+    unreadable journal evidence yields '' and the select stays RED.
+    """
+    if run is None or not isinstance(role, str) or not role or role == "?":
+        return ""
+    upper = opened_s + bound_s + GRACE_S + TRIP_SLACK_S
+    unit = f"mishe-wake@{role}.service"
+    try:
+        done = run(["-u", unit, "--since", f"@{int(opened_s)}",
+                    "--until", f"@{int(upper)}",
+                    "-o", "short-unix", "--no-pager"])
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return ""
+    if getattr(done, "returncode", 1) != 0:
+        return ""
+    for line in (getattr(done, "stdout", "") or "").splitlines():
+        if UNIT_TIMEOUT_MARK not in line:
+            continue
+        try:
+            when = float(line.split(None, 1)[0])
+        except (ValueError, IndexError):
+            continue
+        if opened_s <= when <= upper:
+            stamp = datetime.fromtimestamp(when, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+            return f"unit {unit} TimeoutStartSec at {stamp}"
+    return ""
+
+
 def _num(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -177,7 +222,8 @@ def _tail_rows(path: Path, max_rows: int) -> list:
 
 
 def evaluate(home: Path, now_s: float, *,
-             containment_state: Path = CONTAINMENT_STATE, reboots: list | None = None) -> tuple[int, str]:
+             containment_state: Path = CONTAINMENT_STATE, reboots: list | None = None,
+             journal=None) -> tuple[int, str]:
     """(exit code, line) for expired unexplained selects in the ledger tail."""
     routes_path = home / ROUTES_RELATIVE
     ledger_path = home / LEDGER_RELATIVE
@@ -226,6 +272,11 @@ def evaluate(home: Path, now_s: float, *,
             explained.append(f"{datetime.fromtimestamp(at, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} "
                              f"role={role} wake={wake} by host reboot {reboot_stamp}")
             continue
+        timeout_reason = _unit_timeout(role, at, bound, run=journal)
+        if timeout_reason:
+            explained.append(f"{datetime.fromtimestamp(at, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} "
+                             f"role={role} wake={wake} by {timeout_reason}")
+            continue
         found.append((at, role, key, wake, bound))
     found.sort(key=lambda row: row[0], reverse=True)
     if not found:
@@ -249,7 +300,7 @@ def main(argv=None) -> int:
                         help="epoch seconds override, for tests")
     args = parser.parse_args(argv)
     now_s = args.now if args.now is not None else time.time()
-    code, line = evaluate(args.home, now_s)
+    code, line = evaluate(args.home, now_s, journal=_run_journal)
     print(line, file=sys.stderr if code else sys.stdout)
     return code
 

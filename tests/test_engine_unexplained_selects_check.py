@@ -198,3 +198,65 @@ def test_reboot_reader_parses_list_boots_output():
     assert got == sorted(got, reverse=True)
     assert any(1797173756.0 - 13 <= at <= 1797173756.0 + 13 for at in got)  # shutdown end of boot -1 (14:56:09Z, within slack of the SIGTERM second)
     assert any(abs(at - 1797181799.0) < 60 for at in got)  # current boot start 2026-12-13T16:49:59Z (journal timestamps carry no TZ name beyond UTC)
+
+
+class _Journal:
+    def __init__(self, lines=(), returncode=0, raises=None):
+        self.lines, self.returncode, self.raises = list(lines), returncode, raises
+        self.calls = []
+
+    def __call__(self, args):
+        self.calls.append(args)
+        if self.raises is not None:
+            raise self.raises
+
+        class Done:
+            pass
+
+        done = Done()
+        done.returncode = self.returncode
+        done.stdout = "".join(self.lines)
+        return done
+
+
+def _timeout_line(when):
+    return (f"{when:.6f} host systemd[1]: mishe-wake@pub.service: start operation timed out. "
+            f"Terminating.\n")
+
+
+def test_select_killed_by_unit_timeout_is_green_and_named(tmp_path):
+    # 2026-12-23 live shape: pub selected at 17:19:23Z, systemd hit TimeoutStartSec
+    # (95 min from its 16:03:19Z start) and terminated the unit at 17:38:20Z.
+    opened = check._at_s("2026-12-23T17:19:23Z")
+    kill = check._at_s("2026-12-23T17:38:20Z")
+    rows = [_select("wake-pub-timeout", "2026-12-23T17:19:23Z", role="pub", ceiling=2100)]
+    journal = _Journal([_timeout_line(kill)])
+    code, line = check.evaluate(_site(tmp_path / "site", rows), opened + 5000,
+                               containment_state=tmp_path / "absent", reboots=[],
+                               journal=journal)
+    assert code == 0 and "GREEN" in line
+    assert "by unit mishe-wake@pub.service TimeoutStartSec at 2026-12-23T17:38:20Z" in line
+    assert journal.calls and "mishe-wake@pub.service" in journal.calls[0]
+
+
+def test_timeout_outside_the_select_window_is_not_borrowed(tmp_path):
+    opened = check._at_s("2026-12-23T17:19:23Z")
+    kill = opened + 2100 + check.GRACE_S + check.TRIP_SLACK_S + 60
+    rows = [_select("wake-pub-late", "2026-12-23T17:19:23Z", role="pub", ceiling=2100)]
+    journal = _Journal([_timeout_line(kill)])
+    code, line = check.evaluate(_site(tmp_path / "site", rows), opened + 5000,
+                               containment_state=tmp_path / "absent", reboots=[],
+                               journal=journal)
+    assert code == 2 and "wake-pub-late" in line and "TimeoutStartSec" not in line
+
+
+def test_unreadable_journal_keeps_select_red(tmp_path):
+    opened = check._at_s("2026-12-23T17:19:23Z")
+    rows = [_select("dead", "2026-12-23T17:19:23Z", role="pub", ceiling=2100)]
+    for journal in (_Journal(returncode=1),
+                    _Journal(raises=OSError("journal unavailable")),
+                    _Journal(["garbage line\n"])):
+        code, line = check.evaluate(_site(tmp_path / f"site-{id(journal)}", rows), opened + 5000,
+                                   containment_state=tmp_path / "absent", reboots=[],
+                                   journal=journal)
+        assert code == 2 and "dead" in line and "TimeoutStartSec" not in line
