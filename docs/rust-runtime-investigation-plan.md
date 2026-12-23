@@ -8114,3 +8114,40 @@ fold is exactly what a Rust pass keeping the fold state would do without
 decoding. Whether that clears the bar is UNKNOWN until a paired run on the
 delivered pin. Golden contract stays 10.273's (identical readings byte for byte
 modulo stamps).
+
+### 10.290 The scan's per-entry split, clock-free: parse 0.29 and observe 0.30 of ~0.90 CPU-s (2026-12-23)
+
+10.289 measured the observe's window test in isolation. This measures every
+per-entry Python stage of `_scan_tape_readings` on the same captured projection
+(`mishe-snapshot read chat.log --project`, 81 MB, 317,119 P lines, 7,202 kept
+bodies), whole pass per stage, no in-loop clock. Because every stage replays the
+same line generator, a `base` stage that only consumes it (split, body skip) is
+timed too at 0.227 CPU-s, and each figure below is the stage's delta over base
+(median of three runs; harnesses `/var/tmp/rp-seam-delta-20261223.py`,
+`/var/tmp/rp-parse-split-20261223.py`, `/var/tmp/rp-observe-sub-20261223.py`):
+
+- projection-line parse (`_snapshot_projection_stream` body: int fields,
+  timestamp/source decode, digest validation, kind, named list, wake/ref/outcome):
+  0.292.
+- observe fold (`_disposition_observe`'s fields plus the recurrence wake): 0.295,
+  of which the named set fold is 0.136 (174,476 distinct digests), the
+  first-citation `ref_time` dict 0.048, `fromisoformat` plus the window test
+  0.024, and the DM/outcome appends the rest. The byte-stamp window test is not
+  cheaper here (0.271 vs 0.315 absolute, i.e. ~0.044 over base vs ~0.088): with
+  no clock to dominate both loops, the stamp loop still saves about half the
+  window cost, matching 10.289's 8-11% of the fold rather than the 52%.
+- recurrence forward (234,574 seed entries through the wake regex): 0.040.
+- classifier forward (198,815 entries with a reserved header or reference lines
+  handed on as `FeedEntry`): 0.034.
+
+The field-group split of the parse (`rp-parse-split-20261223.py`, nested
+variants): base split plus int/flag fields 0.209, seq/offset/flags +0.092,
+timestamp/source +0.048, digest validation + kind +0.140, named +0.028,
+wake/dm/ref/outcome +0.033.
+
+So the fold-in-Rust slice (10.287's second option, recorded in 10.288) has a
+measured Python half of ~0.6 CPU-s per scan in the parse and the observe fold,
+which is above the 2% bar of `snapshot_s` (~5.1 s) in principle. This is an
+offline replay of a captured stream, not the delivered pin: the bar is a
+paired A/B of the actual Rust fold against the current scan, and that stays
+UNKNOWN until built. Golden contract unchanged (10.273).
