@@ -8285,3 +8285,31 @@ instead of 28.43 MB). Harness `/var/tmp/rp-fold-check-narrow-20261223.py`.
 
 Still open: `_scan_tape_readings` does not consume the aggregates yet, so the
 paired scan A/B at 2% of `snapshot_s` is still UNKNOWN.
+
+### 10.295 `_scan_tape_readings` consumes the fold's aggregates: one window, golden-equal on the frozen tape (2026-12-23)
+
+10.293's second change is wired. `mishe-snapshot read` takes `--window-start
+ISO` and `--roles a,b` with `--fold`, so the child folds the scan's own window
+and role set rather than re-deriving them after the spawn (the scan takes
+`now` and `loop_stall_roles` before it starts the child, and a re-derivation
+could differ by the spawn's duration or a role's charter edit). `feed.
+_spawn_snapshot` passes `fold=(window_start, roles)`, `_snapshot_projection
+_stream` parses the stderr block (`feed.parse_fold_aggregates`, contract
+shapes only, `TapeUnknown` on a short or malformed block) into a caller dict,
+and `_scan_tape_readings` deletes its `observe()` closure and rebuilds the
+readings from the aggregates: named set, tape start, wake history, in-window
+first citations, window DMs and outcome entries. A missing aggregate field is
+a failed shared read (`None`), so each reading falls back to its own read
+exactly as before.
+
+Evidence. Crate tests 12 pass; `tests/test_discovery_shared_snapshot.py` and
+`tests/test_scan_stage_trace.py` pass against the new binary (the counting
+wrapper now forwards `fold`). Frozen-tape differential (`/var/tmp/
+rp-fold-diff-20261223`, 317,188 entries, window `2026-12-23T07:58:24Z`, the 16
+seated roles): stdout byte-identical to the existing `--project` output, and
+all nine aggregate checks equal the Python observe fold - seen, tape start,
+named (174,478), wake history, `R` keys and times, 7 window DMs, 0 outcome
+entries, no fault. Harness `/var/tmp/rp-fold-check-wired4-20261223.py`.
+
+Still open: the capped paired scan A/B at 2% of `snapshot_s` (the keep/retire
+decision), and the install of the new binary through the ordinary path.

@@ -555,19 +555,28 @@ def _snapshot_binary() -> str:
 
 
 def _spawn_snapshot(handle, *, home, start_sequence: int, offset: int, size: int,
-                    project: bool = False):
+                    project: bool = False, fold: tuple[datetime, list[str]] | None = None):
     """Run the one-pass reader over the captured range of the caller's handle.
 
     Like :func:`_spawn_frames`, the child reads ``/proc/self/fd/N`` so it reads
     the inode the caller locked. The child frames, computes facts and verifies
     record references in one pass, streaming one ``E`` line per entry, or the
     scan's ``P`` projection lines when ``project`` is set.
+
+    ``fold`` is the scan's ``(window_start, roles)``: when given, the child also
+    folds the projection and writes the aggregates on stderr. Both are passed
+    rather than re-derived in the child, so the two sides fold one window.
     """
     fd = handle.fileno()
     argv = [_snapshot_binary(), "read", f"/proc/self/fd/{fd}", "--home", str(home),
             "--start", str(start_sequence), "--offset", str(offset), "--size", str(size)]
     if project:
         argv.append("--project")
+    if fold is not None:
+        window_start, roles = fold
+        argv += ["--fold",
+                 "--window-start", window_start.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+                 "--roles", ",".join(roles)]
     return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, pass_fds=(fd,), close_fds=True)
 
@@ -688,8 +697,113 @@ class ProjectedEntry:
     home: Path | None = field(default=None, compare=False, repr=False)
 
 
+_FOLD_LINE = re.compile(r"(?P<tag>[NRWDOSX]) (?P<rest>.*)\Z", re.DOTALL)
+
+
+def parse_fold_aggregates(raw: bytes) -> dict:
+    """Decode the ``--fold`` aggregate block from the reader's stderr bytes.
+
+    The block is the contract in ``rust/mishe-snapshot/CONTRACT.md``: one
+    ``N`` line (comma-separated named digests or ``-``), zero or more ``R``
+    (digest timestamp), ``W`` (role observation timestamp), ``D`` (sequence
+    timestamp source target) lines, an ``O`` line (timestamp role body-bytes)
+    followed by exactly that many body bytes and a newline, one ``X`` line, and
+    one closing ``S`` (seen tape-start) line. A malformed block, a missing ``S``,
+    trailing bytes or a negative count is ``TapeUnknown``: a fold whose output
+    cannot be read whole must not be read as a shorter fold.
+    """
+    named: list[str] = []
+    ref_time: list[tuple[str, str]] = []
+    wake: list[tuple[str, int, str]] = []
+    dms: list[tuple[int, str, str, str]] = []
+    outcomes: list[tuple[str, str, str]] = []
+    omitted = False
+    pos = 0
+    end = len(raw)
+    seen = None
+    tape_start = None
+    closed = False
+    while pos < end:
+        newline = raw.find(b"\n", pos)
+        if newline < 0:
+            raise TapeUnknown("mishe-snapshot fold block truncated mid-line")
+        line = raw[pos:newline]
+        pos = newline + 1
+        if closed:
+            raise TapeUnknown("mishe-snapshot fold block has trailing bytes")
+        try:
+            text = line.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise TapeUnknown(f"mishe-snapshot fold line is not UTF-8: {exc}") from exc
+        match = _FOLD_LINE.match(text)
+        if match is None:
+            raise TapeUnknown("mishe-snapshot fold line is not a contract line")
+        tag, rest = match.group("tag"), match.group("rest")
+        if tag == "N":
+            named = [] if rest == "-" else rest.split(",")
+        elif tag == "R":
+            digest, _, timestamp = rest.partition(" ")
+            if not timestamp:
+                raise TapeUnknown("mishe-snapshot fold R line is malformed")
+            ref_time.append((digest, timestamp))
+        elif tag == "W":
+            role, _, tail = rest.partition(" ")
+            observation, _, timestamp = tail.partition(" ")
+            if not timestamp:
+                raise TapeUnknown("mishe-snapshot fold W line is malformed")
+            try:
+                wake.append((role, int(observation), timestamp))
+            except ValueError as exc:
+                raise TapeUnknown(f"mishe-snapshot fold W observation invalid: {exc}") from exc
+        elif tag == "D":
+            parts = rest.split(" ", 3)
+            if len(parts) != 4:
+                raise TapeUnknown("mishe-snapshot fold D line is malformed")
+            try:
+                dms.append((int(parts[0]), parts[1], parts[2], parts[3]))
+            except ValueError as exc:
+                raise TapeUnknown(f"mishe-snapshot fold D sequence invalid: {exc}") from exc
+        elif tag == "O":
+            timestamp, _, tail = rest.partition(" ")
+            role, _, count = tail.partition(" ")
+            try:
+                nbytes = int(count)
+            except ValueError as exc:
+                raise TapeUnknown(f"mishe-snapshot fold O length invalid: {exc}") from exc
+            if not role or nbytes < 0 or pos + nbytes + 1 > end:
+                raise TapeUnknown("mishe-snapshot fold O body disagrees with its length")
+            try:
+                body = raw[pos:pos + nbytes].decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise TapeUnknown(f"mishe-snapshot fold O body is not UTF-8: {exc}") from exc
+            if raw[pos + nbytes:pos + nbytes + 1] != b"\n":
+                raise TapeUnknown("mishe-snapshot fold O body is not newline-terminated")
+            pos += nbytes + 1
+            outcomes.append((timestamp, role, body))
+        elif tag == "X":
+            if rest not in ("-", "omitted-outcome-body"):
+                raise TapeUnknown("mishe-snapshot fold X line is malformed")
+            omitted = rest != "-"
+        else:  # S
+            count, _, start = rest.partition(" ")
+            if not count or closed:
+                raise TapeUnknown("mishe-snapshot fold S line is malformed")
+            try:
+                seen = int(count)
+            except ValueError as exc:
+                raise TapeUnknown(f"mishe-snapshot fold S count invalid: {exc}") from exc
+            tape_start = None if start in ("", "-") else start
+            closed = True
+    if not closed:
+        raise TapeUnknown("mishe-snapshot fold block has no S line")
+    return {"named": named, "ref_time": ref_time, "wake": wake, "dms": dms,
+            "outcomes": outcomes, "omitted_outcome_body": omitted,
+            "seen": seen, "tape_start": tape_start}
+
 def _snapshot_projection_stream(handle, *, home, start_sequence: int = 1, offset: int = 0,
-                                size: int, offsets: list[int] | None = None):
+                                size: int, offsets: list[int] | None = None,
+                                fold: tuple[datetime, list[str]] | None = None,
+                                aggregates: dict | None = None):
     """The scan's per-entry projection, streamed by ``mishe-snapshot --project``.
 
     One line per entry, then the body only when the projection says the
@@ -702,10 +816,16 @@ def _snapshot_projection_stream(handle, *, home, start_sequence: int = 1, offset
     Any non-contract line is ``TapeUnknown``; faults exit as in
     :func:`_snapshot_stream`. When ``offsets`` is given, each reported offset
     is appended for a checkpoint rebuild.
+
+    ``fold`` is the scan's ``(window_start, roles)``: the child then folds the
+    same projection and writes its aggregates on stderr, which this function
+    parses into ``aggregates`` (a caller-owned dict) once the stream is fully
+    consumed. A clean pass with no aggregate block is ``TapeUnknown``: a fold
+    that was asked for and not delivered cannot stand for the readings.
     """
     entry_home = Path(home)
     proc = _spawn_snapshot(handle, home=home, start_sequence=start_sequence,
-                           offset=offset, size=size, project=True)
+                           offset=offset, size=size, project=True, fold=fold)
     complete = False
     try:
         stdout = proc.stdout
@@ -791,18 +911,21 @@ def _snapshot_projection_stream(handle, *, home, start_sequence: int = 1, offset
         else:
             proc.stdout.close()
             rc = proc.wait()
-            err = proc.stderr.read().decode("utf-8", "replace").strip()
+            err = proc.stderr.read()
             proc.stderr.close()
-            if rc == 0:
-                pass
-            elif rc == 2:
-                raise FeedError(err)
-            elif rc == 3:
-                raise ValueError(err)
-            elif rc == 4:
-                raise RecordsUnknown(f"mishe-snapshot exit {rc}: {err}")
-            else:
-                raise TapeUnknown(f"mishe-snapshot exit {rc}: {err}")
+            if rc != 0:
+                text = err.decode("utf-8", "replace").strip()
+                if rc == 2:
+                    raise FeedError(text)
+                if rc == 3:
+                    raise ValueError(text)
+                if rc == 4:
+                    raise RecordsUnknown(f"mishe-snapshot exit {rc}: {text}")
+                raise TapeUnknown(f"mishe-snapshot exit {rc}: {text}")
+            if fold is not None:
+                if aggregates is None:
+                    raise TapeUnknown("mishe-snapshot fold aggregates have no consumer")
+                aggregates.update(parse_fold_aggregates(err))
 
 
 def _close_tape(proc, *, complete: bool) -> None:
@@ -2141,12 +2264,16 @@ class Feed:
             if trace is not None:
                 trace("stage:snapshot:combined-pass:done")
 
-    def iter_projection(self, *, trace=None):
+    def iter_projection(self, *, trace=None, fold=None, aggregates=None):
         """Yield the scan's projected entries from one verified snapshot pass.
 
         Same captured range and checkpoint rebuild as :meth:`iter_entries`, but
         the child emits the ``--project`` lines the three readings fold, keeping
         a body only where classification or disposition still reads it.
+
+        ``fold`` is ``(window_start, roles)``: the child then folds the same
+        projection and the parsed aggregate block lands in ``aggregates`` (a
+        caller-owned dict) after the stream is exhausted.
         """
         if not self.path.exists():
             if self.index_path.exists():
@@ -2169,7 +2296,8 @@ class Feed:
             count = 0
             for entry in _snapshot_projection_stream(
                     handle, home=self.home, offset=offset, size=end_offset,
-                    offsets=offsets if mode == "rebuild" else None):
+                    offsets=offsets if mode == "rebuild" else None,
+                    fold=fold, aggregates=aggregates):
                 count += 1
                 yield entry
             if mode == "rebuild":

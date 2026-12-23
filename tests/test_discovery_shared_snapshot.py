@@ -72,10 +72,12 @@ def _counting_reads(monkeypatch):
         return original_frames(handle, start_sequence=start_sequence, offset=offset,
                                size=size, extra=extra)
 
-    def counting_snapshot(handle, *, home, start_sequence, offset, size, project=False):
-        calls.append({"reader": "snapshot", "size": size, "offset": offset})
+    def counting_snapshot(handle, *, home, start_sequence, offset, size, project=False,
+                          fold=None):
+        calls.append({"reader": "snapshot", "size": size, "offset": offset,
+                      "fold": fold is not None})
         return original_snapshot(handle, home=home, start_sequence=start_sequence,
-                                 offset=offset, size=size, project=project)
+                                 offset=offset, size=size, project=project, fold=fold)
 
     monkeypatch.setattr(feedmod, "_spawn_frames", counting_frames)
     monkeypatch.setattr(feedmod, "_spawn_snapshot", counting_snapshot)
