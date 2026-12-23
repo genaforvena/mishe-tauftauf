@@ -152,6 +152,55 @@ def test_the_memory_pressure_silent_band_is_also_reported(monkeypatch):
     assert row["silent_band"] is True
     assert any("memory_pressure" in field for field in row["blocking_fields"])
 
+def test_memory_pressure_names_the_hot_neighbour_slice(monkeypatch):
+    """When memory_pressure is at the gate and a neighbour slice carries the
+    stall, the blocking field names it and the row exposes it."""
+    check = load_check()
+    monkeypatch.setattr(check, "_slice_memory_pressure_readings",
+                        lambda cgroup_root=check.CGROUP_ROOT: {
+                            "user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice": 0.0,
+                            "user.slice/user-1000.slice/user@1000.service/gk.slice": 33.0,
+                        })
+    stub_host(monkeypatch, check, observation={"memory_pressure": 1.31},
+              clear_since=time.monotonic() - 500, latches={"tripped"})
+    row = check.assess()
+    assert row["state"] == "blocked"
+    assert any("hot neighbour slice: gk.slice" in field for field in row["blocking_fields"])
+    assert row["hot_neighbour_slice"] == "gk.slice"
+
+
+def test_memory_pressure_without_a_provable_neighbour_names_none(monkeypatch):
+    """Our own slice hot (or absent) means the stall is not provably a
+    neighbour's, so no neighbour is named and no suffix is added."""
+    check = load_check()
+    monkeypatch.setattr(check, "_slice_memory_pressure_readings",
+                        lambda cgroup_root=check.CGROUP_ROOT: {
+                            "user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice": 12.0,
+                            "user.slice/user-1000.slice/user@1000.service/gk.slice": 33.0,
+                        })
+    stub_host(monkeypatch, check, observation={"memory_pressure": 1.31},
+              clear_since=time.monotonic() - 500, latches={"tripped"})
+    row = check.assess()
+    assert row["state"] == "blocked"
+    assert not any("hot neighbour slice" in field for field in row["blocking_fields"])
+    assert row["hot_neighbour_slice"] is None
+
+
+def test_memory_pressure_below_gate_leaves_neighbour_none(monkeypatch):
+    """Below the gate there is no blocking field and no neighbour lookup is
+    expected to matter; the row still carries the field as None."""
+    check = load_check()
+    monkeypatch.setattr(check, "_slice_memory_pressure_readings",
+                        lambda cgroup_root=check.CGROUP_ROOT: {
+                            "user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice": 0.0,
+                        })
+    stub_host(monkeypatch, check, observation={"memory_pressure": 0.4},
+              clear_since=time.monotonic() - 500, latches={"tripped"})
+    row = check.assess()
+    assert row["state"] == "ready"
+    assert row["hot_neighbour_slice"] is None
+    assert row["blocking_fields"] == []
+
 
 def test_a_healthy_host_reports_no_silent_band(monkeypatch):
     """The detector must not cry wolf: a clean host is clean."""

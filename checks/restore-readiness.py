@@ -28,7 +28,9 @@ before asking for a restore:
   3. How long has the continuous-healthy interval actually been held, measured
      the way the guard measures it -- ``now_monotonic - clear_since``, not the
      raw stamp, which is a monotonic timestamp and not elapsed seconds?
-  4. If the interval is not long enough, which field is holding it back?
+  4. If the interval is not long enough, which field is holding it back;
+     and, when ``memory_pressure`` is at or over the gate threshold, which
+     neighbour slice carries the stall (or that no neighbour is provably hot).
 
 It also reports whether the plant's *own* restore path could run at all.  A
 latch that is ready to clear is useless if the unit meant to clear it is gated
@@ -83,6 +85,12 @@ WARNING_MEMORY_PRESSURE = 10
 #: The plant's catch-all drop-in, and the name of the file that carries it.
 CATCH_ALL_DIR = "mishe-.service.d"
 CATCH_ALL_FILE = "zzzzzz-host-containment.conf"
+#: Cgroup root walked for per-slice pressure attribution (tests may override).
+CGROUP_ROOT = pathlib.Path("/sys/fs/cgroup")
+
+#: This plant's slice path inside a cgroup root, matching host-load-tripwire.
+OWN_SLICE_MARKER = "mishe.slice/mishe-plants.slice"
+
 
 #: The restore unit the plant registers as protected.
 RESTORE_UNIT = "mishe-restore-2147b.service"
@@ -251,6 +259,58 @@ def _winning_dropins(unit: str, key: str) -> dict:
                           path=str(path))
     return winner or {}
 
+def _slice_memory_pressure_readings(cgroup_root: pathlib.Path = CGROUP_ROOT) -> dict[str, float]:
+    """`{cgroup path: memory.pressure some avg10}` for every .slice under root.
+
+    Mirrors host-load-tripwire's ``cgroup_pressure``: only directories ending
+    in ``.slice`` are read (a service cgroup inherits its children's stall), the
+    walk descends through non-slice directories, and an unreadable file is
+    skipped, never raised.
+    """
+    out: dict[str, float] = {}
+    if not cgroup_root.is_dir():
+        return out
+    for dirpath, _, _ in os.walk(cgroup_root):
+        if dirpath == str(cgroup_root) or not dirpath.endswith(".slice"):
+            continue
+        try:
+            with open(os.path.join(dirpath, "memory.pressure"), encoding="utf-8") as handle:
+                first = handle.readline()
+        except OSError:
+            continue
+        fields = dict(part.split("=", 1) for part in first.split() if "=" in part)
+        try:
+            value = float(fields["avg10"])
+        except (ValueError, KeyError):
+            continue
+        out[os.path.relpath(dirpath, cgroup_root)] = value
+    return out
+
+
+def _hot_neighbour_slice(readings: dict[str, float], limit: float) -> str | None:
+    """Leaf name of the hottest non-own slice at or over ``limit``, or None.
+
+    Proof mirrors host-load-tripwire's ``_hot_leaf``: the own slice must be
+    present below the limit in every reading (absence is not quiet), and at
+    least one non-own slice must be hot. ``None`` means no proof that a
+    neighbour is the stall owner — our slice missing, our slice hot, or no
+    non-own slice over the limit. The deepest near-top path names the holder a
+    reader can act on.
+    """
+    own = [value for path, value in readings.items() if OWN_SLICE_MARKER in path]
+    if not own:
+        return None
+    if any(value >= limit for value in own):
+        return None
+    hot = [(value, path) for path, value in readings.items()
+           if value >= limit and OWN_SLICE_MARKER not in path]
+    if not hot:
+        return None
+    top = max(hot)[0]
+    near = [path for value, path in hot if value >= top - 0.5]
+    leaf = max(near, key=lambda p: (p.count("/"), p)).rsplit("/", 1)[-1]
+    return leaf
+
 
 def assess(repo: pathlib.Path = REPO) -> dict:
     """Read the host and the repository and report the restore's readiness."""
@@ -292,11 +352,14 @@ def assess(repo: pathlib.Path = REPO) -> dict:
         blocking.append("host filesystem probe unavailable")
     io_pressure = observation.get("io_pressure")
     mem_pressure = observation.get("memory_pressure")
+    neighbour = None
     if io_pressure is not None and io_pressure >= gate_io:
         blocking.append("io_pressure %.2f >= %s (the gate threshold, below the %s warning threshold)"
                         % (io_pressure, gate_io, WARNING_IO_PRESSURE))
     if mem_pressure is not None and mem_pressure >= gate_mem:
-        blocking.append("memory_pressure %.2f >= %s" % (mem_pressure, gate_mem))
+        neighbour = _hot_neighbour_slice(_slice_memory_pressure_readings(), gate_mem)
+        suffix = "" if neighbour is None else "; hot neighbour slice: %s" % neighbour
+        blocking.append("memory_pressure %.2f >= %s%s" % (mem_pressure, gate_mem, suffix))
     maximum = observation.get("maximum") or 0
     if maximum and (observation.get("memory") or 0) >= maximum * 0.7:
         blocking.append("memory at or above 70%% of the maximum")
@@ -399,6 +462,7 @@ def assess(repo: pathlib.Path = REPO) -> dict:
         "resume_units": len(config.get("resume_units") or []),
         "android_in_resume_units": [u for u in (config.get("resume_units") or [])
                                     if "android" in u.lower()],
+        "hot_neighbour_slice": neighbour,
     }
     if tripped and latches.get("tripped"):
         try:
@@ -439,6 +503,9 @@ def main(argv=None) -> int:
         print("continuous healthy  : %s of %ss required"
               % (row["continuous_healthy_seconds"], row["stability_required_seconds"]))
         print("pressure warning    : %s" % row["pressure_warning"])
+        neighbour = row["hot_neighbour_slice"]
+        if neighbour:
+            print("hot neighbour slice : %s" % neighbour)
         print("restore unit slice  : %s (condition result %s)"
               % (row["restore_unit_effective_slice"], row["restore_unit_condition_result"]))
         for problem in row["restore_unit_path_problems"]:
