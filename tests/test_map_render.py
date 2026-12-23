@@ -107,7 +107,11 @@ def test_recent_frame_second_age_says_seconds_not_zero_min(tmp_path):
     activity["newest_frame_by_room"] = {"bedroom": _iso(now - datetime.timedelta(seconds=20))}
     site = _site(tmp_path, activity)
     state, _ = _render(site)
-    assert "camera frame recent, newest 20 s old, but no usable activity bucket" in state["room_activity"]["bedroom"]["reason"]
+    reason = state["room_activity"]["bedroom"]["reason"]
+    # The render reads its own clock a moment after `now` was taken, so the frame's age can
+    # cross the next second boundary (20 s -> 21 s) between setup and render.
+    assert re.search(r"camera frame recent, newest (20|21) s old, but no usable activity bucket", reason)
+    assert "0 min old" not in reason
 
 
 def test_floor_luma_bucket_is_marked_dim_not_still(tmp_path):
