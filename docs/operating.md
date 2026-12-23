@@ -360,7 +360,14 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   first review's transient unit can be collected without writing a result, and
   without this the record looked like a first review still in flight for good
   (measured 2026-12-23: `8726520d1159`, delivered 2026-12-21 19:07Z, stayed
-  `review_pending` for 37 h and read as stranded).
+  `review_pending` for 37 h and read as stranded). The scan arms only records
+  `review()` can act on — phase `delivered`, `reverting` or `reverted`, or an
+  observed record: a `review_pending` record still in `check-failed`,
+  `delivery-busy`, `activating`, `rolled-back`, `UNKNOWN`, `waiting-for-wakes`,
+  `checking` or `check-mutated-command` is skipped, because an armed rung there
+  could only exit 2 without a model call and would be re-armed on every poll
+  (measured 2026-12-23: 315 of 407 pending records, 304 older than 24 h; 136 of
+  188 retry starts in two hours were such refusals).
   A review request larger than the checker's input budget is a further
   lane, named apart since 2026-12-14: `schedule_review_retry_if_needed`
   marks the record `blocked: oversize` and records a fingerprint of the
