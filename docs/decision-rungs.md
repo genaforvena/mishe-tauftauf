@@ -201,12 +201,13 @@ expected by chance, one-sided p<0.001); both offer texts are fully paired (old 7
 93 agree, 2026-12-12 text 67 of 115). Pairing is still a mind's job: only
 `commit-risk-final` writes a `final_label`, so the duty reports
 `N row(s) still unpaired` as a fact and a sweep is the whole repair; the debt
-read 68 rows at 2026-12-23 14:38Z (all `ordinary` offers, oldest 99 h)
+read 0 rows at 2026-12-23 16:41Z after a 59-row sweep by this mind
+(all `ordinary` offers but one decided escalation; the oldest was 91 h)
 (`commit_risk.pairing_debt`, the hourly duty line). The 2026-12-23 07:51Z read of
 0 after a five-commit sweep was escalation rows only; `c21652cf3` widened the count
 to every row with a `proposed_label` and no `final_label`, so the same ledger now
-shows the decided rows the 0.50 gate calibrates on. The ladder is 0.3: 156/179, 0.4: 137/156,
-0.5: 122/135, 0.6: 89/100 confirmed ordinary
+shows the decided rows the 0.50 gate calibrates on. The ladder is 0.3: 226/250, 0.4: 207/227,
+0.5: 191/205, 0.6: 158/170 confirmed ordinary
 offers, split by offer text at each cut (the passage above), still not separating
 the cuts on the current text. The 0.50 gate stays. What
 would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
@@ -260,18 +261,19 @@ that 25 of 32 neither confirms nor refutes the gate: only more paired band rows 
 The same split is printed by the evidence check instead of a throwaway script: the
 `decided system1 rows:` clause counts every post-cutoff row the model decided (including legacy
 rows without `proposed_label`), pairs its `label` with a mind's `final_label`, and reports
-agreement per label. Read 2026-12-23 14:08Z (Witness paired six more): of 405 decided rows,
-124 are paired and 107 agree — `ordinary` 74 of 83, `dispatch-path` 22 of 28,
+agreement per label. Read 2026-12-23 16:41Z (this mind swept the pairing debt to 0): of 410
+decided rows, 195 are paired and 177 agree — `ordinary` 144 of 154, `dispatch-path` 22 of 28,
 `delivery-path` 7 of 8, and `routine` 4 of 5.
 The six `dispatch-path` misses were decided at 0.70-0.91; the `routine` miss is `588130ebfd`,
 a docs-plus-`tools/` checker commit the model called `routine` at 0.79 and a mind called
 `ordinary` (a `tools/` checker is a tool outside docs/tests/checks, following `68adc32381`).
-The nine `ordinary` misses include `a82a2ec551` (final `delivery-path`) and the six speaker
-/call-watcher rows read below.
-Pairing is uneven: 215 of the 405 decided rows predate proposal retention and can never pair,
-and 66 pairable decided rows (all `ordinary` offers, oldest 98 h) still wait for a mind
-(`commit-risk-final`), so the check counts grow only as someone sweeps.
-The paired finals are mostly `ordinary` (81 of 124). At roughly 20 paired rows the plan was to move the
+The ten `ordinary` misses include `a82a2ec551` (final `delivery-path`), `2709d0efa` (final
+`dispatch-path`: the call watcher changes what a call sends to the speaker mind) and the six speaker
+/call-watcher rows read above.
+Pairing is uneven: 215 of the 410 decided rows predate proposal retention and can never pair,
+and 0 pairable decided rows wait for a mind as of 2026-12-23 16:41Z (the sweep above),
+so the check counts grow only as someone sweeps.
+The paired finals are mostly `ordinary` (151 of 195). At roughly 20 paired rows the plan was to move the
 gate if `dispatch-path` agreement stayed near half; it reads 22 of 28 (79%), so the 0.7 gate
 stays where it is.
 What would move it: `dispatch-path` paired agreement staying near half once it reaches roughly
