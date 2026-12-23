@@ -724,18 +724,20 @@ the affected device.
   direct one; ping to it loses nothing, and twenty endpoint handshakes
   retransmitted one segment of about 2600 (2026-12-10), so loss is not the cause.
   Path round-trip time (RTT; how long a packet takes to go to the endpoint and
-  back) is not small: ping from the router on eth0 averages ~199 ms (10 packets,
-  0% loss, 2026-12-10 22:52Z), so a plain connect there takes ~0.20 s and one
-  TLS round trip of the endpoint's answer ~0.20 s too. Through the tunnel the
+  back) is not zero, but it has moved a lot and the old figure is not the
+  current path: ping from the router on eth0 averages ~26 ms to 1.1.1.1 and to
+  the endpoint (5 packets each, 0% loss, 2026-12-23 19:46Z; ~43 ms to
+  8.8.8.8), against ~199 ms measured the same way on 2026-12-10 and 202 ms on
+  2026-12-11. So a plain connect takes one RTT and a TLS round trip of the
+  endpoint's answer another, at whatever the path is when it is measured.
+  Through the tunnel the
   connect still returns in 2 ms because sing-box answers the first TCP
   connection packet (the SYN) locally, and ping via tun0 (~1 ms) measures
   sing-box, not the path, so neither short figure says the path is short.
   A control shows the same thing: ping via tun0 to 198.51.100.7 (a TEST-NET
   address that cannot be on the internet) also loses nothing at ~0.8 ms, while
-  the same ping bound to eth0 loses everything. After the PaperVPN switch to
-  144.225.67.208 (2026-12-10 23:58Z), the real eth0 RTT did not change: 202 ms
-  (8 pings, 0% loss, 2026-12-11 00:44Z) against 199 ms for the old 144.225.67.36.
-  The "~1 ms ping" to the new endpoint is the tun0 figure, not the path. That points at the endpoint's TLS
+  the same ping bound to eth0 loses everything. The "~1 ms ping" to the
+  endpoint is the tun0 figure, not the path. That points at the endpoint's TLS
   answer, not at a per-packet tunnel penalty. The outer
   connections churn rather than pool: the vless outbound sets no multiplexing
   (router config, read 2026-12-10), so each inner connection needs its own outer
