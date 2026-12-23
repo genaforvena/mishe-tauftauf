@@ -95,6 +95,16 @@ def test_a_client_still_on_wifi_is_explained_that_way(tmp_path):
     assert len(detail) <= 17 + 24 + 2 + view.REASON_CHARS
 
 
+def test_an_absent_phone_is_plain_words_without_its_serial(tmp_path):
+    path, now = write(tmp_path, [
+        {"client": "note3", "state": "UNKNOWN",
+         "reasons": ["the client could not be reached: adb: device '4d00553d61ab90b7' not found"]},
+    ])
+    detail = view.exit_line(now=now, paths=[path], presence={}).split("\n")[1]
+    assert detail.strip() == "note3 UNKNOWN: the phone is not connected over USB (adb cannot see it)"
+    assert "4d00553d61ab90b7" not in detail
+
+
 def test_a_client_not_on_wifi_keeps_its_cause(tmp_path):
     path, now = write(tmp_path, [{"client": "note3", "state": "RED",
                                   "reasons": ["tailscale reports the exit node unreachable"]}])

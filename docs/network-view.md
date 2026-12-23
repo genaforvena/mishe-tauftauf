@@ -276,6 +276,11 @@ also refreshes the cached line; a failed one keeps the older number.
   green client listed first would push the one client that is not GREEN off the pane). The short age tail matters at 80 columns: the longer
   `oldest reading N min ago` cut the first non-GREEN client's state word off (live 2026-12-15 00:27Z).
 
+  An unreachable phone's producer reason (`the client could not be reached: adb: device '<serial>'
+  not found`) is shown as `the phone is not connected over USB (adb cannot see it)`: the serial is an
+  internal id that adds nothing for a reader. Other reasons keep the producer's words, cut at a
+  word boundary to `REASON_CHARS`.
+
   On a pane below 120 columns `DEVICE PING` gets its own one-row shortening
   (`_device_ping_one_row`): whole device heads if they fit, else compact
   heads that name each loss pass when they fit (`name 20% burst/74% spaced

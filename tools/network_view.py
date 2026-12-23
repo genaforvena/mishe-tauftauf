@@ -1484,10 +1484,27 @@ REASON_CLIENTS = 3       # at most this many non-GREEN clients get their cause s
 REASON_CHARS = 70        # one cause per line, so the window keeps its width
 
 
+ADB_ABSENT = re.compile(r"adb: device '[^']*' not found")
+
+
+def plain_reason(text):
+    """The producer's reason in words a reader can use, without internal ids.
+
+    The egress duty reports an absent phone as ``the client could not be reached:
+    adb: device '<serial>' not found``.  The serial is an internal id no reader
+    can act on and ``adb`` is machinery; the fact worth showing is that the phone
+    is not attached over USB.  Other reasons keep the producer's own words.
+    """
+    plain = "the phone is not connected over USB (adb cannot see it)"
+    if text.startswith("the client could not be reached:") and ADB_ABSENT.search(text):
+        return plain
+    return ADB_ABSENT.sub(plain, text)
+
+
 def first_reason(result):
     """The producer's own words for a non-GREEN client, one line, bounded; '' when it gave none."""
     for reason in result.get("reasons") or []:
-        text = " ".join(str(reason).split())
+        text = plain_reason(" ".join(str(reason).split()))
         if len(text) > REASON_CHARS:
             cut = text[:REASON_CHARS - 1]
             space = cut.rfind(" ")
