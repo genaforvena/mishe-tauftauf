@@ -112,7 +112,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--home", required=True, type=Path)
     parser.add_argument("--repo", required=True, type=Path)
     args = parser.parse_args(argv)
-    sys.path.insert(0, str(args.repo / "src"))
+    # Import the tree this check lives in, not --repo's working checkout: when the
+    # producer runs runtime/current/checks/view-readability.py, a peer mid-edit in the
+    # checkout must not become live through this import (2026-12-23 18:50Z, feed.py).
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
     from mishe_tauftauf.core.dispatch_record import valid_role
     from mishe_tauftauf.plant_view import render
     from mishe_tauftauf.plant_view_boundary import machine_syntax

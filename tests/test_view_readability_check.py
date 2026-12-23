@@ -77,6 +77,21 @@ def test_cli_exit_codes(tmp_path):
     assert empty.returncode == 3
 
 
+def test_check_imports_its_own_release_not_the_repo_checkout(tmp_path):
+    # Live 2026-12-23 18:50Z: the producer ran from runtime/current with --repo pointing at
+    # the checkout while a peer's feed.py edit was mid-write (SyntaxError); the check's
+    # sys.path.insert(args.repo/src) imported the broken working tree and exited 1. The
+    # check must import the tree it lives in, not the checkout under --repo.
+    repo = tmp_path / 'checkout'
+    pkg = repo / 'src' / 'mishe_tauftauf'
+    pkg.mkdir(parents=True)
+    (pkg / '__init__.py').write_text('def broken(:\n')
+    home = home_with_walls(tmp_path, 'genome')
+    done = subprocess.run([sys.executable, str(REPO / 'checks/view-readability.py'), '--home', str(home),
+                           '--repo', str(repo)], capture_output=True, text=True)
+    assert done.returncode == 0 and 'human-readable' in done.stdout
+
+
 def test_stale_staging_notes_in_walls_are_not_roles(tmp_path):
     # Found on the live site: walls/ holds notes like 117736-health-notes.md whose old prose has epochs and paths.
     home = home_with_walls(tmp_path, 'genome')
