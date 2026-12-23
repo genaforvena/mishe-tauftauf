@@ -285,7 +285,8 @@ still runs — an unprobed refusal proves nothing about holders. The record's
 it as a hold-wait however short the drain was.
 If there is still no gap, delivery holds new wakes and waits
 for running wakes to finish. A wake start that lands under a live promotion hold waits in
-place for the hold to clear (bounded by the wake's own lock-wait budget) and then evaluates
+place for the hold to clear (bounded by the wake's own lock-wait budget, and never past
+the unit start budget that reserves the engine's ceiling) and then evaluates
 its trigger; the same wait applies when the hold arrives while the start is queued for a
 slot or just after it takes one: it leaves the queue (keeping no slot or ticket, so the
 drain it waits for is not extended), waits the hold out, and retries the same trigger

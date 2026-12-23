@@ -697,6 +697,12 @@ output records UNKNOWN and the unit succeeds instead of minting a spurious
 the journal; a manual rerun exited 0); a signal death that prints its own cause
 stays a crash.
 
+A wake start that waits for a queue slot or a promotion hold is capped by the
+unit's own start budget: `TimeoutStartSec` minus the engine's ceiling and a
+teardown margin. Chained holds therefore end `held` with the replay recorded
+rather than outrunning the timeout (2026-12-23: a pub start waited 76 min and was
+killed at `TimeoutStartSec` mid-wake, firing its failure signal).
+
 Clearing without a repair is the failure this system is built to make visible.
 
 The `OnFailure` report is itself a unit, so it can time out under load and lose the
