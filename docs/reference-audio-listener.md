@@ -133,8 +133,11 @@ the FIFO exists and gbt's `stream-status` is fresh (≤15 s), otherwise it falls
 `reading) is not abandoned on level alone: the transcribed word rate over
 `CONTENT_HOLD_S` (600 s of FIFO rows) is read first, and at or above `KEEP_WORDS_PER_100S`
 (10 words per 100 s) the FIFO is kept even while floor-level, because a source still
-`transcribing speech is being heard. Between `LOW_WORDS_PER_100S` (5) and 10 words per
-`100 s the level decides; below 5 the level alone abandons it for the camera, as on
+transcribing speech is being heard. The rate must also hold over the last `KEEP_RECENT_S`
+(60 s): the long window decays slowly, so after the source goes silent it can stay above the
+keep rate for minutes and hold a dead FIFO open (2026-12-21: 210 s of digital silence kept).
+Between `LOW_WORDS_PER_100S` (5) and 10 the level decides; below 5 the level alone
+abandons it for the camera, as on
 `2026-12-22 when the FIFO read 60-99% of its energy in 300 Hz-1 kHz with a 0.77 floor
 `share and 3.1 words/100 s while the camera read 30.8. The word counts come from the
 `transcription workers, which is why the judge is shared between the capture loop and the

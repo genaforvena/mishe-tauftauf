@@ -123,6 +123,7 @@ CONTENT_HOLD_S = 600.0  # wall seconds of FIFO rows the content rate is read ove
 CONTENT_MIN_SHARE = 0.5
 LOW_WORDS_PER_100S = 5.0  # words per 100 s at which the FIFO is judged not to carry speech
 KEEP_WORDS_PER_100S = 10.0  # words per 100 s that keep a FIFO past a floor-level window
+KEEP_RECENT_S = 60.0  # the recent window a keep must also hold in: a decaying 600 s rate must not outvote a dead source
 FIFO_RETRY_S = 600.0  # how long the camera runs before the bridge FIFO is tried again
 GAIN_EVERY_S = 30.0  # how often the held FIFO's source volume is checked (set only when it differs)
 GAIN_RETRY_S = 5.0  # after a failed check, read the source again sooner
@@ -1106,14 +1107,32 @@ class SourceFloor:
             return None
         return 100.0 * sum(w for _, _, w in held) / total
 
+    def recent_words_per_100s(self) -> float | None:
+        """Words per 100 s over the last KEEP_RECENT_S of transcribed time, or None before enough.
+
+        The 600 s rate lags: after the source goes silent, speech from minutes ago still
+        holds it above the keep rate for up to the window. This shorter rate answers whether
+        the source is transcribing now, which is what a keep claims. Same denominator and
+        minimum evidence as words_per_100s, over its own span.
+        """
+        cut = (self.words[-1][0] - KEEP_RECENT_S) if self.words else 0.0
+        held = [e for e in list(self.words) if e[0] >= cut]  # snapshot: see floor_share
+        total = sum(s for _, s, _ in held)
+        if total < KEEP_RECENT_S * CONTENT_MIN_SHARE:
+            return None
+        return 100.0 * sum(w for _, _, w in held) / total
+
     def carries_no_room(self) -> bool:
         share = self.floor_share()
         rate = self.words_per_100s()
         # Transcribed speech outranks the level: a floor-level window still yielding words
-        # at the keep rate is being heard (a 2026-12-22 run read 13.0 words/100 s at 0.89
-        # floor share, where the level rule alone would have dropped it). Between the low
-        # and keep rates the level decides; with no content evidence it alone does.
-        if rate is not None and rate >= KEEP_WORDS_PER_100S:
+        # at the keep rate is being heard. The keep must hold in the recent window too: the
+        # 600 s rate decays slowly, so after the source goes silent it stays high for minutes
+        # and kept a digitally silent FIFO for up to 210 s (2026-12-21, replay). Between the
+        # low and keep rates the level decides; with no content evidence it alone does.
+        if (rate is not None and rate >= KEEP_WORDS_PER_100S
+                and (recent := self.recent_words_per_100s()) is not None
+                and recent >= KEEP_WORDS_PER_100S):
             return False
         if share is not None and share >= LOW_LEVEL_SHARE:
             return True

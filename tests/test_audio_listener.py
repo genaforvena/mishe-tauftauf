@@ -1210,6 +1210,27 @@ def test_source_floor_few_words_at_floor_still_abandons():
     assert floor.carries_no_room()
 
 
+def test_source_floor_decayed_rate_does_not_keep_a_silent_source():
+    """A 600 s rate still high from earlier speech must not keep a source that went silent.
+
+    Replay of the 24 h FIFO journal (2026-12-21 10:36-10:42Z): the Bose mic delivered RMS 0
+    rows for 210 s and was kept because the 600 s rate, decaying from speech that ended at
+    10:37:09, still read 12-18 words/100 s. None of the 51 reads the keep branch spared in
+    the day carried a word.
+    """
+    floor = al.SourceFloor()  # the real 60 s hold and 600 s content window
+    for i in range(50):
+        floor.add(8.0, 900.0, now=i * 7.0)
+        floor.heard(8.0, 3, now=i * 7.0)  # speech: 37.5 words/100 s
+    for i in range(50, 65):
+        floor.add(8.0, 0.0, now=i * 7.0)  # the source goes digitally silent
+        floor.heard(8.0, 0, now=i * 7.0)
+    assert floor.floor_share() == 1.0
+    assert floor.words_per_100s() >= al.KEEP_WORDS_PER_100S  # the long window still remembers
+    assert floor.recent_words_per_100s() == 0.0
+    assert floor.carries_no_room()
+
+
 def test_source_floor_content_needs_its_own_window_before_judging():
     floor = al.SourceFloor(hold_s=8.0, content_s=600.0)
     for i in range(3):

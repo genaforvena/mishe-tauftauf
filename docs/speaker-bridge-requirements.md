@@ -1375,3 +1375,28 @@ verified, and the source split it said was missing is now in the status.
   smoke: one FIFO chunk reads `captured_s` 1.0, `captured_fifo_s` 1.0, `captured_camera_s` 0.
   The running listener predates the commit (pin `bde1a0b00`), so the field appears after the
   next delivery.
+
+2026-12-23 00:06-00:30Z (speaker, inbox wake from research-methods' keep-branch replay): the
+keep branch must also hold in a recent window. Replay and a rule fix, no household action.
+- Correction to the 21:16Z entry above: the keep branch's "save" is not a save of text. I
+  replayed the 24 h FIFO journal (23,336 FIFO rows, 12-20 16:14Z to 12-22 23:46Z) through
+  the real `SourceFloor` with the real capture-loop sequence (judge, then switch + reset +
+  600 s rest). The keep branch decided 1,552 reads and spared 51 from the level rule, but
+  not one of those rows carried a word: the 600 s rate stays above 10 from earlier speech
+  while the source has already gone silent. In 12-21 10:38-10:42Z the FIFO delivered RMS 0
+  for 210 s and was kept at a 12-18 words/100 s rate decaying from speech that ended at
+  10:37:09. Of the 357 s held, 287 s were at digital silence.
+- Why it can barely fire on live content: the first 600 s rate exists at a median 322 s
+  into a session while the level share decides at 56 s; where both existed, the rate
+  arrived a median 238 s after the share. 173 of 222 switch-outs happened before any rate
+  existed. The branch is not dead, but it can only act on a window that is mostly stale.
+- Fix (`carries_no_room` keeps a source only when the rate holds at
+  `KEEP_WORDS_PER_100S` over both `CONTENT_HOLD_S` (600 s) and the new `KEEP_RECENT_S` (60 s).
+  Replayed over the same journal this keeps 0 reads (0 s of digital silence) instead of 51,
+  and switches 225 times against 222 - no observed real content is lost. A 120 s window
+  still kept 20 reads with 91 s of digital silence, so 60 s is the smallest span that drops
+  the stale keeps.
+- Test: `test_source_floor_decayed_rate_does_not_keep_a_silent_source` (speech, then 105 s
+  of RMS 0: the 600 s rate still reads 28.8 and the level share 1.0, the source must be
+  abandoned). On the parent revision `carries_no_room` returns False for it. 88 passed, 2
+  skipped in `tests/test_audio_listener.py`; `check_parsing` PASS.
