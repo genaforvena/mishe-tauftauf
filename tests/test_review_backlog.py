@@ -85,6 +85,22 @@ def test_clear_review_is_still_green(tmp_path):
     assert code == 0
 
 
+def test_a_reviewed_record_with_a_future_retry_rung_is_named_and_red(tmp_path):
+    """merge_review clears and stops a retry rung on verdict merge (2026-12-23); a future due left behind is still armed."""
+    record(tmp_path, pending=False, due=NOW + 3600)
+    code, lines = backlog.evaluate(tmp_path, NOW)
+    assert code == 2
+    assert any('retry rung still armed for already-reviewed release(s) (1)' in line
+               and SHA[:12] in line for line in lines)
+
+
+def test_a_past_retry_due_left_on_a_reviewed_record_is_inert_history(tmp_path):
+    record(tmp_path, pending=False, due=NOW - 3600)
+    code, lines = backlog.evaluate(tmp_path, NOW)
+    assert code == 0
+    assert not any('retry rung still armed' in line for line in lines)
+
+
 
 def _finding(home, *, owner='docs'):
     """A merged review that named a concrete defect, as release_promotion writes it."""

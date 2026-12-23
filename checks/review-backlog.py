@@ -19,7 +19,10 @@ This reads those records (no writes) and reports the queue:
            reason (the quota message, verbatim); a record that cannot recover on
            its own — ladder exhausted, no rung and none due after ``--grace``, or
            a rung that far overdue and never fired — is named with its state, so
-           an operator or a fix must re-arm it. A reviewer that cannot pay for
+           an operator or a fix must re-arm it. A retry rung left armed on a release whose verdict has
+           already merged is named apart and keeps the check RED: the rung would fire one unit
+           whose review() returns early (release_promotion.merge_review clears and stops it since
+           2026-12-23; a past due left on 434 reviewed records is inert history, not RED). A reviewer that cannot pay for
            another call is named apart from those: the ladder has already
            declined to arm a rung for it (``release_promotion`` marks it
            "blocked: payment"), so it needs a human payment rather than a re-arm.
@@ -330,6 +333,16 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
         return 3, ["no delivered release record; nothing to judge"]
 
     pending, broken, payment, oversize, inconclusive, findings = [], [], [], [], [], []
+    # A record whose verdict merged but which still carries a future
+    # review_retry_due has a retry rung standing that can fire for nothing:
+    # release_promotion.merge_review stopped leaving this behind on 2026-12-23
+    # (434 already-reviewed records carried a past due; the past ones are
+    # inert history, a future one is still armed). Name it apart from review
+    # debt so a regression of that clear-and-stop step reads RED again.
+    stale_armed = [r for r in delivered
+                   if r.get("review_pending") is not True
+                   and isinstance(r.get("review_retry_due"), (int, float))
+                   and r["review_retry_due"] > now]
     for record in delivered:
         state = classify(record, now, grace)
         if state == "merged":
@@ -480,6 +493,10 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
             shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in terminal[:8])
             lines.append(f"review request exceeds the checker budget, no retry can fit it "
                          f"({len(terminal)} release(s)): {shas}")
+    if stale_armed:
+        shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in stale_armed[:8])
+        lines.append(f"retry rung still armed for already-reviewed release(s) ({len(stale_armed)}): {shas}; "
+                     f"the verdict merged but its retry rung stands and would fire one unit for nothing")
     if broken:
         shas = ", ".join(f"{str(r.get('sha'))[:12]} ({state})" for state, r in broken[:8])
         lines.append(f"cannot recover without a fix or an operator: {shas}")
@@ -487,7 +504,7 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
     # debt, so it does not enter the count above, but not evidence anyone
     # answered either. It keeps the check RED so the queue cannot read green
     # while 223 named defects sit undecided (measured 2026-12-19).
-    return (2 if pending or open_findings else 0), lines
+    return (2 if pending or open_findings or stale_armed else 0), lines
 
 
 def main(argv: list[str] | None = None) -> int:
