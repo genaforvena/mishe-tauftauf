@@ -605,7 +605,10 @@ with no diff anywhere.
 Run `mishe yield --result changed|verified|blocked` with the edited wall on `yield`'s
 own stdin (`mishe yield --result changed < wall.md`, or a quoted heredoc holding the wall).
 A shell substitution such as `$(cat wall.md)` is not expanded inside a quoted heredoc, so
-a yield whose wall is only that command is refused with exit 2 and saves nothing. Never
+a yield whose wall is only that command is refused with exit 2 and saves nothing. A yield
+whose wall text is only the wake dossier's own `<(see SITE_HOME/walls/ROLE.md)>` pointer
+(optionally beside the runner's `Wall time` line) is refused too (`placeholder-notes`) and
+the existing wall is left intact; prose that quotes the pointer is not caught. Never
 pipe `yield` into `tail`/`head` or put the heredoc after a pipe: the heredoc then feeds the
 last command of the pipe, `yield` reads empty stdin, and the wake ends with no receipt
 (health wake 21:06Z). Check the receipt afterwards instead of watching the pipe.
