@@ -267,3 +267,80 @@ def test_talk_beyond_the_lookback_cap_is_named_not_dropped(tmp_path, monkeypatch
     assert out[-1]["action"] == "wake-speaker"
     head = calls[-1][1]["input"].splitlines()[2]
     assert "talk since the last answer" in head and "not shown" in head
+
+
+def _pin(site, loaded, pinned):
+    """A site whose pin names `pinned` bytes while this process loaded `loaded`."""
+    rel = site / "releases" / "older" / "tools"
+    rel.mkdir(parents=True)
+    (rel / "household_call_watcher.py").write_text(loaded)
+    cur = site / "runtime" / "current"
+    cur.parent.mkdir(exist_ok=True)
+    (cur / "tools").mkdir(parents=True)
+    (cur / "tools" / "household_call_watcher.py").write_text(pinned)
+    return cur / "tools" / "household_call_watcher.py"
+
+
+def test_the_loop_follows_the_pin_only_when_the_watcher_bytes_change(tmp_path, monkeypatch):
+    """A pin move that changes this file re-execs the loop; identical bytes keep it (no restart)."""
+    _pin(tmp_path, "old", "old")
+    monkeypatch.setattr(cw, "LOADED_FILE",
+                        tmp_path / "releases" / "older" / "tools" / "household_call_watcher.py")
+    monkeypatch.setattr(cw, "LOADED_BYTES", b"old")
+    assert cw.loaded_release(tmp_path) == "older"
+    assert cw.pin_reload_due(tmp_path) is None  # same bytes under the pin: nothing superseded
+    (tmp_path / "runtime" / "current" / "tools" / "household_call_watcher.py").write_text("new")
+    assert cw.pin_reload_due(tmp_path) == (
+        tmp_path / "runtime" / "current" / "tools" / "household_call_watcher.py")
+    # An unreadable pinned copy or no import bytes is no evidence: no reload.
+    (tmp_path / "runtime" / "current" / "tools" / "household_call_watcher.py").unlink()
+    assert cw.pin_reload_due(tmp_path) is None
+
+
+def test_a_checkout_run_never_reloads_onto_the_pin(tmp_path, monkeypatch):
+    monkeypatch.setattr(cw, "LOADED_FILE", tmp_path / "repo" / "tools" / "household_call_watcher.py")
+    monkeypatch.setattr(cw, "LOADED_BYTES", b"checkout")
+    _pin(tmp_path, "old", "new")
+    assert cw.loaded_release(tmp_path) is None
+    assert cw.pin_reload_due(tmp_path) is None
+
+
+def test_the_loop_reexecs_after_the_pass_and_releases_the_lock_first(tmp_path, monkeypatch):
+    """main()'s loop follows the pin after a pass; a refused exec keeps the lock and the loop."""
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    pinned = _pin(site, "old", "new")
+    monkeypatch.setattr(cw, "LOADED_FILE", site / "releases" / "older" / "tools" / "household_call_watcher.py")
+    monkeypatch.setattr(cw, "LOADED_BYTES", b"old")
+    order = []
+
+    def fake_once(site_, dry_run, now):
+        order.append(("pass", fcntl_flock_held(site_)))
+        return []
+
+    def fcntl_flock_held(site_):
+        import fcntl
+        with (site_ / cw.WORK / cw.LOCK).open("a") as fh:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            fcntl.flock(fh, fcntl.LOCK_UN)
+            return False
+
+    def fake_exec(script, argv):
+        order.append(("exec", str(script), list(argv)))
+        raise SystemExit(0)
+
+    def fake_sleep(_s):
+        order.append(("sleep",))
+
+    monkeypatch.setattr(cw, "_once", fake_once)
+    monkeypatch.setattr(cw, "exec_pinned", fake_exec)
+    monkeypatch.setattr(cw.time, "sleep", fake_sleep)
+    try:
+        cw.main(["loop", "--site", str(site), "--interval", "0"])
+    except SystemExit:
+        pass
+    assert order[0] == ("pass", True)  # the pass runs under the lock
+    assert order[1][0] == "exec" and order[1][1] == str(pinned)
+    assert order[1][2] == ["loop", "--site", str(site), "--interval", "0"]  # argv replayed

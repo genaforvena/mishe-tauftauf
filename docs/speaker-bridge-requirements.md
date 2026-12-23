@@ -1449,3 +1449,22 @@ tree, not the pin. Fixed on the host, observed.
   (last 1797980063.5, answered 1797962906.6): the restart consumed no talk and replayed nothing.
   The loop now runs the lookback fix, and a pin move reaches it at the next restart, as for the
   listener (it has no in-process pin reload).
+
+2026-12-23 02:21-02:50Z (speaker, idle-initiative wake): the call-watcher loop follows the pin
+in-process, as the listener does.
+- Gap: the resident loop's `main()` had no pin check, so a pin move that changed
+  `tools/household_call_watcher.py` left it on the old bytes until a restart. At this wake the
+  running pid (1574251, started 01:30:38Z) and the pin (`dfb31ddba`) carried byte-identical
+  watcher files, so nothing was stale: the gap was latent, not an active defect.
+- Fix: `loaded_release`/`pin_reload_due`/`exec_pinned` in `tools/household_call_watcher.py`
+  mirror the listener's: after each pass the loop compares the pinned copy of this one file
+  with its import-time bytes, releases the call-watcher lock and `os.execv`s onto the pinned
+  copy with the same argv when they differ. Identical bytes, a checkout run or an unreadable pin
+  never reload (a reload would only cost the warm process for no new code).
+- Checks: 19 passed in `tests/test_household_call_watcher.py` (three new: reload only on
+  changed bytes, never from a checkout, and the loop execs after the pass under the lock with
+  argv replayed), 45 with `tests/test_text_around_us.py`; `check_parsing` PASS. Live smoke in a
+  `/var/tmp` site: an older copy of the script ran one pass and then exec'd into a marked
+  pinned copy, which printed its marker and exited.
+- Not exercised: a real pin move of the installed unit (the pin currently carries the same
+  watcher bytes, so the next move that touches this file is the observation).

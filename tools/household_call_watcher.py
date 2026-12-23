@@ -33,6 +33,7 @@ import datetime as dt
 import fcntl
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import time
@@ -62,6 +63,58 @@ MAX_LOOKBACK_S = 24 * 3600.0
 #: Ceiling on one DM's context. A backlog of hours of talk is cut to its tail; the DM says
 #: how many rows it carries, so the speaker mind knows what it did not see.
 MAX_MESSAGE_ROWS = 80
+
+# The module path as imported, before any symlink is followed, and the bytes it loaded.
+# runtime/current is a symlink the pin moves, so resolving __file__ later would name the pin's
+# release however long this process has run; the import-time reads are what the process runs.
+START_FILE = Path(__file__).absolute()
+LOADED_FILE = START_FILE.resolve()
+try:
+    LOADED_BYTES: bytes | None = LOADED_FILE.read_bytes()
+except OSError:
+    LOADED_BYTES = None
+
+
+def loaded_release(site: Path) -> str | None:
+    """The release name this process was loaded from, or None for a checkout run."""
+    try:
+        rel = LOADED_FILE.relative_to(site.resolve() / "releases")
+    except ValueError:
+        return None
+    return rel.parts[0] if len(rel.parts) >= 2 else None
+
+
+def pin_reload_due(site: Path) -> Path | None:
+    """The pinned copy of this script when the pin names different bytes than this process runs.
+
+    A resident loop keeps the code it started from; the pin move does not restart it (the same
+    gap the listener had, 2026-12-14). The loop follows the pin itself: a different pinned copy
+    of this one file is re-exec'd after the pass. A checkout run is never moved onto the pin,
+    and an unreadable pin or loaded copy is no evidence, so no reload.
+    """
+    if loaded_release(site) is None or LOADED_BYTES is None:
+        return None
+    target = Path(site, "runtime", "current", "tools", "household_call_watcher.py")
+    try:
+        pinned = target.read_bytes()
+    except OSError:
+        return None
+    return target if pinned != LOADED_BYTES else None
+
+
+def exec_pinned(script: Path, argv: list[str]) -> bool:
+    """Replace this process with the pinned copy, replaying the arguments; False if refused."""
+    try:
+        os.chdir(Path(script).parent.parent)
+    except OSError as exc:
+        print(f"reload onto {script} refused: cannot chdir: {exc}", file=sys.stderr)
+        return False
+    try:
+        os.execv(sys.executable, [sys.executable, str(script), *argv])
+    except OSError as exc:
+        print(f"reload onto {script} refused: {exc}", file=sys.stderr)
+        return False
+    return True  # unreachable after a successful execv
 
 
 def load_state(site: Path) -> dict:
@@ -312,6 +365,14 @@ def main(argv: list[str] | None = None) -> int:
         fcntl.flock(lock_fh, fcntl.LOCK_EX)
         while True:
             _once(site, a.dry_run, None)
+            # A pin move does not restart the resident loop, so follow it here, after the pass
+            # (the listener does the same in-process reload). The lock is released first: the
+            # pinned copy re-takes it, and a refused reload re-acquires it for this loop.
+            pinned = pin_reload_due(site)
+            if pinned is not None:
+                fcntl.flock(lock_fh, fcntl.LOCK_UN)
+                if not exec_pinned(pinned, argv if argv is not None else sys.argv[1:]):
+                    fcntl.flock(lock_fh, fcntl.LOCK_EX)
             time.sleep(a.interval)
     finally:
         try:
