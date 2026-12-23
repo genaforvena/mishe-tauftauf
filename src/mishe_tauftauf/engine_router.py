@@ -1739,9 +1739,12 @@ class RoutedEngine:
                 # like a refusal: no confirmed effect, cool the candidate, fall through to the next
                 # candidate now instead of letting the wake die with exit 3 and no yield.
                 now = time.time() * 1000
+                # _cool cools the candidate for every role (role_only=False), so the row claims the
+                # same all-role scope as a refusal; the safety net is never cooled and claims none.
+                refused_window = ({} if _is_safety_net(cand)
+                                  else {"scope": "all", "cool_off_s": self.cool_off_ms / 1000})
                 record(self.home, {**attempt, "event": "fallback",
-                                   "reason": f"provider error: {exc}", "scope": "role",
-                                   "cool_off_s": self.cool_off_ms / 1000}, now_ms=now)
+                                   "reason": f"provider error: {exc}", **refused_window}, now_ms=now)
                 self._cool(cand, now)
                 tried.add(key)
                 continue

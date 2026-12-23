@@ -407,6 +407,8 @@ class FakeEngine:
             raise EngineTimeout("exceeded")
         if action == "refused":
             raise EngineRejected("model refused before any tool call")
+        if action == "provider-error":
+            raise RuntimeError("HTTP 404 Not found.")
         if action == "rate-limited":
             raise EngineRateLimited("provider rate limit before any tool call: 429 Rate limit exceeded")
         if action == "rate-limited-retry-after":
@@ -548,6 +550,19 @@ def test_refused_safety_net_records_no_cooloff_claim(routed):
     assert "scope" not in fallback and "cool_off_s" not in fallback
     state = routed / "engine" / router.STATE
     assert router.candidate_key(HAIKU) not in json.loads(state.read_text())["cooling"]
+
+
+def test_raw_provider_error_falls_through_and_claims_all_role_cooling(routed):
+    FakeEngine.script = {GO["model"]: "provider-error", MINI["model"]: "yield"}
+    eng = router.for_role(routed, "health")
+    assert eng.run(routed / "p.md", env=_env(routed, "k5"), cwd=routed, timeout=5) == 0
+    rows = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
+    fallback = next(r for r in rows if r["event"] == "fallback")
+    assert fallback["reason"].startswith("provider error:")
+    assert fallback["scope"] == "all" and fallback["cool_off_s"] > 0
+    state = json.loads((routed / "engine" / router.STATE).read_text())
+    assert router.candidate_key(GO) in state["cooling"]
+    assert [r["event"] for r in rows] == ["select", "fallback", "select", "outcome"]
 
 
 def test_not_started_falls_through_within_same_wake(routed):
