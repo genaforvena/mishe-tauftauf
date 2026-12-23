@@ -1790,22 +1790,57 @@ def test_phase_line_uses_long_retained_handshake_history_for_its_usual_value():
 
 
 def test_phase_line_names_the_direct_path_only_when_the_tunnel_is_clearly_slower():
-    # The direct WAN handshake to ordinary hosts was measured at ~0.1-0.2 s from the router, while
-    # the exit endpoint's own handshake (outside the tunnel) is measured by the endpoint producer,
-    # so a handshake several times the direct figure is the endpoint's answer, and a person cannot
-    # tell that from an ISP problem by the number alone.
+    # The direct WAN handshake to ordinary hosts is now measured every 2 h by the endpoint-rtt
+    # producer in the same read-only router pass, while the exit endpoint's own handshake
+    # (outside the tunnel) is measured beside it, so a handshake several times the direct figure
+    # is the endpoint's answer, and a person cannot tell that from an ISP problem by the number
+    # alone.
     now = time.time()
     stamp = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(now - 600))
     rows = [{"at": stamp, "handshake_ms": 834.0}]
-    slow = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rows)
-    assert (f"direct WAN path {view.DIRECT_HANDSHAKE_LO_MS}-{view.DIRECT_HANDSHAKE_MS} ms"
-            " (12-09/11)" in slow)
+    direct = [{"at": stamp, "host": "www.gstatic.com", "handshake_ms": 141.0}]
+    slow = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rows,
+                           direct_rows=direct)
+    assert "direct 141 ms (gstatic, 10 min ago)" in slow
     assert "exit endpoint's own handshake, measured 10 min ago, was 834 ms" in slow
     assert "so the endpoint is the slow leg" in slow
     assert "tunnel is the slow leg" not in slow
-    ordinary = view.phase_line([_fresh_phase_row(70.0, 250.0)], now=now, endpoint_rows=rows)
-    assert "direct WAN path" not in ordinary
+    ordinary = view.phase_line([_fresh_phase_row(70.0, 250.0)], now=now, endpoint_rows=rows,
+                               direct_rows=direct)
+    assert "direct 141 ms" not in ordinary
     assert all(len(part) <= 172 for part in slow.split("\n"))
+
+
+def test_phase_line_direct_path_reading_age_and_unknown():
+    now = time.time()
+
+    def stamp(age_s):
+        return time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(now - age_s))
+
+    rows = [{"at": stamp(600), "handshake_ms": 834.0}]
+    # Two hosts answered: the clause prints the median of the newest batch and names the count,
+    # not two unrelated per-host figures or one old host's number standing in for the path.
+    both = [{"at": stamp(1200), "host": "www.gstatic.com", "handshake_ms": 141.0},
+            {"at": stamp(1200), "host": "www.cloudflare.com", "handshake_ms": 119.0}]
+    line = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rows,
+                           direct_rows=both)
+    assert "direct 130 ms (2 hosts, 20 min ago)" in line
+    # One host timing out leaves the answered one as the direct figure.
+    partial = [{"at": stamp(1200), "host": "www.gstatic.com", "handshake_ms": 141.0},
+               {"at": stamp(1200), "host": "www.cloudflare.com", "handshake_ms": None}]
+    line = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rows,
+                           direct_rows=partial)
+    assert "direct 141 ms (gstatic, 20 min ago)" in line
+    # A stale or all-unanswered direct batch is UNKNOWN, never a calm old number.
+    stale = [{"at": stamp(5 * 3600), "host": "www.gstatic.com", "handshake_ms": 141.0}]
+    line = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rows,
+                           direct_rows=stale)
+    assert "direct UNKNOWN (no reading in 2.5 h)" in line
+    none_answered = [{"at": stamp(600), "host": "www.gstatic.com", "handshake_ms": None}]
+    line = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rows,
+                           direct_rows=none_answered)
+    assert "direct UNKNOWN (no reading in 2.5 h)" in line
+    assert "141" not in line and "130" not in line
 
 
 def test_phase_line_endpoint_handshake_names_its_usual_from_same_target_reads():
@@ -1848,12 +1883,15 @@ def test_phase_line_does_not_blame_the_endpoint_when_its_own_handshake_is_fast()
         {"at": stamp(4 * 3600 + 10), "target": "144.225.67.241", "handshake_ms": 900.0},
         {"at": stamp(6 * 3600 + 10), "target": "144.225.67.241", "handshake_ms": 700.0},
     ]
-    line = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rows)
+    direct = [{"at": stamp(600), "host": "www.gstatic.com", "handshake_ms": 141.0}]
+    line = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rows,
+                           direct_rows=direct)
     assert "was 170 ms (usually 800 ms; 3 reads)" in line
     assert "not the slow leg now" in line
     assert "endpoint is the slow leg" not in line
     assert all(len(part) <= 172 for part in line.split("\n"))
-    bare = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rows[:1])
+    bare = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=rows[:1],
+                           direct_rows=direct)
     assert "was 170 ms" in bare and "not the slow leg now" in bare
     assert "(usually" not in bare
 
@@ -1861,8 +1899,7 @@ def test_phase_line_does_not_blame_the_endpoint_when_its_own_handshake_is_fast()
 def test_phase_line_endpoint_handshake_unknown_when_missing_or_stale():
     now = time.time()
     slow_no_rows = view.phase_line([_fresh_phase_row(70.0, 900.0)], now=now, endpoint_rows=[])
-    assert (f"direct WAN path {view.DIRECT_HANDSHAKE_LO_MS}-200 ms (12-09/11)"
-            in slow_no_rows)
+    assert "direct UNKNOWN (no reading in 2.5 h)" in slow_no_rows
     assert "exit endpoint's own handshake is UNKNOWN" in slow_no_rows
     assert "endpoint is the slow leg" not in slow_no_rows
     old = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(now - 5 * 3600))

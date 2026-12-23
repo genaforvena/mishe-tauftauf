@@ -74,6 +74,19 @@ def test_decode_endpoint_pings_no_blocks_raises():
     raise AssertionError("expected ValueError when no target block is present")
 
 
+DIRECT_OK = """@@DIRECT www.gstatic.com
+appconnect=0.141002 code=204
+@@DIRECT www.cloudflare.com
+appconnect=0.000000 code=000
+"""
+
+
+def test_decode_direct_handshake_reads_answer_and_failure():
+    out = boundary.decode_direct_handshake(DIRECT_OK)
+    assert out == {"www.gstatic.com": 141.0, "www.cloudflare.com": None}
+    assert boundary.decode_direct_handshake("no direct blocks\n") == {}
+
+
 class TestProducer(unittest.TestCase):
     def test_collect_stamps_rows_and_uses_eth0(self):
         fake = mock.Mock(returncode=0, stdout=PING_OK, stderr="")
@@ -85,6 +98,31 @@ class TestProducer(unittest.TestCase):
     def test_failed_ssh_writes_nothing(self):
         fake = mock.Mock(returncode=1, stdout="", stderr="denied")
         self.assertIsNone(producer.collect(NOW, run=lambda *a, **k: fake))
+
+    def test_collect_snapshot_returns_direct_rows_in_the_same_pass(self):
+        fake = mock.Mock(returncode=0, stdout=PING_OK + DIRECT_OK, stderr="")
+        endpoints, direct = producer.collect_snapshot(NOW, run=lambda *a, **k: fake)
+        self.assertEqual([r["target"] for r in endpoints], ["144.225.67.208"])
+        self.assertEqual(direct, [
+            {"at": "2026-12-11T02:00Z", "from": "router eth0",
+             "host": "www.cloudflare.com", "handshake_ms": None},
+            {"at": "2026-12-11T02:00Z", "from": "router eth0",
+             "host": "www.gstatic.com", "handshake_ms": 141.0},
+        ])
+
+    def test_run_writes_endpoint_and_direct_logs_from_one_ssh_pass(self):
+        import tempfile
+        fake = mock.Mock(returncode=0, stdout=PING_OK + DIRECT_OK, stderr="")
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(producer.subprocess, "run", return_value=fake) as ssh:
+            rows = producer.run(Path(d), now=NOW)
+            endpoint_log = Path(d) / "network" / "endpoint-rtt.jsonl"
+            direct_log = Path(d) / "network" / "direct-handshake.jsonl"
+            self.assertEqual(ssh.call_count, 1)
+            self.assertEqual([r["target"] for r in rows], ["144.225.67.208"])
+            self.assertEqual(json.loads(endpoint_log.read_text().splitlines()[0])["handshake_ms"], 834.0)
+            self.assertEqual([json.loads(x)["host"] for x in direct_log.read_text().splitlines()],
+                             ["www.cloudflare.com", "www.gstatic.com"])
 
     def test_append_drops_rows_older_than_keep(self):
         import tempfile
@@ -101,6 +139,40 @@ class TestProducer(unittest.TestCase):
 def _row(at, target, avg, loss=0, handshake=834.0):
     return {"at": at, "target": target, "from": "router eth0", "avg_ms": avg, "loss": loss,
             "packets": 8, "handshake_ms": handshake}
+
+
+class TestDirectHandshakeState(unittest.TestCase):
+    def _row(self, at, host, ms):
+        return {"at": at, "host": host, "from": "router eth0", "handshake_ms": ms}
+
+    def test_fresh_batch_with_one_answered_host_is_green(self):
+        rows = [self._row("2026-12-11T01:59Z", "www.gstatic.com", 141.0),
+                self._row("2026-12-11T01:59Z", "www.cloudflare.com", None)]
+        code, msg = care.direct_handshake_state(rows, NOW)
+        self.assertEqual(code, 0)
+        self.assertIn("www.gstatic.com 141 ms", msg)
+        self.assertIn("no answer from www.cloudflare.com", msg)
+
+    def test_no_answer_or_missing_log_is_unknown(self):
+        self.assertEqual(care.direct_handshake_state([], NOW)[0], 3)
+        rows = [self._row("2026-12-11T01:59Z", "www.gstatic.com", None)]
+        code, msg = care.direct_handshake_state(rows, NOW)
+        self.assertEqual(code, 3)
+        self.assertIn("no answer from www.gstatic.com", msg)
+
+    def test_stale_batch_is_unknown_not_calm(self):
+        rows = [self._row("2026-12-11T01:59Z", "www.gstatic.com", 141.0)]
+        code, msg = care.direct_handshake_state(rows, NOW + 4 * 3600)
+        self.assertEqual(code, 3)
+        self.assertIn("newest reading", msg)
+
+    def test_only_newest_batch_counts(self):
+        rows = [self._row("2026-12-11T01:00Z", "www.gstatic.com", 900.0),
+                self._row("2026-12-11T01:59Z", "www.gstatic.com", 141.0)]
+        code, msg = care.direct_handshake_state(rows, NOW)
+        self.assertEqual(code, 0)
+        self.assertIn("141 ms", msg)
+        self.assertNotIn("900", msg)
 
 
 class TestEndpointState(unittest.TestCase):

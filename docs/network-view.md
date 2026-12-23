@@ -267,10 +267,15 @@ also refreshes the cached line; a failed one keeps the older number.
   writes it: every 2 h it reads the sing-box outbound server addresses and `server_name` from the
   router's own config, pings each address via eth0, and takes one bounded `curl --interface eth0`
   direct TLS handshake to the endpoint's front (`handshake_ms`; null when the handshake did not
-  complete), so an endpoint rotation is followed automatically. The
+  complete), so an endpoint rotation is followed automatically. In the same ssh pass it also takes
+  one bounded `curl --interface eth0` handshake to `www.gstatic.com` and `www.cloudflare.com` and
+  appends one row per host to `network/direct-handshake.jsonl` (`at`, `host`, `from`,
+  `handshake_ms`; null when that host did not answer), the live direct reference that
+  `WHERE TIME GOES` prints. The
   `network-endpoint` detector (`checks/network-care.py`, subcommand `endpoint`) judges only the
-  newest batch: GREEN when it is under 2.5 h old and every target in it answered both ping and
-  direct handshake, UNKNOWN otherwise.
+  newest batch of each log: GREEN when both are under 2.5 h old, every endpoint target answered
+  both ping and direct handshake, and at least one ordinary host answered the direct handshake
+  (a silent ordinary host is named beside the reading); UNKNOWN otherwise.
 - `EXIT NODE`: each client's exit-node state from that client's `egress-<client>` duty file with the file's age
   (`oldest N min old`), the clients that are not GREEN named first (a narrow pane cuts the row at a clause and keeps the head, so a
   green client listed first would push the one client that is not GREEN off the pane). The short age tail matters at 80 columns: the longer
@@ -794,13 +799,20 @@ the affected device.
   so the fitting spares it while the surrounding trend rows go. Wide panes do not get it: there
   the full line above already names the phase and its baseline span.
   When the newest handshake is at least twice the direct WAN figure (`DIRECT_HANDSHAKE_MS`, 200 ms,
-  the upper of `DIRECT_HANDSHAKE_LO_MS`-`DIRECT_HANDSHAKE_MS` = 90-200 ms: measured 0.15-0.17 s on
-  2026-12-11 and 0.086 s on 2026-12-09 from the router, source-bound curl on eth0, to ordinary
-  hosts), one more indented line names the exit endpoint's own direct handshake:
-  `direct WAN path 90-200 ms (12-09/11); the exit endpoint's own handshake, measured
-  20 min ago, was 790 ms, so the endpoint is the slow leg`. The range and its dates are printed
-  because these are two old readings, not a live figure: they set the "clearly slower" threshold,
-  and a reader must not take them for today's path. The endpoint figure
+  the upper of `DIRECT_HANDSHAKE_LO_MS`-`DIRECT_HANDSHAKE_MS` = 90-200 ms, the dated
+  2026-12-09/11 range measured from the router with source-bound curl on eth0 to ordinary
+  hosts), one more indented line names the live direct handshake and the exit endpoint's own direct
+  handshake: `direct 141 ms (gstatic, 20 min ago); the exit endpoint's own handshake, measured
+  20 min ago, was 790 ms, so the endpoint is the slow leg`. The dated range now only sets the
+  "clearly slower" threshold; the live figure comes from the newest batch of
+  `network/direct-handshake.jsonl` (`at`, `host`, `from`, `handshake_ms`), which the
+  `network-endpoint-rtt` producer writes every 2 h in the same read-only router pass as the
+  endpoint measurements, taking one bounded `curl --interface eth0` handshake to each of
+  `www.gstatic.com` and `www.cloudflare.com` (the same ordinary sites the tunnel probe uses). The
+  line prints the median of the hosts that answered in that newest batch (one host by name, more
+  as `N hosts`) with its age; a host that did not answer is left out of the figure, and a missing,
+  stale (older than 2.5 h) or all-unanswered batch prints `direct UNKNOWN (no reading in 2.5 h)`,
+  never the old range as if it were today's path. The endpoint figure
   comes from the `network-endpoint-rtt`
   producer, which every 2 h measures the endpoint's direct TLS handshake outside the tunnel from
   router eth0 (`curl --interface eth0` to the sing-box `server_name`, stored as `handshake_ms` in

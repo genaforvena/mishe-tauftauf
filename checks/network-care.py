@@ -818,11 +818,60 @@ def endpoint_state(rows, now):
     return 0, "network-care: endpoint GREEN (" + "; ".join(parts) + ")"
 
 
+def direct_handshake_state(rows, now):
+    """Judge the newest router eth0 direct TLS handshake to ordinary hosts (gstatic, cloudflare).
+
+    Row shape: {"at", "host", "from", "handshake_ms"}. Returns (code, message): 0 GREEN when the
+    newest batch (the latest stamp in the log) is fresh (under ENDPOINT_MAX_AGE_S) and at least
+    one host in it answered the direct TLS handshake; 3 UNKNOWN when there is no readable row,
+    the newest batch is stale, or no host in it answered. One host timing out (cloudflare's
+    direct handshake has timed out while gstatic answered) is named beside the reading, not
+    held against the whole line; an all-unanswered or absent reading stays UNKNOWN. Never RED.
+    """
+    timed = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        try:
+            ts = nb.utc_epoch(row["at"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        timed.append((ts, row))
+    if not timed:
+        return 3, "network-care: no direct ordinary-host handshake reading yet (UNKNOWN)"
+    newest_ts = max(ts for ts, _ in timed)
+    aged = now - newest_ts
+    if aged > ENDPOINT_MAX_AGE_S or aged < -300:
+        return 3, f"network-care: direct handshake UNKNOWN (newest reading {aged / 3600:.1f} h old)"
+    answered = []
+    silent = []
+    for ts, row in timed:
+        if ts != newest_ts:
+            continue
+        host = str(row.get("host") or "?")
+        ms = row.get("handshake_ms")
+        if isinstance(ms, (int, float)) and not isinstance(ms, bool) and ms > 0:
+            answered.append((host, float(ms)))
+        else:
+            silent.append(host)
+    if not answered:
+        return 3, ("network-care: direct handshake UNKNOWN (no answer from "
+                   + ", ".join(sorted(silent)) + ")")
+    parts = [f"{host} {ms:g} ms" for host, ms in sorted(answered)]
+    tail = f"; no answer from {', '.join(sorted(silent))}" if silent else ""
+    return 0, "network-care: direct handshake GREEN (" + "; ".join(parts) + tail + ")"
+
+
 def endpoint(home):
     rows = router_readings(home, "endpoint-rtt.jsonl")
     if rows is None:
         return 3
     code, message = endpoint_state(rows, time.time())
+    direct_rows = router_readings(home, "direct-handshake.jsonl")
+    dcode, dmessage = direct_handshake_state(direct_rows, time.time())
+    if dcode:
+        code = 3
+    message = f"{message}; {dmessage}"
     print(message, file=sys.stderr if code else sys.stdout)
     return code
 

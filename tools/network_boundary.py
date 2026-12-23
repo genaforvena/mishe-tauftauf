@@ -1027,18 +1027,16 @@ def decode_ping(stdout, returncode):
 ENDPOINT_TARGET_LINE = re.compile(r"^@@TARGET (\S+)$", re.MULTILINE)
 ENDPOINT_HANDSHAKE_LINE = re.compile(r"^@@HANDSHAKE (\S+)$", re.MULTILINE)
 ENDPOINT_APPCONNECT_LINE = re.compile(r"^appconnect=([0-9.]+) code=(\d+)$", re.MULTILINE)
+DIRECT_HANDSHAKE_LINE = re.compile(r"^@@DIRECT (\S+)$", re.MULTILINE)
 
 
-def decode_endpoint_handshake(stdout):
-    """Direct TLS handshake time per endpoint from the router's `curl --interface eth0` blocks.
+def _decode_handshake_blocks(stdout, marker):
+    """{label: handshake_ms} for each `marker` block holding one curl appconnect line.
 
-    The producer prints "@@HANDSHAKE <ip>" before one curl line
-    `appconnect=<seconds> code=<http code>` aimed at that endpoint outside the tunnel.
-    Returns {target: handshake_ms} with handshake_ms None when the block is missing, the
-    TLS handshake did not complete (code 000 / zero time), or the line cannot be read;
-    an empty dict when the output carries no handshake blocks at all.
+    A block whose curl line is missing, did not complete the TLS handshake (code 000 / zero
+    time), or cannot be read maps to None rather than a calm number.
     """
-    marks = list(ENDPOINT_HANDSHAKE_LINE.finditer(stdout))
+    marks = list(marker.finditer(stdout))
     out = {}
     for i, mark in enumerate(marks):
         end = marks[i + 1].start() if i + 1 < len(marks) else len(stdout)
@@ -1055,6 +1053,28 @@ def decode_endpoint_handshake(stdout):
                 ms = round(seconds * 1000.0, 1)
         out[mark.group(1)] = ms
     return out
+
+
+def decode_endpoint_handshake(stdout):
+    """Direct TLS handshake time per endpoint from the router's `curl --interface eth0` blocks.
+
+    The producer prints "@@HANDSHAKE <ip>" before one curl line
+    `appconnect=<seconds> code=<http code>` aimed at that endpoint outside the tunnel.
+    Returns {target: handshake_ms} with handshake_ms None when the block is missing, the
+    TLS handshake did not complete (code 000 / zero time), or the line cannot be read;
+    an empty dict when the output carries no handshake blocks at all.
+    """
+    return _decode_handshake_blocks(stdout, ENDPOINT_HANDSHAKE_LINE)
+
+
+def decode_direct_handshake(stdout):
+    """Direct TLS handshake time per ordinary host from the router's `curl --interface eth0` blocks.
+
+    Same shape as :func:`decode_endpoint_handshake`, keyed by the `@@DIRECT <host>` marker the
+    producer prints before one curl line to an ordinary site outside the tunnel; an empty dict
+    when the output carries no direct-host blocks.
+    """
+    return _decode_handshake_blocks(stdout, DIRECT_HANDSHAKE_LINE)
 
 
 def decode_endpoint_pings(stdout, packets):
