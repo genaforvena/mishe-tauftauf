@@ -26,6 +26,7 @@ import sys
 import time
 
 from mishe_tauftauf import commit_risk_text as text
+from mishe_tauftauf import state_files
 
 WINDOW = 72 * 3600
 
@@ -149,17 +150,17 @@ def write_outcomes(ledger: pathlib.Path, results: list[dict]) -> int:
     """Re-read the ledger, fill scored outcomes and replace it atomically.
 
     Returns the number of rows changed. Nothing is written when no row scores, so a
-    read-only run cannot alter the ledger. Re-reading before the write keeps an
-    advisory duty's append between observation and rewrite from being lost.
+    read-only run cannot alter the ledger. The rewrite holds the ledger's exclusive
+    lock across the re-read and the replace, so neither a mind's ``final_label``
+    rewrite nor an advisory duty's append between them can be lost.
     """
-    rows = text.load_rows(ledger)
-    filled, count = fill_outcomes(rows, results)
-    if not count:
-        return 0
-    tmp = ledger.with_name(ledger.name + ".tmp")
-    tmp.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in filled), encoding="utf-8")
-    tmp.replace(ledger)
-    return count
+    with state_files.exclusive_lock(ledger):
+        rows = text.load_rows(ledger)
+        filled, count = fill_outcomes(rows, results)
+        if not count:
+            return 0
+        state_files.write_text_atomic(ledger, "".join(json.dumps(row, sort_keys=True) + "\n" for row in filled))
+        return count
 
 
 def summary(results: list[dict]) -> tuple[str, str]:

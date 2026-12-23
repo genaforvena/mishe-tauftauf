@@ -6,10 +6,31 @@ ValueError so callers keep the evidence instead of treating it as empty.
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import tempfile
 from pathlib import Path
+
+
+@contextlib.contextmanager
+def exclusive_lock(path: Path):
+    """Serialize a read-modify-write cycle on ``path`` across processes.
+
+    Flocks a sibling ``.<name>.lock`` file, so two minds sweeping the same
+    ledger cannot each load a copy, edit one row and overwrite the other's
+    change (or erase an append that landed in between). The lock is released
+    when the block exits.
+    """
+    lock = path.with_name("." + path.name + ".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def read_json(path: Path):

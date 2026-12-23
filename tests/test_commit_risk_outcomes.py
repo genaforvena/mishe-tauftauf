@@ -1,5 +1,3 @@
-import pathlib
-
 import pytest
 
 from mishe_tauftauf import commit_risk_outcomes as cro
@@ -201,14 +199,15 @@ def test_write_outcomes_writes_only_when_a_row_scores(tmp_path):
 
 
 def test_write_failure_leaves_the_ledger_unchanged(tmp_path, monkeypatch):
+    import os
     ledger = tmp_path / "commit-risk.jsonl"
     before = '{"sha": "a", "outcome": null}\n'
     ledger.write_text(before, encoding="utf-8")
 
-    def fail_replace(self, target):
+    def fail_replace(source, target):
         raise OSError("simulated disk full")
 
-    monkeypatch.setattr(pathlib.Path, "replace", fail_replace)
+    monkeypatch.setattr(os, "replace", fail_replace)
     with pytest.raises(OSError, match="simulated disk full"):
         cro.write_outcomes(ledger, [{"sha": "a", "status": "clean"}])
     assert ledger.read_text(encoding="utf-8") == before

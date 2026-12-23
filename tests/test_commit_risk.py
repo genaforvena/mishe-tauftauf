@@ -675,6 +675,49 @@ class FinalLabelTest(unittest.TestCase):
         self.assertTrue(cr.record_final_label(self.home, "aaa", dp.UNCLEAR))
         self.assertEqual(self._read()[0]["final_label"], dp.UNCLEAR)
 
+    def test_concurrent_final_labels_do_not_drop_a_pairing(self):
+        # Two minds sweeping the pairing debt at once each load the ledger, edit
+        # one row and replace the file. Without a shared lock the second replace
+        # erases the first pairing while its caller still printed "recorded".
+        import threading
+        import time
+        self.rows[1]["proposed_label"] = "ordinary"
+        self.rows[1]["probabilities"] = {"ordinary": 0.9}
+        self._write(self.rows)
+        entered, release = threading.Event(), threading.Event()
+        original = cr.state_files.write_text_atomic
+        calls = []
+
+        def slow_write(path, text):
+            calls.append(path)
+            if len(calls) == 1:
+                entered.set()
+                release.wait(5)
+            original(path, text)
+
+        errors = []
+
+        def label(sha, value):
+            try:
+                cr.record_final_label(self.home, sha, value)
+            except Exception as exc:  # pragma: no cover - failure detail
+                errors.append(exc)
+
+        with patch.object(cr.state_files, "write_text_atomic", side_effect=slow_write):
+            first = threading.Thread(target=label, args=("aaa", "dispatch-path"))
+            first.start()
+            self.assertTrue(entered.wait(5))
+            second = threading.Thread(target=label, args=("bbb", "ordinary"))
+            second.start()
+            time.sleep(0.3)  # the second writer reaches the lock, or finishes if unlocked
+            release.set()
+            first.join(5)
+            second.join(5)
+        self.assertEqual(errors, [])
+        rows = {row["sha"]: row for row in self._read()}
+        self.assertEqual(rows["aaa"].get("final_label"), "dispatch-path")
+        self.assertEqual(rows["bbb"].get("final_label"), "ordinary")
+
     def test_refuses_missing_wrong_and_conflicting_rows(self):
         self.assertTrue(cr.record_final_label(self.home, "aaa", "dispatch-path"))
         before = self.ledger.read_text(encoding="utf-8")
