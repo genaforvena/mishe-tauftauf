@@ -25,7 +25,7 @@ pub struct Entry<'a> {
     pub timestamp: &'a str,
     pub source: &'a str,
     pub named: &'a [String],
-    pub wake: Option<(&'a str, u64)>,
+    pub wake: Option<(&'a str, &'a str)>,
     pub dm_target: Option<&'a str>,
     pub ref_digest: Option<&'a str>,
     pub outcome_role: Option<&'a str>,
@@ -46,7 +46,7 @@ impl<'a> Entry<'a> {
             timestamp: &entry.timestamp,
             source: &entry.source,
             named: &p.named,
-            wake: p.wake.as_ref().map(|(role, observation)| (role.as_str(), *observation)),
+            wake: p.wake.as_ref().map(|(role, observation)| (role.as_str(), observation.as_str())),
             dm_target: p.dm_target.as_deref(),
             ref_digest: p.ref_digest.as_deref(),
             outcome_role: p.outcome_role.as_deref(),
@@ -72,8 +72,10 @@ pub struct Outcome {
     pub body: String,
 }
 
-/// One wake event: `(observation, timestamp)`.
-pub type Wake = (u64, String);
+/// One wake event: `(observation, timestamp)`. The observation is its decimal
+/// text, as `chat_protocol._WAKE_RE` captures it and Python's `int` accepts it
+/// at any width; the fold only compares and counts them.
+pub type Wake = (String, String);
 
 /// The fold's accumulators, plus the window start for byte-stamp comparison.
 #[derive(Debug, Default)]
@@ -118,7 +120,7 @@ impl Fold {
                     self.wake
                         .entry(role.to_string())
                         .or_default()
-                        .push((observation, entry.timestamp.to_string()));
+                        .push((observation.to_string(), entry.timestamp.to_string()));
                 }
             }
         }

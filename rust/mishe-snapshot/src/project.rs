@@ -16,6 +16,15 @@
 //! The Python regexes are not approximated by hand: each is a small exact
 //! matcher below, and the differential test checks them against the Python
 //! functions on the live tape.
+//!
+//! Numbers are decimal text, not machine words: `_WAKE_RE` accepts an unbounded
+//! digit run and Python's `int` is arbitrary-precision, so `observation` and
+//! `event` stay `String`s here. Parsing them into a `u64` dropped a whole wake
+//! header whose observation did not fit (independent review of a239eb6d,
+//! 2026-12-23), and the recurrence reading lost that wake silently. The only
+//! consumer compares observations for equality and counts distinct ones, which
+//! canonical decimal text answers exactly; `mishe-snapshot read --project`
+//! prints a header with a 20-digit observation unchanged.
 
 use mishe_tape::{facts, frames};
 use std::io::{self, Write};
@@ -39,8 +48,10 @@ pub struct Projection {
     /// Named record digests, in body order, with repeats kept (the consumer
     /// folds them into a set).
     pub named: Vec<String>,
-    /// `Some((role, observation))` when the body is a decodable wake header.
-    pub wake: Option<(String, u64)>,
+    /// `Some((role, observation))` when the body is a decodable wake header;
+    /// the observation is its canonical decimal text (`[1-9][0-9]*`, as
+    /// `_WAKE_RE` accepts it), not a machine integer.
+    pub wake: Option<(String, String)>,
     /// The `[dm] to=` target, if the body opens with one.
     pub dm_target: Option<String>,
     /// The digest of the first full `[record] records/<d>.json sha256=<d>` match.
@@ -81,8 +92,9 @@ pub fn named(body: &str, out: &mut Vec<String>) {
 /// `seed wake ([a-z0-9-]+) observation=([1-9][0-9]*)(?: event=([1-9][0-9]*))?(?: task=(\S+))?\Z`
 /// on the first line. A malformed reserved header raises in Python (the fold
 /// catches it and skips); both skip the entry, so a non-decoding header is
-/// simply `None` here.
-fn wake(body: &str) -> Option<(String, u64)> {
+/// simply `None` here. The numbers stay text: Python's `int` has no width
+/// limit, so any digit count is a valid header.
+fn wake(body: &str) -> Option<(String, String)> {
     let header = first_line(body);
     let rest = header.strip_prefix(WAKE_PREFIX)?;
     let (role, rest) = take_while(rest, is_role_byte);
@@ -108,7 +120,7 @@ fn wake(body: &str) -> Option<(String, u64)> {
     }
     // A trailing '\r' is not a fullmatch: `\Z` is the true end and `\S`/digits
     // do not accept it. The header split above keeps it, so the checks fail it.
-    Some((role.to_string(), observation))
+    Some((role.to_string(), observation.to_string()))
 }
 
 /// Python `str.splitlines()`'s first line: the header ends at the first line
@@ -127,13 +139,13 @@ fn is_role_byte(b: u8) -> bool {
     b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'
 }
 
-/// `([1-9][0-9]*)`: a positive decimal that fits a u64.
-fn take_number(s: &str) -> Option<(u64, &str)> {
+/// `([1-9][0-9]*)`: a positive decimal, returned as its own text.
+fn take_number(s: &str) -> Option<(&str, &str)> {
     let (digits, rest) = take_while(s, |b| b.is_ascii_digit());
     if digits.is_empty() || digits.starts_with('0') {
         return None;
     }
-    digits.parse::<u64>().ok().map(|n| (n, rest))
+    Some((digits, rest))
 }
 
 fn take_while(s: &str, pred: impl Fn(u8) -> bool) -> (&str, &str) {
@@ -347,13 +359,22 @@ mod tests {
 
     #[test]
     fn wake_decodes_the_tracked_header_shape() {
-        assert_eq!(wake("seed wake genome observation=2148\n").map(|(r, o)| (r, o)), Some(("genome".to_string(), 2148)));
-        assert_eq!(wake("seed wake genome observation=7 event=3 task=x\n"), Some(("genome".to_string(), 7)));
+        assert_eq!(wake("seed wake genome observation=2148\n"), Some(("genome".to_string(), "2148".to_string())));
+        assert_eq!(wake("seed wake genome observation=7 event=3 task=x\n"), Some(("genome".to_string(), "7".to_string())));
         assert_eq!(wake("seed wake genome observation=0\n"), None, "observation is [1-9]");
         assert_eq!(wake("seed wake genome observation=7 extra\n"), None, "fullmatch");
         assert_eq!(wake("seed yield genome wake=7\n"), None);
-        assert_eq!(wake("seed wake genome observation=9\r\n").map(|(r, o)| (r, o)), Some(("genome".to_string(), 9)));
-        assert_eq!(wake("seed wake genome observation=9\r"), Some(("genome".to_string(), 9)));
+        assert_eq!(wake("seed wake genome observation=9\r\n"), Some(("genome".to_string(), "9".to_string())));
+        assert_eq!(wake("seed wake genome observation=9\r"), Some(("genome".to_string(), "9".to_string())));
+    }
+
+    #[test]
+    fn wake_keeps_an_observation_past_u64() {
+        // `_WAKE_RE` has no width limit and Python's `int` is unbounded, so a
+        // 20-digit observation is a valid header; parsing it into a u64 dropped
+        // the whole wake from the recurrence reading (review of a239eb6d).
+        let wide = "seed wake genome observation=18446744073709551616 event=18446744073709551617\n";
+        assert_eq!(wake(wide), Some(("genome".to_string(), "18446744073709551616".to_string())));
     }
 
     #[test]
