@@ -148,11 +148,11 @@ guard's own failure handling — a sentinel starved past its watchdog, or a
 transition lock wedged during a stop. Dispositioning it (archiving its bytes
 unchanged) is machine work: `plant-mishe-revive` archives a recoverable wedge
 and rearms in one pass once readiness, the io probe and the restore backoff all
-hold, so no human step is needed for those trips. After 24 restores in 24 h the
-automatic pass waits a bounded backoff (five minutes, doubling to at most an hour
-since the previous restore) and keeps retrying; the restore gate is checked
-before the archive, so a repeating wedge waits out that backoff with the latch
-preserved. A human who wants the next attempt now runs `revive --ignore-cap`: it
+hold, so no human step is needed for those trips. After 24 restores for the same
+reason in 3 h the automatic pass waits a bounded backoff (five minutes, doubling
+to at most an hour since the previous restore) and keeps retrying; the restore
+gate is checked before the archive, so a repeating wedge waits out that backoff
+with the latch preserved. A human who wants the next attempt now runs `revive --ignore-cap`: it
 skips only that wait, names the skipped wait on the result, and every other gate
 still applies (the timer never sets it). An emergency raised because the boundary itself is unavailable
 (`configuration unavailable`, `state directory unavailable`) is never archived
