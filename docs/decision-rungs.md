@@ -1217,8 +1217,12 @@ beside `yielded`, so a low rate can be read as mostly-verified rather than
 wasted. The changed rate uses wakes that settled as
 `yielded` with a recorded result, and is null when there are none.
 `changed_rate_all` keeps the whole ended population as its denominator.
-`retirement_candidates` lists signals with at least 20 ended wakes and a changed
-rate below 15%: a flag for review, never an auto-skip. For each flagged name,
+`retirement_candidates` lists signals with at least 20 ended wakes, at least 20
+settled (`yielded`) wakes, and a changed rate below 15%: a flag for review,
+never an auto-skip. The settled floor matches the denominator the rate divides
+by: 20 ended wakes with only 7 settled can read 1/7 below 15% on noise, and
+waits until the sample is real (rust-plan-progress, 2026-12-23: 20 ended, 7
+settled, 1 changed, kept as a healthy liveness detector). For each flagged name,
 `retirement_review` shows how many changed wakes carried another independent
 wake reason, and `changed_all_cofired: true` means the signal added no changed
 wake on its own. A candidate with zero changed wakes needs the same judgment,

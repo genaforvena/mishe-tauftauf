@@ -433,6 +433,35 @@ def test_retirement_candidate_needs_volume_and_low_rate(tmp_path):
 
 
 
+def test_retirement_candidate_waits_for_settled_wakes(tmp_path):
+    # 20 ended wakes, but only 7 settled; 1 of 7 changed reads 0.1429 below the 15% line.
+    # The ratio is too unstable to flag until the denominator itself reaches 20 settled.
+    rows = []
+    for i in range(20):
+        key = f"thin-{i}"
+        rows.append({
+            "kind": "start", "key": key, "role": "x", "ts": NOW - 100 - i,
+            "trigger": "signal:thin", "reasons": ["signal:thin"], "same_dossier_as_last": False,
+        })
+        if i < 7:
+            rows.append({
+                "kind": "end", "key": key, "role": "x", "ts": NOW - 95 - i,
+                "state": "yielded", "result": "changed" if i == 0 else "verified",
+            })
+        else:
+            rows.append({
+                "kind": "end", "key": key, "role": "x", "ts": NOW - 95 - i,
+                "state": "unknown",
+            })
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    out = s.measure(tmp_path, now=NOW)
+    assert out["changed_by_signal"]["thin"]["ended"] == 20
+    assert out["changed_by_signal"]["thin"]["yielded"] == 7
+    assert out["changed_by_signal"]["thin"]["changed_rate"] == round(1 / 7, 4)
+    assert out["retirement_candidates"] == []
+
+
 def test_retirement_review_reports_cofiring_evidence(tmp_path):
     rows = []
     for i in range(20):

@@ -63,6 +63,9 @@ BUDGET_STALE_S = 6 * 3600
 WAKE_LOG = "decision-log/wake-gate.jsonl"
 LIVE_LOG = "decision-log/wake-gate-live.jsonl"
 MIN_SIGNAL_ENDED = 20
+#: The rate divides by ``yielded`` (settled) wakes, so the flag waits for that many too:
+#: 20 ended with only a handful settled is an unstable ratio, not evidence of waste.
+MIN_SIGNAL_SETTLED = 20
 MAX_SIGNAL_CHANGED_RATE = 0.15
 COMMIT_LOG = "decision-log/commit-risk.jsonl"
 #: The outcomes ``commit_risk_outcomes`` scores: a later fix or revert on the same paths, or none.
@@ -551,6 +554,7 @@ def measure(home, *, now: float, window_s: float = WINDOW_S, repo: Path | None =
         name
         for name, stats in signal_rates.items()
         if stats["ended"] >= MIN_SIGNAL_ENDED
+        and stats["yielded"] >= MIN_SIGNAL_SETTLED
         and stats["changed_rate"] is not None
         and stats["changed_rate"] < MAX_SIGNAL_CHANGED_RATE
     ]
