@@ -311,9 +311,15 @@ router consumes:
   When the tail cannot be read, the wake still counts as a yield-less wake
   without the provider label, and the message names the missing detail; a
   missing terminal event or malformed JSON-shaped row leaves the result UNKNOWN.
+  For an OMP no-yield stream with no OpenCode Go terminal error, `wake-waste` asks the
+  shared `terminal_error_label` when the stream ended on `agent_end`, so a raw provider
+  refusal outside that group (for example tokenrouter HTTP 404) names the cause instead
+  of the clean-turn-completion label; an error followed by another turn is not terminal
+  and keeps its old label.
   For a remaining generic no-yield wake with a readable stream, it reads at most the last
-  2 MiB for the last readable event. An `agent_end` or `turn.completed` marker classifies
-  the cause as `no yield: engine ended its turn cleanly, model never yielded`. A missing
+  2 MiB for the last readable event. An `agent_end` or `turn.completed` marker on a
+  stream with no named provider error classifies the cause as `no yield: engine ended
+  its turn cleanly, model never yielded`. A missing
   stream or unreadable tail leaves that cause unlabelled and records the missing detail;
   a marker outside the tail cannot be inferred.
   For a Codex no-yield wake, `wake-waste` also reads the stream for a spent quota

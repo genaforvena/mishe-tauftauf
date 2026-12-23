@@ -506,10 +506,11 @@ polled `wait` for it, so the cap is a lost yield, not live work.
 A row from before the router recorded `idle_s`, or with no readable value,
 keeps the plain `hard cap` class.
 
-When a no-yield stream's last readable event in the bounded tail is the engine's normal end marker,
-the cause is `no yield: engine ended its turn cleanly, model never yielded` (or, when the turn's
-trailing calls were three or more consecutive schema-rejected ones, `... after N consecutive
-schema-rejected tool calls`). This distinguishes a
+When a no-yield stream's last readable event in the bounded tail is the engine's normal end marker
+and no terminal provider error was named, the cause is `no yield: engine ended its turn cleanly,
+model never yielded` (or, when the turn's trailing calls were three or more consecutive
+schema-rejected ones, `... after N consecutive schema-rejected tool calls`). This distinguishes a
+completed turn that omitted the hand-back from a run cut by timeout, crash or provider error. If the
 tail is unavailable or ends before the marker, the detector leaves the cause unlabelled; it does not
 infer a clean end from earlier activity.
 
