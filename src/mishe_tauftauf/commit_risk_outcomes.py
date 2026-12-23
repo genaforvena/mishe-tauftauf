@@ -150,16 +150,24 @@ def write_outcomes(ledger: pathlib.Path, results: list[dict]) -> int:
     """Re-read the ledger, fill scored outcomes and replace it atomically.
 
     Returns the number of rows changed. Nothing is written when no row scores, so a
-    read-only run cannot alter the ledger. The rewrite holds the ledger's exclusive
-    lock across the re-read and the replace, so neither a mind's ``final_label``
-    rewrite nor an advisory duty's append between them can be lost.
+    read-only run cannot alter the ledger or create its lock file: the unlocked
+    pre-check returns 0 before taking any lock, and a concurrent write that makes a
+    row score is filled by the next pass. A scored run re-reads under the exclusive
+    lock and replaces the ledger without fsync: outcomes are recomputed from git on
+    every pass, so a crash after the atomic rename is simply refilled, and skipping
+    the sync keeps a root-filesystem fsync stall out of the lock that a mind's
+    ``final_label`` rewrite also waits on.
     """
+    _, count = fill_outcomes(text.load_rows(ledger), results)
+    if not count:
+        return 0
     with state_files.exclusive_lock(ledger):
         rows = text.load_rows(ledger)
         filled, count = fill_outcomes(rows, results)
         if not count:
             return 0
-        state_files.write_text_atomic(ledger, "".join(json.dumps(row, sort_keys=True) + "\n" for row in filled))
+        payload = "".join(json.dumps(row, sort_keys=True) + "\n" for row in filled)
+        state_files.write_text_atomic(ledger, payload, fsync=False)
         return count
 
 

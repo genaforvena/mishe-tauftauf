@@ -124,8 +124,13 @@ def write_json(path: Path, payload, *, fsync: bool = True) -> None:
         raise
 
 
-def write_text_atomic(path: Path, text: str) -> None:
-    """Durable atomic text replacement; an identical rewrite changes nothing."""
+def write_text_atomic(path: Path, text: str, *, fsync: bool = True) -> None:
+    """Atomic text replacement; an identical rewrite changes nothing.
+
+    ``fsync=False`` skips the file and directory sync for derived state a later pass
+    rewrites from source, keeping a root-filesystem stall out of a caller's lock; the
+    rename stays atomic. The rationale is ``write_json``'s.
+    """
     data = text.encode("utf-8")
     if path.is_file() and path.read_bytes() == data:
         return
@@ -135,13 +140,15 @@ def write_text_atomic(path: Path, text: str) -> None:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
             handle.flush()
-            os.fsync(handle.fileno())
+            if fsync:
+                os.fsync(handle.fileno())
         os.replace(temporary, path)
-        directory = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        if fsync:
+            directory = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)

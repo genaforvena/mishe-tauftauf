@@ -192,10 +192,23 @@ def test_write_outcomes_writes_only_when_a_row_scores(tmp_path):
     ledger.write_text(before, encoding="utf-8")
     assert cro.write_outcomes(ledger, [{"sha": "a", "status": "pending"}]) == 0
     assert ledger.read_text(encoding="utf-8") == before
+    assert not (tmp_path / ".commit-risk.jsonl.lock").exists()
     assert cro.write_outcomes(ledger, [{"sha": "a", "status": "clean"}]) == 1
     rows = crt.load_rows(ledger)
     assert rows[0]["outcome"] == "clean" and rows[1]["outcome"] is None
     assert not (tmp_path / "commit-risk.jsonl.tmp").exists()
+
+
+def test_write_outcomes_replaces_without_fsync(tmp_path, monkeypatch):
+    # Outcome rows are derived from git and refilled on the next pass, so the rewrite
+    # must not fsync while holding the ledger lock that final_label writes also wait on.
+    import os
+    ledger = tmp_path / "commit-risk.jsonl"
+    ledger.write_text('{"sha": "a", "outcome": null}\n', encoding="utf-8")
+    synced = []
+    monkeypatch.setattr(os, "fsync", lambda fd: synced.append(fd))
+    assert cro.write_outcomes(ledger, [{"sha": "a", "status": "clean"}]) == 1
+    assert synced == []
 
 
 def test_write_failure_leaves_the_ledger_unchanged(tmp_path, monkeypatch):
