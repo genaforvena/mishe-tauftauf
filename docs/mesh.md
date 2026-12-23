@@ -534,7 +534,9 @@ wake.
     closing line is shown with what the mind said just before it. An `omp` wake's
     parallel tool calls keep their own output lines, so one call's late progress cannot
     replace another's result. Repeated finished results for one tool call are shown once with
-    `(repeated N times)`, even when other parallel calls finish between them. Equal results from
+    `(repeated N times)`, even when other parallel calls finish between them, but only when the
+    finished text is the same: a call that finishes first with one text and later with another
+    keeps both outcomes. Equal results from
     different calls stay separate. Streams without call identities collapse only adjacent repeated
     results, with tool-call lines allowed between them. The raw wake file keeps every event.
   - While a wake runs, the window adds a progress block at each ten-minute
