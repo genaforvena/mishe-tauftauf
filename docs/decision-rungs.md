@@ -190,7 +190,14 @@ that judgment as a number (3 of 25 against 41 of 440 is p 0.43, no evidence eith
 aged set exists below the 0.5 cut to compare with, because a row offered there keeps
 `label: null`. If paired agreement in the decided band falls clearly below 80%, raise
 `ORDINARY_THRESHOLD` back toward 0.70; the escalation band is the one no cut decides.
-"Clearly" is the printed tail: read the lower binomial tail `P(X<=A)` at a true 0.8.
+"Clearly" is the printed tail: the lower binomial tail `P(X<=A)` at a true 0.8, and it is
+a one-look p-value. The gate is re-read as paired rows accumulate, so a fixed 0.05 tail
+is not a 5% test: under a true 80% gate, firing the first time the tail reaches 0.05
+from the 34-paired/27-agreeing band fires by mistake 5.1% of the time by 100 rows,
+10.9% by 200 and 18.0% by 500 (optional stopping; eventually almost surely). Use the
+printed tail at most 0.01 under repeated reading (false fire 1.9% by 200 rows and 4.0%
+by 500; a true 0.70 still fires by 200 rows 77% of the time), or keep 0.05 for one
+prechosen single look (n=116 has 80% power at 0.70, 5% once).
 
 The gate's cut is a measured number, so the evidence check prints a ladder over every
 paired `ordinary` offer, from escalation and decided rows alike, at 0.3, 0.4, the live
@@ -209,7 +216,9 @@ timestamp: the check prints the 0.50-0.70 band's paired agreement, the lower bin
 `P(X<=A)` at a true 80% line, and the band's matured fix-or-revert outcomes against the
 aged rows above the 0.7 gate as a one-sided p. Raise `ORDINARY_THRESHOLD` toward 0.70 when
 paired agreement in the decided band falls clearly below 80% (the printed lower tail is
-the number; "clearly" means about 0.05), or when matured band outcomes follow clearly
+the number; "clearly" means at most 0.01 under repeated reading, or 0.05 at one
+prechosen look — see above and the 2026-12-23 sequential-look artifact under
+`SITE_HOME/artifacts/`), or when matured band outcomes follow clearly
 more than the aged 0.7-gate control. The lower-tail rule's own power is small at the
 band's current size: at a true agreement rate of 0.70 it needs 116 paired band rows for
 80% power (threshold agrees at most 85; 115 gives 0.79), and at 0.75 it needs 433

@@ -192,7 +192,10 @@ def _tail_at(hits: int, rows: int, rate: float) -> float:
     gate, not a cut a reader can judge from 25 of 32 by eye: at a true 0.8 that
     count happens 46% of the time, so the line has not been separated from yet.
     Printed beside the count so the judgment is a number, not arithmetic in a
-    mind's head.
+    mind's head. It is a single-look p-value: reading it at every new paired row
+    and firing at 0.05 inflates the false fire (optional stopping; 11% by 200
+    rows under a true 80% gate), so docs/decision-rungs.md uses 0.01 under
+    repeated reading.
     """
     if rows <= 0:
         return 1.0
