@@ -8056,7 +8056,7 @@ modulo stamps), and it is a bigger change than this wake's remaining time, so
 it is recorded, not started. UNKNOWN: whether the fold's Rust share falls below
 the 2% bar of `snapshot_s`; the A/B above is the only measurement yet.
 
-### 10.289 The disposition observe decodes 317k timestamps to need 13.6k (2026-12-23)
+### 10.289 The observe's decode and lazy variant are both under the bar; the fold count is the evidence (2026-12-23)
 
 10.288 left the fold-in-Rust slice unmeasured. Its cheapest half was measured
 first: the observe loop
@@ -8073,9 +8073,16 @@ parent CPU-s, alternating runs:
 - `datetime.fromisoformat` + datetime compare: 1.151 / 1.213 / 1.206
 - the same loop comparing the padded stamp as bytes: 0.525 / 0.573 / 0.650
 
-The decode alone is 0.359 / 0.376 / 0.418 of the first figure. An entry count
-of what actually needs a datetime explains it: of 317,119 entries only 13,651
-do, 13,647 of them wake headers (for `wake_history`), plus 1 record first cited
+The decode alone is 0.359 / 0.376 / 0.418 of the first figure. Most of that is
+the harness, not the decode, and a later measurement corrects it: an isolated
+`fromisoformat` + compare loop costs 0.09-0.10 CPU-s per 317,119 stamps, and
+634,238 `time.process_time()` calls cost 0.465 CPU-s, so the in-loop clock
+dominates both loops and the stamp loop spends less of it because it does less
+between the two calls. Same fold without the clock, alternating: datetime
+0.507 / 0.521, stamp 0.465 / 0.480 -> the stamp is ~0.04-0.06 CPU-s (8-11%)
+cheaper on this tape. Counting what actually needs a datetime shows the
+structural waste: of 317,119 entries only 13,651 need one,
+13,647 of them wake headers (for `wake_history`), plus 1 record first cited
 inside the 6 h window, 2 DMs and 1 outcome; the window itself holds 15
 entries. `ref_time` sees 198,814 citations of 174,476 distinct digests and
 keeps the first, and every one of those datetimes but one is then dropped at
@@ -8084,16 +8091,26 @@ keeps the first, and every one of those datetimes but one is then dropped at
 Differential: byte-stamp and datetime window decisions agree on all 317,119
 entries, and the pad rule `(frac + "000000")[:6]` matches
 `datetime.strftime("%Y%m%d%H%M%S%f")` on 21 shapes (0-6 fraction digits). A
-plain `translate` is NOT a valid stamp: all 317,119 live stamps carry 6 digits,
-but at equal value a plain `translate` disagrees with `>=` (`entry ...19.5` vs
-`window_start ...19.500000`: plain says False, the datetime says True; it agrees
-on order over all 49 fraction-length pairs, and all 317,119 live stamps carry 6
-digits, so the tape hides this). The framer accepts 0-6 digits, so the pad rule
-is required, not cosmetic.
+plain `translate` is not a valid stamp: at equal value it disagrees with `>=`
+(`entry ...19.5` vs `window_start ...19.500000`: plain says False, the datetime
+says True; it agrees on order over all 49 fraction-length pairs, and all
+317,119 live stamps carry 6 digits, so the tape hides this). The framer accepts
+0-6 digits, so the pad rule is required, not cosmetic.
 
-Conclusion: emitting the stamp in the P line and decoding only the 13,651
-entries that need one is the measured next slice, worth ~0.63 CPU-s (52%) of
-this loop. Its share of `snapshot_s` is UNKNOWN until a paired run on the
-delivered pin; 10.287's scan is ~4.4 CPU-s (parent 2.27, child 2.1-2.2), so the
-CPU share is ~14% and the wall share is not claimed. Golden contract stays
-10.273's (identical readings byte for byte modulo stamps).
+The 52% above is therefore a harness artifact, not a seam. The lazy variant
+(decode only the 13,651 needed entries) is also refuted in Python: same fold,
+alternating, eager 0.635 / 0.618 / 0.604 vs lazy 0.752 / 0.712 / 0.718, because
+the extra branch and the stamp-to-datetime reconstruction cost more than the
+decodes saved. Its first differential showed a `ref_time` mismatch that was a
+naive-vs-aware datetime in the harness, not a fold difference; with the
+reconstruction aware, all five readings are equal.
+
+Conclusion: no slice here. The window test as a byte stamp is worth 8-11% of
+this fold (~0.05 CPU-s) and the lazy decode is negative, both far under the 2%
+bar of `snapshot_s`. What the count does support is 10.287's second option in
+Rust rather than Python: `ref_time` needs a datetime only for a digest whose
+first citation is inside the window (1 of 174,476 here), and that first-citation
+fold is exactly what a Rust pass keeping the fold state would do without
+decoding. Whether that clears the bar is UNKNOWN until a paired run on the
+delivered pin. Golden contract stays 10.273's (identical readings byte for byte
+modulo stamps).
