@@ -68,6 +68,31 @@ def test_spurious_trigger_makes_no_model_call_and_leaves_no_trace(home):
 
 
 
+def test_queued_wake_refreshes_its_clock_before_dossier(home, monkeypatch):
+    """A start that waited for the dispatch slot reports the wake's real start, not its queue arrival.
+    2026-12-23: health's dossier claimed a wake started 17 min before its engine did."""
+    import types
+    owed.touch_inbox(home, "genome")
+    base = time.monotonic()
+    reads = []
+
+    def monotonic():
+        reads.append(1)
+        return base if len(reads) == 1 else base + 5.0
+
+    fake_time = types.SimpleNamespace(monotonic=monotonic)
+    for name in dir(time):
+        if not name.startswith("__") and name != "monotonic":
+            setattr(fake_time, name, getattr(time, name))
+    monkeypatch.setattr(wake, "time", fake_time)
+    engine = FakeEngine(do_yield)
+    result = wake.run_wake(home, "genome", roles=ROLES, engine=engine, now=NOW,
+                           mail_reader=lambda *a: [], starter=lambda *_: None,
+                           wall_clock=lambda: 5000.0)
+    assert result.outcome == "completed"
+    assert "this wake started at 1970-01-01T01:23:20Z" in engine.calls[0][1]
+
+
 def test_no_routed_model_waits_without_dispatch_or_engine_call(home, monkeypatch):
     write_json(home / "engine" / "routes.json", {"version": 1, "roles": {
         "genome": [{"engine": "omp", "model": "provider/model", "account": "missing"}],

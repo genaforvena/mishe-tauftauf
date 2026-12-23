@@ -38,6 +38,10 @@ from .runtime_cli import default_home
 from .state_files import read_json, write_json, write_text_atomic
 
 DEFAULT_TIMEOUT = 1800.0
+# A start that waited this long in the dispatch queue refreshes its wall clock before it
+# evaluates owed work and builds the dossier; the clock read at request time otherwise
+# misstates the wake start by the whole queue wait.
+CLOCK_REFRESH_AFTER_S = 1.0
 # Minimum gap between two starts of the same role from resume_owed. 150 s keeps two starts in any
 # 300 s window, under the protected host StartLimitBurst of 3, with one start of headroom for path units.
 START_SPACING_SECONDS = 150.0
@@ -1480,8 +1484,9 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
                 pressure_cap_at = now_mono
             return pressure_cap_limit
 
+        worker = _Worker(home, engine, now, mail_reader, repo, timeout)
         supervisor = Supervisor(store=store, registry=StaticRoleRegistry(roles),
-                                worker=_Worker(home, engine, now, mail_reader, repo, timeout),
+                                worker=worker,
                                 lock_timeout=lock_wait,
                                 limit_cap=limit_cap,
                                 priority_roles=INTERACTIVE_ROLES)
@@ -1512,6 +1517,16 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
                              else supervisor.running(role))
                 try:
                     with admission as release_claim:      # role lock and a free slot
+                        # ``now`` was read when the start was requested; a start that queued for
+                        # the slot (2026-12-23 health wake: 17 min) would otherwise build its
+                        # dossier, evaluate owed work and stamp the engine run with the queue
+                        # arrival time, misstating the wake clock and signal ages after a real
+                        # wait. Small waits (tests, immediate admission) keep the caller's clock.
+                        if time.monotonic() - entered_mono >= CLOCK_REFRESH_AFTER_S:
+                            refreshed = wall_clock()
+                            if refreshed > now:
+                                now = refreshed
+                                worker.now = refreshed
                         current = store.read(role)
                         if current is not None and current.state in (UNKNOWN, STARTED):
                             result = _reconcile(home, role, current, supervisor, engine, now,
