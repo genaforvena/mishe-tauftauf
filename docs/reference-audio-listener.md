@@ -139,8 +139,8 @@ goes silent it can stay above the keep rate for minutes and hold a dead FIFO ope
 (2026-12-21: 210 s of digital silence kept). The cut follows captured rows, not
 transcriptions, because a silent source's rows are dropped before transcription and a cut
 at the last word would keep reading the last minute of speech for the whole silence.
-Between `LOW_WORDS_PER_100S` (5) and 10 the level decides; below 5 the level alone
-abandons it for the camera, as on
+Between `LOW_WORDS_PER_100S` (5) and 10 the level decides; below 5 the word rate
+abandons it for the camera whatever the level, as on
 `2026-12-22 when the FIFO read 60-99% of its energy in 300 Hz-1 kHz with a 0.77 floor
 `share and 3.1 words/100 s while the camera read 30.8. The word counts come from the
 `transcription workers, which is why the judge is shared between the capture loop and the
