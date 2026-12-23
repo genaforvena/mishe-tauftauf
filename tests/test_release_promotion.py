@@ -797,6 +797,7 @@ def test_explicit_retry_after_reviewer_error_preserves_failed_attempt(tree,monke
         return dict(clear=True)
     monkeypatch.setattr(p.wall_patch,"review",reviewer)
     assert p.review(home,identity)["phase"]=="review-pending"
+    armed=read_json(p.record_path(home,identity))
     assert p.review(home,identity)["phase"]=="reviewed"
     assert len(calls)==2
     assert list((home/"work/reviews").glob("*.failed-attempt.json"))
@@ -804,11 +805,13 @@ def test_explicit_retry_after_reviewer_error_preserves_failed_attempt(tree,monke
     # hand. The first failure now schedules one delayed re-run; the success does not.
     retries=[argv for argv in launched if any("review-retry" in str(a) for a in argv)]
     assert len(retries)==1
-    record=read_json(p.record_path(home,identity))
-    assert f"--on-calendar={p._calendar_time(record['review_retry_due'])}" in retries[0]
+    assert f"--on-calendar={p._calendar_time(armed['review_retry_due'])}" in retries[0]
     assert not any(a.startswith("--on-active=") for a in retries[0])
     assert retries[0][-4:]==["release","review","--id",identity]
-    assert record["review_retry_state"]=="scheduled in 1800s"
+    assert armed["review_retry_state"]=="scheduled in 1800s"
+    # The merged verdict makes the pending rung moot and clears it.
+    record=read_json(p.record_path(home,identity))
+    assert "review_retry_due" not in record and "review_retry_state" not in record
 
 
 def test_deferred_review_error_merge_schedules_the_retry(tree,monkeypatch):
@@ -2285,6 +2288,34 @@ def test_a_merged_verdict_clears_the_earlier_review_error(tree, monkeypatch):
     record=read_json(p.record_path(home,identity))
     assert record["review_pending"] is False and record["review_state"]=="clear"
     assert "review_error" not in record
+
+
+def test_a_merged_verdict_clears_and_stops_the_retry_rung(tree, monkeypatch):
+    # An error's retry rung armed before a verdict merged stayed on the record
+    # as a past review_retry_due, and its pending timer fired a unit that
+    # review() immediately returned from (measured 2026-12-23: 434 reviewed
+    # records carried a stale due). The verdict makes the rung moot.
+    repo,home,old,sha=tree
+    source=p.materialize(home,repo,sha); p.materialize(home,repo,old)
+    identity="err-then-clear-rung"
+    timer=f"mishe-release-review-retry-{sha[:12]}-123.timer"
+    write_json(p.record_path(home,identity),dict(id=identity,sha=sha,previous=old,phase="delivered",
+        source=str(source),paths=["docs/page.md"],check=dict(output="pass"),owner="genome",
+        review_pending=True,review_error="reviewer quota spent",
+        review_retry_state="scheduled in 1800s",review_retry_due=123.0))
+    queued=home/"work/reviews"/f"{identity}.result.json"
+    queued.parent.mkdir(parents=True,exist_ok=True)
+    write_json(queued,dict(id=identity,result=dict(review=dict(clear=True)),merged=False))
+    stopped=[]
+    monkeypatch.setattr(p.units,"live_review_retry_units",
+        lambda: {sha[:12]: {"timers": (timer,), "services": ()}})
+    monkeypatch.setattr(p,"_stop_timers",lambda names: stopped.extend(names))
+    now=[0.0]
+    p.merge_review(home,queued,sleep=lambda s:now.__setitem__(0,now[0]+s),clock=lambda:now[0],retry_s=2.0)
+    record=read_json(p.record_path(home,identity))
+    assert record["review_pending"] is False and record["review_state"]=="clear"
+    assert "review_retry_due" not in record and "review_retry_state" not in record
+    assert stopped==[timer]
 
 
 def test_review_merge_defers_to_a_scan_then_merges(tree, monkeypatch):

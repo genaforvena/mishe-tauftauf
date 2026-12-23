@@ -2050,6 +2050,20 @@ def _stop_timers(names):
                        capture_output=True, text=True, timeout=30)
 
 
+def _stop_review_retry_timers(record):
+    """Stop a pending review-retry timer for a record whose verdict just merged.
+
+    Best-effort: the verdict is already the record's answer, so a manager that
+    cannot answer must not undo it. Without the stop, a rung armed by an earlier
+    error fires once and its review() returns immediately for the merged record.
+    """
+    try:
+        live = units.live_review_retry_units()
+        _stop_timers(_postponed_retry_timers(record, live))
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def review_queue_path(home, record):
     # The same SHA from a different base has a different scoped diff to read.
     key = record["sha"] + ("-" + record["previous"] if record.get("previous") else "")
@@ -2558,6 +2572,7 @@ def merge_review(home, queued, *, sleep=time.sleep, clock=time.monotonic,
     try:
         while True:
             try:
+                stop_retry = None
                 with review_records_lock(home), delivery_lock(home, shared=True):
                     path = record_path(home, outcome["id"])
                     current = read_json(path)
@@ -2577,6 +2592,14 @@ def merge_review(home, queued, *, sleep=time.sleep, clock=time.monotonic,
                         # keeping the old text made a reviewed release read as failed,
                         # and the oversize/payment classifiers act on it (2026-12-19).
                         current.pop("review_error", None)
+                        # The error's retry rung is moot once a verdict merged; left
+                        # armed, its timer fired a unit whose review() returned early
+                        # (2026-12-23: 434 reviewed records kept a past retry_due and
+                        # read as still scheduled). Clear it and stop the live timer.
+                        if "review_retry_due" in current or "review_retry_state" in current:
+                            stop_retry = dict(sha=current.get("sha"))
+                            current.pop("review_retry_due", None)
+                            current.pop("review_retry_state", None)
                         current["reviewed_at"] = time.time()
                         review_state = merged_review_state(result["review"])
                         current["review_state"] = review_state
@@ -2630,6 +2653,8 @@ def merge_review(home, queued, *, sleep=time.sleep, clock=time.monotonic,
                             if identity != outcome["id"] and not target.exists():
                                 write_json(target, dict(id=identity, result=result, merged=False))
                     write_json(queued, dict(outcome, merged=True))
+                if stop_retry is not None:
+                    _stop_review_retry_timers(stop_retry)
                 return
             except DeliveryBusy:
                 remaining = deadline - clock()
