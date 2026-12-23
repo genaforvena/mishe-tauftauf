@@ -1401,22 +1401,32 @@ keep branch must also hold in a recent window. Replay and a rule fix, no househo
   abandoned). On the parent revision `carries_no_room` returns False for it. 88 passed, 2
   skipped in `tests/test_audio_listener.py`; `check_parsing` PASS.
 
-2026-12-23 00:23-00:5xZ (research-methods, inbox wake on the keep fix): the recent keep
-window was cut from the wrong end. Bounded change, no household action.
-- Finding: `recent_words_per_100s` cut its window at the newest *transcription*. A source
-  that goes silent produces captured rows whose energy gate drops them before
-  transcription, so `heard` is never called and the cut stayed at the end of the speech:
-  the recent rate kept reading the last minute of speech for as long as the silence lasted.
-  Constructed with the real class: 350 s of speech, then 490 s of RMS 0 rows and no
-  transcriptions, left share 1.0, 600 s rate 37.5 and recent rate 37.5, so
+2026-12-23 00:23-00:5xZ (research-methods, inbox wake on the keep fix; mechanism
+corrected 06:1xZ): the recent keep window was cut from the wrong end. Bounded change, no
+household action.
+- Finding: `recent_words_per_100s` cut its window at the newest `heard` row. The worker
+  calls `heard` for every processed FIFO segment (0 words when the energy gate dropped it
+  or it carries no speech), so `heard` normally advances with `ev` even through digital
+  silence; it stops while `ev` keeps arriving when transcription completions lag capture
+  by more than `KEEP_RECENT_S` (worker blocked on `GIGAAM_TIMEOUT_S` = 60 s or a queue
+  backlog; journal 12-21 19:01Z shows `elapsed_s` 60-77 s and FIFO row gaps of 242, 326
+  and 372 s). A cut from `words` then keeps reading the last minute of speech before the
+  stall for the whole stall. Constructed: 350 s of speech, then 490 s of captured rows
+  with no `heard` completions, left share 1.0, 600 s rate 37.5 and recent rate 37.5, so
   `carries_no_room` returned False and the FIFO would have been held for the whole silence.
-- Journal check: in the 24 h replay this stale window held 77 s of FIFO audio whose newest
-  transcription was older than 60 s, 49 s of it at RMS <= 50.
+- Correction: commit `bc450b56d`'s message and the first version of this entry said the
+  energy gate drops silent rows before transcription so `heard` is never called; that is
+  not the production path (`worker()` calls `heard(seg.new_s, words)` after `process()`,
+  and `process` always returns 0 for a dropped row). The anchor still fixes the stall
+  class. The first record's 24 h replay figures (77 s stale-held; 220 vs 219 switch-outs)
+  were not re-derived by this correction.
 - Fix: the cut is `newest captured row (ev) - KEEP_RECENT_S`. Test
-  `test_source_floor_silent_source_with_no_transcriptions_is_abandoned` fails on the parent
-  revision and passes now. 89 passed, 2 skipped in `tests/test_audio_listener.py`;
-  `check_parsing` PASS. Replayed over the journal: 220 switch-outs (was 219), held FIFO
-  audio 38762 s with 5386 words unchanged - no observed content lost.
+  `test_source_floor_transcription_stall_does_not_read_stale_speech` fails on the parent
+  revision and passes now; `test_worker_counts_a_silent_fifo_row_as_captured_time` pins
+  that a 0-word FIFO row reaches `heard`.
+  `tests/test_audio_listener.py`; `check_parsing` PASS. Replayed over the journal at
+  the time: 220 switch-outs (was 219), held FIFO audio 38762 s with 5386 words unchanged -
+  no observed content lost (first record, not re-derived).
 
 2026-12-23 00:37Z (speaker, inbox wake): the call watcher's lookback follows the last answer.
 - The defect recorded open at 23:00Z on 12-22: one `STREAM_LOOKBACK_S` (1 h) bound both the

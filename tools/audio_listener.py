@@ -1118,10 +1118,13 @@ class SourceFloor:
         the source is transcribing now, which is what a keep claims. Same denominator and
         minimum evidence as words_per_100s, over its own span.
 
-        The span ends at the newest captured row (`ev`), not the newest transcription: a
-        silent source's rows are dropped by the energy gate before transcription, so `words`
-        stops growing while `ev` keeps arriving, and a cut from `words` would keep reading
-        the last minute of speech for as long as the silence lasts.
+        The span ends at the newest captured row (`ev`), not the newest `heard` row: the
+        worker calls `heard` for every processed FIFO segment (0 words when the energy gate
+        dropped it or it carries no speech), so `words` normally advances with `ev`. They
+        diverge when transcription completions lag capture by more than KEEP_RECENT_S (a
+        worker blocked on GIGAAM_TIMEOUT_S or a queue backlog; journal 2026-12-21 19:01Z:
+        `elapsed_s` 60-77 s and FIFO row gaps of 242-372 s). A cut from `words` would then
+        keep reading the last minute of speech before the stall for the whole stall.
         """
         newest = self.ev[-1][0] if self.ev else (self.words[-1][0] if self.words else 0.0)
         cut = newest - KEEP_RECENT_S

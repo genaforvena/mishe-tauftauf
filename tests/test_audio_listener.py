@@ -1249,21 +1249,23 @@ def test_source_floor_decayed_rate_does_not_keep_a_silent_source():
     assert floor.carries_no_room()
 
 
-def test_source_floor_silent_source_with_no_transcriptions_is_abandoned():
-    """A source that goes silent but transcribes nothing must still be abandoned.
+def test_source_floor_transcription_stall_does_not_read_stale_speech():
+    """While transcription completions stall, a stale recent window must not keep the FIFO.
 
-    The energy gate drops digital-silence rows before transcription, so after speech stops
-    `heard` is never called and the newest word entry stays at the end of the speech. The
-    recent window is cut from that entry, so it keeps reading the last minute of speech
-    however long the silence lasts (journal replay: 267 s of RMS 85 FIFO rows held). The
-    cut belongs to the newest captured row, `ev`, not the newest word entry.
+    `heard` normally advances with every processed FIFO segment (0 words for a gate-dropped
+    or no-speech row), so it agrees with `ev` through digital silence. It stops while `ev`
+    keeps arriving when a worker stalls (GIGAAM_TIMEOUT_S is 60 s; journal 12-21 19:01Z:
+    elapsed_s 60-77 s, FIFO row gaps 242-372 s). A cut from the newest word entry then keeps
+    reading the last minute of speech for the whole stall (journal replay: 77 s of FIFO
+    audio held with the newest completion older than 60 s, 49 s of it at RMS <= 50). The
+    cut belongs to the newest captured row, `ev`.
     """
     floor = al.SourceFloor()  # the real 60 s hold and 600 s content window
     for i in range(50):
         floor.add(8.0, 900.0, now=i * 7.0)
         floor.heard(8.0, 3, now=i * 7.0)  # speech: 37.5 words/100 s
     for i in range(50, 120):
-        floor.add(8.0, 0.0, now=i * 7.0)  # 490 s of digital silence, none of it transcribed
+        floor.add(8.0, 0.0, now=i * 7.0)  # capture rows keep arriving, no heard completions
     assert floor.floor_share() == 1.0
     assert floor.words_per_100s() >= al.KEEP_WORDS_PER_100S  # the long window still remembers
     assert floor.carries_no_room()
@@ -1291,6 +1293,22 @@ def test_worker_counts_words_only_from_the_fifo(monkeypatch):
               "/home/mesh-home/.config/goluboytooth/capture.fifo")
     # One 7 s FIFO row with 4 words: the camera's row was not counted.
     assert floor.words_per_100s() == pytest.approx(100.0 * 4 / 7.0)
+
+
+def test_worker_counts_a_silent_fifo_row_as_captured_time(monkeypatch):
+    """A FIFO row yielding no words still reaches `heard` and grows the content denominator.
+
+    The gate can drop a segment before transcription, but the worker calls `heard(seg.new_s,
+    0)` for every processed FIFO segment; that is why a run of silence pulls the content
+    rate down and why the recent window's anchor only matters when completions stall.
+    """
+    monkeypatch.setattr(al, "process", lambda seg, *a: 0)
+    q = queue.Queue()
+    q.put(al.Segment(0.0, b"\0\0" * 8, 7.0, source="capture.fifo"))
+    q.put(None)
+    floor = al.SourceFloor(hold_s=8.0, content_s=8.0)
+    al.worker(q, al.Ledger(), None, {}, "livingroom", "plughw:Camera", floor, "capture.fifo")
+    assert len(floor.words) == 1 and floor.words_per_100s() == 0.0
 
 
 def test_source_floor_reset_forgets_level_and_words():
