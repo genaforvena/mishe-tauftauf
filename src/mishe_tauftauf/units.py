@@ -807,7 +807,17 @@ def _retire_listed_signals(cfg, producers) -> list[str]:
     retired = []
     for unit in units_listed:
         base = unit.removesuffix(".service")
-        candidates = [base, signal_name(f"{cfg.prefix}-producer-{base}.service")]
+        bases = [base]
+        # A retired row may name the unit with the plant prefix (the real
+        # producer name, mishe-producer-X.service) instead of the signal name
+        # X. Signal-coverage then reads X stale forever: 2026-12-22 retired
+        # mishe-producer-note3-body-app.service and left note3-body-app.
+        prefixed = f"{cfg.prefix}-producer-"
+        if base.startswith(prefixed) and len(base) > len(prefixed):
+            bases.append(base[len(prefixed):])
+        candidates = []
+        for stem in bases:
+            candidates += [stem, signal_name(f"{cfg.prefix}-producer-{stem}.service")]
         for name in candidates:
             if name in declared or name not in signal_store.registry(cfg.home):
                 continue

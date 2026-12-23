@@ -265,6 +265,25 @@ def test_sync_retires_signals_listed_as_retired_in_duties_manifest(cfg):
     assert again.retired == []
 
 
+def test_sync_retires_signal_of_prefixed_retired_producer_unit(cfg):
+    # 2026-12-22: duties.json retired the real unit name
+    # mishe-producer-note3-body-app.service but the signal is note3-body-app.
+    # Pruning derived candidates only from the prefixed stem, so the orphan
+    # registration stayed and signal-coverage read it stale forever.
+    import json as _json
+    (cfg.repo / "duties.json").write_text(_json.dumps({
+        "duties": [], "retired": [{"units": ["mishe-producer-gone-sampler.service"],
+                                    "why": "dead device"}],
+    }), encoding="utf-8")
+    store.register(cfg.home, "gone-sampler", max_age=900, subscribers=["senses"])
+    store.register(cfg.home, "failed-mishe-producer-gone-sampler-service",
+                   max_age=604800, subscribers=["health"])
+    report = units.sync(cfg, ROLES, runner=lambda c: None)
+    assert set(report.retired) == {"gone-sampler", "failed-mishe-producer-gone-sampler-service"}
+    assert "gone-sampler" not in store.registry(cfg.home)
+    assert "failed-mishe-producer-gone-sampler-service" not in store.registry(cfg.home)
+
+
 def test_sync_reclaims_a_foreign_marked_unit_of_ours_and_doctor_goes_green(cfg):
     # 2026-11-20 03:54Z: the second plant's promotion rendered with prefix="mishe"
     # but its own MARKER, rewriting 179 of this plant's units so doctor saw them
