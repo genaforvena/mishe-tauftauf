@@ -14,8 +14,14 @@ A ``role`` cool-off blocks only the role that recorded it; ``account`` and
 ``at`` to ``at + cool_off_s``: a select recorded after that row in ledger order
 and at the start second is inside the window, the end is exclusive (ledger
 ``at`` stamps have one-second resolution, so the row order resolves a select in
-the same second).  Only the newest 2,000 ledger rows are read, the same tail
-the router scans; an older violation is out of the observation window.
+the same second).  Selects are read from the newest 2,000 ledger rows, the same
+tail the router scans; a violation older than that tail is out of the
+observation window.  Cool-off rows are read further back than the tail, by
+time, because a persisted window lasts up to a day (``MAX_COOL_OFF_S``, the
+router's quota ceiling) while 2,000 rows cover hours: a cool-off row that left
+the tail would otherwise hide a select still inside its window (2026-12-23:
+the longest window in the ledger spanned 1,757 rows and one 24 h stretch held
+1,826 rows, so a burst pushes a day-long window out of a 2,000-row tail).
 
 Exit: 0 GREEN, 2 RED, 3 UNKNOWN.
 """
@@ -29,6 +35,7 @@ from pathlib import Path
 GREEN, RED, UNKNOWN = 0, 2, 3
 LEDGER_RELATIVE = Path("engine/routing-ledger.jsonl")
 TAIL_ROWS = 2000
+MAX_COOL_OFF_S = 86400  # engine_router.MAX_QUOTA_COOL_OFF_S: the longest persisted window
 MAX_REPORTED = 5
 SCOPES = ("role", "all", "account")
 EVENTS = ("outcome", "fallback")
@@ -58,8 +65,28 @@ def _tail_rows(path: Path, max_rows: int) -> list:
     return ledger_tail_events(path, max_rows)
 
 
-def violations(rows: list) -> list[tuple]:
-    """(cool-off row, select row) pairs where the select falls inside the cool-off."""
+def _rows_since(path: Path, since_s: float) -> list:
+    """The decoded ledger rows that can be stamped at or after ``since_s``, oldest first."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from mishe_tauftauf.router_text import ledger_events
+    return list(ledger_events(path, since_ms=since_s * 1000))
+
+
+def _oldest_select_s(rows: list):
+    """The earliest select ``at`` in ``rows`` as epoch seconds, or None when no select has one."""
+    stamps = [_at_s(row.get("at")) for row in rows
+              if isinstance(row, dict) and row.get("event") == "select"]
+    stamps = [stamp for stamp in stamps if stamp is not None]
+    return min(stamps) if stamps else None
+
+
+def violations(rows: list, select_from: int = 0) -> list[tuple]:
+    """(cool-off row, select row) pairs where the select falls inside the cool-off.
+
+    ``select_from`` is the index of the first row whose selects are reported: rows
+    before it are cool-off context read back past the observation window, and a
+    select among them was already dispositioned as out of the tail.
+    """
     cools = []
     selects = []
     for pos, row in enumerate(rows):
@@ -88,7 +115,7 @@ def violations(rows: list) -> list[tuple]:
         # (2026-12-22: the 1677 s account row at 19:09:16Z was overwritten by 1317 s at
         # 19:09:17Z and the selects at 19:35:23Z landed inside the first).
         for spos, at, key, srow in selects:
-            if spos <= cpos or not (start <= at < end) or key not in keys:
+            if spos < select_from or spos <= cpos or not (start <= at < end) or key not in keys:
                 continue
             if scope == "role" and srow.get("role") != role:
                 continue
@@ -106,10 +133,14 @@ def evaluate(home: Path, now_s: float | None = None) -> tuple[int, str]:
     path = home / LEDGER_RELATIVE
     try:
         rows = _tail_rows(path, TAIL_ROWS)
+        oldest = _oldest_select_s(rows)
+        if oldest is not None:
+            rows = _rows_since(path, oldest - MAX_COOL_OFF_S)
     except (OSError, ValueError, ImportError) as exc:
         return UNKNOWN, (f"engine-cooloff-violations: ledger unreadable "
                          f"({type(exc).__name__}: {exc}); UNKNOWN")
-    hits = violations(rows)
+    select_from = max(0, len(rows) - TAIL_ROWS)
+    hits = violations(rows, select_from)
     if hits:
         shown = "; ".join(
             f"{srow.get('at')} {srow.get('role')} selected {srow.get('key')} inside "
@@ -120,9 +151,10 @@ def evaluate(home: Path, now_s: float | None = None) -> tuple[int, str]:
                      f"a cool-off their own scope covers: {shown}{more}")
     cools = sum(1 for r in rows if isinstance(r, dict) and r.get("event") in EVENTS
                 and r.get("scope") in SCOPES and _num(r.get("cool_off_s")) and r["cool_off_s"] > 0)
-    selects = sum(1 for r in rows if isinstance(r, dict) and r.get("event") == "select")
+    selects = sum(1 for r in rows[select_from:] if isinstance(r, dict) and r.get("event") == "select")
     return GREEN, (f"engine-cooloff-violations: GREEN no select inside a same-scope cool-off "
-                   f"in the newest {len(rows)} ledger row(s) ({cools} cool-off row(s), {selects} select(s))")
+                   f"in the newest {len(rows) - select_from} ledger row(s) "
+                   f"({cools} cool-off row(s) over {len(rows)} row(s), {selects} select(s))")
 
 
 def main(argv=None) -> int:

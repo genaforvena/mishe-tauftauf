@@ -372,7 +372,8 @@ reboot at ...)` when one applies. A missing, unreadable or malformed trip record
 or boot list is skipped, never guessed: an unreadable boot list explains nothing
 and the select stays RED.
 A select that lands inside a cool-off its own scope covers is a routing defect, not
-demand noise: `engine-cooloff-violations` scans the same 2,000-row tail and is RED
+demand noise: `engine-cooloff-violations` reads selects from the same 2,000-row tail
+and cool-off rows further back by time (a window lasts up to a day) and is RED
 naming each cool-off and select, GREEN when none is in the tail, UNKNOWN when the
 ledger cannot be read. A `role` cool-off blocks only its role; `account` and `all`
 block every role (2026-11-28: one senses select followed a no-yield outcome before

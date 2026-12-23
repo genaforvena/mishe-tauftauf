@@ -117,3 +117,25 @@ def test_cooled_key_select_inside_shared_cooloff_is_red(tmp_path):
     code, line = check.evaluate(_site(tmp_path, [row, _select(role="health")]), NOW)
     assert code == 2 and "omp:a:-" in line
 
+
+def test_day_long_cooloff_row_older_than_the_tail_still_covers_its_select(tmp_path):
+    # A persisted window lasts up to a day while 2,000 rows cover hours: the cool-off
+    # row leaves the tail but its select stays in it. The select must still be RED,
+    # and a select that already left the tail stays out of the observation window.
+    cool = _cool(at="2026-12-21T00:00:00Z", scope="account", off=86400)
+    disposed = _select(at="2026-12-21T00:05:00Z")
+    filler = [{"at": f"2026-12-21T01:{i // 60:02d}:{i % 60:02d}Z", "event": "none"}
+              for i in range(2000)]
+    inside = _select(at="2026-12-21T12:00:00Z", role="health")
+    code, line = check.evaluate(_site(tmp_path, [cool, disposed, *filler, inside]), NOW)
+    assert code == 2 and "2026-12-21T12:00:00Z health selected" in line
+    assert "2026-12-21T00:05:00Z" not in line
+
+
+def test_select_outside_a_day_long_cooloff_is_green(tmp_path):
+    cool = _cool(at="2026-12-20T00:00:00Z", scope="account", off=86400)
+    filler = [{"at": f"2026-12-20T02:{i // 60:02d}:{i % 60:02d}Z", "event": "none"}
+              for i in range(2000)]
+    code, _ = check.evaluate(_site(tmp_path, [cool, *filler, _select(at="2026-12-21T05:00:00Z")]), NOW)
+    assert code == 0
+
