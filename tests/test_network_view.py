@@ -3670,6 +3670,21 @@ def test_value_first_never_repeats_a_clause():
     assert short.count("noise -53 dBm") == 1, short
 
 
+def test_value_first_charges_each_repeated_field_it_prints():
+    # Review of 719a82f0b (2026-12-23): the keep set held field texts, so two
+    # identical head fields were charged once and printed twice, overflowing
+    # the row's budget by one field. Each occurrence must be kept or dropped
+    # on its own.
+    row = "  X  100 ms  jitter 0.06 ms  jitter 0.06 ms; sample 40 s old"
+    for cols in (48, 50, 55):
+        short = view._value_first(row, cols)
+        assert len(short) <= cols, (cols, short)
+        assert short.count("jitter 0.06 ms") <= 1, (cols, short)
+    # Both copies still print when the pane has room for both.
+    wide = view._value_first(row, 80)
+    assert wide.count("jitter 0.06 ms") == 2, wide
+
+
 def test_narrow_radio_row_keeps_both_bands_beside_the_age():
     # Live 2026-12-17 17:11Z at 80 columns: the generic narrow cut kept only
     # "2.4 GHz ch 4 (2.427 GHz) …; read 128 s ago", dropping the 5 GHz channel

@@ -4732,21 +4732,27 @@ def _value_first(row, max_cols):
         # A measured field is a reading; a plain word ("0% loss") is context.
         # Numbered fields first, then any other word, each longest first (the
         # most reading per column) and only if it fits whole -- a field cut
-        # mid-way drops the number it exists to show. Then they are printed in
-        # the row's own order, so the shortened row reads as written.
-        ranked = sorted(words, key=lambda f: (not any(ch.isdigit() for ch in f), -len(f)))
+        # mid-way drops the number it exists to show. Each occurrence is kept
+        # or dropped on its own, because a text can repeat ("jitter 0.06 ms"
+        # twice in one row): a keep set of texts charged the first copy and
+        # printed both, overflowing the budget (review of 719a82f0b,
+        # 2026-12-23). Kept occurrences print in the row's own order, so the
+        # shortened row reads as written.
+        ranked = sorted(range(len(words)),
+                        key=lambda i: (not any(ch.isdigit() for ch in words[i]), -len(words[i])))
         keep, left = set(), room
-        for field in ranked:
-            if len(field) + 2 <= left:
-                keep.add(field)
-                left -= len(field) + 2
-        for field in words:
-            if field in keep:
+        for i in ranked:
+            if len(words[i]) + 2 <= left:
+                keep.add(i)
+                left -= len(words[i]) + 2
+        for i, field in enumerate(words):
+            if i in keep:
                 pieces.append(field)
         # The sparkline is shortened while a measured field still fits, and
         # dropped rather than shown beside a reading it pushed off the pane
         # (live 80x24 2026-12-21 18:11Z: "0% loss █" stayed, "jitter 0.06 ms" went).
-        if bars and not any(f not in keep and any(ch.isdigit() for ch in f) for f in words):
+        if bars and not any(i not in keep and any(ch.isdigit() for ch in f)
+                            for i, f in enumerate(words)):
             pieces.append(bars[:max(1, left - 1)])
         room = 0
     # Then the whole clauses, the numbered ones first: a clause cut mid-way
