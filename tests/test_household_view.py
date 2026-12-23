@@ -2126,6 +2126,27 @@ def test_fit_keeps_the_map_evidence_line_when_the_closing_tail_is_trimmed():
     assert "WHERE IS ILYA" in joined and "PATTERNS:" in joined, joined
 
 
+def test_fit_keeps_the_transcript_header_note_and_newest_line_above_older_head():
+    # 2026-12-23: live head rows grew enough that the closing fallback trimmed
+    # the trimmable head from its end, dropping the transcript's newest line
+    # (and then its header) that the shrink passes had preserved.
+    lines = ([f"  older head row {i}" for i in range(30)]
+             + ["TEXT AROUND US (host screen only; read-only tail of today's private transcript)",
+                "  ... 3 more transcript line(s) cut to fit the pane",
+                "  00:00:00Z  Привет дом",
+                "",
+                "DAYLIGHT, RHYTHM (camera source; all retained days; not validated)",
+                "  camera: no ok frame on record (curve is UNKNOWN, not dark)",
+                "WHERE IS ILYA: UNKNOWN. Not validated against labels yet.",
+                "PATTERNS: collecting (signatures.jsonl); none claimed yet."])
+    out = hv._fit_lines(lines, 12)
+    assert len(out) <= 12, out
+    joined = "\n".join(out)
+    assert "TEXT AROUND US" in joined, joined
+    assert "00:00:00Z  Привет дом" in joined, joined
+    assert "WHERE IS ILYA" in joined and "PATTERNS:" in joined, joined
+
+
 def test_coverage_line_counts_only_the_trailing_day():
     now = 1_800_000_000.0
     cam = {"rows": [

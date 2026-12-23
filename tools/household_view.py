@@ -2286,26 +2286,33 @@ def _fit_lines(lines, max_rows):
         tail = rows[tail_at:]
         note_at = next((i for i, r in enumerate(rows)
                         if "transcript line(s) cut" in r), None)
-        head = rows[:(note_at + 2) if note_at is not None else tail_at]
+        # Keep the transcript section's header, omission note and kept newest
+        # line (body follows the note) apart from the trimmable middle head, so
+        # trimming older head rows cannot drop the transcript the passes kept.
+        keep_from = note_at
+        if note_at is not None and note_at > 0 and rows[note_at - 1].startswith("TEXT AROUND US"):
+            keep_from = note_at - 1
+        transcript = rows[keep_from:note_at + 2] if note_at is not None else []
+        head = rows[:keep_from] if note_at is not None else rows[:tail_at]
         def _protected(r):
             return ("camera dark" in r or "no ok frame" in r
                     or "hours 00Z..23Z" in r
                     or r.startswith(("  MAP EVIDENCE", "  hint only")))
-        while len(head) + len(tail) > max_rows - 1 and len(tail) > 6:
+        while len(head) + len(transcript) + len(tail) > max_rows - 1 and len(tail) > 6:
             drop = next((i for i in range(1, len(tail))
                          if not _protected(tail[i])
                          and not tail[i].startswith(("  RHYTHM", "WHERE IS", "PATTERNS"))), None)
             if drop is None:
                 break
             tail = tail[:drop] + tail[drop + 1:]
-        while len(head) + len(tail) > max_rows - 1 and len(head) > 1:
+        while len(head) + len(transcript) + len(tail) > max_rows - 1 and len(head) > 1:
             head = head[:-1]
-        if len(head) + 1 + len(tail) <= max_rows:
-            cut = len(rows) - len(head) - len(tail)
+        if len(head) + len(transcript) + 1 + len(tail) <= max_rows:
+            cut = len(rows) - len(head) - len(transcript) - len(tail)
             note = ("  ... %d more lines cut to fit the pane (middle sections above/below; "
                     "DAYLIGHT and the closing lines are below)" % cut)[:MAX_COLS]
-            return head + [note] + tail
-        return (head + tail)[:max_rows]
+            return head + transcript + [note] + tail
+        return (head + transcript + tail)[:max_rows]
     tail_n = min(12, max(1, max_rows - 2))
     head_n = max(1, max_rows - 1 - tail_n)
     cut = len(rows) - head_n - tail_n
