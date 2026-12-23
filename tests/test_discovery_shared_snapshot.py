@@ -12,10 +12,7 @@ word when the shared read fails.
 """
 from __future__ import annotations
 
-import json
 import subprocess
-import sys
-import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -74,12 +71,10 @@ def _counting_reads(monkeypatch):
         return original_frames(handle, start_sequence=start_sequence, offset=offset,
                                size=size, extra=extra)
 
-    def counting_snapshot(handle, *, home, start_sequence, offset, size, project=False,
-                          fold=None):
-        calls.append({"reader": "snapshot", "size": size, "offset": offset,
-                      "fold": fold is not None})
+    def counting_snapshot(handle, *, home, start_sequence, offset, size, project=False):
+        calls.append({"reader": "snapshot", "size": size, "offset": offset})
         return original_snapshot(handle, home=home, start_sequence=start_sequence,
-                                 offset=offset, size=size, project=project, fold=fold)
+                                 offset=offset, size=size, project=project)
 
     monkeypatch.setattr(feedmod, "_spawn_frames", counting_frames)
     monkeypatch.setattr(feedmod, "_spawn_snapshot", counting_snapshot)
@@ -262,62 +257,3 @@ def test_shared_readings_fold_a_dm_inside_the_window(tmp_path):
     assert [(source, target, sequence) for _, source, target, sequence in dms] == [
         ("health", "genome", 1), ("genome", "health", 2)]
 
-
-def test_projection_fold_drains_stderr_larger_than_a_pipe_buffer(tmp_path, monkeypatch):
-    """A fold block over the 64 KiB pipe buffer must not deadlock the stream.
-
-    The child streams every ``P`` line on stdout and only at the end writes
-    its aggregate block on stderr; on a long tape that block is tens of
-    megabytes. Reading stderr only after ``wait`` blocks the child in
-    ``pipe_write`` while the parent waits for stdout EOF, and the scan times
-    out with a live child. The stream must drain both pipes concurrently.
-    """
-    named_count = 5000  # ~325 KiB of named digests, well past the pipe capacity
-    script = tmp_path / "fake-snapshot"
-    script.write_text(
-        f"#!{sys.executable}\n"
-        "import sys\n"
-        "named = ','.join(f'{i:064x}' for i in range(5000))\n"
-        "sys.stdout.write('P 1 0 2026-10-06T12:30:00Z health 0 0 0 0 0 - - - - - - -\\n')\n"
-        "sys.stdout.flush()\n"
-        "sys.stderr.write('N ' + named + '\\nX -\\nS 1 -\\n')\n"
-        "sys.stderr.flush()\n",
-        encoding="utf-8")
-    script.chmod(0o755)
-    monkeypatch.setenv("MISHE_SNAPSHOT_BIN", str(script))
-    tape = tmp_path / "chat.log"
-    tape.write_bytes(b"v1 00000000000000000001 2026-10-06T12:30:00Z health ::\n    | hi\n    .\n")
-
-    spawns = []
-    real_spawn = feedmod._spawn_snapshot
-
-    def recording_spawn(*args, **kwargs):
-        proc = real_spawn(*args, **kwargs)
-        spawns.append(proc)
-        return proc
-
-    monkeypatch.setattr(feedmod, "_spawn_snapshot", recording_spawn)
-    aggregates: dict = {}
-    entries = []
-
-    def consume():
-        with tape.open("rb") as handle:
-            entries.extend(feedmod._snapshot_projection_stream(
-                handle, home=tmp_path, offset=0, size=tape.stat().st_size,
-                fold=(datetime.now(timezone.utc), ["health"]), aggregates=aggregates))
-
-    reader = threading.Thread(target=consume, daemon=True)
-    reader.start()
-    reader.join(15)
-    try:
-        assert not reader.is_alive(), (
-            "projection stream deadlocked on a fold block larger than the stderr pipe buffer")
-    finally:
-        for proc in spawns:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
-    assert len(entries) == 1
-    assert entries[0].sequence == 1
-    assert len(aggregates["named"]) == named_count
-    assert aggregates["seen"] == 1

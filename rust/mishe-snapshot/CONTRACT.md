@@ -91,12 +91,9 @@ S <seen> <tape-start|->               entries folded and the first timestamp
 
 - The window is the six hours before the run; `D` and `O` keep only entries
   inside it, compared as padded timestamps (`project::stamp`), which sort like
-  the decoded datetimes Python compares. A consumer that already fixed the
-  window passes `--window-start ISO` (with `--roles`) so both sides fold one
-  window instead of re-deriving it after the spawn; the two flags go together.
+  the decoded datetimes Python compares.
 - `W` tracks the roles seated in `SITE/charters` (`roles.declared`), exactly
-  the recurrence reading's set, or the comma-separated `--roles` list when the
-  consumer passes one.
+  the recurrence reading's set.
 - `R` keeps the first citation of every record digest for deduplication but
   emits only those at or after the window start: a record first cited before
   it cannot disposition a DM in the window (`_coord_dm_disposition_age` skips

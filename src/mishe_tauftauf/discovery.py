@@ -8128,18 +8128,48 @@ def _scan_tape_readings(home: Path, trace=None) -> dict | None:
         roles = loop_stall_roles(home)
         now = datetime.now(timezone.utc)
         window_start = now - timedelta(seconds=DM_DISPOSITION_WINDOW_SECONDS)
-        aggregates: dict = {}
         named_records: set[str] = set()
         tape_start: list = []
         disp = _disposition_state()
         wake_history: dict[str, list[tuple[int, datetime | None]]] = {
             role: [] for role in roles}
+        seen = 0
+
+        def observe(entry) -> None:
+            nonlocal seen
+            if seen == 0:
+                try:
+                    tape_start.append(decode_timestamp(entry.timestamp))
+                except (ValueError, TypeError):
+                    pass
+            named_records.update(entry.named)
+            if entry.source == "seed" and entry.wake is not None:
+                role, observation = entry.wake
+                if role in wake_history:
+                    wake_history[role].append((observation, _entry_timestamp(entry)))
+            try:
+                ts = datetime.fromisoformat(entry.timestamp.replace("Z", "+00:00"))
+                in_window = ts >= window_start
+                if entry.dm_target is not None and in_window:
+                    disp["all_dms"].append(
+                        (ts, entry.source, entry.dm_target, entry.sequence))
+                if entry.ref_digest is not None:
+                    disp["ref_time"].setdefault(entry.ref_digest, ts)
+                if in_window and entry.outcome_role is not None:
+                    if entry.body is None:
+                        raise TapeUnknown("projection omitted a wall-outcome body")
+                    disp["outcome_entries"].append(
+                        (ts, entry.outcome_role, entry.body))
+            except (OSError, ValueError, TapeUnknown) as exc:
+                if disp["fault"] is None:
+                    disp["fault"] = exc
+            seen += 1
 
         entry_home = Path(home)
 
         def projected_entries():
-            for entry in feed.iter_projection(trace=report, fold=(window_start, roles),
-                                              aggregates=aggregates):
+            for entry in feed.iter_projection(trace=report):
+                observe(entry)
                 # classify_outcomes skips every entry with no reserved header
                 # and no reference line before reading its body; only the rest
                 # need an entry, and the projection kept their bodies.
@@ -8152,35 +8182,6 @@ def _scan_tape_readings(home: Path, trace=None) -> dict | None:
     except (OSError, ValueError, RecordsUnknown, TapeUnknown):
         return None
     if coverage.get("unavailable"):
-        return None
-    # The child folded the same projection in the same pass; the aggregate block
-    # is what the Python observe() fold used to produce, so the readings are
-    # rebuilt from it field by field, not re-derived from the entry stream.
-    # An unparseable timestamp keeps the entry with a None stamp, as the
-    # observe fold did; a missing aggregate field is a failed shared read.
-    try:
-        named_records.update(aggregates["named"])
-        if aggregates["tape_start"] is not None:
-            try:
-                tape_start.append(decode_timestamp(aggregates["tape_start"]))
-            except (ValueError, TypeError):
-                pass
-        for role, observation, timestamp in aggregates["wake"]:
-            if role in wake_history:
-                try:
-                    stamp = decode_timestamp(timestamp)
-                except (ValueError, TypeError):
-                    stamp = None
-                wake_history[role].append((observation, stamp))
-        for digest, timestamp in aggregates["ref_time"]:
-            disp["ref_time"].setdefault(digest, decode_timestamp(timestamp))
-        for sequence, ts, source, target in aggregates["dms"]:
-            disp["all_dms"].append((decode_timestamp(ts), source, target, sequence))
-        for ts, role, body in aggregates["outcomes"]:
-            disp["outcome_entries"].append((decode_timestamp(ts), role, body))
-        if aggregates["omitted_outcome_body"]:
-            disp["fault"] = TapeUnknown("projection omitted a wall-outcome body")
-    except (KeyError, ValueError, TypeError):
         return None
     return {"roles": roles, "now": now, "wake_history": wake_history,
             "disp": disp, "named_records": named_records,

@@ -8378,3 +8378,25 @@ is real and consistent, but the fold does the same work in the child: the trade
 is 1:1, so the `snapshot_s` bar (2% of 6.28 s, 0.126 CPU-s) is not cleared by a
 total that does not move. This confirms 10.296 on a second, cleaner pair and
 does not support keeping the wiring on performance grounds.
+
+### 10.298 The wiring retired: `5b148fece` reverted, the Rust `--fold` left with no consumer (2026-12-23)
+
+10.296 and 10.297 agree that the wired fold trades parent CPU for the same
+child CPU, a 1:1 exchange that clears no `snapshot_s` bar. This wake reverted
+`5b148fece` (the scan consuming the aggregates): `_scan_tape_readings` gets its
+`observe()` fold back and no longer passes `fold`/`aggregates`, so the
+`Path(home)` hoist in `6111f20a7` is kept, the stderr drain from `cf5965404`
+stays (it is only used with a fold), and the plan keeps 10.295-10.297 as the
+record of what was measured.
+
+`mishe-snapshot read --fold` still exists in the Rust binary and its
+CONTRACT.md section, but nothing in the Python tree passes it now: it is an
+unconsumed capability, kept only because the binary's own contract documents
+it. A later slice either finds it a consumer or removes it from the crate.
+
+The fold-only tests went with the wiring (`test_projection_fold_drains_stderr
+_larger_than_a_pipe_buffer`); `test_shared_readings_fold_a_dm_inside_the_window`
+stays because it exercises the restored Python observe fold's `D`-line path
+through the scan's readings. Suites: `tests/test_discovery_shared_snapshot.py`
+and `tests/test_scan_stage_trace.py` pass against HEAD source, and the crate
+`cargo check` passes.

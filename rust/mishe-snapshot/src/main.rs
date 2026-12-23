@@ -65,8 +65,6 @@ fn main() -> ExitCode {
     let mut records_fd: Option<RawFd> = None;
     let mut project_mode = false;
     let mut fold_mode = false;
-    let mut window_start: Option<String> = None;
-    let mut roles: Option<Vec<String>> = None;
     let mut i = 2;
     while i < args.len() {
         match args[i].as_str() {
@@ -114,26 +112,6 @@ fn main() -> ExitCode {
                 project_mode = true;
                 i += 1;
             }
-            "--window-start" => {
-                let Some(value) = args.get(i + 1) else {
-                    return usage();
-                };
-                window_start = Some(value.clone());
-                i += 2;
-            }
-            "--roles" => {
-                let Some(value) = args.get(i + 1) else {
-                    return usage();
-                };
-                roles = Some(
-                    value
-                        .split(',')
-                        .filter(|role| !role.is_empty())
-                        .map(str::to_string)
-                        .collect(),
-                );
-                i += 2;
-            }
             _ => return usage(),
         }
     }
@@ -169,29 +147,14 @@ fn main() -> ExitCode {
         pass.set_records_fd(fd);
     }
     let mut record_fault: Option<Fault> = None;
-    // The fold's window and tracked roles are the scan's own, passed by the
-    // consumer so both sides fold one window: the consumer took `now` and the
-    // role set before spawning, and re-deriving them here would drift across
-    // the spawn. Without them the defaults are the disposition window ending
-    // now and the site's seated roles.
-    let mut fold = match (window_start, roles) {
-        (None, None) => {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
-            fold::Fold::new(
-                fold::seated_roles(&home),
-                fold::utc_stamp(now.saturating_sub(fold::DM_DISPOSITION_WINDOW_SECONDS)),
-            )
-        }
-        (window_start, roles) => {
-            let (Some(window_start), Some(roles)) = (window_start, roles) else {
-                return usage();
-            };
-            fold::Fold::new(roles, project::stamp(&window_start))
-        }
-    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut fold = fold::Fold::new(
+        fold::seated_roles(&home),
+        fold::utc_stamp(now.saturating_sub(fold::DM_DISPOSITION_WINDOW_SECONDS)),
+    );
 
     let result = frames::read(input, start, base_offset, |entry| {
         if record_fault.is_some() {
