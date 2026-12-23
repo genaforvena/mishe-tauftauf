@@ -998,3 +998,19 @@ def test_select_only_skips_a_start_whose_role_is_still_running(tmp_path):
     # Once the role is neither open nor locked, the same start is the kill it looks like.
     code, msg, _ = mod.evaluate([sel(wake=wake, role="genome")], tmp_path, NOW)
     assert code == 2 and "1 select-only start(s)" in msg
+
+def test_ledger_tail_reaches_back_past_the_select_only_bound(tmp_path):
+    # Review of 0a7d0db0: a fixed 4000-line tail could cut a receiptless select older than the
+    # 24 h retention out of view and read GREEN. The reader must grow until it covers the bound.
+    ledger = tmp_path / "routing-ledger.jsonl"
+    old_at = NOW - mod.SELECT_ONLY_MAX_S + 600
+    rows = [json.dumps({"at": strftime("%Y-%m-%dT%H:%M:%SZ", gmtime(old_at)), "event": "select",
+                        "wake": "wake-old-1", "role": "genome", "key": "k"})]
+    filler = json.dumps({"at": strftime("%Y-%m-%dT%H:%M:%SZ", gmtime(NOW - 60)), "event": "note",
+                         "wake": "", "role": "x", "key": "y"})
+    rows += [filler] * 9000
+    ledger.write_text("\n".join(rows) + "\n")
+    lines = mod.ledger_tail(ledger, NOW)
+    events = [mod.decode(line) for line in lines]
+    assert any(ev and ev["event"] == "select" and ev["wake"] == "wake-old-1" for ev in events)
+    assert len(lines) > mod.LEDGER_TAIL_LINES

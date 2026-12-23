@@ -903,6 +903,42 @@ def evaluate(events, home, now):
                + fleet_day_note(events, now) + missing_detail), event
 
 
+LEDGER_TAIL_LINES = 4000
+"""First read of the routing ledger; grown until it reaches back past the select-only bound.
+
+A select-only start is retained for SELECT_ONLY_MAX_S, so its ``select`` row must stay inside the
+lines read. The former fixed 4000-line tail covered about 85 h at the measured rate, but a busier
+ledger would cut a receiptless select out of view and read it GREEN (review of 0a7d0db0).
+"""
+
+
+def ledger_tail(ledger, now):
+    """Last lines of the ledger, enough to reach back to ``now - SELECT_ONLY_MAX_S``."""
+    with open(ledger, "rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        size = fh.tell()
+        want = LEDGER_TAIL_LINES
+        while True:
+            # Read a window from the end sized by the wanted line count (~512 B per row, doubled).
+            chunk = min(size, max(want * 1024, 1 << 20))
+            fh.seek(size - chunk)
+            data = fh.read(chunk).decode("utf-8", errors="replace")
+            lines = data.splitlines()
+            if chunk < size:
+                lines = lines[1:]  # the first line may be cut mid-row
+            if chunk >= size:
+                return lines
+            oldest = None
+            for line in lines:
+                ev = decode(line)
+                if ev is not None:
+                    oldest = ev["at"]
+                    break
+            if oldest is not None and oldest <= now - SELECT_ONLY_MAX_S:
+                return lines
+            want *= 2
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--home", type=Path, required=True)
@@ -912,7 +948,8 @@ def main(argv=None):
         print("wake-waste: no routing ledger; cannot tell", file=sys.stderr)
         return 3
     try:
-        events = [decode(line) for line in ledger.read_text().splitlines()[-4000:]]
+        lines = ledger_tail(ledger, time.time())
+        events = [decode(line) for line in lines]
     except (OSError, UnicodeError) as exc:
         print(f"wake-waste: ledger unreadable: {exc}", file=sys.stderr)
         return 3
