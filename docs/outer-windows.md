@@ -719,7 +719,10 @@ also reads `mishe-containment-check.service` in the system journal from 5
 min before to 1 min after the archive stamp and states how many start
 timeouts it hit (a host stall starved the check and the 20 s sentinel aged
 out), says none occurred when the journal covers the window, or marks the
-evidence unavailable when the journal rotated past it. That past-trip
+evidence unavailable when the journal rotated past it (an empty window alone
+is not rotation: the check probes the newest entry at or before the window
+start, so a quiet host reads as covered and only a window with nothing left
+behind it is marked unavailable). That past-trip
 attribution does not change the check's exit code: a trip is a fact to read,
 not a fault this check judges.
 

@@ -661,9 +661,14 @@ def test_latest_trip_is_none_without_records_and_never_future(tmp_path):
 
 
 class _FakeSystemJournal:
-    """System journal reader for the check unit window and the coverage probe."""
+    """System journal reader for the check unit window and the coverage probe.
 
-    def __init__(self, timeout_lines=(), coverage_line="host journal line\n", returncode=0):
+    ``coverage_line`` is what the newest-entry probe prints: a ``short-unix`` line inside the
+    window (the journal covers it), a line from before the window (nothing was rotated away,
+    the window is just quiet) or nothing at all (rotated past the window).
+    """
+
+    def __init__(self, timeout_lines=(), coverage_line="500.0 host journal line\n", returncode=0):
         self.timeout_lines = list(timeout_lines)
         self.coverage_line = coverage_line
         self.returncode = returncode
@@ -711,6 +716,20 @@ def test_latest_trip_marks_rotated_journal_unavailable(tmp_path):
         json.dumps({"at": 900.0, "reason": "external sentinel missing/stale/failed"}))
     note = mod.latest_trip(tmp_path, 1000.0, run_sysj=_FakeSystemJournal(coverage_line=""))
     assert note.endswith("; mishe-containment-check.service timeout evidence unavailable (journal rotated past the trip)")
+
+
+def test_latest_trip_treats_a_quiet_window_as_covered(tmp_path):
+    # Review of ab7c549a: an empty 6-minute window read as rotation. The journal still holds an
+    # entry at or before the window start, so nothing rotated; the check simply did not run in it.
+    import json
+    mod = _load()
+    (tmp_path / "tripped-900.json").write_text(
+        json.dumps({"at": 900.0, "reason": "external sentinel missing/stale/failed"}))
+    journal = _FakeSystemJournal(coverage_line="500.0 mesh-home btmon[1]: old line\n")
+    note = mod.latest_trip(tmp_path, 1000.0, run_sysj=journal)
+    assert note.endswith("; no mishe-containment-check.service start timeout in the journal around the trip")
+    probe = journal.calls[-1]
+    assert probe[:2] == ["--until", "@600"] and "-n" in probe, "bounded probe at the window start"
 
 
 def test_latest_trip_reports_unreadable_journal(tmp_path):

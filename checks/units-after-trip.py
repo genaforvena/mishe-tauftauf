@@ -357,6 +357,25 @@ def trip_records(state: Path, now: float) -> list[tuple[float, str]]:
     return rows
 
 
+def journal_covered(run_sysj, since: int) -> bool:
+    """True when the journal still holds entries at or before ``since``, so an empty read means quiet.
+
+    An empty window alone is ambiguous: no entries can mean a quiet host or a journal that
+    rotated past the window (review of ab7c549a, 2026-12-23). journalctl's empty-window notice
+    is only a convention of some output formats (`-o cat` prints nothing at all), so presence is
+    decided by content: the newest entry at or before the window start. Rotation removes the
+    oldest entries first, so if anything at or before ``since`` survives, nothing in the window
+    was rotated away; if nothing does, the window cannot be vouched for. The probe is bounded to
+    one line (``--until @since -n 1``), so it reads a few KiB whatever the window.
+    """
+    cover = run_sysj(["--until", f"@{since}", "-n", "1", "-o", "short-unix", "--no-pager"])
+    if cover.returncode != 0:
+        raise RuntimeError(f"system journal coverage failed: {cover.stderr.strip()}")
+    lines = cover.stdout.strip().splitlines()
+    stamp = _line_timestamp(lines[-1]) if lines else None
+    return stamp is not None and stamp <= since
+
+
 def check_service_timeouts(run_sysj, at: float) -> tuple[int, bool]:
     """(timeout count, journal covered the window) for the containment check around a trip stamp.
 
@@ -373,10 +392,7 @@ def check_service_timeouts(run_sysj, at: float) -> tuple[int, bool]:
     if res.returncode != 0:
         raise RuntimeError(f"system journal {CHECK_UNIT} failed: {res.stderr.strip()}")
     count = sum(1 for line in res.stdout.splitlines() if CHECK_TIMEOUT_MARK in line)
-    cover = run_sysj(["--since", f"@{since}", "--until", f"@{until}", "-n", "1", "-o", "cat", "--no-pager"])
-    if cover.returncode != 0:
-        raise RuntimeError(f"system journal coverage failed: {cover.stderr.strip()}")
-    return count, bool(cover.stdout.strip())
+    return count, journal_covered(run_sysj, since)
 
 
 def latest_trip(state: Path, now: float, run_sysj=None) -> str | None:
