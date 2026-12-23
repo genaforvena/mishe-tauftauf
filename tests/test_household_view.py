@@ -1932,6 +1932,34 @@ def test_fit_keeps_the_first_signal_validity_reading_above_its_omission():
     assert "WHERE IS ILYA" in out[-1], out
 
 
+def test_fit_keeps_the_map_evidence_line_when_the_closing_tail_is_trimmed():
+    # The live closing tail is DAYLIGHT..PATTERNS; at 41 rows the backstop drops
+    # tail rows to fit. MAP EVIDENCE sits between the protected WHERE IS and
+    # PATTERNS and was the only unprotected closing row, so it vanished silently.
+    lines = [
+        "SIGNAL VALIDITY (one verdict is a reading, not a stable state)",
+        "  budget-claude: 3 verdict flips in 7d, GREEN in 50% of 4 verdicts",
+        "",
+        "SOUND, VOICE, SENSOR FEEDS",
+        "  LISTENER: LISTENING",
+        "TEXT AROUND US (host screen only; read-only tail of today's private transcript)",
+        "  tail",
+        "DAYLIGHT, RHYTHM (camera source; all retained days; not validated)",
+        "  camera dark for 31 h in at least one room — curve is the outage, not the room",
+        "           hours 00Z..23Z",
+        "  RHYTHM (provisional): lights out 02:44Z on 2026-11-10",
+        "WHERE IS ILYA: UNKNOWN. Not validated against labels yet.",
+        "  MAP EVIDENCE: RSSI room test 0/3 correct vs 33% by always guessing — "
+        "room placement is no better than a guess",
+        "PATTERNS: collecting (signatures.jsonl); none claimed yet.  BRUNO: no observation yet.",
+    ]
+    out = hv._fit_lines(lines, 10)
+    assert len(out) <= 10, out
+    joined = "\n".join(out)
+    assert "MAP EVIDENCE: RSSI room test 0/3 correct" in joined, joined
+    assert "WHERE IS ILYA" in joined and "PATTERNS:" in joined, joined
+
+
 def test_coverage_line_counts_only_the_trailing_day():
     now = 1_800_000_000.0
     cam = {"rows": [

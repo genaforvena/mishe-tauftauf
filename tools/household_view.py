@@ -2199,7 +2199,8 @@ def _fit_lines(lines, max_rows):
         head = rows[:(note_at + 2) if note_at is not None else tail_at]
         def _protected(r):
             return ("camera dark" in r or "no ok frame" in r
-                    or "hours 00Z..23Z" in r)
+                    or "hours 00Z..23Z" in r
+                    or r.startswith(("  MAP EVIDENCE", "  hint only")))
         while len(head) + len(tail) > max_rows - 1 and len(tail) > 6:
             drop = next((i for i in range(1, len(tail))
                          if not _protected(tail[i])
