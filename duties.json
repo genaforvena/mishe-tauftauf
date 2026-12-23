@@ -1301,7 +1301,7 @@
           "research-methods"
         ]
       },
-      "covers": "whether FIFO transcription completions lag capture past KEEP_RECENT_S (60 s), the class that made the recent-window anchor fix necessary: reads the 4 MB tail of spatial/work/household/audio.jsonl; GREEN when every FIFO row in the last hour has elapsed_s <= 60 (or listener rows exist but none are FIFO, so the FIFO judge is not in play); RED when a FIFO row took over 60 s, naming count, max and time; UNKNOWN when the journal is missing/unreadable or no listener rows fell in the window",
+      "covers": "whether FIFO transcription completions lag capture past KEEP_RECENT_S (60 s), the class that made the recent-window anchor fix necessary: reads the 4 MB tail of spatial/work/household/audio.jsonl; GREEN when every FIFO row in the last hour has elapsed_s <= 60 (or listener rows exist but none are FIFO, so the FIFO judge is not in play); RED when a FIFO row took over 60 s, naming count, max and time, or when a FIFO row failed without an elapsed_s (a worker exception or timeout writes none, and a timeout is exactly a stall); UNKNOWN when the journal is missing/unreadable or no listener rows fell in the window",
       "replaces": []
     },
     {

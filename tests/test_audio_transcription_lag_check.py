@@ -78,3 +78,12 @@ def test_missing_or_empty_journal_is_unknown(tmp_path):
     # Only non-listen rows in the window also count as no evidence.
     write_journal(tmp_path, [row(NOW - 10, mode="hint")])
     assert check.measure(tmp_path, now=NOW)["verdict"] == check.UNKNOWN
+
+
+def test_fifo_row_without_elapsed_is_red_not_absent(tmp_path):
+    # A worker exception (TimeoutExpired) writes no elapsed_s: it is a stall, not silence.
+    write_journal(tmp_path, [{"mode": "listen", "source": FIFO, "t": NOW - 200,
+                              "reason": "TimeoutExpired: GIGAAM_TIMEOUT_S"}])
+    r = check.measure(tmp_path, now=NOW)
+    assert r["verdict"] == check.RED
+    assert "failed without a lag reading" in r["why"]

@@ -14,7 +14,8 @@ Reads the newest rows of SITE_HOME/spatial/work/household/audio.jsonl (bounded 4
 
   GREEN    FIFO rows exist in the window and every ``elapsed_s`` is <= 60 s, or the
            window has listener rows but none from the FIFO (camera active, no FIFO judge)
-  RED      at least one FIFO row in the window has ``elapsed_s`` > 60 s
+  RED      at least one FIFO row in the window has ``elapsed_s`` > 60 s, or a FIFO row
+           failed without one (a worker exception or timeout writes no ``elapsed_s``)
   UNKNOWN  journal missing or unreadable, or no listener rows at all in the window
 
 The lag reading is the symptom that made the anchor fix necessary, not proof the fix
@@ -81,13 +82,20 @@ def measure(home: Path, now: float | None = None,
     if not rows:
         return {"verdict": UNKNOWN,
                 "why": f"no listener rows in the last {int(window_s // 60)} min"}
-    fifo = [r for r in rows
-            if "capture.fifo" in str(r.get("source"))
-            and isinstance(r.get("elapsed_s"), (int, float))]
+    fifo = [r for r in rows if "capture.fifo" in str(r.get("source"))]
     if not fifo:
         return {"verdict": GREEN,
                 "why": f"no FIFO transcriptions in the last {int(window_s // 60)} min "
                        f"({len(rows)} listener rows from other sources)"}
+    # A FIFO row without a numeric elapsed_s is a transcription that raised (a
+    # timeout row is exactly this class): it failed, so it is RED, never "no FIFO".
+    failed = [r for r in fifo if not isinstance(r.get("elapsed_s"), (int, float))]
+    fifo = [r for r in fifo if isinstance(r.get("elapsed_s"), (int, float))]
+    if failed:
+        at = time.strftime("%H:%MZ", time.gmtime(max(r.get("t") or 0 for r in failed)))
+        return {"verdict": RED,
+                "why": f"{len(failed)} FIFO transcription(s) failed without a lag reading in the "
+                       f"last {int(window_s // 60)} min (latest at {at}); a timeout row is a stall"}
     slow = [r for r in fifo if r["elapsed_s"] > LAG_S]
     if slow:
         worst = max(slow, key=lambda r: r["elapsed_s"])
