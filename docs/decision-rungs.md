@@ -21,6 +21,9 @@ Terms used below:
   advises a mind, and never gates delivery. See [its section](#commit-risk-question-criteria-and-threshold) below.
 - **Ledger**: a JSON-lines log, one row per answer, in the site's `decision-log/` directory (commit-risk writes `commit-risk.jsonl`). Decision
   services append rows; commit-risk pairs outcomes in the same hourly duty pass, rewriting the file atomically without changing row order (see below).
+  Every commit-risk writer (the append, the final-label pairing and the outcome fill) holds an exclusive
+  lock on the ledger across its read-modify-write, so a concurrent append or another mind's sweep
+  between them is not lost.
 - **Outcome**: a later measured result joined to a ledger row. It stays null until one exists. For commit-risk, the hourly duty joins a fix/revert
   proxy and records `outcome_basis` so a later calibration can tell it from a stronger outcome.
 - **Wake**: one run of a mind on its engine, from its start to its yield. See [how a mind chooses](how-a-mind-chooses.md).
