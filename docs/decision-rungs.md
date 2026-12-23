@@ -194,10 +194,13 @@ the post-cutoff escalations 208 are paired, 137 agreeing with the offer (77.7
 expected by chance, one-sided p<0.001); both offer texts are fully paired (old 70 of
 93 agree, 2026-12-12 text 67 of 115). Pairing is still a mind's job: only
 `commit-risk-final` writes a `final_label`, so the duty reports
-`N escalation(s) still unpaired` as a fact and a sweep is the whole repair; the debt
-reads 0 unpaired at 2026-12-23 07:51Z after a five-commit sweep (`commit_risk.pairing_debt`, the
-hourly duty line). The
-ladder is 0.3: 81/95, 0.4: 62/72, 0.5: 47/51, 0.6: 26/30 confirmed ordinary
+`N row(s) still unpaired` as a fact and a sweep is the whole repair; the debt
+read 68 rows at 2026-12-23 14:38Z (all `ordinary` offers, oldest 99 h)
+(`commit_risk.pairing_debt`, the hourly duty line). The 2026-12-23 07:51Z read of
+0 after a five-commit sweep was escalation rows only; `c21652cf3` widened the count
+to every row with a `proposed_label` and no `final_label`, so the same ledger now
+shows the decided rows the 0.50 gate calibrates on. The ladder is 0.3: 81/95, 0.4: 62/72,
+0.5: 47/51, 0.6: 26/30 confirmed ordinary
 offers, still not separating the cuts. The 0.50 gate stays. What
 would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
 a materially better aged 0.7-gate rate (the gate is too permissive), or paired
