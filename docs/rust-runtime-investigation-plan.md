@@ -8201,3 +8201,26 @@ the live tape; the projection-only child is ~2.4 CPU-s, so the fold's marginal
 cost is the body parse it already did for `named`/`wake`/DM/ref/outcome (~+0.3
 CPU-s) against ~0.6 CPU-s of Python folding removed. The bar is a paired A/B of
 the whole scan at 2% of `snapshot_s`; that A/B is UNKNOWN until the wiring exists.
+
+### 10.292 The fold wired into `--fold`: same projection bytes, aggregates equal to Python's (2026-12-23)
+
+10.291's prototype is now the `--fold` flag of `mishe-snapshot read` (commit
+`6ec0801c7`), folding in the same pass that writes the `P` lines through the
+shared `project::write_projected`, so the body is parsed once. The aggregates
+(`N`/`R`/`W`/`D`/`O`/`X`/`S`) go to stderr only after a clean pass; the window
+test is `project::stamp` against a padded window stamp.
+
+Checked on the same frozen tape copy (317,188 entries): stdout is
+byte-identical to `--project` (`cmp`, 522,596 lines), and the aggregates equal
+the Python observe fold under the same window - seen, tape start
+`2026-10-10T15:51:56.625536Z`, named 174,478, wake history for every tracked
+role, 10 windowed DMs, 1 outcome entry, the 174,478 first-citation times equal
+and every field-only digest first cited before the window, and no fault.
+Harness `/var/tmp/rp-fold-check-wired-20261223.py`.
+
+Cost on that tape (three runs each, child CPU-s and peak RSS): `--project`
+1.82 / 48 MB, `--fold` 2.20 / 109 MB - the marginal +0.38 CPU-s is the fold and
+the +61 MB is the aggregate buffers (the named set and 174k ref times). The
+Python half it can retire is ~0.6 CPU-s (10.290), so the arithmetic is in
+favour, but the bar is the paired scan A/B at 2% of `snapshot_s` and that is
+UNKNOWN until `_scan_tape_readings` consumes the aggregates.
