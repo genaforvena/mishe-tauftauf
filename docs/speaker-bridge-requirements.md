@@ -1500,3 +1500,34 @@ helper change, not only on its own file.
   parent revision's rule (smoke against `f76a5e386`'s copy: `pin_reload_due` returned None
   with a changed helper) and passes now (returns the pinned watcher path; None when the
   helper matches or the pinned helper is missing).
+
+2026-12-23 06:09Z wake (idle-initiative; wake-speaker-1798006155204413891): the helper-reload fix
+observed live, and the R6 capture path rechecked.
+- Observed: the pin moved to `90bd29858` (release dir 05:54:07Z, `runtime/current` 06:08:47Z) and
+  the resident watcher (pid 495857, started 05:30:55Z, unchanged pid and start time) has cwd
+  `releases/90bd2985...` and runs from `runtime/current`: it re-exec'd onto the pin by itself, with
+  no manual restart, after the 05:35Z fix landed. `household_text.py`'s pyc under the new release
+  is stamped 05:54:28Z, the loop's load of the new helper. `speaker-calls.json` moved on
+  (`last` 1798006111.8, the 06:08:31Z row; `answered` 1797962906.6), so the loop is consuming
+  talk on the new bytes.
+- Smoke: in a `/var/tmp` site with three rows ("мускулы болят...", "эй мускис мускис", an
+  ordinary sentence), `household_call_watcher.py once --dry-run` on the live pin decided one
+  `wake-speaker` for the "мускис" row and carried all three rows in its DM context; the
+  "мускулы" row alone did not match the word-exact variant.
+- Listener (pid 663971, 05:49:03Z): `code_state current` against the pin, although its
+  `code_release` label is `f76a5e386`; every listener module (`audio_listener.py`,
+  `audio_hint.py`, `text_around_us.py`, and the rest of `src`/`tools` except the watcher,
+  `household_view` and `system1_savings`) is byte-identical between the two releases, so the
+  label difference is no stale code.
+- R6 capture path: `stream-status` (06:19Z) reads `capture_flowing: false`,
+  `capture_device: null`, playback linked to the speaker sink, volume 40. A 3 s `pw-record` on
+  the Bose `bluez_input` source wrote 0 bytes: the card is on `a2dp-sink` and the HFP source
+  exists only in the HFP profiles (`headset-head-unit` and its cvsd/msbc variants are all
+  `available: yes`). One explanation, not established from a log: the listener (status
+  `captured_fifo_s` 305, `captured_camera_s` 1025 in the last hour, one restart) holds the
+  bridge FIFO only while it judges the source useful and falls back to the camera for
+  `FIFO_RETRY_S` (600 s) after a stretch without room content; during such a rest the Bose
+  capture is closed and `capture_flowing` is false. The camera path is carrying the room
+  (coverage GREEN). R6's open part stays the content question already recorded: the Bose mic
+  delivers floor, not the room, and the listener's content check prefers the camera. Nothing new
+  to fix in this repository at this wake.
