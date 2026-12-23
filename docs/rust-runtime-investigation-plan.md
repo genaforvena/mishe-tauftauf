@@ -8151,3 +8151,21 @@ which is above the 2% bar of `snapshot_s` (~5.1 s) in principle. This is an
 offline replay of a captured stream, not the delivered pin: the bar is a
 paired A/B of the actual Rust fold against the current scan, and that stays
 UNKNOWN until built. Golden contract unchanged (10.273).
+
+Golden differential of the proposed fold, offline on the same capture
+(`/var/tmp/rp-fold-golden-20261223.py`): a Python simulation of the Rust fold
+compared against the current `observe` + `_disposition_observe` run: `named`
+(174,476), `wake_history` per role, windowed `all_dms`, `outcome_entries` and the
+fault all equal, and `ref_time` differs only by size (174,476 simulated vs 7,201
+current) with no key whose time differs. That difference is a real contract
+question, not a fold bug: the current fold matches `RECORD_REF_RE` over the
+body text, and the projection keeps a body only where classification needs it,
+so it sees 7,201 citations. The P line's ref-digest field sees all 174,476
+(`rp-ref-diff-20261223.py`: 167,275 field-only, 0 text-only, 0 time mismatches
+on the shared 7,201), and every field-only digest is first cited before the
+window start, so the consumer's `ots < window_start` skip drops all of them and
+the reading is unchanged (0 of them are in the window). So the Rust slice must
+either fold `ref_time` from the field and rely on that skip, or keep the
+body-text match; the golden contract for byte-identical readings is satisfied
+either way, and the field version is the cheaper one (0.048 CPU-s of dict
+inserts already measured, versus reading 7,202 bodies).
