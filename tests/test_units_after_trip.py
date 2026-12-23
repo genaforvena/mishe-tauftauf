@@ -864,3 +864,100 @@ def test_rotated_journal_exit_outside_trip_or_live_journal_is_not_revived():
                                           act=True, grace=0, trip_intervals=[(1000.0, 1090.0)])
         assert code == 0 and state == {}, (exit_stamp, journal)
         assert not any(c[:1] == ["start"] for c in calls)
+
+
+class _MarginJournal:
+    """Fake system journal for the sentinel loop and the containment-check unit."""
+
+    def __init__(self, sentinel_lines=(), timeout_lines=(), returncode=0):
+        self.sentinel_lines = list(sentinel_lines)
+        self.timeout_lines = list(timeout_lines)
+        self.returncode = returncode
+        self.calls = []
+
+    def __call__(self, args):
+        self.calls.append(list(args))
+        if self.returncode != 0:
+            return _Result("", returncode=self.returncode)
+        unit = args[args.index("-u") + 1] if "-u" in args else None
+        if unit == "mishe-containment.service":
+            return _Result("\n".join(self.sentinel_lines))
+        if unit == "mishe-containment-check.service":
+            return _Result("\n".join(self.timeout_lines))
+        return _Result("")
+
+
+def _opened(at, pid=100):
+    return f"{at} host runuser[{pid}]: pam_unix(runuser:session): session opened for user mesh-home(uid=1000)"
+
+
+def _closed(at, pid=100):
+    return f"{at} host runuser[{pid}]: pam_unix(runuser:session): session closed for user mesh-home"
+
+
+def _write_status(tmp_path, at):
+    import json
+    path = tmp_path / "status.json"
+    path.write_text(json.dumps({"at": at, "state": "READY"}))
+    return path
+
+
+def test_sentinel_margin_reports_max_loop_gap_and_status_age(tmp_path):
+    mod = _load()
+    status = _write_status(tmp_path, 9997.9)
+    journal = _MarginJournal(sentinel_lines=[
+        _opened(9990.0, 1), _closed(9990.1, 1),
+        _opened(9992.1, 2), _closed(9992.2, 2),
+        "garbage line without a timestamp",
+        _opened(9999.9, 3), _closed(10000.0, 3),
+    ])
+    at_risk, line = mod.sentinel_margin(10000.0, journal, status_path=status)
+    assert at_risk is False
+    assert line == ("sentinel margin: status age 2.1s now; max loop gap 7.8s against MAX_AGE 20s "
+                    "(margin 12.2s) in the last 60 min; check-unit start timeouts 0 in the last 60 min")
+    sentinel_call = next(c for c in journal.calls if "mishe-containment.service" in c)
+    assert "@6400" in sentinel_call, "reads the last hour"
+
+
+def test_sentinel_margin_alerts_on_a_recent_near_max_age_gap_only(tmp_path):
+    mod = _load()
+    status = _write_status(tmp_path, 9999.0)
+    recent = _MarginJournal(sentinel_lines=[_opened(9980.0, 1), _opened(9998.4, 2)])
+    at_risk, line = mod.sentinel_margin(10000.0, recent, status_path=status)
+    assert at_risk is True
+    assert "max loop gap 18.4s against MAX_AGE 20s (margin 1.6s)" in line
+
+    old = _MarginJournal(sentinel_lines=[_opened(9000.0, 1), _opened(9018.4, 2)])
+    at_risk, _ = mod.sentinel_margin(10000.0, old, status_path=status)
+    assert at_risk is False, "a stall older than the alert window does not alert"
+
+
+def test_sentinel_margin_alerts_on_check_timeouts_unless_a_trip_explains_the_window(tmp_path):
+    mod = _load()
+    status = _write_status(tmp_path, 9999.0)
+    journal = _MarginJournal(timeout_lines=[
+        "9900.0 host systemd[1]: mishe-containment-check.service: start operation timed out. Terminating."])
+    at_risk, line = mod.sentinel_margin(10000.0, journal, status_path=status)
+    assert at_risk is True and "check-unit start timeouts 1 in the last 60 min" in line
+    at_risk, _ = mod.sentinel_margin(10000.0, journal, status_path=status, trip_stamps=[9950.0])
+    assert at_risk is False, "a containment trip in the alert window already explains the stall"
+    at_risk, _ = mod.sentinel_margin(10000.0, journal, status_path=status, trip_stamps=[9000.0])
+    assert at_risk is True, "an older trip does not explain a recent stall"
+
+    old = _MarginJournal(timeout_lines=[
+        "8000.0 host systemd[1]: mishe-containment-check.service: start operation timed out. Terminating."])
+    at_risk, line = mod.sentinel_margin(10000.0, old, status_path=status)
+    assert at_risk is False, "a timeout older than the alert window does not alert"
+
+
+def test_sentinel_margin_stays_unknown_when_evidence_is_unreadable_or_status_missing(tmp_path):
+    mod = _load()
+    journal = _MarginJournal(returncode=1)
+    at_risk, line = mod.sentinel_margin(10000.0, journal, status_path=tmp_path / "absent.json")
+    assert at_risk is False and line == "sentinel margin UNKNOWN: system journal mishe-containment.service failed: "
+
+    quiet = _MarginJournal()
+    at_risk, line = mod.sentinel_margin(10000.0, quiet, status_path=tmp_path / "absent.json")
+    assert at_risk is False
+    assert line == ("sentinel margin: status age UNKNOWN now; max loop gap none against MAX_AGE 20s "
+                    "in the last 60 min; check-unit start timeouts 0 in the last 60 min")

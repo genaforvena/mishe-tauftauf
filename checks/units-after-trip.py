@@ -40,6 +40,15 @@ timeouts in the system journal around it (a host stall starved the check and the
 out), or that the journal rotated past the window. A trip is a fact to read, not a fault this check
 judges: it does not change the exit code.
 
+Every run also reports the sentinel's pre-trip margin from the last hour: the current status age,
+the longest gap between sentinel loop samples (the status write interval, whose age the check
+compares with MAX_AGE = 20 s), and the number of mishe-containment-check.service start timeouts.
+A check-unit start timeout or a loop gap at or above 15 s inside the last 10 minutes — with no
+containment trip in that same window — is the documented precursor of the 2026-12-23 03:17Z trip
+(host stall starved the sentinel past 20 s and four live wakes were killed): RED naming the margin,
+so its resolver sees the shrinking margin before the next trip. The margin line is printed every
+run; an unreadable margin is reported UNKNOWN and never alerts.
+
 Only stdlib is used, so the check runs from committed HEAD bytes without importing the pinned release.
 
 Exit status:
@@ -85,8 +94,20 @@ GRACE_SECONDS = 120
 TRIP_KILL_BEFORE_SECONDS = 60
 TRIP_KILL_AFTER_SECONDS = 30
 CHECK_UNIT = "mishe-containment-check.service"
+SENTINEL_UNIT = "mishe-containment.service"
 CHECK_TIMEOUT_MARK = "start operation timed out"
 SENTINEL_TRIP_REASON = "external sentinel missing/stale/failed"
+# Pre-trip sentinel margin. MAX_STATUS_AGE mirrors host_containment.MAX_AGE in the root-owned guard:
+# the check trips when /run/mishe-containment/status.json is older than this. The sentinel writes
+# it once per loop; the journal's runuser session-open lines place each loop sample in time, so
+# the longest gap between them is the largest status age a check could have observed.
+MAX_STATUS_AGE_SECONDS = 20.0
+SENTINEL_STATUS = Path("/run/mishe-containment/status.json")
+MARGIN_WINDOW_SECONDS = 3600
+# 2026-12-23 03:17Z: the tripping stall's loop gaps were 10.8 s, 12.3 s, 18.4 s; a gap of 15 s
+# leaves under 5 s of margin, and a check-unit start timeout means the check hung past 5 s.
+MARGIN_ALERT_GAP_SECONDS = 15.0
+MARGIN_ALERT_SECONDS = 600
 # The check runs every few seconds; when a host stall starves it past its start timeout the
 # 20 s sentinel ages out, so its timeouts precede the archive stamp by up to a few minutes.
 STALL_BEFORE_SECONDS = 300
@@ -384,6 +405,89 @@ def latest_trip(state: Path, now: float, run_sysj=None) -> str | None:
         else:
             note += f"; {CHECK_UNIT} timeout evidence unavailable (journal rotated past the trip)"
     return note
+
+
+def _line_timestamp(line: str) -> float | None:
+    """Leading unix timestamp of a `journalctl -o short-unix` line, or None."""
+    parts = line.split()
+    if not parts:
+        return None
+    try:
+        return float(parts[0])
+    except ValueError:
+        return None
+
+
+def sentinel_loop_gaps(run_sysj, now: float) -> list[tuple[float, float]]:
+    """(at, gap) for each gap between sentinel loop samples inside the margin window.
+
+    Each sentinel loop iteration runs `runuser` for its user probes, so the journal's
+    "session opened for user" lines place every sample in time and their spacing is the
+    status write interval. The first line after the window boundary has no predecessor
+    inside the window and is not counted as a gap.
+    """
+    since = int(now - MARGIN_WINDOW_SECONDS)
+    res = run_sysj(["-u", SENTINEL_UNIT, "--since", f"@{since}", "-o", "short-unix", "--no-pager"])
+    if res.returncode != 0:
+        raise RuntimeError(f"system journal {SENTINEL_UNIT} failed: {res.stderr.strip()}")
+    opened = [at for line in res.stdout.splitlines() if "session opened for user" in line
+              and (at := _line_timestamp(line)) is not None]
+    return [(opened[i], opened[i] - opened[i - 1]) for i in range(1, len(opened))]
+
+
+def check_unit_timeout_times(run_sysj, now: float) -> list[float]:
+    """Timestamps of mishe-containment-check.service start timeouts inside the margin window."""
+    since = int(now - MARGIN_WINDOW_SECONDS)
+    res = run_sysj(["-u", CHECK_UNIT, "--since", f"@{since}", "-o", "short-unix", "--no-pager"])
+    if res.returncode != 0:
+        raise RuntimeError(f"system journal {CHECK_UNIT} failed: {res.stderr.strip()}")
+    return [at for line in res.stdout.splitlines() if CHECK_TIMEOUT_MARK in line
+            and (at := _line_timestamp(line)) is not None]
+
+
+def sentinel_status_age(status_path: Path, now: float) -> float | None:
+    """Seconds since the sentinel last wrote its status, or None when absent/future/unreadable."""
+    try:
+        record = json.loads(Path(status_path).read_text(encoding="utf-8"))
+        at = record.get("at") if isinstance(record, dict) else None
+        if not isinstance(at, (int, float)) or isinstance(at, bool):
+            return None
+        age = now - float(at)
+    except (OSError, ValueError):
+        return None
+    return age if age >= 0 else None
+
+
+def sentinel_margin(now: float, run_sysj, *, status_path: Path = SENTINEL_STATUS,
+                    trip_stamps=()) -> tuple[bool, str]:
+    """Return (at_risk, line) for the sentinel's pre-trip margin.
+
+    Read-only. ``at_risk`` is True when a check-unit start timeout or a loop gap at or above
+    MARGIN_ALERT_GAP_SECONDS occurred inside the last MARGIN_ALERT_SECONDS and no recorded
+    containment trip sits in that same window (a trip already explains the stall). Unreadable
+    margin evidence is reported UNKNOWN and never alerts.
+    """
+    try:
+        gaps = sentinel_loop_gaps(run_sysj, now)
+        timeouts = check_unit_timeout_times(run_sysj, now)
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        return False, f"sentinel margin UNKNOWN: {exc}"
+    age = sentinel_status_age(status_path, now)
+    age_text = "UNKNOWN" if age is None else f"{age:.1f}s"
+    if gaps:
+        at, gap = max(gaps, key=lambda row: row[1])
+        gap_text = f"{gap:.1f}s against MAX_AGE {MAX_STATUS_AGE_SECONDS:g}s (margin {MAX_STATUS_AGE_SECONDS - gap:.1f}s)"
+    else:
+        gap_text = f"none against MAX_AGE {MAX_STATUS_AGE_SECONDS:g}s"
+    minutes = MARGIN_WINDOW_SECONDS // 60
+    line = (f"sentinel margin: status age {age_text} now; max loop gap {gap_text} in the last {minutes} min; "
+            f"check-unit start timeouts {len(timeouts)} in the last {minutes} min")
+    recent_trip = any(at >= now - MARGIN_ALERT_SECONDS for at in trip_stamps)
+    recent_gap = any(at >= now - MARGIN_ALERT_SECONDS and gap >= MARGIN_ALERT_GAP_SECONDS for at, gap in gaps)
+    recent_timeout = any(at >= now - MARGIN_ALERT_SECONDS for at in timeouts)
+    return ((recent_gap or recent_timeout) and not recent_trip), line
+
+
 def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bool, grace: float, persist=None,
              trip_stamps=(), trip_intervals=()):
     """Return (exit_code, lines, new_state). Pure except for the injected run/runj/persist calls.
@@ -529,8 +633,20 @@ def main(argv=None) -> int:
         print("\n".join(lines))
         print(f"units-after-trip: cannot save state, a start may not be recorded: {exc}")
         return 3
-    trip = latest_trip(GUARD_STATE, now, run_sysj=run_system_journal)
-    print("\n".join(lines + ([trip] if trip else [])))
+    # The unit enumeration can take seconds; read the margin against a fresh clock so the
+    # continuously rewritten status file is not mistaken for a future stamp.
+    margin_now = time.time()
+    trip = latest_trip(GUARD_STATE, margin_now, run_sysj=run_system_journal)
+    at_risk, margin = sentinel_margin(
+        margin_now, run_system_journal,
+        trip_stamps=[at for at, _ in trip_records(GUARD_STATE, margin_now)])
+    if LATCH.exists():
+        # While the latch is held the units are contained by design; the margin is read-only.
+        at_risk = False
+    if code == 0 and at_risk:
+        print("\n".join([f"sentinel at risk: {margin}"] + lines + ([trip] if trip else [])))
+        return 2
+    print("\n".join(lines + ([trip] if trip else []) + [margin]))
     return code
 
 
