@@ -1232,6 +1232,16 @@ non-object row, or a `source` other than `system0`, `system1` or `escalate` are 
 missing`), never a zero saving. An empty ledger reports zero counts and no share. A missing commit-risk ledger does not turn the duty UNKNOWN, because
 the wake numbers remain measured.
 
+The 0.50 `ordinary` gate has a direct before/after reading (2026-12-23 16:58Z ledger read, equal
+eight-day windows ending and starting at the gate's 2026-12-15 07:05Z start): the eight days before
+it held 2,107 rows with 115 escalations (5.5%) and 40 `ordinary` offers at 0.50-0.70 that escalated
+(5.0/day); the eight days after held 1,473 rows with 64 escalations (4.3%), no `ordinary` offer in
+that band escalated, and 32 rows the gate decided (4.0/day). That is about four mind reads per day
+the gate now answers itself. The ledger classified fewer rows per day after the gate (184 against
+263), so compare the escalation share and the band count, not the raw totals. The saving holds only
+while the decided rows keep confirming the offer: 25 of 32 paired agree with the mind's label and
+the aged band outcome is still unseparated from the 0.7 gate (see the threshold section above).
+
 The same block also reports `outcomes`: the retained ledger's rows that already carry a later
 fix-or-revert outcome, grouped by deciding source and label (`system0:dispatch-path`,
 `system1:ordinary`, `escalate:dispatch-path`) and counted as `rows` with how many were `followed`.
