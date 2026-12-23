@@ -159,6 +159,9 @@ def test_fused_call_wakes_and_lookalikes_do_not():
     assert resp.ht.names_mishe("даамиша")
     assert not resp.ht.names_mishe("Мишин сегодня приедет")
     assert not resp.ht.names_mishe("misery is real")
+    # Regression (release 0d757d8d): Cyrillic hints inside longer ordinary words must not wake.
+    for said in ("мишура на елке", "мишки в лесу", "мишаня пришёл", "у мишени стрелы"):
+        assert not resp.ht.names_mishe(said), said
 
 
 def test_the_rooms_own_name_forms_wake_it_but_lookalike_words_do_not():

@@ -189,17 +189,21 @@ def is_hint_word(word: str) -> bool:
 def names_mishe(text: str) -> bool:
     """Whether a transcript row calls Mishe: a wake word appears in it.
 
-    Cyrillic wake words of four letters or more match inside the text: the transcriber fuses
-    the call into the previous word ("даамиша"), and a fused call is still a call. The short
+    Cyrillic wake words of four letters or more match at the end of a word: the transcriber fuses
+    the call into the previous word ("даамиша"), and a fused call is still a call. A hint inside a
+    longer word ("тамишура") is not. The short
     "миш" stays word-exact, and Latin hints stay word-level (exact or one edit away), so
     "Мишин" and English "misery" (which contains "mishe") never wake the mind. The room's own
     forms (CALL_VARIANTS) are word-exact too: "муски" inside a word is "мускулы".
     """
     lowered = text.lower()
-    if any(word in lowered for word in HINT_WORDS if not word.isascii() and len(word) >= 4):
-        return True
+    fused = tuple(word for word in HINT_WORDS if not word.isascii() and len(word) >= 4)
     for word in _WORD_RE.findall(lowered):
         if is_hint_word(word) or word in CALL_VARIANTS:
+            return True
+        # A fused call ends its token ("даамиша"); a hint inside a longer word
+        # ("мишура", "мускулы") is not a call.
+        if word.endswith(fused):
             return True
     return False
 
