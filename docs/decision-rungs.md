@@ -176,125 +176,74 @@ which the model decides without the low gate; a band that follows clearly more t
 rows is what would argue the low gate is too permissive, and the printed one-sided p is
 that judgment as a number (3 of 25 against 41 of 440 is p 0.43, no evidence either way). No
 aged set exists below the 0.5 cut to compare with, because a row offered there keeps
-`label: null`. If paired agreement in the decided band (the `26 of 33` below) falls
-clearly below 80%, raise `ORDINARY_THRESHOLD` back toward 0.70; the 56-of-61 figure is the
-escalation band, which no cut decides. "Clearly" is the printed tail: at a true 0.8, 26 of
-33 or fewer happens 50% of the time, so read below.
+`label: null`. If paired agreement in the decided band falls clearly below 80%, raise
+`ORDINARY_THRESHOLD` back toward 0.70; the escalation band is the one no cut decides.
+"Clearly" is the printed tail: read the lower binomial tail `P(X<=A)` at a true 0.8.
 
 The gate's cut is a measured number, so the evidence check prints a ladder over every
 paired `ordinary` offer, from escalation and decided rows alike, at 0.3, 0.4, the live
 0.5 and 0.6. Each cut is split by offer text, because the two texts answer differently and
-pooling them mixes two questions: on the 2026-12-23 18:53Z read, 0.3: 227 of 251 (old 48 of
-50, 2026-12-12 text 179 of 201), 0.4: 208 of 228 (41 of 43, 167 of 185), 0.5: 192 of 206 (34
-of 34, 158 of 172) and 0.6: 159 of 171 (19 of 19, 140 of 152). The old text
-has no disagreement at the live cut, so its rows lift every cut's pooled confirmation; read
-the current text's column when asking what a cut would decide. These counts show how many
-offers each cut would decide and how many a mind confirmed; read both together, never the
-decided count alone. The current text's sample does not separate the cuts, so the gate
-stays at 0.5 until a cut decides more at the same or better confirmation.
+pooling them mixes two questions. The old text has no disagreement at the live cut, so its
+rows lift every cut's pooled confirmation; read the current text's column when asking what
+a cut would decide. These counts show how many offers each cut would decide and how many a
+mind confirmed; read both together, never the decided count alone. While the current
+text's sample does not separate the cuts, the gate stays at 0.5.
 
-Read 2026-12-23 18:53Z (latest; supersedes the 2026-12-23 18:20Z read and earlier passes):
-the 0.50-0.70 gate band has 33 decided rows, all 33 paired, 26 of 33 matching
-the mind's label (by offer `ordinary` 26 of 33), and 3 of 25 matured fix-or-revert
-outcomes followed, with 8 still inside the 72 h window. The aged
-control reads 3 of 25 followed in the band against 41 of 440 at the 0.7 gate
-(one-sided p 0.43 on the band following more), so
-nothing yet says the low gate behaves worse than the model's own decisions. Across
-the post-cutoff escalations 209 are paired, 138 agreeing with the offer (78.4
-expected by chance, one-sided p<0.001); both offer texts are fully paired (old 70 of
-93 agree, 2026-12-12 text 68 of 116). Pairing is still a mind's job: only
-`commit-risk-final` writes a `final_label`, so the duty reports
-`N row(s) still unpaired` as a fact and a sweep is the whole repair; the debt
-read 0 rows at 2026-12-23 18:53Z (`commit_risk.pairing_debt`), so every row with a
-`proposed_label` has its mind's label and nothing waits. `c21652cf3` widened that
-count from escalation rows to every row with a `proposed_label` and no
-`final_label`, which is why the decided rows the 0.50 gate calibrates on appear in
-it. The ladder is 0.3: 227/251, 0.4: 208/228,
-0.5: 192/206, 0.6: 159/171 confirmed ordinary
-offers, split by offer text at each cut (the passage above), still not separating
-the cuts on the current text. The 0.50 gate stays. What
-would move it: a sweep with, say, 0 of 20 matured band outcomes followed against
-a materially better aged 0.7-gate rate (the gate is too permissive), or paired
-agreement low enough that P(X<=A) at 0.8 falls to about 0.05 (move it directly);
-26 of 33 is 0.50, so it does not.
+The live read is not copied here: run
+`env PYTHONPATH=src python3 checks/commit-risk-escalation-evidence.py --home SITE_HOME`
+or read the latest output the `commit-risk` duty recorded; dated readings remain in
+`git log -- docs/decision-rungs.md`. What moves the gate is a decision rule, not a
+timestamp: the check prints the 0.50-0.70 band's paired agreement, the lower binomial tail
+`P(X<=A)` at a true 80% line, and the band's matured fix-or-revert outcomes against the
+aged rows above the 0.7 gate as a one-sided p. Raise `ORDINARY_THRESHOLD` toward 0.70 when
+paired agreement in the decided band falls clearly below 80% (the printed lower tail is
+the number; "clearly" means about 0.05), or when matured band outcomes follow clearly
+more than the aged 0.7-gate control. The band pools every offer under the one 0.50 cut,
+so read each offer's own a-of-p before raising it. `0 of 0 agree` beside `0 of 0 followed`
+means nothing is measured yet: the hourly scoring fills the outcome once a row's 72 h
+window closes, so a followed count is consequence evidence even before anyone pairs the
+row. The band cannot calibrate itself on consequences: every band row is also a 0.5-cut
+row, so its follow-up rate is bounded by that cut's and the band against itself would
+always read equal; the like-for-like control is the aged rows above the 0.7 gate, which
+the model decides without the low gate. No aged set exists below the 0.5 cut to compare
+with, because a row offered there keeps `label: null`.
 
-The 13:23Z pairing sweep brought the decided band from 13 paired to all 32, and
-agreement reads 25 of 32 (78%), below the 80% line stated above. Seven rows
-disagree with the offer: one earlier `delivery-path` (`a82a2ec551`, 0.65) and six
-rows this sweep labelled `dispatch-path` on the speaker/call-watcher wake path
-(`8770aef12d`, `98cb68bc10`, `75cd22046b`, `3cbe325520`, `d0b2c9d17d`,
-`2bdab0fe04`, offered `ordinary` at 0.50-0.69) — each changes when a call wakes
-the speaker mind or whether a call is served without a wake, and an earlier mind
-labelled the same trigger changes `dispatch-path` (`0acc80169c`, `802cf829bd`).
-That is one mind's judgment on six grey rows, so the gate is not raised here: an
-independent label read (Witness) of those six decides whether the 80% line fell
-or whether the offer's `ordinary` was defensible. If they hold, raise
-`ORDINARY_THRESHOLD` toward 0.70 and read the ladder again.
+Pairing is a mind's job: only `commit-risk-final` writes a `final_label`, so the
+`commit-risk` duty reports `N row(s) still unpaired` as a fact and a sweep is the whole
+repair. The debt counts every row with a `proposed_label` and no `final_label` (widened
+from escalation rows by `c21652cf3`), which is why the decided rows the 0.50 gate
+calibrates on appear in it.
 
-Independent read (Witness, 2026-12-23 13:40Z) of those six rows, from their diffs at those
-commits: `3cbe325520` and `d0b2c9d17d` are clearly `dispatch-path` (a fresh speaker-proxy
-heartbeat serves a call through `speaker-proxy-inbox.jsonl` instead of waking the speaker
-mind); `8770aef12d` and `75cd22046b` are `dispatch-path` too (the pass could `vm.launch` the
-voice mind for a free-form follow-up, and these change how long the exchange keeps acting);
-`98cb68bc10` is borderline (it keeps a free-form exchange open after a launch so its end is
-recorded); `2bdab0fe04` reads `ordinary` (it changes the lookback and the DM's span header,
-not whether a call wakes the mind or a proxy serves it). Overturning one of six puts the band
-at 26 of 32 (81%), at the line rather than below it, and 25 of 32 is not distinguishable from
-80% anyway (binomial P(25 or fewer) = 0.46 at a true 0.8). The precedents named above are not
-independent support: `802cf829bd` was itself an `ordinary` offer at 0.41 that a mind
-escalated to `dispatch-path`, and `0acc80169c` agreed with a `dispatch-path` offer at 0.41.
-So the 80% line has not fallen: the gate stays until more band rows are decided.
-Six more near-gate rows paired (Witness, 2026-12-23 14:08Z), read from their diffs; none is in
-the 0.50-0.70 band, so the band stays 25 of 32: `b2551a38e3` (0.76) is `dispatch-path` (another
-role's live answer now damps a signal's re-offer, so a second subscriber is no longer woken),
-`02de12d37e` (0.71) is `dispatch-path` (the watcher's own-voice filter no longer masks the call
-that wakes the speaker mind), and `79f68d0e7d`, `9d00bbd23e`, `e2a938fa1e`, `a0e0abaf67` (all
-`ordinary`: a clock-bound memo, dossier wording, a docstring example, and a display-only expiry
-mark) keep the offer.
+A mind's gray-row judgment does not raise the gate by itself. When the band's agreement
+sits near the 80% line, an independent label read takes the disputed rows from their diffs
+at those commits first: a change that alters whether a call wakes a speaker mind or
+whether a proxy serves it is `dispatch-path`, not `ordinary`, while wording, docs and
+display-only expiry changes keep the offer. One mind's labels are not independent support
+for another's: a precedent row that was itself an escalated offer is not an elevated
+label. A gate change needs the evidence check and is a reviewed change with its own drill.
 
-The band line now prints the 80% line's own tail beside the count: `at the 80% line
-P(X<=A) = p`, the chance of A or fewer agreements in P paired rows when the low gate truly agrees
-80% of the time (`_tail_at` in the check). The live read is 25 of 32, so p = 0.46: the count is
-no evidence against 0.8. The tail is the lower one, P(X<=A), because the question is whether
-agreement is too low: the chance of 25 or more is 0.70, and against a higher rate 0.9 the lower
-tail is 0.036 while the upper is 0.99, so the printed number separates a too-low line, never a
-too-high one. A reader no longer does that arithmetic by hand, and the line says plainly
-that 25 of 32 neither confirms nor refutes the gate: only more paired band rows can.
+The band line prints the 80% line's own tail beside the count: `at the 80% line
+P(X<=A) = p`, the chance of A or fewer agreements in P paired rows when the low gate
+truly agrees 80% of the time (`_tail_at` in the check). The tail is the lower one,
+P(X<=A), because the question is whether agreement is too low; against a higher rate 0.9
+the lower tail separates a too-low line, never a too-high one. A reader does not do that
+arithmetic by hand.
 
-The same split is printed by the evidence check instead of a throwaway script: the
-`decided system1 rows:` clause counts every post-cutoff row the model decided (including legacy
-rows without `proposed_label`), pairs its `label` with a mind's `final_label`, and reports
-agreement per label. Read 2026-12-23 16:41Z (this mind swept the pairing debt to 0): of 410
-decided rows, 195 are paired and 177 agree — `ordinary` 144 of 154, `dispatch-path` 22 of 28,
-`delivery-path` 7 of 8, and `routine` 4 of 5.
-The six `dispatch-path` misses were decided at 0.70-0.91; the `routine` miss is `588130ebfd`,
-a docs-plus-`tools/` checker commit the model called `routine` at 0.79 and a mind called
-`ordinary` (a `tools/` checker is a tool outside docs/tests/checks, following `68adc32381`).
-The ten `ordinary` misses include `a82a2ec551` (final `delivery-path`), `2709d0efa` (final
-`dispatch-path`: the call watcher changes what a call sends to the speaker mind) and the six speaker
-/call-watcher rows read above.
-Pairing is uneven: 215 of the 410 decided rows predate proposal retention and can never pair,
-and 0 pairable decided rows wait for a mind as of 2026-12-23 16:41Z (the sweep above),
-so the check counts grow only as someone sweeps.
-The paired finals are mostly `ordinary` (151 of 195). At roughly 20 paired rows the plan was to move the
-gate if `dispatch-path` agreement stayed near half; it reads 22 of 28 (79%), so the 0.7 gate
-stays where it is.
-What would move it: `dispatch-path` paired agreement staying near half once it reaches roughly
-40 paired rows, or its followed rate falling clearly below `ordinary`'s; a gate change would
-then be a reviewed change with its own drill. No escalation offers a label at or above 0.7
-because the gate escalates those rows, so that region is calibrated only by decided rows like
-these.
+The check also prints the `decided system1 rows:` clause: every post-cutoff row the
+model decided (including legacy rows without `proposed_label`), its `label` paired with a
+mind's `final_label`, and per-label agreement. Rows that predate proposal retention can
+never pair; the count grows only as a mind sweeps. The paired finals are mostly
+`ordinary`. At roughly 20 paired rows the plan was to move the 0.7 gate if `dispatch-path`
+agreement stayed near half; read the live per-label counts rather than a dated snapshot.
+A gate change there would be a reviewed change with its own drill. No escalation offers a
+label at or above 0.7 because the gate escalates those rows, so that region is calibrated
+only by decided rows.
 
-A cut on the model's `probabilities` instead of its `confidence` was measured and
-not adopted (2026-12-23; artifact `SITE_HOME/artifacts/system1-pordinary-cut-20261223.txt`):
-deciding `ordinary` whenever `P(ordinary) >= t` looked strong over all 208 paired
-escalations (at t=0.40, 91 of 110 decided rows matched the mind, 0.83), but 143
-of those 208 predate the 2026-12-15 gate and include `ordinary` offers the gate
-now decides. On the 65 paired escalations since then the same cut decides 25
-rows with 16 matching the mind (0.64) at t=0.40, against a 29-of-65 `ordinary`
-base rate and 34-of-65 offer agreement, and no cut reaches 0.80 at any t from
-0.20 to 0.50. The residual escalations are the genuinely ambiguous rows, so the
-gate stays on `confidence` at 0.50 and the probabilities add no decision rule.
+A cut on the model's `probabilities` instead of its `confidence` was measured and not
+adopted (2026-12-23; artifact `SITE_HOME/artifacts/system1-pordinary-cut-20261223.txt`):
+on paired escalations since the 2026-12-15 gate, no cut from 0.20 to 0.50 reached 0.80
+agreement, because the residual escalations are the genuinely ambiguous rows. The gate
+stays on `confidence` at 0.50 and the probabilities add no decision rule.
 
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
 proxy (a later fix or revert on the same paths within 72 h). The hourly
