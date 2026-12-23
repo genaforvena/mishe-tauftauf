@@ -367,7 +367,12 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   `checking` or `check-mutated-command` is skipped, because an armed rung there
   could only exit 2 without a model call and would be re-armed on every poll
   (measured 2026-12-23: 315 of 407 pending records, 304 older than 24 h; 136 of
-  188 retry starts in two hours were such refusals).
+  188 retry starts in two hours were such refusals). The scan also retires a rung
+  an earlier scan already armed for such a record: under the delivery lock it
+  stops the live timer and drops the due time, so the timer does not fire once
+  for a guaranteed refusal (measured 2026-12-23 11:37Z: 213 such records still
+  carried a future due, the last at 13:13Z). The record keeps `review_pending`;
+  delivering it again arms a fresh rung.
   A review request larger than the checker's input budget is a further
   lane, named apart since 2026-12-14: `schedule_review_retry_if_needed`
   marks the record `blocked: oversize` and records a fingerprint of the
