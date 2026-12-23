@@ -314,6 +314,23 @@ def test_rotation_null_keeps_continuity_and_is_not_floored_at_the_day_shift_mini
     assert rm.p_rotation({T0: {"rssi_std": 1.0, "rssi_step": 1.0, "level_dev": 0.0, "phone_acc_std": None}},
                          {T0: True}, "rssi_step") is None
 
+def test_rotation_null_keeps_every_bucket_in_every_rotation(monkeypatch):
+    # The ring is span + BUCKET_S; with a ring of span the first and last buckets collide and every
+    # rotated series loses one bucket (review 2026-12-23).
+    f, lab = make(2, planted=False)
+    seen = []
+    real = rm.score
+
+    def spy(feats, label, shift_s=0):
+        seen.append(len(feats))
+        return real(feats, label, shift_s)
+
+    monkeypatch.setattr(rm, "score", spy)
+    assert rm.p_rotation(f, lab, "rssi_step", rotations=10) is not None
+    assert len(seen) == 11  # one observed score plus ten rotations
+    assert all(count == len(f) for count in seen)
+
+
 def test_camera_buckets_drop_sensor_floor_buckets():
     import datetime as dt
     def bucket(minute, **kw):

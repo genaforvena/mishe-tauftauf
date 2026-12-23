@@ -254,7 +254,9 @@ path]` — a recursive grep or rg with no path token searches the scanner's
 current directory and is named as `.`; a path inside the site home, or a
 parent directory such as the checkout root
 that contains it unless the command excludes the site-home directory name
-(`grep --exclude-dir`, `rg -g`/`--glob`) — followed by the searched tree's
+(`grep --exclude-dir`, or an rg `-g`/`--glob` pattern starting with `!`; a
+positive rg glob is an include filter and still walks the site home) — followed
+by the searched tree's
 file count and size when the breadth measure is available.
 Both names are candidates, not proof of cause. `host-load-headroom`'s duty
 declaration in `duties.json` sets a two-minute

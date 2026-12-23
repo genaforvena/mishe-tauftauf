@@ -100,6 +100,16 @@ def test_a_failure_before_a_skip_still_reads_unclean(monkeypatch):
     assert work_boundary.unit_last_exit("mishe-wake@witness.service", BLANK_EXIT) == (1797803271.681875, False)
 
 
+def test_a_failure_after_a_no_work_line_still_reads_unclean(monkeypatch):
+    # A no-work line before a failed exit must not let the walk-back skip the failure and report the
+    # earlier clean finish as recovery (review 2026-12-23).
+    _patch(monkeypatch,
+           "1797803271.681875 mesh-home systemd[1145]: mishe-wake@witness.service: Failed with result 'exit-code'.\n"
+           "1797803271.000000 mesh-home python[991514]: wake witness: busy (another wake is running)\n"
+           "1797803260.000000 mesh-home systemd[1145]: Finished mishe-wake@witness.service - Mishe wake witness.\n")
+    assert work_boundary.unit_last_exit("mishe-wake@witness.service", BLANK_EXIT) == (1797803271.681875, False)
+
+
 def _git_shallow_boundary(tmp_path):
     # A shallow clone whose boundary is newer than the pin: `pin..HEAD` cannot be walked
     # even though the pin is an ancestor, and git says "Invalid revision range".

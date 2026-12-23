@@ -730,6 +730,11 @@ def test_scan_is_site_home_catches_a_parent_directory_scan_unless_excluded(tmp_p
         "grep -rn foo . --exclude-dir=.mishe-tauftauf")
     assert not tw.scan_is_site_home(
         str(tmp_path / "proc"), 10, ".", "rg -n foo . -g '!.mishe-tauftauf'")
+    # A positive rg glob is an include filter, not an exclusion: the site home is still walked.
+    assert tw.scan_is_site_home(
+        str(tmp_path / "proc"), 10, ".", "rg -n foo . -g .mishe-tauftauf")
+    assert tw.scan_is_site_home(
+        str(tmp_path / "proc"), 10, ".", "rg -n foo . -g '*.py'")
     assert tw.scan_is_site_home(
         str(tmp_path / "proc"), 10, ".",
         "grep -rn foo . --exclude-dir=.git --exclude-dir=releases")

@@ -538,9 +538,11 @@ def scan_excludes_site_home(command: str, home: str) -> bool:
     """Whether ``command`` excludes the site home's directory name from its walk.
 
     A scan of a parent directory (the checkout root holds the site home) reads the
-    site home unless grep's ``--exclude-dir`` or rg's ``-g``/``--glob`` names it.
-    Patterns are matched against the site home's basename, the way grep matches
-    exclude-dir patterns; a negation prefix from rg (``!``) is stripped.
+    site home unless grep's ``--exclude-dir`` or rg's ``-g``/``--glob`` excludes it.
+    grep's exclude-dir patterns always exclude; an rg glob excludes only when it
+    starts with ``!`` (a positive ``-g`` is an include filter and still walks the
+    site home). Patterns are matched against the site home's basename, the way
+    grep matches exclude-dir patterns.
     """
     name = os.path.basename(home)
     if not name or not command:
@@ -552,15 +554,17 @@ def scan_excludes_site_home(command: str, home: str) -> bool:
     for i, tok in enumerate(tokens):
         patterns = []
         if tok == "--exclude-dir" and i + 1 < len(tokens):
-            patterns = [tokens[i + 1]]
+            patterns = [(tokens[i + 1], False)]
         elif tok.startswith("--exclude-dir="):
-            patterns = [tok.split("=", 1)[1]]
+            patterns = [(tok.split("=", 1)[1], False)]
         elif tok in ("-g", "--glob") and i + 1 < len(tokens):
-            patterns = [tokens[i + 1]]
+            patterns = [(tokens[i + 1], True)]
         elif tok.startswith("--glob="):
-            patterns = [tok.split("=", 1)[1]]
-        for pattern in patterns:
-            if pattern.startswith("!"):
+            patterns = [(tok.split("=", 1)[1], True)]
+        for pattern, is_glob in patterns:
+            if is_glob:
+                if not pattern.startswith("!"):
+                    continue
                 pattern = pattern[1:]
             if fnmatch.fnmatch(name, pattern.strip("/")):
                 return True

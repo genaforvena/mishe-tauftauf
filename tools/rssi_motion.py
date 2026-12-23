@@ -237,11 +237,14 @@ def p_rotation(feats, label, feature, rotations=ROTATIONS, seed=ROTATION_SEED):
     lo, span = ts[0], ts[-1] - ts[0]
     if span <= 0:
         return None
+    # The bucket at ``lo`` and the bucket at ``lo + span`` are distinct; a ring
+    # of ``span`` would merge them and drop one bucket from every rotation.
+    ring = span + BUCKET_S
     rng = random.Random(seed)
     nulls = []
     for _ in range(rotations):
-        off = rng.randrange(1, span // BUCKET_S + 1) * BUCKET_S
-        shifted = {(t + off - lo) % span + lo: v for t, v in feats.items()}
+        off = rng.randrange(1, ring // BUCKET_S) * BUCKET_S
+        shifted = {(t + off - lo) % ring + lo: v for t, v in feats.items()}
         r = score(shifted, label)[0][feature]
         if r is not None:
             nulls.append(r)

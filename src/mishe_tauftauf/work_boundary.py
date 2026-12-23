@@ -183,7 +183,8 @@ def _journal_last_exit(unit):
     Only outcome lines between the two adjacent exit events count, so neither a previous run's ``busy`` can
     poison a later real run that printed nothing before it was cut, nor a later ``skipped (nothing owed)``
     erase the real run that already recovered the unit (2026-12-20: witness reconciled at 22:33:04Z, then
-    skipped twice, and stayed RED until 23:42Z).
+    skipped twice, and stayed RED until 23:42Z). A failed exit is never skipped: a no-work line before it
+    does not turn the failure into a clean recovery (review, 2026-12-23).
     """
     # ``journalctl -g`` matches the message field, so the wake's own line is matched by ``^wake ``; the
     # short-unix prefix keeps its epoch second first for the timestamp read below.
@@ -222,7 +223,7 @@ def _journal_last_exit(unit):
         index = exits[position]
         at, kind = events[index]
         previous_exit = exits[position - 1] if position > 0 else -1
-        if any(event_kind == "no-work" for _, event_kind in events[previous_exit + 1:index]):
+        if kind == "finished" and any(event_kind == "no-work" for _, event_kind in events[previous_exit + 1:index]):
             continue
         return at, kind == "finished"
     return events[latest][0], False
