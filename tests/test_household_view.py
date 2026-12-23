@@ -1268,6 +1268,54 @@ def test_draw_uses_the_derived_where_is_ilya_line(tmp_path, monkeypatch):
     assert "Not validated against labels yet" not in out
 
 
+def test_bruno_line_names_the_map_ghost_instead_of_no_observation(tmp_path, monkeypatch):
+    import json
+    import time
+    state = tmp_path / "map-state.json"
+    state.write_text(json.dumps({"markers": {
+        "bruno": {"room": "bedroom",
+                  "why": "ghost: label bedroom_window_watching_rozalia is 41.8d old",
+                  "age_h": 1003.3}}}))
+    monkeypatch.setattr(hv, "MAP_STATE_FILE", state)
+    line = hv.bruno_line(time.time())
+    assert line.startswith("BRUNO: UNKNOWN;")
+    assert "bedroom_window_watching_rozalia 41.8d old" in line
+    assert "(bedroom)" in line
+    assert "no current observation" in line
+    assert "no observation yet" not in line
+    assert len(("PATTERNS: collecting (signatures.jsonl); none claimed yet.  " + line)) <= hv.MAX_COLS
+
+
+def test_bruno_line_reads_no_observation_only_without_a_fresh_marker(tmp_path, monkeypatch):
+    import json
+    import os
+    import time
+    state = tmp_path / "map-state.json"
+    state.write_text(json.dumps({"markers": {"ilya": {"age_h": 999.8}}}))
+    monkeypatch.setattr(hv, "MAP_STATE_FILE", state)
+    now = time.time()
+    assert hv.bruno_line(now) == "BRUNO: no observation yet."
+    # stale map state must not claim there are no labels from old data
+    os.utime(state, (now - 7 * 86400, now - 7 * 86400))
+    assert hv.bruno_line(now) == "BRUNO: no observation yet."
+
+
+def test_draw_uses_the_derived_bruno_line(tmp_path, monkeypatch):
+    import json
+    state = tmp_path / "map-state.json"
+    state.write_text(json.dumps({"markers": {
+        "bruno": {"room": "bedroom",
+                  "why": "ghost: label bedroom_window_watching_rozalia is 41.8d old"}}}))
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    monkeypatch.setattr(hv, "MAP_STATE_FILE", state)
+    monkeypatch.setattr(hv, "CAMERAS", {})
+    monkeypatch.setattr(hv, "AUDIO_STATUS", tmp_path / "missing-heartbeat.json")
+    out = hv.draw(max_rows=hv.MAX_ROWS)
+    line = next(l for l in out.splitlines() if l.startswith("PATTERNS:"))
+    assert "bedroom_window_watching_rozalia" in line and "BRUNO: UNKNOWN" in line
+    assert "BRUNO: no observation yet" not in out
+
+
 def test_audio_listener_line_reports_process_state(tmp_path, monkeypatch):
     import json
     import os

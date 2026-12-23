@@ -1170,6 +1170,37 @@ def where_is_ilya_line(now=None):
     return "WHERE IS ILYA: UNKNOWN. %s; %s." % (test_txt[0].upper() + test_txt[1:], live_txt)
 
 
+def bruno_line(now=None):
+    """Plain status for Bruno, consistent with the map's own ghost marker.
+
+    The map draws Bruno as a ghost of the last label naming him. Saying "no
+    observation yet" beside that marker misleads: there are old labels, none
+    current. Stays UNKNOWN; reads MAP_STATE_FILE with the same freshness bound
+    as map_evidence(). Missing/stale file or no bruno marker reads no
+    observation yet.
+    """
+    now = time.time() if now is None else now
+    state, state_mtime = read_json_file(MAP_STATE_FILE)
+    if not isinstance(state, dict) or state_mtime is None \
+            or not (now - MAP_EVIDENCE_MAX_AGE_S <= state_mtime <= now + 5):
+        return "BRUNO: no observation yet."
+    markers = state.get("markers")
+    mk = markers.get("bruno") if isinstance(markers, dict) else None
+    if not isinstance(mk, dict):
+        return "BRUNO: no observation yet."
+    why = mk.get("why")
+    if isinstance(why, str) and why.startswith("ghost: label ") and why.endswith(" old"):
+        label_age = why[len("ghost: label "):]
+        label_age = label_age.replace(" is ", " ", 1)
+        return ("BRUNO: UNKNOWN; ghost label %s (%s), no current observation."
+                % (label_age, mk.get("room") or "room UNKNOWN"))
+    age = mk.get("age_h")
+    if isinstance(age, (int, float)) and not isinstance(age, bool) and age >= 0:
+        return ("BRUNO: UNKNOWN; last label %.1f d old (%s), no current observation."
+                % (age / 24.0, mk.get("room") or "room UNKNOWN"))
+    return "BRUNO: UNKNOWN; map marker present but label age UNKNOWN."
+
+
 def redmi10_hourly(rows=None):
     """Fresh-row fraction by UTC hour over all retained collector rows.
 
@@ -2412,7 +2443,7 @@ def draw(max_rows=None):
     if best and best[1] > 6:
         out.append(f"  hint only: most recent motion in the {best[0]} camera (index {best[1]}), "
                    "which does not say who")
-    out.append("PATTERNS: collecting (signatures.jsonl); none claimed yet.  BRUNO: no observation yet.")
+    out.append("PATTERNS: collecting (signatures.jsonl); none claimed yet.  " + bruno_line(now))
     return "\n".join(_fit_lines(out, max_rows)) + "\n"
 
 
