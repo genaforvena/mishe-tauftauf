@@ -661,7 +661,8 @@ def add_guesses(rows, activity):
 
     Sources, combined by taking the highest number for a room:
       - the newest room label, by freshness (medium 0.8, low 0.5);
-      - a ghost of the last room label, decaying by half-life 12 h but floored at 0.15;
+      - a ghost of the last room label younger than 168 h, decaying by half-life 12 h
+        but floored at 0.15 (an older ghost is history: no room, no number);
       - a night prior during the assumed night: the higher of the bedroom and
         living-room hour priors (hand-set 0.4 unless a room's learned gate is adopted),
         applied to Ilya and Rozalia. On an equal prior the bedroom wins (the hand-set
