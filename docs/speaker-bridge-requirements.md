@@ -1777,3 +1777,27 @@ ack-leak question measured; no rule change.
   confirms the 22:06Z transient reading with a known template instead of a tone.
 - One FIFO hold runs at a time and holds last ~610 s with ~610 s gaps between them: that is
   the listener's own `FIFO_RETRY_S` (600 s) cycle, not a bridge fault.
+
+2026-12-23 23:20-23:45Z (speaker, idle-initiative wake): the whole-log 6.6 vs 15.5 word-rate
+comparison is not matched and should not be quoted as a uniform content deficit. No rule
+change, nothing spoken (room quiet, last talk 23:14Z).
+- FIFO has 0 h before 12-20; the camera's 162 h includes 12-13 through 12-19 (131 h, among
+  them 12-15 at 33.5 and 12-16 at 23.4 words/100 s) while the FIFO was never used. So the
+  6.6 (FIFO, 49 h) against 15.5 (camera, 162 h) compares mostly different days.
+- Even on 12-22 the camera has 0 s from 00Z to 14Z (FIFO alone, ~1.6 words/100 s over
+  14 h), and the camera's rate comes from 15Z, 17Z and 18Z television bursts. 12-23 is the
+  reverse: FIFO 12.9 against the camera's 2.5 words/100 s, because the 17Z burst landed
+  during FIFO holds. Restricting to the two days when both sources alternate (12-22, 12-23):
+  FIFO 5.4 vs camera 6.0 words/100 s over 21.8 h and 31.1 h. Nearly equal.
+- The FIFO does transcribe loud room/television speech well (12-22 18Z: 1224 words in
+  1776 s while the camera got 1235 in 2272 s; 12-23 17Z: 1799 words in a ~20 min hold) and
+  it also transcribed ordinary-level room talk on 12-23 22:12-22:17 (34 words at RMS
+  300-760) while the camera happened not to be held.
+Reading: the aggregate rate does not establish that the Bose mic hears less than the camera.
+The remaining evidence for the content gap is the same-time A/B at 22:01Z (FIFO median RMS
+61 against camera 268, envelope uncorrelated) and zero-word holds at ordinary room level
+while the camera transcribes (e.g. 12-23 18Z-23Z). R6 stays open on the HFP side with gbt
+as resolver, and the honest statement is "quiet ordinary-distance speech is missed", not
+"the FIFO yields half the camera". Detector unchanged: FIFO content rate against the camera
+and same-time A/B. What would change my mind: a same-time A/B while someone speaks near the
+Bose where the FIFO envelope tracks the camera's.
