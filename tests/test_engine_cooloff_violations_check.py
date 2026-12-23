@@ -132,6 +132,27 @@ def test_day_long_cooloff_row_older_than_the_tail_still_covers_its_select(tmp_pa
     assert "2026-12-21T00:05:00Z" not in line
 
 
+def test_lookback_follows_a_raised_router_cooloff_ceiling(tmp_path, monkeypatch):
+    # The detector reads cool-off rows back by the router's MAX_QUOTA_COOL_OFF_S. If the
+    # router raises that ceiling, the detector must read further back or a valid long
+    # window silently leaves its observation and the check turns GREEN. Fillers push
+    # the cool-off row more than one 64 KiB read block behind the cutoff so a fixed
+    # 24 h lookback really drops it instead of only being conservative by a block.
+    import sys
+    from datetime import datetime, timedelta, timezone
+    sys.path.insert(0, str(CHECK.resolve().parents[1] / "src"))
+    from mishe_tauftauf import engine_router
+    monkeypatch.setattr(engine_router, "MAX_QUOTA_COOL_OFF_S", 48 * 3600)
+    cool = _cool(at="2026-12-20T00:00:00Z", scope="account", off=36 * 3600)
+    start = datetime(2026, 12, 20, 0, 1, tzinfo=timezone.utc)
+    filler = [{"at": (start + timedelta(seconds=3 * i)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+               "event": "none", "key": "filler", "role": "none", "wake": "w"}
+              for i in range(2000)]
+    select = _select(at="2026-12-21T06:00:00Z", role="health")
+    code, line = check.evaluate(_site(tmp_path, [cool, *filler, select]), NOW)
+    assert code == 2 and "2026-12-21T06:00:00Z health selected" in line
+
+
 def test_select_outside_a_day_long_cooloff_is_green(tmp_path):
     cool = _cool(at="2026-12-20T00:00:00Z", scope="account", off=86400)
     filler = [{"at": f"2026-12-20T02:{i // 60:02d}:{i % 60:02d}Z", "event": "none"}

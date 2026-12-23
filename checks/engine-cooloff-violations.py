@@ -17,11 +17,12 @@ and at the start second is inside the window, the end is exclusive (ledger
 the same second).  Selects are read from the newest 2,000 ledger rows, the same
 tail the router scans; a violation older than that tail is out of the
 observation window.  Cool-off rows are read further back than the tail, by
-time, because a persisted window lasts up to a day (``MAX_COOL_OFF_S``, the
-router's quota ceiling) while 2,000 rows cover hours: a cool-off row that left
-the tail would otherwise hide a select still inside its window (2026-12-23:
-the longest window in the ledger spanned 1,757 rows and one 24 h stretch held
-1,826 rows, so a burst pushes a day-long window out of a 2,000-row tail).
+time, because a persisted window lasts up to the router's ceiling (``MAX_QUOTA_COOL_OFF_S``)
+while 2,000 rows cover hours: a cool-off row that left the tail would otherwise hide a select
+still inside its window (2026-12-23: the longest window in the ledger spanned 1,757 rows and
+one 24 h stretch held 1,826 rows, so a burst pushes a day-long window out of a 2,000-row tail).
+The lookback reads the router's own ceiling, so a raised ceiling moves the detector with it
+instead of silently narrowing the window it observes.
 
 Exit: 0 GREEN, 2 RED, 3 UNKNOWN.
 """
@@ -35,7 +36,6 @@ from pathlib import Path
 GREEN, RED, UNKNOWN = 0, 2, 3
 LEDGER_RELATIVE = Path("engine/routing-ledger.jsonl")
 TAIL_ROWS = 2000
-MAX_COOL_OFF_S = 86400  # engine_router.MAX_QUOTA_COOL_OFF_S: the longest persisted window
 MAX_REPORTED = 5
 SCOPES = ("role", "all", "account")
 EVENTS = ("outcome", "fallback")
@@ -70,6 +70,13 @@ def _rows_since(path: Path, since_s: float) -> list:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
     from mishe_tauftauf.router_text import ledger_events
     return list(ledger_events(path, since_ms=since_s * 1000))
+
+
+def _lookback_s() -> float:
+    """Longest persisted cool-off window, read from the router's own ceiling."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from mishe_tauftauf.engine_router import MAX_QUOTA_COOL_OFF_S
+    return float(MAX_QUOTA_COOL_OFF_S)
 
 
 def _oldest_select_s(rows: list):
@@ -135,7 +142,7 @@ def evaluate(home: Path, now_s: float | None = None) -> tuple[int, str]:
         rows = _tail_rows(path, TAIL_ROWS)
         oldest = _oldest_select_s(rows)
         if oldest is not None:
-            rows = _rows_since(path, oldest - MAX_COOL_OFF_S)
+            rows = _rows_since(path, oldest - _lookback_s())
     except (OSError, ValueError, ImportError) as exc:
         return UNKNOWN, (f"engine-cooloff-violations: ledger unreadable "
                          f"({type(exc).__name__}: {exc}); UNKNOWN")
