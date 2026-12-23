@@ -610,14 +610,14 @@ class OutcomePairingDutyTest(unittest.TestCase):
         self.assertNotIn("outcomes paired", output)
         self.assertNotIn("unavailable", output)
 
-    def test_main_reports_escalations_still_owed_a_pairing(self):
+    def test_main_reports_rows_still_owed_a_pairing(self):
         escalation = {"sha": "esc1", "at": 2000, "label": None, "source": "escalate", "outcome": None,
                       "proposed_label": "routine", "probabilities": {"routine": 0.4}}
         with self.ledger.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(escalation) + "\n")
         code, output = self._run_main()
         self.assertEqual(code, 0)
-        self.assertIn("1 escalation(s) still unpaired", output)
+        self.assertIn("1 row(s) still unpaired", output)
 
 
 class FinalLabelTest(unittest.TestCase):
@@ -716,7 +716,7 @@ class PairingDebtTest(unittest.TestCase):
     def _write(self, rows):
         self.ledger.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
-    def test_counts_pairable_unpaired_escalations_and_their_oldest_age(self):
+    def test_counts_pairable_unpaired_rows_and_their_oldest_age(self):
         base = {"outcome": None, "label": None, "source": "escalate"}
         self._write([
             dict(base, sha="old", at=self.now - 7200, proposed_label="routine"),
@@ -725,11 +725,16 @@ class PairingDebtTest(unittest.TestCase):
             dict(base, sha="legacy", at=self.now - 90000),
             # already paired
             dict(base, sha="paired", at=self.now - 8000, proposed_label="routine", final_label="ordinary"),
-            # decided by the model, not escalated
-            {"sha": "decided", "at": self.now - 8000, "outcome": None, "label": "ordinary",
+            # decided by the model: the low gate's own sample, still pairable
+            {"sha": "decided", "at": self.now - 5000, "outcome": None, "label": "ordinary",
              "source": "system1", "proposed_label": "ordinary", "confidence": 0.55},
+            # decided and already paired
+            {"sha": "decided-paired", "at": self.now - 9000, "outcome": None, "label": "ordinary",
+             "source": "system1", "proposed_label": "ordinary", "confidence": 0.55, "final_label": "ordinary"},
+            # a path-rule row keeps no proposal, so nothing can pair it
+            {"sha": "rule", "at": self.now - 9000, "outcome": None, "label": "routine", "source": "system0"},
         ])
-        self.assertEqual(cr.pairing_debt(self.home, now=self.now), (2, 2.0))
+        self.assertEqual(cr.pairing_debt(self.home, now=self.now), (3, 2.0))
 
     def test_missing_ledger_owes_nothing(self):
         self.assertEqual(cr.pairing_debt(self.home, now=self.now), (0, None))

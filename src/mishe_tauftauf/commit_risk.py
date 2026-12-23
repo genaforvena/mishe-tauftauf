@@ -211,12 +211,13 @@ def pair_outcomes(repo: pathlib.Path, home: pathlib.Path, *, now: float | None =
 
 
 def pairing_debt(home: pathlib.Path, *, now: float | None = None) -> tuple[int, float | None]:
-    """Escalations a mind can still pair, and the age in hours of the oldest one.
+    """Pairable rows still owed a mind's label, and the age in hours of the oldest.
 
-    A row is pairable when it escalated (``label: null``) and kept a ``proposed_label``;
-    legacy rows written before proposal retention cannot be paired and are not debt. Only a
-    mind supplies a ``final_label``, so this is the calibration input still owed, reported
-    as a fact in the duty line instead of left for a mind to subtract from the ledger.
+    A row is pairable when it kept a ``proposed_label`` and no mind has recorded a
+    ``final_label``: an escalation or a row the model decided. Legacy rows written before
+    proposal retention cannot be paired and are not debt. Only a mind supplies a
+    ``final_label``, so this is the calibration input still owed, reported as a fact in
+    the duty line instead of left for a mind to subtract from the ledger.
     """
     ledger = pathlib.Path(home) / "decision-log" / "commit-risk.jsonl"
     ages = text.pairing_owed(text.load_rows(ledger), time.time() if now is None else now)
@@ -278,7 +279,7 @@ def main(argv=None) -> int:
         reason += f", pairing debt unavailable ({type(exc).__name__})"
     else:
         if owed:
-            reason += f", {owed} escalation(s) still unpaired, oldest {oldest_h:.0f} h"
+            reason += f", {owed} row(s) still unpaired, oldest {oldest_h:.0f} h"
     print(f"mishe: commit-risk: {reason}")
     return code
 

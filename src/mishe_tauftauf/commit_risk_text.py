@@ -391,15 +391,22 @@ def load_rows(ledger: pathlib.Path) -> list[dict]:
 
 
 def pairing_owed(rows: list[dict], now: float) -> list[float]:
-    """Ages in seconds of the escalation rows a mind can still pair.
+    """Ages in seconds of the rows a mind can still pair.
 
-    An escalation keeps ``label: null``; it is pairable when it also kept a non-empty
-    ``proposed_label``, and owed while it carries no ``final_label``. Legacy rows written
-    before proposal retention cannot be paired at all and are not owed.
+    A pairable row keeps a non-empty ``proposed_label`` and carries no ``final_label``:
+    an escalation (``label: null``) or a row the model itself decided
+    (``source: system1``). The decided rows are the low gate's own calibration sample
+    (``record_final_label`` accepts them), so counting only escalations read zero owed
+    while 72 decided ordinary offers still waited. Legacy rows written before proposal
+    retention cannot be paired at all and are not owed.
     """
     ages = []
     for row in rows:
-        if row.get("source") != "escalate" or row.get("label") is not None:
+        source = row.get("source")
+        if source == "escalate":
+            if row.get("label") is not None:
+                continue
+        elif source != "system1":
             continue
         proposed = row.get("proposed_label")
         at = row.get("at")

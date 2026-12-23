@@ -495,14 +495,17 @@ are now `paired with a mind's final label`; while that count is zero the per-lab
 uncalibrated above their measured bands, and a row without the proposal cannot be paired.
 
 Pairing is the one calibration input only a mind can supply, so the hourly commit-risk duty
-reports what is still owed: `mishe: commit-risk: … N escalation(s) still unpaired, oldest H h`
-(`pairing_debt` in `commit_risk.py`, which counts escalation rows with `label: null` and a
-`proposed_label` but no `final_label`). Legacy rows without a proposal are not counted; nothing
-can pair them. The count and age are a fact for a reader, not a verdict: the duty stays GREEN
-with a backlog, because an unpaired row costs calibration, not work. The backlog was swept on
-2026-12-18 and the duty read 0 owed with all 174 post-cutoff escalations paired; the 312
-older escalations that carry no proposal can never pair. The input now grows only as new
-commits escalate, and each one waits for a mind until someone sweeps again.
+reports what is still owed: `mishe: commit-risk: … N row(s) still unpaired, oldest H h`
+(`pairing_debt` in `commit_risk.py`, which counts rows with a `proposed_label` but no
+`final_label`: an escalation with `label: null`, or a row the model itself decided, since the
+recorder accepts both and the decided rows are the 0.50 gate's own sample). Counting only
+escalations read 0 owed on 2026-12-23 while 72 decided `ordinary` offers (oldest 102 h) still
+waited, so the decided rows are counted too. Legacy rows without a proposal are not counted;
+nothing can pair them. The count and age are a fact for a reader, not a verdict: the duty
+stays GREEN with a backlog, because an unpaired row costs calibration, not work. Read
+2026-12-23 14:04Z: 72 owed, oldest 102 h; 312 older escalations that carry no proposal can
+never pair. The input grows as new commits escalate or the model decides, and each one
+waits for a mind until someone sweeps again.
 
 Mind-settled escalations are still few. The live count is the
 `checks/commit-risk-escalation-evidence.py` line, which reads the ledger rather than repeating a copy here: how many paired rows matched the
