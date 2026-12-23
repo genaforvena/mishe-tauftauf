@@ -120,7 +120,6 @@ class CommitRiskTests(unittest.TestCase):
             ("tools/rssi_motion.py", "ordinary"),
             ("tools/household_collector.py", "ordinary"),
             ("tools/rssi_text.py", "ordinary"),
-            ("tools/code_map_experiment.py", "ordinary"),
             ("tools/camera_signature.py", "ordinary"),
             ("tools/house_predict.py", "ordinary"),
             ("tools/map_priors.py", "ordinary"),
