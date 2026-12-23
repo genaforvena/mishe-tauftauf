@@ -1185,9 +1185,13 @@ to `(40% hand-set)` rather than wrapping.
 
 The SVG/PNG token has no legend sentence beside it, so a prior-placed
 `UNKNOWN` marker names its source on the token itself
-(`ilya best guess bedroom 0.62 UNKNOWN (learned hour prior, camera-motion
-proxy, not occupancy)`; the same `map_tiles.guess_source` witnesses name
-hand-set, room-level and an aged last label). A fresh label token still
+(`ilya best guess bedroom 0.62 UNKNOWN (learned hour prior, not occupancy)`;
+the same `map_tiles.guess_source` witnesses name hand-set, room-level and an
+aged last label). The token drops "camera-motion proxy" because the full
+phrase ran past the 900px right edge in the rendered PNG (measured 2026-12-23:
+non-background pixels at column 899 for both tokens); the ".txt" tile legend
+still carries "not occupancy" and the renderer's evidence line carries the
+full "camera-motion proxy, not occupancy". A fresh label token still
 reads only `best guess <room> <conf>`, and the static SVG line no longer
 calls every guess "room level".
 

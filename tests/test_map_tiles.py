@@ -175,7 +175,7 @@ def test_guess_source_mirrors_the_legend_witnesses():
     assert mt.guess_source(
         "day prior 10 UTC (learned camera-motion proxy, not occupancy; bedroom; "
         "learned prior 0.62 (n=29, heldout_n=29, heldout_days=29)); last label: ghost"
-    ) == "learned hour prior, camera-motion proxy, not occupancy"
+    ) == "learned hour prior, not occupancy"
     assert mt.guess_source(
         "night prior 21-05 UTC (assumed local night, bedroom; learned camera-motion "
         "proxy, not occupancy; hand-set prior 0.4 (hand-set kept)); last label: ghost"

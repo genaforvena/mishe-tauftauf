@@ -900,7 +900,7 @@ def test_svg_token_names_the_learned_hour_prior_and_not_occupancy(tmp_path, monk
                         lambda room, hour: (0.9 if room == "bedroom" else 0.7,
                                             "learned prior 0.90 (n=30, heldout_n=30, heldout_days=30)"))
     state, svg = _render(site)
-    assert "learned hour prior, camera-motion proxy, not occupancy" in svg
+    assert "UNKNOWN (learned hour prior, not occupancy)" in svg
     assert "ilya best guess bedroom 0.90 UNKNOWN (learned hour prior" in svg
     assert "rozalia best guess bedroom 0.90 UNKNOWN (learned hour prior" in svg
     assert "best guess, room level" not in svg

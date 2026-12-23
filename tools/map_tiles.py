@@ -154,7 +154,7 @@ def guess_source(evidence):
     if not isinstance(evidence, str):
         return None
     if "learned camera-motion proxy, not occupancy" in evidence and "learned prior" in evidence:
-        return "learned hour prior, camera-motion proxy, not occupancy"
+        return "learned hour prior, not occupancy"
     if "hand-set prior" in evidence:
         return "hand-set prior, unvalidated"
     if "room level prior" in evidence:
