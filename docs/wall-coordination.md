@@ -874,7 +874,9 @@ Releasing the ticket at the cap (2026-12-18) made every waiter retake ticket
 2026-12-19 docs waited 10:44->11:21 then 11:26->11:56 (1800 s lock wait) while
 16 slots went to younger starts.
 `checks/wake-preselect-wait.py`
-keeps the wait tail visible, and also reports post-select duration (outcome
+keeps the wait tail visible, and also reports the request-to-admission wait
+(key epoch minus the work record's request clock) beside the key-to-select gap,
+post-select duration (outcome
 minus first select) by the number of other selected spans at that wake's
 first select, plus release batch shape: starts per delivered release and how
 many selected within 60 s, queued longer, or waited at least 300 s (a batch

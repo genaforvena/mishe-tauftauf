@@ -1156,7 +1156,8 @@ def _finish_memory_guard(home, key, guard) -> None:
     wake_memory.record_guard(Path(home) / "wakes" / f"{key}.memory.json", guard)
 
 
-def _execute(home, role, key, *, engine, now, snap, mail, reconcile_of, repo, timeout, on_start=None):
+def _execute(home, role, key, *, engine, now, snap, mail, reconcile_of, repo, timeout, on_start=None,
+             requested_at=None):
     """Write the wake's files, run the engine, report whether it yielded.
 
     The shadow wake-gate log (wake_gate_log) records one start row and one end row around the
@@ -1165,7 +1166,8 @@ def _execute(home, role, key, *, engine, now, snap, mail, reconcile_of, repo, ti
     wake_gate_log.record_start(home, role, key, snap=snap, mail=mail, now=now)
     try:
         state, detail = _execute_engine(home, role, key, engine=engine, now=now, snap=snap, mail=mail,
-                                        reconcile_of=reconcile_of, repo=repo, timeout=timeout, on_start=on_start)
+                                        reconcile_of=reconcile_of, repo=repo, timeout=timeout,
+                                        on_start=on_start, requested_at=requested_at)
     except BaseException as exc:
         # Close the shadow pair on every exit, then let the wake see the same exception.
         # A raised engine's effect is unknown, not absent, matching the supervisor's UNKNOWN.
@@ -1249,7 +1251,8 @@ GREP_FUNCTION_ENV = "BASH_FUNC_grep%%"
 UUTILS_BUILTINS_ENV = "PI_DISABLE_UUTILS_BUILTINS"
 
 
-def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, repo, timeout, on_start=None):
+def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, repo, timeout, on_start=None,
+                    requested_at=None):
     snap.tape_seq = max([owed.tape_cursor(home, role)] + [seq for seq, _ in mail])
     routed = bool(getattr(engine, "routed", False))
     prompt = yielding.wakes_dir(home) / f"{key}.prompt.md"
@@ -1268,7 +1271,8 @@ def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, r
             "snapshot": snap.to_json(),
         })
         write_json(yielding.wakes_dir(home) / f"{key}.work-start.json",
-                   work_receipts.begin(repo, role=role, key=key, now=now, home=home))
+                   work_receipts.begin(repo, role=role, key=key, now=now, home=home,
+                                       requested_at=requested_at))
         prompt.write_text(dossier.build(home, role, snap, key=key, now=now, mail=mail,
                                         reconcile_of=reconcile_of, repo=repo, timeout=timeout), encoding="utf-8")
         records_started = True
@@ -1341,8 +1345,9 @@ def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, r
 
 
 class _Worker:
-    def __init__(self, home, engine, now, mail_reader, repo, timeout):
+    def __init__(self, home, engine, now, mail_reader, repo, timeout, requested_at=None):
         self.home, self.engine, self.now = home, engine, now
+        self.requested_at = now if requested_at is None else requested_at
         self.mail_reader, self.repo, self.timeout = mail_reader, repo, timeout
 
     def run(self, dispatch):
@@ -1383,7 +1388,8 @@ class _Worker:
             raise
         state, detail = _execute(self.home, role, key, engine=self.engine, now=self.now, snap=snap,
                                  mail=mail, reconcile_of=None, repo=self.repo, timeout=self.timeout,
-                                 on_start=dispatch.payload.get("publish_pid"))
+                                 on_start=dispatch.payload.get("publish_pid"),
+                                 requested_at=self.requested_at)
         return WorkerResult({"yielded": "completed"}.get(state, state), detail)
 
 
@@ -1397,6 +1403,10 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
     instead of exiting 0 with the owed wake dropped.
     """
     home = Path(home)
+    # The request clock is the caller's start clock (CLI startup); ``now`` is refreshed
+    # after a real hold or dispatch-slot wait and is the admission clock the key names.
+    # Keep the original so the work record can report request-to-admission wait.
+    requested_at = now
     if role not in set(roles):
         # A unit for a role this site never declared (a misrouted sibling plant's start)
         # must not record a start, startup memory or pending replay in this site's ledger.
@@ -1497,7 +1507,7 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
                 pressure_cap_at = now_mono
             return pressure_cap_limit
 
-        worker = _Worker(home, engine, now, mail_reader, repo, timeout)
+        worker = _Worker(home, engine, now, mail_reader, repo, timeout, requested_at=requested_at)
         supervisor = Supervisor(store=store, registry=StaticRoleRegistry(roles),
                                 worker=worker,
                                 lock_timeout=lock_wait,
@@ -1543,7 +1553,8 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
                         current = store.read(role)
                         if current is not None and current.state in (UNKNOWN, STARTED):
                             result = _reconcile(home, role, current, supervisor, engine, now,
-                                                mail_reader, repo, timeout, release_claim=release_claim)
+                                                mail_reader, repo, timeout, release_claim=release_claim,
+                                                requested_at=requested_at)
                         else:
                             record = supervisor.dispatch(role, _key(role, int(now * 1e9) + os.getpid()),
                                                          discard_skipped_poll=True, slot=release_claim)
@@ -1615,7 +1626,7 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
 
 
 def _reconcile(home, role, record, sup, engine, now, mail_reader, repo, timeout,
-               *, release_claim=None) -> WakeResult:
+               *, release_claim=None, requested_at=None) -> WakeResult:
     store = sup.store
     if release_claim is None:
         admission = (sup.running(role, replay=True) if role in pending_replays(home)
@@ -1642,6 +1653,7 @@ def _reconcile(home, role, record, sup, engine, now, mail_reader, repo, timeout,
             raise
         state, detail = _execute(home, role, key, engine=engine, now=now, snap=snap, mail=mail,
                                  reconcile_of=record, repo=repo, timeout=timeout,
+                                 requested_at=requested_at,
                                  on_start=lambda pid: store.write(DispatchRecord(
                                      role=role, key=record.key, state=record.state,
                                      detail=record.detail, pid=pid, attempt=record.attempt)))

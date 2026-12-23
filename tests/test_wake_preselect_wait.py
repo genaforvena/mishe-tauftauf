@@ -523,6 +523,35 @@ def test_detail_reports_release_batch_shape(pw, tmp_path):
     assert "per release mean 0.0 selected within 60 s, 1.0 queued longer, 1.0 waited >= 300 s" in band
 
 
+def test_detail_reports_request_to_admission_wait_from_work_request_clock(pw, tmp_path):
+    # wake.py refreshes the key epoch to admission time after a hold or slot wait, so
+    # key-to-select misses that wait. The work record's request clock carries it; one
+    # wake here waited 400 s before admission, the rest none.
+    home = make_home(tmp_path, [10.0] * 30)
+    rows = [json.loads(line) for line in
+            (home / "engine" / "routing-ledger.jsonl").read_text().splitlines()]
+    wakes = home / "wakes"
+    wakes.mkdir(parents=True)
+    for index, row in enumerate(r for r in rows if r["event"] == "select"):
+        epoch = int(row["wake"].rsplit("-", 1)[1]) / 1e9
+        requested = epoch - (400.0 if index == 0 else 0.0)
+        (wakes / f"{row['wake']}.work-start.json").write_text(json.dumps({
+            "wake_key": row["wake"], "role": "genome", "started_at": epoch,
+            "requested_at": requested}))
+    code, lines = pw.evaluate(home, NOW)
+    assert code == 0
+    band = next(line for line in lines if line.startswith("request-to-admission wait"))
+    assert "30 of 30 paired wake(s) have a request clock" in band
+    assert "p50 0 s" in band and "max 400 s" in band
+    # Older records without requested_at fall back to started_at as the request clock.
+    (wakes / f"{rows[0]['wake']}.work-start.json").write_text(json.dumps({
+        "wake_key": rows[0]["wake"], "role": "genome",
+        "started_at": int(rows[0]["wake"].rsplit("-", 1)[1]) / 1e9 - 250.0}))
+    code, lines = pw.evaluate(home, NOW)
+    band = next(line for line in lines if line.startswith("request-to-admission wait"))
+    assert "max 250 s" in band
+
+
 def test_detail_reports_slot_hours_per_candidate(pw, tmp_path):
     # One 900 s attempt and one 100 s attempt on the same key: the band names the
     # key with their total hold in hours, so a queue reader sees who took the slots.

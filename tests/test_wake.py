@@ -128,6 +128,15 @@ def test_wake_that_waits_out_a_hold_reports_its_clock_after_the_wait(home, monke
     assert result.outcome == "completed"
     assert waits
     assert "this wake started at 1970-01-01T01:23:20Z" in engine.calls[0][1]
+    # The key epoch and started_at are the admission clock after the wait; the work
+    # record keeps the original request clock so request-to-admission wait is readable.
+    starts = list((home / "wakes").glob("wake-genome-*.work-start.json"))
+    assert len(starts) == 1
+    record = read_json(starts[0])
+    key_ns = int(starts[0].name[len("wake-genome-"):-len(".work-start.json")])
+    assert abs(key_ns / 1e9 - 5000.0) < 0.01   # key epoch carries a pid offset within ns scale
+    assert record["started_at"] == 5000.0
+    assert record["requested_at"] == NOW
 
 
 def test_no_routed_model_waits_without_dispatch_or_engine_call(home, monkeypatch):

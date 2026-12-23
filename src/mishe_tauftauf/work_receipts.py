@@ -24,12 +24,17 @@ def fingerprints(repo):
     return result
 
 
-def begin(repo, *, role, key, now, home=None):
-    # ``started_at`` is CLI-startup time, the clock the wake key was minted from
-    # (wake.py passes the same ``now``); on the routed path this record is written at
-    # the first select, so it is NOT the unit start and not the slot claim. Pre-select
-    # wait (select minus key) must be read from the routing ledger, not from this file.
-    result = dict(version=1, wake_key=key, role=role, started_at=now, head_start=None,
+def begin(repo, *, role, key, now, home=None, requested_at=None):
+    # Two clocks, because a start can wait before admission. ``requested_at`` is the
+    # request-clock read at wake start (``run_wake``'s original ``now``, the CLI-start
+    # clock). ``now``/``started_at`` is the admission clock the wake key was minted
+    # from: the same clock as the key epoch, refreshed after a real hold or dispatch
+    # slot wait, so it is NOT the unit start and not the slot claim. On the routed
+    # path this record is written at the first select; ``requested_at`` still keeps the
+    # request clock, so ``key_epoch - requested_at`` is the request-to-admission wait.
+    requested_at = now if requested_at is None else requested_at
+    result = dict(version=1, wake_key=key, role=role, started_at=now,
+                  requested_at=requested_at, head_start=None,
                   dirty_start={}, evidence_state="KNOWN", repo=str(repo) if repo else None)
     try:
         result.update(head_start=boundary.head(repo), dirty_start=fingerprints(repo))

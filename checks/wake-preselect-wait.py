@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Detector: wakes spend a long time before their first engine is selected.
 
-A wake key's epoch comes from the ``now`` read at CLI startup
-(``runtime_cli.py``). The supervisor later claims a slot, then the router
+A wake key's epoch is the ``now`` clock used at minting: CLI startup time for an
+immediate admission, refreshed to admission time after a real hold or dispatch
+slot wait (``wake.py``). The supervisor later claims a slot, then the router
 selects a candidate and writes the first ``select`` row to
-``engine/routing-ledger.jsonl``. The key-to-select gap is pre-select time;
-the ledger has no event that splits slot admission from routing delay.
+``engine/routing-ledger.jsonl``. The key-to-select gap is post-admission
+pre-select time; the ledger has no event that splits slot admission from
+routing delay, and a start that waited before admission has that wait outside
+the key-to-select gap. The request-to-admission wait is reported separately
+from the work record's request clock (``requested_at``, or historical
+``started_at``), beside the key-to-select gap.
 
 Measured 2026-12-12 over the most recent 800 wakes that both selected and
 reported an outcome (31.8 h): p50 59 s, p90 514 s, max 1577 s; 181 of 800
@@ -155,6 +160,90 @@ def paired_waits(events: list[dict], now: float, window_s: float = WINDOW_S) -> 
     return [(role, wait) for role, wait, _kept, _at, _alive, _dur in paired_waits_detailed(events, now, window_s)]
 
 
+def _paired_records(events: list[dict], now: float, window_s: float = WINDOW_S
+                    ) -> list[tuple[str, str, float, float, float, float]]:
+    """(wake, role, wait, key epoch, first select at, outcome at) paired in the window.
+
+    A wake pairs when its first ``select``/``none`` row and an ``outcome`` row
+    share its key; the wait is first-select time minus the key epoch. Negative
+    waits (clock skew of a second or two) clamp to zero.
+    """
+    first: dict[str, tuple[str, float]] = {}
+    outcome_at: dict[str, float] = {}
+    key_epoch: dict[str, float] = {}
+    for row in events:
+        if not isinstance(row, dict):
+            continue
+        wake = row.get("wake")
+        if not isinstance(wake, str):
+            continue
+        event = row.get("event")
+        at = _at_seconds(row)
+        if event == "outcome":
+            if at is not None and wake not in outcome_at:
+                outcome_at[wake] = at
+        elif event in ("select", "none") and wake not in first:
+            parsed = _epoch(wake)
+            if parsed is not None and at is not None:
+                first[wake] = (parsed[0], at)
+                key_epoch[wake] = parsed[1]
+    paired = []
+    for wake, (role, at) in first.items():
+        if wake not in outcome_at:
+            continue
+        if at <= now - window_s:
+            continue
+        epoch = key_epoch[wake]
+        paired.append((wake, role, max(0.0, at - epoch), epoch, at, outcome_at[wake]))
+    return paired
+
+
+def _request_clocks(home: Path, wakes: list[str]) -> tuple[dict[str, float], int]:
+    """(wake key -> request clock seconds, count read from explicit ``requested_at``).
+
+    ``requested_at`` is the request clock a current record carries; older records
+    only have ``started_at``, which was the request clock before the admission
+    clock refresh (and equals the key epoch for records written between the
+    refresh and ``requested_at``). A missing or malformed record is excluded, never
+    guessed from the key epoch.
+    """
+    out: dict[str, float] = {}
+    explicit = 0
+    root = home / "wakes"
+    for wake in wakes:
+        if wake in out or Path(wake).name != wake or not wake.startswith("wake-"):
+            continue
+        try:
+            row = json.loads((root / f"{wake}.work-start.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(row, dict):
+            continue
+        at = row.get("requested_at")
+        if isinstance(at, (int, float)) and not isinstance(at, bool):
+            explicit += 1
+        else:
+            at = row.get("started_at")
+        if isinstance(at, (int, float)) and not isinstance(at, bool):
+            out[wake] = float(at)
+    return out, explicit
+
+
+def _request_to_admission(records: list[tuple[str, str, float, float, float, float]],
+                          request_clocks: dict[str, float]) -> list[float]:
+    """Seconds each paired wake waited from its request clock to its key epoch.
+
+    The key epoch is admission time for a start whose clock wake.py refreshed after
+    a hold or dispatch-slot wait, so this wait is excluded from ``select - key``.
+    """
+    waits = []
+    for wake, _role, _wait, epoch, _at, _outcome in records:
+        requested = request_clocks.get(wake)
+        if requested is not None:
+            waits.append(max(0.0, epoch - requested))
+    return sorted(waits)
+
+
 def paired_waits_detailed(
     events: list[dict], now: float, window_s: float = WINDOW_S
 ) -> list[tuple[str, float, float, float, float, float]]:
@@ -166,7 +255,8 @@ def paired_waits_detailed(
 
     ``key_spans_at_key`` counts paired wakes whose [key epoch, outcome) span
     covers this wake's key epoch. This is concurrent-start context, not a
-    slot-holder count: the key epoch comes from CLI startup time, before
+    slot-holder count: the key epoch is the admission clock (CLI startup time
+    for immediate admissions, refreshed after a real hold or slot wait), before
     ``Supervisor._running`` claims a slot, so a queued start is counted before
     it holds one. Paired wakes also omit starts without a matching outcome.
 
@@ -196,33 +286,7 @@ def paired_waits_detailed(
     that check. These are conservative ledger observations, not proof that
     every instant of actual slot occupancy was recorded.
     """
-    first: dict[str, tuple[str, float]] = {}
-    outcome_at: dict[str, float] = {}
-    key_epoch: dict[str, float] = {}
-    for row in events:
-        if not isinstance(row, dict):
-            continue
-        wake = row.get("wake")
-        if not isinstance(wake, str):
-            continue
-        event = row.get("event")
-        at = _at_seconds(row)
-        if event == "outcome":
-            if at is not None and wake not in outcome_at:
-                outcome_at[wake] = at
-        elif event in ("select", "none") and wake not in first:
-            parsed = _epoch(wake)
-            if parsed is not None and at is not None:
-                first[wake] = (parsed[0], at)
-                key_epoch[wake] = parsed[1]
-    paired = []
-    for wake, (role, at) in first.items():
-        if wake not in outcome_at:
-            continue
-        if at <= now - window_s:
-            continue
-        epoch = key_epoch[wake]
-        paired.append((wake, role, max(0.0, at - epoch), epoch, at, outcome_at[wake]))
+    paired = _paired_records(events, now, window_s)
     key_lives = [(wake, epoch, outcome) for wake, _role, _wait, epoch, _at, outcome in paired]
     lives = [(wake, at, outcome) for wake, _role, _wait, _epoch, at, outcome in paired]
     detailed = []
@@ -479,9 +543,10 @@ def _percentile(sorted_waits: list[float], q: float) -> float:
 def _wake_spans(events: list[dict], now: float, window_s: float = WINDOW_S) -> list[tuple[float, float]]:
     """Observed [key epoch, outcome] spans, used as concurrent-start context.
 
-    These are not slot occupancy spans. The key epoch comes from CLI startup
-    time; ``Supervisor._running`` claims a slot later, so queued starts count
-    before they hold one. Starts with no first select are absent; starts without an outcome
+    These are not slot occupancy spans. The key epoch is the admission clock
+    (CLI startup time for an immediate start, refreshed after a real wait);
+    ``Supervisor._running`` claims a slot later, so queued starts count before
+    they hold one. Starts with no first select are absent; starts without an outcome
     are included only up to the cut the attempt can reach -- the select row's
     ``ceiling_s`` when it carries one, else the 30-minute fallback (route caps here
     run to 4200 s, so a fixed 30 minutes dropped wakes still inside their real
@@ -697,6 +762,9 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
             events.append(row)
     attempt_seconds, unclosed_attempts = _attempt_slot_seconds(events, now)
     paired = paired_waits_detailed(events, now)
+    records = _paired_records(events, now)
+    request_clocks, explicit_clocks = _request_clocks(home, [record[0] for record in records])
+    admission_waits = _request_to_admission(records, request_clocks)
     if len(paired) < MIN_PAIRED:
         return 3, [
             f"wake-preselect-wait UNKNOWN: only {len(paired)} paired wake(s) in the last 24 h "
@@ -807,10 +875,23 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         if slot["seconds"] > 0)
     slot_line = (f"slot-hours by candidate in last 24 h: {by_candidate}" if by_candidate
                  else "slot-hours by candidate in last 24 h: none")
+    admission_line = (
+        f"request-to-admission wait (work record request clock to key epoch, outside the "
+        f"pre-select gap): {len(admission_waits)} of {len(paired)} paired wake(s) have a "
+        f"request clock ({explicit_clocks} explicit requested_at, "
+        f"{len(admission_waits) - explicit_clocks} historical started_at)"
+        + (f", p50 {_percentile(admission_waits, 0.5):.0f} s, "
+           f"p90 {_percentile(admission_waits, 0.9):.0f} s, max {admission_waits[-1]:.0f} s, "
+           f"{sum(1 for w in admission_waits if w >= LONG_S)} waited >= {LONG_S:.0f} s"
+           if admission_waits else "")
+        + (f"; {len(paired) - len(admission_waits)} of {len(paired)} paired wake(s) have no "
+           f"readable work record" if len(admission_waits) < len(paired) else "")
+    )
     detail = [
         f"paired wakes in last 24 h: {len(paired)}",
         f"pre-select wait p50 {_percentile(waits, 0.5):.0f} s, "
         f"p90 {p90:.0f} s, max {waits[-1]:.0f} s ({worst_role})",
+        admission_line,
         f"last {len(recent_waits)} paired: {long_recent} waited >= {LONG_S:.0f} s ({share:.0%}), "
         f"{red_recent} waited >= {RED_S:.0f} s ({red_share:.0%})",
         f"key-span count at least {slot_max} at key: {len(full)} wake(s), "

@@ -352,11 +352,19 @@ stay GREEN. This is how a wake that spent its slot polling a fence shows up; the
 When the still-running job itself invokes `mishe yield`, the line also says the wake
 backgrounded its own yield and to run it in the foreground as the last action; an
 ordinary shell job keeps the plain message.
-`wake-preselect-wait` measures a different wait: the gap between a wake key's
-minting (CLI start) and its first routing-ledger `select`. That gap covers the
-later slot claim and routing delay, spent before any engine time, but the ledger
-has no event that splits the two. Over the recent 800
-paired wakes at 2026-12-12 it was p50 59 s and p90 514 s (181 at least 300 s, 13
+`wake-preselect-wait` measures the gap between a wake key's epoch (the admission
+clock: CLI start for an immediate admission, refreshed to admission time after a
+real hold or dispatch-slot wait) and its first routing-ledger `select`. That gap
+covers the later slot claim and routing delay, spent before any engine time, but
+the ledger has no event that splits the two. The wait before admission, excluded
+from the key-to-select gap by that clock refresh, is reported beside it from the
+work record's request clock (`requested_at`, or historical `started_at`):
+key epoch minus request clock, clamped at zero. Measured 2026-12-23 19:32Z over
+375 paired wakes: key-to-select p50 2 s, p90 6 s, while request-to-admission was
+p50 0 s, p90 1503 s, max 3100 s, 159 waited at least 300 s (records written before
+the clock refresh kept the request clock in `started_at`; records between the
+refresh and `requested_at` read 0 there). Over the recent 800
+paired wakes at 2026-12-12 the key-to-select gap was p50 59 s and p90 514 s (181 at least 300 s, 13
 at least 900 s). In that sample, select-to-outcome minus engine time was
 about zero. This point-in-time result does not establish that post-select
 delay is generally negligible; the 2026-12-18 sample below shows long
@@ -464,9 +472,11 @@ check also treats a role whose dispatch record reads `started`/`unknown`, or who
 lock is held, as still running, and an unreadable record or lock as no evidence of a kill (2026-12-22
 15:40Z: a genome wake that settled normally at 15:49Z was named killed while it ran). The 40 minutes are
 counted from the ledger's `select` event, the moment the wake took its dispatch slot, not from the
-`work-start` `started_at`: that field is the CLI-startup clock, read before a start may queue, so it can
-precede the run by much more than half an hour (over 10,888 paired starts, median 3 s, p90 394 s, max
-54 min; 2026-12-22: `started_at` 14:56:54Z, select 15:25:15Z) and age a live wake past the bound.
+`work-start` record's clocks: `started_at` is the admission clock the wake key was minted from
+(refreshed to admission time after a real hold or queue wait), and `requested_at` is the CLI-start
+request clock, which can precede the run by much more than half an hour (historical records kept
+that clock in `started_at`: over 10,888 paired starts, median 3 s, p90 394 s, max
+54 min; 2026-12-22: started_at 14:56:54Z, select 15:25:15Z) and age a live wake past the bound.
 
 The RED message names a cause for each timeout or discard: `timeout after yield receipt` identifies
 a router timeout row whose retained yield receipt, stamped at or before the row, proves the hand-back
