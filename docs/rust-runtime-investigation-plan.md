@@ -8453,3 +8453,48 @@ bytes, so the readings are unchanged by this install.
 Next: 10.287's second option (fold state in Rust) stays the open slice, its
 paired scan A/B UNKNOWN until built; 10.289/10.290 put its Python half at ~0.6
 CPU-s of the parse and observe, above the 2% bar in principle.
+
+### 10.301 The read buffer did not move the scan; the P-line parse is the parent's largest seam and is already tight (2026-12-23)
+
+10.300 left 10.287's second option as the open slice and closed the install
+question. This wake measured two cheap candidates before starting anything
+bigger, and both are refuted or unpromising on the numbers.
+
+Baseline first, capped and paired on the live site (`/var/tmp/rp-ab-scan-20261222.py`,
+`MemoryMax=2G CPUQuota=200%`, nice 10): parent 2.33-3.02 CPU-s, child
+2.49-3.55, scan total ~5.1-6.5, readings identical every run (named 174,486,
+7,211 events, 1 incomplete, 42 DMs, 5 outcomes). The spread is the host's, not
+the code's.
+
+cProfile of the parent (`/var/tmp/rp-prof-20261223.py`, 4.6 s inflated) puts
+`_snapshot_projection_stream` at 1.36 s self over 317,336 P lines, `readline`
+0.31, `observe` 0.30, `projected_entries` 0.27, `classify_outcomes` 0.24 self.
+The P-line parse is still the largest single seam, as 10.287 said.
+
+Candidate 1, a larger read buffer for the projection stream
+(`bufsize=1<<18` on the `--project` spawn only, journaled, committed never):
+offline on a frozen projection (317,324 entries) the loop is 0.32-0.39 parent
+CPU-s at the default against 0.33-0.39 at 64 KiB-1 MiB, i.e. no repeatable gain;
+paired live scans gave parent 1.96/1.97, 2.06/2.06, 1.97/2.03 - inside the
+spread. Reverted uncommitted (`git checkout`); no code changed.
+
+Candidate 2, restructuring the loop itself: 10.288 already measured the
+unpack-all-fields variant as slower (0.78-0.87 against 0.58-0.67 offline). A
+re-check splits the same frozen capture: iterating the lines alone is 0.02,
+`split(b" ")` per line 0.20, the field decodes/ints plus the body reads 0.45
+total - so the parse is dominated by per-field work, not by the line iteration.
+A chunked line iterator prototype (read 1 MiB, split, carry the tail) did not
+produce a valid parse in the time available (a tail-carry bug, `ValueError` on
+the second read) and was dropped: the split above says the win, if any, is in
+the per-field work, which 10.288 already refuted. Nothing here clears the 2% bar
+(`snapshot_s` ~6.3 s, so 0.126 CPU-s) with margin.
+
+What would change this: a Rust-side change to the projection (fewer fields or a
+compact form) would have to be justified by the consumer, and 10.293 already
+narrowed `R`; the classifier still needs `reserved`/`references`/body for
+198,826 entries. The fold-state-in-Rust option (10.287/10.288) remains the only
+sized slice, and 10.296/10.297 showed the fold's own trade is 1:1, so its value
+is the parent's parse+observe (~0.6 CPU-s) only if the Rust side does not pay it
+back - the open question the earlier A/B answered "no" for the wired version.
+UNKNOWN: whether a Rust aggregate stream smaller than the fold's stderr would
+flip that trade; not measured.
