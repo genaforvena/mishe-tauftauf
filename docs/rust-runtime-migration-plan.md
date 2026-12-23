@@ -56,27 +56,27 @@ Exit codes for producers: 0 GREEN, 2 RED, anything else an unobserved run that a
 `duties.json`; a declared green code (`dispatch-wait`: 1) observes GREEN and the unit succeeds
 (`9b67bad3`).
 
-### 1.2 Source call sites (pinned snapshot, `runtime/current/src/mishe_tauftauf/`, line numbers checked against release deac4dd1 on 2026-11-25)
+### 1.2 Source call sites (pinned snapshot, `runtime/current/src/mishe_tauftauf/`, line numbers checked against release `897842698` on 2026-12-23)
 
 | Responsibility | Location | Notes |
 |---|---|---|
-| Producer runner | `producers.py:84` (`run`) | Bounded subprocess, detail file, observe. |
-| Dispatch producer | `producers.py:179` (`dispatch`), `:165` (`dispatch_open_bound`) | Reads dispatch records only. |
-| Producer table | `producers.py:342` (`produce`), `:368` (`load`) | |
-| Signal observation | `runtime_cli.py:177` (`signal` subparsers), `:190` (`signal run` parser), `:217` (`run`), `signal_store.py` (`observe`) | |
-| Tape framing (header/body validation) | `feed.py:194` (`parse_feed`), `:303` (`_spawn_frames`), `:333` (`_iter_streamed_feed`); `FeedError` raised at `feed.py:92`, `:329` | Framing is done by a helper binary spawned from `_spawn_frames`. Raises at the first fault. |
-| Streamed tape reader | `feed.py:333` (`_iter_streamed_feed`), `:489` (`iter_feed_file`) | Bounded memory. |
-| Whole-tape reader | `feed.py:999` (`read_bytes`), `:1428` (`Feed.entries`) | Reads and parses the whole tape. |
-| Record envelope verification | `feed.py:1132` (`_verify_records`), `:1266` (`role_entries`) | Calls `records.py`. |
-| Record envelope sha256 and kind index | `records.py:180` (sha256 check in `envelope`), `:203` (`KindIndex`), `:231` (commit), `:291` (`executemany`) | At deac4dd1, the names `VerifiedStore`, `lookup`, `cached_payload` no longer exist under `records.py`. The verified store now lives in Rust: `rust/mishe-records/src/store.rs` (`Store::lookup`, `Store::insert`), reached through `feed.py` `_VerificationPass` (line 739), which runs the `mishe-records` child and fails closed rather than falling back to Python. `records.KindIndex` (`outcome_events.py:117`) is a separate Python cache of each record's kind, keyed by file identity, and `records.record_head` (`store_census.py:93`) is an uncached head read. The old sqlite size note (544 MB) is not re-measured. |
-| Role projection | `feed.py:508` (`_role_fold`), `feed.py:49` (`_ROLE_ENTRIES_CACHE`, process-local), `feed.py:1266` (`role_entries`) | Cache is in process; cold CLI processes always rescan. |
-| Checkpoint index | `feed.py:25` (`INDEX_STRIDE = 128`), `:1042` (`_read_checkpoint`), `:1106` (`_publish_checkpoint`) | Used to validate cache, not to skip the scan. |
-| Identity index | `feed.py:916` (`_malformed_receipt`, `meta.malformed` count) | sqlite `feed.identities.sqlite3` (23.5 MB, not re-measured). |
-| Wall context | `wall.py:912` (`context`), `:927`, `:1012` | Calls `role_entries`. |
-| Wake dossier | `wake.py:136` (`role_entries`) | One process per wake. |
+| Producer runner | `producers.py:126` (`run`) | Bounded subprocess, detail file, observe. |
+| Dispatch producer | `producers.py:313` (`dispatch`), `:299` (`dispatch_open_bound`) | Reads dispatch records only. |
+| Producer table | `producers.py:553` (`produce`), `:577` (`load`) | |
+| Signal observation | `runtime_cli.py:358` (`signal` subparsers), `:374` (`signal run` parser), `:413` (`run`), `signal_store.py:344` (`observe`) | |
+| Tape framing (header/body validation) | `feed.py:239` (`parse_feed`), `:416` (`_spawn_frames`), `:969` (`_iter_streamed_feed`); `FeedError` raised at `feed.py:137`, `:965` | Framing is done by a helper binary spawned from `_spawn_frames`. Raises at the first fault. |
+| Streamed tape reader | `feed.py:969` (`_iter_streamed_feed`), `:1125` (`iter_feed_file`) | Bounded memory. |
+| Whole-tape reader | `feed.py:1678` (`read_bytes`), `:2114` (`Feed.entries`) | Reads and parses the whole tape. |
+| Record envelope verification | `feed.py:1811` (`_verify_records`), `:1947` (`role_entries`) | Calls `records.py`. |
+| Record envelope sha256 and kind index | `records.py:169` (sha256 check in `envelope`), `:214` (`KindIndex`), `:242` (sqlite commit), `:302` (`executemany`) | `VerifiedStore`, `lookup` and `cached_payload` no longer exist under `records.py`. The verified store now lives in Rust: `rust/mishe-records/src/store.rs` (`Store::lookup`, `Store::insert`), reached through `feed.py` `_VerificationPass` (line 1370), which runs the `mishe-records` child and fails closed rather than falling back to Python. `records.KindIndex` (`outcome_events.py:118`) is a separate Python cache of each record's kind, keyed by file identity, and `records.record_head` (`store_census.py`) is an uncached head read. The old sqlite size note (544 MB) is not re-measured. |
+| Role projection | `feed.py:1144` (`_role_fold`), `feed.py:51` (`_ROLE_ENTRIES_CACHE`, process-local), `feed.py:1947` (`role_entries`) | Cache is in process; cold CLI processes always rescan. |
+| Checkpoint index | `feed.py:26` (`INDEX_STRIDE = 128`), `:1721` (`_read_checkpoint`), `:1785` (`_publish_checkpoint`) | Used to validate cache, not to skip the scan. |
+| Identity index | `feed.py:1546` (`_malformed_receipt`, `meta.malformed` count) | sqlite `feed.identities.sqlite3` (23.5 MB, not re-measured). |
+| Wall context | `wall.py:948` (`context`), `:927` (`message`), `:1042` (`mind_block`) | Calls `role_entries`. |
+| Wake dossier | `wake.py:437` (`default_mail_reader` calls `role_entries`) | One process per wake. |
 | Migration | `migrate.py:29` (`role_entries`) | |
-| Discovery scan | `discovery.py:7658` (`scan`), `discovery.py:4858` (`iter_feed_file` call; imported at `:62`) | Module is 8,172 lines. |
-| CLI | `cli.py:172-175` (`cmd_wall show`), `:276-280` (`cmd_feed`, whole tape), `:141-146` (`_require_site_role`) | |
+| Discovery scan | `discovery.py:8686` (`scan`), `discovery.py:5376` (`iter_feed_file` call; imported at `:62`) | Module is 9,188 lines. |
+| CLI | `cli.py:183` (`cmd_wall show`), `:313` (`cmd_feed`, whole tape), `:152` (`_require_site_role`) | |
 
 ### 1.3 Tape scale and fan-out
 
