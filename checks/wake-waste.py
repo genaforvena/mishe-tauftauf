@@ -22,9 +22,12 @@ the bash tool moved the wake's hand-back into the background and the engine was
 cut while the model polled ``wait`` for it (2026-12-21 00:26Z rust-plan), so the
 yield receipt never settled and the cap is a lost hand-back, not live work.
 A guard or cgroup kill ends a wake before it writes an outcome row, so the ledger
-holds only its select start. Such a select-only start older than 40 min inside
-the 2 h window is RED, named with its role and guard archive reason when present
-(2026-12-17: 78 starts survived only as select rows through the guard trip).
+holds only its select start. Such a select-only start older than 40 min is RED,
+named with its role and guard archive reason when present
+(2026-12-17: 78 starts survived only as select rows through the guard trip), and
+stays counted for 24 h so a kill does not silently age out to GREEN at 2 h
+(2026-12-23 03:17Z: the guard killed four wakes; RED at 03:44-05:12Z, GREEN at
+05:22Z with the last start still unreconciled).
 A start whose role still runs (an open dispatch record, or a held role run lock)
 is not a kill and is skipped: a wake cut at the 4200 s hard cap has no outcome row
 for up to 70 minutes (2026-12-22 15:40Z: a genome wake named killed while running).
@@ -86,6 +89,18 @@ muse-ember free candidate had 8 first-output cuts across 7 roles in 24 h and eve
 "repeat 1", because the router's timeout count is cleared by the next successful yield. Counted
 from the same ledger rows over a longer window, so it adds context and never changes the RED.
 """
+
+SELECT_ONLY_MAX_S = 24 * 3600
+"""How long a receiptless select-only start stays counted after its select.
+
+A guard kill leaves no outcome row, so nothing ever resolves a select-only start: the 2 h
+window expiry was a silent GREEN. 2026-12-23 03:17:28Z the containment guard killed four live
+wakes (pub, speaker, witness, genome) with "external sentinel missing/stale/failed"; wake-waste
+named them RED from 03:44Z to 05:12Z, then at 05:22Z the last start aged past 2 h and the check
+read GREEN while the same four kills were still unreconciled. Retention matches the 24 h
+recurrence window so a killed wake stays visible for a day; past that the historical backlog
+(which predates this detector) would hold the check RED forever."""
+
 RETRIED_AFTER_TIMEOUT_S = 60
 """How soon after a timeout row a receipt can exist and still be the timeout's own.
 
@@ -319,7 +334,7 @@ def wake_still_running(home, role, *, dispatch_dir=None) -> bool:
 
 
 def select_only_starts(home, events, now, *, state=None):
-    """Select-only starts older than 40 min inside the 2 h window, newest first, or None unreadable.
+    """Select-only starts 40 min to 24 h old, newest first, or None unreadable.
 
     A guard or cgroup kill suppresses the outcome row as well as the yield receipt, so the wake
     exists only as a ``work-start`` file and a ledger ``select`` event (2026-12-17: 78 such starts
@@ -382,7 +397,7 @@ def select_only_starts(home, events, now, *, state=None):
             except OSError:
                 continue
         age = now - start
-        if not SELECT_ONLY_MIN_S <= age <= WINDOW_S:
+        if not SELECT_ONLY_MIN_S <= age <= SELECT_ONLY_MAX_S:
             continue
         role = record.get("role") if isinstance(record, dict) else None
         if not isinstance(role, str) or not role:

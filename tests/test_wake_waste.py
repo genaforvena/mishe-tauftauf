@@ -914,17 +914,44 @@ def test_select_only_guard_trip_is_attributed(tmp_path, monkeypatch):
 
 def test_select_only_ignores_running_old_yielded_and_ended_wakes(tmp_path):
     work_start(tmp_path, wake="wake-recent-1", at=NOW - 1000)      # still inside 40 min
-    work_start(tmp_path, wake="wake-old-2", at=NOW - mod.WINDOW_S - 60)
+    work_start(tmp_path, wake="wake-old-2", at=NOW - mod.SELECT_ONLY_MAX_S - 60)
     work_start(tmp_path, wake="wake-yielded-3", at=NOW - 3000, with_yield=True)
     work_start(tmp_path, wake="wake-ended-4", at=NOW - 3000)
     rows = [
         sel(wake="wake-recent-1", at=NOW - 1000),
-        sel(wake="wake-old-2", at=NOW - mod.WINDOW_S - 60),
+        sel(wake="wake-old-2", at=NOW - mod.SELECT_ONLY_MAX_S - 60),
         sel(wake="wake-yielded-3", at=NOW - 3000),
         sel(wake="wake-ended-4", at=NOW - 3000),
         ev(wake="wake-ended-4", outcome="yielded", reason="", at=NOW - 2900),
     ]
     code, msg, _ = mod.evaluate(rows, tmp_path, NOW)
+    assert code == 0 and "GREEN" in msg
+
+
+def test_select_only_retains_a_receiptless_start_past_the_two_hour_window(tmp_path):
+    # 2026-12-23 03:17Z: guard killed four wakes; at 05:22Z the newest start aged past the
+    # 2 h window and wake-waste read GREEN with the kills still unreconciled. Retention is 24 h.
+    wake = "wake-genome-1797994668697823245"
+    at = NOW - 3 * 3600
+    work_start(tmp_path, wake=wake, role="genome", at=at)
+    code, msg, event = mod.evaluate([sel(wake=wake, role="genome", at=at)], tmp_path, NOW)
+    assert code == 2 and event is not None
+    assert "1 select-only start(s)" in msg and wake in msg
+    # Beyond the 24 h retention it ages out: the historical backlog is not a permanent RED.
+    old = NOW - mod.SELECT_ONLY_MAX_S - 60
+    work_start(tmp_path, wake="wake-ancient-1", role="pub", at=old)
+    code, msg, _ = mod.evaluate([sel(wake="wake-ancient-1", role="pub", at=old)], tmp_path, NOW)
+    assert code == 0 and "GREEN" in msg
+
+
+def test_select_only_old_start_still_skipped_while_its_role_runs(tmp_path):
+    wake = "wake-genome-old"
+    at = NOW - 3 * 3600
+    work_start(tmp_path, wake=wake, role="genome", at=at)
+    dispatch = tmp_path / "dispatch"
+    dispatch.mkdir()
+    (dispatch / "genome.json").write_text(json.dumps({"role": "genome", "state": "started"}))
+    code, msg, _ = mod.evaluate([sel(wake=wake, role="genome", at=at)], tmp_path, NOW)
     assert code == 0 and "GREEN" in msg
 
 
