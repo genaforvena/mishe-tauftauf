@@ -8030,7 +8030,7 @@ touching it, on the live projection captured from the installed
 `mishe-snapshot` (`read chat.log --project`, 302,841,593 B tape, rc 0 in a
 capped scope): 85 MB, 317,119 P lines, 7,202 entries with a kept body
 (harness and artifact
-`SITE/artifacts/rust-plan-20261107/pline-bench-20261223.py`, findings in
+`SITE_HOME/artifacts/rust-plan-20261107/pline-bench-20261223.py`, findings in
 `pline-parse-20261223.md`).
 
 Replaying the `feed._snapshot_projection_stream` loop body over that stream
