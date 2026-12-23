@@ -822,10 +822,26 @@ def _snapshot_projection_stream(handle, *, home, start_sequence: int = 1, offset
     parses into ``aggregates`` (a caller-owned dict) once the stream is fully
     consumed. A clean pass with no aggregate block is ``TapeUnknown``: a fold
     that was asked for and not delivered cannot stand for the readings.
+
+    The aggregate block is tens of megabytes (one digest per named record on a
+    long tape), far beyond a pipe buffer, so stderr is drained by a thread for
+    the whole stream: reading it only after ``wait`` deadlocks the child's
+    writes against this reader's stdout reads.
     """
     entry_home = Path(home)
     proc = _spawn_snapshot(handle, home=home, start_sequence=start_sequence,
                            offset=offset, size=size, project=True, fold=fold)
+    stderr_chunks: list[bytes] = []
+
+    def _drain_stderr():
+        try:
+            stderr_chunks.append(proc.stderr.read())
+        except (OSError, ValueError):
+            pass
+
+    stderr_reader = threading.Thread(target=_drain_stderr, name="mishe-snapshot-stderr",
+                                     daemon=True)
+    stderr_reader.start()
     complete = False
     try:
         stdout = proc.stdout
@@ -907,11 +923,13 @@ def _snapshot_projection_stream(handle, *, home, start_sequence: int = 1, offset
             proc.kill()
             proc.wait()
             proc.stdout.close()
+            stderr_reader.join()
             proc.stderr.close()
         else:
             proc.stdout.close()
             rc = proc.wait()
-            err = proc.stderr.read()
+            stderr_reader.join()
+            err = b"".join(stderr_chunks)
             proc.stderr.close()
             if rc != 0:
                 text = err.decode("utf-8", "replace").strip()

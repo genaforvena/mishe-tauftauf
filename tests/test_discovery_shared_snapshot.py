@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -237,3 +239,63 @@ def test_a_missing_verifier_degrades_the_readings_not_the_scan(
     recurrence = discovery._mind_artifact_recurrence(home)
     assert recurrence["state"] == "unknown"
     assert recurrence["sample"] == "feed unreadable"
+
+
+def test_projection_fold_drains_stderr_larger_than_a_pipe_buffer(tmp_path, monkeypatch):
+    """A fold block over the 64 KiB pipe buffer must not deadlock the stream.
+
+    The child streams every ``P`` line on stdout and only at the end writes
+    its aggregate block on stderr; on a long tape that block is tens of
+    megabytes. Reading stderr only after ``wait`` blocks the child in
+    ``pipe_write`` while the parent waits for stdout EOF, and the scan times
+    out with a live child. The stream must drain both pipes concurrently.
+    """
+    named_count = 5000  # ~325 KiB of named digests, well past the pipe capacity
+    script = tmp_path / "fake-snapshot"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "named = ','.join(f'{i:064x}' for i in range(5000))\n"
+        "sys.stdout.write('P 1 0 2026-10-06T12:30:00Z health 0 0 0 0 0 - - - - - - -\\n')\n"
+        "sys.stdout.flush()\n"
+        "sys.stderr.write('N ' + named + '\\nX -\\nS 1 -\\n')\n"
+        "sys.stderr.flush()\n",
+        encoding="utf-8")
+    script.chmod(0o755)
+    monkeypatch.setenv("MISHE_SNAPSHOT_BIN", str(script))
+    tape = tmp_path / "chat.log"
+    tape.write_bytes(b"v1 00000000000000000001 2026-10-06T12:30:00Z health ::\n    | hi\n    .\n")
+
+    spawns = []
+    real_spawn = feedmod._spawn_snapshot
+
+    def recording_spawn(*args, **kwargs):
+        proc = real_spawn(*args, **kwargs)
+        spawns.append(proc)
+        return proc
+
+    monkeypatch.setattr(feedmod, "_spawn_snapshot", recording_spawn)
+    aggregates: dict = {}
+    entries = []
+
+    def consume():
+        with tape.open("rb") as handle:
+            entries.extend(feedmod._snapshot_projection_stream(
+                handle, home=tmp_path, offset=0, size=tape.stat().st_size,
+                fold=(datetime.now(timezone.utc), ["health"]), aggregates=aggregates))
+
+    reader = threading.Thread(target=consume, daemon=True)
+    reader.start()
+    reader.join(15)
+    try:
+        assert not reader.is_alive(), (
+            "projection stream deadlocked on a fold block larger than the stderr pipe buffer")
+    finally:
+        for proc in spawns:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+    assert len(entries) == 1
+    assert entries[0].sequence == 1
+    assert len(aggregates["named"]) == named_count
+    assert aggregates["seen"] == 1

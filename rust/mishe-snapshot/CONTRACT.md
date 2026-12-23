@@ -108,6 +108,11 @@ S <seen> <tape-start|->               entries folded and the first timestamp
   reading.
 - Aggregates are written only when the pass exited 0; on any fault the exit
   status is the fault's and stderr carries only the fault text.
+- The `N` line grows with the tape's named records (tens of MB on the live
+  tape), so the block far exceeds a pipe buffer. A consumer that streams `P`
+  lines on stdout MUST drain stderr concurrently (or spool it to a file); it
+  must never wait for stdout EOF before reading stderr, or the child blocks in
+  `write(stderr)` against the parent's `read(stdout)`.
 
 ## Exit status
 
