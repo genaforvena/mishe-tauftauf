@@ -16,7 +16,7 @@ import json
 import subprocess
 import sys
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -239,6 +239,28 @@ def test_a_missing_verifier_degrades_the_readings_not_the_scan(
     recurrence = discovery._mind_artifact_recurrence(home)
     assert recurrence["state"] == "unknown"
     assert recurrence["sample"] == "feed unreadable"
+
+
+
+def test_shared_readings_fold_a_dm_inside_the_window(tmp_path):
+    """A DM inside the six-hour window reaches the disposition reading through the fold.
+
+    The Rust fold emits ``D <sequence> <timestamp> <source> <target>``; the
+    consumer must unpack it in that order, or it hands the sequence int to
+    ``decode_timestamp`` and the scan crashes.
+    """
+    recent = (datetime.now(timezone.utc) - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    home = _site(tmp_path, [
+        (1, recent, "health", "[dm] to=genome\n# hi genome\n"),
+        (2, recent, "genome", "[dm] to=health\n# hi health\n"),
+    ])
+    readings = discovery._scan_tape_readings(home)
+    assert readings is not None
+    dms = readings["disp"]["all_dms"]
+    assert len(dms) == 2
+    assert all(isinstance(stamp, datetime) for stamp, *_ in dms)
+    assert [(source, target, sequence) for _, source, target, sequence in dms] == [
+        ("health", "genome", 1), ("genome", "health", 2)]
 
 
 def test_projection_fold_drains_stderr_larger_than_a_pipe_buffer(tmp_path, monkeypatch):

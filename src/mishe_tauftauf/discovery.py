@@ -8172,7 +8172,7 @@ def _scan_tape_readings(home: Path, trace=None) -> dict | None:
                 wake_history[role].append((observation, stamp))
         for digest, timestamp in aggregates["ref_time"]:
             disp["ref_time"].setdefault(digest, decode_timestamp(timestamp))
-        for ts, source, target, sequence in aggregates["dms"]:
+        for sequence, ts, source, target in aggregates["dms"]:
             disp["all_dms"].append((decode_timestamp(ts), source, target, sequence))
         for ts, role, body in aggregates["outcomes"]:
             disp["outcome_entries"].append((decode_timestamp(ts), role, body))
