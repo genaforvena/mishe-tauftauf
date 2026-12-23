@@ -437,7 +437,16 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     band_finals: list[str] = []
     prob_bands: list[tuple[float, bool]] = []
     prob_disagreements: list[float] = []
-    ordinary_offers: list[tuple[float, bool]] = []
+    # The `ordinary` ladder's population: every paired row whose offer was `ordinary`,
+    # from either source. Reading only escalation rows froze the 0.5 and 0.6 lines at the
+    # pre-gate sample once the 0.50 gate landed (ae4191b56, 2026-12-15): an ordinary offer
+    # at or above it is now a decided `system1` row, which the escalation loop never sees.
+    ordinary_offers = [(float(row["confidence"]), row.get("final_label") == row["proposed_label"])
+                       for row in all_rows
+                       if row.get("proposed_label") == "ordinary"
+                       and isinstance(row.get("final_label"), str) and row["final_label"].strip()
+                       and isinstance(row.get("confidence"), (int, float))
+                       and not isinstance(row.get("confidence"), bool)]
     proposed_labels: list[str] = []
     final_labels: list[str] = []
     outcome_bands: list[tuple[float, bool]] = []
@@ -516,8 +525,6 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                 prob_bands.append((prob, hit))
                 if not hit:
                     prob_disagreements.append(prob)
-            if proposed == "ordinary" and known:
-                ordinary_offers.append((float(confidence), hit))
             if hit:
                 agree += 1
             elif known:

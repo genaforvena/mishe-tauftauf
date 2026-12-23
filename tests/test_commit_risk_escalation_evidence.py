@@ -628,6 +628,23 @@ def test_ordinary_offer_ladder_shows_decided_and_confirmed_per_cut(tmp_path):
     assert "`ordinary` offers by cut (0.3: 1 of 2, 0.4: 1 of 2, 0.5: 0 of 1, 0.6: 0 of 0 confirmed)" in detail
 
 
+def test_ordinary_ladder_reads_decided_rows_too(tmp_path):
+    # Since the 0.50 gate landed (2026-12-15) an ordinary offer at or above it is a
+    # decided system1 row, not an escalation. Reading only escalation rows froze the
+    # 0.5 and 0.6 lines at the pre-gate sample, so a decided row must enter the
+    # ladder; a decided row's own offer is what the gate confirms or overrides.
+    home = _home(
+        tmp_path,
+        _escalation(sha="esc", confidence=0.55, proposed_label="ordinary",
+                    probabilities={"ordinary": 0.6}, final_label="ordinary"),
+        _decided_ordinary(sha="dec-ok", confidence=0.62, final_label="ordinary"),
+        _decided_ordinary(sha="dec-no", confidence=0.66, final_label="dispatch-path"),
+    )
+    code, detail = check.evaluate(home)
+    assert code == 0
+    assert "`ordinary` offers by cut (0.3: 2 of 3, 0.4: 2 of 3, 0.5: 2 of 3, 0.6: 1 of 2 confirmed)" in detail
+
+
 def test_ordinary_ladder_counts_only_paired_ordinary_offers(tmp_path):
     # Unpaired rows and other offers have no mind answer, so they must not enter
     # the ladder: one paired ordinary offer is 1 of 1 at every cut it clears.
