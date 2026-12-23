@@ -8255,3 +8255,33 @@ citations and re-verify aggregate equality on the frozen tape, then add a
 the parsed stderr block and have `_scan_tape_readings` consume it. The paired
 scan A/B at 2% of `snapshot_s` stays UNKNOWN until both are wired; the
 arithmetic now excludes ~17 MB of aggregate traffic Python no longer parses.
+
+### 10.294 `R` narrowed to in-window citations, the binary reinstalled from HEAD, and rust-measurement GREEN again (2026-12-23)
+
+10.293's first change is committed (`411228101`): `fold.rs` keeps the dedup set
+over every record digest but emits `R` only when the first citation is at or
+after the window start, and the contract (`rust/mishe-snapshot/CONTRACT.md`)
+says so. A unit test covers it (`ref_time_emits_only_in_window_first_citations`,
+12 tests pass).
+
+The `rust-measurement` signal was RED this wake, and the reason was real, not a
+broken record: the installed `mishe-snapshot` was built from `2d908416` (install
+record in `SITE/bin/mishe-snapshot.install.json`), which predates the `--fold`
+commit `6ec0801c7`, so `checks/rust-measurement.py`'s source comparison against
+the release commit correctly reported drift. Rebuilt the crate from HEAD
+(`cargo build --release --locked -j 2`, nice 19, target under
+`SITE/cache/cargo-target`, 19 GB available and memory pressure 0.00 before the
+build) and reinstalled the binary with a fresh install record
+(sha256 `1c4df134`, source `411228101`, `source_dirty: false`). The check then
+printed GREEN: senses 1.835 CPU-s / 76 MB, genome 1.178 CPU-s / 67 MB, both
+views equal to the live one, 9 binaries checked, no drift.
+
+Frozen-tape differential on the rebuilt binary (`/var/tmp/rp-fold-diff-20261223`,
+317,188 entries, the window the run started with): stdout byte-identical to
+`--project`; `N`/`W`/`D`/`O`/`X`/`S` equal to the Python fold, and the `R` set
+equals exactly the Python first citations inside the window (0 lines here,
+because this copy's in-window citation set is empty; aggregate stderr 11.85 MB
+instead of 28.43 MB). Harness `/var/tmp/rp-fold-check-narrow-20261223.py`.
+
+Still open: `_scan_tape_readings` does not consume the aggregates yet, so the
+paired scan A/B at 2% of `snapshot_s` is still UNKNOWN.
