@@ -230,3 +230,58 @@ def test_oneshot_producers_that_ran_this_boot_count_as_admitted(monkeypatch):
     assert sorted(shown_units) == ["mishe-producer-bound-evidence.service",
                                    "mishe-producer-commit-risk.service",
                                    "mishe-producer-never.service"]
+
+
+def test_transient_manager_stall_is_retried(monkeypatch):
+    """A timed-out systemctl read is a stall, not a verdict (2026-12-23T13:11Z).
+
+    The bulk show over 150 idle producers timed out at 30s while 17 start jobs
+    were queued; the identical call took 0.23s four minutes later.  One retry
+    keeps that stall from turning a decidable boot into UNKNOWN.
+    """
+    check = load_check()
+    attempts = []
+
+    class Done:
+        stdout, stderr, returncode = "Id=x.service\nResult=success\n", "", 0
+
+    def flaky_run(command, **kwargs):
+        attempts.append(command)
+        if len(attempts) == 1:
+            raise check.subprocess.TimeoutExpired(command, check.SYSTEMCTL_TIMEOUT)
+        return Done()
+
+    monkeypatch.setattr(check.subprocess, "run", flaky_run)
+    monkeypatch.setattr(check.time, "sleep", lambda seconds: None)
+    result = check._systemctl(["systemctl", "--user", "show"], "cannot read producer units")
+    assert result.returncode == 0
+    assert len(attempts) == 2
+
+
+def test_manager_stall_that_persists_stays_unknown(monkeypatch):
+    """Every attempt timing out is still UNKNOWN, never a guessed answer."""
+    check = load_check()
+
+    def stalled_run(command, **kwargs):
+        raise check.subprocess.TimeoutExpired(command, check.SYSTEMCTL_TIMEOUT)
+
+    monkeypatch.setattr(check.subprocess, "run", stalled_run)
+    monkeypatch.setattr(check.time, "sleep", lambda seconds: None)
+    with pytest.raises(check.Undecidable, match="cannot read producer units"):
+        check._systemctl(["systemctl", "--user", "show"], "cannot read producer units")
+
+
+def test_missing_systemctl_is_not_retried(monkeypatch):
+    """An absent binary is a real fault; retrying it only wastes the budget."""
+    check = load_check()
+    attempts = []
+
+    def missing_run(command, **kwargs):
+        attempts.append(command)
+        raise FileNotFoundError("systemctl")
+
+    monkeypatch.setattr(check.subprocess, "run", missing_run)
+    monkeypatch.setattr(check.time, "sleep", lambda seconds: None)
+    with pytest.raises(check.Undecidable, match="cannot read producer units"):
+        check._systemctl(["systemctl", "--user", "show"], "cannot read producer units")
+    assert len(attempts) == 1

@@ -66,7 +66,17 @@ NEXT_BOOT_ACTION = f"Human root decision pending for unattended boot ({RUNBOOK})
 # show over 278 producers took 26.6s cold against this bound and
 # boot-admission timed out at 15:38Z and 15:43Z, so _producer_states narrows
 # the show to the units that are not already running.
+#
+# The timeout is a transient manager stall, not a malformed query: on
+# 2026-12-23T13:11Z the bulk show over 150 idle producers timed out at 30s with
+# 17 start jobs queued, while the identical call took 0.23s four minutes later.
+# One timed-out call therefore gets one more attempt (2 x 30s = 60s worst case
+# for the bulk read, still inside the 120s unit budget) before it is UNKNOWN.
 SYSTEMCTL_TIMEOUT = 30
+#: Attempts per systemctl read before reporting UNKNOWN.
+SYSTEMCTL_ATTEMPTS = 2
+#: Pause between attempts; a stalled manager needs time to drain its queue.
+SYSTEMCTL_RETRY_PAUSE_SECONDS = 5
 
 
 class Undecidable(Exception):
@@ -124,6 +134,29 @@ def _pending_next_boot() -> bool:
         raise Undecidable("cannot read %s: %s" % (request, exc))
 
 
+def _systemctl(command: list[str], what: str):
+    """Run one systemctl read, retrying a transient manager stall.
+
+    A timeout here says the user manager did not answer in time, not that the
+    query is wrong: on 2026-12-23T13:11Z the bulk show over 150 idle producers
+    timed out at 30s with 17 start jobs queued, while the identical call took
+    0.23s four minutes later.  One retry keeps a single stall from turning a
+    decidable boot into UNKNOWN; the worst case stays inside the unit budget.
+    """
+    failure = None
+    for attempt in range(SYSTEMCTL_ATTEMPTS):
+        if attempt:
+            time.sleep(SYSTEMCTL_RETRY_PAUSE_SECONDS)
+        try:
+            return subprocess.run(command, capture_output=True, text=True,
+                                  timeout=SYSTEMCTL_TIMEOUT)
+        except OSError as exc:
+            raise Undecidable("%s: %s" % (what, exc))
+        except subprocess.TimeoutExpired as exc:
+            failure = exc
+    raise Undecidable("%s: %s" % (what, failure))
+
+
 def _systemctl_show(unit: str, *props: str) -> dict:
     command = ["systemctl", "show", unit]
     for prop in props:
@@ -160,10 +193,7 @@ def _producer_states() -> list[str]:
     """
     listing = ["systemctl", "--user", "list-units", PRODUCER_PATTERN,
                "--all", "--no-legend", "--no-pager", "--plain"]
-    try:
-        result = subprocess.run(listing, capture_output=True, text=True, timeout=SYSTEMCTL_TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise Undecidable("cannot list producer units: %s" % exc)
+    result = _systemctl(listing, "cannot list producer units")
     if result.returncode:
         raise Undecidable("listing producer units failed: %s"
                           % ((result.stderr or "").strip()[-300:]))
@@ -176,10 +206,7 @@ def _producer_states() -> list[str]:
         return admitted
     command = ["systemctl", "--user", "show", "--no-pager"] + idle + [
         "-p", "Id", "-p", "Result", "-p", "ExecMainExitTimestampMonotonic"]
-    try:
-        shown = subprocess.run(command, capture_output=True, text=True, timeout=SYSTEMCTL_TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise Undecidable("cannot read producer units: %s" % exc)
+    shown = _systemctl(command, "cannot read producer units")
     if shown.returncode:
         raise Undecidable("reading producer units failed: %s"
                           % ((shown.stderr or "").strip()[-300:]))
