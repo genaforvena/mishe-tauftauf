@@ -430,6 +430,15 @@ split is the direct measurement of the fence in this tail.
 within 5 s of a span end: the never-full tail is not the promotion fence, and
 hidden holders missing from the paired select spans (the occupancy lower bound)
 are the consistent explanation, not a quiet-lock queue stall. Reporting only.
+The detail's `promotion hold phase split` line splits each delivered promotion's
+fence into the check stage (`created_at` to `waiting_since`), the activation
+drain-wait for running wakes to release the dispatch lock (`waiting_since` to
+`lock_wait.acquired_at`), and activation (`acquired_at` to `delivered_at`), and
+counts releases whose fence began at promotion start. On 2026-12-23 23:55Z over
+75 delivered releases: check p50 252 s, drain-wait p50 595 s, activation p50
+45 s, fence began at promotion start for 75 of 75. Hold coverage was 85% of the
+last 24 h (75 windows, p50 906 s). The drain-wait, not the check, is the larger
+share; policy on hold frequency stays with delivery. Reporting only.
 
 Raising the slot count or a per-model cap is a scheduler decision;
 this signal only keeps the tail visible until that decision is evidence-based.

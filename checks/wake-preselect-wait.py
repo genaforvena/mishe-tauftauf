@@ -525,6 +525,60 @@ def _delivery_holds(home: Path, now: float,
     return sorted(holds)
 
 
+def _hold_phase_split(home: Path, now: float,
+                      window_s: float = WINDOW_S) -> dict:
+    """Split delivered promotions' fence time into its three phases.
+
+    A promotion fences new wakes from its early hold (``created_at``) through
+    the check stage to ``waiting_since``, then waits for running wakes to
+    release the shared dispatch lock until ``lock_wait.acquired_at``, then
+    activates and observes until ``delivered_at``. The medians answer where
+    the hold actually goes so hold-frequency policy is not argued over a
+    single total. Only delivered records whose stamps are numeric, ordered
+    and inside the window count; unreadable or partial records are skipped,
+    never guessed. ``early_fenced`` counts releases whose hold started within
+    5 s of ``created_at`` (the 2026-12-22 fence-at-promotion-start path).
+    """
+    try:
+        paths = sorted((home / "work" / "releases").glob("*.json"))
+    except OSError:
+        return {"n": 0}
+    check_s: list[float] = []
+    drain_s: list[float] = []
+    activate_s: list[float] = []
+    early_fenced = 0
+    for path in paths:
+        try:
+            row = json.loads(path.read_text())
+        except (OSError, ValueError, TypeError):
+            continue
+        if not isinstance(row, dict) or row.get("phase") != "delivered":
+            continue
+        lock_wait = row.get("lock_wait")
+        if not isinstance(lock_wait, dict):
+            continue
+        stamps = [row.get("created_at"), row.get("waiting_since"),
+                  lock_wait.get("acquired_at"), row.get("delivered_at")]
+        if not all(isinstance(s, (int, float)) and not isinstance(s, bool) for s in stamps):
+            continue
+        created, waiting, acquired, delivered = (float(s) for s in stamps)
+        if not (created <= waiting <= acquired <= delivered):
+            continue
+        if delivered < now - window_s or created > now:
+            continue
+        check_s.append(waiting - created)
+        drain_s.append(acquired - waiting)
+        activate_s.append(delivered - acquired)
+        started = lock_wait.get("hold_started_at")
+        if isinstance(started, (int, float)) and not isinstance(started, bool):
+            if abs(float(started) - created) <= 5.0:
+                early_fenced += 1
+    if not check_s:
+        return {"n": 0}
+    return {"n": len(check_s), "check": sorted(check_s), "drain": sorted(drain_s),
+            "activate": sorted(activate_s), "early_fenced": early_fenced}
+
+
 def _hold_overlap_split(paired: list, holds: list[tuple[float, float]],
                         long_s: float = LONG_S) -> tuple[list[float], list[float]]:
     """(long waits overlapping a promotion hold, long waits not overlapping one).
@@ -901,6 +955,16 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         if holds else
         "promotion hold coverage: no readable delivered release hold window in the window"
     )
+    phases = _hold_phase_split(home, now)
+    hold_phase_line = (
+        f"promotion hold phase split: {phases['n']} delivered release(s), check p50 "
+        f"{_percentile(phases['check'], 0.5):.0f} s, activation drain-wait for running wakes "
+        f"p50 {_percentile(phases['drain'], 0.5):.0f} s, activation p50 "
+        f"{_percentile(phases['activate'], 0.5):.0f} s; fence began at promotion start "
+        f"(during check) for {phases['early_fenced']} of {phases['n']}"
+        if phases["n"] else
+        "promotion hold phase split: no delivered release with ordered phase stamps in the window"
+    )
     admission_hold_line = (
         f"request-to-admission wait by promotion hold overlap: {len(admission_inside)} of "
         f"{len(admission_inside) + len(admission_outside)} wake(s) overlap a hold "
@@ -979,6 +1043,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         admission_line,
         admission_hold_line,
         hold_coverage_line,
+        hold_phase_line,
         f"last {len(recent_waits)} paired: {long_recent} waited >= {LONG_S:.0f} s ({share:.0%}), "
         f"{red_recent} waited >= {RED_S:.0f} s ({red_share:.0%})",
         f"key-span count at least {slot_max} at key: {len(full)} wake(s), "

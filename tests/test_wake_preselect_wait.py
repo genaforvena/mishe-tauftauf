@@ -554,6 +554,50 @@ def test_hold_union_merges_and_clips_to_window(pw):
     assert covered == 500.0
 
 
+def test_hold_phase_split_medians_and_early_fence(pw, tmp_path):
+    home = tmp_path / ".mishe-tauftauf"
+    releases = home / "work" / "releases"
+    releases.mkdir(parents=True)
+    (releases / "a.json").write_text(json.dumps({
+        "phase": "delivered", "created_at": NOW - 2000, "waiting_since": NOW - 1800,
+        "delivered_at": NOW - 200,
+        "lock_wait": {"hold_started_at": NOW - 2000, "acquired_at": NOW - 400}}))
+    (releases / "b.json").write_text(json.dumps({
+        "phase": "delivered", "created_at": NOW - 3000, "waiting_since": NOW - 2800,
+        "delivered_at": NOW - 1500,
+        "lock_wait": {"hold_started_at": NOW - 2700, "acquired_at": NOW - 1600}}))
+    (releases / "c.json").write_text(json.dumps({
+        "phase": "check-failed", "created_at": NOW - 1000, "waiting_since": NOW - 900,
+        "delivered_at": NOW - 100,
+        "lock_wait": {"hold_started_at": NOW - 1000, "acquired_at": NOW - 200}}))
+    (releases / "d.json").write_text(json.dumps({
+        "phase": "delivered", "created_at": NOW - 100, "waiting_since": NOW - 90,
+        "delivered_at": NOW - 10, "lock_wait": {}}))
+    split = pw._hold_phase_split(home, NOW)
+    assert split["n"] == 2
+    assert split["check"] == [200.0, 200.0]
+    assert split["drain"] == [1200.0, 1400.0]
+    assert split["activate"] == [100.0, 200.0]
+    assert split["early_fenced"] == 1  # a held at created_at; b's fence started 300 s later
+
+
+def test_detail_reports_hold_phase_split(pw, tmp_path):
+    home = make_home(tmp_path, [10.0] * 30)
+    releases = home / "work" / "releases"
+    releases.mkdir(parents=True)
+    (releases / "a.json").write_text(json.dumps({
+        "phase": "delivered", "created_at": NOW - 1000, "waiting_since": NOW - 750,
+        "delivered_at": NOW - 100,
+        "lock_wait": {"hold_started_at": NOW - 1000, "acquired_at": NOW - 150}}))
+    code, lines = pw.evaluate(home, NOW)
+    assert code == 0
+    phase = next(line for line in lines if line.startswith("promotion hold phase split:"))
+    assert "1 delivered release(s), check p50 250 s" in phase
+    assert "drain-wait for running wakes p50 600 s" in phase
+    assert "activation p50 50 s" in phase
+    assert "1 of 1" in phase
+
+
 def test_detail_reports_admission_hold_split_and_coverage(pw, tmp_path):
     home = make_home(tmp_path, [10.0] * 30)
     rows = [json.loads(line) for line in
