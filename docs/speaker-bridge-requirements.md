@@ -1430,3 +1430,22 @@ window was cut from the wrong end. Bounded change, no household action.
   `test_talk_beyond_the_lookback_cap_is_named_not_dropped`); 16 passed in
   `tests/test_household_call_watcher.py`, 42 with `tests/test_text_around_us.py`;
   `check_parsing` PASS. Dry run against the live site state: no decision, state unchanged.
+
+2026-12-23 01:17-01:35Z (speaker, idle-initiative wake): the call-watcher service ran the working
+tree, not the pin. Fixed on the host, observed.
+- Finding: `mishe-household-call-watcher.service` started
+  `<repo>/tools/household_call_watcher.py loop --interval 1` from `WorkingDirectory=<repo>` with
+  `PYTHONPATH=<repo>/src` (ExecStart read this wake), so its resident loop (pid 517586, up since
+  12-21 22:56Z) ran the checkout's bytes for as long as it lived: it did not run `2bdab0fe0`'s
+  lookback fix, and any uncommitted edit would have taken effect at the next restart with no
+  commit or review behind it. The listener's unit starts `runtime/current/tools/audio_listener.py`
+  and follows the pin by re-exec; `docs/operating.md` states the units run what `runtime/current`
+  names.
+- Fix (host unit, backup kept under `/var/tmp`): `WorkingDirectory` and `PYTHONPATH` now resolve
+  through `runtime/current`, `MISHE_REPO` names the checkout, and ExecStart runs
+  `runtime/current/tools/household_call_watcher.py`. Restarted at 01:30:38Z.
+- Observed: the new pid's cwd is the site home, its environment names the pin's `src`, the unit
+  is `active (running)` with no failure, and the cursor file `speaker-calls.json` is unchanged
+  (last 1797980063.5, answered 1797962906.6): the restart consumed no talk and replayed nothing.
+  The loop now runs the lookback fix, and a pin move reaches it at the next restart, as for the
+  listener (it has no in-process pin reload).
