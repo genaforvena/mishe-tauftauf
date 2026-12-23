@@ -8135,6 +8135,8 @@ def _scan_tape_readings(home: Path, trace=None) -> dict | None:
         wake_history: dict[str, list[tuple[int, datetime | None]]] = {
             role: [] for role in roles}
 
+        entry_home = Path(home)
+
         def projected_entries():
             for entry in feed.iter_projection(trace=report, fold=(window_start, roles),
                                               aggregates=aggregates):
@@ -8143,7 +8145,7 @@ def _scan_tape_readings(home: Path, trace=None) -> dict | None:
                 # need an entry, and the projection kept their bodies.
                 if entry.facts.reserved or entry.facts.reference_lines > 0:
                     yield FeedEntry(entry.sequence, entry.timestamp, entry.source,
-                                    entry.body or "", Path(home), entry.facts)
+                                    entry.body or "", entry_home, entry.facts)
 
         coverage = classify_outcomes(
             home, EVIDENCE_BINDING_CLAUSE_TIME, entries=projected_entries())
