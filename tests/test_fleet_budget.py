@@ -685,6 +685,31 @@ def test_fleet_findings_group_roles_sharing_a_budget_signal(tmp_path):
     assert "'speaker'" in paid_line and "spontaneous wakes wait with no producer" in paid_line
 
 
+def test_fleet_findings_name_registered_budget_signal_that_went_stale(tmp_path):
+    # 2026-12-23: rtail is outside fleet.json, so no mirror refreshes its budget signals;
+    # budget-codex read UNKNOWN since 2026-12-16 while its codex roles kept waking and
+    # dying on the shared spent window. A registered signal that was observed and has
+    # since expired is a dead gate and must be named, grouped by shared gate.
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    engines = home / "engines"
+    engines.mkdir()
+    for role in ("operator", "rerun", "scout"):
+        (engines / f"{role}.json").write_text(json.dumps(
+            {"engine": "codex", "model": "gpt-6-luna", "budget_signal": "budget-codex"}))
+    signal_store.register(home, "budget-codex", max_age=900)
+    (home / "signals" / "budget-codex.json").write_text(json.dumps(
+        {"state": "UNKNOWN", "value": None, "observed_at": now - 7 * 86400,
+         "reason": "expired after 900s without observation", "rev": 2}))
+    (home / "signals" / "budget-codex.seen").touch()
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
+    line = next(f for f in findings if "budget-codex" in f and "reads UNKNOWN" in f)
+    for role in ("operator", "rerun", "scout"):
+        assert repr(role) in line, (role, line)
+    assert "last observed 7.0 d ago" in line and "no producer" in line, line
+    assert line.count("reads UNKNOWN") == 1, line
+
+
 def test_fleet_findings_name_failed_units_and_unassigned(tmp_path):
     now = NOW
     tgft = _fleet_home(tmp_path, "tgft", yields=[now - 60])

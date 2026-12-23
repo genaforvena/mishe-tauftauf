@@ -29,6 +29,7 @@ from pathlib import Path
 from . import (budget_producer, claude_error_text, cross_plant, engine_router, git_base_text,
                omp_usage_text, plant_lock, plant_view_boundary, signal_store, stats_boundary,
                token_usage, units, verdict_text)
+from .live_signal import Signal
 from .state_files import read_json, write_json
 
 SOURCE = "fleet-budget"
@@ -1104,7 +1105,8 @@ def _mirror_problem(dst_home, name: str, now: float) -> str | None:
     return None
 
 
-def _engine_budget_problems(home, signals: set[str] | None = None) -> list[str]:
+def _engine_budget_problems(home, signals: set[str] | None = None, *, now: float | None = None,
+                            mirror_signals: tuple | list = ()) -> list[str]:
     """Role configs under ``engines/*.json`` that name no ``budget_signal``, or one their site does not register.
 
     ``owed._budget_gate`` falls back to the aggregate ``budget`` signal when the field is
@@ -1121,11 +1123,18 @@ def _engine_budget_problems(home, signals: set[str] | None = None) -> list[str]:
     never turn green, and a gate that reads "not registered" hides a real misconfiguration.
     Unreadable or non-object files are left to their own validator; only readable configs
     are judged here.  ``signals`` is the site's registered names; None skips that leg.
+    When ``now`` is given, a registered signal that was observed and has since expired
+    (UNKNOWN/STALE with an ``observed_at``) is also named: the gate exists but its producer
+    stopped, so a paid role waits forever while its wakes keep being triggered.  rtail's
+    ``budget-codex`` read UNKNOWN since 2026-12-16 while its codex roles ran 137 wakes that
+    all died on the shared spent window (2026-12-23).  For a plant in ``mirror_plants`` its
+    mirror signals are skipped: a stale mirror is already reported by ``_mirror_problem``.
     """
     # Roles sharing one (signal, kind, engine, model) are one finding, not one per role: bssh's
     # four free-model roles naming budget-free said the same 295-char sentence four times and
     # crowded every other plant out of the fleet detail (2026-12-23).  Order is first seen.
     grouped: dict[tuple, list[str]] = {}
+    dead: dict[tuple, tuple[list[str], Signal]] = {}
     try:
         paths = sorted((Path(home) / "engines").glob("*.json"))
     except OSError:
@@ -1145,6 +1154,14 @@ def _engine_budget_problems(home, signals: set[str] | None = None) -> list[str]:
         if isinstance(signal, str) and signal:
             if signals is not None and signal not in signals:
                 grouped.setdefault((signal, kind, engine, model), []).append(path.stem)
+            elif now is not None and signal not in mirror_signals:
+                try:
+                    reading = signal_store.read(home, signal, now=now)
+                except (OSError, ValueError):
+                    reading = None
+                if (reading is not None and reading.state != signal_store.OK
+                        and reading.observed_at is not None):
+                    dead.setdefault((signal, kind, engine, model), ([], reading))[0].append(path.stem)
             continue
         grouped.setdefault((None, kind, engine, model), []).append(path.stem)
     out: list[str] = []
@@ -1161,6 +1178,23 @@ def _engine_budget_problems(home, signals: set[str] | None = None) -> list[str]:
         out.append(f"{who} "
                    f"{'names' if len(roles) == 1 else 'name'} budget_signal {signal!r}, which this site "
                    f"does not register: {effect}")
+    if now is not None:
+        for (signal, kind, engine, model), (roles, reading) in dead.items():
+            if reading.observed_at is None:
+                continue
+            named = (f"role {roles[0]!r}" if len(roles) == 1
+                     else "roles " + ", ".join(repr(r) for r in roles))
+            who = f"{named} ({kind}, engine {engine}, model {model})"
+            age = max(0.0, now - reading.observed_at)
+            reason = reading.reason or "no reason recorded"
+            if len(reason) > 120:
+                reason = reason[:117] + "..."
+            effect = ("its spontaneous wakes still admit on a free route with a slot, but its "
+                      "paid inference waits on a signal no producer refreshes" if kind == "free-model role"
+                      else "its spontaneous wakes wait with no producer to make it green")
+            out.append(f"{who} "
+                       f"{'names' if len(roles) == 1 else 'name'} budget_signal {signal!r}, which reads "
+                       f"{reading.state} (last observed {_age_phrase(age)} ago: {reason}): {effect}")
     return out
 
 
@@ -1255,7 +1289,9 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
             registered = set(signal_store.registry(home))
         except (OSError, ValueError):
             registered = None
-        for problem in _engine_budget_problems(home, registered):
+        for problem in _engine_budget_problems(
+                home, registered, now=now,
+                mirror_signals=mirror_signals if name in mirror_plants else ()):
             findings.append(f"{name}: {problem}")
         if name in mirror_plants:
             for mirror in mirror_signals:
