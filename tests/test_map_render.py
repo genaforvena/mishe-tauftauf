@@ -820,8 +820,8 @@ def test_history_non_object_lines_are_skipped_and_counted(tmp_path):
     _history(site, "\n".join([good, "[]", "3", '"x"', '{"at": ', good]) + "\n")
     state, svg = _render(site)
     assert state["generated_utc"]
-    assert "RSSI history: 2 rows" in svg
-    assert "4 unreadable rows" in svg
+    assert "RSSI poll log (all vantages): 2 polls" in svg
+    assert "4 unreadable polls" in svg
 
 
 def test_history_only_bad_lines_says_zero_readable_rows(tmp_path):
@@ -829,7 +829,7 @@ def test_history_only_bad_lines_says_zero_readable_rows(tmp_path):
     _floorplan(site)
     _history(site, "[]\n3\n")
     _, svg = _render(site)
-    assert "RSSI history: 0 rows, 2 unreadable rows" in svg
+    assert "RSSI poll log (all vantages): 0 polls, 2 unreadable polls" in svg
 
 
 def test_empty_history_file_is_zero_rows(tmp_path):
@@ -837,7 +837,7 @@ def test_empty_history_file_is_zero_rows(tmp_path):
     _floorplan(site)
     _history(site, "")
     _, svg = _render(site)
-    assert "RSSI history: 0 rows" in svg
+    assert "RSSI poll log (all vantages): 0 polls" in svg
     assert "unreadable rows" not in svg
 
 
@@ -846,7 +846,7 @@ def test_history_row_without_time_has_unknown_age(tmp_path):
     _floorplan(site)
     _history(site, json.dumps({"rssi": -50}) + "\n")
     _, svg = _render(site)
-    assert "RSSI history: 1 rows, newest UNKNOWN old" in svg
+    assert "RSSI poll log (all vantages): 1 polls, newest UNKNOWN old" in svg
 
 
 def test_render_footer_ages_are_banded_not_raw_seconds(tmp_path):

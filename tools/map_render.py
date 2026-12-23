@@ -810,16 +810,19 @@ def fingerprint_footer():
 
 
 def rssi_history_footer():
-    """Rows in rssi-history.jsonl and the age of the newest one; unreadable is UNKNOWN.
+    """Polls in rssi-history.jsonl and the age of the newest one; unreadable is UNKNOWN.
 
-    Only JSON objects count as rows. Any other line (truncated JSON, a list, a number, a string)
+    Each line is one poll across every vantage, so the footer names it a poll log rather
+    than one phone's RSSI: the phone line directly above can report a stale Redmi10 row
+    while this newest poll is seconds old because the router-station vantage is current.
+    Only JSON objects count as polls. Any other line (truncated JSON, a list, a number, a string)
     is skipped and counted in the footer, so one bad line never stops the render.
     """
     try:
         with open(RSSI_HISTORY, encoding="utf-8") as fh:
             lines = [line for line in fh if line.strip()]
     except (OSError, ValueError) as exc:
-        return "RSSI history: UNKNOWN (%s)" % type(exc).__name__
+        return "RSSI poll log (all vantages): UNKNOWN (%s)" % type(exc).__name__
     rows, bad = [], 0
     for line in lines:
         try:
@@ -831,12 +834,12 @@ def rssi_history_footer():
             rows.append(row)
         else:
             bad += 1
-    unreadable = ", %d unreadable rows" % bad if bad else ""
+    unreadable = ", %d unreadable polls" % bad if bad else ""
     if not rows:
-        return "RSSI history: 0 rows" + unreadable
+        return "RSSI poll log (all vantages): 0 polls" + unreadable
     at = parse_iso(rows[-1].get("at"))
     age = map_tiles._age_text(max(0.0, (NOW - at).total_seconds())) if at else "UNKNOWN"
-    return "RSSI history: %d rows, newest %s old%s" % (len(rows), age, unreadable)
+    return "RSSI poll log (all vantages): %d polls, newest %s old%s" % (len(rows), age, unreadable)
 
 
 def rssi_motion_footer():
