@@ -81,7 +81,7 @@ after a clean pass writes the scan's fold aggregates on **stderr**, one block:
 
 ```text
 N <named,...|->                       the named-record set, first-seen order
-R <digest> <timestamp>                one line per first-cited record digest
+R <digest> <timestamp>                one line per first-cited record digest in the window
 W <role> <observation> <timestamp>    wake history for a tracked role
 D <sequence> <timestamp> <source> <target>   a DM at or after the window start
 O <timestamp> <role> <body-bytes>     then the body bytes and \n
@@ -94,11 +94,12 @@ S <seen> <tape-start|->               entries folded and the first timestamp
   the decoded datetimes Python compares.
 - `W` tracks the roles seated in `SITE/charters` (`roles.declared`), exactly
   the recurrence reading's set.
-- `R` keeps the first citation of every record digest, not only those whose
-  body the projection kept: a consumer that needs the body-text citation must
-  keep filtering as `_disposition_observe` does, and every digest the field
-  adds is first cited before the window start, which the disposition reading
-  skips anyway (10.290).
+- `R` keeps the first citation of every record digest for deduplication but
+  emits only those at or after the window start: a record first cited before
+  it cannot disposition a DM in the window (`_coord_dm_disposition_age` skips
+  it), so the reading is identical and the stream is not tens of MB of
+  lines Python would parse only to drop (10.293). A consumer that needs the
+  whole-tape first-citation map must still fold the `P` lines itself.
 - `X omitted-outcome-body` means the projection kept no body for a windowed
   wall outcome: the consumer records the same fault rather than a shorter
   reading.

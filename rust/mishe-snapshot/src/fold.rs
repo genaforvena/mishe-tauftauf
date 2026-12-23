@@ -6,7 +6,7 @@
 //! Output contract (one aggregate stream, written after all entries are folded):
 //! ```text
 //! N <named,...|->                       the named-record set, tape order
-//! R <digest> <timestamp>                first citation, tape order, one line each
+//! R <digest> <timestamp>                first in-window citation, tape order
 //! W <role> <observation> <timestamp>    wake history, tape order
 //! D <sequence> <timestamp> <source> <target>
 //! O <timestamp> <role> <body-bytes>     then the body bytes, then \n
@@ -134,8 +134,14 @@ impl Fold {
             }
         }
         if let Some(digest) = entry.ref_digest {
-            if self.ref_seen.insert(digest.to_string()) {
-                self.ref_time.push((digest.to_string(), entry.timestamp.to_string()));
+            if !self.ref_seen.contains(digest) {
+                self.ref_seen.insert(digest.to_string());
+                // Only an in-window first citation can disposition a DM in the
+                // window (`_coord_dm_disposition_age` skips the rest), so a
+                // pre-window citation is kept for the dedup and never emitted.
+                if in_window {
+                    self.ref_time.push((digest.to_string(), entry.timestamp.to_string()));
+                }
             }
         }
         if in_window {
@@ -297,6 +303,24 @@ mod tests {
         assert_eq!(
             fold.ref_time,
             vec![("a".to_string(), "2026-01-01T00:00:00Z".to_string())]
+        );
+    }
+
+    #[test]
+    fn ref_time_emits_only_in_window_first_citations() {
+        let mut fold = Fold::new(Vec::<String>::new(), "20261223030000000000".to_string());
+        let mut early = entry("2026-12-23T02:00:00Z", "chat");
+        early.ref_digest = Some("a");
+        fold.observe(&early);
+        let mut late = entry("2026-12-23T03:00:00Z", "chat");
+        late.ref_digest = Some("a");
+        fold.observe(&late);
+        let mut fresh = entry("2026-12-23T03:00:01Z", "chat");
+        fresh.ref_digest = Some("b");
+        fold.observe(&fresh);
+        assert_eq!(
+            fold.ref_time,
+            vec![("b".to_string(), "2026-12-23T03:00:01Z".to_string())]
         );
     }
 
