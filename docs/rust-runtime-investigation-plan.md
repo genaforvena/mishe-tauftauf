@@ -8686,3 +8686,48 @@ Reading: no reopen. The static-baseline edge is host baseline movement, not
 a regression in the payload fix. What would change this: a wave at >=0.17
 ms/row control-adjusted, or two consecutive control-adjusted waves at
 >=0.15 ms/row with N>=5000. Until then the seam stays closed.
+
+### 10.307 The tape is now mostly all-hit: 13:58 and 15:58 waves stay under the bar; the 14:59 run skipped on memory pressure (2026-12-24)
+
+Two post-fix hourly samples landed GREEN (9 binaries checked, no
+drift/broken/dirty/unknown; calm pair closed, digest pair open on both):
+
+- 13:58:06Z, release `31ace4621`. Senses `V=197637 N=1197 S=118706`,
+  entries 36412, digest `09b9d4ab0c093721` (live equals rebuild). Child
+  `mishe-role-view` 0.607 user + 0.469 system = 1.076 CPU-s,
+  peak 79,044 KB; reader 0.245; live cached fold 0.194. Genome `V=198784
+  N=50 S=118706`, entries 30367, digest `3e4a45bbb82555b9`, child 0.498
+  user + 0.460 system = 0.958 CPU-s, peak 68,796 KB; reader 0.213;
+  live 0.155. Control-adjusted
+  slope vs the N=50 genome control: user 0.095, system 0.008, total 0.103
+  ms/row (N=1147). Against the static 0.905 baseline: 0.143 ms/row, also
+  under 0.17.
+- 15:58:32Z, release `9423949b2` (the pin at measure time). Senses
+  `V=198574 N=260 S=118716`, entries 36413, digest `e92df6ff7fb2e6f0`
+  (live equals rebuild); child 0.549 user + 0.464
+  system = 1.012 CPU-s, peak 79,296 KB; reader 0.265; live 0.212. Genome
+  `V=198832 N=2 S=118716`, entries 30368, digest `87343e03818104cd`; child
+  0.521 user + 0.467 system = 0.988 CPU-s, peak 68,948 KB; reader 0.210;
+  live 0.155. Control-adjusted
+  slope vs the N=2 genome control: user 0.109, system -0.012, total 0.093
+  ms/row, but N=260 is small enough that the 0.02 CPU-s delta is inside the
+  all-hit noise (0.1 CPU-s would read 0.39 ms/row here).
+- 14:59:31Z run was `skipped` before any fold: slice memory pressure some
+  avg10 37.25 against the 10 bar after the 90 s quiet poll. Declared-unknown
+  exit 3; the 13:58 GREEN `.seen` stood until the 15:58 run refreshed it, so
+  the signal never went UNKNOWN on expiry.
+
+Composition moved: after the payload fix the tape sat at N=2691 (08:50),
+N=3104 (12:55), then N=1197 (13:58) and N=260 (15:58) while V rose to
+~198,600 — most entries now hit the cache. Genome is effectively all-hit
+(N=50, then N=2). Two consequences: the static 0.905 baseline is no longer
+a safe reference — at 15:58 the all-hit genome reads 0.988, so the
+static-baseline "slope" is 0.412 ms/row from baseline drift alone — and the
+control-adjusted slope's noise floor rises as N falls. The 15:58 sample
+therefore confirms no regression but cannot by itself confirm the
+magnitude; the N>=5000 rule still governs.
+
+Trend of control-adjusted total slopes: 05:46 0.090, 06:47 0.082, 07:00
+0.098, 08:50 0.123, 11:54 0.130, 12:55 0.115, 13:58 0.103, 15:58 0.093
+(N=260, noise-limited). Seam stays closed; a wave at >=0.17 ms/row
+control-adjusted, or two consecutive >=0.15 with N>=5000, reopens it.
