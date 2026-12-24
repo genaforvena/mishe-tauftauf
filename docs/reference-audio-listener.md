@@ -305,6 +305,28 @@ rose. The burst rows held about 63% of the window's slice stall; the rest sat in
 wake engines. `CPUWeight` can rebalance shares inside the quota but cannot lift
 throttling once the slice exhausts it.
 
+Later batches repeat the transient, and joining the rows to each wake's own
+`started_at`, prompt write, session event and first assistant timestamp shows where
+it ends. The 23:48:25Z batch (six engines started in 2.6 s; three more engine
+selects landed 2 min later) had slow rows 23:48:33.5 (5.47 s elapsed / 4.41 s stall)
+and 23:48:40.4 (2.82/1.85), bracketing the first wave's first outputs at
+23:48:39.1-42.5. The 00:03:52Z batch (six engines in 3.2 s) had rows 00:03:51.7
+(2.30/1.34), 00:03:58.8 (5.31/4.28) and 00:04:05.7 (4.35/3.22) spanning
+00:03:51.7-00:04:10.0; prompts were written 00:03:58-00:04:01, sessions opened
+00:04:02.6-03.8, and first outputs landed 00:04:08.1-09.9, the last row ending
+0.15 s after the last first output. The stall covers dossier build, omp session
+open and the first model response, and recovers when outputs arrive; a three-engine
+wave at 23:50:32-37Z cost only a 0.30 s stall. No row was lost or queued in any
+burst (queue_wait 0-0.05 s, 7 s cadence held). The 5-min slice samples around the
+00:03 batch read own_cpus 0.244 and 0.272 (stall_cpus 0.046/0.051) against 0.048
+(0.015) before, diluted by the 18 s transient.
+
+The listener's `CPUWeight=25` is shared with every wake by the host-containment
+drop-in `~/.config/systemd/user/mishe-.service.d/zzzzzz-host-containment.conf`,
+which also sets the slice, so raising only the listener's weight overrides the
+host guard, the same boundary as the 4.5-core cap. Within Mishe's scope the
+remaining lever is reducing simultaneous start-up demand (wake-batch stagger).
+
 Capture never waits for analysis: segments wait in a queue of 300 slots (about 35
 minutes of 7 s hops), and only when that backlog fills is the oldest queued segment
 dropped and counted. A shared-host load spike (load1 up to 56 at 2026-12-21
