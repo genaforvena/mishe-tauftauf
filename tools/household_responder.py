@@ -287,9 +287,16 @@ def _adb(*args: str) -> subprocess.CompletedProcess:
                           timeout=20, stdin=subprocess.DEVNULL)
 
 
+_CLIP_BOSE_WHY = ""  # cause of the last failed ack clip send
+_CLIP_NOTE3_WHY = ""  # cause of the last failed ack clip play on the Note3
+
+
 def _play_clip_bose(clip: Path) -> int:
     """Play a pre-recorded clip on the Bose speaker through the hub: no synthesis, the clip's own audio."""
+    global _CLIP_BOSE_WHY
+    _CLIP_BOSE_WHY = ""
     if not BOSE_SEND.exists():
+        _CLIP_BOSE_WHY = f"send missing: {BOSE_SEND}"
         print(f"bose send missing: {BOSE_SEND}", file=sys.stderr)
         return 5
     pcm = subprocess.run(
@@ -297,31 +304,47 @@ def _play_clip_bose(clip: Path) -> int:
          "-ar", BOSE_RATE, "-ac", "2", "-"],
         capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
     if pcm.returncode != 0 or not pcm.stdout:
+        _CLIP_BOSE_WHY = f"pcm conversion rc={pcm.returncode}: {pcm.stderr[:120]!r}"
         print(f"ack pcm conversion failed rc={pcm.returncode}: {pcm.stderr[:200]!r}", file=sys.stderr)
         return 5
     sent = subprocess.run([str(BOSE_SEND), "send", BOSE_HOST, BOSE_PORT], input=pcm.stdout,
                           capture_output=True, timeout=240)
     if sent.returncode != 0:
+        _CLIP_BOSE_WHY = f"netaudio send rc={sent.returncode}: {sent.stderr[:160]!r}"
         print(f"ack bose send rc={sent.returncode}: {sent.stderr[:200]!r}", file=sys.stderr)
         return 5
     return 0
 
 
-def _play_clip_note3(site: Path, now: float) -> bool:
+def _play_clip_note3(site: Path, now: float) -> int:
     """The Note3 fallback: push the clip under a rotating name and start it with a media intent.
 
     A rotating name matters: the phone's player does not restart a file it already has open.
+    Returns the process rc (0 when it started) and keeps the cause for the log row.
     """
+    global _CLIP_NOTE3_WHY
+    _CLIP_NOTE3_WHY = ""
     remote = f"/sdcard/mesh-ack-{int(now) % 10}.mp3"
     try:
         done = _adb("push", str(site / WORK / ACK_CLIP), remote)
-        if done.returncode == 0:
-            done = _adb("shell", f"am start -a android.intent.action.VIEW -d file://{remote}"
-                                 " -t audio/mpeg; input keyevent 126")
-        return done.returncode == 0 and "Starting" in done.stdout + done.stderr
+        if done.returncode != 0:
+            _CLIP_NOTE3_WHY = f"adb push failed rc={done.returncode}: {ht.tidy(done.stderr)[:160]}"
+            print(f"ack note3 push failed rc={done.returncode}: {ht.tidy(done.stderr)[:200]}",
+                  file=sys.stderr)
+            return 5
+        done = _adb("shell", f"am start -a android.intent.action.VIEW -d file://{remote}"
+                             " -t audio/mpeg; input keyevent 126")
+        if done.returncode != 0 or "Starting" not in done.stdout + done.stderr:
+            _CLIP_NOTE3_WHY = (f"play failed rc={done.returncode}: "
+                               f"{ht.tidy(done.stderr or done.stdout)[:160]}")
+            print(f"ack note3 play failed rc={done.returncode}: "
+                  f"{ht.tidy(done.stderr)[:200]}", file=sys.stderr)
+            return 5
     except (OSError, subprocess.TimeoutExpired) as exc:
+        _CLIP_NOTE3_WHY = f"ack playback failed: {exc}"
         print(f"ack playback failed: {exc}", file=sys.stderr)
-        return False
+        return 5
+    return 0
 
 
 def ack(site: Path, heard_t: float, now: float | None = None, dry_run: bool = False) -> dict | None:
@@ -347,18 +370,32 @@ def ack(site: Path, heard_t: float, now: float | None = None, dry_run: bool = Fa
     lock.write_text(str(now + 60))
     target = speak_target()
     profile_why = ""
+    why = ""
+    rc = 0
     try:
         if target == "bose":
             wait_capture_released()
             profile_why = ensure_play_profile()
-        if target == "bose" and _play_clip_bose(site / WORK / ACK_CLIP) != 0:
-            print("ack send failed: playing on note3 instead", file=sys.stderr)
-            target = "note3"
-        played = True if target == "bose" else _play_clip_note3(site, now)
+        if target == "bose":
+            rc = _play_clip_bose(site / WORK / ACK_CLIP)
+            if rc != 0:
+                why = _CLIP_BOSE_WHY or f"rc={rc}"
+                print(f"ack send failed ({why}): playing on note3 instead", file=sys.stderr)
+                target = "note3"
+                rc = _play_clip_note3(site, now)
+        else:
+            rc = _play_clip_note3(site, now)
+        played = rc == 0
     finally:
         lock.write_text(str(time.time()))
     row = {"t": round(now, 1), "heard": heard_t, "kind": "ack" if played else "ack-failed",
            "target": target, "end": round(time.time(), 1)}
+    if rc != 0:
+        row["rc"] = rc
+    if why:
+        row["bose_why"] = why
+    if rc != 0 and target == "note3" and _CLIP_NOTE3_WHY:
+        row["note3_why"] = _CLIP_NOTE3_WHY
     if profile_why:
         row["profile_why"] = profile_why
     log_exchange(site, row, now)

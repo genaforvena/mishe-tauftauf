@@ -123,6 +123,25 @@ def test_a_failed_ack_is_red_not_a_quiet_room(tmp_path):
     assert "ack-failed on bose" in r["why"]
 
 
+def test_a_failure_stays_red_after_its_row_ages_past_the_window(tmp_path):
+    """A failed line at 20:03 is still a broken mouth at 20:25, not a quiet room."""
+    failed = _row(NOW - hm.WINDOW_S - 600, kind="ack-failed", target="note3")
+    failed["note3_why"] = "adb push failed rc=1: adb: device not found"
+    site = _site(tmp_path, rows=[failed])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.RED, r
+    assert "ack-failed on note3" in r["why"]
+    assert "25 min ago" in r["why"]
+    assert "adb push failed" in r["why"]
+
+
+def test_a_newer_played_line_clears_an_earlier_failure(tmp_path):
+    failed = _row(NOW - hm.WINDOW_S - 600, kind="ack-failed", target="note3")
+    site = _site(tmp_path, rows=[failed, _row(NOW - 30)])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.GREEN, r
+
+
 def test_only_untagged_rows_are_no_line(tmp_path):
     """With no tagged line in the window there is nothing to judge: UNKNOWN, never RED."""
     site = _site(tmp_path, rows=[_row(NOW - 30, target=None), _row(NOW - 10, target=None)])

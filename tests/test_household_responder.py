@@ -324,6 +324,30 @@ def test_the_ack_clip_falls_back_to_the_note3(tmp_path, monkeypatch):
     assert [(r["kind"], r["target"]) for r in _log(site)] == [("ack", "note3")]
 
 
+def test_a_failed_ack_logs_its_rc_and_causes(tmp_path, monkeypatch):
+    """A failed ack names why: the speaker fallback cause and the Note3 cause, with rc."""
+    site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
+    _links(tmp_path, monkeypatch, "connected")
+    (work / resp.ACK_CLIP).write_bytes(b"ID3")
+
+    def fake_run(cmd, **k):
+        if cmd[0] == resp.PACTL:
+            return Done()
+        if cmd[0] == "adb":
+            return Done(returncode=1, stderr="adb: device '4d00553d61ab90b7' not found")
+        return Done()
+
+    monkeypatch.setattr(resp, "BOSE_SEND", tmp_path / "missing-netaudio")
+    monkeypatch.setattr(resp.subprocess, "run", fake_run)
+    out = resp.ack(site, 1000.0, now=1000.0)
+    assert out["action"] == "ack-failed" and out["target"] == "note3"
+    row = _log(site)[-1]
+    assert row["kind"] == "ack-failed" and row["target"] == "note3" and row["rc"] == 5
+    assert "send missing" in row["bose_why"]
+    assert "adb push failed" in row["note3_why"] and "not found" in row["note3_why"]
+
+
 def test_the_speak_command_speaks_the_text_it_is_given(tmp_path, monkeypatch):
     """`speak --text X` speaks X itself; no model or template stands in for it."""
     site, _work = _site(tmp_path)

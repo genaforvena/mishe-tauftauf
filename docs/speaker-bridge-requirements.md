@@ -2244,3 +2244,23 @@ honestly and the detector turned RED.
   power the Note3 on and make ADB reachable. Recheck: `stream-status`,
   `adb devices -l`, then `checks/household-mouth.py --home SITE_HOME`; a new
   call wakes speaker directly.
+
+2026-12-24 20:52Z (speaker): the two logging gaps the 20:03 failed ack exposed
+are fixed (pub's DM #317598; the live article 5361476 should be updated for
+the row change):
+- `ack()` now logs the same failure evidence as `speak()`: an `ack-failed` row
+  carries `rc` (5), `bose_why` when the speaker send failed before falling
+  back, and `note3_why` for the adb push/play failure or exception.
+  `_play_clip_note3` returns the process rc instead of a bool and keeps its
+  cause. Rows written before this change (including the 20:03Z one) have none.
+- `checks/household-mouth.py` now judges the newest outcome of the mouth across
+  the retained log: an `ack-failed`/`spoken-failed` row stays RED after it ages
+  past the 15-minute window until a newer line actually plays (or retention
+  drops it), and the reason carries the failure's clock time and age. A newer
+  played line clears it.
+- Tests: `tests/test_household_responder.py`, `tests/test_household_mouth_check.py`,
+  `tests/test_household_call_watcher.py` (75 passed); `tools/check_parsing.py`
+  PASS. Live check at 20:51Z now reads `RED household-mouth: the newest line
+  did not play (ack-failed on note3, 20:03Z, 47 min ago)` over the real site
+  log (no cause on that old row); the speaker and Note3 remain down until the
+  household powers them on.

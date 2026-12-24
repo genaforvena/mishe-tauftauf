@@ -196,14 +196,22 @@ def measure(home: Path, now: float | None = None, window_s: float = WINDOW_S) ->
     in_window = [r for r in rows if r["t"] >= now - window_s]
     spoken = sorted(lines_in(in_window), key=lambda r: r["t"])
     newest = spoken[-1] if spoken else None
-    failed = sorted(failed_lines_in(in_window), key=lambda r: r["t"])
-    newest_failed = failed[-1] if failed else None
     value, reason, age = speaker_reading(home, now)
     reading = {"speaker": value, "speaker_age": None if age is None else round(age)}
-    if newest_failed is not None and (newest is None or newest_failed["t"] >= newest["t"]):
-        target = newest_failed.get("target") or "unknown output"
-        cause = str(newest_failed.get("note3_why") or newest_failed.get("bose_why") or "")
-        why = f"the newest line did not play ({newest_failed['kind']} on {target})"
+    # A failure is the newest outcome of the mouth, not a quiet room: a line that did not
+    # play at 20:03 is still evidence at 20:20 after its row ages past the 15-minute window.
+    # It stops being the verdict only when a newer line actually plays (or retention drops it).
+    all_failed = sorted(failed_lines_in(rows), key=lambda r: r["t"])
+    all_spoken = sorted(lines_in(rows), key=lambda r: r["t"])
+    newest_any_failed = all_failed[-1] if all_failed else None
+    newest_any_spoken = all_spoken[-1] if all_spoken else None
+    if newest_any_failed is not None and (
+            newest_any_spoken is None or newest_any_failed["t"] >= newest_any_spoken["t"]):
+        target = newest_any_failed.get("target") or "unknown output"
+        cause = str(newest_any_failed.get("note3_why") or newest_any_failed.get("bose_why") or "")
+        why = (f"the newest line did not play ({newest_any_failed['kind']} on {target}, "
+               f"{_when_text(newest_any_failed['t'], now)}, "
+               f"{_age_text(now - newest_any_failed['t'])})")
         if cause:
             why += f": {cause[:200]}"
         reading.update(verdict=RED, why=why)
