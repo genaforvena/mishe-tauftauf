@@ -278,6 +278,72 @@ def test_a_lock_timeout_with_a_timer_already_covering_the_target_is_not_a_failur
     finally:
         holder.close()
 
+
+class _Clock:
+    """A time proxy whose ``time()`` advances through a fixed sequence (other attrs delegate)."""
+    def __init__(self, *stamps):
+        self.stamps = list(stamps)
+
+    def time(self):
+        return self.stamps.pop(0) if len(self.stamps) > 1 else self.stamps[0]
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+def test_a_queued_arm_does_not_replace_a_peers_overdue_retry_timer(monkeypatch, tmp_path):
+    """2026-12-24 08:47-08:48Z: 11 timers started in 19 s and 3 producers failed to arm.
+
+    An overdue target retries at ``now + OVERDUE_RETRY_SECONDS``. A producer that queued on
+    next-due.lock compared the peer's timer (armed from a later ``now``) against its stale entry
+    ``when``, judged it uncovered and stopped/replaced it, cascading replacements until late
+    waiters hit LOCK_WAIT_SECONDS. The recheck must use the target recomputed at the current clock.
+    """
+    monkeypatch.setattr(arm, "time", _Clock(1_000_000.0, 1_000_025.0))
+    from datetime import datetime, timezone
+    peer_instant = datetime.fromtimestamp(1_000_125.0, timezone.utc)
+    peer = _listing(f"{peer_instant:%a %Y-%m-%d %H:%M:%S} UTC 0s - - "
+                    "mishe-next-due-local-aaaa1111.timer")
+    fake = TimerListing(peer)
+    monkeypatch.setattr(arm.subprocess, "run", fake)
+    lock = tmp_path / "next-due.lock"
+    arm.systemd_scheduler(1_000_000.0 - 60, command=["python", "due"], lock=lock)
+    assert not any(c[0] == "systemd-run" for c in fake.calls)
+    assert not any(c[:3] == ["systemctl", "--user", "stop"] for c in fake.calls)
+
+
+def test_a_lock_timeout_rechecks_with_the_clocks_current_overdue_target(monkeypatch, tmp_path):
+    """The same stale comparison in the timeout branch failed producers whose signal was written."""
+    import fcntl
+    monkeypatch.setattr(arm, "time", _Clock(1_000_000.0, 1_000_025.0))
+    monkeypatch.setattr(arm, "LOCK_WAIT_SECONDS", 0.1)
+    from datetime import datetime, timezone
+    peer_instant = datetime.fromtimestamp(1_000_125.0, timezone.utc)
+    peer = TimerListing(_listing(f"{peer_instant:%a %Y-%m-%d %H:%M:%S} UTC 0s - - "
+                                 "mishe-next-due-local-aaaa1111.timer"))
+    listings = [0]
+
+    def run(argv, **kwargs):
+        if argv[:4] == ["systemctl", "--user", "list-units", "--type=timer"]:
+            listings[0] += 1
+            if listings[0] == 1:                 # nothing armed before the wait
+                class Empty:
+                    returncode = 0
+                    stdout = ""
+                    stderr = b""
+                return Empty()
+        return peer(argv, **kwargs)
+
+    monkeypatch.setattr(arm.subprocess, "run", run)
+    lock = tmp_path / "next-due.lock"
+    holder = lock.open("a+")
+    fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        arm.systemd_scheduler(1_000_000.0 - 60, command=["python", "due"], lock=lock)
+    finally:
+        holder.close()
+    assert not any(c[0] == "systemd-run" for c in peer.calls)
+
 def test_wedged_replacement_lock_fails_fast_with_diagnostic(monkeypatch, tmp_path):
     """A dead holder must not kill every arming producer at systemd's 60 s start timeout."""
     lock = tmp_path / "next-due.lock"

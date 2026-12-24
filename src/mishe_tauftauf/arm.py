@@ -196,6 +196,17 @@ def pin_source(home) -> str:
     return _source_root()
 
 
+def _arm_target(epoch: float | None, now: float) -> float | None:
+    """The instant an arm of ``epoch`` at ``now`` asks the timer to fire.
+
+    A genuinely upcoming time keeps its precision (at least a second out); one that is already
+    overdue backs off to ``now + OVERDUE_RETRY_SECONDS``.
+    """
+    if epoch is None:
+        return None
+    return max(epoch, now + 1) if epoch > now else now + OVERDUE_RETRY_SECONDS
+
+
 def systemd_scheduler(epoch: float | None, *, command: list[str],
                       lock: Path | None = None, source=None) -> None:
     """Replace the transient next-due timer. ``None`` just removes it.
@@ -204,10 +215,7 @@ def systemd_scheduler(epoch: float | None, *, command: list[str],
     from an old-release process still names the pin. It defaults to this process's release."""
     root = str(Path(source).resolve()) if source else _source_root()
     base = timer_base(_command_home(command))
-    now = time.time()
-    # A genuinely upcoming time keeps its precision (at least a second out); one that is already overdue backs off.
-    when = None if epoch is None else (max(epoch, now + 1) if epoch > now
-                                      else now + OVERDUE_RETRY_SECONDS)
+    when = _arm_target(epoch, time.time())
     # A pending timer that already fires no later than the target stays. Every producer signal write
     # arms, and replacing the timer each time restarted it every few seconds with the same or a later
     # NEXT (measured 2026-11-18: unit name changed every 5 s sample, ~17 replacements/min), so the
@@ -223,6 +231,12 @@ def systemd_scheduler(epoch: float | None, *, command: list[str],
         return
     try:
         with replacement_lock(lock):
+            # Recompute the target now that the lock is held: an overdue backoff target moves with
+            # the clock, and a peer that armed while this arm waited set its timer from a later
+            # `now`. Comparing that timer against this caller's stale entry `when` made every
+            # queued arm look uncovered and replace the peer's timer, cascading replacements for
+            # the whole wait (2026-12-24 08:47-08:48Z: 11 timers in 19 s, 3 producers timed out).
+            when = _arm_target(epoch, time.time())
             pending = _pending_timers(base)
             # Rechecked under the lock: a peer may have armed while this arm waited.
             if _already_armed(base, pending, when, root):
@@ -263,8 +277,10 @@ def systemd_scheduler(epoch: float | None, *, command: list[str],
         # handed the lock to each other; no single holder was wedged. The signal was already
         # written, so only this re-arm failed. A peer's arm is as good as this one: when a
         # pending timer already fires no later than the target, the timeout changed nothing.
-        # Otherwise it is a real failure and stays visible.
-        if _already_armed(base, _pending_timers(base), when, root):
+        # Otherwise it is a real failure and stays visible. Recompute `when` for the same reason:
+        # the peer's overdue retry timer was armed from a later `now` than this caller's entry
+        # `when`, so the stale comparison falsely reported the target uncovered.
+        if _already_armed(base, _pending_timers(base), _arm_target(epoch, time.time()), root):
             return
         raise
 
