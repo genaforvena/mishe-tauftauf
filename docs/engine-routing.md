@@ -430,12 +430,16 @@ ledger then held 265 cooling entries above 1800 s, mostly hard-cap, no-first-out
 no-yield outcomes).
 
 A role absent from the route table keeps using its
-`SITE_HOME/engines/ROLE.json` engine, but an already-armed
-`engine-wait` still holds it: a quota refusal on that legacy engine
+`SITE_HOME/engines/ROLE.json` engine, but an `engine-wait` still holds it: a quota refusal on that legacy engine
 arms the wait to the provider reset (capped at one day, or 1800 s
 when no reset is stated), and a later trigger before that due time
 returns `waiting` without calling the spent engine again. Once the
 wait is due, the intention clears and the engine runs as before.
+A plain provider 429 on a legacy engine is held the same way, because a legacy site has no router
+cool-off to remember it: the wait is the stated `retry-after` (capped at one day), or the ordinary
+model wait when none is stated. Before 2026-12-24 that 429 failed the wake and the next timer start
+re-probed the refused model (finest-tunes trainer: starts at 23:15, 23:18 and 23:21Z each failed with
+a stated retry-after ending near 00:00:30Z).
 
 The wake-start record is written only after that selection, so the wakes window never announces
 a started wake with an unknown model.
