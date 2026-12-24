@@ -32,6 +32,7 @@ import math
 import os
 import time
 import re
+from typing import cast
 import shutil
 import selectors
 import tarfile
@@ -4228,25 +4229,28 @@ def _coord_gate_latency(home: Path, now: datetime | None = None, *,
     if now is None:
         now = datetime.now(timezone.utc)
     tape_path = Path(home) / "chat.log"
-    if not tape_path.exists():
-        return {"id": "sense.coord.gate-latency", "state": "unknown",
-                "sample": "chat tape unavailable", "kind": "read"}
-    # The disposition reading reads the whole tape itself, so this reading
-    # does not read it a second time only to say the same thing: the tape's
-    # readability is established by that read, on the same bytes, and its
-    # reason is carried into this reading's own UNKNOWN instead of a second
-    # copy of the parse.
-    disp = disposition if disposition is not None else _coord_dm_disposition_age(home, now)
+    # A verified disposition passed in carries the tape's readability and parse;
+    # only read the tape ourselves when no disposition was supplied.
+    if disposition is None:
+        if not tape_path.exists():
+            return {"id": "sense.coord.gate-latency", "state": "unknown",
+                    "sample": "chat tape unavailable", "kind": "read"}
+        disp = _coord_dm_disposition_age(home, now)
+    else:
+        disp = disposition if disposition is not None else _coord_dm_disposition_age(home, now)
     if disp.get("state") != "verified":
         return {"id": "sense.coord.gate-latency", "state": "unknown",
                 "sample": f"disposition reading unavailable: {disp.get('sample', '')}",
                 "kind": "read"}
     oldest = str(disp.get("oldest_open", ""))
     stall = int(disp.get("stall", 0))
-    state = "drift" if stall else "verified"
+    wall_live = cast(int, disp.get("wall_live", 0))
+    effective_stall = max(0, stall - wall_live)
+    state = "drift" if effective_stall else "verified"
     return {"id": "sense.coord.gate-latency", "state": state,
-            "sample": f"stall={stall} oldest={oldest}",
-            "kind": "read", "stall": stall, "oldest_open": oldest}
+            "sample": f"stall={stall} wall_live={wall_live} oldest={oldest}",
+            "kind": "read", "stall": stall, "wall_live": wall_live,
+            "oldest_open": oldest}
 
 def _repo_branch_inventory(home: Path) -> dict[str, object]:
     """Report the checkout's branch inventory against the main-only regime.
@@ -5425,14 +5429,16 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
                            f"broadcast_excluded={broadcast_excluded} "
                            f"nonmind_excluded={nonmind_excluded} "
                            f"nonmind_sender_excluded={nonmind_sender_excluded} "
-                           f"sensor_excluded={sensor_excluded}"),
+                           f"sensor_excluded={sensor_excluded} "
+                        f"wall_live=0"),
                 "kind": "read", "dms": 0, "reply_edge": 0, "seq_credit": 0,
                 "credit_only": 0, "wall_only": 0, "wall_cited": 0,
                 "dispositioned": 0, "open": 0,
                 "stall": 0, "broadcast_excluded": broadcast_excluded,
                 "nonmind_excluded": nonmind_excluded,
                 "nonmind_sender_excluded": nonmind_sender_excluded,
-                "sensor_excluded": sensor_excluded}
+                "sensor_excluded": sensor_excluded,
+                "wall_live": 0}
     outcomes: list[tuple[datetime, str]] = []
     for sha, ots in ref_time.items():
         # A record first cited before the window cannot disposition any DM in it:
@@ -5471,7 +5477,7 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
     # however many DMs that target had open.
     reply_cursor: dict[tuple[str, str], int] = {}
     wall_cursor: dict[str, int] = {}
-    reply_n = seq_n = credit_only_n = wall_only_n = wall_cited_n = dispositioned = stall_n = 0
+    reply_n = seq_n = credit_only_n = wall_only_n = wall_cited_n = dispositioned = stall_n = wall_live_n = 0
     ages: list[float] = []
     open_ages: list[tuple[float, str]] = []
     for ts, sender, target, seq in dms:
@@ -5530,6 +5536,12 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
             open_ages.append(((now - ts).total_seconds(), target))
             if now - ts >= timedelta(seconds=DM_DISPOSITION_MATURITY_SECONDS):
                 stall_n += 1
+                wall_path = home / "walls" / f"{target}.md"
+                try:
+                    if wall_path.exists() and wall_path.stat().st_mtime > ts.timestamp():
+                        wall_live_n += 1
+                except OSError:
+                    pass
     open_count = len(dms) - dispositioned
     ages.sort()
     open_ages.sort()
@@ -5565,7 +5577,8 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
               f"broadcast_excluded={broadcast_excluded} "
               f"nonmind_excluded={nonmind_excluded} "
               f"nonmind_sender_excluded={nonmind_sender_excluded} "
-              f"sensor_excluded={sensor_excluded}")
+              f"sensor_excluded={sensor_excluded} "
+              f"wall_live={wall_live_n}")
     if oldest:
         sample += f" oldest_open={oldest}"
     return {"id": "sense.coord.dm-disposition-age", "state": "verified",
@@ -5578,7 +5591,8 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
             "oldest_open": oldest, "broadcast_excluded": broadcast_excluded,
             "nonmind_excluded": nonmind_excluded,
             "nonmind_sender_excluded": nonmind_sender_excluded,
-            "sensor_excluded": sensor_excluded}
+            "sensor_excluded": sensor_excluded,
+            "wall_live": wall_live_n}
 
 
 

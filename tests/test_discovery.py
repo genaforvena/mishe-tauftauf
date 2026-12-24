@@ -2832,7 +2832,7 @@ def test_dm_disposition_age_replied_outcome_and_open(tmp_path):
                                 "p50=18m p90=28m broadcast_excluded=0 "
                                 "nonmind_excluded=0 "
                                 "nonmind_sender_excluded=0 "
-                                "sensor_excluded=0 oldest_open=health:5h25m")
+                                "sensor_excluded=0 wall_live=0 oldest_open=health:5h25m")
 
 
 def test_dm_disposition_age_reply_to_third_party_does_not_disposition(tmp_path):
@@ -2963,7 +2963,7 @@ def test_dm_disposition_age_empty_window(tmp_path):
     assert result["sample"] == ("dms=0 reply_edge=0 seq_credit=0 credit_only=0 "
                                 "wall_only=0 dispositioned=0 open=0 stall=0 "
                                 "broadcast_excluded=0 nonmind_excluded=0 "
-                                "nonmind_sender_excluded=0 sensor_excluded=0")
+                                "nonmind_sender_excluded=0 sensor_excluded=0 wall_live=0")
 
 def test_dm_disposition_age_uses_earliest_outcome(tmp_path):
     home = tmp_path / "site"
@@ -7653,6 +7653,93 @@ def test_dm_disposition_age_wall_cited_counts_sender_citation(tmp_path):
     # Existing counts and the sample string are unchanged by the new field.
     assert "wall_cited" not in result["sample"]
 
+def test_dm_disposition_age_wall_live_credits_target_with_later_wall(tmp_path):
+    """A mature open DM whose target's wall mtime is after the DM time earns wall_live credit,
+    so gate-latency does not read drift."""
+    home = tmp_path / "site"
+    from mishe_tauftauf import roles as _roles; _roles.install_defaults(home)
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "records").mkdir(parents=True, exist_ok=True)
+    (home / "walls").mkdir(parents=True, exist_ok=True)
+    # DM to health at 12:00; health writes its wall at 13:00 (after the DM).
+    (home / "chat.log").write_bytes(
+        _tape_entry(1, "2026-10-06T12:00:00Z", "witness", "[dm] to=health\n# hi health\n"))
+    # Wall mtime must be after the DM timestamp.
+    wall_path = home / "walls" / "health.md"
+    wall_path.write_text("# health wall\n", encoding="utf-8")
+    import os, time
+    os.utime(wall_path, (time.time(), time.time()))
+    result = discovery._coord_dm_disposition_age(home, now=_dm_now())
+    assert result["state"] == "verified"
+    assert result["dms"] == 1
+    assert result["open"] == 1
+    assert result["stall"] == 1
+    assert result["wall_live"] == 1
+    assert result["sample"] == ("dms=1 reply_edge=0 seq_credit=0 credit_only=0 "
+                                "wall_only=0 dispositioned=0 open=1 stall=1 "
+                                "p50=- p90=- broadcast_excluded=0 "
+                                "nonmind_excluded=0 "
+                                "nonmind_sender_excluded=0 "
+                                "sensor_excluded=0 wall_live=1 oldest_open=health:6h00m")
+
+def test_dm_disposition_age_wall_live_no_wall_is_still_stall(tmp_path):
+    """A mature open DM with no target wall earns no wall_live credit; gate-latency reads drift."""
+    home = tmp_path / "site"
+    from mishe_tauftauf import roles as _roles; _roles.install_defaults(home)
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "records").mkdir(parents=True, exist_ok=True)
+    # No walls directory at all.
+    (home / "chat.log").write_bytes(
+        _tape_entry(1, "2026-10-06T12:00:00Z", "witness", "[dm] to=health\n# hi health\n"))
+    result = discovery._coord_dm_disposition_age(home, now=_dm_now())
+    assert result["state"] == "verified"
+    assert result["dms"] == 1
+    assert result["open"] == 1
+    assert result["stall"] == 1
+    assert result["wall_live"] == 0
+
+def test_dm_disposition_age_wall_live_missing_wall_is_conservative_stall(tmp_path):
+    """A mature open DM whose target wall is missing earns no wall_live credit (conservative)."""
+    home = tmp_path / "site"
+    from mishe_tauftauf import roles as _roles; _roles.install_defaults(home)
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "records").mkdir(parents=True, exist_ok=True)
+    (home / "walls").mkdir(parents=True, exist_ok=True)
+    # DM to health at 12:00; no health.md wall file.
+    (home / "chat.log").write_bytes(
+        _tape_entry(1, "2026-10-06T12:00:00Z", "witness", "[dm] to=health\n# hi health\n"))
+    result = discovery._coord_dm_disposition_age(home, now=_dm_now())
+    assert result["state"] == "verified"
+    assert result["dms"] == 1
+    assert result["open"] == 1
+    assert result["stall"] == 1
+    assert result["wall_live"] == 0
+
+def test_gate_latency_uses_wall_live_to_avoid_drift(tmp_path, monkeypatch):
+    """gate-latency computes effective_stall = stall - wall_live; drift only when effective_stall > 0."""
+    from mishe_tauftauf import discovery
+    home = tmp_path / "site"
+    home.mkdir()
+    disposition = {"id": "sense.coord.dm-disposition-age", "state": "verified",
+                   "stall": 3, "wall_live": 3, "oldest_open": "health:1h"}
+    result = discovery._coord_gate_latency(home, disposition=disposition)
+    assert result["state"] == "verified"
+    assert result["stall"] == 3
+    assert result["wall_live"] == 3
+    assert "wall_live=3" in result["sample"]
+
+def test_gate_latency_drifts_when_wall_live_does_not_cover_stall(tmp_path, monkeypatch):
+    """gate-latency drifts when stall exceeds wall_live."""
+    from mishe_tauftauf import discovery
+    home = tmp_path / "site"
+    home.mkdir()
+    disposition = {"id": "sense.coord.dm-disposition-age", "state": "verified",
+                   "stall": 3, "wall_live": 1, "oldest_open": "health:1h"}
+    result = discovery._coord_gate_latency(home, disposition=disposition)
+    assert result["state"] == "drift"
+    assert result["stall"] == 3
+    assert result["wall_live"] == 1
+    assert "wall_live=1" in result["sample"]
 
 def _fake_cgroup(root, parts, limit):
     """Build a cgroup-v2-shaped directory tree; ``limit`` None writes no memory.max."""
