@@ -722,6 +722,25 @@ def test_routerai_lines_read_balance_and_count_turns(tmp_path):
     assert "rubles" in ok["llm"]["spend_limit_unit"]
 
 
+def test_routerai_turns_24h_reads_only_a_bounded_ledger_tail(tmp_path, monkeypatch):
+    import datetime as _dt
+    import json as _json
+    now = _dt.datetime(2026, 11, 14, 12, 0, tzinfo=_dt.timezone.utc).timestamp()
+    engine = tmp_path / "engine"
+    engine.mkdir()
+    key = "omp:routerai/deepseek/deepseek-v4.1-flash:-"
+    old = {"at": "2026-11-10T09:00:00Z", "event": "outcome", "key": key, "outcome": "yielded"}
+    rows = [old] * 2000 + [{"at": "2026-11-14T10:00:00Z", "event": "outcome", "key": key, "outcome": "yielded"}]
+    (engine / "routing-ledger.jsonl").write_text("\n".join(_json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+    def forbidden(self, *args, **kwargs):
+        raise AssertionError("routerai_turns_24h must not read the whole ledger")
+
+    monkeypatch.setattr(Path, "read_text", forbidden)
+    monkeypatch.setattr(Path, "read_bytes", forbidden)
+    assert bp.routerai_turns_24h(tmp_path, now) == 1
+
+
 def test_routerai_balance_failure_is_unknown_not_zero(tmp_path):
     def boom():
         raise OSError("unreachable")

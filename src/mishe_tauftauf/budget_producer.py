@@ -616,14 +616,24 @@ def fetch_routerai_credits(timeout: float = 10.0) -> float:
 
 
 def routerai_turns_24h(home: Path, now: float) -> int:
-    """Outcome events for omp:routerai/* candidates in the last 24 h (routing-ledger.jsonl)."""
+    """Outcome events for omp:routerai/* candidates in the last 24 h (routing-ledger.jsonl).
+
+    Reads only the ledger tail that can hold a row stamped at or after the window
+    (``router_text.ledger_events(since_ms=...)``) instead of decoding the whole
+    append-only ledger on every 10-minute producer run; an unreadable ledger
+    yields 0 turns, the contract read_jsonl_rows had."""
     from .engine_boundary import routerai_outcome_epoch
+    from .router_text import ledger_events
 
     turns = 0
-    for row in read_jsonl_rows(home / "engine" / "routing-ledger.jsonl"):
-        at = routerai_outcome_epoch(row)
-        if at is not None and 0 <= now - at <= ROUTERAI_TURN_WINDOW_S:
-            turns += 1
+    since_ms = (now - ROUTERAI_TURN_WINDOW_S) * 1000.0
+    try:
+        for row in ledger_events(home / "engine" / "routing-ledger.jsonl", since_ms=since_ms):
+            at = routerai_outcome_epoch(row)
+            if at is not None and 0 <= now - at <= ROUTERAI_TURN_WINDOW_S:
+                turns += 1
+    except OSError:
+        return 0
     return turns
 
 
