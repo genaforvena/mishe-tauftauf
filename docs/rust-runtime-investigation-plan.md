@@ -8590,7 +8590,7 @@ Until one lands, the status stays UNKNOWN, not assumed from the fixture.
 ### 10.304 Live due-cohort sample confirms the payload fix: 0.090 ms/row total vs 0.224 pre-fix (~0.92 CPU-s on N=6836) (2026-12-24)
 
 The 05:46:55Z `rust-measurement` sample is the first post-fix pass with
-`N>0`: senses (`release 8521fae08`, 9 binaries checked, no drift; installed
+`N>0`: senses (release `8521fae08`, 9 binaries checked, no drift; installed
 `mishe-records` sha256 `dc883673...` is the `dd5563e11` build) read
 `V=191994 N=6836 S=118622`, entries 36411, view digest `af872eda11827352`,
 with child `mishe-role-view` 0.848 user + 0.669 system = 1.517 CPU-s and peak
