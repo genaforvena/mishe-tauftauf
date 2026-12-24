@@ -150,6 +150,14 @@ cleared for staying active, whatever its name: a wake or a producer run is onesh
 success only by exiting cleanly, so another plant's `tgft-wake@trainer.service` cannot be read as a
 healthy service while it keeps failing (2026-12-11).
 
+Systemd reads a nonzero exit as a failure even when it is a bounded service's documented normal
+end. `Restart=always` still restarts after a clean exit, but `OnFailure=` fires only on a real
+fault. `light-cycle-monitor.service` (bounded `--max-polls 3300`; prints `NO_RESUMPTION` and
+returns 1) tripped `failed-light-cycle-monitor-service` RED at 2026-12-24 08:02:38Z after its
+first natural exhaustion under the failure report; its drop-in declares `SuccessExitStatus=1`,
+so that normal end reads as success while the 30 s restart continues. A bounded service whose
+normal end uses a nonzero status needs the same declaration in its unit or drop-in.
+
 The `wake_on` entry in a signal's registration says which changes wake its role: `change`
 (the default) wakes on any new revision, while `state` is for a reading whose value drifts
 with every sample, so the role is woken only on an actionable reading — a not-OK reading
