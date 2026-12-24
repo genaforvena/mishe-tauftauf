@@ -19,13 +19,12 @@ Verdicts:
   UNKNOWN  nobody spoke in the window (no evidence either way), the speaker reading is missing or
            older than 15 min, or that reading itself is UNKNOWN (no verdict), so neither a
            speaker line nor a fallback can be judged GREEN or RED.
-  RED      the voice is lost in the room: the newest row in the window is a failed line
-           (``spoken-failed``/``ack-failed``), or the speaker path reads RED and a line in the
-           window played only on the Note3 fallback, or a line fell back to the Note3 while the
-           speaker path read GREEN (the fallback fired although the speaker was available).
-           A quiet hour with no line is UNKNOWN, never RED: silence is not a fault.
-           responder log is older than an hour although the listener is producing calls? No: a
-           quiet hour is not a fault, so no line is UNKNOWN, never RED.
+  RED      the voice is lost in the room: the newest outcome in the retained log is a failed
+           line (``spoken-failed``/``ack-failed``), however old (it stays RED until a newer
+           line plays), or the speaker path reads RED and a line in the window played only on
+           the Note3 fallback, or a line fell back to the Note3 while the speaker path read
+           GREEN (the fallback fired although the speaker was available).
+           A quiet window with no line is UNKNOWN, never RED: silence is not a fault.
 
 Exit codes (duty runner): 0 GREEN, 2 RED, 3 UNKNOWN. One line on stdout becomes the duty detail.
 Usage: household-mouth.py [--home SITE_HOME] [--window-min 15]
