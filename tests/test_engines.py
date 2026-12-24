@@ -1,6 +1,8 @@
+import json
 import os
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -181,9 +183,16 @@ def test_omp_wakes_use_the_default_first_output_window(tmp_path, monkeypatch):
 def test_omp_pre_effect_quota_refusal_records_the_reset_it_names(tmp_path, monkeypatch):
     # A quota refusal before any tool call raises EngineExhausted; the router cools the account
     # for that error, so the named window must be recorded like the after-effect path does.
-    rows = ('{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error",'
-            '"errorMessage":"You\\u2019ve hit your usage limit. Upgrade to Plus to continue using Codex, '
-            'or try again at Dec 24th, 2026 6:22 PM."}}\n')
+    when = (datetime.now(timezone.utc) + timedelta(hours=6)).replace(second=0, microsecond=0)
+    day = when.day
+    suffix = "th" if 10 <= day % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
+    hour12 = when.hour % 12 or 12
+    stamp = (f"{when.strftime('%b')} {day}{suffix}, {when.year} "
+             f"{hour12}:{when.minute:02d} {'AM' if when.hour < 12 else 'PM'}")
+    message = (f"You\u2019ve hit your usage limit. Upgrade to Plus to continue using Codex, "
+               f"or try again at {stamp}.")
+    rows = json.dumps({"type": "message_end", "message": {
+        "role": "assistant", "content": [], "stopReason": "error", "errorMessage": message}}) + "\n"
     def run(command, **kw):
         Path(kw["stdout_to"]).write_text(rows)
         return 1
@@ -191,10 +200,9 @@ def test_omp_pre_effect_quota_refusal_records_the_reset_it_names(tmp_path, monke
     prompt = tmp_path / "wake.prompt.md"
     prompt.write_text("work")
     eng = engine_omp.OmpEngine("opencode-go/subq-savant-1.4-free")
-    now = time.time()
     with pytest.raises(wake.EngineExhausted):
         eng.run(prompt, env={}, cwd=tmp_path, timeout=10)
-    assert eng.reset_at is not None and eng.reset_at > now + 3600
+    assert eng.reset_at == when.timestamp()
 
 def test_codex_wakes_use_the_default_first_output_window(tmp_path, monkeypatch):
     seen = {}

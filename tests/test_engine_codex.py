@@ -1,6 +1,7 @@
 """The codex CLI engine: command shape, failure mapping and the rollout-based account window."""
 import json
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -64,24 +65,38 @@ def test_a_tool_effect_means_no_refusal_is_reported(tmp_path):
     assert engine_codex.spent_quota_after_effect(stream) == "usage limit reached"
 
 
+def _future_reset_text(hours_ahead: int = 6) -> tuple[str, float]:
+    """A Codex usage-limit refusal naming a minute-resolution timestamp in the future.
+
+    Wall-clock relative so the assertion stays true after the named hour passes
+    (the literal "Dec 24th, 2026 6:22 PM" expired within an hour of UTC 18:22).
+    """
+    when = (datetime.now(timezone.utc) + timedelta(hours=hours_ahead)).replace(second=0, microsecond=0)
+    day = when.day
+    suffix = "th" if 10 <= day % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
+    hour12 = when.hour % 12 or 12
+    stamp = (f"{when.strftime('%b')} {day}{suffix}, {when.year} "
+             f"{hour12}:{when.minute:02d} {'AM' if when.hour < 12 else 'PM'}")
+    return (f"You\u2019ve hit your usage limit. Upgrade to Plus to continue using Codex, "
+            f"or try again at {stamp}."), when.timestamp()
+
+
 def test_spent_quota_records_the_reset_the_refusal_names(tmp_path):
     # Measured 2026-12-23 (pub/senses): the ChatGPT-account refusal names its reopen time.
+    message, expected = _future_reset_text()
     stream = _stream(tmp_path, [
         {"type": "item.started", "item": {"type": "command_execution", "command": "ls"}},
-        {"type": "turn.failed", "error": {"message": "You\u2019ve hit your usage limit. Upgrade to Plus to "
-                                                     "continue using Codex, or try again at Dec 24th, 2026 6:22 PM."}}])
+        {"type": "turn.failed", "error": {"message": message}}])
     eng = engine_codex.CodexEngine("gpt-6-luna")
     eng.stream = stream
-    now = time.time()
     assert eng.spent_quota()
-    assert eng.reset_at is not None and eng.reset_at > now + 3600
+    assert eng.reset_at == expected
 
 
 def test_a_pre_effect_quota_refusal_still_records_the_reset_it_names(tmp_path, monkeypatch):
     # The refusal arrives before any tool call, so run() raises EngineExhausted; the router cools
     # the account for that error, and must use the named window, not the flat 5400 s default.
-    message = ("You\u2019ve hit your usage limit. Upgrade to Plus to continue using Codex, "
-               "or try again at Dec 24th, 2026 6:22 PM.")
+    message, expected = _future_reset_text()
     def run(command, **kw):
         Path(kw["stdout_to"]).write_text(json.dumps({"type": "turn.failed", "error": {"message": message}}) + "\n")
         return 1
@@ -89,10 +104,9 @@ def test_a_pre_effect_quota_refusal_still_records_the_reset_it_names(tmp_path, m
     prompt = tmp_path / "p.md"
     prompt.write_text("work")
     eng = engine_codex.CodexEngine("gpt-6-luna")
-    now = time.time()
     with pytest.raises(EngineExhausted):
         eng.run(prompt, env={}, cwd=tmp_path, timeout=5)
-    assert eng.reset_at is not None and eng.reset_at > now + 3600
+    assert eng.reset_at == expected
 
 
 def test_tool_output_quoting_quota_text_is_not_an_error(tmp_path):
