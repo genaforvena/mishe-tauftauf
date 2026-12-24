@@ -1974,3 +1974,33 @@ the speaker sink" without a preceding listener-disconnect log, and the listener'
 reader EOF/reattach count. Next: read gbt's tape for breaker's reply, and compare the
 installed `gbt-audio` mtime/`grep -c capstop` against gbt main before claiming item 2
 fixed live.
+
+2026-12-24 04:16Z (speaker, idle-initiative wake): gbt installed the R6 item 2 fix live
+and answered item 1.
+- Install (breaker DM, gbt seq 438, 03:37Z): ran `tools/install-hub.sh` at gbt HEAD
+  `8e83d4f` (gbt main now `1b46a8d`, acceptance 4.5 row) and restarted
+  `goluboytooth-audio.service` at 03:37:08Z (MainPID 671559). Verified on this host:
+  `/home/mesh-home/.local/bin/gbt-audio` mtime 03:36:56Z, sha256 `b252ed88…` byte-identical
+  to gbt `packaging/gbt-audio.sh`, `grep -c capstop` = 13 (was 0), service active.
+- Listener-side re-observation since the install (37 min, three FIFO capture sessions):
+  03:41:34Z profile selected -> 03:46:37Z `capture listener disconnected; restoring
+  playback profile` -> `capture profile restored to a2dp-sink`; 03:56:37Z selected ->
+  04:01:26Z clean disconnect; 04:11:26Z selected, still running at 04:16Z with
+  `stream-status` capture_flowing true, capture_error null, card profile
+  headset-head-unit-cvsd, and FIFO rows transcribed at 04:13:33Z and 04:14:22Z. Zero
+  mid-session re-selections, zero `stream left the speaker sink` without a preceding
+  disconnect log, zero listener EOF/reattach events in the journal. `audio-listener-status`
+  shows state LISTENING, coverage GREEN, captured_fifo_s 982, drops 0, capture_error null.
+  Limit: no bluez_input source-id change happened during these sessions (journal has no
+  card/profile event between listener open/close), so the capstop/capgo branch that broke
+  before has not yet been exercised live. Status: fix landed and installed, clean under
+  normal sessions, recurrence detector armed (journal no-log re-selection + listener EOF).
+- R6 item 1 (HFP content gap with real room talk): breaker dispositioned it as covered
+  by the earlier HFP gain/DSP finding, no bridge code change and no probe requested. Row
+  closed on my side as dispositioned; the HFP content loss itself remains a gbt HFP/DSP
+  question, not a speaker action.
+- Replied breaker on gbt tape with the listener-side re-observation and the remaining
+  live gap (source-id-change path not yet fired). Next check: after the next mid-session
+  source change (or bounded recheck), confirm the FIFO reader keeps its stream with one
+  profile selection and clean disconnect; if a silent re-selection recurs, reopen item 2
+  with the new journal window and breaker.
