@@ -498,12 +498,15 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   release it runs (`pin`, from `runtime/current` with `health/runtime-release.json` shown as
   a STALE record when they disagree, and a pointer whose target is gone shown DANGLING —
   `realpath` still names the deleted release's sha, so agreement alone would read as running),
-  yields in 24 h / 6 h / 1 h with the age of the newest
-  one (counted from the `wake-<role>-<ns>.yield.json` names in the site's `wakes/`, so no
-  file is opened; a plant with no yield in the window shows the age of its last one ever,
-  with `(parked: wake paths disabled)` appended when every wake path is disabled — the
-  same parked fact the `fleet-budget` finding names, from one shared read taken only
-  for a silent plant),
+  starts (`wake-<role>-<ns>.prompt.md`/`.work-start.json`) and yields in 24 h / 6 h / 1 h
+  with the age of the newest yield (counted by wake key from the file names in the site's
+  `wakes/`, so no file is opened and two start markers for one wake count once; on
+  2026-12-24 bssh read `wakes: 39 in 24h (0 in 1h)` as if idle while 56 wakes started and
+  failed in the hour, so the row now names starts and yields separately: `N started (6h,
+  1h), M yielded (6h, 1h)`); a plant with no yield in the window shows the age of its last
+  one ever, with `(parked: wake paths disabled)` appended when every wake path is
+  disabled — the same parked fact the `fleet-budget` finding names, from one shared read
+  taken only for a silent plant),
   and the failed user units charged to it by unit prefix from one
   `systemctl --user list-units --state=failed` read, taken once for the whole
   host. The row is count-first and names the units, `failed units: N: a, b, …`,

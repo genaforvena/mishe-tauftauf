@@ -299,40 +299,57 @@ def failed_row(units: list) -> str:
     return f"  failed units: {len(names)}: {shown}{tail}" if names else "  failed units: 0 (none)"
 
 
-def yield_rate(home: Path, now: float) -> tuple[dict, str | None]:
-    """({1h, 6h, 24h: yields, newest_at}, error) from the wake files' own names.
+def wake_rate(home: Path, now: float) -> tuple[dict, str | None]:
+    """({yields, starts: {1h, 6h, 24h: count}, newest_at}, error) from wake file names.
 
-    Every wake writes ``wakes/wake-<role>-<ns>.(prompt.md|yield.json|...)``; the nanosecond
-    stamp in the name is the wake's start, so no file is opened and no clock is trusted
-    beyond the directory listing (0.03 s for 43772 entries here). A yield is a wake that
-    reached its hand-back; a plant with no recent yield is stalled even when its units are
-    not failed. A missing directory is UNKNOWN, never zero.
+    Every wake writes ``wakes/wake-<role>-<ns>.(prompt.md|work-start.json|yield.json|...)``;
+    the nanosecond stamp in the name is the wake's start, so no file is opened and no clock
+    is trusted beyond the directory listing (0.03 s for 43772 entries here). A yield is a
+    wake that reached its hand-back; a start is a wake that was admitted. A plant with no
+    recent yield is stalled even when its units are not failed, and a plant that starts
+    many wakes and yields few is losing them: 2026-12-24 bssh read "wakes: 39 in 24h (0 in
+    1h)" while 56 wakes started and failed in the hour, because only yields were counted
+    and the label said wakes. Both are counted by wake key, so a wake with two start
+    records (.prompt.md and .work-start.json) counts once, never twice. A missing directory
+    is UNKNOWN, never zero.
     """
     directory = Path(home) / "wakes"
-    windows = {1: 0, 6: 0, 24: 0}
+    keys = {"start": {}, "yield": {}}  # kind -> {wake key: stamp}; the key dedupes records
     newest = None
     try:
         with os.scandir(directory) as entries:
             for entry in entries:
-                stamp = plant_view_boundary.yield_stamp(entry.name)
-                if stamp is None or stamp > now + 3600 or stamp < 0:
+                record = plant_view_boundary.wake_record(entry.name)
+                if record is None:
                     continue
-                if newest is None or stamp > newest:
+                kind, key = record
+                if kind not in keys or not key.isdigit():
+                    continue
+                stamp = int(key) / 1e9
+                if stamp > now + 3600 or stamp < 0:
+                    continue
+                keys[kind][key] = stamp
+                if kind == "yield" and (newest is None or stamp > newest):
                     newest = stamp
-                age = now - stamp
-                for hours in windows:
-                    if age <= hours * 3600:
-                        windows[hours] += 1
     except OSError as exc:
         return {}, f"{type(exc).__name__}: {exc}"[:120]
-    return {"windows": windows, "newest_at": newest}, None
+    counts = {}
+    for kind, stamps in keys.items():
+        windows = {1: 0, 6: 0, 24: 0}
+        for stamp in stamps.values():
+            age = now - stamp
+            for hours in windows:
+                if age <= hours * 3600:
+                    windows[hours] += 1
+        counts[kind] = windows
+    return {"yields": counts["yield"], "starts": counts["start"], "newest_at": newest}, None
 
 
 def _urgent(block: list) -> bool:
     """True when a plant block carries a RED finding: failed units, or no yield in 24 h."""
     text = "\n".join(block)
     return ("failed units: UNKNOWN" in text or "failed units: 0 (none)" not in text
-            or "wakes: none in 24h" in text)
+            or "none yielded in 24h" in text)
 
 
 def _newest_yield(home: Path) -> tuple[float | None, str | None]:
@@ -474,21 +491,23 @@ def report(argv=None) -> int:
         rows = plant_rows(h, now, accounts_detail=name == own_prefix or args.details) if exists else []
         if exists:
             rows.append(pin_rows(h))
-            yields, yield_error = yield_rate(h, now)
-            if yield_error:
-                rows.append(f"  wakes: UNKNOWN ({yield_error})")
+            counts, counts_error = wake_rate(h, now)
+            if counts_error:
+                rows.append(f"  wakes: UNKNOWN ({counts_error})")
             else:
-                windows = yields["windows"]
-                if windows[24] == 0:
+                started, yielded = counts["starts"], counts["yields"]
+                if yielded[24] == 0:
                     # No yield in the window: show the age of the last one ever, so a stale plant is
                     # told apart from a brand-new one instead of both reading "never".
                     seen, seen_error = _newest_yield(h)
                     age = fmt_age(now, seen) if seen is not None else ("UNKNOWN" if seen_error else "never")
                     parked_suffix = " (parked: wake paths disabled)" if parked(name) else ""
-                    rows.append(f"  wakes: none in 24h; last yield {age}{parked_suffix}")
+                    rows.append(f"  wakes: {started[24]} started ({started[6]} in 6h, {started[1]} in 1h), "
+                                f"none yielded in 24h; last yield {age}{parked_suffix}")
                 else:
-                    rows.append(f"  wakes: {windows[24]} in 24h ({windows[6]} in 6h, {windows[1]} in 1h); "
-                                f"last yield {fmt_age(now, yields['newest_at'])}")
+                    rows.append(f"  wakes: {started[24]} started ({started[6]} in 6h, {started[1]} in 1h), "
+                                f"{yielded[24]} yielded ({yielded[6]} in 6h, {yielded[1]} in 1h); "
+                                f"last yield {fmt_age(now, counts['newest_at'])}")
             if failed_error:
                 rows.append(f"  failed units: UNKNOWN ({failed_error})")
             else:

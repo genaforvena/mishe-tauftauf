@@ -191,26 +191,56 @@ def test_usage_missing_error_or_stale_is_unknown_never_zero(tmp_path):
         "  usage: UNKNOWN (per-plant usage stale or unobserved)"]
 
 
-def _wakes(home, stamps):
+def _wakes(home, stamps, *, suffix=".yield.json"):
     (home / "wakes").mkdir(exist_ok=True)
     for role, ns in stamps:
-        (home / "wakes" / f"wake-{role}-{ns}.yield.json").write_text("{}")
+        (home / "wakes" / f"wake-{role}-{ns}{suffix}").write_text("{}")
 
 
-def test_yield_rate_counts_the_windows_from_wake_names(tmp_path):
+def test_wake_rate_counts_starts_and_yields_separately(tmp_path):
     now = 1_800_000_000
     home = _site(tmp_path, "mishe")
     _wakes(home, [("docs", int(now * 1e9) - 10**9), ("docs", int(now * 1e9) - 3 * 3600 * 10**9),
                   ("genome", int(now * 1e9) - 20 * 3600 * 10**9), ("genome", int(now * 1e9) + 3 * 86400 * 10**9)])
-    report, error = view.yield_rate(home, now)
+    # Two start markers per wake key (.prompt.md and .work-start.json) count as one start,
+    # and starts with no yield are visible instead of reading as an idle plant.
+    _wakes(home, [("builder", int(now * 1e9) - 60 * 10**9),
+                  ("builder", int(now * 1e9) - 60 * 10**9)], suffix=".prompt.md")
+    _wakes(home, [("builder", int(now * 1e9) - 60 * 10**9)], suffix=".work-start.json")
+    _wakes(home, [("builder", int(now * 1e9) - 2 * 3600 * 10**9)], suffix=".prompt.md")
+    report, error = view.wake_rate(home, now)
     assert error is None
-    assert report["windows"] == {1: 1, 6: 2, 24: 3}   # a future stamp is not evidence
+    assert report["yields"] == {1: 1, 6: 2, 24: 3}   # a future stamp is not evidence
+    assert report["starts"] == {1: 1, 6: 2, 24: 2}
     assert report["newest_at"] == now - 1
 
 
-def test_yield_rate_of_a_missing_directory_is_unknown_not_zero(tmp_path):
-    report, error = view.yield_rate(tmp_path / "nowhere", 1_800_000_000)
+def test_wake_rate_of_a_missing_directory_is_unknown_not_zero(tmp_path):
+    report, error = view.wake_rate(tmp_path / "nowhere", 1_800_000_000)
     assert report == {} and "FileNotFoundError" in error
+
+
+def test_wakes_row_shows_starts_that_never_yielded(monkeypatch, tmp_path, capsys):
+    # 2026-12-24 bssh read "wakes: 39 in 24h (0 in 1h)" while 56 wakes started and failed
+    # in the hour: the row must name the starts the plant admitted beside its yields.
+    home = _site(tmp_path, "mishe")
+    other = _site(tmp_path, "bssh")
+    now = 1_800_000_060
+    _wakes(other, [("builder", int(now * 1e9) - 20 * 60 * 10**9),
+                   ("builder", int(now * 1e9) - 30 * 60 * 10**9)], suffix=".prompt.md")
+    _wakes(other, [("builder", int(now * 1e9) - 2 * 3600 * 10**9)])
+    monkeypatch.setenv("MISHE_TAUFTAUF_HOME", str(home))
+    from mishe_tauftauf import plant_lock
+    monkeypatch.setattr(plant_lock, "registry", lambda unit_dir: {"bssh": {"home": str(other)}})
+    monkeypatch.setattr(plant_lock, "site_prefix", lambda h: "mishe")
+    monkeypatch.setattr(view.time, "time", lambda: now)
+    monkeypatch.setattr(view, "failed_units", lambda plants: ({}, None))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "fleet.json").write_text(json.dumps({"plants": ["bssh"]}))
+    assert view.main([]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert any("  wakes: 2 started (2 in 6h, 2 in 1h), 1 yielded (1 in 6h, 0 in 1h); "
+               "last yield 2.0 h ago" in l for l in lines), lines
 
 
 def test_failed_units_are_charged_by_unit_prefix(monkeypatch):
@@ -343,10 +373,10 @@ def test_a_silent_parked_plant_reads_parked_and_the_read_is_shared(monkeypatch, 
     lines = capsys.readouterr().out.splitlines()
     parked_lines = [l for l in lines if "(parked: wake paths disabled)" in l]
     assert len(calls) == 1, calls
-    assert len(parked_lines) == 1 and "wakes: none in 24h" in parked_lines[0], lines
+    assert len(parked_lines) == 1 and "none yielded in 24h" in parked_lines[0], lines
     quiet = [l for l in lines if l.startswith("quiet ")]
     block = lines[lines.index(quiet[0]):]
-    assert any("wakes: none in 24h" in l and "parked" not in l for l in block), block
+    assert any("none yielded in 24h" in l and "parked" not in l for l in block), block
 
 
 def test_wake_usage_row_names_the_plants_that_burned():
