@@ -57,3 +57,57 @@ def test_parse_battery_missing_fields_stay_none_not_zero():
     assert ns.parse_battery("Current Battery Service state:\n") == {
         "level_pct": None, "usb_powered": False, "ac_powered": False, "status_code": None,
     }
+
+
+class _Res:
+    def __init__(self, stdout, returncode=0):
+        self.stdout, self.returncode = stdout, returncode
+
+
+def _with_run(monkeypatch, fn, value):
+    orig = ns.subprocess.run
+    monkeypatch.setattr(ns.subprocess, "run", fn)
+    try:
+        return value()
+    finally:
+        monkeypatch.setattr(ns.subprocess, "run", orig)
+
+
+def test_usb_note_distinguishes_mtp_only_from_absent(monkeypatch):
+    import subprocess as _sp
+    seen = []
+
+    def run(cmd, **kw):
+        seen.append(cmd)
+        if cmd == ["lsusb"]:
+            return _Res("Bus 001 Device 014: ID 04e8:6860 Samsung Electronics Co., Ltd Galaxy series, misc. (MTP mode)\n")
+        raise AssertionError("unexpected: %r" % (cmd,))
+
+    out = _with_run(monkeypatch, run, ns.usb_presence_note)
+    assert "MTP mode only" in out and "enable USB debugging" in out
+
+    monkeypatch.setattr(ns.subprocess, "run", lambda cmd, **kw: _Res("Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub\n"))
+    out = ns.usb_presence_note()
+    assert out == "phone not present on host USB"
+
+
+def test_usb_note_makes_no_claim_without_lsusb(monkeypatch):
+    def fail(cmd, **kw):
+        raise OSError("lsusb missing")
+
+    monkeypatch.setattr(ns.subprocess, "run", fail)
+    assert ns.usb_presence_note() == ""
+    monkeypatch.setattr(ns.subprocess, "run", lambda cmd, **kw: _Res("", returncode=1))
+    assert ns.usb_presence_note() == ""
+
+
+def test_sample_adb_failure_carries_usb_note(monkeypatch):
+    def adb_fail(cmd):
+        raise RuntimeError("adb rc=1: adb: device '4d00553d61ab90b7' not found")
+
+    monkeypatch.setattr(ns, "adb_shell", adb_fail)
+    monkeypatch.setattr(ns, "usb_presence_note", lambda: "phone attached on USB in MTP mode only (04e8:6860), no ADB interface; enable USB debugging on the phone")
+    row = ns.sample()
+    assert row["status"] == "unknown"
+    assert row["reason"].startswith("adb: adb rc=1:")
+    assert "MTP mode only" in row["reason"]

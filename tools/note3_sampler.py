@@ -113,6 +113,27 @@ def parse_wifi(text):
             "link_speed_mbps": int(sp.group(1)) if sp else None}
 
 
+def usb_presence_note():
+    """Explain an adb failure from the host USB bus, so a reader can tell a
+    detached phone from one attached in MTP mode with USB debugging off.
+    Returns '' when lsusb is unavailable or fails (no claim made)."""
+    try:
+        res = subprocess.run(["lsusb"], capture_output=True, text=True, timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if res.returncode != 0:
+        return ""
+    ids = re.findall(r"ID ([0-9a-fA-F]{4}):([0-9a-fA-F]{4})", res.stdout)
+    samsung = [(v, p) for v, p in ids if v.lower() == "04e8"]
+    if not samsung:
+        return "phone not present on host USB"
+    if any(p.lower() == "6860" for _, p in samsung):
+        return ("phone attached on USB in MTP mode only (04e8:6860), no ADB interface; "
+                "enable USB debugging on the phone")
+    return (f"phone attached on USB (04e8:{samsung[0][1]}), adb does not enumerate it; "
+            "enable USB debugging on the phone")
+
+
 def sample():
     wall = time.time()
     try:
@@ -122,7 +143,9 @@ def sample():
             "echo __WIFI__; dumpsys wifi | grep -m1 mWifiInfo"
         )
     except Exception as e:  # adb failure -> explicit UNKNOWN row
-        return {"wall_ts": round(wall, 3), "status": "unknown", "reason": f"adb: {e}"}
+        note = usb_presence_note()
+        reason = f"adb: {e}" + (f" [{note}]" if note else "")
+        return {"wall_ts": round(wall, 3), "status": "unknown", "reason": reason}
     try:
         sensors_part, rest = out.split("__BATTERY__", 1)
         battery_part, uptime_part = rest.split("__UPTIME__", 1)
