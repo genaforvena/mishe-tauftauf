@@ -419,6 +419,12 @@ rule above. The codex reader writes the same field from a provider refusal's win
   per-plant usage locally in `engine/plant-usage.json` (the producer's own
   `engine/budget.json` never carries it, so the budget view formats that local file).
   `tools/fleet_view.py` renders it as one `usage` line under the first plant block.
+  The mirrored `budget-free` value is derived per sibling: `fleet_budget.sibling_free_keys`
+  reads the free models the sibling's own `engine/routes.json` or legacy `engines/*.json`
+  names (read-only), and `derive_free` restricts the shared cooling verdict to those models;
+  a sibling whose roster names no model the shared `free_models` tracks keeps the source-wide
+  verdict (2026-12-24: tgft's only model was cooling while the source plant's 3 other free
+  routes kept a GREEN reading that drove ~600 wasted 429 wakes a day).
   Before writing, the
   mirror checks the binding itself (`fleet_budget.isolation_problems`): a sibling whose
   site records another prefix in `plant.json`, or whose units name another home, is

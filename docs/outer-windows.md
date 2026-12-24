@@ -42,7 +42,10 @@ Terms used below:
   (`from`) and when it was copied (`copied_at`). A sibling not on that list receives no copy and
   shows as `NOT MIRRORED`. See [Budget JSON contract](budget-json-contract.md).
 - **`budget-free` signal**: the derived reading, copied with the budget file, of whether a plant
-  may start spontaneous wakes on free routes only while the shared budget is RED or UNKNOWN
+  may start spontaneous wakes on free routes only while the shared budget is RED or UNKNOWN.
+  For a mirrored sibling the verdict is judged against the free models that sibling's own
+  `engine/routes.json` or legacy `engines/<role>.json` names (the shared cooling rows decide
+  them); a sibling whose roster names no tracked free model keeps the source-wide verdict
   (see [the mesh overview](mesh.md#work-authority-and-delivery)).
 
 | window | tool | owner | purpose |
