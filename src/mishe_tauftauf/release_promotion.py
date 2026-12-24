@@ -297,11 +297,13 @@ def _lock_holder_info(home, *, runner=subprocess.run, clock=None, proc=Path("/pr
     sequential ones: without it a holder list is a snapshot with no duration. Unreadable
     procfs is None (UNKNOWN), never an age guessed from the pid.
 
-    The process start precedes the dispatch slot wait: a triggered process queues for a
-    slot (measured 2026-12-21: steward queued 725 s before its 1837 s engine run), so
-    ``elapsed_s`` overstates how long the wake held the lock. When the role's dispatch
-    record names this pid and is in state STARTED, its mtime is the record write at lock
-    acquisition; ``held_s`` is the age of that record, the time the wake has actually run.
+    The holder pid is the wake's supervisor CLI process (the unit process that takes
+    the quiet lock), and its start precedes the pre-lock wait (promotion hold wait plus
+    dispatch slot queue), so ``elapsed_s`` is not engine runtime and overstates how long
+    the wake ran. ``held_s`` is the age of the role's STARTED dispatch record: written at
+    lock acquisition and rewritten when the engine starts, so it is the engine run age.
+    Measured 2026-12-23 17:35Z: process age 5513 s with a 945 s engine run; the wake soft
+    deadline bounds the engine, never process age.
     """
     clock = time.time if clock is None else clock
     from .core.state import DispatchStore

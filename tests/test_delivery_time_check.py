@@ -130,7 +130,7 @@ def test_newest_delivery_names_the_oldest_holder_in_the_wait(tmp_path):
     assert unreadable == []
     assert newest['longest_holder'] == ('discover', 1758.6)
     text = dt.summarise(rows, newest, 86400.0, NOW)
-    assert 'oldest holder discover ran 29 min' in text
+    assert 'oldest holder discover process age 29 min' in text
 
 
 def test_summary_reports_lock_age_separately_from_process_age(tmp_path):
@@ -146,26 +146,33 @@ def test_summary_reports_lock_age_separately_from_process_age(tmp_path):
     assert dt.longest_held({'first_holders': {'available': True, 'holders': [
         {'argv': 'not a wake', 'held_s': 100.0}]}}) is None
     text = dt.summarise(rows, newest, 86400.0, NOW)
-    assert 'wait oldest holder lock age n=1/1 p50 33 min' in text
-    assert 'at or past the 30 min wake soft deadline: 1 of 1 (process age above' in text
-    assert 'oldest holder steward held the lock 33 min' in text
+    assert 'wait oldest holder wake run age n=1/1 p50 33 min' in text
+    assert 'at or past the 30 min wake soft deadline: 1 of 1' in text
+    assert 'wait oldest holder process age n=1/1 p50 42 min' in text
+    assert 'includes pre-lock hold/queue wait, not engine runtime' in text
+    assert 'oldest holder steward wake run 33 min' in text
+    assert 'oldest holder steward process age 42 min (pre-lock wait included)' in text
 
 
 def test_summary_counts_waits_held_past_the_soft_deadline(tmp_path):
+    """Soft-deadline overruns are judged on wake run age, not process age with queue wait."""
     root = site(tmp_path, [])
     records = []
-    for index, age in enumerate((600.0, 2100.0)):
+    # record 0: long queue/hold wait (process age 2500 s) but engine ran only 600 s.
+    # record 1: short process age but engine ran 2100 s, past the 1800 s soft deadline.
+    for index, (elapsed, held) in enumerate(((2500.0, 600.0), (2400.0, 2100.0))):
         record = delivered(NOW - 600 - index, sha=f'holder{index}')
         record['lock_wait']['first_holders'] = {
             'available': True,
             'holders': [{'argv': '/venv/bin/python -m mishe_tauftauf wake discover --timeout 1800',
-                         'elapsed_s': age, 'pid': str(index + 1)}],
+                         'elapsed_s': elapsed, 'held_s': held, 'pid': str(index + 1)}],
         }
         records.append(record)
         (root / f'rec-{index}.json').write_text(json.dumps(record))
     rows, newest, _ = dt.read_delivered(root, NOW, 86400.0)
     text = dt.summarise(rows, newest, 86400.0, NOW)
-    assert 'wait oldest holder age n=2/2' in text
+    assert 'wait oldest holder process age n=2/2' in text
+    assert 'wait oldest holder wake run age n=2/2' in text
     assert 'at or past the 30 min wake soft deadline: 1 of 2' in text
     assert '0 of 2' in dt.summarise(rows, newest, 86400.0, NOW, soft_deadline=3000.0)
 
@@ -261,7 +268,7 @@ def test_late_starter_count_keeps_the_age_of_the_newest_one(tmp_path):
     text = dt.summarise(rows, newest, 86400.0, NOW)
     assert 'wait started after its hold n=2/2: 1 wait(s) with a late starter (last role started: speaker 1)' in text
     assert 'newest late-starter hold 2.0 h ago' in text
-    assert 'oldest holder genome ran 60 s' in text
+    assert 'oldest holder genome process age 60 s' in text
 
 
 def test_check_window_starter_counts_a_wake_that_started_before_the_hold_and_ended_the_drain(tmp_path):

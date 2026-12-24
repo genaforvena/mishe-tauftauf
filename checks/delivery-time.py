@@ -22,11 +22,20 @@ p50 220 s, wait p50 770 s (p90 1706 s, max 2036 s), activation p50 31 s. The
 wait is about three quarters of the total and is the standing cause. The newest
 delivery's detail also names the oldest holder any lock probe sampled (role and
 elapsed run time at that sample), so the cause of a long wait is visible without
-re-opening the release record by hand. The process age includes the dispatch slot
-queue wait before the lock is taken, so the summary also prints the oldest holder's
-lock age from each role's STARTED dispatch record mtime (``held_s``) once probes
-record it: measured 2026-12-21, a steward process aged 42 min held the lock 31 min
-after a 12 min slot wait. The summary's tail-holder line names the
+re-opening the release record by hand. The process age is the wake's supervisor
+CLI process (the unit process that holds the quiet lock), so it includes the
+pre-lock wait: the promotion hold wait and the dispatch slot queue. It is not
+engine runtime: measured 2026-12-23 17:35Z, a holder's process age was 5513 s
+while its engine had run 945 s; its engine soft deadline is 1800 s and the engine
+ceiling a few hundred seconds more, so process age past the deadline is normal
+and no evidence of an overrun. The summary therefore counts the soft-deadline
+overrun on the wake run age from each role's STARTED dispatch record mtime
+(``held_s``), which is the engine run age (the record is written at lock
+acquisition and rewritten when the engine starts): measured 2026-12-21, a
+steward process aged 42 min had run its engine 31 min after a 12 min slot wait.
+Since 2026-12-23 18:01Z (12ef44c80) the pre-lock wait is also bounded by the
+unit's TimeoutStartSec minus the engine budget (~3185 s), which the post-fix
+probes hold to. The summary's tail-holder line names the
 role(s) still live in the last holder sample of each wait, which is who actually
 ended the drain (2026-12-20: speaker was the last live holder in 5 of the last 5
 deliveries, four of them chaining speaker wakes during the hold).
@@ -86,9 +95,9 @@ DEFAULT_MIN_COUNT = 3
 """Fewer deliveries than this cannot describe a distribution; the cadence produces several per hour."""
 
 DEFAULT_SOFT_DEADLINE_S = 1800.0
-"""The installed wake unit's ``--timeout`` (units.WAKE_TIMEOUT); a holder at or past it ran into the
-post-deadline extension, so a wait held by one is waiting on the wake tail rather than ordinary
-concurrency."""
+"""The installed wake unit's ``--timeout`` (units.WAKE_TIMEOUT): the engine's soft deadline. Compared
+with the holder's wake run age (``held_s``), not its process age, which also counts the pre-lock hold
+wait and slot queue and is not engine runtime."""
 
 
 def _number(value):
@@ -126,7 +135,10 @@ def longest_holder(lock_wait):
     The release record keeps ``first_holders`` and sparse ``holder_samples`` while
     the activation hold waits.  Naming the oldest holder in the delivery-time detail
     makes the standing "where did the wait go" question readable without opening the
-    record; ``None`` means no probe carried a usable role and age.
+    record; ``None`` means no probe carried a usable role and age.  ``elapsed_s`` is
+    the supervisor process age, which includes the pre-lock wait (promotion hold
+    wait and dispatch slot queue) and is not engine runtime; the soft-deadline
+    count uses ``longest_held`` instead.
     """
     if not isinstance(lock_wait, dict):
         return None
@@ -154,14 +166,16 @@ def longest_holder(lock_wait):
 
 
 def longest_held(lock_wait):
-    """``(role, held_s)`` of the oldest holder by time actually holding the lock.
+    """``(role, held_s)`` of the holder with the largest wake run age.
 
-    ``elapsed_s`` is the holder's process age, which includes the time the triggered
-    process waited in the dispatch slot queue before taking the shared quiet lock
-    (measured 2026-12-21: a steward holder's process age read 42 min while its engine
-    ran 31 min after a 12 min slot wait).  ``held_s`` comes from the mtime of the
-    role's STARTED dispatch record written at lock acquisition; records probed before
-    that field existed have none.  Returns ``None`` when no holder carries ``held_s``.
+    ``elapsed_s`` is the supervisor process age, which includes the pre-lock wait
+    (promotion hold wait and dispatch slot queue) before the shared quiet lock is
+    taken (measured 2026-12-21: a steward process age read 42 min while its engine
+    ran 31 min after a 12 min slot wait). ``held_s`` is the age of the role's
+    STARTED dispatch record: written at lock acquisition and rewritten when the
+    engine starts, so it is the engine run age, the field to compare with the soft
+    deadline. Records probed before that field existed have none. Returns ``None``
+    when no holder carries ``held_s``.
     """
     if not isinstance(lock_wait, dict):
         return None
@@ -534,23 +548,21 @@ def summarise(rows, newest, window: float, now: float,
     holder_ages = [row["longest_holder"][1] for row in rows
                    if row.get("longest_holder") is not None]
     if holder_ages:
-        over = sum(1 for age in holder_ages if age >= soft_deadline)
-        lines.append(f"wait oldest holder age n={len(holder_ages)}/{len(rows)} "
+        lines.append(f"wait oldest holder process age n={len(holder_ages)}/{len(rows)} "
                      f"p50 {_span(_percentile(holder_ages, 0.5))} "
                      f"p90 {_span(_percentile(holder_ages, 0.9))} max {_span(max(holder_ages))}; "
-                     f"at or past the {_span(soft_deadline)} wake soft deadline: "
-                     f"{over} of {len(holder_ages)}")
+                     "includes pre-lock hold/queue wait, not engine runtime")
     elif rows:
         lines.append("wait oldest holder age: no holder probe recorded")
     held_ages = [row["longest_held"][1] for row in rows
                  if row.get("longest_held") is not None]
     if held_ages:
         over = sum(1 for age in held_ages if age >= soft_deadline)
-        lines.append(f"wait oldest holder lock age n={len(held_ages)}/{len(rows)} "
+        lines.append(f"wait oldest holder wake run age n={len(held_ages)}/{len(rows)} "
                      f"p50 {_span(_percentile(held_ages, 0.5))} "
                      f"p90 {_span(_percentile(held_ages, 0.9))} max {_span(max(held_ages))}; "
                      f"at or past the {_span(soft_deadline)} wake soft deadline: "
-                     f"{over} of {len(held_ages)} (process age above counts queue wait too)")
+                     f"{over} of {len(held_ages)}")
     refusal_counts = [row["holders_at_refusal"] for row in rows
                       if row.get("holders_at_refusal") is not None]
     if refusal_counts:
@@ -591,10 +603,10 @@ def summarise(rows, newest, window: float, now: float,
                           if newest[name] is not None)
         holder = newest.get("longest_holder")
         if holder is not None:
-            split += f"; oldest holder {holder[0]} ran {_span(holder[1])}"
+            split += f"; oldest holder {holder[0]} process age {_span(holder[1])} (pre-lock wait included)"
         held = newest.get("longest_held")
         if held is not None:
-            split += f"; oldest holder {held[0]} held the lock {_span(held[1])}"
+            split += f"; oldest holder {held[0]} wake run {_span(held[1])}"
         if newest.get("holders_at_refusal") is not None:
             split += f"; {newest['holders_at_refusal']} holder(s) at first refusal"
         tail = newest.get("tail_holders")
