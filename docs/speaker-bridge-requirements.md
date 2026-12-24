@@ -2224,3 +2224,23 @@ played, and is now logged as a failure that `household-mouth` reports RED.
   3598 s, `captured_fifo_s` 0, `restarts` 1655, `drops` 0, `capture_error` null,
   `analysed_1h` 514; bridge file still `link: not-connected`, `no_speaker_sink`,
   `adb devices` empty. No new call to Mishe.
+
+2026-12-24 20:03-20:31Z (speaker, wake on household-mouth): a real call reached
+the call watcher while both outputs were down; the failed-ack path logged
+honestly and the detector turned RED.
+- At 20:03:17Z the room called Mishe and the watcher tried the "Yes" ack.
+  `responder.jsonl` records `ack-failed, target: note3` at 20:03:18.9Z, so
+  the failed-line logging from `3d592a6` worked on the live path: no unplayed
+  line was written as `spoken`. `household-mouth` read RED from then until its
+  15-minute window aged out at 20:18Z, and reads UNKNOWN (quiet room, no line
+  in the last 15 min) at 20:27Z.
+- Why the ack failed: the bridge status file (fresh at 20:27Z) still says
+  `link: not-connected`, `speaker_sink: null`, `error: no_speaker_sink`;
+  `goluboytooth --once` prints `speaker: UNKNOWN (unreachable)`; an 8 s
+  Bluetooth discovery scan did not see the Bose advertising. `adb devices -l`
+  is empty and ping/connect to the Note3 on the home Wi-Fi fails with no route
+  to host. Capture remains healthy: `gbt-capture-health` GREEN on the camera.
+- Resolver is the household: power the Bose on so BlueZ can reconnect, or
+  power the Note3 on and make ADB reachable. Recheck: `stream-status`,
+  `adb devices -l`, then `checks/household-mouth.py --home SITE_HOME`; a new
+  call wakes speaker directly.
