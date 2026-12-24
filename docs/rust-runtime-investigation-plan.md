@@ -8657,3 +8657,32 @@ unless the next hourly run (~07:47Z) lands GREEN. Due-record mix can
 still differ wave to wave, so the slope is a bounded fit, not a per-row
 constant. Next confirmation: the next hourly producer sample with N>=1000;
 a wave back at >=0.17 ms/row total would reopen this.
+
+### 10.306 Fourth due wave with a contemporaneous all-hit control: 0.123 ms/row control-adjusted, no reopen (2026-12-24)
+
+The 08:50:29Z `rust-measurement` sample is GREEN on release `7a04c470d`
+(9 binaries checked, no drift/dirty/broken/unknown; guard load1 6.7 against
+bar 16, cpu psi 2.2-4.0, mem psi 0.00, mem_available 20,176 MB). Senses
+`V=196141 N=2691 S=118655`, entries 36412, digest `47f8cd72ab7925af`;
+child `mishe-role-view` 0.807 user + 0.546 system = 1.353 CPU-s, peak
+81,464 KB; reader 0.267. Genome `V=198832 N=0 S=118655`, entries 30367,
+digest `edf1fbfc6a63bf76`; child 0.546 user + 0.477 system = 1.023 CPU-s,
+peak 75,264 KB; reader 0.211.
+
+Against the static 10.304 all-hit baseline (0.472 user + 0.433 system =
+0.905 CPU-s) the due-wave slope is user 0.125, system 0.042, total 0.167
+ms/row - right at the 0.17 reopen bar. The same run's own N=0 control
+(genome) reads 1.023 CPU-s, 0.118 above that baseline; the all-hit readings
+seen so far span 0.856-1.014, so this run's host baseline is on the slow
+side. Measured against the contemporaneous control the slope is user
+(0.807-0.546)/2691 = 0.097, system (0.546-0.477)/2691 = 0.026, total 0.123
+ms/row - under the bar and inside the post-fix 0.082-0.098 spread plus this
+wave's noise (N=2691; an 0.1-0.2 CPU-s child spread is 0.04-0.07 ms/row).
+Per-entry total is unchanged: senses 1.353/36412 = 0.037 ms/row, genome
+1.023/30367 = 0.034. RSS stays flat (81,464 KB vs 81,208-81,672 all-hit on
+senses).
+
+Reading: no reopen. The static-baseline edge is host baseline movement, not
+a regression in the payload fix. What would change this: a wave at >=0.17
+ms/row control-adjusted, or two consecutive control-adjusted waves at
+>=0.15 ms/row with N>=5000. Until then the seam stays closed.
