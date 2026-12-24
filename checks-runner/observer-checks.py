@@ -113,6 +113,13 @@ INVENTORY = (
     # ghost directories and names which shapes Git would stage.  Plant level.
     # Revert: remove this row.
     ("repo-root-strays.py", False, True, (), None),
+    # A typo-named checkout sibling lets a mistyped path succeed: a 06:06Z genome wall write
+    # created /home/mesh-home/mishe-tauptauf, and the senses wake at 21:35Z ran 241 `cd` into
+    # it, read git's "not a git repository" as filesystem flakiness, and hit the 2100 s hard
+    # cap with no yield. repo-root-strays and ghost-homes scan only the checkout root; this
+    # reads the checkout's parent for near-miss names and directories holding .mishe-* trees.
+    # Plant level. Revert: remove this row and checks/checkout-sibling-strays.py.
+    ("checkout-sibling-strays.py", False, True, (), None),
     # The wakes window renders each model's newest retained output through the live view code.
     # A renderer failure is DMed to genome (resolver) once per distinct failure by the check itself.
     ("wakes-view-engines.py", False, True, ("--route",), None),
