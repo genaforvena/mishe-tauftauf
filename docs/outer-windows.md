@@ -1762,6 +1762,13 @@ When the phone row's `note3.status` is `unknown`, the newest sampler row is an a
 record, not a reading; the map then prints `; separate adb sampler tried N s ago: UNKNOWN
 (<reason>)` instead of a bare age that reads as a working sampler.
 
+When `lsusb` can read the host USB bus, the sampler appends the phone's USB state to that
+adb-failure reason (and the `senses` window's `note3` row prints it too), so a reader can tell
+a detached phone from one attached with USB debugging off: `phone attached on USB in MTP mode
+only (04e8:6860), no ADB interface; enable USB debugging on the phone`, `phone attached on USB
+(04e8:<product>), adb does not enumerate it; enable USB debugging on the phone`, or `phone not
+present on host USB`. When `lsusb` is missing or fails, no note is added.
+
 
 The `rssi` line uses the Wi-Fi level only. A study beside it asks whether the
 *jitter* of the same phone's RSSI follows camera-seen activity better than the
