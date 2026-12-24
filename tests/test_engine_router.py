@@ -408,6 +408,19 @@ class FakeEngine:
             raise EngineTimeout("exceeded")
         if action == "refused":
             raise EngineRejected("model refused before any tool call")
+        if action == "refused-with-longer-cooling":
+            # Another wake records a longer window for this candidate between this wake's
+            # select and its refusal; _raise_cooling keeps that later window.
+            home = Path(env["MISHE_SEED_HOME"])
+            state_path = home / "engine" / router.STATE
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            routes = router.load_routes(home) or {}
+            cand = next(c for c in routes.get("roles", {}).get("health", []) if c["model"] == self.model)
+            key = router.candidate_key(cand)
+            state = json.loads(state_path.read_text()) if state_path.exists() else {}
+            state.setdefault("cooling", {})[key] = time.time() * 1000 + 3600_000
+            state_path.write_text(json.dumps(state))
+            raise EngineRejected("model refused before any tool call")
         if action == "provider-error":
             raise RuntimeError("HTTP 404 Not found.")
         if action == "rate-limited":
@@ -1140,6 +1153,22 @@ def test_refused_candidate_falls_through_within_same_wake_and_is_cooled(routed):
     cooling = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
     assert router.candidate_key(GO) in cooling
     assert router.candidate_key(MINI) not in cooling
+
+
+def test_refused_row_names_the_persisted_window_when_a_longer_cooling_exists(routed):
+    # _raise_cooling keeps a later existing window, so a refusal's own 1800 s wait does not
+    # shorten a longer window another wake recorded for that candidate first. The fallback
+    # row must name the persisted window, not the router's shorter request (review finding
+    # on release dfb31ddb), or the cool-off detector misses selects in the remaining tail.
+    FakeEngine.script = {GO["model"]: "refused-with-longer-cooling", MINI["model"]: "yield"}
+    eng = router.for_role(routed, "health")
+    assert eng.run(routed / "p.md", env=_env(routed, "k9"), cwd=routed, timeout=5) == 0
+    rows = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
+    key = router.candidate_key(GO)
+    fallback = next(r for r in rows if r["event"] == "fallback" and r.get("key") == key)
+    assert fallback["reason"].startswith("refused:")
+    assert fallback["scope"] == "all"
+    assert 3500 <= fallback["cool_off_s"] <= 3600
 
 
 def test_refused_before_effect_reads_error_only_without_tool_calls(tmp_path):

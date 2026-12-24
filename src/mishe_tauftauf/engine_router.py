@@ -405,8 +405,8 @@ def _marks(state: dict) -> dict:
     return state["self_cooling"]
 
 
-def _raise_cooling(state: dict, key: str, until_ms: float, at_ms: float, *, stated: bool) -> None:
-    """Keep the later of the active and new cooling windows for ``key``.
+def _raise_cooling(state: dict, key: str, until_ms: float, at_ms: float, *, stated: bool) -> float:
+    """Keep the later of the active and new cooling windows for ``key``; return the persisted end.
 
     A later refusal with a shorter jittered wait must not shorten a longer window already
     recorded for the same candidate (2026-12-22: docs cooled inkling-2-mini for 1779 s,
@@ -421,13 +421,14 @@ def _raise_cooling(state: dict, key: str, until_ms: float, at_ms: float, *, stat
         # Still record when this key was last reported cooling: a success must have started
         # after every cooling row, including a shorter one that did not extend the window.
         state["cooled_at"][key] = at_ms
-        return
+        return current
     state["cooling"][key] = until_ms
     state["cooled_at"][key] = at_ms
     if stated:
         _marks(state).pop(key, None)
     else:
         _marks(state)[key] = True
+    return until_ms
 
 
 def _save_state(home, state: dict) -> None:
@@ -1414,7 +1415,13 @@ class RoutedEngine:
         return [cand] + free
 
     def _cool(self, cand: dict, now_ms: float, *, role_only: bool = False, off_ms: float | None = None,
-              force: bool = False, stated: bool = False) -> None:
+              force: bool = False, stated: bool = False) -> float:
+        """Persist a cool-off and return the seconds it actually covers, measured from ``now_ms``.
+
+        ``_raise_cooling`` keeps a later existing window, so the returned span can exceed the
+        requested ``off_ms``; callers that record a cool-off row must use this value, not the
+        requested window, to name what was persisted.
+        """
         # The Claude safety net is never cooled: a cooled last candidate leaves the role with no engine.
         # A quota exhaustion is the one exception. The account is demonstrably spent, so leaving the net
         # first in the roster only makes every wake pay the same failure before it falls through.
@@ -1425,13 +1432,18 @@ class RoutedEngine:
         # ``self_cooling`` so ``cooling_reset`` never waits for it; the mark is written here,
         # at the single place that writes ``cooling``, rather than inferred later.
         if _is_safety_net(cand) and not force:
-            return
+            return 0.0
         key = candidate_key(cand)
         with _state_lock(self.home):
             state = _load_state(self.home)
             cooling_key = role_key(self.role, key) if role_only else key
-            _raise_cooling(state, cooling_key, now_ms + (off_ms or self.cool_off_ms), now_ms, stated=stated)
+            requested = off_ms or self.cool_off_ms
+            until_req = now_ms + requested
+            until_ms = _raise_cooling(state, cooling_key, until_req, now_ms, stated=stated)
             _save_state(self.home, state)
+        if until_ms == until_req:
+            return requested / 1000
+        return max(0.0, (until_ms - now_ms) / 1000)
 
     def quota_cool_off_ms(self, engine, now_ms: float) -> float:
         """How long a spent account stays out, from the reset the provider named when it named one.
@@ -1557,8 +1569,9 @@ class RoutedEngine:
             written = 0.0
             if not _is_safety_net(cand):
                 cooling_key = role_key(self.role, key) if (timed_out and repeats == 1 and not silent) else key
-                _raise_cooling(state, cooling_key, now_ms + off, now_ms, stated=False)
-                written = off
+                until_req = now_ms + off
+                until_ms = _raise_cooling(state, cooling_key, until_req, now_ms, stated=False)
+                written = off if until_ms == until_req else max(0.0, until_ms - now_ms)
             _save_state(self.home, state)
         return written, repeats
 
@@ -1657,10 +1670,10 @@ class RoutedEngine:
                 # way, so cool the account key (shared by all roles) for a window rather than a role retry.
                 now = time.time() * 1000
                 off = self.quota_cool_off_ms(engine, now)
+                persisted = self._cool(cand, now, off_ms=off, force=_is_safety_net(cand), stated=True)
                 record(self.home, {**attempt, "event": "fallback",
                                    "reason": f"quota: {exc}", "scope": "account",
-                                   "cool_off_s": off / 1000}, now_ms=now)
-                self._cool(cand, now, off_ms=off, force=_is_safety_net(cand), stated=True)
+                                   "cool_off_s": persisted}, now_ms=now)
                 tried.add(key)
                 continue
             except EngineRateLimited as exc:
@@ -1674,11 +1687,14 @@ class RoutedEngine:
                     # route for the reset (not one role's candidate for 8 h), so spontaneous admission skips rather
                     # than failing a wake on each model in turn.
                     off = min(parsed, MAX_QUOTA_COOL_OFF_S * 1000)
+                    persisted = 0.0
+                    for sibling in self._daily_cap_siblings(cand):
+                        span = self._cool(sibling, now, off_ms=off, force=True, stated=True)
+                        if sibling is cand:
+                            persisted = span
                     record(self.home, {**attempt, "event": "fallback",
                                        "reason": f"rate limited (daily free cap): {exc}", "scope": "account",
-                                       "cool_off_s": off / 1000}, now_ms=now)
-                    for sibling in self._daily_cap_siblings(cand):
-                        self._cool(sibling, now, off_ms=off, force=True, stated=True)
+                                       "cool_off_s": persisted}, now_ms=now)
                     tried.add(key)
                     continue
                 if parsed is not None:
@@ -1692,10 +1708,10 @@ class RoutedEngine:
                 # collect the same refusal while the key is still refusing (inkling-2-mini,
                 # 2026-12-21: 114 429s across 13 roles, no yield from 12:00Z to 21:50Z).
                 role_only = parsed is None and not shared_free
+                persisted = self._cool(cand, now, role_only=role_only, off_ms=off, stated=parsed is not None)
                 record(self.home, {**attempt, "event": "fallback",
                                    "reason": f"rate limited: {exc}", "scope": "role" if role_only else "account",
-                                   "cool_off_s": off / 1000}, now_ms=now)
-                self._cool(cand, now, role_only=role_only, off_ms=off, stated=parsed is not None)
+                                   "cool_off_s": persisted}, now_ms=now)
                 tried.add(key)
                 continue
             except EngineRejected as exc:
@@ -1704,11 +1720,11 @@ class RoutedEngine:
                 # scope and window actually persisted so the cool-off detector can see it;
                 # the safety net is never cooled and makes no such claim.
                 now = time.time() * 1000
-                refused_window = ({} if _is_safety_net(cand)
-                                  else {"scope": "all", "cool_off_s": self.cool_off_ms / 1000})
+                persisted = self._cool(cand, now)
+                refused_window = ({} if persisted <= 0
+                                  else {"scope": "all", "cool_off_s": persisted})
                 record(self.home, {**attempt, "event": "fallback",
                                    "reason": f"refused: {exc}", **refused_window}, now_ms=now)
-                self._cool(cand, now)
                 tried.add(key)
                 continue
             except EngineNotStarted as exc:
@@ -1784,11 +1800,11 @@ class RoutedEngine:
                 now = time.time() * 1000
                 # _cool cools the candidate for every role (role_only=False), so the row claims the
                 # same all-role scope as a refusal; the safety net is never cooled and claims none.
-                refused_window = ({} if _is_safety_net(cand)
-                                  else {"scope": "all", "cool_off_s": self.cool_off_ms / 1000})
+                persisted = self._cool(cand, now)
+                refused_window = ({} if persisted <= 0
+                                  else {"scope": "all", "cool_off_s": persisted})
                 record(self.home, {**attempt, "event": "fallback",
                                    "reason": f"provider error: {exc}", **refused_window}, now_ms=now)
-                self._cool(cand, now)
                 tried.add(key)
                 continue
             yielded = bool(key_wake) and yielding.receipt_path(self.home, key_wake).exists()
