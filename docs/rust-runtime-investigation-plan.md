@@ -8614,3 +8614,46 @@ due row in the authoritative consumer. Limits: one due-cohort sample; the
 due-record mix of this wave may differ from the pre-fix `N>=1000` samples
 that set the slope. Next confirmation is the next `rust-measurement` sample
 with `N>=1000`; a slope back at >=0.17 ms/row total would reopen this.
+
+### 10.305 Two more live due-cohort samples confirm the payload fix: 0.082 and 0.098 ms/row across N=11156 and N=4743 (2026-12-24)
+
+Two more post-fix `rust-measurement` samples landed with a due cohort and
+the same installed binaries (9 checked, no drift, no unknown; installed
+`mishe-records` still the `dd5563e11` build):
+
+- 06:47:20Z, release `792e7b3b1` (verdict `unknown` only because the pin
+  moved to `d6d02daa8` during sampling; the commits between them are
+  checks/duties/docs/tests and touch neither `src/` nor the Rust crates,
+  and both folds imported `feed.py` from that release): senses
+  `V=187675 N=11156 S=118631`, entries 36414, digest `91554a66482c09a5`,
+  child `mishe-role-view` 1.104 user + 0.721 system = 1.825 CPU-s, peak
+  81,672 KB. Slope against the 10.304 all-hit baseline (0.472 user +
+  0.433 system): user 0.057, system 0.026, total 0.082 ms/row.
+- 07:00:32Z, `green`, measured against the shared checkout at `cb7c48938`
+  (parent pin `d6d02daa8`; the one commit between them is a docs line in
+  this plan): senses `V=194088 N=4743 S=118633`, entries 36413, digest
+  `bbf32172afb84e10`, child 0.778 user + 0.593 system = 1.371 CPU-s,
+  peak 81,544 KB. Slope: user 0.065, system 0.034, total 0.098 ms/row.
+
+Against the pre-fix 0.224 ms/row model (0.905 + 0.224*N/1000 CPU-s) these
+two samples are 1.58 CPU-s (46%, N=11156) and 0.60 CPU-s (30%, N=4743)
+lower; the 05:46:55Z sample of 10.304 was 0.92 CPU-s (38%) lower. Three
+due waves now land between 0.082 and 0.098 ms/row total (median 0.090),
+under the 0.17 ms/row reopen bar and below 10.303's 0.14-0.15 prediction.
+Genome's tip counts stay small (N=73 and N=44; child 0.856 and 0.882
+CPU-s, within all-hit noise) and still cannot confirm the slope alone.
+Senses RSS stays flat (81,544 and 81,672 KB vs 81,208-81,352 all-hit) and
+reader CPU is flat (0.243 and 0.253 s vs 0.255 at 05:46), so the
+`discovery.py` change carried into `792e7b3b1` (coord `wall_live` sensor)
+does not move this measurement.
+
+Limits: the 06:47 sample's verdict is `unknown` by pin-move provenance,
+though the code bytes and binaries it measured match the next pin; the
+07:00 sample ran ad hoc against the checkout rather than a release pin
+(identical `src/` to `d6d02daa8`) and does not refresh
+`signals/rust-measurement.*`. The attributable producer last declared
+unknown at 06:47:20Z; its last GREEN `.seen` (05:46:47Z) expires 07:51Z
+unless the next hourly run (~07:47Z) lands GREEN. Due-record mix can
+still differ wave to wave, so the slope is a bounded fit, not a per-row
+constant. Next confirmation: the next hourly producer sample with N>=1000;
+a wave back at >=0.17 ms/row total would reopen this.
