@@ -308,6 +308,11 @@ router consumes:
   `@cap`) and
   `terminal_error_label`/`provider_class` (the label and its short class, for the
   fleet finding's `errored (HTTP 429)` rows), so the flag and the label cannot disagree.
+  A stream with no events that holds only omp's `Model "<id>" not found` line is a
+  dead start: `unresolved_model_error` names it for `wake-waste`, and
+  `unresolved_model_class` gives its one-key form, `model <id> not found`, for the
+  fleet finding's no-yield split (`errored (model <id> not found)`). A stream larger
+  than 64 KiB, or one that emitted any JSON event, is not read as this class.
   When the tail cannot be read, the wake still counts as a yield-less wake
   without the provider label, and the message names the missing detail; a
   missing terminal event or malformed JSON-shaped row leaves the result UNKNOWN.

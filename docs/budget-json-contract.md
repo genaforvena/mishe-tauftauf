@@ -565,7 +565,11 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   `errored` row whose stream tail carries a terminal provider error is named instead with
   its short provider class (e.g. `28 errored (HTTP 429)`): the class keeps an `HTTP NNN`
   status, or the label truncated to 60 characters, so one cause stays one key (rtail,
-  2026-12-16: 79 errored were 51 routing-discovery failures and 28 HTTP 429s). A tail
+  2026-12-16: 79 errored were 51 routing-discovery failures and 28 HTTP 429s). A dead
+  start whose stream holds only omp's `Model "<id>" not found` line and no events is
+  named the same way, `errored (model <id> not found)`, never a flat `errored` (bssh
+  and tgft, 2026-12-24: every wake lost, 246 each in 24 h, after
+  `opencode-go/subq-savant-1.4-free` was withdrawn). A tail
   the harness retried and then cut ends `aborted` ("Request was aborted"); the label
   then comes from the newest refusal before it (2026-12-21: 26 such wakes in this
   plant read `HTTP 429` instead of a bare `errored`).
