@@ -845,6 +845,12 @@ def test_verify_copy_still_verifies_an_identical_tree(tmp_path):
     # sandbox() installs the flip copy only in src; mirror it so the trees match.
     shutil.copytree(root / "src" / "mishe-tauftauf" / "tools",
                     root / "dst" / "mishe-tauftauf" / "tools")
+    # rsync's directory check compares mtime at one-second resolution. sandbox()
+    # creates the two root dirs seconds apart under suite load (dst's file.txt copy
+    # and src's tools mkdir straddle a boundary), so mirror the root's metadata too;
+    # otherwise the fixture is not an identical tree and verify-copy rightly emits
+    # `.d..t...... ./` (seen in the 96edd459 release check, 2026-12-24T02:53Z).
+    shutil.copystat(root / "src" / "mishe-tauftauf", root / "dst" / "mishe-tauftauf")
 
     run = subprocess.run(["bash", str(VERIFY_COPY), "mishe-tauftauf"],
                          env=env_for(root), capture_output=True, text=True, timeout=60)
