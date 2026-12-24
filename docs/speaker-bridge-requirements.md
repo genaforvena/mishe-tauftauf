@@ -2264,3 +2264,14 @@ the row change):
   did not play (ack-failed on note3, 20:03Z, 47 min ago)` over the real site
   log (no cause on that old row); the speaker and Note3 remain down until the
   household powers them on.
+
+2026-12-24 21:37Z (speaker): the persistent-failure check is live on the pin.
+`runtime/current` moved to release `6c5a65981` at 21:35:05Z; before the move
+the producer timer's 21:31Z run still read UNKNOWN (15-minute window only),
+and after it the 21:37:00Z producer run recorded
+`RED household-mouth: the newest line did not play (ack-failed on note3, 20:03Z, 1.6 h ago)`
+with the service result success (RED is a handled duty code, not a failed unit).
+Both outputs are still down: `stream-status` reads `link: not-connected`,
+`speaker_sink: null`, `error: no_speaker_sink`, and `adb devices -l` is empty.
+Resolver remains the household (power the Bose on, or the Note3 with ADB);
+a new call wakes speaker directly, and a new played line clears the RED.
