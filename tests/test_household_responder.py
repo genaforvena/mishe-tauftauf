@@ -208,6 +208,26 @@ def test_a_failed_speaker_send_is_retried_on_the_note3(tmp_path, monkeypatch):
     assert [r["target"] for r in _log(site)] == ["note3"]
 
 
+def test_a_line_that_plays_nowhere_is_logged_spoken_failed(tmp_path, monkeypatch):
+    """A failed fallback must not leave a row that claims the room heard Mishe."""
+    site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
+    _links(tmp_path, monkeypatch, "connected")
+    runner = _bose_runner([], send_rc=1)
+
+    def fake_run(cmd, **k):
+        if cmd[0] == resp.ADB:
+            return Done(1, stderr="adb: device '4d00553d61ab90b7' not found")
+        return runner(cmd, **k)
+
+    monkeypatch.setattr(resp.subprocess, "run", fake_run)
+    assert resp.speak("привет", "ru", site) == (5, "note3")
+    row = _log(site)[0]
+    assert row["kind"] == "spoken-failed" and row["target"] == "note3" and row["rc"] == 5
+    assert "send rc=1" in row["bose_why"]
+    assert "adb push failed" in row["note3_why"] and "not found" in row["note3_why"]
+
+
 def test_an_explicit_target_is_honoured(tmp_path, monkeypatch):
     site, work = _site(tmp_path)
     _binaries(tmp_path, monkeypatch)

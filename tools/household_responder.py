@@ -410,6 +410,7 @@ def _synth_wav(text: str, wav: Path) -> tuple[bool, str]:
 
 
 _BOSE_WHY = ""  # cause of the last failed Bose send, kept so the fallback row can name it
+_NOTE3_WHY = ""  # cause of the last failed Note3 play, kept so a failed line can name it
 _BOSE_TTS: dict = {}  # synth engine and seconds of the last Bose line, for the spoken row
 
 
@@ -488,10 +489,13 @@ def play_bose_while_listening(text: str) -> int:
 
 def _play_note3(text: str) -> int:
     """Speak on the Note3: synthesize the same female voice, encode mp3, push and play via adb."""
+    global _NOTE3_WHY
+    _NOTE3_WHY = ""
     with tempfile.TemporaryDirectory(prefix="mishe-note3-") as tmp:
         wav = Path(tmp) / "line.wav"
         ok, note = _synth_wav(text, wav)
         if not ok:
+            _NOTE3_WHY = f"synth failed: {note}"
             print(f"note3 synth failed: {note}", file=sys.stderr)
             return 5
         mp3 = Path(tmp) / "line.mp3"
@@ -500,17 +504,20 @@ def _play_note3(text: str) -> int:
              "-ac", "2", "-b:a", "128k", str(mp3)],
             capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
         if conv.returncode != 0 or not mp3.exists() or mp3.stat().st_size == 0:
+            _NOTE3_WHY = f"mp3 encode rc={conv.returncode}: {ht.tidy(conv.stderr)[:160]}"
             print(f"note3 mp3 encode failed rc={conv.returncode}: {ht.tidy(conv.stderr)[:200]}",
                   file=sys.stderr)
             return 5
         remote = f"/sdcard/mesh-voice-{int(time.time() * 1000)}.mp3"
         pushed = _adb("push", str(mp3), remote)
         if pushed.returncode != 0:
+            _NOTE3_WHY = f"adb push failed: {ht.tidy(pushed.stderr)[:160]}"
             print(f"note3 adb push failed: {ht.tidy(pushed.stderr)[:200]}", file=sys.stderr)
             return 5
         play = _adb("shell", f"am start -a android.intent.action.VIEW -d file://{remote}"
                              " -t audio/mpeg; input keyevent 126")
         if play.returncode != 0 or "Starting" not in play.stdout + play.stderr:
+            _NOTE3_WHY = f"play failed rc={play.returncode}: {ht.tidy(play.stderr)[:160]}"
             print(f"note3 play failed rc={play.returncode}: {ht.tidy(play.stderr)[:200]}",
                   file=sys.stderr)
             return 5
@@ -567,6 +574,7 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
     used = target or speak_target()
     why = ""
     profile_why = ""
+    rc = 5
     try:
         if used == "bose":
             wait_capture_released()
@@ -582,10 +590,15 @@ def speak(text: str, lang: str, site: Path, target: str | None = None) -> tuple[
         stop_refresh.set()
         refresher.join(timeout=1)
         lock.write_text(str(time.time()))
-        row = {"t": round(now, 1), "lang": lang, "reply": text, "kind": "spoken",
+        row = {"t": round(now, 1), "lang": lang, "reply": text,
+               "kind": "spoken" if rc == 0 else "spoken-failed",
                "target": used, "end": round(time.time(), 1)}
+        if rc != 0:
+            row["rc"] = rc
         if why:
             row["bose_why"] = why
+        if rc != 0 and used == "note3" and _NOTE3_WHY:
+            row["note3_why"] = _NOTE3_WHY
         if profile_why:
             row["profile_why"] = profile_why
         row.update(_BOSE_TTS)  # tts engine and seconds; empty when the Bose path never synthesized

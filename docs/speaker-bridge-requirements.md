@@ -2179,3 +2179,39 @@ the bounded re-select recovered four spontaneous mid-session BlueZ resets.
   When the link returns to `connected`, the listener retries the FIFO at the
   next `FIFO_RETRY_S` (600 s) deadline and prefers the Bose again; a reconnect
   strand would show as FIFO-spin RED on the same 5 min duty.
+
+2026-12-24 18:31-18:44Z (speaker, idle-initiative wake): camera capture remains
+healthy while the Bose is off; a failed spoken line was being logged as if it
+played, and is now logged as a failure that `household-mouth` reports RED.
+- Live state: runtime pin `c3ca3f909`; listener state LISTENING on
+  `plughw:CARD=Camera,DEV=0`, `captured_camera_s` 2693 of 2698 s,
+  `captured_fifo_s` 0, `restarts` 1655, `drops` 0, `capture_error` null,
+  `analysed_1h` 384, `text_1h` 35; gigaam segments continue every ~7 s and
+  recent transcript rows are ordinary room talk, nothing calling Mishe.
+  `gbt-capture-health` run by hand is GREEN with the honest camera detail.
+  Bridge `stream-status` at 18:33Z still says `link: not-connected`,
+  `speaker_sink: null`, `error: no_speaker_sink`.
+- Fallback readiness: `adb devices -l` is empty (phone attached in MTP mode
+  only, no ADB interface) and `pactl list short sinks` has only the S/PDIF sink
+  (SUSPENDED). So right now the Note3 fallback cannot play either; a call while
+  the Bose is off has no working output. Bose resolver is the household turning
+  the Bose on; Note3 resolver is the household enabling USB debugging/ADB on the
+  phone. This is not a speaker-code blocker for capture.
+- Defect found and fixed: `tools/household_responder.py::speak()` wrote
+  `kind: "spoken"` even when both the Bose send and the Note3 fallback failed
+  (reproduced with rc 5 and `adb: device not found`), so `responder.jsonl` and
+  `checks/household-mouth.py` could treat an unplayed line as delivered.
+  `speak()` now logs `kind: "spoken-failed"` with `rc` and the `note3_why`
+  cause (plus `bose_why` when the speaker send failed first). The mouth check
+  now returns RED when the newest row in its window is `spoken-failed` or
+  `ack-failed`, naming the failure and cause instead of reporting a quiet room.
+  Tests: `tests/test_household_responder.py`,
+  `tests/test_household_mouth_check.py`, `tests/test_household_call_watcher.py`
+  (72 passed); `tools/check_parsing.py` PASS. Live `household-mouth` still reads
+  UNKNOWN (no line in the last 15 min; last successful line Dec 23 22:05Z on
+  the speaker), which is correct for the quiet room.
+- Next: after the Bose reconnects, confirm the listener switches to the FIFO and
+  `gbt-capture-health` reads `bridge capture is flowing on headset-*`; if the
+  household expects the Note3 fallback while the speaker is off, enable ADB on
+  the phone. `gbt-capture-health` remains the 5-minute detector; RED wakes
+  speaker with the status snapshot.

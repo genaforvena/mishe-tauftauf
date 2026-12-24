@@ -19,9 +19,10 @@ Verdicts:
   UNKNOWN  nobody spoke in the window (no evidence either way), the speaker reading is missing or
            older than 15 min, or that reading itself is UNKNOWN (no verdict), so neither a
            speaker line nor a fallback can be judged GREEN or RED.
-  RED      the voice is lost in the room: the speaker path reads RED and a line in the window
-           played only on the Note3 fallback, or a line fell back to the Note3 while the speaker
-           path read GREEN (the fallback fired although the speaker was available).
+  RED      the voice is lost in the room: the newest row in the window is a failed line
+           (``spoken-failed``/``ack-failed``), or the speaker path reads RED and a line in the
+           window played only on the Note3 fallback, or a line fell back to the Note3 while the
+           speaker path read GREEN (the fallback fired although the speaker was available).
            A quiet hour with no line is UNKNOWN, never RED: silence is not a fault.
            responder log is older than an hour although the listener is producing calls? No: a
            quiet hour is not a fault, so no line is UNKNOWN, never RED.
@@ -175,6 +176,11 @@ def lines_in(rows: list[dict]) -> list[dict]:
     return [r for r in rows if r.get("kind") in ("spoken", "ack") and r.get("target") in ("bose", "note3")]
 
 
+def failed_lines_in(rows: list[dict]) -> list[dict]:
+    """Lines the mouth tried to play but could not; they are evidence, never played lines."""
+    return [r for r in rows if r.get("kind") in ("spoken-failed", "ack-failed")]
+
+
 def measure(home: Path, now: float | None = None, window_s: float = WINDOW_S) -> dict:
     """One reading: what played in the window, on which output, against the speaker's own verdict.
 
@@ -190,8 +196,18 @@ def measure(home: Path, now: float | None = None, window_s: float = WINDOW_S) ->
     in_window = [r for r in rows if r["t"] >= now - window_s]
     spoken = sorted(lines_in(in_window), key=lambda r: r["t"])
     newest = spoken[-1] if spoken else None
+    failed = sorted(failed_lines_in(in_window), key=lambda r: r["t"])
+    newest_failed = failed[-1] if failed else None
     value, reason, age = speaker_reading(home, now)
     reading = {"speaker": value, "speaker_age": None if age is None else round(age)}
+    if newest_failed is not None and (newest is None or newest_failed["t"] >= newest["t"]):
+        target = newest_failed.get("target") or "unknown output"
+        cause = str(newest_failed.get("note3_why") or newest_failed.get("bose_why") or "")
+        why = f"the newest line did not play ({newest_failed['kind']} on {target})"
+        if cause:
+            why += f": {cause[:200]}"
+        reading.update(verdict=RED, why=why)
+        return reading
     if newest is None:
         last = max(lines_in(rows), key=lambda r: r["t"], default=None)
         talk = _talk_rows(home, now) or []

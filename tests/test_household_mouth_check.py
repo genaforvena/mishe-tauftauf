@@ -106,6 +106,23 @@ def test_a_line_that_could_not_set_the_wideband_profile_is_unknown_not_green(tmp
     assert "wideband profile was not set" in r["why"] and "No such entity" in r["why"]
 
 
+def test_the_newest_failed_line_is_red_even_after_an_older_success(tmp_path):
+    failed = _row(NOW - 10, kind="spoken-failed", target="note3")
+    failed["note3_why"] = "adb push failed: adb: device not found"
+    site = _site(tmp_path, rows=[_row(NOW - 30), failed])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.RED, r
+    assert "did not play" in r["why"] and "spoken-failed" in r["why"]
+    assert "adb: device not found" in r["why"]
+
+
+def test_a_failed_ack_is_red_not_a_quiet_room(tmp_path):
+    site = _site(tmp_path, rows=[_row(NOW - 10, kind="ack-failed", target="bose")])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.RED, r
+    assert "ack-failed on bose" in r["why"]
+
+
 def test_only_untagged_rows_are_no_line(tmp_path):
     """With no tagged line in the window there is nothing to judge: UNKNOWN, never RED."""
     site = _site(tmp_path, rows=[_row(NOW - 30, target=None), _row(NOW - 10, target=None)])
