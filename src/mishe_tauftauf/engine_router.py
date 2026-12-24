@@ -1809,7 +1809,14 @@ class RoutedEngine:
                         event.update(scope="none", cool_off_s=0.0, local_startup=True)
                     else:
                         global_cut = getattr(exc, "cut", None) in ("stall", "first_output")
-                        off, repeats = self._cool_after_failure(cand, now, timed_out=True, silent=global_cut)
+                        try:
+                            off, repeats = self._cool_after_failure(cand, now, timed_out=True, silent=global_cut)
+                        except OSError as exc:
+                            # A state-write or lock failure must not crash the wake or hide its effect:
+                            # degrade to no persisted cool-off (cool_off_s 0) and record the evidence,
+                            # mirroring the _cool_safe fallback path fixed in c4b40e935 / 572a2734e.
+                            off, repeats = 0.0, 1
+                            event["cool_error"] = f"{type(exc).__name__}: {exc}"[:200]
                         event.update(scope="all" if repeats >= 2 or global_cut else "role", repeats=repeats, cool_off_s=off / 1000)
                 finally:
                     # The wake-waste detector needs the outcome even if routing state cannot be updated.
@@ -1875,9 +1882,20 @@ class RoutedEngine:
                 if cool_error:
                     cooled["cool_error"] = cool_error
             else:
-                off, repeats = self._cool_after_failure(cand, time.time() * 1000, timed_out=False)
-                # Record only what was persisted: the safety net is never cooled, so it has no cooled_key.
-                cooled = {"cool_off_s": off / 1000, "repeats": repeats, "scope": "all", **({"cooled_key": key} if off else {})}
+                now = time.time() * 1000
+                cool_error = None
+                try:
+                    off, repeats = self._cool_after_failure(cand, now, timed_out=False)
+                except OSError as exc:
+                    # A state-write or lock failure must not hide the wake's effect:
+                    # degrade to no persisted cool-off (cool_off_s 0) and record the evidence,
+                    # mirroring the _cool_safe fallback path fixed in c4b40e935 / 572a2734e.
+                    off, repeats = 0.0, 1
+                    cool_error = f"{type(exc).__name__}: {exc}"[:200]
+                cooled = {"cool_off_s": off / 1000, "repeats": repeats, "scope": "all",
+                          **({"cooled_key": key} if off else {})}
+                if cool_error:
+                    cooled["cool_error"] = cool_error
             _lat = getattr(engine, "first_output_s", None)
             if _lat is not None:
                 cooled["first_output_s"] = _lat

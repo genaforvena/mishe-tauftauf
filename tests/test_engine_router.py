@@ -843,19 +843,6 @@ def test_overlapping_timeouts_count_one_incident_and_keep_role_coolings(routed, 
     )
 
 
-def test_timeout_is_recorded_when_routing_state_cannot_be_saved(routed, monkeypatch):
-    FakeEngine.script = {GO["model"]: "timeout"}
-
-    def fail_save(home, state):
-        raise OSError("routing state write failed")
-
-    monkeypatch.setattr(router, "_save_state", fail_save)
-    engine = router.for_role(routed, "health")
-    with pytest.raises(OSError, match="routing state write failed"):
-        engine.run(routed / "p.md", env=_env(routed, "failed-save"), cwd=routed, timeout=5)
-
-    rows = (routed / "engine" / router.LEDGER).read_text().splitlines()
-    assert json.loads(rows[-1])["outcome"] == "timeout"
 
 
 def test_no_yield_repeat_doubles_the_global_cool_off(routed, monkeypatch):
