@@ -473,8 +473,11 @@ by its retry.
 That suffix is a raw ledger tally: every timeout, `terminated` and every non-yielded outcome
 whose text starts with `no yield`, in the last 24 hours across all keys, with no work-evidence
 filter. So a row it counts can be a
-short no-yield stream the two-hour reading (and the per-key recurrence note) rightly ignores, and a quota
-spend is not singled out: read it as an upper bound on losses, not a loss count. Its use is breadth: a
+short no-yield stream the two-hour reading (and the per-key recurrence note) rightly ignores.
+The `; no-yield: N known terminal, M other` split separates provider/model/quota stops
+(raw provider HTTP errors, a withdrawn model, a spent Codex or rate-limited account) that the
+router already cooled from unexplained lost hand-backs; read the total as an upper bound on
+losses, not a loss count. Its use is breadth: a
 day of timeouts spread over several keys stays visible even when no single key reaches the two-loss line.
 The `hand-back` split counts timeout rows whose wake left a yield receipt stamped at or before the row
 (the same receipt test as the two-hour reading) against those that did not, so a cap that was cut after

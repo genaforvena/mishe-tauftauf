@@ -814,6 +814,39 @@ def short_stream_work(stream, key):
     return False if ended and not malformed else None
 
 
+def known_terminal_no_yield(home, ev):
+    """Whether a no-yield row ended on a known provider, model or quota stop.
+
+    The 24 h fleet tally counts every ``no yield`` row without a work filter; a raw
+    provider 404, a withdrawn model or a spent quota is cooled by the router and is not
+    an unexplained lost hand-back. ``evaluate`` names those on the 2 h detail, but rows
+    outside its window reach the fleet line unlabeled. Read the same stream tail here
+    (2026-12-24: the fleet line read ``6x no-yield`` while all six were terminal: two
+    tokenrouter 404s, two codex quota spends, two withdrawn-model dead starts).
+    """
+    outcome = ev.get("outcome") or ""
+    if "quota spent after acting" in outcome or "rate limited after acting" in outcome:
+        return True
+    key = ev.get("key")
+    if home is None or not isinstance(key, str) or not key.startswith(("omp:", "codex:")):
+        return False
+    try:
+        stream, _ = stream_size(home, ev.get("wake"))
+    except OSError:
+        return False
+    try:
+        if key.startswith("omp:"):
+            if opencode_go_terminal_error(stream):
+                return True
+            if unresolved_model_error(stream):
+                return True
+        if ended_without_yield(stream) and terminal_error_label(stream):
+            return True
+    except OSError:
+        return False
+    return False
+
+
 def fleet_day_note(events, now, home=None):
     """Every timeout and no-yield outcome in 24 h across all candidates, or empty.
 
@@ -828,9 +861,12 @@ def fleet_day_note(events, now, home=None):
     rows older than the incident window, which evaluate never annotated; without it only
     its annotations are used. A timeout whose wake key has a later ``yielded`` row was
     retried and settled, so it counts apart from the lost ones (see ``retried_timeouts``).
+    No-yield rows are split into known terminal provider/model/quota stops and the rest,
+    so the class total no longer reads as an unexplained loss count.
     """
     cuts = defaultdict(int)
     receipted = unreceipted = resettled = 0
+    terminal_no_yield = other_no_yield = 0
     retried = retried_timeouts(events)
     for ev in events:
         if ev is None or ev["event"] != "outcome" or ev["outcome"] == "yielded":
@@ -851,9 +887,15 @@ def fleet_day_note(events, now, home=None):
                 unreceipted += 1
         elif ev["outcome"].startswith("no yield"):
             cuts["no-yield"] += 1
+            if known_terminal_no_yield(home, ev):
+                terminal_no_yield += 1
+            else:
+                other_no_yield += 1
     if not cuts:
         return ""
     parts = ", ".join(f"{n}x {c}" for c, n in sorted(cuts.items(), key=lambda kv: (-kv[1], kv[0])))
+    if cuts.get("no-yield"):
+        parts += f"; no-yield: {terminal_no_yield} known terminal, {other_no_yield} other"
     handback = ""
     if receipted or unreceipted or resettled:
         handback = f"; hand-back: {receipted} receipted, {unreceipted} not"

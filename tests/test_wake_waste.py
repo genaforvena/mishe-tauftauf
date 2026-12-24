@@ -913,6 +913,40 @@ def test_fleet_day_line_splits_timeouts_by_hand_back(tmp_path):
     assert "hand-back: 1 receipted, 0 not" in mod.fleet_day_note([annotated], NOW)
 
 
+def test_fleet_day_line_splits_known_terminal_no_yields_from_other(tmp_path):
+    # 2026-12-24: the fleet line read "6x no-yield" while every one was a terminal stop
+    # (two tokenrouter 404s, two codex quota spends, two withdrawn-model dead starts).
+    # The split must name them apart from an unexplained lost hand-back.
+    (tmp_path / "wakes").mkdir()
+    err = {"role": "assistant", "content": [], "stopReason": "error", "errorStatus": 404,
+           "errorMessage": "404 Not found. (type=bad_response_status_code)"}
+    (tmp_path / "wakes" / "e404.prompt.out.jsonl").write_text("\n".join(map(json.dumps, [
+        {"type": "tool_execution_end", "toolCallId": "c1", "toolName": "bash"},
+        {"type": "message_end", "message": err},
+        {"type": "agent_end", "messages": [err]},
+    ])) + "\n")
+    (tmp_path / "wakes" / "nomodel.prompt.out.jsonl").write_text(
+        'Model "opencode-go/subq-savant-1.4-free" not found\n')
+    (tmp_path / "wakes" / "quiet.prompt.out.jsonl").write_text("\n".join(map(json.dumps, [
+        {"type": "tool_execution_end", "toolCallId": "c1", "toolName": "bash"},
+        {"type": "message_end", "message": {"role": "assistant", "content": [], "stopReason": "stop"}},
+        {"type": "agent_end", "messages": []},
+    ])) + "\n")
+    rows = [
+        ev(wake="quota", key="codex:gpt-6-luna:codex-a", at=NOW - 5 * 3600,
+           outcome="no yield (exit 1), quota spent after acting", reason=""),
+        ev(wake="e404", key="omp:tokenrouter/deepseek/deepseek-v4.1-flash-1214-free:-",
+           at=NOW - 5 * 3600 + 1, outcome="no yield (exit 1)", reason=""),
+        ev(wake="nomodel", key="omp:opencode-go/subq-savant-1.4-free:-",
+           at=NOW - 5 * 3600 + 2, outcome="no yield (exit 1)", reason=""),
+        ev(wake="quiet", key="omp:nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b:-",
+           at=NOW - 5 * 3600 + 3, outcome="no yield (exit 1)", reason=""),
+    ]
+    note = mod.fleet_day_note(rows, NOW, tmp_path)
+    assert "4x no-yield" in note
+    assert "no-yield: 3 known terminal, 1 other" in note
+
+
 def test_fleet_day_line_counts_a_retried_and_settled_timeout_apart():
     # 2026-12-23: wake-novice-1798019049766408611 timed out at 09:46:13Z and its retry on
     # another candidate yielded at 09:48:27Z. The receipt is the retry's (128 s later), so
