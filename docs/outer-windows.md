@@ -1008,7 +1008,11 @@ shown. Start hours use a night coordinate so a run starting near midnight is not
 split across 00Z. The summary is cached until the log file's mtime or size changes;
 when fewer than five such runs exist or the retained rows span less than a day, the
 line is omitted rather than claiming a pattern. It says the outage will likely last
-hours and return in the daytime; it does not prove the cause is sleep.
+hours and return in the daytime; it does not prove the cause is sleep. When one
+completed outage is at least 1.5× the next longest (and there is a next), the box
+prints one more line beneath it, `longest outage: 2.7d (Dec 21 21HZ–Dec 24 15HZ); next
+longest 23 h`, so an outlier that the quartile window hides stays visible; similar
+length outages add no line.
 
 The senses window also carries two `budget-<account> 7d` forecast lines drawn from the live
 budget view. When no burn forecast can be drawn, the line reads `UNKNOWN` followed by the
