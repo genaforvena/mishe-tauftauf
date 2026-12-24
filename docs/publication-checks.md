@@ -28,7 +28,10 @@ account, and each covers a gap the others cannot:
   index page, DEV 4893597, and compares every count it states about itself
   against the account: the post and title counts, the correction-notice counts
   under two windows, the conversation counts, the per-post reader counts in the
-  list, and the order the list claims.
+  list, and the order the list claims. It also fails a page body that holds a
+  literal backslash-n: the page is hand-edited markdown, and one escaped
+  newline joins two dated rows into one line, so an entry can appear twice
+  while its URL still passes the missing-post check.
 - `checks/pub-index-refresh.py` writes the index page's next body to a file
   (never publishes): it takes the live page as the base, adds every published
   post missing from the list in date order, rebuilds the conversation list
