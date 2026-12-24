@@ -115,6 +115,28 @@ def test_codex_year_dated_reset_already_past_is_stale_not_tomorrow():
     assert text.reset_at(document, now=now) is None
 
 
+def test_a_combined_refusal_returns_the_earliest_provider_reset():
+    # Measured 2026-12-24 on two inconclusive records (59574319fd18, a7fb89f29a3a):
+    # the reviewer tried Claude (5-hour limit, "resets 1:10am (UTC)") then fell back
+    # to Codex ("try again at Jan 17th, 2027 3:08 PM"). The ladder tries Claude first,
+    # so the 5-hour window is the next chance to succeed; returning only the
+    # year-dated Codex line read as a 2027-01-17 wait.
+    document = {"result": "RuntimeError: patch reader failed: stdout tail \"You've hit your "
+                          "5-hour limit · resets 1:10am (UTC)\"; codex fallback unknown: Codex "
+                          "CLI failed with exit 1: {\"error\":{\"message\":\"You've hit your usage "
+                          "limit ... or try again at Jan 17th, 2027 3:08 PM.\"}}"}
+    now = 1797644287.4459395  # 2026-12-19T01:38:07Z, the record's reviewed_at (past 01:10Z)
+    assert text.reset_at(document, now=now) == 1797729000.0  # 2026-12-20T01:10:00Z
+    assert text.reset_at(document, now=1797637800.0) == 1797642600.0  # 2026-12-18T23:50Z -> same day 01:10Z
+
+
+def test_a_combined_refusal_takes_the_earlier_dated_reset_too():
+    document = {"result": "You've hit your weekly limit · resets Dec 16, 3am (UTC); "
+                          "or try again at Dec 14th, 2026 6:00 PM."}
+    now = 1797033600.0  # 2026-12-12T00:00:00Z
+    assert text.reset_at(document, now=now) == 1797271200.0  # 2026-12-14T18:00:00Z
+
+
 def test_a_stale_dated_reset_more_than_a_year_past_is_unknown(tmp_path):
     # Measured 2026-12-16: refusals recorded after the named "resets Dec 16,
     # 3am (UTC)" window had closed were read as Dec 16 next year, arming 76

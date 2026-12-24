@@ -167,40 +167,33 @@ def is_oversize_review_error(text: str | None) -> bool:
     return any(marker in low for marker in OVERSIZE_MARKERS)
 
 
-def reset_at(document, *, now: float) -> float | None:
-    """The epoch seconds of the reset the provider named, else None.
-
-    The message may name a day and time in UTC without a year, or only a time. Dated resets
-    advance to the next year when already past, but only when that occurrence is within
-    RESET_HORIZON_S; a past date that would land a year out is stale refusal text and
-    yields None. Time-only resets advance to tomorrow. This keeps a fresh quota refusal
-    from scheduling a retry before its stated reset without arming a rung a year away.
-    """
-    if not isinstance(document, dict):
-        return None
-    text = document.get("result")
-    if not isinstance(text, str):
-        return None
+def _dated_reset(text: str, now: float) -> float | None:
+    """The year-dated Codex reset ("try again at Dec 24th, 2026 6:22 PM"), if any."""
     dated = RESET_DATED.search(text)
-    if dated is not None:
-        # A year-dated reset ("Dec 24th, 2026 6:22 PM", codex) is exact: no year inference
-        # and no daily roll-over, so a date already past is stale text, not tomorrow.
-        parts = dated.groupdict()
-        month = MONTHS.get(parts["month"])
-        hour, minute = int(parts["hour"]), int(parts["minute"])
-        if month is None or hour > 12 or minute > 59:
-            return None
-        period = parts["period"].lower()
-        if period == "pm" and hour != 12:
-            hour += 12
-        elif period == "am" and hour == 12:
-            hour = 0
-        try:
-            exact = datetime(int(parts["year"]), month, int(parts["day"]), hour, minute,
-                             tzinfo=timezone.utc).timestamp()
-        except ValueError:
-            return None
-        return exact if now < exact <= now + RESET_HORIZON_S else None
+    if dated is None:
+        return None
+    # A year-dated reset is exact: no year inference and no daily roll-over, so a
+    # date already past is stale text, not tomorrow.
+    parts = dated.groupdict()
+    month = MONTHS.get(parts["month"])
+    hour, minute = int(parts["hour"]), int(parts["minute"])
+    if month is None or hour > 12 or minute > 59:
+        return None
+    period = parts["period"].lower()
+    if period == "pm" and hour != 12:
+        hour += 12
+    elif period == "am" and hour == 12:
+        hour = 0
+    try:
+        exact = datetime(int(parts["year"]), month, int(parts["day"]), hour, minute,
+                         tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+    return exact if now < exact <= now + RESET_HORIZON_S else None
+
+
+def _relative_reset(text: str, now: float) -> float | None:
+    """The Claude reset ("resets Nov 18, 3am (UTC)" / "resets 1:10am (UTC)"), if any."""
     match = RESET.search(text)
     if match is None:
         return None
@@ -240,3 +233,29 @@ def reset_at(document, *, now: float) -> float | None:
     if when.timestamp() - now > RESET_HORIZON_S:
         return None
     return when.timestamp()
+
+
+def reset_at(document, *, now: float) -> float | None:
+    """The epoch seconds of the earliest reset the providers named, else None.
+
+    The message may name a day and time in UTC without a year, or only a time. Dated resets
+    advance to the next year when already past, but only when that occurrence is within
+    RESET_HORIZON_S; a past date that would land a year out is stale refusal text and
+    yields None. Time-only resets advance to tomorrow. This keeps a fresh quota refusal
+    from scheduling a retry before its stated reset without arming a rung a year away.
+
+    A review error can carry two providers' refusals: Claude's time-only 5-hour reset
+    followed by Codex's year-dated usage reset. The retry ladder tries the providers in
+    order, so the earliest named reset is when a retry can next succeed. Returning the
+    first matching form (the year-dated Codex line) armed a rung weeks away while the
+    Claude window reopened hours later (measured 2026-12-24: two records dated
+    2027-01-17 15:08Z from a "resets 1:10am (UTC)" refusal).
+    """
+    if not isinstance(document, dict):
+        return None
+    text = document.get("result")
+    if not isinstance(text, str):
+        return None
+    candidates = [when for when in (_dated_reset(text, now), _relative_reset(text, now))
+                  if when is not None]
+    return min(candidates) if candidates else None
