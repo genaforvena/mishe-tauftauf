@@ -401,10 +401,12 @@ the later of its own request and any active window already recorded for that
 candidate (`_raise_cooling` keeps the later window), and so does a spent-quota or
 stated rate-limit outcome row; the Claude safety net records neither on a refusal
 (the router cools it only on a quota exhaustion, whose row names the persisted
-window). If the cool-off state cannot be
-written, the fallback row is still recorded with `cool_error` and `cool_off_s: 0.0`
-(or no scope/window where the row omits it), and the wake still falls through to
-the next candidate.
+window). Both the fallback branches and the post-effect spent-quota and stated
+rate-limit outcome rows write through `_cool_safe`: if the cool-off state cannot
+be written, the row is still recorded with `cool_error` and `cool_off_s: 0.0`
+(or no scope/window where the row omits it). A fallback wake still falls through
+to the next candidate; a post-effect outcome wake does not, and keeps its
+unknown effect.
 A candidate named in the `retired` list of `engine/routes.json` is always skipped:
 no role may select it, whatever its capacity, budget or credentials.
 Before opening a dispatch, Mishe checks the same route admission rules the engine
