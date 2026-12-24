@@ -2170,3 +2170,12 @@ the bounded re-select recovered four spontaneous mid-session BlueZ resets.
   Resolver for the speaker-off root cause is the household (turn the Bose on and
   let BlueZ reconnect); gbt's owner is told about the restore-failure log spam
   when the card is absent.
+- Activation observed 17:48-17:52Z: the delivery pin moved to `1ff6fa257`
+  (contains `eb2086ec6`), the listener restarted on the camera
+  (`plughw:CARD=Camera,DEV=0`, state LISTENING, 121 s captured in the first
+  2 min, `captured_fifo_s` 0, no capture_error, restarts frozen at 1655),
+  segments were analysed through gigaam (`NO_SPEECH` on the quiet room), and
+  `gbt-capture-health` published GREEN with the honest camera detail at 17:49Z.
+  When the link returns to `connected`, the listener retries the FIFO at the
+  next `FIFO_RETRY_S` (600 s) deadline and prefers the Bose again; a reconnect
+  strand would show as FIFO-spin RED on the same 5 min duty.
