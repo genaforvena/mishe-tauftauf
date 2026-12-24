@@ -13,6 +13,11 @@ out of ``SITE_HOME/body/space.json`` (a symlink to android-body's file):
 2. Two hops inside android-body's body/runtime/watch.py rebuild the node
    field and drop ``clock_bound`` when the document does carry it.
 
+A third condition is independent of those gaps (verified 2026-12-24): the
+emitter stamps ``observed_at_epoch_s`` with the newest paired row's host time,
+so on a silent lane (Redmi10 2.9 d stale, peer-absent) any emitted document is
+already past its 3600 s validity.  A current bound needs fresh delivered rows.
+
 This check watches for the field arriving or regressing in space.json.  When
 absent, it reads the sibling clock-domain document through the space.json
 symlink target's parent to say which gap is currently open.
