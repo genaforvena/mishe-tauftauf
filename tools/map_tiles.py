@@ -3303,17 +3303,22 @@ def _day_floor(rooms):
     """The highest value a refused day window keeps: a room's level, else hand-set 0.4.
 
     Mirrors map_render.room_prior: a window's ``level`` is read only when that
-    window's gate is refused (an adopted gate with a thin hour cell keeps the
-    hand-set constant), and only when it carries a numeric p_level (the producer
-    records it only when it beat the constant on held-out hours). The day guess
-    takes the max over both rooms, so the floor is the highest level either
-    refused window keeps, and the constant when none does.
+    window's gate is refused with a non-empty string ``reason`` (a gate with no
+    reason falls through to the hand-set constant, as room_prior does), and
+    only when it carries a numeric p_level (the producer records it only when
+    it beat the constant on held-out hours). An adopted gate with a thin hour
+    cell keeps the hand-set constant too. The day guess takes the max over both
+    rooms, so the floor is the highest level either refused window keeps, and
+    the constant when none does.
     """
     best = None
     for key in ("bedroom", "living_room"):
         room = rooms.get(key) if isinstance(rooms, dict) else None
         gate = room.get("day_gate") if isinstance(room, dict) else None
         if not isinstance(gate, dict) or gate.get("adopted") is True:
+            continue
+        reason = gate.get("reason")
+        if not (isinstance(reason, str) and reason):
             continue
         level = gate.get("level")
         value = level.get("p_level") if isinstance(level, dict) else None

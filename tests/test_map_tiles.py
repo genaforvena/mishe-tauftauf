@@ -2669,6 +2669,7 @@ def test_learned_day_prior_line_names_the_level_not_the_constant_as_the_floor(tm
         "by_hour_utc": {},
         "night_gate": {"adopted": False},
         "day_gate": {"adopted": False,
+                     "reason": "clustered t 0.48, base side",
                      "level": {"p_level": 0.526, "brier_level": 0.2457,
                                "brier_hand_set": 0.2654, "heldout_n": 670,
                                "heldout_days": 46}}}
@@ -2687,6 +2688,17 @@ def test_learned_day_prior_line_names_the_level_not_the_constant_as_the_floor(tm
     doc["rooms"]["living_room"]["day_gate"]["level"] = {"p_level": "0.526"}
     path.write_text(json.dumps(doc))
     assert "hand-set 0.4 is the floor" in mt.learned_day_prior_line(site, NOW)
+    # A refused gate with no reason is not applied by map_render.room_prior:
+    # it falls through to the hand-set constant, so the floor line must too.
+    doc["rooms"]["living_room"]["day_gate"] = {
+        "adopted": False,
+        "level": {"p_level": 0.526, "brier_level": 0.2457,
+                  "brier_hand_set": 0.2654, "heldout_n": 670,
+                  "heldout_days": 46}}
+    doc["rooms"]["bedroom"]["day_gate"] = {"adopted": False}
+    path.write_text(json.dumps(doc))
+    assert mt.learned_day_prior_line(site, NOW).endswith(
+        "not adopted — day prior falls back to hand-set 0.4")
 
 
 def test_learned_prior_line_rejects_legacy_validation_and_missing_day_counts(tmp_path):
