@@ -2032,8 +2032,11 @@ re-selections" claim was wrong; the recurrence detector fired twice, gbt's row 4
   at 05:13Z `stream-status` shows link connected/flowing true, capture_flowing true,
   capture_device 1909137, card_profile headset-head-unit-cvsd, capture_error null;
   listener shows FIFO rows from 05:12:16Z, LISTENING, coverage GREEN, drops 0,
-  capture_error null. Limit: no external card-profile reset happened during that first
-  session, so row 4.5's mid-session re-select recovery is installed but not yet exercised
-  live. Detector: a repeat `capture profile ... selected` within a session without a
+  capture_error null. That session ended 05:13:13Z (65 s) with `capture listener
+  disconnected; restoring playback profile` and `capture profile restored to a2dp-sink`;
+  status at 05:18Z linked/flowing true, capture_flowing false, capture_error null.
+  Limit: no external card-profile reset happened during that first session, so row
+  4.5's mid-session re-select recovery is installed but not yet exercised live.
+  Detector: a repeat `capture profile ... selected` within a session without a
   disconnect, paired with the listener FIFO row gap; next check compares the window since
   05:06:49Z and reopens item 2 with breaker if it recurs.
