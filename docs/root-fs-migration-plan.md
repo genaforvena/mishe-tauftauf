@@ -130,6 +130,33 @@ The destination already holds `/mnt/mishe-scratch/mishe-cargo-target` (the Rust 
   plant runs (~385M/10min measured 2026-11-17), so the quiesced delta inside
   the flip is smaller than this live measurement.
 
+## Measured 2026-12-24 03:44Z: stale base reclaimed to end disk-budget RED
+
+- `/var/tmp` and `/mnt/mishe-scratch` share `/dev/nvme1n1p1`; at 03:36Z it was
+  219G used / 4.7G free (98%). `disk-budget` had been RED for days and
+  `vartmp-fs-stall` was subscribed-wake territory, while release pruning alone
+  could not help: `/var/tmp` itself was only 16G and releases 1G. A scratch census
+  found the 101G Nov-26 copy at `/mnt/mishe-scratch/home-mesh-home` (43G checkout
+  + 34G `.omp` + 24G `.codex`) as the largest tenant, with no open file, unit,
+  fstab or symlink reference and no live process naming it.
+- The plan's 2026-12-13 "keep the base" arithmetic assumed the 26.7G final delta
+  could fit. At 4.7G free it could not, and deleting the base does not make a
+  fresh 101G bulk copy fit either. The one-month-stalled base was therefore
+  blocking separate work while serving no migration. Under Ilya's 2026-11-29
+  temporary-file grant, health removed `home-mesh-home` with
+  `nice -n 19 ionice -c 3` at 03:44Z; a read-only 1.1M research subdir remained
+  (mode 555), was made writable and removed. Migration logs and `flip.units` stay
+  at `/mnt/mishe-scratch/mishe-migration`.
+- Observed after reclaim: scratch `/var/tmp` free 4.7G -> 105G (53% used); live
+  `disk-budget` producer read GREEN at 03:45Z with
+  `root_free=289GiB scratch_free=104GiB owned=61GiB releases=1GiB`. The previous
+  known disposition was cleared.
+- Consequence for the migration: there is no resumable base. Before restarting,
+  account for a fresh full copy (~101G) plus live sibling-plant scratch (tgft 38G
+  etc.); the drive currently has 105G free, so a new bulk pass would refill it.
+  Do not resume the flip until that headroom question is answered; the code, flip
+  script and logs remain.
+
 ## Measured 2026-12-13 12:53Z: plant swap is capped, so the fast swapfile mostly serves other tenants
 
 - `mishe-plants.slice` reads `memory.swap.max` 256 MiB with `memory.swap.current`
