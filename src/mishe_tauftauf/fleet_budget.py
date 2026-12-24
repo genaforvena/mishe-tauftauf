@@ -589,7 +589,16 @@ def _stream_provider_label(home, key: str) -> str | None:
     from . import router_text
     stream = Path(home) / "wakes" / f"{key}.prompt.out.jsonl"
     if stream.exists():
-        return router_text.provider_class(stream)
+        label = router_text.provider_class(stream)
+        if label:
+            return label
+        # A withdrawn model is a dead start: omp prints 'Model "provider/id" not found'
+        # and exits without writing an event, so provider_class finds nothing and a plant
+        # whose whole route names it read as a flat "errored" (2026-12-24: bssh and tgft
+        # lost every wake after subq-savant-1.4-free was withdrawn, 246 and 246 starts).
+        missing = router_text.unresolved_model_class(stream)
+        if missing:
+            return missing
     document = claude_error_text.load(Path(home) / "wakes" / f"{key}.prompt.out.json")
     text = claude_error_text.refusal(document)
     if not text:

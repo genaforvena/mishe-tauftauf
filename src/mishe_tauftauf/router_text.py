@@ -336,6 +336,19 @@ def unresolved_model_error(path: Path) -> str | None:
     return f"model {model_error} not found (withdrawn or misspelled; omp wrote no events)"
 
 
+def unresolved_model_class(path: Path) -> str | None:
+    """Short class for a dead start: ``model <id> not found``, or None.
+
+    The summary form of :func:`unresolved_model_error` for counts that name a cause in
+    one key (fleet_budget's no-yield split).
+    """
+    label = unresolved_model_error(path)
+    if not label:
+        return None
+    model_error = label[len("model "):].split(" not found", 1)[0]
+    return f"model {model_error} not found"[:60]
+
+
 def split_cooling_key(key: str) -> tuple:
     """``role|candidate`` -> (role, candidate); a bare candidate has role None."""
     if "|" not in key:

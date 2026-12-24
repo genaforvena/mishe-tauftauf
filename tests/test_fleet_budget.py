@@ -1197,3 +1197,23 @@ def test_fleet_findings_name_claude_refusal_on_no_yield_wake(tmp_path):
     counts, error = fleet_budget._unanswered_starts(home, now)
     assert error is None, error
     assert counts == {"errored (HTTP 429)": 1, "abandoned": 1}, counts
+
+
+def test_fleet_findings_name_withdrawn_model_on_no_yield_wake(tmp_path):
+    # 2026-12-24: opencode-go withdrew subq-savant-1.4-free; bssh and tgft lost every wake
+    # (246 and 246 in 24 h) as omp exited with 'Model "..." not found' and no events. The
+    # split reported all of them as flat "errored"; it now names the missing model.
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    wakes = home / "wakes"
+    key = f"wake-docs-{int((now - 7000) * 1e9)}"
+    (wakes / f"{key}.prompt.md").write_text("")
+    (wakes / f"{key}.work.json").write_text(json.dumps(
+        {"cut": {"kind": "none"}, "claimed_result": None}))
+    (wakes / f"{key}.prompt.out.jsonl").write_text(
+        'Model "opencode-go/subq-savant-1.4-free" not found\n'
+        'Run `omp models find <pattern>` to search\n'
+        ' or `omp models` to list all.\n')
+    counts, error = fleet_budget._unanswered_starts(home, now)
+    assert error is None, error
+    assert counts == {"errored (model opencode-go/subq-savant-1.4-free not found)": 1}, counts
