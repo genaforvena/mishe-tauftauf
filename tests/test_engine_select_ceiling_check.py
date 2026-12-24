@@ -82,6 +82,27 @@ def test_pre_era_row_does_not_judge(tmp_path):
     assert code == 3
 
 
+def test_ledger_read_stops_at_the_era_window(tmp_path, monkeypatch):
+    """Rows older than the era are not decoded: a large pre-era prefix stays unread, and a
+    post-era row behind it still judges."""
+    from mishe_tauftauf import router_text
+    pre_era = [{"at": "2026-12-01T00:00:00Z", "event": "select", "role": "novice",
+                "key": KEY, "ceiling_s": 1500.0} for _ in range(6000)]
+    site = _site(tmp_path, pre_era + [_select("novice", AFTER, 1800.0)])
+    decoded = 0
+    real = router_text._ledger_line
+
+    def counting(raw):
+        nonlocal decoded
+        decoded += 1
+        return real(raw)
+
+    monkeypatch.setattr(router_text, "_ledger_line", counting)
+    code, line = check.evaluate(site, SOFT)
+    assert code == 0 and "GREEN" in line
+    assert decoded < len(pre_era), "the era window must not decode the whole ledger"
+
+
 def test_row_before_a_later_unrelated_pin_still_judges(tmp_path):
     """2026-12-14 regression: the era must not reset at each pin move. A correct stamp from
     before a newer, unrelated delivery still judges the running code, because every pin

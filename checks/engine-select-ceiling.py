@@ -286,9 +286,16 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
     start = era_start(home)
     if start is None:
         return UNKNOWN, "engine-select-ceiling: no delivered stamp-fix record to bound the era; UNKNOWN"
+    # Only rows stamped at or after the era start can judge; a backward block read of
+    # that window avoids re-reading the whole append-only ledger (the same fs-stall
+    # class that bounded route-burn and wake-wait-stall). A block whose timestamps
+    # cannot be placed falls back to the whole file inside ledger_events.
+    if not ledger_path.is_file():
+        return UNKNOWN, "engine-select-ceiling: ledger unreadable (ledger file missing); UNKNOWN"
     try:
-        lines = ledger_path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError as exc:
+        from mishe_tauftauf.router_text import ledger_events
+        rows = list(ledger_events(ledger_path, since_ms=start * 1000))
+    except (OSError, UnicodeError) as exc:
         return UNKNOWN, f"engine-select-ceiling: ledger unreadable ({type(exc).__name__}: {exc}); UNKNOWN"
     newest = None
     unjudged = 0
@@ -296,12 +303,8 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
     retired_total = 0
     era_total = 0
     era_mismatch = 0
-    for line in reversed(lines):
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(row, dict) or row.get("event") != "select" or not _num(row.get("ceiling_s")):
+    for row in reversed(rows):
+        if row.get("event") != "select" or not _num(row.get("ceiling_s")):
             continue
         at = _parse_at(row.get("at"))
         if at is None or at < start:
