@@ -256,6 +256,16 @@ display-only expiry changes keep the offer. One mind's labels are not independen
 for another's: a precedent row that was itself an escalated offer is not an elevated
 label. A gate change needs the evidence check and is a reviewed change with its own drill.
 
+Pairing is write-once: `record_final_label` refuses a conflicting `final_label`
+(`commit_risk.py` raises rather than overwriting evidence). An independent read that
+comes after a label is recorded cannot replace it in the ledger the trigger reads. On
+2026-12-23 the witness read called `2bdab0fe04` `ordinary` where the recorded label was
+`dispatch-path`; the live band kept the recorded label (27 of 34 agree, lower tail
+0.53; 28 of 34 with that read applied, tail 0.70). Read a tail near the 0.01 line with
+that gap in mind, taking the independent read before the pairing is recorded; a
+permanent correction surface is a reviewed change to the recorder, not a ledger
+overwrite.
+
 The band line prints the 80% line's own tail beside the count: `at the 80% line
 P(X<=A) = p`, the chance of A or fewer agreements in P paired rows when the low gate
 truly agrees 80% of the time (`_tail_at` in the check). The tail is the lower one,
