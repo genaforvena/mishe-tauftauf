@@ -65,7 +65,11 @@ pub struct Entry {
 pub struct Held {
     pub identity: (i64, i64, i64, i64),
     pub verified_at: f64,
-    pub payload: Vec<u8>,
+    /// Canonical payload bytes, only when the caller needs them: a `--payloads`
+    /// reader, or a digest with no `verified` row yet (its INSERT needs a
+    /// payload BLOB). A refresh of an existing row is an UPDATE that leaves
+    /// `verified_payload` untouched, so it carries `None`.
+    pub payload: Option<Vec<u8>>,
     pub kind: String,
 }
 
@@ -187,7 +191,9 @@ impl Pass {
         };
         if let Some(held) = self.pending.get(digest) {
             if identity == Some(held.identity) {
-                self.last_payload = held.payload.clone();
+                if self.payloads {
+                    self.last_payload = held.payload.clone().unwrap_or_default();
+                }
                 let kind = if self.want_kind { Some(held.kind.clone()) } else { None };
                 return Ok((Decision::Verified, kind));
             }
@@ -214,9 +220,24 @@ impl Pass {
         // The miss path: capture the identity before the read, so a record rewritten
         // mid-read is never recorded with a newer identity.
         let (kind, payload) = envelope::verify(dirfd, digest, expected)?;
-        let payload = serde_json::to_vec(&payload)
-            .map_err(|error| Fault::Unknown(format!("mishe-records payload serialisation failed: {error}")))?;
-        self.last_payload = payload.clone();
+        // Payload bytes are paid only where they are used: a `--payloads` reader,
+        // or a digest the store has no `verified` row for (the INSERT writes the
+        // payload BLOB). A refresh of an existing row runs UPDATE, which leaves
+        // `verified_payload` untouched, so serialising and compressing the
+        // payload here was ~70% of a due row's full-verification cost
+        // (0.10 of 0.14 ms per row on the live store, 2026-12-24).
+        let payload = if self.payloads
+            || !self.store.as_mut().map(|store| store.has_row(digest)).unwrap_or(false)
+        {
+            let bytes = serde_json::to_vec(&payload)
+                .map_err(|error| Fault::Unknown(format!("mishe-records payload serialisation failed: {error}")))?;
+            if self.payloads {
+                self.last_payload = bytes.clone();
+            }
+            Some(bytes)
+        } else {
+            None
+        };
         let decision_kind = if self.want_kind { Some(kind.clone()) } else { None };
         if let Some(before) = identity {
             self.pending.insert(
@@ -277,7 +298,7 @@ impl Pass {
                 digest,
                 identity: held.identity,
                 verified_at: held.verified_at,
-                payload: zlib_compress(&held.payload),
+                payload: held.payload.as_deref().map(zlib_compress),
                 kind: held.kind,
             })
             .collect();

@@ -20,7 +20,9 @@ pub struct InsertRow {
     pub digest: String,
     pub identity: (i64, i64, i64, i64),
     pub verified_at: f64,
-    pub payload: Vec<u8>,
+    /// The compressed payload BLOB for a new `verified` row; `None` for a
+    /// refresh, whose UPDATE leaves `verified_payload` untouched.
+    pub payload: Option<Vec<u8>>,
     /// The envelope's `kind`, carried so a repeat reference never re-reads the file.
     pub kind: String,
 }
@@ -226,6 +228,17 @@ impl Store {
         }
     }
 
+    /// Whether a valid metadata row exists for this digest, regardless of its
+    /// age or identity: the caller uses this to decide whether a full
+    /// verification will INSERT a new row (needs a payload) or UPDATE an
+    /// existing one (keeps the stored payload BLOB untouched).
+    pub fn has_row(&mut self, digest: &str) -> bool {
+        let Ok(key) = key(digest.as_bytes()) else {
+            return false;
+        };
+        self.row(digest, &key).is_some()
+    }
+
     /// The row for one digest: cached point result first, then one point query,
     /// then (past the measured break-even) one full index scan.
     fn row(&mut self, digest: &str, key: &[u8; 32]) -> Option<&Raw> {
@@ -295,6 +308,7 @@ impl Store {
         let Some(connection) = self.connection.as_mut() else {
             return;
         };
+        let mut applied = vec![true; rows.len()];
         let written = (|| -> rusqlite::Result<()> {
             let transaction = connection.transaction()?;
             {
@@ -311,7 +325,7 @@ impl Store {
                     "INSERT OR REPLACE INTO verified_payload (digest, payload) \
                      VALUES (?1, ?2)",
                 )?;
-                for row in rows {
+                for (index, row) in rows.iter().enumerate() {
                     let updated = update.execute(rusqlite::params![
                         row.digest,
                         row.identity.0,
@@ -322,6 +336,14 @@ impl Store {
                         row.kind,
                     ])?;
                     if updated == 0 {
+                        // No row to update: the digest is new. A row whose
+                        // payload was skipped because its metadata row was
+                        // present here was removed concurrently; leaving the
+                        // store as it was makes the next pass reverify it.
+                        let Some(payload) = &row.payload else {
+                            applied[index] = false;
+                            continue;
+                        };
                         insert_meta.execute(rusqlite::params![
                             row.digest,
                             row.identity.0,
@@ -331,7 +353,7 @@ impl Store {
                             row.verified_at,
                             row.kind,
                         ])?;
-                        insert_payload.execute(rusqlite::params![row.digest, row.payload])?;
+                        insert_payload.execute(rusqlite::params![row.digest, payload])?;
                     }
                 }
             }
@@ -346,7 +368,10 @@ impl Store {
         // The cache is the read path: a committed row must be visible to a later
         // reference in this pass, or the pass re-verifies what it just stored.
         if let Some(index) = self.rows.as_mut() {
-            for row in rows {
+            for (position, row) in rows.iter().enumerate() {
+                if !applied[position] {
+                    continue;
+                }
                 let Ok(digest) = key(row.digest.as_bytes()) else {
                     continue;
                 };
@@ -364,7 +389,10 @@ impl Store {
                 );
             }
         } else {
-            for row in rows {
+            for (position, row) in rows.iter().enumerate() {
+                if !applied[position] {
+                    continue;
+                }
                 let Ok(digest) = key(row.digest.as_bytes()) else {
                     continue;
                 };
@@ -626,7 +654,7 @@ mod tests {
             digest: digest.clone(),
             identity: (1, 2, 3, 4),
             verified_at: 100.0,
-            payload: vec![1],
+            payload: Some(vec![1]),
             kind: "probe".to_string(),
         }]);
         let hit = store.lookup(&digest, false).expect("point lookup hit");
@@ -645,6 +673,50 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
+    /// A refresh row carried without a payload updates the metadata and leaves
+    /// the existing payload BLOB untouched; a row without a payload and without
+    /// an existing metadata row is skipped rather than inserted without a BLOB.
+    #[test]
+    fn refresh_without_payload_keeps_the_stored_blob_and_never_inserts_an_orphan() {
+        let path = std::env::temp_dir()
+            .join(format!("mishe-records-store-refresh-{}.sqlite3", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let path_str = path.to_str().unwrap().to_string();
+        let mut store = Store::open(&path_str, true);
+        let digest = "ab".repeat(32);
+        store.insert(&[InsertRow {
+            digest: digest.clone(),
+            identity: (1, 2, 3, 4),
+            verified_at: 100.0,
+            payload: Some(vec![1, 2, 3]),
+            kind: "probe".to_string(),
+        }]);
+        assert!(store.has_row(&digest));
+        assert_eq!(store.lookup(&digest, true).unwrap().payload, Some(vec![1, 2, 3]));
+        store.insert(&[InsertRow {
+            digest: digest.clone(),
+            identity: (1, 2, 3, 5),
+            verified_at: 200.0,
+            payload: None,
+            kind: "probe".to_string(),
+        }]);
+        let hit = store.lookup(&digest, true).expect("refreshed hit");
+        assert_eq!((hit.identity, hit.verified_at), ((1, 2, 3, 5), 200.0));
+        assert_eq!(hit.payload, Some(vec![1, 2, 3]), "stored blob untouched");
+        let absent = "cd".repeat(32);
+        assert!(!store.has_row(&absent));
+        store.insert(&[InsertRow {
+            digest: absent.clone(),
+            identity: (5, 6, 7, 8),
+            verified_at: 300.0,
+            payload: None,
+            kind: "probe".to_string(),
+        }]);
+        assert!(store.lookup(&absent, false).is_none(), "no orphan metadata row");
+        assert!(!store.has_row(&absent));
+        let _ = std::fs::remove_file(&path);
+    }
+
     #[test]
     fn kindless_store_matches_kind_store_and_keeps_the_type_rule() {
         let path = std::env::temp_dir()
@@ -657,7 +729,7 @@ mod tests {
             digest: digest.clone(),
             identity: (1, 2, 3, 4),
             verified_at: 100.0,
-            payload: vec![1],
+            payload: Some(vec![1]),
             kind: "probe".to_string(),
         }]);
         let hit = kindless.lookup(&digest, false).expect("kindless point hit");
@@ -985,7 +1057,7 @@ mod tests {
             digest: digest.clone(),
             identity: (9, 8, 7, 6),
             verified_at: 200.0,
-            payload: vec![0xde, 0xad, 0xbe, 0xef],
+            payload: Some(vec![0xde, 0xad, 0xbe, 0xef]),
             kind: "probe".to_string(),
         }]);
         let hit = store.lookup(&digest, true).expect("refresh hit");
@@ -1004,7 +1076,7 @@ mod tests {
             digest: new_digest.clone(),
             identity: (10, 11, 12, 13),
             verified_at: 300.0,
-            payload: vec![1, 2, 3],
+            payload: Some(vec![1, 2, 3]),
             kind: "other".to_string(),
         }]);
         let hit = store.lookup(&new_digest, true).expect("new digest hit");

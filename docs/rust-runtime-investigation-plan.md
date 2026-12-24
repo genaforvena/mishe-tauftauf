@@ -8496,3 +8496,54 @@ is the parent's parse+observe (~0.6 CPU-s) only if the Rust side does not pay it
 back - the open question the earlier A/B answered "no" for the wired version.
 UNKNOWN: whether a Rust aggregate stream smaller than the fold's stderr would
 flip that trade; not measured.
+
+### 10.302 A store refresh no longer pays for a payload BLOB it will not write: 24.2 -> 11.7 CPU-s on 174,490 due rows (2026-12-24)
+
+10.301 closed the Python scan seams; the largest measured live consumer cost is
+now the Rust child `mishe-role-view` itself (senses 1.65-3.03 CPU-s, 85 MB in
+`rust-measurement-history`; genome 0.92 CPU-s with N=0). `--timings` on the
+live tape with the installed binary (`d4790799`) splits an all-hit pass as
+verify 0.51-0.89 s, fold 0.09-0.13 s, digest 0.016 s, 0.81-0.97 CPU-s total;
+the per-N slope from the history is (2.417-1.65)/(9964-3047) ~ 0.11 ms per
+full-verification row.
+
+A temp store copy whose hardlinked record files changed `ctime` forced every
+one of its 174,490 rows through the miss path (`decisions=24338/174490/118573`,
+`due_remaining 0`, `payload_rows` unchanged 174,490, i.e. every row was an
+UPDATE). The installed binary took 22.10 user + 2.08 sys = 24.18 CPU-s in
+38.06 s wall (verify_ns 37.56 s). Per-record micro-measure of 2,000 real record
+files: read 0.016 ms, JSON parse + canonical dump 0.067 ms, zlib level 6
+0.103 ms.
+
+The miss path always serialised and zlib-compressed the payload for every
+pending row, although `mishe-role-view` opens `Pass::open(home, false, false)`
+and never reads `last_payload`, and `Store::insert` ignores the payload
+whenever the metadata UPDATE matched (the stored BLOB is left untouched). Only
+a `--payloads` reader, or a digest with no `verified` row (INSERT), needs those
+bytes.
+
+Change: `Store::has_row` reports metadata presence; `Pass::entry` materialises
+the payload only when `payloads` is set or the digest has no metadata row;
+`Held.payload` and `InsertRow.payload` are `Option<Vec<u8>>`; `flush` compresses
+only materialised payloads; `Store::insert` writes the payload BLOB only when
+UPDATE matched 0, and skips the metadata/cache update for a payload-less row
+with no existing row (a concurrent delete; the next pass re-verifies it).
+
+Golden differential on a 40-record fixture (30 refreshes + 10 new digests),
+old installed binary vs the rebuilt one: decision stdout identical (`cmp`),
+metadata rows equal, every `verified_payload` blob sha256 equal, and
+`--payloads` stdout byte-identical on both the miss path and the hit path
+(280,315 B). On the 174,490-due-row temp store the new binary took 8.40 user +
+3.28 sys = 11.68 CPU-s (33.17 s wall, verify_ns 32.68 s), 52% less CPU; the
+all-hit pass is unchanged (0.44 + 0.37 = 0.81 CPU-s). Crate tests 13 pass
+(including the new `refresh_without_payload_keeps_the_stored_blob_and_never_inserts_an_orphan`),
+pytest `test_mishe_records_verify.py`, `test_feed_records.py`,
+`test_records_kind_index.py` 48 pass, and `test_feed.py` passes against the new
+binaries. The temp fixture lives under `SITE/artifacts/rust-plan-20261107/tmp-store-20261224`
+(ignored, not committed).
+
+The change alters store-write code in `rust/mishe-records` (the same store
+layout and bytes, verified above); it is committed for the ordinary release
+path, with the installed binaries rebuilt from HEAD as 10.300 did. The
+`mishe-records` install is component-managed, so its promotion follows the
+component ledger; the plan records the installed sha and source next.
