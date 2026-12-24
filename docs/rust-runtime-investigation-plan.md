@@ -8772,3 +8772,38 @@ trigger goes live only when the pin advances to a release containing this
 commit; the next completed hourly wave is the observation point (warm child
 user within band and `over: []`), and if the 18:00 run lands it also closes
 the cadence question above.
+
+### 10.309 The 18:00 wave landed GREEN and the 19:00 wave ran the live warm-child trigger (2026-12-24)
+
+The 18:00:22Z-18:01:02Z run completed in 38.3 s, exit 0 GREEN on release
+`1ff6fa257` (before the trigger commit), `over: []`. The 17:01 slice-memory
+skip did not repeat at the top of the hour (memory pressure some avg10 fell
+from 26.3 to below the 10 bar after the quiet poll), so the 10.308 cadence
+question is answered for now: the skips are sporadic, no timer offset is
+justified. Readings: senses `V=192616 N=6219 S=118733`, child
+`mishe-role-view` 0.874 user + 0.620 system = 1.494 CPU-s; genome
+`V=198820 N=15 S=118733`, child 0.477 user + 0.467 system = 0.943 CPU-s;
+both views equal to live and cache hit. Senses was cold (`N=6219`), so the
+warm-only trigger does not judge it; its 0.874 user fits the ~0.09 ms/row
+payload slope (0.56) plus the ~0.3 CPU-s base, confirming the warm scope
+does not false-RED on burst rows.
+
+The pin moved at 18:47Z to release `55ece9c77`, which carries the trigger
+commit `3aa895581` (`git merge-base --is-ancestor` ok); the pinned
+`checks/rust-measurement.py` matched the tree byte for byte (sha256
+`f9196172c2707ce88e3d31f4b8494e0a6a45c2672c07c8de9e6479e80af89d50`). The
+19:00:56Z-19:01:34Z timer run (37.9 s, exit 0) then ran that release:
+`rust-measurement-latest.json` records
+`triggers: {cpu_s: 5.0, rss_kb: 204800, warm_child_user_s: 0.8}` and
+`over: []`. Readings: senses `V=196023 N=2813 S=118743` (cold, child 0.724
+user + 0.639 system = 1.363 CPU-s), genome `V=198836 N=0 S=118743` (warm,
+child 0.477 user + 0.451 system = 0.927 CPU-s, inside the 0.80 bar); both
+views equal, calm pair closed, digest pair open. The warm-trigger path is
+now live and observed in-band on the genome row; a RED exercise stays with
+the unit test (the producer itself has not seen a >0.80 warm row, which
+would mean a regression).
+
+Verified across the whole post-fix history (2026-12-24T05:46Z onward): warm
+rows (`N<=300`) read 0.436-0.549 child user for genome and 0.523-0.549 for
+the one warm senses row, so the 0.80 bar keeps ~1.45x headroom and the cold
+senses rows (0.72-1.12) stay under the slope rule by design.
