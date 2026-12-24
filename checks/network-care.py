@@ -6,6 +6,7 @@
   uplink    the WAN receive-drop rate (eth0 rx_dropped) from router readings stays under the bound
   vpn       sing-box is running and tun0 is up in the newest router reading
   wifi      the read-only iwinfo channel/noise and frame-loss sub-readings are present and plausible
+  wifi-quality  a band's failed-transmit share stays much worse than usual for two completed hours
   load      the router's own load/free-RAM self-limit is not breached for long
   devices   the named household devices answer their own pings (network/devices.jsonl)
   probe     the newest network-probe row is fresh and carries the 0.2.0 host block (cpu/io pressure)
@@ -545,6 +546,14 @@ def wifi(home):
     return code
 
 
+def wifi_quality(home):
+    import network_view as nv
+    nv.ROUTER_LOG = home / "network" / "router.jsonl"
+    code, message = nv.wifi_quality_state(time.time())
+    print(message, file=sys.stderr if code else sys.stdout)
+    return code
+
+
 LOAD_MAX_AGE_S = 900         # the newest load reading must be this fresh, else UNKNOWN
 
 
@@ -878,7 +887,7 @@ def endpoint(home):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("what", choices=("window", "progress", "uplink", "vpn", "wifi", "load", "devices", "probe", "endpoint"))
+    ap.add_argument("what", choices=("window", "progress", "uplink", "vpn", "wifi", "wifi-quality", "load", "devices", "probe", "endpoint"))
     ap.add_argument("--home", type=Path, required=True)
     ap.add_argument("--repo", type=Path, required=True)
     ap.add_argument("--session", default="plants")
@@ -889,6 +898,8 @@ def main():
         return vpn(a.home)
     if a.what == "wifi":
         return wifi(a.home)
+    if a.what == "wifi-quality":
+        return wifi_quality(a.home)
     if a.what == "load":
         return load(a.home)
     if a.what == "devices":

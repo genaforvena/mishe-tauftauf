@@ -156,3 +156,15 @@ Terms used below:
    stays display-only and no alarm duty is warranted. The trigger to revisit is two consecutive
    `much worse` hours on one band, or a sustained run that the window already labels `Nh+`
    (e.g. `2h+`); both are visible in the pane before any new signal is added.
+
+   **Recheck 2026-12-24 23:30Z:** the trigger was met on 5 GHz. The window read `5 GHz 23.0%
+   last 58 min, much worse 11h+ (usual 7.1%; the band has run above it for at least 11 h,
+   median of 23 measured hours 9.7%)`; hourly counters show the failed share jumped from
+   7-10% through 12-24 12Z to 19-27% from 13Z onward (RX CRC also rose, 2.3M at 19Z). The only
+    client on 5 GHz is WIN-Q6GL9FIR3QI at -34 dBm, so this is retry/contention on a strong
+    link, not distance. **Decision:** add the `network-wifi-quality` duty (checker subcommand
+    `wifi-quality`): RED when a band is `much worse` than its rested baseline for two
+    consecutive completed hours or in the current hour after one such hour; a single bad hour
+    and a band with no usual stay GREEN; missing/stale counters are UNKNOWN. The window
+    comparison stays as it was; the duty reuses its hourly scoring. Recheck the first run
+    after delivery and confirm one calm hour clears it.

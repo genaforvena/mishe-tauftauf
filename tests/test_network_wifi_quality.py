@@ -494,3 +494,76 @@ def test_a_garbled_band_with_no_device_read_makes_no_client_claim(tmp_path, monk
     monkeypatch.setattr(view, "DEVICES_LOG", tmp_path / "missing.jsonl")
     line = view.wifi_quality_line(now=USUAL_NOW)
     assert "RX with CRC" in line and "clients answer" not in line, line
+
+
+def band_history(now, hours, share24, share5, step=300):
+    """Router reads with cumulative counters; each band fails its own share of sends."""
+    rows, c24, c5 = [], {"tx_ok": 0, "tx_fail": 0}, {"tx_ok": 0, "tx_fail": 0}
+    t, uptime = now - hours * 3600, 100000.0
+    while t <= now:
+        for counters, share in ((c24, share24), (c5, share5)):
+            sends = 1000
+            failed = int(sends * share(t, now))
+            counters["tx_ok"] += sends - failed
+            counters["tx_fail"] += failed
+        rows.append(router_row(t, uptime, dict(c24), dict(c5)))
+        t += step
+        uptime += step
+    return rows
+
+
+def test_quality_detector_reds_a_sustained_much_worse_5ghz_run(tmp_path, monkeypatch):
+    # 5 GHz runs 30% failed against a 5% usual for the last two completed hours and now.
+    def share5(t, now):
+        age_h = (now - t) / 3600.0
+        return 0.30 if age_h < 3.0 else 0.05
+    rows = band_history(USUAL_NOW, 30, lambda t, now: 0.05, share5)
+    write_rows(tmp_path, monkeypatch, rows)
+    code, msg = view.wifi_quality_state(now=USUAL_NOW)
+    assert code == 2, msg
+    assert "5 GHz" in msg and "much worse than usual 5.0%" in msg and "h+" in msg, msg
+    assert "2.4 GHz" in msg and "about usual" in msg, msg
+
+
+def test_quality_detector_green_on_a_steady_band(tmp_path, monkeypatch):
+    rows = band_history(USUAL_NOW, 30, lambda t, now: 0.05, lambda t, now: 0.05)
+    write_rows(tmp_path, monkeypatch, rows)
+    code, msg = view.wifi_quality_state(now=USUAL_NOW)
+    assert code == 0, msg
+    assert "2.4 GHz" in msg and "5 GHz" in msg and "about usual" in msg, msg
+
+
+def test_quality_detector_green_on_one_bad_hour(tmp_path, monkeypatch):
+    # Only the current rolling hour is bad: a single hour is a blip, not a sustained run.
+    def share5(t, now):
+        return 0.30 if (now - t) < 1200.0 else 0.05
+    rows = band_history(USUAL_NOW, 30, lambda t, now: 0.05, share5)
+    write_rows(tmp_path, monkeypatch, rows)
+    code, msg = view.wifi_quality_state(now=USUAL_NOW)
+    assert code == 0, msg
+
+
+def test_quality_detector_green_on_a_band_with_no_usual_yet(tmp_path, monkeypatch):
+    rows = band_history(USUAL_NOW, 1, lambda t, now: 0.05, lambda t, now: 0.30)
+    write_rows(tmp_path, monkeypatch, rows)
+    code, msg = view.wifi_quality_state(now=USUAL_NOW)
+    assert code == 0, msg
+    assert "no usual yet" in msg, msg
+
+
+def test_quality_detector_unknown_on_a_stale_read(tmp_path, monkeypatch):
+    rows = band_history(USUAL_NOW - view.STALE_ROUTER_S - 60, 30,
+                        lambda t, now: 0.05, lambda t, now: 0.30)
+    write_rows(tmp_path, monkeypatch, rows)
+    code, msg = view.wifi_quality_state(now=USUAL_NOW)
+    assert code == 3, msg
+    assert "min old" in msg, msg
+
+
+def test_quality_detector_unknown_when_a_band_has_no_counters(tmp_path, monkeypatch):
+    rows = band_history(USUAL_NOW, 30, lambda t, now: 0.05, lambda t, now: 0.05)
+    rows[-1]["radios"] = [rows[-1]["radios"][0]]
+    write_rows(tmp_path, monkeypatch, rows)
+    code, msg = view.wifi_quality_state(now=USUAL_NOW)
+    assert code == 3, msg
+    assert "5 GHz transmission counters missing" in msg, msg

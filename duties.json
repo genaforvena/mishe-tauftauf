@@ -1971,6 +1971,30 @@
       "replaces": []
     },
     {
+      "name": "network-wifi-quality",
+      "command": [
+        "{python}",
+        "{repo}/checks/network-care.py",
+        "wifi-quality",
+        "--home",
+        "{home}",
+        "--repo",
+        "{repo}"
+      ],
+      "every": 300,
+      "timeout": 30,
+      "max_age": 900,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "network",
+      "covers": "a band's failed-transmit share from the recorded router transmit counters in network/router.jsonl: RED when a band is 'much worse' than its own rested baseline (twice the usual share and ten points above it) for two consecutive completed hours, or in the current hour after at least one such completed hour; UNKNOWN when no fresh reading carries transmission counters, a band's counters are missing, or the last-hour rate cannot be bracketed; GREEN when both bands are measured and neither is in such a run (a single bad hour and a band with no usual yet stay GREEN); the rate counts retries, so this says the radio works harder than usual, not why",
+      "replaces": []
+    },
+    {
       "name": "network-window",
       "command": [
         "{python}",

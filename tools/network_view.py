@@ -2376,6 +2376,88 @@ def wifi_usuality(rate, earlier, lifetime=None, unit="%", severity=_wifi_severit
     return f", {label}{span} (usual {usual:.1f}{unit}{since_boot}{since})"
 
 
+def wifi_quality_state(now=None, rows=None):
+    """Detect a sustained band retry degradation from the recorded transmit counters.
+
+    Returns (code, message): 0 GREEN, 2 RED, 3 UNKNOWN. The signal fires only when a
+    band is `much worse` than its own baseline (_wifi_severity level 2) for at least two
+    consecutive completed hours, or the current hour is much worse after at least one
+    completed much-worse hour. This is the revisit trigger recorded in
+    docs/network-gaps.md on 2026-11-20; until 2026-12-24 no such run had occurred, and
+    the 5 GHz band started one around 12-24 13Z. A single bad hour, a band that merely
+    looks busy against a quiet median, and a band with no rested baseline (no usual yet)
+    stay GREEN; the rate counts retries, so this says the radio is working harder than
+    usual, not why. Missing, stale or incomplete counters are UNKNOWN, never calm.
+    """
+    now = time.time() if now is None else now
+    reads = router_rows() if rows is None else rows
+    reads = [r for r in reads if isinstance(r, dict) and r.get("ok")
+             and isinstance(r.get("radios"), list) and r.get("uptime_s") is not None
+             and any(isinstance(radio, dict) and isinstance(radio.get("stats"), dict)
+                     for radio in r["radios"])]
+    if not reads:
+        return 3, "network-care: no Wi-Fi transmission counters in the router reads"
+    last = reads[-1]
+    ago = now - last["ts"]
+    if ago > STALE_ROUTER_S:
+        return 3, (f"network-care: newest Wi-Fi transmission counters are "
+                   f"{ago / 60:.0f} min old")
+    unknown, alarming, calm = [], [], []
+    seen = set()
+    for radio in last["radios"]:
+        if not isinstance(radio, dict):
+            continue
+        band = radio.get("band", "?")
+        seen.add(band)
+        stats = radio.get("stats")
+        total = _radio_sends(stats) if isinstance(stats, dict) else None
+        if not total:
+            unknown.append(f"{band} GHz transmission counters missing from the newest read")
+            continue
+        lifetime = 100.0 * stats["tx_fail"] / total
+        hourly = _hour_attempt_rates(reads, band, now)
+        usual, run_hours, used_lifetime = _wifi_run_baseline(hourly, lifetime)
+        got = _radio_fail_window(reads, band, now - 3600, now)
+        if got is None:
+            unknown.append(f"{band} GHz last hour UNKNOWN")
+            continue
+        fails, sends, span = got
+        rate = 100.0 * fails / sends
+        if usual is None:
+            calm.append(f"{band} GHz {rate:.1f}% last {span / 60:.0f} min, no usual yet")
+            continue
+        level = _wifi_severity(rate, usual)
+        completed_much = 0
+        for past in hourly:
+            if past is None or _wifi_severity(past, usual) < 2:
+                break
+            completed_much += 1
+        sustained = completed_much >= 2 or (level == 2 and completed_much >= 1)
+        hours = max(completed_much, run_hours if level else 0)
+        since_boot = " since boot" if used_lifetime else ""
+        if sustained:
+            alarming.append(
+                f"{band} GHz {rate:.1f}% last {span / 60:.0f} min, much worse than "
+                f"usual {usual:.1f}%{since_boot} for {hours}h+")
+        else:
+            word = "much worse" if level == 2 else ("worse" if level == 1 else "about usual")
+            span_txt = f" {completed_much}h+" if completed_much else ""
+            calm.append(f"{band} GHz {rate:.1f}% last {span / 60:.0f} min, {word}{span_txt} "
+                        f"(usual {usual:.1f}%{since_boot})")
+    for band in nb.EXPECTED_BANDS:
+        if band not in seen:
+            unknown.append(f"{band} GHz transmission counters missing from the newest read")
+    if alarming:
+        return 2, ("network-care: Wi-Fi quality RED: " + "; ".join(
+            alarming + calm + unknown))
+    if unknown:
+        return 3, ("network-care: Wi-Fi quality UNKNOWN: "
+                   + "; ".join(unknown + calm))
+    if not calm:
+        return 3, "network-care: the router read carried no usable transmission counters"
+    return 0, "network-care: Wi-Fi quality GREEN (" + "; ".join(calm) + ")"
+
+
 def wifi_quality_line(now=None):
     """Share of Wi-Fi transmissions that failed, and the driver's own error rate, from the recorded
     per-radio ``iwpriv ... stat`` counters.
