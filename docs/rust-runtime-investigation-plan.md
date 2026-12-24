@@ -8731,3 +8731,44 @@ Trend of control-adjusted total slopes: 05:46 0.090, 06:47 0.082, 07:00
 0.098, 08:50 0.123, 11:54 0.130, 12:55 0.115, 13:58 0.103, 15:58 0.093
 (N=260, noise-limited). Seam stays closed; a wave at >=0.17 ms/row
 control-adjusted, or two consecutive >=0.15 with N>=5000, reopens it.
+
+### 10.308 Warm-row fold-child user bar installed; the 16:59 run skipped on slice memory pressure (2026-12-24)
+
+No completed wave arrived this hour. The 16:59:38Z-17:01:08Z run was `skipped`
+before any fold: slice memory pressure some avg10 26.3 against the 10 bar
+after the 90 s quiet poll (exit 3, no fold performed). The 15:58 GREEN `.seen`
+stood, so the signal stayed GREEN; the next timer firing is 18:00:13Z.
+Slice-memory skips are now the binding cadence gap: the history holds 11,
+and three of the last four landed today (10:54 46.7, 14:59 37.25, 17:01
+26.3). If 18:00 also skips repeatedly, the signal ages to UNKNOWN on expiry;
+resolver rust-plan, bounded action: inspect what drives slice memory pressure
+during the top-of-hour quiet poll (concurrent producer burst vs. slice
+`MemoryCurrent`), and consider a timer offset if it is the hourly burst;
+disposition 2026-12-25.
+
+The dominant live seam is still the Rust fold child `mishe-role-view`
+(~1.0 CPU-s in the warm band, plan 10.307), but the producer's published
+verdict only bounded the Python reader (5 CPU-s) and RSS, and the 10.208
+manual reopen rule (calm warm row role-view user > 1.1 CPU-s) is now >2x the
+post-payload-fix warm band: post-fix green rows with `N` < 300 read
+`mishe-role-view` user senses 0.466-0.549 CPU-s (4 readings, median 0.506)
+and genome 0.451-0.546 (12 readings, median 0.470) across 12 samples, child
+totals 0.868-1.023 CPU-s. A 2x regression of the Rust child would still
+read GREEN.
+
+Committed: a deterministic warm-row trigger in `checks/rust-measurement.py`.
+A reading is warm when `record_decisions.N` is finite and <= `WARM_N_MAX`
+(300); a warm reading whose fold child (`mishe-role-view` or `mishe-records`)
+user CPU exceeds `--warm-child-user-trigger` (default 0.80 CPU-s, ~1.45x the
+observed maximum) goes into `over` and makes the verdict RED, naming role,
+child, user CPU and N in the message and artifact. Cold/burst rows stay under
+the control-adjusted slope rule (no total bar; plan 10.210). The artifact's
+`triggers` now records `warm_child_user_s`. Checks: new
+`test_warm_fold_child_user_trigger_bounds_the_rust_child` covers the warm
+band, a warm hit, a cold burst ignored, and missing decisions/child time
+silent; `tests/test_rust_measurement.py` 88 passed; `tools/check_parsing.py`
+PASS. The producer runs `runtime/current/checks/rust-measurement.py`, so the
+trigger goes live only when the pin advances to a release containing this
+commit; the next completed hourly wave is the observation point (warm child
+user within band and `over: []`), and if the 18:00 run lands it also closes
+the cadence question above.

@@ -11,11 +11,16 @@ reopen by hand.
 The 5 CPU-s bar stays on the Python reader, whose history (3.2-4.4 CPU-s) is the
 calibration. The fold also spends CPU in the Rust children `feed.py` spawns, so
 each reading records `children_cpu_s` and their sum `fold_cpu_s`, and the summary
-prints reader, children and total. There is deliberately no bar on the total yet:
-a forced fold at load1 4.34 on 3 CPUs measured senses children 19.6 s (total
+prints reader, children and total. Cold due-cohort folds carry no total bar: a
+forced fold at load1 4.34 on 3 CPUs measured senses children 19.6 s (total
 23.6) against 3.1-3.6 s in eight quiet folds (plan 10.54/10.55), so a total bar
-calibrated on quiet runs would flap under contention. Every run now records both
-quantities in the history, which is where the total's own bar will be calibrated.
+calibrated on quiet runs would flap under contention; cold rows stay under the
+control-adjusted slope rule. Warm rows (record_decisions `N` at most 300) do
+carry a bar on the fold-child user time since the payload fix made them the
+dominant seam: post-fix warm rows read `mishe-role-view` user 0.451-0.549
+CPU-s, and a calm-band warm row above 0.80 user CPU-s is RED (plan 10.308).
+Every run records all of these quantities in the history, which is where the
+cold bar stays to be calibrated.
 
 For each role a fresh child first reads the existing role cache the way a wake
 does. The forced full fold runs second because it can replace that cache.
@@ -58,10 +63,11 @@ and only severe contention skips (plan 10.45). An unreadable load, slice PSI,
 pressure or meminfo file is still UNKNOWN, never GREEN.
 
 Verdicts:
-  GREEN   0  every role measured under both triggers, the live and rebuilt views
+  GREEN   0  every role measured under its triggers, the live and rebuilt views
               agree, and the installed bytes match the release source.
-  RED     2  either reading is over a reader CPU or RSS trigger, or the live
-              view disagrees with the rebuilt one on a still tape.
+  RED     2  either reading is over a reader CPU or RSS trigger, a warm fold
+              child's user time is over its bar, or the live view disagrees
+              with the rebuilt one on a still tape.
   UNKNOWN 3  skipped by the host guard, a child failed, the site is missing, or
               the installed bytes could not be checked against the release.
 
@@ -217,6 +223,14 @@ def _crate_pathspec(crate: str) -> tuple[str, ...]:
 DEFAULT_ROLES = ("senses", "genome")
 DEFAULT_CPU_TRIGGER_S = 5.0  # the Python reader's own CPU; long history, 3.2-4.4 s
 DEFAULT_RSS_TRIGGER_KB = 200 * 1024
+# Warm-row fold-child user CPU bar (plan 10.308): a forced fold that
+# re-verifies at most this many due rows is "warm". Post-payload-fix warm
+# rows read `mishe-role-view` user 0.451-0.549 CPU-s (16 role readings across
+# 12 green samples on 2026-12-24), so 0.80 sits ~1.45x above the observed
+# maximum and catches a regression in the dominant Rust child that the 5
+# CPU-s Python reader bar cannot see. Cold/burst rows keep the slope rule.
+WARM_N_MAX = 300
+DEFAULT_WARM_CHILD_USER_TRIGGER_S = 0.80
 DEFAULT_MAX_LOAD_FRAC = 1.0  # recorded fact only; see host_guard — host loadavg counts tasks outside the plant slice, so it cannot judge this slice's headroom
 DEFAULT_MAX_SLICE_CPU_FULL = 10.0  # slice cpu.pressure full avg10 %, the plant-cpu-throttle STALL_PRESSURE (10): runnable slice work stalls only when the quota binds
 # A busy slice is usually a wake that ends in minutes, and PSI avg10 decays over
@@ -1160,7 +1174,32 @@ def _fold_user(reading: dict, child: str) -> float | None:
     return user if _finite_number(user) and user > 0 else None
 
 
+def warm_child_over(readings: list[dict], bar: float) -> list[str]:
+    """Warm-row fold-child user CPU over the bar (plan 10.308).
+
+    Only warm rows are judged: `record_decisions` must carry a finite `N` at
+    or below `WARM_N_MAX`. Cold rows price the due cohort and stay under the
+    slope rule. Missing decisions or child time produce no hit (UNKNOWN, not
+    a fabricated zero).
+    """
+    out = []
+    for reading in readings:
+        decisions = reading.get("record_decisions")
+        if not isinstance(decisions, dict):
+            continue
+        n = decisions.get("N")
+        if not _finite_number(n) or n > WARM_N_MAX:
+            continue
+        for child in PAIR_CHILDREN:
+            user = _fold_user(reading, child)
+            if user is not None and user > bar:
+                out.append(f"{reading.get('role')} warm fold child {child} user "
+                           f"{user} CPU-s > {bar:g} (N={n:g})")
+    return out
+
+
 def _wait_of(reading: dict) -> float | None:
+
     """Off-CPU wall time of one reading: elapsed minus the fold CPU it charged.
 
     The fold verdict is CPU-s, so a sample can pass it while its wall clock
@@ -1441,6 +1480,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--roles", default=",".join(DEFAULT_ROLES))
     parser.add_argument("--cpu-trigger", type=float, default=DEFAULT_CPU_TRIGGER_S)
     parser.add_argument("--rss-trigger-kb", type=int, default=DEFAULT_RSS_TRIGGER_KB)
+    parser.add_argument("--warm-child-user-trigger", type=float,
+                        default=DEFAULT_WARM_CHILD_USER_TRIGGER_S)
     parser.add_argument("--max-load", type=float, default=None,
                         help="absolute load1 bar, only when given; by default host load is "
                              "recorded but never judged (see host_guard)")
@@ -1535,6 +1576,7 @@ def main(argv: list[str] | None = None) -> int:
         if live["maxrss_kb"] > args.rss_trigger_kb:
             over.append(f"{r['role']} live rss {live['maxrss_kb'] // 1024} MB > "
                         f"{args.rss_trigger_kb // 1024} MB")
+        over.extend(warm_child_over([r], args.warm_child_user_trigger))
         if live["view_digest"] != r["view_digest"] or live["entries"] != r["entries"]:
             moved = r["tape"]["before"] != r["tape"]["after"]
             # A tape that moved between the two folds is a sampling race: the
@@ -1604,7 +1646,8 @@ def main(argv: list[str] | None = None) -> int:
                 "readings": readings,
                 "release": release,
                 "provenance_error": release_error,
-                "triggers": {"cpu_s": args.cpu_trigger, "rss_kb": args.rss_trigger_kb},
+                "triggers": {"cpu_s": args.cpu_trigger, "rss_kb": args.rss_trigger_kb,
+                             "warm_child_user_s": args.warm_child_user_trigger},
                 "guard": guard,
                 "over": over,
                 "disagree": disagree,

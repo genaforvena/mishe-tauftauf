@@ -639,6 +639,32 @@ def test_trigger_hit_is_red(tmp_path):
     assert "V/N/S " in proc.stderr, proc.stderr
 
 
+def test_warm_fold_child_user_trigger_bounds_the_rust_child():
+    # Plan 10.308: post-fix warm rows (N<=300) read mishe-role-view user
+    # 0.451-0.549 CPU-s. The 0.80 bar sits ~1.45x above that maximum, so the
+    # dominant Rust child gets a RED trigger the 5 CPU-s reader bar cannot see.
+    mod = check_module()
+    def reading(role, n, user):
+        return {"role": role,
+                "record_decisions": {"V": 198000, "N": n, "S": 118700},
+                "child_cpu_split_by_exe": {"mishe-role-view": {"user": user,
+                                                               "system": 0.46}}}
+    assert mod.warm_child_over([reading("senses", 0, 0.55)], 0.80) == []
+    assert mod.warm_child_over([reading("senses", 260, 0.549)], 0.80) == []
+    hits = mod.warm_child_over([reading("genome", 50, 1.10)], 0.80)
+    assert len(hits) == 1
+    assert "genome warm fold child mishe-role-view user 1.1 CPU-s > 0.8" in hits[0]
+    assert "N=50" in hits[0]
+    # A cold due-cohort burst is priced by the slope rule, not this bar.
+    assert mod.warm_child_over([reading("senses", 6836, 1.10)], 0.80) == []
+    # Missing decisions or child time stay silent, never a fabricated hit.
+    assert mod.warm_child_over([{"role": "senses", "record_decisions": None,
+                                 "child_cpu_split_by_exe": {}}], 0.80) == []
+    assert mod.warm_child_over([reading("senses", 10, 0.0)], 0.80) == []
+    assert mod.DEFAULT_WARM_CHILD_USER_TRIGGER_S == 0.80
+    assert mod.WARM_N_MAX == 300
+
+
 def test_install_records_missing_is_unknown_not_green(tmp_path):
     # A CPU reading of a path whose installed bytes nobody verified cannot be GREEN
     # on its own; the verdict is the site's state, not just the fold number.
