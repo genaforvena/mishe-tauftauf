@@ -8547,3 +8547,18 @@ layout and bytes, verified above); it is committed for the ordinary release
 path, with the installed binaries rebuilt from HEAD as 10.300 did. The
 `mishe-records` install is component-managed, so its promotion follows the
 component ledger; the plan records the installed sha and source next.
+
+Installed from committed `dd5563e11`: `mishe-records` was promoted through the
+component ledger (`mishe component promote mishe-records dd5563e11` with the
+previous release's check; component verify GREEN, `current` -> `dd5563e1`,
+bin sha256 `dc883673...`, previous `fcd41423...`). `mishe-role-view` was rebuilt
+from HEAD and installed (`fd07696e...`, source `dd5563e1`); `mishe-snapshot`
+was rebuilt and installed too because it path-depends on `mishe-records`
+(`77ed22d5...`, source `dd5563e1`); its `--project` stdout on the frozen
+291 MB tape is sha256 `5380a090...` for both the old and new binaries
+(1.41 vs 1.55 user s). A fresh `checks/rust-measurement.py` run then reported
+GREEN, 9 binaries checked, no drift/dirty/broken/unknown, with live readings:
+senses reader 0.258 + child 0.873 = 1.13 CPU-s, 81,360 KB, view equal and cache
+hit; genome 0.219 + 0.884 = 1.103 CPU-s, 75,284 KB. The reader child cost is
+now under 0.9 CPU-s for an all-hit pass; a due-row pass no longer pays for the
+payload work of refreshed rows.
