@@ -8807,3 +8807,60 @@ Verified across the whole post-fix history (2026-12-24T05:46Z onward): warm
 rows (`N<=300`) read 0.436-0.549 child user for genome and 0.523-0.549 for
 the one warm senses row, so the 0.80 bar keeps ~1.45x headroom and the cold
 senses rows (0.72-1.12) stay under the slope rule by design.
+### 10.310 The 20:01 wave lands GREEN on the warm trigger; the total slope edge is system time, user slope flat (2026-12-24)
+
+The 20:01:29Z `rust-measurement` run is GREEN (exit 0) on release
+`9dbb767887` (9 binaries checked, no drift/ahead/broken/dirty/unknown;
+calm pair closed, digest pair open; `triggers: {cpu_s: 5.0, rss_kb:
+204800, warm_child_user_s: 0.8}` and `over: []`). This is the second
+consecutive completed hourly wave (18:01, 19:01, 20:01), so the 10.308
+slice-memory skip cadence stays closed.
+
+Readings: senses `V=197635 N=1201 S=118753`, entries 36414, digest
+`8554bacfb65a82d1` (live equals rebuild); child `mishe-role-view` 0.564
+user + 0.518 system = 1.082 CPU-s, peak 81,508 KB; reader 0.236; live
+cached fold 0.188. Genome `V=198836 N=0 S=118753`, entries 30368, digest
+`bb2b35400174d6fe`; child 0.478 user + 0.400 system = 0.878 CPU-s, peak
+75,268 KB; reader 0.199. Genome is warm (`N=0`) and reads 0.478 child
+user, inside the 0.80 warm bar with 1.67x headroom; senses is cold
+(`N=1201`) and judged by the slope rule.
+
+Control-adjusted slopes across the whole post-fix history (`N` deltas
+1201-8077, same `mishe-role-view` child):
+
+| wave | N_s | N_g | user | system | total |
+| --- | --- | --- | --- | --- | --- |
+| 05:46 | 6836 | 131 | 0.056 | 0.038 | 0.094 |
+| 07:49 | 8152 | 75 | 0.073 | 0.045 | 0.117 |
+| 08:50 | 2691 | 0 | 0.097 | 0.026 | 0.123 |
+| 09:51 | 654 | 0 | 0.101 | 0.058 | 0.159 |
+| 11:54 | 2876 | 0 | 0.092 | 0.039 | 0.130 |
+| 12:55 | 3104 | 50 | 0.069 | 0.047 | 0.117 |
+| 13:58 | 1197 | 50 | 0.095 | 0.008 | 0.103 |
+| 15:58 | 260 | 2 | 0.109 | -0.012 | 0.097 |
+| 18:01 | 6219 | 15 | 0.064 | 0.025 | 0.089 |
+| 19:01 | 2813 | 0 | 0.088 | 0.067 | 0.155 |
+| 20:01 | 1201 | 0 | 0.072 | 0.098 | 0.170 |
+
+The user slope (the due-row CPU the payload fix targets) is flat at
+0.056-0.109 ms/row, 0.072 at 20:01. The total reaches 0.170 at 20:01 only
+through the system delta (senses 0.518 vs genome 0.400), and the same
+system swing already appeared at 09:51 (0.159 on N=654). Rules as written:
+N is below 5000 for the two-wave >=0.15 clause, and the single-wave bar is
+met on N=1201 whose noise band is ~0.09-0.17 ms/row from a 0.1-0.2 CPU-s
+child spread; against the static 10.304 all-hit baseline the same row is
+total 0.147 (user 0.077, system 0.071). No reopen: the system seam (file
+stats and page-cache reads) is host-pressure-sensitive, not due-row work.
+What would change it: a control-adjusted total >=0.17 with N>=5000, two
+consecutive >=0.15 with N>=5000, or the user slope leaving 0.15.
+
+Standing question: no new A/B candidate. The largest measured live item is
+still the Rust fold child (1.08 CPU-s senses, 0.88 genome all-hit); its
+split is the contract-pinned per-reference `fstatat` on the system side and
+the store lookup plus line scan on the user side, and every priced
+candidate since 10.238 is cut, refuted (10.254, 10.261, 10.263, 10.264) or
+below the ~2% keep bar (10.264). The surviving candidate remains the
+all-hit pass itself, which 10.302 split as verify 0.51-0.89 s, fold
+0.09-0.13 s, digest 0.016 s of 0.81-0.97 CPU-s; no bounded change has
+moved it since the payload fix. Next measurement: the 21:00 wave with an
+N>=1000 due cohort.
