@@ -78,8 +78,56 @@ def isolation_problems(plants: dict, unit_dir) -> dict:
     return out
 
 
-def derive_free(budget: dict, now: float) -> tuple[str | None, str]:
-    """(value, reason) of ``budget-free``; value None means UNKNOWN."""
+def sibling_free_keys(dst_home) -> set | None:
+    """Candidate keys of the free models a sibling's own engine configs name, else None.
+
+    A sibling's ``budget-free`` gate admits only the models its engines actually run, so the
+    shared verdict must be judged against that roster, not this plant's. The sources are the
+    two shapes a sibling site carries (2026-12-24: tgft/gbt/gk pinned before routes.json use
+    one legacy ``engines/<role>.json`` per role with ``engine``/``model``+``account``; newer
+    pins use ``engine/routes.json`` with free candidates). Read-only evidence.
+    """
+    home = Path(dst_home)
+    keys: set = set()
+    found = False
+    try:
+        routes = read_json(home / "engine" / "routes.json")
+    except (OSError, ValueError):
+        routes = None
+    if isinstance(routes, dict) and isinstance(routes.get("roles"), dict):
+        found = True
+        for cands in routes["roles"].values():
+            if not isinstance(cands, list):
+                continue
+            for cand in cands:
+                if (isinstance(cand, dict) and cand.get("free") is True
+                        and isinstance(cand.get("model"), str)):
+                    keys.add(f"omp:{cand['model']}:-")
+    engines = home / "engines"
+    if engines.is_dir():
+        for path in sorted(engines.glob("*.json")):
+            try:
+                cfg = read_json(path)
+            except (OSError, ValueError):
+                continue
+            if not isinstance(cfg, dict) or not isinstance(cfg.get("model"), str):
+                continue
+            found = True
+            engine = cfg.get("engine") if isinstance(cfg.get("engine"), str) else "omp"
+            account = cfg.get("account") if isinstance(cfg.get("account"), str) else "-"
+            keys.add(f"{engine}:{cfg['model']}:{account}")
+    return keys if found else None
+
+
+def derive_free(budget: dict, now: float, *, keys: set | None = None) -> tuple[str | None, str]:
+    """(value, reason) of ``budget-free``; value None means UNKNOWN.
+
+    ``keys`` restricts the verdict to the free models a sibling's own roster names (tgft
+    2026-12-24: its only model iceman-contributor-free was cooling while this plant's other
+    free routes kept the shared signal GREEN and drove ~600 wasted 429 wakes a day). When
+    the sibling names no model this view tracks, the source-wide verdict stands: there is
+    nothing in the shared file to judge that roster by.
+    """
     produced = budget.get("produced_at")
     if not isinstance(produced, (int, float)) or now - produced > budget_producer.MAX_AGE_S:
         return None, "budget.json is older than its freshness bound"
@@ -88,8 +136,16 @@ def derive_free(budget: dict, now: float) -> tuple[str | None, str]:
     # free route was cooling. `in_routes` alone is not enough: budget.json's free row keeps
     # `in_routes: true` for a key retired after the ledger tally, so the retired set decides.
     retired = set((budget.get("retired_models") or {}))
-    free = [k for k, v in (budget.get("free_models") or {}).items()
-            if isinstance(v, dict) and v.get("free") and v.get("in_routes") and k not in retired]
+    admitted = [k for k, v in (budget.get("free_models") or {}).items()
+                if isinstance(v, dict) and v.get("free") and v.get("in_routes") and k not in retired]
+    if keys is not None:
+        tracked = set((budget.get("free_models") or {})) & keys
+        if tracked:
+            admitted = [k for k in admitted if k in tracked]
+        else:
+            # The sibling runs models this view does not track; keep the source verdict.
+            keys = None
+    free = admitted
     if not free:
         return None, "no free route is registered"
     cooling = budget.get("cooling") or {}
@@ -99,9 +155,10 @@ def derive_free(budget: dict, now: float) -> tuple[str | None, str]:
     cooled = {engine_router.split_cooling_key(key)[1] for key, row in cooling.items()
               if isinstance(row, dict) and row.get("active")
               and not (isinstance(row.get("until"), (int, float)) and row["until"] <= now * 1000)} & set(free)
+    scope = " this roster can use" if keys is not None else ""
     if len(cooled) == len(free):
-        return "RED", f"all {len(free)} free routes are cooling"
-    return "GREEN", f"{len(free) - len(cooled)} of {len(free)} free routes admit work"
+        return "RED", f"all {len(free)} free routes{scope} are cooling"
+    return "GREEN", f"{len(free) - len(cooled)} of {len(free)} free routes{scope} admit work"
 
 
 USAGE_WINDOW = "24h"
@@ -462,6 +519,10 @@ def publish(repo, home, unit_dir, *, now: float | None = None) -> dict:
             copy["plant_usage"] = usage
             write_json(dst / "engine" / "budget.json", copy)
             for name, (value, reason, max_age) in signals.items():
+                if name == "budget-free":
+                    sib = sibling_free_keys(dst)
+                    if sib is not None:
+                        value, reason = derive_free(budget, now, keys=sib)
                 _mirror_signal(home, dst, name, now, value, reason, max_age)
             out[plant] = f"ok; release isolation: {release[plant]}" if plant in release else "ok"
         except (OSError, ValueError) as exc:

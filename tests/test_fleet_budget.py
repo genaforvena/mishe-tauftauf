@@ -71,6 +71,50 @@ def test_derived_free_is_published_locally_too(tmp_path):
     assert signal_store.read(sib, "budget-free", now=NOW).value == "RED"
 
 
+def test_sibling_budget_free_uses_that_siblings_own_free_roster(tmp_path):
+    # tgft 2026-12-24: its roles run only iceman-contributor-free, which was cooling, while
+    # another free route kept the source verdict GREEN; the mirror said GREEN and tgft spent
+    # ~600 wakes a day on provider 429s. The sibling's own roster decides its reading.
+    repo, main, units, sib, _ = _world(tmp_path, cooling_active=True)
+    budget = json.loads((main / "engine" / "budget.json").read_text())
+    budget["free_models"]["omp:y:-"] = {"free": True, "in_routes": True}
+    (main / "engine" / "budget.json").write_text(json.dumps(budget))
+    (sib / "engines").mkdir()
+    (sib / "engines" / "docs.json").write_text(json.dumps(
+        {"engine": "omp", "model": "x", "budget_signal": "budget-free"}))
+    fleet_budget.publish(repo, main, units, now=NOW)
+    assert signal_store.read(main, "budget-free", now=NOW).value == "GREEN"
+    sig = signal_store.read(sib, "budget-free", now=NOW)
+    assert sig.value == "RED"
+    assert sig.reason == "all 1 free routes this roster can use are cooling"
+
+
+def test_sibling_budget_free_keeps_source_verdict_for_untracked_roster(tmp_path):
+    repo, main, units, sib, _ = _world(tmp_path)
+    (sib / "engines").mkdir()
+    (sib / "engines" / "docs.json").write_text(json.dumps(
+        {"engine": "omp", "model": "not-in-the-shared-view"}))
+    fleet_budget.publish(repo, main, units, now=NOW)
+    assert signal_store.read(main, "budget-free", now=NOW).value == "GREEN"
+    assert signal_store.read(sib, "budget-free", now=NOW).value == "GREEN"
+
+
+def test_sibling_budget_free_reads_routes_table_and_holds_when_its_route_retired(tmp_path):
+    repo, main, units, sib, _ = _world(tmp_path, cooling_active=True)
+    budget = json.loads((main / "engine" / "budget.json").read_text())
+    budget["free_models"]["omp:y:-"] = {"free": True, "in_routes": True}
+    budget["retired_models"] = {"omp:x:-": {"in_routes": False, "verdict": "RETIRED"}}
+    (main / "engine" / "budget.json").write_text(json.dumps(budget))
+    (sib / "engine").mkdir()
+    (sib / "engine" / "routes.json").write_text(json.dumps({
+        "version": 1, "roles": {"docs": [
+            {"engine": "omp", "model": "x", "account": None, "free": True}]}}))
+    fleet_budget.publish(repo, main, units, now=NOW)
+    assert signal_store.read(main, "budget-free", now=NOW).value == "GREEN"
+    sig = signal_store.read(sib, "budget-free", now=NOW)
+    assert sig.value is None and sig.state != signal_store.OK
+
+
 def test_dead_producer_expires_the_mirror(tmp_path):
     repo, main, units, sib, _ = _world(tmp_path, claude="GREEN")
     fleet_budget.publish(repo, main, units, now=NOW)
