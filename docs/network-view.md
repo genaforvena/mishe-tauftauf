@@ -503,7 +503,10 @@ also refreshes the cached line; a failed one keeps the older number.
   not stable either: iOS private Wi-Fi addressing rotated iPad-Rozalia on 2026-12-15 from
   192.168.8.201 / 6C:4A:85:D4:CA:1E to 192.168.8.235 / 2A:D9:79:2A:70:D3, so the old address
   answered nothing and the window read "off the Wi-Fi" while the router listed the iPad
-  associated at -31 dBm. A rotated identity looks exactly like a device that left; re-read
+  associated at -31 dBm. It rotated back to .201 on 2026-12-21 and to .235 / 2A:D9 again on
+  2026-12-22 22:03Z (still the lease on 2026-12-24), where the stale .201 entry again read "off
+  the Wi-Fi" while the router listed the iPad associated at -28 dBm. A rotated identity looks
+  exactly like a device that left; re-read
   the current lease and association (`ssh router 'cat /tmp/dhcp.leases; iwinfo ra0
   assoclist'`) when a device reads absent for long, and update the entry in
   `tools/network_devices.py` — the address and MAC there, not the device name, are what a

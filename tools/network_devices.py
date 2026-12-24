@@ -77,12 +77,15 @@ TCP_FALLBACK_TIMEOUT_S = 2.0
 # 192.168.8.201 / 6C:4A:85:D4:CA:1E to 192.168.8.235 / 2A:D9:79:2A:70:D3, and on 2026-12-21 the
 # router's lease and assoclist both had it back at 192.168.8.201 / 6C:4A:85:D4:CA:1E: the old
 # entry answered nothing for 24 h while the device was associated and answering at .201 (three
-# pings 3.5-3.8 ms after the first echo). Re-read it with
+# pings 2.5-2.8 ms after the first echo). On 2026-12-22 22:03Z it rotated to .235 / 2A:D9:79:2A:70:D3
+# again and stayed there; the stored .201 entry then read "off the Wi-Fi" while the router listed
+# the iPad assoclist at -28 dBm on 2.4 GHz (lease .235 2A:D9:79:2A:70:D3 "iPad", 2026-12-24 15:34Z).
+# Re-read it with
 # `ssh router 'cat /tmp/dhcp.leases; iwinfo ra0 assoclist'` when it reads ABSENT
 # for long: a rotated identity looks exactly like a device that left.
 DEVICES = (
     ("iMac-Rozalia", "192.168.8.214", "7C:C3:A1:A5:20:D7"),
-    ("iPad-Rozalia", "192.168.8.201", "6C:4A:85:D4:CA:1E"),
+    ("iPad-Rozalia", "192.168.8.235", "2A:D9:79:2A:70:D3"),
     ("Redmi-10", "192.168.8.203", "CA:DC:F3:77:04:53"),
     ("android-c8555260fe2d8f99", "192.168.8.184", "D0:22:BE:BB:98:DF"),
 )
