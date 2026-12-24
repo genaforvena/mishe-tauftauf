@@ -996,6 +996,63 @@ def test_select_only_unit_timeout_is_named_not_a_guard_less_kill(tmp_path, monke
     assert calls and calls[0][:2] == ["-u", "mishe-wake@pub.service"]
 
 
+def test_select_only_start_reconciled_by_the_next_wake_is_not_counted(tmp_path, monkeypatch):
+    # 2026-12-23 pub: the 17:19Z select-only start was killed by TimeoutStartSec at 17:38Z,
+    # but the next pub wake reconciled it at 18:05Z ("wake pub: reconciled (reconciled by ...)").
+    # The ledger never gets an outcome row for the lost key, so the detector held the already
+    # reconciled start RED for the full 24 h retention and woke steward on it.
+    wake = "wake-pub-1798046361851160272"
+    reconciler = "wake-pub-1798048328681006088"
+    wakes = work_start(tmp_path, wake=wake, at=NOW - 3000)
+    (wakes / f"{reconciler}.prompt.md").write_text(
+        f"## RECONCILE FIRST\n\nAn earlier wake ({wake}, attempt 1807) ended started "
+        "with no yield: no detail.\n")
+    lines = [
+        f"{int(NOW - 2900)} host systemd[1]: mishe-wake@pub.service: start operation timed out. Terminating.",
+        f"{int(NOW - 2400)} host python[1]: wake pub: reconciled (reconciled by {reconciler})",
+    ]
+    monkeypatch.setattr(mod, "run_journal", lambda args: _Journal(lines))
+    code, msg, _ = mod.evaluate([sel(wake=wake)], tmp_path, NOW)
+    assert code == 0 and "GREEN" in msg
+
+
+def test_select_only_reconcile_line_must_name_this_start_in_the_prompt(tmp_path, monkeypatch):
+    # A journal reconcile line for the role is not enough: the reconciling wake's prompt must
+    # name THIS lost key, or another lost start's reconciliation would clear it.
+    wake = "wake-pub-1798046361851160272"
+    reconciler = "wake-pub-1798048328681006088"
+    wakes = work_start(tmp_path, wake=wake, at=NOW - 3000)
+    (wakes / f"{reconciler}.prompt.md").write_text(
+        "## RECONCILE FIRST\n\nAn earlier wake (wake-pub-someone-else, attempt 1) ended "
+        "unknown with no yield: detail.\n")
+    lines = [
+        f"{int(NOW - 2900)} host systemd[1]: mishe-wake@pub.service: start operation timed out. Terminating.",
+        f"{int(NOW - 2400)} host python[1]: wake pub: reconciled (reconciled by {reconciler})",
+    ]
+    monkeypatch.setattr(mod, "run_journal", lambda args: _Journal(lines))
+    code, msg, _ = mod.evaluate([sel(wake=wake)], tmp_path, NOW)
+    assert code == 2 and "1 select-only start(s)" in msg and wake in msg
+    # A missing prompt file is unreadable evidence, not proof of reconciliation.
+    (wakes / f"{reconciler}.prompt.md").unlink()
+    code, msg, _ = mod.evaluate([sel(wake=wake)], tmp_path, NOW)
+    assert code == 2 and "1 select-only start(s)" in msg
+
+
+def test_select_only_reconcile_line_outside_this_start_is_not_borrowed(tmp_path, monkeypatch):
+    # A reconcile line older than the select cannot be this start's reconciliation.
+    wake = "wake-pub-1000"
+    reconciler = "wake-pub-earlier"
+    wakes = work_start(tmp_path, wake=wake, at=NOW - 3000)
+    (wakes / f"{reconciler}.prompt.md").write_text(
+        f"## RECONCILE FIRST\n\nAn earlier wake ({wake}, attempt 1) ended started with no yield: no detail.\n")
+    lines = [
+        f"{int(NOW - 5000)} host python[1]: wake pub: reconciled (reconciled by {reconciler})",
+    ]
+    monkeypatch.setattr(mod, "run_journal", lambda args: _Journal(lines))
+    code, msg, _ = mod.evaluate([sel(wake=wake)], tmp_path, NOW)
+    assert code == 2 and "1 select-only start(s)" in msg
+
+
 def test_select_only_timeout_outside_the_attempt_window_is_not_borrowed(tmp_path, monkeypatch):
     # A later unit's timeout must not be attributed to this start: only lines inside
     # [select - slack, select + WAKE_START_TIMEOUT + slack] count.

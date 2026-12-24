@@ -303,6 +303,54 @@ def containment_stop(home, wake, at, *, state=None):
 
 
 UNIT_TIMEOUT_MARK = "start operation timed out"
+RECONCILED_MARK = "reconciled (reconciled by "
+
+
+def reconciled_after(role, key, at, now, *, run=None, wakes=None):
+    """The later wake whose journal line says it reconciled this select-only start, or None.
+
+    A lost wake's effect is written reconciled only into the dispatch record, which the next
+    wake of the role overwrites; the routing ledger never gets an outcome row for the lost
+    key, so a select-only start stayed RED for the full 24 h after the role's next wake had
+    already reconciled it (2026-12-23 pub: killed by TimeoutStartSec at 17:38Z, reconciled at
+    18:05Z by wake-pub-1798048328681006088). The unit journal keeps ``wake <role>:
+    reconciled (reconciled by <key>)`` and that wake's prompt names the earlier key under
+    ``## RECONCILE FIRST``; both must agree. Any missing or unreadable journal/prompt
+    evidence leaves the start counted (fail closed, not GREEN on a guess).
+    """
+    if not isinstance(role, str) or not role or role == "?":
+        return None
+    unit = f"mishe-wake@{role}.service"
+    runner = run if run is not None else run_journal
+    try:
+        result = runner(["-u", unit, "--since", f"@{int(at)}", "--until", f"@{int(now)}",
+                         "-o", "short-unix", "--no-pager"])
+    except (OSError, ValueError, TypeError):
+        return None
+    if getattr(result, "returncode", 1) != 0:
+        return None
+    root = Path(wakes) if wakes is not None else None
+    mark = f"wake {role}: {RECONCILED_MARK}"
+    for line in (result.stdout or "").splitlines():
+        if mark not in line:
+            continue
+        try:
+            when = float(line.split(None, 1)[0])
+        except (ValueError, IndexError):
+            continue
+        if not at <= when <= now:
+            continue
+        reconciler = line.split(mark, 1)[1].split(")", 1)[0].strip()
+        if not reconciler or root is None:
+            continue
+        try:
+            with (root / f"{reconciler}.prompt.md").open("r", errors="replace") as handle:
+                head = handle.read(65536)
+        except OSError:
+            continue
+        if f"An earlier wake ({key}," in head:
+            return reconciler
+    return None
 
 
 def run_journal(args):
@@ -490,6 +538,9 @@ def select_only_starts(home, events, now, *, state=None, journal=None):
         if not stopped and may_still_run and wake_still_running(home, role, key=key):
             continue
         timed_out = None if stopped else unit_timeout(role, start, run=journal)
+        if not stopped and reconciled_after(role, key, start, now, run=journal, wakes=wakes):
+            # The role's next wake already reconciled this lost effect; it is not owed.
+            continue
         cause = (f"stopped by the containment guard ({stopped})" if stopped
                  else timed_out if timed_out
                  else "no outcome row (killed before reporting; guard archive absent or unreadable)")
