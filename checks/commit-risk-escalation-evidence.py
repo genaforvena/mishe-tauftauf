@@ -370,6 +370,44 @@ def _chance_agreement(proposed: list[str], finals: list[str]) -> tuple[float, fl
             tail += term if (j - observed) % 2 == 0 else -term
     return float(expected), float(tail)
 
+def _band_row(row: dict) -> bool:
+    """A post-cutoff row the 0.5 ordinary gate decided, with its model proposal.
+
+    Legacy decided rows predate proposal retention and stay out; namely one predicate
+    here so the evidence check and the gate-trigger signal cannot pick different rows.
+    """
+    return (row.get("source") == "system1" and row.get("label") == "ordinary"
+            and isinstance(row.get("proposed_label"), str) and row.get("proposed_label").strip()
+            and isinstance(row.get("confidence"), (int, float))
+            and not isinstance(row.get("confidence"), bool)
+            and ORDINARY_CUT <= float(row["confidence"]) < GATE_CUT)
+
+
+def _aged_ordinary(rows: list[dict]) -> list[tuple[float, bool]]:
+    """Aged ordinary rows (confidence, followed) across both sides of the gate."""
+    return [(float(row["confidence"]), row["outcome"] == FOLLOWED) for row in rows
+            if row.get("source") == "system1" and row.get("label") == "ordinary"
+            and row.get("outcome") in SCORED
+            and isinstance(row.get("confidence"), (int, float))
+            and not isinstance(row.get("confidence"), bool)]
+
+
+def band_evidence(home: Path, since: float = SINCE
+                  ) -> tuple[list[dict], list[dict], list[tuple[float, bool]]]:
+    """Samples behind the ordinary-gate decision rule: (paired band rows, scored band
+    rows, aged ordinary rows). Raises OSError/ValueError on an unreadable ledger, the
+    same errors ``evaluate`` reports as UNKNOWN, so the trigger signal reuses this
+    selection instead of re-deriving it."""
+    path = home / LEDGER
+    all_rows = _rows(path)
+    decided_band = [row for row in all_rows
+                    if _time(row, path) >= since and _band_row(row)]
+    paired = [row for row in decided_band
+              if isinstance(row.get("final_label"), str) and row["final_label"].strip()]
+    scored = [row for row in decided_band if row.get("outcome") in SCORED]
+    return paired, scored, _aged_ordinary(all_rows)
+
+
 def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     """(code, verdict) for the logging contract, without raising."""
     path = home / LEDGER
@@ -386,11 +424,7 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                 selected.append((row, at))
             if row.get("source") == "system1" and isinstance(row.get("label"), str) and row["label"].strip():
                 decided_rows.append(row)
-            if (row.get("source") == "system1" and row.get("label") == "ordinary"
-                    and isinstance(row.get("proposed_label"), str) and row.get("proposed_label").strip()
-                    and isinstance(row.get("confidence"), (int, float))
-                    and not isinstance(row.get("confidence"), bool)
-                    and ORDINARY_CUT <= float(row["confidence"]) < GATE_CUT):
+            if _band_row(row):
                 decided_band.append(row)
     except (OSError, ValueError) as exc:
         return UNKNOWN, f"{exc}; cannot decide the escalation-evidence contract"
@@ -442,11 +476,7 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     # that cut's. The honest control is the rows *around* it, aged inside the same 72 h
     # window, split by whether the gate would have decided them. Pending rows stay out of
     # both sides, so "0 of 2 followed" prints with the age of the sample it came from.
-    aged_offers = [(float(row["confidence"]), row["outcome"] == FOLLOWED) for row in all_rows
-                   if row.get("source") == "system1" and row.get("label") == "ordinary"
-                   and row.get("outcome") in SCORED
-                   and isinstance(row.get("confidence"), (int, float))
-                   and not isinstance(row.get("confidence"), bool)]
+    aged_offers = _aged_ordinary(all_rows)
     aged_pending = sum(1 for row in decided_band if row.get("outcome") not in SCORED)
     offer_split = (", ".join(f"`{offer}` {agree} of {paired}" for offer, (agree, paired)
                              in sorted(band_by_offer.items())) or "none paired")

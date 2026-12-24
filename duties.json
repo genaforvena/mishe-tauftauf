@@ -2128,6 +2128,27 @@
       "replaces": []
     },
     {
+      "name": "commit-risk-gate-trigger",
+      "command": [
+        "{python}",
+        "{repo}/checks/commit-risk-gate-trigger.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 3600,
+      "timeout": 120,
+      "max_age": 7500,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "research-methods",
+      "covers": "the commit-risk ordinary-gate decision rule in docs/decision-rungs.md: reads the same decided 0.5-0.7 band and aged ordinary rows as checks/commit-risk-escalation-evidence.py and fires RED when paired agreement's lower binomial tail at a true 80% line is at most 0.01 under repeated reading (raise ORDINARY_THRESHOLD toward 0.70) or when matured band outcomes follow clearly more than the aged rows above the 0.7 gate (one-sided hypergeometric p at most 0.01); GREEN when neither tail fires and UNKNOWN when the ledger is unreadable or the band has no paired row; replaces the wall-only trigger that had a 7-day timer fallback",
+      "replaces": []
+    },
+    {
       "name": "wake-pressure-stuck",
       "command": [
         "{python}",

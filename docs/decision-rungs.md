@@ -222,7 +222,12 @@ paired agreement in the decided band falls clearly below 80% (the printed lower 
 the number; "clearly" means at most 0.01 under repeated reading, or 0.05 at one
 prechosen look — see above and the 2026-12-23 sequential-look artifact under
 `SITE_HOME/artifacts/`), or when matured band outcomes follow clearly
-more than the aged 0.7-gate control. The lower-tail rule's own power is small at the
+more than the aged 0.7-gate control, whose one-sided hypergeometric p is read against
+the same 0.01 repeated-reading tail. The `commit-risk-gate-trigger` duty
+(`checks/commit-risk-gate-trigger.py`, hourly, resolver research-methods) evaluates both
+tails from the same band sample and reads RED when either is at most 0.01, GREEN when
+neither is, and UNKNOWN while the ledger is unreadable or the band has no paired row, so
+the rule fires on a signal rather than a wall timer. The lower-tail rule's own power is small at the
 band's current size: at a true agreement rate of 0.70 it needs 116 paired band rows for
 80% power (threshold agrees at most 85; 115 gives 0.79), and at 0.75 it needs 433
 (threshold at most 332; 2026-12-23 arithmetic in the research-methods gate-power
