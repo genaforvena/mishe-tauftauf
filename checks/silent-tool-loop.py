@@ -13,6 +13,16 @@ published and yielded), while no yielded wake repeated one call >=20
 times and 4 cut wakes did. Long distinct silent runs are covered by
 wake-compaction-loop instead.
 
+Since the engine's 8-call exact-run loop cut (82970a380, 2026-12-24 14:02Z)
+an exact repeat is flagged at REPEAT_RUN=8 and cut LOOP_STALL_GAP_S=120 s
+later with "(tool loop)" (wake-waste: "silent stall (tool loop)"), before
+this check's 20-repeat threshold: the 22:17:56Z senses cut flagged at call
+62, read GREEN throughout, and ended at max_repeat 13 in this check's key
+(the message-block arguments carry the intent; the engine's
+tool_execution_start args do not see it). MIN_REPEATS=20 stays as the
+backstop for silent runs the engine's exact-run or 60-window rules do not
+flag, not as the lead for engine-flagged exact runs.
+
 Usage: silent-tool-loop.py HOME [--min-repeats N] [--window-s W]
 Exit 0 GREEN (no loop), 1 RED (loop found), 2 UNKNOWN (cannot read).
 """
