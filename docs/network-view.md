@@ -1185,6 +1185,9 @@ against 0.1% on 5 GHz) came from an hour against a lifetime. The TX PER clause i
   millisecond values (the read age is kept when it still fits) and shortens long names (`android-…`,
   first 8 chars plus `…` when longer than 11), keeping every device, the silent marker and any loss pair
   at 80 columns instead of one silent device's whole clause spending the row (live 2026-12-15 00:45Z).
+  When even the bare row is too wide, a grouped summary tier keeps the silent and lossy devices named
+  and counts the ones that left Wi-Fi (`2 left Wi-Fi`), and an UNKNOWN row tries its prefix before
+  dropping it; see `EXIT NODE` above for the full order.
   What is cut is named in one pane line before the closing note. The WI-FI block (a band whose row was cut would look calm
   only because it was dropped) keeps its head row: its wrapped continuations are trimmed first, and the head is shortened
   with a marked `…` rather than dropped (review of release ba60db70, 2026-12-19: the fallback drop could remove the whole
