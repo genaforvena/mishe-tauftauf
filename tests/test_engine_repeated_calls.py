@@ -30,7 +30,7 @@ def test_a_short_run_of_identical_calls_still_counts_as_progress():
 
 
 def test_an_exact_run_flags_before_the_full_window():
-    """A 20-call identical run is already a loop; it must not wait for 60 calls.
+    """An exact run of REPEAT_RUN identical calls is already a loop; it must not wait for 60 calls.
 
     Two single-call loops (2026-12-19 rust-plan 134x, 2026-12-20 genome 56x)
     waited out the full window before the loop-stall cut began.  The run rule
@@ -200,7 +200,7 @@ def test_varied_work_with_timestamps_stays_distinct():
 
 
 def test_an_exact_run_after_a_full_window_still_flags():
-    """A 20-call identical run after the 60-call window is full must still flag.
+    """An exact run of REPEAT_RUN identical calls after the 60-call window is full must still flag.
 
     The 2026-12-20 16:47Z genome wake (wake-genome-1797785249222579794) issued 27
     consecutive identical bash calls after 70 varied calls; the run check was only
