@@ -487,8 +487,12 @@ def outage_rhythm(rows, min_dur_s=7200.0, min_runs=5):
         b = int(round(_quartile(vals, 0.75))) % 24
         return a, b
 
+    durs = sorted(((end - start, start, end) for start, end in runs), reverse=True)
+    longest = {"seconds": round(durs[0][0]), "start": durs[0][1], "end": durs[0][2]}
     return {"runs": len(runs), "days": max(1, int(round(span_s / 86400))),
-            "start": hour_window(starts), "end": hour_window(ends)}
+            "start": hour_window(starts), "end": hour_window(ends),
+            "longest": longest,
+            "next_seconds": round(durs[1][0]) if len(durs) > 1 else None}
 
 
 def outage_rhythm_file(path, room):
@@ -2077,6 +2081,27 @@ def room_box(name, cam, width):
                                 % (rhythm["runs"], rhythm["days"], a, b, c, d))
                 for _i, _rl in enumerate(wrap_text(_rhythm_line, max(10, width - 6))):
                     lines.append(_rl if _i == 0 else "    " + _rl)
+                # The quartile rhythm can read as a promise ("back 08Z-14Z"). When one
+                # completed outage dwarfs the rest, say so: live 2026-12-24 the bedroom
+                # Mac was out 65 h (Dec 21 21Z-Dec 24 15Z), 2.9x the next longest 23 h,
+                # while the rhythm line alone showed a normal nightly pattern.
+                longest = rhythm.get("longest") if isinstance(rhythm.get("longest"), dict) else None
+                lsec = longest.get("seconds") if longest else None
+                nsec = rhythm.get("next_seconds")
+                if (isinstance(lsec, (int, float)) and isinstance(nsec, (int, float))
+                        and nsec > 0 and lsec >= 1.5 * nsec):
+                    ls, le = longest.get("start"), longest.get("end")
+                    span = ""
+                    try:
+                        span = " (%s–%s)" % (
+                            datetime.fromtimestamp(ls, timezone.utc).strftime("%b %d %HZ"),
+                            datetime.fromtimestamp(le, timezone.utc).strftime("%b %d %HZ"))
+                    except (TypeError, ValueError, OSError):
+                        pass
+                    _long_line = "  longest outage: %s%s; next longest %s" % (
+                        _age_text(lsec), span, _age_text(nsec))
+                    for _i, _rl in enumerate(wrap_text(_long_line, max(10, width - 6))):
+                        lines.append(_rl if _i == 0 else "    " + _rl)
         elif res.get("status") == "blind":
             # Ongoing blind: the run is still current, so name its span to now
             # (live 2026-12-14 13:23Z: blind declared 13:01Z, box read generic

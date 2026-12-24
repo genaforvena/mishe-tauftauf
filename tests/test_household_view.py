@@ -2395,6 +2395,46 @@ def test_refresh_derives_outage_rhythm_from_the_full_log(tmp_path, monkeypatch):
     assert cam["outage_rhythm"]["runs"] == 6
 
 
+def test_outage_rhythm_names_an_outlier_longest_outage():
+    base = 1_796_083_200
+    rows = _rhythm_rows(base)
+    # Stretch the last run from 11 h to 40 h by moving its ending rows later.
+    last_start = base + 5 * 86400 + 26 * 3600
+    for r in rows:
+        if r["captured_at_epoch_s"] > last_start:
+            r["captured_at_epoch_s"] += 29 * 3600
+    rhythm = hv.outage_rhythm(rows)
+    assert rhythm["longest"]["seconds"] == 40 * 3600
+    assert rhythm["next_seconds"] == 11 * 3600
+
+
+def test_room_box_names_an_outlier_outage_beside_a_uniform_rhythm(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    cam = {"rows": [
+        {"room": "bedroom", "status": "ok", "captured_at_epoch_s": now - 4 * 3600},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "reason": "scp: Connection closed", "captured_at_epoch_s": now - 1200},
+    ], "reading": {"status": "unavailable", "reason_code": "mac_unreachable",
+                   "reason": "scp: Connection closed", "captured_at_epoch_s": now - 60},
+       "outage_rhythm": {"runs": 6, "days": 11, "start": (22, 1), "end": (9, 12),
+                         "longest": {"seconds": 40 * 3600, "start": now - 3 * 86400,
+                                     "end": now - 3 * 86400 + 40 * 3600},
+                         "next_seconds": 11 * 3600},
+       "dist": []}
+    lines = hv.room_box("bedroom (mac)", cam, 60)
+    joined = " ".join(l.strip() for l in lines)
+    assert "longest outage: 40 h" in joined, lines
+    assert "next" in joined and "longest 11 h" in joined, lines
+
+    uniform = dict(cam, outage_rhythm={"runs": 6, "days": 11, "start": (22, 1), "end": (9, 12),
+                                       "longest": {"seconds": 11 * 3600, "start": now - 86400,
+                                                   "end": now - 86400 + 11 * 3600},
+                                       "next_seconds": 10 * 3600})
+    joined_uniform = " ".join(l.strip() for l in hv.room_box("bedroom (mac)", uniform, 60))
+    assert "longest outage" not in joined_uniform
+
+
 def test_room_box_prints_the_outage_rhythm_during_a_mac_outage(monkeypatch):
     now = 1_800_000_000.0
     monkeypatch.setattr(hv.time, "time", lambda: now)
