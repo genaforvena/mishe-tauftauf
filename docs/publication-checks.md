@@ -19,6 +19,21 @@ duty in `duties.json`, which replaced the older `pub-devto-freshness` timer chec
 That duty is a liveness signal for observations, not the publication preflight
 described above; missing or stale observations remain UNKNOWN.
 
+The watcher's own notification path has a check of its own,
+`checks/pub-devto-watch-delivery.py` (duty `pub-devto-watch-delivery`, hourly).
+The watcher's last step appends one addressed message to the shared tape under
+the publication lock, and a contended lock can make that append take tens of
+seconds (measured up to 47.7 s on 2026-10-22), so a too-short timeout can kill
+the watcher instead of retrying. The check reads the installed watcher
+(`SITE_HOME/pub/bin/devto-watch`, found by its `sensor/pub-devto` tag) without
+running it and asks three things: a failed delivery — timeout or any other
+error — is caught rather than crashing the service; the delivery timeout is
+larger than the longest measured append; and a failed delivery leaves the
+pending marker in place so the next tick retries. Exit 2 is RED when the guard
+is missing, the timeout is too short, or a failure can unlink the marker; exit 3
+is UNKNOWN when the watcher cannot be read, parsed or identified. The `devto`
+duty routes those two codes as RED and UNKNOWN.
+
 ## Counts the account publishes about itself
 
 Three checks read the account's published pages for claims that must match the
