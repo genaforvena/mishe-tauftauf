@@ -759,8 +759,8 @@ the affected device.
   steady total as proof of pooling; a steady total with equal creates and closes
   does not prove that. Small samples; the endpoint figure may follow REALITY's
   decoy fallback.
-  It also gives the handshake's usual median from up to 10,000 retained probe rows (about three
-  weeks at the current cadence), excluding the newest 60 measured handshakes so the current slowdown
+  It also gives the handshake's usual median from up to 10,000 retained probe rows (about 25
+  days at the current cadence), excluding the newest 60 measured handshakes so the current slowdown
   cannot set its own reference. The displayed span names the baseline rows actually used; the other
   network trends remain on their shorter loaded window. When both have at least `PHASE_BASELINE_MIN`
   rows, it also gives medians for overnight (00:00–05:59) and the busier afternoon/evening hours
