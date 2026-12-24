@@ -248,6 +248,19 @@ def test_ledger_tail_events_skips_malformed_lines_and_missing_file_raises(tmp_pa
         raise AssertionError("a missing ledger must raise OSError, not read as empty")
 
 
+def test_ledger_tail_lines_preserves_malformed_rows_and_drops_the_file_newline(tmp_path):
+    path = tmp_path / "routing-ledger.jsonl"
+    rows = [json.dumps({"wake": f"w{i}"}) for i in range(3000)]
+    rows.insert(2995, "not json")
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    lines = router_text.ledger_tail_lines(path, 10)
+    assert len(lines) == 10
+    assert lines[0] == '{"wake": "w2991"}'
+    assert lines[4] == "not json"
+    assert lines[-1] == '{"wake": "w2999"}'
+    assert router_text.ledger_tail_lines(path, 0) == []
+
+
 
 def test_ledger_events_window_reports_each_bad_row_once(tmp_path):
     # Blocks are read backwards and split at arbitrary byte offsets, so the first line of a

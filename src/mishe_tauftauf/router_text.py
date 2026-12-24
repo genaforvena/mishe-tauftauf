@@ -382,7 +382,7 @@ def _ledger_line(raw: bytes):
     return event if isinstance(event, dict) else None
 
 
-def _ledger_tail_lines(path: Path, since_ms: float) -> list:
+def _ledger_window_lines(path: Path, since_ms: float) -> list:
     """Ledger lines that can hold a row stamped at or after ``since_ms``, oldest first.
 
     Reads fixed blocks backwards from the end and stops once an older block's newest
@@ -419,6 +419,45 @@ def _ledger_tail_lines(path: Path, since_ms: float) -> list:
             if newest is not None and newest < cutoff:
                 break
     return [raw for block in reversed(blocks) for raw in block]
+
+
+def ledger_tail_lines(path: Path, max_lines: int) -> list[str]:
+    """The newest ``max_lines`` physical ledger lines, oldest first, read backwards in blocks.
+
+    A malformed row is still a line: callers that report invalid input as UNKNOWN must see
+    the same retained tail :func:`ledger_events` would have decoded. Trailing file newlines
+    are not extra blank rows, matching ``Path.read_text().splitlines()``. A missing or
+    unreadable file raises ``OSError``; invalid UTF-8 raises ``UnicodeError``.
+    """
+    if max_lines <= 0:
+        return []
+    blocks = []
+    trailing = b""
+    found = 0
+    first_block = True
+    with path.open("rb") as handle:
+        handle.seek(0, 2)
+        pos = handle.tell()
+        while pos > 0 and found < max_lines:
+            start = max(0, pos - LEDGER_TAIL_BLOCK_BYTES)
+            handle.seek(start)
+            data = handle.read(pos - start) + trailing
+            pos = start
+            lines = data.split(b"\n")
+            if pos > 0:
+                trailing = lines[0]
+                complete = lines[1:]
+            else:
+                trailing = b""
+                complete = lines
+            if first_block and complete and complete[-1] == b"":
+                complete = complete[:-1]
+            first_block = False
+            if complete:
+                blocks.append(complete)
+                found += len(complete)
+    selected = [raw for block in reversed(blocks) for raw in block][-max_lines:]
+    return [raw.decode("utf-8") for raw in selected]
 
 
 def ledger_tail_events(path: Path, max_rows: int) -> list:
@@ -475,7 +514,7 @@ def ledger_events(path: Path, skipped: list | None = None, *, since_ms: float | 
     other unreadable row.
 
     With ``since_ms``, only the tail that can hold a row stamped at or after that
-    epoch-millisecond time is read from disk (see :func:`_ledger_tail_lines`);
+    epoch-millisecond time is read from disk (see :func:`_ledger_window_lines`);
     `skipped` line numbers are then relative to that tail. Callers that filter
     rows by their own ``at`` timestamp use this to avoid re-decoding the whole
     append-only ledger (16 MB by 2026-12-21; the arm tail's full decode starved
@@ -484,7 +523,7 @@ def ledger_events(path: Path, skipped: list | None = None, *, since_ms: float | 
     if not path.exists():
         return
     if since_ms is not None:
-        for number, raw in enumerate(_ledger_tail_lines(path, since_ms), 1):
+        for number, raw in enumerate(_ledger_window_lines(path, since_ms), 1):
             event = _ledger_line(raw)
             if event is not None:
                 yield event
