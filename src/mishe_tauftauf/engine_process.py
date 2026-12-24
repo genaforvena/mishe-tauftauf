@@ -71,6 +71,13 @@ TOOL_WAIT_GRACE_S = 600.0
 """How far past the soft deadline a silent wait on a live child may defer the idle cut.
 
 Beyond this a child-wait that prints nothing is cut as idle; the hard cap still bounds all runs.
+The grace clock starts at the first post-soft idle check (``idle_cut``), so on the 1800 s soft /
+2100 s hard ceiling it cannot fire before the hard cap (1800 + 600 > 2100): a live job or child
+wait at the soft deadline reaches the cap first. Measured 2026-12-18..24 in the routing ledger:
+0 ``tool_wait_grace`` outcomes in 2,353, and the two high-idle hard caps were both real long
+commands the wait was correctly waiting on (discover 14:23 ``timeout 1100``; genome 18:30 full
+pytest). Do not shrink the grace to force a cut on those routes; the cap is the intended bound
+there (SITE_HOME/analysis/20261224-field-review-hard-caps.md).
 """
 POLL_S = 5.0
 """How often a running engine is checked for output growth."""
