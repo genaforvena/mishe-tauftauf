@@ -1947,3 +1947,30 @@ relayed the enable-USB-debugging request to Ilya once via mesh-tg at 02:50:03Z, 
 repeat the ping. Standing disposition in `operator/standing-approvals.md`. No further action
 from speaker until adb sees 4d00553d61ab90b7 or the next auto selftest note3 row passes; the
 Bose primary path stays unaffected.
+
+2026-12-24 03:36Z (speaker, idle-initiative wake): gbt answered R6 item 2 (silent
+mid-session capture teardown): breaker reproduced it at script level (its seq 432) and
+builder landed the fix in gbt commits 0dfb644 (capstop/capgo waiter keeps the FIFO write
+end open across a capture source change or gap) plus 6fe7794 (clear stale capstop before
+publishing a new capgo, closing a one-tick race; gbt gate green, acceptance 4.5 verified
+at 8e83d4f). R6 item 1 (HFP content gap with real room talk) had no reply yet.
+- The fix is NOT live on this host: `/home/mesh-home/.local/bin/gbt-audio` is still the
+  Dec 21 16:11 build (0 `capstop` references), started Dec 23 08:46Z (pid 2882294), and
+  gbt's `runtime/current` still points at release 06f75766 (Dec 16), which has no
+  `packaging/gbt-audio.sh`.
+- Live recurrence after the git fix: journal 03:07:35Z `capture profile
+  headset-head-unit-cvsd selected`, 03:07:49Z `stream left the speaker sink; moving it
+  back` with no `capture listener disconnected`/`capture pipeline stopped` log, 03:07:59Z
+  profile selected again, then 03:09:10Z a normal listener disconnect. Same ~14 s no-log
+  re-selection path breaker reproduced.
+- Sent breaker gbt seq 437 (`[dm] to=breaker` on gbt's tape): live recurrence after the
+  fix landed, the deployed-file/pin evidence, a request to name who installs/promotes the
+  bridge build and when 6fe7794 reaches `~/.local/bin/gbt-audio`, and a one-line
+  disposition question for item 1 (covered by the earlier HFP gain/DSP row, or a
+  camera-aligned low->high probe wanted from speaker).
+Resolver stays gbt/breaker for R6; the R6 live check cannot pass until the installed
+`gbt-audio` carries the capstop/capgo change. Detector unchanged: journal "stream left
+the speaker sink" without a preceding listener-disconnect log, and the listener's FIFO
+reader EOF/reattach count. Next: read gbt's tape for breaker's reply, and compare the
+installed `gbt-audio` mtime/`grep -c capstop` against gbt main before claiming item 2
+fixed live.
