@@ -1445,6 +1445,19 @@ class RoutedEngine:
             return requested / 1000
         return max(0.0, (until_ms - now_ms) / 1000)
 
+    def _cool_safe(self, cand: dict, now_ms: float, **kw) -> tuple[float, str | None]:
+        """Persist a cool-off for a fallback row; a failed state write must not drop the row.
+
+        ``_cool`` takes the state lock and writes the routing state, either of which can raise
+        OSError. The fallback branches run after a failure with no effect, so the ledger row
+        must still be recorded and the wake must still fall through to the next candidate;
+        the failure is returned as row evidence (``cool_error``) with 0.0 seconds persisted.
+        """
+        try:
+            return self._cool(cand, now_ms, **kw), None
+        except OSError as exc:
+            return 0.0, f"{type(exc).__name__}: {exc}"[:200]
+
     def quota_cool_off_ms(self, engine, now_ms: float) -> float:
         """How long a spent account stays out, from the reset the provider named when it named one.
 
@@ -1670,10 +1683,14 @@ class RoutedEngine:
                 # way, so cool the account key (shared by all roles) for a window rather than a role retry.
                 now = time.time() * 1000
                 off = self.quota_cool_off_ms(engine, now)
-                persisted = self._cool(cand, now, off_ms=off, force=_is_safety_net(cand), stated=True)
-                record(self.home, {**attempt, "event": "fallback",
-                                   "reason": f"quota: {exc}", "scope": "account",
-                                   "cool_off_s": persisted}, now_ms=now)
+                persisted, cool_error = self._cool_safe(cand, now, off_ms=off,
+                                                        force=_is_safety_net(cand), stated=True)
+                row = {**attempt, "event": "fallback",
+                       "reason": f"quota: {exc}", "scope": "account",
+                       "cool_off_s": persisted}
+                if cool_error:
+                    row["cool_error"] = cool_error
+                record(self.home, row, now_ms=now)
                 tried.add(key)
                 continue
             except EngineRateLimited as exc:
@@ -1687,14 +1704,18 @@ class RoutedEngine:
                     # route for the reset (not one role's candidate for 8 h), so spontaneous admission skips rather
                     # than failing a wake on each model in turn.
                     off = min(parsed, MAX_QUOTA_COOL_OFF_S * 1000)
-                    persisted = 0.0
+                    persisted, cool_error = 0.0, None
                     for sibling in self._daily_cap_siblings(cand):
-                        span = self._cool(sibling, now, off_ms=off, force=True, stated=True)
+                        span, err = self._cool_safe(sibling, now, off_ms=off, force=True, stated=True)
                         if sibling is cand:
                             persisted = span
-                    record(self.home, {**attempt, "event": "fallback",
-                                       "reason": f"rate limited (daily free cap): {exc}", "scope": "account",
-                                       "cool_off_s": persisted}, now_ms=now)
+                        cool_error = cool_error or err
+                    row = {**attempt, "event": "fallback",
+                           "reason": f"rate limited (daily free cap): {exc}", "scope": "account",
+                           "cool_off_s": persisted}
+                    if cool_error:
+                        row["cool_error"] = cool_error
+                    record(self.home, row, now_ms=now)
                     tried.add(key)
                     continue
                 if parsed is not None:
@@ -1708,10 +1729,14 @@ class RoutedEngine:
                 # collect the same refusal while the key is still refusing (inkling-2-mini,
                 # 2026-12-21: 114 429s across 13 roles, no yield from 12:00Z to 21:50Z).
                 role_only = parsed is None and not shared_free
-                persisted = self._cool(cand, now, role_only=role_only, off_ms=off, stated=parsed is not None)
-                record(self.home, {**attempt, "event": "fallback",
-                                   "reason": f"rate limited: {exc}", "scope": "role" if role_only else "account",
-                                   "cool_off_s": persisted}, now_ms=now)
+                persisted, cool_error = self._cool_safe(cand, now, role_only=role_only, off_ms=off,
+                                                        stated=parsed is not None)
+                row = {**attempt, "event": "fallback",
+                       "reason": f"rate limited: {exc}", "scope": "role" if role_only else "account",
+                       "cool_off_s": persisted}
+                if cool_error:
+                    row["cool_error"] = cool_error
+                record(self.home, row, now_ms=now)
                 tried.add(key)
                 continue
             except EngineRejected as exc:
@@ -1720,9 +1745,11 @@ class RoutedEngine:
                 # scope and window actually persisted so the cool-off detector can see it;
                 # the safety net is never cooled and makes no such claim.
                 now = time.time() * 1000
-                persisted = self._cool(cand, now)
+                persisted, cool_error = self._cool_safe(cand, now)
                 refused_window = ({} if persisted <= 0
                                   else {"scope": "all", "cool_off_s": persisted})
+                if cool_error:
+                    refused_window["cool_error"] = cool_error
                 record(self.home, {**attempt, "event": "fallback",
                                    "reason": f"refused: {exc}", **refused_window}, now_ms=now)
                 tried.add(key)
@@ -1800,9 +1827,11 @@ class RoutedEngine:
                 now = time.time() * 1000
                 # _cool cools the candidate for every role (role_only=False), so the row claims the
                 # same all-role scope as a refusal; the safety net is never cooled and claims none.
-                persisted = self._cool(cand, now)
+                persisted, cool_error = self._cool_safe(cand, now)
                 refused_window = ({} if persisted <= 0
                                   else {"scope": "all", "cool_off_s": persisted})
+                if cool_error:
+                    refused_window["cool_error"] = cool_error
                 record(self.home, {**attempt, "event": "fallback",
                                    "reason": f"provider error: {exc}", **refused_window}, now_ms=now)
                 tried.add(key)

@@ -1171,6 +1171,37 @@ def test_refused_row_names_the_persisted_window_when_a_longer_cooling_exists(rou
     assert 3500 <= fallback["cool_off_s"] <= 3600
 
 
+@pytest.mark.parametrize("action,reason", [
+    ("refused", "refused:"),
+    ("rate-limited-retry-after", "rate limited:"),
+    ("daily-free-cap", "rate limited (daily free cap):"),
+    ("exhausted", "quota:"),
+    ("provider-error", "provider error:"),
+])
+def test_fallback_row_survives_a_cool_off_state_write_failure(routed, monkeypatch, action, reason):
+    # The fallback branches call _cool to name the persisted window in the ledger row. A state
+    # write failure there must not escape the except clause before the row is recorded or stop
+    # the fall-through to the next candidate (review finding on release 9da1a37ce).
+    FakeEngine.script = {GO["model"]: action, MINI["model"]: "yield"}
+    calls = []
+
+    def fail_first_save(home, state):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("routing state write failed")
+
+    monkeypatch.setattr(router, "_save_state", fail_first_save)
+    eng = router.for_role(routed, "health")
+    assert eng.run(routed / "p.md", env=_env(routed, "cool-fail"), cwd=routed, timeout=5) == 0
+    rows = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
+    assert [row["event"] for row in rows] == ["select", "fallback", "select", "outcome"]
+    fallback = rows[1]
+    assert fallback["reason"].startswith(reason)
+    assert fallback["cool_error"] == "OSError: routing state write failed"
+    assert fallback.get("cool_off_s", 0.0) == 0.0
+    assert rows[3]["outcome"] == "yielded"
+
+
 def test_refused_before_effect_reads_error_only_without_tool_calls(tmp_path):
     from mishe_tauftauf import engine_omp
     refused = tmp_path / "refused.out.jsonl"
