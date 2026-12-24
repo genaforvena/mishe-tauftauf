@@ -786,7 +786,8 @@ def test_fleet_findings_name_wake_starts_with_no_yield(tmp_path):
     (home / "wakes" / f"{answered}.work-start.json").write_text("")
     (home / "wakes" / f"{answered}.yield.json").write_text("{}")
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
-    assert findings == ["a: 2 wake(s) started in the last 24h with no yield (1 abandoned, 1 lost)"], findings
+    assert findings == ["a: 2 wake(s) started in the last 24h with no yield "
+                        "(1 abandoned (newest 1.9 h ago), 1 lost (newest 2.0 h ago))"], findings
 
 
 def test_fleet_findings_split_unanswered_wakes_by_work_record(tmp_path):
@@ -832,8 +833,10 @@ def test_fleet_findings_split_unanswered_wakes_by_work_record(tmp_path):
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
     # Sorted by count, then key: both 429 tails sort together, ahead of the plain keys.
     assert findings == ["a: 10 wake(s) started in the last 24h with no yield "
-                        "(2 cut:hard_cap, 2 errored (HTTP 429), 1 abandoned, "
-                        "1 cut:first_output, 1 errored, 1 errored@cap, 1 lost, 1 settled)"], findings
+                        "(2 cut:hard_cap (newest 1.9 h ago), 2 errored (HTTP 429) (newest 1.8 h ago), "
+                        "1 abandoned (newest 2.0 h ago), 1 cut:first_output (newest 1.9 h ago), "
+                        "1 errored (newest 1.9 h ago), 1 errored@cap (newest 1.8 h ago), "
+                        "1 lost (newest 2.0 h ago), 1 settled (newest 2.0 h ago))"], findings
 
 
 def test_fleet_findings_name_the_containment_trip_that_killed_a_wake(tmp_path):

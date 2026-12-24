@@ -561,7 +561,10 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   A plant that did yield can still lose wakes, so each plant's starts in the same
   window are counted too: a `wake-<role>-<ns>` start marker (`.prompt.md` or
   `.work-start.json`) older than an hour with no `.yield.json` of the same key is
-  named `<plant>: N wake(s) started in the last 24h with no yield (a lost, b abandoned, c errored, d errored@cap, e settled, f cut:<kind>)`; an
+  named `<plant>: N wake(s) started in the last 24h with no yield (a lost, b abandoned,
+  c errored, d errored@cap, e settled, f cut:<kind>)`, each class followed by the age of
+  its newest start (`(newest 8.4 h ago)`) so a repaired cause aging out of the 24 h
+  window is not read as active; an
   `errored` row whose stream tail carries a terminal provider error is named instead with
   its short provider class (e.g. `28 errored (HTTP 429)`): the class keeps an `HTTP NNN`
   status, or the label truncated to 60 characters, so one cause stays one key (rtail,

@@ -687,8 +687,15 @@ def _killed_by(stream: Path, trips: list[tuple[float, str]], started: float | No
 
 
 def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
-                       grace_s: float = FLEET_UNANSWERED_S, trips=None) -> tuple[dict | None, str | None]:
+                       grace_s: float = FLEET_UNANSWERED_S, trips=None,
+                       newest: dict | None = None) -> tuple[dict | None, str | None]:
     """({outcome: count} of starts in the window older than ``grace_s`` with no yield, error).
+
+    When ``newest`` is a dict, it is filled with ``outcome -> newest started timestamp`` so
+    the finding can say whether a cause is still firing or only aging out of the 24 h
+    window (measured 2026-12-24: bssh/tgft read as broken long after their withdrawn-model
+    engine configs were repaired at 05:38Z, because 332/380 pre-repair starts keep the
+    24 h count high).
 
     Read from file names alone, like ``_newest_yield``: a wake writes its start marker
     (``.prompt.md`` / ``.work-start.json``) before running and its ``.yield.json`` after,
@@ -768,18 +775,28 @@ def _unanswered_starts(home, now: float, *, window_s: float = FLEET_NO_YIELD_S,
                     label = _stream_provider_label(home, key)
                     outcome = f"errored ({label})" if label else "errored"
         counts[outcome] = counts.get(outcome, 0) + 1
+        if newest is not None and (newest.get(outcome) is None or started > newest[outcome]):
+            newest[outcome] = started
     return counts, None
 
 
-def _unanswered_text(counts: dict) -> str:
+def _unanswered_text(counts: dict, *, newest: dict | None = None, now: float | None = None) -> str:
     """`N wake(s) started in the last 24h with no yield (a lost, b errored, c errored@cap, …)`.
 
     ``errored@cap`` reads after ``errored`` in the size order, and a reader tells the two
     apart by the key: a provider failure versus a run the 1800 s bound ended (see
-    ENGINE_BOUND_S).
+    ENGINE_BOUND_S).  With ``newest`` (outcome -> newest started timestamp) and ``now``,
+    each class carries the age of its newest start, so a high count of an already-fixed
+    cause is not mistaken for an active one.
     """
     total = sum(counts.values())
-    parts = [f"{counts[k]} {k}" for k in sorted(counts, key=lambda k: (-counts[k], k))]
+    parts = []
+    for k in sorted(counts, key=lambda k: (-counts[k], k)):
+        part = f"{counts[k]} {k}"
+        when = (newest or {}).get(k)
+        if when is not None and now is not None:
+            part += f" (newest {_age_phrase(max(now - when, 0.0))} ago)"
+        parts.append(part)
     return f"{total} wake(s) started in the last 24h with no yield ({', '.join(parts)})"
 
 
@@ -1280,11 +1297,12 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
             else:
                 # A yield in the window does not mean every wake ended: count the starts with
                 # no yield of their own key (see _unanswered_starts).
-                unanswered, unanswered_error = _unanswered_starts(home, now)
+                newest_start: dict = {}
+                unanswered, unanswered_error = _unanswered_starts(home, now, newest=newest_start)
                 if unanswered_error:
                     findings.append(f"{name}: UNKNOWN (wake starts unreadable: {unanswered_error})")
                 elif unanswered:
-                    findings.append(f"{name}: {_unanswered_text(unanswered)}")
+                    findings.append(f"{name}: {_unanswered_text(unanswered, newest=newest_start, now=now)}")
         problem = _pin_problem(home, now, runner=runner, name=name, unit_dir=unit_dir)
         if problem:
             findings.append(f"{name}: {problem}")
