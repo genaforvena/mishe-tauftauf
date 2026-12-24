@@ -250,18 +250,24 @@ therefore points to a holder that outlived its cap; that is a wake-outcome
 question for the engine-route owner, not evidence that the pin path is slow.
 
 Each holder entry in `lock_wait.first_holders` and `holder_samples` carries
-`elapsed_s`: the holder process's age at the sample (from `/proc/<pid>/stat`
-start time and `btime`), so one long wake can be told from several sequential
-ones holding the lock over the same wait. `None` means procfs could not say,
+`elapsed_s`: the holder supervisor CLI process's age at the sample (from
+`/proc/<pid>/stat` start time and `btime`). It includes the pre-lock wait —
+the promotion hold wait and the dispatch slot queue — so it is not engine
+runtime and overstates how long the wake ran; the delivery-time summary
+prints it as process age and does not count it against the soft deadline
+(measured 2026-12-23 17:35Z: process age 5513 s with a 945 s engine run; the
+pre-lock wait is bounded by the unit's `TimeoutStartSec` minus the engine
+budget, near 3185 s, since 12ef44c80). `None` means procfs could not say,
 never zero.
 
-A holder entry also carries `held_s` when the role's STARTED dispatch record names
-that pid: the age of the record's mtime, i.e. how long the wake has actually held
-the lock. `elapsed_s` starts at process launch, which precedes the dispatch slot
-queue wait, so it overstates the hold (measured 2026-12-21: a steward process aged
-42 min held the lock 31 min after a 12 min slot wait). Read `held_s` for "did a
-holder run past the soft deadline"; keep `elapsed_s` for records probed before the
-field existed.
+A holder entry also carries `held_s` when the role's STARTED dispatch record
+names that pid: the age of the record's mtime, written at lock acquisition
+and rewritten when the engine starts, so it is the wake's engine run age.
+The delivery-time summary compares `held_s` with the soft deadline (measured
+2026-12-21: a steward process aged 42 min ran its engine 31 min after a
+12 min slot wait). Read `held_s` for "did a holder run past the soft
+deadline"; a record probed before the field existed has none and does not
+contribute to that count, even when its `elapsed_s` reads past the deadline.
 
 To attribute a wait, read the release record's `created_at` and
 `activation_started_at`, then find wakes whose `started_at`/`ended_at` cover

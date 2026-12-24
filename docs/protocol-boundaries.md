@@ -375,9 +375,14 @@ router consumes:
   has no weekday and remains unknown. The year-dated ChatGPT refusal form
   (`try again at Dec 24th, 2026 6:22 PM`, added 2026-12-23) is read exactly
   in UTC with no year inference or daily roll-over, so a dated reset already
-  past is stale text and yields `None`; Codex and omp record the decoded
-  reset from a quota refusal (after the effect or before any tool call) so
-  the router cools the account to the provider's window. Quota cool-off
+  past is stale text and yields `None`; when one refusal carries both a
+  Claude time-only reset and a year-dated Codex reset, `reset_at` returns
+  the earliest valid reset within the horizon, because the retry ladder
+  tries providers in order (2026-12-24: reading the year-dated line first
+  returned 2027-01-17 for two records whose Claude window reopened hours
+  later). Codex and omp record the decoded reset from a quota refusal (after
+  the effect or before any tool call) so the router cools the account to the
+  provider's window. Quota cool-off
   (`quota_cool_off_ms`) uses a decoded reset capped at one day
   (`MAX_QUOTA_COOL_OFF_S`); with no decoded reset it falls back to the site's
   `account_cool_off_s` (default 5400 s), so an unknown weekly reset is retried
