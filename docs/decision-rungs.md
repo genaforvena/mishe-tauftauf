@@ -25,6 +25,9 @@ Terms used below:
   lock on the ledger across its read-modify-write, so a concurrent append or another mind's sweep
   between them is not lost; the append checks the sha under that lock, so two concurrent advisory
   passes write one row per commit instead of a duplicate that the pairing then refuses.
+  The outcome fill pre-checks without the lock and returns before taking one when no row
+  scores, so a read-only pass creates no lock file; a scored rewrite skips the fsync
+  (`fsync=False`) because outcomes are recomputed from git on every pass.
 - **Outcome**: a later measured result joined to a ledger row. It stays null until one exists. For commit-risk, the hourly duty joins a fix/revert
   proxy and records `outcome_basis` so a later calibration can tell it from a stronger outcome.
 - **Wake**: one run of a mind on its engine, from its start to its yield. See [how a mind chooses](how-a-mind-chooses.md).

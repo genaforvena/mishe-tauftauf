@@ -439,6 +439,18 @@ counts releases whose fence began at promotion start. On 2026-12-23 23:55Z over
 45 s, fence began at promotion start for 75 of 75. Hold coverage was 85% of the
 last 24 h (75 windows, p50 906 s). The drain-wait, not the check, is the larger
 share; policy on hold frequency stays with delivery. Reporting only.
+The same detail's `request-to-admission wait by promotion hold overlap` line
+splits the admission wait (request clock to key epoch) by whether it overlaps a
+delivered promotion's hold (`lock_wait.hold_started_at` to `delivered_at`), and
+`promotion hold coverage` gives the share of the trailing 24 h covered by holds.
+Measured 2026-12-23 23:36Z: every request-to-admission wait of 300 s or more in
+the last 24 h overlapped a hold (187 of 187; the other 202 waited 0 s), and over
+the 3.3 h of explicit `requested_at` records 43 of 45 long waits overlapped a
+hold for 80-98% of the wait; holds covered 85% of the wall clock (76 windows,
+p50 14.7 min, p50 gap 107 s). A start requested during a hold waits in place
+until the release; a queued or hold-waiting start holds no shared dispatch
+lock, so the drain is kept alive only by wakes already holding a slot. The
+hold, not the pre-select gap, is the standing pre-engine wait. Reporting only.
 
 Raising the slot count or a per-model cap is a scheduler decision;
 this signal only keeps the tail visible until that decision is evidence-based.
