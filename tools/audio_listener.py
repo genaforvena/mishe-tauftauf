@@ -1048,18 +1048,33 @@ def start_arecord(device: str, err) -> subprocess.Popen:
 
 def gbt_capture_ready(fifo: Path = GBT_CAPTURE_FIFO, status: Path = GBT_STATUS,
                       now: float | None = None) -> bool:
-    """True when the gbt bridge is live (fresh status file) and its capture FIFO exists.
+    """True when the gbt bridge is live (fresh status file), its capture FIFO exists,
+    and the bridge reports its speaker link connected.
 
     A FIFO left behind by a stopped bridge still exists, so the status age is what tells a
     live capture path from a dead one; a missing or stale status falls back to the camera.
+    The bridge also rewrites a fresh status while the speaker is off, with ``link``
+    ``not-connected`` and no sink: opening the FIFO then returns EOF at once, and choosing
+    it spins the listener in RESTARTING instead of using the camera (2026-12-24 14:52Z:
+    the Bose disconnected and the listener captured nothing for ~2 h while the bridge
+    status stayed fresh). A status without a ``link`` word keeps the old existence+age
+    contract for older bridges.
     """
     try:
         if not fifo.exists():
             return False
         age = (time.time() if now is None else now) - status.stat().st_mtime
-    except OSError:
+        if not (0 <= age <= GBT_STATUS_FRESH_S):
+            return False
+        doc = json.loads(status.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return False
-    return 0 <= age <= GBT_STATUS_FRESH_S
+    if not isinstance(doc, dict):
+        return False
+    link = doc.get("link")
+    if isinstance(link, str):
+        return link == "connected" and doc.get("link_fresh") is not False
+    return True
 
 
 def source_gain(volume: int = GBT_SOURCE_VOLUME, prefix: str = GBT_SOURCE) -> tuple[str | None, str]:

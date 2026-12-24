@@ -132,6 +132,44 @@ def test_a_missing_bridge_status_while_the_fifo_is_held_is_unknown(site, tmp_pat
     assert r["verdict"] == gch.UNKNOWN
 
 
+def test_a_fifo_restart_spin_with_a_disconnected_speaker_is_red(site, tmp_path):
+    """The listener selected the FIFO but is restarting on it: not idle camera GREEN."""
+    write_listener(site, NOW, state="RESTARTING", device=FIFO, coverage_state="RED")
+    bridge = tmp_path / "stream-status"
+    state = tmp_path / "state.json"
+    write_bridge(bridge, NOW, link="not-connected", speaker_sink=None,
+                 capture_flowing=False, capture_error="profile_switch_failed",
+                 card_profile=None)
+    first = measure(site, bridge, state, NOW)
+    assert first["verdict"] == gch.UNKNOWN, "a single sample may be a transient"
+    assert "not-connected" in first["why"]
+    write_listener(site, NOW + 300, state="RESTARTING", device=FIFO, coverage_state="RED")
+    write_bridge(bridge, NOW + 300, link="not-connected", speaker_sink=None,
+                 capture_flowing=False, capture_error="profile_switch_failed",
+                 card_profile=None)
+    second = measure(site, bridge, state, NOW + 300)
+    assert second["verdict"] == gch.RED and second["held"] is False
+
+
+def test_a_fifo_restart_spin_is_red_even_without_a_readable_bridge_status(site, tmp_path):
+    write_listener(site, NOW, state="RESTARTING", device=FIFO)
+    state = tmp_path / "state.json"
+    r = measure(site, tmp_path / "missing-status", state, NOW)
+    assert r["verdict"] == gch.UNKNOWN
+    write_listener(site, NOW + 300, state="RESTARTING", device=FIFO)
+    r = measure(site, tmp_path / "missing-status", state, NOW + 300)
+    assert r["verdict"] == gch.RED and "RESTARTING" in r["why"]
+
+
+def test_a_camera_restart_is_not_judged_as_a_bridge_fault(site, tmp_path):
+    write_listener(site, NOW, state="RESTARTING", device=CAMERA)
+    bridge = tmp_path / "stream-status"
+    write_bridge(bridge, NOW, link="not-connected", capture_flowing=False,
+                 capture_error="profile_switch_failed", card_profile=None)
+    r = measure(site, bridge, tmp_path / "state.json", NOW)
+    assert r["verdict"] == gch.GREEN and r["held"] is False
+
+
 def test_a_stale_listener_status_is_unknown(site, tmp_path):
     bridge = tmp_path / "stream-status"
     write_listener(site, NOW - 300)

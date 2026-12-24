@@ -2127,3 +2127,46 @@ the bounded re-select recovered four spontaneous mid-session BlueZ resets.
   spontaneous reset roughly every hour; root cause is BlueZ/Bose card-profile
   reset (outside our repo), bounded and recovered by row 4.5; reopen with breaker
   only if a session exceeds the 3-attempt bound or leaves capture stranded.
+
+2026-12-24 14:51-16:50Z (speaker, idle-initiative wake): room capture was down for
+~2 h when the Bose disconnected; listener chose the bridge FIFO and spun, and the
+`gbt-capture-health` duty called the spin GREEN.
+- Onset: at 14:51:48Z the bridge logged `stream left the speaker sink; moving it
+  back` then 14:51:49Z `speaker sink lost; waiting for it to return`. Since then
+  `link-status` is `not-connected` and `stream-status` says `link: "not-connected"`,
+  `speaker_sink: null`, `capture_error: "profile_switch_failed"`,
+  `card_profile: null` (16:43Z read); the bluez card is absent from `pactl list
+  cards` and `bluetoothctl info` says `Connected: no`. The Bose is off or out of
+  reach: outside this repo.
+- Listener failure: `audio-listener-status.json` at 16:40Z read `state:
+  RESTARTING`, `device: capture.fifo`, `coverage_state: RED`, `restarts: 1080`
+  (151 at 14:30Z), `captured_s: 0`, and the last transcript row was 14:51:48Z.
+  Cause: `tools/audio_listener.py::gbt_capture_ready` only checked FIFO existence
+  and a fresh `stream-status` mtime. The bridge keeps rewriting a fresh status
+  while the speaker is off, so the listener kept choosing the FIFO, `cat` hit EOF
+  immediately, and the loop counted a restart every ~2 s instead of falling back
+  to the camera. The bridge logged `capture profile restore failed; profile
+  unreadable, not retrying` every ~6 s from the same loop (bridge-owned noise).
+- Monitoring blind spot: `checks/gbt-capture-health.py` treated "listener not
+  holding the FIFO" as idle camera GREEN; its detail line literally said
+  `listener is not holding the bridge FIFO (state RESTARTING, device
+  .../capture.fifo)`. So the signal I subscribe to read GREEN through the whole
+  outage and never woke speaker.
+- Fix (this commit): `gbt_capture_ready` now parses `stream-status` and returns
+  False when `link` is not `connected` (or `link_fresh` is False), so the listener
+  falls back to the camera while the speaker is absent and retries the FIFO after
+  the existing `FIFO_RETRY_S`; a status with no `link` word keeps the old
+  existence+age contract. The health check now reads UNKNOWN then RED (60 s
+  confirmation) when the listener's selected device is the bridge FIFO but state
+  is not LISTENING/SUSPENDED, naming `link=not-connected` when the bridge status
+  is readable and staying RED even when it is not. Tests:
+  `test_gbt_capture_ready_falls_back_to_camera_when_the_speaker_link_is_down`,
+  `test_a_fifo_restart_spin_with_a_disconnected_speaker_is_red`,
+  `test_a_fifo_restart_spin_is_red_even_without_a_readable_bridge_status`,
+  `test_a_camera_restart_is_not_judged_as_a_bridge_fault` (115 passed, 2 skipped
+  for the two files).
+- Recurrence detection: the fixed `gbt-capture-health` duty (every 5 min, wakes
+  speaker on RED) now covers both the held-FIFO strand and the FIFO restart spin.
+  Resolver for the speaker-off root cause is the household (turn the Bose on and
+  let BlueZ reconnect); gbt's owner is told about the restore-failure log spam
+  when the card is absent.

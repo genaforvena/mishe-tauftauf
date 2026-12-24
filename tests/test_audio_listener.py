@@ -1472,6 +1472,28 @@ def test_gbt_capture_ready_requires_a_live_bridge_status_and_fifo(tmp_path):
     assert al.gbt_capture_ready(fifo, status, now) is False
 
 
+def test_gbt_capture_ready_falls_back_to_camera_when_the_speaker_link_is_down(tmp_path):
+    """A fresh bridge status with no connected speaker is not a usable capture path."""
+    fifo = tmp_path / "capture.fifo"
+    fifo.write_text("")
+    status = tmp_path / "stream-status"
+    now = 1_798_130_000.0
+    status.write_text(json.dumps({"link": "connected", "link_fresh": True,
+                                  "capture_flowing": False}))
+    now = status.stat().st_mtime + 1
+    assert al.gbt_capture_ready(fifo, status, now) is True
+    status.write_text(json.dumps({"link": "not-connected", "link_fresh": True,
+                                  "speaker_sink": None, "capture_error": "profile_switch_failed"}))
+    now = status.stat().st_mtime + 1
+    assert al.gbt_capture_ready(fifo, status, now) is False
+    status.write_text(json.dumps({"link": "connected", "link_fresh": False}))
+    now = status.stat().st_mtime + 1
+    assert al.gbt_capture_ready(fifo, status, now) is False
+    status.write_text("not json")
+    now = status.stat().st_mtime + 1
+    assert al.gbt_capture_ready(fifo, status, now) is False
+
+
 def test_capture_loop_leaves_a_floor_level_gbt_fifo_for_the_camera(monkeypatch, tmp_path):
     """A live bridge whose microphone carries only floor must not starve the listener."""
     started = []

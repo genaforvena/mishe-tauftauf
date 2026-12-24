@@ -21,9 +21,15 @@ Readings:
     of a normal profile switch at session start are never a false alarm: the first sample is
     UNKNOWN ("observed ... confirming on next run") and the next sample is RED if it still holds.
 
-When the listener is not holding the FIFO (camera fallback between quiet-room sessions, or
-SUSPENDED while speaking/stopped) the Bose capture is not in play and the reading is GREEN with
-that fact stated, not a health claim about the bridge.
+When the listener is not holding the FIFO and is capturing on the camera (or SUSPENDED
+while speaking/stopped) the Bose capture is not in play and the reading is GREEN with
+that fact stated, not a health claim about the bridge. If the listener still has the
+bridge FIFO as its selected device but is not LISTENING on it (state RESTARTING, a
+spin that captures nothing), the Bose path is down even though the FIFO is not held:
+that reads UNKNOWN on the first sample and RED after the confirmation window, naming
+the bridge fault when its status is readable. (2026-12-24 14:51Z: the Bose
+disconnected, the listener chose the fresh-status FIFO and spun in RESTARTING for ~2 h
+while this check called the state "idle" GREEN.)
 
 Exit status:
   0  GREEN (idle from the Bose mic, or held FIFO with healthy bridge capture)
@@ -80,6 +86,8 @@ def holds_fifo(doc: dict) -> bool:
 
 def bridge_fault(doc: dict) -> str | None:
     """Why the bridge's capture reading is unhealthy, or None when it is healthy."""
+    if doc.get("link") == "not-connected":
+        return "link=not-connected"
     err = doc.get("capture_error")
     if err:
         return f"capture_error={err}"
@@ -116,10 +124,39 @@ def measure(site: Path, bridge_status: Path, state: Path, now: float | None = No
     if ldoc is None:
         return {"verdict": UNKNOWN, "why": why}
     if not holds_fifo(ldoc):
+        lstate = ldoc.get("state")
+        device = str(ldoc.get("device") or "")
+        if lstate != "SUSPENDED" and device.endswith("capture.fifo"):
+            # The listener selected the bridge FIFO but is not holding it (RESTARTING):
+            # it captures nothing and is not on the camera either. Name the bridge fault
+            # when its status is readable; the outage is unhealthy either way.
+            bdoc = _read_json(bridge_status)
+            fault = None
+            if bdoc is not None:
+                try:
+                    bage = now - float(bdoc["written"])
+                except (KeyError, TypeError, ValueError):
+                    bage = None
+                if bage is not None and -60 <= bage <= BRIDGE_FRESH_S:
+                    fault = bridge_fault(bdoc)
+            reason = (f"listener selected the bridge FIFO but is not capturing on it "
+                      f"(state {lstate}, device {device})")
+            if fault:
+                reason += f"; bridge: {fault}"
+            since = _load_since(state)
+            if since is None:
+                _save_since(state, now)
+                return {"verdict": UNKNOWN, "held": False, "fault": fault or "fifo_not_held",
+                        "why": f"first unhealthy sample ({reason}); confirming on the next run"}
+            if now - since < CONFIRM_S:
+                return {"verdict": UNKNOWN, "held": False, "fault": fault or "fifo_not_held",
+                        "why": f"unhealthy sample ({reason}) still inside the confirmation window"}
+            return {"verdict": RED, "held": False, "fault": fault or "fifo_not_held",
+                    "why": f"{reason} since {time.strftime('%H:%M:%SZ', time.gmtime(since))}"}
         _save_since(state, None)
         return {"verdict": GREEN, "held": False,
                 "why": f"listener is not holding the bridge FIFO "
-                       f"(state {ldoc.get('state')}, device {ldoc.get('device')})"}
+                       f"(state {lstate}, device {device})"}
     bdoc = _read_json(bridge_status)
     if bdoc is None:
         return {"verdict": UNKNOWN, "held": True,
