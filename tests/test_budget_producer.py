@@ -532,6 +532,94 @@ def test_malformed_ledger_rows_are_counted_and_reported(tmp_path):
     assert any("2 ledger row(s) not a JSON object skipped" in u for u in out["ledger_unknowns"])
 
 
+def _iso_at(epoch_s):
+    import datetime
+
+    return datetime.datetime.fromtimestamp(epoch_s, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_build_ledger_incremental_scan_reads_only_appended_rows(tmp_path, monkeypatch):
+    # The budget producer runs every 10 minutes over a 19 MB append-only ledger. The first
+    # run scans it all and keeps the whole-file aggregates (last outcome ever, malformed
+    # count, watermark, open selects, recent outcomes) in engine/budget-ledger-state.json;
+    # later runs decode only the bytes appended since, and produce the same values as a
+    # fresh full scan.
+    import json
+
+    from mishe_tauftauf import router_text
+
+    home = tmp_path / "site"
+    engine = home / "engine"
+    engine.mkdir(parents=True)
+    (engine / "routes.json").write_text(json.dumps({
+        "version": 1, "cool_off_s": 600, "env": {},
+        "roles": {"genome": [{"engine": "omp", "model": "live", "account": "acc"}]}}))
+    now = 1800000000.0
+    ledger = engine / "routing-ledger.jsonl"
+    ledger.write_text("".join(json.dumps(row) + "\n" for row in [
+        _ev("outcome", key="omp:old:-", wake="o1", outcome="timeout", at=_iso_at(now - 40 * 86400)),
+        "{truncated",  # not a JSON object: counted in malformed_skipped
+        _ev("select", key="omp:live:acc", wake="s1", at=_iso_at(now - 5100)),
+        _ev("outcome", key="omp:live:acc", wake="s1", outcome="yielded", at=_iso_at(now - 5000)),
+        _ev("select", key="omp:live:acc", wake="s2", at=_iso_at(now - 3000)),
+    ]))
+    first = bp.build_ledger(home, now)
+    assert first["ledger"]["events"] == 4 and first["ledger"]["malformed_skipped"] == 1
+    cache = engine / "budget-ledger-state.json"
+    assert cache.exists()
+
+    # Append two rows (one valid outcome closing s2, one malformed), then the next run at now+60.
+    with ledger.open("a") as handle:
+        handle.write(json.dumps(_ev("outcome", key="omp:live:acc", wake="s2", outcome="yielded",
+                                    at=_iso_at(now - 60))) + "\n")
+        handle.write(json.dumps(_ev("select", key="omp:live:acc", wake="s3", at=_iso_at(now - 10))) + "\n")
+        handle.write("[1, 2]\n")
+    decoded = []
+    original = router_text._ledger_line
+    monkeypatch.setattr(router_text, "_ledger_line", lambda raw: decoded.append(raw) or original(raw))
+    now2 = now + 60
+    second = bp.build_ledger(home, now2)
+    monkeypatch.setattr(router_text, "_ledger_line", original)
+    assert len(decoded) == 3, "an incremental run must decode only the rows appended since the last scan"
+    live = second["paid_models"]["omp:live:acc"]
+    assert live["turns_24h"] == 2 and live["turns_1h"] == 1 and live["pending"] == 1
+    old = second["unclassified_models"]["omp:old:-"]
+    assert old["turns_24h"] == 0 and old["last_outcome"]["outcome"] == "timeout"
+    assert second["ledger"]["events"] == 6 and second["ledger"]["malformed_skipped"] == 2
+
+    cache.unlink()
+    full = bp.build_ledger(home, now2)
+    assert full == second, "incremental state must not change any published value"
+
+
+def test_build_ledger_rescans_after_ledger_rewrite_or_corrupt_cache(tmp_path):
+    import json
+
+    home = tmp_path / "site"
+    engine = home / "engine"
+    engine.mkdir(parents=True)
+    (engine / "routes.json").write_text(json.dumps({"version": 1, "cool_off_s": 600, "env": {}, "roles": {}}))
+    now = 1800000000.0
+    ledger = engine / "routing-ledger.jsonl"
+    ledger.write_text(json.dumps(_ev("outcome", key="omp:old:-", wake="a", outcome="timeout",
+                                     at=_iso_at(now - 100))) + "\n")
+    bp.build_ledger(home, now)
+
+    # Rewrite the same inode with different, longer content (a collector that truncates and
+    # refills, or a restored file): cached aggregates no longer describe this prefix.
+    ledger.write_text("".join(json.dumps(_ev("outcome", key="omp:new:-", wake=f"n{i}", outcome="yielded",
+                                             at=_iso_at(now - 50 + i))) + "\n" for i in range(3)))
+    after_rewrite = bp.build_ledger(home, now)
+    assert "omp:old:-" not in after_rewrite["unclassified_models"]
+    assert after_rewrite["unclassified_models"]["omp:new:-"]["turns_24h"] == 3
+    assert after_rewrite["ledger"]["events"] == 3
+
+    # A corrupt cache is a full-rescan trigger, never a producer failure or a partial read.
+    (engine / "budget-ledger-state.json").write_text("{not json")
+    after_corrupt = bp.build_ledger(home, now)
+    assert after_corrupt == after_rewrite
+
+
 def test_ledger_meta_says_idle_or_missing_not_fresh(tmp_path):
     from mishe_tauftauf import budget_producer as bp
     out = bp.build_ledger(tmp_path, 1794464000.0)

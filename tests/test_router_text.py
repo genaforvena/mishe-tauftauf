@@ -275,6 +275,36 @@ def test_ledger_events_window_reports_each_bad_row_once(tmp_path):
     assert len(skipped) == 2
 
 
+def test_ledger_scan_reads_only_new_complete_lines_and_leaves_a_partial_tail(tmp_path):
+    path = tmp_path / "routing-ledger.jsonl"
+    path.write_text('{"wake":"a"}\nnot json\n{"wake":"b"}\n{"wake":"c"', encoding="utf-8")
+    events, skipped, end, line = router_text.ledger_scan(path)
+    assert [event["wake"] for event in events] == ["a", "b"]
+    assert skipped == [2] and line == 3
+    assert end == len('{"wake":"a"}\nnot json\n{"wake":"b"}\n'.encode())
+    # The trailing partial row is not consumed; once the writer completes it, the next scan reads it alone.
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write('}\n')
+    events, skipped, end2, line2 = router_text.ledger_scan(path, end, line)
+    assert [event["wake"] for event in events] == ["c"] and skipped == []
+    assert line2 == 4 and end2 == path.stat().st_size
+    with pytest.raises(OSError):
+        router_text.ledger_scan(tmp_path / "absent")
+
+
+def test_ledger_fingerprint_detects_rewrite_and_short_file(tmp_path):
+    path = tmp_path / "routing-ledger.jsonl"
+    path.write_text('{"a":1}\n{"b":2}\n', encoding="utf-8")
+    offset = path.stat().st_size
+    first = router_text.ledger_fingerprint(path, offset)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write('{"c":3}\n')
+    assert router_text.ledger_fingerprint(path, offset) == first, "appended bytes leave the prefix unchanged"
+    path.write_text('{"x":1}\n{"b":2}\n{"c":3}\n', encoding="utf-8")
+    assert router_text.ledger_fingerprint(path, offset) != first
+    assert router_text.ledger_fingerprint(path, 10_000) is None
+
+
 def test_ledger_events_window_falls_back_to_full_read_without_timestamps(tmp_path):
     path = tmp_path / "routing-ledger.jsonl"
     path.write_text('{"event":"outcome","key":"a"}\n{"event":"outcome","key":"b"}\n', encoding="utf-8")

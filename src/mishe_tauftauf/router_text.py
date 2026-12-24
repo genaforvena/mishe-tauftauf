@@ -3,6 +3,7 @@ the wake-concurrency JSON files."""
 from __future__ import annotations
 
 from datetime import datetime
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -539,6 +540,55 @@ def ledger_events(path: Path, skipped: list | None = None, *, since_ms: float | 
                 yield event
             elif skipped is not None:
                 skipped.append(number)
+
+
+LEDGER_FINGERPRINT_HEAD_BYTES = 4096
+LEDGER_FINGERPRINT_TAIL_BYTES = 512
+
+
+def ledger_fingerprint(path: Path, offset: int) -> tuple[str, str] | None:
+    """(head_sha256, tail_sha256) of the bytes before ``offset``; None when the file is shorter.
+
+    An incremental reader stores this beside its byte offset and compares it before
+    continuing: a different fingerprint means the file was replaced or rewritten in place,
+    so the saved aggregates no longer describe its prefix and the caller must rescan.
+    """
+    if path.stat().st_size < offset:
+        return None
+    head_n = min(offset, LEDGER_FINGERPRINT_HEAD_BYTES)
+    tail_n = min(offset, LEDGER_FINGERPRINT_TAIL_BYTES)
+    with path.open("rb") as handle:
+        head = handle.read(head_n)
+        handle.seek(offset - tail_n)
+        tail = handle.read(tail_n)
+    return hashlib.sha256(head).hexdigest(), hashlib.sha256(tail).hexdigest()
+
+
+def ledger_scan(path: Path, offset: int = 0, line_number: int = 0):
+    """Decode the complete lines of routing-ledger.jsonl starting at byte ``offset``.
+
+    Returns ``(events, skipped, end_offset, end_line)``: the decoded JSON objects, the
+    1-based line numbers of the lines that were not a JSON object (``line_number`` counts
+    the lines already consumed before ``offset``), the byte offset after the last consumed
+    newline, and that line count. A final line without a newline is not consumed: the
+    writer may still be completing it, so its bytes stay after ``end_offset`` for the next
+    read. A missing or unreadable file raises ``OSError``.
+    """
+    events, skipped = [], []
+    end, lines = offset, line_number
+    with path.open("rb") as handle:
+        handle.seek(offset)
+        for raw in handle:
+            if not raw.endswith(b"\n"):
+                break
+            end = handle.tell()
+            lines += 1
+            event = _ledger_line(raw)
+            if event is not None:
+                events.append(event)
+            else:
+                skipped.append(lines)
+    return events, skipped, end, lines
 
 
 def iso_ms(value) -> float | None:

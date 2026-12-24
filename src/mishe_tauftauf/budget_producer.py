@@ -389,63 +389,235 @@ def _ledger_tally(events, now: float, *, horizon_s: float | None = None) -> dict
     The rule is ``running_candidates``': the select's stamped ceiling, or the site horizon when
     it carries none, plus ``RUNNING_SETTLE_GRACE_S``.
     """
-    from .engine_router import RUNNING_SETTLE_GRACE_S
+    state = _empty_ledger_state()
+    _ledger_apply(state, events)
+    return _ledger_view(state, now, horizon_s)
+
+
+LEDGER_STATE_VERSION = 1
+LEDGER_STATE = "engine/budget-ledger-state.json"
+LEDGER_OUTCOME_RETAIN_S = 48 * 3600.0
+"""Outcome rows kept in the scan state: the 24 h count window plus a day of slack for a
+backward producer clock step, so a move back within a day cannot drop countable rows."""
+
+
+def _empty_ledger_state() -> dict:
+    return {"offset": 0, "line_number": 0, "events": 0, "skipped_count": 0,
+            "first_skipped_line": None, "watermark": None, "malformed": 0, "unreadable": 0,
+            "last": {}, "outcomes": [], "opens": {}, "dev": None, "ino": None,
+            "head_sha256": "", "tail_sha256": ""}
+
+
+def _ceiling_s(value):
+    """The select's ceiling when it is a finite number, else None (JSON-safe for the state)."""
+    return value if _num(value) and value > 0 else None
+
+
+def _ledger_apply(state: dict, events) -> None:
+    """Fold decoded ledger events into the running scan state (see :func:`_ledger_view`).
+
+    Same row rules as the windows :func:`_ledger_tally` used to apply in one pass: an
+    outcome updates the slot's all-time last outcome and joins the retained outcome rows;
+    a select/fallback/outcome updates the open-select count per (wake, role, key); rows
+    without a role or key string count as malformed, outcome rows whose timestamp cannot
+    be read count as unreadable, and the watermark is the newest readable timestamp of
+    any row.
+    """
     from .router_text import iso_ms
 
-    now_ms = now * 1000
-    counts: dict = {}
-    last: dict = {}
-    open_sel: dict = {}
-    opened: dict = {}
-    unreadable = 0
-    malformed = 0
-    watermark = None
     for ev in events:
         at = iso_ms(ev.get("at"))
-        if at is not None and (watermark is None or at > watermark):
-            watermark = at
+        if at is not None and (state["watermark"] is None or at > state["watermark"]):
+            state["watermark"] = at
         role, key, wake = ev.get("role"), ev.get("key"), ev.get("wake")
         kind = ev.get("event")
         if kind not in ("select", "outcome", "fallback"):
             continue
         if not isinstance(role, str) or not isinstance(key, str):
-            malformed += 1
+            state["malformed"] += 1
             continue
         ident = (wake, role, key)
         if kind == "select":
-            open_sel[ident] = open_sel.get(ident, 0) + 1
-            opened[ident] = (at, ev.get("ceiling_s"))
+            count = state["opens"].get(ident, (0, None, None))[0]
+            state["opens"][ident] = (count + 1, at, _ceiling_s(ev.get("ceiling_s")))
             continue
-        if open_sel.get(ident, 0) > 0:
-            open_sel[ident] -= 1
+        opened = state["opens"].get(ident)
+        if opened is not None:
+            if opened[0] > 1:
+                state["opens"][ident] = (opened[0] - 1, opened[1], opened[2])
+            else:
+                del state["opens"][ident]
         if kind == "fallback":
             continue
         if at is None:
-            unreadable += 1
+            state["unreadable"] += 1
             continue
         slot = (role, key)
-        if slot not in last or at >= last[slot][0]:
-            last[slot] = (at, {"outcome": ev.get("outcome"), "at": ev.get("at")}, role)
-        window = counts.setdefault(slot, {name: 0 for name, _ in LEDGER_WINDOWS})
+        previous = state["last"].get(slot)
+        if previous is None or at >= previous[0]:
+            state["last"][slot] = (at, {"outcome": ev.get("outcome"), "at": ev.get("at")}, role)
+        state["outcomes"].append((at, role, key))
+
+
+def _ledger_view(state: dict, now: float, horizon_s: float | None = None) -> dict:
+    """The tally view (:func:`_ledger_tally`'s shape) for ``now`` and the route ``horizon_s``."""
+    from .engine_router import RUNNING_SETTLE_GRACE_S
+
+    now_ms = now * 1000
+    counts = {slot: {name: 0 for name, _ in LEDGER_WINDOWS} for slot in state["last"]}
+    for at, role, key in state["outcomes"]:
+        slot = (role, key)
+        window = counts.get(slot)
+        if window is None:
+            window = counts[slot] = {name: 0 for name, _ in LEDGER_WINDOWS}
         for name, span in LEDGER_WINDOWS:
             if now_ms - span * 1000 <= at <= now_ms + 5000:
                 window[name] += 1
     pending: dict = {}
-    for ident, n in open_sel.items():
+    for ident, (n, at, ceiling_s) in state["opens"].items():
         if n <= 0:
             continue
         if horizon_s is not None:
-            at, ceiling_s = opened[ident]
             if at is None:
                 continue
-            horizon = ceiling_s if isinstance(ceiling_s, (int, float)) and not isinstance(ceiling_s, bool) \
-                and ceiling_s > 0 else horizon_s
+            horizon = ceiling_s if ceiling_s is not None else horizon_s
             if now_ms - at > (horizon + RUNNING_SETTLE_GRACE_S) * 1000:
                 continue
         role, key = ident[1], ident[2]
         pending[(role, key)] = pending.get((role, key), 0) + n
-    return {"counts": counts, "last": last, "pending": pending, "watermark": watermark, "unreadable": unreadable,
-            "malformed": malformed}
+    return {"counts": counts, "last": state["last"], "pending": pending,
+            "watermark": state["watermark"], "unreadable": state["unreadable"],
+            "malformed": state["malformed"]}
+
+
+def _ledger_prune(state: dict, now: float, horizon_s: float | None) -> None:
+    """Drop outcome rows and open selects that can no longer change any view.
+
+    An outcome older than the retention floor is outside the 24 h window; an open select
+    whose route horizon plus grace has passed is no longer pending and its wake is over,
+    so no later row can revive it. The ledger only appends, so pruning is monotone.
+    """
+    from .engine_router import RUNNING_SETTLE_GRACE_S
+
+    now_ms = now * 1000
+    keep_from = now_ms - LEDGER_OUTCOME_RETAIN_S * 1000
+    state["outcomes"] = [row for row in state["outcomes"] if row[0] >= keep_from]
+    expired = []
+    for ident, (n, at, ceiling_s) in state["opens"].items():
+        if n <= 0 or at is None:
+            expired.append(ident)
+            continue
+        if horizon_s is not None:
+            horizon = ceiling_s if ceiling_s is not None else horizon_s
+            if now_ms - at > (horizon + RUNNING_SETTLE_GRACE_S) * 1000:
+                expired.append(ident)
+    for ident in expired:
+        del state["opens"][ident]
+
+
+def _encode_ledger_state(state: dict) -> dict:
+    return {
+        "version": LEDGER_STATE_VERSION, "dev": state["dev"], "ino": state["ino"],
+        "offset": state["offset"], "line_number": state["line_number"],
+        "head_sha256": state["head_sha256"], "tail_sha256": state["tail_sha256"],
+        "events": state["events"], "skipped_count": state["skipped_count"],
+        "first_skipped_line": state["first_skipped_line"], "watermark": state["watermark"],
+        "malformed": state["malformed"], "unreadable": state["unreadable"],
+        "last": [[role, key, at, payload["outcome"], payload["at"]]
+                 for (role, key), (at, payload, _role) in state["last"].items()],
+        "outcomes": [[at, role, key] for at, role, key in state["outcomes"]],
+        "opens": [[wake, role, key, n, at, ceiling_s]
+                  for (wake, role, key), (n, at, ceiling_s) in state["opens"].items()],
+    }
+
+
+def _int_field(data: dict, name: str, *, minimum: int = 0) -> int | None:
+    value = data.get(name)
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= minimum else None
+
+
+def _decode_ledger_state(data, path: Path, stat) -> dict | None:
+    """The saved scan state when it validates and still describes the ledger prefix at its offset.
+
+    None (full rescan) when the cache is missing, corrupt, another version, from another
+    file (dev/ino), longer than the file, or when the bytes before its offset changed
+    (fingerprint mismatch): the cached aggregates are evidence only for that prefix.
+    """
+    from .router_text import ledger_fingerprint
+
+    if not isinstance(data, dict) or data.get("version") != LEDGER_STATE_VERSION:
+        return None
+    dev, ino = data.get("dev"), data.get("ino")
+    if not isinstance(dev, int) or isinstance(dev, bool) or not isinstance(ino, int) or isinstance(ino, bool):
+        return None
+    if dev != stat.st_dev or ino != stat.st_ino:
+        return None
+    offset = _int_field(data, "offset")
+    line_number = _int_field(data, "line_number")
+    events = _int_field(data, "events")
+    skipped_count = _int_field(data, "skipped_count")
+    malformed = _int_field(data, "malformed")
+    unreadable = _int_field(data, "unreadable")
+    first_skipped = data.get("first_skipped_line")
+    watermark = data.get("watermark")
+    head, tail = data.get("head_sha256"), data.get("tail_sha256")
+    if offset is None or line_number is None or events is None or skipped_count is None \
+            or malformed is None or unreadable is None:
+        return None
+    if not (first_skipped is None or (isinstance(first_skipped, int) and not isinstance(first_skipped, bool)
+                                      and first_skipped >= 1)):
+        return None
+    if not (watermark is None or _num(watermark)):
+        return None
+    if not isinstance(head, str) or not isinstance(tail, str):
+        return None
+    if offset > stat.st_size:
+        return None
+    if ledger_fingerprint(path, offset) != (head, tail):
+        return None
+
+    state = _empty_ledger_state()
+    state.update({"offset": offset, "line_number": line_number, "events": events,
+                  "skipped_count": skipped_count, "first_skipped_line": first_skipped,
+                  "watermark": watermark, "malformed": malformed, "unreadable": unreadable,
+                  "dev": dev, "ino": ino, "head_sha256": head, "tail_sha256": tail})
+    rows = data.get("last")
+    outcomes = data.get("outcomes")
+    opens = data.get("opens")
+    if not isinstance(rows, list) or not isinstance(outcomes, list) or not isinstance(opens, list):
+        return None
+    for entry in rows:
+        if not (isinstance(entry, list) and len(entry) == 5):
+            return None
+        role, key, at, outcome, at_text = entry
+        if not isinstance(role, str) or not isinstance(key, str) or not _num(at) or not isinstance(at_text, str):
+            return None
+        state["last"][(role, key)] = (at, {"outcome": outcome, "at": at_text}, role)
+    for entry in outcomes:
+        if not (isinstance(entry, list) and len(entry) == 3):
+            return None
+        at, role, key = entry
+        if not _num(at) or not isinstance(role, str) or not isinstance(key, str) or (role, key) not in state["last"]:
+            return None
+        state["outcomes"].append((at, role, key))
+    for entry in opens:
+        if not (isinstance(entry, list) and len(entry) == 6):
+            return None
+        wake, role, key, n, at, ceiling_s = entry
+        if not isinstance(role, str) or not isinstance(key, str) or not isinstance(n, int) \
+                or isinstance(n, bool) or n <= 0 or not (at is None or _num(at)):
+            return None
+        if ceiling_s is not None and not isinstance(ceiling_s, (int, float)):
+            return None
+        if isinstance(wake, (list, dict)):
+            return None
+        try:
+            ident = (wake, role, key)
+            hash(ident)
+        except TypeError:
+            return None
+        state["opens"][ident] = (n, at, _ceiling_s(ceiling_s))
+    return state
 
 
 def _ledger_row(tally: dict, slot, meta: dict, present: bool, watermark_ms) -> dict:
@@ -469,7 +641,7 @@ def build_ledger(home: Path, now: float) -> dict:
     absent from the routes is kept with `in_routes: false`, not dropped. Token fields are null until
     candidate-level attribution exists (see TOKEN_NOTE)."""
     from . import engine_router as er
-    from .router_text import ledger_events
+    from .router_text import ledger_fingerprint, ledger_scan
 
     unknowns: list = []
     try:
@@ -481,13 +653,44 @@ def build_ledger(home: Path, now: float) -> dict:
     present = path.exists()
     if not present:
         unknowns.append("routing ledger missing: ledger sections are UNKNOWN")
-    skipped: list = []
-    events = list(ledger_events(path, skipped)) if present else []
-    tally = _ledger_tally(events, now,
-                          horizon_s=(routes or {}).get("hard_timeout_s", er.DEFAULT_HARD_TIMEOUT_S))
-    if skipped:
-        unknowns.append(f"{len(skipped)} ledger row(s) not a JSON object skipped (first at line {skipped[0]}); "
-                        "counts exclude them")
+    horizon = (routes or {}).get("hard_timeout_s", er.DEFAULT_HARD_TIMEOUT_S)
+    state = None
+    if present:
+        # The ledger is append-only and grows (~19 MB, 48k rows by 2026-12-24); decoding all of it
+        # every 10 minutes re-reads it for counts that only need the last 24 h, while last_outcome
+        # and the malformed counts cover the whole file. Keep the whole-file aggregates in a scan
+        # state beside the ledger and read only the bytes appended since its offset; a missing or
+        # mismatched state (new file, truncated or rewritten ledger, corrupt cache) rescans from 0.
+        stat = path.stat()
+        cache_path = home / LEDGER_STATE
+        state = _decode_ledger_state(_read_json(cache_path), path, stat)
+        if state is None:
+            state = _empty_ledger_state()
+        events, skipped_lines, end, line_number = ledger_scan(path, state["offset"], state["line_number"])
+        state["events"] += len(events)
+        if skipped_lines:
+            state["skipped_count"] += len(skipped_lines)
+            if state["first_skipped_line"] is None:
+                state["first_skipped_line"] = skipped_lines[0]
+        _ledger_apply(state, events)
+        _ledger_prune(state, now, horizon)
+        state["offset"], state["line_number"] = end, line_number
+        state["dev"], state["ino"] = stat.st_dev, stat.st_ino
+        fingerprint = ledger_fingerprint(path, end)
+        if fingerprint is None:
+            unknowns.append("routing ledger changed while it was being scanned; scan cache not updated")
+        else:
+            state["head_sha256"], state["tail_sha256"] = fingerprint
+            try:
+                write_atomic(cache_path, _encode_ledger_state(state))
+            except OSError as exc:
+                unknowns.append(f"ledger scan cache {cache_path.name} not written: {exc}; next run rescans the ledger")
+        tally = _ledger_view(state, now, horizon)
+    else:
+        tally = _ledger_view(_empty_ledger_state(), now, horizon)
+    if state is not None and state["skipped_count"]:
+        unknowns.append(f"{state['skipped_count']} ledger row(s) not a JSON object skipped "
+                        f"(first at line {state['first_skipped_line']}); counts exclude them")
     if tally["unreadable"]:
         unknowns.append(f"{tally['unreadable']} ledger outcome row(s) with unreadable timestamps not counted")
     if tally["malformed"]:
@@ -549,8 +752,8 @@ def build_ledger(home: Path, now: float) -> dict:
             per_mind[role][key] = _ledger_row(tally, (role, key), {}, present, wm)
     # `newest_event_at` is the newest ledger event, not proof the collector ran or the ledger is complete:
     # an idle host and a failed writer both look like an old newest event. `produced_at` is the producer clock.
-    ledger = {"present": present, "events": len(events),
-              "malformed_skipped": len(skipped) + tally["malformed"],
+    ledger = {"present": present, "events": state["events"] if state is not None else 0,
+              "malformed_skipped": (state["skipped_count"] + tally["malformed"]) if state is not None else 0,
               "newest_event_at": wm / 1000 if present and wm is not None else None,
               "produced_at": now}
     return {"free_models": free_models, "paid_models": paid_models, "unclassified_models": unclassified_models,

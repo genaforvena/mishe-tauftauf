@@ -368,6 +368,14 @@ rule above. The codex reader writes the same field from a provider refusal's win
   collector ran or the ledger is complete) and `produced_at` (the producer clock). An idle
   ledger and a failed writer can both show an old `newest_event_at`; a consumer must not read
   an old value as either fresh or failed without also checking `produced_at` and the `unknowns`.
+  The ledger is append-only, so the producer does not re-read it whole every 10 minutes: the
+  first run (or a run after the cache is missing, corrupt, or the ledger was replaced or
+  rewritten in place — checked by device/inode and a prefix fingerprint) scans from the start
+  and keeps the whole-file aggregates in `engine/budget-ledger-state.json` (site-local derived
+  state, safe to delete), and each later run reads only the complete lines appended since the
+  saved byte offset. `events`, `malformed_skipped`, `newest_event_at`, every candidate's
+  last outcome whatever its age, and the 1 h/24 h turn counts are therefore still whole-file
+  facts; a final line without a newline waits for the writer to finish it.
 - **Ledger counts** include every `outcome` event (`yielded`, `timeout`, `lost`, any
   other) and every `select` with no later `outcome` or `fallback` for the same wake, role and
   candidate key is `pending` (UNKNOWN, never 0), until the router's own bound expires it: a select
