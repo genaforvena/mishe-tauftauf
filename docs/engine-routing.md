@@ -484,3 +484,15 @@ the id under the candidate's own provider when that provider has a catalogue blo
 16 dead entries were replaced with `opencode-go/iceman-contributor-free` (free, live tool
 smoke returned `TOOL_OK_ICEMAN`); `opencode-go/subq-savant-1.5` answers on the go-a
 subscription account if the steward prefers the named successor.
+
+Measured 2026-12-24 06:40Z: the other three `-free` ids listed under `opencode-go` by
+`omp models find free` — `longcat-2.5-preview-free`, `ox-alpha-free`, `space-bunny-free`
+— are not included in the plan: each answered `400 Model <id> isn't included in OpenCode
+Go` (omp kept retrying until the probe timed out). Only `iceman-contributor-free` is
+account-included under `opencode-go`, so sibling free roles cannot be spread across that
+provider; the free ids that do answer live under `opencode-zen`, a different provider
+endpoint, and have not been smoke-tested here. With the nine sibling free roles moved
+onto iceman on 2026-12-24, one wake logged `429 The inference service is overloaded.
+Please try again later.` and omp's auto-retry (9 s backoff) recovered it, while two
+wakes waited about 120 s for first output. Treat iceman as a single hot free route:
+watch sibling first-output cuts and 429 retries before adding more free roles to it.
