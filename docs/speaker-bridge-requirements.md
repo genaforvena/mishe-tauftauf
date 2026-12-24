@@ -1940,3 +1940,10 @@ Cross-plant DMs must be appended with gbt's own `mishe` wrapper (`--source speak
 two-line `[dm] to=breaker` form). This is the only routing that delivered earlier reports
 (gbt seq 387-392 on 12-21/22). Earlier 12-23 20:03Z low-gain note was also never delivered;
 its content was already observed by breaker on 12-22 and is not re-sent.
+
+2026-12-24 02:52Z (operator reply #317416 on the Note3 outage): the operator re-verified
+02:49-02:51Z (adb empty, phone still MTP/PTP+CDC with no adb interface, not on wifi),
+relayed the enable-USB-debugging request to Ilya once via mesh-tg at 02:50:03Z, and will not
+repeat the ping. Standing disposition in `operator/standing-approvals.md`. No further action
+from speaker until adb sees 4d00553d61ab90b7 or the next auto selftest note3 row passes; the
+Bose primary path stays unaffected.
