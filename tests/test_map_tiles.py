@@ -302,6 +302,37 @@ def test_guess_line_names_room_level_when_gate_refused():
     assert "(43% unvalidated)" not in text, text
     assert all(len(line) <= mt.MAX_WIDTH for line in text.splitlines()), text
 
+def test_guess_source_ignores_learned_number_in_a_refusal_reason():
+    # Live 2026-12-24 07:17Z: the living-room day gate refused on date
+    # clustering and kept the room level 0.52; the refusal reason inside the
+    # parentheses cites "learned prior 0.2448" and the day prior prefix names
+    # the camera-motion proxy, so the loose substring witness read the refused
+    # room level as an adopted learned hour prior in both the legend and the SVG.
+    evidence = ("day prior 07 UTC (learned camera-motion proxy, not occupancy; "
+                "living_room; room level prior 0.52 (learned prior 0.2448 beats "
+                "hand-set pooled, but the margin does not survive clustering by "
+                "date (t 0.23, base side): room level 0.524 kept)); last label: ghost")
+    assert mt.guess_source(evidence) == "room level prior"
+    # "learned priors stale" is a hand-set reason, not a learned hour in use.
+    stale = ("day prior 07 UTC (learned camera-motion proxy, not occupancy; "
+             "bedroom; hand-set prior 0.4 (learned priors stale)); last label: ghost")
+    assert mt.guess_source(stale) == "hand-set prior, unvalidated"
+    markers = {
+        "ilya": {"room": "bedroom", "confidence": "UNKNOWN", "age_h": 1025.6,
+                 "label_utc": "2026-11-11T13:39Z",
+                 "guess": {"room": "living_room", "confidence": 0.52,
+                           "evidence": evidence}},
+        "rozalia": {"room": "kitchen_stall", "confidence": "UNKNOWN", "age_h": 1025.5,
+                    "label_utc": "2026-11-11T13:45Z",
+                    "guess": {"room": "living_room", "confidence": 0.52,
+                              "evidence": evidence}},
+    }
+    text = mt.frame(_model(_state(markers)), NOW)
+    assert "I Ilya: guess living room (52% room level); last label bedroom 2026-11-11, 42.7d ago" in text, text
+    assert "learned hour prior" not in text, text
+    assert all(len(line) <= mt.MAX_WIDTH for line in text.splitlines()), text
+
+
 def test_learned_camera_motion_guess_names_proxy_and_not_occupancy_within_width():
     evidence = ("day prior 20 UTC (learned camera-motion proxy, not occupancy; "
                 "living-room hour prior, learned prior 0.57 (n=35, heldout_n=35, "

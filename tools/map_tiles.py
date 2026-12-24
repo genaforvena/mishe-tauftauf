@@ -141,6 +141,45 @@ def ghost_stale(marker):
     return _num(age) and age >= GHOST_STALE_LABEL_H
 
 
+_LEARNED_HOUR_RE = re.compile(r"learned prior \d+\.\d+ \(n=\d+")
+
+
+def _prior_kind(evidence):
+    """Which prior supplied a guess's weight, as witnessed by the renderer's evidence.
+
+    room_prior names the weight it returned first ("hand-set prior 0.4", "room level
+    prior 0.52", "learned prior 0.57 (n=29, ...)") and appends the gate's refusal
+    reason in parentheses. A refusal reason cites learned numbers even when the
+    weight kept is the room level ("room level prior 0.52 (learned prior 0.2448
+    beats hand-set pooled, but ...)"), so searching the whole evidence for
+    "learned prior" misread a refused gate as an adopted hour in use (live
+    2026-12-24 07:17Z: living-room day gate refused on date clustering, room level
+    0.52 used, legend read "learned hour prior: living room 52%"). Witness the
+    weight by its own phrase: only an adopted hour cell reads "learned prior <p>
+    (n=<n>", while "learned priors stale" is a hand-set reason. In a tie both
+    rooms' notes are listed, bedroom first, and the renderer picks the first
+    listed room on a tie, so the second room's note must not decide the kind.
+
+    Returns "learned-hour", "room-level", "hand-set" or None.
+    """
+    if not isinstance(evidence, str):
+        return None
+    seg = evidence
+    tie = seg.find("tie at ")
+    if tie != -1:
+        other = seg.find("; living_room ", tie + len("tie at "))
+        if other != -1:
+            seg = seg[:other]
+    if "hand-set prior" in seg:
+        return "hand-set"
+    if "room level prior" in seg:
+        return "room-level"
+    if ("learned camera-motion proxy, not occupancy" in seg
+            and _LEARNED_HOUR_RE.search(seg)):
+        return "learned-hour"
+    return None
+
+
 def guess_source(evidence):
     """Short, person-facing provenance for a guess's evidence phrase, or None.
 
@@ -153,11 +192,12 @@ def guess_source(evidence):
     """
     if not isinstance(evidence, str):
         return None
-    if "learned camera-motion proxy, not occupancy" in evidence and "learned prior" in evidence:
+    kind = _prior_kind(evidence)
+    if kind == "learned-hour":
         return "learned hour prior, not occupancy"
-    if "hand-set prior" in evidence:
+    if kind == "hand-set":
         return "hand-set prior, unvalidated"
-    if "room level prior" in evidence:
+    if kind == "room-level":
         return "room level prior"
     if evidence.startswith("ghost:"):
         return "aged last label"
@@ -1970,16 +2010,15 @@ def _person_line(person, m):
         # because her label room is longer. Dropping "last" (5 chars)
         # keeps both facts at 99 chars.
         evidence = g.get("evidence")
+        prior_kind = _prior_kind(evidence)
         # A learned daytime value is validated against a camera-motion target,
         # not a person's room. The generic "unvalidated" suffix obscures that
         # distinction: the prior itself passed held-out scoring while occupancy
         # remains UNKNOWN. Keep the source and non-occupancy caveat in the line
-        # people read, retaining the stale label's room, date and age.
-        learned_motion_proxy = (
-            isinstance(evidence, str)
-            and "learned camera-motion proxy, not occupancy" in evidence
-            and "learned prior" in evidence
-        )
+        # people read, retaining the stale label's room, date and age. Witness
+        # the kind off the weight's own phrase: a refused gate's evidence cites
+        # learned numbers in its reason but the weight kept is the room level.
+        learned_motion_proxy = prior_kind == "learned-hour"
         if learned_motion_proxy and date is not None and age is not None:
             prox_age = ("%.1fd" % (age / 24.0)) if age >= 48 else ("%.1fh" % age)
             return ("%s %s: learned hour prior: %s %d%%; not occupancy; "
@@ -1987,10 +2026,10 @@ def _person_line(person, m):
                     % (LETTER[person], name, ROOM_NAME.get(info["room"], info["room"]),
                        round(g.get("confidence", 0) * 100), label_room,
                        date, prox_age))
-        if isinstance(evidence, str) and "hand-set prior" in evidence:
+        if prior_kind == "hand-set":
             suffix = "hand-set, unvalidated"
             short_suffix = "hand-set"
-        elif isinstance(evidence, str) and "room level prior" in evidence:
+        elif prior_kind == "room-level":
             # A refused gate keeps the window's measured level (adopted but no
             # hour cell in use); name it "room level" so the legend does not
             # read as an unvalidated guess and does not hide the refusal.
