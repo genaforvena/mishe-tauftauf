@@ -1861,14 +1861,14 @@ class RoutedEngine:
             elif spent:
                 now = time.time() * 1000
                 off = self.quota_cool_off_ms(engine, now)
-                self._cool(cand, now, off_ms=off, force=_is_safety_net(cand))
-                cooled = {"cool_off_s": off / 1000, "cooled_key": key}
+                persisted = self._cool(cand, now, off_ms=off, force=_is_safety_net(cand))
+                cooled = {"cool_off_s": persisted, "cooled_key": key}
             elif stated_ms is not None:
                 now = time.time() * 1000
                 off = min(stated_ms, MAX_RETRY_AFTER_COOL_OFF_S * 1000)
-                self._cool(cand, now, off_ms=off)
+                persisted = self._cool(cand, now, off_ms=off)
                 # Only what was persisted: the safety net is never cooled by a rate limit.
-                cooled = {} if _is_safety_net(cand) else {"cool_off_s": off / 1000, "cooled_key": key}
+                cooled = {} if _is_safety_net(cand) else {"cool_off_s": persisted, "cooled_key": key}
             else:
                 off, repeats = self._cool_after_failure(cand, time.time() * 1000, timed_out=False)
                 # Record only what was persisted: the safety net is never cooled, so it has no cooled_key.

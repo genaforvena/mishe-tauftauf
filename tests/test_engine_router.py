@@ -1295,6 +1295,42 @@ def test_a_named_quota_reset_sets_the_cooloff_end_not_the_flat_default(routed):
     assert state[router.candidate_key(GO)] == reset * 1000
 
 
+
+def test_spent_quota_outcome_row_names_the_persisted_window_when_a_longer_cooling_exists(routed):
+    # A spent run cools the account for the provider-stated reset, but a longer window another
+    # wake recorded first must be kept; the outcome row names the persisted span, not the
+    # router's shorter request (review finding #317395).
+    reset = NOW_MS / 1000 + 600   # provider states a 10 min reset
+    FakeEngine.reset_at = reset
+
+    class Marking(FakeEngine):
+        def run(self, prompt_file, *, env, cwd, timeout, on_start=None, hard_timeout=None):
+            home = Path(env["MISHE_SEED_HOME"])
+            state_path = home / "engine" / router.STATE
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state = json.loads(state_path.read_text()) if state_path.exists() else {}
+            state.setdefault("cooling", {})[router.candidate_key(GO)] = NOW_MS + 3_600_000
+            state.setdefault("cooled_at", {})
+            state_path.write_text(json.dumps(state))
+            self.spent = "Provider requested 1800000ms wait. Original error: 402 usage limit (type=insufficient_balance_error)"
+            return 0
+
+    FakeEngine.script = {GO["model"]: "spent-after-effect", MINI["model"]: "yield"}
+    router.RoutedEngine._build = lambda self, c: Marking(GO["model"]) if c.get("model") == GO["model"] else FakeEngine(c["model"])
+    try:
+        eng = router.for_role(routed, "health")
+        assert eng.run(routed / "p.md", env=_env(routed, "k50"), cwd=routed, timeout=5) == 0
+    finally:
+        FakeEngine.reset_at = None
+        router.RoutedEngine._build = lambda self, cand: FakeEngine(cand["model"])
+    ledger = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
+    key = router.candidate_key(GO)
+    outcome = next(r for r in ledger if r["event"] == "outcome" and r.get("key") == key)
+    assert "quota spent after acting" in outcome["outcome"]
+    assert outcome["cool_off_s"] == 3600.0
+    state = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
+    assert state[key] == NOW_MS + 3_600_000
+
 def test_spent_quota_reads_structured_provider_errors_only(tmp_path):
     from mishe_tauftauf import engine_omp
     retry = tmp_path / "retry.out.jsonl"
@@ -1342,6 +1378,42 @@ def test_rate_limit_after_acting_cools_the_account_for_the_stated_retry_after(ro
     assert ledger[-1]["cool_off_s"] == 25595
     state = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
     assert state == {router.candidate_key(GO): NOW_MS + 25_595_000}
+
+def test_rate_limited_outcome_row_names_the_persisted_window_when_a_longer_cooling_exists(routed):
+    # A rate-limited run cools the candidate for the provider-stated retry-after, but a longer
+    # window another wake recorded first must be kept; the outcome row names the persisted span,
+    # not the router's request (review finding #317395).
+    FakeEngine.script = {GO["model"]: "rate-limited-after-effect", MINI["model"]: "yield"}
+
+    class Marking(FakeEngine):
+        def run(self, prompt_file, *, env, cwd, timeout, on_start=None, hard_timeout=None):
+            home = Path(env["MISHE_SEED_HOME"])
+            state_path = home / "engine" / router.STATE
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state = json.loads(state_path.read_text()) if state_path.exists() else {}
+            state.setdefault("cooling", {})[router.candidate_key(GO)] = NOW_MS + 40_000_000
+            state.setdefault("cooled_at", {})
+            state_path.write_text(json.dumps(state))
+            self.limited = ("429 Rate limit exceeded. Please try again later. retry-after-ms=25595000\n"
+                            "Rate limit exceeded. Please try again later. (type=rate_limit_error)")
+            return 0
+
+    router.RoutedEngine._build = lambda self, c: Marking(GO["model"]) if c.get("model") == GO["model"] else FakeEngine(c["model"])
+    try:
+        eng = router.for_role(routed, "health")
+        assert eng.run(routed / "p.md", env=_env(routed, "k51"), cwd=routed, timeout=5) == 0
+        assert eng.run(routed / "p.md", env=_env(routed, "k52"), cwd=routed, timeout=5) == 0
+    finally:
+        router.RoutedEngine._build = lambda self, cand: FakeEngine(cand["model"])
+    ledger = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
+    key = router.candidate_key(GO)
+    outcomes = [r for r in ledger if r["event"] == "outcome" and r.get("key") == key]
+    last = outcomes[-1]
+    assert "rate limited after acting" in last["outcome"]
+    assert last["cool_off_s"] == 40000.0
+    state = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
+    assert state[key] == NOW_MS + 40_000_000
+
 
 
 def test_rate_limit_after_acting_stays_short_retry_without_a_stated_delay(routed):
