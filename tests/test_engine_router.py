@@ -1189,6 +1189,43 @@ def test_fallback_row_survives_a_cool_off_state_write_failure(routed, monkeypatc
     assert rows[3]["outcome"] == "yielded"
 
 
+def test_timeout_outcome_survives_a_cool_off_state_write_failure(routed, monkeypatch):
+    # 02fc5ff3a wrapped the timeout branch's _cool_after_failure in an OSError catch so a state
+    # write failure still records the outcome and re-raises EngineTimeout (a cut may have acted).
+    FakeEngine.script = {GO["model"]: "timeout"}
+
+    def fail_save(home, state):
+        raise OSError("routing state write failed")
+
+    monkeypatch.setattr(router, "_save_state", fail_save)
+    eng = router.for_role(routed, "health")
+    with pytest.raises(EngineTimeout):
+        eng.run(routed / "p.md", env=_env(routed, "k-cool-fail-timeout"), cwd=routed, timeout=5)
+    rows = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
+    outcome = rows[-1]
+    assert outcome["event"] == "outcome" and outcome["outcome"] == "timeout"
+    assert outcome["cool_error"] == "OSError: routing state write failed"
+    assert outcome["cool_off_s"] == 0.0 and outcome["repeats"] == 1
+
+
+def test_no_yield_outcome_survives_a_cool_off_state_write_failure(routed, monkeypatch):
+    # The no-yield outcome branch uses the same wrapped _cool_after_failure call: the wake's
+    # effect must stay on the ledger even when the routing state cannot be saved.
+    FakeEngine.script = {GO["model"]: "exit-no-yield"}
+
+    def fail_save(home, state):
+        raise OSError("routing state write failed")
+
+    monkeypatch.setattr(router, "_save_state", fail_save)
+    eng = router.for_role(routed, "health")
+    eng.run(routed / "p.md", env=_env(routed, "k-cool-fail-noyield"), cwd=routed, timeout=5)
+    rows = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
+    outcome = rows[-1]
+    assert outcome["event"] == "outcome" and outcome["outcome"].startswith("no yield")
+    assert outcome["cool_error"] == "OSError: routing state write failed"
+    assert outcome["cool_off_s"] == 0.0 and outcome["repeats"] == 1
+
+
 def test_refused_before_effect_reads_error_only_without_tool_calls(tmp_path):
     from mishe_tauftauf import engine_omp
     refused = tmp_path / "refused.out.jsonl"
