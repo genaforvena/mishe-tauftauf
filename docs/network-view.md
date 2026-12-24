@@ -841,7 +841,10 @@ the affected device.
   (`SLOW_HANDSHAKE_MS`), counted in whole UTC hours. It walks back from the
   newest hour while each hour's median stays slow; an hour with fewer than three
   measured rows is UNKNOWN and ends the run, so the start is then only
-  `at least`, and the start of the loaded window also ends it. When the newest
+  `at least`, and the start of the retained probe history also ends it (the
+  window passes the full `PHASE_HISTORY_ROWS` history, about 25 days, the
+  same rows the handshake baseline uses; the 1440-row trend slice understated
+  a run the longer history showed: 82 h vs 164 h on 2026-12-24 08:12Z). When the newest
   hour is not slow it says `not slow in the newest hour (median N ms)`; with no
   measured rows it says UNKNOWN, and a newest hour that is still below the
   three-row minimum says it is still filling

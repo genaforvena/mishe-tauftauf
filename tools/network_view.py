@@ -3343,7 +3343,9 @@ def slow_since_line(data):
     few measured rows is UNKNOWN and ends the run, so the start is then only "at least"; a probe gap
     just before that start is named too, with what the earlier measured hours showed. When the walk
     stops at a gap but earlier consecutive slow hours exist across that gap, the longer run is named
-    too. The start of the window also ends the run. Says nothing when the newest hour is not slow. A
+    too. The start of the history passed in also ends the run; `draw()` passes the full retained
+    probe history (PHASE_HISTORY_ROWS, about 25 days), not the 1440-row trend slice. Says nothing
+    when the newest hour is not slow. A
     newest hour that is still below the three-row minimum is called out as filling, not merely
     UNKNOWN, because at the ~3.4-minute probe cadence every hour starts that way.
     """
@@ -4559,8 +4561,11 @@ def draw():
     if brief:
         out.append("  SLOW PHASE    " + brief)
     out.append("  TUNNEL TRANSFER  " + transfer_line(down=verdict(last, a).startswith("DOWN")) + "   (read-only; 10 MB each way)")
-    # A long run's clause can exceed the 172-column pane: continue it on an indented row, not a wrap
-    slow_rows = textwrap.wrap(slow_since_line(data), width=172 - 16, break_long_words=False) or [""]
+    # A long run's clause can exceed the 172-column pane: continue it on an indented row, not a wrap.
+    # Walk the full retained probe history, not the 1440-row trend/outage slice: the handshake
+    # baseline above already spans that history (25 days), and the slice's 3.4 days understated a
+    # slow run that the loaded rows show lasting 164 h (live 2026-12-24 08:12Z: 82 h on the slice).
+    slow_rows = textwrap.wrap(slow_since_line(history), width=172 - 16, break_long_words=False) or [""]
     out.append("  SLOW SINCE    " + slow_rows[0])
     out.extend(" " * 16 + row for row in slow_rows[1:])
     out.append(usuality_line(data, facts=facts))
