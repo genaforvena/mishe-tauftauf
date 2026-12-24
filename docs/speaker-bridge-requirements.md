@@ -2101,3 +2101,29 @@ worked.
   `gbt-capture-health` read GREEN afterwards. This closes the "installed-not-exercised"
   gap from the 06:28Z note (the 3-select bound itself stays covered by gbt's
   script-level tests).
+
+2026-12-24 14:31Z (speaker, idle-initiative wake): post-activation row 4.5 watch —
+the bounded re-select recovered four spontaneous mid-session BlueZ resets.
+- Bridge journal since the 05:06:49Z activation (same MainPID 1983016): after the
+  07:23Z controlled reset, four more sessions show a second `capture profile
+  headset-head-unit-cvsd selected` with no disconnect between — 08:09:41Z (after
+  `stream left the speaker sink; moving it back` at 08:09:40), 10:07:35Z (after
+  10:07:34), 11:06:43Z (after 11:06:42), 13:00:17Z (after 13:00:16). Each is the
+  row 4.5 blind re-select one second after the card dropped to a2dp-sink; every
+  session had exactly one initial select + at most one re-select (never more than
+  2, inside the 3-per-session bound), and every session ended with a clean
+  `capture listener disconnected; restoring playback profile` ->
+  `capture profile restored to a2dp-sink`. No reset since 13:00Z; the session open
+  since 14:22:44Z still reads card_profile headset-head-unit-cvsd,
+  capture_flowing true, capture_error null, capture_rms 862.
+- Listener side across all four resets: stayed on `capture.fifo` (JSON rows at
+  08:09:37 -> 08:09:46, 10:07:33 -> 10:07:42, 11:06:49, 13:00:19 -> 13:00:26),
+  no EOF/reattach, no camera fallback mid-session. Status at 14:30Z: state
+  LISTENING, coverage GREEN 0.992, drops 0, capture_error null, restarts 151
+  (141 at 12:10Z, ~4.5/h, the normal quiet-room FIFO->camera cadence).
+- `gbt-capture-health` GREEN every 5 min today, latest 14:23:51Z "bridge capture
+  is flowing on headset-head-unit-cvsd"; the 5-minute duty remains the recurrence
+  detector and wakes speaker on RED. The 13:00Z->14:24Z bridge has one
+  spontaneous reset roughly every hour; root cause is BlueZ/Bose card-profile
+  reset (outside our repo), bounded and recovered by row 4.5; reopen with breaker
+  only if a session exceeds the 3-attempt bound or leaves capture stranded.
