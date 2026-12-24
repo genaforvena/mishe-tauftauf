@@ -5277,7 +5277,17 @@ DM_DISPOSITION_WINDOW_SECONDS = 6 * 3600
 """Hours of DM history one disposition sample covers."""
 DM_DISPOSITION_MATURITY_SECONDS = 30 * 60
 """A DM younger than this is right-censored: it has not had the full window to
-be dispositioned, so it is excluded from the stall estimate."""
+be dispositioned, so it is excluded from the stall estimate. Also the floor for
+the per-target wake-cadence bound below."""
+DM_WAKE_CADENCE_WINDOW_SECONDS = 2 * 24 * 3600
+"""Trailing window of a target's wake starts used to estimate its cadence."""
+DM_WAKE_CADENCE_MIN_INTERVALS = 5
+"""Fewer wake intervals than this fall back to the fixed maturity floor: a
+short history's quantile is noise."""
+DM_WAKE_CADENCE_QUANTILE = 0.95
+"""Quantile of the target's recent wake intervals. Live 2026-12-24: the fixed
+30m bound sat below every role's median wake interval, so 39% of mind DMs
+waited longer than maturity and flagged healthy targets as stalled."""
 WALL_OUTCOME_RE = re.compile(r"^Wall outcome \S+ by ([A-Za-z0-9_.-]+)")
 PSEUDO_TARGETS = frozenset({"chat", "all"})
 """Broadcast targets that can never reply or record a wall outcome. DMs to
@@ -5315,6 +5325,51 @@ def _disposition_observe(state: dict, entry: FeedEntry, window_start: datetime) 
             state["fault"] = exc
 
 
+def _role_wake_maturity_seconds(home: Path, role: str, now: datetime) -> float:
+    """Maturity bound for a DM to ``role``: its wake cadence, floored at 30m.
+
+    Reads the role's ``wakes/*.work-start.json`` starts over the trailing
+    window and takes the p95 of consecutive intervals. Fewer than the minimum
+    intervals, or missing/unreadable wake files, keep the fixed floor so a
+    short or broken history cannot silence a real stall.
+    """
+    base = float(DM_DISPOSITION_MATURITY_SECONDS)
+    wakes_dir = home / "wakes"
+    if not wakes_dir.is_dir():
+        return base
+    horizon = now.timestamp() - DM_WAKE_CADENCE_WINDOW_SECONDS
+    # A start file's mtime is its write instant, within a minute of started_at;
+    # skip the read for files written well before the window to keep a scan
+    # from parsing the whole wake history.
+    stat_cutoff = horizon - 600.0
+    starts: list[float] = []
+    try:
+        paths = list(wakes_dir.glob("*.work-start.json"))
+    except OSError:
+        return base
+    for path in paths:
+        try:
+            if path.stat().st_mtime < stat_cutoff:
+                continue
+            record = _read_state_json(path)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(record, dict) or record.get("role") != role:
+            continue
+        started = record.get("started_at")
+        if isinstance(started, (int, float)) and started >= horizon:
+            starts.append(float(started))
+    starts.sort()
+    intervals = sorted(b - a for a, b in zip(starts, starts[1:]) if b > a)
+    if len(intervals) < DM_WAKE_CADENCE_MIN_INTERVALS:
+        return base
+    k = (len(intervals) - 1) * DM_WAKE_CADENCE_QUANTILE
+    f = int(k)
+    c = min(f + 1, len(intervals) - 1)
+    p95 = intervals[f] + (intervals[c] - intervals[f]) * (k - f)
+    return max(base, p95)
+
+
 def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
                               entries=None, *, state=None) -> dict[str, object]:
     """Measure how long addressed DMs wait for a disposition.
@@ -5326,9 +5381,13 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
     construct visible: ``credit_only`` counts DMs the seq rule credits beyond
     a reply edge; ``wall_only`` counts DMs the wall join credits beyond a
     reply edge. ``open`` counts DMs with no credit at all; ``stall`` is the
-    age-gated ``open`` — only DMs at least ``DM_DISPOSITION_MATURITY_SECONDS``
-    old — so a DM recorded minutes before the window end is not read as a
-    stall. The window is the last 6 hours. ``p50``/``p90`` summarise only
+    age-gated ``open`` — only DMs at least the target's maturity bound old —
+    so a DM recorded minutes before the window end is not read as a stall.
+    The bound is the target's p95 wake interval over the trailing two days
+    (at least five intervals), floored at ``DM_DISPOSITION_MATURITY_SECONDS``,
+    so a DM landing right after a healthy target's wake is not flagged before
+    that target is due to wake again; missing or short history keeps the
+    floor. The window is the last 6 hours. ``p50``/``p90`` summarise only
     *dispositioned* DMs' wait; when none is dispositioned they are ``None``
     (printed ``p50=- p90=-``) rather than ``0m``, which would read as an
     instant reply over an empty list. State is ``verified`` when the
@@ -5477,6 +5536,7 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
     # however many DMs that target had open.
     reply_cursor: dict[tuple[str, str], int] = {}
     wall_cursor: dict[str, int] = {}
+    maturity_by_role: dict[str, float] = {}
     reply_n = seq_n = credit_only_n = wall_only_n = wall_cited_n = dispositioned = stall_n = wall_live_n = 0
     ages: list[float] = []
     open_ages: list[tuple[float, str]] = []
@@ -5533,8 +5593,13 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
             dispositioned += 1
             ages.append((disp_time - ts).total_seconds())
         else:
-            open_ages.append(((now - ts).total_seconds(), target))
-            if now - ts >= timedelta(seconds=DM_DISPOSITION_MATURITY_SECONDS):
+            age = (now - ts).total_seconds()
+            open_ages.append((age, target))
+            maturity = maturity_by_role.get(target)
+            if maturity is None:
+                maturity = _role_wake_maturity_seconds(home, target, now)
+                maturity_by_role[target] = maturity
+            if age >= maturity:
                 stall_n += 1
                 wall_path = home / "walls" / f"{target}.md"
                 try:

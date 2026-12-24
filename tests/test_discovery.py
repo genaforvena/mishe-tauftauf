@@ -2797,6 +2797,13 @@ def _dm_now() -> datetime:
     return datetime(2026, 10, 6, 18, 0, 0, tzinfo=timezone.utc)
 
 
+def _write_wake_start(home: Path, role: str, index: int, started: float) -> None:
+    (home / "wakes").mkdir(parents=True, exist_ok=True)
+    record = {"role": role, "started_at": started, "wake_key": f"wake-{role}-{index}"}
+    (home / "wakes" / f"wake-{role}-{index}.work-start.json").write_text(
+        json.dumps(record), encoding="utf-8")
+
+
 def test_dm_disposition_age_replied_outcome_and_open(tmp_path):
     home = tmp_path / "site"
     from mishe_tauftauf import roles as _roles; _roles.install_defaults(home)
@@ -3040,6 +3047,41 @@ def test_dm_disposition_age_stall_gate_excludes_young_open(tmp_path):
     assert result["p50_minutes"] is None
     assert result["p90_minutes"] is None
     assert "p50=- p90=-" in result["sample"]
+
+
+def test_dm_disposition_age_uses_role_wake_p95_maturity(tmp_path):
+    """A healthy slow role gets its own p95 wake interval, floored at 30m.
+
+    Live 2026-12-24: the fixed 30m bound sat below every role's median wake
+    interval, so a DM landing right after a wake read as stalled before the
+    target was due again. Genome wakes hourly here: a 40m-old DM is not yet a
+    stall, a 70m-old DM is; a fast role with four intervals keeps the 30m floor.
+    """
+    home = tmp_path / "site"
+    from mishe_tauftauf import roles as _roles; _roles.install_defaults(home)
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "records").mkdir(parents=True, exist_ok=True)
+    now = _dm_now().timestamp()
+    # genome: seven hourly starts ending at now -> six 60m intervals, p95 60m.
+    for i in range(7):
+        _write_wake_start(home, "genome", i, now - (6 - i) * 3600)
+    # docs: five starts -> four intervals, below the minimum of five.
+    for i in range(5):
+        _write_wake_start(home, "docs", i, now - (4 - i) * 3600)
+    entries = [
+        (1, "2026-10-06T17:20:00Z", "health", "[dm] to=genome\n# 40m old\n"),
+        (2, "2026-10-06T16:50:00Z", "health", "[dm] to=genome\n# 70m old\n"),
+        (3, "2026-10-06T17:20:00Z", "health", "[dm] to=docs\n# 40m old\n"),
+    ]
+    (home / "chat.log").write_bytes(
+        b"".join(_tape_entry(seq, ts, src, body) for seq, ts, src, body in entries))
+    result = discovery._coord_dm_disposition_age(home, now=_dm_now())
+    assert result["state"] == "verified"
+    assert result["dms"] == 3
+    assert result["open"] == 3
+    # genome 40m < 60m bound: not stalled; genome 70m >= 60m: stalled;
+    # docs 40m with only four intervals: 30m floor applies, so stalled.
+    assert result["stall"] == 2
 
 def test_dm_disposition_age_excludes_broadcast_pseudo_targets(tmp_path):
     home = tmp_path / "site"
