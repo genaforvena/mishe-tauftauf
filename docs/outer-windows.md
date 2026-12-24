@@ -540,7 +540,10 @@ the wake's work record and stream for that.
 A `hard cap` cause is refined the same way when the retained stream's newest report
 for some background job is still `running`: the cause reads `hard cap over a live job
 (<job> still running)`. That is the bound working over live work, not a hung engine,
-and names the job without opening the transcript. "Newest report" is per job, not the
+and names the job without opening the transcript; it names what held the cap, not
+that waiting on the job was productive (2026-12-24: a wake backgrounded a job, polled
+`wait` 1717 times while output stayed flat, and the cap still lost its hand-back).
+"Newest report" is per job, not the
 last line that mentioned one: a wait heartbeat reports a job under `details.jobs[].id`,
 and a finished job is later cleared by the wait's final `tool_execution_end` snapshot
 or by the `async-result` message that delivers its output (`details.jobs[].jobId`, with
