@@ -1,0 +1,134 @@
+"""checks/wake-duration.py: wake duration distribution, hard-cap tail and its RED bound."""
+import importlib.util
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("wake_duration", REPO / "checks/wake-duration.py")
+wd = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(wd)
+
+NOW = 1_798_085_000.0
+
+
+def _iso(epoch: float) -> str:
+    return datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def pair(index, duration, *, role="genome", outcome="yielded", cut=None,
+         start=NOW - 3600.0, event="select"):
+    wake = f"wake-{role}-{index}"
+    select = {"event": event, "wake": wake, "role": role, "at": _iso(start)}
+    done = {"event": "outcome", "wake": wake, "role": role,
+            "at": _iso(start + duration), "outcome": outcome}
+    if cut is not None:
+        done["cut"] = cut
+    return [select, done]
+
+
+def make_home(tmp_path, pairs, *, extra_rows=()):
+    home = tmp_path / ".mishe-tauftauf"
+    ledger = home / "engine" / "routing-ledger.jsonl"
+    ledger.parent.mkdir(parents=True)
+    rows = [row for pair_rows in pairs for row in pair_rows]
+    rows.extend(extra_rows)
+    ledger.write_text("".join(row if isinstance(row, str) else json.dumps(row) + "\n"
+                              for row in rows))
+    return home
+
+
+def test_short_wakes_are_green_and_report_the_split(tmp_path):
+    pairs = [pair(i, 100 + i) for i in range(30)]
+    home = make_home(tmp_path, pairs)
+    records, malformed, negative = wd.read_paired(home, NOW)
+    assert (malformed, negative) == (0, 0)
+    code, verdict, detail = wd.evaluate(records)
+    assert (code, verdict) == (0, "GREEN")
+    assert "30 paired wake(s)" in detail and "0 hard cap(s)" in detail
+    summary = wd.summarise(records, wd.WINDOW_S)
+    assert "yielded 30" in summary
+
+
+def test_p90_at_or_past_the_bound_is_red():
+    records = [{"duration": 100.0, "category": "yielded", "role": "genome"}
+               for _ in range(25)]
+    records += [{"duration": 1900.0, "category": "yielded", "role": "genome"}
+                for _ in range(5)]
+    code, verdict, detail = wd.evaluate(records)
+    assert (code, verdict) == (2, "RED")
+    assert "p90" in detail
+
+
+def test_hard_cap_count_alone_is_red():
+    records = [{"duration": 100.0, "category": "yielded", "role": "genome"}
+               for _ in range(30)]
+    records += [{"duration": 2100.0, "category": "hard_cap", "role": "discover"}
+                for _ in range(wd.RED_HARD_CAPS)]
+    code, verdict, _detail = wd.evaluate(records)
+    assert (code, verdict) == (2, "RED")
+
+
+def test_too_few_paired_wakes_is_unknown_not_green():
+    records = [{"duration": 100.0, "category": "yielded", "role": "genome"}
+               for _ in range(wd.MIN_PAIRED - 1)]
+    code, verdict, _detail = wd.evaluate(records)
+    assert (code, verdict) == (3, "UNKNOWN")
+
+
+def test_missing_ledger_is_unknown(tmp_path):
+    home = tmp_path / ".mishe-tauftauf"
+    assert wd.main(["--home", str(home), "--now", str(NOW)]) == 3
+
+
+def test_first_select_pairs_once_and_none_counts_as_a_start(tmp_path):
+    rows = []
+    rows += pair(1, 200.0, start=NOW - 600.0)
+    wake = "wake-genome-2"
+    rows += [
+        {"event": "select", "wake": wake, "role": "genome", "at": _iso(NOW - 500.0)},
+        {"event": "select", "wake": wake, "role": "genome", "at": _iso(NOW - 100.0)},
+        {"event": "outcome", "wake": wake, "role": "genome", "at": _iso(NOW - 50.0),
+         "outcome": "yielded"},
+    ]
+    rows += pair(3, 120.0, event="none", outcome="timeout", cut="first_output")
+    home = make_home(tmp_path, [], extra_rows=rows)
+    records, malformed, negative = wd.read_paired(home, NOW)
+    assert (malformed, negative) == (0, 0)
+    by_wake = {record["wake"]: record for record in records}
+    assert set(by_wake) == {"wake-genome-1", wake, "wake-genome-3"}
+    assert by_wake[wake]["duration"] == 450.0
+    assert by_wake["wake-genome-3"]["category"] == "first_output"
+
+
+def test_outside_window_and_unpaired_rows_are_not_judged(tmp_path):
+    rows = pair(1, 200.0, start=NOW - wd.WINDOW_S - 10.0)
+    rows += pair(2, 200.0)[:1]  # select with no outcome
+    rows += [{"event": "outcome", "wake": "wake-genome-9", "role": "genome",
+              "at": _iso(NOW - 100.0), "outcome": "yielded"}]  # outcome with no select
+    home = make_home(tmp_path, [], extra_rows=rows)
+    records, _malformed, _negative = wd.read_paired(home, NOW)
+    assert records == []
+
+
+def test_malformed_line_and_negative_span_are_counted_not_hidden(tmp_path):
+    rows = pair(1, 200.0)
+    wake = "wake-genome-2"
+    rows += [
+        "not json\n",
+        {"event": "select", "wake": wake, "role": "genome", "at": _iso(NOW - 50.0)},
+        {"event": "outcome", "wake": wake, "role": "genome", "at": _iso(NOW - 100.0),
+         "outcome": "yielded"},
+    ]
+    home = make_home(tmp_path, [], extra_rows=rows)
+    records, malformed, negative = wd.read_paired(home, NOW)
+    assert len(records) == 1
+    assert malformed == 1 and negative == 1
+
+
+def test_hard_cap_roles_are_named_in_the_summary():
+    records = [{"duration": 2100.0, "category": "hard_cap", "role": "discover"},
+               {"duration": 100.0, "category": "yielded", "role": "genome"}]
+    summary = wd.summarise(records, wd.WINDOW_S)
+    assert "hard caps: discover 35 min" in summary
+    assert "longest: discover 35 min (hard_cap)" in summary

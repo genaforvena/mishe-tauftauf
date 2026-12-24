@@ -2107,6 +2107,27 @@
       "replaces": []
     },
     {
+      "name": "wake-duration",
+      "command": [
+        "{python}",
+        "{repo}/checks/wake-duration.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 600,
+      "timeout": 60,
+      "max_age": 1800,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "genome",
+      "covers": "wake duration (first select/none to matching outcome) over paired wakes in the last 24 hours: p50/p90/max, outcome split, hard caps by role and the slowest wakes; GREEN while p90 is under 30 minutes and fewer than 6 hard caps (2026-12-24 measured p50 8 min, p90 19 min, max 35 min, 3 hard caps); RED at p90 30 minutes or 6 hard caps, the tail that lengthens the delivery drain; UNKNOWN when the ledger cannot be read or fewer than 20 paired wakes fall in the window; malformed lines and negative spans are counted, not dropped",
+      "replaces": []
+    },
+    {
       "name": "wake-pressure-stuck",
       "command": [
         "{python}",

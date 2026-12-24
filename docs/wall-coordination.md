@@ -906,6 +906,15 @@ included queued starts) described concurrent starts, not running minds. The chec
 (p90 935 s, 16% of the last 100 at least 900 s, maximum 2377 s); the occupancy detail does
 not alter those thresholds.
 
+`checks/wake-duration.py` publishes the paired wake span itself (first select or
+`none` to the matching outcome) over the last 24 hours: p50/p90/max, the outcome
+split, the hard caps by role and the slowest wakes. It is the wake-side
+counterpart to `delivery-time`: it turns RED at p90 30 minutes or 6 hard caps in
+the window, the tail that extends the activation drain, and UNKNOWN when the
+ledger is unreadable or fewer than 20 wakes pair. Measured 2026-12-24: 415
+paired, p50 8 min, p90 19 min, max 35 min, 3 hard caps (rust-plan, discover,
+genome).
+
 While a registered host-pressure signal (`plant-cpu-throttle` or
 `host-load-headroom`) is not a fresh GREEN reading, and for 180 s after that
 pressure clears, the shared cap narrows to one and starts are spaced 30 s apart

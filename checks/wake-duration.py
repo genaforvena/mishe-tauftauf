@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Detector: wake duration (first select -> outcome) and the hard-cap tail.
+
+Genome's standing question each wake is where wake and delivery time go. The
+delivery stage split is checks/delivery-time.py; this publishes the other half,
+the paired wake spans, as a signal so a longer wake tail or a rise in hard caps
+reaches the resolver instead of waiting for a throwaway analysis.
+
+A wake pairs when its first ``select`` or ``none`` row and a matching
+``outcome`` row share its key in ``engine/routing-ledger.jsonl``; its duration
+is outcome time minus that first-select time (a wake killed before any outcome
+has no known end and is not counted here -- wake-waste reports select-only
+kills). Measured 2026-12-24 over 24 h (424 paired): p50 503 s, p90 1112 s,
+max 2103 s; 3 hard caps (discover, genome, rust-plan), 4 first-output cuts
+(~120 s), 6 no yield. The 2026-12-23 measurement was p50 514 s, p90 1213 s,
+max 2109 s, 4 hard caps, so the distribution is stable, not a stall.
+
+Delivery time is dominated by the activation hold waiting for the longest
+running wake (delivery-time's drain line), and a hard cap is that wake running
+its full ~35 min ceiling, so the caps are reported by role as well.
+
+Verdicts over paired wakes whose first select falls in the last 24 h:
+- GREEN (0): p90 under 1800 s and fewer than 6 hard caps.
+- RED (2): p90 at least 1800 s or at least 6 hard caps (worsening past the
+  measured baseline; a hard cap costs ~35 min of engine time).
+- UNKNOWN (3): the ledger cannot be read, or fewer than 20 paired wakes fall
+  in the window (a quiet ledger cannot read GREEN).
+
+``cut`` names the kind of timeout (``hard_cap``, ``first_output``); an outcome
+row without a ``cut`` is reported under its outcome text. Malformed ledger
+lines are counted and named rather than silently dropped.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import math
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+_SPEC = importlib.util.spec_from_file_location(
+    "routing_occupancy", Path(__file__).parent / "routing-occupancy.py")
+routing_occupancy = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(routing_occupancy)
+_at_seconds = routing_occupancy.at_seconds
+_tail_lines = routing_occupancy.tail_lines
+
+WINDOW_S = 24 * 3600.0
+MIN_PAIRED = 20
+RED_P90_S = 1800.0
+RED_HARD_CAPS = 6
+
+
+def _percentile(values: list[float], fraction: float) -> float:
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * fraction
+    low = math.floor(position)
+    high = min(low + 1, len(ordered) - 1)
+    return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
+
+
+def _span(seconds: float) -> str:
+    if abs(seconds) < 120:
+        return f"{seconds:.0f} s"
+    return f"{seconds / 3600:.1f} h" if seconds >= 3600 else f"{seconds / 60:.0f} min"
+
+
+def _category(row: dict) -> str:
+    outcome = row.get("outcome")
+    cut = row.get("cut")
+    if outcome == "timeout":
+        if cut == "hard_cap":
+            return "hard_cap"
+        if cut == "first_output":
+            return "first_output"
+        return "timeout"
+    if outcome == "yielded":
+        return "yielded"
+    if isinstance(outcome, str) and outcome.startswith("no yield"):
+        return "no yield"
+    return f"other ({outcome})"
+
+
+def read_paired(home: Path, now: float, window_s: float = WINDOW_S):
+    """``(records, malformed_lines, negative_spans)`` from the ledger tail.
+
+    A record is one paired wake: ``{"wake", "role", "duration", "outcome",
+    "cut", "category", "at"}``. ``at`` is its first-select time. Raises OSError
+    when the ledger cannot be read; a malformed JSON line is counted, not fatal.
+    """
+    ledger = home / "engine" / "routing-ledger.jsonl"
+    lines = _tail_lines(ledger)
+    rows = []
+    malformed = 0
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            malformed += 1
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+        else:
+            malformed += 1
+    first: dict[str, tuple[float, dict]] = {}
+    outcomes: dict[str, tuple[float, dict]] = {}
+    for row in rows:
+        wake = row.get("wake")
+        if not isinstance(wake, str):
+            continue
+        at = _at_seconds(row)
+        if at is None:
+            continue
+        event = row.get("event")
+        if event in ("select", "none"):
+            if wake not in first:
+                first[wake] = (at, row)
+        elif event == "outcome":
+            if wake not in outcomes:
+                outcomes[wake] = (at, row)
+    records = []
+    negative = 0
+    for wake, (start, select_row) in first.items():
+        if wake not in outcomes:
+            continue
+        if not (now - window_s <= start <= now):
+            continue
+        end, outcome_row = outcomes[wake]
+        duration = end - start
+        if duration < 0:
+            negative += 1
+            continue
+        role = select_row.get("role")
+        if not isinstance(role, str):
+            role = outcome_row.get("role") if isinstance(outcome_row.get("role"), str) else "?"
+        records.append({
+            "wake": wake,
+            "role": role,
+            "duration": duration,
+            "outcome": outcome_row.get("outcome"),
+            "cut": outcome_row.get("cut"),
+            "category": _category(outcome_row),
+            "at": start,
+        })
+    return records, malformed, negative
+
+
+def evaluate(records: list[dict], *, p90_bound: float = RED_P90_S,
+             hard_cap_bound: int = RED_HARD_CAPS, min_count: int = MIN_PAIRED):
+    """``(exit code, verdict, detail)`` for paired wake records."""
+    if len(records) < min_count:
+        return 3, "UNKNOWN", (
+            f"only {len(records)} paired wake(s) in the window; at least {min_count} "
+            "are needed to judge the duration")
+    durations = [record["duration"] for record in records]
+    p50 = _percentile(durations, 0.5)
+    p90 = _percentile(durations, 0.9)
+    hard_caps = sum(1 for record in records if record["category"] == "hard_cap")
+    detail = (f"wake duration p50 {_span(p50)}, p90 {_span(p90)} (bound {_span(p90_bound)}), "
+              f"max {_span(max(durations))} over {len(records)} paired wake(s); "
+              f"{hard_caps} hard cap(s) (bound {hard_cap_bound})")
+    if p90 >= p90_bound or hard_caps >= hard_cap_bound:
+        return 2, "RED", detail
+    return 0, "GREEN", detail
+
+
+def summarise(records: list[dict], window_s: float) -> str:
+    """Outcome split, hard-cap roles and the slowest wakes for the detail."""
+    counts = Counter(record["category"] for record in records)
+    parts = [f"{name} {counts[name]}" for name in ("yielded", "hard_cap", "first_output",
+                                                   "timeout", "no yield") if counts[name]]
+    parts.extend(f"{name} {count}" for name, count in sorted(counts.items())
+                 if name not in ("yielded", "hard_cap", "first_output", "timeout", "no yield"))
+    line = (f"{len(records)} paired wake(s) in the last {window_s / 3600:.1f} h: "
+            + ", ".join(parts))
+    caps = sorted((record for record in records if record["category"] == "hard_cap"),
+                  key=lambda record: record["duration"], reverse=True)
+    if caps:
+        line += ("\nhard caps: "
+                 + ", ".join(f"{record['role']} {_span(record['duration'])}" for record in caps))
+    slowest = sorted(records, key=lambda record: record["duration"], reverse=True)[:3]
+    if slowest:
+        line += ("\nlongest: "
+                 + ", ".join(f"{record['role']} {_span(record['duration'])} ({record['category']})"
+                             for record in slowest))
+    return line
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--home", "--site", dest="site", type=Path, required=True,
+                        help="SITE_HOME holding engine/routing-ledger.jsonl")
+    parser.add_argument("--window", type=float, default=WINDOW_S)
+    parser.add_argument("--red-p90-s", type=float, default=RED_P90_S)
+    parser.add_argument("--red-hard-caps", type=int, default=RED_HARD_CAPS)
+    parser.add_argument("--min-count", type=int, default=MIN_PAIRED)
+    parser.add_argument("--now", type=float, default=None, help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    now = time.time() if args.now is None else args.now
+    ledger = args.site / "engine" / "routing-ledger.jsonl"
+    try:
+        records, malformed, negative = read_paired(args.site, now, args.window)
+    except OSError as exc:
+        print(f"cannot read routing ledger {ledger}: {exc}", file=sys.stderr)
+        return 3
+    code, verdict, detail = evaluate(records, p90_bound=args.red_p90_s,
+                                     hard_cap_bound=args.red_hard_caps,
+                                     min_count=args.min_count)
+    text = f"wake-duration {verdict}: {detail}\n{summarise(records, args.window)}"
+    if malformed:
+        text += f"\n{malformed} malformed ledger line(s) were not parsed"
+    if negative:
+        text += f"\n{negative} paired wake(s) had an outcome before their select and were excluded"
+    print(text, file=sys.stdout if code == 0 else sys.stderr)
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
