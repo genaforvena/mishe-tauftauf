@@ -187,7 +187,7 @@ BEHIND_BOUND_PREMISE = (
     "the delivered lane can test")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Receipt:
     """One accepted POST, as the host's journal records it.
 
@@ -205,7 +205,7 @@ class Receipt:
     byte_count: int | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Row:
     """One delivered observation row."""
     seq: int
@@ -227,13 +227,27 @@ class Row:
         return match.group(1) if match else None
 
 
-@dataclass
+@dataclass(slots=True)
 class Pair:
     """A delivered row with the host receipt that delivered it."""
     host_epoch: float
     seq: int
     device_epoch: int
     body: str
+    elapsed_ms: int | None = field(init=False)
+
+    def __post_init__(self) -> None:
+        match = ELAPSED_RE.search(self.body)
+        self.elapsed_ms = int(match.group(1)) if match else None
+
+    @property
+    def kind(self) -> str:
+        return self.body.split(" ", 1)[0]
+
+    @property
+    def session_id(self) -> str | None:
+        match = SESSION_RE.search(self.body)
+        return match.group(1) if match else None
 
     @property
     def observed(self) -> float:
@@ -241,7 +255,7 @@ class Pair:
         return self.host_epoch - self.device_epoch
 
 
-@dataclass
+@dataclass(slots=True)
 class Session:
     """One run of the phone app, from its ``hello`` row to the next one."""
     session_id: str | None
@@ -270,9 +284,8 @@ class Session:
         """
         covered = []
         for pair in self.pairs:
-            elapsed = Row(pair.seq, pair.device_epoch, pair.body).elapsed_ms
-            if elapsed is not None:
-                covered.append((pair, elapsed))
+            if pair.elapsed_ms is not None:
+                covered.append((pair, pair.elapsed_ms))
         return covered
 
     def detect_resets(self) -> None:
@@ -558,35 +571,123 @@ class Session:
         return max(pair.host_epoch for pair in self.pairs)
 
     def summary(self) -> dict:
-        observed = sorted(self.observed)
+        pairs = self.pairs
+        observed = sorted(pair.observed for pair in pairs)
         count = len(observed)
+        covered = [(pair, pair.elapsed_ms) for pair in pairs
+                   if pair.elapsed_ms is not None]
+        resets = bool(self.ambiguous_resets or self.masked_resets)
+
+        # The wall reference values, one per monotonic row.  These are the
+        # only rows the session-wide bound and the drift rest on, so they are
+        # built once here instead of re-deriving ``covered_pairs`` and
+        # ``wall_values`` for every property ``summary`` reads.
+        wall = [(pair, pair.device_epoch - elapsed / 1000.0)
+                for pair, elapsed in covered]
+        wall_values = [value for _, value in wall]
+        if resets or not wall:
+            behind_upper = None
+        else:
+            behind_upper = (min(pair.observed + value for pair, value in wall)
+                            - min(wall_values))
+
+        if resets or not covered:
+            freshest = None
+        else:
+            freshest = max(covered, key=lambda item: (item[1], item[0].device_epoch))[0]
+        behind_at_last = freshest.observed if freshest is not None else None
+
+        if pairs:
+            last_host = pairs[-1].host_epoch
+            window = [pair.observed for pair in pairs
+                      if pair.host_epoch >= last_host - LEVEL_WINDOW_S]
+            level_now = min(window) if window else None
+        else:
+            level_now = None
+        if level_now is None or not observed:
+            level_change = None
+        else:
+            level_change = level_now - observed[0]
+
+        drift = (max(wall_values) - min(wall_values)
+                 if len(wall_values) >= 2 else 0.0)
+        if behind_upper is None or not wall:
+            latency = None
+        else:
+            latency = max(pair.observed for pair, _ in wall) - behind_upper
+
+        covered_observed = sorted(pair.observed for pair, _ in wall)
+        if not covered_observed:
+            lateness = {}
+        else:
+            covered_count = len(covered_observed)
+            stale = sum(1 for value in covered_observed
+                        if value > STALE_ROW_THRESHOLD_S)
+            spread = covered_observed[-1] - covered_observed[0]
+            residual = spread + QUANTIZATION_S
+            lateness = {
+                "rows": covered_count,
+                "observed_min_s": covered_observed[0],
+                "observed_median_s": statistics.median(covered_observed),
+                "observed_p95_s": covered_observed[
+                    min(covered_count - 1, int(0.95 * covered_count))],
+                "observed_max_s": covered_observed[-1],
+                "spread_s": spread,
+                "stale_threshold_s": STALE_ROW_THRESHOLD_S,
+                "stale_rows": stale,
+                "stale_fraction": stale / covered_count,
+                "relative_age_residual_s": residual,
+                "tolerance_s": CORRECTION_TOLERANCE_S,
+                "constant_correction_within_tolerance": residual <= CORRECTION_TOLERANCE_S,
+                "note": (f"the lane's lateness varies by {spread:.3f} s across the "
+                         f"session, so one correction leaves up to {residual:.3f} s "
+                         f"of error and a row's age has to come from that row's own "
+                         f"receipt"
+                         if not residual <= CORRECTION_TOLERANCE_S else
+                         "the lane's lateness is steady here, so one correction "
+                         "serves the session's rows"),
+            }
+
+        if self.ambiguous_resets:
+            withheld = ("the phone's uptime counter fell onto a fresh-boot value "
+                        "inside the session, which a reset and a reverse-order "
+                        "batch cannot be told apart by")
+        elif self.masked_resets:
+            withheld = ("the phone's uptime counter falls when the rows are "
+                        "ordered by the phone's own clock, so the session spans a "
+                        "reset")
+        elif not wall:
+            withheld = "the session carries no phone monotonic reading"
+        else:
+            withheld = None
+
         return {
             "session": self.session_id,
             "rows": count,
-            "host_span_s": (self.pairs[-1].host_epoch - self.pairs[0].host_epoch)
+            "host_span_s": (pairs[-1].host_epoch - pairs[0].host_epoch)
                            if count else 0.0,
-            "device_span_s": (self.pairs[-1].device_epoch - self.pairs[0].device_epoch)
+            "device_span_s": (pairs[-1].device_epoch - pairs[0].device_epoch)
                              if count else 0,
             "observed_min_s": observed[0] if count else None,
             "observed_median_s": statistics.median(observed) if count else None,
             "observed_p95_s": observed[min(count - 1, int(0.95 * count))] if count else None,
             "observed_max_s": observed[-1] if count else None,
-            "behind_upper_s": self.behind_upper_s,
-            "behind_upper_at_last_sample_s": self.behind_upper_at_last_sample_s,
+            "behind_upper_s": behind_upper,
+            "behind_upper_at_last_sample_s": behind_at_last,
             "behind_lower_s": None,
-            "behind_level_now_s": self.level_now_s,
-            "level_change_s": self.level_change_s,
-            "monotonic_reference_rows": len(self.wall_values()),
+            "behind_level_now_s": level_now,
+            "level_change_s": level_change,
+            "monotonic_reference_rows": len(wall),
             "premise": BEHIND_BOUND_PREMISE,
-            "wall_drift_s": self.drift_s,
-            "delivery_latency_lower_s": self.delivery_latency_lower_s,
-            "lateness": self.lateness_profile,
-            "session_wide_withheld_reason": self.session_wide_withheld_reason,
+            "wall_drift_s": drift,
+            "delivery_latency_lower_s": latency,
+            "lateness": lateness,
+            "session_wide_withheld_reason": withheld,
             "ambiguous_resets": list(self.ambiguous_resets),
             "masked_resets": list(self.masked_resets),
             "reboots": list(self.reboots),
             "opened_after_reboot": self.opened_after_reboot,
-            "clock_step": bool(self.drift_s > STEP_DRIFT_S),
+            "clock_step": bool(drift > STEP_DRIFT_S),
         }
 
 
@@ -698,7 +799,7 @@ def parse_row_lines(lines: Iterable[str]) -> list[Row]:
     return rows
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Chunk:
     """One POST's worth of delivered rows, with the receipt that delivered them.
 
@@ -740,7 +841,7 @@ def body_bytes_prefix(rows: list[Row]) -> list[int]:
     return prefix
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Pairing:
     """The paired lane, with what the pairing had to do to get there.
 
@@ -1357,15 +1458,14 @@ def split_sessions(pairs: list[Pair]) -> list[Session]:
     last_elapsed: int | None = None
     last_device_epoch = -1
     for pair in pairs:
-        row = Row(pair.seq, pair.device_epoch, pair.body)
-        if row.kind == "hello":
-            current = Session(row.session_id)
+        if pair.kind == "hello":
+            current = Session(pair.session_id)
             sessions.append(current)
             last_elapsed = None
         if current is None:
             current = Session(None)
             sessions.append(current)
-        elapsed = row.elapsed_ms
+        elapsed = pair.elapsed_ms
         if (elapsed is not None and last_elapsed is not None
                 and elapsed < last_elapsed
                 and elapsed <= REBOOT_RESET_MS
@@ -1389,10 +1489,8 @@ def split_sessions(pairs: list[Pair]) -> list[Session]:
 def _elapsed_values(session: Session) -> list[int]:
     values = []
     for pair in session.pairs:
-        row = Row(pair.seq, pair.device_epoch, pair.body)
-        elapsed = row.elapsed_ms
-        if elapsed is not None:
-            values.append(elapsed)
+        if pair.elapsed_ms is not None:
+            values.append(pair.elapsed_ms)
     return values
 
 
