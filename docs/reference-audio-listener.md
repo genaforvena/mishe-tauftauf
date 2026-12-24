@@ -92,13 +92,15 @@ carries the synth engine (`tts`), synth time (`tts_s`), the PCM clip's playback 
 path never synthesized.
 `checks/household-mouth.py` (duty `household-mouth`) reads those targets against the
 speaker path's own reading: GREEN when a line in the last 15 minutes played on the speaker
-while that path reads GREEN; RED when the newest row in the window is a failed line
-(`spoken-failed` or `ack-failed`, with its cause named), when a line went out on the speaker
+while that path reads GREEN; RED when the newest outcome in the retained log is a failed
+line (`spoken-failed` or `ack-failed`, with its cause named), however old — the failure
+stays RED until a newer line plays or retention drops it — when a line went out on the speaker
 while the speaker path reads RED, when the voice plays only on the fallback while the speaker
-path is RED, or when the fallback fires although the speaker path reads GREEN. A quiet window,
-a missing or older-than-15-minute speaker reading, or a speaker reading that is itself UNKNOWN
-(no verdict) stays UNKNOWN, so a bridge nobody could read never blames the fallback or speaker
-line; a newer failed row is still RED even without a fresh speaker reading. On a window with
+path is RED, or when the fallback fires although the speaker path reads GREEN. With no failed
+newest outcome, a quiet window, a missing or older-than-15-minute speaker reading, or a
+speaker reading that is itself UNKNOWN (no verdict) stays UNKNOWN, so a bridge nobody could
+read never blames the fallback or speaker line; a failed newest outcome is still RED even
+without a fresh speaker reading. On a window with
 no line it also reads that day's `text-around-us` transcript by epoch stamp. Only a row whose
 text calls Mishe (the call watcher's wake-word rule) counts as talk; the listener transcribes
 every sound, so ordinary room speech and noise do not. If such a call was heard in the window,

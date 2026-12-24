@@ -708,8 +708,9 @@ audio content.
 
 The `MOUTH` line under `SOUND, VOICE, SENSOR FEEDS` is the `household-mouth` signal's own
 reading: GREEN when a line played on the speaker in the last 15 minutes while the speaker path
-read GREEN, RED when the newest row in the window is a failed line (`spoken-failed`/`ack-failed`,
-naming its cause), when a line played on the speaker while the speaker path read non-GREEN, or
+read GREEN, RED when the newest outcome in the retained log is a failed line
+(`spoken-failed`/`ack-failed`, naming its cause), however old until a newer line plays,
+when a line played on the speaker while the speaker path read non-GREEN, or
 when a line went out only on the Note3 fallback, and UNKNOWN otherwise. With no line in the
 15-minute window the check also reads the day's `text-around-us` transcript by epoch stamp.
 Only a row whose text calls Mishe (the call watcher's wake-word rule) counts as talk: the
