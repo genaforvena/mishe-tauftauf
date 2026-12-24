@@ -14,12 +14,18 @@ from mishe_tauftauf import commit_risk, commit_risk_text as text
 def main(argv: list[str] | None = None) -> int:
     args = text.final_label_args(argv)
     try:
-        changed = commit_risk.record_final_label(args.home, args.sha, args.label)
+        if args.independent_reader is not None:
+            changed = commit_risk.record_independent_read(
+                args.home, args.sha, args.label,
+                reader=args.independent_reader, reason=args.reason)
+        else:
+            changed = commit_risk.record_final_label(args.home, args.sha, args.label)
     except (OSError, ValueError) as exc:
         print(f"mishe: commit-risk-final: FAIL: {exc}")
         return 2
     state = "recorded" if changed else "already recorded"
-    print(f"mishe: commit-risk-final: {state} {args.sha} {args.label}")
+    kind = " independent read" if args.independent_reader is not None else ""
+    print(f"mishe: commit-risk-final:{kind} {state} {args.sha} {args.label}")
     return 0
 
 

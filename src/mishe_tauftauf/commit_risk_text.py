@@ -493,11 +493,36 @@ def outcome_args(argv=None):
 
 
 
+def checked_text(value, what: str) -> str:
+    """A required non-blank text value, stripped; raises ValueError naming ``what``."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"an independent read needs a non-empty {what}")
+    return value.strip()
+
+
+def has_text(row: dict, field: str) -> bool:
+    """Whether a ledger row's field carries a non-blank string label."""
+    value = row.get(field)
+    return isinstance(value, str) and bool(value.strip())
+
+
 def final_label_args(argv=None):
-    """The final-label recorder's flags: --home SITE, --sha and --label (all required)."""
+    """The final-label recorder's flags: --home SITE, --sha and --label (all required).
+
+    ``--independent-reader`` and ``--reason`` turn the call into a post-pairing
+    independent read recorded beside the existing final label; both are required
+    together and are refused on their own.
+    """
     import argparse
     parser = argparse.ArgumentParser(description="Record a mind's final label for a commit-risk escalation.")
     parser.add_argument("--home", required=True, type=pathlib.Path)
     parser.add_argument("--sha", required=True)
     parser.add_argument("--label", required=True, help="one of the four commit-risk labels or unclear")
-    return parser.parse_args(argv)
+    parser.add_argument("--independent-reader", default=None,
+                        help="role that read the diff independently after the pairing (requires --reason)")
+    parser.add_argument("--reason", default=None,
+                        help="short evidence for an independent read (requires --independent-reader)")
+    args = parser.parse_args(argv)
+    if (args.independent_reader is None) != (args.reason is None):
+        parser.error("--independent-reader and --reason must be given together")
+    return args

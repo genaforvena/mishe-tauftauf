@@ -51,7 +51,7 @@ def evaluate(home: Path, since: float | None = None, tail: float = TAIL) -> tupl
     if not paired:
         return 3, ("UNKNOWN: the decided ordinary 0.5-0.7 band has no paired row yet; "
                    "the agreement tail cannot be read")
-    agree = sum(1 for row in paired if row["final_label"] == row["proposed_label"])
+    agree = sum(1 for row in paired if _evidence.effective_label(row) == row["proposed_label"])
     agreement_tail = _evidence._tail_at(agree, len(paired), AGREEMENT_LINE)
     band = [hit for value, hit in aged
             if _evidence.ORDINARY_CUT <= value < _evidence.GATE_CUT]

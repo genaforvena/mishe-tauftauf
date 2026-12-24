@@ -180,6 +180,50 @@ def record_final_label(home: pathlib.Path, sha: str, label: str, *, now: float |
     return True
 
 
+def record_independent_read(home: pathlib.Path, sha: str, label: str, *,
+                            reader: str, reason: str, now: float | None = None) -> bool:
+    """Record a post-pairing independent label read beside the first pairing.
+
+    ``record_final_label`` is write-once, so a later independent read (usually from
+    the diff at that commit, as ``docs/decision-rungs.md`` asks for a band near the
+    80% line) could not enter the sample the gate check and trigger read. This keeps
+    the original ``final_label`` as evidence and adds ``independent_label`` with the
+    reader, reason and stamp; both calibers read the independent label when present.
+    Refuses a conflicting second read and a row with no recorded ``final_label``.
+    Returns True when a row was changed, False when the same label was already read.
+    """
+    if label not in CRITERIA and label != dp.UNCLEAR:
+        raise ValueError(f"unknown commit-risk label {label!r}")
+    reader = text.checked_text(reader, "reader")
+    reason = text.checked_text(reason, "reason")
+    ledger = pathlib.Path(home) / "decision-log" / "commit-risk.jsonl"
+    with state_files.exclusive_lock(ledger):
+        rows = text.load_rows(ledger)
+        matches = [index for index, row in enumerate(rows) if row.get("sha") == sha]
+        if not matches:
+            raise ValueError(f"no commit-risk row for {sha}")
+        if len(matches) != 1:
+            raise ValueError(f"duplicate commit-risk rows for {sha}")
+        index = matches[0]
+        row = rows[index]
+        pairable = (row.get("source") == "escalate" and row.get("label") is None) or \
+            row.get("source") == "system1"
+        if not pairable or not isinstance(row.get("proposed_label"), str):
+            raise ValueError(f"{sha} carries no pairable model proposal")
+        if not text.has_text(row, "final_label"):
+            raise ValueError(f"{sha} carries no recorded final_label to read independently")
+        prior = row.get("independent_label")
+        if prior is not None:
+            if prior == label:
+                return False
+            raise ValueError(f"{sha} already carries independent_label {prior!r}")
+        rows[index] = dict(row, independent_label=label, independent_reader=reader,
+                           independent_reason=reason,
+                           independent_at=time.time() if now is None else now)
+        state_files.write_text_atomic(ledger, "".join(json.dumps(item, sort_keys=True) + "\n" for item in rows))
+    return True
+
+
 def recorded_shas(home: pathlib.Path) -> set[str]:
     """SHAs already answered in the ledger, so a pass never classifies one twice."""
     return text.ledger_shas(pathlib.Path(home) / "decision-log" / "commit-risk.jsonl")

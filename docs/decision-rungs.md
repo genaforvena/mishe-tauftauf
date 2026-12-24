@@ -257,14 +257,20 @@ for another's: a precedent row that was itself an escalated offer is not an elev
 label. A gate change needs the evidence check and is a reviewed change with its own drill.
 
 Pairing is write-once: `record_final_label` refuses a conflicting `final_label`
-(`commit_risk.py` raises rather than overwriting evidence). An independent read that
-comes after a label is recorded cannot replace it in the ledger the trigger reads. On
-2026-12-23 the witness read called `2bdab0fe04` `ordinary` where the recorded label was
-`dispatch-path`; the live band kept the recorded label (27 of 34 agree, lower tail
-0.53; 28 of 34 with that read applied, tail 0.70). Read a tail near the 0.01 line with
-that gap in mind, taking the independent read before the pairing is recorded; a
-permanent correction surface is a reviewed change to the recorder, not a ledger
-overwrite.
+(`commit_risk.py` raises rather than overwriting evidence). A post-pairing
+independent read — the read the band rule above asks for near the 80% line — is
+kept beside the first pairing instead of replacing it:
+`env PYTHONPATH=src python3 -m mishe_tauftauf.commit_risk_final --home SITE
+--sha FULL-SHA --label LABEL --independent-reader ROLE --reason TEXT` records
+`independent_label`, `independent_reader`, `independent_reason` and
+`independent_at` on the same row and leaves `final_label` untouched. The
+escalation-evidence check and the gate trigger read `independent_label` when it
+is present (one `effective_label` helper), and the read is itself write-once: a
+conflicting second read is refused. On 2026-12-23 the witness read called
+`2bdab0fe04` `ordinary` where the recorded label was `dispatch-path`; recording
+that read moves the live band from 27 of 34 agree (lower tail 0.53) to 28 of 34
+(0.70), no gate move either way. A gate change still needs the evidence check and
+a reviewed change with its own drill.
 
 The band line prints the 80% line's own tail beside the count: `at the 80% line
 P(X<=A) = p`, the chance of A or fewer agreements in P paired rows when the low gate
@@ -1063,9 +1069,10 @@ rules) touched none of the fifteen candidate paths, yet excluded all fifteen; th
 missing count is nonzero.
 
 The stale rows are kept, not relabelled. A row is the ledger's record of what the rule table said when the
-decision was taken, and the ledger is append-only evidence: `record` only appends, and `record_final_label`
+decision was taken, and the ledger is append-only evidence: `record` only appends, `record_final_label`
 rewrites a row only to pair a mind's answer with a model proposal, refusing a conflicting label rather than
-overwriting one. Today's label for a stale row is recovered on demand by replaying the row's commit against
+overwriting one, and a later independent read is added beside that pairing as `independent_label` by
+`record_independent_read`, never over it. Today's label for a stale row is recovered on demand by replaying the row's commit against
 `RULES`, which is what the check does. A rewrite would trade that recoverable history for a number that reads
 zero. The stale count is instead reported every time the check runs, so it cannot grow unnoticed.
 

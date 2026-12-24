@@ -370,6 +370,16 @@ def _chance_agreement(proposed: list[str], finals: list[str]) -> tuple[float, fl
             tail += term if (j - observed) % 2 == 0 else -term
     return float(expected), float(tail)
 
+def effective_label(row: dict):
+    """The calibration label for a row: an ``independent_label`` recorded after
+    pairing takes precedence, else the recorded ``final_label``. The original label
+    stays on the row as evidence (``commit_risk.record_independent_read``)."""
+    independent = row.get("independent_label")
+    if independent is not None:
+        return independent
+    return row.get("final_label")
+
+
 def _band_row(row: dict) -> bool:
     """A post-cutoff row the 0.5 ordinary gate decided, with its model proposal.
 
@@ -403,7 +413,7 @@ def band_evidence(home: Path, since: float = SINCE
     decided_band = [row for row in all_rows
                     if _time(row, path) >= since and _band_row(row)]
     paired = [row for row in decided_band
-              if isinstance(row.get("final_label"), str) and row["final_label"].strip()]
+              if isinstance(effective_label(row), str) and effective_label(row).strip()]
     scored = [row for row in decided_band if row.get("outcome") in SCORED]
     return paired, scored, _aged_ordinary(all_rows)
 
@@ -439,11 +449,13 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         label = row["label"]
         tally = decided_by_label.setdefault(label, [0, 0, 0])
         tally[2] += 1
-        final_label = row.get("final_label")
+        for field_name in ("final_label", "independent_label"):
+            value = row.get(field_name)
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                return FAIL, f"{row.get('sha', '<no sha>')}: decided row {field_name} is not a label string"
+        final_label = effective_label(row)
         if final_label is None:
             continue
-        if not isinstance(final_label, str) or not final_label.strip():
-            return FAIL, f"{row.get('sha', '<no sha>')}: decided row final_label is not a label string"
         tally[0] += 1
         tally[1] += final_label == label
         decided_paired += 1
@@ -455,8 +467,9 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     decided_detail = (
         f"; decided system1 rows: {len(decided_rows)} row(s), {decided_paired} paired, "
         f"{decided_agree} agree (by label {decided_split})" if decided_rows else "")
-    band_paired = [row for row in decided_band if isinstance(row.get("final_label"), str) and row["final_label"].strip()]
-    band_agree = sum(1 for row in band_paired if row["final_label"] == row["proposed_label"])
+    band_paired = [row for row in decided_band
+                   if isinstance(effective_label(row), str) and effective_label(row).strip()]
+    band_agree = sum(1 for row in band_paired if effective_label(row) == row["proposed_label"])
     # Per-offer split: the band's threshold is the 0.50 ordinary gate, but a band
     # row can propose another label, and one pooled agreement rate would let
     # ordinary's strong record hide a weak label (or the reverse). Keyed by the
@@ -464,7 +477,7 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     band_by_offer: dict[str, list[int]] = {}
     for row in band_paired:
         tally = band_by_offer.setdefault(row["proposed_label"], [0, 0])
-        tally[0] += row["final_label"] == row["proposed_label"]
+        tally[0] += effective_label(row) == row["proposed_label"]
         tally[1] += 1
     # The band's consequence side fills by itself: the hourly duty scores every aged
     # row's fix-or-revert outcome, while agreement waits for a mind to pair it. Counting
@@ -500,11 +513,11 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     # `system1` row, which the escalation loop never sees. The era tag keeps the two
     # texts apart, as every other reading does: the old text's rows were confirmed
     # 34 of 34 at 0.5, so pooling them lifts every cut's confirmation.
-    ordinary_offers = [(float(row["confidence"]), row.get("final_label") == row["proposed_label"],
+    ordinary_offers = [(float(row["confidence"]), effective_label(row) == row["proposed_label"],
                         at >= CRITERIA_CHANGE)
                        for row, at in ((row, _time(row, path)) for row in all_rows)
                        if row.get("proposed_label") == "ordinary"
-                       and isinstance(row.get("final_label"), str) and row["final_label"].strip()
+                       and isinstance(effective_label(row), str) and effective_label(row).strip()
                        and isinstance(row.get("confidence"), (int, float))
                        and not isinstance(row.get("confidence"), bool)]
     proposed_labels: list[str] = []
@@ -551,10 +564,12 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         probabilities = row.get("probabilities")
         if not isinstance(probabilities, dict) or not probabilities:
             return FAIL, f"{sha}: escalation row has no probabilities record; threshold calibration loses this answer"
-        final_label = row.get("final_label")
+        for field_name in ("final_label", "independent_label"):
+            value = row.get(field_name)
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                return FAIL, f"{sha}: {field_name} is not a label string; calibration loses this outcome"
+        final_label = effective_label(row)
         if final_label is not None:
-            if not isinstance(final_label, str) or not final_label.strip():
-                return FAIL, f"{sha}: final_label is not a label string; calibration loses this outcome"
             calibrated += 1
             brier_rows.append((probabilities, final_label))
             proposed_labels.append(proposed)

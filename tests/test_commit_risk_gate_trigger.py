@@ -59,6 +59,20 @@ def test_low_agreement_tail_fires_red(tmp_path):
     assert "band 10 paired, 2 agree" in detail
 
 
+def test_independent_read_counts_toward_band_agreement(tmp_path):
+    rows = []
+    for i in range(10):
+        row = _band(f"b{i}", agree=(i < 2))
+        if i < 8:
+            row["independent_label"] = "ordinary"
+            row["independent_reader"] = "witness"
+            row["independent_reason"] = "diff"
+        rows.append(row)
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0 and detail.startswith("GREEN")
+    assert "band 10 paired, 8 agree" in detail
+
+
 def test_band_outcomes_following_more_fire_red(tmp_path):
     rows = [_band(f"a{i}") for i in range(10)]
     rows += [_band(f"f{i}", outcome="followed") for i in range(12)]

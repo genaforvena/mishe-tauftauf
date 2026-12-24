@@ -707,6 +707,47 @@ class FinalLabelTest(unittest.TestCase):
         self.assertTrue(cr.record_final_label(self.home, "aaa", dp.UNCLEAR))
         self.assertEqual(self._read()[0]["final_label"], dp.UNCLEAR)
 
+    def test_independent_read_keeps_the_recorded_pairing(self):
+        self.assertTrue(cr.record_final_label(self.home, "aaa", "dispatch-path", now=3.0))
+        self.assertTrue(cr.record_independent_read(
+            self.home, "aaa", "ordinary", reader="witness",
+            reason="diff is reporting only", now=6.0))
+        row = self._read()[0]
+        self.assertEqual((row["final_label"], row["final_label_at"]), ("dispatch-path", 3.0))
+        self.assertEqual((row["independent_label"], row["independent_reader"]), ("ordinary", "witness"))
+        self.assertEqual((row["independent_reason"], row["independent_at"]),
+                         ("diff is reporting only", 6.0))
+        self.assertFalse(cr.record_independent_read(
+            self.home, "aaa", "ordinary", reader="witness", reason="again"))
+        with self.assertRaises(ValueError):
+            cr.record_independent_read(self.home, "aaa", "routine", reader="witness", reason="different")
+        with self.assertRaises(ValueError):
+            cr.record_independent_read(self.home, "aaa", "ordinary", reader="", reason="no reader")
+        with self.assertRaises(ValueError):
+            cr.record_independent_read(self.home, "aaa", "ordinary", reader="witness", reason="")
+        rows = self._read()
+        rows[1]["proposed_label"] = "ordinary"
+        self._write(rows)
+        with self.assertRaises(ValueError):
+            cr.record_independent_read(self.home, "bbb", "ordinary", reader="witness", reason="unpaired")
+
+    def test_cli_records_an_independent_read(self):
+        from mishe_tauftauf import commit_risk_final
+        self.assertTrue(cr.record_final_label(self.home, "aaa", "dispatch-path"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = commit_risk_final.main([
+                "--home", str(self.home), "--sha", "aaa", "--label", "ordinary",
+                "--independent-reader", "witness", "--reason", "diff"])
+        self.assertEqual(code, 0)
+        row = self._read()[0]
+        self.assertEqual((row["final_label"], row["independent_label"]), ("dispatch-path", "ordinary"))
+        self.assertIn("independent read recorded aaa ordinary", out.getvalue())
+        with self.assertRaises(SystemExit):
+            commit_risk_final.main([
+                "--home", str(self.home), "--sha", "aaa", "--label", "ordinary",
+                "--independent-reader", "witness"])
+
     def test_concurrent_final_labels_do_not_drop_a_pairing(self):
         # Two minds sweeping the pairing debt at once each load the ledger, edit
         # one row and replace the file. Without a shared lock the second replace

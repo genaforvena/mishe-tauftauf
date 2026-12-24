@@ -115,6 +115,30 @@ def test_decided_rows_report_agreement_per_label(tmp_path):
             "`routine` 0 of 0 paired (1 decided))") in detail
 
 
+def test_independent_label_overrides_the_recorded_pairing(tmp_path):
+    row = _decided_ordinary(sha="band", final_label="dispatch-path",
+                            independent_label="ordinary",
+                            independent_reader="witness", independent_reason="diff")
+    home = _home(tmp_path, _escalation(), row)
+    code, detail = check.evaluate(home)
+    assert code == 0
+    assert ("decided ordinary at 0.5-0.7 gate: 1 row(s), 1 paired, 1 of 1 agree "
+            "(by offer `ordinary` 1 of 1)") in detail
+    paired, _scored, _aged = check.band_evidence(home)
+    assert [r["sha"] for r in paired] == ["band"]
+    assert check.effective_label(paired[0]) == "ordinary"
+
+
+def test_bad_independent_label_fails(tmp_path):
+    home = _home(
+        tmp_path,
+        _escalation(),
+        _decided_ordinary(sha="bad", final_label="ordinary", independent_label="  "),
+    )
+    code, detail = check.evaluate(home)
+    assert code == 2 and "independent_label" in detail
+
+
 def test_bad_final_label_on_a_decided_row_fails(tmp_path):
     home = _home(
         tmp_path,
