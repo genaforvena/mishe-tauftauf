@@ -82,7 +82,22 @@ GRACE_S = 1800.0  # a rung this far past due that never advanced is lost
 SUMMARY_S = 400
 
 
+_RECORD_FIELDS = frozenset((
+    "id", "sha", "previous", "phase", "owner",
+    "review_pending", "review_state", "review_retry_state", "review_error",
+    "review_retry_due", "reviewed_at", "delivered_at", "created_at",
+    "review", "review_rerun", "review_rerun_builder",
+))
+
+
 def _records(site: Path) -> list[dict]:
+    # A delivered record carries config_before and config_after (~0.5 MB each:
+    # 860 MB of the 902 MB work/releases). Keeping every field for all 1380
+    # records held 1.1 GB resident; during a delivery's full check (2.8 GB
+    # memory peak) memory PSI reached 30%, the producer stalled 49 s on 4 s of
+    # CPU with 62 MB swapped and hit its 45 s EngineTimeout (2026-12-24
+    # 22:18Z). Keep only fields evaluate() and its helpers read: peak drops
+    # to ~26 MB. Add a field here when evaluate() starts reading a new one.
     found = []
     for path in sorted((site / RECORDS).glob("*.json")):
         try:
@@ -90,7 +105,7 @@ def _records(site: Path) -> list[dict]:
         except (OSError, ValueError):
             continue
         if isinstance(record, dict):
-            found.append(record)
+            found.append({key: record[key] for key in _RECORD_FIELDS if key in record})
     return found
 
 

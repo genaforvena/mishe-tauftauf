@@ -40,6 +40,22 @@ def record(home, *, sha=SHA, phase='delivered', pending=True, due=None, state=No
     return home
 
 
+def test_records_drop_unused_delivery_payloads(tmp_path):
+    """Only fields evaluation reads stay in memory; config dumps were 95% of the 1.1 GB peak."""
+    record(tmp_path, pending=False)
+    path = tmp_path / 'work' / 'releases' / f'{SHA}-1.json'
+    body = json.loads(path.read_text())
+    body['config_before'] = 'x' * 1024
+    body['config_after'] = 'y' * 1024
+    body['check'] = {'stdout': 'z' * 1024}
+    path.write_text(json.dumps(body))
+    kept = backlog._records(tmp_path)
+    assert len(kept) == 1
+    assert kept[0]['sha'] == SHA and kept[0]['review_pending'] is False
+    for heavy in ('config_before', 'config_after', 'check'):
+        assert heavy not in kept[0]
+
+
 def test_no_records_is_unknown_not_green(tmp_path):
     code, lines = backlog.evaluate(tmp_path, NOW)
     assert code == 3
