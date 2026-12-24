@@ -261,6 +261,24 @@ def test_narrow_pane_keeps_the_bad_hour_verdict_before_the_lifetime_share(tmp_pa
         assert "failed since boot" in short, (width, short)
 
 
+def test_narrow_pane_keeps_the_sustained_verdict_beside_the_run_note(tmp_path, monkeypatch):
+    # Live 2026-12-24 23:34Z at 80 columns: the run note sat inside the verdict's
+    # parenthetical, so the whole clause was 105 chars and _value_first dropped it;
+    # the 5 GHz row read "24.2% last 52 min, 10.5% failed since boot …" with no
+    # "much worse". The short verdict must survive at 80 and 120 columns and the
+    # run note must be detail that returns when the pane is wide enough.
+    rows = counter_history(USUAL_NOW, 12,
+                           lambda t, now: 0.25 if t >= now - 5 * 3600 else 0.05)
+    write_rows(tmp_path, monkeypatch, rows)
+    line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
+    row = "  WI-FI QUALITY " + line
+    for width in (80, 120, 192):
+        short = view._value_first(row, width)
+        assert "much worse 5h+ (usual 5.0%)" in short, (width, short)
+    assert "run above it for at least 5 h" not in view._value_first(row, 80)
+    assert "median of 11 measured hours 5.0%" in view._value_first(row, 192)
+
+
 def test_a_bad_hour_is_named_much_worse_than_its_own_usual(tmp_path, monkeypatch):
     # ten hours at 5% (one of them a hole, so a gap is not read as a calm 0%), the last 65 min at 25%
     rows = counter_history(USUAL_NOW, 12,
@@ -279,6 +297,11 @@ def test_a_typical_hour_says_about_usual(tmp_path, monkeypatch):
     line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
     assert ", about usual" in line, line
     assert "usual" not in line.split(", about usual")[1], line
+    # The verdict is a comparison, so it outranks the since-boot share at 80 columns too:
+    # live 2026-12-24 23:34Z the calm band kept only "28.4% failed since boot" and lost
+    # "about usual", a raw rate with no judgement.
+    short = view._value_first("  WI-FI QUALITY " + line, 80)
+    assert "about usual" in short, short
 
 
 def test_without_completed_hours_there_is_no_usual_yet(tmp_path, monkeypatch):
@@ -303,8 +326,8 @@ def test_a_multi_hour_bad_streak_names_its_age(tmp_path, monkeypatch):
     write_rows(tmp_path, monkeypatch, rows)
     line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
     # The run baseline is named with its length and the 24 h median beside it (de59e2b13).
-    assert (", much worse 5h+ (usual 5.0%; the band has run above it "
-            "for at least 5 h, median of 11 measured hours 5.0%)") in line, line
+    assert (", much worse 5h+ (usual 5.0%), the band has run above it "
+            "for at least 5 h, median of 11 measured hours 5.0%") in line, line
 
 
 def test_a_one_hour_worse_blip_has_no_duration(tmp_path, monkeypatch):
@@ -343,22 +366,22 @@ def test_a_thirteen_hour_bad_run_does_not_become_its_own_usual():
     # Thirteen hours at 15% against eleven at 5%: the trailing median is 15%, so the old
     # comparison called the still-busy radio "about usual" and the streak vanished.
     text = view.wifi_usuality(15.2, [15.0] * 13 + [5.0] * 11, 6.0)
-    assert ("much worse 13h+ (usual 5.0%; the band has run above it "
-            "for at least 13 h, median of 24 measured hours 15.0%)") in text, text
+    assert ("much worse 13h+ (usual 5.0%), the band has run above it "
+            "for at least 13 h, median of 24 measured hours 15.0%") in text, text
 
 
 def test_a_whole_window_bad_uses_the_lifetime_share():
     text = view.wifi_usuality(15.2, [15.0] * 24, 6.0)
-    assert ("worse 24h+ (usual 6.0% since boot; the band has run "
-            "above it for at least 24 h, median of 24 measured hours 15.0%)") in text, text
+    assert ("worse 24h+ (usual 6.0% since boot), the band has run "
+            "above it for at least 24 h, median of 24 measured hours 15.0%") in text, text
 
 
 def test_a_hole_does_not_make_a_long_bad_run_its_own_usual():
     # The lifetime fallback must survive a producer gap: without it, all-bad known hours
     # become their own baseline and the pane says "about usual" while the radio stays busy.
     assert view.wifi_usuality(15.2, [15.0] * 10 + [None, None], 6.0) == \
-        (", worse 10h+ (usual 6.0% since boot; the band has run "
-         "above it for at least 10 h, median of 10 measured hours 15.0%)")
+        (", worse 10h+ (usual 6.0% since boot), the band has run "
+         "above it for at least 10 h, median of 10 measured hours 15.0%")
     # The gap still stops the reported age at the newest unbroken run.
     text = view.wifi_usuality(15.2, [15.0] * 3 + [None, None] + [15.0] * 7, 6.0)
     assert text.startswith(", worse 3h+") and "12h+" not in text, text

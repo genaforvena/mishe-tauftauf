@@ -168,3 +168,9 @@ Terms used below:
     and a band with no usual stay GREEN; missing/stale counters are UNKNOWN. The window
     comparison stays as it was; the duty reuses its hourly scoring. Recheck the first run
     after delivery and confirm one calm hour clears it.
+    **Follow-up fix (2026-12-24 23:40Z):** that parenthetical was one 105-char clause (`_clause_bounds`
+    does not split inside parentheses), so `_value_first` dropped it whole at 80 and 120 columns; the
+    live 80-column pane showed `5 GHz 24.2% last 52 min, 10.5% failed since boot …` with no `much
+    worse`. The run note is now a separate clause after the short verdict (`much worse 11h+ (usual
+    7.1%), the band has run above it for at least 11 h, median of 23 measured hours 9.7%`), so the
+    verdict survives at 80 columns and the note returns at 192; a regression test pins both widths.

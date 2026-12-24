@@ -2366,14 +2366,19 @@ def wifi_usuality(rate, earlier, lifetime=None, unit="%", severity=_wifi_severit
     # usual" would wait for a return to normal that never was the normal. The run length counts
     # known hours only (holes are skipped), so it says "at least", and the median beside it is
     # the 24 h level a reader can compare with the usual figure.
+    # The run note is its own clause, not part of the verdict's parenthetical: _value_first
+    # cuts at clause boundaries, so a 100-char parenthetical made the whole verdict clause
+    # too wide and it was dropped at 80 and 120 columns (live 2026-12-24 23:34Z, the
+    # 5 GHz row read "24.2% last 52 min, 10.5% failed since boot" with no "much worse").
+    # Beside the short verdict it is ordinary detail and can go first.
     if run_hours:
         spread = [h for h in earlier if h is not None]
         ran = hours or run_hours  # a hole ends the unbroken claim: never say "at least 10 h" beside "3h+"
-        since = (f"; the band has run above it for at least {ran} h, "
+        since = (f", the band has run above it for at least {ran} h, "
                  f"median of {len(spread)} measured hours {statistics.median(spread):.1f}{unit}")
     else:
         since = ""
-    return f", {label}{span} (usual {usual:.1f}{unit}{since_boot}{since})"
+    return f", {label}{span} (usual {usual:.1f}{unit}{since_boot}){since}"
 
 
 def wifi_quality_state(now=None, rows=None):
@@ -4969,7 +4974,14 @@ def _value_first(row, max_cols):
     # ", noise -53 dBm", and on 2026-12-13 06:26Z the row showed the 2.4 GHz
     # noise twice while the 5 GHz band vanished.
     seen = set()
-    for clause in sorted(rest, key=lambda c: not any(ch.isdigit() for ch in c)):
+    # A plain comparison ("about usual", "worse") is a verdict, so it ranks with the numbered
+    # readings instead of after them: live 2026-12-24 23:34Z at 80 columns the calm 2.4 GHz
+    # row kept "28.4% failed since boot" and lost "about usual", leaving a raw rate with no
+    # judgement; the bad band's verdict carries its usual percentage and already ranked first.
+    def _is_verdict(c):
+        return " usual" in c or "worse" in c
+
+    for clause in sorted(rest, key=lambda c: not (any(ch.isdigit() for ch in c) or _is_verdict(c))):
         if clause in seen:
             continue
         seen.add(clause)
