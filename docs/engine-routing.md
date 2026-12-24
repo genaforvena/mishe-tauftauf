@@ -238,7 +238,8 @@ provider error that escapes the router's typed engine failures (for example a ra
 HTTP 404 or 500 from the provider) is treated like a refusal too: the router records
 a `provider error:` fallback, cools the candidate for every role, and falls through to
 the next candidate instead of crashing the wake without a yield. The safety net is
-never cooled, so its fallback row claims no window. A
+not cooled by a refusal or a rate limit, so those fallback rows claim no window;
+only a quota exhaustion cools it (below). A
 quota exhaustion cools that shared account key for the reset the provider stated
 (capped at one day), else `account_cool_off_s` (default 5400 s, 90 minutes).
 For a rate limit with no interval stated, the short doubling backoff applies
@@ -397,8 +398,10 @@ every role re-enter the same shared-account hazard). A fallback or outcome row
 names only the cool-off it actually persisted, so the detector can see it: an
 ordinary model refusal (`refused:`) records `scope: "all"` and its `cool_off_s`,
 the later of its own request and any active window already recorded for that
-candidate (`_raise_cooling` keeps the later window), while the Claude safety net,
-which the router never cools, records neither. If the cool-off state cannot be
+candidate (`_raise_cooling` keeps the later window), and so does a spent-quota or
+stated rate-limit outcome row; the Claude safety net records neither on a refusal
+(the router cools it only on a quota exhaustion, whose row names the persisted
+window). If the cool-off state cannot be
 written, the fallback row is still recorded with `cool_error` and `cool_off_s: 0.0`
 (or no scope/window where the row omits it), and the wake still falls through to
 the next candidate.
