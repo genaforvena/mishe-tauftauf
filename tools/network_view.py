@@ -5138,7 +5138,6 @@ def _device_ping_one_row(row, max_cols, suffix=""):
     if not heads:
         heads = clauses[:1]
     first_clause = heads[0] if heads else ""
-    unknown = first_clause.startswith("UNKNOWN:")
     def _strip_label(clause):
         s = clause
         at = s.find("DEVICE PING")
@@ -5147,6 +5146,12 @@ def _device_ping_one_row(row, max_cols, suffix=""):
         if s.startswith("UNKNOWN: "):
             s = s[len("UNKNOWN: "):]
         return s
+    # The first clause still carries the "DEVICE PING" label in _fit_pane
+    # rows, so strip it before testing UNKNOWN: the old check never saw the
+    # prefix and the narrow row silently lost the UNKNOWN word.
+    head_text = first_clause[first_clause.find("DEVICE PING") + len("DEVICE PING"):].lstrip() \
+        if "DEVICE PING" in first_clause else first_clause.lstrip()
+    unknown = head_text.startswith("UNKNOWN:")
     def _name(clause):
         s = _strip_label(clause)
         return s.split(" ")[0] if s else ""
@@ -5264,6 +5269,44 @@ def _device_ping_one_row(row, max_cols, suffix=""):
         label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True, no_place=True, bare=True) for h in heads),
         label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, bare=True) for h in heads),
     ]
+    # When even the bare all-device row is too wide (live 2026-12-24 21:56Z at
+    # 80 cols: two phones left Wi-Fi, the iMac was silent and the iPad was at
+    # 85/75% loss), the prefix fallback kept the first two gone phones and
+    # dropped the silent iMac, the iPad's loss pair and the UNKNOWN word.
+    # Summarise the phones that left Wi-Fi as a group so the live problems
+    # keep their names and loss figures; try the named group first, then just
+    # the count.
+    gone_names, summary_tokens, gone_at = [], [], None
+    for h in heads:
+        c = _compact(h, short_problem=True, short_name=True, no_place=True,
+                     include_median=False)
+        if c.endswith(" left Wi-Fi"):
+            if gone_at is None:
+                gone_at = len(summary_tokens)
+                summary_tokens.append(None)
+            gone_names.append(c[:-len(" left Wi-Fi")])
+        else:
+            summary_tokens.append(c)
+    if gone_names:
+        status = "UNKNOWN: " if unknown else ""
+        named_gone = f"{', '.join(gone_names)} left Wi-Fi"
+        counted_gone = named_gone if len(gone_names) == 1 else f"{len(gone_names)} left Wi-Fi"
+        for group in (named_gone, counted_gone):
+            parts = list(summary_tokens)
+            parts[gone_at] = group
+            tiers.append(label + status + "; ".join(parts))
+    if unknown:
+        # Keep the older all-device rows when the UNKNOWN word itself does not
+        # fit: a silent device's own "silent" wording still carries the fact,
+        # and losing the iPad's loss pair to gain the prefix is a worse trade
+        # (80-column row iMac silent + Redmi + android + iPad 40/69% loss).
+        for spec in compact_specs:
+            tiers.append(label + "; ".join(_compact(h, **spec) for h in heads))
+        tiers += [
+            label + "; ".join(_compact(h, short_problem=True) for h in heads),
+            label + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True, no_place=True, bare=True) for h in heads),
+            label + "; ".join(_compact(h, bare=True) for h in heads),
+        ]
     named_count = len(tiers)
     def _prefix_tiers(make):
         out = []

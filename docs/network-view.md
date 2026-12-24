@@ -302,8 +302,16 @@ also refreshes the cached line; a failed one keeps the older number.
   shortened to `silent`, and a final bare tier drops the millisecond values
   (the read age is kept when it still fits) and shortens long names
   (`android-…`, first 8 chars plus `…` when longer than 11), keeping every
-  device, the silent marker and any loss pair. Only when no all-device tier
-  fits does it fall back to leading-device prefixes: the full-word prefixes
+  device, the silent marker and any loss pair. An UNKNOWN row is tried with
+  its `UNKNOWN: ` prefix first and then without it, because at 80 columns the
+  prefix can cost a device's loss pair (live 2026-12-24 21:56Z: with the
+  prefix, the four-device row fell from every device and `40/69% loss` to a
+  two-device prefix). When even the bare all-device row is too wide, one
+  summary tier groups the devices that left Wi-Fi (`Redmi-10, android-… left
+  Wi-Fi`, or `2 left Wi-Fi` when the names do not fit), keeps the silent and
+  lossy devices named and keeps the `UNKNOWN: ` prefix (live 80-column row:
+  `UNKNOWN: 2 left Wi-Fi; iMac-Roz… silent; iPad-Roz… 85/75% loss …`). Only
+  when no all-device tier fits does it fall back to leading-device prefixes: the full-word prefixes
   naming two or more devices (descending device count) come first, then the
   shortened-name and short-problem prefixes naming two or more devices, then
   the single-device prefixes last (full wording before shortened), so one

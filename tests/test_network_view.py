@@ -3419,6 +3419,31 @@ def test_fit_pane_narrow_device_ping_four_devices_keeps_loss_and_silent():
     assert "iMac-Roz" in fitted2[0] and "Redmi-10" in fitted2[0], fitted2
 
 
+def test_fit_pane_narrow_device_ping_unknown_keeps_silent_loss_and_gone_count():
+    # Live 2026-12-24 21:56Z at 80 cols: two phones left Wi-Fi (Redmi-10 and
+    # android-…), the iMac was associated but silent and the iPad answered at
+    # 85%/81% loss. The row at 80 cols named only the two gone phones, dropped
+    # the silent iMac and the iPad's loss pair, and showed no UNKNOWN word.
+    # When all four clauses cannot fit, keep UNKNOWN, name the live problems
+    # (silent, loss pair) and count the phones that left Wi-Fi.
+    row = ("  DEVICE PING   UNKNOWN: Redmi-10 off the Wi-Fi (not listed by "
+           "the router) and not answering the LAN, not answering since "
+           "01:05Z (20.9 h); android-c8555260fe2d8f99 off the Wi-Fi (not "
+           "listed by the router) and not answering the LAN, not answering "
+           "since 12-22 00:08Z (2.9 days); iMac-Rozalia not answering the LAN "
+           "(no ARP answer), still on Wi-Fi (associated since 18:33Z, 3.4 h; "
+           "counters unchanged, sleep or dead link); iPad-Rozalia 5 ms burst "
+           "avg, 79 ms spaced avg, 85% loss burst, 75% loss spaced out "
+           "(2.4 GHz -38 dBm from router); read 1 min ago")
+    fitted = view._fit_pane([row], max_rows=10, max_cols=80)
+    assert len(fitted) == 1 and len(fitted[0]) <= 80, fitted
+    r = fitted[0]
+    assert "UNKNOWN" in r, r
+    assert "silent" in r, r
+    assert "85/75% loss" in r, r
+    assert "2 left Wi-Fi" in r, r
+
+
 def test_fit_pane_narrow_device_ping_keeps_read_age_with_four_devices():
     # Live 80x24 2026-12-21 20:21Z: all four devices and "0/7% loss" fit, but
     # the full "; read 2 min ago" tail was dropped, leaving a reading undated.
