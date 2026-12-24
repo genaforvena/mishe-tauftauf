@@ -8562,3 +8562,27 @@ senses reader 0.258 + child 0.873 = 1.13 CPU-s, 81,360 KB, view equal and cache
 hit; genome 0.219 + 0.884 = 1.103 CPU-s, 75,284 KB. The reader child cost is
 now under 0.9 CPU-s for an all-hit pass; a due-row pass no longer pays for the
 payload work of refreshed rows.
+
+### 10.303 The live due-cohort check after the payload fix is still UNKNOWN; pre-fix slope is 0.224 ms/row (2026-12-24)
+
+10.302's payload fix (`dd5563e11`, promoted ~02:1xZ) was confirmed GREEN at
+02:45Z, but both post-delivery `rust-measurement` samples so far (02:45:13Z,
+03:45:20Z) are all-hit passes: `record_decisions N=0`, `V=198829`. The live
+due-cohort saving is therefore UNKNOWN; the temp-store A/B (24.18 -> 11.68
+CPU-s on 174,490 due rows, 0.072 ms/row) is the only measured evidence.
+
+Pre-fix live baseline from `rust-measurement-history.jsonl` (60 readings,
+2026-12-23T00:15Z through 2026-12-24T01:43Z, before the promotion): 27 `N=0`
+readings median child user 0.494 s / system 0.419 s; 20 readings with `N>=1000`
+give median slopes per due row user 0.174 ms, system 0.057 ms, child total
+0.224 ms (`du/N` 0.14-0.21 ms, `dt/N` 0.20-0.30 ms, largest senses N=11187 at
+user 2.234 / sys 0.796 / total 3.030). The payload fix removes serialise+zlib
+the temp store priced at 0.079 ms/row user (sys +0.007), so the prediction is
+a live slope near 0.14-0.15 ms/row total (user near 0.10), a drop of ~0.07 ms
+per due row.
+
+Where it becomes readable: at `N>=3,000` the expected drop is ~0.2 CPU-s and
+at `N>=5,000` ~0.35 CPU-s, against an all-hit child spread of ~0.1-0.2 s.
+Resolver: the next `rust-measurement` sample with `N>0` (the hourly producer
+records the split by exe, so the slope is `(user - 0.494)/(N)` on that row).
+Until one lands, the status stays UNKNOWN, not assumed from the fixture.
