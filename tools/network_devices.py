@@ -150,6 +150,35 @@ def _plain(name):
     return "".join(ch for ch in str(name).lower() if ch.isalnum())
 
 
+def _matches_client(client, name, want_id):
+    """Whether a router client row is this device: by MAC id, exact name, or the name's first word.
+
+    iOS presents its private MAC in the DHCP lease as a shorter hostname: the lease says "iPad"
+    while the household label is "iPad-Rozalia". When the iPad rotates its private address
+    (2026-12-15, 12-21, 12-22) the client id changes, and matching only by id or exact name made
+    the probe read "left Wi-Fi" for an associated device. Matching the first word of the label
+    ("iPad" in "iPad-Rozalia") keeps the association visible across a MAC rotation.
+    """
+    if not isinstance(client, dict):
+        return False
+    if want_id and client.get("id") == want_id:
+        return True
+    cname = _plain(client.get("name"))
+    if not cname:
+        return False
+    dname = _plain(name)
+    if cname == dname:
+        return True
+    raw = str(name).lower()
+    i = 0
+    while i < len(raw) and not raw[i].isalnum():
+        i += 1
+    j = i
+    while j < len(raw) and raw[j].isalnum():
+        j += 1
+    return len(cname) >= 3 and i < j and _plain(raw[i:j]) == cname
+
+
 def _fresh(ts, now):
     """Whether a router read is fresh enough to explain a device: not older than ROUTER_STALE_S.
 
@@ -185,10 +214,10 @@ def wifi_state(home, name, mac=None, now=None):
         return "UNKNOWN"
     if not isinstance(last.get("clients"), list):
         return "UNKNOWN"
-    names = {_plain(c.get("name")) for c in last["clients"] if isinstance(c, dict) and c.get("name")}
-    ids = {c.get("id") for c in last["clients"] if isinstance(c, dict)}
-    if _plain(name) in names or (mac and network_router.client_id(mac) in ids):
-        return "ASSOCIATED"
+    want_id = network_router.client_id(mac) if mac else None
+    for c in last["clients"]:
+        if _matches_client(c, name, want_id):
+            return "ASSOCIATED"
     return "ABSENT"
 
 
@@ -214,7 +243,7 @@ def radio_place(home, name, mac=None, now=None):
     for c in clients:
         if not isinstance(c, dict):
             continue
-        if (want and c.get("id") == want) or (c.get("name") and _plain(c["name"]) == _plain(name)):
+        if _matches_client(c, name, want):
             band, dbm = c.get("band"), c.get("dbm")
             if band and isinstance(dbm, int):
                 return f"{band} GHz {dbm} dBm"

@@ -369,6 +369,15 @@ class WifiStateTests(unittest.TestCase):
     def test_missing_client_is_absent(self):
         self.assertEqual(self._state(self._row([{"name": "iPhone"}])), "ABSENT")
 
+    def test_router_short_hostname_matches_label_first_word(self):
+        # Live 2026-12-24: the iPad's lease hostname is "iPad" while the device label is
+        # "iPad-Rozalia"; after a private-MAC rotation the client id changes too.
+        self.assertEqual(self._state(self._row([{"id": "43482634", "name": "iPad"}]),
+                                     name="iPad-Rozalia"), "ASSOCIATED")
+
+    def test_short_hostname_does_not_match_a_different_label(self):
+        self.assertEqual(self._state(self._row([{"name": "iPad"}]), name="iPhone-Rozalia"), "ABSENT")
+
     def test_client_name_match_ignores_case_and_punctuation(self):
         self.assertEqual(self._state(self._row([{"name": "imac-rozalia"}])), "ASSOCIATED")
         self.assertEqual(self._state(self._row([{"name": "iMac Rozalia"}])), "ASSOCIATED")
@@ -448,6 +457,10 @@ class RadioPlace(unittest.TestCase):
         home = self._home([{"id": devices.network_router.client_id(self.MAC), "name": "iPad",
                             "band": "2.4", "dbm": -24}], NOW)
         self.assertEqual(devices.radio_place(home, "iPad-Rozalia", self.MAC, now=NOW), "2.4 GHz -24 dBm")
+
+    def test_band_and_signal_by_short_router_hostname(self):
+        home = self._home([{"id": "43482634", "name": "iPad", "band": "2.4", "dbm": -35}], NOW)
+        self.assertEqual(devices.radio_place(home, "iPad-Rozalia", now=NOW), "2.4 GHz -35 dBm")
 
     def test_client_without_a_band_is_unknown_not_guessed(self):
         home = self._home([{"name": "iPad-Rozalia"}], NOW)
