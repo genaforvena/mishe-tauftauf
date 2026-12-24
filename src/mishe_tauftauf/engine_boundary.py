@@ -273,7 +273,8 @@ after the window fills; a call with a new key still breaks it and counts as prog
 
 Lowered from 20 to 8 on 2026-12-24: all 8 loop cuts since 2026-12-17 were inkling-2-mini
 degenerate reads (measured in SITE_HOME/analysis/20261224-field-review-tool-loops.md), and
-the 8 exact runs averaged ~250 s from loop start to cut at REPEAT_RUN=20. A scan of the 150
+the 6 exact-run cuts averaged ~247 s from loop start to cut at REPEAT_RUN=20 (the other
+2 were alternating-cycle loops). A scan of the 150
 newest retained wake streams (92 MB, ~3 days) found no non-looping wake with a consecutive
 identical run above 3, so 8 keeps more than a 2x margin above observed ordinary repetition
 and cuts ~12 calls / ~80 s earlier per loop. (150 streams bounds, not proves, the
