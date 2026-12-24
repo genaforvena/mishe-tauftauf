@@ -97,6 +97,18 @@ def _tail_text(path):
     return raw.decode("utf-8", "replace")
 
 
+def decode_event(ev):
+    """One parsed routing-ledger row in the check's shape, or None without a trusted timestamp."""
+    try:
+        at = calendar.timegm(time.strptime(ev["at"], "%Y-%m-%dT%H:%M:%SZ"))
+        return {"event": ev["event"], "outcome": str(ev.get("outcome", "")), "reason": str(ev.get("reason", "")),
+                "cut": ev.get("cut"), "role": ev.get("role", "?"), "key": ev.get("key", "?"),
+                "wake": ev.get("wake", ""), "at": at,
+                "local_startup": ev.get("local_startup") is True}
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 def decode(line):
     """One routing-ledger outcome row, or None for a row with no trusted timestamp."""
     try:
@@ -653,10 +665,14 @@ def main(argv=None):
         print("route-burn: no routing ledger; cannot tell", file=sys.stderr)
         return 3
     try:
-        events = [decode(line) for line in ledger.read_text().splitlines()[-TAIL_LINES:]]
+        if str(Path(__file__).resolve().parents[1] / "src") not in sys.path:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+        from mishe_tauftauf.router_text import ledger_tail_events
+        rows = ledger_tail_events(ledger, TAIL_LINES)
     except (OSError, UnicodeError) as exc:
         print(f"route-burn: ledger unreadable: {exc}", file=sys.stderr)
         return 3
+    events = [event for ev in rows if (event := decode_event(ev)) is not None]
     try:
         retired = retired_keys(a.home)
     except ValueError as exc:

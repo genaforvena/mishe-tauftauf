@@ -694,6 +694,26 @@ def test_main_reads_the_ledger_and_reports_red(tmp_path):
     assert rb.main(["--home", str(tmp_path)]) == 2
 
 
+def test_main_reads_only_a_bounded_ledger_tail(tmp_path, monkeypatch):
+    ledger = tmp_path / "engine" / "routing-ledger.jsonl"
+    ledger.parent.mkdir(parents=True)
+    import time
+
+    now = time.time()
+    lines = _rows(now - 600, "omp:inkling-local/inkling-2-mini:-", "rust-plan", cut=7, yielded=1)
+    ledger.write_text("\n".join(lines) + "\n")
+    _write_routes(tmp_path)
+    real = Path.read_text
+
+    def forbidden(self, *args, **kwargs):
+        if self.name == "routing-ledger.jsonl":
+            raise AssertionError("route-burn must not read the whole ledger")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", forbidden)
+    assert rb.main(["--home", str(tmp_path)]) == 2
+
+
 def test_main_reports_green_for_a_retired_burner(tmp_path):
     ledger = tmp_path / "engine" / "routing-ledger.jsonl"
     ledger.parent.mkdir(parents=True)

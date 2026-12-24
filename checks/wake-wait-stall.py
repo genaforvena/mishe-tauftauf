@@ -30,6 +30,17 @@ SLEEP_RE = re.compile(r"^\s*sleep\s+\d+(?:\.\d+)?\s*$")
 YIELD_RE = re.compile(r"\bmishe\s+yield\b")
 
 
+def decode_event(ev):
+    try:
+        at = calendar.timegm(time.strptime(ev["at"], "%Y-%m-%dT%H:%M:%SZ"))
+        if ev.get("event") != "outcome" or "hard cap" not in str(ev.get("reason", "")):
+            return None
+        return {"event": "outcome", "reason": str(ev["reason"]), "role": ev.get("role", "?"),
+                "wake": ev.get("wake", ""), "at": at}
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 def decode(line):
     try:
         ev = json.loads(line)
@@ -161,10 +172,14 @@ def main(argv=None):
         print("wake-wait-stall: no routing ledger; cannot tell", file=sys.stderr)
         return 3
     try:
-        events = [decode(line) for line in ledger.read_text().splitlines()[-4000:]]
+        if str(Path(__file__).resolve().parents[1] / "src") not in sys.path:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+        from mishe_tauftauf.router_text import ledger_tail_events
+        rows = ledger_tail_events(ledger, 4000)
     except OSError as exc:
         print(f"wake-wait-stall: ledger unreadable: {exc}", file=sys.stderr)
         return 3
+    events = [event for ev in rows if (event := decode_event(ev)) is not None]
     code, message = evaluate(events, a.home, time.time())
     print(message, file=sys.stderr if code else sys.stdout)
     return code

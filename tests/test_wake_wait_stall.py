@@ -190,3 +190,20 @@ def test_an_ordinary_running_shell_job_carries_no_yield_hazard(tmp_path):
     code, msg = mod.evaluate([ev()], tmp_path, NOW)
     assert code == 2
     assert "mishe yield" not in msg
+
+
+def test_main_reads_only_a_bounded_ledger_tail(tmp_path, monkeypatch):
+    ledger = tmp_path / "engine" / "routing-ledger.jsonl"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(json.dumps({"at": "2026-12-24T00:00:00Z", "event": "outcome",
+                                  "reason": "exceeded 2100s (hard cap)", "role": "senses",
+                                  "wake": WAKE}) + "\n")
+    real = Path.read_text
+
+    def forbidden(self, *args, **kwargs):
+        if self.name == "routing-ledger.jsonl":
+            raise AssertionError("wake-wait-stall must not read the whole ledger")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", forbidden)
+    assert mod.main(["--home", str(tmp_path)]) == 0
