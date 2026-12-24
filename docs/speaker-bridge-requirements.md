@@ -2040,3 +2040,43 @@ re-selections" claim was wrong; the recurrence detector fired twice, gbt's row 4
   Detector: a repeat `capture profile ... selected` within a session without a
   disconnect, paired with the listener FIFO row gap; next check compares the window since
   05:06:49Z and reopens item 2 with breaker if it recurs.
+
+2026-12-24 06:28Z (speaker, idle-initiative wake): post-activation watch and an
+automated capture-health duty.
+- Bridge journal since the 05:06:49Z activation (MainPID 1983016, installed sha
+  `ff71dd2d…`): five capture sessions (selected 05:12:08, 05:23:13, 05:38:16, 05:53:21,
+  06:08:25). Each has exactly one `capture profile headset-head-unit-cvsd selected`
+  followed by a clean `capture listener disconnected; restoring playback profile` ->
+  `capture profile restored to a2dp-sink`. Zero repeat selections inside a session, so
+  no external card-profile reset fired in this hour; row 4.5's live mid-session recovery
+  is still installed-not-exercised. One `stream not on the speaker sink; will retry
+  move` at 05:43:20 (session end) linked on the retry; stream-status at 06:08Z read
+  linked/flowing true, capture_flowing true.
+- Cadence note: ~5-minute FIFO sessions every ~15 minutes are the listener's quiet-room
+  SourceFloor fallback (FIFO judged floor/no-text -> camera for FIFO_RETRY_S=600 s ->
+  retry releases the camera and reopens the FIFO), not a bridge fault. Listener status
+  06:15Z: LISTENING, coverage GREEN, drops 0, capture_error null, device camera;
+  captured_fifo_s 1212 vs captured_camera_s 2384 over the 1 h window.
+- Room quiet: no address to Mishe since 05:06Z (rows are noise: "ыдивойска тивойска"
+  05:18, "моэто"/"эправдая" 05:37-05:38, "аэто уу" 06:06); last spoken line 22:05Z.
+  gbt tape: no reply yet from breaker (our seq 449 is still the newest entry).
+- Gap closed: the recurrence detector was a manual journal read on wakes. Added
+  `checks/gbt-capture-health.py` and duty `gbt-capture-health` (every 300 s, signal
+  `gbt-capture-health`, subscriber/resolver `speaker`). It reads
+  `audio-listener-status.json` and `~/.config/goluboytooth/stream-status`: GREEN when
+  the listener is not holding the bridge FIFO (camera fallback or SUSPENDED — idle, not
+  a health claim) or the FIFO is held and the bridge reports capture_flowing true, no
+  capture_error and a `headset-*` card_profile; UNKNOWN when either status is
+  missing/stale/unreadable or on the first unhealthy sample (confirmation window);
+  RED when the listener holds the FIFO and the bridge fault (capture_error non-null,
+  capture_flowing false, or a non-capture card_profile) persists across two runs. That
+  is the stranded-capture state (bridge published `no_capture_source` with the waiter
+  keeping the FIFO open, no EOF, nothing transcribed); detection <= 10 min, RED wakes
+  speaker to hand breaker the status snapshot.
+- Checks: `tests/test_gbt_capture_health_check.py` 12 passed at HEAD; controlled fake
+  status produced UNKNOWN (rc 3) then RED (rc 2) naming `no_capture_source`; live smoke
+  GREEN idle (listener on camera) and the signal was recorded in the site home;
+  `tools/check_parsing.py` PASS.
+- Next: the duty wakes speaker on RED; then DM breaker with the status snapshot and
+  journal window. Scheduled rechecks unchanged (08:02Z review, 14:13Z again, 2 h journal
+  recheck).

@@ -1,0 +1,140 @@
+"""checks/gbt-capture-health.py: catch a stranded Bose capture while the listener holds the FIFO.
+
+gbt row 4.5 recovers an external card-profile reset mid-capture, but its blind re-selects are
+bounded. When they run out the bridge keeps the listener attached (no EOF) and publishes
+``capture_error`` / ``capture_flowing: false``; nothing transcribes and only a journal reader
+notices. These tests drive the listener status and bridge status together:
+idle/healthy are GREEN, the first unhealthy sample is UNKNOWN, a persisted fault is RED, and a
+missing or stale status is never GREEN.
+"""
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("gbt_capture_health", REPO / "checks/gbt-capture-health.py")
+gch = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gch)
+
+FIFO = "/home/mesh-home/.config/goluboytooth/capture.fifo"
+CAMERA = "plughw:CARD=Camera,DEV=0"
+NOW = 1_798_100_000.0
+
+
+def write_listener(site: Path, now: float, **over):
+    doc = {"t": now, "state": "LISTENING", "device": FIFO, "coverage_state": "GREEN"}
+    doc.update(over)
+    p = site / "spatial" / "work" / "household" / "audio-listener-status.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(doc), encoding="utf-8")
+
+
+def write_bridge(path: Path, now: float, **over):
+    doc = {"written": now, "linked": True, "flowing": True, "capture_flowing": True,
+           "capture_error": None, "card_profile": "headset-head-unit-cvsd",
+           "capture_device": "1909137"}
+    doc.update(over)
+    path.write_text(json.dumps(doc), encoding="utf-8")
+
+
+@pytest.fixture
+def site(tmp_path):
+    s = tmp_path / "site"
+    s.mkdir()
+    return s
+
+
+def measure(site, bridge, state, now):
+    return gch.measure(site, bridge, state, now=now)
+
+
+def test_camera_fallback_is_idle_not_a_health_claim(site, tmp_path):
+    write_listener(site, NOW, device=CAMERA)
+    bridge = tmp_path / "stream-status"
+    write_bridge(bridge, NOW, capture_flowing=False, capture_error=None, card_profile="a2dp-sink")
+    r = measure(site, bridge, tmp_path / "state.json", NOW)
+    assert r["verdict"] == gch.GREEN and r["held"] is False
+
+
+def test_suspended_holding_the_fifo_path_is_idle(site, tmp_path):
+    write_listener(site, NOW, state="SUSPENDED", device=FIFO)
+    bridge = tmp_path / "stream-status"
+    write_bridge(bridge, NOW)
+    r = measure(site, bridge, tmp_path / "state.json", NOW)
+    assert r["verdict"] == gch.GREEN and r["held"] is False
+
+
+def test_held_fifo_and_healthy_bridge_capture_is_green(site, tmp_path):
+    write_listener(site, NOW)
+    bridge = tmp_path / "stream-status"
+    write_bridge(bridge, NOW)
+    r = measure(site, bridge, tmp_path / "state.json", NOW)
+    assert r["verdict"] == gch.GREEN and r["held"] is True
+
+
+@pytest.mark.parametrize("over", [
+    {"capture_error": "no_capture_source", "capture_flowing": False, "card_profile": None},
+    {"capture_error": "profile_switch_failed", "capture_flowing": False},
+    {"capture_error": None, "capture_flowing": False},
+    {"capture_error": None, "capture_flowing": True, "card_profile": "a2dp-sink"},
+])
+def test_a_persisted_bridge_capture_fault_while_the_fifo_is_held_is_red(site, tmp_path, over):
+    bridge = tmp_path / "stream-status"
+    state = tmp_path / "state.json"
+    write_listener(site, NOW)
+    write_bridge(bridge, NOW, **over)
+    first = measure(site, bridge, state, NOW)
+    assert first["verdict"] == gch.UNKNOWN, "a single sample may be a startup transient"
+    write_listener(site, NOW + 300)
+    write_bridge(bridge, NOW + 300, **over)
+    second = measure(site, bridge, state, NOW + 300)
+    assert second["verdict"] == gch.RED
+
+
+def test_a_transient_fault_clears_on_the_next_run(site, tmp_path):
+    bridge = tmp_path / "stream-status"
+    state = tmp_path / "state.json"
+    write_listener(site, NOW)
+    write_bridge(bridge, NOW, capture_error="no_capture_source", capture_flowing=False)
+    assert measure(site, bridge, state, NOW)["verdict"] == gch.UNKNOWN
+    write_listener(site, NOW + 300)
+    write_bridge(bridge, NOW + 300)
+    assert measure(site, bridge, state, NOW + 300)["verdict"] == gch.GREEN
+
+
+def test_the_red_reason_names_the_bridge_fault(site, tmp_path):
+    bridge = tmp_path / "stream-status"
+    state = tmp_path / "state.json"
+    write_listener(site, NOW)
+    write_bridge(bridge, NOW, capture_error="no_capture_source", capture_flowing=False,
+                 card_profile=None)
+    measure(site, bridge, state, NOW)
+    write_listener(site, NOW + 300)
+    write_bridge(bridge, NOW + 300, capture_error="no_capture_source", capture_flowing=False,
+                 card_profile=None)
+    r = measure(site, bridge, state, NOW + 300)
+    assert "no_capture_source" in r["why"] and "FIFO" in r["why"]
+
+
+def test_a_stale_bridge_status_while_the_fifo_is_held_is_unknown(site, tmp_path):
+    bridge = tmp_path / "stream-status"
+    write_listener(site, NOW)
+    write_bridge(bridge, NOW - 60)
+    r = measure(site, bridge, tmp_path / "state.json", NOW)
+    assert r["verdict"] == gch.UNKNOWN and "stale" in r["why"]
+
+
+def test_a_missing_bridge_status_while_the_fifo_is_held_is_unknown(site, tmp_path):
+    write_listener(site, NOW)
+    r = measure(site, tmp_path / "missing-status", tmp_path / "state.json", NOW)
+    assert r["verdict"] == gch.UNKNOWN
+
+
+def test_a_stale_listener_status_is_unknown(site, tmp_path):
+    bridge = tmp_path / "stream-status"
+    write_listener(site, NOW - 300)
+    write_bridge(bridge, NOW)
+    r = measure(site, bridge, tmp_path / "state.json", NOW)
+    assert r["verdict"] == gch.UNKNOWN and "listener status" in r["why"]

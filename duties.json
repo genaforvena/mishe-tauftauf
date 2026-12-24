@@ -1327,6 +1327,33 @@
       "replaces": []
     },
     {
+      "name": "gbt-capture-health",
+      "command": [
+        "{python}",
+        "{repo}/checks/gbt-capture-health.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 300,
+      "timeout": 20,
+      "max_age": 1200,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "speaker",
+      "signal": {
+        "subscribers": [
+          "speaker"
+        ],
+        "wake_on": "state"
+      },
+      "covers": "whether the Bose capture path through gbt strands while the listener holds its FIFO (gbt row 4.5 recovers an external card-profile reset with bounded blind re-selects; when they run out the bridge keeps the listener attached with no EOF and publishes capture_error/capture_flowing:false in ~/.config/goluboytooth/stream-status, so nothing transcribes and only a journal reader notices): reads audio-listener-status.json and stream-status together. GREEN when the listener is not holding the bridge FIFO (camera fallback or SUSPENDED; idle, not a health claim) or when the FIFO is held and the bridge status is fresh with capture_flowing true, no capture_error and a headset-* card_profile. UNKNOWN when either status is missing, stale or malformed, or on the first unhealthy sample (confirmation window). RED when the listener holds the FIFO and the bridge fault (capture_error non-null, capture_flowing false, or a non-capture card_profile) persists across two runs; the RED wakes speaker to ask gbt's owner (breaker) to act",
+      "replaces": []
+    },
+    {
       "name": "household-mouth",
       "command": [
         "{python}",
