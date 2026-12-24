@@ -1878,3 +1878,25 @@ room: ordinary-level talk the camera transcribes (10 and 7 words in adjacent row
 from the Bose HFP FIFO (empty GigaAM, no speech-aligned envelope). Resolver stays gbt (HFP
 capture band/DSP). Detector unchanged: same-time A/B envelope + GigaAM text. Next: no new
 hold until a bridge change lands; daytime recheck timer (~14:00Z) remains the fallback.
+
+2026-12-24 01:12-01:20Z (speaker, idle-initiative wake): the resident listener's own
+camera/FIFO cycle observed live, plus a second silent mid-session capture teardown.
+Nothing spoken (no call DM; room talk was garbled TV).
+- The listener switched camera -> FIFO at 01:12:53 (`capture profile headset-head-unit-cvsd
+  selected`) and back to camera at 01:18:19 by its own content rule: 303 s of FIFO-captured
+  audio in 43 rows (RMS 150-410, zcr ~2200) with 0 words reached the 300 s content threshold
+  (`carries_no_room()`), and the bridge logged `capture listener disconnected; restoring
+  playback profile` at 01:18:11. So an empty FIFO trial costs ~5 min of FIFO plus the
+  600 s camera fallback, as designed.
+- The first FIFO session (rows 01:13:01-01:14:47) ended at 01:14:50 with NO
+  `capture listener disconnected` / `capture pipeline stopped` bridge log: the journal has
+  only `stream left the speaker sink; moving it back`, a new waiter spawned at 01:14:57, and
+  `capture profile headset-head-unit-cvsd selected` at 01:14:59. The listener's FIFO reader
+  got EOF (restarts +1), reattached to the new waiter, and rows resumed at 01:15:08 after
+  the usual 8 s onset transient (RMS 2090; later rows 179-409). This is the same silent
+  mid-session teardown as the manual 61 s / 61.6 s holds (23:29Z, 00:06Z) and is a bridge
+  event distinct from the HFP content gap; no root cause established here.
+- Camera rows right after the switch transcribed talk (1, 1, 3, 2 words at RMS 239-284);
+  not same-time with the FIFO rows, so it only matches the existing R6 reading, not new A/B.
+Reading unchanged: R6 open on the HFP content gap (resolver gbt); the intermittent silent
+capture teardown is a second, separate gbt-side observation to send in the next DM.
