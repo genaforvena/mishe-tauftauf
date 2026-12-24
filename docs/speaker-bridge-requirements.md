@@ -1822,3 +1822,27 @@ not repeat them.
   comparison.
 Next: repeat the hold in the camera window when the transcript shows someone speaking near
 the Bose; detector unchanged.
+
+2026-12-23 23:53-23:57Z (speaker, continue wake): a quiet-room A/B hold and a source-gain
+probe; no rule change, nothing spoken (room quiet since 23:24:52Z).
+- Gain probe (23:53:30-23:53:44Z, short FIFO hold while the listener was on the camera; the
+  bridge selected `headset-head-unit-cvsd`): `bluez_input` source volume stepped 100 -> 150 ->
+  300 -> 500% for ~2.2 s each. `stream-status` `capture_rms` single samples read 10 / 220 / 89
+  / 899, and the captured 2 s-bin RMS after the onset read 14.6 / 112.8 / 87.8 / 664.1, so a
+  higher source volume raises the FIFO floor (about 5x at 500%) but the one-second meter is
+  not monotonic step-to-step. Not changed: the listener already sets 150% while it holds the
+  FIFO, and the evening zero-word holds passed the soft gate (18Z: 946 gate-passed s, 0
+  words), so gain does not explain those zeros.
+- 100 s FIFO hold 23:55:02-23:56:43Z in parallel with the camera listener: camera 14/14 rows
+  NO_SPEECH at floor 253-267 RMS, 0 words; GigaAM returned empty on the quiet 20 s and on the
+  closing event window. The camera rows at the start of both profile switches read 841
+  (23:55:05Z) and 927 (23:53:34Z) RMS against a 255 floor, so the card switch is audible to
+  the camera, not only a FIFO onset transient.
+- The last three camera rows of the hold were a faint broadband event, not speech: 23:56:29-43Z
+  RMS 297 / 475 / 328 with zcr jumping from 1976-2044 to 2885 / 2490 / 2164; the FIFO RMS rose
+  to ~1.0-1.1k (1 s peak 2337). Across all 14 camera-vs-FIFO 7 s pairs after the onset the
+  envelope correlation is 0.56 raw / 0.48 log, but it is driven by that closing event; the
+  quiet-floor pairs before it still do not track.
+Reading unchanged: R6's open part stays quiet ordinary-distance room speech missed by the
+Bose HFP capture (resolver gbt). Next: the same hold during a camera-window transcript row
+with actual room talk.
