@@ -135,7 +135,7 @@ def violations(rows: list, select_from: int = 0) -> list[tuple]:
     return hits
 
 
-def evaluate(home: Path, now_s: float | None = None) -> tuple[int, str]:
+def evaluate(home: Path) -> tuple[int, str]:
     """(exit code, line) for selects inside their own active cool-off in the tail."""
     path = home / LEDGER_RELATIVE
     try:

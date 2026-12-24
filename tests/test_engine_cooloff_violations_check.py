@@ -13,7 +13,6 @@ spec = importlib.util.spec_from_file_location("engine_cooloff_violations_check",
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 
-NOW = 1797901746.0
 
 
 def _site(tmp_path, rows):
@@ -35,13 +34,13 @@ def _select(at="2026-12-22T01:10:00Z", key="omp:a:-", role="docs"):
 
 def test_select_inside_role_cooloff_same_role_is_red(tmp_path):
     rows = [_cool(), _select()]
-    code, line = check.evaluate(_site(tmp_path, rows), NOW)
+    code, line = check.evaluate(_site(tmp_path, rows))
     assert code == 2 and "RED" in line and "docs" in line and "omp:a:-" in line
 
 
 def test_role_cooloff_does_not_block_another_role(tmp_path):
     rows = [_cool(role="docs"), _select(role="health")]
-    code, _ = check.evaluate(_site(tmp_path, rows), NOW)
+    code, _ = check.evaluate(_site(tmp_path, rows))
     assert code == 0
 
 
@@ -49,31 +48,31 @@ def test_account_and_all_cooloffs_block_every_role(tmp_path):
     for scope in ("account", "all"):
         home = tmp_path / scope
         rows = [_cool(scope=scope, role="docs"), _select(role="health")]
-        code, line = check.evaluate(_site(home, rows), NOW)
+        code, line = check.evaluate(_site(home, rows))
         assert code == 2, scope
 
 
 def test_select_after_cooloff_end_is_green(tmp_path):
     rows = [_cool(off=600), _select(at="2026-12-22T01:10:00Z")]
-    code, _ = check.evaluate(_site(tmp_path, rows), NOW)
+    code, _ = check.evaluate(_site(tmp_path, rows))
     assert code == 0
 
 
 def test_select_in_cooloff_start_second_after_row_is_red(tmp_path):
     rows = [_cool(at="2026-12-22T01:00:00Z"), _select(at="2026-12-22T01:00:00Z")]
-    code, line = check.evaluate(_site(tmp_path, rows), NOW)
+    code, line = check.evaluate(_site(tmp_path, rows))
     assert code == 2 and "RED" in line
 
 
 def test_select_in_cooloff_start_second_before_row_is_green(tmp_path):
     rows = [_select(at="2026-12-22T01:00:00Z"), _cool(at="2026-12-22T01:00:00Z")]
-    code, _ = check.evaluate(_site(tmp_path, rows), NOW)
+    code, _ = check.evaluate(_site(tmp_path, rows))
     assert code == 0
 
 
 def test_select_at_cooloff_end_exact_second_is_green(tmp_path):
     rows = [_cool(off=600), _select(at="2026-12-22T01:10:00Z")]
-    code, _ = check.evaluate(_site(tmp_path, rows), NOW)
+    code, _ = check.evaluate(_site(tmp_path, rows))
     assert code == 0
 
 
@@ -82,7 +81,7 @@ def test_outcome_cooloff_is_detected(tmp_path):
                                  "key": "omp:a:-", "role": "docs", "scope": "all",
                                  "cool_off_s": 1800, "outcome": "timeout", "wake": "w1"},
             _select(role="health")]
-    code, _ = check.evaluate(_site(tmp_path, rows), NOW)
+    code, _ = check.evaluate(_site(tmp_path, rows))
     assert code == 2
 
 
@@ -92,20 +91,20 @@ def test_shorter_later_cooloff_does_not_hide_the_longer_window(tmp_path):
     long_row = _cool(scope="account", off=1677)
     short_row = _cool(at="2026-12-22T01:00:01Z", scope="account", off=1317)
     rows = [long_row, short_row, _select(at="2026-12-22T01:25:00Z", role="health")]
-    code, line = check.evaluate(_site(tmp_path, rows), NOW)
+    code, line = check.evaluate(_site(tmp_path, rows))
     assert code == 2 and line.count("health selected") == 1
 
 
 def test_missing_ledger_is_unknown(tmp_path):
     home = _site(tmp_path, [])
     (home / "engine" / "routing-ledger.jsonl").unlink()
-    code, line = check.evaluate(home, NOW)
+    code, line = check.evaluate(home)
     assert code == 3 and "UNKNOWN" in line
 
 
 def test_malformed_cooloff_is_not_a_claim(tmp_path):
     rows = [{**_cool(), "cool_off_s": "1800"}, {**_cool(), "scope": "none"}, _select()]
-    code, _ = check.evaluate(_site(tmp_path, rows), NOW)
+    code, _ = check.evaluate(_site(tmp_path, rows))
     assert code == 0
 
 
@@ -114,7 +113,7 @@ def test_cooled_key_select_inside_shared_cooloff_is_red(tmp_path):
     # while the row's own key is the candidate that failed; a select of either
     # is inside the window.
     row = {**_cool(scope="all", key="omp:b:-"), "cooled_key": "omp:a:-"}
-    code, line = check.evaluate(_site(tmp_path, [row, _select(role="health")]), NOW)
+    code, line = check.evaluate(_site(tmp_path, [row, _select(role="health")]))
     assert code == 2 and "omp:a:-" in line
 
 
@@ -127,7 +126,7 @@ def test_day_long_cooloff_row_older_than_the_tail_still_covers_its_select(tmp_pa
     filler = [{"at": f"2026-12-21T01:{i // 60:02d}:{i % 60:02d}Z", "event": "none"}
               for i in range(2000)]
     inside = _select(at="2026-12-21T12:00:00Z", role="health")
-    code, line = check.evaluate(_site(tmp_path, [cool, disposed, *filler, inside]), NOW)
+    code, line = check.evaluate(_site(tmp_path, [cool, disposed, *filler, inside]))
     assert code == 2 and "2026-12-21T12:00:00Z health selected" in line
     assert "2026-12-21T00:05:00Z" not in line
 
@@ -149,7 +148,7 @@ def test_lookback_follows_a_raised_router_cooloff_ceiling(tmp_path, monkeypatch)
                "event": "none", "key": "filler", "role": "none", "wake": "w"}
               for i in range(2000)]
     select = _select(at="2026-12-21T06:00:00Z", role="health")
-    code, line = check.evaluate(_site(tmp_path, [cool, *filler, select]), NOW)
+    code, line = check.evaluate(_site(tmp_path, [cool, *filler, select]))
     assert code == 2 and "2026-12-21T06:00:00Z health selected" in line
 
 
@@ -157,6 +156,6 @@ def test_select_outside_a_day_long_cooloff_is_green(tmp_path):
     cool = _cool(at="2026-12-20T00:00:00Z", scope="account", off=86400)
     filler = [{"at": f"2026-12-20T02:{i // 60:02d}:{i % 60:02d}Z", "event": "none"}
               for i in range(2000)]
-    code, _ = check.evaluate(_site(tmp_path, [cool, *filler, _select(at="2026-12-21T05:00:00Z")]), NOW)
+    code, _ = check.evaluate(_site(tmp_path, [cool, *filler, _select(at="2026-12-21T05:00:00Z")]))
     assert code == 0
 
