@@ -731,6 +731,17 @@ def live_job_at_cut(stream):
     one, not a live wait. An unreadable stream is None, and a stream with no
     job entry keeps the plain class. The label is taken from the same newest
     entry so a caller can see whether the live job was the wake's own yield.
+
+    A live job also does not prove the hand-back was safe: on 2026-12-24
+    13:48-14:23Z discover (nemotron free) backgrounded bg_4 =
+    ``timeout 1100 python3 research/body/clock_bound.py ...`` at 14:07:04Z,
+    ~960 s before its 2100 s ceiling, then polled ``wait`` (1717 empty
+    updates, 4.4 MB) while engine progress stayed flat (idle_s 960.5). The
+    bash notice says not to poll, the job's own ``timeout 1100`` could not
+    settle before the cap, and the model had already checkpointed its wall.
+    The bound was working over a live job and the wake still lost its
+    hand-back: this class names what held the cap, not whether waiting on
+    it was productive.
     """
     if stream is None:
         return None
