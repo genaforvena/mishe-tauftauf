@@ -497,19 +497,21 @@ Please try again later.` and omp's auto-retry (9 s backoff) recovered it, while 
 wakes waited about 120 s for first output. Treat iceman as a single hot free route:
 watch sibling first-output cuts and 429 retries before adding more free roles to it.
 
-Measured 2026-12-24 09:20Z (routing ledger, 00:00-09:20Z): iceman was selected five
-times. Four selects within eight seconds at 23:48Z: witness, research-methods and
-speaker timed out with `no first output within 120s`, while network yielded at 00:02:43Z
+Measured 2026-12-24 09:20Z: iceman was selected five times, between 23:48Z on
+2026-12-23 and 00:25Z on 2026-12-24. Four selects within eight seconds at 23:48Z:
+witness, research-methods and speaker timed out at 23:50Z with `no first output within
+120s` (before the outcome window below), while network yielded at 00:02:43Z
 (first output 45.1 s); novice selected at 00:25Z also yielded (25.0 s). No iceman select
 since 00:25Z: tokenrouter's cap of 3 and the inkling/nemotron slots absorbed the free
 overflow first. A direct
 `omp -p --model opencode-go/iceman-contributor-free "PONG"` probe measured 105-141 s
 wall time over three tries, which overstates live first-output latency (it includes CLI
 start and completion) and must not be compared to the ledger's `first_output_s`.
-Across the window, 149 free-route outcomes produced 147 yields and two timeouts, both
-on nemotron: discover 05:34Z hit the 2100 s hard cap and health 07:47Z the 1800 s
-no-output cut (first output at 20 s and 15 s), about 65 engine-minutes. tokenrouter
-(88 outcomes, median first output 15 s), inkling (19, median 10 s) and iceman (2)
-had no timeout. Nemotron is ranked ahead of iceman among the tier-3 free candidates;
-the case for lowering its `max_parallel` (2) or demoting it rests on these two cuts
-only (2/40, wide CI), so record the rate before changing the route.
+Across the 00:00-09:20Z outcome window, 149 free-route outcomes produced 147 yields
+and two timeouts, both on nemotron: discover 05:34Z hit the 2100 s hard cap and health
+07:47Z the 1800 s no-output cut (first output at 20 s and 15 s), about 65
+engine-minutes. tokenrouter (88 outcomes, median first output 15 s), inkling (19,
+median 10 s) and iceman (2 yields; its three 23:50Z timeouts fall before this window)
+had no timeout inside the window. Nemotron is ranked ahead of iceman among the tier-3
+free candidates; the case for lowering its `max_parallel` (2) or demoting it rests on
+these two cuts only (2/40, wide CI), so record the rate before changing the route.
