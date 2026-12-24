@@ -1226,6 +1226,30 @@ def test_no_yield_outcome_survives_a_cool_off_state_write_failure(routed, monkey
     assert outcome["cool_off_s"] == 0.0 and outcome["repeats"] == 1
 
 
+@pytest.mark.parametrize("action,outcome_text", [
+    ("spent-after-effect", "quota spent after acting"),
+    ("rate-limited-after-effect", "rate limited after acting"),
+])
+def test_post_effect_outcome_survives_a_cool_off_state_write_failure(routed, monkeypatch, action, outcome_text):
+    # 572a2734e routed the spent-quota and stated-rate-limit outcome branches through
+    # _cool_safe: the row still records cool_error and cool_off_s 0.0 and the wake does
+    # not fall through, because the engine already ran and its effect is unknown.
+    FakeEngine.script = {GO["model"]: action, MINI["model"]: "yield"}
+
+    def fail_save(home, state):
+        raise OSError("routing state write failed")
+
+    monkeypatch.setattr(router, "_save_state", fail_save)
+    eng = router.for_role(routed, "health")
+    assert eng.run(routed / "p.md", env=_env(routed, "k-cool-fail-post"), cwd=routed, timeout=5) == 0
+    rows = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
+    assert [row["event"] for row in rows] == ["select", "outcome"]
+    outcome = rows[-1]
+    assert outcome_text in outcome["outcome"]
+    assert outcome["cool_error"] == "OSError: routing state write failed"
+    assert outcome["cool_off_s"] == 0.0
+
+
 def test_refused_before_effect_reads_error_only_without_tool_calls(tmp_path):
     from mishe_tauftauf import engine_omp
     refused = tmp_path / "refused.out.jsonl"
