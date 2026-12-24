@@ -123,7 +123,7 @@ One line per input entry, in input order:
 | Line | Meaning | Caller reading |
 |---|---|---|
 | `V <sequence> <kind>\n` | A store row, or a payload this pass verified earlier, matched the file's current identity (and, for a store row, was younger than `VERIFIED_MAX_AGE`); verified without re-reading the record | verified |
-| `N <sequence> <kind>\n` | Nothing usable was held: the envelope was verified now and its payload will be stored | verified |
+| `N <sequence> <kind>\n` | Nothing usable was held: the envelope was verified now and the store is updated (a new digest's payload is stored; a refresh leaves the stored payload alone) | verified |
 | `S <sequence>\n` | The entry carries no `[record]` line; `feed._VerificationPass.verify` ignores it and so does the caller | not verified, no fault |
 
 `<kind>` is the value of the verified envelope's `kind` field, written verbatim
@@ -174,7 +174,14 @@ The structural faults and their texts (`feed.py`/`records.py`):
   `verified_payload`, drop `verified_cover`, create the new `verified` table and
   copy only the metadata columns; no payload BLOBs are copied. New rows insert
   metadata and payload in one transaction, and an existing digest's payload row
-  is not touched because the digest content-addresses the recorded bytes.
+  is not touched because the digest content-addresses the recorded bytes. A
+  refresh of an existing metadata row therefore needs no payload bytes: the pass
+  serialises and compresses a payload only for a `--payloads` reader or a digest
+  with no `verified` row (an INSERT), so a refresh skips that work (measured
+  2026-12-24: 24.2 -> 11.7 CPU-s on 174,490 due rows). If a payload-less refresh
+  finds no metadata row at flush (the row was removed concurrently), it is
+  skipped rather than inserted without a payload; the next pass verifies it
+  again.
 - `kind` is the verified envelope's kind, written with the row so a repeat
   reference answers without re-reading the record. An existing store gains the
   column with `ALTER TABLE ... ADD COLUMN kind TEXT`; a row written before it
