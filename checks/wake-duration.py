@@ -6,14 +6,15 @@ delivery stage split is checks/delivery-time.py; this publishes the other half,
 the paired wake spans, as a signal so a longer wake tail or a rise in hard caps
 reaches the resolver instead of waiting for a throwaway analysis.
 
-A wake pairs when its first ``select`` or ``none`` row and a matching
-``outcome`` row share its key in ``engine/routing-ledger.jsonl``; its duration
-is outcome time minus that first-select time (a wake killed before any outcome
-has no known end and is not counted here -- wake-waste reports select-only
-kills). Measured 2026-12-24 over 24 h (424 paired): p50 503 s, p90 1112 s,
-max 2103 s; 3 hard caps (discover, genome, rust-plan), 4 first-output cuts
-(~120 s), 6 no yield. The 2026-12-23 measurement was p50 514 s, p90 1213 s,
-max 2109 s, 4 hard caps, so the distribution is stable, not a stall.
+A wake pairs when its first ``select`` or ``none`` row and its final
+``outcome`` row share its key in ``engine/routing-ledger.jsonl``; a timeout
+that retried on a fallback model and then yielded ends at the yielding row
+with the full span (a wake killed before any outcome has no known end and is
+not counted here -- wake-waste reports select-only kills). Measured 2026-12-24
+over 24 h (424 paired): p50 503 s, p90 1112 s, max 2103 s; 3 hard caps
+(discover, genome, rust-plan), 4 first-output cuts (~120 s), 6 no yield. The
+2026-12-23 measurement was p50 514 s, p90 1213 s, max 2109 s, 4 hard caps, so
+the distribution is stable, not a stall.
 
 Delivery time is dominated by the activation hold waiting for the longest
 running wake (delivery-time's drain line), and a hard cap is that wake running
@@ -122,7 +123,9 @@ def read_paired(home: Path, now: float, window_s: float = WINDOW_S):
             if wake not in first:
                 first[wake] = (at, row)
         elif event == "outcome":
-            if wake not in outcomes:
+            # A wake that times out and retries on a fallback engine writes one
+            # outcome per attempt; the wake ends at its final outcome row.
+            if wake not in outcomes or at >= outcomes[wake][0]:
                 outcomes[wake] = (at, row)
     records = []
     negative = 0

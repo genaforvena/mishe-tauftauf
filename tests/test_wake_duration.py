@@ -101,6 +101,25 @@ def test_first_select_pairs_once_and_none_counts_as_a_start(tmp_path):
     assert by_wake["wake-genome-3"]["category"] == "first_output"
 
 
+def test_fallback_retry_uses_the_final_outcome_and_full_span(tmp_path):
+    wake = "wake-genome-fallback"
+    rows = [
+        {"event": "select", "wake": wake, "role": "genome", "at": _iso(NOW - 600.0)},
+        {"event": "outcome", "wake": wake, "role": "genome", "at": _iso(NOW - 480.0),
+         "outcome": "timeout", "cut": "first_output"},
+        {"event": "select", "wake": wake, "role": "genome", "at": _iso(NOW - 479.0)},
+        {"event": "outcome", "wake": wake, "role": "genome", "at": _iso(NOW - 100.0),
+         "outcome": "yielded"},
+    ]
+    home = make_home(tmp_path, [], extra_rows=rows)
+    records, _malformed, negative = wd.read_paired(home, NOW)
+    assert negative == 0
+    assert len(records) == 1
+    record = records[0]
+    assert record["category"] == "yielded"
+    assert record["duration"] == 500.0
+
+
 def test_outside_window_and_unpaired_rows_are_not_judged(tmp_path):
     rows = pair(1, 200.0, start=NOW - wd.WINDOW_S - 10.0)
     rows += pair(2, 200.0)[:1]  # select with no outcome

@@ -907,7 +907,8 @@ included queued starts) described concurrent starts, not running minds. The chec
 not alter those thresholds.
 
 `checks/wake-duration.py` publishes the paired wake span itself (first select or
-`none` to the matching outcome) over the last 24 hours: p50/p90/max, the outcome
+`none` to the wake's final outcome, so a fallback retry that yields counts the
+full span) over the last 24 hours: p50/p90/max, the outcome
 split, the hard caps by role and the slowest wakes. It is the wake-side
 counterpart to `delivery-time`: it turns RED at p90 30 minutes or 6 hard caps in
 the window, the tail that extends the activation drain, and UNKNOWN when the
