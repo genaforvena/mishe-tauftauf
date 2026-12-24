@@ -33,6 +33,12 @@ until the deadline. A run whose calls were flagged as a loop (above) gets 120 se
 output no longer counts as progress, so the silence is not a slow turn to wait out. The same 120-second
 loop gap replaces the 300-second idle gap after the soft deadline (since 2026-12-20): a flagged loop
 is cut at the loop gap there too, and the cut names "(tool loop)" and records `looping` in its detail.
+An in-flight check, `silent-tool-loop`, reads the bounded tail of each live wake's engine stream every
+five minutes and reads RED when a wake's trailing silent run repeats one exact tool call at least 20 times,
+naming its call count, repeat count and the time span behind the repeated call (a stream untouched for five
+minutes is treated as ended, not in flight). Its key is the tool name and arguments from the assistant
+message block, which can carry intent the engine's `tool_execution_start` arguments do not show; it is the
+backstop for silent runs the engine's own loop rules do not flag, not the lead for flagged exact runs.
 A role's *wake slot* is its one running wake: a role never runs two wakes at once.
 An interactive role (`speaker`) runs an `omp` engine as one live RPC session for the wake instead of a
 one-shot print run; other engines keep their normal one-shot run. The live speaker session
