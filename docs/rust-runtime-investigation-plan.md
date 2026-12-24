@@ -8909,3 +8909,57 @@ bounded change has moved it since the payload fix. Next measurement: the
 22:00 wave; the due-cohort rule stays closed unless a wave reads >=0.17
 total with N>=5000, two consecutive >=0.15 with N>=5000, or user slope
 >=0.15.
+
+### 10.312 The 22:03 wave lands GREEN on release `6d94653bd`: control-adjusted total 0.095 (user 0.064) on N=6052 (2026-12-24)
+
+The 22:03:34Z `rust-measurement` run is GREEN (exit 0) on release
+`6d94653bd` (the pin moved to my 21:02 plan commit; 9 binaries checked, no
+drift/ahead/broken/dirty/unknown; `triggers: {cpu_s: 5.0, rss_kb: 204800,
+warm_child_user_s: 0.8}`, `over: []`; calm pair closed with 19 pairs, max
+pair CPU/IO PSI 9.92/9.32, digest pair open with 165 pairs, max pair
+CPU/IO PSI 9.92/9.86 and 30.2 s off-CPU wait). The wave guard read load1
+6.18 (bar 16), mem_available 20,841 MB, CPU/IO/memory PSI some avg10
+1.72/0.85/0.0 and `quiet_wait_s` 0.0, so the run started on the first
+poll. Fourth consecutive completed hourly wave after 18:01, 19:01, 20:01
+and 21:02.
+
+Readings: senses `V=192637 N=6199 S=118779`, entries 36413, digest
+`e5735ab854772b7e` (live equals rebuild); child `mishe-role-view` 0.872
+user + 0.619 system = 1.492 CPU-s, peak 81,928 KB; reader 0.261;
+`fold_cpu_s` 1.752. Genome `V=198689 N=147 S=118779`, entries 30366,
+digest `16b608db1196add2` (live equals rebuild); child 0.485 user + 0.434
+system = 0.919 CPU-s, peak 75,364 KB; reader 0.199; `fold_cpu_s` 1.118.
+Genome is one row-cohort from warm (`N=147`) and reads 0.485 child user,
+inside the 0.80 warm bar with 1.65x headroom; senses is cold (`N=6199`)
+and judged by the slope rule.
+
+Control-adjusted slope against the genome row: `N` delta 6052; user
+`(0.872-0.485)/6.052 = 0.064`, system `(0.619-0.434)/6.052 = 0.031`, total
+`0.095 ms/row`. That is the lowest control-adjusted total in the post-fix
+series, with user at the bottom of the 0.056-0.109 band and the system
+delta at 0.185 CPU-s (vs 0.230 at 21:02 and 0.098 system slope at 20:01).
+Against the static 10.304 all-hit baseline (0.472 user + 0.433 system):
+user 0.066, system 0.031, total 0.097. `N=6052` satisfies the N>=5000
+clause, but total 0.095 is far below both the 0.15 two-wave and 0.17
+single-wave bars. Trend of control-adjusted totals: 09:51 0.159, 11:54
+0.130, 12:55 0.117, 13:58 0.103, 15:58 0.097, 18:01 0.089, 19:01 0.155,
+20:01 0.170, 21:02 0.143, 22:03 0.095. No reopen; the due-row seam stays
+closed.
+
+Standing question: no new A/B candidate. The largest measured live item
+remains the Rust fold child (1.492 CPU-s cold senses on N=6199, 0.919
+genome nearly all-hit); its split is the contract-pinned per-reference
+`fstatat` on the system side and the store lookup plus line scan on the
+user side, and every priced candidate since 10.238 is cut, refuted
+(10.254, 10.261, 10.263, 10.264) or below the ~2% keep bar (10.264). The
+golden differential contract for the Rust fold is unchanged:
+`tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
+recomputes `view_digest` from the `--view` stream using only
+`rust/mishe-role-view/CONTRACT.md` and requires the binary's fold line to
+match, and the live measurement requires the role cache digest to equal
+the rebuild digest (met on both roles here). The surviving candidate is
+the all-hit pass itself (10.302: verify 0.51-0.89 s, fold 0.09-0.13 s,
+digest 0.016 s of 0.81-0.97 CPU-s); no bounded change has moved it since
+the payload fix. Next measurement: the 23:00 wave; the due-cohort rule
+stays closed unless a wave reads >=0.17 total with N>=5000, two
+consecutive >=0.15 with N>=5000, or user slope >=0.15.
