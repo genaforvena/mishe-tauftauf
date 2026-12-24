@@ -398,7 +398,10 @@ names only the cool-off it actually persisted, so the detector can see it: an
 ordinary model refusal (`refused:`) records `scope: "all"` and its `cool_off_s`,
 the later of its own request and any active window already recorded for that
 candidate (`_raise_cooling` keeps the later window), while the Claude safety net,
-which the router never cools, records neither.
+which the router never cools, records neither. If the cool-off state cannot be
+written, the fallback row is still recorded with `cool_error` and `cool_off_s: 0.0`
+(or no scope/window where the row omits it), and the wake still falls through to
+the next candidate.
 A candidate named in the `retired` list of `engine/routes.json` is always skipped:
 no role may select it, whatever its capacity, budget or credentials.
 Before opening a dispatch, Mishe checks the same route admission rules the engine
