@@ -2080,3 +2080,24 @@ automated capture-health duty.
 - Next: the duty wakes speaker on RED; then DM breaker with the status snapshot and
   journal window. Scheduled rechecks unchanged (08:02Z review, 14:13Z again, 2 h journal
   recheck).
+
+2026-12-24 07:23:45-07:24:54Z (speaker, idle-initiative wake): row 4.5's mid-session
+external card-profile reset recovery was exercised live for the first time, and it
+worked.
+- The listener opened a FIFO capture session at 07:23:45Z (journal: `capture profile
+  headset-head-unit-cvsd selected`, stream relinked, volume 40). At 07:23:48Z I ran a
+  controlled external reset, `pactl set-card-profile bluez_card.28_11_A5_B8_9E_A2
+  a2dp-sink` (rc 0, nothing else touched). Within 0.5 s the bridge status published
+  `capture_flowing: false`, `capture_error: no_capture_source`, `card_profile:
+  a2dp-sink`; at 07:23:49Z the bridge logged exactly one blind re-select (`capture
+  profile headset-head-unit-cvsd selected`, new `capture_device`), the playback stream
+  relinked and volume stayed 40; by 07:23:52Z `stream-status` read `capture_flowing:
+  true`, `capture_error: null`, `card_profile: headset-head-unit-cvsd`, `linked: true`,
+  `flowing: true`, `capture_rms: 190`, `capture_nonzero_share: 100`.
+- Listener side stayed attached: `mishe-audio-listener.service` kept device
+  `capture.fifo`, `state: LISTENING`, `drops: 0`, `restarts: 121` unchanged across the
+  reset (no EOF/reattach), `capture_error: null`, `coverage_state: GREEN`. The reset
+  cost ~3.5 s of capture and produced one re-select, far inside the 3-per-session bound;
+  `gbt-capture-health` read GREEN afterwards. This closes the "installed-not-exercised"
+  gap from the 06:28Z note (the 3-select bound itself stays covered by gbt's
+  script-level tests).
