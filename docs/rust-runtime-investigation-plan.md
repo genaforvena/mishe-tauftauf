@@ -8586,3 +8586,31 @@ at `N>=5,000` ~0.35 CPU-s, against an all-hit child spread of ~0.1-0.2 s.
 Resolver: the next `rust-measurement` sample with `N>0` (the hourly producer
 records the split by exe, so the slope is `(user - 0.494)/(N)` on that row).
 Until one lands, the status stays UNKNOWN, not assumed from the fixture.
+
+### 10.304 Live due-cohort sample confirms the payload fix: 0.090 ms/row total vs 0.224 pre-fix (~0.92 CPU-s on N=6836) (2026-12-24)
+
+The 05:46:55Z `rust-measurement` sample is the first post-fix pass with
+`N>0`: senses (`release 8521fae08`, 9 binaries checked, no drift; installed
+`mishe-records` sha256 `dc883673...` is the `dd5563e11` build) read
+`V=191994 N=6836 S=118622`, entries 36411, view digest `af872eda11827352`,
+with child `mishe-role-view` 0.848 user + 0.669 system = 1.517 CPU-s and peak
+81,456 KB. The sample is GREEN; load1 5.14 and io pressure 11.6->14.5 were
+elevated, but CPU time is the measured quantity.
+
+Post-fix all-hit baseline across the three earlier post-delivery samples
+(02:45:13Z, 03:45:20Z, 04:46:31Z; 6 readings, both roles, `N=0`): median
+child user 0.472 s, system 0.433 s, total 0.905 s. Against that baseline the
+due-cohort slope is user 0.055 ms/row, system 0.035 ms/row, total 0.090
+ms/row, down from the pre-fix 0.224 ms/row of 10.303 (0.134 ms/row saved).
+At `N=6836` the pre-fix model predicts 0.905 + 0.224*6.836 = 2.44 CPU-s; the
+observed 1.517 CPU-s is 0.92 CPU-s (38%) lower, and the observed slope is
+below 10.303's 0.14-0.15 ms/row prediction. RSS is flat (81,456 KB vs
+81,208-81,352 KB on senses all-hit), so the saving costs no memory. The
+genome reading at this sample had only `N=131` (0.471 user + 0.413 system
+= 0.884 CPU-s, within noise) and cannot verify the slope on its own.
+
+Confirmed live: the payload serialise/compress skip saves about 0.13 ms per
+due row in the authoritative consumer. Limits: one due-cohort sample; the
+due-record mix of this wave may differ from the pre-fix `N>=1000` samples
+that set the slope. Next confirmation is the next `rust-measurement` sample
+with `N>=1000`; a slope back at >=0.17 ms/row total would reopen this.
