@@ -498,7 +498,7 @@ def _newest_yield(home, now: float, *, window_s: float | None = FLEET_NO_YIELD_S
     ``window_s=None`` scans the whole history: an empty window then names the last yield ever
     instead of reading the same for a plant idle an hour and one dead three weeks.  An
     unreadable wakes directory is an error, never a silent plant: a missing directory is
-    UNKNOWN, exactly as the fleet view's yield_rate reads it.
+    UNKNOWN, exactly as the fleet view's wake_rate reads it.
     """
     from . import plant_view_boundary
     newest = None

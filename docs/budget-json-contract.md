@@ -502,8 +502,8 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   with the age of the newest yield (counted by wake key from the file names in the site's
   `wakes/`, so no file is opened and two start markers for one wake count once; on
   2026-12-24 bssh read `wakes: 39 in 24h (0 in 1h)` as if idle while 56 wakes started and
-  failed in the hour, so the row now names starts and yields separately: `N started (6h,
-  1h), M yielded (6h, 1h)`); a plant with no yield in the window shows the age of its last
+  failed in the hour, so the row now names starts and yields separately: `N started (A in 6h,
+  B in 1h), M yielded (C in 6h, D in 1h)`); a plant with no yield in the window shows the age of its last
   one ever, with `(parked: wake paths disabled)` appended when every wake path is
   disabled — the same parked fact the `fleet-budget` finding names, from one shared read
   taken only for a silent plant),
