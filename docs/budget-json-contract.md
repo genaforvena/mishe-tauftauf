@@ -62,8 +62,9 @@ Status: **active, partial**. `src/mishe_tauftauf/budget_producer.py` produces th
 section from the engine status and the native Claude tap (`mishe budget-produce --out …`);
 `checks/budget-consistency.py` judges it. The router reads the accounts section through
 `engine_router.live_status()`; it no longer reads `engine_usage.status` or refetches stale
-readings. The producer also writes the cooling and ledger sections (`free_models`,
-`paid_models`, `unclassified_models`, `retired_models`, `per_mind`, `ledger`).
+readings. The producer also writes the routerai, cooling and ledger sections (`routerai`,
+`free_models`, `paid_models`, `unclassified_models`, `retired_models`, `per_mind`,
+`ledger`).
 
 The `budget` duty runs the producer after the old collector: the site-local
 `producers/budget.sh` runs the collector first and `mishe budget-produce` after it, so the
@@ -386,6 +387,23 @@ rule above. The codex reader writes the same field from a provider refusal's win
   configured engine as `selected` in candidate-key form, and a single eligible `trail`
   entry naming that engine. The router's state/reason and routed roles are unchanged;
   these rows only let the budget window name the model every mind will run next.
+- **`routerai`** has two lines, `llm` (minds' RouterAI turns on the shared key) and `decision`
+  (System One choice questions). Both carry the shared key `balance` from
+  `routerai GET /api/v1/credits`, its `balance_unit` (`credits`; not confirmed as rubles),
+  `observed_at` (null when the read failed) and `provider: "routerai"`. `llm` adds
+  `turns_24h`: `outcome` events for `omp:routerai/*` candidates in the last 24 h, counted
+  from only the ledger tail that can hold rows in that window
+  (`router_text.ledger_events(since_ms=...)`), so the 10-minute producer does not decode
+  the whole append-only ledger; an unreadable ledger yields 0. Its `state` is `FRESH`
+  only with a balance, else `UNKNOWN` with `reason` naming the exception class. Per-call
+  spend is unknown (`spent: null`, `spend_state: "UNKNOWN"`) because RouterAI exposes no
+  cost for the shared key; `spend_limit` is the operator's 200-ruble statement with that
+  unit caveat. `decision` reads `engine/decision-providers.json` and the decision
+  provider's own daily ledger for `model`, `daily_cap`, `calls_today`, `calls_remaining`,
+  `spend_limit`, `spent`, `spend_remaining` and `price_per_1m_input`; a missing or
+  unreadable config or ledger is `UNKNOWN` with `reason`, never a default cap or zero.
+  A readable decision line is `FRESH` even when the shared balance read failed, carrying
+  `balance: null` and `balance_note` that /credits exposes no split per budget.
 - **`fleet`** appears only in a *sibling's* copy, written by the
   `fleet-budget` duty (`src/mishe_tauftauf/fleet_budget.py`, config `fleet.json`). One host
   runs several plants that spend the same subscriptions, so the plant that owns the producer
