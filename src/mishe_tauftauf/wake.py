@@ -21,6 +21,7 @@ from pathlib import Path
 
 from . import arm, claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, hold_text, intentions, lock_text, owed, signal_store, units, wake_gate_log, wake_memory, work_receipts, yielding
 from .roles import INTERACTIVE as INTERACTIVE_ROLES
+from .router_text import retry_after_ms
 from .engine_errors import (EngineExhausted as EngineExhausted,
                             EngineNotStarted as EngineNotStarted,
                             EngineRateLimited as EngineRateLimited,
@@ -172,6 +173,21 @@ def _arm_quota_wait(home, role: str, *, now: float, error: BaseException) -> Non
     due = now + QUOTA_WAIT_FALLBACK_SECONDS
     if reset is not None:
         due = min(reset, now + QUOTA_WAIT_MAX_SECONDS)
+    _arm_model_wait(home, role, now=now, due=due, preserve_earlier=False)
+
+
+def _arm_rate_wait(home, role: str, *, now: float, error: BaseException) -> None:
+    """Hold a legacy (non-routed) engine for the provider's stated retry-after.
+
+    A legacy site has no router state, so nothing else remembers a 429. Without this wait the
+    timer re-spawns the same refused model every few minutes (finest-tunes trainer, 2026-12-24:
+    starts at 23:15, 23:18 and 23:21 each failed with retry-after 2669-2332 s, all ending at 00:00:30Z).
+    """
+    parsed = retry_after_ms(str(error))
+    if parsed is None:
+        _arm_model_wait(home, role, now=now, preserve_earlier=False)
+        return
+    due = now + min(parsed / 1000.0, QUOTA_WAIT_MAX_SECONDS)
     _arm_model_wait(home, role, now=now, due=due, preserve_earlier=False)
 
 
@@ -1319,6 +1335,11 @@ def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, r
             return "skipped", MODEL_WAIT_DETAIL
         except EngineUnavailable:
             _arm_model_wait(home, role, now=now)
+            return "skipped", MODEL_WAIT_DETAIL
+        except EngineRateLimited as exc:
+            # A refused rate limit has no effect: hold the role for the stated retry-after instead of
+            # failing it into the next timer start (legacy engines have no router cool-off).
+            _arm_rate_wait(home, role, now=now, error=exc)
             return "skipped", MODEL_WAIT_DETAIL
         except EngineNotStarted as exc:
             return "failed", f"engine did not start: {exc}"

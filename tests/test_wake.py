@@ -813,6 +813,30 @@ def test_reconcile_quota_refusal_waits_without_growing_dispatch_detail(home):
     assert waits[0]["due"] == min(claude_error_text.reset_at({"result": refusal}, now=NOW),
                                   NOW + wake.QUOTA_WAIT_MAX_SECONDS)
 
+def test_rate_limited_legacy_engine_holds_for_stated_retry_after(home):
+    # finest-tunes trainer (2026-12-24): a legacy engine refused on 429 with retry-after 2512 s was
+    # failed, and the next timer start called the same model again. The stated wait must hold it.
+    refusal = "provider rate limit before any tool call: 429 Rate limit exceeded. retry-after-ms=2512000"
+
+    class LimitedEngine(FakeEngine):
+        def run(self, prompt_file, *, env, cwd, timeout, on_start=None):
+            self.calls.append(prompt_file)
+            raise wake.EngineRateLimited(refusal)
+
+    owed.touch_inbox(home, "genome")
+    engine = LimitedEngine(lambda *_: 0)
+    result = go(home, "genome", engine)
+    waits = intentions.list_(home, "genome")
+    assert result.outcome == "waiting" and result.detail == wake.MODEL_WAIT_DETAIL
+    assert len(engine.calls) == 1
+    assert [item["id"] for item in waits] == [wake.MODEL_WAIT_ID]
+    assert waits[0]["due"] == NOW + 2512
+
+    # A second trigger inside the window must not spawn the engine again.
+    result = go(home, "genome", engine)
+    assert result.outcome == "waiting" and len(engine.calls) == 1
+
+
 def test_pending_quota_wait_defers_legacy_engine_without_calling_it(home):
     # Triggers before the armed reset must not delete the wait and call the spent
     # legacy engine again (tgft trainer loop, 2026-12-12).
