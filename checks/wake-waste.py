@@ -937,6 +937,13 @@ def evaluate(events, home, now):
             if not worked:
                 continue
         cause = classify(ev)
+        if cause == "silent stall" and "(tool loop)" in ev.get("reason", ""):
+            # engine_process names a flagged loop's silence "(tool loop)" in the ledger reason
+            # because its output no longer counts as progress and LOOP_STALL_GAP_S ends it at
+            # 120 s; classify() keeps the base class so wake_view/delivery_view stay aligned, but
+            # the signal must not read like a provider hang (2026-12-24 10:53/11:03Z inkling-2-mini
+            # genome + field-review: 20+ identical bash calls, then cut; a reader saw "silent stall").
+            cause = "silent stall (tool loop)"
         if cause in ("hard cap", "soft deadline"):
             bound = "hard cap" if cause == "hard cap" else "deadline"
             held = live_job_at_cut(stream)

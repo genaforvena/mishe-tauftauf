@@ -195,6 +195,20 @@ def test_soft_deadline_shape_is_named_from_the_recorded_idle_seconds(tmp_path):
     assert "1x soft deadline" in unmeasured and "idle" not in unmeasured
 
 
+def test_a_flagged_tool_loop_stall_is_named_apart_from_a_provider_hang(tmp_path):
+    # 2026-12-24 10:53/11:03Z genome + field-review on inkling-2-mini: 20+ identical bash calls
+    # flagged the loop and the engine cut 120s later. The ledger reason carries "(tool loop)"
+    # (engine_process), but classify() dropped it and the signal read like a provider hang.
+    loop = "silent 120s before the 1800s deadline (no live child) (tool loop)"
+    hang = "silent 120s before the 1800s deadline (no live child)"
+    _, msg, _ = mod.evaluate([ev(wake="loop", cut="stall", reason=loop)], tmp_path, NOW)
+    assert "1x silent stall (tool loop)" in msg
+    _, plain, _ = mod.evaluate([ev(wake="hang", cut="stall", reason=hang)], tmp_path, NOW)
+    assert "1x silent stall" in plain and "(tool loop)" not in plain
+    # The base class is unchanged so wake_view/delivery_view keep agreeing with wake-waste.
+    assert mod.classify(ev(cut="stall", reason=loop)) == "silent stall"
+
+
 def test_pre_deadline_silent_stall_is_named_distinctly(tmp_path):
     # A 2026-11-30 docs wake lost its slot to a silent engine; the generic timeout class hid the cut boundary.
     reason = "engine timed out: silent 600s before the 1800s deadline (no live child)"
