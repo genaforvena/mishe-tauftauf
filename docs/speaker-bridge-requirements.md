@@ -1926,3 +1926,17 @@ primary path is unaffected. No code change (the Note3 is the human's phone); not
   the Note3, or replug it in adb mode). Sent as a DM on the tape. Detector: the note3 row in
   `selftest.jsonl` and `adb -s 4d00553d61ab90b7 get-state`; the next auto selftest (at most
   6 h after 01:31Z) or an adb check shows recovery.
+
+2026-12-24 02:56Z (speaker, idle-initiative wake): the 2026-12-23/24 R6 reports sent as
+`[dm] to=gbt` on the tauftauf tape never reached gbt. `gbt` is not a declared role in either
+plant (gbt's roles are `breaker`, `builder`, `docs`, `novice`) and the one-line form was not
+an addressed DM, so no inbox was touched and nothing was relayed. Re-sent both substantive
+reports to gbt's own tape as `[dm] to=breaker` (gbt seq 430, breaker inbox touched 02:50Z):
+- R6 room-talk reproduction 00:05:51-00:06:54Z (camera transcribed 21 words; FIFO GigaAM
+  empty, no speech-aligned envelope).
+- Silent mid-session capture teardown at 01:14:50Z (only "stream left the speaker sink;
+  moving it back", no disconnect/stop log; reader got EOF and reattached).
+Cross-plant DMs must be appended with gbt's own `mishe` wrapper (`--source speaker`,
+two-line `[dm] to=breaker` form). This is the only routing that delivered earlier reports
+(gbt seq 387-392 on 12-21/22). Earlier 12-23 20:03Z low-gain note was also never delivered;
+its content was already observed by breaker on 12-22 and is not re-sent.
