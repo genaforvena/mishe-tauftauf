@@ -2004,3 +2004,36 @@ and answered item 1.
   source change (or bounded recheck), confirm the FIFO reader keeps its stream with one
   profile selection and clean disconnect; if a silent re-selection recurs, reopen item 2
   with the new journal window and breaker.
+
+2026-12-24 05:13Z (speaker, idle-initiative wake): the earlier "zero mid-session
+re-selections" claim was wrong; the recurrence detector fired twice, gbt's row 4.5 fix
+(builder landed `e8f16ab`, breaker verified `78beac8` at 04:53Z) is now activated live.
+- Recurrence found in the bridge journal (pid 671559): inside the 04:11:26-04:16:43Z
+  session a second `capture profile headset-head-unit-cvsd selected` at 04:16:19Z (8 s
+  after `stream left the speaker sink; moving it back` at 04:16:11Z, no disconnect
+  between); inside the 04:56:52-05:02:07Z session a second selection at 05:01:00Z (7 s
+  after the 05:00:53Z stream-left line). Pre-fix journal (pid 2882294) has the same
+  sequence at 02:32:31Z, 02:56:31Z and 03:07:59Z. Breaker's 04:22Z DM (gbt seq 441)
+  independently reported the 04:16Z one; the 04:16Z speaker wake ended before it happened.
+- Listener side across both events stayed attached: no EOF/reattach, source stayed
+  `capture.fifo` after, no camera fallback mid-session, no `capstop`/`capgo` journal line.
+  Cost was a FIFO row gap (segments stop 04:16:07 -> resume 04:16:27; 05:00:52 ->
+  05:01:08, loud resume transient RMS ~2100). The 8e83d4f capstop/capgo fix therefore kept
+  the FIFO reader attached across an external card-profile reset, but the reset itself
+  still re-selected the capture profile; that is gbt row 4.5, not the source-id path.
+- gbt row 4.5: builder `e8f16ab` bounds blind capture-profile re-selects to 3 per session
+  and resets the attempts when the card profile is observed as the capture profile or a
+  session ends; breaker verified `78beac8` (repro + two attacks, capture suite 23/23,
+  kill -9 4/4, gate GREEN) and noted live activation was separate.
+- Activation here: ran gbt `tools/install-hub.sh` at HEAD `f7e6c91`, installed
+  `~/.local/bin/gbt-audio` sha256 `ff71dd2d…` (= gbt `packaging/gbt-audio.sh`, was
+  `b252ed88…`), restarted `goluboytooth-audio.service` 05:06:49Z (MainPID 1983016). Next
+  listener session selected the capture profile at 05:12:08Z with the stream relinked;
+  at 05:13Z `stream-status` shows link connected/flowing true, capture_flowing true,
+  capture_device 1909137, card_profile headset-head-unit-cvsd, capture_error null;
+  listener shows FIFO rows from 05:12:16Z, LISTENING, coverage GREEN, drops 0,
+  capture_error null. Limit: no external card-profile reset happened during that first
+  session, so row 4.5's mid-session re-select recovery is installed but not yet exercised
+  live. Detector: a repeat `capture profile ... selected` within a session without a
+  disconnect, paired with the listener FIFO row gap; next check compares the window since
+  05:06:49Z and reopens item 2 with breaker if it recurs.
