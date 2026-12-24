@@ -12,10 +12,13 @@ producing output, past the soft deadline, before it is cut — even below the ha
 quiet is not allowed to carry on silently. Not all output counts: the last 60 tool
 calls form a window, and a window that is a repeating cycle of at most 3 calls (covering
 at least half of it) or holds at most 6 distinct calls reads as a loop, so its output is
-not progress. An exact run of 20 identical calls reads as a loop before or after
-the window fills (since 2026-12-20; a genome wake ran 27 identical calls after
-about 70 varied calls and previously went unflagged once the window was full), so
-a single-command loop starts its shorter cut at about a third of the window; a
+not progress. An exact run of 8 identical calls reads as a loop before or after
+the window fills (since 2026-12-24, lowered from 20: all 8 loop cuts since
+2026-12-17 were degenerate repeated reads and no non-looping stream in the 150
+newest showed a consecutive identical run above 3; a run check was first added
+on 2026-12-20 after a genome wake ran 27 identical calls after about 70 varied
+calls and previously went unflagged once the window was full), so a
+single-command loop starts its shorter cut at about an eighth of the window; a
 different call breaks the run and counts as progress again. The call key
 ignores dates and clock times so timestamp-varying polling
 collapses onto one call, and once looping the run stays so until a call outside the
