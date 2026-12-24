@@ -200,6 +200,22 @@ def test_a_list_that_is_not_in_the_order_it_claims_is_found():
     assert any("biggest first" in f for f in failures)
 
 
+def test_a_literal_backslash_n_joining_two_list_rows_is_found():
+    """A list row escaped with a literal backslash-n is found.
+
+    This was live on 2026-12-24: a hand edit left `\\n` between two dated
+    rows, so the first row swallowed the next entry and that entry appeared
+    twice.  Its URL was still present, so the missing-post check stayed quiet.
+    """
+    joined = PAGE.replace(
+        "- [A post](https://dev.to/ilya_mozerov_867dbdd91feb/a-post-aaa) — 3 reader comments",
+        "- [A post](https://dev.to/ilya_mozerov_867dbdd91feb/a-post-aaa) — 3 reader comments"
+        "\\n- [B post](https://dev.to/ilya_mozerov_867dbdd91feb/b-post-bbb) — 1 reader comments")
+    failures = _failures(joined)
+    assert failures
+    assert any("literal backslash-n" in f for f in failures)
+
+
 def test_a_list_that_names_a_post_which_is_not_live_is_found():
     """A list entry that points at nothing is found.
 

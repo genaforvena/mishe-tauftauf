@@ -301,6 +301,16 @@ def check(index_body: str, published: list[dict], bodies: dict[str, str],
         if order != sorted(order, reverse=True):
             failures.append("the conversation list says 'biggest first' and is not: %s"
                             % order)
+
+    # 6. a row that swallowed the next one through a literal "\n" escape.  The
+    # body is rebuilt by hand-editing markdown, so one escaped newline joins
+    # two dated rows into a single line: the first row is not closed, and the
+    # entry after it appears twice (2026-12-24: "Two green results" sat inside
+    # the row before its own copy, and the URL was present so the missing-post
+    # check stayed quiet).
+    if "\\n" in index_body:
+        failures.append("the page contains a literal backslash-n sequence, "
+                        "which joins two list rows into one")
     return failures
 
 
@@ -558,6 +568,11 @@ def _self_test() -> int:
          body.replace("- [A post](https://dev.to/ilya_mozerov_867dbdd91feb/a-post-aaa) — 3 reader comments",
                       "- [B post](https://dev.to/ilya_mozerov_867dbdd91feb/b-post-bbb) — 1 reader comments\n"
                       "- [A post](https://dev.to/ilya_mozerov_867dbdd91feb/a-post-aaa) — 3 reader comments"),
+         published, bodies, threads, 3, 3, 1),
+        ("a literal backslash-n joining two list rows",
+         body.replace("- [A post](https://dev.to/ilya_mozerov_867dbdd91feb/a-post-aaa) — 3 reader comments",
+                      "- [A post](https://dev.to/ilya_mozerov_867dbdd91feb/a-post-aaa) — 3 reader comments"
+                      "\\n- [B post](https://dev.to/ilya_mozerov_867dbdd91feb/b-post-bbb) — 1 reader comments"),
          published, bodies, threads, 3, 3, 1),
     ]
     for label, mutated, pub, bods, thr, total, readers, folks in mutations:
