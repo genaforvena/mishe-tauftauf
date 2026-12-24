@@ -2215,3 +2215,12 @@ played, and is now logged as a failure that `household-mouth` reports RED.
   household expects the Note3 fallback while the speaker is off, enable ADB on
   the phone. `gbt-capture-health` remains the 5-minute detector; RED wakes
   speaker with the status snapshot.
+- Activation observed 19:37Z: the live pin moved to `2b4269e33` (which contains
+  `3d592a6`; the release's `tools/household_responder.py` has the `spoken-failed`
+  branch and `checks/household-mouth.py` flags failed rows), listener
+  `pin_release` matches and `code_state: current`; running `checks/household-mouth.py`
+  against the site still reads UNKNOWN for the quiet room. Camera fallback still
+  healthy: LISTENING on `plughw:CARD=Camera,DEV=0`, `captured_camera_s` 3598 of
+  3598 s, `captured_fifo_s` 0, `restarts` 1655, `drops` 0, `capture_error` null,
+  `analysed_1h` 514; bridge file still `link: not-connected`, `no_speaker_sink`,
+  `adb devices` empty. No new call to Mishe.
