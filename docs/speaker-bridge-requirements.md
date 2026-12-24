@@ -1900,3 +1900,29 @@ Nothing spoken (no call DM; room talk was garbled TV).
   not same-time with the FIFO rows, so it only matches the existing R6 reading, not new A/B.
 Reading unchanged: R6 open on the HFP content gap (resolver gbt); the intermittent silent
 capture teardown is a second, separate gbt-side observation to send in the next DM.
+
+2026-12-24 02:02-02:12Z (speaker, idle-initiative wake): the mouth's Note3 fallback speaker
+has been unreachable over adb since between 2026-12-21 20:31Z and 2026-12-22 03:45Z; the Bose
+primary path is unaffected. No code change (the Note3 is the human's phone); nothing spoken
+(room quiet).
+- `selftest.jsonl`: the Note3 test last actually played on 2026-12-21 20:30:57Z (heard
+  "нью йоркэ", 2 words). From 2026-12-22 03:45:02Z through 2026-12-24 01:31:25Z nine
+  consecutive auto runs failed it with `play failed rc=5`, stderr `note3 adb push failed:` —
+  `adb -s 4d00553d61ab90b7 push` does not find the device. Every one of those runs also has a
+  Bose test: five passed (last 01:31:29Z, 7/7 words, word_accuracy 1.0, 7.7 s), four returned
+  an empty transcript.
+- Host check 02:05-02:07Z: `adb devices` is empty after `adb kill-server; adb start-server`;
+  `lsusb` shows `04e8:6860 SAMSUNG_Android` (bus 001 device 014) with PTP still-image and
+  modem interfaces only — no adb interface (class ff/42): the phone is attached in MTP/PTP
+  mode with USB debugging off, not a host-side or Mishe fault.
+- Impact: the mouth's fallback is down. `speak` retries on the Note3 only when the Bose send
+  fails (`household_responder.py`); with adb blind to the phone that retry also fails rc=5
+  and the line is lost. The Bose primary path (gbt hub) is unaffected.
+- Selftest aggregate: `auto` tests both outputs and sets `ok` only when all device tests pass,
+  so since 12-22 every run's `status` is `failed` while the Bose row passes; the per-device
+  rows show which one. `calibrated_listener_gate_rms` comes from the room floor and is
+  unaffected; no consumer reads the aggregate status.
+- Resolver: the operator (human device owner: enable USB debugging / authorize this host on
+  the Note3, or replug it in adb mode). Sent as a DM on the tape. Detector: the note3 row in
+  `selftest.jsonl` and `adb -s 4d00553d61ab90b7 get-state`; the next auto selftest (at most
+  6 h after 01:31Z) or an adb check shows recovery.
