@@ -708,15 +708,17 @@ audio content.
 
 The `MOUTH` line under `SOUND, VOICE, SENSOR FEEDS` is the `household-mouth` signal's own
 reading: GREEN when a line played on the speaker in the last 15 minutes while the speaker path
-read GREEN, RED when a line went out on a failed path or fell back while the speaker path read
-GREEN, and UNKNOWN otherwise. With no line in the 15-minute window the check also reads the
-day's `text-around-us` transcript by epoch stamp. Only a row whose text calls Mishe (the
-call watcher's wake-word rule) counts as talk: the listener transcribes every sound, so
-background speech and noise do not. If such a call was heard in the window, the reason says
-the room was heard at a UTC time and nothing was spoken back, and asks for the call path
-(listener to call watcher to mouth) to be checked. A quiet room with no call in the window is
-UNKNOWN because nothing was spoken for the check to judge; the check's reason says so (`quiet
-room, nothing to judge, not a fault`), so quiet is not shown as a broken speaker. A missing or
+read GREEN, RED when the newest row in the window is a failed line (`spoken-failed`/`ack-failed`,
+naming its cause), when a line played on the speaker while the speaker path read non-GREEN, or
+when a line went out only on the Note3 fallback, and UNKNOWN otherwise. With no line in the
+15-minute window the check also reads the day's `text-around-us` transcript by epoch stamp.
+Only a row whose text calls Mishe (the call watcher's wake-word rule) counts as talk: the
+listener transcribes every sound, so background speech and noise do not. If such a call was
+heard in the window, the reason says the room was heard at a UTC time and nothing was spoken
+back, and asks for the call path (listener to call watcher to mouth) to be checked. A quiet room
+with no call in the window is UNKNOWN because nothing was spoken for the check to judge; the
+check's reason says so (`quiet room, nothing to judge, not a fault`), so quiet is not shown as
+a broken speaker. A missing or
 unreadable transcript reads as no call, not as a call-path fault. The line is kept when the sound
 block is shrunk to fit the pane. See [the household audio listener](reference-audio-listener.md)
 for the full mouth rule.

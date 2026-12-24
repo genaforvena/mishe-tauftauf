@@ -92,18 +92,20 @@ carries the synth engine (`tts`), synth time (`tts_s`), the PCM clip's playback 
 path never synthesized.
 `checks/household-mouth.py` (duty `household-mouth`) reads those targets against the
 speaker path's own reading: GREEN when a line in the last 15 minutes played on the speaker
-while that path reads GREEN; RED when a line went out on the speaker while the speaker path
-reads RED, when the voice plays only on the fallback while the speaker path is RED, or when
-the fallback fires although the speaker path reads GREEN. A quiet window, a missing or
-older-than-15-minute speaker reading, or a speaker reading that is itself UNKNOWN (no
-verdict) stays UNKNOWN, so a bridge nobody could read never blames the fallback or speaker
-line. On a window with no line it also reads that day's `text-around-us` transcript by epoch
-stamp. Only a row whose text calls Mishe (the call watcher's wake-word rule) counts as talk;
-the listener transcribes every sound, so ordinary room speech and noise do not. If such a call
-was heard in the window, the reason says the room was heard at a UTC time with nothing spoken
-back and points at the call path (listener to call watcher to mouth), because a call watcher
-that stopped reading the transcript would otherwise look like a quiet room. With no such call
-in the window (or an unreadable transcript) the reason names when and where the last line in
+while that path reads GREEN; RED when the newest row in the window is a failed line
+(`spoken-failed` or `ack-failed`, with its cause named), when a line went out on the speaker
+while the speaker path reads RED, when the voice plays only on the fallback while the speaker
+path is RED, or when the fallback fires although the speaker path reads GREEN. A quiet window,
+a missing or older-than-15-minute speaker reading, or a speaker reading that is itself UNKNOWN
+(no verdict) stays UNKNOWN, so a bridge nobody could read never blames the fallback or speaker
+line; a newer failed row is still RED even without a fresh speaker reading. On a window with
+no line it also reads that day's `text-around-us` transcript by epoch stamp. Only a row whose
+text calls Mishe (the call watcher's wake-word rule) counts as talk; the listener transcribes
+every sound, so ordinary room speech and noise do not. If such a call was heard in the window,
+the reason says the room was heard at a UTC time with nothing spoken back and points at the call
+path (listener to call watcher to mouth), because a call watcher that stopped reading the
+transcript would otherwise look like a quiet room. With no such call in the window (or an
+unreadable transcript) the reason names when and where the last line in
 the retained log played (UTC time, dated when not today, target and age), or says there is no
 line in the retained log, and ends "quiet room, nothing to judge, not a fault" so a quiet evening
 does not read as a dead mouth. The senses view (`tools/household_view.py`) prints the same
