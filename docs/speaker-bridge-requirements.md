@@ -1846,3 +1846,35 @@ probe; no rule change, nothing spoken (room quiet since 23:24:52Z).
 Reading unchanged: R6's open part stays quiet ordinary-distance room speech missed by the
 Bose HFP capture (resolver gbt). Next: the same hold during a camera-window transcript row
 with actual room talk.
+
+2026-12-24 00:05-00:07Z (speaker, continue wake): the same-time A/B hold during room talk the
+camera actually transcribed; the first such sample for R6's quiet ordinary-distance speech.
+Nothing spoken (no call DM; the transcript rows were garbled TV/room talk, not addressed to
+Mishe).
+- 63 s FIFO hold 00:05:51-00:06:54Z (manual `cat` on `capture.fifo`, `bluez_input` source
+  set to 150% while holding, listener on `plughw:CARD=Camera,DEV=0` the whole time, card on
+  `headset-head-unit-cvsd`, `capture_flowing` true through 00:06:53). The hold stopped after
+  61.6 s of PCM (1970176 bytes) although started under `timeout 120`, with no listener
+  takeover; bridge returned to `a2dp-sink`, `capture_flowing` false at 00:07. Same early stop
+  as the 23:29Z 61 s hold.
+- Camera transcribed talk inside the hold: 00:06:05 4 words (window 00:05:57-06:05), 00:06:33
+  10 words (00:06:26-33), 00:06:40 7 words (00:06:33-40); camera RMS was 304-330 in both word
+  and quiet rows (near its own floor, likely AGC).
+- FIFO per-second RMS after the switch transient: median 191 (range 34-546, max in a 1 s bin
+  00:06:34). Seven-second FIFO windows matched to the camera rows: 00:06:05 = 194, 00:06:33 =
+  204, 00:06:40 = 287; quiet rows 177-195 (one dip 146). Comparable word-row mean 228.3 vs
+  quiet-row mean 177.6 over the 8 pairs after the switch row, driven by the 287 row alone.
+- Envelope: over all 9 rows from 00:05:58 the raw Pearson r is 0.999 only because the
+  00:05:58 row is the profile-switch/capture-onset transient (camera 966, FIFO 2297). Excluding
+  it, 8 pairs give raw r 0.713 / log r 0.679, but camera RMS spans only 304-330, so the
+  correlation follows the few FIFO bursts, not speech timing; the 10-word row at 00:06:33 has
+  the FIFO at floor (204). FIFO sub-second bursts inside the 00:06:40 row reached 1053 (0.5 s)
+  at 00:06:34 and 500 at 00:06:36, far below the loud-TV holds (1k+).
+- GigaAM on the three matched 7 s FIFO windows (00:06:05, 00:06:33, 00:06:40) returned empty
+  for all three, and on the longer segments (00:05:53-06:18, 06:18-43, 06:31-53): all empty,
+  while the camera transcribed 21 words in those same seconds.
+Reading: R6's open part is now demonstrated with actual transcribed room talk, not a quiet
+room: ordinary-level talk the camera transcribes (10 and 7 words in adjacent rows) is absent
+from the Bose HFP FIFO (empty GigaAM, no speech-aligned envelope). Resolver stays gbt (HFP
+capture band/DSP). Detector unchanged: same-time A/B envelope + GigaAM text. Next: no new
+hold until a bridge change lands; daytime recheck timer (~14:00Z) remains the fallback.
