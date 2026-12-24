@@ -490,7 +490,10 @@ A guard or cgroup kill suppresses the outcome row as well as the yield receipt, 
 only its `work-start` file and ledger `select` event. `wake-waste` now also reads those select-only starts:
 a selected wake older than 40 minutes and no more than 24 hours old with no outcome row and no yield
 receipt is a RED discard, named with its role and wake key, and with the containment-guard trip reason when
-its archive covers the wake (otherwise `guard archive absent or unreadable`). Retention is 24 hours, matching
+its archive covers the wake (otherwise `guard archive absent or unreadable`). It is not counted when the
+role's next wake already reconciled it: the unit journal carries `wake <role>: reconciled (reconciled by
+<key>)` and that wake's prompt names this lost key under `## RECONCILE FIRST`; either missing or unreadable
+evidence leaves it counted (fail closed, not GREEN on a guess). Retention is 24 hours, matching
 the recurrence window, because a guard kill leaves no outcome row to resolve the start: before 2026-12-23
 the 2 h window let the four wakes killed at 03:17Z age out to GREEN at 05:22Z while still unreconciled
 (the same two-hour window and GREEN-on-expiry rule described above still govern ordinary discarded wakes,
