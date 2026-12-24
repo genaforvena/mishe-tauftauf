@@ -180,6 +180,57 @@ def test_run_suppresses_a_quantization_flip_that_would_otherwise_be_red(tmp_path
     assert code == 0 and "not robust to 1% quantization" in report["detail"]
 
 
+def test_paced_go_a_runs_out_forecast_is_bounded_and_green():
+    # 2026-12-24 03:18Z: go-a 7d remaining 0.51 against 55.2% of window left. The router's
+    # select trail reads "go-a 7d pace: 51.0% quota remaining, 55.2% of window left" and
+    # skips go-a; every go-a candidate is paced with reserve 0.15. The forecast is bounded.
+    pace = {"paced": 16, "total": 16, "min_reserve": 0.15, "reserve_ok": True}
+    code, line = mod.evaluate(
+        budget(**{"7d": {"used": 0.49, "eta_s": 50.8 * 3600, "reset_at": NOW + 92.8 * 3600}}),
+        ledger(), NOW, pace=pace)
+    assert code == 0
+    assert "pace-bounded" in line
+    assert "RUNS OUT BEFORE RESET" not in line
+
+
+@pytest.mark.parametrize("pace", [
+    {"paced": 15, "total": 16, "min_reserve": 0.15, "reserve_ok": True},   # one unpaced go-a route
+    {"paced": 16, "total": 16, "min_reserve": 0.0, "reserve_ok": False},  # reserve removed
+    {"error": "routes.json unreadable: boom"},
+    None,
+])
+def test_runs_out_forecast_stays_red_without_full_pace_coverage(pace):
+    code, line = mod.evaluate(budget(**{"7d": {"eta_s": 600.0}}), ledger(), NOW, pace=pace)
+    assert code == 2 and "RUNS OUT BEFORE RESET" in line
+
+
+def test_5h_runs_out_forecast_is_never_pace_bounded():
+    # Pace only governs windows of a day or longer (engine_router.PACE_MIN_WINDOW_MS).
+    pace = {"paced": 16, "total": 16, "min_reserve": 0.15, "reserve_ok": True}
+    code, line = mod.evaluate(
+        budget(**{"5h": {"used": 0.2, "eta_s": 1800.0, "reset_at": NOW + 4 * 3600}}),
+        ledger(), NOW, pace=pace)
+    assert code == 2 and "RUNS OUT BEFORE RESET" in line
+
+
+def test_run_reads_routes_to_bound_the_forecast(tmp_path):
+    payload = budget(**{"7d": {"used": 0.49, "eta_s": 50.8 * 3600, "reset_at": NOW + 92.8 * 3600}})
+    (tmp_path / "engine").mkdir(parents=True)
+    budget_path = tmp_path / "engine" / "budget.json"
+    budget_path.write_text(json.dumps(payload))
+    routes = {"roles": {"docs": [
+        {"engine": "omp", "model": "opencode-go/deepseek-v4.1-flash", "account": "go-a",
+         "pace": True, "reserve_pct": 0.15},
+        {"engine": "omp", "model": "opencode-go/iceman-contributor-free", "free": True}]}}
+    (tmp_path / "engine" / "routes.json").write_text(json.dumps(routes))
+    code, report = mod.run(tmp_path, NOW, budget_path)
+    assert code == 0 and "pace-bounded" in report["detail"]
+    # An unreadable routes file never suppresses the forecast.
+    (tmp_path / "engine" / "routes.json").write_text("{not json")
+    code, report = mod.run(tmp_path, NOW, budget_path)
+    assert code == 2 and "RUNS OUT BEFORE RESET" in report["cause"]
+
+
 def test_monthly_window_is_context_not_a_verdict():
     # Monthly used 0.17 with an eta inside its own window: judged windows stay GREEN.
     code, line = mod.evaluate(budget(), ledger(), NOW)

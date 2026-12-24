@@ -655,7 +655,14 @@ falls inside it, with the 50% count-above line as detail rather than a signal st
 runs-out forecast must survive one 1% quantization step of the quota-history delta (the
 history stores remaining rounded to 1%): when the conservative burn does not exhaust before
 reset, the window reads GREEN with a "not robust to 1% quantization" note, so a rolling
-6 h window cannot flip RED/GREEN without a usage change (go-a 7d, 2026-12-21 23:24Z). It
+6 h window cannot flip RED/GREEN without a usage change (go-a 7d, 2026-12-21 23:24Z). A
+runs-out forecast on the weekly window is pace-bounded and reads GREEN when every go-a
+candidate in `engine/routes.json` is paced (`pace: true`) with a positive reserve: the
+router already holds admission while remaining is at or below the time left in the window
+and below the reserve, so the forecast describes a burn the router will not allow
+(2026-12-24 03:18Z: forecast 50.8 h vs reset 92.8 h, remaining 51% against 55.2% of the
+window left, and no go-a selection since 23:26Z). An unpaced, missing or unreadable route
+keeps the forecast RED, and the 5 h window is never pace-bounded. It
 rechecks the file's `produced_at` and each window's observation and reset time at detector
 time, so a saved `FRESH` label cannot renew an expired reading; an unmeasured or expired
 7d window is UNKNOWN, never a pass. Selection counts name go-a candidates only, and token

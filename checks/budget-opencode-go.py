@@ -100,8 +100,72 @@ def _fresh_window(window, now: float) -> bool:
             and budget_producer.window_fresh_at(window.get("observed_at"), window.get("reset_at"), now))
 
 
+TIMED_WINDOWS_S = {"5h": 5 * 3600.0, "7d": 7 * 86400.0}
+DEFAULT_RESERVE_PCT = 0.15  # engine_policy.decide's reserve when a candidate names none
+
+
+def _go_a_pace(home: Path) -> dict:
+    """How the router's pace and reserve gates bound go-a, read from engine/routes.json.
+
+    Every go-a candidate the router can select carries ``pace: true`` (admission is
+    held while the window's remaining fraction is at or below the time left in the
+    window) and a positive ``reserve_pct`` (admission is held below the reserve).
+    While both gates cover every go-a candidate, a burn forecast that lands before
+    reset describes a burn the router will not let happen; it is reported as
+    pace-bounded instead of RED (2026-12-24: 7d forecast 50.8 h vs reset 92.8 h while
+    the select trail already read "go-a 7d pace: 51.0% quota remaining, 55.2% of
+    window left" and no go-a selection had run since 23:26Z). Any missing, unreadable
+    or unpaced route returns evidence that does not bound the forecast, so the
+    forecast stays RED.
+    """
+    try:
+        routes = state_files.read_json(home / "engine" / "routes.json")
+    except (OSError, ValueError) as exc:
+        return {"error": f"routes.json unreadable: {str(exc)[:100]}"}
+    roles = routes.get("roles") if isinstance(routes, dict) else None
+    if not isinstance(roles, dict):
+        return {"error": "routes.json has no roles"}
+    total = paced = 0
+    reserves = []
+    for candidates in roles.values():
+        if not isinstance(candidates, list):
+            continue
+        for cand in candidates:
+            if not isinstance(cand, dict) or cand.get("account") != ACCOUNT:
+                continue
+            total += 1
+            if cand.get("pace") is True:
+                paced += 1
+            reserve = cand.get("reserve_pct")
+            reserves.append(DEFAULT_RESERVE_PCT if reserve is None else reserve)
+    if not total:
+        return {"error": f"routes.json has no {ACCOUNT} candidates"}
+    valid = [r for r in reserves if _num(r)]
+    return {"paced": paced, "total": total,
+            "min_reserve": min(valid) if valid else None,
+            "reserve_ok": len(valid) == len(reserves) and all(r > 0 for r in valid)}
+
+
+def _pace_bounded(pace: dict | None, name: str, w: dict, now: float) -> str | None:
+    """Note when pace/reserve gate a long-window runs-out forecast; None when not bounded."""
+    if not isinstance(pace, dict) or pace.get("error"):
+        return None
+    if not (pace.get("total") and pace.get("paced") == pace.get("total") and pace.get("reserve_ok")):
+        return None
+    duration = TIMED_WINDOWS_S.get(name)
+    reset = w.get("reset_at")
+    if duration is None or duration < 24 * 3600.0 or not _num(reset):
+        return None
+    floor = max(0.0, min((reset - now) / duration, 1.0))
+    remaining = 1 - w["used"]
+    return (f"{ACCOUNT} {name} burn forecast eta {w['eta_s'] / 3600:.1f}h is pace-bounded: "
+            f"router paces all {pace['total']} {ACCOUNT} candidate(s) (remaining {remaining:.0%}, "
+            f"reserve >= {pace['min_reserve']:.0%}); pace holds spend when remaining <= "
+            f"{floor:.1%} of window left")
+
+
 def _window_verdict(w: dict, now: float, name: str,
-                    conservative_h: float | None = None) -> tuple[str, str] | None:
+                    conservative_h: float | None = None, pace: dict | None = None) -> tuple[str, str] | None:
     """(verdict, cause) for one FRESH window, or None when the window is malformed.
     The cause names the window (5h or 7d): a 100%-used weekly reads differently from a spent 5h.
     A runs-out forecast must survive one quantization step of the history delta: when the
@@ -122,6 +186,9 @@ def _window_verdict(w: dict, now: float, name: str,
                 return "ok", (f"{ACCOUNT} {name} burn forecast eta {eta / 3600:.1f}h not robust "
                               f"to 1% quantization (conservative eta "
                               f"{'none' if cons_eta is None else f'{cons_eta / 3600:.1f}h'})")
+        bounded = _pace_bounded(pace, name, w, now)
+        if bounded:
+            return "ok", bounded
         return "runs-out", (f"{ACCOUNT} {name} window burns out in {eta / 3600:.1f} h "
                             f"before reset in {(reset - now) / 3600:.1f} h (RUNS OUT BEFORE RESET)")
     return "ok", ""
@@ -214,7 +281,7 @@ def _not_fresh_line(budget: dict) -> str | None:
 
 
 def evaluate(budget: dict, ledger: dict, now: float, weekly_usd=None,
-             conservative_burn_h: dict | None = None) -> tuple[int, str]:
+             conservative_burn_h: dict | None = None, pace: dict | None = None) -> tuple[int, str]:
     """Pure verdict over the decoded budget payload; the ledger never changes the state,
     it only rides along so the subscriber reads the demand beside the window."""
     accounts = budget.get("accounts")
@@ -259,7 +326,7 @@ def evaluate(budget: dict, ledger: dict, now: float, weekly_usd=None,
         w = windows.get(name)
         if not _fresh_window(w, now):
             continue
-        verdict, why = _window_verdict(w, now, name, (conservative_burn_h or {}).get(name))
+        verdict, why = _window_verdict(w, now, name, (conservative_burn_h or {}).get(name), pace)
         if verdict is None:
             return UNKNOWN, f"{ACCOUNT} {name} window malformed (unmeasured)"
         if verdict != "ok":
@@ -303,7 +370,8 @@ def run(home: Path, now: float, path: Path | None = None) -> tuple[int, dict]:
                 burned = conservative_burn(home, now, name, float(w["reset_at"]))
                 if burned is not None:
                     cons[name] = burned
-    code, line = evaluate(budget, ledger, now, weekly_usd=_weekly_usd(home), conservative_burn_h=cons)
+    code, line = evaluate(budget, ledger, now, weekly_usd=_weekly_usd(home), conservative_burn_h=cons,
+                          pace=_go_a_pace(home))
     gap, over = continuity(home, now)
     # Evidence for the reader, not a verdict: the window judged above is FRESH either way,
     # and a continuity RED would double-count the overburn path that already fires here.
