@@ -1243,8 +1243,10 @@ value in use without a camera-motion witness, or absent or malformed evidence,
 keeps the plain form, never claiming hand-set without that witness. A refused
 gate with a stated reason keeps the window's measured level instead (`room level
 prior` in the evidence), and the legend reads `guess living room (43% room level)` — naming
-the measured level, never hand-set. When the
-evidence names a learned camera-motion proxy and the label date and age are
+the measured level, never hand-set. When the weight in use is an adopted learned
+hour cell (its own note reads `learned prior <p> (n=<n` — not merely because the
+day/night prior prefix names a learned camera-motion proxy, or a refused gate's
+parenthesised reason cites learned numbers) and the label date and age are
 available, the legend says
 `learned hour prior: living room 57%; not occupancy; label bedroom 2026-11-11 32.3d`:
 the learned score is the learned hour-of-day prior (trained on camera motion,
@@ -1257,8 +1259,8 @@ to `(40% hand-set)` rather than wrapping.
 The SVG/PNG token has no legend sentence beside it, so a prior-placed
 `UNKNOWN` marker names its source on the token itself
 (`ilya best guess bedroom 0.62 UNKNOWN (learned hour prior, not occupancy)`;
-the same `map_tiles.guess_source` witnesses name hand-set, room-level and an
-aged last label). The token drops "camera-motion proxy" because the full
+the same `map_tiles.guess_source` witnesses the weight by its own phrase and names
+hand-set, room-level and an aged last label). The token drops "camera-motion proxy" because the full
 phrase ran past the 900px right edge in the rendered PNG (measured 2026-12-23:
 non-background pixels at column 899 for both tokens); the ".txt" tile legend
 still carries "not occupancy" and the renderer's evidence line carries the
@@ -1273,8 +1275,9 @@ bedroom (the first candidate) but the evidence reads
 with each room's own note. Before this, `max()` over the bedroom-first list kept the
 bedroom silently and printed only its note, so an adopted living-room hour at the
 same value (live 22Z 0.60) vanished from the line. The bedroom selection is the
-renderer's tie break; confidence and provenance still come from the tied priors, and
-the legend shows `hand-set` only when any tied note names it.
+renderer's tie break; confidence and provenance come from the selected first
+listed (bedroom) note, which alone decides the kind (hand-set, room level or
+adopted learned hour), so the legend shows `hand-set` only when that note names it.
 
 A last label in a room the floorplan does not draw is named with
 `(not drawn on this map)` and gets no sprite, so a recorded place is never
