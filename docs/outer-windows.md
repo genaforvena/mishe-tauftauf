@@ -1231,15 +1231,15 @@ guess and no map token, and the SVG footer names it `UNKNOWN` with the last
 label. This matches the household window's BRUNO cutoff.
 
 A guess whose renderer evidence names the hand-set prior (`hand-set prior` in
-the marker's guess evidence, the witness `room_prior` returns for every
-withheld, rejected or stale learned value) reads
+the marker's guess evidence, the witness `room_prior` returns when a withheld,
+rejected or stale learned value has no measured room level to keep) reads
 `guess bedroom (40% hand-set, unvalidated)` instead of the plain
 `(40% unvalidated)`, so the legend names that provenance even when the
 `learned night prior` / `learned Brier` lines fall in the pane cut; a learned
 value in use without a camera-motion witness, or absent or malformed evidence,
 keeps the plain form, never claiming hand-set without that witness. A refused
-gate keeps the window's measured level instead (`room level prior` in the
-evidence), and the legend reads `guess living room (43% room level)` — naming
+gate with a stated reason keeps the window's measured level instead (`room level
+prior` in the evidence), and the legend reads `guess living room (43% room level)` — naming
 the measured level, never hand-set. When the
 evidence names a learned camera-motion proxy and the label date and age are
 available, the legend says
@@ -1957,7 +1957,8 @@ no more than 48 hours old and not future-dated, the gate for that hour's window
 is adopted (`night_gate` in 21-05Z, `day_gate` outside it), that hour has at
 least 20 held-out samples (`heldout_n >= 20`) from 20 distinct dates, and the
 learned value beats the hand-set prior; otherwise the
-map keeps the hand-set prior and its label says so (`hand-set prior`). The label
+map keeps a measured room level or the hand-set prior (the refusal rules below) and
+its label says which (`room level prior` or `hand-set prior`). The label
 includes the retained adoption reason when available, or names thin per-hour
 evidence and a held-out loss, so a reader can tell why a learned value was
 withheld. A stopped feature-update chain therefore cannot leave an old learned
@@ -2122,8 +2123,12 @@ at least 20 held-out hours from 20 dates).
 What a refused window keeps is the room's level, not always the constant. The learner
 records `level` (the window's own base rate, its held-out score and the hand-set score)
 whenever that rate beat the hand-set 0.4 on at least 20 held-out hours from 20 dates, and
-the renderer falls back to it for an hour the window's gate refuses. A thin hour under an
-adopted gate keeps the hand-set 0.4, since the level is read only on a refusal. On 2026-12-18 the constant was
+the renderer falls back to it for an hour whose window's gate is refused, but only when
+that gate carries a non-empty `reason`: a refused gate with no stated reason, like an
+artifact with no level, keeps the hand-set 0.4. An adopted gate also falls back to the
+level when the hour has no cell at all (`room level prior 0.53 (… adopted gate, no
+usable prior for this hour)`), while a thin or malformed hour cell under an adopted gate
+keeps the hand-set 0.4 (that hour's own held-out evidence is what withholds it). On 2026-12-18 the constant was
 the worse guess in every window it could be scored for: bedroom day 0.2696 against the
 rate's 0.2479, bedroom night 0.2177 against 0.2085, living room day 0.2657 against 0.2494;
 the living room's night rate (0.2464) did not beat 0.2451, so that window keeps 0.4. A
@@ -2141,8 +2146,8 @@ room as its scope, its day adoption verdict (`adopted; 8 hours usable, 5 drive
 a guess`) and the held-out counts behind that verdict, or `not adopted` plus the
 value a day guess keeps when the day gate is absent or not adopted: the other
 room's adopted day gate when it has one, otherwise the refused window's measured
-level (`room level 0.53 is the floor`) or `hand-set 0.4` when no level beat the
-constant.
+level (`room level 0.53 is the floor`) when that gate carries a non-empty `reason`
+and a level beat the constant, else `hand-set 0.4`.
 The usable count follows the renderer exactly: only a cell whose hour clears the
 same 20-hour/20-day and accuracy gates and has a numeric `p_active` counts,
 because those are the only cells `room_prior` consumes: a cell that clears the
