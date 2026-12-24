@@ -508,10 +508,13 @@ overflow first. A direct
 wall time over three tries, which overstates live first-output latency (it includes CLI
 start and completion) and must not be compared to the ledger's `first_output_s`.
 Across the 00:00-09:20Z outcome window, 149 free-route outcomes produced 147 yields
-and two timeouts, both on nemotron: discover 05:34Z hit the 2100 s hard cap and health
-07:47Z the 1800 s no-output cut (first output at 20 s and 15 s), about 65
-engine-minutes. tokenrouter (88 outcomes, median first output 15 s), inkling (19,
-median 10 s) and iceman (2 yields; its three 23:50Z timeouts fall before this window)
-had no timeout inside the window. Nemotron is ranked ahead of iceman among the tier-3
-free candidates; the case for lowering its `max_parallel` (2) or demoting it rests on
-these two cuts only (2/40, wide CI), so record the rate before changing the route.
+and two timeouts, both on nemotron, and both after the model had already produced
+first output: discover 05:34Z hit the 2100 s hard cap (first output 20 s, last output
+9.8 s before the cut) and health 07:47Z the 1800 s idle-gap cut (first output 15 s,
+415 s idle), about 65 engine-minutes. The cuts are mid-stream stalls, not cold-start
+failures; a first-output detector would not catch either. tokenrouter (88 outcomes,
+median first output 15 s), inkling (19, median 10 s) and iceman (2 yields; its three
+23:50Z timeouts fall before this window) had no timeout inside the window. Nemotron is
+ranked ahead of iceman among the tier-3 free candidates; the case for lowering its
+`max_parallel` (2) or demoting it rests on these two cuts only (2/40, wide CI), so
+record the rate before changing the route.
