@@ -91,9 +91,9 @@ contract (`tests/test_plant_view.py`). It clears once the first wake writes the
 wall.
 
 In a sandbox or scratch render (a throwaway `--unit-dir` with `--no-systemctl`), pass
-`--no-slices` to both `sync` and `doctor`, and keep the default `--prefix`: a new
-prefix there is refused with exit 2 (`this code units are marked for mishe but
---prefix is ...`), because the site is already bound to the default prefix.
+`--no-slices` to both `sync` and `doctor`, and keep the default `--prefix`: the unit names
+on this page are `mishe-*`, and a site already recorded in `plant.json` refuses another
+prefix with exit 2 (`site ... belongs to prefix ...`).
 Without `--no-slices`, doctor is RED on every role's
 `mishe-wake@<role>.service.d/10-slice.conf: missing` line, because the scratch render
 never wrote those slice drop-ins; with `--no-slices` on both commands that line is

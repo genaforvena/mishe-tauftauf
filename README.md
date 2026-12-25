@@ -133,12 +133,13 @@ mishe doctor --repo "$PWD" --pythonpath "$PWD/src" \
   --unit-dir "$MISHE_SEED_HOME/units" --no-slices
 ```
 
-Keep the default `--prefix` (`mishe`) here: this checkout's generated units carry that
-name, and a `sync` with another prefix refuses (`this code's units are marked for
-'mishe' but --prefix is …`) and writes nothing. `--claim-prefix` belongs to a new plant's
-first sync into the live unit directory, not to this scratch render; a site you create a
-second time needs the same flags as the first, or `sync` refuses because the site
-belongs to a different prefix.
+Keep the default `--prefix` (`mishe`) here so the generated unit names match the
+`mishe` commands below: once a site records its prefix in `plant.json`, a `sync` with
+another prefix refuses (`site ... belongs to prefix ...`) and writes nothing. The
+generated-unit marker follows `--prefix` itself (`# mishe-generated:`, `# gk-generated:`
+on a sibling). `--claim-prefix` belongs to a new plant's first sync into the live unit
+directory, not to this scratch render; a site you create a second time needs the same
+flags as the first, or `sync` refuses because the site belongs to a different prefix.
 
 This quick start keeps generated units under the site and does not install or activate them in
 your user systemd manager. For a live install, including the separate prefix and unit directory

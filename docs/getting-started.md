@@ -280,15 +280,14 @@ A sandbox or scratch render is different again: a throwaway `--unit-dir` that sy
 never loads, with `--no-systemctl` on `sync`. Pass `--no-slices` to both `sync` and
 `doctor`, and keep the default `--prefix` (`mishe`): a scratch render has no slice
 drop-ins to write, so without `--no-slices` doctor is RED on every role's
-`mishe-wake@<role>.service.d/10-slice.conf: missing` line. A new `--prefix` there is
-refused by this checkout's `sync` with exit 2 (`refusing: this code's units are marked for
-'mishe' but --prefix is ...`; doctor reports RED) and writes nothing, so keep the default
-prefix and the refusal never arises. `--claim-prefix` is for a new plant's first sync into
-a live unit directory, not for a scratch render. A second run against the same site home
-must repeat the flags of the first, or `sync` refuses and writes nothing: with another
-prefix it is the marker refusal above; with this checkout's own prefix on a site created
-under another one, the site's recorded prefix refuses it (`site ... belongs to prefix
-'mishe', not 'mishe-demo': run it with --prefix mishe`). A loaded-fragment line in a scratch render
+`mishe-wake@<role>.service.d/10-slice.conf: missing` line. The generated-unit marker
+follows `--prefix` (`# mishe-generated:` for `mishe`), so a scratch render with another
+prefix writes that prefix's marker rather than refusing. `--claim-prefix` is for a new
+plant's first sync into a live unit directory, not for a scratch render. A second run
+against the same site home must repeat the flags of the first, or `sync` refuses and
+writes nothing: with this checkout's own prefix on a site created under another one, the
+site's recorded prefix refuses it (`site ... belongs to prefix 'mishe', not
+'mishe-demo': run it with --prefix mishe`). A loaded-fragment line in a scratch render
 quotes the live plant's loaded path (the `--no-systemctl` sync wrote files but
 loaded none); that is the expected not-yet-installed state below, not drift.
 
@@ -384,13 +383,12 @@ bytes.
   that also serialises concurrent syncs. A sync that would cross them is
   refused with exit 2 and writes nothing.
 - Each release's generated units also carry that plant's name in a marker comment
-  (`# mishe-generated:`, `# gk-generated:` on a fork). A `sync` or `doctor` whose
-  imported code's marker names a different prefix than `--prefix` refuses before
-  writing (doctor reports RED naming the mismatch; `sync` raises and writes
-  nothing), because running one plant's code against another's prefix would rewrite
-  that plant's live units under this plant's marker. Run such a sync from the
-  owning plant's pinned release instead. The one exception is `--prefix scratch`,
-  which tests render under with the checkout's marker to a scratch unit directory.
+  (`# mishe-generated:`, `# gk-generated:` on a fork). Render, sync reclaim and doctor
+  derive the marker from `--prefix`, so one checkout (for example a main-pinned sibling
+  promotion) can render or sync a sibling prefix without rewriting that plant's units
+  under this plant's marker. Units at this plant's paths that carry another plant's
+  marker still make doctor RED; `mishe sync` reclaims them. The prefix binding above is
+  what stops one site's sync from crossing into another.
 - A second plant on the same host therefore gets its own `--prefix` and
   `--unit-dir`. Its first sync must say `--claim-prefix`, because a new
   prefix has no units to infer from; `--rebind-prefix` is the explicit
