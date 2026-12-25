@@ -9214,3 +9214,41 @@ due-row seam stays closed.
 Standing question: unchanged from 10.316. Next measurement: the 04:00
 wave; the due-cohort rule stays closed unless a wave reads >=0.17 total
 with N>=5000, two consecutive >=0.15 with N>=5000, or user slope >=0.15.
+### 10.318 The 04:10 wave lands GREEN on release `aef4af047`: control-adjusted total 0.108 (user 0.056) on N delta 3775 (2026-12-25)
+
+The 04:10:24Z `rust-measurement` run is GREEN (exit 0) on release
+`aef4af047` (the pin at run time; the pin has since moved to
+`d5d14aa96`, a review-reminder commit unrelated to runtime bytes). All 9
+binaries checked, all digests identical to the 03:09 row, no
+drift/ahead/broken/dirty/unknown; `over: []`; calm pair closed (largest
+comparable fold-child user-time slower gap 16.2%, faster 19.7%, max pair
+CPU/IO PSI 9.92/9.32), digest pair open (largest slower gap 32.7%, faster
+29.4%, 165 pairs, current `mishe-role-view` closed/13 pairs max 16.3%).
+The wave guard read load1 4.16 (bar 16), mem_available 20,476 MB,
+CPU/IO/memory PSI some avg10 1.07/3.72/0.0, slice CPU full avg10 1.01
+and `quiet_wait_s` 0.0, so the run started on the first poll. Tenth
+consecutive completed hourly wave after 18:01, 19:01, 20:01, 21:02, 22:03,
+23:04, 00:05, 01:06, 02:08 and 03:09.
+
+Readings: senses `V=195064 N=3775 S=118860`, entries 36408, digest
+`a8ab7ced5182e5a8` (live equals rebuild); child `mishe-role-view` 0.701
+user + 0.605 system = 1.305 CPU-s; reader 0.236; fold 1.541 CPU-s,
+elapsed 3.774 s. Genome `V=198839 N=0 S=118860`, entries 30360, digest
+`f0c72910e4893893` (live equals rebuild); child 0.488 user + 0.410
+system = 0.898 CPU-s; reader 0.203; fold 1.101 CPU-s, elapsed 1.088 s.
+Genome reads 0.488 child user, inside the 0.80 warm bar; senses is cold
+(`N=3775`) and judged by the slope rule.
+
+Control-adjusted slope against the genome row: `N` delta `3775-0=3775`;
+user `(0.701-0.488)/3.775 = 0.056`, system `(0.605-0.410)/3.775 = 0.052`,
+total `(1.305-0.898)/3.775 = 0.108 ms/row`. Both are under the 0.17
+single-wave bar and the user slope is under 0.15; `N=3775` does not
+satisfy the N>=5000 clause. Trend of control-adjusted totals: 09:51
+0.159, 11:54 0.130, 12:55 0.117, 13:58 0.103, 15:58 0.097, 18:01 0.089,
+19:01 0.155, 20:01 0.170, 21:02 0.143, 22:03 0.095, 23:04 0.104, 00:05
+0.096, 01:06 0.107, 02:08 0.126, 03:09 0.162, 04:10 0.108. No reopen; the
+due-row seam stays closed.
+
+Standing question: unchanged from 10.316. Next measurement: the 05:00
+wave; the due-cohort rule stays closed unless a wave reads >=0.17 total
+with N>=5000, two consecutive >=0.15 with N>=5000, or user slope >=0.15.
