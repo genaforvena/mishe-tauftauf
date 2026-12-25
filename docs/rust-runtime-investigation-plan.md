@@ -9478,3 +9478,61 @@ plus the live role-cache digest equality, met on both roles here). Next
 measurement: the 10:15 wave; the due-cohort rule stays closed unless a
 wave reads >=0.17 total with N>=5000, two consecutive >=0.15 with N>=5000,
 user slope >=0.15, or warm child user > 0.80.
+
+### 10.324 The 10:16 wave lands GREEN on release `b5648cebf`: control-adjusted total 0.175 (user 0.088) on N delta 1228 (2026-12-25)
+
+The 10:16:34Z `rust-measurement` run is GREEN (exit 0) on release
+`b5648cebf` (the pin at run time, the 09:24 plan commit). All 9 binaries
+checked, all digests identical to the 09:15 and 08:15 rows, no
+drift/ahead/broken/dirty/unknown; `over: []`, no disagree or raced
+readings. The wave guard read load1 7.2 (bar 16), mem_available 19,740 MB,
+CPU/IO/memory PSI some avg10 7.6/6.8/0.0, slice CPU full avg10 8.78,
+slice memory/IO PSI avg10 0.0/6.25, and `quiet_wait_s` 15.0 (first wave
+in the recent series that waited for a quiet window rather than starting
+on the first poll). Seventeenth consecutive completed hourly wave since
+18:01; the previous sixteen are 18:01, 19:01, 20:01, 21:02, 22:03, 23:04,
+00:05, 01:06, 02:08, 03:09, 04:10, 05:12, 06:14, 07:14, 08:15 and 09:15.
+
+Readings: senses `V=197613 N=1228 S=118929`, entries 36411, digest
+`6a59f4358a13be95`; child `mishe-role-view` 0.614 user + 0.516 system =
+1.130 CPU-s, peak 79,056 KB; reader 0.284; fold 1.414 CPU-s, elapsed
+2.323 s. Genome `V=198841 N=0 S=118929`, entries 30366, digest
+`e4033c319fb96098`; child 0.506 user + 0.409 system = 0.915 CPU-s, peak
+68,772 KB; reader 0.216; fold 1.131 CPU-s, elapsed 1.119 s. Genome is
+fully warm (`N=0`) and reads 0.506 child user, inside the 0.80 warm bar
+with 1.58x headroom; senses is cold (`N=1228`) and judged by the slope
+rule.
+
+Control-adjusted slope against the genome row: `N` delta `1228-0=1228`;
+user `(0.614-0.506)/1.228 = 0.088`, system `(0.516-0.409)/1.228 = 0.087`,
+total `(1.130-0.915)/1.228 = 0.175 ms/row`. Total is above the 0.17
+single-wave bar, but `N=1228` does not satisfy the `N>=5000` clause and
+the user slope (0.088) is far under 0.15, so the rule stays closed: this
+is low-N system-time noise, the same signature as the 20:01 reading
+(0.170 at N=1201, user 0.072) and the 06:14 reading (0.171 at N=3031,
+user 0.087). Against the static 10.304 all-hit baseline (0.472 user +
+0.433 system): user 0.116, system 0.068, total 0.183 — again the low-N
+band, not a change in per-row user cost. Genome warm child user 0.506 is
+well below the 0.80 reopen bar. Trend of control-adjusted totals: 09:51
+0.159, 11:54 0.130, 12:55 0.117, 13:58 0.103, 15:58 0.097, 18:01 0.089,
+19:01 0.155, 20:01 0.170, 21:02 0.143, 22:03 0.095, 23:04 0.104, 00:05
+0.096, 01:06 0.107, 02:08 0.126, 03:09 0.162, 04:10 0.108, 05:12 0.112,
+06:14 0.171, 07:14 0.102, 08:15 0.104, 09:15 0.106, 10:16 0.175. No
+reopen; the due-row seam stays closed.
+
+Standing question: unchanged from 10.316. The first wave on release
+`b5648cebf` rebuilt no binary (all 9 digests identical to 08:15): the pin
+move was the plan-only commit and changed no runtime bytes. Across the 27
+control-adjusted waves on record since the payload fix, the 8 waves with
+`N>=5000` read 0.087-0.117 total (mean 0.099), while the 19 with `N<5000`
+read 0.089-0.175 (mean 0.130); the only three readings at or above the
+0.17 single-wave bar were all low-N system-time noise (20:01 0.170 at
+N=1201, user 0.072; 06:14 0.171 at N=3031, user 0.087; 10:16 0.175 at
+N=1228, user 0.088) and were suppressed by the `N>=5000` clause, so the
+bar needs no change. The surviving candidate remains the all-hit pass
+itself (10.302); the golden differential contract for the Rust fold is
+unchanged (`tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
+plus the live role-cache digest equality, met on both roles here). Next
+measurement: the 11:15 wave; the due-cohort rule stays closed unless a
+wave reads >=0.17 total with N>=5000, two consecutive >=0.15 with N>=5000,
+user slope >=0.15, or warm child user > 0.80.
