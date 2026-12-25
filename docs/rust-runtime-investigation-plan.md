@@ -9786,3 +9786,34 @@ plus the live role-cache digest equality, met on both roles here). Next
 measurement: the next hourly wave; the due-cohort rule stays closed
 unless a wave reads >=0.17 total with N>=5000, two consecutive >=0.15
 with N>=5000, user slope >=0.15, or warm child user > 0.80.
+
+### 10.330 The 16:23 wave lands GREEN on release `2430d66ff`: control-adjusted total 0.107 on N delta 9342, no trigger (2026-12-25)
+
+The 16:23:08Z `rust-measurement` run is GREEN (exit 0) on release
+`2430d66ff` (the pin at run time). All 9 binaries checked, all digests
+identical to 14:20 (no runtime bytes changed), no drift/ahead/broken/dirty/unknown; `over: []`, no disagree or raced readings.
+
+Readings: senses `V=188597 N=10246 S=119006`, entries 36409, digest
+`cad8f5c58d0d4d1c`; child `mishe-role-view` 1.088 user + 0.806 system =
+1.893 CPU-s (children total 1.893), peak 81,760 KB; reader 0.270; fold
+2.163 CPU-s, elapsed 5.589 s. Genome `N=0` warm; senses carried 10,246 new
+rows so the wave reads at N>=5000 and the gate is open.
+
+Control-adjusted slope against the genome row: `N` delta `10246-0=10246`;
+user `(1.088-0.492)/10.246 = 0.058`, system `(0.806-0.397)/10.246 =
+0.040`, total `(1.893-0.889)/10.246 = 0.098 ms/row`. Against the static
+10.304 all-hit baseline (0.472 user + 0.433 system): user 0.060, system
+0.037, total 0.097 ms/row. Trend of control-adjusted totals continues
+down (0.139 -> 0.097). None of the reopen triggers fire: total 0.097 is
+below 0.17 with N>=5000, not two consecutive >=0.15, user slope 0.058 is
+below 0.15, and warm genome child user is 0.492 below 0.80. The due-row
+seam stays closed.
+
+Standing question: unchanged from 10.316. The release `2430d66ff` rebuilt
+no binary (all 9 digests identical to 14:20): the pin move changed no
+runtime bytes. The golden differential contract for the Rust fold is
+unchanged (`tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
+plus the live role-cache digest equality, met on both roles here). Next
+measurement: the next hourly wave (~17:20Z); the due-cohort rule stays
+closed unless a wave reads >=0.17 total with N>=5000, two consecutive
+>=0.15 with N>=5000, user slope >=0.15, or warm child user > 0.80.
