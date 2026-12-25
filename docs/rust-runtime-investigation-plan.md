@@ -9337,3 +9337,45 @@ be watched against the two-consecutive >=0.15 rule.
 Standing question: unchanged from 10.316. Next measurement: the 07:00
 wave; the due-cohort rule stays closed unless a wave reads >=0.17 total
 with N>=5000, two consecutive >=0.15 with N>=5000, or user slope >=0.15.
+
+### 10.321 The 07:14 wave lands GREEN on release `08329c4c4`: control-adjusted total 0.102 (user 0.072) on N delta 3298 (2026-12-25)
+
+The 07:14:52Z `rust-measurement` run is GREEN (exit 0) on release
+`08329c4c4` (the pin at run time). All 9 binaries checked, all digests
+identical to the 06:14 row, no drift/ahead/broken/dirty/unknown;
+`over: []`, no disagree or raced readings; calm pair closed (19 pairs,
+max pair CPU/IO PSI 9.92/9.32), digest pair open (165 pairs). The wave
+guard read load1 7.36 (bar 16), mem_available 17,644 MB, CPU/IO/memory
+PSI some avg10 4.11/0.0/0.0, slice CPU full avg10 5.35, slice memory/IO
+PSI avg10 0.0, and `quiet_wait_s` 0.0, so the run started on the first
+poll. Thirteenth consecutive completed hourly wave after 18:01, 19:01,
+20:01, 21:02, 22:03, 23:04, 00:05, 01:06, 02:08, 03:09, 04:10, 05:12
+and 06:14.
+
+Readings: senses `V=195541 N=3298 S=118897`, entries 36412, digest
+`7ca278fc0ee88805`; child `mishe-role-view` 0.745 user + 0.547 system =
+1.292 CPU-s, peak 81,496 KB; reader 0.253; fold 1.545 CPU-s, elapsed
+2.900 s. Genome `V=198839 N=0 S=118897`, entries 30366, digest
+`6b1993d2b6b24027`; child 0.507 user + 0.447 system = 0.854 CPU-s,
+peak 75,292 KB; reader 0.207; fold 1.160 CPU-s, elapsed 1.148 s. Genome
+is fully warm (`N=0`) and reads 0.507 child user, inside the 0.80 warm
+bar with 1.58x headroom; senses is cold (`N=3298`) and judged by the
+slope rule.
+
+Control-adjusted slope against the genome row: `N` delta `3298-0=3298`;
+user `(0.745-0.507)/3.298 = 0.072`, system `(0.547-0.447)/3.298 = 0.030`,
+total `(1.292-0.854)/3.298 = 0.102 ms/row`. Both are under the 0.17
+single-wave bar and the user slope is under 0.15; `N=3298` does not
+satisfy the N>=5000 clause. Against the static 10.304 all-hit baseline
+(0.472 user + 0.433 system): user 0.083, system 0.035, total 0.117.
+Genome warm child user 0.507 is well below the 0.80 reopen bar (1.58x
+headroom). Trend of control-adjusted totals: 09:51 0.159, 11:54 0.130, 12:55 0.117, 13:58
+0.103, 15:58 0.097, 18:01 0.089, 19:01 0.155, 20:01 0.170, 21:02 0.143,
+22:03 0.095, 23:04 0.104, 00:05 0.096, 01:06 0.107, 02:08 0.126, 03:09
+0.162, 04:10 0.108, 05:12 0.112, 06:14 0.171, 07:14 0.102. No reopen;
+the due-row seam stays closed.
+
+Standing question: unchanged from 10.316. Next measurement: the 08:00
+wave; the due-cohort rule stays closed unless a wave reads >=0.17 total
+with N>=5000, two consecutive >=0.15 with N>=5000, user slope >=0.15, or
+warm child user > 0.80.
