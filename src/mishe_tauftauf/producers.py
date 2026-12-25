@@ -301,13 +301,18 @@ def dispatch_open_bound(home) -> float:
 
     The engine's ceiling is ``RoutedEngine.hard_cap``: the route hard cap only applies when it is
     above the soft deadline (units.WAKE_TIMEOUT); otherwise the wake is cut at the soft deadline.
-    So the ceiling is the larger of the two. A record open past that ceiling means the engine bound
-    itself failed, which is what this detector must still catch.
+    And a candidate's effective cap is ``min(site global hard_timeout_s, its own hard_timeout_s)``:
+    the site global (4200 s in the live routes) is that upper limit, not the ceiling every candidate
+    runs to (the live candidates all carry 2100 s). ``wake_runtime_bound`` computes the longest any
+    candidate in the route table can legally reach; reading the site global directly made the bound
+    4500 s instead of 2400 s and let a dead run read "process still running" for an extra 35 min
+    (health wake wake-health-1798189253566883751, 2026-12-25). A record open past that ceiling
+    means the engine bound itself failed, which is what this detector must still catch.
     """
-    from .engine_router import DEFAULT_HARD_TIMEOUT_S, load_routes
+    from . import units
+    from .engine_router import load_routes, wake_runtime_bound
     routes = load_routes(home) or {}
-    hard = float(routes.get("hard_timeout_s", DEFAULT_HARD_TIMEOUT_S))
-    return max(hard, float(units.WAKE_TIMEOUT)) + DISPATCH_OPEN_GRACE_S
+    return wake_runtime_bound(routes, float(units.WAKE_TIMEOUT)) + DISPATCH_OPEN_GRACE_S
 
 
 def _role_wake_alive(record, alive=process_alive) -> bool:

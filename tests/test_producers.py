@@ -199,6 +199,30 @@ def test_dispatch_bound_is_the_soft_deadline_when_the_route_cap_is_below_it(tmp_
     assert producers.dispatch(tmp_path, now=NOW)[0] == "RED"
 
 
+def test_dispatch_bound_uses_the_candidate_cap_not_the_site_global(tmp_path):
+    # The site global hard_timeout_s (4200 live) is only an upper limit: every live candidate
+    # carries 2100 and hard_cap() takes the min, so the real ceiling is 2100. Reading the global
+    # made the bound 4500 s and let a dead run read "process still running" 35 min too long
+    # (health wake 2026-12-25).
+    from mishe_tauftauf.core.interfaces import UNKNOWN
+    from mishe_tauftauf.core.state import DispatchRecord, DispatchStore
+    import json
+    import os
+    (tmp_path / "engine").mkdir()
+    routes = {"version": 1, "hard_timeout_s": 4200,
+              "roles": {"docs": [{"engine": "omp", "model": "m", "hard_timeout_s": 2100}]}}
+    (tmp_path / "engine" / "routes.json").write_text(json.dumps(routes))
+    bound = producers.dispatch_open_bound(tmp_path)
+    assert bound == 2100 + producers.DISPATCH_OPEN_GRACE_S
+    DispatchStore(tmp_path / "dispatch").write(
+        DispatchRecord(role="docs", key="k", state=UNKNOWN, detail="d"))
+    path = tmp_path / "dispatch" / "docs.json"
+    os.utime(path, (NOW - 2401, NOW - 2401))
+    assert producers.dispatch(tmp_path, now=NOW)[0] == "RED"
+    os.utime(path, (NOW - 2400, NOW - 2400))
+    assert producers.dispatch(tmp_path, now=NOW)[0] == "GREEN"
+
+
 def test_blocked_starts_names_the_owner_of_a_stale_record(tmp_path):
     # A role that keeps failing to start (spent account) leaves its record open and blocks
     # every peer's start; the count comes from the wake-gate log, not from the record's age.
