@@ -239,8 +239,15 @@ provider error that escapes the router's typed engine failures (for example a ra
 HTTP 404 or 500 from the provider) is treated like a refusal too: the router records
 a `provider error:` fallback, cools the candidate for every role, and falls through to
 the next candidate instead of crashing the wake without a yield. The safety net is
-not cooled by a refusal or a rate limit, so those fallback rows claim no window;
-only a quota exhaustion cools it (below). A
+not cooled by an ordinary refusal or a rate limit, so those fallback rows claim no window;
+only a quota exhaustion (below) or a dead CLI login cools it. A dead login is a
+pre-effect refusal whose text says the login itself can no longer authenticate
+(`is_dead_login` at the boundary: "Failed to authenticate", "login reached its time limit",
+"cannot be renewed"). Every role fails on it the same way until a human renews the login,
+so the router cools the candidate host-wide (`scope: "all"`) for `AUTH_DEAD_COOL_OFF_S`
+(3600 s) instead of re-selecting it on every due wake; the fallback row carries the
+persisted windows, and `engine-routing` reports RED while only that candidate remains.
+One probe per hour re-selects it, so a renewed login recovers within an hour. A
 quota exhaustion cools that shared account key for the reset the provider stated
 (capped at one day), else `account_cool_off_s` (default 5400 s, 90 minutes).
 For a rate limit with no interval stated, the short doubling backoff applies
@@ -400,9 +407,9 @@ names only the cool-off it actually persisted, so the detector can see it: an
 ordinary model refusal (`refused:`) records `scope: "all"` and its `cool_off_s`,
 the later of its own request and any active window already recorded for that
 candidate (`_raise_cooling` keeps the later window), and so does a spent-quota or
-stated rate-limit outcome row; the Claude safety net records neither on a refusal
-(the router cools it only on a quota exhaustion, whose row names the persisted
-window). Both the fallback branches and the post-effect spent-quota and stated
+stated rate-limit outcome row; the Claude safety net records neither on an ordinary
+refusal (it cools only on a quota exhaustion or a dead-login refusal, whose fallback row
+names the persisted window). Both the fallback branches and the post-effect spent-quota and stated
 rate-limit outcome rows write through `_cool_safe`: if the cool-off state cannot
 be written, the row is still recorded with `cool_error` and `cool_off_s: 0.0`
 (or no scope/window where the row omits it). A fallback wake still falls through

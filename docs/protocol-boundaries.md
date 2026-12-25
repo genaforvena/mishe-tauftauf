@@ -357,9 +357,12 @@ router consumes:
   forms, including `1h of 5h`.
 - `claude_error_text.py` — Claude Code's result document for a failed run:
   distinguishes a spent quota window (retriable) from a rate limit (retriable
-  after cooling) and payment wording that blocks review retries until payment is
+  after cooling), payment wording that blocks review retries until payment is
   restored (`is_payment_error` matches `payment is past due`, `claude subscription`,
-  `insufficient_balance` and `credit balance is too low`). The quota and payment
+  `insufficient_balance` and `credit balance is too low`), and a dead CLI login
+  (`is_dead_login`: "Failed to authenticate", "login reached its time limit",
+  "cannot be renewed") that the router blocks host-wide for an hour instead of
+  re-selecting. The quota and payment
   checks are independent: the last two balance phrases also match
   `is_quota_error`, which the Claude engine uses for its fallback and cooling path.
   `is_oversize_review_error` (added 2026-12-14) matches the size guards'
