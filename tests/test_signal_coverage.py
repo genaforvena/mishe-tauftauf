@@ -246,6 +246,23 @@ def test_red_reading_unchanged_past_bound_is_ignored(tmp_path, monkeypatch):
     assert not any(c.startswith("unattended-red") for c in report["causes"])
 
 
+def test_legacy_suffixed_signal_disposition_is_named_as_not_an_answer(tmp_path, monkeypatch):
+    _clear_systemctl(monkeypatch)
+    home, sigdir = site(tmp_path, {"wake-waste": register_entry(subscribers=("health",))})
+    observed(sigdir, "wake-waste", "RED", at=NOW - 3 * MAX_AGE, seen=NOW - 60)
+    wake_file(home, "health", NOW - 3 * MAX_AGE + 60, yield_at=NOW - 3 * MAX_AGE + 120)
+    (home / "dispositions").mkdir(parents=True, exist_ok=True)
+    (home / "dispositions" / "wake-waste_iceman-429.json").write_text(json.dumps({
+        "key": "wake-waste:iceman-429", "kind": "known", "owner": "steward",
+        "evidence": "legacy suffixed answer", "created": NOW - 120,
+        "recheck_at": NOW + 3600}), encoding="utf-8")
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    ignored = [c for c in report["causes"] if c.startswith("ignored: wake-waste")]
+    assert ignored and "no disposition" in ignored[0]
+    assert "wake-waste:iceman-429" in ignored[0]
+    assert "bare name" in ignored[0]
+
+
 def test_note_red_observation_is_not_unattended_or_ignored(tmp_path, monkeypatch):
     """A wake_on=note watch records RED without waking, so coverage must not wake its owner either."""
     _clear_systemctl(monkeypatch)

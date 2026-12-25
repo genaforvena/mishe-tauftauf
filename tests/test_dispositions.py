@@ -54,6 +54,20 @@ def test_signal_prefixed_key_is_refused(tmp_path):
     assert dispositions.listing(tmp_path) == []
 
 
+def test_suffixed_key_matching_a_registered_signal_is_refused(tmp_path):
+    # 2026-12-25: wake-waste's answer was stored as "wake-waste:iceman-429"; signal readers
+    # look up the bare name, so signal-coverage said "no disposition" while the record existed.
+    (tmp_path / "signals").mkdir()
+    write_json(tmp_path / "signals" / "registry.json", {"wake-waste": {"max_age": 60}})
+    with pytest.raises(ValueError, match="bare name"):
+        dispositions.set_disposition(tmp_path, "wake-waste:iceman-429", "known", "steward",
+                                     "429", ttl=3600, now=T0)
+    assert dispositions.listing(tmp_path, now=T0) == []
+    # a finding key whose prefix is not a registered signal still stores as an exact answer
+    dispositions.set_disposition(tmp_path, "finding:abc", "known", "steward", "ok", ttl=3600, now=T0)
+    assert dispositions.active(tmp_path, "finding:abc", now=T0)
+
+
 def test_broken_record_never_mutes(tmp_path):
     (tmp_path / "dispositions").mkdir()
     (tmp_path / "dispositions" / "model-change_x.json").write_text("{not json")
