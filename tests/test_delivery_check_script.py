@@ -1,5 +1,6 @@
 """The pure parts of tools/delivery_check.py: binary names and the environment variable each one is exported as."""
 import importlib.util
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -207,10 +208,16 @@ def test_the_suite_gets_our_tmpdir_but_no_fixed_basetemp(tmp_path, monkeypatch):
     monkeypatch.setattr(dc, "MAX_WORKER_TMPDIR_LEN", 10000)  # this test mocks the suite, not path lengths
     monkeypatch.delenv("MISHE_TEST_TMPDIR", raising=False)
     monkeypatch.setenv("MISHE_BUILD_CACHE", str(tmp_path / "cache"))
+    stale = scratch / "t" / "pytest-of-mesh-home" / "pytest-1"
+    (stale / "popen-gw0").mkdir(parents=True)
+    old = 1000.0
+    os.utime(stale, (old, old))
+    os.utime(stale / "popen-gw0", (old, old))
     assert dc.main() == 0
     assert seen["env"]["TMPDIR"] == str(scratch / "t")
     assert (scratch / "t").is_dir()
     assert not any(str(a).startswith("--basetemp") for a in seen["argv"])
+    assert not stale.exists(), "a dead suite's temp tree must be reclaimed before the suite runs"
 
 
 def test_the_suite_records_per_test_durations(tmp_path, monkeypatch):
@@ -346,3 +353,23 @@ def test_the_pre_gate_runs_before_the_rust_build(tmp_path, monkeypatch):
     monkeypatch.setenv("MISHE_BUILD_CACHE", str(tmp_path / "cache"))
     assert dc.main() == 0
     assert order == ["pre-gate", "build", "suite", "suite-argv"]
+
+
+def test_stale_killed_suite_temp_trees_are_reclaimed_but_live_ones_kept(tmp_path):
+    base = tmp_path / "t" / "pytest-of-mesh-home"
+    base.mkdir(parents=True)
+    old = 1000.0
+    for name in ("pytest-1", "pytest-2", "pytest-3"):
+        tree = base / name
+        (tree / "popen-gw0" / "test_x0").mkdir(parents=True)
+        os.utime(tree, (old, old))
+        os.utime(tree / "popen-gw0", (old, old))
+    (base / "pytest-current").symlink_to(base / "pytest-2")
+    now = old + 3600
+    # pytest-3 is being written by a live concurrent suite: its worker dir is fresh.
+    os.utime(base / "pytest-3" / "popen-gw0", (now - 5, now - 5))
+    removed = dc.reclaim_stale_pytest_temps(tmp_path / "t", now=now)
+    assert removed == ["pytest-of-mesh-home/pytest-1"]
+    assert not (base / "pytest-1").exists()
+    assert (base / "pytest-2").exists()   # the pytest-current symlink target is live
+    assert (base / "pytest-3").exists()   # freshest entry inside, younger than the age bound

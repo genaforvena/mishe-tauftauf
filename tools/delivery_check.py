@@ -26,6 +26,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path.cwd() / "src"))
@@ -227,6 +228,68 @@ def suite_temp() -> Path | None:
     return mount / "t" if mount is not None else None
 
 
+STALE_PYTEST_TEMP_AGE_S = 600.0
+"""Age a pytest base temp tree must reach before a delivery check reclaims it.
+
+A suite killed at the hard cap never runs pytest's own session cleanup, so its tmpfs
+tree stays charged to the dead delivery cgroup and then reparents to the plant slice.
+A live suite keeps touching entries under its tree every test, so a tree whose tree and
+direct children are all older than this is a dead run's; the active session's tree is
+also the ``pytest-current`` symlink target and is always kept.
+"""
+
+
+def reclaim_stale_pytest_temps(temp: Path, *, now: float | None = None,
+                               age: float = STALE_PYTEST_TEMP_AGE_S) -> list[str]:
+    """Remove dead pytest base temp trees under ``temp``; return their names.
+
+    On tmpfs, pages left by a delivery check killed at the 1500 s cap keep the plant
+    slice above its memory.high after the cgroup dies (charges reparent), so every later
+    process in the slice throttles in mem_cgroup_handle_over_high and the next check
+    crawls to another timeout (2026-12-25: rtail-plants.slice at 3.33G of 3G high, PSI
+    ~78%, five leftover ``pytest-N`` trees 2.5G, four consecutive 1500 s timeouts).
+    """
+    now = time.time() if now is None else now
+    removed: list[str] = []
+
+    def freshest(tree: Path) -> float:
+        newest = tree.stat().st_mtime
+        try:
+            for child in tree.iterdir():
+                try:
+                    if child.is_dir() and not child.is_symlink():
+                        newest = max(newest, child.stat().st_mtime)
+                except OSError:
+                    pass
+        except OSError:
+            pass
+        return newest
+
+    try:
+        bases = [p for p in Path(temp).glob("pytest-of-*")
+                 if p.is_dir() and not p.is_symlink()]
+    except OSError:
+        return removed
+    for base in bases:
+        try:
+            current = (base / "pytest-current").resolve()
+        except OSError:
+            current = None
+        for tree in base.glob("pytest-*"):
+            if tree.is_symlink() or not tree.is_dir() or tree.name == "pytest-current":
+                continue
+            try:
+                if current is not None and tree.resolve() == current:
+                    continue
+                if now - freshest(tree) < age:
+                    continue
+            except OSError:
+                continue
+            shutil.rmtree(tree, ignore_errors=True)
+            removed.append(f"{base.name}/{tree.name}")
+    return removed
+
+
 def check_worker_tmpdir(temp: Path | None) -> None:
     """Refuse a TMPDIR too long for xdist worker tmux sockets before building or testing."""
     if temp is not None and len(str(temp)) > MAX_WORKER_TMPDIR_LEN:
@@ -250,6 +313,8 @@ def main() -> int:
     if temp is not None:
         temp.mkdir(parents=True, exist_ok=True)
         env["TMPDIR"] = str(temp)
+        for name in reclaim_stale_pytest_temps(temp):
+            sys.stderr.write(f"reclaimed stale pytest temp tree {name}\n")
     # The repository-wide gates first: a failure here fails the delivery in seconds instead of
     # after the build and the full suite (see PRE_GATE_TESTS).
     code = pre_gate(env)
