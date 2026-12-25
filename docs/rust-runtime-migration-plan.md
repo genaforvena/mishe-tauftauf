@@ -4645,3 +4645,15 @@ or `target-delivery-check` under the checkout when no site home is set.
 `tests/conftest.py` also honours an explicit `TMPDIR` (which the delivery check
 points at tmpfs) instead of moving the suite back to `/var/tmp`
 (`e86603f94`).
+
+**Update (2026-12-25, commit `cd58a2713`):** a suite killed at the 1500 s cap
+never runs pytest's own session cleanup, so its tmpfs tree stayed charged to the
+dead delivery cgroup and then reparented to `mishe-plants.slice`, pushing the
+slice over `memory.high`: every later process throttled in
+`mem_cgroup_handle_over_high` and the next check crawled to another timeout
+(measured 2026-12-25: `rtail-plants.slice` 3.33G against a 3G high, PSI ~78%,
+five leftover `pytest-N` trees totalling ~2.5G, four consecutive hurting checks).
+`reclaim_stale_pytest_temps()` now removes, before the suite starts, any
+`pytest-N` base temp tree under the suite temp that is not the `pytest-current`
+symlink target and has no entry fresher than 600 s
+(`STALE_PYTEST_TEMP_AGE_S`); each reclaimed name is written to stderr.

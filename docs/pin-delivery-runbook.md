@@ -222,6 +222,16 @@ re-raising `TimeoutExpired`, so the log exists even though the command did
 not finish. Both paths keep this evidence only from the change that added
 it: an older record whose check output is just `timed out after N seconds`
 holds no partial progress to recover.
+
+A check killed at the timeout also leaves its pytest base temp tree behind on
+tmpfs: pytest's own cleanup never ran, and the tree stays charged to the dead
+delivery cgroup and reparents to the plant slice. Before the next suite runs,
+`delivery_check.py` reclaims any `pytest-N` tree under the suite temp that is not
+the `pytest-current` target and has no entry fresher than 600 s (commit
+`cd58a2713`), naming each reclaimed tree on stderr. One timeout therefore no
+longer leaves the slice above `memory.high` and makes later checks crawl to
+their own timeouts.
+
 ## When the `wait` stage dominates
 
 `mishe check pin-delivery` splits a promotion into `check`, `wait`, `activate`
