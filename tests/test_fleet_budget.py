@@ -113,6 +113,30 @@ def test_sibling_budget_free_reads_routes_table_and_holds_when_its_route_retired
     assert signal_store.read(main, "budget-free", now=NOW).value == "GREEN"
     sig = signal_store.read(sib, "budget-free", now=NOW)
     assert sig.value is None and sig.state != signal_store.OK
+    assert sig.reason == "no free route this roster can use is selectable"
+
+
+def test_sibling_budget_free_matches_a_named_account_routes_key(tmp_path):
+    # A routed free candidate's account is part of its budget key. Dropping it from the
+    # sibling's key set left no tracked route and widened the verdict back to source-wide,
+    # so a cooling named-account route read GREEN on another route's capacity.
+    repo, main, units, sib, _ = _world(tmp_path)
+    budget = json.loads((main / "engine" / "budget.json").read_text())
+    budget["free_models"] = {
+        "omp:x:go-a": {"free": True, "in_routes": True},
+        "omp:y:-": {"free": True, "in_routes": True},
+    }
+    budget["cooling"] = {"omp:x:go-a": {"active": True, "until": NOW * 1000 + 60000}}
+    (main / "engine" / "budget.json").write_text(json.dumps(budget))
+    (sib / "engine").mkdir()
+    (sib / "engine" / "routes.json").write_text(json.dumps({
+        "version": 1, "roles": {"docs": [
+            {"engine": "omp", "model": "x", "account": "go-a", "free": True}]}}))
+    fleet_budget.publish(repo, main, units, now=NOW)
+    assert signal_store.read(main, "budget-free", now=NOW).value == "GREEN"
+    sig = signal_store.read(sib, "budget-free", now=NOW)
+    assert sig.value == "RED"
+    assert sig.reason == "all 1 free routes this roster can use are cooling"
 
 
 def test_dead_producer_expires_the_mirror(tmp_path):

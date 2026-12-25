@@ -100,9 +100,11 @@ def sibling_free_keys(dst_home) -> set | None:
             if not isinstance(cands, list):
                 continue
             for cand in cands:
-                if (isinstance(cand, dict) and cand.get("free") is True
-                        and isinstance(cand.get("model"), str)):
-                    keys.add(f"omp:{cand['model']}:-")
+                if isinstance(cand, dict) and cand.get("free") is True and isinstance(cand.get("model"), str):
+                    # Same key the router uses: the candidate's account is part of it, so a
+                    # free route on a named account is matched instead of silently dropped
+                    # (an empty intersection would widen the verdict back to source-wide).
+                    keys.add(engine_router.candidate_key({**cand, "engine": cand.get("engine") or "omp"}))
     engines = home / "engines"
     if engines.is_dir():
         for path in sorted(engines.glob("*.json")):
@@ -147,6 +149,8 @@ def derive_free(budget: dict, now: float, *, keys: set | None = None) -> tuple[s
             keys = None
     free = admitted
     if not free:
+        if keys is not None:
+            return None, "no free route this roster can use is selectable"
         return None, "no free route is registered"
     cooling = budget.get("cooling") or {}
     # `active` is only the producer's opinion at its write time; the router itself judges by `until`

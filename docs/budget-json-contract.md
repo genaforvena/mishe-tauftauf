@@ -425,8 +425,12 @@ rule above. The codex reader writes the same field from a provider refusal's win
   a sibling whose roster names no model the shared `free_models` tracks keeps the source-wide
   verdict (2026-12-24: tgft's only model was cooling while the source plant's 3 other free
   routes kept a GREEN reading that drove ~600 wasted 429 wakes a day). When the restriction is
-  active the reason names it (`all 1 free routes this roster can use are cooling`); an untracked
-  roster keeps the source wording (`7 of 7 free routes admit work`).
+  active the reason names it (`all 1 free routes this roster can use are cooling`); a
+  tracked route that is retired or absent from `in_routes` reads UNKNOWN (`no free route
+  this roster can use is selectable`), and an untracked roster keeps the source wording
+  (`7 of 7 free routes admit work`). Routed candidates are keyed as the router keys them
+  (`engine:model:account`, account `-` when null), so a free route on a named account
+  restricts the verdict instead of falling through to source-wide.
   Before writing, the
   mirror checks the binding itself (`fleet_budget.isolation_problems`): a sibling whose
   site records another prefix in `plant.json`, or whose units name another home, is
