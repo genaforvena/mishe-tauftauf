@@ -427,3 +427,35 @@ def test_non_systemctl_command_is_not_retried(monkeypatch):
     with pytest.raises(fence.subprocess.CalledProcessError):
         fence.command(['git', 'status'], sleep=lambda s: None)
     assert len(calls) == 1
+
+
+def test_inventory_skips_a_sibling_promoter_running_another_plants_stable_pin(tmp_path, monkeypatch):
+    """The hand-installed sibling delivery-cadence promoters run main's pin; a sibling promotion must not treat them as its wrong-pin consumers."""
+    from mishe_tauftauf import release_promotion as rp
+    main_repo = tmp_path / "mishe-tauftauf"
+    main_home = main_repo / ".mishe-tauftauf"
+    main_release = main_home / "releases" / ("m" * 40)
+    (main_release / "src").mkdir(parents=True)
+    (main_home / "runtime").mkdir()
+    (main_home / "runtime" / "current").symlink_to(main_release)
+    home = tmp_path / "finest-tunes" / ".mishe-tauftauf"
+    home.mkdir(parents=True)
+    (home / "plant.json").write_text('{"prefix": "tgft"}')
+    name = "tgft-producer-delivery-cadence.service"
+    timer = "tgft-producer-delivery-cadence.timer"
+    env = ("PYTHONPATH=" + str(main_home / "runtime" / "current" / "src")
+           + f" MISHE_SEED_HOME={home} MISHE_REPO={main_repo} MISHE_WORKLOAD_SLICE=tgft-plants.slice")
+    unit = tmp_path / "u" / name
+    rows = {name: dict(FragmentPath=str(unit),
+                       ExecStart=_exec(f"-m mishe_tauftauf --home {home} signal run delivery-cadence"),
+                       Environment=env, ActiveState='inactive')}
+
+    def command(args):
+        if 'tgft-*.service' in args: return json.dumps([{'unit': name}])
+        if 'tgft-*.timer' in args: return json.dumps([{'unit': timer}])
+        return name
+
+    monkeypatch.setattr(fence, 'command', command)
+    monkeypatch.setattr(fence, 'properties', lambda n: dict(rows[n]))
+    monkeypatch.setattr(rp, 'config_paths', lambda h: [unit])
+    assert fence.inventory(home) == {}

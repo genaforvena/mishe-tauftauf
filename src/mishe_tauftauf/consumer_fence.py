@@ -110,6 +110,10 @@ def inventory(home, previous=None, deadline=None):
     for name in sorted(names):
         row = properties(name, deadline=deadline) if deadline is not None else properties(name)
         if pin_independent(row): continue
+        # A sibling promoter running another plant's stable pin (its MISHE_REPO) serves this home
+        # as data; it is not a consumer of this site's pin and must not fail this promotion.
+        from mishe_tauftauf import release_boundary
+        if release_boundary.cross_pin_environment(row.get('Environment', ''), home): continue
         exec_start = row.get('ExecStart', '')
         explicit_site = '--home ' + str(home) + ' ' in exec_start
         if row.get('FragmentPath') not in owned and not explicit_site and name not in previous: continue

@@ -516,3 +516,47 @@ def test_drain_returns_when_only_the_observed_pin_remains(tmp_path):
                         pending_old=lambda r, i: [{"unit": "mishe-wake@genome.service", "invocation": "x",
                                                    "start_us": 1, "pids": [1]}],
                         expected=pin) == 0
+
+
+def test_a_sibling_promoter_on_another_plants_stable_pin_is_accepted(tmp_path, monkeypatch):
+    """Genome's hand-installed sibling promoters run main's pin (MISHE_REPO=main checkout) while serving the sibling home.
+
+    2026-12-25 finest-tunes deliver-run-081905: the first sibling promotion to pass its check then
+    failed observe with `loaded pin differs ...: tgft-producer-delivery-cadence.service` because
+    its PYTHONPATH names main's runtime/current, not the sibling's.
+    """
+    home, release = _site(tmp_path)
+    stable = home / "runtime" / "current"
+    main_repo = tmp_path / "main-repo"
+    main_home = main_repo / ".mishe-tauftauf"
+    main_release = main_home / "releases" / ("m" * 40)
+    (main_release / "src").mkdir(parents=True)
+    (main_home / "runtime").mkdir()
+    (main_home / "runtime" / "current").symlink_to(main_release)
+    unit = tmp_path / "u" / "tgft-producer-delivery-cadence.service"
+    unit.parent.mkdir()
+    pin = "PYTHONPATH=" + str(main_home / "runtime" / "current" / "src")
+    unit.write_text("[Service]\nEnvironment=" + pin + "\n")
+    monkeypatch.setattr(po.rp, "config_paths", lambda h: [unit])
+    env = pin + f" MISHE_SEED_HOME={home} MISHE_REPO={main_repo}"
+
+    def show(name, *props, **kw):
+        return {"LoadState": "loaded", "FragmentPath": str(unit), "Type": "oneshot",
+                "NeedDaemonReload": "no", "Environment": env}
+
+    assert po.check_units(home, stable, show=show, sleep=lambda s: None) == [unit.name]
+
+    def show_wrong_repo(name, *props, **kw):
+        return {**show(name), "Environment": env.replace(f"MISHE_REPO={main_repo}", "MISHE_REPO=/elsewhere")}
+
+    with pytest.raises(ValueError, match="loaded pin differs"):
+        po.check_units(home, stable, show=show_wrong_repo, sleep=lambda s: None)
+
+    sha_pin = "PYTHONPATH=" + str(main_release / "src")
+    unit.write_text("[Service]\nEnvironment=" + sha_pin + "\n")
+
+    def show_sha(name, *props, **kw):
+        return {**show(name), "Environment": sha_pin + f" MISHE_SEED_HOME={home} MISHE_REPO={main_repo}"}
+
+    with pytest.raises(ValueError, match="loaded pin differs"):
+        po.check_units(home, stable, show=show_sha, sleep=lambda s: None)

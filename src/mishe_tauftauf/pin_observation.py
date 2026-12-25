@@ -10,7 +10,9 @@ The probe fails closed: any missing or contradictory observation is an error, ne
 
   1. the stable pointer resolves to the release tree this probe runs from;
   2. every owned installed service is loaded from its unit file, needs no daemon reload and, when it is
-     pinned, is a oneshot whose loaded PYTHONPATH equals the one on disk and the stable path;
+     pinned, is a oneshot whose loaded PYTHONPATH equals the one on disk and the stable path (a
+     hand-installed sibling promoter may serve this site from another plant's live stable pin named
+     by its MISHE_REPO; it is loaded as its file says and skipped as a consumer of this site's pin);
   3. both operator wrappers name the stable path and no sha;
   4. the root-fs dual probe is installed and fresh;
   5. no consumer invocation that started before the pin moved is still running (a bounded drain of
@@ -94,7 +96,8 @@ def check_units(home: Path, stable: Path, show=_show, *, sleep=time.sleep, retri
             raise ValueError(f"owned installed service is not loaded: {unit_path.name}")
         if fields.get("FragmentPath") != str(unit_path):
             raise ValueError(f"owned service fragment mismatch: {unit_path.name}")
-        on_disk = boundary.unit_file_pins(unit_path.read_text())
+        text = unit_path.read_text()
+        on_disk = boundary.unit_file_pins(text)
         loaded = boundary.loaded_pins(fields.get("Environment", ""))
         if not on_disk and not loaded:
             continue
@@ -102,7 +105,10 @@ def check_units(home: Path, stable: Path, show=_show, *, sleep=time.sleep, retri
             raise ValueError(f"a pinned installed consumer is not a oneshot: {unit_path.name}")
         if fields.get("NeedDaemonReload") != "no":
             raise ValueError(f"pending daemon-reload: {unit_path.name}")
-        if not loaded or set(loaded) != set(on_disk) or loaded != [expected]:
+        # A hand-installed promoter may serve this site from another plant's stable pin (the repo
+        # it names as MISHE_REPO); it is loaded as its file says, just not on this site's pin.
+        cross = boundary.cross_pin_environment(fields.get("Environment", ""), stable.parent.parent)
+        if not loaded or set(loaded) != set(on_disk) or not (loaded == [expected] or (cross and loaded == on_disk)):
             raise ValueError(f"loaded pin differs from the unit file or the stable path: {unit_path.name}")
         checked.append(unit_path.name)
     return checked

@@ -142,6 +142,48 @@ def loaded_pins(environment_text):
     return [word for word in str(environment_text).split() if word.startswith("PYTHONPATH=")]
 
 
+def stable_site_pin(pin):
+    """The site home whose live ``runtime/current`` symlink a PYTHONPATH word names, else None.
+
+    A release directory (``releases/<sha>/src``) is not a stable pin; neither is a path whose
+    ``runtime/current`` is missing or not a symlink.
+    """
+    value = str(pin)
+    if value.startswith("PYTHONPATH="):
+        value = value[len("PYTHONPATH="):]
+    path = Path(value)
+    if path.name != "src" or path.parent.name != "current" or path.parent.parent.name != "runtime":
+        return None
+    current = path.parent
+    if not current.is_symlink():
+        return None
+    return current.parent.parent
+
+
+def cross_pin_environment(environment_text, home):
+    """True when an Environment serves ``home`` from another plant's stable pin it owns as its repo.
+
+    A sibling plant's hand-installed delivery-cadence promoter runs the main plant's pin
+    (``--home <sibling> --repo <main>``, ``MISHE_REPO=<main checkout>``) so a sibling whose own
+    pin trails still starts promotions with the current cadence code (2026-12-25: all five
+    sibling promoters). Such a unit is not a consumer of ``home``'s pin: its stable pointer is
+    the site home beside the ``MISHE_REPO`` checkout it names. Anything else — a release path,
+    or another plant's pin while naming a different repo — stays a normal pinned unit.
+    """
+    words = str(environment_text).split()
+    pins = [word for word in words if word.startswith("PYTHONPATH=")]
+    repos = [word[len("MISHE_REPO="):] for word in words if word.startswith("MISHE_REPO=")]
+    if not pins or not repos:
+        return False
+    home = Path(home).resolve()
+    repo_paths = {Path(repo).resolve() for repo in repos}
+    for pin in pins:
+        other = stable_site_pin(pin)
+        if other is None or other.resolve() == home or other.parent.resolve() not in repo_paths:
+            return False
+    return True
+
+
 def crate_binaries(manifest_text):
     """Binary names a Cargo.toml (external text, decoded at this boundary) builds: its [[bin]] names, else the package name."""
     try:
