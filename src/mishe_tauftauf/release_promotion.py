@@ -1792,6 +1792,82 @@ def _rearm_scan(home, *, clock, live_units, stop, skipped):
         armed.append(identity)
     return armed
 
+
+REVIEW_FINDING_REOFFER_S = 24 * 3600
+"""How long an open review finding waits before the owner is reminded again.
+
+``merge_review`` adds one ``review-<sha12>`` intention when a finding merges, and
+``owed.advance`` deletes an intention when a wake consumes it whether or not a
+disposition was recorded. An owner that yielded without deciding left the finding
+with no future reminder: measured 2026-12-25, 152 merged findings had no live
+decision (oldest 39 days) and only one review intention existed. Re-arm one
+daily ``review-findings`` intention per owner until every finding has a live
+disposition.
+"""
+
+
+def _review_alleges_defect(review: dict) -> bool:
+    """Whether the stored review rows name a concrete defect.
+
+    Mirrors ``checks/review-backlog.py``: a record whose rows carry no
+    ``suspicious`` verdict alleged nothing and owes missing evidence, not a
+    fix-or-revert decision. A record with no readable rows keeps its finding.
+    """
+    rows = (((review or {}).get("response") or {}).get("results")) or []
+    if not any(isinstance(row, dict) for row in rows):
+        return True
+    return any(isinstance(row, dict) and row.get("verdict") == "suspicious" for row in rows)
+
+
+def reoffer_open_review_findings(home, *, clock=time.time):
+    """Re-arm one daily reminder per owner for merged findings with no decision.
+
+    Returns the owners re-armed, for the poll's log line. An owner with a live
+    ``review-*`` intention is left alone (the fresh six-hour notice or a previous
+    reminder is already pending); a finding with a live disposition on
+    ``review-<sha12>`` is settled.
+    """
+    from . import dispositions, intentions
+
+    now = clock()
+    try:
+        rows = release_records.records(home, Path(home) / "work" / "releases")
+    except release_records.ReleaseRecordsUnknown:
+        return []
+    open_by_owner: dict[str, list[dict]] = {}
+    for row in rows:
+        if "error" in row:
+            continue
+        current = row.get("fields") or {}
+        if current.get("phase") != "delivered" or current.get("review_state") != "action-needed":
+            continue
+        if not _review_alleges_defect(current.get("review")):
+            continue
+        sha = current.get("sha")
+        owner = current.get("owner")
+        if (not isinstance(sha, str) or len(sha) < 12
+                or not isinstance(owner, str)
+                or not set(owner) <= set("abcdefghijklmnopqrstuvwxyz0123456789-")
+                or owner[0] in "-"):
+            continue
+        if dispositions.active(home, "review-" + sha[:12], now=now) is not None:
+            continue
+        open_by_owner.setdefault(owner, []).append(current)
+    reminded = []
+    for owner, findings in sorted(open_by_owner.items()):
+        if any(str(item.get("id", ""))[:7] == "review-" for item in intentions.list_(home, owner)):
+            continue
+        oldest = min(findings, key=lambda r: r.get("reviewed_at") or r.get("delivered_at") or r.get("created_at") or 0)
+        sha12 = str(oldest.get("sha"))[:12]
+        intentions.add(
+            home, owner, "review-findings",
+            note=(f"{len(findings)} release review finding(s) still have no recorded fix-or-revert decision "
+                  f"(oldest review-{sha12}); decide each and record the disposition on review-<sha12>"),
+            due=now + REVIEW_FINDING_REOFFER_S)
+        reminded.append(owner)
+    return reminded
+
+
 INCONCLUSIVE_RERUN_MAX_PER_POLL = 3
 """Inconclusive re-runs one ``work poll`` may arm."""
 

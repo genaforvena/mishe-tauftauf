@@ -3900,3 +3900,50 @@ def test_legacy_sibling_release_rolls_back_to_its_own_existing_tree(tree, tmp_pa
     # the pin mirror names the release directory's main sha, not the sibling repo's HEAD
     p.point(home, legacy)
     assert read_json(home / "health" / "runtime-release.json")["sha"] == old
+
+
+def _finding_record(home, identity, sha, *, owner="docs", verdict="suspicious",
+                    review_state="action-needed", reviewed_at=1_800_000_000.0):
+    write_json(p.record_path(home, identity), {
+        "id": identity, "sha": sha, "phase": "delivered", "owner": owner,
+        "review_pending": False, "review_state": review_state, "reviewed_at": reviewed_at,
+        "review": {"response": {"results": [{"verdict": verdict, "reason": "concrete defect"}]}},
+    })
+
+
+def test_reoffer_open_review_findings_reminds_owner_once_until_decided(tmp_path):
+    """A finding's one-shot intention is consumed by a wake even without a decision;
+    the work poll must re-arm a daily reminder until a disposition settles it."""
+    from mishe_tauftauf import dispositions, intentions
+    now = 1_800_100_000.0
+    sha = "a" * 40
+    _finding_record(tmp_path, "r1", sha)
+
+    assert p.reoffer_open_review_findings(tmp_path, clock=lambda: now) == ["docs"]
+    pending = {item["id"]: item for item in intentions.list_(tmp_path, "docs")}
+    assert "review-findings" in pending
+    assert pending["review-findings"]["due"] == now + p.REVIEW_FINDING_REOFFER_S
+    assert sha[:12] in pending["review-findings"]["note"]
+
+    # The pending reminder stops a second arm on the next poll.
+    assert p.reoffer_open_review_findings(tmp_path, clock=lambda: now + 60) == []
+
+    # A live decision settles the finding; consuming the reminder leaves nothing to re-arm.
+    dispositions.set_disposition(tmp_path, "review-" + sha[:12], "known", "docs",
+                                 "fixed downstream", ttl=3600, now=now)
+    intentions.remove(tmp_path, "docs", "review-findings")
+    assert p.reoffer_open_review_findings(tmp_path, clock=lambda: now + 120) == []
+
+
+def test_reoffer_skips_findings_that_allege_nothing_and_existing_notice(tmp_path):
+    from mishe_tauftauf import intentions
+    now = 1_800_100_000.0
+    _finding_record(tmp_path, "r1", "b" * 40, verdict="unknown", owner="docs")
+    assert p.reoffer_open_review_findings(tmp_path, clock=lambda: now) == []
+    assert intentions.list_(tmp_path, "docs") == []
+
+    # The fresh merge notice on review-<sha12> is already pending for that owner.
+    _finding_record(tmp_path, "r2", "c" * 40, owner="health")
+    intentions.add(tmp_path, "health", "review-" + "c" * 12,
+                   note="Decide a concrete fix or revert", due=now + 3600)
+    assert p.reoffer_open_review_findings(tmp_path, clock=lambda: now) == []
