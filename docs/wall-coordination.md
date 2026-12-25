@@ -912,7 +912,11 @@ not alter those thresholds.
 `checks/wake-duration.py` publishes the paired wake span itself (first select or
 `none` to the wake's final outcome, so a fallback retry that yields counts the
 full span) over the last 24 hours: p50/p90/max, the outcome
-split, the hard caps by role and by selected routing candidate, and the slowest wakes. It is the wake-side
+split, the hard caps by role and by selected routing candidate, and the slowest wakes.
+Each hard cap is also classed by its state at cut from the outcome row's `idle_s`/`procs`:
+`producing` (still working at the cap, under 300 s idle), `silent at cut` (a long idle with
+a live child or background job deferring the idle cut to the cap, naming the roles and how
+many had live procs) or `unknown` for rows without those fields. It is the wake-side
 counterpart to `delivery-time`: it turns RED at p90 30 minutes or 6 hard caps in
 the window, the tail that extends the activation drain, and UNKNOWN when the
 ledger is unreadable or fewer than 20 wakes pair. Measured 2026-12-24: 415

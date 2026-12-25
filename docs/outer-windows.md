@@ -192,7 +192,9 @@ rejected bash calls). A tool that ran and failed is not counted.
 
 The `wake-waste` and `wake-wait-stall` signals describe retained incidents (discarded wakes for two hours,
 receiptless select-only starts for 24 hours), not live processes or pending reconciliation. A later yield can
-reconcile the dispatch while these signals stay RED until the incident ages out; a reported running job was
+reconcile a discarded wake's dispatch while its incident stays counted until it ages out; a receiptless
+select-only start is cleared once the next wake reconciles it (guard-stopped starts included, since
+`cf84ea927`). A reported running job was
 running when the wake was cut.
 Read the current dispatch and later yield receipts to establish recovery separately.
 
