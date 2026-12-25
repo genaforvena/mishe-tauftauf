@@ -1503,6 +1503,15 @@ A missing, stale, failed or unknown device read adds no clause, so
 `peer offline: off tailnet or unreachable` is not read as a phone that is off or away when it
 is still on the home Wi-Fi.
 
+The map's Ilya marker reads the Redmi10 body row for home presence too, and since 73d08b18f a
+stale body row no longer forces `phone presence UNKNOWN` when the same fresh network-devices
+probe lists the phone associated: the marker evidence then reads `phone home (Redmi10 on Wi-Fi
+5 GHz -31 dBm via network probe; body row: last phone row 24 h old)`, naming the probe as the
+source and keeping the body row's reason. A fresh `ok` body row keeps the short `phone home
+(Redmi10 on Wi-Fi, effective age ...)`; a stale, failed or undated body row with a missing,
+stale, malformed or `ABSENT` probe still reads `phone presence UNKNOWN (<body reason>)`,
+because an absent listing is not evidence the phone is away.
+
 The same line may add `spool lost N rows MM-DD HH:MMZ (oldest-first; not the cause)`. The phone app
 buffers observations in a bounded spool; when it fills, it discards the oldest
 rows and records how many. That record is the only evidence of loss on the
