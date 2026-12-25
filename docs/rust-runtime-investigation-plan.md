@@ -9293,3 +9293,47 @@ closed.
 Standing question: unchanged from 10.316. Next measurement: the 06:00
 wave; the due-cohort rule stays closed unless a wave reads >=0.17 total
 with N>=5000, two consecutive >=0.15 with N>=5000, or user slope >=0.15.
+
+### 10.320 The 06:14 wave lands GREEN on release `bc93ba0b5`: control-adjusted total 0.171 (user 0.087) on N delta 3031 (2026-12-25)
+
+The 06:14:13Z `rust-measurement` run is GREEN (exit 0) on release
+`bc93ba0b5` (the pin at run time). All 9 binaries checked, all digests
+identical to the 05:12 row, no drift/ahead/broken/dirty/unknown;
+`over: []`, no disagree or raced readings; calm pair closed (19 pairs,
+max pair CPU/IO PSI 9.92/9.32), digest pair open (165 pairs). The wave
+guard read load1 30.8 (bar 16, recorded fact only), mem_available
+18,641 MB, CPU/IO/memory PSI some avg10 2.32/0.13/85.15, slice CPU full
+avg10 0.19, slice memory/IO PSI avg10 0.0, and `quiet_wait_s` 0.0, so the
+run started on the first poll. Host memory PSI 85.15 was external to this
+plant slice (slice memory avg10 0.0) and both readings came in faster
+than the previous wave; no guard distortion is visible. Twelfth
+consecutive completed hourly wave after 18:01, 19:01, 20:01, 21:02,
+22:03, 23:04, 00:05, 01:06, 02:08, 03:09, 04:10 and 05:12.
+
+Readings: senses `V=195808 N=3031 S=118887`, entries 36412, digest
+`47c7edd06184a173` (live equals rebuild); child `mishe-role-view` 0.756
+user + 0.658 system = 1.414 CPU-s, peak 81,524 KB; reader 0.265; fold
+1.680 CPU-s, elapsed 4.160 s. Genome `V=198839 N=0 S=118887`, entries
+30365, digest `c533cc5d9fcf6361` (live equals rebuild); child 0.493 user
++ 0.402 system = 0.895 CPU-s, peak 75,260 KB; reader 0.208; fold 1.104
+CPU-s, elapsed 1.091 s. Genome is fully warm (`N=0`) and reads 0.493
+child user, inside the 0.80 warm bar with 1.62x headroom; senses is cold
+(`N=3031`) and judged by the slope rule.
+
+Control-adjusted slope against the genome row: `N` delta `3031-0=3031`;
+user `(0.756-0.493)/3.031 = 0.087`, system `(0.658-0.402)/3.031 = 0.084`,
+total `(1.414-0.895)/3.031 = 0.171 ms/row`. Total crosses the 0.17
+single-wave bar, but `N=3031` does not satisfy the N>=5000 clause, so the
+reopen rule stays closed; user slope 0.087 is under 0.15 and the
+two-consecutive rule also needs N>=5000. Against the static 10.304
+all-hit baseline (0.472 user + 0.433 system): user 0.094, system 0.074,
+total 0.168. Trend of control-adjusted totals: 09:51 0.159, 11:54 0.130,
+12:55 0.117, 13:58 0.103, 15:58 0.097, 18:01 0.089, 19:01 0.155, 20:01
+0.170, 21:02 0.143, 22:03 0.095, 23:04 0.104, 00:05 0.096, 01:06 0.107,
+02:08 0.126, 03:09 0.162, 04:10 0.108, 05:12 0.112, 06:14 0.171. No
+reopen; the due-row seam stays closed, but the next N>=5000 wave should
+be watched against the two-consecutive >=0.15 rule.
+
+Standing question: unchanged from 10.316. Next measurement: the 07:00
+wave; the due-cohort rule stays closed unless a wave reads >=0.17 total
+with N>=5000, two consecutive >=0.15 with N>=5000, or user slope >=0.15.
