@@ -540,7 +540,7 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   sibling's pin names a mishe commit absent from the sibling's own checkout —
   2026-12-16: gk/bssh/rtail ran a 2026-11-26 pin 3112 commits behind and
   nginx2root a 2026-11-20 pin while the pin leg judged agreement only), or a dead root-fs probe,
-  or a role config (`engines/*.json` in a plant's site home) that is readable JSON
+  or a role config (`engines/ROLE.json` in a plant's site home) that is readable JSON
   but names no `budget_signal`, or names one its site's `signals/registry.json` does
   not register, or names one it registers whose reading was observed and has since
   expired (`UNKNOWN`/`STALE` with a last observation: the gate exists but its producer

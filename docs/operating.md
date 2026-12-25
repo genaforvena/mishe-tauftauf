@@ -849,7 +849,7 @@ signal with `budget_signal` in `SITE_HOME/engines/ROLE.json`. Without that field
 role falls back to the aggregate `budget` signal, which goes RED on any account alert
 (a stale or unreadable account): a paid role then waits on an unrelated account and a
 free-model role waits on paid accounts instead of `budget-free`. The `fleet-budget`
-duty reports every readable `engines/*.json` that names no `budget_signal`, or names
+duty reports every readable `engines/ROLE.json` that names no `budget_signal`, or names
 one its site does not register, or names a registered one whose reading was observed
 and has since expired (UNKNOWN/STALE: the gate exists but no producer refreshes it),
 as a finding on its signal (malformed configs are left to their own validator). The unregistered shape holds just as hard: `signal_store.read`
