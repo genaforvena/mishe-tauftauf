@@ -10,7 +10,8 @@ Measurements are from 2026-12-19 UTC; no device address, household speech or aud
 here.
 
 Mishe's own side is in `checks/gbt-speaker-usage.py` (the `speaker-usage` reading written into
-gbt's site home), `checks/household-mouth.py` (which output a line actually reached),
+gbt's site home; a speaker link that reads `not-connected` is named as a disconnected link,
+distinct from a bridge misroute to the default sink), `checks/household-mouth.py` (which output a line actually reached),
 `tools/household_responder.py` (the mouth: Bose first, Note3 fallback),
 `tools/household_call_watcher.py` (sends a call and its text-around-us context heard since the last
 answered call as a DM that wakes the `speaker` mind like any other role), and the `speaker` role's

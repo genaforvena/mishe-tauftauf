@@ -102,7 +102,9 @@ def link_state(text: str) -> str:
     file says nothing about the link, and the speaker routing treats that as its fallback.
     """
     word = text.strip().lower()
-    return word if word in (GBL_CONNECTED, GBL_DISCONNECTED) else "unknown"
+    if word in (GBL_DISCONNECTED, "not-connected"):
+        return GBL_DISCONNECTED
+    return word if word == GBL_CONNECTED else "unknown"
 
 
 def bridge_stream_status(text: str) -> tuple[float | None, bool | None]:

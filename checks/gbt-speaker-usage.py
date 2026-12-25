@@ -16,6 +16,8 @@ Two separate readings, both needed:
 * ``route``: the inner ``pw-play`` of the audio service is linked to ``bluez_output.<addr>``.
   Read from ``pw-link -l`` (the actual graph) and ``pactl list short sink-inputs`` (stream -> sink
   id). A stream feeding any other sink is RED and names that sink: that is the 2026-12-19 defect.
+  When ``link-status`` says the speaker link is ``not-connected`` the same RED says the link is
+  down, because the speaker being off/unreachable is not a bridge misroute.
 * ``flow``: bytes that ``pw-play`` took in since the previous run, read from
   ``/proc/<pid>/io`` ``rchar`` (not ``wchar``: PipeWire moves audio through a memfd, so
   ``wchar`` stays near zero while the player consumes audio). Silence counts: the hub plays a
@@ -37,6 +39,7 @@ Usage: gbt-speaker-usage.py [--sibling-home PATH] [--state PATH] [--devices PATH
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import subprocess
 import sys
@@ -45,6 +48,20 @@ from pathlib import Path
 
 GREEN, RED, UNKNOWN = 0, 2, 3
 SIGNAL = "speaker-usage"
+
+
+def _household_text():
+    """The approved link-status boundary, or None when it cannot be loaded (fail closed)."""
+    path = Path(__file__).resolve().parents[1] / "tools" / "household_text.py"
+    try:
+        spec = importlib.util.spec_from_file_location("household_text", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except (OSError, ImportError, AttributeError):
+        return None
+
+
 # Silence is played at 48 kHz stereo s16 = 192000 B/s; a path below a tenth of that for a whole
 # period is not "quiet", it is not being drained. The receiver holds 5 s, so one period of a
 # slow drain must still move this much.
@@ -212,7 +229,15 @@ def measure(*, devices: Path, link_status: Path, state: Path, now: float | None 
     reading = {"verdict": GREEN, "sink": actual, "want": name, "pid": pid,
                "bytes_per_s": rate, "link_status": link}
     if not same_sink(actual, name):
-        reading.update(verdict=RED, why=f"audio is routed to {actual}, not {name}")
+        ht = _household_text()
+        if ht is not None and ht.link_state(link) == ht.GBL_DISCONNECTED:
+            # The 2026-12-25 repeated shape: the speaker is off/unreachable, pw-play falls back
+            # to the default sink, and a bare route message would look like a bridge misroute.
+            reading.update(verdict=RED,
+                           why=f"speaker link not connected (link-status={link}); "
+                               f"audio falls back to {actual}, not {name}")
+        else:
+            reading.update(verdict=RED, why=f"audio is routed to {actual}, not {name}")
         return reading
     if rate is None:
         reading.update(verdict=UNKNOWN, why=note)

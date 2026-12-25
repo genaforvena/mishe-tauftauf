@@ -381,6 +381,7 @@ def test_the_link_word_is_decoded_by_the_household_boundary(tmp_path, monkeypatc
     """gbt's link-status is a textual boundary: household_text reads it, the mouth only routes."""
     assert resp.ht.link_state(" connected\n") == resp.ht.GBL_CONNECTED
     assert resp.ht.link_state("disconnected\n") == resp.ht.GBL_DISCONNECTED
+    assert resp.ht.link_state("not-connected\n") == resp.ht.GBL_DISCONNECTED
     for junk in ("", "\n", "connecting", "CONNECT\n"):
         assert resp.ht.link_state(junk) == "unknown"
     site, work = _site(tmp_path)

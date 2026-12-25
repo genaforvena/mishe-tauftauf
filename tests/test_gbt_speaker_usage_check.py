@@ -53,6 +53,18 @@ def test_the_2026_12_19_misroute_to_the_default_sink_is_red(monkeypatch, devices
     assert "iec958" in r["why"] and WANT in r["why"]
 
 
+def test_a_disconnected_speaker_link_is_named_as_disconnected_not_a_misroute(
+        monkeypatch, devices, link_status, tmp_path):
+    """2026-12-25: the Bose is off; pw-play falls back to S/PDIF and the RED must not
+    read like the 2026-12-19 bridge misroute (link-status really says not-connected)."""
+    link_status.write_text("not-connected\n", encoding="utf-8")
+    r = reading(monkeypatch, devices, link_status, tmp_path,
+                sink="alsa_output.pci-0000_2d_00.4.iec958-stereo")
+    assert r["verdict"] == gsu.RED
+    assert "not connected" in r["why"] and "not-connected" in r["why"]
+    assert "iec958" in r["why"] and WANT in r["why"]
+
+
 def test_a_routed_but_stalled_path_is_red(monkeypatch, devices, link_status, tmp_path):
     r = reading(monkeypatch, devices, link_status, tmp_path, sink=WANT + ".1", rate=100.0)
     assert r["verdict"] == gsu.RED
