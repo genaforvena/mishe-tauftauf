@@ -1386,6 +1386,36 @@ def test_rssi_motion_footer_reports_router_correlation_and_limits(tmp_path):
     assert "newest RSSI 22 s old" in svg
 
 
+def test_rssi_motion_footer_names_failed_verdict_gate(tmp_path):
+    site = _site(tmp_path, _activity({}))
+    mr.configure(str(site))
+    path = site / "senses/map/rssi-motion-router-station.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({
+        "generated_utc": mr.NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "vantage": "router-station", "state": "NO_SIGNAL", "newest_rssi_age_s": 257,
+        "house": {
+            "joined": 1567, "active": 237,
+            "auc": {"rssi_std": 0.587, "rssi_step": 0.585, "level_dev": 0.509},
+            "p_shift_null": {"rssi_std": 0.04, "rssi_step": 0.04},
+            "best_variance_feature": "rssi_std", "lead_over_level": 0.078,
+            "stratified_by_hour": {"hours_used": 18,
+                                    "p_shift_null": {"rssi_std": 0.04}},
+        },
+        "phone_motion_unknown_buckets": 2316,
+    }))
+    footer = mr.rssi_motion_footer()
+    assert ("NO_SIGNAL (gate failed: auc 0.587 < 0.60); "
+            "variability AUC 0.587 vs level 0.509") in footer
+    # A report without the gate inputs keeps the old wording and invents no threshold.
+    doc = json.loads(path.read_text())
+    doc["house"].pop("lead_over_level")
+    path.write_text(json.dumps(doc))
+    old = mr.rssi_motion_footer()
+    assert "NO_SIGNAL; variability AUC 0.587" in old
+    assert "gate failed" not in old
+
+
 def test_rssi_motion_footer_keeps_stale_or_missing_report_unknown(tmp_path):
     site = _site(tmp_path, _activity({}))
     mr.configure(str(site))

@@ -375,6 +375,40 @@ def run(site, log, now, vantage="redmi10"):
     return out
 
 
+def _num(value):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value))
+
+
+def gate_line(house):
+    """Which verdict gate a NO_SIGNAL study failed, e.g. ``auc 0.587 < 0.60``; '' if unknown or met.
+
+    The lines already print AUC and p values, but a reader who sees p <= 0.05 beside NO_SIGNAL
+    cannot see that the AUC is under AUC_MIN: the live 2026-12-25 router-station report read
+    ``NO_SIGNAL; variability AUC 0.587 vs level 0.509; day-shift p=0.040``. Named from the
+    study's own best variance feature; missing or non-numeric inputs return '' so no threshold
+    is claimed without the number that failed it.
+    """
+    if not isinstance(house, dict):
+        return ""
+    best = house.get("best_variance_feature")
+    auc = house.get("auc") if isinstance(house.get("auc"), dict) else {}
+    pvals = house.get("p_shift_null") if isinstance(house.get("p_shift_null"), dict) else {}
+    lead = house.get("lead_over_level")
+    if best not in ("rssi_std", "rssi_step"):
+        return ""
+    if not (_num(auc.get(best)) and _num(pvals.get(best)) and _num(lead)):
+        return ""
+    failed = []
+    if auc[best] < AUC_MIN:
+        failed.append("auc %.3f < %.2f" % (auc[best], AUC_MIN))
+    if pvals[best] > P_MAX:
+        failed.append("p %.3f > %.2f" % (pvals[best], P_MAX))
+    if lead < LEAD_MIN:
+        failed.append("lead %.3f < %.2f" % (lead, LEAD_MIN))
+    return ", ".join(failed)
+
+
 def summary(res):
     h = res.get("house") or {}
     vantage = res.get("vantage") or "redmi10"
@@ -398,9 +432,14 @@ def summary(res):
                   else "UNKNOWN")
     rot_text = (f"{rot_p}" if isinstance(rot_p, (int, float)) and not isinstance(rot_p, bool)
                 else "UNKNOWN")
+    gate_text = ""
+    if res["state"] == "NO_SIGNAL":
+        failed = gate_line(h)
+        if failed:
+            gate_text = f"; gate failed: {failed}"
     return (f"rssi-motion: {res['state']} house auc step {a['rssi_step']} std {a['rssi_std']} level {a['level_dev']}, "
             f"p {p} vs day-shift null, p {rot_text} vs rotation null, hour-stratified p {strat_text}, "
-            f"{h['joined']} buckets, {h['active']} active")
+            f"{h['joined']} buckets, {h['active']} active{gate_text}")
 
 
 def aggregate_line(results):

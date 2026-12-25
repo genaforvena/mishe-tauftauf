@@ -1853,7 +1853,11 @@ autocorrelation) while breaking its alignment with the label. It is not limited
 to 24 draws (smallest p 0.005) and does not assume the only confound is the
 daily rhythm; on the 2026-12-22 router-station report the day-shift p was 0.04
 (the floor) while the rotation p was 0.01. Read either p beside the AUC, which
-has no such floor. The hour-stratified p compares a mean over hour
+has no such floor. A `NO_SIGNAL` footer or signal line names the verdict gate
+that failed whenever the report carries the best variance feature, its AUC, p
+and lead, e.g. `NO_SIGNAL (gate failed: auc 0.587 < 0.60)` on the 2026-12-25
+router-station report; a report missing those inputs gets no gate clause
+rather than an invented threshold. The hour-stratified p compares a mean over hour
 strata, and each shift can keep a different set of hours usable
 (`hours_used`; on the 2026-12-09 router-station report the observed set had 18
 hours and the shifts kept 0 to 21), so it is a coarser screen than the pooled p.

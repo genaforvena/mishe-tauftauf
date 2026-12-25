@@ -274,6 +274,29 @@ def test_aggregate_line_names_the_current_router_verdict_with_its_numbers_when_p
     assert m.aggregate_line({"redmi10": phone, "router-station": dead}) == \
         "rssi-motion: UNKNOWN (redmi10) newest RSSI row is 999 s old"
 
+def test_no_signal_summary_names_the_failed_verdict_gate():
+    # Live 2026-12-25 router-station report: AUC 0.587 < 0.60 beside significant-looking p
+    # values and NO_SIGNAL. The line must name the gate that failed, or a reader cannot tell
+    # why a p <= 0.05 did not produce SIGNAL.
+    house = {"auc": {"rssi_step": 0.585, "rssi_std": 0.587, "level_dev": 0.509},
+             "p_shift_null": {"rssi_std": 0.04, "rssi_step": 0.04},
+             "p_rotation_null": 0.005,
+             "best_variance_feature": "rssi_std", "lead_over_level": 0.078,
+             "stratified_by_hour": {"p_shift_null": {"rssi_std": 0.04}},
+             "joined": 1567, "active": 237}
+    line = rm.summary({"state": "NO_SIGNAL", "house": house})
+    assert line.endswith("; gate failed: auc 0.587 < 0.60")
+    bad_p = dict(house, p_shift_null={"rssi_std": 0.12, "rssi_step": 0.12})
+    line2 = rm.summary({"state": "NO_SIGNAL", "house": bad_p})
+    assert "gate failed: auc 0.587 < 0.60, p 0.120 > 0.05" in line2
+    assert "gate failed" not in rm.summary({"state": "SIGNAL", "house": house})
+    thin = {k: v for k, v in house.items() if k != "lead_over_level"}
+    assert "gate failed" not in rm.summary({"state": "NO_SIGNAL", "house": thin})
+    assert rm.gate_line({"best_variance_feature": "rssi_std",
+                         "auc": {"rssi_std": True},
+                         "p_shift_null": {"rssi_std": 0.04}, "lead_over_level": 0.1}) == ""
+
+
 def test_summary_names_the_stale_vantage_and_never_reads_as_fresh_signal():
     m = rm
     # The retained stale result carries a SIGNAL study, but the top-level state is UNKNOWN

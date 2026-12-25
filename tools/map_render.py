@@ -49,6 +49,7 @@ import textwrap
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "src"))
 import map_tiles  # noqa: E402  (the terminal tile model; the text twin is drawn from it)
+import rssi_motion  # noqa: E402  (same verdict gates the signal line names)
 from mishe_tauftauf.redmi10_stream import MAX_ROW_AGE_S  # noqa: E402  (the reader's per-row gate)
 
 SITE = ""          # site root, set by configure()
@@ -917,12 +918,20 @@ def rssi_motion_footer():
             or active > joined):
         return "RSSI/camera correlation: UNKNOWN (router-station summary malformed)"
     report_age = max(0, (NOW - generated).total_seconds())
+    gate_txt = ""
+    if doc["state"] == "NO_SIGNAL":
+        try:
+            failed = rssi_motion.gate_line(house)
+        except Exception:  # noqa: BLE001 - explanation only; the verdict line stands without it
+            failed = ""
+        if failed:
+            gate_txt = " (gate failed: %s)" % failed
     return ("RSSI/camera activity correlation (router-station; house-wide correlation only, "
-            "not room presence or occupancy): %s; "
+            "not room presence or occupancy): %s%s; "
             "variability AUC %.3f vs level %.3f; day-shift p=%.3f; hour-stratified p=%.3f; "
             "%d buckets (%d active), phone motion UNKNOWN in %d buckets; newest RSSI %s old; "
             "report %s old."
-            % (doc["state"], auc["rssi_std"], auc["level_dev"], pvals["rssi_std"],
+            % (doc["state"], gate_txt, auc["rssi_std"], auc["level_dev"], pvals["rssi_std"],
                strat_p["rssi_std"], joined, active, doc["phone_motion_unknown_buckets"],
                map_tiles._age_text(input_age), map_tiles._age_text(report_age)))
 
