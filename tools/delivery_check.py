@@ -270,8 +270,11 @@ STALE_PYTEST_TEMP_AGE_S = 600.0
 A suite killed at the hard cap never runs pytest's own session cleanup, so its tmpfs
 tree stays charged to the dead delivery cgroup and then reparents to the plant slice.
 A live suite keeps touching entries under its tree every test, so a tree whose tree and
-direct children are all older than this is a dead run's; the active session's tree is
-also the ``pytest-current`` symlink target and is always kept.
+direct children are all older than this is a dead run's. The ``pytest-current`` symlink
+keeps its target only while that target is fresh: a killed run leaves the symlink
+pointing at its last tree, which would otherwise stay charged to the plant slice forever
+once the suite's temp moved off that tmpfs (2026-12-25: ``/dev/shm/t/pytest-of-mesh-home/
+pytest-1117``, 627 MiB, after 7211f2503 moved the rtail suite to the scratch mount).
 """
 
 
@@ -307,22 +310,29 @@ def reclaim_stale_pytest_temps(temp: Path, *, now: float | None = None,
     except OSError:
         return removed
     for base in bases:
+        current_link = base / "pytest-current"
         try:
-            current = (base / "pytest-current").resolve()
+            current = current_link.resolve()
         except OSError:
             current = None
         for tree in base.glob("pytest-*"):
             if tree.is_symlink() or not tree.is_dir() or tree.name == "pytest-current":
                 continue
             try:
-                if current is not None and tree.resolve() == current:
-                    continue
                 if now - freshest(tree) < age:
                     continue
+                is_current = current is not None and tree.resolve() == current
             except OSError:
                 continue
             shutil.rmtree(tree, ignore_errors=True)
+            if tree.exists():
+                continue
             removed.append(f"{base.name}/{tree.name}")
+            if is_current:
+                try:
+                    current_link.unlink()
+                except OSError:
+                    pass
     return removed
 
 
@@ -344,6 +354,18 @@ def hold_delivery_memory_floor():
         return None
     wake_memory.ensure_memory_high(unit, floor=DELIVERY_MEMORY_FLOOR_BYTES)
     return wake_memory.MemoryFloorGuard(unit, floor=DELIVERY_MEMORY_FLOOR_BYTES).start()
+
+
+def ram_suite_temp_dir() -> Path | None:
+    """The RAM tmpfs suite temp root when mounted and present, else None.
+
+    Independent of ``ram_tmp_mount``'s free-space check: a nearly full tmpfs is exactly
+    when its stale suite trees must still be reclaimed.
+    """
+    if not os.path.ismount(RAM_TMP_MOUNT):
+        return None
+    candidate = RAM_TMP_MOUNT / "t"
+    return candidate if candidate.is_dir() else None
 
 
 def check_worker_tmpdir(temp: Path | None) -> None:
@@ -368,10 +390,16 @@ def main() -> int:
         check_worker_tmpdir(temp)
         cargo = os.environ.get("CARGO") or shutil.which("cargo") or str(Path.home() / ".cargo" / "bin" / "cargo")
         env = dict(os.environ, PYTHONPATH="src")
+        stale_roots: list[Path] = []
         if temp is not None:
             temp.mkdir(parents=True, exist_ok=True)
             env["TMPDIR"] = str(temp)
-            for name in reclaim_stale_pytest_temps(temp):
+            stale_roots.append(temp)
+        ram_temp = ram_suite_temp_dir()
+        if ram_temp is not None and ram_temp != temp:
+            stale_roots.append(ram_temp)
+        for stale_root in stale_roots:
+            for name in reclaim_stale_pytest_temps(stale_root):
                 sys.stderr.write(f"reclaimed stale pytest temp tree {name}\n")
         # The repository-wide gates first: a failure here fails the delivery in seconds instead of
         # after the build and the full suite (see PRE_GATE_TESTS).

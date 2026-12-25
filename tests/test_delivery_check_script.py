@@ -17,6 +17,9 @@ import pytest
 def _no_cgroup_memory_limit(monkeypatch):
     """Keep suite_temp tests independent of the test runner's own cgroup."""
     monkeypatch.setattr(dc, "cgroup_memory_limit_bytes", lambda: None)
+    # Never sweep the host's real /dev/shm/t during a plain test run; the sweep tests
+    # point ram_suite_temp_dir at their tmp_path explicitly.
+    monkeypatch.setattr(dc, "ram_suite_temp_dir", lambda: None)
 
 
 def test_env_names_follow_the_binary_name():
@@ -501,10 +504,63 @@ def test_stale_killed_suite_temp_trees_are_reclaimed_but_live_ones_kept(tmp_path
         os.utime(tree / "popen-gw0", (old, old))
     (base / "pytest-current").symlink_to(base / "pytest-2")
     now = old + 3600
+    # pytest-2 is the live session's current tree: fresh entries keep it, symlink and all.
+    os.utime(base / "pytest-2" / "popen-gw0", (now - 5, now - 5))
     # pytest-3 is being written by a live concurrent suite: its worker dir is fresh.
     os.utime(base / "pytest-3" / "popen-gw0", (now - 5, now - 5))
     removed = dc.reclaim_stale_pytest_temps(tmp_path / "t", now=now)
     assert removed == ["pytest-of-mesh-home/pytest-1"]
     assert not (base / "pytest-1").exists()
-    assert (base / "pytest-2").exists()   # the pytest-current symlink target is live
+    assert (base / "pytest-2").exists()   # the fresh pytest-current target is live
+    assert (base / "pytest-current").is_symlink()
     assert (base / "pytest-3").exists()   # freshest entry inside, younger than the age bound
+
+
+def test_a_dead_runs_pytest_current_target_is_reclaimed_with_its_symlink(tmp_path):
+    # A killed suite leaves pytest-current pointing at its last tree. Once that tree is
+    # stale it must not be protected forever: moving suite temp to disk (7211f2503) would
+    # otherwise strand its shmem in the plant slice.
+    base = tmp_path / "t" / "pytest-of-mesh-home"
+    base.mkdir(parents=True)
+    old = 1000.0
+    tree = base / "pytest-1117"
+    (tree / "popen-gw0").mkdir(parents=True)
+    os.utime(tree, (old, old))
+    os.utime(tree / "popen-gw0", (old, old))
+    (base / "pytest-current").symlink_to(tree)
+    removed = dc.reclaim_stale_pytest_temps(tmp_path / "t", now=old + 3600)
+    assert removed == ["pytest-of-mesh-home/pytest-1117"]
+    assert not tree.exists()
+    assert not (base / "pytest-current").is_symlink()
+
+
+def test_main_sweeps_a_stale_ram_tmpfs_tree_when_its_suite_temp_is_on_disk(tmp_path, monkeypatch):
+    crate = tmp_path / "rust" / "tape"
+    crate.mkdir(parents=True)
+    (crate / "Cargo.toml").write_text('[package]\nname = "mishe-tape"\n')
+    scratch = tmp_path / "scratch"
+    ram = tmp_path / "ram" / "t"
+    old = 1000.0
+    stale = ram / "pytest-of-mesh-home" / "pytest-1117"
+    (stale / "popen-gw0").mkdir(parents=True)
+    os.utime(stale, (old, old))
+    os.utime(stale / "popen-gw0", (old, old))
+
+    def fake_build(crate_dir, target, cargo):
+        (target / "release").mkdir(parents=True)
+        (target / "release" / "mishe-tape").write_bytes(b"\x7fELF" + b"\0" * 8)
+
+    class Done:
+        returncode = 0
+
+    monkeypatch.setattr(dc, "build", fake_build)
+    monkeypatch.setattr(dc.subprocess, "run", lambda argv, **k: Done())
+    monkeypatch.setattr(dc.Path, "cwd", staticmethod(lambda: tmp_path))
+    monkeypatch.setattr(dc, "scratch_mount", lambda: scratch)
+    monkeypatch.setattr(dc, "ram_tmp_mount", lambda: None)  # suite temp lands on scratch
+    monkeypatch.setattr(dc, "ram_suite_temp_dir", lambda: ram)
+    monkeypatch.setattr(dc, "MAX_WORKER_TMPDIR_LEN", 10000)
+    monkeypatch.delenv("MISHE_TEST_TMPDIR", raising=False)
+    monkeypatch.setenv("MISHE_BUILD_CACHE", str(tmp_path / "cache"))
+    assert dc.main() == 0
+    assert not stale.exists(), "a stale tree on the RAM tmpfs must be reclaimed even when the suite temp moved to disk"

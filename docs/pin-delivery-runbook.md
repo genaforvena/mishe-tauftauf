@@ -227,8 +227,12 @@ A check killed at the timeout also leaves its pytest base temp tree behind in
 the suite temp directory: pytest's own cleanup never ran, and the tree stays
 charged to the dead delivery cgroup and reparents to the plant slice. Before
 the next suite runs, `delivery_check.py` reclaims any `pytest-N` tree under
-the suite temp that is not the `pytest-current` target and has no entry
-fresher than 600 s (commit `cd58a2713`), naming each reclaimed tree on stderr.
+the suite temp (and under `/dev/shm/t` when the suite's temp has moved to
+disk) that has no entry fresher than 600 s (commit `cd58a2713`), naming each
+reclaimed tree on stderr. The `pytest-current` symlink protects its target only
+while that target is fresh; a killed run's stale symlink target is reclaimed
+and the dangling symlink removed, so a tree stranded on the RAM tmpfs after the
+temp moved to disk does not stay charged to the plant slice forever.
 One timeout therefore no longer leaves the slice above `memory.high` and makes
 later checks crawl to their own timeouts.
 
