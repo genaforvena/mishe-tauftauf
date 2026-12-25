@@ -1186,7 +1186,7 @@
       "unknown_codes": [
         3
       ],
-      "covers": "user units left failed for more than an hour, named with their age, or repeating inside 15 min, and attributed to the site whose MISHE_SEED_HOME the unit's environment names (one user manager hosts several sites; a unit without one is named as site unknown, not dropped). Added 2026-12-08 after the 03:37Z CPU-starvation timeouts: the failure reporters (mishe-failed@*) themselves timed out, so the producers' failures never became signals and their residue read GREEN. Reads systemctl only; resets nothing. RED names each unit; UNKNOWN when systemctl or the monotonic timestamp is unreadable."
+      "covers": "user units left failed for more than an hour, named with their age, or repeating inside 15 min, and attributed to the site whose MISHE_SEED_HOME the unit's environment names (one user manager hosts several sites; a unit without one is named as site unknown, not dropped). Added 2026-12-08 after the 03:37Z CPU-starvation timeouts: the failure reporters (mishe-failed@*) themselves timed out, so the producers' failures never became signals and their residue read GREEN. A failed failure-report unit (<prefix>-failed@*.service, the OnFailure reporter itself) is RED after 5 min instead of an hour: its only trigger already fired and systemd never retries it, so a failed reporter is a lost report while the producer signal stays GREEN; its Result is named (timeout, etc.). Reads systemctl only; resets nothing. RED names each unit; UNKNOWN when systemctl or the monotonic timestamp is unreadable."
     },
     {
       "name": "unit-load-active",

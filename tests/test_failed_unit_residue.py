@@ -96,6 +96,30 @@ def test_old_residue_is_red_and_names_the_unit(check):
     assert "120 min" in line
 
 
+def test_failed_reporter_older_than_five_minutes_is_red_early(check):
+    # 2026-12-25: a reporter is triggered once and never retried, so a failed reporter is a
+    # lost report at once; the hour bound hid it while the producer signal stayed GREEN.
+    listing = "rtail-failed@rtail-producer-queue-low.service.service loaded failed failed Report\n"
+    run = fake_run(listing,
+                   {"rtail-failed@rtail-producer-queue-low.service.service": str(1000 * 1_000_000)},
+                   results={"rtail-failed@rtail-producer-queue-low.service.service": "timeout"})
+    code, line = check.sample(run, uptime=1000 + 600, max_age=3600)
+    assert code == 2
+    assert "failure-report unit(s) older than 5 min" in line
+    assert "rtail-failed@rtail-producer-queue-low.service.service [user] 10 min (timeout)" in line
+    assert "lost or timed out" in line
+
+
+def test_failed_reporter_within_five_minutes_is_green(check):
+    listing = "mishe-failed@mishe-producer-x.service.service loaded failed failed Report\n"
+    run = fake_run(listing,
+                   {"mishe-failed@mishe-producer-x.service.service": str(1000 * 1_000_000)},
+                   results={"mishe-failed@mishe-producer-x.service.service": "timeout"})
+    code, line = check.sample(run, uptime=1000 + 120, max_age=3600)
+    assert code == 0
+    assert line.startswith("GREEN")
+
+
 def test_recent_failure_is_green(check):
     listing = "mishe-producer-y.service loaded failed failed Producer\n"
     run = fake_run(listing, {"mishe-producer-y.service": str(9000 * 1_000_000)})

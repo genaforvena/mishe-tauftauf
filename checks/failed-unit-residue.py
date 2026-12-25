@@ -29,7 +29,11 @@ default, and ``--user``), each unit's ``InactiveEnterTimestampMonotonic``
 (the time it entered the failed state, on the monotonic clock measured
 against /proc/uptime), and, for units that are not old, the journal's
 repeated failure lines with their timestamps (``--user`` journal for user
-units, system journal for system units). It does not reset anything: a
+units, system journal for system units). A failed failure-report unit
+(``<prefix>-failed@*.service``, the OnFailure reporter itself) is measured
+against --reporter-max-age (default 300 s), because its only trigger already
+fired and systemd never retries it: a failed reporter is a lost report while
+the producer's signal still reads GREEN. It does not reset anything: a
 reset would erase the state the operator and the journal still need.
 Journal evidence is the record.
 
@@ -71,6 +75,15 @@ START_LIMIT_RESULT = "start-limit-hit"
 #: The journal's own phrasing for a unit's run ending badly; counted per unit over the window.
 FAILURE_MARK = ": Failed with result"
 MAX_AGE_SECONDS = 3600
+#: How long a failed *failure-report* unit (``<prefix>-failed@*.service``) may stay failed.
+#: A reporter is triggered once by its producer's OnFailure and never retried by systemd, so a
+#: failed reporter is already a lost report: the producer's signal was never written. Observed
+#: 2026-12-25: under neighbour memory pressure the reporters' own guard condition timed out at
+#: TimeoutStartSec=60 (pid never started) or the report itself was SIGTERMed at 60 s, leaving
+#: five rtail-failed@ units in the failed state; the hour-long bound delayed naming the lost
+#: reports, and the residue went RED only once the oldest crossed 60 min. Five minutes still
+#: covers a reporter queued behind a transient host stall.
+REPORTER_MAX_AGE_SECONDS = 300
 #: The environment variable a site's generated units carry, naming that site's home.
 SITE_HOME_VAR = "MISHE_SEED_HOME"
 #: How long a failed *transient* unit may stay failed before it is RED. A transient unit is a
@@ -197,6 +210,13 @@ def is_transient(facts: dict[str, str]) -> bool:
     return facts.get("Transient") == "yes"
 
 
+def is_failure_reporter(name: str) -> bool:
+    """Whether the unit name is a failure-report unit (``<prefix>-failed@...service``)."""
+    unit = name.partition(" [")[0]
+    prefix, sep, _rest = unit.partition("@")
+    return bool(sep) and prefix.endswith("-failed") and unit.endswith(".service")
+
+
 def unit_result(facts: dict[str, str]) -> str:
     """systemd's ``Result`` for the unit's last run (``start-limit-hit`` when starts were refused)."""
     return facts.get("Result", "")
@@ -273,7 +293,8 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
              transient: set[str] | None = None,
              sites: dict[str, str | None] | None = None,
              transient_max_age: float = TRANSIENT_MAX_AGE_SECONDS,
-             results: dict[str, str] | None = None) -> tuple[int, str]:
+             results: dict[str, str] | None = None,
+             reporter_max_age: float = REPORTER_MAX_AGE_SECONDS) -> tuple[int, str]:
     """Return (exit code, line) for failed units mapped to the boot-relative second they failed at.
 
     ``repeats`` maps a failed unit to its failure times inside the repeat window (None when the
@@ -289,12 +310,21 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
     unknown = [name for name, since in units.items() if since is None]
     ages = {name: uptime - since for name, since in units.items() if since is not None}
     transient = transient or set()
+    reporter_bound = min(max_age, reporter_max_age)
+
+    def bound(name: str) -> float:
+        if is_failure_reporter(name):
+            return reporter_bound
+        return transient_max_age if name in transient else max_age
+
     old = sorted(((age, name) for name, age in ages.items()
-                  if age > (transient_max_age if name in transient else max_age)), reverse=True)
+                  if not is_failure_reporter(name) and age > bound(name)), reverse=True)
+    old_reporters = sorted(((age, name) for name, age in ages.items()
+                            if is_failure_reporter(name) and age > bound(name)), reverse=True)
     repeats = repeats or {}
     repeating = []
     for name, stamps in repeats.items():
-        if stamps is None or (name in ages and ages[name] > (transient_max_age if name in transient else max_age)):
+        if stamps is None or (name in ages and ages[name] > bound(name)):
             continue
         if is_repeating(stamps, min_repeats, min_span):
             span = max(stamps) - min(stamps) if stamps else 0
@@ -302,6 +332,14 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
     results = results or {}
     refused = sorted(name for _, _, name in repeating if results.get(name) == START_LIMIT_RESULT)
     causes = []
+    if old_reporters:
+        shown = ", ".join(
+            f"{name} {age / 60:.0f} min" + (f" ({results[name]})" if results.get(name) else "")
+            for age, name in old_reporters[:12])
+        more = f" (+{len(old_reporters) - 12} more)" if len(old_reporters) > 12 else ""
+        causes.append(f"{len(old_reporters)} failed failure-report unit(s) older than "
+                      f"{reporter_bound / 60:.0f} min not reset: {shown}{more}; each report was "
+                      f"lost or timed out, so the producer's failure signal was never written")
     if old:
         shown = ", ".join(f"{name} {age / 60:.0f} min" for age, name in old[:12])
         more = f" (+{len(old) - 12} more)" if len(old) > 12 else ""
@@ -315,11 +353,12 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
             clause += (f"; start-limit-hit so the work never started: {', '.join(refused)}"
                        " (a timer starting faster than the run finishes, not a failing run)")
         causes.append(clause)
-    if sites and (old or repeating):
+    if sites and (old or old_reporters or repeating):
         # Only the units the causes above blame: a failed unit that is fresh and not repeating
         # is not residue, and naming its site read as if it were (measured 2026-12-13: 8 blamed,
         # 5 more tagged).
-        blamed = [name for _, name in old] + [name for _, _, name in repeating]
+        blamed = ([name for _, name in old] + [name for _, name in old_reporters]
+                  + [name for _, _, name in repeating])
         tagged = ", ".join(f"{name} ({sites[name]})" for name in sorted(blamed) if sites.get(name))
         if tagged:
             causes.append(f"site of each failed unit: {tagged}")
@@ -346,7 +385,8 @@ def sample(run, uptime: float | None, max_age: float,
            repeat_window: float = REPEAT_WINDOW_SECONDS,
            min_repeats: int = MIN_REPEATS,
            min_span: float = REPEAT_SPAN_SECONDS,
-           site_home: str | None = None) -> tuple[int, str]:
+           site_home: str | None = None,
+           reporter_max_age: float = REPORTER_MAX_AGE_SECONDS) -> tuple[int, str]:
     if uptime is None:
         return 3, "UNKNOWN: /proc/uptime is unreadable"
     # Merge both scopes under scoped display names: the same unit name in the
@@ -389,7 +429,7 @@ def sample(run, uptime: float | None, max_age: float,
     results = {name: unit_result(props) for name, props in facts.items()}
     sites = {name: site_of(props) for name, props in facts.items()} if site_home is not None else None
     return classify(units, uptime, max_age, repeats or None, min_repeats, min_span, transient, sites,
-                    results=results)
+                    results=results, reporter_max_age=reporter_max_age)
 
 
 def _run(args):
@@ -407,13 +447,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repeat-span", type=float, default=REPEAT_SPAN_SECONDS,
                         help="seconds between a unit's first and last failure inside the window "
                              f"that make it RED regardless of count (default {REPEAT_SPAN_SECONDS:g})")
+    parser.add_argument("--reporter-max-age", type=float, default=REPORTER_MAX_AGE_SECONDS,
+                        help="seconds a failed failure-report unit (<prefix>-failed@*.service) may "
+                             f"stay failed before it is RED (default {REPORTER_MAX_AGE_SECONDS})")
     parser.add_argument("--site-home", default=os.environ.get(SITE_HOME_VAR),
                         help=f"this site's home, named next to each failed unit attributed to it "
                              f"(default ${SITE_HOME_VAR}; a unit's own {SITE_HOME_VAR} is the attribution)")
     args = parser.parse_args(argv)
     try:
         code, line = sample(_run, read_uptime(), args.max_age, args.repeat_window,
-                            args.min_repeats, args.repeat_span, args.site_home)
+                            args.min_repeats, args.repeat_span, args.site_home,
+                            args.reporter_max_age)
     except (OSError, subprocess.SubprocessError) as error:
         code, line = 3, f"UNKNOWN: {error}"
     print(line)

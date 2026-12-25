@@ -746,7 +746,11 @@ chat and wall writes; that wait is bounded at 40 s, so a queued report exits 3 w
 SIGTERMed at its 60 s start timeout with no trace (2026-12-10 15:35-15:50Z: 51 reports
 timed out behind the lock). The `failed-unit-residue` duty (under health) is the
 net for that case: a manager unit still in the failed state an hour after it failed turns
-RED and names the unit, its manager scope (`[system]` or `[user]`) and its age. It reads
+RED and names the unit, its manager scope (`[system]` or `[user]`) and its age. A failed
+failure-report unit itself (`<prefix>-failed@*.service`) turns RED after 5 minutes
+instead: its trigger already fired and systemd never retries it, so a failed reporter is
+already a lost report while the producer's signal still reads GREEN; its last `Result`
+(`timeout`, etc.) is named. It reads
 both the system and user managers (2026-12-16: two system units had sat failed for
 ~10-19 h while a user-only read reported GREEN).
 An unreadable scope is UNKNOWN naming that scope, never GREEN over the other alone.
