@@ -160,6 +160,52 @@ def test_memory_pressure_attribution_unreadable_slices_are_unavailable(tmp_path:
         "attribution=unavailable (no per-slice memory.pressure readable)"
 
 
+def test_memory_pressure_attribution_names_own_leaf_unit_when_own_elevated(tmp_path: Path) -> None:
+    # 2026-12-24 13:55Z own(mishe.slice) avg60 read 47.09 %; root-fs-band showed
+    # mishe-wake@discover.service at 1897 MiB of its 1792 MiB memory.high. A slice
+    # aggregate alone cannot name that unit; the leaf read does.
+    from mishe_tauftauf import discovery
+
+    root = tmp_path / "cgroups"
+    rows = {
+        "mishe.slice": "some avg10=59.46 avg60=47.40 avg300=16.27 total=1",
+        "mishe.slice/mishe-plants.slice/mishe-wake@discover.service":
+            "some avg10=55.00 avg60=47.09 avg300=16.00 total=5",
+        "mishe.slice/mishe-plants.slice/mishe-producer-readings.service":
+            "some avg10=0.00 avg60=0.20 avg300=0.10 total=6",
+        "mishe.slice/mishe-lifeline.slice/mishe-wake@genome.service":
+            "some avg10=1.00 avg60=3.00 avg300=1.00 total=7",
+        "app.slice": "some avg10=0.00 avg60=0.00 avg300=0.00 total=3",
+    }
+    for name, text in rows.items():
+        (root / name).mkdir(parents=True)
+        (root / name / "memory.pressure").write_text(text + "\n")
+
+    sample = discovery._memory_pressure_attribution(root)
+
+    assert sample == ("attribution: own(mishe.slice) avg60=47.40% hottest-sibling=app.slice:0.00% "
+                      "own-top=mishe-plants.slice/mishe-wake@discover.service:47.09%")
+
+
+def test_own_pressure_leaf_is_not_walked_when_own_is_calm(tmp_path: Path) -> None:
+    from mishe_tauftauf import discovery
+
+    root = tmp_path / "cgroups"
+    rows = {
+        "mishe.slice": "some avg10=0.00 avg60=0.10 avg300=0.00 total=1",
+        "mishe.slice/mishe-plants.slice/mishe-wake@discover.service":
+            "some avg10=0.00 avg60=0.50 avg300=0.40 total=5",
+        "app.slice": "some avg10=0.00 avg60=0.00 avg300=0.00 total=3",
+    }
+    for name, text in rows.items():
+        (root / name).mkdir(parents=True)
+        (root / name / "memory.pressure").write_text(text + "\n")
+
+    sample = discovery._memory_pressure_attribution(root)
+
+    assert sample == "attribution: own(mishe.slice) avg60=0.10% hottest-sibling=app.slice:0.00%"
+
+
 def test_io_pressure_reports_unavailable_source_as_unknown(tmp_path: Path) -> None:
     from mishe_tauftauf import discovery
 
@@ -196,7 +242,8 @@ def test_io_pressure_attribution_names_own_slice_and_hottest_sibling(tmp_path: P
 
     sample = discovery._io_pressure_attribution(root)
 
-    assert sample == "attribution: own(mishe.slice) avg60=5.35% hottest-sibling=tgft.slice:1.20%"
+    assert sample == ("attribution: own(mishe.slice) avg60=5.35% "
+                      "hottest-sibling=tgft.slice:1.20% own-top=none-readable")
 
 
 def test_io_pressure_attribution_unreadable_slices_are_unavailable(tmp_path: Path) -> None:

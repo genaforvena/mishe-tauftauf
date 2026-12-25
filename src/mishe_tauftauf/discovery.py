@@ -186,6 +186,46 @@ def _read(path: Path, limit: int = 65536) -> str | None:
         return None
 
 
+OWN_PRESSURE_ATTRIBUTION_MIN_AVG60 = 1.0
+
+
+def _own_pressure_leaf(root: Path, filename: str, own: float | None) -> str | None:
+    """Name the leaf unit carrying Mishe's own PSI stall when own avg60 is elevated.
+
+    ``own(mishe.slice)`` is the slice aggregate (hierarchical PSI): on 2026-12-24
+    13:55Z it read 47.09 % avg60 while the scanner could not tell which unit was
+    stalled; root-fs-band's journal showed ``mishe-wake@discover.service`` at
+    1897 MiB of its 1792 MiB ``memory.high`` (134,311 local high events) and
+    ``mishe-wake@genome.service`` at 1537 MiB of 1536 MiB at 18:18Z. Walking the
+    leaf ``.service``/``.scope`` cgroups under ``mishe.slice`` names that unit in
+    the scan row itself. Only walked when own avg60 >= 1 %, so a calm scan reads
+    no leaves. Unreadable or absent leaves return ``none-readable``, never zero.
+    """
+    if own is None or own < OWN_PRESSURE_ATTRIBUTION_MIN_AVG60:
+        return None
+    own_slice = root / "mishe.slice"
+    if not own_slice.is_dir():
+        return None
+    try:
+        candidates = sorted(own_slice.rglob("*"))
+    except OSError:
+        candidates = []
+    best_name: str | None = None
+    best_value = -1.0
+    for directory in candidates:
+        if not directory.is_dir() or directory.suffix not in {".service", ".scope"}:
+            continue
+        value = psi_some_avg(_read(directory / filename, 512) or "", "avg60")
+        if value is None:
+            continue
+        if value > best_value:
+            best_value = value
+            best_name = directory.relative_to(own_slice).as_posix()
+    if best_name is None:
+        return "none-readable"
+    return f"{best_name}:{best_value:.2f}%"
+
+
 def _pressure_attribution(root: Path | None, filename: str) -> str:
     """Attribute a host PSI resource to its cgroup: own slice vs the hottest sibling.
 
@@ -228,7 +268,11 @@ def _pressure_attribution(root: Path | None, filename: str) -> str:
         top_text = f"{top_name}:{top_value:.2f}%"
     else:
         top_text = "none-readable"
-    return f"attribution: own(mishe.slice) avg60={own_text} hottest-sibling={top_text}"
+    text = f"attribution: own(mishe.slice) avg60={own_text} hottest-sibling={top_text}"
+    own_leaf = _own_pressure_leaf(root, filename, own)
+    if own_leaf is not None:
+        text += f" own-top={own_leaf}"
+    return text
 
 
 def _memory_pressure_attribution(root: Path | None = None) -> str:
