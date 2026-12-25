@@ -618,11 +618,21 @@ def _show_properties(units_argv: list[str], props: str) -> dict[str, dict[str, s
 
     A missing unit still gets its own (empty) block, so a caller keyed by id sees it as
     unseen rather than merging it with a neighbour. Decoded here (systemctl output text).
+    The call is bounded: a stalled systemd manager must not block an arming producer past
+    its own engine limit (rtail-producer-delivery-cadence hit a 120 s limit here when the
+    manager was mid-delivery).
     """
     if not units_argv:
         return {}
-    listed = subprocess.run(["systemctl", "--user", "show", *units_argv, "-p", props],
-                            check=False, capture_output=True, text=True).stdout
+    try:
+        listed = subprocess.run(["systemctl", "--user", "show", *units_argv, "-p", props],
+                                check=False, capture_output=True, text=True, timeout=20.0).stdout
+    except subprocess.TimeoutExpired:
+        # A stalled systemd manager burns the arming producer's engine limit here. A timed-out
+        # show yields empty blocks and the caller falls back to replacing the timer instead of
+        # crashing the arm (rtail-producer-delivery-cadence hit a 120 s limit when the manager
+        # was mid-delivery).
+        return {}
     blocks: dict[str, dict[str, str]] = {}
     pending: dict[str, str] = {}
     current: dict[str, str] | None = None
