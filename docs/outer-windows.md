@@ -2435,13 +2435,18 @@ unit name: it asks the default socket for the outer server's pid — but only wh
 a `plants` session or its session list cannot be read, because a login's own tmux server can
 answer on the same shared socket and is not a plants server (2026-12-16: pid 74923 from
 `tmux new -t op`, judged as the plants server until this skip) — then the inner plant socket. It reads
-`/proc/<pid>/cgroup`, and reports the kernel's `memory.peak` and `memory.current` against `memory.max`
-for every answering server, worst reading first. It is RED while the squeeze is live: an OOM kill in
-this life, or `memory.current` at 90% or more of the cap now. A peak at 90% or more whose current has
-fallen back is GREEN, reported as a spent cap hit with the peak, anonymous memory and cap-reclaim
-counts kept in the line: `memory.peak` is a lifetime high-water mark that never falls, so a verdict on
-the peak alone stayed RED for hours after one past event (2026-12-10: peak 1024M of 1024M, current
-66M, anon 52M, no OOM kill). It is UNKNOWN when a
+`/proc/<pid>/cgroup`, and reports the kernel's `memory.peak`, `memory.current` and `memory.stat`
+`anon` against `memory.max` for every answering server, worst reading first. It is RED while the
+squeeze is live: an OOM kill in this life, or anonymous memory (`anon` in `memory.stat`, what a kill
+would have to free) at 90% or more of the cap now; when `memory.stat` is unreadable it falls back to
+`memory.current`. Judging `memory.current` alone kept a cache-filled scope RED forever (2026-12-25:
+current 1024M of 1024M, anon 51M, 119194 cap-reclaim events, no OOM kill; commit `5b247a4a2`). A
+peak at 90% or more, or a cache-filled current, with anon below the ratio is GREEN, reported with the
+peak, anonymous memory and cap-reclaim counts kept in the line: `memory.peak` is a lifetime
+high-water mark that never falls, so a verdict on the peak alone stayed RED for hours after one past
+event (2026-12-10: peak 1024M of 1024M, current 66M, anon 52M, no OOM kill); a cache-filled current
+is named as `current at X% of its cap now but anon Y% is below 90%`, with the rest reclaimable file
+cache. It is UNKNOWN when a
 server is missing, its cgroup is unreadable, or its cgroup has no cap. In that last case it names the
 nearest ancestor with a numeric `memory.max` and that ancestor's allowance, which bounds the server
 but is not the server's own cap, and that reading helps show how much of the cap anonymous memory

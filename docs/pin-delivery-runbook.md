@@ -232,6 +232,15 @@ the `pytest-current` target and has no entry fresher than 600 s (commit
 longer leaves the slice above `memory.high` and makes later checks crawl to
 their own timeouts.
 
+A healthy check can also crawl under a host memory cap rather than a timeout:
+the protected host drop-in matches a transient delivery unit
+(`rtail-moving-pin-delivery-*.service`) and sets `MemoryHigh=1G`, while four
+xdist workers plus the tmpfs suite tree reached 1.37 GiB on 2026-12-25 and
+blocked 29,765 times in `mem_cgroup_handle_over_high`. Since commit `a0f340856`
+`delivery_check.py` raises a delivery unit it runs in to the shared 1536M floor
+before starting and keeps it asserted; it leaves a locally invoked wake unit
+alone.
+
 ## When the `wait` stage dominates
 
 `mishe check pin-delivery` splits a promotion into `check`, `wait`, `activate`
