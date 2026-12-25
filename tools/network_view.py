@@ -2071,6 +2071,8 @@ def wifi_radio_line(now=None):
         parts.append(f"noise {shared} dBm on every radio (the driver's one figure, not per band)")
     crowd = last.get("channel_crowd") if isinstance(last.get("channel_crowd"), dict) else {}
     if crowd:
+        widths = {r.get("band"): r.get("width_mhz")
+                  for r in last.get("radios") or [] if isinstance(r, dict)}
         seen = []
         for band in nb.EXPECTED_BANDS:
             entry = crowd.get(band)
@@ -2079,9 +2081,17 @@ def wifi_radio_line(now=None):
             n = entry.get("others")
             if n is None:
                 seen.append(f"{band} GHz neighbours UNKNOWN")
+                continue
+            overlap = entry.get("overlap")
+            width = widths.get(band)
+            ch = entry.get("channel")
+            if isinstance(overlap, int) and overlap != n:
+                wide = f" its {width} MHz channel" if isinstance(width, int) and width > 20 else ""
+                seen.append(f"{band} GHz {overlap} APs overlap{wide or f' ch {ch}'} "
+                            f"({n} on ch {ch})")
             else:
                 noun = "AP" if n == 1 else "APs"
-                seen.append(f"{band} GHz {n} {noun} on ch {entry.get('channel')}")
+                seen.append(f"{band} GHz {n} {noun} on ch {ch}")
         if seen:  # the survey sees neighbours of every network; our AP may be counted among them
             parts.append("survey sees " + ", ".join(seen))
     stale = "  STALE" if ago > STALE_ROUTER_S else ""

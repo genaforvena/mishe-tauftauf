@@ -51,14 +51,15 @@ REMOTE = (
     "iwinfo $d assoclist 2>/dev/null; "
     "iwpriv $d stat 2>/dev/null | grep -E 'Tx success|Tx fail count|Rx success|Rx with CRC|CurrentTemperature'; done; "
     # How crowded the band is, from the router's own survey: one line per radio with the
-    # channel it sits on and how many other access points share that channel. The
-    # receive-CRC counter counts every frame the radio receives, neighbours included, so
-    # this is the number that lets a reader weigh a high CRC share; read-only survey.
+    # channel it sits on and the survey's channel histogram (ch:count pairs), so the decoder
+    # can count both APs on our channel and APs on other channels inside our channel's
+    # spectrum. The receive-CRC counter counts every frame the radio receives, neighbours
+    # included, so this lets a reader weigh a high CRC share; read-only survey.
     "echo SURVEY; for d in " + ' '.join(name for name, _band in nb.RADIO_BANDS) + "; do "
     "ch=$(iwinfo $d info 2>/dev/null | sed -n 's/.*Channel: *\\([0-9]*\\).*/\\1/p'); "
-    "seen=$(iwpriv $d get_site_survey 2>/dev/null | awk 'NR>2 && $2 ~ /^[0-9]+$/'); "
-    "n=$(printf '%s\\n' \"$seen\" | awk -v c=\"$ch\" 'c != \"\" && $2==c' | wc -l); "
-    "if [ -z \"$seen\" ]; then echo \"$d $ch\"; else echo \"$d $ch $n\"; fi; done; "
+    "hist=$(iwpriv $d get_site_survey 2>/dev/null | awk 'NR>2 && $2 ~ /^[0-9]+$/ "
+    "{c[$2]++} END{for(k in c) printf \"%s:%s \", k, c[k]}'); "
+    "if [ -z \"$hist\" ]; then echo \"$d ${ch:-none}\"; else echo \"$d ${ch:-none} $hist\"; fi; done; "
     'echo LEASES; cat /tmp/dhcp.leases 2>/dev/null; echo WAN; '
     'ubus call network.interface.wan status 2>/dev/null; echo LOAD; cat /proc/loadavg 2>/dev/null; '
     'grep -E "^MemAvailable:" /proc/meminfo 2>/dev/null; echo TOP; top -b -n1 2>/dev/null | sed -n "/PID/{n;p;q}"; '

@@ -955,8 +955,13 @@ the affected device.
   make a reader blame a band's own noise for its garbled frames. Only when the two bands report
   different numbers does each band keep its own `noise N dBm` beside it.
   How crowded the channel is comes from the router's own survey (`iwpriv <radio> get_site_survey`):
-  the row counts the access points it lists on our channel, per band, as `2.4 GHz 16 APs on ch 4,
-  5 GHz 4 APs on ch 40`. This is the population the CRC counter also receives frames from, so it
+  the read emits the survey's channel histogram per band, and the row counts both the access points
+  on our channel and those whose primary channel shares our radio's spectrum: `2.4 GHz 31 APs
+  overlap ch 13 (23 on ch 13)` for a 20 MHz 2.4 GHz channel (neighbours up to three channels away
+  share it), and `5 GHz 6 APs overlap its 80 MHz channel (3 on ch 48)` for an 80 MHz radio on
+  ch 48 (APs whose primary is ch 36 or 44 share the block). The width comes from the same `iwinfo`
+  line's `HT Mode`; a read whose width is missing shows the same-channel count only (overlap
+  UNKNOWN, never a guess). This is the population the CRC counter also receives frames from, so it
   is the number to read beside a high `RX with CRC` share; it does not prove which network caused
   a garbled frame, and our own AP may be counted among them. A band whose survey yielded nothing
   reads `neighbours UNKNOWN` (never 0), and `network-wifi` turns UNKNOWN when the survey carries

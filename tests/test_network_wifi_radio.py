@@ -25,14 +25,15 @@ INFO_5 = ["  Mode: Master  Channel: 40 (5.200 GHz) HT Mode: HE80",
 
 
 def test_decode_channel_frequency_and_noise():
-    assert boundary.decode_wifi_radio(INFO_24) == {"channel": 13, "freq_ghz": 2.472, "noise_dbm": -56}
+    assert boundary.decode_wifi_radio(INFO_24) == {
+        "channel": 13, "freq_ghz": 2.472, "noise_dbm": -56, "width_mhz": 20}
 
 
 def test_missing_fields_stay_unknown():
     assert boundary.decode_wifi_radio([]) is None
     assert boundary.decode_wifi_radio(["  Mode: Master  Channel: unknown"]) is None
     info = boundary.decode_wifi_radio(["  Mode: Master  Channel: 13 (2.472 GHz)"])
-    assert info == {"channel": 13, "freq_ghz": 2.472, "noise_dbm": None}
+    assert info == {"channel": 13, "freq_ghz": 2.472, "noise_dbm": None, "width_mhz": None}
 
 
 def test_router_row_carries_both_radios_without_changing_clients():
@@ -47,8 +48,8 @@ def test_router_row_carries_both_radios_without_changing_clients():
     ])
     body = boundary.decode_router_output(stdout, {"ra0": "2.4", "rax0": "5"}, lambda mac: "x")
     assert body["radios"] == [
-        {"band": "2.4", "channel": 13, "freq_ghz": 2.472, "noise_dbm": -56, "stats": None},
-        {"band": "5", "channel": 40, "freq_ghz": 5.2, "noise_dbm": -56, "stats": None},
+        {"band": "2.4", "channel": 13, "freq_ghz": 2.472, "noise_dbm": -56, "width_mhz": 20, "stats": None},
+        {"band": "5", "channel": 40, "freq_ghz": 5.2, "noise_dbm": -56, "width_mhz": 80, "stats": None},
     ]
     assert len(body["clients"]) == 2 and body["clients"][0]["rx"] == 39.0
 
@@ -64,8 +65,8 @@ def test_router_row_keeps_a_radio_that_returned_nothing():
     ])
     body = boundary.decode_router_output(stdout, dict(boundary.RADIO_BANDS), lambda mac: "x")
     assert body["radios"] == [
-        {"band": "2.4", "channel": 13, "freq_ghz": 2.472, "noise_dbm": -56, "stats": None},
-        {"band": "5", "channel": None, "freq_ghz": None, "noise_dbm": None, "stats": None},
+        {"band": "2.4", "channel": 13, "freq_ghz": 2.472, "noise_dbm": -56, "width_mhz": 20, "stats": None},
+        {"band": "5", "channel": None, "freq_ghz": None, "noise_dbm": None, "width_mhz": None, "stats": None},
     ]
 
 
@@ -249,16 +250,36 @@ def test_network_wifi_duty_is_registered():
     assert "wifi" in duty["command"]
 
 
-def test_channel_crowd_counts_the_survey_rows_on_our_channel():
-    # Live survey 2026-12-19: rax0 on ch 40 saw 4 APs there and ra0 on ch 4 saw 16. The
-    # CRC counter counts frames from all of them, so the count is what a reader weighs.
-    lines = ["ra0 4 16", "rax0 40 4"]
-    assert boundary.decode_channel_crowd(lines) == {
-        "2.4": {"channel": 4, "others": 16}, "5": {"channel": 40, "others": 4}}
+def test_channel_crowd_counts_same_channel_and_overlapping_aps():
+    # Live survey 2026-12-25: ra0 on ch 13 HE20 saw 50 APs (ch10 2, ch11 6, ch13 23 among
+    # others); rax0 on ch 48 HE80 saw 6 (ch36 2, ch44 1, ch48 3). The CRC counter counts every
+    # frame heard in the radio's spectrum, so same-channel and overlapping counts are both kept.
+    lines = ["ra0 13 10:2 11:6 13:23 1:4", "rax0 48 36:2 44:1 48:3"]
+    assert boundary.decode_channel_crowd(lines, {"2.4": 20, "5": 80}) == {
+        "2.4": {"channel": 13, "others": 23, "overlap": 31},
+        "5": {"channel": 48, "others": 3, "overlap": 6},
+    }
+
+
+def test_channel_crowd_overlap_without_width_is_unknown_not_same_channel():
+    expected = {"5": {"channel": 48, "others": 3, "overlap": None}}
+    assert boundary.decode_channel_crowd(["rax0 48 36:2 44:1 48:3"], {"5": None}) == expected
+    assert boundary.decode_channel_crowd(["rax0 48 36:2 44:1 48:3"]) == expected
+
+
+def test_overlap_channels_follows_channel_width():
+    assert boundary.overlap_channels("5", 48, 20) == {48}
+    assert boundary.overlap_channels("5", 48, 40) == {44, 48}
+    assert boundary.overlap_channels("5", 48, 80) == {36, 40, 44, 48}
+    assert boundary.overlap_channels("5", 60, 80) == {52, 56, 60, 64}
+    assert boundary.overlap_channels("5", 40, 160) == set(range(36, 65, 4))
+    assert boundary.overlap_channels("2.4", 13, 20) == {10, 11, 12, 13}
+    assert boundary.overlap_channels("2.4", 13, None) is None
 
 
 def test_channel_crowd_keeps_an_unmeasured_band_unknown_not_zero():
-    assert boundary.decode_channel_crowd(["rax0 40"]) == {"5": {"channel": 40, "others": None}}
+    assert boundary.decode_channel_crowd(["rax0 40"]) == {
+        "5": {"channel": 40, "others": None, "overlap": None}}
     assert boundary.decode_channel_crowd([]) is None
 
 
@@ -284,3 +305,18 @@ def test_view_radio_line_names_the_neighbour_count(tmp_path, monkeypatch):
     line = view.wifi_radio_line(now=1060.0)
     assert "2.4 GHz 16 APs on ch 4" in line, line
     assert "5 GHz neighbours UNKNOWN" in line, line
+
+
+def test_view_radio_line_names_overlapping_aps_when_wider_than_own_channel(tmp_path, monkeypatch):
+    log = tmp_path / "router.jsonl"
+    row = {"ts": 1000.0, "ok": True, "radios": [
+        {"band": "2.4", "channel": 13, "freq_ghz": 2.472, "noise_dbm": -52, "width_mhz": 20},
+        {"band": "5", "channel": 48, "freq_ghz": 5.24, "noise_dbm": -52, "width_mhz": 80},
+    ], "channel_crowd": {
+        "2.4": {"channel": 13, "others": 23, "overlap": 31},
+        "5": {"channel": 48, "others": 3, "overlap": 6}}}
+    log.write_text(json.dumps(row) + "\n")
+    monkeypatch.setattr(view, "ROUTER_LOG", log)
+    line = view.wifi_radio_line(now=1060.0)
+    assert "2.4 GHz 31 APs overlap ch 13 (23 on ch 13)" in line, line
+    assert "5 GHz 6 APs overlap its 80 MHz channel (3 on ch 48)" in line, line

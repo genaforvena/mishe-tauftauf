@@ -177,16 +177,21 @@ def decode_wifi(stdout):
 
 
 def decode_wifi_radio(lines):
-    """Channel, frequency and noise floor from one radio's read-only ``iwinfo ... info`` lines.
+    """Channel, frequency, channel width and noise floor from one radio's read-only ``iwinfo ... info`` lines.
 
     Missing or unknown fields stay None (UNKNOWN in the window); no SSID, MAC or signal is kept.
+    ``width_mhz`` comes from the same Channel line's ``HT Mode: HE80`` (or HT/VHT) field; a driver
+    that prints no mode leaves it None, never a guessed 20 MHz.
     """
-    info = {"channel": None, "freq_ghz": None, "noise_dbm": None}
+    info = {"channel": None, "freq_ghz": None, "noise_dbm": None, "width_mhz": None}
     for line in lines:
         m = CHANNEL_LINE.search(line)
         if m:
             info["channel"] = int(m.group(1))
             info["freq_ghz"] = float(m.group(2))
+        m = HT_MODE_LINE.search(line)
+        if m:
+            info["width_mhz"] = int(m.group(1))
         m = NOISE_LINE.search(line)
         if m:
             info["noise_dbm"] = int(m.group(1))
@@ -312,6 +317,7 @@ def load_run(rows, now):
 STATION_LINE = re.compile(r"^([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\s+(-?\d+)\s+dBm")
 RATE_LINE = re.compile(r"^\s*(RX|TX):\s*([\d.]+)\s*MBit/s")
 CHANNEL_LINE = re.compile(r"Channel:\s*(\d+)\s*\(([\d.]+)\s*GHz\)")
+HT_MODE_LINE = re.compile(r"HT Mode:\s*(?:HT|VHT|HE)(\d+)")
 NOISE_LINE = re.compile(r"Noise:\s*(-?\d+)\s*dBm")
 RADIO_STAT_LINES = {
     "tx_ok": re.compile(r"^\s*Tx success\s*=\s*(\d+)"),
@@ -393,7 +399,7 @@ def decode_router_output(stdout, bands, client_id):
             # iwinfo printed no channel or noise (or the remote read never reached this radio): keep the
             # band in the row with every field None, so a silent radio is evidence a reader can see, never
             # a band that quietly vanished from the read and left a calm one-band row behind.
-            info = {"channel": None, "freq_ghz": None, "noise_dbm": None}
+            info = {"channel": None, "freq_ghz": None, "noise_dbm": None, "width_mhz": None}
         radios.append({"band": band, **info, "stats": decode_radio_stats(lines)})
         current_station = None
         for line in lines:
@@ -428,7 +434,9 @@ def decode_router_output(stdout, bands, client_id):
             "vpn": decode_router_vpn(sections.get("VPN", [])),
             "tcp": decode_router_tcp(sections.get("TCP", [])),
             "wan_link": decode_wan_link(sections.get("PHY", [])),
-            "channel_crowd": decode_channel_crowd(sections.get("SURVEY", []))}
+            "channel_crowd": decode_channel_crowd(
+                sections.get("SURVEY", []),
+                {radio.get("band"): radio.get("width_mhz") for radio in radios if isinstance(radio, dict)})}
 
 
 def decode_router_tcp(lines):
@@ -480,25 +488,74 @@ def decode_wan_link(lines):
             "rx_packets": number("rx_packets"), "rx_dropped": number("rx_dropped")}
 
 
-def decode_channel_crowd(lines):
-    """Other access points sharing each radio's channel: {"<band>": {"channel", "others"}}, or None.
+def overlap_channels(band, channel, width_mhz):
+    """Channel numbers whose primary 20 MHz sits in our radio's occupied spectrum, or None if width unknown.
 
-    The router's own survey sees every AP around the house, and this counts those on the
-    channel our radio sits on -- the population the receive-CRC counter also counts frames
-    from. ``others`` is the survey's AP count on that channel, our own AP included when the
-    survey lists it, so it is "other networks" only as the survey sees them, not a proof
-    any one of them caused a garbled frame. A band whose survey did not run keeps a channel
-    (when iwinfo named one) and ``others`` None: unmeasured, never zero.
+    The survey lists each neighbour's primary channel, not its bandwidth. On 5 GHz primaries are
+    centred 20 MHz apart, so with a 40/80/160 MHz channel every primary of the same block shares
+    spectrum with us (an 80 MHz radio on ch 48 also shares with APs whose primary is ch 36 or 44).
+    On 2.4 GHz channels are centred 5 MHz apart, so a 20 MHz channel overlaps neighbours up to
+    three channels away (ch 13 sees ch 10, 11 and 12 too). A missing width yields None, never a
+    guess; a channel outside the standard 5 GHz blocks keeps only its own number.
+    """
+    if channel is None or width_mhz is None:
+        return None
+    if band == "2.4":
+        reach = max(0, (width_mhz + 20) // 2 - 1) // 5
+        return {c for c in range(1, 14) if abs(c - channel) <= reach}
+    if width_mhz <= 20:
+        return {channel}
+    if 36 <= channel <= 64:
+        base, span = 36, 8
+    elif 100 <= channel <= 128:
+        base, span = 100, 8
+    elif 149 <= channel <= 161:
+        base, span = 149, 4
+    else:
+        return {channel}
+    if width_mhz >= 160 and base != 149:
+        return set(range(base, base + 4 * span, 4))
+    if width_mhz >= 80:
+        if base == 149 or channel <= base + 12:
+            return set(range(base, base + 16, 4))
+        return set(range(base + 16, base + 32, 4))
+    base80 = base if (base == 149 or channel <= base + 12) else base + 16
+    first = base80 + ((channel - base80) // 4 // 2) * 8
+    return {first, first + 4}
+
+
+def decode_channel_crowd(lines, widths=None):
+    """Other access points sharing each radio's channel and spectrum: {"<band>": {"channel", "others", "overlap"}}, or None.
+
+    The router's own survey sees every AP around the house. ``others`` counts the survey's rows
+    whose primary channel equals our channel; ``overlap`` counts those whose primary channel shares
+    the radio's occupied spectrum (see overlap_channels), so an 80 MHz radio is not shown as if
+    only same-channel APs mattered. Both include our own AP when the survey lists it, so they are
+    "other networks" only as the survey sees them, not proof any one caused a garbled frame. A
+    band whose survey yielded no rows keeps a channel (when iwinfo named one) and ``others`` None,
+    and a band whose width the radio did not report keeps ``overlap`` None: unmeasured, never zero.
     """
     bands = dict(RADIO_BANDS)
+    widths = widths or {}
     out = {}
     for line in lines:
         parts = line.split()
         if not parts or parts[0] not in bands:
             continue
-        channel = parts[1] if len(parts) > 1 and parts[1].isdigit() else None
-        others = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else None
-        out[bands[parts[0]]] = {"channel": int(channel) if channel else None, "others": others}
+        band = bands[parts[0]]
+        channel = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
+        counts = {}
+        for token in parts[2:]:
+            ch_text, sep, n_text = token.partition(":")
+            if sep and ch_text.isdigit() and n_text.isdigit():
+                counts[int(ch_text)] = int(n_text)
+        others = counts.get(channel) if channel is not None and counts else None
+        overlap = None
+        if others is not None:
+            reach = overlap_channels(band, channel, widths.get(band))
+            if reach is not None:
+                overlap = sum(n for c, n in counts.items() if c in reach)
+        out[band] = {"channel": channel, "others": others, "overlap": overlap}
     return out or None
 
 def decode_router_vpn(lines):
