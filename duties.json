@@ -2346,7 +2346,7 @@
         3
       ],
       "resolver": "health",
-      "covers": "the inner plants tmux server scope's peak memory against its MemoryMax cap (512M). The 2026-12-06 04:34Z kill came with no signal before the cap; the scope's peak is kept for its whole life, so RED names a scope that has already reached 90% of its cap, and UNKNOWN names a scope that is not running or has no readable cap instead of reporting it GREEN",
+      "covers": "the inner plants tmux server scope's memory against its MemoryMax cap (512M): RED when an OOM kill happened in this life or anonymous memory (memory.stat anon, what a kill would free) is at or above 90% of the cap now, since memory.current also counts reclaimable file cache and stays at the cap without kill risk; a spent peak or cache-filled current is GREEN with anon and cap-reclaim counts as evidence; UNKNOWN names a scope that is not running or has no readable cap instead of reporting it GREEN",
       "replaces": []
     },
     {

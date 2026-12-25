@@ -212,6 +212,27 @@ def test_spent_peak_names_anon_and_oom_kills_not_a_kill_prediction():
     assert "next step" not in line
 
 
+def test_current_at_cap_from_reclaimable_cache_is_green():
+    # 2026-12-25 live shape: current 1024M of 1024M, anon 51M, 119194 cap-reclaim events,
+    # no OOM kill. Page cache fills the cap; judging memory.current kept the alarm RED.
+    base = f"/sys/fs/cgroup{CGROUP}"
+    readings = files(peak=1024 * MIB, current=1024 * MIB, cap=1024 * MIB)
+    readings[f"{base}/memory.events"] = "max 119194\noom_kill 0\n"
+    readings[f"{base}/memory.stat"] = f"anon {51 * MIB}\nfile {900 * MIB}\n"
+    code, line = mod.read_server(4242, 0.9, fake_read(readings))
+    assert code == 0 and "GREEN" in line and "reclaimable file cache" in line
+    assert "anon 5% is below 90%" in line
+
+
+def test_anon_at_ratio_now_is_red_even_when_current_matches():
+    base = f"/sys/fs/cgroup{CGROUP}"
+    readings = files(peak=1024 * MIB, current=1024 * MIB, cap=1024 * MIB)
+    readings[f"{base}/memory.events"] = "max 3\noom_kill 0\n"
+    readings[f"{base}/memory.stat"] = f"anon {950 * MIB}\nfile {70 * MIB}\n"
+    code, line = mod.read_server(4242, 0.9, fake_read(readings))
+    assert code == 2 and "anon at or above 90% of its cap now" in line
+
+
 def test_red_reports_real_oom_kills():
     base = f"/sys/fs/cgroup{CGROUP}"
     readings = files(peak=1024 * MIB, current=226 * MIB, cap=1024 * MIB)

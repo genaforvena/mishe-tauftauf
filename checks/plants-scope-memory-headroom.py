@@ -29,8 +29,13 @@ signal stayed RED for hours on that one past event.  A permanently RED alarm
 cannot tell a new cap hit from the old one.  The verdict therefore separates the
 two:
 
-  * a live squeeze is RED (exit 2): an OOM kill in this life, or memory in use
-    now (``memory.current``) at or above ``--ratio`` (default 0.9) of memory.max;
+  * a live squeeze is RED (exit 2): an OOM kill in this life, or anonymous
+    memory (``anon`` in ``memory.stat``, which is what a kill would have to
+    free) at or above ``--ratio`` (default 0.9) of memory.max. ``memory.current``
+    counts reclaimable page cache: on 2026-12-25 the scope read current 1024M
+    of 1024M with anon 51M, 119194 cap-reclaim events and no OOM kill, so
+    judging ``memory.current`` kept this permanently RED on file cache. When
+    ``memory.stat`` is unreadable the check falls back to ``memory.current``.
   * a peak at or above the ratio with current below it and no OOM kill is GREEN
     (exit 0), reported as a spent cap hit with the peak, anon and cap-reclaim
     counts kept in the line as evidence;
@@ -189,11 +194,16 @@ def evaluate(pid: int, cgroup: str, props: dict, ratio: float, cap_from: tuple[s
     share = peak / cap
     mib = lambda n: f"{n / (1024 * 1024):.0f}M"  # noqa: E731
     current = int(props["memory.current"]) if props["memory.current"].isdigit() else None
+    anon = _counter(props.get("stat", ""), "anon")
     detail = (f"peak {mib(peak)} of memory.max {mib(cap)} ({share:.0%}), "
               f"current {mib(current) if current is not None else '0'}")
 
-    live = current is not None and current / cap >= ratio
-    if share < ratio and not live:
+    current_high = current is not None and current / cap >= ratio
+    anon_high = anon is not None and anon / cap >= ratio
+    # memory.current counts reclaimable page cache, so a scope whose cache fills the cap
+    # stays at current/max 100% without risk of a kill; anon is what a kill would free.
+    live = anon_high if anon is not None else current_high
+    if share < ratio and not current_high and not live:
         return 0, f"GREEN {where} {detail}: below {ratio:.0%} of its cap"
 
     # Say what the memory is before implying a kill. oom_kill counts real kills; the anon
@@ -201,7 +211,6 @@ def evaluate(pid: int, cgroup: str, props: dict, ratio: float, cap_from: tuple[s
     # kernel reclaims, so a cap hit with oom_kill 0 is reclaim pressure, not an imminent kill.
     oom_kills = _counter(props.get("events", ""), "oom_kill")
     cap_hits = _counter(props.get("events", ""), "max")
-    anon = _counter(props.get("stat", ""), "anon")
     parts = []
     if anon is not None and current is not None:
         parts.append(f"anon {mib(anon)} of current {mib(current)}, the rest reclaimable file cache")
@@ -220,12 +229,16 @@ def evaluate(pid: int, cgroup: str, props: dict, ratio: float, cap_from: tuple[s
     # memory.peak is a lifetime high-water mark and never falls, so a peak at the cap alone
     # would keep this RED forever after a single past event (2026-12-10: peak 1024M/1024M,
     # current 66M, anon 52M, oom_kill 0, RED for hours). RED only while the squeeze is live:
-    # an OOM kill in this life, or memory in use now at the ratio. A spent peak stays
-    # GREEN with its evidence in the line, so the next real hit is a change again.
+    # an OOM kill in this life, or anon now at the ratio. A spent peak or a cache-filled
+    # current stays GREEN with its evidence in the line, so the next real hit is a change again.
     if oom_kills and oom_kills > 0:
         return 2, (f"RED {where} {detail}: at or above {ratio:.0%} of its cap ({extra})")
     if live:
-        return 2, (f"RED {where} {detail}: current at or above {ratio:.0%} of its cap now ({extra})")
+        what = "anon" if anon is not None else "current"
+        return 2, (f"RED {where} {detail}: {what} at or above {ratio:.0%} of its cap now ({extra})")
+    if current_high:
+        return 0, (f"GREEN {where} {detail}: current at {current / cap:.0%} of its cap now but anon "
+                   f"{anon / cap:.0%} is below {ratio:.0%}; the rest is reclaimable file cache ({extra})")
     return 0, (f"GREEN {where} {detail}: peak at {share:.0%} of its cap was reached in this life and "
                f"has since fallen back ({extra})")
 
