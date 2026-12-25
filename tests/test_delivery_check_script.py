@@ -8,6 +8,15 @@ SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "delivery_check.py"
 spec = importlib.util.spec_from_file_location("delivery_check", SCRIPT)
 dc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dc)
+_REAL_CGROUP_MEMORY_LIMIT_BYTES = dc.cgroup_memory_limit_bytes
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _no_cgroup_memory_limit(monkeypatch):
+    """Keep suite_temp tests independent of the test runner's own cgroup."""
+    monkeypatch.setattr(dc, "cgroup_memory_limit_bytes", lambda: None)
 
 
 def test_env_names_follow_the_binary_name():
@@ -118,6 +127,59 @@ def test_suite_temp_skips_a_ram_tmpfs_with_little_free_ram(monkeypatch):
     monkeypatch.setattr(dc.shutil, "disk_usage",
                         lambda p: SimpleNamespace(free=dc.RAM_TMP_MIN_FREE_BYTES - 1))
     assert dc.suite_temp() == dc.SPARE_TMP_MOUNT / "t"
+
+
+def test_suite_temp_avoids_ram_tmpfs_under_a_small_finite_cgroup_limit(monkeypatch):
+    # The tmpfs shmem is charged to the unit's cgroup, on top of the workers' anon:
+    # under the rtail unit's 1.5 GiB high / 2 GiB max that throttled the 4-worker suite.
+    monkeypatch.delenv("MISHE_TEST_TMPDIR", raising=False)
+    monkeypatch.setattr(dc, "cgroup_memory_limit_bytes", lambda: 2 * 1024 ** 3)
+    monkeypatch.setattr(dc.os.path, "ismount", lambda p: p in (dc.RAM_TMP_MOUNT, dc.SPARE_TMP_MOUNT))
+    monkeypatch.setattr(dc.os, "access", lambda p, mode: True)
+    monkeypatch.setattr(dc.shutil, "disk_usage",
+                        lambda p: SimpleNamespace(free=dc.RAM_TMP_MIN_FREE_BYTES))
+    assert dc.suite_temp() == dc.SPARE_TMP_MOUNT / "t"
+
+
+def test_suite_temp_keeps_ram_tmpfs_when_the_cgroup_limit_has_room(monkeypatch):
+    monkeypatch.delenv("MISHE_TEST_TMPDIR", raising=False)
+    monkeypatch.setattr(dc, "cgroup_memory_limit_bytes", lambda: dc.TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES)
+    monkeypatch.setattr(dc.os.path, "ismount", lambda p: p in (dc.RAM_TMP_MOUNT, dc.SPARE_TMP_MOUNT))
+    monkeypatch.setattr(dc.os, "access", lambda p, mode: True)
+    monkeypatch.setattr(dc.shutil, "disk_usage",
+                        lambda p: SimpleNamespace(free=dc.RAM_TMP_MIN_FREE_BYTES))
+    assert dc.suite_temp() == dc.RAM_TMP_MOUNT / "t"
+
+
+def test_cgroup_memory_limit_bytes_reads_the_smallest_finite_limit(tmp_path, monkeypatch):
+    from mishe_tauftauf import wake_memory
+
+    cgroup = tmp_path / "cgroup"
+    cgroup.mkdir()
+    (cgroup / "memory.high").write_text("1610612736", encoding="utf-8")
+    (cgroup / "memory.max").write_text("2147483648", encoding="utf-8")
+    monkeypatch.setattr(dc, "cgroup_memory_limit_bytes", _REAL_CGROUP_MEMORY_LIMIT_BYTES)
+    monkeypatch.setattr(wake_memory, "running_unit_name",
+                        lambda: "rtail-moving-pin-delivery-221623.service")
+    monkeypatch.setattr(wake_memory, "memory_high_path", lambda unit: cgroup)
+    assert dc.cgroup_memory_limit_bytes() == 1610612736
+    (cgroup / "memory.max").write_text("1073741824", encoding="utf-8")
+    assert dc.cgroup_memory_limit_bytes() == 1073741824
+    (cgroup / "memory.high").write_text("max", encoding="utf-8")
+    assert dc.cgroup_memory_limit_bytes() == 1073741824
+
+
+def test_cgroup_memory_limit_bytes_is_none_when_both_limits_are_unset(tmp_path, monkeypatch):
+    from mishe_tauftauf import wake_memory
+
+    cgroup = tmp_path / "cgroup"
+    cgroup.mkdir()
+    (cgroup / "memory.high").write_text("max", encoding="utf-8")
+    (cgroup / "memory.max").write_text("max", encoding="utf-8")
+    monkeypatch.setattr(dc, "cgroup_memory_limit_bytes", _REAL_CGROUP_MEMORY_LIMIT_BYTES)
+    monkeypatch.setattr(wake_memory, "running_unit_name", lambda: "mishe-wake@field-review.service")
+    monkeypatch.setattr(wake_memory, "memory_high_path", lambda unit: cgroup)
+    assert dc.cgroup_memory_limit_bytes() is None
 
 
 def test_delivery_check_restores_its_own_memory_floor(tmp_path, monkeypatch):

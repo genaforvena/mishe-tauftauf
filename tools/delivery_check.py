@@ -221,6 +221,9 @@ def suite_temp() -> Path | None:
     fsyncs dominate otherwise: 222 s versus 6 s for ``tests/test_feed.py``,
     measured 2026-12-12), else the scratch mount or spare drive, the same
     convention as the build cache; the default is kept when neither is writable.
+    A finite cgroup memory limit below ``TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES``
+    skips the RAM tmpfs, since its shmem is charged to the same cgroup as the
+    xdist workers (see that constant).
 
     With xdist the temp path is part of every worker's tmux socket name, so the
     directory is deliberately one character (``t``): a 30-byte directory produced 117-byte
@@ -234,8 +237,31 @@ def suite_temp() -> Path | None:
     override = os.environ.get("MISHE_TEST_TMPDIR")
     if override:
         return Path(override)
-    mount = ram_tmp_mount() or scratch_mount() or spare_tmp_mount()
+    limit = cgroup_memory_limit_bytes()
+    ram_ok = limit is None or limit >= TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES
+    mount = (ram_tmp_mount() if ram_ok else None) or scratch_mount() or spare_tmp_mount()
     return mount / "t" if mount is not None else None
+
+
+def cgroup_memory_limit_bytes() -> int | None:
+    """The smallest finite memory.high / memory.max on this unit's cgroup, or None."""
+    unit = wake_memory.running_unit_name()
+    if not unit:
+        return None
+    path = wake_memory.memory_high_path(unit)
+    if path is None:
+        return None
+    finite = []
+    for name in ("memory.high", "memory.max"):
+        try:
+            text = (path / name).read_text(encoding="utf-8")
+        except OSError:
+            continue
+        try:
+            finite.append(int(text))
+        except ValueError:
+            continue
+    return min(finite) if finite else None
 
 
 STALE_PYTEST_TEMP_AGE_S = 600.0
