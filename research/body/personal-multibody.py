@@ -1347,7 +1347,10 @@ def _delivered_lane(body: Path, node: str) -> dict:
         "pairing": pairing,
         "read_at": read_at,
         "read_at_utc": _iso(read_at),
-        "measurement": module.measure_chunks(chunks, head, pairing=pairing),
+        # measure_chunks releases each chunk entry it converts to Pairs; the
+        # lane's own chunk list is still read by the per-row ages and day
+        # shape, so hand it a copy rather than the list it must keep.
+        "measurement": module.measure_chunks(list(chunks), head, pairing=pairing),
     }
 
 
