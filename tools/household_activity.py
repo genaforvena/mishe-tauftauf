@@ -508,17 +508,31 @@ def _age_days(dt, now):
     return None if dt is None or now is None else int((now - dt.timestamp()) // 86400)
 
 
-def _age_suffix(days):
-    if days is None:
+def _today(dt, now):
+    """True when dt and now share the calendar date, so a reading is genuinely 'today',
+    not merely within the last 24 hours (e.g. a 17:20Z lights out read at 02:45Z the
+    next morning is last night, not today)."""
+    if dt is None or now is None:
+        return False
+    return dt.date() == datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date()
+
+
+def _age_suffix(dt, now):
+    if dt is None or now is None:
         return ""
-    return " (today)" if days <= 0 else f" ({days}d ago, not last night)"
+    if _today(dt, now):
+        return " (today)"
+    days = _age_days(dt, now)
+    return f" ({max(days, 1)}d ago, not last night)"
 
 
-def _quiet_age_suffix(days):
-    if days is None:
+def _quiet_age_suffix(dt, now):
+    if dt is None or now is None:
         return ""
-    return "; today" if days <= 0 else f"; {days}d ago, not last night"
-
+    if _today(dt, now):
+        return "; today"
+    days = _age_days(dt, now)
+    return f"; {max(days, 1)}d ago, not last night)"
 
 def rhythm_line(summary: dict, now: float | None = None) -> str:
     """One plain line for the household window; missing parts read UNKNOWN.
@@ -532,13 +546,13 @@ def rhythm_line(summary: dict, now: float | None = None) -> str:
         q_from, q_to = _parsed_iso(quiet.get("from_iso")), _parsed_iso(quiet.get("to_iso"))
         start = quiet["from_utc"] + (" on " + q_from.date().isoformat() if q_from else "")
         end = quiet["to_utc"] + (" on " + q_to.date().isoformat() if q_to else "")
-        age = _quiet_age_suffix(_age_days(q_from, now))
+        age = _quiet_age_suffix(q_from, now)
         quiet_text = f"{start} to {end} ({quiet['minutes']} min{age})"
     else:
         quiet_text = "UNKNOWN"
     lo_dt = _parsed_iso(summary.get("lights_out_iso"))
     when = ("" if lo_dt is None else " on " + lo_dt.date().isoformat()
-            + _age_suffix(_age_days(lo_dt, now)))
+            + _age_suffix(lo_dt, now))
     return ("RHYTHM (provisional): lights out " + (summary.get("lights_out_utc") or "UNKNOWN") + when
             + "; first living-room activity after that "
             + (summary.get("first_activity_after_lights_out_utc") or "UNKNOWN")

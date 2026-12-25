@@ -118,6 +118,14 @@ def test_rhythm_line_of_today_says_today():
     now = datetime(2026, 11, 20, 4, 11, tzinfo=timezone.utc).timestamp()
     assert "lights out 02:44Z on 2026-11-20 (today)" in ha.rhythm_line(summary, now)
 
+def test_rhythm_line_dates_the_previous_calendar_night_not_today():
+    # Live 2026-12-25 02:45Z: lights out at 17:20Z on Dec 24 is last night even though
+    # it is within 24 hours; "today" means the same calendar date.
+    from datetime import datetime, timezone
+    summary = {"lights_out_utc": "17:20Z", "lights_out_iso": "2026-12-24T17:20:00+00:00"}
+    now = datetime(2026, 12, 25, 2, 45, tzinfo=timezone.utc).timestamp()
+    assert "lights out 17:20Z on 2026-12-24 (1d ago, not last night)" in ha.rhythm_line(summary, now)
+
 
 def test_rhythm_line_with_unusable_date_makes_no_new_claim():
     summary = {"lights_out_utc": "02:44Z", "lights_out_iso": "not-a-date"}
