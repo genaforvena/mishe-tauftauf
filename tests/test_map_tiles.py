@@ -4303,6 +4303,42 @@ def test_frame_long_attempt_shows_verdict_rows_and_keeps_audio():
     assert any(l.startswith("audio livingroom: speech") for l in lines), lines
     assert not any(l.startswith("night prior") for l in lines), lines
     assert any("derived rows cut" in l for l in lines), lines
+def test_fit_pane_starved_budget_keeps_vantage_first_row():
+    # Live 2026-12-25 05:19Z: head 29 + legend 9 + cut note leaves a
+    # 2-row derived budget. The rendered derived order is vantages first,
+    # then the failing-upload attempt; at 05:19Z the attempt block is 2
+    # rows and greedy fill consumed both, so rssi vantages (sensor-validity
+    # evidence, first derived line) showed zero rows. The attempt is capped
+    # to one verdict row and vantage's first row survives above the cut;
+    # the attempt tail falls to the named cut rather than being dropped
+    # silently.
+    head = ["SENSES MAP  apartment, best guess (2026-12-25 05:19Z)",
+            "+-- status " + "-" * 60] + ["core %d" % i for i in range(27)]
+    tail = ["+-- legend " + "-" * 60] + ["legend %d" % i for i in range(8)]
+    derived = [
+        "rssi vantages: redmi10 UNKNOWN (60s bound): 36% last hour, 84% fresh,",
+        "    router-station current 115s (450s bound): 93% last hour, 96% fresh,",
+        "    note3 current 101s (180s bound): 96% last hour, 100% fresh, median 21 s",
+        "latest bedroom camera attempt 3 min ago: UNKNOWN (Mac connection unavailable during source",
+        "    upload; no answer for 10 h)",
+        "night prior 21-05Z fits: darkest 03Z luma 16 (living-room)",
+        "audio livingroom: speech 21 min ago; listener row 6 s old",
+    ]
+    out = head + derived + tail
+    assert len(head) == 29 and len(tail) == 9
+    fitted = mt._fit_pane(out, out)
+    assert len(fitted) <= mt.PANE_ROWS, fitted
+    attempt = [l for l in fitted if l.startswith("latest bedroom camera attempt")]
+    assert len(attempt) == 1, fitted
+    vantage = [l for l in fitted if l.startswith("rssi vantages:")]
+    assert len(vantage) == 1, fitted
+    ai = fitted.index(attempt[0])
+    vi = fitted.index(vantage[0])
+    assert vi == ai + 1, (ai, vi, fitted)
+    assert "no answer for 10 h" not in "\n".join(fitted), fitted
+    assert any("derived rows cut" in l for l in fitted), fitted
+
+
 
 
 def test_vantages_line_fits_two_rows_at_live_numbers(tmp_path):

@@ -2417,6 +2417,22 @@ def _fit_pane(out, logical):
                 if shown and (sum(r.count("(") for r in shown)
                               > sum(r.count(")") for r in shown)):
                     shown[-1] += ")"
+        # Live 2026-12-25 05:19Z: head 29 + legend 9 + cut note leaves a
+        # 2-row budget; the failing-upload attempt block is 2 rows and
+        # greedy fill consumes both, so rssi vantages (sensor-validity
+        # evidence, first derived line) shows zero rows and a reader
+        # cannot tell which RSSI path is dead. When the attempt alone
+        # would eat the whole budget, cap it to one verdict row so
+        # vantage's first row still survives above the cut; the attempt
+        # tail falls to the named cut rather than being silently dropped.
+        # This must run for a 2-row attempt too (len(block) >= budget),
+        # not only the >2-row failing shape the trims above handle.
+        vantage_at2 = next((i for i, r in enumerate(derived)
+                            if r.startswith("rssi vantages")), None)
+        if vantage_at2 is not None and budget > 0 and len(block) >= budget:
+            shown = _whole_clauses(block[:1])
+            if shown and "; " in shown[-1]:
+                shown[-1] = shown[-1][: shown[-1].rfind("; ")].rstrip()
     room = budget - len(shown)
     # Fill vantages first (next validity line), in row order, then the
     # remaining derived blocks whole in order. The audio and night
