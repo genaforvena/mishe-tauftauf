@@ -368,9 +368,10 @@ also refreshes the cached line; a failed one keeps the older number.
   last hour listed the same number of clients the count is written out (`steady at 7 clients over
   11 reads`) instead of bars: a sparkline scales each bar between the hour's lowest and highest
   count, so an unchanged count drew identical full-height bars a reader had to compare (2026-12-19).
-  A client whose hourly median rx and tx stay together at least 12% below their earlier level
-  (the median of up to six completed hours before the step) for two or more consecutive completed
-  hours ending at the newest completed hour gets one more indented line:
+  A client whose combined hourly rx/tx rate (the geometric mean of the two hourly medians) is at
+  least 12% below the geometric mean of its level over up to six completed hours before the step,
+  and stays there for two or more consecutive completed hours ending at the newest completed hour,
+  gets one more indented line:
   `link rate: rx/tx 292/325 Mbps, WIN-Q6GL9FIR3QI 5 GHz, step since 12-24 12Z, earlier 390/433 Mbps
   (19.1 h; observed, not a verdict)`. A hole, an hour back at the earlier level, or a client no
   longer in the newest read leaves no line; the rates depend on traffic and rate adaptation, so it
