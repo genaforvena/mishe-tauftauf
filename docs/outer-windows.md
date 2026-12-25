@@ -1592,6 +1592,13 @@ after the audio row, so every vantage start and the audio verdict survive
 and only the night-prior rows fall to the named cut; the full attempt text
 stays in the saved twin.
 
+When the attempt block alone would fill the whole derived budget, it is
+capped to its first whole-clause row so the `rssi vantages` rows fit above
+the named cut (live 2026-12-25 05:19Z: head, legend and cut note left a
+two-row derived budget; the two-row failing-upload attempt took both rows
+and left the vantage line invisible). The attempt tail falls to the cut;
+the saved twin keeps the full text.
+
 The living-room day-prior verdict is reserved the same way when it
 carries an unconfirmed clustered margin: after the attempt, vantages and
 night-prior rows, its first wrapped row (adopted + counts) plus every
