@@ -9817,3 +9817,48 @@ plus the live role-cache digest equality, met on both roles here). Next
 measurement: the next hourly wave (~17:20Z); the due-cohort rule stays
 closed unless a wave reads >=0.17 total with N>=5000, two consecutive
 >=0.15 with N>=5000, user slope >=0.15, or warm child user > 0.80.
+
+### 10.331 A calm-host profile of the installed all-hit role-view, and the empty-pending guard refuted (2026-12-25)
+
+Host gate opened at 23:05Z (memory PSI some/full avg10 0.00, 19-20 GB
+available, load 6.9 on 16 CPUs), so this wake took the all-hit-pass
+measurement earlier wakes deferred. A scratch snapshot of the live home
+(`/var/tmp/rp-ab-20261225/`: tape 308 MB, records copied, split store
+559 MB) was warmed for the first 20 MB slice: one old-binary pass refreshed
+the copied records' identities (19,042 N on the first pass, decisions
+`25462/0/11365` and `view_digest=3b95bc3776f2247e` on the second), matching
+the `--size 20000000` profile shape of 10.246-10.264. All arms restored the
+same warmed store before running; the first-line output was identical.
+
+- Installed `fd07696e` (source `dd5563e11`), 20 MB all-hit slice: verify
+  489 ms, fold 14 ms, digest 4.5 ms, wall 0.6 s; paired callgrind
+  **829,950,571 Ir**. Profile self cost: `sqlite3VdbeExec` 176.8M (21.3%),
+  `role_view::main` 84.4M (10.2%), `Store::row` 80.1M (9.7%), `Pass::entry`
+  53.4M (6.4%), `sqlite3_column_value` 48.9M (5.9%), scan map `insert` 20.1M
+  (2.4%), `from_utf8` 17.2M (2.1%), `Lines::next` 15.8M (1.9%), map
+  `reserve_rehash` 15.5M (1.9%), `addressed` 14.6M, `FastLines::next_line`
+  13.5M, `first_line` 13.1M, `stamp_verdict` 11.7M. The store scan remains
+  roughly half of the run; the fold side is split across small items now.
+- Candidate: guard `self.pending.get(digest)` behind
+  `!self.pending.is_empty()` so an all-hit pass does not probe the pending
+  map per reference (it currently hashes the 64-byte digest key through
+  SipHash even when the map is empty). Paired callgrind on the same warmed
+  store: 829,950,571 vs **829,745,181 Ir, only 205,390 Ir (0.025%) less** —
+  hashbrown's empty-table lookup is already near-free here, so the
+  per-reference SipHash cost is not paid on an empty map. Below the ~2% bar;
+  not delivered, scratch tree left outside the checkout. `view_digest` and
+  decisions unchanged.
+- Also noted: the retained hourly history has 17:20-22:30Z rows but the
+  plan's wave record stops at 10.330 (16:23Z); the wall recorded the 22:30
+  reading.
+
+Standing question: unchanged. The golden differential contract is the same
+(`tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
+plus identical first-line `view_digest` and `decisions=` split on the same
+warmed store). Next candidates, in the profile's order: reduce the store
+scan's VDBE + per-column cost (the `verified` metadata table is small now
+that payloads are split out; narrowing columns when `want_kind` is false
+was not yet paired after the split), or the `Store::row` map lookup share;
+the fold's remaining items are each below the 2% bar. Re-run paired
+callgrind on a quiet host with `/var/tmp/rp-ab-20261225/` (store.slice is
+the warmed all-hit store for the 20 MB slice).
