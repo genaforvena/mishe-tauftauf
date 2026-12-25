@@ -2171,12 +2171,14 @@ count line, from the same room's own gate, and reads `UNKNOWN` when either Brier
 missing or not a number; it does not change the renderer or the gate.
 
 The `senses` window's `MAP LEARNED PRIORS` line (`household_view.map_priors_line`, added
-2026-12-25) summarizes beside `MAP EVIDENCE` whether `senses/map/priors.json` is fresh and
-adopted. A fresh adopted artifact prints
-`fresh, N adopted hour priors; newest <age> old; held-out down to N days` (or `newest age
-UNKNOWN` / `held-out days UNKNOWN` when the artifact lacks `room_hours`), counting an hour as
-adopted only when its cell has `beats_hand_set` true, at least 3 held-out hours from at least
-20 distinct dates and a non-null `p_active`. Missing or unreadable files and files with no
+2026-12-25, gate-aware the same day) summarizes beside `MAP EVIDENCE` whether
+`senses/map/priors.json` is fresh and adopted. A fresh adopted artifact prints
+`fresh, N adopted hour prior(s) (of M room-hours); newest <age> old; held-out down to N days`
+(or `newest age UNKNOWN` / `held-out days UNKNOWN` when the artifact lacks `room_hours`),
+counting an hour as adopted only when the renderer would read it as a learned hour prior:
+its room's `night_gate` (21-05Z) or `day_gate` (outside) is adopted for that hour's window,
+and its cell has `beats_hand_set` true, at least 20 held-out hours from at least 20 distinct
+dates and a numeric `p_active`. Missing or unreadable files and files with no
 `rooms` map omit the line; an mtime outside the 30-minute freshness bound reads `stale (no
 fresh learned priors file)`, and an undated, naive, future-dated, non-`leave-one-day-out`,
 over-48-hour or no-adopted-hour artifact reads `hand-set` or `stale` rather than claiming

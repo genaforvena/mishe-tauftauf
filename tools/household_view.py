@@ -47,8 +47,11 @@ MAP_EVIDENCE_MAX_AGE_S = 1800
 # Same source-freshness and held-out gates as tools/map_priors.py and
 # tools/map_render.py; learned priors expire with their source.
 PRIOR_STALE_HOURS = 48
-MIN_HELDOUT = 3
+MIN_HELDOUT = 20
 MIN_HELDOUT_DAYS = 20
+# Same night window as tools/map_render.py NIGHT_UTC: the bedroom night prior
+# is read in 21-05Z and the day prior outside it, each under its own gate.
+NIGHT_UTC = (21, 5)
 # A ghost label older than this no longer places a person; the window says so plainly.
 BRUNO_STALE_LABEL_H = 168
 STABILITY_WINDOW_S = 7 * 24 * 3600
@@ -1161,6 +1164,11 @@ def map_evidence_line(now=None):
         return base + " — room placement is no better than a guess"
     return base + " — room placement beats the majority baseline"
 
+def _in_night(hour):
+    start, end = NIGHT_UTC
+    return hour >= start or hour < end
+
+
 def map_priors_line(now=None):
     """One short derived line on whether learned map priors are fresh and adopted.
 
@@ -1199,6 +1207,7 @@ def map_priors_line(now=None):
     if not isinstance(rooms, dict):
         return None
     adopted_hours = 0
+    total_hours = 0
     newest_age_h = None
     heldout_min = None
     for room_key, room in rooms.items():
@@ -1215,12 +1224,19 @@ def map_priors_line(now=None):
                 if not isinstance(a, bool) and (newest_age_h is None or a > newest_age_h):
                     newest_age_h = a
         for hour in range(24):
+            total_hours += 1
+            # Mirror map_render.room_prior: each room's hour is read only under
+            # the gate for its own window, so a cell the renderer never uses is
+            # not an adopted hour prior.
+            gate = room.get("night_gate" if _in_night(hour) else "day_gate")
+            if not (isinstance(gate, dict) and gate.get("adopted") is True):
+                continue
             cell = by_hour.get("%d" % hour)
             if not isinstance(cell, dict):
                 continue
             if cell.get("beats_hand_set") is not True:
                 continue
-            heldout_n = cell.get("heldout_n", 0)
+            heldout_n = cell.get("heldout_n")
             if not isinstance(heldout_n, (int, float)) or isinstance(heldout_n, bool):
                 continue
             heldout_days = cell.get("heldout_days")
@@ -1228,7 +1244,7 @@ def map_priors_line(now=None):
                 continue
             if heldout_n < MIN_HELDOUT or heldout_days < MIN_HELDOUT_DAYS:
                 continue
-            if cell.get("p_active") is None:
+            if not isinstance(cell.get("p_active"), (int, float)) or isinstance(cell.get("p_active"), bool):
                 continue
             adopted_hours += 1
             if heldout_min is None or heldout_days < heldout_min:
@@ -1241,8 +1257,9 @@ def map_priors_line(now=None):
         newest_txt = "newest %s old" % _age_text(newest_age_h * 3600)
     held_txt = ("held-out down to %d days" % heldout_min
                 if heldout_min is not None else "held-out days UNKNOWN")
-    return ("MAP LEARNED PRIORS: fresh, %d adopted hour priors; %s; %s"
-            % (adopted_hours, newest_txt, held_txt))
+    noun = "hour prior" if adopted_hours == 1 else "hour priors"
+    return ("MAP LEARNED PRIORS: fresh, %d adopted %s (of %d room-hours); %s; %s"
+            % (adopted_hours, noun, total_hours, newest_txt, held_txt))
 
 def patterns_line(now=None):
     """One short derived line on scored household patterns.

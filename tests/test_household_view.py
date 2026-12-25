@@ -1183,10 +1183,10 @@ def test_map_priors_line_is_fresh_when_priors_are_fresh_and_adopted(tmp_path, mo
                 "by_hour_utc": {
                     "0": {
                         "beats_hand_set": True,
-                        "heldout_n": 10,
+                        "heldout_n": 20,
                         "heldout_days": 20,
                         "p_active": 0.6,
-                        "n": 10,
+                        "n": 20,
                     }
                 },
                 "night_gate": {"adopted": True},
@@ -1199,7 +1199,7 @@ def test_map_priors_line_is_fresh_when_priors_are_fresh_and_adopted(tmp_path, mo
     monkeypatch.setattr(hv, "MAP_PRIORS_FILE", priors)
     line = hv.map_priors_line(now)
     assert line.startswith("MAP LEARNED PRIORS: fresh,"), line
-    assert "adopted hour priors" in line and "newest 2 h old" in line, line
+    assert "1 adopted hour prior (of 24 room-hours)" in line and "newest 2 h old" in line, line
     assert "held-out down to 20 days" in line, line
 
 
@@ -1248,6 +1248,66 @@ def test_map_priors_line_keeps_hand_set_when_no_hour_is_adopted(tmp_path, monkey
                         "heldout_n": 50,
                         "heldout_days": 30,
                         "p_active": 0.5,
+                    }
+                },
+                "night_gate": {"adopted": True},
+            }
+        },
+    }
+    priors.write_text(json.dumps(doc))
+    os.utime(priors, (now, now))
+    monkeypatch.setattr(hv, "MAP_PRIORS_FILE", priors)
+    assert hv.map_priors_line(now) == "MAP LEARNED PRIORS: hand-set (no adopted hour priors)"
+
+
+def test_map_priors_line_counts_only_hours_the_renderer_reads_under_its_gate(tmp_path, monkeypatch):
+    import json, os, time
+    from datetime import datetime, timezone
+    now = time.time()
+    priors = tmp_path / "priors.json"
+    good = {"beats_hand_set": True, "heldout_n": 30, "heldout_days": 30, "p_active": 0.7}
+    doc = {
+        "generated_utc": datetime.fromtimestamp(now - 3600, timezone.utc).isoformat(),
+        "validation": "leave-one-day-out",
+        "room_hours": {"bedroom": {"newest_age_hours": 2.0}},
+        "rooms": {
+            "bedroom": {
+                "by_hour_utc": {"0": good, "12": good, "22": good},
+                # Night adopted, day refused: hour 12 is never read as learned.
+                "night_gate": {"adopted": True},
+                "day_gate": {"adopted": False, "reason": "clustered"},
+            },
+            "living_room": {
+                "by_hour_utc": {"3": good, "14": good},
+                # Neither window adopted: none of its hour cells are adopted.
+                "night_gate": {"adopted": False},
+                "day_gate": {"adopted": False},
+            },
+        },
+    }
+    priors.write_text(json.dumps(doc))
+    os.utime(priors, (now, now))
+    monkeypatch.setattr(hv, "MAP_PRIORS_FILE", priors)
+    line = hv.map_priors_line(now)
+    assert "2 adopted hour priors (of 48 room-hours)" in line, line
+
+
+def test_map_priors_line_requires_the_renderers_twenty_heldout_hours(tmp_path, monkeypatch):
+    import json, os, time
+    from datetime import datetime, timezone
+    now = time.time()
+    priors = tmp_path / "priors.json"
+    doc = {
+        "generated_utc": datetime.fromtimestamp(now - 3600, timezone.utc).isoformat(),
+        "validation": "leave-one-day-out",
+        "rooms": {
+            "bedroom": {
+                "by_hour_utc": {
+                    "0": {
+                        "beats_hand_set": True,
+                        "heldout_n": 19,
+                        "heldout_days": 30,
+                        "p_active": 0.6,
                     }
                 },
                 "night_gate": {"adopted": True},
