@@ -2173,6 +2173,20 @@ fresh learned priors file)`, and an undated, naive, future-dated, non-`leave-one
 over-48-hour or no-adopted-hour artifact reads `hand-set` or `stale` rather than claiming
 learned priors. Like `MAP EVIDENCE`, its row is protected from the closing-pane cut.
 
+The `senses` window's `PATTERNS` line (`household_view.patterns_line`, added
+2026-12-25) replaces the old static "collecting … none claimed yet" promise beside
+`BRUNO` with scores from `spatial/work/household/patterns.json` (written by
+`tools/household_patterns.py`). A missing or unreadable file or one without a
+`hypotheses` list omits the line. An mtime outside the 30-minute freshness bound
+reads `stale (no fresh pattern scores file)`; an undated, naive or future-dated
+`generated_utc` reads `hand-set`, and scores older than 48 h read `stale`. A
+hypothesis counts as scored only when `n > 0`; it is supported when its Wilson
+`interval95` lies entirely at or above 0.5 and rejected when entirely at or below
+0.5, with rejected hypotheses named when there are at most two (otherwise the line
+gives only the counts, never a guessed name). With no scored hypothesis the line
+reads `fresh, no hypothesis scored yet`. Like `WHERE IS ILYA`, the row is
+protected from the closing-pane cut.
+
 Each window is gated in its own window. The renderer consults `night_gate`
 only inside 21-05Z and `day_gate` only outside it (`map_render.room_prior`),
 so neither window's adoption licenses the other's hours: an artifact with an

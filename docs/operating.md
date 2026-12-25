@@ -346,7 +346,9 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   trailing sibling with no recorded attempt yet counts as longest-waiting at
   epoch 0 so a continuously promoting plant cannot starve it, and a trailing
   sibling whose last attempt is not `started` counts that attempt time as
-  waiting) — recorded in `delivery-cadence.fair` so the
+  waiting; a trailing sibling whose home has no launchable `bin/mishe-deliver`
+  cannot take a delivery slot and is skipped as not waiting, logged, and
+  self-heals once a launcher appears) — recorded in `delivery-cadence.fair` so the
   same sibling serve defers it only once, except that a never-served sibling
   is re-deferred only within a bounded 20-minute window so one missed tick
   cannot wedge the promoting plant; a sibling whose cadence unit or pin cannot
