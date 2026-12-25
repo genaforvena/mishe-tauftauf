@@ -226,7 +226,14 @@ def has_gap(times: list[float], lo: float, hi: float) -> bool:
 
 
 def luma_events(recs: list[dict], times: list[float]) -> list[dict]:
-    """Lamp events: a step of >= LUMA_STEP that holds for the next 600 s, one per EVENT_GAP."""
+    """Lamp events: a step of >= LUMA_STEP that holds for the next 600 s, one per EVENT_GAP.
+
+    The living-room webcam captures one frame per ~170 s (the household-camera-livingroom duty
+    runs every 150 s), so the 180 s "now" window often holds a single frame and the 600 s
+    "ahead" window three. Require only the samples the windows can hold at that cadence
+    (1/2/2); has_gap already rejects any window crossed by a >300 s gap, so sparse delivery
+    still cannot fake a lamp step.
+    """
     events, last = [], None
     for rec in recs:
         t = rec["t"]
@@ -238,7 +245,7 @@ def luma_events(recs: list[dict], times: list[float]) -> list[dict]:
         before = [r["luma"] for r in recs[a:b]]
         a, b = _span(times, t, t + 600)
         ahead = [r["luma"] for r in recs[a:b]]
-        if len(now) < 2 or len(before) < 3 or len(ahead) < 4:
+        if len(now) < 1 or len(before) < 2 or len(ahead) < 2:
             continue
         step = statistics.median(now) - statistics.median(before)
         held = statistics.median(ahead) - statistics.median(before)

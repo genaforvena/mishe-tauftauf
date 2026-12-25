@@ -46,6 +46,33 @@ def test_lamp_off_is_lights_out_and_moving_frames_are_not_quiet():
     assert quiet is not None and quiet["from_utc"] >= ha.hhmm(T0 + 2000 + ha.ACT_WINDOW)
 
 
+def test_lamp_events_are_seen_at_the_live_170s_camera_cadence():
+    # The living-room webcam duty runs every 150 s (about 170 s per retained frame). The
+    # old 2/3/4 frame-count minimums stopped detecting any lamp step when the cadence
+    # dropped: the 180 s "now" window held one frame and the 600 s "ahead" window three,
+    # so "lights out" froze on the last dense-cadence night (2026-11-10) for 44 days.
+    lamp_off = T0 + 3000
+    lr = _frames("living room", T0, lamp_off + 6 * 3600, lambda t: 80 if t < lamp_off else 40,
+                 moving_at=lambda t: False, every=170)
+    recs, times = ha.frame_records(lr)
+    events = ha.luma_events(recs, times)
+    offs = [e for e in events if e["kind"] == "off"]
+    assert len(offs) == 1 and abs(offs[0]["t"] - lamp_off) <= 2 * 170
+    summary = ha.summarize((recs, times), ([], []))
+    assert summary["lights_out_utc"] == ha.hhmm(offs[0]["t"])
+
+
+def test_a_gap_still_suppresses_lamp_events_at_the_live_cadence():
+    # Same 170 s cadence, but frames are missing across the lamp-off: sparse delivery must
+    # not turn the step into a lamp event just because the sample minimum is lower.
+    lamp_off = T0 + 3000
+    rows = _frames("living room", T0, lamp_off + 6 * 3600, lambda t: 80 if t < lamp_off else 40,
+                   moving_at=lambda t: False, every=170)
+    rows = [r for r in rows if not (lamp_off - 900 < r["captured_at_epoch_s"] < lamp_off + 900)]
+    recs, times = ha.frame_records(rows)
+    assert ha.luma_events(recs, times) == []
+
+
 def test_first_activity_after_lights_out_ignores_the_lamp_transient():
     lamp_off = T0 + 3000
     # The grid churns for 1000 s right after the lamp goes off (the transient). The first
