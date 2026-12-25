@@ -9533,7 +9533,7 @@ bar needs no change. The surviving candidate remains the all-hit pass
 itself (10.302); the golden differential contract for the Rust fold is
 unchanged (`tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
 plus the live role-cache digest equality, met on both roles here). Next
-measurement: the 11:15 wave; the due-cohort rule stays closed unless a
+measurement: the 12:15 wave (10.325 below landed 11:18 on `da45eac65`); the due-cohort rule stays closed unless a
 wave reads >=0.17 total with N>=5000, two consecutive >=0.15 with N>=5000,
 user slope >=0.15, or warm child user > 0.80.
 
