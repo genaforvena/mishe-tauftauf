@@ -42,6 +42,7 @@ BUDGET_FILE = SITE / "engine" / "budget.json"
 MAP_STATE_FILE = SITE / "senses" / "map" / "map-state.json"
 RSSI_FP_FILE = SITE / "senses" / "map" / "rssi-fingerprint.json"
 MAP_PRIORS_FILE = SITE / "senses" / "map" / "priors.json"
+PATTERNS_FILE = SITE / "spatial" / "work" / "household" / "patterns.json"
 MAP_EVIDENCE_MAX_AGE_S = 1800
 # Same source-freshness and held-out gates as tools/map_priors.py and
 # tools/map_render.py; learned priors expire with their source.
@@ -1242,6 +1243,76 @@ def map_priors_line(now=None):
                 if heldout_min is not None else "held-out days UNKNOWN")
     return ("MAP LEARNED PRIORS: fresh, %d adopted hour priors; %s; %s"
             % (adopted_hours, newest_txt, held_txt))
+
+def patterns_line(now=None):
+    """One short derived line on scored household patterns.
+
+    Reads SITE/spatial/work/household/patterns.json (written by
+    tools/household_patterns.py) and reports how many hypotheses are scored,
+    supported or rejected, without claiming presence: missing, stale,
+    undated, future-dated or unscored hypotheses keep the line honest. A
+    scored hypothesis is supported when its Wilson interval is entirely at or
+    above 0.5 and rejected when it is entirely below 0.5.
+    """
+    now = time.time() if now is None else now
+    try:
+        patterns, mtime = read_json_file(PATTERNS_FILE)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(patterns, dict):
+        return None
+    if mtime is None or not (now - MAP_EVIDENCE_MAX_AGE_S <= mtime <= now + 5):
+        return "PATTERNS: stale (no fresh pattern scores file)"
+    generated = patterns.get("generated_utc")
+    if not isinstance(generated, str) or not generated:
+        return "PATTERNS: hand-set (pattern scores undated)"
+    try:
+        generated_at = datetime.fromisoformat(generated)
+    except ValueError:
+        return "PATTERNS: hand-set (pattern scores undated)"
+    if generated_at.tzinfo is None:
+        return "PATTERNS: hand-set (pattern score time UNKNOWN)"
+    age_s = now - generated_at.timestamp()
+    if age_s > PRIOR_STALE_HOURS * 3600:
+        return "PATTERNS: stale (pattern scores older than %d h)" % PRIOR_STALE_HOURS
+    if age_s < -60:
+        return "PATTERNS: hand-set (pattern scores future-dated)"
+    hypotheses = patterns.get("hypotheses")
+    if not isinstance(hypotheses, list):
+        return None
+    scored = supported = rejected = 0
+    named = []
+    for hyp in hypotheses:
+        if not isinstance(hyp, dict):
+            continue
+        n = hyp.get("n")
+        if not isinstance(n, (int, float)) or isinstance(n, bool) or n <= 0:
+            continue
+        scored += 1
+        rate = hyp.get("hit_rate")
+        ci = hyp.get("interval95")
+        if not isinstance(rate, (int, float)) or isinstance(rate, bool) \
+                or not isinstance(ci, list) or len(ci) != 2:
+            continue
+        lo, hi = ci[0], ci[1]
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                   for v in (lo, hi)):
+            continue
+        if lo >= 0.5:
+            supported += 1
+        elif hi <= 0.5:
+            rejected += 1
+            named.append(str(hyp.get("id", "?")))
+    if scored == 0:
+        return "PATTERNS: fresh, no hypothesis scored yet"
+    parts = ["PATTERNS: fresh, %d scored" % scored]
+    if supported:
+        parts.append("%d supported" % supported)
+    if rejected:
+        parts.append("%d rejected" % rejected)
+        if len(named) <= 2:
+            parts.append("(" + ", ".join(named) + ")")
+    return "; ".join(parts)
 
 
 def where_is_ilya_line(now=None):
@@ -2680,7 +2751,8 @@ def draw(max_rows=None):
     if best and best[1] > 6:
         out.append(f"  hint only: most recent motion in the {best[0]} camera (index {best[1]}), "
                    "which does not say who")
-    out.append("PATTERNS: collecting (signatures.jsonl); none claimed yet.  " + bruno_line(now))
+    pat = patterns_line(time.time())
+    out.append(pat + "  " + bruno_line(now) if pat else bruno_line(now))
     return "\n".join(_fit_lines(out, max_rows)) + "\n"
 
 

@@ -1372,7 +1372,11 @@ def test_bruno_line_names_the_map_ghost_instead_of_no_observation(tmp_path, monk
     assert "(bedroom)" in line
     assert "no current observation" in line
     assert "no observation yet" not in line
-    assert len(("PATTERNS: collecting (signatures.jsonl); none claimed yet.  " + line)) <= hv.MAX_COLS
+    pat_file = tmp_path / "patterns.json"
+    pat_file.write_text('{"generated_utc": "2026-12-25T15:34:07+00:00", "hypotheses": []}')
+    monkeypatch.setattr(hv, "PATTERNS_FILE", pat_file)
+    pat = hv.patterns_line(time.time())
+    assert len(("  " + pat + "  " + line)) <= hv.MAX_COLS
 
 
 def test_bruno_line_says_a_week_old_ghost_label_cannot_place_him(tmp_path, monkeypatch):
@@ -2232,7 +2236,7 @@ def test_fit_keeps_the_map_evidence_line_when_the_closing_tail_is_trimmed():
         "WHERE IS ILYA: UNKNOWN. Not validated against labels yet.",
         "  MAP EVIDENCE: RSSI room test 0/3 correct vs 33% by always guessing — "
         "room placement is no better than a guess",
-        "PATTERNS: collecting (signatures.jsonl); none claimed yet.  BRUNO: no observation yet.",
+        "PATTERNS: fresh, 2 scored; 1 rejected; (H2-living-evening-peak).  BRUNO: no observation yet.",
     ]
     out = hv._fit_lines(lines, 10)
     assert len(out) <= 10, out
@@ -2253,7 +2257,7 @@ def test_fit_keeps_the_transcript_header_note_and_newest_line_above_older_head()
                 "DAYLIGHT, RHYTHM (camera source; all retained days; not validated)",
                 "  camera: no ok frame on record (curve is UNKNOWN, not dark)",
                 "WHERE IS ILYA: UNKNOWN. Not validated against labels yet.",
-                "PATTERNS: collecting (signatures.jsonl); none claimed yet."])
+                "PATTERNS: fresh, 2 scored; 1 rejected; (H2-living-evening-peak)."])
     out = hv._fit_lines(lines, 12)
     assert len(out) <= 12, out
     joined = "\n".join(out)
@@ -2298,7 +2302,7 @@ def test_fit_keeps_the_sound_and_signal_validity_core_above_phone_detail():
            "WHERE IS ILYA: UNKNOWN. Room placement is no better than a guess.",
            "  MAP EVIDENCE: RSSI room test 0/3 correct vs 33% by always guessing",
            "  hint only: most recent motion in the bedroom camera",
-           "PATTERNS: collecting (signatures.jsonl); none claimed yet."])
+           "PATTERNS: fresh, 2 scored; 1 rejected; (H2-living-evening-peak)."])
     out = hv._fit_lines(lines, 41)
     assert len(out) <= 41, out
     joined = "\n".join(out)
@@ -2346,7 +2350,7 @@ def test_fit_keeps_the_daylight_curves_the_legend_and_outage_note_describe():
            "  SOUND by UTC hour, living room (median rms of all segments): ▄▆▄▄▄▅▄████▄▃▃  days",
            "WHERE IS ILYA: UNKNOWN. Room placement is no better than a guess.",
            "  MAP EVIDENCE: RSSI room test 0/3 correct vs 33% by always guessing",
-           "PATTERNS: collecting (signatures.jsonl); none claimed yet."]
+           "PATTERNS: fresh, 2 scored; 1 rejected; (H2-living-evening-peak)."]
     )
     out = hv._fit_lines(lines, 41)
     assert len(out) <= 41, out
