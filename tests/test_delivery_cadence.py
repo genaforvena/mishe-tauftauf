@@ -322,6 +322,7 @@ def test_run_retries_a_delivery_busy_refusal_only_once(monkeypatch, tmp_path, ca
     monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
+    monkeypatch.setattr(cadence, "_sibling_last_served", lambda home: [])
     def fake_git(repo, *args):
         if args[:1] == ("cat-file",):
             return subprocess.CompletedProcess(args, 0, "", "")
@@ -460,6 +461,29 @@ def test_sibling_last_served_counts_a_served_sibling_trailing_its_head(tmp_path,
     assert cadence._sibling_last_served(sibling) == []
     assert cadence._sibling_last_served(sibling.resolve()) == []
 
+def test_sibling_last_served_treats_never_served_trailing_sibling_as_due(tmp_path, monkeypatch):
+    """A sibling trailing HEAD with no cadence state is longest-waiting (epoch 0).
+
+    2026-12-25: four sibling plants had no delivery-cadence.last; main promoted
+    near-continuously and the old filter returned no stamp for them, so fairness
+    never fired and their pins stayed 10d stale.
+    """
+    sibling = tmp_path / "sibling"
+    (sibling / "runtime").mkdir(parents=True)
+    (sibling / "runtime" / "current").symlink_to(sibling / f"releases/{PIN}")
+    repo = tmp_path / "repo"
+    monkeypatch.setattr(cadence, "_sibling_cadences", lambda: [(sibling.resolve(), repo)])
+    monkeypatch.setattr(cadence, "_git", lambda r, *a: subprocess.CompletedProcess(
+        a, 0, HEAD if a[:2] == ("rev-parse", "HEAD") else "0", ""))
+    assert cadence._sibling_last_served(tmp_path) == [0.0], "never-served trailing sibling is due"
+    # A state file that exists but is not a usable started record is the same case.
+    (sibling / "delivery-cadence.last").write_text("garbage\n")
+    assert cadence._sibling_last_served(tmp_path) == [0.0]
+    # Once the sibling is at HEAD it is not waiting, even with no state.
+    monkeypatch.setattr(cadence, "_git", lambda r, *a: subprocess.CompletedProcess(
+        a, 0, PIN if a[:2] == ("rev-parse", "HEAD") else "0", ""))
+    assert cadence._sibling_last_served(tmp_path) == []
+
 
 def test_run_defers_one_tick_to_a_longer_waiting_sibling(monkeypatch, tmp_path, capsys):
     """tgft served earlier and still trailing: main defers once, then proceeds."""
@@ -483,6 +507,32 @@ def test_run_defers_one_tick_to_a_longer_waiting_sibling(monkeypatch, tmp_path, 
     assert "deferring one tick" in capsys.readouterr().out
     assert cadence.run(tmp_path, tmp_path, now=20600) == 0
     assert len(launched) == 1, "the deferral is spent: next tick proceeds (no wedge)"
+
+
+def test_run_defers_to_never_served_trailing_sibling(monkeypatch, tmp_path, capsys):
+    """A trailing sibling with no cadence state is longest-waiting: bounded repeated claim."""
+    monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
+    monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
+    monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
+    monkeypatch.setattr(cadence, "_sibling_last_served", lambda home: [0.0])
+    def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
+        out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
+        return subprocess.CompletedProcess(args, 0, out, "")
+    monkeypatch.setattr(cadence, "_git", fake_git)
+    launched = []
+    monkeypatch.setattr(cadence.subprocess, "run",
+                        lambda *a, **k: launched.append(a) or subprocess.CompletedProcess(a, 0, "started", ""))
+    (tmp_path / "delivery-cadence.last").write_text(f"{HEAD} 1000 started\n")
+    assert cadence.run(tmp_path, tmp_path, now=20000) == 0
+    assert launched == [], "a never-served sibling trailing HEAD must not be starved"
+    assert "deferring one tick" in capsys.readouterr().out
+    assert cadence.run(tmp_path, tmp_path, now=20600) == 0
+    assert len(launched) == 1, "within the claim window this plant may proceed"
+    assert cadence.run(tmp_path, tmp_path, now=21210) == 0
+    assert len(launched) == 1, "after the window the never-served sibling gets another claim"
 
 
 def test_run_proceeds_when_no_sibling_is_due(monkeypatch, tmp_path):

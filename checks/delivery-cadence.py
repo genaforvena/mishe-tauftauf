@@ -166,17 +166,28 @@ def _sibling_last_served(home: Path) -> list[float]:
     """Last-served stamps of sibling plants that still trail their HEAD, from their units.
 
     Homes and repos come from sibling cadence units' ExecStart ``--home``/``--repo``;
-    any unreadable sibling is skipped, never treated as due.
+    any unreadable sibling is skipped, never treated as due. A sibling that trails
+    HEAD but has never recorded a started promotion is treated as served at epoch 0
+    (longest-waiting): a running plant must not starve it just because the sibling
+    has no cadence state yet (2026-12-25: four siblings never started, main fenced
+    them every tick because this function returned no stamp for them).
     """
     stamps: list[float] = []
     for sibling, repo in _sibling_cadences():
         if sibling == Path(home).resolve():
             continue
-        state = _read_state(sibling)
-        if state is None or state[2] != "started":
+        if not _sibling_trailing(sibling, repo):
             continue
-        if _sibling_trailing(sibling, repo):
+        state = _read_state(sibling)
+        if state is None:
+            stamps.append(0.0)
+            continue
+        if state[2] != "started":
+            # Unknown outcome: use the recorded attempt time; it is evidence the
+            # sibling tried, but still counts as waiting if trailing.
             stamps.append(state[1])
+            continue
+        stamps.append(state[1])
     return stamps
 
 
@@ -639,16 +650,26 @@ def run(home: Path, repo: Path, *, now: float | None = None, source_override: Pa
             return 3
         return 0
     # Longest-waiting fairness: a plant served more recently than a waiting sibling
-    # defers one tick, once per sibling serve. All other paths fall through to launch.
+    # defers one tick, once per sibling serve. A never-served sibling (stamp 0.0)
+    # is re-deferred on a bounded window so a missed tick does not starve it
+    # forever while keeping this plant from wedging when no sibling takes the slot.
     last_self = last[1] if last and last[2] == "started" else None
     due = should_defer(last_self, _sibling_last_served(home))
-    if due is not None and _fair_marker(home) != due:
-        try:
-            (Path(home) / FAIR_STATE).write_text(f"{due}\n", encoding="utf-8")
-        except OSError:
-            pass
-        _log("a longer-waiting sibling plant takes the next slot: deferring one tick")
-        return 0
+    if due is not None:
+        marker = _fair_marker(home)
+        if due == 0.0:
+            spent = marker is not None and 0 <= tick_at - marker < 1200
+            marker_value = f"{tick_at}\n"
+        else:
+            spent = marker == due
+            marker_value = f"{due}\n"
+        if not spent:
+            try:
+                (Path(home) / FAIR_STATE).write_text(marker_value, encoding="utf-8")
+            except OSError:
+                pass
+            _log("a longer-waiting sibling plant takes the next slot: deferring one tick")
+            return 0
     # A pin rewritten away by an amend is not an ancestor of HEAD; the promotion re-targets from
     # the merge base, so only note it.
     if _git(src_repo, "merge-base", "--is-ancestor", pin, head).returncode != 0:
