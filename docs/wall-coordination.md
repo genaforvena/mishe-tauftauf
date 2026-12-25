@@ -625,7 +625,8 @@ last command of the pipe, `yield` reads empty stdin, and the wake ends with no r
 Prefer event-first follow-ups: `--continue` for concrete follow-through or
 `--when signal:NAME=VALUE` for a real prerequisite, and add `--again DURATION` only for a
 named time-bound recheck or when waiting for a result, paired with a probe signal as the
-fallback; the pair is retired together when either fires. Name the signal and the fallback in the
+fallback; the pair is retired together when either fires, and a later `--again` replaces the role's
+timer and retires the old pair's condition (re-arm a `--when` you still want). Name the signal and the fallback in the
 wall. A bare `--again` is a timer, not a default. `--artifact FILE` registers
 a nonempty site-local evidence file. `--work-file FILE` records current structured
 readiness. A missing yield leaves an unknown effect to reconcile before replay.

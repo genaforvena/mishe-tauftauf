@@ -124,6 +124,29 @@ def test_paired_when_again_does_not_warn_as_bare(tmp_path):
     assert _again_due(home, "field-review") == 1000 + 3600
 
 
+def test_a_new_timer_retires_the_when_paired_with_the_old_one(tmp_path):
+    """The role has one `again` slot. A later --again rewrites it, so the old pair's when-* must go
+    with it; left behind it is an orphan no timer can ever retire (60 such files on 2026-12-25)."""
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "moving-pin-delivery", max_age=7200, subscribers=["field-review"], now=10)
+    signal_store.observe(home, "moving-pin-delivery", "UNVERIFIED", now=900.0, source="t")
+    _settle(home, "field-review", "wake-f-10", 1000, again=6 * 3600,
+            when={"signal": "moving-pin-delivery", "equals": "VERIFIED"})
+    _settle(home, "field-review", "wake-f-11", 2000, again=300)
+    items = {e["id"]: e for e in intentions.list_(home, "field-review")}
+    assert "when-moving-pin-delivery" not in items
+    assert items["again"].get("pair") is None
+    assert items["again"]["due"] == 2000 + 300
+
+
+def test_settle_prunes_a_when_whose_pair_no_longer_has_a_timer(tmp_path):
+    home = tmp_path / "site"; home.mkdir()
+    intentions.add(home, "field-review", "when-ci", note="n",
+                   when={"signal": "ci", "equals": "RED"}, pair="wake-old")
+    _settle(home, "field-review", "wake-f-12", 1000)
+    assert "when-ci" not in {e["id"] for e in intentions.list_(home, "field-review")}
+
+
 def test_field_review_is_a_default_subscriber_of_the_pin_signal(tmp_path):
     home = tmp_path / "site"; home.mkdir()
     # The live registration names only genome; the default must still reach field-review.

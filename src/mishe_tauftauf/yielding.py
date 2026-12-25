@@ -248,6 +248,16 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
         # The same id would have been overwritten by the add above. A superseded condition left behind would
         # fire on the next tick anyway (it is met), so this yield would still spend the wake it just avoided.
         intentions.remove(home, role, f"when-{when['signal']}")
+    # A role has one ``again`` slot. A later yield that writes a new timer replaces the pair of an
+    # earlier yield, leaving its ``when-*`` tagged with a pair no timer can match, so ``owed.advance``
+    # can never retire it (60 orphaned across roles on 2026-12-25). Keep only a when-* paired with
+    # the timer now on disk; a mind that still wants a condition re-arms it.
+    _items = intentions.list_(home, role)
+    _again = next((e for e in _items if e["id"] == "again"), None)
+    _live_pair = _again.get("pair") if _again is not None else None
+    for _e in _items:
+        if _e["id"] != "again" and _e.get("pair") and _e["pair"] != _live_pair:
+            intentions.remove(home, role, _e["id"])
     from . import dispositions
     try:
         _known_expired = {row.get("key") for row in dispositions.listing(home, now=now)
