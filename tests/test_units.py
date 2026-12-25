@@ -446,6 +446,74 @@ def test_doctor_red_on_drift_and_missing_never_silent(cfg):
     assert any("mishe-wake@.service" in p and "missing" in p for p in report.problems)
 
 
+def test_doctor_waits_out_a_promotion_sync_before_calling_unit_drift(cfg):
+    # 2026-12-25 13:12Z: activate() moves the pin before run_units(sync) rewrites the
+    # units. A doctor run overlapping that ~7 s sync rendered expected from the new
+    # release (relay units embed its path) and read old installed units, reporting
+    # drift that sync cleared seconds later. Activation holds the dispatch lock
+    # exclusively throughout; doctor must wait for the sync to settle and compare
+    # again before reporting.
+    import dataclasses
+    import fcntl
+    import threading
+    from mishe_tauftauf.core.state import DispatchStore
+
+    home = cfg.home
+    (Path(cfg.pythonpath).resolve().parent / "duties.json").write_text('{"duties": []}', encoding="utf-8")
+    (home / "human-typed").mkdir(parents=True, exist_ok=True)
+    (home / "human-typed" / "cursor.json").write_text('{"abc.jsonl": 10}\n', encoding="utf-8")
+
+    new_root = home.parent / "rel2"
+    (new_root / "src" / "mishe_tauftauf").mkdir(parents=True)
+    (new_root / "src" / "mishe_tauftauf" / "__init__.py").write_text("", encoding="utf-8")
+    (new_root / "duties.json").write_text('{"duties": []}', encoding="utf-8")
+    (new_root / "checks").mkdir(parents=True)
+    (new_root / "checks" / "human-typed-relayed.py").write_text("", encoding="utf-8")
+    new_cfg = dataclasses.replace(cfg, pythonpath=str(new_root / "src"))
+
+    old_units = units.render(cfg, ROLES)
+    new_units = units.render(new_cfg, ROLES)
+    assert old_units["mishe-human-typed-relay.service"] != new_units["mishe-human-typed-relay.service"]
+    cfg.unit_dir.mkdir(parents=True, exist_ok=True)
+    for rel, text in old_units.items():
+        path = cfg.unit_dir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    lock_path = DispatchStore(home / "dispatch").lock_path
+    handle = lock_path.open("a+")
+    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    read_done = threading.Event()
+    result = {}
+
+    def phase(what):
+        if what == "doctor read installed units":
+            read_done.set()
+
+    def run():
+        try:
+            result["report"] = units.doctor(new_cfg, ROLES, phase=phase)
+        except Exception as exc:  # surfaced by the assertion below
+            result["error"] = exc
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    try:
+        assert read_done.wait(10), "doctor never read the installed units"
+        # The activation's sync rewrites units while its exclusive lock is still held.
+        for rel, text in new_units.items():
+            path = cfg.unit_dir / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+    finally:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        handle.close()
+    worker.join(15)
+    assert not worker.is_alive()
+    assert "error" not in result, result.get("error")
+    assert result["report"].state == "GREEN", result["report"].problems
+
+
 def test_doctor_unknown_when_unit_dir_unreadable(cfg):
     assert units.doctor(cfg, ROLES).state == "RED"            # nothing installed yet = not GREEN
     assert units.doctor(units.Config(**{**cfg.__dict__, "unit_dir": cfg.unit_dir / "x" / "y"}), ROLES).state != "GREEN"
