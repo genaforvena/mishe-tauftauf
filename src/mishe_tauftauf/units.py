@@ -92,12 +92,15 @@ def wake_debounce_seconds(role: str) -> int:
 WAKE_MEMORY_HIGH = "1536M"
 WAKE_MEMORY_HIGH_BYTES = FLOOR_BYTES
 # Per-role wake floors above the shared one. discover had a 1792M exception
-# (2026-12-13, retention scan held ~1.65 GB of Path objects) but two Dec 24
+# (2026-12-13, retention planner held ~1.65 GB of Path objects) but two Dec 24
 # episodes still stalled above 1792M (1897/1852 MiB, local high 134k/327k) and a
 # genome wake stalled at the shared 1536M (1537 MiB) - see
 # .mishe-tauftauf/discovery/assessment-own-slice-memory-pressure-wake-high-20261225.md.
-# Exception reverted 2026-12-25: raising did not meet the reversal criterion; the
-# real fix is a streaming retention walk that does not retain Path objects.
+# Exception reverted 2026-12-25: raising did not meet the reversal criterion.
+# The retention planner was already streamed (8d2f17b92, Dec 13); the Dec 24
+# discover episodes were research/body/clock_bound.py on the full redmi10 lane,
+# which still peaks near 1720 MiB cgroup after 55ece9c77 - see
+# .mishe-tauftauf/discovery/assessment-clock-bound-wake-memory-20261225.md.
 WAKE_MEMORY_HIGH_BY_ROLE: dict[str, str] = {}
 
 
