@@ -354,7 +354,7 @@ also refreshes the cached line; a failed one keeps the older number.
   line at a word boundary, for at most three clients, so an UNKNOWN or RED client says why it is
   not GREEN (for example "the client could not be reached: …"). When that client is still in the
   newest recorded router read, the line instead names the fact a household can see for itself —
-  `still on Wi-Fi at -29 dBm; not answering ssh (it may be asleep)` — because an associated device
+  `may be asleep (on Wi-Fi at -29 dBm); not answering ssh` — because an associated device
   that has gone to sleep and a real connectivity fault produce the same `No route to host`. An
   older read (over 15 minutes) or a failed read (`ok` false) is not used for that, so a stale or
   failed listing cannot explain a live fault. Device names match the way the view matches them:

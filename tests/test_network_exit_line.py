@@ -89,10 +89,15 @@ def test_a_client_still_on_wifi_is_explained_that_way(tmp_path):
          "reasons": ["the client could not be reached: ssh: connect to host 192.168.8.214 port 22: No route to host"]},
     ])
     detail = view.exit_line(now=now, paths=[path], presence={"imacrozalia": -29}).split("\n")[1]
-    assert "imac-rozalia UNKNOWN: still on Wi-Fi at -29 dBm" in detail
-    assert "asleep" in detail
+    assert "imac-rozalia UNKNOWN: may be asleep (on Wi-Fi at -29 dBm)" in detail
+    assert "not answering ssh" in detail
     assert "No route to host" not in detail
     assert len(detail) <= 17 + 24 + 2 + view.REASON_CHARS
+    # Live 2026-12-25 15:31Z at 80x24: "imac-rozalia UNKNOWN: still on Wi-Fi at -25 dBm …"
+    # cut the old trailing "may be asleep", so the explanation now leads and survives the cut.
+    short = view._value_first(detail, 80)
+    assert len(short) <= 80
+    assert "may be asleep" in short and "-29 dBm" in short
 
 
 def test_an_absent_phone_is_plain_words_without_its_serial(tmp_path):

@@ -1697,8 +1697,8 @@ def exit_line(now=None, paths=None, presence=None):
         name = e["client"][:24]
         dbm = wifi.get(plain_name(name))
         if dbm is not None:
-            lines.append(" " * 17 + f"{name} {e['state']}: still on Wi-Fi at {dbm} dBm; "
-                                    "not answering ssh (it may be asleep)")
+            lines.append(" " * 17 + f"{name} {e['state']}: may be asleep (on Wi-Fi at {dbm} dBm); "
+                                    "not answering ssh")
             continue
         why = first_reason(e)
         if why:
