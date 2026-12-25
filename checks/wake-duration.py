@@ -30,6 +30,13 @@ Verdicts over paired wakes whose first select falls in the last 24 h:
 ``cut`` names the kind of timeout (``hard_cap``, ``first_output``); an outcome
 row without a ``cut`` is reported under its outcome text. Malformed ledger
 lines are counted and named rather than silently dropped.
+
+The summary also groups hard caps by the selected routing candidate key, so the
+resolver can read whether the tail sits on a slow fallback instead of only
+which roles ran long. Measured 2026-12-25 09:00Z (24 h): 11 hard caps,
+9 of them on the nvidia free fallbacks (nemotron-3.5-super-vl-120b x6,
+inkling-2-mini x3) selected when go-a was pace-skipped, tokenrouter was at its
+3-wake cap and codex was cooling.
 """
 from __future__ import annotations
 
@@ -142,6 +149,9 @@ def read_paired(home: Path, now: float, window_s: float = WINDOW_S):
         role = select_row.get("role")
         if not isinstance(role, str):
             role = outcome_row.get("role") if isinstance(outcome_row.get("role"), str) else "?"
+        key = select_row.get("key")
+        if not isinstance(key, str):
+            key = outcome_row.get("key") if isinstance(outcome_row.get("key"), str) else None
         records.append({
             "wake": wake,
             "role": role,
@@ -150,6 +160,7 @@ def read_paired(home: Path, now: float, window_s: float = WINDOW_S):
             "cut": outcome_row.get("cut"),
             "category": _category(outcome_row),
             "at": start,
+            "key": key,
         })
     return records, malformed, negative
 
@@ -187,6 +198,11 @@ def summarise(records: list[dict], window_s: float) -> str:
     if caps:
         line += ("\nhard caps: "
                  + ", ".join(f"{record['role']} {_span(record['duration'])}" for record in caps))
+        by_key = Counter(record.get("key") or "unknown" for record in caps)
+        line += ("\nhard-cap candidates: "
+                 + ", ".join(f"{key} {count}"
+                             for key, count in sorted(by_key.items(),
+                                                      key=lambda item: (-item[1], item[0]))))
     slowest = sorted(records, key=lambda record: record["duration"], reverse=True)[:3]
     if slowest:
         line += ("\nlongest: "

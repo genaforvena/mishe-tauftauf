@@ -146,8 +146,24 @@ def test_malformed_line_and_negative_span_are_counted_not_hidden(tmp_path):
 
 
 def test_hard_cap_roles_are_named_in_the_summary():
-    records = [{"duration": 2100.0, "category": "hard_cap", "role": "discover"},
-               {"duration": 100.0, "category": "yielded", "role": "genome"}]
+    records = [{"duration": 2100.0, "category": "hard_cap", "role": "discover",
+                "key": "omp:nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b:-"},
+               {"duration": 2100.0, "category": "hard_cap", "role": "senses",
+                "key": "omp:nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b:-"},
+               {"duration": 100.0, "category": "yielded", "role": "genome",
+                "key": "omp:opencode-go/iceman-contributor-free:-"}]
     summary = wd.summarise(records, wd.WINDOW_S)
-    assert "hard caps: discover 35 min" in summary
+    assert "hard caps: discover 35 min, senses 35 min" in summary
+    assert ("hard-cap candidates: omp:nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b:- 2"
+            in summary)
     assert "longest: discover 35 min (hard_cap)" in summary
+
+
+def test_hard_cap_summary_names_the_selected_candidate(tmp_path):
+    rows = pair(1, 2100.0, role="discover", outcome="timeout", cut="hard_cap")
+    rows[0]["key"] = "omp:nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b:-"
+    home = make_home(tmp_path, [rows])
+    records, _malformed, _negative = wd.read_paired(home, NOW)
+    assert records[0]["key"] == "omp:nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b:-"
+    summary = wd.summarise(records, wd.WINDOW_S)
+    assert "hard-cap candidates: omp:nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b:- 1" in summary
