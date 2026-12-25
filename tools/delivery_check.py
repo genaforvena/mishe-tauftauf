@@ -55,6 +55,16 @@ engines, and a delivery run that filled it would fail other processes, not only 
 Measured 2026-12-13: 16 GB shm, 107 MB used, 21 GB available of 31 GB RAM. Below this bound
 the suite temp falls back to the scratch mount or spare drive, which only costs time.
 """
+TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES = 3 * 1024 ** 3
+"""Smallest finite cgroup memory limit that leaves room for the suite's tmpfs tree.
+
+The suite tree on tmpfs grows to ~600-700 MB by the end of a run, charged as shmem to the
+same cgroup as the xdist workers (~1 GB anonymous). In the sibling plant's
+``rtail-moving-pin-delivery`` unit (MemoryHigh 1536 MiB after ``hold_delivery_memory_floor``,
+MemoryMax 2 GiB) 4 workers reached 1.73 GiB and 98,000 high events with the tmpfs tree
+(2026-12-25); disk temp is slower (feed tests 222 s vs 6 s) but keeps the cgroup under its
+finite ceiling.
+"""
 
 SUITE_WORKERS = 4
 """Delivery-suite workers: CPUs are shared with live wake engines, so not ``-n auto``.
