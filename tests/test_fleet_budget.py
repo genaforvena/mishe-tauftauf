@@ -753,6 +753,33 @@ def test_fleet_findings_group_roles_sharing_a_budget_signal(tmp_path):
     assert "'speaker'" in paid_line and "spontaneous wakes wait with no producer" in paid_line
 
 
+def test_fleet_findings_ignore_role_config_copies(tmp_path):
+    # 2026-12-25: engines/ also holds timestamped copies of old role configs
+    # (docs.json.pre-20261130T174113Z.json). A bare *.json glob judged them as live
+    # roles and reported phantom roles naming budget-claude; only ROLE.json is a role.
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    engines = home / "engines"
+    engines.mkdir()
+    (engines / "docs.json").write_text(json.dumps(
+        {"engine": "claude", "model": "claude-haiku-5-5", "budget_signal": "budget-wide"}))
+    (engines / "docs.json.pre-20261130T174113Z.json").write_text(json.dumps(
+        {"engine": "claude", "model": "claude-haiku-5-5", "budget_signal": "budget-absent"}))
+    (engines / "novice.json").write_text(json.dumps(
+        {"engine": "omp", "model": "opencode-go/subq-savant-1.4-free",
+         "budget_signal": "budget-free"}))
+    (engines / "novice.json.pre-20261211T1336Z.json").write_text(json.dumps(
+        {"engine": "omp", "model": "opencode-go/ghost-free", "budget_signal": "budget-free"}))
+    signal_store.register(home, "budget-wide", max_age=900)
+    # The copy's model must not enter the sibling's free roster either.
+    keys = fleet_budget.sibling_free_keys(home)
+    assert keys == {"claude:claude-haiku-5-5:-", "omp:opencode-go/subq-savant-1.4-free:-"}, keys
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
+    assert not any("pre-" in f for f in findings), findings
+    assert not any("'docs'" in f for f in findings), findings
+    assert any("role 'novice'" in f for f in findings), findings
+
+
 def test_fleet_findings_name_registered_budget_signal_that_went_stale(tmp_path):
     # 2026-12-23: rtail is outside fleet.json, so no mirror refreshes its budget signals;
     # budget-codex read UNKNOWN since 2026-12-16 while its codex roles kept waking and

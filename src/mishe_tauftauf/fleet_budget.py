@@ -78,6 +78,22 @@ def isolation_problems(plants: dict, unit_dir) -> dict:
     return out
 
 
+def _role_config_paths(home) -> list[Path]:
+    """Every current ``engines/ROLE.json``, excluding kept copies.
+
+    The directory also keeps backups named ``ROLE.json.pre-...json`` (and
+    ``ROLE.json.haiku-fallback``), which match a plain ``*.json`` glob but are not any
+    role's current routing config: no wake is ever launched from them (see
+    checks/wakes-view-engines.py:configured_models). Judging a copy reported phantom
+    roles such as ``docs.json.pre-20261130T174113Z`` (2026-12-25).
+    """
+    try:
+        return sorted(path for path in (Path(home) / "engines").glob("*.json")
+                      if "." not in path.stem)
+    except OSError:
+        return []
+
+
 def sibling_free_keys(dst_home) -> set | None:
     """Candidate keys of the free models a sibling's own engine configs name, else None.
 
@@ -107,7 +123,7 @@ def sibling_free_keys(dst_home) -> set | None:
                     keys.add(engine_router.candidate_key({**cand, "engine": cand.get("engine") or "omp"}))
     engines = home / "engines"
     if engines.is_dir():
-        for path in sorted(engines.glob("*.json")):
+        for path in _role_config_paths(home):
             try:
                 cfg = read_json(path)
             except (OSError, ValueError):
@@ -1229,7 +1245,7 @@ def _engine_budget_problems(home, signals: set[str] | None = None, *, now: float
     grouped: dict[tuple, list[str]] = {}
     dead: dict[tuple, tuple[list[str], Signal]] = {}
     try:
-        paths = sorted((Path(home) / "engines").glob("*.json"))
+        paths = _role_config_paths(home)
     except OSError:
         return []
     for path in paths:
