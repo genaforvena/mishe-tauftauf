@@ -1064,6 +1064,28 @@ def test_select_only_start_reconciled_by_the_next_wake_is_not_counted(tmp_path, 
     assert code == 0 and "GREEN" in msg
 
 
+def test_select_only_guard_stopped_start_reconciled_by_next_wake_is_not_counted(tmp_path, monkeypatch):
+    # 2026-12-25 06:34Z pub: containment guard stopped the wake, then the 06:50Z pub wake
+    # reconciled it ("wake pub: reconciled (reconciled by ...)") and its prompt named the
+    # lost key. The guard cause was already identified, but the stopped short-circuit skipped
+    # reconciliation and kept the recovered start RED for its 24 h retention.
+    wake = "wake-pub-1798179462287830814"
+    reconciler = "wake-pub-1798180622061378240"
+    wakes = work_start(tmp_path, wake=wake, at=NOW - 3600)
+    state = tmp_path / "containment"
+    state.mkdir()
+    (state / "tripped-1.json").write_text(json.dumps(
+        {"at": NOW - 3500, "reason": "sentinel started/restarted: explicit rearm required"}))
+    monkeypatch.setattr(mod, "CONTAINMENT_STATE", state)
+    (wakes / f"{reconciler}.prompt.md").write_text(
+        f"## RECONCILE FIRST\n\nAn earlier wake ({wake}, attempt 1860) ended started "
+        "with no yield: no detail.\n")
+    lines = [f"{int(NOW - 3300)} host python[1]: wake pub: reconciled (reconciled by {reconciler})"]
+    monkeypatch.setattr(mod, "run_journal", lambda args: _Journal(lines))
+    code, msg, _ = mod.evaluate([sel(wake=wake, at=NOW - 3600)], tmp_path, NOW)
+    assert code == 0 and "GREEN" in msg
+
+
 def test_select_only_reconcile_line_must_name_this_start_in_the_prompt(tmp_path, monkeypatch):
     # A journal reconcile line for the role is not enough: the reconciling wake's prompt must
     # name THIS lost key, or another lost start's reconciliation would clear it.

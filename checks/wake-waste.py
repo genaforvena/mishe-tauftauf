@@ -537,10 +537,12 @@ def select_only_starts(home, events, now, *, state=None, journal=None):
         may_still_run = age <= ceiling_s + GUARD_SLACK_S
         if not stopped and may_still_run and wake_still_running(home, role, key=key):
             continue
-        timed_out = None if stopped else unit_timeout(role, start, run=journal)
-        if not stopped and reconciled_after(role, key, start, now, run=journal, wakes=wakes):
+        if reconciled_after(role, key, start, now, run=journal, wakes=wakes):
             # The role's next wake already reconciled this lost effect; it is not owed.
+            # This applies to guard-stopped starts too: the guard explains the kill, not
+            # whether the next wake has since recovered the unknown effect.
             continue
+        timed_out = None if stopped else unit_timeout(role, start, run=journal)
         cause = (f"stopped by the containment guard ({stopped})" if stopped
                  else timed_out if timed_out
                  else "no outcome row (killed before reporting; guard archive absent or unreadable)")
