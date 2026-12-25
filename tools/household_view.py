@@ -2330,8 +2330,35 @@ def _fit_lines(lines, max_rows):
             if drop is None:
                 break
             tail = tail[:drop] + tail[drop + 1:]
+
+        def _head_core(rows_head):
+            """Status rows that outlive phone detail when the pane trims the head.
+
+            The span passes shrink these sections to their first reading, then the
+            fallback used to cut the end of head and delete the whole SOUND and
+            SIGNAL VALIDITY blocks while keeping earlier phone rows (2026-12-25
+            live frame had no LISTENER, MOUTH or signal-validity line at 41 rows).
+            """
+            core = set()
+            for i, r in enumerate(rows_head):
+                if r.startswith(("PHONES", "  signal", "  phone bodies",
+                                 "SIGNAL VALIDITY", "SOUND, VOICE", "  MOUTH")):
+                    core.add(i)
+                if r.startswith("SIGNAL VALIDITY") and i + 1 < len(rows_head):
+                    core.add(i + 1)
+                if r.startswith("  LISTENER"):
+                    core.add(i)
+                    j = i + 1
+                    while j < len(rows_head) and rows_head[j].startswith("    "):
+                        core.add(j)
+                        j += 1
+            return core
         while len(head) + len(transcript) + len(tail) > max_rows - 1 and len(head) > 1:
-            head = head[:-1]
+            core = _head_core(head)
+            drop = next((i for i in range(len(head) - 1, 0, -1) if i not in core), None)
+            if drop is None:
+                drop = len(head) - 1
+            head = head[:drop] + head[drop + 1:]
         if len(head) + len(transcript) + 1 + len(tail) <= max_rows:
             cut = len(rows) - len(head) - len(transcript) - len(tail)
             note = ("  ... %d more lines cut to fit the pane (middle sections above/below; "

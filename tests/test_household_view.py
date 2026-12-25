@@ -2147,6 +2147,54 @@ def test_fit_keeps_the_transcript_header_note_and_newest_line_above_older_head()
     assert "WHERE IS ILYA" in joined and "PATTERNS:" in joined, joined
 
 
+def test_fit_keeps_the_sound_and_signal_validity_core_above_phone_detail():
+    # 2026-12-25 live 41-row frame: the fallback cut the end of head row by row
+    # and deleted the whole SOUND, VOICE, SENSOR FEEDS block (LISTENER, MOUTH)
+    # and SIGNAL VALIDITY while keeping phone detail rows above them.
+    lines = (
+        ["MISHE SENSES 00:00:00Z header", ""]
+        + [f"box row {i}" for i in range(17)]
+        + ["", "PHONES", "  signal   note3 body app silent",
+           "  signal   redmi10 stale", "  phone bodies: 0 of 2 current"]
+        + [f"  note3/redmi10 detail {i}" for i in range(10)]
+        + ["SIGNAL VALIDITY (one verdict is a reading, not a stable state)",
+           "  budget-claude: 34 verdict flips in 7d, GREEN in 40% of 35 verdicts",
+           "  ... 4 more signal-validity line(s) cut to fit the pane",
+           "SOUND, VOICE, SENSOR FEEDS",
+           "  LISTENER: LISTENING, coverage GREEN; text in 0 of 347 gate-passed segments "
+           "(0%); text in 0 of 49 loud (RMS>=800) segments (heartbeat 16s old); unheard 183 min of the",
+           "    last 24 h",
+           "  livingroom / plughw:CARD=Camera,DEV=0  rms 500  NO_SPEECH  3s ago",
+           "    level ▂▂▂▂▂▂",
+           "  heard in the last 10 min (every gate-passed segment is transcribed):",
+           "  ... 1 more sound-detail line(s) cut to fit the pane",
+           "  MOUTH: RED — the newest line did not play (ack-failed on note3)",
+           "  VOICE clone: OK", "  NOTE3 sampler: last raw sample 53s ago",
+           "TEXT AROUND US (host screen only; read-only tail of today's private transcript)",
+           "  ... 4 more transcript line(s) cut to fit the pane",
+           "  ... 28 more transcript line(s) not shown to fit the pane; today: 69 lines kept",
+           "",
+           "DAYLIGHT, RHYTHM (camera source; all retained days; not validated)",
+           "  DAYLIGHT bedroom  ▃▃▃", "  DAYLIGHT living room  ▁▁▁",
+           "           hours 00Z..23Z, lamp steps removed, scale 0-255 luma",
+           "           camera dark for 12 h in at least one room",
+           "  RHYTHM (provisional): lights out 17:20Z on 2026-12-24 (1d ago, not last night)",
+           "",
+           "WHERE IS ILYA: UNKNOWN. Room placement is no better than a guess.",
+           "  MAP EVIDENCE: RSSI room test 0/3 correct vs 33% by always guessing",
+           "  hint only: most recent motion in the bedroom camera",
+           "PATTERNS: collecting (signatures.jsonl); none claimed yet."])
+    out = hv._fit_lines(lines, 41)
+    assert len(out) <= 41, out
+    joined = "\n".join(out)
+    assert "SIGNAL VALIDITY" in joined, joined
+    assert "budget-claude: 34 verdict flips" in joined, joined
+    assert "SOUND, VOICE, SENSOR FEEDS" in joined, joined
+    assert "LISTENER: LISTENING" in joined, joined
+    assert "MOUTH: RED" in joined, joined
+    assert "WHERE IS ILYA" in joined and "PATTERNS:" in joined, joined
+
+
 def test_coverage_line_counts_only_the_trailing_day():
     now = 1_800_000_000.0
     cam = {"rows": [
