@@ -3,8 +3,10 @@
 Ping output is decoded from a fixture string; the detector judges rows from network/devices.jsonl.
 """
 import importlib.util
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -349,8 +351,8 @@ class WifiStateTests(unittest.TestCase):
     NOW = 1_800_000_000.0
 
     def _home(self, text):
-        import tempfile
         tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         (tmp / "network").mkdir()
         if text is not None:
             (tmp / "network" / "router.jsonl").write_text(text)
@@ -423,8 +425,8 @@ class WifiByMac(unittest.TestCase):
 
     def _home(self, clients, ts):
         import json
-        import tempfile
         home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
         (home / "network").mkdir()
         (home / "network" / "router.jsonl").write_text(
             json.dumps({"ts": ts, "ok": True, "clients": clients}) + "\n")
@@ -446,8 +448,8 @@ class RadioPlace(unittest.TestCase):
 
     def _home(self, clients, ts, ok=True):
         import json
-        import tempfile
         home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
         (home / "network").mkdir()
         (home / "network" / "router.jsonl").write_text(
             json.dumps({"ts": ts, "ok": ok, "clients": clients}) + "\n")

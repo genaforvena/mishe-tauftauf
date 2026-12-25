@@ -7,6 +7,7 @@ than discovered by a caller that then reaps the wrong process.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -57,6 +58,7 @@ class ProcessTableTests(unittest.TestCase):
         engine wrote 960 bytes more, and a wake emitted about 2.5 min past its cap the same day.
         """
         directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
         (directory / "ps").write_text("#!/bin/sh\nsleep 5\n")
         (directory / "ps").chmod(0o755)
         old = os.environ["PATH"]

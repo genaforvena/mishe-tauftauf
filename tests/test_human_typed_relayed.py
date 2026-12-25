@@ -2,6 +2,7 @@ import calendar
 import importlib.util
 import json
 import os
+import shutil
 import tempfile
 import time
 import unittest
@@ -58,6 +59,7 @@ def assistant(text):
 class HumanTypedRelayedTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.home = self.tmp / "site"
         self.repo = self.tmp / "repo"
         self.sessions = self.tmp / "projects" / htr.slug_for_repo(self.repo)

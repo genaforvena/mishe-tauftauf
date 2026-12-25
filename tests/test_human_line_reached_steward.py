@@ -1,5 +1,6 @@
 import calendar
 import importlib.util
+import shutil
 import subprocess
 import tempfile
 import time
@@ -32,6 +33,7 @@ def inbox(*entries):
 class HumanLineReachedStewardTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.log = self.tmp / "voice-in.log"
 
     def write_log(self, *lines):

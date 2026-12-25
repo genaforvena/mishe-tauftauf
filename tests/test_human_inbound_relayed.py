@@ -2,6 +2,7 @@ import calendar
 import importlib.util
 import json
 import os
+import shutil
 import tempfile
 import time
 import unittest
@@ -20,6 +21,7 @@ def stamp(epoch):
 class HumanInboundRelayedTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.home = self.tmp / "site"
         self.log = self.tmp / "voice-in.log"
         self.now = calendar.timegm(time.strptime("2026-11-09T23:00:00Z", "%Y-%m-%dT%H:%M:%SZ"))
@@ -120,6 +122,7 @@ class HumanInboundSplitAndWithholdTests(unittest.TestCase):
 
     def test_withheld_text_is_kept_in_site(self):
         tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         rel = hir.withhold(tmp / "site", '{"imports": {}}', "2026-12-09T21:00:00Z")
         self.assertEqual((tmp / "site" / rel).read_text(encoding="utf-8"), '{"imports": {}}')
         self.assertEqual(oct((tmp / "site" / rel).stat().st_mode & 0o777), "0o600")
