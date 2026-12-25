@@ -96,6 +96,17 @@ detached instead: a transient user unit outside the wake's cgroup (`systemd-run 
 later wake. A background job inside the wake can only make the wake wait for it until the cap.
 `wake-wait-stall` names a hard-cap wake cut during such a wait.
 
+**Requesting the start.** The scheduler asks systemd to start the role's wake unit with
+`systemctl --user start --no-block`, under a 60-second `timeout -s KILL` wrapper. Before
+the request it writes a forward reservation in the start ledger. The outcome is one of
+three: **accepted** (systemd took the request; the record moves to the acceptance time,
+keeping a later peer reservation), **refused** (a non-zero exit such as `start-limit-hit`;
+the error is written to stderr and the reservation is restored to the previous record, so
+a refused start is not recorded), or **unresolved** (the client was killed at its bound,
+including a descendant still holding the output pipes; acceptance is unknown, so the
+forward reservation is kept to space the next request conservatively). On a refusal and
+an unresolved start the role stays owed and the next scheduler pass retries it.
+
 **Reconcile first.** A wake that ends without a yield (a crash, a timeout, a kill) leaves its
 dispatch record open (`started` or `unknown`) and its cursor where it was, so nothing is
 replayed. The next wake of that role is a reconcile-first wake: its dossier opens with a
