@@ -29,30 +29,27 @@ from .early_floor import FLOOR_BYTES
 _PIN_FILE_CACHE: dict = {}
 
 
-MARKER = "# mishe-generated: observation runtime (edit nothing here; run `mishe sync`)"
+def marker_for(prefix: str) -> str:
+    """The generated-unit marker for a plant prefix (`tgft` → `# tgft-generated: ...`).
+
+    Every plant sharing a unit directory already owns a unique prefix; deriving the
+    marker from that same prefix keeps render, sync reclaim and doctor consistent when
+    one code checkout (a main-repo pin) serves several plants (2026-12-25: sibling
+    release advance refused because main's constant marker named `mishe` while the
+    sibling prefix was `tgft`).
+    """
+    return f"# {prefix}-generated: observation runtime (edit nothing here; run `mishe sync`)"
+
+
+# The main plant's marker, kept for release scanners (cross_plant) that read the
+# module-level constant from a pinned units.py. Rendering uses marker_for(cfg.prefix).
+MARKER = marker_for("mishe")
 
 def marker_owner(marker: str) -> str | None:
     """The plant a generated-unit marker names (`# gk-generated:` → `gk`), or None."""
     if marker.startswith("# ") and "-generated:" in marker:
         return marker.split("-generated:", 1)[0].lstrip("# ").strip() or None
     return None
-
-
-def marker_prefix_problem(prefix: str) -> str | None:
-    """A sync/doctor whose imported code names another plant's marker must refuse.
-
-    Each fork release patches MARKER to its own prefix; running this checkout's
-    code with ``--prefix gk`` rewrites gk's units under the ``mishe`` marker and
-    doctor then reads every one as foreign (2026-12-16: a main-checkout sync of
-    gk/rtail did exactly that; recovered only by re-running each pin's sync).
-    The scratch prefix is the one deliberate exception: tests render under it
-    with the checkout marker to a scratch unit dir.
-    """
-    owner = marker_owner(MARKER)
-    if prefix == "scratch" or owner is None or owner == prefix:
-        return None
-    return (f"refusing: this code's units are marked for {owner!r} but --prefix is {prefix!r}; "
-            f"run from that plant's pinned release (its runtime/current) so its marker is imported")
 WAKE_TIMEOUT = 1800
 SLACK = 300
 # The wake unit's systemd TimeoutStartSec: initial serialization check, dispatch/reconcile
@@ -195,8 +192,8 @@ def _self_args(cfg: Config) -> list:
     return args
 
 
-def _file(*sections: str) -> str:
-    return MARKER + "\n" + "\n".join(sections) + "\n"
+def _file(prefix: str, *sections: str) -> str:
+    return marker_for(prefix) + "\n" + "\n".join(sections) + "\n"
 
 
 def _is_wake_failure_signal(name: str, prefix: str) -> bool:
@@ -294,7 +291,7 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
     p = cfg.prefix
     failed = f"OnFailure={p}-failed@%n.service"
     files = {}
-    files[f"{p}-wake@.service"] = _file(
+    files[f"{p}-wake@.service"] = _file(p, 
         f"[Unit]\nDescription=Mishe wake %i\n{failed}"
         # A start while a delivery admission is present only returns "held": it does no work
         # but each start still spends the host StartLimitBurst budget, so a short burst of them turns
@@ -318,11 +315,11 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
     for role in sorted(roles):
         slice_name = cfg.lifeline_slice if role in cfg.lifeline_roles else cfg.plants_slice
         if slice_name:
-            files[f"{p}-wake@{role}.service.d/10-slice.conf"] = _file(f"[Service]\nSlice={slice_name}")
+            files[f"{p}-wake@{role}.service.d/10-slice.conf"] = _file(p, f"[Service]\nSlice={slice_name}")
         if role in WAKE_MEMORY_HIGH_BY_ROLE:
-            files[f"{p}-wake@{role}.service.d/10-memory.conf"] = _file(
+            files[f"{p}-wake@{role}.service.d/10-memory.conf"] = _file(p, 
                 f"[Service]\nMemoryAccounting=yes\nMemoryHigh={WAKE_MEMORY_HIGH_BY_ROLE[role]}\nMemoryMax=2G\n")
-        files[f"{p}-wake@{role}.service.d/10-hold.conf"] = _file(
+        files[f"{p}-wake@{role}.service.d/10-hold.conf"] = _file(p, 
             f"[Unit]\nConditionPathExists=!{cfg.home / 'hold'}")
         watched = [f"PathChanged={cfg.home}/inbox/{role}"]
         # A failed wake writes its own failure signal through OnFailure. Triggering on those would let two roles
@@ -340,7 +337,7 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
         from .roles import INTERACTIVE as _INTERACTIVE_ROLES
         from .wake import INTERACTIVE_DEBOUNCE_LINGER_SECONDS as _LINGER
         linger = ["--linger", str(int(_LINGER))] if role in _INTERACTIVE_ROLES else []
-        files[target] = _file(
+        files[target] = _file(p, 
             # OnFailure routes a refused debounce to the failed-unit signal (review of e77d2c1a: the raise was
             # only visible in the journal). The failed signal name is excluded from path triggers above.
             f"[Unit]\nDescription=Coalesce wake triggers for {role}\n{failed}",
@@ -362,23 +359,23 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
             # records `timeout`, and an OOM SIGKILL stays a failure, so only the
             # deliberate stop becomes quiet.
             + "SuccessExitStatus=SIGTERM\n")
-        files[f"{p}-wake-{role}.path"] = _file(
+        files[f"{p}-wake-{role}.path"] = _file(p, 
             f"[Unit]\nDescription=Mishe wake triggers for {role}",
             "[Path]\n" + "\n".join(watched) + f"\nUnit={target}",
             "[Install]\nWantedBy=paths.target")
-    files[f"{p}-failed@.service"] = _file(
+    files[f"{p}-failed@.service"] = _file(p, 
         "[Unit]\nDescription=Mishe failure report for %i",
         "[Service]\nType=oneshot\n" + _env(cfg) + f"ExecStart={_cmd(cfg, 'failed', '%i')}\nTimeoutStartSec=60\n")
-    files[f"{p}-arm.service"] = _file(
+    files[f"{p}-arm.service"] = _file(p, 
         "[Unit]\nDescription=Re-arm the next-due timer",
         "[Service]\nType=oneshot\n" + _env(cfg) + f"ExecStart={_cmd(cfg, 'arm')}\n",
         "[Install]\nWantedBy=default.target")
-    files[f"{p}-doctor.service"] = _file(
+    files[f"{p}-doctor.service"] = _file(p, 
         f"[Unit]\nDescription=Mishe doctor\n{failed}",
         # Unbuffered so a run killed by TimeoutStartSec keeps the lines it already printed in the journal.
         "[Service]\nType=oneshot\n" + _env(cfg) + "Environment=PYTHONUNBUFFERED=1\n"
         + f"ExecStart={_cmd(cfg, 'doctor', *_self_args(cfg))}\nTimeoutStartSec={DOCTOR_TIMEOUT}\n")
-    files[f"{p}-doctor.timer"] = _file(
+    files[f"{p}-doctor.timer"] = _file(p, 
         "[Unit]\nDescription=Run the Mishe doctor",
         f"[Timer]\nOnBootSec=60\nOnUnitActiveSec={cfg.doctor_every}\nAccuracySec=10s\nUnit={p}-doctor.service",
         "[Install]\nWantedBy=timers.target")
@@ -395,32 +392,32 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
     # A plant where Claude Code never ran has no transcripts to relay, so the unit would fail
     # UNKNOWN on every tick (2026-12-09: bssh x3 in 10 min); omit the pair there too.
     if relay.is_file() and typed_relay_expected(cfg):
-        files[f"{p}-human-typed-relay.service"] = _file(
+        files[f"{p}-human-typed-relay.service"] = _file(p, 
             "[Unit]\nDescription=Relay the human's typed lines into the operator chat",
             "[Service]\nType=oneshot\nUMask=0077\n" + _env(cfg)
             + f"ExecStart={_exec_word(str(cfg.python))} {_exec_word(str(relay))}"
             + f" --home {_exec_word(str(cfg.home))} --repo {_exec_word(str(cfg.repo))} --relay\n"
             + "TimeoutStartSec=60\n")
-        files[f"{p}-human-typed-relay.timer"] = _file(
+        files[f"{p}-human-typed-relay.timer"] = _file(p, 
             "[Unit]\nDescription=Relay human typed lines every 5 minutes",
             f"[Timer]\nOnBootSec=90\nOnUnitActiveSec=300\nAccuracySec=10s\nUnit={p}-human-typed-relay.service",
             "[Install]\nWantedBy=timers.target")
     # Replace the handwritten checkout caller under the same unit names, so its timer keeps its schedule.
     if any(prod.name == "human-inbound-relayed" for prod in producers):
         relay = source / "checks" / "human-inbound-relayed.py"
-        files[f"{p}-human-inbound-relay.service"] = _file(
+        files[f"{p}-human-inbound-relay.service"] = _file(p, 
             "[Unit]\nDescription=Relay human Telegram lines to Steward",
             "[Service]\nType=oneshot\nUMask=0077\n" + _env(cfg)
             + f"ExecStart={_exec_word(str(cfg.python))} -I {_exec_word(str(relay))}"
             + f" --home {_exec_word(str(cfg.home))} --relay\nTimeoutStartSec=60\n")
-        files[f"{p}-human-inbound-relay.timer"] = _file(
+        files[f"{p}-human-inbound-relay.timer"] = _file(p, 
             "[Unit]\nDescription=Relay human Telegram lines every 5 minutes",
             f"[Timer]\nOnBootSec=60\nOnUnitActiveSec=300\nAccuracySec=10s\nUnit={p}-human-inbound-relay.service",
             "[Install]\nWantedBy=timers.target")
     # The root-fs stall probe is a long-running monitor, not a timer: it must come back after a
     # reboot or crash by itself (a transient unit does neither). Restart=always, because a clean
     # exit from a monitor would otherwise end the stall record silently.
-    files[f"{p}-dual-probe.service"] = _file(
+    files[f"{p}-dual-probe.service"] = _file(p, 
         f"[Unit]\nDescription=Mishe root-fs stall probe\n{failed}",
         # No PYTHONPATH pin: dual_probe.py is stdlib-only and runs with -I, so a release pin
         # would only make this a pinned non-oneshot, which the moving-pin observer rejects.
@@ -435,12 +432,12 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
     # Restart=always covers a crash, not a skipped start (rtail/nginx2root probes dead from the
     # 2026-12-13 stop to 2026-12-14 16:07Z, restarted by hand). A timer restarts it once the
     # condition clears; `start` on a running unit is a no-op, so this is safe while it is live.
-    files[f"{p}-dual-probe.timer"] = _file(
+    files[f"{p}-dual-probe.timer"] = _file(p, 
         "[Unit]\nDescription=Restart the root-fs stall probe if a containment trip skipped it",
         f"[Timer]\nOnBootSec=5min\nOnUnitInactiveSec=5min\nAccuracySec=30s\nUnit={p}-dual-probe.service",
         "[Install]\nWantedBy=timers.target")
     for prod in producers:
-        files[f"{p}-producer-{prod.name}.service"] = _file(
+        files[f"{p}-producer-{prod.name}.service"] = _file(p, 
             f"[Unit]\nDescription=Mishe producer {prod.name}\n{failed}",
             "[Service]\nType=oneshot\nUMask=0077\n" + _env(cfg)
             # A producer under MemoryHigh=1G stalled the root-fs fsync on 2026-11-13 (16 s stalls while
@@ -464,7 +461,7 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
         # random delay breaks that lockstep; it is a quarter of the period, capped at 120 s, so short
         # timers are not pushed far.
         jitter = timer_jitter(prod.every_seconds)
-        files[f"{p}-producer-{prod.name}.timer"] = _file(
+        files[f"{p}-producer-{prod.name}.timer"] = _file(p, 
             f"[Unit]\nDescription=Run producer {prod.name}",
             f"[Timer]\nOnBootSec=30\nOnUnitActiveSec={prod.every_seconds}\nRandomizedDelaySec={jitter}\nAccuracySec={TIMER_ACCURACY_S}s\nUnit={p}-producer-{prod.name}.service",
             "[Install]\nWantedBy=timers.target")
@@ -746,10 +743,10 @@ def _installed(cfg: Config) -> dict:
                 text = path.read_text(encoding="utf-8")
             except UnicodeError:
                 continue
-            # The marker is shared by every plant, so the prefix is what says whose unit this is.
-            # A sibling plant (m2shell, 2026-11-21) installs marked units into this same
-            # directory; without the prefix check sync unlinked them and doctor called them stale.
-            if text.startswith(MARKER) and rel.startswith(f"{cfg.prefix}-"):
+            # The marker is derived from the same plant prefix as the unit name. A sibling
+            # plant (m2shell, 2026-11-21) installs marked units into this same directory;
+            # without the prefix check sync unlinked them and doctor called them stale.
+            if text.startswith(marker_for(cfg.prefix)) and rel.startswith(f"{cfg.prefix}-"):
                 found[rel] = text
     return found
 
@@ -850,9 +847,6 @@ def sync(cfg: Config, roles, *, producers=(), resolvers=None, runner=None, unins
     ``enable=False`` the files are installed and systemd reloaded, but no trigger is
     enabled or started: installed, not running.
     """
-    problem = None if uninstall else marker_prefix_problem(cfg.prefix)
-    if problem is not None:
-        raise ValueError(problem)
     if not uninstall:
         # ``doctor`` is the one signal sync itself registers. A registration made
         # before ``reoffer`` existed has no recheck path: yielding.settle arms a
@@ -885,7 +879,7 @@ def sync(cfg: Config, roles, *, producers=(), resolvers=None, runner=None, unins
                 existing = None
         if existing is not None:
             marker = _generated_marker(existing)
-            if marker is not None and marker != MARKER:
+            if marker is not None and marker != marker_for(cfg.prefix):
                 # 2026-11-20 03:54Z: the second plant's promotion rendered with
                 # prefix="mishe" but its own MARKER and rewrote 179 of this plant's
                 # units. The path is one we render, so it is ours: reclaim it rather
@@ -1108,9 +1102,6 @@ def doctor(cfg: Config, roles, *, producers=(), resolvers=None, phase=None) -> D
     def _ph(what: str) -> None:
         if phase is not None:
             phase(what)
-    marker_problem = marker_prefix_problem(cfg.prefix)
-    if marker_problem is not None:
-        return DoctorReport("RED", [marker_problem])
     try:
         expected = render(cfg, roles, producers=producers, resolvers=resolvers)
         _ph("doctor rendered expected units")
@@ -1122,7 +1113,8 @@ def doctor(cfg: Config, roles, *, producers=(), resolvers=None, phase=None) -> D
     _ph("doctor checked pin imports")
     problems = relay_script_problems(cfg)
     problems += pin_problems + _wrapper_pin_problems(cfg.home, known={cfg.pythonpath: pin_problems})
-    problems += cross_plant.release_problems(cfg.home, our_prefix=cfg.prefix, our_marker=MARKER)
+    our_marker = marker_for(cfg.prefix)
+    problems += cross_plant.release_problems(cfg.home, our_prefix=cfg.prefix, our_marker=our_marker)
     _ph("doctor checked relay, wrapper pin and cross-plant releases")
     foreign = []                      # (rel, owner) for our paths rewritten by another plant
     for rel, text in expected.items():
@@ -1133,7 +1125,7 @@ def doctor(cfg: Config, roles, *, producers=(), resolvers=None, phase=None) -> D
                 marker = _generated_marker(path.read_text(encoding="utf-8")) if path.is_file() else None
             except (OSError, UnicodeError):
                 marker = None
-            if marker is not None and marker != MARKER:
+            if marker is not None and marker != our_marker:
                 # _installed() skips foreign markers, so a collision reads as "missing".
                 # A separate line names the other plant and the now-working recovery
                 # action without changing the existing per-unit problem contract.

@@ -318,20 +318,24 @@ def test_sync_leaves_a_foreign_plants_own_named_unit_alone(cfg):
     assert "mishe-wake@witness.service" not in report.removed
     assert foreign_path.read_text(encoding="utf-8") == foreign_text
 
-def test_sync_and_doctor_refuse_another_plants_prefix_with_this_marker(cfg):
-    # 2026-12-16: a sync run from the main checkout with --prefix gk rewrote gk's
-    # live units under the mishe marker, so gk-doctor read all 57 as foreign.
-    # The marker names the code's plant; a mismatched prefix must refuse, not write.
+def test_sync_and_doctor_derive_the_marker_from_the_prefix(cfg):
+    # 2026-12-16: main-checkout code synced --prefix gk under the mishe marker, so
+    # gk-doctor read all 57 units as foreign. 2026-12-25: main-pinned sibling
+    # promotion syncs a sibling prefix, so the marker follows the prefix everywhere:
+    # render writes gk's marker, sync reclaims and doctor judge against that marker,
+    # and neither plant's units are touched by the other's sync.
     import dataclasses
 
-    foreign = dataclasses.replace(cfg, prefix="gk")
-    with pytest.raises(ValueError, match="marked for 'mishe'.*--prefix is 'gk'"):
-        units.sync(foreign, ROLES, runner=lambda c: None)
-    assert not list(foreign.unit_dir.glob("gk-*"))
-    report = units.doctor(foreign, ROLES)
-    assert report.state == "RED" and "marked for 'mishe'" in report.problems[0]
-    assert units.marker_prefix_problem("scratch") is None
-    assert units.marker_prefix_problem("mishe") is None
+    sibling = dataclasses.replace(cfg, prefix="gk")
+    units.sync(cfg, ROLES, runner=lambda c: None)
+    before = {rel: (cfg.unit_dir / rel).read_text(encoding="utf-8") for rel in units.render(cfg, ROLES)}
+    report = units.sync(sibling, ROLES, runner=lambda c: None)
+    gk = [rel for rel in report.written if rel.startswith("gk-")]
+    assert gk and (cfg.unit_dir / gk[0]).read_text(encoding="utf-8").startswith(units.marker_for("gk"))
+    assert units.doctor(sibling, ROLES).state == "GREEN"
+    assert units.doctor(cfg, ROLES).state == "GREEN"
+    for rel, text in before.items():
+        assert (cfg.unit_dir / rel).read_text(encoding="utf-8") == text
 
 
 def test_doctor_names_a_foreign_marker_at_our_path(cfg):
