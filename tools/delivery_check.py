@@ -325,48 +325,55 @@ def check_worker_tmpdir(temp: Path | None) -> None:
 def main() -> int:
     root = Path.cwd()
     home = os.environ.get("MISHE_SEED_HOME")
-    hold_delivery_memory_floor()
-    cache = build_cache(root, home)
-    temp = suite_temp()
-    check_worker_tmpdir(temp)
-    cargo = os.environ.get("CARGO") or shutil.which("cargo") or str(Path.home() / ".cargo" / "bin" / "cargo")
-    env = dict(os.environ, PYTHONPATH="src")
-    if temp is not None:
-        temp.mkdir(parents=True, exist_ok=True)
-        env["TMPDIR"] = str(temp)
-        for name in reclaim_stale_pytest_temps(temp):
-            sys.stderr.write(f"reclaimed stale pytest temp tree {name}\n")
-    # The repository-wide gates first: a failure here fails the delivery in seconds instead of
-    # after the build and the full suite (see PRE_GATE_TESTS).
-    code = pre_gate(env)
-    if code != 0:
-        return code
-    for crate in sorted((root / "rust").glob("*/Cargo.toml")):
-        crate_dir = crate.parent
-        target = cache / crate_dir.name
-        build(crate_dir, target, cargo)
-        for binary in binaries(crate_dir):
-            built = target / "release" / binary
-            if not built.is_file():
-                sys.stderr.write(f"{crate_dir.name} built no {binary} at {built}\n")
-                return 2
-            if not is_elf(built):
-                # A cargo build that reports success can leave a text stub in place when cargo's fingerprint
-                # is fresh (2026-11-16: a shell stub in the shared cache poisoned the 08547645 check). Fail closed.
-                sys.stderr.write(f"{built} is not an ELF binary; refusing to test against it\n")
-                return 2
-            env[env_name(binary)] = str(built)
-    # faulthandler names the stage a timed-out run was in: the timeout kill keeps the
-    # partial output (release_promotion.run), but an xdist run buffers whole test files,
-    # so a hung file showed no progress line (dfb9f0be, 2026-12-12, twice at 1500 s).
-    # pytest's own faulthandler_timeout dumps every thread's stack into that output; the
-    # env-var form (PYTHONFAULTHANDLER_TIMEOUT) was tested and prints nothing on 3.12,
-    # while ``-o faulthandler_timeout=60`` printed the hung test's stack under ``-n 2``.
-    # 60 s is far above the slowest test (15 s), so only a real hang dumps.
-    argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-            "-o", "faulthandler_timeout=60",
-            "-n", str(SUITE_WORKERS), "--durations", str(SUITE_DURATIONS), "tests"]
-    return subprocess.run(argv, env=env).returncode
+    guard = hold_delivery_memory_floor()
+    try:
+        cache = build_cache(root, home)
+        temp = suite_temp()
+        check_worker_tmpdir(temp)
+        cargo = os.environ.get("CARGO") or shutil.which("cargo") or str(Path.home() / ".cargo" / "bin" / "cargo")
+        env = dict(os.environ, PYTHONPATH="src")
+        if temp is not None:
+            temp.mkdir(parents=True, exist_ok=True)
+            env["TMPDIR"] = str(temp)
+            for name in reclaim_stale_pytest_temps(temp):
+                sys.stderr.write(f"reclaimed stale pytest temp tree {name}\n")
+        # The repository-wide gates first: a failure here fails the delivery in seconds instead of
+        # after the build and the full suite (see PRE_GATE_TESTS).
+        code = pre_gate(env)
+        if code != 0:
+            return code
+        for crate in sorted((root / "rust").glob("*/Cargo.toml")):
+            crate_dir = crate.parent
+            target = cache / crate_dir.name
+            build(crate_dir, target, cargo)
+            for binary in binaries(crate_dir):
+                built = target / "release" / binary
+                if not built.is_file():
+                    sys.stderr.write(f"{crate_dir.name} built no {binary} at {built}\n")
+                    return 2
+                if not is_elf(built):
+                    # A cargo build that reports success can leave a text stub in place when cargo's fingerprint
+                    # is fresh (2026-11-16: a shell stub in the shared cache poisoned the 08547645 check). Fail closed.
+                    sys.stderr.write(f"{built} is not an ELF binary; refusing to test against it\n")
+                    return 2
+                env[env_name(binary)] = str(built)
+        # faulthandler names the stage a timed-out run was in: the timeout kill keeps the
+        # partial output (release_promotion.run), but an xdist run buffers whole test files,
+        # so a hung file showed no progress line (dfb9f0be, 2026-12-12, twice at 1500 s).
+        # pytest's own faulthandler_timeout dumps every thread's stack into that output; the
+        # env-var form (PYTHONFAULTHANDLER_TIMEOUT) was tested and prints nothing on 3.12,
+        # while ``-o faulthandler_timeout=60`` printed the hung test's stack under ``-n 2``.
+        # 60 s is far above the slowest test (15 s), so only a real hang dumps.
+        argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                "-o", "faulthandler_timeout=60",
+                "-n", str(SUITE_WORKERS), "--durations", str(SUITE_DURATIONS), "tests"]
+        return subprocess.run(argv, env=env).returncode
+    finally:
+        if guard is not None:
+            guard.stop()
+            if home is not None:
+                wake_memory.record_guard(Path(home) / "signals" / "delivery.memory.json", guard)
+
 
 
 if __name__ == "__main__":

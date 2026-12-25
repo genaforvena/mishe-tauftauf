@@ -137,6 +137,49 @@ def test_delivery_check_restores_its_own_memory_floor(tmp_path, monkeypatch):
         if guard is not None:
             guard.stop()
 
+def test_delivery_check_stops_and_records_memory_floor_guard(tmp_path, monkeypatch):
+    # The delivery check must stop its memory-floor guard and record its revert
+    # counters as evidence, like producers.py and wake.py do, instead of leaking
+    # the daemon thread and its counters.
+    from mishe_tauftauf import wake_memory
+
+    class Done:
+        returncode = 0
+
+    fake_stopped = {"stopped": False}
+    monkeypatch.setattr(wake_memory, "running_unit_name", lambda: "rtail-moving-pin-delivery-1.service")
+    monkeypatch.setattr(wake_memory, "ensure_memory_high", lambda unit, *, floor: None)
+
+    def fake_guard(*a, **k):
+        g = type("G", (), {"stopped": False,
+                           "stop": lambda self: fake_stopped.__setitem__("stopped", True),
+                           "start": lambda self: self,
+                           "record": lambda self: {"reverts": 1, "repaired": 0, "failed": 0}})()
+        return g
+
+    monkeypatch.setattr(wake_memory, "MemoryFloorGuard", fake_guard)
+    monkeypatch.setattr(dc, "build_cache", lambda root, home: tmp_path / "cache")
+    monkeypatch.setattr(dc, "suite_temp", lambda: tmp_path / "t")
+    monkeypatch.setattr(dc, "check_worker_tmpdir", lambda temp: None)
+    monkeypatch.setattr(dc, "pre_gate", lambda env: 0)
+    monkeypatch.setattr(dc, "build", lambda crate_dir, target, cargo: None)
+    recorded = {}
+    monkeypatch.setattr(dc.wake_memory, "record_guard", lambda path, guard: recorded.update(path=str(path), guard=guard.record()))
+    monkeypatch.setattr(dc, "binaries", lambda crate_dir: ["mishe-tape"])
+    monkeypatch.setattr(dc, "env_name", lambda binary: "MISHE_TAPE_BIN")
+    monkeypatch.setattr(dc, "is_elf", lambda path: True)
+    monkeypatch.setattr(dc.subprocess, "run", lambda argv, **k: Done())
+    monkeypatch.setattr(dc.Path, "cwd", staticmethod(lambda: tmp_path))
+    monkeypatch.delenv("MISHE_BUILD_CACHE", raising=False)
+    monkeypatch.delenv("MISHE_TEST_TMPDIR", raising=False)
+    monkeypatch.setattr(dc.os.path, "ismount", lambda p: False)
+    monkeypatch.setenv("MISHE_SEED_HOME", str(tmp_path))
+
+    dc.main()
+    assert fake_stopped["stopped"], "the delivery guard must be stopped when the check ends"
+    assert recorded["path"] == str(tmp_path / "signals" / "delivery.memory.json"), "guard counters must be recorded as delivery evidence"
+    assert recorded["guard"]["reverts"] == 1
+
 
 def test_delivery_memory_floor_leaves_a_wake_unit_alone(tmp_path, monkeypatch):
     from mishe_tauftauf import wake_memory
