@@ -2751,8 +2751,8 @@ def draw(max_rows=None):
     if best and best[1] > 6:
         out.append(f"  hint only: most recent motion in the {best[0]} camera (index {best[1]}), "
                    "which does not say who")
-    pat = patterns_line(time.time())
-    out.append(pat + "  " + bruno_line(now) if pat else bruno_line(now))
+    pat = patterns_line(time.time()) or "PATTERNS: UNKNOWN (no pattern scores file)"
+    out.append(pat + "  " + bruno_line(now))
     return "\n".join(_fit_lines(out, max_rows)) + "\n"
 
 
