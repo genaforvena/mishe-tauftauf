@@ -1001,7 +1001,9 @@ the affected device.
   and stays there for two or more consecutive completed hours ending at the newest completed hour,
   adds an indented continuation row under this section:
   `link rate: rx/tx 292/325 Mbps, WIN-Q6GL9FIR3QI 5 GHz, step since 12-24 12Z, earlier 390/433 Mbps
-  (19.1 h; observed, not a verdict)`. A hole, an hour back at the earlier level, or a client no
+  (19.1 h; observed, not a verdict)`. When more clients step than the two-entry row holds, the
+  longest-held steps come first, so a short 2.4 GHz wobble does not hide a day-long 5 GHz step.
+  A hole, an hour back at the earlier level, or a client no
   longer in the newest read leaves no row; the rates depend on traffic and rate adaptation, so it
   is an observation, not a fault verdict. It sits here rather than under `RECORDED 5-MIN`, which is
   the first row the fitting cuts at the wide 192x42 pane: the step explains the band's quality

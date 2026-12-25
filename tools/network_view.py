@@ -1205,7 +1205,7 @@ def _client_hourly_rates(reads, now):
 
 
 def wifi_rate_steps(now=None, rows=None):
-    """Sustained client link-rate steps, newest onset first: one observation per client present now.
+    """Sustained client link-rate steps, longest-held first: one observation per client present now.
 
     A step is the unbroken run of completed clock hours ending at the newest completed hour in
     which a client's hourly median rx and tx stay together at or below WIFI_RATE_STEP_DROP of their
@@ -1265,7 +1265,10 @@ def wifi_rate_steps(now=None, rows=None):
                 "base_rx": base_rx, "base_tx": base_tx, "hours": len(run),
             })
             break
-    steps.sort(key=lambda s: s["onset"], reverse=True)
+    # The row is cut at pane width and capped at two entries; a two-hour 2.4 GHz wobble that
+    # started this morning must not push out a step held for most of a day (live 2026-12-25 08:51Z:
+    # iPad and Rosalias-iPhone at 06Z hid WIN-Q6GL9FIR3QI's 20-hour 5 GHz step).
+    steps.sort(key=lambda s: (s["hours"], s["onset"]), reverse=True)
     return steps[:WIFI_RATE_STEP_SHOW]
 
 

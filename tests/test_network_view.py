@@ -540,6 +540,27 @@ def test_wifi_rate_step_names_a_sustained_drop_with_onset_and_earlier_level():
         "(2.0 h; observed, not a verdict)")
 
 
+def test_wifi_rate_step_keeps_a_long_held_step_ahead_of_newer_two_hour_steps():
+    # Live 2026-12-25 08:51Z: iPad and Rosalias-iPhone both showed 2-hour 2.4 GHz steps from 06Z
+    # and filled the two-entry row, hiding WIN-Q6GL9FIR3QI's 20-hour 5 GHz step.
+    now = 1_800_000_000.0 - (1_800_000_000.0 % 3600) + 120
+    current = int(now // 3600) * 3600
+    rows = []
+    for offset in range(-10, 0):
+        long_rx = 400 if offset <= -6 else 260
+        short_rx = 400 if offset <= -3 else 180
+        clients = [{"id": "long", "name": "WIN-Q6GL9FIR3QI", "band": "5", "dbm": -35,
+                    "rx": long_rx, "tx": long_rx},
+                   {"id": "short", "name": "iPad", "band": "2.4", "dbm": -30,
+                    "rx": short_rx, "tx": short_rx}]
+        for k in (300, 900, 1500, 2100):
+            rows.append({"ts": current + offset * 3600 + k, "ok": True, "clients": clients})
+    rows.append({"ts": now - 60, "ok": True, "clients": clients})
+    steps = view.wifi_rate_steps(now, rows)
+    assert [(s["name"], s["hours"]) for s in steps] == [("WIN-Q6GL9FIR3QI", 5), ("iPad", 2)]
+    assert "WIN-Q6GL9FIR3QI" in view.wifi_rate_step_note(now, rows)
+
+
 def test_wifi_rate_step_clears_when_the_newest_hour_is_back_at_the_earlier_level():
     now = 1_800_000_000.0 - (1_800_000_000.0 % 3600) + 120
     series = [(-o, 400, 400) for o in range(8, 2, -1)] + [(-2, 260, 325), (-1, 400, 400)]
