@@ -3,7 +3,8 @@
 Labels: ``routine`` (docs, tests, observation code only), ``delivery-path`` (release,
 promotion, pin, delivery, heal, rollback), ``dispatch-path`` (wake admission, scheduling,
 locking, authorization, dispatch, failure routing), and ``ordinary`` (product code with no
-such effect; a model-only label, never a path rule). Before ``ordinary`` existed, most
+such effect; exact-file path rules settle it where the ledger supports them, and the model
+keeps the rest). Before ``ordinary`` existed, most
 ordinary code escaped to ``unclear`` (replay 2026-11-15: 21 of 27 answers). Docs, tests and
 checks are supporting paths: a commit whose remaining paths fall in one rule gets that label
 from code with source ``system0``. A residual commit whose subject names its area with a
