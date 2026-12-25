@@ -503,6 +503,77 @@ def test_recorded_clients_line_marks_stale(tmp_path, monkeypatch):
     assert "STALE" in view.recorded_clients_line(1000000.0 + 3600)
 
 
+def _rate_rows(now, series, name="WIN-Q6GL9FIR3QI", band="5", present_in_newest=True):
+    """Router reads spread across each completed clock hour in `series` [(hour offset, rx, tx) ...]."""
+    current = int(now // 3600) * 3600
+    rows = []
+    for offset, rx, tx in series:
+        start = current + offset * 3600
+        for k in (300, 900, 1500, 2100):
+            rows.append({"ts": start + k, "ok": True,
+                         "clients": [{"id": "c1", "name": name, "band": band, "dbm": -35,
+                                      "rx": rx, "tx": tx}]})
+    if present_in_newest:
+        rows.append({"ts": now - 60, "ok": True,
+                     "clients": [{"id": "c1", "name": name, "band": band, "dbm": -35,
+                                  "rx": series[-1][1], "tx": series[-1][2]}]})
+    else:
+        rows.append({"ts": now - 60, "ok": True, "clients": []})
+    rows.sort(key=lambda r: r["ts"])
+    return rows
+
+
+def test_wifi_rate_step_names_a_sustained_drop_with_onset_and_earlier_level():
+    # A step that began hours ago must keep its earlier level as the baseline, not absorb itself.
+    now = 1_800_000_000.0 - (1_800_000_000.0 % 3600) + 120
+    series = [(-o, 400, 400) for o in range(8, 2, -1)] + [(-2, 260, 325), (-1, 260, 325)]
+    steps = view.wifi_rate_steps(now, _rate_rows(now, series))
+    assert len(steps) == 1
+    s = steps[0]
+    assert (s["name"], s["band"], s["rx"], s["tx"], s["base_rx"], s["base_tx"], s["hours"]) == \
+        ("WIN-Q6GL9FIR3QI", "5", 260, 325, 400, 400, 2)
+    onset = (int(now // 3600) - 2) * 3600
+    assert s["onset"] == onset
+    assert view.wifi_rate_step_note(now, _rate_rows(now, series)) == (
+        "link rate: rx/tx 260/325 Mbps, WIN-Q6GL9FIR3QI 5 GHz, step since "
+        f"{time.strftime('%m-%d %HZ', time.gmtime(onset))}, earlier 400/400 Mbps "
+        "(2.0 h; observed, not a verdict)")
+
+
+def test_wifi_rate_step_clears_when_the_newest_hour_is_back_at_the_earlier_level():
+    now = 1_800_000_000.0 - (1_800_000_000.0 % 3600) + 120
+    series = [(-o, 400, 400) for o in range(8, 2, -1)] + [(-2, 260, 325), (-1, 400, 400)]
+    assert view.wifi_rate_steps(now, _rate_rows(now, series)) == []
+
+
+def test_wifi_rate_step_needs_two_held_hours_and_a_measured_baseline():
+    now = 1_800_000_000.0 - (1_800_000_000.0 % 3600) + 120
+    one_hour = [(-o, 400, 400) for o in range(8, 2, -1)] + [(-1, 260, 325)]
+    assert view.wifi_rate_steps(now, _rate_rows(now, one_hour)) == []
+    short_base = [(-o, 400, 400) for o in range(4, 2, -1)] + [(-2, 260, 325), (-1, 260, 325)]
+    assert view.wifi_rate_steps(now, _rate_rows(now, short_base)) == []
+
+
+def test_wifi_rate_step_ignores_a_client_no_longer_on_the_router():
+    now = 1_800_000_000.0 - (1_800_000_000.0 % 3600) + 120
+    series = [(-o, 400, 400) for o in range(8, 2, -1)] + [(-2, 260, 325), (-1, 260, 325)]
+    assert view.wifi_rate_steps(now, _rate_rows(now, series, present_in_newest=False)) == []
+
+
+def test_recorded_clients_line_carries_the_link_rate_step(tmp_path, monkeypatch):
+    now = 1_800_000_000.0 - (1_800_000_000.0 % 3600) + 120
+    log = tmp_path / "router.jsonl"
+    series = [(-o, 400, 400) for o in range(8, 2, -1)] + [(-2, 260, 325), (-1, 260, 325)]
+    log.write_text("".join(json.dumps(r) + "\n" for r in _rate_rows(now, series)), encoding="utf-8")
+    monkeypatch.setattr(view, "ROUTER_LOG", log)
+    line = view.recorded_clients_line(now)
+    assert "\n                    link rate: " in line
+    assert "rx/tx 260/325 Mbps" in line and "earlier 400/400" in line
+    calm = [(-o, 400, 400) for o in range(2, 9)]
+    log.write_text("".join(json.dumps(r) + "\n" for r in _rate_rows(now, calm)), encoding="utf-8")
+    assert "link rate step" not in view.recorded_clients_line(now)
+
+
 def test_router_facts_shows_the_read_age_and_does_not_freeze_it(monkeypatch):
     # The ROUTER line was the only router-derived reading with no age. A cached read must show its
     # real age, not a frozen "0 s ago" from the instant it was read.

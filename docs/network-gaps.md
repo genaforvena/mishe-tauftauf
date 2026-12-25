@@ -189,4 +189,15 @@ Terms used below:
     49 min of counter span (under the 50-min coverage bar, a hole), and the baseline helper
     bridged it to report 15 known hours. The state message now uses the unbroken run length
     (3 completed hours), so signal and window agree; a regression test pins a hole at three
-    hours back and the live message was re-read as `for 3h+`.
+    hours back and the live message was re-read as `for 3h+`; the pin now contains the fix
+    (`bc93ba0b5`; live cause file at 06:37Z read `for 4h+`).
+    **Follow-up (2026-12-25 07:00Z):** the window could not show the rate step itself: `WI-FI`
+    carries dBm only (live iwinfo) and `RECORDED 5-MIN` compared just the last six reads, so the
+    11:44Z drop from rx/tx 390/433 to 292/325 Mbps was invisible. `recorded_clients_line` now
+    adds a `link rate:` continuation line when a present client's hourly-median rx and tx hold
+    together at least 12% below the median of up to six completed hours before the step for two
+    or more consecutive completed hours (hole or recovery ends the run; `wifi_rate_steps`,
+    `wifi_rate_step_note`; tests in `tests/test_network_view.py`). Live 192-col pane read
+    `link rate: rx/tx 292/325 Mbps, WIN-Q6GL9FIR3QI 5 GHz, step since 12-24 12Z, earlier
+    390/433 Mbps (19.1 h; observed, not a verdict)`; at 80 columns the rate, name and band
+    survive the cut.

@@ -1156,6 +1156,132 @@ def client_trend(hour):
 
 
 
+WIFI_RATE_STEP_DROP = 0.88       # combined rx/tx at or below 88% of earlier level (squared below)
+WIFI_RATE_STEP_BASE_H = 6        # completed hours before a candidate that set its earlier level
+WIFI_RATE_STEP_MIN_BASE = 3      # fewer earlier measured hours than this and there is no earlier level
+WIFI_RATE_STEP_HOLD_H = 2        # the lower level must hold this many completed hours to be called a step
+WIFI_RATE_STEP_LOOKBACK_H = 48   # the retained router reads span about two days
+WIFI_RATE_STEP_MIN_READS = 3     # reads a clock hour needs to have a median link rate
+WIFI_RATE_STEP_SHOW = 2          # steps named on the line, newest onset first
+
+
+def _client_hourly_rates(reads, now):
+    """{client key: {hour_start: (median_rx, median_tx)}} from completed clock hours with enough reads.
+
+    A client's reported link rate moves with traffic and rate adaptation, so one read is not a
+    level: each clock hour's median is the unit and an hour with fewer than
+    WIFI_RATE_STEP_MIN_READS reads is a hole, not calm. The lookback is the retained router reads.
+    """
+    buckets = {}
+    lo = now - WIFI_RATE_STEP_LOOKBACK_H * 3600
+    for row in reads:
+        if not isinstance(row, dict) or not row.get("ok") or not isinstance(row.get("clients"), list):
+            continue
+        ts = row.get("ts")
+        if not isinstance(ts, (int, float)) or ts < lo or ts > now:
+            continue
+        hour = int(ts // 3600) * 3600
+        if hour + 3600 > now:  # the clock hour is still filling
+            continue
+        for client in row["clients"]:
+            if not isinstance(client, dict):
+                continue
+            rx, tx = client.get("rx"), client.get("tx")
+            if not all(isinstance(v, (int, float)) and v > 0 for v in (rx, tx)):
+                continue
+            key = client.get("id") or client.get("name")
+            if not key:
+                continue
+            slot = buckets.setdefault(key, {}).setdefault(hour, {"rx": [], "tx": []})
+            slot["rx"].append(rx)
+            slot["tx"].append(tx)
+    hours = {}
+    for key, by_hour in buckets.items():
+        series = {hour: (statistics.median(slot["rx"]), statistics.median(slot["tx"]))
+                  for hour, slot in by_hour.items() if len(slot["rx"]) >= WIFI_RATE_STEP_MIN_READS}
+        if series:
+            hours[key] = series
+    return hours
+
+
+def wifi_rate_steps(now=None, rows=None):
+    """Sustained client link-rate steps, newest onset first: one observation per client present now.
+
+    A step is the unbroken run of completed clock hours ending at the newest completed hour in
+    which a client's hourly median rx and tx stay together at or below WIFI_RATE_STEP_DROP of their
+    earlier level (the median of up to WIFI_RATE_STEP_BASE_H hours before the onset, at least
+    WIFI_RATE_STEP_MIN_BASE measured hours), for at least WIFI_RATE_STEP_HOLD_H hours; a hole or an
+    hour back at the earlier level ends the run, so the onset is the start of the current level.
+    The baseline is the hours before the onset, not a trailing window, so a step that began hours
+    ago is not absorbed into its own baseline (live 2026-12-24 11:44Z: the only 5 GHz client
+    WIN-Q6GL9FIR3QI dropped from rx/tx 390/433 to 292/325 Mbps and stayed there; the WI-FI line
+    shows dBm only and RECORDED 5-MIN compared just the last few reads, so the step was invisible).
+    This is an observation of reported rates (which depend on traffic and rate adaptation), not a
+    verdict about the client; a router read without rates leaves no step, never a calm one.
+    """
+    now = time.time() if now is None else now
+    reads = router_rows() if rows is None else rows
+    newest = next((r for r in reversed(reads)
+                   if isinstance(r, dict) and r.get("ok") and isinstance(r.get("clients"), list)), None)
+    if newest is None:
+        return []
+    present = {}
+    for client in newest["clients"]:
+        if isinstance(client, dict):
+            key = client.get("id") or client.get("name")
+            if key:
+                present[key] = (client.get("name") or key, client.get("band") or "?")
+    series_by_client = _client_hourly_rates(reads, now)
+    newest_hour = (int(now // 3600) - 1) * 3600
+    limit = WIFI_RATE_STEP_DROP * WIFI_RATE_STEP_DROP
+    steps = []
+    for key, series in series_by_client.items():
+        if key not in present or newest_hour not in series:
+            continue
+        start_floor = newest_hour - (WIFI_RATE_STEP_HOLD_H - 1) * 3600
+        for onset in sorted(series):
+            if onset > start_floor:
+                break
+            base = [series[o] for o in range(onset - WIFI_RATE_STEP_BASE_H * 3600, onset, 3600)
+                    if o in series]
+            if len(base) < WIFI_RATE_STEP_MIN_BASE:
+                continue
+            base_rx = statistics.median(v[0] for v in base)
+            base_tx = statistics.median(v[1] for v in base)
+            run, held = [], True
+            for o in range(onset, newest_hour + 3600, 3600):
+                v = series.get(o)
+                if v is None or (v[0] / base_rx) * (v[1] / base_tx) > limit:
+                    held = False
+                    break
+                run.append(v)
+            if not held:
+                continue
+            name, band = present[key]
+            steps.append({
+                "name": name, "band": band, "onset": onset,
+                "rx": statistics.median(v[0] for v in run),
+                "tx": statistics.median(v[1] for v in run),
+                "base_rx": base_rx, "base_tx": base_tx, "hours": len(run),
+            })
+            break
+    steps.sort(key=lambda s: s["onset"], reverse=True)
+    return steps[:WIFI_RATE_STEP_SHOW]
+
+
+def wifi_rate_step_note(now=None, rows=None):
+    """One compact line for the RECORDED 5-MIN row, or '' when no client has a sustained step."""
+    now = time.time() if now is None else now
+    steps = wifi_rate_steps(now=now, rows=rows)
+    if not steps:
+        return ""
+    parts = [f"rx/tx {s['rx']:g}/{s['tx']:g} Mbps, {s['name']} {s['band']} GHz, step since "
+             f"{time.strftime('%m-%d %HZ', time.gmtime(s['onset']))}, earlier "
+             f"{s['base_rx']:g}/{s['base_tx']:g} Mbps ({covered(now - s['onset'])}; observed, not a verdict)"
+             for s in steps]
+    return "link rate: " + "; ".join(parts)
+
+
 def recorded_clients_line(now=None):
     """Client count, weakest device and last-hour trend from the recorded router reads."""
     now = time.time() if now is None else now
@@ -1192,8 +1318,10 @@ def recorded_clients_line(now=None):
     frozen = frozen_clients(rows_)
     frozen_txt = (f"\n                    unchanged over the last {FROZEN_READS} reads (rates and signal): "
                   + ", ".join(frozen)) if frozen else ""
+    step = wifi_rate_step_note(now, rows_)
+    step_txt = ("\n                    " + step) if step else ""
     return (f"{len(clients)} clients ({band_txt}){weak_txt}; read {ago:.0f} s ago{stale}\n"
-            f"                    clients over the last hour: {trend}{frozen_txt}")
+            f"                    clients over the last hour: {trend}{frozen_txt}{step_txt}")
 
 
 def uplink_line(now=None):
