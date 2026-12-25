@@ -523,3 +523,22 @@ median first output 15 s), inkling (19, median 10 s) and iceman (2 yields; its t
 ranked ahead of iceman among the tier-3 free candidates; the case for lowering its
 `max_parallel` (2) or demoting it rests on these two cuts only (2/40, wide CI), so
 record the rate before changing the route.
+
+Measured 2026-12-25 04:57Z (7 d to 04:57Z, 238 nemotron outcomes): the recurrence
+resolved the deferral above. `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` lost
+17 of 238 outcomes (7.1%), all but one a full 2100 s hard cap: 221 yields, 16 hard caps,
+1 idle-gap. The loss is concentrated on the three long-tool roles senses, discover and
+rust-plan: 10 hard caps in 43 outcomes (23.3%, 5.8 engine-hours), against 7 losses in
+195 outcomes (3.6%) on the other twelve roles. On those same three roles the free
+tokenrouter candidate loses 8 of 104 (7.7%) and 22 of 579 (3.8%) elsewhere, and inkling
+loses 10 of 34 (29.4%), so the workload alone does not explain nemotron's 23%; it is the
+slow model on long wakes. pub stays at tier 3: nemotron's 7 d record there is 1 hard cap
+in 14 outcomes (7.1%), and the 04:33Z cut had committed three changes before cutoff.
+Retiring nemotron everywhere was rejected: it is the plant's second free capacity source
+(72 selects and 65 yields in 24 h), inkling loses 6 of 45 in 24 h, and haiku is paid
+(claude 7 d was 48% used with 4.9 days to reset). Applied atomically: nemotron moved
+from tier 3 to tier 5 in senses, discover and rust-plan only (backup
+`routes.json.pre-steward-nemotron-heavy-lastresort-20261225T0505Z.json`), so it is
+chosen there only after haiku and every free candidate are unavailable; the router
+dry-run shows haiku eligible ahead of nemotron. Revert to the backup if claude's 7 d
+window passes 80% as these roles' haiku picks rise or inkling cuts climb sharply.
