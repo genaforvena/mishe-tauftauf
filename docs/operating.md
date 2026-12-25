@@ -49,7 +49,13 @@ that writes a signal; see [Mesh](mesh.md))
 has a resolver role (the role that repairs its failures) with a charter, the tape (the shared message log) parses, and the site is out of Git.
 "Pin and wrapper match" means the Mishe pin and the operator wrapper import every
 module they name. Any failed check after the unit read is RED; a unit that cannot be
-read at all is UNKNOWN. Missing or unreadable evidence is never GREEN. Each problem
+read at all is UNKNOWN. When expected units differ while a promotion holds the
+dispatch lock exclusively, doctor waits up to 60 s for that promotion's unit sync
+and compares once more before reporting drift, so the window between the pin flip
+and its sync (`release_promotion.activate()` -> `run_units(sync)`) does not turn a
+healthy delivery into a RED doctor run; a diff that remains after the wait, or
+appears with no exclusive holder, is reported as drift. Missing or unreadable
+evidence is never GREEN. Each problem
 is printed on its own indented line. When a `doctor` signal is registered, the run
 also refreshes it with its GREEN or RED state, unless the run is diagnostic:
 `--no-observe`, or any run inside a wake (the harness sets `MISHE_WAKE_KEY`, so a
@@ -333,13 +339,18 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   hold fences them; only an aged entry whose wake unit is gone is stale and stops blocking delivery.
   Another plant on the same host (a sibling plant) with a promotion running on the
   shared user manager explains the lag the same way (the cadence skips
-  while any plant's delivery unit runs, and defers exactly one tick to a
+  while any plant's delivery unit runs, and defers one tick to a
   longer-waiting trailing sibling (its pin behind the HEAD its own cadence
   would promote — a served sibling's pin is its last-served commit, so
-  trailing is pin against that HEAD, never pin against last-served) —
-  recorded in `delivery-cadence.fair` so the
-  same sibling serve defers it only once; unreadable sibling evidence never
-  defers): pin-lag reads that sibling's live
+  trailing is pin against that HEAD, never pin against last-served; a
+  trailing sibling with no recorded attempt yet counts as longest-waiting at
+  epoch 0 so a continuously promoting plant cannot starve it, and a trailing
+  sibling whose last attempt is not `started` counts that attempt time as
+  waiting) — recorded in `delivery-cadence.fair` so the
+  same sibling serve defers it only once, except that a never-served sibling
+  is re-deferred only within a bounded 20-minute window so one missed tick
+  cannot wedge the promoting plant; a sibling whose cadence unit or pin cannot
+  be read never defers): pin-lag reads that sibling's live
   record under the same ancestor and age gate and names it `(sibling plant)`,
   so a legitimate wait for the shared host does not AMBER here — but only while
   that sibling record is a live promotion younger than `--red-age`. A sibling
