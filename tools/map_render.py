@@ -7,6 +7,8 @@ Inputs (all read-only, under SITE):
   spatial/work/household/labels.tsv   human labels, "<utc>\t<key>=<value>..." rows
   spatial/work/household/activity.json room activity buckets (camera grid change)
   spatial/work/household/phones.jsonl phone rows; top-level "t" is the collector time
+  network/devices.jsonl               bounded network probe: Redmi10 home-Wi-Fi sighting
+                                      (same source and 15-minute bound as household-phones)
 
 Outputs (overwritten each run, under SITE/senses/map):
   apartment-map.svg
@@ -547,14 +549,38 @@ def night_bedroom_prior(hour):
     return room_prior("bedroom", hour)
 
 
+def _phone_home_wifi_clause():
+    """Home-Wi-Fi clause for the Redmi10 from the bounded network-devices read, '' when UNKNOWN.
+
+    Reuses household_collector.redmi_network_clause: the same 15-minute-bounded
+    probe (router association plus LAN ping) that household-phones and the map's
+    phone line already quote. A missing, stale, failed or unknown device read
+    adds no clause, never an absence claim.
+    """
+    try:
+        tools_dir = os.path.dirname(os.path.abspath(__file__))
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        import household_collector
+        return household_collector.redmi_network_clause(SITE, NOW.timestamp())
+    except Exception:
+        return ""
+
+
 def phone_home():
-    """Ilya's Redmi10 on home Wi-Fi: newest phones row, status ok and fresh by its own time.
+    """Ilya's Redmi10 on home Wi-Fi: fresh phones row, else a fresh network-devices sighting.
 
     age_s is measured at the row's collector time "t"; the effective age is age_s plus
-    the time elapsed since t. A stale, failed, undated or future-dated row is UNKNOWN,
-    never "away": absence of a fresh row is not evidence of absence.
+    the time elapsed since t. A stale, failed, undated or future-dated row is not a
+    home reading, never "away": absence of a fresh row is not evidence of absence.
+    A fresh network-devices read (15-minute bound) listing the Redmi10 associated on
+    the home Wi-Fi is positive presence evidence on its own, because the phone's
+    body-app stream can be silent while the phone stays on the home network; the
+    note names that source and keeps the body row's reason. An absent listing is
+    not presence; unreadable, stale or malformed evidence stays UNKNOWN.
     """
     unknown = "phone presence UNKNOWN"
+    body_reason = None
     try:
         with open(os.path.join(HH, "phones.jsonl"), encoding="utf-8") as fh:
             last = None
@@ -565,19 +591,30 @@ def phone_home():
         row = doc["redmi10"]
         t = doc.get("t")
         if not isinstance(t, (int, float)) or isinstance(t, bool):
-            return None, unknown + " (phone row has no collector time)"
-        elapsed = NOW.timestamp() - float(t)
-        if elapsed < -FUTURE_SLACK_S:
-            return None, unknown + " (phone row is future-dated)"
-        age = row.get("age_s")
-        if row.get("status") != "ok" or not isinstance(age, (int, float)) or isinstance(age, bool):
-            return None, unknown + " (phone status %s)" % row.get("status")
-        effective = float(age) + max(elapsed, 0.0)
-        if effective <= PHONE_MAX_AGE_S:
-            return True, "phone home (Redmi10 on Wi-Fi, effective age %s)" % map_tiles._age_text(effective)
-        return None, unknown + " (last phone row %s old)" % map_tiles._age_text(effective)
+            body_reason = "phone row has no collector time"
+        else:
+            elapsed = NOW.timestamp() - float(t)
+            if elapsed < -FUTURE_SLACK_S:
+                body_reason = "phone row is future-dated"
+            else:
+                age = row.get("age_s")
+                if row.get("status") != "ok" or not isinstance(age, (int, float)) or isinstance(age, bool):
+                    body_reason = "phone status %s" % row.get("status")
+                else:
+                    effective = float(age) + max(elapsed, 0.0)
+                    if effective <= PHONE_MAX_AGE_S:
+                        return True, "phone home (Redmi10 on Wi-Fi, effective age %s)" % map_tiles._age_text(effective)
+                    body_reason = "last phone row %s old" % map_tiles._age_text(effective)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        body_reason = None
+    clause = _phone_home_wifi_clause()
+    if isinstance(clause, str) and clause.startswith("; on Wi-Fi"):
+        sight = clause[2:] if clause.startswith("; ") else clause
+        tail = "; body row: %s" % body_reason if body_reason else ""
+        return True, "phone home (Redmi10 %s via network probe%s)" % (sight, tail)
+    if body_reason is None:
         return None, unknown
+    return None, "%s (%s)" % (unknown, body_reason)
 
 
 def rssi_evidence():

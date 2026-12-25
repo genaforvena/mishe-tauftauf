@@ -508,6 +508,44 @@ def test_row_without_collector_time_is_unknown(tmp_path):
     assert "no collector time" in _phone_note(state)
 
 
+def _network_devices(site, at, wifi="ASSOCIATED", radio="5 GHz -31 dBm"):
+    d = site / "network"
+    d.mkdir(parents=True, exist_ok=True)
+    row = {"at": _iso(at), "devices": {"Redmi-10": {"wifi": wifi, "radio": radio, "ok": True}}}
+    (d / "devices.jsonl").write_text(json.dumps(row) + "\n")
+
+
+def test_stale_phone_with_fresh_network_association_is_home(tmp_path):
+    day = _now() - datetime.timedelta(days=1)
+    site = _site(tmp_path, _activity({}), phones=[_phone(day.timestamp(), age_s=6.0)])
+    _network_devices(site, _now() - datetime.timedelta(minutes=1))
+    state, _ = _render(site)
+    note = _phone_note(state)
+    assert "phone home (Redmi10 on Wi-Fi 5 GHz -31 dBm via network probe" in note
+    assert "last phone row 24 h old" in note
+    assert "phone presence UNKNOWN" not in note
+
+
+def test_stale_phone_with_stale_network_read_is_unknown(tmp_path):
+    day = _now() - datetime.timedelta(days=1)
+    site = _site(tmp_path, _activity({}), phones=[_phone(day.timestamp(), age_s=6.0)])
+    _network_devices(site, _now() - datetime.timedelta(minutes=16))
+    state, _ = _render(site)
+    note = _phone_note(state)
+    assert "phone home" not in note
+    assert "phone presence UNKNOWN (last phone row 24 h old)" in note
+
+
+def test_stale_phone_with_fresh_network_absence_is_unknown(tmp_path):
+    day = _now() - datetime.timedelta(days=1)
+    site = _site(tmp_path, _activity({}), phones=[_phone(day.timestamp(), age_s=6.0)])
+    _network_devices(site, _now() - datetime.timedelta(minutes=1), wifi="ABSENT", radio="ABSENT")
+    state, _ = _render(site)
+    note = _phone_note(state)
+    assert "phone home" not in note
+    assert "phone presence UNKNOWN" in note
+
+
 def test_saved_twin_shows_the_same_phone_history_as_the_live_pane(tmp_path):
     now = _now().timestamp()
     rows = [_phone(now - 300 + i * 100, age_s=4.0, status=s)
