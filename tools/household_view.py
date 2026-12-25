@@ -2360,16 +2360,41 @@ def _fit_lines(lines, max_rows):
             transcript = []
         head = rows[:keep_from] if note_at is not None else rows[:tail_at]
         def _protected(r):
+            # The DAYLIGHT curve rows are what "hours 00Z..23Z" and "camera
+            # dark ... curve is the outage" describe: keeping the legend and
+            # the outage warning while dropping both curves reads as a broken
+            # frame (2026-12-25 live 41-row pane had the note, no curve).
             return ("camera dark" in r or "no ok frame" in r
                     or "hours 00Z..23Z" in r
-                    or r.startswith(("  MAP EVIDENCE", "  hint only")))
+                    or r.startswith(("  DAYLIGHT", "  MAP EVIDENCE", "  hint only")))
         while len(head) + len(transcript) + len(tail) > max_rows - 1 and len(tail) > 6:
             drop = next((i for i in range(1, len(tail))
                          if not _protected(tail[i])
                          and not tail[i].startswith(("  RHYTHM", "WHERE IS", "PATTERNS"))), None)
             if drop is None:
                 break
+            # A wrapped continuation of the kept RHYTHM paragraph is dropped
+            # silently and the first row still reads as a complete sentence
+            # ("longest quiet block 00:48Z on 2026-11-18"). Mark the kept row
+            # so the truncation is visible rather than a false full reading.
+            if (tail[drop].startswith("    ") and drop > 0
+                    and tail[drop - 1].startswith("  RHYTHM")
+                    and not tail[drop - 1].endswith(" …")):
+                first = tail[drop - 1]
+                if len(first) + 2 <= MAX_COLS:
+                    tail[drop - 1] = first + " …"
+                else:
+                    tail[drop - 1] = first[:MAX_COLS - 2].rsplit(" ", 1)[0] + " …"
             tail = tail[:drop] + tail[drop + 1:]
+        # Blank separator rows in the head pay for those protected tail rows
+        # before any content row is dropped: the live 41-row frame has two
+        # blanks around the room boxes, enough for both DAYLIGHT curves.
+        while len(head) + len(transcript) + len(tail) > max_rows - 1:
+            blanks = [i for i, r in enumerate(head) if r == "" and i > 0]
+            if not blanks:
+                break
+            drop = blanks[-1]
+            head = head[:drop] + head[drop + 1:]
 
         def _head_core(rows_head):
             """Status rows that outlive phone detail when the pane trims the head.
@@ -2382,7 +2407,8 @@ def _fit_lines(lines, max_rows):
             core = set()
             for i, r in enumerate(rows_head):
                 if r.startswith(("PHONES", "  signal", "  phone bodies",
-                                 "SIGNAL VALIDITY", "SOUND, VOICE", "  MOUTH")):
+                                 "SIGNAL VALIDITY", "SOUND, VOICE", "  MOUTH",
+                                 "TEXT AROUND US")):
                     core.add(i)
                 if r.startswith("SIGNAL VALIDITY") and i + 1 < len(rows_head):
                     core.add(i + 1)

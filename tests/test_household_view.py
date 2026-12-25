@@ -2195,6 +2195,56 @@ def test_fit_keeps_the_sound_and_signal_validity_core_above_phone_detail():
     assert "WHERE IS ILYA" in joined and "PATTERNS:" in joined, joined
 
 
+def test_fit_keeps_the_daylight_curves_the_legend_and_outage_note_describe():
+    # 2026-12-25 live 41-row frame: the closing fallback dropped both DAYLIGHT
+    # curve rows (unprotected) while keeping the "hours 00Z..23Z" legend and
+    # "camera dark for 16 h ... curve is the outage, not the room", so the
+    # pane pointed at a curve it did not show. It also dropped the wrapped
+    # RHYTHM continuations silently, leaving the first row ending mid-sentence
+    # ("longest quiet block 00:48Z on 2026-11-18") as if complete.
+    lines = (
+        ["MISHE SENSES 00:00:00Z header", ""]
+        + [f"box row {i}" for i in range(16)]
+        + ["", "PHONES", "  signal   note3 body app silent",
+           "  signal   redmi10 stale", "  phone bodies: 0 of 2 current"]
+        + ["SIGNAL VALIDITY (one verdict is a reading, not a stable state)",
+           "  budget-claude: 32 verdict flips in 7d, GREEN in 39% of 33 verdicts",
+           "SOUND, VOICE, SENSOR FEEDS",
+           "  LISTENER: LISTENING, coverage GREEN",
+           "    (heartbeat 1s old); unheard 183 min of the last 24 h",
+           "  MOUTH: RED — the newest line did not play (spoken-failed on note3)",
+           "TEXT AROUND US (host screen only; read-only tail of today's private transcript)",
+           "  ... 4 more transcript line(s) cut to fit the pane",
+           "  11:06:48Z  симой",
+           "  ... 29 more transcript line(s) not shown to fit the pane; today: 140 lines kept "
+           "(newest fitting above)",
+           "DAYLIGHT, RHYTHM (camera source; all retained days; not validated)",
+           "  DAYLIGHT bedroom      ▃▃▃▃▃▃▃▃▃  last hour 23:00Z luma 75.1",
+           "  DAYLIGHT living room  ▁▁▁▁▁▁▂▂▂  last hour 23:00Z luma 28.3",
+           "           hours 00Z..23Z, lamp steps removed, scale 0-255 luma; an hour is the "
+           "median of all retained days, not today",
+           "           camera dark for 16 h in at least one room — curve is the outage, not the room",
+           "  RHYTHM (provisional): lights out 17:20Z on 2026-12-24 (1d ago, not last night); "
+           "first living-room activity after that 17:48Z; longest quiet block 00:48Z on "
+           "2026-11-18 to 05:53Z on 2026-11-18 (305 min; 37d ago, not last night). UNKNOWN, "
+           "no usable frame: bedroom 243 UNKNOWN gap(s). Not checked against the household yet.",
+           "  SOUND by UTC hour, living room (median rms of all segments): ▄▆▄▄▄▅▄████▄▃▃  days",
+           "WHERE IS ILYA: UNKNOWN. Room placement is no better than a guess.",
+           "  MAP EVIDENCE: RSSI room test 0/3 correct vs 33% by always guessing",
+           "PATTERNS: collecting (signatures.jsonl); none claimed yet."]
+    )
+    out = hv._fit_lines(lines, 41)
+    assert len(out) <= 41, out
+    joined = "\n".join(out)
+    assert "DAYLIGHT bedroom" in joined, joined
+    assert "DAYLIGHT living room" in joined, joined
+    assert "curve is the outage" in joined, joined
+    rhythm = next(r for r in out if r.startswith("  RHYTHM"))
+    assert rhythm.endswith(" …"), rhythm
+    assert len(rhythm) <= hv.MAX_COLS, rhythm
+    assert "WHERE IS ILYA" in joined and "MAP EVIDENCE" in joined and "PATTERNS:" in joined, joined
+
+
 def test_coverage_line_counts_only_the_trailing_day():
     now = 1_800_000_000.0
     cam = {"rows": [
