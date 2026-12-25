@@ -959,7 +959,7 @@ the affected device.
   on our channel and those whose primary channel shares our radio's spectrum: `2.4 GHz 31 APs
   overlap ch 13 (23 on ch 13)` for a 20 MHz 2.4 GHz channel (neighbours up to three channels away
   share it), and `5 GHz 6 APs overlap its 80 MHz channel (3 on ch 48)` for an 80 MHz radio on
-  ch 48 (APs whose primary is ch 36 or 44 share the block). The width comes from the same `iwinfo`
+  ch 48 (APs whose primary is ch 36, 40 or 44 share the block). The width comes from the same `iwinfo`
   line's `HT Mode`; a read whose width is missing shows the same-channel count only (overlap
   UNKNOWN, never a guess). This is the population the CRC counter also receives frames from, so it
   is the number to read beside a high `RX with CRC` share; it does not prove which network caused
@@ -975,7 +975,11 @@ the affected device.
   ten-minute buckets it tracked the received-frames rate (r = -0.69; median share 74% under 38
   good frames/s against 12% over 152), so the rejected rate rides beside it and a high share at
   little traffic reads as that, not as a worse band
-  (`network/wifi-crc-volume-2026-12-19.md`). The hour
+  (`network/wifi-crc-volume-2026-12-19.md`). The transmit attempts the failed share divides ride
+  beside it as `N tx/s` (attempts per second over the same window, one decimal below 10/s): a
+  radio that goes quiet can fall back to its usual share because it sent little, not because the
+  air improved (2026-12-25 01Z: 5 GHz's failed share fell from ~21% to 9.5% as its successful
+  transmissions fell from ~4700 to 164 per minute). The hour
   and its verdict come first because a narrow pane keeps the shortest clauses first and used to
   leave only the lifetime share visible. This is a driver counter, not a diagnosis of interference
   or proof of client impact. The router's station rows carry device name, band, signal and RX/TX
