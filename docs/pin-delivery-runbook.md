@@ -223,14 +223,25 @@ not finish. Both paths keep this evidence only from the change that added
 it: an older record whose check output is just `timed out after N seconds`
 holds no partial progress to recover.
 
-A check killed at the timeout also leaves its pytest base temp tree behind on
-tmpfs: pytest's own cleanup never ran, and the tree stays charged to the dead
-delivery cgroup and reparents to the plant slice. Before the next suite runs,
-`delivery_check.py` reclaims any `pytest-N` tree under the suite temp that is not
-the `pytest-current` target and has no entry fresher than 600 s (commit
-`cd58a2713`), naming each reclaimed tree on stderr. One timeout therefore no
-longer leaves the slice above `memory.high` and makes later checks crawl to
-their own timeouts.
+A check killed at the timeout also leaves its pytest base temp tree behind in
+the suite temp directory: pytest's own cleanup never ran, and the tree stays
+charged to the dead delivery cgroup and reparents to the plant slice. Before
+the next suite runs, `delivery_check.py` reclaims any `pytest-N` tree under
+the suite temp that is not the `pytest-current` target and has no entry
+fresher than 600 s (commit `cd58a2713`), naming each reclaimed tree on stderr.
+One timeout therefore no longer leaves the slice above `memory.high` and makes
+later checks crawl to their own timeouts.
+
+The suite temp goes to the RAM tmpfs (`/dev/shm`) only when the unit's cgroup
+has no finite limit below 3 GiB: `suite_temp()` reads the smallest finite
+`memory.high`/`memory.max` on the unit's cgroup and below that bound
+(`TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES`, commit `7211f2503`) skips the tmpfs for
+the scratch mount or spare drive. The tmpfs
+tree is charged as shmem to the same cgroup as the xdist workers; in the
+sibling plant's `rtail-moving-pin-delivery` unit (1.5 GiB high, 2 GiB max)
+four workers plus the tmpfs tree reached 1.73 GiB and 98,000 high events on
+2026-12-25. Disk temp is slower (feed tests 222 s versus 6 s) but stays under
+the ceiling.
 
 A healthy check can also crawl under a host memory cap rather than a timeout:
 the protected host drop-in matches a transient delivery unit
@@ -239,7 +250,9 @@ xdist workers plus the tmpfs suite tree reached 1.37 GiB on 2026-12-25 and
 blocked 29,765 times in `mem_cgroup_handle_over_high`. Since commit `a0f340856`
 `delivery_check.py` raises a delivery unit it runs in to the shared 1536M floor
 before starting and keeps it asserted; it leaves a locally invoked wake unit
-alone.
+alone. On exit it stops the floor guard and, when `MISHE_SEED_HOME` is set,
+records the guard's counters under `guard` in `signals/delivery.memory.json`
+(commit `8b821b0b4`).
 
 ## When the `wait` stage dominates
 
