@@ -161,6 +161,18 @@ def _sibling_trailing(sibling: Path, repo: Path) -> bool:
     head = _git(source_repo(sibling, repo), "rev-parse", "HEAD").stdout.strip()
     return bool(head) and pin != head
 
+def _sibling_has_deliver(sibling: Path) -> bool:
+    """True when the sibling plant can actually take a delivery slot.
+
+    A trailing sibling whose home has no launchable ``bin/mishe-deliver`` can
+    never be served; deferring to it would fence this plant forever
+    (2026-12-25: bssh trails HEAD but has no mishe-deliver, so main deferred
+    every tick and bssh's pin stayed stale). Such a sibling is not "waiting"
+    in any meaningful sense and is skipped. The check is self-healing: once a
+    launcher appears, the sibling counts as waiting again.
+    """
+    launcher = Path(sibling) / "bin" / "mishe-deliver"
+    return launcher.is_file() and os.access(launcher, os.X_OK)
 
 def _sibling_last_served(home: Path) -> list[float]:
     """Last-served stamps of sibling plants that still trail their HEAD, from their units.
@@ -177,6 +189,9 @@ def _sibling_last_served(home: Path) -> list[float]:
         if sibling == Path(home).resolve():
             continue
         if not _sibling_trailing(sibling, repo):
+            continue
+        if not _sibling_has_deliver(sibling):
+            _log(f"sibling {sibling} trails HEAD but has no bin/mishe-deliver: not waiting")
             continue
         state = _read_state(sibling)
         if state is None:

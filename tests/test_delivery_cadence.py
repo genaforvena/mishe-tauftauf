@@ -444,6 +444,9 @@ def test_sibling_last_served_counts_a_served_sibling_trailing_its_head(tmp_path,
     """
     sibling = tmp_path / "sibling"
     (sibling / "runtime").mkdir(parents=True)
+    (sibling / "bin").mkdir(parents=True)
+    (sibling / "bin" / "mishe-deliver").write_text("#!/bin/sh\nexec /home/mesh-home/mishe-tauftauf/.mishe-tauftauf/bin/mishe-deliver \"$@\"\n")
+    (sibling / "bin" / "mishe-deliver").chmod(0o755)
     (sibling / "runtime" / "current").symlink_to(sibling / f"releases/{PIN}")
     (sibling / "delivery-cadence.last").write_text(f"{PIN} 1111.0 started\n")
     repo = tmp_path / "repo"
@@ -461,6 +464,7 @@ def test_sibling_last_served_counts_a_served_sibling_trailing_its_head(tmp_path,
     assert cadence._sibling_last_served(sibling) == []
     assert cadence._sibling_last_served(sibling.resolve()) == []
 
+
 def test_sibling_last_served_treats_never_served_trailing_sibling_as_due(tmp_path, monkeypatch):
     """A sibling trailing HEAD with no cadence state is longest-waiting (epoch 0).
 
@@ -471,6 +475,9 @@ def test_sibling_last_served_treats_never_served_trailing_sibling_as_due(tmp_pat
     sibling = tmp_path / "sibling"
     (sibling / "runtime").mkdir(parents=True)
     (sibling / "runtime" / "current").symlink_to(sibling / f"releases/{PIN}")
+    (sibling / "bin").mkdir(parents=True)
+    (sibling / "bin" / "mishe-deliver").write_text("#!/bin/sh\nexec /home/mesh-home/mishe-tauftauf/.mishe-tauftauf/bin/mishe-deliver \"$@\"\n")
+    (sibling / "bin" / "mishe-deliver").chmod(0o755)
     repo = tmp_path / "repo"
     monkeypatch.setattr(cadence, "_sibling_cadences", lambda: [(sibling.resolve(), repo)])
     monkeypatch.setattr(cadence, "_git", lambda r, *a: subprocess.CompletedProcess(
@@ -483,7 +490,6 @@ def test_sibling_last_served_treats_never_served_trailing_sibling_as_due(tmp_pat
     monkeypatch.setattr(cadence, "_git", lambda r, *a: subprocess.CompletedProcess(
         a, 0, PIN if a[:2] == ("rev-parse", "HEAD") else "0", ""))
     assert cadence._sibling_last_served(tmp_path) == []
-
 
 def test_run_defers_one_tick_to_a_longer_waiting_sibling(monkeypatch, tmp_path, capsys):
     """tgft served earlier and still trailing: main defers once, then proceeds."""
@@ -507,6 +513,20 @@ def test_run_defers_one_tick_to_a_longer_waiting_sibling(monkeypatch, tmp_path, 
     assert "deferring one tick" in capsys.readouterr().out
     assert cadence.run(tmp_path, tmp_path, now=20600) == 0
     assert len(launched) == 1, "the deferral is spent: next tick proceeds (no wedge)"
+def test_sibling_last_served_skips_a_sibling_without_a_launcher(tmp_path, monkeypatch):
+    """A trailing sibling with no bin/mishe-deliver cannot take the slot: not waiting.
+
+    2026-12-25: bssh trails HEAD but has no mishe-deliver; main deferred every tick
+    to it and bssh's pin stayed stale. Skipping it lets main keep delivering.
+    """
+    sibling = tmp_path / "sibling"
+    (sibling / "runtime").mkdir(parents=True)
+    (sibling / "runtime" / "current").symlink_to(sibling / f"releases/{PIN}")
+    repo = tmp_path / "repo"
+    monkeypatch.setattr(cadence, "_sibling_cadences", lambda: [(sibling.resolve(), repo)])
+    monkeypatch.setattr(cadence, "_git", lambda r, *a: subprocess.CompletedProcess(
+        a, 0, HEAD if a[:2] == ("rev-parse", "HEAD") else "0", ""))
+    assert cadence._sibling_last_served(tmp_path) == [], "no launcher: sibling is not waiting"
 
 
 def test_run_defers_to_never_served_trailing_sibling(monkeypatch, tmp_path, capsys):
