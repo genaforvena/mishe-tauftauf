@@ -193,12 +193,14 @@ Terms used below:
     (`bc93ba0b5`; live cause file at 06:37Z read `for 4h+`).
     **Follow-up (2026-12-25 07:00Z):** the window could not show the rate step itself: `WI-FI`
     carries dBm only (live iwinfo) and `RECORDED 5-MIN` compared just the last six reads, so the
-    11:44Z drop from rx/tx 390/433 to 292/325 Mbps was invisible. `recorded_clients_line` now
-    adds a `link rate:` continuation line when a present client's combined hourly rx/tx rate
-    (the geometric mean of the two hourly medians) is at least 12% below the geometric mean of
-    its level over up to six completed hours before the step, for two or more consecutive
-    completed hours (hole or recovery ends the run; `wifi_rate_steps`,
-    `wifi_rate_step_note`; tests in `tests/test_network_view.py`). Live 192-col pane read
+    11:44Z drop from rx/tx 390/433 to 292/325 Mbps was invisible. The view now adds an indented
+    `link rate:` continuation row under `WI-FI QUALITY` when a present client's combined hourly
+    rx/tx rate (the geometric mean of the two hourly medians) is at least 12% below the geometric
+    mean of its level over up to six completed hours before the step, for two or more consecutive
+    completed hours (hole or recovery ends the run; `wifi_rate_steps`, `wifi_rate_step_note`;
+    tests in `tests/test_network_view.py`). It moved there from `RECORDED 5-MIN` on 2026-12-25
+    07:40Z because `RECORDED 5-MIN` is the first row the fitting cuts at the household 192x42
+    pane, leaving the step invisible beside the visible 5 GHz verdict. Live 192-col pane read
     `link rate: rx/tx 292/325 Mbps, WIN-Q6GL9FIR3QI 5 GHz, step since 12-24 12Z, earlier
     390/433 Mbps (19.1 h; observed, not a verdict)`; at 80 columns the rate, name and band
     survive the cut.

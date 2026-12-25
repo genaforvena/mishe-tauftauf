@@ -1270,7 +1270,7 @@ def wifi_rate_steps(now=None, rows=None):
 
 
 def wifi_rate_step_note(now=None, rows=None):
-    """One compact line for the RECORDED 5-MIN row, or '' when no client has a sustained step."""
+    """One compact continuation row under WI-FI QUALITY, or '' when no client has a sustained step."""
     now = time.time() if now is None else now
     steps = wifi_rate_steps(now=now, rows=rows)
     if not steps:
@@ -1318,10 +1318,8 @@ def recorded_clients_line(now=None):
     frozen = frozen_clients(rows_)
     frozen_txt = (f"\n                    unchanged over the last {FROZEN_READS} reads (rates and signal): "
                   + ", ".join(frozen)) if frozen else ""
-    step = wifi_rate_step_note(now, rows_)
-    step_txt = ("\n                    " + step) if step else ""
     return (f"{len(clients)} clients ({band_txt}){weak_txt}; read {ago:.0f} s ago{stale}\n"
-            f"                    clients over the last hour: {trend}{frozen_txt}{step_txt}")
+            f"                    clients over the last hour: {trend}{frozen_txt}")
 
 
 def uplink_line(now=None):
@@ -4848,6 +4846,11 @@ def draw():
     out.append("  WI-FI QUALITY " + quality[0])
     out.extend(" " * 16 + extra for extra in quality[1:])
     out[-1] += "   (read-only router counters)"
+    rate_step = wifi_rate_step_note()
+    if rate_step:
+        # The link-rate step explains the band's quality trouble and stays visible at the wide
+        # 192x42 pane, where RECORDED 5-MIN is the first row the fitting cuts.
+        out.append(" " * 16 + rate_step)
     out.append("  RECORDED 5-MIN " + recorded_clients_line())
     out.append("  ROUTER        " + router_facts() + "   (read-only)")
     out.append("  UPLINK        " + uplink_line() + "   (read-only)")

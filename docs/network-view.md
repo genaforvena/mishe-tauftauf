@@ -368,16 +368,6 @@ also refreshes the cached line; a failed one keeps the older number.
   last hour listed the same number of clients the count is written out (`steady at 7 clients over
   11 reads`) instead of bars: a sparkline scales each bar between the hour's lowest and highest
   count, so an unchanged count drew identical full-height bars a reader had to compare (2026-12-19).
-  A client whose combined hourly rx/tx rate (the geometric mean of the two hourly medians) is at
-  least 12% below the geometric mean of its level over up to six completed hours before the step,
-  and stays there for two or more consecutive completed hours ending at the newest completed hour,
-  gets one more indented line:
-  `link rate: rx/tx 292/325 Mbps, WIN-Q6GL9FIR3QI 5 GHz, step since 12-24 12Z, earlier 390/433 Mbps
-  (19.1 h; observed, not a verdict)`. A hole, an hour back at the earlier level, or a client no
-  longer in the newest read leaves no line; the rates depend on traffic and rate adaptation, so it
-  is an observation, not a fault verdict. It exists because the live `WI-FI` line carries dBm only
-  and the frozen-client note covers just the last six reads, so a step that began hours earlier was
-  invisible (2026-12-24 11:44Z, the only 5 GHz client dropping 390/433 → 292/325 Mbps).
   When the newest row is a self-limit skip it says `UNKNOWN (no new read N s ago: skipped: …;
   last good listing: <count>; read M s ago)`, with STALE on that listing past 15 minutes, or
   `no successful client listing recorded` when none exists; a real failed read says
@@ -1006,6 +996,18 @@ the affected device.
   device read places clients on that band and every one of them answered at 5% loss or less, the
   line adds `, but this band's clients answer`; a missing read, no client on the band, or one
   lossy or silent client adds nothing.
+  A client whose combined hourly rx/tx rate (the geometric mean of the two hourly medians) is at
+  least 12% below the geometric mean of its level over up to six completed hours before the step,
+  and stays there for two or more consecutive completed hours ending at the newest completed hour,
+  adds an indented continuation row under this section:
+  `link rate: rx/tx 292/325 Mbps, WIN-Q6GL9FIR3QI 5 GHz, step since 12-24 12Z, earlier 390/433 Mbps
+  (19.1 h; observed, not a verdict)`. A hole, an hour back at the earlier level, or a client no
+  longer in the newest read leaves no row; the rates depend on traffic and rate adaptation, so it
+  is an observation, not a fault verdict. It sits here rather than under `RECORDED 5-MIN`, which is
+  the first row the fitting cuts at the wide 192x42 pane: the step explains the band's quality
+  trouble and stays beside it. It exists because the live `WI-FI` line carries dBm only and the
+  recorded client read compared just the last few reads, so a step that began hours earlier was
+  invisible (2026-12-24 11:44Z, the only 5 GHz client dropping 390/433 → 292/325 Mbps).
   The CRC "worse than usual" verdict compares the rejected rate in frames/s, not the share, against
   the median rejected rate of the last 24 completed clock hours (or the lifetime rejected rate since
   boot when no calm hour is left), so a busy radio reads `worse 1h+ (usual 182.0/s)` while a quiet

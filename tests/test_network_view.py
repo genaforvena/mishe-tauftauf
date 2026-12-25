@@ -560,18 +560,31 @@ def test_wifi_rate_step_ignores_a_client_no_longer_on_the_router():
     assert view.wifi_rate_steps(now, _rate_rows(now, series, present_in_newest=False)) == []
 
 
-def test_recorded_clients_line_carries_the_link_rate_step(tmp_path, monkeypatch):
-    now = 1_800_000_000.0 - (1_800_000_000.0 % 3600) + 120
-    log = tmp_path / "router.jsonl"
+def test_wifi_quality_carries_the_link_rate_step_and_wide_pane_keeps_it(tmp_path, monkeypatch):
+    # Live 2026-12-25 07:40Z: at the 192x42 household pane RECORDED 5-MIN is the first row the
+    # fitting cuts, so the step that explains the 5 GHz degradation was invisible there. The
+    # continuation now sits under WI-FI QUALITY and RECORDED 5-MIN no longer repeats it.
+    now = time.time()
     series = [(-o, 400, 400) for o in range(8, 2, -1)] + [(-2, 260, 325), (-1, 260, 325)]
+    log = tmp_path / "router.jsonl"
     log.write_text("".join(json.dumps(r) + "\n" for r in _rate_rows(now, series)), encoding="utf-8")
     monkeypatch.setattr(view, "ROUTER_LOG", log)
-    line = view.recorded_clients_line(now)
-    assert "\n                    link rate: " in line
-    assert "rx/tx 260/325 Mbps" in line and "earlier 400/400" in line
+    monkeypatch.setattr(view.shutil, "get_terminal_size",
+                        lambda: view.shutil.os.terminal_size((192, 42)))
+    monkeypatch.setattr(view, "wifi_line", lambda: "5 clients; read 1 s ago")
+    monkeypatch.setattr(view, "router_facts", lambda: "router up 1 d; read 1 s ago")
+    monkeypatch.setattr(view, "devices_line", lambda now=None: "dev")
+    drawn = view.draw().splitlines()
+    quality = next(i for i, line in enumerate(drawn) if line.startswith("  WI-FI QUALITY"))
+    block = drawn[quality:next(i for i in range(quality + 1, len(drawn))
+                               if drawn[i].startswith("  RECORDED 5-MIN"))
+                  if any(l.startswith("  RECORDED 5-MIN") for l in drawn) else quality + 4]
+    assert any(line.lstrip().startswith("link rate: rx/tx 260/325 Mbps, WIN-Q6GL9FIR3QI 5 GHz")
+               for line in block), drawn[quality:quality + 5]
+    assert "link rate:" not in view.recorded_clients_line(now)
     calm = [(-o, 400, 400) for o in range(2, 9)]
     log.write_text("".join(json.dumps(r) + "\n" for r in _rate_rows(now, calm)), encoding="utf-8")
-    assert "link rate step" not in view.recorded_clients_line(now)
+    assert view.wifi_rate_step_note(now) == ""
 
 
 def test_router_facts_shows_the_read_age_and_does_not_freeze_it(monkeypatch):
