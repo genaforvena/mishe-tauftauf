@@ -470,7 +470,12 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   A merged verdict that named a concrete defect (`review_state` `action-needed`
   with a `suspicious` row) is a *finding*, not review debt: the answer arrived,
   so it is not in the count, but the merge opened a six-hour fix-or-revert
-  intention on the owner and nothing writes the decision back to the record.
+  intention on the owner (`review-<sha12>`). Because `owed` advances an
+  intention when a wake consumes it whether or not a decision was recorded,
+  `work poll` (`reoffer_open_review_findings`) re-arms one daily
+  `review-findings` intention per owner while they still have open findings
+  and no live `review-*` intention; a finding with a live disposition on
+  `review-<sha12>` is settled.
   The check re-reads the reviewer's own rows rather than trusting the merge's
   word, because the merge before 2026-11-18 collapsed every non-clear answer
   into `action-needed`: a record whose rows allege no defect (only `unknown`)
@@ -479,8 +484,8 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   absent answer. The check therefore names findings with no live disposition in
   their own line, with owner counts and the oldest date, and keeps RED. The
   durable record of a decision is a disposition on the key the duty carries,
-  `review-<sha12>`, which `owed` reads to damp the re-offer; `review_state`
-  keeps the reviewer's verdict so history is preserved. Measured 2026-12-19:
+  `review-<sha12>`, which `review-backlog`, `owed` and the daily reminder read;
+  `review_state` keeps the reviewer's verdict so history is preserved. Measured 2026-12-19:
   230 delivered records carried `action-needed` and the check counted every
   one as merged, so a queue of named defects read as done; read by their rows
   they are 206 findings (8 dispositioned, 198 open) and 24 records that allege

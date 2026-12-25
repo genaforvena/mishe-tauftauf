@@ -323,7 +323,10 @@ many records have used a re-run attempt, read from the re-run ledger, because th
 keeps an outage survivable otherwise hides it. A merged verdict that named a concrete
 defect is counted apart: findings with no live `review-<sha12>` disposition are
 named with owner counts and keep the check RED, because the six-hour
-fix-or-revert duty has no other place to record a decision. The rows decide that,
+fix-or-revert duty has no other place to record a decision. An owner whose
+six-hour intention was consumed without a decision is reminded daily: `work poll`
+re-arms one `review-findings` intention per owner while they still have open
+findings and no live `review-*` intention. The rows decide that,
 not the merge's word: a merge before 2026-11-18 wrote `action-needed` for every
 non-clear answer, so a record whose rows allege no defect is counted as missing
 evidence instead. The signal layer has no intermediate code:
