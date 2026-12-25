@@ -1040,9 +1040,11 @@ against 0.1% on 5 GHz) came from an hour against a lifetime. The TX PER clause i
   run can hide how elevated the band is. The run note is a separate clause after the verdict,
   not part of its parenthetical: `_value_first` cuts at clause boundaries, so a 100-char
   parenthetical made the verdict clause vanish at 80 and 120 columns (live 2026-12-24 23:34Z)
-  while the short verdict survives at 80. A plain comparison clause (`about usual`, `worse`) ranks
-  with the numbered readings instead of after them, so the calm band keeps its verdict at 80
-  columns too (it had kept only `N% failed since boot`). The duration is the unbroken run, so a gap or calm hour stops it; the
+  while the short verdict survives at 80. A comparison clause without a number ranks with the
+  numbered readings instead of after them: the code promotes any clause containing ` usual` or
+  `worse` (`about usual`, `no usual yet`, `slower than usual`, `worse`), so the calm band keeps
+  its verdict at 80 columns too (it had kept only `N% failed since boot`). The duration is the
+  unbroken run, so a gap or calm hour stops it; the
   median names how many hours it actually rests on, so a 24 h window with producer gaps does
   not read as a full day.
   A run is only reported when the baseline is the band's typical hour, not its quietest: with at
