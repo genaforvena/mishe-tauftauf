@@ -114,6 +114,54 @@ def test_dispatch_cause_says_whether_the_record_process_still_runs(tmp_path):
 
 
 
+def test_dispatch_cause_does_not_credit_a_reused_pid_of_another_role(tmp_path):
+    # A dead run leaves its engine pid in the record; the kernel may reuse it for an
+    # unrelated process. Only a live wake engine of the record's role reads as its
+    # worker; a reconcile engine keeps the old key but still carries the role.
+    import os
+    import subprocess
+    import time
+    from mishe_tauftauf.core.interfaces import UNKNOWN
+    from mishe_tauftauf.core.state import DispatchRecord, DispatchStore
+    opened_ns = int((NOW - 5000) * 1e9)
+    key = f"wake-trainer-{opened_ns}"
+    store_ = DispatchStore(tmp_path / "dispatch")
+
+    def holder(role):
+        env = {**os.environ, "MISHE_ROLE": role, "MISHE_WAKE_KEY": f"wake-{role}-1"}
+        proc = subprocess.Popen([PY, "-c", "import time; time.sleep(30)"], env=env)
+        wanted = f"MISHE_ROLE={role}".encode()
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            try:
+                if wanted in pathlib.Path(f"/proc/{proc.pid}/environ").read_bytes().split(b"\0"):
+                    return proc
+            except OSError:
+                pass
+            time.sleep(0.02)
+        proc.kill()
+        proc.wait()
+        raise AssertionError("helper process did not expose its environment")
+
+    other = holder("steward")
+    try:
+        store_.write(DispatchRecord(role="trainer", key=key, state=UNKNOWN, detail="", pid=other.pid))
+        _, reason = producers.dispatch(tmp_path, now=NOW, max_open=600)
+        assert "dead run" in reason and "reconciles" in reason
+    finally:
+        other.terminate()
+        other.wait(timeout=5)
+
+    trainer = holder("trainer")
+    try:
+        store_.write(DispatchRecord(role="trainer", key=key, state=UNKNOWN, detail="", pid=trainer.pid))
+        _, reason = producers.dispatch(tmp_path, now=NOW, max_open=600)
+        assert "process still running" in reason
+    finally:
+        trainer.terminate()
+        trainer.wait(timeout=5)
+
+
 def test_dispatch_default_bound_is_the_engine_hard_cap_not_the_soft_timeout(tmp_path):
     from mishe_tauftauf.core.interfaces import UNKNOWN
     from mishe_tauftauf.core.state import DispatchRecord, DispatchStore

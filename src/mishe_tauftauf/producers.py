@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 from . import coverage_event, signal_store, units, wake_gate_log, wake_memory
-from .core.dispatch_record import process_alive, wake_key_opened_at
+from .core.dispatch_record import process_alive, process_is_role_wake, wake_key_opened_at
 from .core.state import DispatchStore
 from .engine_process import run_bounded
 from .state_files import detail_brief, read_json, write_json
@@ -310,8 +310,23 @@ def dispatch_open_bound(home) -> float:
     return max(hard, float(units.WAKE_TIMEOUT)) + DISPATCH_OPEN_GRACE_S
 
 
+def _role_wake_alive(record, alive=process_alive) -> bool:
+    """Whether ``record.pid`` is a live wake engine of ``record.role``.
+
+    The record's pid is the engine child (``engine_process.run_bounded`` publishes it
+    via ``on_start``). After the engine dies the kernel can reuse that pid for an
+    unrelated process (checks/dispatch-wait.py fixed the same misattribution for its
+    holder list on 2026-12-20). Only a live engine whose environment names the
+    record's role counts; the wake key is not compared because a reconcile wake
+    publishes its own engine pid while keeping the open record's older key.
+    """
+    if not alive(record.pid):
+        return False
+    return process_is_role_wake(record.pid, record.role)
+
+
 def dispatch(home, *, now: float, max_open: float | None = None,
-             alive=process_alive) -> tuple[str, str]:
+             alive=None) -> tuple[str, str]:
     """RED when any dispatch has stayed open longer than ``max_open`` seconds (default: the hard-cap bound).
 
     An open dispatch is aged from when its episode began, not from the record
@@ -323,7 +338,8 @@ def dispatch(home, *, now: float, max_open: float | None = None,
     that carries no time (a legacy key) still falls back to the mtime.
 
     The cause names whether the record's own process still runs (``alive``
-    checks its pid): past the bound with a live one is an engine-bound failure;
+    checks its pid, and a live pid must be a wake engine of the record's
+    role): past the bound with a live one is an engine-bound failure;
     with none it is a dead run whose effect is UNKNOWN until that role's next
     wake reconciles it, which is a different recovery and must not read the same.
     """
@@ -337,7 +353,8 @@ def dispatch(home, *, now: float, max_open: float | None = None,
             opened = path.stat().st_mtime
         age = now - opened
         if age > max_open:
-            holder = "process still running" if alive(record.pid) else "no live process: dead run, next wake reconciles"
+            live = _role_wake_alive(record) if alive is None else alive(record.pid)
+            holder = "process still running" if live else "no live process: dead run, next wake reconciles"
             return "RED", (f"{record.role} dispatch {record.key} {record.state.name} for {age:.0f}s "
                            f"(bound {max_open:.0f}s; {holder})")
     return "GREEN", ""

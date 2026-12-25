@@ -279,6 +279,35 @@ def process_alive(pid: Any) -> bool:
     return state is not None and state != "Z"
 
 
+def wake_process_role(pid: Any) -> str | None:
+    """The role a live wake engine names in its own environment, or None.
+
+    The engine child carries ``MISHE_ROLE=<role>`` and a non-empty
+    ``MISHE_WAKE_KEY`` (``wake.py`` builds its environment). A pid whose /proc
+    environment cannot be read (gone, zombie, another user's process, or a
+    reused pid of a non-engine process) is None, never a guess.
+    """
+    if not process_alive(pid):
+        return None
+    try:
+        raw = Path(f"/proc/{pid}/environ").read_bytes()
+    except OSError:
+        return None
+    role = None
+    has_key = False
+    for field in raw.split(b"\0"):
+        if field.startswith(b"MISHE_ROLE="):
+            role = field[len(b"MISHE_ROLE="):].decode("utf-8", "replace") or None
+        elif field.startswith(b"MISHE_WAKE_KEY=") and len(field) > len(b"MISHE_WAKE_KEY="):
+            has_key = True
+    return role if has_key else None
+
+
+def process_is_role_wake(pid: Any, role: str) -> bool:
+    """Whether ``pid`` is a live wake engine for ``role`` (see ``wake_process_role``)."""
+    return wake_process_role(pid) == role
+
+
 def process_group_members(pgid: int) -> list[int]:
     """The live pids in one process group.
 
