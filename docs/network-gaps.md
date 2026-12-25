@@ -174,3 +174,13 @@ Terms used below:
     worse`. The run note is now a separate clause after the short verdict (`much worse 11h+ (usual
     7.1%), the band has run above it for at least 11 h, median of 23 measured hours 9.7%`), so the
     verdict survives at 80 columns and the note returns at 192; a regression test pins both widths.
+    **Follow-up (2026-12-25 04:45Z):** the duty flapped off during the same run: recorded rows
+    read RED 18:01Z, GREEN 02:00Z, RED 04:04Z, GREEN 04:34Z. At 04:34Z the rolling hour was
+    19.2% against usual 9.4% (`worse`, just under the 19.4% much-worse bar) while completed
+    hours were 21.2%, 15.5%, a hole, 20.7%, 22.4%: the band had been elevated for 14 h. The
+    detector now keeps RED while the current rolling hour is still worse once the completed
+    run has at least two hours and includes a much-worse hour, and clears on a calm hour. The
+    causal test also closed the load hypothesis: 5 GHz stayed ~15% failed when traffic fell
+    to ~2.5 tx/s in 02:30-03:30Z against ~1% at the same idle traffic before the change, and
+    the onset at 11:50Z coincided with the only 5 GHz client WIN-Q6GL9FIR3QI dropping from
+    -32.6 dBm / 433 Mbps to -34.9 dBm / 269 Mbps; channel, noise and survey neighbours held.

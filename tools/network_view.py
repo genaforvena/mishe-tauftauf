@@ -2394,15 +2394,19 @@ def wifi_usuality(rate, earlier, lifetime=None, unit="%", severity=_wifi_severit
 def wifi_quality_state(now=None, rows=None):
     """Detect a sustained band retry degradation from the recorded transmit counters.
 
-    Returns (code, message): 0 GREEN, 2 RED, 3 UNKNOWN. The signal fires only when a
-    band is `much worse` than its own baseline (_wifi_severity level 2) for at least two
-    consecutive completed hours, or the current hour is much worse after at least one
-    completed much-worse hour. This is the revisit trigger recorded in
-    docs/network-gaps.md on 2026-11-20; until 2026-12-24 no such run had occurred, and
-    the 5 GHz band started one around 12-24 13Z. A single bad hour, a band that merely
-    looks busy against a quiet median, and a band with no rested baseline (no usual yet)
-    stay GREEN; the rate counts retries, so this says the radio is working harder than
-    usual, not why. Missing, stale or incomplete counters are UNKNOWN, never calm.
+    Returns (code, message): 0 GREEN, 2 RED, 3 UNKNOWN. The signal fires when the newest
+    completed run of hours above usual (worse or much worse than the rested baseline; a
+    hole or calm hour breaks it) contains a `much worse` hour (_wifi_severity level 2),
+    at least two hours long, and the current rolling hour is still worse; or the current
+    hour is itself much worse after one completed much-worse hour. Once armed, it stays
+    RED while the current rolling hour is still worse and clears on a calm hour, so a
+    sustained run does not blink GREEN when its rolling hour dips under the much-worse bar
+    (live 2026-12-25 04:34Z). This is the revisit trigger recorded in docs/network-gaps.md
+    on 2026-11-20; until 2026-12-24 no such run had occurred, and the 5 GHz band started
+    one around 12-24 13Z. A single bad hour, a band that merely looks busy against a quiet
+    median, and a band with no rested baseline (no usual yet) stay GREEN; the rate counts
+    retries, so this says the radio is working harder than usual, not why. Missing, stale
+    or incomplete counters are UNKNOWN, never calm.
     """
     now = time.time() if now is None else now
     reads = router_rows() if rows is None else rows
@@ -2442,21 +2446,36 @@ def wifi_quality_state(now=None, rows=None):
             calm.append(f"{band} GHz {rate:.1f}% last {span / 60:.0f} min, no usual yet")
             continue
         level = _wifi_severity(rate, usual)
-        completed_much = 0
+        # Count the newest completed run of hours above usual (worse or much worse; a hole or
+        # a calm hour breaks it) and how many of those hours were much worse. Hysteresis: once
+        # that run holds a much-worse hour and at least two elevated hours (or the current hour
+        # is itself much worse), RED stays on while the rolling hour is still merely worse,
+        # instead of clearing the moment it dips just under the much-worse bar (live
+        # 2026-12-25 04:34Z: 19.2% vs usual 9.4% after a completed 21.2% hour read GREEN).
+        # A calm current hour still clears it, and one bad current hour with no completed bad
+        # hour stays GREEN.
+        run = 0
+        much_in_run = 0
         for past in hourly:
-            if past is None or _wifi_severity(past, usual) < 2:
+            if past is None:
                 break
-            completed_much += 1
-        sustained = completed_much >= 2 or (level == 2 and completed_much >= 1)
-        hours = max(completed_much, run_hours if level else 0)
+            past_level = _wifi_severity(past, usual)
+            if past_level == 0:
+                break
+            run += 1
+            if past_level == 2:
+                much_in_run += 1
+        sustained = much_in_run >= 1 and (level == 2 or (level >= 1 and run >= 2))
+        hours = max(run, run_hours if level else 0)
         since_boot = " since boot" if used_lifetime else ""
         if sustained:
+            word = "much worse" if level == 2 else "worse"
             alarming.append(
-                f"{band} GHz {rate:.1f}% last {span / 60:.0f} min, much worse than "
+                f"{band} GHz {rate:.1f}% last {span / 60:.0f} min, {word} than "
                 f"usual {usual:.1f}%{since_boot} for {hours}h+")
         else:
             word = "much worse" if level == 2 else ("worse" if level == 1 else "about usual")
-            span_txt = f" {completed_much}h+" if completed_much else ""
+            span_txt = f" {run}h+" if run else ""
             calm.append(f"{band} GHz {rate:.1f}% last {span / 60:.0f} min, {word}{span_txt} "
                         f"(usual {usual:.1f}%{since_boot})")
     for band in nb.EXPECTED_BANDS:

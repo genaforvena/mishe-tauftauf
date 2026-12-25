@@ -638,3 +638,45 @@ def test_quality_detector_unknown_when_a_band_has_no_counters(tmp_path, monkeypa
     code, msg = view.wifi_quality_state(now=USUAL_NOW)
     assert code == 3, msg
     assert "5 GHz transmission counters missing" in msg, msg
+
+
+def test_quality_detector_keeps_red_while_a_sustained_run_is_still_worse(tmp_path, monkeypatch):
+    # Live 2026-12-25 04:34Z: completed hours 21% (much worse) then 11% (worse) against a 5%
+    # usual, current rolling hour 11% (worse, under the much-worse bar). The band had run
+    # elevated for hours, so a merely-worse rolling hour must not clear the alarm.
+    def share5(t, now):
+        age_h = (now - t) / 3600.0
+        if age_h <= 1.0 / 3.0:
+            return 0.11
+        if age_h <= 1.0 + 1.0 / 3.0:
+            return 0.11
+        if age_h <= 2.0 + 1.0 / 3.0:
+            return 0.21
+        return 0.05
+    rows = band_history(USUAL_NOW, 30, lambda t, now: 0.05, share5)
+    write_rows(tmp_path, monkeypatch, rows)
+    code, msg = view.wifi_quality_state(now=USUAL_NOW)
+    assert code == 2, msg
+    assert "5 GHz" in msg and "worse than usual 5.0%" in msg and "h+" in msg, msg
+
+
+def test_quality_detector_clears_on_a_calm_hour_after_a_run(tmp_path, monkeypatch):
+    def share5(t, now):
+        age_h = (now - t) / 3600.0
+        return 0.21 if 1.0 < age_h <= 3.0 else 0.05
+    rows = band_history(USUAL_NOW, 30, lambda t, now: 0.05, share5)
+    write_rows(tmp_path, monkeypatch, rows)
+    code, msg = view.wifi_quality_state(now=USUAL_NOW)
+    assert code == 0, msg
+    assert "about usual" in msg, msg
+
+
+def test_quality_detector_green_when_a_run_is_only_worse_never_much(tmp_path, monkeypatch):
+    def share5(t, now):
+        age_h = (now - t) / 3600.0
+        return 0.11 if age_h <= 3.0 else 0.05
+    rows = band_history(USUAL_NOW, 30, lambda t, now: 0.05, share5)
+    write_rows(tmp_path, monkeypatch, rows)
+    code, msg = view.wifi_quality_state(now=USUAL_NOW)
+    assert code == 0, msg
+    assert "worse" in msg and "much worse" not in msg, msg

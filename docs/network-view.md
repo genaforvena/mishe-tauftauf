@@ -101,12 +101,16 @@ band, so a survey that yielded nothing never reads as "no neighbours" (the `WI-F
 The `network-wifi-quality` duty (same checker, subcommand `wifi-quality`, every 300 s, `max_age`
 900 s, resolver `network`) turns the band retry trend into a signal. It compares each band's
 last-hour failed-transmit share with the baseline from the completed hours before the newest
-bad run (the same rule the window prints), and is RED when a band is `much worse` (twice the
-usual share and ten points above it) for two consecutive completed hours, or in the current
-hour after at least one such completed hour. One bad hour, a band with no usual yet, and a
-band that is merely busier than a quiet median stay GREEN. Missing, stale or incomplete
-transmit counters are UNKNOWN. The share counts retries, so RED says the radio is working
-harder than usual, not why; the first run was 5 GHz from around 2026-12-24 13Z.
+bad run (the same rule the window prints), and is RED when the newest completed run of hours
+above usual has at least two hours and includes a `much worse` hour (twice the usual share and
+ten points above it) while the current rolling hour is still worse, or when the current hour is
+much worse after one completed much-worse hour. Once armed it stays RED while the current hour
+is still worse and clears on a calm hour, so a sustained run does not blink GREEN when its
+rolling hour dips just under the much-worse bar (live 2026-12-25 04:34Z: 19.2% against usual
+9.4%). One bad hour, a band with no usual yet, and a band that is merely busier than a quiet
+median stay GREEN. Missing, stale or incomplete transmit counters are UNKNOWN. The share counts
+retries, so RED says the radio is working harder than usual, not why; the first run was 5 GHz
+from around 2026-12-24 13Z.
 
 The `network-router-load` duty (same checker, subcommand `load`, every 300 s, `max_age` 900 s,
 resolver `network`) watches the router's own self-limit — the same 5-minute load above 1.0 or
