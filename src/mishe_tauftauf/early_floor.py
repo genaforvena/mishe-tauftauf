@@ -19,9 +19,10 @@ from pathlib import Path
 FLOOR_BYTES = 1536 * 1024 * 1024
 """The declared floor. ``units`` derives both of its byte constants from this."""
 
-WAKE_FLOOR_BYTES_BY_ROLE = {"discover": 1792 * 1024 * 1024}
+WAKE_FLOOR_BYTES_BY_ROLE: dict[str, int] = {}
 """Per-role wake floors above the shared one; ``units.WAKE_MEMORY_HIGH_BY_ROLE``
-declares the same exception (2026-12-13 discover retention scan)."""
+declares the same (empty since 2026-12-25: discover 1792M exception reverted
+after Dec 24 stalls above 1792M; real fix is a streaming retention walk)."""
 
 
 def floor_for_unit(unit: str) -> int:

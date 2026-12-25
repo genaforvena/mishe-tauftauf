@@ -55,8 +55,9 @@ def test_a_leaf_below_the_floor_is_red_and_names_it(check, monkeypatch, capsys, 
 
 
 def test_a_role_exception_leaf_at_the_shared_floor_is_red(check, tmp_path):
-    """discover's declared floor is its own 1792M, not the shared 1536M: a
-    discover leaf sitting at the shared floor has fallen back and stalls."""
+    """A declared role floor above the shared floor is red at the shared floor.
+    Exercises inspect() role-floor mechanism (discover 1792M was reverted 2026-12-25)."""
+
     disc = leaf(tmp_path, "disc", FLOOR)
     op = leaf(tmp_path, "op", FLOOR)
     rows = check.inspect({"mishe-wake@discover.service": disc},

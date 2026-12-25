@@ -82,15 +82,15 @@ def test_declared_floors_share_the_early_value():
     assert units.PRODUCER_MEMORY_HIGH_BYTES == FLOOR
 
 
-def test_discover_wake_floor_is_its_own_higher_value(monkeypatch, tmp_path):
-    assert early_floor.floor_for_unit("mishe-wake@discover.service") == 1792 * 1024 * 1024
+def test_no_role_wake_floor_exception_by_default(monkeypatch, tmp_path):
+    assert early_floor.floor_for_unit("mishe-wake@discover.service") == FLOOR
     assert early_floor.floor_for_unit("mishe-wake@operator.service") == FLOOR
     assert early_floor.floor_for_unit("mishe-producer-devto.service") == FLOOR
     leaf = plant(monkeypatch, tmp_path, unit="mishe-wake@discover.service", high=str(FLOOR))
     record = early_floor.raise_own_floor()
-    assert record["applied"] is True
-    assert record["after"] == 1792 * 1024 * 1024
-    assert leaf.joinpath("memory.high").read_text().strip() == str(1792 * 1024 * 1024)
+    assert record["applied"] is False
+    assert record["after"] == FLOOR
+    assert leaf.joinpath("memory.high").read_text().strip() == str(FLOOR)
 
 
 def test_declared_role_floors_agree_between_early_and_units():

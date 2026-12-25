@@ -91,14 +91,14 @@ def wake_debounce_seconds(role: str) -> int:
 # engine budget instead (2026-11-10: five MiniMax wakes timed out at 1800 s at the 1 GiB mark).
 WAKE_MEMORY_HIGH = "1536M"
 WAKE_MEMORY_HIGH_BYTES = FLOOR_BYTES
-# Per-role wake floors above the shared one. discover's retention scan holds
-# ~1.65 GB of Path objects for tens of minutes (2026-12-13: 34-min episode,
-# peak 1694 MB, memory PSI some avg10 62.15 in operator/unit-psi.jsonl while
-# every other wake only touches its 1536M high briefly). The leaf, not a
-# neighbour, is the reclaim source when slice swap is exhausted. 1792M stays
-# under MemoryMax=2G; retire this exception when discover's streaming walk
-# lands, or revert it if a discover episode still stalls at the new high.
-WAKE_MEMORY_HIGH_BY_ROLE = {"discover": "1792M"}
+# Per-role wake floors above the shared one. discover had a 1792M exception
+# (2026-12-13, retention scan held ~1.65 GB of Path objects) but two Dec 24
+# episodes still stalled above 1792M (1897/1852 MiB, local high 134k/327k) and a
+# genome wake stalled at the shared 1536M (1537 MiB) - see
+# .mishe-tauftauf/discovery/assessment-own-slice-memory-pressure-wake-high-20261225.md.
+# Exception reverted 2026-12-25: raising did not meet the reversal criterion; the
+# real fix is a streaming retention walk that does not retain Path objects.
+WAKE_MEMORY_HIGH_BY_ROLE: dict[str, str] = {}
 
 
 def wake_memory_high_bytes(role: str) -> int:
