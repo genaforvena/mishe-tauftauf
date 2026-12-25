@@ -16,10 +16,17 @@ import pytest
 @pytest.fixture(autouse=True)
 def _no_cgroup_memory_limit(monkeypatch):
     """Keep suite_temp tests independent of the test runner's own cgroup."""
+    from mishe_tauftauf import wake_memory
+
     monkeypatch.setattr(dc, "cgroup_memory_limit_bytes", lambda: None)
     # Never sweep the host's real /dev/shm/t during a plain test run; the sweep tests
     # point ram_suite_temp_dir at their tmp_path explicitly.
     monkeypatch.setattr(dc, "ram_suite_temp_dir", lambda: None)
+    # Under a delivery unit the test process IS that unit, so main() would restore a
+    # memory floor through systemctl while these tests monkeypatch subprocess.run
+    # (rtail check 22:50Z on 7501b8ca3: six main() tests died with
+    # "'Done' object has no attribute 'stdout'"). Floor tests set their own unit name.
+    monkeypatch.setattr(wake_memory, "running_unit_name", lambda: None)
 
 
 def test_env_names_follow_the_binary_name():
