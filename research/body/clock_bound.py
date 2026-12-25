@@ -97,7 +97,8 @@ import statistics
 import sys
 import tempfile
 from dataclasses import dataclass, field
-from collections.abc import Iterable
+from array import array
+from collections.abc import Iterable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -692,7 +693,17 @@ class Session:
 
 
 def parse_receipts(text: str, node: str | None = None) -> list[Receipt]:
-    """The host's accepted-POST journal, in file order.
+    """The host's accepted-POST journal, in file order (from joined text)."""
+    return parse_receipt_lines(text.splitlines(), node)
+
+
+def parse_receipt_lines(lines: Iterable[str],
+                        node: str | None = None) -> list[Receipt]:
+    """The host's accepted-POST journal, in file order, from a line stream.
+
+    The journal is tens of MB, so the live reader opens the file and streams
+    its lines rather than holding the text (and its split lines) beside the
+    receipts; the rows of the result are the same as for joined text.
 
     A malformed line is skipped rather than guessed at: the journal is the
     host's own record and a line that does not parse is not a delivery.
@@ -713,7 +724,7 @@ def parse_receipts(text: str, node: str | None = None) -> list[Receipt]:
     journal was damaged, not that it was quietly healed.
     """
     receipts: list[Receipt] = []
-    for line in text.splitlines():
+    for line in lines:
         line = line.strip()
         if not line:
             continue
@@ -825,15 +836,19 @@ def post_body_bytes(row: Row) -> int:
     return len(f"{row.device_epoch} {row.body}".encode("utf-8")) + 1
 
 
-def body_bytes_prefix(rows: list[Row]) -> list[int]:
+def body_bytes_prefix(rows: list[Row]) -> array:
     """Cumulative POST-body bytes: ``prefix[i]`` is the bytes of ``rows[:i]``.
 
     The pairing's witness checks ask for the byte sum of a window again and
     again - every candidate window is walked against the receipts before it -
     so the sum is computed once here and every window is a subtraction.  The
     sums are exactly the ones ``post_body_bytes`` adds, kept in row order.
+
+    The sums are held in a compact ``array('q')``: the live lane has 2.8 M
+    rows, and the same values as a Python int list cost about 100 MiB against
+    about 23 MiB here.
     """
-    prefix = [0]
+    prefix = array("q", [0])
     total = 0
     for row in rows:
         total += post_body_bytes(row)
@@ -1054,7 +1069,7 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
 
 def _windows_by_bytes(rows: list[Row], position: int, count: int,
                       want: int, claimed_end: int | None = None,
-                      prefix: list[int] | None = None) -> list[tuple[int, int]]:
+                      prefix: Sequence[int] | None = None) -> list[tuple[int, int]]:
     """Every window of ``count`` rows whose bytes are the ones a receipt claims.
 
     The search is bounded to the neighbourhood of the window the receipt's own
@@ -1113,7 +1128,7 @@ def _windows_by_bytes(rows: list[Row], position: int, count: int,
 
 def _unique_consistent_window(rows: list[Row], receipts: list[Receipt],
                               receipt_index: int, candidates: list[tuple[int, int]],
-                              prefix: list[int] | None = None,
+                              prefix: Sequence[int] | None = None,
                               memo: dict[int, tuple[int | None, int]] | None = None,
                               counts: list[int] | None = None
                               ) -> tuple[int, int] | None:
@@ -1166,7 +1181,7 @@ def _receipt_counts(receipts: list[Receipt]) -> list[int]:
 
 def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
                         receipt_index: int, position: int,
-                        prefix: list[int] | None = None,
+                        prefix: Sequence[int] | None = None,
                         memo: dict[int, tuple[int | None, int]] | None = None,
                         counts: list[int] | None = None) -> bool:
     """Whether the receipts *before* ``receipt_index`` still match their witnesses.
@@ -1566,24 +1581,19 @@ def measure_chunks(chunks: list[Chunk], unpaired_head_rows: int,
     given, the witness's verdict and every repair are published with the
     reading; when it is not, the reading says so rather than implying a
     pairing nobody checked.
+
+    The witness is checked before ``chunks`` is consumed, and each chunk's
+    entry is cleared as its rows are converted to :class:`Pair`: the live
+    lane holds millions of rows, and holding the chunk row references beside
+    the Pairs for the whole summaries pass kept the peak above the shared
+    wake floor.  Callers may not reuse ``chunks`` after this call; pass a
+    copy when the chunks are needed again.
     """
-    pairs = [Pair(chunk.receipt.host_epoch, row.seq, row.device_epoch, row.body)
-             for chunk in chunks for row in chunk.rows]
-    sessions = split_sessions(pairs)
-    reading = {
-        "paired_rows": len(pairs),
-        "unpaired_head_rows": unpaired_head_rows,
-        "sessions": [session.summary() for session in sessions],
-        "session_objects": sessions,
-    }
     if pairing is not None:
-        # The head count above is the host-written rows before the first
-        # receipt only.  An interior gap - a delivered batch whose receipt is
-        # missing from the journal - is unpaired too, and publishing it under
-        # the head's name would read as queue warm-up.  Both are reported.
-        reading["unpaired_interior_rows"] = pairing.interior_rows
-    if pairing is None:
-        reading["pairing_witness"] = {
+        witness = pairing_witness(pairing)
+        interior_rows: int | None = pairing.interior_rows
+    else:
+        witness = {
             "status": "unchecked",
             "checked": 0,
             "chunks": len(chunks),
@@ -1592,8 +1602,31 @@ def measure_chunks(chunks: list[Chunk], unpaired_head_rows: int,
             "repairs": [],
             "unpaired_rows": unpaired_head_rows,
         }
-    else:
-        reading["pairing_witness"] = pairing_witness(pairing)
+        interior_rows = None
+    pairs: list[Pair] = []
+    for index in range(len(chunks)):
+        chunk = chunks[index]
+        host_epoch = chunk.receipt.host_epoch
+        pairs.extend(Pair(host_epoch, row.seq, row.device_epoch, row.body)
+                     for row in chunk.rows)
+        chunks[index] = None  # type: ignore[assignment]
+    del chunk
+    sessions = split_sessions(pairs)
+    paired_rows = len(pairs)
+    del pairs
+    reading = {
+        "paired_rows": paired_rows,
+        "unpaired_head_rows": unpaired_head_rows,
+        "sessions": [session.summary() for session in sessions],
+        "session_objects": sessions,
+        "pairing_witness": witness,
+    }
+    if interior_rows is not None:
+        # The head count above is the host-written rows before the first
+        # receipt only.  An interior gap - a delivered batch whose receipt is
+        # missing from the journal - is unpaired too, and publishing it under
+        # the head's name would read as queue warm-up.  Both are reported.
+        reading["unpaired_interior_rows"] = interior_rows
     return reading
 
 
@@ -1915,14 +1948,28 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with rows_path.open(encoding="utf-8", errors="replace") as rows_file:
             rows = parse_row_lines(rows_file)
-        writes_text = writes_path.read_text(encoding="utf-8", errors="replace")
+        with writes_path.open(encoding="utf-8", errors="replace") as writes_file:
+            receipts = parse_receipt_lines(writes_file, arguments.node)
     except OSError as error:
         print(f"cannot read the delivered lane: {error}", file=sys.stderr)
         return 2
 
-    receipts = [receipt for receipt in parse_receipts(writes_text)
-                if receipt.node == arguments.node and receipt.kind == "observations"]
-    measurement = measure(rows, receipts)
+    receipts = [receipt for receipt in receipts if receipt.kind == "observations"]
+    pairing = pair_lane(rows, receipts)
+    # Release the raw rows and receipts before the Pairs are built: the
+    # pairing's chunks keep the row objects alive until measure_chunks clears
+    # them, so this list must not be a second owner.
+    del rows, receipts
+    index_note: tuple[int, int, int] | None = None
+    if arguments.emit_age_index:
+        index = age_index(pairing.chunks, datetime.now(timezone.utc).timestamp())
+        write_age_index(Path(arguments.emit_age_index), index)
+        index_note = (len(index),
+                      sum(entry["rows"] for entry in index),
+                      pairing.unpaired_rows)
+        del index
+    measurement = measure_chunks(pairing.chunks, pairing.head_rows,
+                                  pairing=pairing)
     document = clock_bound_document(arguments.node, measurement, datetime.now(timezone.utc).timestamp())
 
     if arguments.json:
@@ -1936,18 +1983,12 @@ def main(argv: list[str] | None = None) -> int:
     if arguments.emit_document:
         write_document(Path(arguments.emit_document), document)
         print(f"document written: {arguments.emit_document}")
-    if arguments.emit_age_index:
-        pairing = pair_lane(rows, receipts)
-        chunks = pairing.chunks
-        unpaired = pairing.unpaired_rows
-        now = datetime.now(timezone.utc).timestamp()
-        index = age_index(chunks, now)
-        path = Path(arguments.emit_age_index)
-        write_age_index(path, index)
+    if index_note is not None:
+        posts, index_rows, unpaired = index_note
         print(f"age index written: {arguments.emit_age_index} "
-              f"({len(index)} posts, {sum(entry['rows'] for entry in index)} rows, "
+              f"({posts} posts, {index_rows} rows, "
               f"{unpaired} unpaired head rows)")
-        witness = pairing_witness(pairing)
+        witness = measurement["pairing_witness"]
         print(f"pairing witness: {witness['status']} "
               f"checked={witness['checked']} of {witness['chunks']} posts, "
               f"repaired={witness['repaired']}")
