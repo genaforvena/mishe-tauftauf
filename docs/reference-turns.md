@@ -128,6 +128,10 @@ the record's role still holds its pid (a reused pid belonging to some other proc
 count): `process still running` is an engine-bound failure to investigate, while
 `no live process: dead run, next wake reconciles` means the run's effect stays UNKNOWN until
 that role's next reconcile-first wake establishes what the attempt did.
+A live reconcile engine that published its own pid while keeping the failed wake's key ages
+from its own start once it started after the episode opened (the episode age includes the
+queue wait before it ran), so its bound applies to its own runtime; a hung engine, a dead run,
+or an unreadable start still ages from the episode key.
 A *receipt* is what a wake left behind: an attributed Git commit or a registered
 artifact. A yield that says `changed` is not a receipt by itself. The other
 terms used in the decision and routing sections, such as *ledger* and *outcome*,

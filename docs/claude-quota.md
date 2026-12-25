@@ -107,7 +107,7 @@ The native collector appends only complete `/usage` observations. The earlier
 `claude-rate-history.jsonl` contains both native samples and statusLine callbacks, whose
 timestamps can reflect a redraw of earlier API data. It remains available for historical
 investigation. When the native samples for a reset span less than 25 minutes, the producer
-can estimate burn from use divided by elapsed window time. It starts after 15 minutes of
+can estimate burn from use divided by elapsed window time. It starts after 1 hour of
 elapsed window time and labels the estimate `window-elapsed`. The estimate can fall even
 when usage stays flat. For example, at a steady 8% used, the five-hour forecast can
 turn RED at minute 15 and clear at minute 24, when 8% of the window has elapsed.

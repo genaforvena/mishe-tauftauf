@@ -96,10 +96,13 @@ claude account sat UNREADABLE 58 h with nothing on the row aging.
 
 Each fresh window carries `burn_h` (used fraction per hour over the rate history, needing at
 least 1500 s of span within the same reset) and `eta_s` (seconds to 100% at that burn). A
-non-fresh window gets null for both. `burn_source` says where a burn came from: `history`
-(a measured rate reading) or `window-elapsed` (an estimate: used / hours elapsed in a 5h or
-7d window, used only when history has no honest reading and at least 0.25 h of the window
+`burn_source` says where a burn came from: `history`
+(a measured rate reading) or `window-elapsed` (an estimate: used / hours elapsed in a 5h,
+7d or 30d window, used only when history has no honest reading and at least 1 h of the window
 has passed). A window-elapsed burn is an estimate, not a measurement.
+The rollout reader labels codex-a's free-plan windows `1440m` (24 h) and `43200m` (30 d);
+`WINDOW_DURATION_S` carries both, so elapsed-burn ETA and router pacing can see their
+lengths. The older engine name `30d` still names the same monthly window.
 
 Still open: per-candidate token attribution in the producer, and deleting the old writers
 (step 5). The file already carries routing and ledger verdicts. The `budget-consistency`
