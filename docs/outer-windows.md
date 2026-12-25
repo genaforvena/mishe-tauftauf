@@ -796,7 +796,10 @@ followed loop gaps up to 18.4 s).
 
 The `TEXT AROUND US` section below the sound rows is the one place the senses window shows
 transcript text: the last 30 lines of today's private transcript, newest last, each wrapped to the
-pane rather than cut. It reads `SITE_HOME/private/text-around-us/YYYY-MM-DD.jsonl` read-only and
+pane rather than cut. When the pane fits fewer rows than the transcript budget, the further trim
+keeps the budget's `not shown to fit the pane` omission note together with the newest real
+transcript line above it, when one was shown. It reads
+`SITE_HOME/private/text-around-us/YYYY-MM-DD.jsonl` read-only and
 copies, logs and keeps nothing itself; the listener's own coverage line sits above it, and below it
 the `DIGEST` line prints the `text-around-us-delivery` signal's own reading: `delivered` with the
 day's value and its age (`45 s ago` under two minutes, then `N min ago`, `N h ago`), or `UNKNOWN`
