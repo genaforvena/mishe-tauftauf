@@ -114,6 +114,31 @@ def test_dispatch_cause_says_whether_the_record_process_still_runs(tmp_path):
 
 
 
+def test_dispatch_gives_a_live_reconcile_engine_its_own_bound(tmp_path):
+    # A reconcile wake publishes its own pid while keeping the failed wake's key, so the
+    # episode age includes the queue wait before it ran. A live engine that started after
+    # the episode opened is judged from its own start; a hung engine, an unreadable start
+    # or a dead run still age from the episode key.
+    from mishe_tauftauf.core.interfaces import UNKNOWN
+    from mishe_tauftauf.core.state import DispatchRecord, DispatchStore
+    opened_ns = int((NOW - 5000) * 1e9)
+    key = f"wake-trainer-{opened_ns}"
+    DispatchStore(tmp_path / "dispatch").write(
+        DispatchRecord(role="trainer", key=key, state=UNKNOWN, detail="", pid=4321))
+    alive = lambda pid: pid == 4321
+    assert producers.dispatch(tmp_path, now=NOW, max_open=600, alive=alive,
+                              started=lambda pid: NOW - 100) == ("GREEN", "")
+    value, reason = producers.dispatch(tmp_path, now=NOW, max_open=600, alive=alive,
+                                       started=lambda pid: NOW - 700)
+    assert value == "RED" and "for 700s" in reason and "process still running" in reason
+    value, reason = producers.dispatch(tmp_path, now=NOW, max_open=600, alive=alive,
+                                       started=lambda pid: None)
+    assert value == "RED" and "for 5000s" in reason
+    value, reason = producers.dispatch(tmp_path, now=NOW, max_open=600, alive=alive,
+                                       started=lambda pid: NOW - 6000)
+    assert value == "RED" and "for 5000s" in reason
+
+
 def test_dispatch_cause_does_not_credit_a_reused_pid_of_another_role(tmp_path):
     # A dead run leaves its engine pid in the record; the kernel may reuse it for an
     # unrelated process. Only a live wake engine of the record's role reads as its

@@ -315,6 +315,18 @@ def dispatch_open_bound(home) -> float:
     return wake_runtime_bound(routes, float(units.WAKE_TIMEOUT)) + DISPATCH_OPEN_GRACE_S
 
 
+def _process_started_at(pid) -> float | None:
+    """Epoch seconds when ``pid`` started, or None when procfs cannot tell."""
+    from . import proc_table
+    try:
+        ticks = os.sysconf("SC_CLK_TCK")
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        btime = Path("/proc/stat").read_text()
+    except (OSError, ValueError):
+        return None
+    return proc_table.process_start_seconds(stat, btime, ticks)
+
+
 def _role_wake_alive(record, alive=process_alive) -> bool:
     """Whether ``record.pid`` is a live wake engine of ``record.role``.
 
@@ -331,7 +343,7 @@ def _role_wake_alive(record, alive=process_alive) -> bool:
 
 
 def dispatch(home, *, now: float, max_open: float | None = None,
-             alive=None) -> tuple[str, str]:
+             alive=None, started=None) -> tuple[str, str]:
     """RED when any dispatch has stayed open longer than ``max_open`` seconds (default: the hard-cap bound).
 
     An open dispatch is aged from when its episode began, not from the record
@@ -347,6 +359,10 @@ def dispatch(home, *, now: float, max_open: float | None = None,
     role): past the bound with a live one is an engine-bound failure;
     with none it is a dead run whose effect is UNKNOWN until that role's next
     wake reconciles it, which is a different recovery and must not read the same.
+    A live reconcile engine that started after the episode opened is judged from
+    its own start (``started``; default reads procfs), because the episode age
+    includes the queue wait before it ran; it is RED once its own runtime passes
+    the bound.
     """
     if max_open is None:
         max_open = dispatch_open_bound(home)
@@ -359,8 +375,22 @@ def dispatch(home, *, now: float, max_open: float | None = None,
         age = now - opened
         if age > max_open:
             live = _role_wake_alive(record) if alive is None else alive(record.pid)
+            engine_age = None
+            if live:
+                engine_started = (_process_started_at(record.pid) if started is None
+                                  else started(record.pid))
+                # A reconcile wake publishes its own engine pid while keeping the failed
+                # wake's key, so the episode age includes the queue wait before it ran.
+                # When that live engine started after the episode opened, the engine bound
+                # applies to its own runtime; a hung engine, a dead run, or an unreadable
+                # start still age from the episode key.
+                if engine_started is not None and opened < engine_started <= now:
+                    engine_age = now - engine_started
+                    if engine_age <= max_open:
+                        continue
             holder = "process still running" if live else "no live process: dead run, next wake reconciles"
-            return "RED", (f"{record.role} dispatch {record.key} {record.state.name} for {age:.0f}s "
+            aged = age if engine_age is None else engine_age
+            return "RED", (f"{record.role} dispatch {record.key} {record.state.name} for {aged:.0f}s "
                            f"(bound {max_open:.0f}s; {holder})")
     return "GREEN", ""
 
