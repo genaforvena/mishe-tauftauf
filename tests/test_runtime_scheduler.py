@@ -432,6 +432,17 @@ def test_systemd_starter_reports_refusal_as_false(monkeypatch):
     assert wake.systemd_starter("genome") is True
 
 
+def test_systemd_starter_python_timeout_is_unresolved_not_an_exception(monkeypatch, capsys):
+    # subprocess.run raises TimeoutExpired when the outer timeout ends the client but a
+    # descendant still holds the output pipes. That must read unresolved (None), like the
+    # -9/124/137 return codes, not escape and abort the caller's hold release.
+    def expire(*a, **k):
+        raise wake.subprocess.TimeoutExpired(cmd="timeout", timeout=65)
+    monkeypatch.setattr(wake.subprocess, "run", expire)
+    assert wake.systemd_starter("genome") is None
+    assert "unresolved" in capsys.readouterr().err
+
+
 def test_late_wake_record_never_moves_the_start_clock_back(tmp_path):
     # Review of e77d2c1a: a delayed record with an older `now` overwrote an accepted start at 200, so a
     # request at 250 was spaced only 50 s after it. The record only moves forward.

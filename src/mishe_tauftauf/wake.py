@@ -393,7 +393,7 @@ def wake_prefix(home=None) -> str:
     return prefix_for(Path(home), Path.home() / ".config" / "systemd" / "user") or "mishe"
 
 
-def systemd_starter(role: str, home=None) -> bool:
+def systemd_starter(role: str, home=None) -> bool | None:
     """Ask systemd to start this site's wake unit; False when systemd refused (e.g. start-limit-hit).
 
     The unit is named with the SITE's prefix (``mishe-wake@`` here, ``tgft-wake@`` at
@@ -410,8 +410,18 @@ def systemd_starter(role: str, home=None) -> bool:
     # client is ended at START_REQUEST_TIMEOUT_SECONDS if this caller dies. The Python timeout is a belt only.
     argv = ["timeout", "-s", "KILL", str(int(START_REQUEST_TIMEOUT_SECONDS)),
             "systemctl", "--user", "start", "--no-block", unit]
-    result = subprocess.run(argv, check=False, capture_output=True, text=True,
-                            timeout=START_REQUEST_TIMEOUT_SECONDS + 5)
+    try:
+        result = subprocess.run(argv, check=False, capture_output=True, text=True,
+                                timeout=START_REQUEST_TIMEOUT_SECONDS + 5)
+    except subprocess.TimeoutExpired:
+        # The outer timeout can end the client without its pipes closing (a descendant still
+        # holds them), so subprocess.run raises instead of returning -9 or 124/137. The request
+        # is unresolved, not refused, exactly as for the timeout return codes below.
+        # On 2026-12-25 05:09Z this escaped through release_promotion_hold while a sibling
+        # promotion was releasing its early hold, masking the promotion's own check-failed result.
+        sys.stderr.write(f"wake start for {role} unresolved after {START_REQUEST_TIMEOUT_SECONDS:.0f} s; "
+                         f"spacing kept\n")
+        return None
     # `timeout -s KILL` also signals its own process group, so the caller observes -9 (a signal death),
     # not 124/137. Every signal death or timeout exit is unresolved, never refused.
     if result.returncode in (124, 137) or result.returncode < 0:
