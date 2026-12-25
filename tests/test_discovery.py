@@ -160,6 +160,73 @@ def test_memory_pressure_attribution_unreadable_slices_are_unavailable(tmp_path:
         "attribution=unavailable (no per-slice memory.pressure readable)"
 
 
+def test_io_pressure_reports_unavailable_source_as_unknown(tmp_path: Path) -> None:
+    from mishe_tauftauf import discovery
+
+    original_read = discovery._read
+
+    def without_pressure(path: Path, limit: int = 65536) -> str | None:
+        if path == Path("/proc/pressure/io"):
+            return None
+        return original_read(path, limit)
+
+    with patch("mishe_tauftauf.discovery._read", side_effect=without_pressure):
+        observed = {row["id"]: row for row in _sample_fast(tmp_path)["observations"]}
+
+    assert observed["sense.proc.io-pressure"] == {
+        "id": "sense.proc.io-pressure",
+        "state": "unknown",
+        "sample": "pressure data unavailable",
+        "kind": "read",
+    }
+
+
+def test_io_pressure_attribution_names_own_slice_and_hottest_sibling(tmp_path: Path) -> None:
+    # On 2026-12-25 host io full avg60 4.52 while mishe-plants.slice carried 66 % of
+    # the host's full-IO stall since boot; the global row alone could not say whose stall.
+    from mishe_tauftauf import discovery
+
+    root = tmp_path / "cgroups"
+    rows = {"mishe.slice": "some avg10=2.51 avg60=5.35 avg300=4.00 total=1",
+            "tgft.slice": "some avg10=1.00 avg60=1.20 avg300=1.50 total=2",
+            "gbt.slice": "some avg10=0.00 avg60=0.30 avg300=0.00 total=3"}
+    for name, text in rows.items():
+        (root / name).mkdir(parents=True)
+        (root / name / "io.pressure").write_text(text + "\nfull avg10=2.00 avg60=2.50 avg300=2.00 total=4\n")
+
+    sample = discovery._io_pressure_attribution(root)
+
+    assert sample == "attribution: own(mishe.slice) avg60=5.35% hottest-sibling=tgft.slice:1.20%"
+
+
+def test_io_pressure_attribution_unreadable_slices_are_unavailable(tmp_path: Path) -> None:
+    # An unread file must read as unavailable, never as 0 % calm pressure.
+    from mishe_tauftauf import discovery
+
+    root = tmp_path / "cgroups"
+    (root / "mishe.slice").mkdir(parents=True)
+    (root / "tgft.slice").mkdir()
+    (root / "tgft.slice" / "io.pressure").write_text(
+        "some avg10=1.00 avg60=2.00 avg300=3.00 total=4\n")
+
+    sample = discovery._io_pressure_attribution(root)
+
+    assert sample == "attribution: own(mishe.slice) avg60=unavailable hottest-sibling=tgft.slice:2.00%"
+    assert discovery._io_pressure_attribution(tmp_path / "absent") == \
+        "attribution=unavailable (no per-slice io.pressure readable)"
+
+
+def test_io_pressure_sample_carries_attribution(tmp_path: Path) -> None:
+    # The row itself must join the global PSI lines with the slice attribution.
+    with patch("mishe_tauftauf.discovery._io_pressure_attribution",
+               return_value="attribution: own(mishe.slice) avg60=0.10% hottest-sibling=none"):
+        observed = {row["id"]: row for row in _sample_fast(tmp_path)["observations"]}
+
+    row = observed["sense.proc.io-pressure"]
+    assert row["state"] == "verified"
+    assert row["sample"].endswith("; attribution: own(mishe.slice) avg60=0.10% hottest-sibling=none")
+
+
 def test_sample_brackets_each_mind_reading_with_stage_markers(tmp_path: Path) -> None:
     # A slow scan's largest_gap used to span the whole mind block (19.5 s in the 22:14Z scan),
     # so the timing row could not name which reading held the time.

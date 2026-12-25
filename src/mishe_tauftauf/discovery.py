@@ -186,16 +186,18 @@ def _read(path: Path, limit: int = 65536) -> str | None:
         return None
 
 
-def _memory_pressure_attribution(root: Path | None = None) -> str:
-    """Attribute host memory pressure to its cgroup: own slice vs the hottest sibling.
+def _pressure_attribution(root: Path | None, filename: str) -> str:
+    """Attribute a host PSI resource to its cgroup: own slice vs the hottest sibling.
 
-    Consumer: the operator and health, who read ``sense.proc.memory-pressure``.
-    The global ``/proc/pressure/memory`` value cannot tell Mishe's own stall
-    from another cgroup's: on 2026-12-23 11:52Z the host read 19-28 % while
-    ``mishe.slice`` read 0.00 and a sibling plant's benchmark sat at its
-    ``memory.high`` (SITE/discovery/assessment-host-memory-pressure-attribution-20261223.md).
-    So beside the global lines this names ``own`` (mishe.slice) and the hottest
-    sibling slice by avg60, both from per-cgroup ``memory.pressure``.
+    Consumers: the operator and health, who read ``sense.proc.memory-pressure``
+    and ``sense.proc.io-pressure``. The global ``/proc/pressure/<resource>`` value
+    cannot tell Mishe's own stall from another cgroup's: on 2026-12-23 11:52Z host
+    memory read 19-28 % while ``mishe.slice`` read 0.00 and a sibling plant's
+    benchmark sat at its ``memory.high``; on 2026-12-25 02:55Z host io full read
+    avg60 4.52 while ``mishe-plants.slice`` carried 23703 s of the host's 35867 s
+    full-IO stall since boot. So beside the global lines this names ``own``
+    (mishe.slice) and the hottest sibling slice by avg60, both from per-cgroup
+    ``<filename>``.
 
     Read-only sysfs under this user's cgroup tree; the uid is derived, never
     assumed. Anything unreadable is named ``unavailable``, never zero.
@@ -207,10 +209,10 @@ def _memory_pressure_attribution(root: Path | None = None) -> str:
     except OSError:
         slices = []
     if not slices:
-        return "attribution=unavailable (no per-slice memory.pressure readable)"
+        return f"attribution=unavailable (no per-slice {filename} readable)"
 
     def avg60(slice_dir: Path) -> float | None:
-        return psi_some_avg(_read(slice_dir / "memory.pressure", 512) or "", "avg60")
+        return psi_some_avg(_read(slice_dir / filename, 512) or "", "avg60")
 
     own = avg60(root / "mishe.slice")
     readings: dict[str, float] = {}
@@ -227,6 +229,14 @@ def _memory_pressure_attribution(root: Path | None = None) -> str:
     else:
         top_text = "none-readable"
     return f"attribution: own(mishe.slice) avg60={own_text} hottest-sibling={top_text}"
+
+
+def _memory_pressure_attribution(root: Path | None = None) -> str:
+    return _pressure_attribution(root, "memory.pressure")
+
+
+def _io_pressure_attribution(root: Path | None = None) -> str:
+    return _pressure_attribution(root, "io.pressure")
 
 
 def _chat_tape_tail(path: Path, chars: int) -> str:
@@ -8394,7 +8404,8 @@ def sample(home: Path, trace=None) -> dict[str, object]:
     io_pressure_ok = any(line.startswith("some ") for line in io_pressure_lines)
     observed.append({"id": "sense.proc.io-pressure",
                      "state": "verified" if io_pressure_ok else "unknown",
-                     "sample": "; ".join(io_pressure_lines) if io_pressure_ok else "pressure data unavailable",
+                     "sample": ("; ".join(io_pressure_lines) + "; " + _io_pressure_attribution())
+                     if io_pressure_ok else "pressure data unavailable",
                      "kind": "read"})
     try:
         disk = os.statvfs(home.parent)
