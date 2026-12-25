@@ -287,6 +287,11 @@ def _adb(*args: str) -> subprocess.CompletedProcess:
                           timeout=20, stdin=subprocess.DEVNULL)
 
 
+def _adb_text(done: subprocess.CompletedProcess, limit: int = 160) -> str:
+    """adb prints errors on stdout as well as stderr (1.0.41: 'failed to get feature set' on stdout)."""
+    return " ".join(part for part in (ht.tidy(done.stderr), ht.tidy(done.stdout)) if part)[:limit]
+
+
 _CLIP_BOSE_WHY = ""  # cause of the last failed ack clip send
 _CLIP_NOTE3_WHY = ""  # cause of the last failed ack clip play on the Note3
 
@@ -328,17 +333,16 @@ def _play_clip_note3(site: Path, now: float) -> int:
     try:
         done = _adb("push", str(site / WORK / ACK_CLIP), remote)
         if done.returncode != 0:
-            _CLIP_NOTE3_WHY = f"adb push failed rc={done.returncode}: {ht.tidy(done.stderr)[:160]}"
-            print(f"ack note3 push failed rc={done.returncode}: {ht.tidy(done.stderr)[:200]}",
+            _CLIP_NOTE3_WHY = f"adb push failed rc={done.returncode}: {_adb_text(done)}"
+            print(f"ack note3 push failed rc={done.returncode}: {_adb_text(done, 200)}",
                   file=sys.stderr)
             return 5
         done = _adb("shell", f"am start -a android.intent.action.VIEW -d file://{remote}"
                              " -t audio/mpeg; input keyevent 126")
         if done.returncode != 0 or "Starting" not in done.stdout + done.stderr:
-            _CLIP_NOTE3_WHY = (f"play failed rc={done.returncode}: "
-                               f"{ht.tidy(done.stderr or done.stdout)[:160]}")
-            print(f"ack note3 play failed rc={done.returncode}: "
-                  f"{ht.tidy(done.stderr)[:200]}", file=sys.stderr)
+            _CLIP_NOTE3_WHY = f"play failed rc={done.returncode}: {_adb_text(done)}"
+            print(f"ack note3 play failed rc={done.returncode}: {_adb_text(done, 200)}",
+                  file=sys.stderr)
             return 5
     except (OSError, subprocess.TimeoutExpired) as exc:
         _CLIP_NOTE3_WHY = f"ack playback failed: {exc}"
@@ -548,14 +552,14 @@ def _play_note3(text: str) -> int:
         remote = f"/sdcard/mesh-voice-{int(time.time() * 1000)}.mp3"
         pushed = _adb("push", str(mp3), remote)
         if pushed.returncode != 0:
-            _NOTE3_WHY = f"adb push failed: {ht.tidy(pushed.stderr)[:160]}"
-            print(f"note3 adb push failed: {ht.tidy(pushed.stderr)[:200]}", file=sys.stderr)
+            _NOTE3_WHY = f"adb push failed: {_adb_text(pushed)}"
+            print(f"note3 adb push failed: {_adb_text(pushed, 200)}", file=sys.stderr)
             return 5
         play = _adb("shell", f"am start -a android.intent.action.VIEW -d file://{remote}"
                              " -t audio/mpeg; input keyevent 126")
         if play.returncode != 0 or "Starting" not in play.stdout + play.stderr:
-            _NOTE3_WHY = f"play failed rc={play.returncode}: {ht.tidy(play.stderr)[:160]}"
-            print(f"note3 play failed rc={play.returncode}: {ht.tidy(play.stderr)[:200]}",
+            _NOTE3_WHY = f"play failed rc={play.returncode}: {_adb_text(play)}"
+            print(f"note3 play failed rc={play.returncode}: {_adb_text(play, 200)}",
                   file=sys.stderr)
             return 5
     return 0

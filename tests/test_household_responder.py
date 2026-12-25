@@ -228,6 +228,25 @@ def test_a_line_that_plays_nowhere_is_logged_spoken_failed(tmp_path, monkeypatch
     assert "adb push failed" in row["note3_why"] and "not found" in row["note3_why"]
 
 
+def test_an_adb_error_on_stdout_is_kept_in_the_note3_why(tmp_path, monkeypatch):
+    """adb 1.0.41 writes 'failed to get feature set' to stdout; dropping it hides the cause."""
+    site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
+    _links(tmp_path, monkeypatch, "connected")
+    runner = _bose_runner([], send_rc=1)
+
+    def fake_run(cmd, **k):
+        if cmd[0] == resp.ADB:
+            return Done(1, stdout="adb: error: failed to get feature set: device '4d00553d61ab90b7' not found")
+        return runner(cmd, **k)
+
+    monkeypatch.setattr(resp.subprocess, "run", fake_run)
+    assert resp.speak("привет", "ru", site) == (5, "note3")
+    row = _log(site)[0]
+    assert row["kind"] == "spoken-failed"
+    assert "adb push failed" in row["note3_why"] and "not found" in row["note3_why"]
+
+
 def test_an_explicit_target_is_honoured(tmp_path, monkeypatch):
     site, work = _site(tmp_path)
     _binaries(tmp_path, monkeypatch)
