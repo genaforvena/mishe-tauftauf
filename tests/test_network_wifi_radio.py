@@ -1,6 +1,8 @@
 """Wi-Fi channel and noise: decoded from read-only iwinfo lines, UNKNOWN/STALE in the window."""
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -258,6 +260,44 @@ def test_channel_crowd_counts_same_channel_and_overlapping_aps():
     assert boundary.decode_channel_crowd(lines, {"2.4": 20, "5": 80}) == {
         "2.4": {"channel": 13, "others": 23, "overlap": 31},
         "5": {"channel": 48, "others": 3, "overlap": 6},
+    }
+
+
+def test_remote_survey_shell_pipeline_produces_channel_histogram(tmp_path):
+    # Run the exact SURVEY fragment of network_router.REMOTE against stub router commands, so
+    # shell quoting around the awk program is exercised instead of inspected as source text.
+    router = load(REPO / "tools" / "network_router.py", "network_router_wifi_radio_under_test")
+    start = router.REMOTE.index("echo SURVEY;")
+    end = router.REMOTE.index("echo LEASES;")
+    fragment = router.REMOTE[start:end]
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    iwinfo = bin_dir / "iwinfo"
+    iwinfo.write_text(
+        "#!/bin/sh\n"
+        'case "$1" in ra0) echo "  Mode: Master  Channel: 13 (2.472 GHz) HT Mode: HE20";; '
+        'rax0) echo "  Mode: Master  Channel: 48 (5.240 GHz) HT Mode: HE80";; esac\n'
+    )
+    iwpriv = bin_dir / "iwpriv"
+    iwpriv.write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        'ra0) printf "header one\\nheader two\\n x 13\\n x 11\\n x 13\\n x 10\\n";;\n'
+        'rax0) printf "header one\\nheader two\\n x 36\\n x 44\\n x 48\\n x 48\\n x 48\\n";;\n'
+        'esac\n'
+    )
+    iwinfo.chmod(0o755)
+    iwpriv.chmod(0o755)
+
+    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ.get('PATH', '')}")
+    r = subprocess.run(["/bin/sh", "-c", fragment], capture_output=True, text=True, env=env,
+                       timeout=10)
+    assert r.returncode == 0, r.stderr
+    lines = [line for line in r.stdout.splitlines() if line.strip() and line.strip() != "SURVEY"]
+    assert boundary.decode_channel_crowd(lines, {"2.4": 20, "5": 80}) == {
+        "2.4": {"channel": 13, "others": 2, "overlap": 4},
+        "5": {"channel": 48, "others": 3, "overlap": 5},
     }
 
 
