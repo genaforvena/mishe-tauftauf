@@ -1779,6 +1779,32 @@ def test_phones_signal_lines_do_not_repeat_the_body_app_reason_inside_the_ok_not
     assert len(lines[0]) <= hv.MAX_COLS
     assert lines[1].startswith("  signal   redmi10 stale:")
 
+def test_phones_signal_lines_keep_actionable_bracket_hint_when_capped(tmp_path, monkeypatch):
+    import json
+    # Live shape: Note3 attached in MTP mode, no ADB interface. The reason
+    # carries the only actionable step in a trailing bracket; cutting at the
+    # 170-col cap used to drop that hint and keep only low-value adb noise.
+    detail = tmp_path / "household-phones.detail"
+    monkeypatch.setattr(hv, "PHONES_DETAIL", detail)
+    reason = (
+        "Note3 sampler row unknown: adb: adb rc=1: adb: device "
+        "'4d00553d61ab90b7' not found [phone attached on USB in MTP mode only "
+        "(04e8:6860), no ADB interface; enable USB debugging on the phone]"
+    )
+    detail.write_text(json.dumps({
+        "note3": {"status": "unknown", "reason": reason,
+                  "body_app": {"status": "silent",
+                               "reason": "Note3 body-app stream silent 3.6 days (light and RSSI)"}},
+        "redmi10": {"status": "stale", "reason": "old"},
+    }))
+    lines = hv.phones_signal_lines()
+    assert len(lines) == 2
+    assert len(lines[0]) <= hv.MAX_COLS
+    assert "enable USB debugging on the phone]" in lines[0]
+    assert lines[0].endswith("]")
+    assert lines[1].startswith("  signal   redmi10 stale:")
+
+
 
 def test_note3_line_names_silent_body_app_beside_fresh_sampler(tmp_path, monkeypatch):
     import json

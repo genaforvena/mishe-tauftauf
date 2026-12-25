@@ -597,11 +597,23 @@ def phones_signal_lines():
             frags.append(f"{status or 'UNKNOWN'}: {reason}")
         if frags:
             # Cap the whole physical line at MAX_COLS so it never wraps
-            # onto a second row the pane-fit cut can orphan. Cut at a word
-            # boundary: a mid-word cut ("the raw ligh") reads as corruption.
+            # onto a second row the pane-fit cut can orphan. When the line
+            # carries an actionable bracketed hint ([enable USB debugging...]),
+            # keep that hint and trim the middle adb/device noise instead of
+            # cutting the hint off the right edge. Cut at a word boundary: a
+            # mid-word cut ("the raw ligh") reads as corruption.
             line = prefix + "; ".join(frags)
             if len(line) > MAX_COLS:
-                line = line[:MAX_COLS].rsplit(" ", 1)[0]
+                hint = ""
+                if " [" in line:
+                    hint = " " + line[line.rfind(" [") + 1 :]
+                if hint and len(prefix) + len(hint) < MAX_COLS:
+                    budget = MAX_COLS - len(hint)
+                    line = line[:budget].rsplit(" ", 1)[0] + hint
+                else:
+                    line = line[:MAX_COLS].rsplit(" ", 1)[0]
+                if len(line) > MAX_COLS:
+                    line = line[:MAX_COLS].rsplit(" ", 1)[0]
             lines.append(line)
     return lines
 
