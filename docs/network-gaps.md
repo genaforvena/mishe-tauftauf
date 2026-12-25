@@ -184,3 +184,9 @@ Terms used below:
     to ~2.5 tx/s in 02:30-03:30Z against ~1% at the same idle traffic before the change, and
     the onset at 11:50Z coincided with the only 5 GHz client WIN-Q6GL9FIR3QI dropping from
     -32.6 dBm / 433 Mbps to -34.9 dBm / 269 Mbps; channel, noise and survey neighbours held.
+    **Follow-up (2026-12-25 05:28Z):** after `3f50fc5b1` delivered, the signal message read
+    `for 15h+` while the same window called the band `worse 3h+`: the 01Z completed hour had
+    49 min of counter span (under the 50-min coverage bar, a hole), and the baseline helper
+    bridged it to report 15 known hours. The state message now uses the unbroken run length
+    (3 completed hours), so signal and window agree; a regression test pins a hole at three
+    hours back and the live message was re-read as `for 3h+`.

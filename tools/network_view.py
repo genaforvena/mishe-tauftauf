@@ -2435,7 +2435,7 @@ def wifi_quality_state(now=None, rows=None):
             continue
         lifetime = 100.0 * stats["tx_fail"] / total
         hourly = _hour_attempt_rates(reads, band, now)
-        usual, run_hours, used_lifetime = _wifi_run_baseline(hourly, lifetime)
+        usual, _run_hours, used_lifetime = _wifi_run_baseline(hourly, lifetime)
         got = _radio_fail_window(reads, band, now - 3600, now)
         if got is None:
             unknown.append(f"{band} GHz last hour UNKNOWN")
@@ -2466,7 +2466,11 @@ def wifi_quality_state(now=None, rows=None):
             if past_level == 2:
                 much_in_run += 1
         sustained = much_in_run >= 1 and (level == 2 or (level >= 1 and run >= 2))
-        hours = max(run, run_hours if level else 0)
+        # Duration is the unbroken run: a hole or calm hour stops it, exactly as the window's
+        # wifi_usuality counts. run_hours from _wifi_run_baseline bridges holes for the baseline
+        # and must not extend the claim; live 2026-12-25 05:25Z a 49-min hole three hours back
+        # made the signal say "for 15h+" while the window said "worse 3h+".
+        hours = run
         since_boot = " since boot" if used_lifetime else ""
         if sustained:
             word = "much worse" if level == 2 else "worse"

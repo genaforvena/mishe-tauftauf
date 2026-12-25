@@ -660,6 +660,23 @@ def test_quality_detector_keeps_red_while_a_sustained_run_is_still_worse(tmp_pat
     assert "5 GHz" in msg and "worse than usual 5.0%" in msg and "h+" in msg, msg
 
 
+def test_quality_detector_reports_the_unbroken_run_not_hours_before_a_hole(tmp_path, monkeypatch):
+    # Live 2026-12-25 05:25Z: 5 GHz ran ~21% across a hole three hours back; the baseline
+    # bridges holes for its median, while the duration a reader sees must stop at the hole,
+    # matching the window's "worse 3h+".
+    def share5(t, now):
+        age_h = (now - t) / 3600.0
+        return 0.21 if age_h <= 10.0 else 0.05
+
+    rows = band_history(USUAL_NOW, 30, lambda t, now: 0.05, share5)
+    # remove the clock hour three back (age 3.333-4.333 h) to make an unmeasured hole
+    rows = [r for r in rows if not (3.34 < (USUAL_NOW - r["ts"]) / 3600.0 < 4.33)]
+    write_rows(tmp_path, monkeypatch, rows)
+    code, msg = view.wifi_quality_state(now=USUAL_NOW)
+    assert code == 2, msg
+    assert "5 GHz" in msg and "for 3h+" in msg and "for 9h+" not in msg, msg
+
+
 def test_quality_detector_clears_on_a_calm_hour_after_a_run(tmp_path, monkeypatch):
     def share5(t, now):
         age_h = (now - t) / 3600.0

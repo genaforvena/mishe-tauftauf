@@ -108,7 +108,9 @@ much worse after one completed much-worse hour. Once armed it stays RED while th
 is still worse and clears on a calm hour, so a sustained run does not blink GREEN when its
 rolling hour dips just under the much-worse bar (live 2026-12-25 04:34Z: 19.2% against usual
 9.4%). One bad hour, a band with no usual yet, and a band that is merely busier than a quiet
-median stay GREEN. Missing, stale or incomplete transmit counters are UNKNOWN. The share counts
+median stay GREEN. Missing, stale or incomplete transmit counters are UNKNOWN. The duration
+printed in the RED message is that unbroken run: a hole or calm hour stops it, matching the
+window's `worse 3h+` wording rather than counting earlier hours behind the gap. The share counts
 retries, so RED says the radio is working harder than usual, not why; the first run was 5 GHz
 from around 2026-12-24 13Z.
 
