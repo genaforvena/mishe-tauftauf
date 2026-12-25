@@ -670,8 +670,9 @@ the affected device.
   run over the last 24 h (longest 3.2 h, last ended HH:MMZ)`. Start and end times on an
   earlier UTC day carry `MM-DD` like the head clause (`last ended 12-19 15:23Z`). A run that
   is still silent at the newest sample says `still running since HH:MMZ` (or the dated form)
-  with the run's start instead of an end time, so an ongoing silence cannot read as one that
-  already ended.
+  with the open run's real start instead of an end time, even when that start is older than
+  the 24 h window (otherwise the clock would name the moving window edge), so an ongoing
+  silence cannot read as one that already ended.
   A run whose newest failed sample the router reports absent from Wi-Fi (`wifi: ABSENT`) reads
   `1 off the Wi-Fi` instead of the unexplained `with no containment trip logged, UNKNOWN not calm`
   wording, because the departure explains the silence (live 2026-12-19: iPad-Rozalia left the Wi-Fi

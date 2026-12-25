@@ -900,8 +900,14 @@ def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):
     if not runs:
         return ""
     longest_h = max(e - s for s, e, _off in runs) / 3600
-    last = (f"still running since {since_clock(runs[-1][0], now)}" if open_run
-            else f"last ended {since_clock(runs[-1][1], now)}")
+    if open_run:
+        # The run list is clipped to the horizon, so its start is the window edge when a
+        # silence with no answer in view is older than 24 h. That clock moves forward on
+        # every read and contradicts the head's true start; name the real open-run start.
+        true_start = device_open_silence_start(rows, name, now)
+        last = f"still running since {since_clock(true_start if true_start is not None else runs[-1][0], now)}"
+    else:
+        last = f"last ended {since_clock(runs[-1][1], now)}"
     noun = "run" if len(runs) == 1 else "runs"
     # A run the router reports as the device absent from Wi-Fi is explained by that absence,
     # not by a probe pause. A remaining run with no containment pause logged across it is an

@@ -265,6 +265,20 @@ class DeviceHistory(unittest.TestCase):
         rows = [row(NOW - 5000, False), row(NOW - 3600, False), row(NOW - 300, False)]
         self.assertEqual(nb.device_open_silence_start(rows, NAME, NOW), NOW - 300)
 
+    def test_an_open_run_older_than_the_window_keeps_its_real_start(self):
+        # Live 2026-12-25: Redmi-10 had not answered for 35 h, but the history tail named
+        # the moving 24 h window edge as its start while the head showed the true one.
+        start = NOW - 36 * 3600
+        rows = [row(start - 600, True)]
+        ts = start
+        while ts <= NOW - 60:
+            rows.append({"ts": ts, "devices": {NAME: {"ok": False, "why": "no reply",
+                                                     "wifi": "ABSENT"}}})
+            ts += 300
+        phrase = nb.device_outage_phrase(rows, NAME, NOW)
+        self.assertIn("silent in 1 run over the last 24 h", phrase)
+        self.assertIn(f"still running since {nb.since_clock(start, NOW)}", phrase)
+
     def test_a_device_awake_by_day_and_off_at_night_is_named_as_sleeping(self):
         # Live iMac-Rozalia 2026-12-16: 298/298 answers 04Z-21Z, 1/55 across 23Z-01Z.
         # Its four "silent runs" are one nightly sleep; the phrase must say so while
