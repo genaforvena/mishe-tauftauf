@@ -1005,7 +1005,13 @@ the affected device.
   longest-held steps come first, so a short 2.4 GHz wobble does not hide a day-long 5 GHz step.
   A hole, an hour back at the earlier level, or a client no
   longer in the newest read leaves no row; the rates depend on traffic and rate adaptation, so it
-  is an observation, not a fault verdict. It sits here rather than under `RECORDED 5-MIN`, which is
+  is an observation, not a fault verdict. The onset and baseline of a detected step are kept in
+  `SITE_HOME/network/link-rate-steps.json` (onset, baseline rx/tx and the last hour verified
+  held) and carried past the 48 h router read log: each redraw re-checks every newer completed
+  hour against that baseline, so the step keeps its original onset and earlier level instead of
+  vanishing when the baseline hours roll out of retention, and drops as soon as an hour recovers
+  or is missing (2026-12-24 12Z step: its 06-11Z baseline leaves the log on 12-26 06-10Z). It sits
+  here rather than under `RECORDED 5-MIN`, which is
   the first row the fitting cuts at the wide 192x42 pane: the step explains the band's quality
   trouble and stays beside it. It exists because the live `WI-FI` line carries dBm only and the
   recorded client read compared just the last few reads, so a step that began hours earlier was

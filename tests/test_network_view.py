@@ -581,6 +581,66 @@ def test_wifi_rate_step_ignores_a_client_no_longer_on_the_router():
     assert view.wifi_rate_steps(now, _rate_rows(now, series, present_in_newest=False)) == []
 
 
+def test_wifi_rate_step_survives_losing_its_baseline_to_the_48h_log(tmp_path, monkeypatch):
+    # Live 2026-12-24 12Z 5 GHz step: its earlier-level baseline (06-11Z) falls out of the 48 h
+    # router read log on 12-26 06-10Z while the lower level still holds. The carried record keeps
+    # the step named with its original onset and baseline until the level recovers or breaks.
+    now = 1_800_000_000.0 - (1_800_000_000.0 % 3600) + 120
+    onset = (int(now // 3600) - 2) * 3600
+    log = tmp_path / "router.jsonl"
+    state = tmp_path / "link-rate-steps.json"
+    monkeypatch.setattr(view, "ROUTER_LOG", log)
+    monkeypatch.setattr(view, "WIFI_RATE_STEP_STATE", state)
+    series = [(-o, 400, 400) for o in range(8, 2, -1)] + [(-2, 260, 325), (-1, 260, 325)]
+    log.write_text("".join(json.dumps(r) + "\n" for r in _rate_rows(now, series)), encoding="utf-8")
+    assert len(view.wifi_rate_steps(now)) == 1
+
+    def held_reads(t):
+        """Retained router reads at `t`: last 48 h, baseline before the onset, lower level after."""
+        current = int(t // 3600) * 3600
+        series = [(off, *((400, 400) if current + off * 3600 < onset else (260, 325)))
+                  for off in range(-47, 0)]
+        return "".join(json.dumps(r) + "\n" for r in _rate_rows(t, series))
+
+    # Redraw hourly as the 48 h log rolls past the baseline and then past the onset hour itself.
+    later = now
+    for h in range(1, 61):
+        later = now + h * 3600
+        log.write_text(held_reads(later), encoding="utf-8")
+        assert len(view.wifi_rate_steps(later)) == 1, h
+    steps = view.wifi_rate_steps(later)
+    s = steps[0]
+    newest_hour = (int(later // 3600) - 1) * 3600
+    assert (s["name"], s["onset"], s["base_rx"], s["base_tx"], s["band"], s["hours"]) == \
+        ("WIN-Q6GL9FIR3QI", onset, 400, 400, "5", int((newest_hour - onset) // 3600) + 1)
+    assert s["rx"] == 260 and s["tx"] == 325
+    note = view.wifi_rate_step_note(later)
+    assert note.startswith("link rate: rx/tx 260/325 Mbps, WIN-Q6GL9FIR3QI 5 GHz, step since ")
+    assert "earlier 400/400 Mbps" in note
+    # One hour back at the earlier level ends the carried step.
+    recovered = [(-o, 260, 325) for o in range(30, 2, -1)] + [(-1, 400, 400)]
+    log.write_text("".join(json.dumps(r) + "\n" for r in _rate_rows(later, recovered)),
+                   encoding="utf-8")
+    assert view.wifi_rate_steps(later) == []
+    assert view.wifi_rate_step_note(later) == ""
+
+
+def test_carried_wifi_rate_step_drops_on_a_hole(tmp_path, monkeypatch):
+    now = 1_800_000_000.0 - (1_800_000_000.0 % 3600) + 120
+    log = tmp_path / "router.jsonl"
+    state = tmp_path / "link-rate-steps.json"
+    monkeypatch.setattr(view, "ROUTER_LOG", log)
+    monkeypatch.setattr(view, "WIFI_RATE_STEP_STATE", state)
+    series = [(-o, 400, 400) for o in range(8, 2, -1)] + [(-2, 260, 325), (-1, 260, 325)]
+    log.write_text("".join(json.dumps(r) + "\n" for r in _rate_rows(now, series)), encoding="utf-8")
+    assert len(view.wifi_rate_steps(now)) == 1
+    later = now + 2 * 3600
+    # The hour right after the verified one is missing: a hole ends the run, never a carried step.
+    holed = [(-o, 260, 325) for o in range(30, 0, -1) if o != 2]
+    log.write_text("".join(json.dumps(r) + "\n" for r in _rate_rows(later, holed)), encoding="utf-8")
+    assert view.wifi_rate_steps(later) == []
+
+
 def test_wifi_quality_carries_the_link_rate_step_and_wide_pane_keeps_it(tmp_path, monkeypatch):
     # Live 2026-12-25 07:40Z: at the 192x42 household pane RECORDED 5-MIN is the first row the
     # fitting cuts, so the step that explains the 5 GHz degradation was invisible there. The
@@ -590,6 +650,7 @@ def test_wifi_quality_carries_the_link_rate_step_and_wide_pane_keeps_it(tmp_path
     log = tmp_path / "router.jsonl"
     log.write_text("".join(json.dumps(r) + "\n" for r in _rate_rows(now, series)), encoding="utf-8")
     monkeypatch.setattr(view, "ROUTER_LOG", log)
+    monkeypatch.setattr(view, "WIFI_RATE_STEP_STATE", tmp_path / "link-rate-steps.json")
     monkeypatch.setattr(view.shutil, "get_terminal_size",
                         lambda: view.shutil.os.terminal_size((192, 42)))
     monkeypatch.setattr(view, "wifi_line", lambda: "5 clients; read 1 s ago")

@@ -1163,6 +1163,47 @@ WIFI_RATE_STEP_HOLD_H = 2        # the lower level must hold this many completed
 WIFI_RATE_STEP_LOOKBACK_H = 48   # the retained router reads span about two days
 WIFI_RATE_STEP_MIN_READS = 3     # reads a clock hour needs to have a median link rate
 WIFI_RATE_STEP_SHOW = 2          # steps named on the line, newest onset first
+# The router read log keeps 48 h, so a step's earlier-level baseline falls out of the lookback
+# after about two days and the step would silently vanish while the lower level still held
+# (live 2026-12-24 12Z step: its baseline hours 06-11Z fall out on 12-26 06-10Z). A detected step
+# is therefore carried in this small state file by its onset, baseline and the last hour verified
+# held; each redraw re-verifies every newer completed hour against that baseline. Recovery, a
+# hole, clock rollback or the client leaving the router drops the record.
+WIFI_RATE_STEP_STATE = SITE / "network" / "link-rate-steps.json"
+
+
+def _rate_step_state_load():
+    """{client key: record} carried from earlier reads; a missing or malformed file is {}."""
+    try:
+        data = json.loads(WIFI_RATE_STEP_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    out = {}
+    for key, rec in data.items():
+        if not isinstance(key, str) or not isinstance(rec, dict):
+            continue
+        vals = [rec.get(name) for name in ("onset", "base_rx", "base_tx", "verified_to")]
+        if not all(isinstance(v, (int, float)) and v == v for v in vals):
+            continue
+        onset, base_rx, base_tx, verified_to = vals
+        if base_rx <= 0 or base_tx <= 0:
+            continue
+        out[key] = {"onset": onset, "base_rx": base_rx, "base_tx": base_tx,
+                    "verified_to": verified_to}
+    return out
+
+
+def _rate_step_state_store(state):
+    """Write the carried step state, best-effort: a failed read or write loses only the carry."""
+    try:
+        text = json.dumps(state, sort_keys=True)
+        if WIFI_RATE_STEP_STATE.exists() and WIFI_RATE_STEP_STATE.read_text(encoding="utf-8") == text:
+            return
+        WIFI_RATE_STEP_STATE.write_text(text, encoding="utf-8")
+    except OSError:
+        pass
 
 
 def _client_hourly_rates(reads, now):
@@ -1220,6 +1261,7 @@ def wifi_rate_steps(now=None, rows=None):
     verdict about the client; a router read without rates leaves no step, never a calm one.
     """
     now = time.time() if now is None else now
+    live = rows is None  # the state file is touched only by the live reading, never by explicit rows
     reads = router_rows() if rows is None else rows
     newest = next((r for r in reversed(reads)
                    if isinstance(r, dict) and r.get("ok") and isinstance(r.get("clients"), list)), None)
@@ -1234,42 +1276,88 @@ def wifi_rate_steps(now=None, rows=None):
     series_by_client = _client_hourly_rates(reads, now)
     newest_hour = (int(now // 3600) - 1) * 3600
     limit = WIFI_RATE_STEP_DROP * WIFI_RATE_STEP_DROP
+    persisted = _rate_step_state_load() if live else {}
+    state = {}
     steps = []
     for key, series in series_by_client.items():
         if key not in present or newest_hour not in series:
             continue
         start_floor = newest_hour - (WIFI_RATE_STEP_HOLD_H - 1) * 3600
-        for onset in sorted(series):
-            if onset > start_floor:
-                break
-            base = [series[o] for o in range(onset - WIFI_RATE_STEP_BASE_H * 3600, onset, 3600)
-                    if o in series]
-            if len(base) < WIFI_RATE_STEP_MIN_BASE:
-                continue
-            base_rx = statistics.median(v[0] for v in base)
-            base_tx = statistics.median(v[1] for v in base)
-            run, held = [], True
-            for o in range(onset, newest_hour + 3600, 3600):
-                v = series.get(o)
-                if v is None or (v[0] / base_rx) * (v[1] / base_tx) > limit:
-                    held = False
+        # A carried record keeps the onset and baseline measured while the full baseline was
+        # still in the log: fresh detection on the thinning tail can pick a later hour inside
+        # the step once too few baseline hours remain, which would shift the displayed onset.
+        found = None
+        if key in persisted:
+            found = _carried_rate_step(key, series, persisted[key], present[key], newest_hour, limit)
+        if found is None:
+            for onset in sorted(series):
+                if onset > start_floor:
                     break
-                run.append(v)
-            if not held:
-                continue
-            name, band = present[key]
-            steps.append({
-                "name": name, "band": band, "onset": onset,
-                "rx": statistics.median(v[0] for v in run),
-                "tx": statistics.median(v[1] for v in run),
-                "base_rx": base_rx, "base_tx": base_tx, "hours": len(run),
-            })
-            break
+                base = [series[o] for o in range(onset - WIFI_RATE_STEP_BASE_H * 3600, onset, 3600)
+                        if o in series]
+                if len(base) < WIFI_RATE_STEP_MIN_BASE:
+                    continue
+                base_rx = statistics.median(v[0] for v in base)
+                base_tx = statistics.median(v[1] for v in base)
+                run, held = [], True
+                for o in range(onset, newest_hour + 3600, 3600):
+                    v = series.get(o)
+                    if v is None or (v[0] / base_rx) * (v[1] / base_tx) > limit:
+                        held = False
+                        break
+                    run.append(v)
+                if not held:
+                    continue
+                name, band = present[key]
+                found = {
+                    "name": name, "band": band, "onset": onset,
+                    "rx": statistics.median(v[0] for v in run),
+                    "tx": statistics.median(v[1] for v in run),
+                    "base_rx": base_rx, "base_tx": base_tx, "hours": len(run),
+                }
+                break
+        if found is None:
+            continue
+        steps.append(found)
+        state[key] = {"onset": found["onset"], "base_rx": found["base_rx"],
+                      "base_tx": found["base_tx"], "verified_to": newest_hour}
+    if live:
+        _rate_step_state_store(state)
     # The row is cut at pane width and capped at two entries; a two-hour 2.4 GHz wobble that
     # started this morning must not push out a step held for most of a day (live 2026-12-25 08:51Z:
     # iPad and Rosalias-iPhone at 06Z hid WIN-Q6GL9FIR3QI's 20-hour 5 GHz step).
     steps.sort(key=lambda s: (s["hours"], s["onset"]), reverse=True)
     return steps[:WIFI_RATE_STEP_SHOW]
+
+
+def _carried_rate_step(key, series, record, present, newest_hour, limit):
+    """One earlier-detected step re-verified against the newest completed hours, or None.
+
+    The record's baseline was measured before the onset while the retained reads still held it;
+    every hour after its `verified_to` must now be present and at or below the drop limit, so a
+    recovery, a hole or a clock rollback drops the step instead of carrying a stale claim.
+    """
+    onset, base_rx, base_tx, verified_to = (record["onset"], record["base_rx"],
+                                            record["base_tx"], record["verified_to"])
+    if onset > newest_hour or newest_hour < verified_to:
+        return None
+    if (series[newest_hour][0] / base_rx) * (series[newest_hour][1] / base_tx) > limit:
+        return None
+    for o in range(int(verified_to + 3600), int(newest_hour + 3600), 3600):
+        v = series.get(o)
+        if v is None or (v[0] / base_rx) * (v[1] / base_tx) > limit:
+            return None
+    run = [series[o] for o in sorted(series) if onset <= o <= newest_hour]
+    if not run:
+        return None
+    name, band = present
+    return {
+        "name": name, "band": band, "onset": onset,
+        "rx": statistics.median(v[0] for v in run),
+        "tx": statistics.median(v[1] for v in run),
+        "base_rx": base_rx, "base_tx": base_tx,
+        "hours": int((newest_hour - onset) // 3600) + 1,
+    }
 
 
 def wifi_rate_step_note(now=None, rows=None):
