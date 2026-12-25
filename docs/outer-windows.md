@@ -1587,20 +1587,24 @@ clause to 3 wrapped rows, so a greedy fill spent the whole 4-row
 budget on it, truncating it mid-clause and starving both reserves).
 At the live budget the night-prior reserve then keeps its first row
 only when the pooled exposure caveat would take the second. The vantages
-fill itself reserves one wrapped row per vantage present (the row
-carrying its name) before any non-start vantages row: a sequential
-prefix could otherwise spend the whole cap on the first vantage's
-tail and cut the last vantage whole (live 2026-12-15 16:25Z: a 4-row
-clause capped at 2 rows showed the redmi10 head and a router fragment,
-while the only live vantage, note3, was invisible). When the three
-starts exceed the original cap they expand into the night-prior
-second (pooled) row, keeping its first row; remaining room then fills
-the other vantages rows in order, so a fitting block still shows whole.
-When the starts still exceed even that expanded cap (live 2026-12-16 00:53Z: attempt
-block 3 rows of a 6-row budget, room 3, expanded cap 1), they outrank the audio and
-night reserves: the cap grows to the number of starts, bounded by the room, and
-the reserves then find no room and fall to the named cut. A current vantage's start
-row never vanishes whole behind a reserve.
+fill itself keeps at least its first row (live 2026-12-15: the note3
+vantage lengthened the clause to 3 wrapped rows, so a greedy fill spent
+the whole 4-row budget on it, truncating it mid-clause and starving both
+reserves).
+
+When more vantage starts exist than rows of room, the vantage block
+collapses to one row naming every vantage's verdict plus its age token
+or, after an UNKNOWN/UNAVAILABLE verdict, the `no usable poll for X`
+gap -- `rssi vantages: redmi10 UNKNOWN 4.0d; router-station current
+3min; note3 UNKNOWN 4.0d`. That one row consumes one row of room and
+names all verdicts, so no vantage drops whole behind the audio or night
+reserves (live 2026-12-25 22:41Z: a 2-row derived budget kept only
+redmi10 UNKNOWN and silently dropped router-station current and note3).
+When the compact row would exceed MAX_WIDTH it falls back to whole rows
+for as many starts as fit, ordered redmi10, router-station, note3, priced
+against the audio and night reserves; the remaining vantage rows fall to
+the named cut. A current vantage's start row never vanishes whole behind
+a reserve.
 One later shape keeps the audio row too: when the attempt block itself is
 long enough to leave no room for it (live 2026-12-16 01:06Z: attempt 3 rows +
 three vantage starts spent the whole 6-row budget), the pane shows the
