@@ -542,3 +542,26 @@ from tier 3 to tier 5 in senses, discover and rust-plan only (backup
 chosen there only after haiku and every free candidate are unavailable; the router
 dry-run shows haiku eligible ahead of nemotron. Revert to the backup if claude's 7 d
 window passes 80% as these roles' haiku picks rise or inkling cuts climb sharply.
+
+Measured 2026-12-25 06:15Z (7 d to 06:15Z, 120 inkling outcomes): the other nvidia
+free candidate is the larger loss source. `nvidia/thinkingmachines/inkling-2-mini`
+lost 28 of 120 outcomes (23.3%): 15 silent stalls (tool loop), 8 hard caps, 4
+first-output cuts, 1 rate-limited no-yield; 45 outcomes and 7 losses (15.6%, 4
+stalls, 3 hard caps) were in the last 24 h. Unlike nemotron's three-role
+concentration, inkling's losses are spread across almost every role — discover
+5/13, genome 5/12, senses 4/12, field-review 3/14, steward 2/9, network 2/8,
+docs 2/8, pub 2/5, rust-plan 1/9, system1 1/3, witness 1/2 (0 losses only in the
+small health 0/9, operator 0/8, novice 0/5, research-methods 0/3 samples) — so the
+workload does not explain it and a per-role tier edit is not the shape of the fix.
+Active free comparison over the same week: tokenrouter 30/701 (4.3%), nemotron
+17/246 (6.9%, after its 05:05Z heavy-role demotion), iceman 3/17 (17.6%, small
+sample, 0/12 in 24 h). Retiring inkling was rejected: it still supplies free
+capacity when tokenrouter and nemotron are at their parallelism caps (the dry-run
+trail at 06:22Z showed tokenrouter 3/3 and nemotron 2/2 running while codex is
+cooling to 18:22Z and go-a is skipped by its 7 d pace). Applied atomically: inkling
+moved from tier 3 to tier 5 in all 16 roles (backup
+`routes.json.pre-steward-inkling-lastresort-20261225T0620Z.json`), putting it after
+haiku and iceman while keeping it admitted as last resort; the dry-run then picks
+iceman, with haiku the next eligible candidate. Revert to the backup if claude's
+7 d window passes 80% as haiku picks rise for lack of free capacity, or if inkling
+is selected more than a handful of times in 24 h and cuts stay above its 23% rate.
