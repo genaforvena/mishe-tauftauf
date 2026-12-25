@@ -2261,7 +2261,21 @@ def _fit_lines(lines, max_rows):
         if span is None:
             return False
         s, e = span
-        end_keep = e - keep_tail if keep_tail else e
+        tail = keep_tail
+        # Transcript: the budget already placed a "not shown ... newest fitting above"
+        # omission line and the real newest transcript lines above it. Keep that
+        # budget note plus one actual transcript line above it, never the note alone.
+        if label == "transcript line(s)":
+            note_at = next((i for i in range(e - 1, s, -1)
+                            if "not shown to fit the pane" in rows[i]), None)
+            if note_at is not None:
+                # keep from (newest real line above note) through end of span
+                real_above = note_at - 1
+                while real_above > s and not rows[real_above].strip():
+                    real_above -= 1
+                if real_above > s:
+                    tail = max(tail, e - real_above)
+        end_keep = e - tail if tail else e
         dropped = max(0, end_keep - (s + keep_head))
         if dropped <= 0:
             return False
@@ -2290,7 +2304,7 @@ def _fit_lines(lines, max_rows):
             break
         _shrink(_span(start_pred, end_pred), keep_head, label, keep_tail=keep_tail)
     if len(rows) > max_rows:
-        # Deeper pass: transcript header rows only (newest line still kept).
+        # Deeper pass: transcript header rows only (newest real line still kept).
         _shrink(_span(lambda r: r.startswith("TEXT AROUND US"),
                       lambda r: r.startswith("DAYLIGHT, RHYTHM")), 1, "transcript line(s)", keep_tail=2)
     if len(rows) > max_rows:
@@ -2311,13 +2325,39 @@ def _fit_lines(lines, max_rows):
         tail = rows[tail_at:]
         note_at = next((i for i, r in enumerate(rows)
                         if "transcript line(s) cut" in r), None)
-        # Keep the transcript section's header, omission note and kept newest
-        # line (body follows the note) apart from the trimmable middle head, so
+        # Keep the transcript section's header, shrink omission note, the newest
+        # real transcript line, and the budget's "not shown" note together, so
         # trimming older head rows cannot drop the transcript the passes kept.
         keep_from = note_at
         if note_at is not None and note_at > 0 and rows[note_at - 1].startswith("TEXT AROUND US"):
             keep_from = note_at - 1
-        transcript = rows[keep_from:note_at + 2] if note_at is not None else []
+        if note_at is not None:
+            # extend to include the budget "not shown" note and the real line above it
+            end = note_at + 1
+            budget_note = next((i for i in range(note_at + 1, min(tail_at, note_at + 6))
+                                if "not shown to fit the pane" in rows[i]), None)
+            if budget_note is not None:
+                end = budget_note + 1
+                # also keep the real transcript line just before budget_note
+                real_above = budget_note - 1
+                while real_above > note_at and not rows[real_above].strip():
+                    real_above -= 1
+                if real_above > note_at and not rows[real_above].startswith("  ..."):
+                    keep_from = min(keep_from, real_above)
+            else:
+                # No budget note: keep the newest real transcript line after the
+                # shrink note (and its trailing blank) so the preserved line survives.
+                j = note_at + 1
+                while j < tail_at and (rows[j].startswith("  ...") or not rows[j].strip()):
+                    j += 1
+                if j < tail_at and rows[j].startswith("  "):
+                    end = j + 1
+                    # include trailing blank if present
+                    if end < tail_at and not rows[end].strip():
+                        end += 1
+            transcript = rows[keep_from:end]
+        else:
+            transcript = []
         head = rows[:keep_from] if note_at is not None else rows[:tail_at]
         def _protected(r):
             return ("camera dark" in r or "no ok frame" in r
