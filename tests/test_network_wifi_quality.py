@@ -339,6 +339,54 @@ def test_a_one_hour_worse_blip_has_no_duration(tmp_path, monkeypatch):
     assert ", worse (usual 5.0%)" in line, line
 
 
+def test_line_shows_the_attempt_rate_the_share_divides(tmp_path, monkeypatch):
+    # The failed share is failures / attempts, so a radio that goes quiet can fall to its
+    # usual share with less load, not less trouble (live 2026-12-25 01Z: 5 GHz fell from ~21%
+    # to 9.5% while successful transmissions fell from ~4700 to 164 per minute). The attempt
+    # rate rides beside the share: 60600 attempts over 2940 s is 21 tx/s.
+    rows = [router_row(NOW - 3000, 5000, {"tx_ok": 100000, "tx_fail": 3000}),
+            router_row(NOW - 60, 7940, {"tx_ok": 160000, "tx_fail": 3600, "temp_c": 61})]
+    write_rows(tmp_path, monkeypatch, rows)
+    line = view.wifi_quality_line(now=NOW).split("\n")[0]
+    assert "1.0% last 49 min" in line and "21 tx/s" in line, line
+
+
+def test_a_quiet_band_reports_its_low_attempt_rate_beside_a_calm_share(tmp_path, monkeypatch):
+    # Same 5% failed share at two volumes: 1000 attempts per 300 s step is 3.3 tx/s, while
+    # 200 attempts per step is 0.7 tx/s. A calm share on a nearly silent band must not read
+    # like the same calm on a busy one.
+    def counter_volume(now, hours, sends_per_step):
+        rows, c24, c5 = [], {"tx_ok": 0, "tx_fail": 0}, {"tx_ok": 0, "tx_fail": 0}
+        t, uptime = now - hours * 3600, 100000.0
+        while t <= now:
+            for counters in (c24, c5):
+                failed = int(sends_per_step * 0.05)
+                counters["tx_ok"] += sends_per_step - failed
+                counters["tx_fail"] += failed
+            rows.append(router_row(t, uptime, dict(c24, temp_c=59), dict(c5)))
+            t += 300
+            uptime += 300
+        return rows
+
+    write_rows(tmp_path, monkeypatch, counter_volume(USUAL_NOW, 12, 1000))
+    busy = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
+    assert "3.3 tx/s" in busy, busy
+    write_rows(tmp_path, monkeypatch, counter_volume(USUAL_NOW, 12, 200))
+    quiet = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
+    assert "0.7 tx/s" in quiet, quiet
+
+
+def test_narrow_pane_keeps_the_verdict_and_the_attempt_rate(tmp_path, monkeypatch):
+    # Live shape 2026-12-25 02:39Z at 80 columns: "worse (usual 10.0%)" and the attempt rate
+    # must both survive; the long run note and lifetime share may still be cut.
+    rows = counter_history(USUAL_NOW, 12,
+                           lambda t, now: 0.16 if t >= now - 3600 else 0.10)
+    write_rows(tmp_path, monkeypatch, rows)
+    line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
+    short = view._value_first("  WI-FI QUALITY " + line, 80)
+    assert "worse (usual 10.0%)" in short and "3.3 tx/s" in short, short
+
+
 def test_duration_counts_only_the_unbroken_run():
     # A calm hour inside the recent hours stops the count, even if older hours were bad.
     assert view.wifi_usuality(25.0, [25.0, 25.0] + [5.0] * 15) == \

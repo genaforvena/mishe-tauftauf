@@ -2530,8 +2530,18 @@ def wifi_quality_line(now=None):
         else:
             fails, sends, span = got
             rate = 100.0 * fails / sends
+            attempt_rate = sends / span  # transmit attempts per second the share divides
+            tries_txt = f"{attempt_rate:.1f}" if attempt_rate < 10 else f"{attempt_rate:.0f}"
             text += f" {rate:.1f}% last {span / 60:.0f} min"
             text += wifi_usuality(rate, _hour_attempt_rates(reads, band, now), lifetime)
+            # The share divides failures by attempts, so a radio that goes quiet can fall to
+            # "about usual" with less traffic instead of less trouble: live 2026-12-25 01Z the
+            # 5 GHz failed share fell from ~21% to 9.5% in the same hour its successful
+            # transmissions fell from ~4700 to 164 per minute. The attempt rate (keys the
+            # denominator the share divides) rides after the verdict so a narrow pane keeps the
+            # verdict first, and as its own short clause so it still fits where the longer
+            # clauses do not.
+            text += f", {tries_txt} tx/s"
         # Short form: at 80 columns the hour+verdict leaves ~13 chars, and the
         # 30-char "of attempts failed" was dropped whole live (2026-12-14
         # 12:36Z: 2.4 GHz kept "worse (usual 12.5%)" but lost its 12.5%
