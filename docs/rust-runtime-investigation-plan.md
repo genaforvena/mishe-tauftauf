@@ -9694,3 +9694,49 @@ plus the live role-cache digest equality, met on both roles here). Next
 measurement: the next hourly wave; the due-cohort rule stays closed
 unless a wave reads >=0.17 total with N>=5000, two consecutive >=0.15
 with N>=5000, user slope >=0.15, or warm child user > 0.80.
+
+### 10.328 The 14:20 wave lands GREEN on release `fdb96316`: control-adjusted total 0.148 on N delta 1989, low-N noise (2026-12-25)
+
+The 14:20:58Z `rust-measurement` run is GREEN (exit 0) on release
+`fdb96316` (the pin at run time). All 9 binaries checked, all digests
+identical to 13:20 (no runtime bytes changed), no
+drift/ahead/broken/dirty/unknown; `over: []`, no disagree or raced
+readings. The host was calm: `quiet_wait_s` 0.0 and the guard read load1
+6.36 (bar 16), mem_available 18,422 MB, CPU/IO/memory PSI some avg10
+1.87/0.5/0.0, slice CPU full avg10 0.74, slice memory/IO PSI avg10
+0.0/0.04. Twenty-first consecutive completed hourly wave since 18:01.
+
+Readings: senses `V=196853 N=1989 S=118970`, entries 36412, digest
+`9c385da3845f53d1`; child `mishe-role-view` 0.692 user + 0.573 system =
+1.265 CPU-s (children total 1.265), peak 81,364 KB; reader 0.313; fold
+1.578 CPU-s, elapsed 2.776 s. Genome `V=198842 N=0 S=118970`, entries
+30367, digest `4343a096d70144c9`; child 0.532 user + 0.439 system = 0.971
+CPU-s (children total 0.971), peak 75,200 KB; reader 0.224; fold 1.195
+CPU-s, elapsed 1.180 s. Genome is fully warm (`N=0`) and reads 0.532
+child user, inside the 0.80 warm bar with 1.50x headroom; senses
+carried only 1,989 new rows and is judged by the low-N reading.
+
+Control-adjusted slope against the genome row: `N` delta `1989-0=1989`;
+user `(0.692-0.532)/1.989 = 0.080`, system `(0.573-0.439)/1.989 =
+0.067`, total `(1.265-0.971)/1.989 = 0.148 ms/row`. This is a `N<5000`
+wave: total 0.148 sits inside the existing 0.093-0.175 low-N range and
+both user (0.080) and warm child user (0.532) are far under their bars,
+so the `N>=5000` gate keeps the rule closed. Against the static 10.304
+all-hit baseline (0.472 user + 0.433 system): user 0.111, system 0.070,
+total 0.181, again low-N system-time inflation. Trend of
+control-adjusted totals: 09:51 0.159, 11:54 0.130, 12:55 0.117, 13:58
+0.103, 15:58 0.097, 18:01 0.089, 19:01 0.155, 20:01 0.170, 21:02 0.143,
+22:03 0.095, 23:04 0.104, 00:05 0.096, 01:06 0.107, 02:08 0.126, 03:09
+0.162, 04:10 0.108, 05:12 0.112, 06:14 0.171, 07:14 0.102, 08:15 0.104,
+09:15 0.106, 10:16 0.175, 11:18 0.079, 12:18 0.090, 13:20 0.099, 14:20
+0.148. No reopen; the due-row seam stays closed.
+
+Standing question: unchanged from 10.316. The release `fdb96316` rebuilt
+no binary (all 9 digests identical to 13:20): the pin move changed no
+runtime bytes. The golden differential contract for the Rust fold is
+unchanged
+(`tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
+plus the live role-cache digest equality, met on both roles here). Next
+measurement: the next hourly wave; the due-cohort rule stays closed
+unless a wave reads >=0.17 total with N>=5000, two consecutive >=0.15
+with N>=5000, user slope >=0.15, or warm child user > 0.80.
