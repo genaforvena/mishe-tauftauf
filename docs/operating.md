@@ -806,6 +806,12 @@ inferred from the reading. Verdict coverage only accepts the signal's bare name:
 suffixed key such as `model-change:<id>` is a valid exact-key finding disposition on
 its own but is refused with coverage, because the schedule looks a signal's answer up
 by its bare name and a suffixed key would damp nothing.
+The write path refuses a suffixed key whose prefix is a registered signal name (2026-12-25:
+`wake-waste:iceman-429` stored as a bare-name answer; every reader looks the signal up
+by its bare name, so the record sat on disk while signal-coverage reported no disposition).
+Legacy records of that shape are not rewritten: signal-coverage names them in its ignored
+cause instead of counting them as an answer. A suffixed key whose prefix is not a
+registered signal remains a valid exact-key disposition.
 A `benign` kind was removed from the CLI on 2026-12-08: it was counted as an answer by
 `signal-coverage` but armed no recheck and suppressed no re-offer, so it hid a standing
 fault from coverage while the fault kept returning. Existing records of that kind still

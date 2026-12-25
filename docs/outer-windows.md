@@ -2177,7 +2177,7 @@ The `senses` window's `PATTERNS` line (`household_view.patterns_line`, added
 2026-12-25) replaces the old static "collecting … none claimed yet" promise beside
 `BRUNO` with scores from `spatial/work/household/patterns.json` (written by
 `tools/household_patterns.py`). A missing or unreadable file or one without a
-`hypotheses` list omits the line. An mtime outside the 30-minute freshness bound
+`hypotheses` list renders as `PATTERNS: UNKNOWN (no pattern scores file)` instead of omitting the line. An mtime outside the 30-minute freshness bound
 reads `stale (no fresh pattern scores file)`; an undated, naive or future-dated
 `generated_utc` reads `hand-set`, and scores older than 48 h read `stale`. A
 hypothesis counts as scored only when `n > 0`; it is supported when its Wilson
