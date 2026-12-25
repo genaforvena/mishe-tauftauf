@@ -999,10 +999,13 @@ the affected device.
   A client whose combined hourly rx/tx rate (the geometric mean of the two hourly medians) is at
   least 12% below the geometric mean of its level over up to six completed hours before the step,
   and stays there for two or more consecutive completed hours ending at the newest completed hour,
-  adds an indented continuation row under this section:
-  `link rate: rx/tx 292/325 Mbps, WIN-Q6GL9FIR3QI 5 GHz, step since 12-24 12Z, earlier 390/433 Mbps
-  (19.1 h; observed, not a verdict)`. When more clients step than the two-entry row holds, the
-  longest-held steps come first, so a short 2.4 GHz wobble does not hide a day-long 5 GHz step.
+  adds its own indented continuation row under this section, one row per client step and longest
+  held first (up to two):
+  `rate WIN-Q6GL9FIR3QI 5GHz 390/433→292/325, since 12-24 12Z, held 19.1 h; observed, not a
+  verdict`. The head through the onset (`since MM-DD HHZ`) fits the 80-column pane, so the same
+  row reads on the narrow household window (which dropped the onset and every later step from a
+  single 120-character line on 2026-12-25 12:02Z); rates are rounded to the whole Mbps the
+  router reports. A short 2.4 GHz wobble stays behind a day-long 5 GHz step.
   A hole, an hour back at the earlier level, or a client no
   longer in the newest read leaves no row; the rates depend on traffic and rate adaptation, so it
   is an observation, not a fault verdict. The onset and baseline of a detected step are kept in

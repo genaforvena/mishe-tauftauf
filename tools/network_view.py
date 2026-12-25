@@ -1361,16 +1361,25 @@ def _carried_rate_step(key, series, record, present, newest_hour, limit):
 
 
 def wifi_rate_step_note(now=None, rows=None):
-    """One compact continuation row under WI-FI QUALITY, or '' when no client has a sustained step."""
+    """One compact continuation row per client step under WI-FI QUALITY, or '' when none.
+
+    Each step is its own row (newline-joined) so the 80-column household pane shows every
+    client: the head clause before the first comma (`rate NAME BAND GHz EARLIER->NOW, since
+    HHZ`) must fit 64 columns for the longest recorded name, because the generic pane cutter
+    truncates the rest at the comma (live 2026-12-25 12:02Z: the earlier 120-character
+    single-line note lost "step since" and "earlier" at 80 columns and the second step's
+    client entirely). Rates are rounded to the whole Mbps the router reports.
+    """
     now = time.time() if now is None else now
     steps = wifi_rate_steps(now=now, rows=rows)
     if not steps:
         return ""
-    parts = [f"rx/tx {s['rx']:g}/{s['tx']:g} Mbps, {s['name']} {s['band']} GHz, step since "
-             f"{time.strftime('%m-%d %HZ', time.gmtime(s['onset']))}, earlier "
-             f"{s['base_rx']:g}/{s['base_tx']:g} Mbps ({covered(now - s['onset'])}; observed, not a verdict)"
-             for s in steps]
-    return "link rate: " + "; ".join(parts)
+    return "\n".join(
+        f"rate {s['name']} {s['band']}GHz {s['base_rx']:.0f}/{s['base_tx']:.0f}"
+        f"\u2192{s['rx']:.0f}/{s['tx']:.0f}, since "
+        f"{time.strftime('%m-%d %HZ', time.gmtime(s['onset']))}, "
+        f"held {covered(now - s['onset'])}; observed, not a verdict"
+        for s in steps)
 
 
 def recorded_clients_line(now=None):
@@ -4940,8 +4949,9 @@ def draw():
     rate_step = wifi_rate_step_note()
     if rate_step:
         # The link-rate step explains the band's quality trouble and stays visible at the wide
-        # 192x42 pane, where RECORDED 5-MIN is the first row the fitting cuts.
-        out.append(" " * 16 + rate_step)
+        # 192x42 pane, where RECORDED 5-MIN is the first row the fitting cuts. One row per
+        # client step so the narrow 80-column pane shows every step, not only the first.
+        out.extend(" " * 16 + part for part in rate_step.split("\n"))
     out.append("  RECORDED 5-MIN " + recorded_clients_line())
     out.append("  ROUTER        " + router_facts() + "   (read-only)")
     out.append("  UPLINK        " + uplink_line() + "   (read-only)")

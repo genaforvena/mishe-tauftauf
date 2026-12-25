@@ -535,9 +535,9 @@ def test_wifi_rate_step_names_a_sustained_drop_with_onset_and_earlier_level():
     onset = (int(now // 3600) - 2) * 3600
     assert s["onset"] == onset
     assert view.wifi_rate_step_note(now, _rate_rows(now, series)) == (
-        "link rate: rx/tx 260/325 Mbps, WIN-Q6GL9FIR3QI 5 GHz, step since "
-        f"{time.strftime('%m-%d %HZ', time.gmtime(onset))}, earlier 400/400 Mbps "
-        "(2.0 h; observed, not a verdict)")
+        "rate WIN-Q6GL9FIR3QI 5GHz 400/400\u2192260/325, since "
+        f"{time.strftime('%m-%d %HZ', time.gmtime(onset))}, "
+        "held 2.0 h; observed, not a verdict")
 
 
 def test_wifi_rate_step_keeps_a_long_held_step_ahead_of_newer_two_hour_steps():
@@ -558,7 +558,14 @@ def test_wifi_rate_step_keeps_a_long_held_step_ahead_of_newer_two_hour_steps():
     rows.append({"ts": now - 60, "ok": True, "clients": clients})
     steps = view.wifi_rate_steps(now, rows)
     assert [(s["name"], s["hours"]) for s in steps] == [("WIN-Q6GL9FIR3QI", 5), ("iPad", 2)]
-    assert "WIN-Q6GL9FIR3QI" in view.wifi_rate_step_note(now, rows)
+    # One row per step, and each head fits the 80-column pane's 16-space + 64 content columns:
+    # live 2026-12-25 12:02Z one 120-char row lost the onset and the iPad step at 80 columns.
+    lines = view.wifi_rate_step_note(now, rows).split("\n")
+    assert len(lines) == 2
+    assert lines[0].startswith("rate WIN-Q6GL9FIR3QI 5GHz 400/400\u2192260/260, since ")
+    assert lines[1].startswith("rate iPad 2.4GHz 400/400\u2192180/180, since ")
+    # The onset clause is what survives the narrow cut; the wide-pane tail follows its comma.
+    assert all(16 + len(line.split(", held ")[0]) <= 80 for line in lines), lines
 
 
 def test_wifi_rate_step_clears_when_the_newest_hour_is_back_at_the_earlier_level():
@@ -615,8 +622,8 @@ def test_wifi_rate_step_survives_losing_its_baseline_to_the_48h_log(tmp_path, mo
         ("WIN-Q6GL9FIR3QI", onset, 400, 400, "5", int((newest_hour - onset) // 3600) + 1)
     assert s["rx"] == 260 and s["tx"] == 325
     note = view.wifi_rate_step_note(later)
-    assert note.startswith("link rate: rx/tx 260/325 Mbps, WIN-Q6GL9FIR3QI 5 GHz, step since ")
-    assert "earlier 400/400 Mbps" in note
+    assert note.startswith("rate WIN-Q6GL9FIR3QI 5GHz 400/400\u2192260/325, since ")
+    assert "held " in note and note.endswith("; observed, not a verdict")
     # One hour back at the earlier level ends the carried step.
     recovered = [(-o, 260, 325) for o in range(30, 2, -1)] + [(-1, 400, 400)]
     log.write_text("".join(json.dumps(r) + "\n" for r in _rate_rows(later, recovered)),
@@ -661,7 +668,7 @@ def test_wifi_quality_carries_the_link_rate_step_and_wide_pane_keeps_it(tmp_path
     block = drawn[quality:next(i for i in range(quality + 1, len(drawn))
                                if drawn[i].startswith("  RECORDED 5-MIN"))
                   if any(l.startswith("  RECORDED 5-MIN") for l in drawn) else quality + 4]
-    assert any(line.lstrip().startswith("link rate: rx/tx 260/325 Mbps, WIN-Q6GL9FIR3QI 5 GHz")
+    assert any(line.lstrip().startswith("rate WIN-Q6GL9FIR3QI 5GHz 400/400\u2192260/325")
                for line in block), drawn[quality:quality + 5]
     assert "link rate:" not in view.recorded_clients_line(now)
     calm = [(-o, 400, 400) for o in range(2, 9)]
