@@ -68,6 +68,11 @@ feed a forecast.
 
 **Limits.** The date-cluster bootstrap treats each UTC day as one block, so within-day
 autocorrelation is not counted; a weekly rhythm shared across days would still look tighter than it
-is. Two baselines and seven targets are a start, not a finding. With about two weeks of history the
-weekly rhythm is not yet visible, so `same-hour` is mostly a daily rhythm. A forecast made while a
+is. Two baselines and seven targets are a start, not a finding — 14 series are tested per family, so
+multiple-comparison and weekly-clustering marginality matter: as of 2026-12-25, `lr_loud|24` (same-hour
+beats last-value) crosses 0 under ISO-week clustering and in 3 of 6 leave-one-week-out folds, and
+`lr_light|1` (damped loses) is dropped by Benjamini-Hochberg across the 14 and crosses 0 in 2 of 6 folds.
+Both are marginal, not settled; five other robust verdicts survive every fold/BH check. Recheck on
+2027-01-01; a series whose day CI crosses 0 or whose fold fails twice should be downgraded. With about
+two weeks of history the weekly rhythm is not yet visible, so `same-hour` is mostly a daily rhythm. A forecast made while a
 sensor was down is simply absent. The log and score are derived numbers only.

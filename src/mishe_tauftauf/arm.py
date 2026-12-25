@@ -29,6 +29,12 @@ UNTAGGED_BASE = "mishe-next-due-local"
 # a diagnostic; a dead holder must not look like a slow network or a hung producer.
 LOCK_WAIT_SECONDS = 20.0
 LOCK_POLL_SECONDS = 0.05
+# A peer that acquired the lock just before this waiter's deadline has not created its timer yet
+# when the timeout's recheck runs (2026-12-25 18:25:56Z: the arm held the lock ~1 s and the producer
+# gave up 1 s after it acquired it). One short retry lets the finishing arm's timer appear; a lock
+# still held after the grace fails visibly as before. Capped by LOCK_WAIT_SECONDS so a narrowed
+# wait in tests or another caller stays proportionally fast.
+LOCK_RETRY_SECONDS = 3.0
 
 
 def timer_base(home: str | Path | None) -> str:
@@ -229,60 +235,68 @@ def systemd_scheduler(epoch: float | None, *, command: list[str],
     pending = _pending_timers(base)
     if _already_armed(base, pending, when, root):
         return
-    try:
-        with replacement_lock(lock):
-            # Recompute the target now that the lock is held: an overdue backoff target moves with
-            # the clock, and a peer that armed while this arm waited set its timer from a later
-            # `now`. Comparing that timer against this caller's stale entry `when` made every
-            # queued arm look uncovered and replace the peer's timer, cascading replacements for
-            # the whole wait (2026-12-24 08:47-08:48Z: 11 timers in 19 s, 3 producers timed out).
-            when = _arm_target(epoch, time.time())
-            pending = _pending_timers(base)
-            # Rechecked under the lock: a peer may have armed while this arm waited.
-            if _already_armed(base, pending, when, root):
-                return
-            for timer in pending:
-                subprocess.run(["systemctl", "--user", "stop", timer],
-                               check=False, capture_output=True)
-            if when is None:
-                return
-            moment = datetime.fromtimestamp(when, timezone.utc)
-            # A fresh name lets the due service re-arm while its own unit is still running.
-            unit = f"{base}-{uuid.uuid4().hex[:12]}"
-            # The due handler starts owed roles through wake.systemd_starter, which names the
-            # unit from MISHE_SEED_HOME. Without it the transient unit inherited no site home and
-            # resolved the main plant's prefix: gk/bssh/gbt/tgft due timers started
-            # mishe-wake@ROLE for their own roles, recording pending replays for roles this site
-            # never declares (2026-12-20 02:33-03:59Z wake-starvation RED). Export the home the
-            # command itself names so the handler always addresses its own plant's units.
-            command_home = _command_home(command)
-            env_args = [f"--setenv=MISHE_SEED_HOME={command_home}"] if command_home else []
-            # oneshot, not systemd-run's default simple: the consumer fence fails closed on any
-            # active non-oneshot consumer, and a due handler caught mid-run rolled back the
-            # 2026-11-16 04:36Z promotion ("unbounded pinned consumer: mishe-next-due-...").
-            result = subprocess.run(["systemd-run", "--user", f"--unit={unit}",
-                                     "--service-type=oneshot",
-                                     "--slice=mishe-plants.slice",
-                                     "--setenv=PYTHONPATH=" + root, *env_args,
-                                     f"--on-calendar={moment:%Y-%m-%d %H:%M:%S} UTC",
-                                     "--timer-property=AccuracySec=1s", "--collect", *command],
-                                    capture_output=True)
-            # The manager error text is the only way to diagnose a refused arm (DM 299366):
-            # without it a failed arm looks like a generic producer failure.
-            if result.returncode != 0:
-                raise RuntimeError(f"systemd-run rc={result.returncode} unit={unit}: {units.manager_error(result)}")
-    except TimeoutError:
-        # 2026-12-12 18:44Z: two producers failed with "next-due lock held after 20.0s" while
-        # ordinary arms (produce ci, signal run local-engine-probe/omp-db/view-window-coverage)
-        # handed the lock to each other; no single holder was wedged. The signal was already
-        # written, so only this re-arm failed. A peer's arm is as good as this one: when a
-        # pending timer already fires no later than the target, the timeout changed nothing.
-        # Otherwise it is a real failure and stays visible. Recompute `when` for the same reason:
-        # the peer's overdue retry timer was armed from a later `now` than this caller's entry
-        # `when`, so the stale comparison falsely reported the target uncovered.
-        if _already_armed(base, _pending_timers(base), _arm_target(epoch, time.time()), root):
+    for attempt in range(2):
+        # The first attempt waits the normal lock bound. After a timeout whose recheck saw no
+        # covering timer, one short retry lets an arm that just acquired the lock finish creating
+        # its timer (2026-12-25 18:25Z; see LOCK_RETRY_SECONDS). A second timeout still fails.
+        wait = None if attempt == 0 else min(LOCK_RETRY_SECONDS, LOCK_WAIT_SECONDS)
+        try:
+            with replacement_lock(lock, timeout=wait):
+                # Recompute the target now that the lock is held: an overdue backoff target moves
+                # with the clock, and a peer that armed while this arm waited set its timer from a
+                # later `now`. Comparing that timer against this caller's stale entry `when` made
+                # every queued arm look uncovered and replace the peer's timer, cascading
+                # replacements for the whole wait (2026-12-24 08:47-08:48Z: 11 timers in 19 s, 3
+                # producers timed out).
+                when = _arm_target(epoch, time.time())
+                pending = _pending_timers(base)
+                # Rechecked under the lock: a peer may have armed while this arm waited.
+                if _already_armed(base, pending, when, root):
+                    return
+                for timer in pending:
+                    subprocess.run(["systemctl", "--user", "stop", timer],
+                                   check=False, capture_output=True)
+                if when is None:
+                    return
+                moment = datetime.fromtimestamp(when, timezone.utc)
+                # A fresh name lets the due service re-arm while its own unit is still running.
+                unit = f"{base}-{uuid.uuid4().hex[:12]}"
+                # The due handler starts owed roles through wake.systemd_starter, which names the
+                # unit from MISHE_SEED_HOME. Without it the transient unit inherited no site home
+                # and resolved the main plant's prefix: gk/bssh/gbt/tgft due timers started
+                # mishe-wake@ROLE for their own roles, recording pending replays for roles this
+                # site never declares (2026-12-20 02:33-03:59Z wake-starvation RED). Export the
+                # home the command itself names so the handler always addresses its own plant's units.
+                command_home = _command_home(command)
+                env_args = [f"--setenv=MISHE_SEED_HOME={command_home}"] if command_home else []
+                # oneshot, not systemd-run's default simple: the consumer fence fails closed on
+                # any active non-oneshot consumer, and a due handler caught mid-run rolled back
+                # the 2026-11-16 04:36Z promotion ("unbounded pinned consumer: mishe-next-due-...").
+                result = subprocess.run(["systemd-run", "--user", f"--unit={unit}",
+                                         "--service-type=oneshot",
+                                         "--slice=mishe-plants.slice",
+                                         "--setenv=PYTHONPATH=" + root, *env_args,
+                                         f"--on-calendar={moment:%Y-%m-%d %H:%M:%S} UTC",
+                                         "--timer-property=AccuracySec=1s", "--collect", *command],
+                                        capture_output=True)
+                # The manager error text is the only way to diagnose a refused arm (DM 299366):
+                # without it a failed arm looks like a generic producer failure.
+                if result.returncode != 0:
+                    raise RuntimeError(f"systemd-run rc={result.returncode} unit={unit}: {units.manager_error(result)}")
             return
-        raise
+        except TimeoutError:
+            # 2026-12-12 18:44Z: two producers failed with "next-due lock held after 20.0s" while
+            # ordinary arms (produce ci, signal run local-engine-probe/omp-db/view-window-coverage)
+            # handed the lock to each other; no single holder was wedged. The signal was already
+            # written, so only this re-arm failed. A peer's arm is as good as this one: when a
+            # pending timer already fires no later than the target, the timeout changed nothing.
+            # Otherwise it is a real failure and stays visible. Recompute `when` for the same
+            # reason: the peer's overdue retry timer was armed from a later `now` than this
+            # caller's entry `when`, so the stale comparison falsely reported it uncovered.
+            if _already_armed(base, _pending_timers(base), _arm_target(epoch, time.time()), root):
+                return
+            if attempt:
+                raise
 
 
 def arm(home, *, scheduler) -> float | None:

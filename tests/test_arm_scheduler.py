@@ -279,6 +279,48 @@ def test_a_lock_timeout_with_a_timer_already_covering_the_target_is_not_a_failur
         holder.close()
 
 
+def test_a_lock_timeout_retries_once_for_a_peer_arm_that_finishes_just_after_the_timeout(monkeypatch, tmp_path):
+    """2026-12-25 18:25Z: large-load-gate timed out 1 s after the arm peer acquired the lock,
+    before its systemd-run had created the timer (#317876). One short retry lets the peer finish:
+    the recheck under the lock sees the covering timer and returns without starting another one."""
+    import time
+    lock = tmp_path / "next-due.lock"
+    holder = lock.open("a+")
+    fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    monkeypatch.setattr(arm, "LOCK_WAIT_SECONDS", 0.15)
+    monkeypatch.setattr(arm, "LOCK_RETRY_SECONDS", 1.0)
+    target = time.time() + 600
+    covered = _listing(_row(30, "mishe-next-due-local-aaaa1111.timer"))
+    fake = TimerListing(covered)
+    state = {"listings": 0}
+
+    def run(argv, **kwargs):
+        if argv[:4] == ["systemctl", "--user", "list-units", "--type=timer"]:
+            state["listings"] += 1
+            # The pre-lock listing and the timeout recheck see nothing; the peer's arm completes
+            # during the recheck (it releases the lock and its timer appears on the next listing).
+            if state["listings"] <= 2:
+                if state["listings"] == 2:
+                    holder.close()
+
+                class Empty:
+                    returncode = 0
+                    stdout = ""
+                    stderr = b""
+
+                return Empty()
+        return fake(argv, **kwargs)
+
+    monkeypatch.setattr(arm.subprocess, "run", run)
+    try:
+        arm.systemd_scheduler(target, command=["python", "due"], lock=lock)
+    finally:
+        holder.close()
+    assert state["listings"] >= 3
+    assert not any(c[:3] == ["systemctl", "--user", "stop"] for c in fake.calls)
+    assert not any(c[0] == "systemd-run" for c in fake.calls)
+
+
 class _Clock:
     """A time proxy whose ``time()`` advances through a fixed sequence (other attrs delegate)."""
     def __init__(self, *stamps):
