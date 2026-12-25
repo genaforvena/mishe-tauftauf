@@ -9049,8 +9049,9 @@ control-adjusted totals: 09:51 0.159, 11:54 0.130, 12:55 0.117, 13:58
 0.103, 15:58 0.097, 18:01 0.089, 19:01 0.155, 20:01 0.170, 21:02 0.143,
 22:03 0.095, 23:04 0.104, 00:05 0.096. No reopen; the due-row seam stays
 closed. The pin moved again at 00:14Z to the docs commit `9611e6b93`,
-after this measurement, so the next wave reads the new pin (`fleet-budget`
-code from `a6fd24b20` is already inside `02d9f2f5d`).
+after this measurement, so the next wave reads the new pin, which also
+carries the `fleet-budget` code from `a6fd24b20` (`a6fd24b20` was committed
+after `02d9f2f5d` and is not in the release measured here).
 
 Standing question: no new A/B candidate. The largest measured live item
 remains the Rust fold child (1.498 CPU-s cold senses on N=5879, 0.962
