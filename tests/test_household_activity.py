@@ -156,6 +156,7 @@ def test_rhythm_line_dates_a_quiet_block_from_a_different_night():
     assert "lights out 02:44Z on 2026-11-10 (19d ago, not last night)" in line
     assert ("longest quiet block 18:02Z on 2026-11-22 to 10:41Z on 2026-11-23 "
             "(999 min; 7d ago, not last night)") in line
+    assert "not last night))" not in line
 
 
 def test_rhythm_line_keeps_an_undated_or_unreadable_quiet_block_time_only():

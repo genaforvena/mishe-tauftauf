@@ -532,7 +532,7 @@ def _quiet_age_suffix(dt, now):
     if _today(dt, now):
         return "; today"
     days = _age_days(dt, now)
-    return f"; {max(days, 1)}d ago, not last night)"
+    return f"; {max(days, 1)}d ago, not last night"
 
 def rhythm_line(summary: dict, now: float | None = None) -> str:
     """One plain line for the household window; missing parts read UNKNOWN.
