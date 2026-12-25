@@ -4341,6 +4341,37 @@ def test_fit_pane_starved_budget_keeps_vantage_first_row():
 
 
 
+def test_fit_pane_compact_vantages_keeps_every_vantage_at_two_row_budget():
+    # Live 2026-12-25 22:41Z: head 29 + legend 9 + cut note leaves a 2-row
+    # derived budget; the 1-row attempt block takes one and the vantages block
+    # gets one row. Showing only the first vantage start named dead redmi10 and
+    # silently dropped router-station (current) and note3, so the map read as
+    # if all RSSI sight were dead. The compact row names every vantage verdict.
+    head = ["SENSES MAP  apartment, best guess (2026-12-25 22:41Z)",
+            "+-- status " + "-" * 60] + ["core %d" % i for i in range(27)]
+    tail = ["+-- legend " + "-" * 60] + ["legend %d" % i for i in range(8)]
+    derived = [
+        "rssi vantages: redmi10 UNKNOWN; no usable poll for 4.0d; fresh share UNKNOWN",
+        "    (no numeric ages; 26 rows with no value); router-station current 3min (450s",
+        "    bound): 96% last hour, 100% fresh at poll, median 2min; note3 UNKNOWN; no",
+        "    usable poll for 4.0d; fresh share UNKNOWN (no numeric ages; 26 rows with no value)",
+        "latest bedroom camera attempt 86 s ago: UNKNOWN",
+        "night prior 21-05Z fits: darkest 03Z luma 16 (living-room)",
+    ]
+    out = head + derived + tail
+    assert len(head) == 29 and len(tail) == 9
+    fitted = mt._fit_pane(out, out)
+    assert len(fitted) <= mt.PANE_ROWS, fitted
+    vantage = [l for l in fitted if l.startswith("rssi vantages:")]
+    assert len(vantage) == 1, fitted
+    row = vantage[0]
+    assert "redmi10 UNKNOWN 4.0d" in row, row
+    assert "router-station current 3min" in row, row
+    assert "note3 UNKNOWN 4.0d" in row, row
+    assert len(row) <= mt.MAX_WIDTH, row
+    assert any(l.startswith("latest bedroom camera attempt") for l in fitted), fitted
+
+
 def test_vantages_line_fits_two_rows_at_live_numbers(tmp_path):
     # Live 2026-12-12 17:37Z: the frame leaves the derived block only 2 rows
     # (head 29 + legend 9 in a 41-row pane), the attempt line reserves 1, so

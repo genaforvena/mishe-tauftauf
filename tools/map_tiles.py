@@ -2244,6 +2244,49 @@ def _whole_clauses(rows):
     return rows
 
 
+_VANTAGE_VERDICT_RE = re.compile(
+    r"(?:^|[:;]\s*)(redmi10|router-station|note3)\s+"
+    r"(UNAVAILABLE|UNKNOWN|current|past|stale)(?:\s+([^\s;(]+))?")
+
+
+def _compact_vantages_row(rows):
+    """One-row summary naming every vantage's verdict, for a pane row budget
+    smaller than the number of vantage starts.
+
+    The wrapped vantages block normally keeps one row per vantage start so
+    all three names survive the cut. When the pane leaves fewer rows than
+    starts (live 2026-12-25 22:41Z: one derived row), keeping only the first
+    start showed `redmi10 UNKNOWN; no usable poll for 4.0d; fresh share
+    UNKNOWN` and silently dropped router-station (current and fresh) and
+    note3, reading as if all RSSI sight were dead. Keep each vantage's name
+    and verdict, plus its age token or the `no usable poll for X` gap after
+    an UNKNOWN/UNAVAILABLE verdict, on one row. Returns None when no vantage
+    parses, so the caller keeps the ordinary row selection.
+    """
+    full = " ".join(row.strip() for row in rows)
+    matches = list(_VANTAGE_VERDICT_RE.finditer(full))
+    found = {}
+    for i, m in enumerate(matches):
+        name, verdict, age = m.group(1), m.group(2), m.group(3)
+        if name in found:
+            continue
+        head = verdict
+        if age:
+            head += " " + age
+        elif verdict in ("UNKNOWN", "UNAVAILABLE"):
+            end = matches[i + 1].start() if i + 1 < len(matches) else len(full)
+            gap = re.search(r"no usable poll for\s+([0-9.]+\s*[a-z]+)", full[m.end():end])
+            if gap:
+                head += " " + gap.group(1)
+        found[name] = head
+    if not found:
+        return None
+    row = "rssi vantages: " + "; ".join(
+        "%s %s" % (name, found[name])
+        for name in ("redmi10", "router-station", "note3") if name in found)
+    return row if len(row) <= MAX_WIDTH else None
+
+
 def _clause_prefix(line, width=MAX_WIDTH):
     """Longest whole-clause prefix of a semicolon-separated status line within width.
 
@@ -2501,16 +2544,22 @@ def _fit_pane(out, logical):
                 cap = min(len(starts), bound, vlen)
             else:
                 cap = min(len(starts), room, vlen)
-        picked = list(starts[:cap])
-        for k in range(vlen):
-            if len(picked) >= cap:
-                break
-            if k not in picked:
-                picked.append(k)
-        take = _whole_clauses([vblock[k] for k in sorted(picked)])
-        shown.extend(take)
-        room -= len(take)
-        rest = rest[:vantage_at] + rest[vantage_at + vlen:]
+        compact = _compact_vantages_row(vblock) if len(starts) > room else None
+        if compact is not None:
+            shown.append(compact)
+            room -= 1
+            rest = rest[:vantage_at] + rest[vantage_at + vlen:]
+        else:
+            picked = list(starts[:cap])
+            for k in range(vlen):
+                if len(picked) >= cap:
+                    break
+                if k not in picked:
+                    picked.append(k)
+            take = _whole_clauses([vblock[k] for k in sorted(picked)])
+            shown.extend(take)
+            room -= len(take)
+            rest = rest[:vantage_at] + rest[vantage_at + vlen:]
     j = 0
     # Reserve the living-room audio verdict's first row after the night
     # reserve (live 2026-12-15 11:03Z: the line sat 12th in derived order
