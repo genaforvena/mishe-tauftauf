@@ -120,6 +120,36 @@ def test_suite_temp_skips_a_ram_tmpfs_with_little_free_ram(monkeypatch):
     assert dc.suite_temp() == dc.SPARE_TMP_MOUNT / "t"
 
 
+def test_delivery_check_restores_its_own_memory_floor(tmp_path, monkeypatch):
+    from mishe_tauftauf import wake_memory
+
+    cgroup = tmp_path / "cgroup"
+    cgroup.mkdir()
+    (cgroup / "memory.high").write_text("1073741824", encoding="utf-8")
+    (cgroup / "memory.max").write_text("2147483648", encoding="utf-8")
+    monkeypatch.setattr(wake_memory, "running_unit_name",
+                        lambda: "rtail-moving-pin-delivery-213822.service")
+    monkeypatch.setattr(wake_memory, "memory_high_path", lambda unit: cgroup)
+    guard = dc.hold_delivery_memory_floor()
+    try:
+        assert int((cgroup / "memory.high").read_text()) == dc.DELIVERY_MEMORY_FLOOR_BYTES
+    finally:
+        if guard is not None:
+            guard.stop()
+
+
+def test_delivery_memory_floor_leaves_a_wake_unit_alone(tmp_path, monkeypatch):
+    from mishe_tauftauf import wake_memory
+
+    cgroup = tmp_path / "cgroup"
+    cgroup.mkdir()
+    (cgroup / "memory.high").write_text("1073741824", encoding="utf-8")
+    monkeypatch.setattr(wake_memory, "running_unit_name", lambda: "mishe-wake@field-review.service")
+    monkeypatch.setattr(wake_memory, "memory_high_path", lambda unit: cgroup)
+    assert dc.hold_delivery_memory_floor() is None
+    assert (cgroup / "memory.high").read_text() == "1073741824"
+
+
 def test_suite_temp_prefers_a_separate_writable_scratch_mount(tmp_path, monkeypatch):
     monkeypatch.delenv("MISHE_TEST_TMPDIR", raising=False)
     monkeypatch.setattr(dc.os.path, "ismount", lambda p: p == dc.SCRATCH_MOUNT)

@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path.cwd() / "src"))
-from mishe_tauftauf import release_boundary  # noqa: E402
+from mishe_tauftauf import release_boundary, units, wake_memory  # noqa: E402
 
 SCRATCH_MOUNT = Path("/mnt/mishe-scratch")
 GUARD_PROBE_MOUNT = Path("/var/tmp")
@@ -290,6 +290,26 @@ def reclaim_stale_pytest_temps(temp: Path, *, now: float | None = None,
     return removed
 
 
+DELIVERY_MEMORY_FLOOR_BYTES = units.PRODUCER_MEMORY_HIGH_BYTES
+"""MemoryHigh floor the delivery check restores on its own transient unit.
+
+The sibling plant's transient ``rtail-moving-pin-delivery-*.service`` matches the protected
+``rtail-.service.d`` host-containment drop-in, which sets ``MemoryHigh=1G``. Four xdist
+workers plus the tmpfs suite tree exceeded 1G on 2026-12-25 (27,915 high events, workers
+blocked in ``mem_cgroup_handle_over_high``). Wakes and producers already restore this
+floor from inside their own cgroup; the delivery check needs the same floor.
+"""
+
+
+def hold_delivery_memory_floor():
+    """Raise this delivery unit's MemoryHigh floor and keep it across daemon reloads."""
+    unit = wake_memory.running_unit_name()
+    if not unit or "delivery" not in unit:
+        return None
+    wake_memory.ensure_memory_high(unit, floor=DELIVERY_MEMORY_FLOOR_BYTES)
+    return wake_memory.MemoryFloorGuard(unit, floor=DELIVERY_MEMORY_FLOOR_BYTES).start()
+
+
 def check_worker_tmpdir(temp: Path | None) -> None:
     """Refuse a TMPDIR too long for xdist worker tmux sockets before building or testing."""
     if temp is not None and len(str(temp)) > MAX_WORKER_TMPDIR_LEN:
@@ -305,6 +325,7 @@ def check_worker_tmpdir(temp: Path | None) -> None:
 def main() -> int:
     root = Path.cwd()
     home = os.environ.get("MISHE_SEED_HOME")
+    hold_delivery_memory_floor()
     cache = build_cache(root, home)
     temp = suite_temp()
     check_worker_tmpdir(temp)
