@@ -9183,3 +9183,34 @@ digest 0.016 s of 0.81-0.97 CPU-s); no bounded change has moved it since
 the payload fix. Next measurement: the 03:00 wave; the due-cohort rule
 stays closed unless a wave reads >=0.17 total with N>=5000, two
 consecutive >=0.15 with N>=5000, or user slope >=0.15.
+### 10.317 The 03:09 wave lands GREEN on release `2b99c0222`: control-adjusted total 0.162 (user 0.091) on N delta 1917 (2026-12-25)
+
+The 03:09:10Z `rust-measurement` run is GREEN (exit 0) on release
+`2b99c0222` (the pin moved to my 02:39 plan commit; 9 binaries checked, all
+digests identical to the 02:08 row, no drift/ahead/broken/dirty/unknown;
+`over: []`; calm pair closed, digest pair open). The wave guard read
+load1 4.66 (bar 16), mem_available 19,561 MB, CPU/IO/memory PSI some avg10
+2.83/0.83/0.0, slice CPU full avg10 0.82 and `quiet_wait_s` 0.0, so the
+run started on the first poll. Ninth consecutive completed hourly wave
+after 18:01, 19:01, 20:01, 21:02, 22:03, 23:04, 00:05, 01:06 and 02:08.
+
+Readings: senses `V=196922 N=1917 S=118840`, entries 36411, digest
+`c9308f3d34ac1a50` (live equals rebuild); child `mishe-role-view` 0.632
+user + 0.578 system = 1.210 CPU-s; reader 0.257. Genome `V=198839 N=0
+S=118840`, entries 30364, digest `83dbec840417bf46` (live equals
+rebuild); child 0.458 user + 0.443 system = 0.901 CPU-s; reader 0.207.
+Genome reads 0.458 child user, inside the 0.80 warm bar; senses is cold
+(`N=1917`) and judged by the slope rule.
+
+Control-adjusted slope against the genome row: `N` delta `1917-0=1917`;
+user `(0.632-0.458)/1.917 = 0.091`, system `(0.578-0.443)/1.917 = 0.070`,
+total `0.162 ms/row`. Both are under the 0.17 single-wave bar, and
+`N=1917` does not satisfy the N>=5000 clause. Trend of control-adjusted
+totals: 09:51 0.159, 11:54 0.130, 12:55 0.117, 13:58 0.103, 15:58 0.097,
+18:01 0.089, 19:01 0.155, 20:01 0.170, 21:02 0.143, 22:03 0.095, 23:04
+0.104, 00:05 0.096, 01:06 0.107, 02:08 0.126, 03:09 0.162. No reopen; the
+due-row seam stays closed.
+
+Standing question: unchanged from 10.316. Next measurement: the 04:00
+wave; the due-cohort rule stays closed unless a wave reads >=0.17 total
+with N>=5000, two consecutive >=0.15 with N>=5000, or user slope >=0.15.
