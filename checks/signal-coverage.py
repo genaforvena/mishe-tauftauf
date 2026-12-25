@@ -533,6 +533,26 @@ def _inactive_known_disposition(home: Path, repo: Path, name: str, now: float, t
     return None
 
 
+def _miskeyed_signal_records(home: Path, repo: Path, name: str, now: float) -> list[str]:
+    """Unexpired disposition keys under ``name:<suffix>``: exact finding answers, not this
+    signal's answer (readers look up the bare name). Named in the cause so the resolver sees
+    the shadow record instead of only 'no disposition' (2026-12-25 wake-waste:iceman-429)."""
+    try:
+        src = str(Path(repo) / "src")
+        if src not in sys.path:
+            sys.path.insert(0, src)
+        from mishe_tauftauf import dispositions
+        prefix = name + ":"
+        return sorted(
+            str(row.get("key")) for row in dispositions.listing(Path(home), now=now)
+            if row.get("expired") is not True
+            and isinstance(row.get("key"), str)
+            and row["key"][:len(prefix)] == prefix
+        )
+    except Exception:  # noqa: BLE001 - a broken store must not forge a mis-key finding
+        return []
+
+
 def _hold_spanning_deadline(home: Path, deadline: float) -> str | None:
     """Describe a current hold whose file predates the disposition deadline.
 
@@ -939,6 +959,10 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                     # registered owner, so name them instead of leaving the reader to
                     # guess whose attention the unchanged reading is waiting for.
                     cause += f"; no disposition; subscriber {', '.join(owners)} owns the answer"
+                    miskeyed = _miskeyed_signal_records(home, repo, name, now)
+                    if miskeyed:
+                        cause += (f"; record(s) under {', '.join(miskeyed)} do not answer "
+                                  f"signal {name}: readers look it up by the bare name")
                 else:
                     # No subscriber registered either: do not write "subscriber  owns
                     # the answer" with an empty name. Say who would have to take it.

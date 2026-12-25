@@ -55,6 +55,21 @@ def set_disposition(home, key, kind, owner, evidence, *, ttl, now=None, role=Non
         # A slice compare, not startswith: the parsing gate (tools/check_parsing.py) counts
         # startswith outside an approved adapter as new parsing debt.
         raise ValueError(f"a signal's disposition key is its bare name, not {key!r}: use {key[len(prefix):]!r}")
+    if ":" in key:
+        # A suffixed key is an exact finding id, never an answer to a registered signal:
+        # every signal reader looks the signal up by bare name, so "wake-waste:<candidate>"
+        # (2026-12-25) sat on disk while signal-coverage kept reporting "no disposition".
+        try:
+            registry = _load_json(Path(home) / "signals" / "registry.json")
+        except (OSError, ValueError):
+            registry = None
+        if isinstance(registry, dict):
+            for signal_name in registry:
+                if (isinstance(signal_name, str) and signal_name
+                        and key[:len(signal_name) + 1] == signal_name + ":"):
+                    raise ValueError(
+                        f"{key!r} is a finding id, not the answer to signal {signal_name!r}: "
+                        f"readers look a signal up by its bare name, use {signal_name!r}")
     if kind not in KINDS:
         raise ValueError("kind must be one of " + ", ".join(KINDS))
     if coverage not in COVERAGES:
