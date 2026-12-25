@@ -36,7 +36,13 @@ resolver can read whether the tail sits on a slow fallback instead of only
 which roles ran long. Measured 2026-12-25 09:00Z (24 h): 11 hard caps,
 9 of them on the nvidia free fallbacks (nemotron-3.5-super-vl-120b x6,
 inkling-2-mini x3) selected when go-a was pace-skipped, tokenrouter was at its
-3-wake cap and codex was cooling.
+3-wake cap and codex was cooling. Measured 2026-12-25 12:00Z, the outcome rows'
+``idle_s``/``procs`` split those 11 into 9 producing at the cap (idle_s 5-67 s:
+slow-model turns right up to minute 35) and 2 silent at cut (idle_s 960/1785 s,
+procs 3: a backgrounded bash job — a full pytest suite, clock_bound
+emit-document — that deferred the post-deadline idle cut until the hard cap
+killed it). The summary reports that split so a busy-model tail is not read as
+a stalled wait and vice versa.
 """
 from __future__ import annotations
 
@@ -60,6 +66,7 @@ WINDOW_S = 24 * 3600.0
 MIN_PAIRED = 20
 RED_P90_S = 1800.0
 RED_HARD_CAPS = 6
+PRODUCING_IDLE_S = 300.0  # engine_process.IDLE_GAP_S: a longer silence past the deadline was deferred by a live wait
 
 
 def _percentile(values: list[float], fraction: float) -> float:
@@ -161,6 +168,11 @@ def read_paired(home: Path, now: float, window_s: float = WINDOW_S):
             "category": _category(outcome_row),
             "at": start,
             "key": key,
+            # State at the cut: a small idle_s means the engine was still producing when the
+            # cap fired; a large idle_s with live procs means the post-deadline idle cut was
+            # deferred by a child or background job the wake was waiting on.
+            "idle_s": outcome_row.get("idle_s"),
+            "procs": outcome_row.get("procs"),
         })
     return records, malformed, negative
 
@@ -203,6 +215,31 @@ def summarise(records: list[dict], window_s: float) -> str:
                  + ", ".join(f"{key} {count}"
                              for key, count in sorted(by_key.items(),
                                                       key=lambda item: (-item[1], item[0]))))
+        # A cap is reached while the wake is still producing (a slow model tail), or after
+        # a long silence with a live child/job (the post-deadline idle cut deferred the run
+        # to the cap: a wait on a background tool, not model turns). The outcome row carries
+        # idle_s and procs (engine_process._cut); older rows without them stay unknown.
+        states: dict[str, list[str]] = {}
+        live_procs = 0
+        for record in caps:
+            idle = record.get("idle_s")
+            if isinstance(idle, (int, float)) and not isinstance(idle, bool):
+                if idle >= PRODUCING_IDLE_S:
+                    state = "silent at cut (idle cut deferred by a live wait)"
+                    procs = record.get("procs")
+                    if isinstance(procs, int) and procs > 0:
+                        live_procs += 1
+                else:
+                    state = "producing"
+            else:
+                state = "unknown"
+            states.setdefault(state, []).append(record["role"])
+        parts = []
+        for state, roles in states.items():
+            who = f" ({', '.join(sorted(roles))})" if state != "producing" else ""
+            extra = f"; procs>0 in {live_procs}" if state.startswith("silent") and live_procs else ""
+            parts.append(f"{state} {len(roles)}{who}{extra}")
+        line += "\nhard-cap state at cut: " + ", ".join(parts)
     slowest = sorted(records, key=lambda record: record["duration"], reverse=True)[:3]
     if slowest:
         line += ("\nlongest: "

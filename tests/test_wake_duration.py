@@ -167,3 +167,22 @@ def test_hard_cap_summary_names_the_selected_candidate(tmp_path):
     assert records[0]["key"] == "omp:nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b:-"
     summary = wd.summarise(records, wd.WINDOW_S)
     assert "hard-cap candidates: omp:nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b:- 1" in summary
+
+
+def test_hard_cap_summary_separates_producing_from_silent_wait(tmp_path):
+    producing = pair(1, 2100.0, role="pub", outcome="timeout", cut="hard_cap")
+    producing[1].update(idle_s=9.6, procs=1)
+    waiting = pair(2, 2100.0, role="genome", outcome="timeout", cut="hard_cap")
+    waiting[1].update(idle_s=1785.0, procs=3)
+    legacy = pair(3, 2100.0, role="senses", outcome="timeout", cut="hard_cap")
+    home = make_home(tmp_path, [producing, waiting, legacy])
+    records, _malformed, _negative = wd.read_paired(home, NOW)
+    summary = wd.summarise(records, wd.WINDOW_S)
+    assert ("hard-cap state at cut: producing 1, silent at cut (idle cut deferred by a live "
+            "wait) 1 (genome); procs>0 in 1, unknown 1 (senses)") in summary
+
+
+def test_hard_cap_state_unknown_without_idle_fields():
+    records = [{"duration": 2100.0, "category": "hard_cap", "role": "discover"}]
+    summary = wd.summarise(records, wd.WINDOW_S)
+    assert "hard-cap state at cut: unknown 1 (discover)" in summary
