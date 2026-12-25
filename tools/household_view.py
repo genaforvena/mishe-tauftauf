@@ -41,7 +41,13 @@ CONTAINMENT_DIR = Path(os.environ.get("MISHE_CONTAINMENT_DIR", "/var/lib/mishe-c
 BUDGET_FILE = SITE / "engine" / "budget.json"
 MAP_STATE_FILE = SITE / "senses" / "map" / "map-state.json"
 RSSI_FP_FILE = SITE / "senses" / "map" / "rssi-fingerprint.json"
+MAP_PRIORS_FILE = SITE / "senses" / "map" / "priors.json"
 MAP_EVIDENCE_MAX_AGE_S = 1800
+# Same source-freshness and held-out gates as tools/map_priors.py and
+# tools/map_render.py; learned priors expire with their source.
+PRIOR_STALE_HOURS = 48
+MIN_HELDOUT = 3
+MIN_HELDOUT_DAYS = 20
 # A ghost label older than this no longer places a person; the window says so plainly.
 BRUNO_STALE_LABEL_H = 168
 STABILITY_WINDOW_S = 7 * 24 * 3600
@@ -1153,6 +1159,89 @@ def map_evidence_line(now=None):
     if not ev["beats_baseline"]:
         return base + " — room placement is no better than a guess"
     return base + " — room placement beats the majority baseline"
+
+def map_priors_line(now=None):
+    """One short derived line on whether learned map priors are fresh and adopted.
+
+    Reads SITE/senses/map/priors.json (written by tools/map_priors.py) and mirrors
+    the freshness/gate/held-out gates of tools/map_render.py's room_prior and
+    tools/map_priors.py's build, without claiming occupancy: missing, stale,
+    undated, future-dated, legacy-validation or not-adopted priors keep the
+    window's hand-set wording.
+    """
+    now = time.time() if now is None else now
+    try:
+        priors, mtime = read_json_file(MAP_PRIORS_FILE)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(priors, dict):
+        return None
+    if mtime is None or not (now - MAP_EVIDENCE_MAX_AGE_S <= mtime <= now + 5):
+        return "MAP LEARNED PRIORS: stale (no fresh learned priors file)"
+    generated = priors.get("generated_utc")
+    if not isinstance(generated, str) or not generated:
+        return "MAP LEARNED PRIORS: hand-set (learned priors undated)"
+    try:
+        generated_at = datetime.fromisoformat(generated)
+    except ValueError:
+        return "MAP LEARNED PRIORS: hand-set (learned priors undated)"
+    if generated_at.tzinfo is None:
+        return "MAP LEARNED PRIORS: hand-set (learned prior time UNKNOWN)"
+    age_s = now - generated_at.timestamp()
+    if age_s > PRIOR_STALE_HOURS * 3600:
+        return "MAP LEARNED PRIORS: stale (learned priors older than %d h)" % PRIOR_STALE_HOURS
+    if age_s < -60:
+        return "MAP LEARNED PRIORS: hand-set (learned priors future-dated)"
+    if priors.get("validation") != "leave-one-day-out":
+        return "MAP LEARNED PRIORS: hand-set (learned validation UNKNOWN)"
+    rooms = priors.get("rooms")
+    if not isinstance(rooms, dict):
+        return None
+    adopted_hours = 0
+    newest_age_h = None
+    heldout_min = None
+    for room_key, room in rooms.items():
+        if not isinstance(room, dict):
+            continue
+        by_hour = room.get("by_hour_utc")
+        if not isinstance(by_hour, dict):
+            continue
+        room_hours = priors.get("room_hours")
+        if isinstance(room_hours, dict):
+            ra = room_hours.get(room_key)
+            if isinstance(ra, dict) and isinstance(ra.get("newest_age_hours"), (int, float)):
+                a = ra["newest_age_hours"]
+                if not isinstance(a, bool) and (newest_age_h is None or a > newest_age_h):
+                    newest_age_h = a
+        for hour in range(24):
+            cell = by_hour.get("%d" % hour)
+            if not isinstance(cell, dict):
+                continue
+            if cell.get("beats_hand_set") is not True:
+                continue
+            heldout_n = cell.get("heldout_n", 0)
+            if not isinstance(heldout_n, (int, float)) or isinstance(heldout_n, bool):
+                continue
+            heldout_days = cell.get("heldout_days")
+            if not isinstance(heldout_days, (int, float)) or isinstance(heldout_days, bool):
+                continue
+            if heldout_n < MIN_HELDOUT or heldout_days < MIN_HELDOUT_DAYS:
+                continue
+            if cell.get("p_active") is None:
+                continue
+            adopted_hours += 1
+            if heldout_min is None or heldout_days < heldout_min:
+                heldout_min = heldout_days
+    if adopted_hours == 0:
+        return "MAP LEARNED PRIORS: hand-set (no adopted hour priors)"
+    if newest_age_h is None:
+        newest_txt = "newest age UNKNOWN"
+    else:
+        newest_txt = "newest %s old" % _age_text(newest_age_h * 3600)
+    held_txt = ("held-out down to %d days" % heldout_min
+                if heldout_min is not None else "held-out days UNKNOWN")
+    return ("MAP LEARNED PRIORS: fresh, %d adopted hour priors; %s; %s"
+            % (adopted_hours, newest_txt, held_txt))
 
 
 def where_is_ilya_line(now=None):
@@ -2378,7 +2467,7 @@ def _fit_lines(lines, max_rows):
             # frame (2026-12-25 live 41-row pane had the note, no curve).
             return ("camera dark" in r or "no ok frame" in r
                     or "hours 00Z..23Z" in r
-                    or r.startswith(("  DAYLIGHT", "  MAP EVIDENCE", "  hint only")))
+                    or r.startswith(("  DAYLIGHT", "  MAP EVIDENCE", "  MAP LEARNED PRIORS", "  hint only")))
         while len(head) + len(transcript) + len(tail) > max_rows - 1 and len(tail) > 6:
             drop = next((i for i in range(1, len(tail))
                          if not _protected(tail[i])
@@ -2578,6 +2667,9 @@ def draw(max_rows=None):
     out += rhythm_lines(now)
     out.append("")
     out.append(where_is_ilya_line(time.time()))
+    priors = map_priors_line(time.time())
+    if priors:
+        out.append("  " + priors)
     out.append(map_evidence_line(time.time()) or
                "  MAP EVIDENCE: UNKNOWN (no fresh RSSI fingerprint or map state)")
     best = None

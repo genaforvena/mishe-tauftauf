@@ -1169,6 +1169,95 @@ def test_map_evidence_line_fails_closed(tmp_path, monkeypatch):
     os.utime(state, (now - hv.MAP_EVIDENCE_MAX_AGE_S - 120,) * 2)
     assert hv.map_evidence_line(now) is None                        # stale renderer
 
+def test_map_priors_line_is_fresh_when_priors_are_fresh_and_adopted(tmp_path, monkeypatch):
+    import json, os, time
+    from datetime import datetime, timezone
+    now = time.time()
+    priors = tmp_path / "priors.json"
+    doc = {
+        "generated_utc": datetime.fromtimestamp(now - 3600, timezone.utc).isoformat(),
+        "validation": "leave-one-day-out",
+        "room_hours": {"bedroom": {"newest_age_hours": 2.0}},
+        "rooms": {
+            "bedroom": {
+                "by_hour_utc": {
+                    "0": {
+                        "beats_hand_set": True,
+                        "heldout_n": 10,
+                        "heldout_days": 20,
+                        "p_active": 0.6,
+                        "n": 10,
+                    }
+                },
+                "night_gate": {"adopted": True},
+                "day_gate": {"adopted": True},
+            }
+        },
+    }
+    priors.write_text(json.dumps(doc))
+    os.utime(priors, (now, now))
+    monkeypatch.setattr(hv, "MAP_PRIORS_FILE", priors)
+    line = hv.map_priors_line(now)
+    assert line.startswith("MAP LEARNED PRIORS: fresh,"), line
+    assert "adopted hour priors" in line and "newest 2 h old" in line, line
+    assert "held-out down to 20 days" in line, line
+
+
+def test_map_priors_line_is_stale_when_mtime_is_old(tmp_path, monkeypatch):
+    import os, time
+    now = time.time()
+    priors = tmp_path / "priors.json"
+    priors.write_text("{}")
+    os.utime(priors, (now - hv.MAP_EVIDENCE_MAX_AGE_S - 60, now - hv.MAP_EVIDENCE_MAX_AGE_S - 60))
+    monkeypatch.setattr(hv, "MAP_PRIORS_FILE", priors)
+    assert hv.map_priors_line(now) == "MAP LEARNED PRIORS: stale (no fresh learned priors file)"
+
+
+def test_map_priors_line_is_hand_set_when_generated_utc_missing(tmp_path, monkeypatch):
+    import json, os, time
+    now = time.time()
+    priors = tmp_path / "priors.json"
+    doc = {"validation": "leave-one-day-out", "rooms": {}}
+    priors.write_text(json.dumps(doc))
+    os.utime(priors, (now, now))
+    monkeypatch.setattr(hv, "MAP_PRIORS_FILE", priors)
+    assert hv.map_priors_line(now) == "MAP LEARNED PRIORS: hand-set (learned priors undated)"
+
+
+def test_map_priors_line_is_none_when_file_missing(tmp_path, monkeypatch):
+    import time
+    now = time.time()
+    monkeypatch.setattr(hv, "MAP_PRIORS_FILE", tmp_path / "does-not-exist.json")
+    assert hv.map_priors_line(now) is None
+
+
+def test_map_priors_line_keeps_hand_set_when_no_hour_is_adopted(tmp_path, monkeypatch):
+    import json, os, time
+    from datetime import datetime, timezone
+    now = time.time()
+    priors = tmp_path / "priors.json"
+    doc = {
+        "generated_utc": datetime.fromtimestamp(now - 3600, timezone.utc).isoformat(),
+        "validation": "leave-one-day-out",
+        "room_hours": {"bedroom": {"newest_age_hours": 2.0}},
+        "rooms": {
+            "bedroom": {
+                "by_hour_utc": {
+                    "0": {
+                        "beats_hand_set": False,
+                        "heldout_n": 50,
+                        "heldout_days": 30,
+                        "p_active": 0.5,
+                    }
+                },
+                "night_gate": {"adopted": True},
+            }
+        },
+    }
+    priors.write_text(json.dumps(doc))
+    os.utime(priors, (now, now))
+    monkeypatch.setattr(hv, "MAP_PRIORS_FILE", priors)
+    assert hv.map_priors_line(now) == "MAP LEARNED PRIORS: hand-set (no adopted hour priors)"
 
 def test_where_is_ilya_line_states_the_weak_test_and_stale_phone(tmp_path, monkeypatch):
     import json
