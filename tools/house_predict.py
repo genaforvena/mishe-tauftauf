@@ -10,6 +10,10 @@ two plain baselines that every later net must beat:
            clipped to 0..1. It is judged against the BETTER baseline on the hours where all three forecast;
            it counts only with MIN_PAIRS such hours. A net that cannot forecast an hour never blocks the baselines.
 
+Every verdict carries a paired 95% CI from a day-clustered bootstrap (UTC date clusters, BOOT_DRAWS draws,
+BOOT_SEED). "beats"/"loses" is said only when the edge is >=5% AND the CI excludes 0 and MIN_DAYS distinct
+days exist; a >=5% edge whose CI crosses 0 is "not robust". The score row carries `edge` and `ci`.
+
 Each run (hour c = the current UTC hour) writes, for every target, net and horizon h in {1, 24},
 one forecast for the hour that starts at c + h hours: strictly in the future, built only from complete
 hours before c. Later runs score a forecast when that hour's row reaches the store.
@@ -46,6 +50,7 @@ import hashlib
 import json
 import math
 import os
+import random
 import statistics
 import sys
 import time
@@ -59,6 +64,10 @@ FIT_PAIRS = 168                     # damp: its coefficient is fitted on the las
 STALE_S = 4 * HOUR
 UNOBSERVED_AFTER_S = 6 * HOUR
 MIN_PAIRS = 24
+BOOT_DRAWS = 2000                    # day-clustered paired bootstrap draws for a verdict CI
+BOOT_SEED = 7
+MIN_DAYS = 3                         # fewer distinct UTC days than this: no CI, verdict is UNKNOWN
+DAY = 86400
 MIN_LABEL_HOURS = 8                  # a label with fewer held-out hours is `thin`, not scored
 LABELS_NAME = Path("analysis") / "text-around-us-labels.jsonl"
 HOW_KEEP = 8
@@ -333,7 +342,7 @@ def verify_chain(path: Path) -> dict:
 
 
 def fresh_state() -> dict:
-    return {"v": 1, "last": {}, "pending": {}, "agg": {}, "surprises": [],
+    return {"v": 2, "last": {}, "pending": {}, "agg": {}, "surprises": [],
             "counts": {"forecasts": 0, "scored": 0, "unobserved": 0}, "first_live": None}
 
 
@@ -343,11 +352,21 @@ def agg_slot(state: dict, slug: str, h: int) -> dict:
     lack a net (written before it existed) get it here, so a new net never blocks the baselines."""
     slot = state["agg"].setdefault(f"{slug}|{h}", {"nets": {}, "pair": {"n": 0, "abs": {}}, "recent": []})
     tri = slot.setdefault("tri", {"n": 0, "abs": {}})
+    slot["pair"].setdefault("days", {})
+    tri.setdefault("days", {})
     for n in NETS:
         slot["nets"].setdefault(n, {"n": 0, "abs": 0.0})
         slot["pair"]["abs"].setdefault(n, 0.0)
         tri["abs"].setdefault(n, 0.0)
     return slot
+
+
+def _day_add(days: dict, t: float, errs: dict, nets: tuple) -> None:
+    """Fold one scored hour's paired errors into its UTC day cluster (the unit the CI resamples)."""
+    d = days.setdefault(str(int(t // DAY)), {"n": 0, **{n: 0.0 for n in nets}})
+    d["n"] += 1
+    for n in nets:
+        d[n] += errs[n]
 
 
 def apply_scored(state: dict, scored: list) -> None:
@@ -371,12 +390,14 @@ def apply_scored(state: dict, scored: list) -> None:
             slot["pair"]["n"] += 1
             for n in BASELINES:
                 slot["pair"]["abs"][n] += errs[n]
+            _day_add(slot["pair"]["days"], t, errs, BASELINES)
             slot["recent"] = (slot["recent"] + [[t, {n: round(errs[n], 4) for n in errs}]])[-RECENT:]
         if all(n in errs for n in NETS):
             slot = agg_slot(state, slug, h)
             slot["tri"]["n"] += 1
             for n in NETS:
                 slot["tri"]["abs"][n] += errs[n]
+            _day_add(slot["tri"]["days"], t, errs, NETS)
         state["counts"]["scored"] += len(errs)
 
 
@@ -418,7 +439,7 @@ def rebuild_state(log: Path) -> dict:
 def load_state(path: Path, log: Path) -> dict:
     try:
         doc = json.loads(path.read_text())
-        if isinstance(doc, dict) and doc.get("v") == 1 and isinstance(doc.get("pending"), dict):
+        if isinstance(doc, dict) and doc.get("v") == 2 and isinstance(doc.get("pending"), dict):
             return doc
     except (OSError, ValueError):
         pass
@@ -428,32 +449,86 @@ def load_state(path: Path, log: Path) -> dict:
 def table_row(slot: dict) -> dict:
     p = slot["pair"]
     row = {"n": p["n"], "mae": {n: (p["abs"][n] / p["n"] if p["n"] else None) for n in BASELINES}}
-    row["verdict"] = verdict(row)
+    row["verdict"] = verdict(row, p.get("days"))
     t = slot.get("tri", {"n": 0, "abs": {}})
-    row["damp"] = net_row(t["n"], {n: (t["abs"][n] / t["n"] if t["n"] else None) for n in NETS})
+    row["damp"] = net_row(t["n"], {n: (t["abs"][n] / t["n"] if t["n"] else None) for n in NETS}, t.get("days"))
     return row
 
 
-def net_row(n: int, mae: dict) -> dict:
-    """The damped net against the better baseline on the same hours. Counts only with MIN_PAIRS such hours."""
-    row = {"n": n, "mae": mae, "edge": None}
+def _bootstrap_ci(days: dict | None, nets: tuple, edge_fn) -> list[float] | None:
+    """95% CI of a paired edge by resampling UTC days with replacement (BOOT_DRAWS draws, BOOT_SEED).
+    Each day is one cluster carrying that day's per-net absolute-error sums; the edge is a ratio of
+    pooled sums, so the pair count cancels and the cluster is the minimum dependence unit for
+    autocorrelated hourly errors. None when fewer than MIN_DAYS days exist or almost every draw is
+    degenerate (a zero denominator)."""
+    clusters = [tuple(float(d[n]) for n in nets) for d in (days or {}).values() if d.get("n")]
+    if len(clusters) < MIN_DAYS:
+        return None
+    rng = random.Random(BOOT_SEED)
+    out = []
+    k = len(clusters)
+    for _ in range(BOOT_DRAWS):
+        sums = [0.0] * len(nets)
+        for _ in range(k):
+            c = clusters[rng.randrange(k)]
+            for j in range(len(sums)):
+                sums[j] += c[j]
+        e = edge_fn(sums)
+        if e is not None and math.isfinite(e):
+            out.append(e)
+    if len(out) < BOOT_DRAWS * 9 // 10:
+        return None
+    out.sort()
+    return [out[int(0.025 * (len(out) - 1))], out[int(0.975 * (len(out) - 1))]]
+
+
+def _baseline_edge(sums) -> float | None:
+    persist, how = sums
+    return None if persist <= 0 else 1 - how / persist
+
+
+def _damped_edge(sums) -> float | None:
+    persist, how, damp = sums
+    better = min(persist, how)
+    return None if better <= 0 else 1 - damp / better
+
+
+def _robust(edge: float, ci: list[float] | None) -> bool:
+    """A practical edge (>=5%) counts as a win only when the 95% day-clustered CI lies on its side of 0."""
+    if ci is None or abs(edge) < 0.05:
+        return False
+    return ci[0] > 0 if edge > 0 else ci[1] < 0
+
+
+def net_row(n: int, mae: dict, days: dict | None = None) -> dict:
+    """The damped net against the better baseline on the same hours. Counts only with MIN_PAIRS such hours,
+    and calls it a win only when the edge is >=5% AND the day-clustered 95% CI excludes 0."""
+    row = {"n": n, "mae": mae, "edge": None, "ci": None}
     better = min(mae["persist"], mae["how"]) if n and mae["persist"] is not None and mae["how"] is not None else None
     if n < MIN_PAIRS or mae.get("damp") is None or better is None:
         row["verdict"] = f"too few ({n}/{MIN_PAIRS})"
-    elif better == 0:
+        return row
+    clusters = [d for d in (days or {}).values() if d.get("n")]
+    if len(clusters) < MIN_DAYS:
+        row["verdict"] = f"too few days ({len(clusters)}/{MIN_DAYS})"
+        return row
+    if better == 0:
         row["verdict"] = "no difference"
+        return row
+    edge = 1 - mae["damp"] / better
+    row["edge"] = round(edge, 3)
+    ci = _bootstrap_ci(days, NETS, _damped_edge)
+    row["ci"] = None if ci is None else [round(ci[0], 3), round(ci[1], 3)]
+    if edge >= 0.05:
+        row["verdict"] = "damped beats the better baseline" if _robust(edge, ci) else "not robust"
+    elif edge <= -0.05:
+        row["verdict"] = "damped loses to the better baseline" if _robust(edge, ci) else "not robust"
     else:
-        row["edge"] = round(1 - mae["damp"] / better, 3)
-        if row["edge"] >= 0.05:
-            row["verdict"] = "damped beats the better baseline"
-        elif row["edge"] <= -0.05:
-            row["verdict"] = "damped loses to the better baseline"
-        else:
-            row["verdict"] = "no difference"
+        row["verdict"] = "no difference"
     return row
 
 
-def verdict(row: dict) -> str:
+def verdict(row: dict, days: dict | None = None) -> str:
     n, m = row["n"], row["mae"]
     if n < MIN_PAIRS or m["persist"] is None or m["how"] is None:
         return f"too few ({n}/{MIN_PAIRS})"
@@ -463,10 +538,16 @@ def verdict(row: dict) -> str:
     if edge is None:
         return "last value wins"
     row["edge"] = round(edge, 3)
+    clusters = [d for d in (days or {}).values() if d.get("n")]
+    if len(clusters) < MIN_DAYS:
+        row["ci"] = None
+        return f"too few days ({len(clusters)}/{MIN_DAYS})"
+    ci = _bootstrap_ci(days, BASELINES, _baseline_edge)
+    row["ci"] = None if ci is None else [round(ci[0], 3), round(ci[1], 3)]
     if edge >= 0.05:
-        return "same-hour beats last-value"
+        return "same-hour beats last-value" if _robust(edge, ci) else "not robust"
     if edge <= -0.05:
-        return "last-value beats same-hour"
+        return "last-value beats same-hour" if _robust(edge, ci) else "not robust"
     return "no difference"
 
 
@@ -479,24 +560,28 @@ def replay(series: dict, hours: list, days: int = 14) -> dict:
     lo = max(hours) - days * 24 * HOUR
     for slug, s in series.items():
         for h in HORIZONS:
-            n, sums = 0, {k: 0.0 for k in BASELINES}
-            tn, tsums = 0, {k: 0.0 for k in NETS}
+            n, sums, pdays = 0, {k: 0.0 for k in BASELINES}, {}
+            tn, tsums, tdays = 0, {k: 0.0 for k in NETS}, {}
             for t in sorted(s.values):
                 if t < lo:
                     continue
                 c = t - h * HOUR
                 f = {net: s.forecast(net, c, h) for net in NETS}
                 if all(f[net] is not None for net in BASELINES):
+                    errs = {net: abs(f[net][0] - s.values[t]) for net in BASELINES}
                     n += 1
                     for net in BASELINES:
-                        sums[net] += abs(f[net][0] - s.values[t])
+                        sums[net] += errs[net]
+                    _day_add(pdays, t, errs, BASELINES)
                 if all(v is not None for v in f.values()):
+                    errs = {net: abs(f[net][0] - s.values[t]) for net in NETS}
                     tn += 1
                     for net in NETS:
-                        tsums[net] += abs(f[net][0] - s.values[t])
+                        tsums[net] += errs[net]
+                    _day_add(tdays, t, errs, NETS)
             row = {"n": n, "mae": {net: (sums[net] / n if n else None) for net in BASELINES}}
-            row["verdict"] = verdict(row)
-            row["damp"] = net_row(tn, {net: (tsums[net] / tn if tn else None) for net in NETS})
+            row["verdict"] = verdict(row, pdays)
+            row["damp"] = net_row(tn, {net: (tsums[net] / tn if tn else None) for net in NETS}, tdays)
             out[f"{slug}|{h}"] = row
     return out
 

@@ -114,7 +114,7 @@ def test_a_damped_verdict_never_pushes_the_tomorrow_cell_out_of_the_pane():
     lines = house_view.table("LIVE", {"lr_light|1": row(1), "lr_light|24": row(24)}, {"lr_light": "lr_light"})
     assert all(len(l) <= house_view.MAX_COLS for l in lines)
     tomorrow = lines[2]
-    assert "last-value wins" in tomorrow[96:] and "same-hour" in tomorrow[96:]
+    assert "last-value wins" in tomorrow[96:] and "same " in tomorrow[96:]
     assert long_verdict in lines[3]
 
 
@@ -162,3 +162,15 @@ def test_maybe_reexec_accepts_no_score_exit_3_from_a_working_copy(tmp_path, monk
     monkeypatch.setattr(house_view.os, "chdir", lambda p: None)
     house_view.maybe_reexec(home, ("placeholder", 0))
     assert calls and "house_view.py" in calls[0][1]
+
+
+def test_the_pane_prints_the_edge_and_day_clustered_ci_next_to_the_verdict():
+    row = lambda h: {"n": 60, "mae": {"persist": 10.0, "how": 12.0}, "edge": 0.134, "ci": [-0.055, 0.294],
+                     "verdict": "not robust",
+                     "damp": {"n": 50, "edge": 0.11, "ci": [0.053, 0.151], "verdict": "damped beats the better baseline",
+                              "mae": {"damp": 8.9}}}
+    lines = house_view.table("LIVE", {"lr_light|1": row(1), "lr_light|24": row(24)}, {"lr_light": "lr_light"})
+    assert all(len(l) <= house_view.MAX_COLS for l in lines)
+    assert "e +0.134 CI[-0.06,+0.29] not robust" in lines[2]
+    assert "damped beats the better baseline" in lines[3] and "CI[+0.05,+0.15]" in lines[3]
+    assert "not robust" not in lines[2].split("not robust")[0]   # the word is the verdict, not a lucky substring

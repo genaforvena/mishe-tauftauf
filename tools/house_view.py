@@ -116,10 +116,22 @@ def spark(values) -> str:
     return "".join("·" if v is None else SPARK[0 if hi == lo else int((v - lo) / (hi - lo) * 7)] for v in values)
 
 
+def _ci(c) -> str:
+    """A paired day-clustered 95% interval as shown next to the edge; UNKNOWN when the data is too thin."""
+    if not (isinstance(c, list) and len(c) == 2 and all(finite(x) for x in c)):
+        return ""
+    return f" CI[{c[0]:+.2f},{c[1]:+.2f}]"
+
+
+def _edge(r) -> str:
+    return f" e {r['edge']:+.3g}" if finite(r.get("edge")) else ""
+
+
 def table(title, rows, labels) -> list:
     # Each horizon's baselines sit on the row; the damped net gets its own continuation line,
-    # so the h=24 cell stays at column 96 and inside the MAX_COLS pane width.
-    out = [title, f"  {'target':<26}{'next hour (h=1)':<70}{'same hour tomorrow (h=24)'}"]
+    # so the h=24 cell stays at column 96 and inside the MAX_COLS pane width. The edge and its
+    # day-clustered 95% CI sit next to the verdict word, which says "wins" only when the CI excludes 0.
+    out = [title, f"  {'target':<24}{'next hour (h=1)':<72}{'same hour tomorrow (h=24)'}"]
     for slug, label in labels.items():
         cells, damps = [], []
         for h in (1, 24):
@@ -130,15 +142,15 @@ def table(title, rows, labels) -> list:
                 continue
             m = r["mae"]
             word = {"same-hour beats last-value": "same-hour wins", "last-value beats same-hour": "last-value wins"}.get(r["verdict"], r["verdict"])
-            cells.append(f"n={r['n']:<4} last-value {fmt(m['persist']):>6}  same-hour {fmt(m['how']):>6}  {word}")
+            cells.append(f"n={r['n']} last {fmt(m['persist']):>6} same {fmt(m['how']):>6}{_edge(r)}{_ci(r.get('ci'))} {word}")
             d = r.get("damp") or {}
-            damps.append(f"damped {fmt((d.get('mae') or {}).get('damp')):>6} n={d.get('n', 0)} {d.get('verdict', '')}"
+            damps.append(f"damped {fmt((d.get('mae') or {}).get('damp')):>6} n={d.get('n', 0)}{_edge(d)}{_ci(d.get('ci'))} {d.get('verdict', '')}"
                          if d.get("n") else None)
-        out.append(f"  {label:<26}{cells[0]:<70}{cells[1]}")
+        out.append(f"  {label:<24}{cells[0]:<72}{cells[1]}")
         # one continuation line per horizon: the damped verdict can be long, so it never shares a row
         for h, damp in zip((1, 24), damps):
             if damp:
-                out.append(f"  {'':<26}h={h:<3}{damp}")
+                out.append(f"  {'':<24}h={h:<3}{damp}")
     return out
 
 
@@ -164,8 +176,9 @@ def render(home: Path, now: float, score: dict, tail: dict, *, max_rows: int = M
     lines.append("")
     reading = ("Reading: " + ("no live forecast has been scored yet; the first land within the hour. " if not scored else
                              f"{scored} live forecasts scored so far. ")
-               + (f"On replayed history the usual hour beats 'nothing changes' for tomorrow on {wins24} of {len(day)} targets, "
-                  f"and for the next hour 'nothing changes' still wins on {wins1} of {len(hr)}." if day or hr else "No replay is available yet.")
+               + (f"On replayed history the usual hour robustly beats 'nothing changes' for tomorrow on {wins24} of {len(day)} targets, "
+                  f"and for the next hour 'nothing changes' robustly wins on {wins1} of {len(hr)}." if day or hr else "No replay is available yet.")
+               + " A win needs an edge of at least 5% AND a day-clustered 95% CI (shown as CI[lo,hi]) excluding 0; otherwise it reads 'not robust' or 'no difference'."
                + " A net matters only when it beats BOTH plain guesses on forecasts made in advance; replay is retrospective and is not live skill.")
     lines += textwrap.wrap(reading, width=MAX_COLS - 4, initial_indent="  ", subsequent_indent="    ")
     lines.append("")

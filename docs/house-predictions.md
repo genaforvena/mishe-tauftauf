@@ -19,6 +19,18 @@ squares on the last 168 forecasts it could have made. Its edge is read only on t
 forecast, against the better of the two guesses, and it counts only once there are at least 24 such hours.
 A net that cannot forecast an hour does not block the two guesses from being scored.
 
+**A win needs paired uncertainty, not just a point edge.** The hours are autocorrelated, so a
+5% edge on a few hundred hourly pairs can easily be noise. Every edge is shown with a 95% interval
+from a day-clustered paired bootstrap: the scored hours are grouped by UTC date (one cluster per day,
+carrying that day's per-net absolute-error sums), dates are resampled with replacement (2000 draws,
+seed 7), and the pooled edge is recomputed on each draw. A verdict says
+`same-hour beats last-value`, `last-value beats same-hour`, `damped beats the better baseline` or
+`damped loses to the better baseline` only when the edge is at least 5% in magnitude AND the interval
+excludes 0 (and at least three distinct UTC days exist; with fewer it reads `too few days`). A >=5%
+edge whose interval crosses 0 reads `not robust`; anything under 5% reads `no difference`. The window
+prints the edge (`e`) and interval (`CI[lo,hi]`) next to the verdict, and its Reading line counts
+only robust wins. Spoken labels use the same gate in the form of Wilson bounds.
+
 **The log cannot be quietly changed.** `features/predictions.jsonl` is append-only and every line carries
 the hash of the line before it. If a line is edited or removed the chain reads `BROKEN` in the window. A
 forecast is never made from missing data, and an hour that was not measured is `unobserved`, never an error
@@ -54,6 +66,8 @@ no camera row — or, for motion, a pre-fix all-dim hour whose motion is unmeasu
 the `labels` section of `predictions-score.json` and `labels_kept` in the duty detail. Labels never
 feed a forecast.
 
-**Limits.** Two baselines and seven targets are a start, not a finding. With about two weeks of history the
-weekly rhythm is not yet visible, so `same-hour` is mostly a daily rhythm. A forecast made while a sensor was
-down is simply absent. The log and score are derived numbers only.
+**Limits.** The date-cluster bootstrap treats each UTC day as one block, so within-day
+autocorrelation is not counted; a weekly rhythm shared across days would still look tighter than it
+is. Two baselines and seven targets are a start, not a finding. With about two weeks of history the
+weekly rhythm is not yet visible, so `same-hour` is mostly a daily rhythm. A forecast made while a
+sensor was down is simply absent. The log and score are derived numbers only.

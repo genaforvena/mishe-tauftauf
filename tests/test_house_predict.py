@@ -212,13 +212,66 @@ def test_the_damped_net_must_not_block_the_baselines_pair_and_old_state_slots_ga
     assert hp.table_row(slot)["damp"]["verdict"].startswith("too few")
 
 
-def test_damped_is_judged_against_the_better_baseline_with_enough_pairs_only():
-    row = hp.net_row(30, {"persist": 10.0, "how": 12.0, "damp": 8.5})
-    assert row["edge"] == 0.15 and row["verdict"] == "damped beats the better baseline"
-    assert hp.net_row(30, {"persist": 10.0, "how": 12.0, "damp": 10.2})["verdict"] == "no difference"
-    assert hp.net_row(30, {"persist": 10.0, "how": 12.0, "damp": 11.0})["verdict"] == "damped loses to the better baseline"
-    assert hp.net_row(23, {"persist": 10.0, "how": 12.0, "damp": 1.0})["verdict"].startswith("too few")
-    assert hp.net_row(30, {"persist": 10.0, "how": 12.0, "damp": None})["verdict"].startswith("too few")
+def day_clusters(persist, how, damp=None, days=4, n=10):
+    """Per-UTC-day paired abs-error sums with the same ratio on every day: a tight CI around one edge."""
+    out = {}
+    for d in range(days):
+        row = {"n": n, "persist": persist, "how": how}
+        if damp is not None:
+            row["damp"] = damp
+        out[str(100 + d)] = row
+    return out
+
+
+def test_damped_is_judged_against_the_better_baseline_with_enough_pairs_and_a_robust_ci():
+    cases = {"persist": 10.0, "how": 12.0}
+    days = day_clusters(10.0, 12.0, 8.5)
+    row = hp.net_row(30, {**cases, "damp": 8.5}, days)
+    assert row["edge"] == 0.15 and row["ci"] == [0.15, 0.15] and row["verdict"] == "damped beats the better baseline"
+    assert hp.net_row(30, {**cases, "damp": 10.2}, day_clusters(10.0, 12.0, 10.2))["verdict"] == "no difference"
+    assert hp.net_row(30, {**cases, "damp": 11.0}, day_clusters(10.0, 12.0, 11.0))["verdict"] == "damped loses to the better baseline"
+    assert hp.net_row(23, {**cases, "damp": 1.0}, days)["verdict"].startswith("too few")
+    assert hp.net_row(30, {**cases, "damp": None}, days)["verdict"].startswith("too few")
+    assert hp.net_row(30, {**cases, "damp": 8.5}, day_clusters(10.0, 12.0, 8.5, days=2))["verdict"].startswith("too few days")
+
+
+def test_a_damped_edge_whose_day_clustered_ci_crosses_zero_is_not_called_a_win():
+    # a +15% pooled edge that flips sign across days: point estimate >=5%, CI spans 0 -> not robust
+    days = {str(100 + i): {"n": 10, "persist": 100.0 if i % 2 else 10.0, "how": 120.0 if i % 2 else 12.0,
+                           "damp": 12.0 if i % 2 else 80.0} for i in range(6)}
+    row = hp.net_row(60, {"persist": 55.0, "how": 66.0, "damp": 46.0}, days)
+    assert row["edge"] > 0.05 and row["ci"][0] < 0 < row["ci"][1] and row["verdict"] == "not robust"
+
+
+def test_baseline_verdict_needs_a_day_clustered_ci_excluding_zero():
+    # strong day-level agreement: same-hour beats last-value by 20% on every day
+    days = day_clusters(10.0, 8.0, days=5)
+    row = {"n": 50, "mae": {"persist": 10.0, "how": 8.0}}
+    assert hp.verdict(row, days) == "same-hour beats last-value" and row["edge"] == 0.2 and row["ci"] == [0.2, 0.2]
+    # pooled edge +6.7% from days that disagree in sign: CI crosses 0 -> not robust
+    split = {str(100 + i): {"n": 10, "persist": 100.0, "how": 70.0 if i < 4 else 140.0} for i in range(6)}
+    row = {"n": 60, "mae": {"persist": 100.0, "how": (4 * 70.0 + 2 * 140.0) / 6}}
+    assert hp.verdict(row, split) == "not robust" and row["ci"][0] < 0 < row["ci"][1]
+    assert hp.verdict({"n": 60, "mae": {"persist": 10.0, "how": 9.7}}, day_clusters(10.0, 9.7)) == "no difference"
+    assert hp.verdict({"n": 60, "mae": {"persist": 10.0, "how": 8.0}}, day_clusters(10.0, 8.0, days=2)).startswith("too few days")
+    assert hp.verdict({"n": 23, "mae": {"persist": 10.0, "how": 8.0}}, days).startswith("too few")
+
+
+def test_scored_hours_are_folded_into_utc_day_clusters_and_survive_a_rebuild(tmp_path):
+    make_site(tmp_path, 72)
+    hp.run(tmp_path, D0 + 72 * 3600 + 60)
+    with open(tmp_path / "features" / "house-hourly.jsonl", "a") as fh:
+        for i in (72, 73):
+            fh.write(json.dumps(cam_row(D0 + i * 3600, 130.0)) + "\n")
+    hp.run(tmp_path, D0 + 74 * 3600 + 60)
+    state = json.loads((tmp_path / "features" / "predictions.state.json").read_text())
+    slot = state["agg"]["lr_light|1"]
+    assert sum(d["n"] for d in slot["pair"]["days"].values()) == 1
+    assert sum(d["n"] for d in slot["tri"]["days"].values()) == 0        # no damped forecast on constant motion/light fit
+    (tmp_path / "features" / "predictions.state.json").unlink()
+    hp.run(tmp_path, D0 + 74 * 3600 + 120)
+    rebuilt = json.loads((tmp_path / "features" / "predictions.state.json").read_text())
+    assert rebuilt["agg"]["lr_light|1"]["pair"]["days"] == slot["pair"]["days"]
 
 
 def label(t, category, room="living room"):
