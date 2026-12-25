@@ -565,3 +565,14 @@ haiku and iceman while keeping it admitted as last resort; the dry-run then pick
 iceman, with haiku the next eligible candidate. Revert to the backup if claude's
 7 d window passes 80% as haiku picks rise for lack of free capacity, or if inkling
 is selected more than a handful of times in 24 h and cuts stay above its 23% rate.
+
+Measured 2026-12-25 10:02Z (interim recheck, 54 min after the nemotron demotion):
+the three heavy roles have 18 selects and 17 outcome rows since 05:08:32Z —
+tokenrouter deepseek 9 outcomes and iceman 8 — all 17 yielded, 0 losses, with no
+nemotron or haiku select. In the same three roles earlier today (00:00-05:08Z) 2
+of 11 outcomes were lost (one nemotron hard cap, one inkling stall). Two cuts
+happened outside those roles after 05:08Z (witness inkling hard cap 05:11Z,
+health nemotron hard cap 09:35Z), so the last-resort candidates still cut when
+overflow reaches them. claude's 7 d window was 50% used at 10:01Z, so the 80%
+revert trigger is not met. n=17 is still small; the 7 d recheck stays 2026-12-26
+04:57Z.
