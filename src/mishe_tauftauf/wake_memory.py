@@ -47,6 +47,7 @@ silently worked around.
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 from pathlib import Path
@@ -157,7 +158,12 @@ def memory_high_path(unit: str) -> Path | None:
     own = early_floor.own_control_dir()
     if own is not None and own[0] == unit:
         return own[1]
-    from .proc_table import cgroup_dir
+    from .proc_table import cgroup_dir, cgroup_unit_name
+    pid = str(os.getpid())
+    if cgroup_unit_name(pid) == unit:
+        own_dir = cgroup_dir(pid)
+        if own_dir is not None:
+            return own_dir
     pid = work_boundary.unit_properties(unit, "MainPID").get("MainPID", "")
     if not pid.isdigit() or pid == "0":
         return None

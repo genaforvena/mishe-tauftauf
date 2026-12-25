@@ -55,6 +55,26 @@ def test_own_cgroup_is_resolved_without_a_systemd_lookup(monkeypatch, tmp_path):
     assert wake_memory.memory_high_path(unit) == control
 
 
+def test_own_unguarded_unit_is_resolved_without_a_systemd_lookup(monkeypatch, tmp_path):
+    """A delivery unit is outside early_floor's guarded prefixes but still resolves its own cgroup.
+
+    Inside the rtail delivery unit the delivery-check tests monkeypatch ``subprocess.run``;
+    a systemctl lookup there raised AttributeError and failed six script tests, blocking
+    the promotion of the commit that added the guard.
+    """
+    from mishe_tauftauf import proc_table
+
+    unit = "rtail-moving-pin-delivery-225035.service"
+    control = tmp_path / "cgroup"
+    control.mkdir()
+    monkeypatch.setattr(early_floor, "_own_cgroup", lambda: None)
+    monkeypatch.setattr(proc_table, "cgroup_unit_name", lambda pid: unit)
+    monkeypatch.setattr(proc_table, "cgroup_dir", lambda pid: control)
+    monkeypatch.setattr(wake_memory.work_boundary, "unit_properties",
+                        lambda *args, **kwargs: pytest.fail("systemd lookup in the guard path"))
+    assert wake_memory.memory_high_path(unit) == control
+
+
 def test_another_unit_still_uses_the_systemd_main_pid(monkeypatch, tmp_path):
     from mishe_tauftauf import proc_table
 
