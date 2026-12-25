@@ -689,7 +689,8 @@ unreadable or malformed trip record adds no clause, never a guessed cause.
 The units run whatever `SITE_HOME/runtime/current` names; their `PYTHONPATH` points
 at that path, not at a release. A checked release lands by moving that pin through
 the delivery path in [Wall coordination](wall-coordination.md). Wakes already running keep
-the release they started on.
+the release they started on: the package resolves its own directory once at import, so
+later imports in that process still read the starting release even after the pin moves.
 
 ## When a unit fails
 
