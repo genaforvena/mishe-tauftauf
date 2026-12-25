@@ -78,6 +78,20 @@ def point(home, source):
     return flip_us
 
 
+def _release_sha(home, source):
+    """The commit a release directory names.
+
+    The directory under ``releases/`` is named for its sha; a legacy hand-composed sibling
+    pin has no ``.git``, so git walks up to the sibling checkout and reports that repo's
+    HEAD instead of the main sha the pin names.
+    """
+    release = Path(home).resolve() / "releases"
+    target = Path(source).resolve()
+    if target.parent == release and len(target.name) == 40 and all(c in "0123456789abcdef" for c in target.name):
+        return target.name
+    return boundary.head(source)
+
+
 def _mirror_pin_record(home, source):
     """Write ``health/runtime-release.json`` from the pointer that was just moved.
 
@@ -85,13 +99,33 @@ def _mirror_pin_record(home, source):
     every pointer move (advance, rollback, revert) refreshes it. Nothing else
     writes it; a hand-edited record would drift from ``runtime/current``.
     """
-    sha = boundary.head(source)
+    sha = _release_sha(home, source)
     path = Path(home) / "health" / "runtime-release.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps({"version": 1, "source": str(source), "sha": sha,
                                      "session": "mishe-self-development-current"}) + "\n")
     temporary.replace(path)
+
+
+def _rollback_release(home, repo, previous, sync_repo=None):
+    """The tree a failed activation rolls back to: the running release when it is intact.
+
+    A sibling pin hand-composed on 2026-12-16 has no ``.git`` and no worktree registration;
+    ``materialize`` refuses it (git walks up to the sibling checkout and answers that repo's
+    HEAD), yet its own bytes are the exact previous running state rollback must restore.
+    """
+    old = Path(home) / "releases" / previous
+    if old.is_dir():
+        try:
+            intact = boundary.head(old) == previous and boundary.clean_tree(old)
+        except ValueError:
+            intact = False
+        if intact:
+            return old
+        if sync_repo is not None and Path(sync_repo).resolve() != Path(repo).resolve() and not (old / ".git").exists():
+            return old
+    return materialize(home, repo, previous)
 
 
 def materialize(home, repo, sha):
@@ -897,7 +931,11 @@ def activate(home, repo, source, sha, sync_repo=None):
     # declared by this release are enabled below, and restore_configuration disables exactly those.
     from .plant_lock import prefix_for
     prefix = prefix_for(Path(home), Path.home() / ".config/systemd/user") or "mishe"
-    args = argparse.Namespace(command="sync", repo=sync_repo or repo, source_repo=source, pythonpath=str(stable/"src"),
+    # A sibling plant's duties and checks live in its own checkout, not in the main release
+    # tree the pin carries: sync must read the sibling's manifest from there (its units run
+    # its own scripts by site path, with main's code on PYTHONPATH from the pin).
+    site = Path(sync_repo).resolve() if sync_repo is not None and Path(sync_repo).resolve() != Path(repo).resolve() else None
+    args = argparse.Namespace(command="sync", repo=sync_repo or repo, source_repo=site or source, pythonpath=str(stable/"src"),
         unit_dir=Path.home()/".config/systemd/user", prefix=prefix, no_slices=False,
         no_systemctl=False, no_enable=True, uninstall=False,
         preserve_marker=marker is not None)
@@ -2225,7 +2263,7 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
             record["failure"] = str(exc); record["events"].append("rollback-started"); save()
             record["rollback_at"] = time.time()
             try:
-                old = materialize(home,repo,previous)
+                old = _rollback_release(home, repo, previous, sync_repo)
                 if activate is not None:
                     rollback_flip_us = switch(old, previous)
                 else:

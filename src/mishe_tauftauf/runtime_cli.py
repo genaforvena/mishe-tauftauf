@@ -803,8 +803,8 @@ def _run_units(args, home: Path, now: float) -> int:
     from . import producers
     from . import duties
     from .state_files import write_json
-    from .work_boundary import runtime_source
-    source_repo = Path(getattr(args, "source_repo", None) or runtime_source(cfg.repo, args.pythonpath)).resolve()
+    from .work_boundary import duties_source
+    source_repo = Path(getattr(args, "source_repo", None) or duties_source(cfg.repo, args.pythonpath)).resolve()
     # Only the writer registers: a doctor run that added watches for the manifest it is reading would
     # change the expectation it is checked against (see producers.load). And only a sync that installs
     # where systemd loads the units may claim them: a render into a scratch --unit-dir writes no unit

@@ -3848,10 +3848,13 @@ def test_activate_syncs_with_the_site_checkout_not_the_sha_repo(tree,monkeypatch
     write_json(home/"coordination-mode.json",{})
     p.activate(home,repo,repo,sha,sync_repo=sync_repo)
     assert seen[0].repo==sync_repo
-    assert seen[0].source_repo==repo
+    # The sibling's duties manifest comes from its own checkout, not from main's
+    # release tree (whose duties.json would render main's producers under tgft-*).
+    assert seen[0].source_repo==sync_repo
     # Default: no sync_repo keeps the historical single-repo behaviour.
     seen.clear(); p.activate(home,repo,repo,sha)
     assert seen[0].repo==repo
+    assert seen[0].source_repo==repo
 
 
 def test_failing_line_skips_trailing_blanks_and_names_lowercase_error():
@@ -3879,3 +3882,21 @@ def test_latched_guard_blocks_activation_before_any_effect(tree, monkeypatch, la
     assert effects == []
     assert r["phase"] == "delivery-busy"
     assert "latch" in r["failure"] and latch_name in r["failure"]
+
+
+def test_legacy_sibling_release_rolls_back_to_its_own_existing_tree(tree, tmp_path):
+    # A sibling pin hand-composed on 2026-12-16 has no .git; materialize refuses it because
+    # git walks up to the sibling checkout and answers that repository's HEAD. Its own
+    # bytes are still the exact previous running state rollback must point back to.
+    repo, home, old, sha = tree
+    site = tmp_path / "site"; site.mkdir()
+    git(site, "init", "-q"); git(site, "config", "user.name", "t"); git(site, "config", "user.email", "t@e")
+    (site / "f").write_text("site"); git(site, "add", "."); git(site, "commit", "-qm", "site")
+    legacy = home / "releases" / old; legacy.mkdir(parents=True)
+    (legacy / "src").mkdir()
+    with pytest.raises(ValueError):
+        p.materialize(home, repo, old)
+    assert p._rollback_release(home, repo, old, sync_repo=site) == legacy
+    # the pin mirror names the release directory's main sha, not the sibling repo's HEAD
+    p.point(home, legacy)
+    assert read_json(home / "health" / "runtime-release.json")["sha"] == old

@@ -38,6 +38,21 @@ def work_identifier(value):
     return isinstance(value, str) and bool(value) and value not in (".", "..") and set(value) <= set("abcdefghijklmnopqrstuvwxyz0123456789-_.")
 
 
+def _same_git_repo(a, b):
+    """Whether two paths are in the same Git repository, or None when that cannot be read."""
+    def common(path):
+        out = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-common-dir"],
+                             capture_output=True, text=True, timeout=10)
+        if out.returncode or not out.stdout.strip():
+            return None
+        raw = Path(out.stdout.strip())
+        return os.path.realpath(raw if raw.is_absolute() else Path(path) / raw)
+    left, right = common(a), common(b)
+    if not left or not right:
+        return None
+    return left == right
+
+
 def duty_word(word, *, home, repo, source, python):
     # Executable repository paths come from the committed release through the
     # site's runtime/current pin link, so a pin move takes effect on the next
@@ -50,7 +65,12 @@ def duty_word(word, *, home, repo, source, python):
     # An exact {repo} argument is the shared repository whose state is observed.
     if word.startswith("{repo}/"):
         pin = Path(home) / "runtime" / "current"
-        base = str(pin) if pin.is_dir() else str(source)
+        # ``{repo}/`` follows the pin only when the pin is a release of the plant's own
+        # repository (the main plant). A sibling plant pins main's code while its own
+        # scripts live in its checkout, so resolving through that pin would run a main
+        # file that merely shares the name (rtail's checks/queue-state.py).
+        own_pin = pin.is_dir() and _same_git_repo(pin, repo) is not False
+        base = str(pin) if own_pin else str(source)
         word = base + word[len("{repo}"):]
     return word.replace("{home}", str(home)).replace("{repo}", str(repo)).replace("{python}", str(python))
 
@@ -63,6 +83,20 @@ def runtime_source(repo, pythonpath):
     # Full committed releases carry their own manifest. Legacy partial
     # snapshots retain their historical caller behavior until promoted.
     return root if (root/"duties.json").is_file() else Path(repo).resolve()
+
+
+def duties_source(repo, pythonpath):
+    """The tree whose duties manifest and scripts this plant reads.
+
+    The pin release tree carries the manifest only when it is a worktree of the plant's
+    own repository. A sibling plant pins main's code but keeps its own duties and checks
+    in its checkout, so its manifest must come from there, never from main's pinned
+    ``duties.json`` (which rendered main's 139 duties under the sibling's prefix).
+    """
+    root = runtime_source(repo, pythonpath)
+    if root == Path(repo).resolve() or _same_git_repo(root, Path(repo)) is not False:
+        return root
+    return Path(repo).resolve()
 
 
 def unit_load_state(unit):

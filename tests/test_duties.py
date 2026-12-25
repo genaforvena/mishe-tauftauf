@@ -369,3 +369,46 @@ def test_privacy_scan_duty_expires_to_unknown_when_it_stops_running(tmp_path):
     item = next(i for i in declared(tmp_path) if i["name"] == "pub-privacy-scan")
     assert producers.run(tmp_path, item["name"], [PY, "-c", "raise SystemExit(1)"], now=NOW, timeout=10) == 2
     assert store.read(tmp_path, item["name"], now=NOW).state == "UNKNOWN"
+
+
+def test_sibling_plant_reads_its_own_duties_and_scripts_not_main_pin(tmp_path):
+    """A sibling plant pins main's code, so its duties and checks must come from its checkout.
+
+    rtail's duties name ``{repo}/checks/queue-state.py``; main carries a different file at
+    that path, so resolving through the main-repo pin would silently run main's script.
+    """
+    import json
+    import subprocess
+    from mishe_tauftauf import duties
+    from mishe_tauftauf.work_boundary import duties_source
+
+    def git(repo, *args):
+        return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+
+    main = tmp_path / "main"; main.mkdir()
+    git(main, "init", "-q"); git(main, "config", "user.name", "t"); git(main, "config", "user.email", "t@e")
+    (main / "duties.json").write_text(json.dumps(dict(duties=[
+        dict(name="main-duty", every=60, timeout=10, max_age=180, resolver="genome",
+             command=["{python}", "{repo}/checks/queue-state.py"])])))
+    git(main, "add", "."); git(main, "commit", "-qm", "main")
+    sha = git(main, "rev-parse", "HEAD")
+    site = tmp_path / "site"
+    home = site / ".mishe-tauftauf"; home.mkdir(parents=True)
+    pin = home / "releases" / sha; pin.parent.mkdir(parents=True, exist_ok=True)
+    git(main, "worktree", "add", "-q", "--detach", str(pin), sha)
+    (home / "runtime").mkdir()
+    (home / "runtime" / "current").symlink_to(pin)
+    (site / "checks").mkdir(parents=True)
+    (site / "checks" / "queue-state.py").write_text("# site\n")
+    (site / "duties.json").write_text(json.dumps(dict(duties=[
+        dict(name="queue-low", every=60, timeout=10, max_age=180, resolver="genome",
+             command=["{python}", "{repo}/checks/queue-state.py", "--repo", "{repo}"])])))
+    git(site, "init", "-q"); git(site, "config", "user.name", "t"); git(site, "config", "user.email", "t@e")
+    git(site, "add", "."); git(site, "commit", "-qm", "site")
+    # doctor/sync default: the pin is main's worktree, so the manifest comes from the site
+    assert duties_source(site, str(pin / "src")) == site.resolve()
+    # the main plant's pin is its own worktree, so its manifest still comes from the pin
+    assert duties_source(main, str(pin / "src")) == pin.resolve()
+    found = duties.declared(site, home, source=site)
+    assert found[0]["command"][1] == str(site / "checks" / "queue-state.py")
+    assert found[0]["command"][-1] == str(site)
