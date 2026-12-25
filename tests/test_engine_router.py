@@ -11,8 +11,8 @@ import pytest
 
 from mishe_tauftauf import engine_router as router
 from mishe_tauftauf import signal_store, yielding
-from mishe_tauftauf.wake import (EngineExhausted, EngineNotStarted, EngineRateLimited, EngineRejected,
-                                EngineTimeout)
+from mishe_tauftauf.wake import (EngineAuthDead, EngineExhausted, EngineNotStarted, EngineRateLimited,
+                                EngineRejected, EngineTimeout, EngineUnavailable)
 
 
 
@@ -408,6 +408,9 @@ class FakeEngine:
             raise EngineTimeout("exceeded")
         if action == "refused":
             raise EngineRejected("model refused before any tool call")
+        if action == "login-dead":
+            raise EngineAuthDead("login cannot authenticate before any tool call: Failed to authenticate: "
+                                 "this login reached its time limit and cannot be renewed")
         if action == "refused-with-longer-cooling":
             # Another wake records a longer window for this candidate between this wake's
             # select and its refusal; _raise_cooling keeps that later window.
@@ -1048,6 +1051,41 @@ def test_safety_net_is_cooled_when_its_account_is_out_of_quota(tmp_path, monkeyp
     cooling = json.loads((tmp_path / "engine" / router.STATE).read_text())["cooling"]
     # held for the account window (5400 s), the fallback when the provider named no reset
     assert cooling[router.candidate_key(HAIKU)] == NOW_MS + 5_400_000
+
+
+def test_dead_login_safety_net_is_blocked_host_wide_for_a_bounded_window(tmp_path, monkeypatch):
+    # Measured 2026-12-25 19:36-20:23Z: the Claude login hit its time limit and 139 wakes
+    # re-selected the safety net, failed before any tool call and ended api_error with no yield,
+    # while engine-routing stayed GREEN. The dead login must block the candidate for every role
+    # for AUTH_DEAD_COOL_OFF_S, turn engine-routing RED (no working candidate), and recover when
+    # the bounded window expires.
+    clock = [NOW_MS / 1000]
+    monkeypatch.setattr(router, "live_status", lambda home: status(**{"go-a": account()}))
+    monkeypatch.setattr(router.time, "time", lambda: clock[0])
+    monkeypatch.setattr(router.RoutedEngine, "_build", lambda self, cand: FakeEngine(cand["model"]))
+    FakeEngine.script = {HAIKU["model"]: "login-dead"}
+    routes_file(tmp_path, {"genome": [HAIKU], "docs": [HAIKU]})
+    eng = router.for_role(tmp_path, "genome")
+    with pytest.raises(EngineUnavailable):
+        eng.run(tmp_path / "p.md", env=_env(tmp_path, "k-dead-1"), cwd=tmp_path, timeout=5)
+    cooling = json.loads((tmp_path / "engine" / router.STATE).read_text())["cooling"]
+    assert cooling[router.candidate_key(HAIKU)] == NOW_MS + router.AUTH_DEAD_COOL_OFF_S * 1000
+    rows = [json.loads(x) for x in (tmp_path / "engine" / router.LEDGER).read_text().splitlines()]
+    fallback = next(r for r in rows if r["event"] == "fallback")
+    assert fallback["reason"].startswith("login dead:")
+    assert fallback["scope"] == "all" and fallback["cool_off_s"] == router.AUTH_DEAD_COOL_OFF_S
+    # every role is blocked inside the window, and engine-routing says so (RED, not GREEN)
+    result = router.publish(tmp_path, now=clock[0])
+    assert result["state"] == "RED" and "no working candidate" in result["reason"]
+    assert "genome" in result["reason"] and "docs" in result["reason"]
+    # a second role does not spawn the dead login again inside the window
+    doc = router.for_role(tmp_path, "docs")
+    with pytest.raises(EngineUnavailable):
+        doc.run(tmp_path / "p.md", env=_env(tmp_path, "k-dead-2"), cwd=tmp_path, timeout=5)
+    # after the bounded window the net is probed again; a renewed login recovers
+    clock[0] += router.AUTH_DEAD_COOL_OFF_S + 1
+    FakeEngine.script = {HAIKU["model"]: "yield"}
+    assert doc.run(tmp_path / "p.md", env=_env(tmp_path, "k-dead-3"), cwd=tmp_path, timeout=5) == 0
 
 
 def test_publish_observes_engine_routing_signal(routed):

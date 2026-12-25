@@ -158,6 +158,16 @@ def test_a_malformed_document_yields_no_refusal(tmp_path):
     assert text.load(tmp_path / "missing.out.json") is None
 
 
+def test_a_dead_login_is_not_a_quota_or_rate_limit_refusal():
+    dead = ("Failed to authenticate: this login reached its time limit and cannot be renewed. "
+            "Run `claude auth login` to sign in again")
+    assert text.is_dead_login(dead)
+    assert not text.is_dead_login("You've hit your weekly limit · resets Dec 4, 3am (UTC)")
+    assert not text.is_dead_login("rate_limit_error: too many requests")
+    assert not text.is_dead_login("model refused before any tool call")
+    assert not text.is_dead_login(None)
+
+
 def test_a_rate_limit_is_not_a_quota_exhaustion():
     assert text.is_rate_limit_error("rate_limit_error: too many requests")
     assert not text.is_quota_error("rate_limit_error: too many requests")

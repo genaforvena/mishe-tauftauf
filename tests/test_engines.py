@@ -180,6 +180,26 @@ def test_omp_wakes_use_the_default_first_output_window(tmp_path, monkeypatch):
     assert "idle_gap" not in seen and "stall_gap" not in seen
 
 
+def test_claude_dead_login_refusal_raises_auth_dead(tmp_path, monkeypatch):
+    # Measured 2026-12-25: the CLI login reached its time limit and the refusal before any
+    # tool call must be classified as a dead login, not a per-model refusal, so the router
+    # blocks the candidate instead of re-selecting it on every wake.
+    message = ("Failed to authenticate: this login reached its time limit and cannot be renewed. "
+               "Run `claude auth login` to sign in again")
+    def run(command, **kw):
+        Path(kw["stdout_to"]).write_text(json.dumps({
+            "is_error": True, "api_error": message,
+            "usage": {"input_tokens": 0, "output_tokens": 0},
+            "num_turns": 1, "duration_api_ms": 0}), encoding="utf-8")
+        return 1
+    monkeypatch.setattr(proc, "run_bounded", run)
+    prompt = tmp_path / "wake.prompt.md"
+    prompt.write_text("work")
+    eng = engine_claude.ClaudeEngine("claude-haiku-5-5")
+    with pytest.raises(wake.EngineAuthDead):
+        eng.run(prompt, env={}, cwd=tmp_path, timeout=10)
+
+
 def test_omp_pre_effect_quota_refusal_records_the_reset_it_names(tmp_path, monkeypatch):
     # A quota refusal before any tool call raises EngineExhausted; the router cools the account
     # for that error, so the named window must be recorded like the after-effect path does.

@@ -54,7 +54,11 @@ from 12:00Z to 21:50Z), and the role-scoped cooling let every role run its own
 engine spawn and fail again while the same key was refusing the others. A 429 that arrives after the
 wake already acted is not retried inside the wake, but when the provider states a retry-after the
 account is cooled for it (capped at ``max_retry_after_cool_off_s``) instead of the ordinary no-yield
-wait, which is shorter than the provider's refusal. Every
+wait, which is shorter than the provider's refusal. A refusal whose own text says the CLI
+login can no longer authenticate (``EngineAuthDead``, e.g. Claude's "this login reached its
+time limit and cannot be renewed") is not a per-model refusal: the candidate is blocked
+host-wide for ``AUTH_DEAD_COOL_OFF_S`` (one hour), so each due wake does not re-select the
+dead login and ``engine-routing`` reports RED while only that candidate remains. Every
 selection, fallback and outcome is appended to ``engine/routing-ledger.jsonl``.
 The ``engine-routing`` signal is GREEN when every role has a working candidate
 and all account evidence is FRESH, UNKNOWN when evidence is stale or missing, and
@@ -88,7 +92,7 @@ from . import yielding
 from .model_policy import refuse_banned_model
 from .roles import INTERACTIVE as INTERACTIVE_ROLES
 from .engine_omp import FIRST_OUTPUT_S, credential_available
-from .engine_errors import (EngineExhausted, EngineNotStarted, EngineRateLimited, EngineRejected,
+from .engine_errors import (EngineAuthDead, EngineExhausted, EngineNotStarted, EngineRateLimited, EngineRejected,
                             EngineTimeout, EngineUnavailable)
 
 ROUTES = "routes.json"
@@ -101,6 +105,17 @@ TALLY_WINDOW_S = 604800.0   # a week: long enough to rank a rarely-tried candida
 FAILURE_HALF_LIFE_S = 86400.0   # a day: an older failure halves its weight per day, matching the 1-day vs 7-day replay
 HARD_CAP_REASON = "hard cap"   # literal in the EngineTimeout message of a cut at the engine ceiling
 DEFAULT_COOL_OFF_S = 1800
+AUTH_DEAD_COOL_OFF_S = 3600.0
+"""Bounded block for a candidate whose CLI login cannot authenticate (EngineAuthDead).
+
+Measured 2026-12-25 19:36-20:23Z: the Claude login hit its time limit ("Failed to authenticate:
+this login reached its time limit and cannot be renewed") and 139 wakes selected it as the
+safety net, failed before any tool call, and ended api_error with no yield. The safety net is
+never cooled by an ordinary refusal, so the same dead login was re-selected every 2-5 min and
+engine-routing stayed GREEN because it only judged candidate windows. A login only heals when
+a human renews it, so the candidate is blocked host-wide for one hour: one cheap probe per
+hour recovers it within an hour of renewal, instead of burning every due wake.
+"""
 DEFAULT_ACCOUNT_COOL_OFF_S = 5400  # a quota-exhausted account is out for a window, not a role retry
 MAX_QUOTA_COOL_OFF_S = 86400     # ceiling of a provider-stated quota reset, one day
 DEFAULT_HARD_TIMEOUT_S = 3600     # total runtime a wake may reach when it is still producing output
@@ -1737,6 +1752,21 @@ class RoutedEngine:
                 if cool_error:
                     row["cool_error"] = cool_error
                 record(self.home, row, now_ms=now)
+                tried.add(key)
+                continue
+            except EngineAuthDead as exc:
+                # The CLI login itself cannot authenticate: every role fails the same way until a
+                # human renews it. Block the candidate host-wide for a bounded window so each
+                # wake does not re-select it (the safety net is otherwise never cooled).
+                now = time.time() * 1000
+                persisted, cool_error = self._cool_safe(cand, now, off_ms=AUTH_DEAD_COOL_OFF_S * 1000,
+                                                        force=True)
+                dead_window = ({} if persisted <= 0
+                               else {"scope": "all", "cool_off_s": persisted})
+                if cool_error:
+                    dead_window["cool_error"] = cool_error
+                record(self.home, {**attempt, "event": "fallback",
+                                   "reason": f"login dead: {exc}", **dead_window}, now_ms=now)
                 tried.add(key)
                 continue
             except EngineRejected as exc:

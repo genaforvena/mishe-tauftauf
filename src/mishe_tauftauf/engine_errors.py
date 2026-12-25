@@ -30,6 +30,15 @@ class EngineRateLimited(EngineRejected):
     """
 
 
+class EngineAuthDead(EngineRejected):
+    """The candidate's CLI login cannot authenticate any more (expired, past its time limit).
+
+    Not a per-model refusal: every role on that login fails the same way until a human renews it.
+    No effect happened, so the wake falls through; the router blocks the candidate for a bounded
+    window so each wake does not re-select the dead login (measured 2026-12-25: 139 wakes).
+    """
+
+
 class EngineTimeout(Exception):
     """The engine ran past its bound; its effect is unknown.
 

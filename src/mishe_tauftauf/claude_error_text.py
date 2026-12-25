@@ -124,6 +124,24 @@ def is_rate_limit_error(text: str | None) -> bool:
     return any(marker in low for marker in RATE_LIMIT_MARKERS)
 
 
+# A CLI login that can no longer authenticate at all (expired or past its time limit).
+# Measured 2026-12-25 19:36-20:23Z: 139 wakes selected the Claude safety net, got
+# "Failed to authenticate: this login reached its time limit and cannot be renewed"
+# before any tool call, and ended api_error with no yield; the router kept re-selecting
+# it because the safety net was never cooled. Distinct from a per-model refusal: every
+# role on the login fails the same way until a human renews it.
+AUTH_DEAD_MARKERS = ("failed to authenticate", "login reached its time limit",
+                     "cannot be renewed")
+
+
+def is_dead_login(text: str | None) -> bool:
+    """True when the refusal says the CLI login itself can no longer authenticate."""
+    if not text:
+        return False
+    low = text.lower()
+    return any(marker in low for marker in AUTH_DEAD_MARKERS)
+
+
 # An account that cannot pay for another call is distinct from a spent quota window:
 # the same request never succeeds until the human pays, so a retry ladder spends
 # attempts on a lane that is dead rather than slow (measured 2026-12-01: 11 of 35

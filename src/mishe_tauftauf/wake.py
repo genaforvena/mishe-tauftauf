@@ -22,7 +22,7 @@ from pathlib import Path
 from . import arm, claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, hold_text, intentions, lock_text, owed, signal_store, units, wake_gate_log, wake_memory, work_receipts, yielding
 from .roles import INTERACTIVE as INTERACTIVE_ROLES
 from .router_text import retry_after_ms
-from .engine_errors import (EngineExhausted as EngineExhausted,
+from .engine_errors import (EngineAuthDead as EngineAuthDead, EngineExhausted as EngineExhausted,
                             EngineNotStarted as EngineNotStarted,
                             EngineRateLimited as EngineRateLimited,
                             EngineRejected as EngineRejected,
