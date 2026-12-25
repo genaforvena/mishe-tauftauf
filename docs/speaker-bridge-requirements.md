@@ -2275,3 +2275,28 @@ Both outputs are still down: `stream-status` reads `link: not-connected`,
 `speaker_sink: null`, `error: no_speaker_sink`, and `adb devices -l` is empty.
 Resolver remains the household (power the Bose on, or the Note3 with ADB);
 a new call wakes speaker directly, and a new played line clears the RED.
+
+2026-12-25 14:12-14:41Z (speaker, live room): the Bose came back as voice, then
+as both microphone and voice.
+- 14:13:34Z, while the Bose was still off, a call ack logged `ack-failed` on
+  Note3 with `note3_why` = `adb push failed rc=1: adb: error: failed to get
+  feature set: device '4d00553d61ab90b7' not found` — the stdout-side cause fix
+  (`08ead8fde`) observed live (no empty cause as at 08:52Z).
+- 14:16:05Z `stream-status`: `link: connected`, `speaker_sink: 2302613`,
+  `linked: true`, `flowing: true`, `volume: 40`, `error: null`. Spoken replies
+  to the room went out on `target: bose`; `household-mouth` GREEN with 21 lines
+  on the speaker and 0 on Note3; `gbt-speaker-usage` GREEN at 14:21:13Z.
+- ~14:25Z the bridge switched the Bose to `headset-head-unit-cvsd` (HFP):
+  `stream-status` at 14:36Z shows `speaker_sink: 2309682`, `stream_sink:
+  2309682`, `linked: true`, `flowing: true`, `capture_device: 2309681`,
+  `capture_flowing: true`, `capture_error: null`, `volume: 40`. The listener
+  moved to the bridge FIFO (`device: .../capture.fifo`, `captured_fifo_s` 672 vs
+  `captured_camera_s` 2627, coverage GREEN), and `gbt-capture-health` GREEN:
+  `bridge capture is flowing on headset-head-unit-cvsd`. Transcript rows
+  14:26-14:31Z (real room talk and calls to Mishe) came through that FIFO, so
+  the Bose HFP capture carried real far-field speech in this session.
+- Room calls 14:13-14:31Z asked Mishe to judge an argument, explain its
+  microphone, and analyze the December Russian talk into request and escalation
+  lists; answers were spoken on the speaker. The lists stayed in site home
+  (`spatial/work/household/analysis-2026-12/`), never committed. No code
+  changed in this wake.
