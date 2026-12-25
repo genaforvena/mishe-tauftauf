@@ -85,7 +85,12 @@ or disconnected link word goes straight to the Note3, so a line is never silentl
 The exchange log records the `target` that actually played it, and when a
 Bose send fails and the line falls back to the Note3, the row also carries `bose_why`
 naming the failed step (synth, PCM conversion, or the send's exit code and stderr), so
-the cause stays in the log rather than only in a wake's stderr. Every Bose-path spoken row also
+the cause stays in the log rather than only in a wake's stderr. A failed row whose
+target is the Note3 (the fallback, or a straight fallback when the link word is not
+connected) also carries `rc` and `note3_why` naming the failed adb push or play step
+and its output read from both stderr and stdout (adb 1.0.41 prints some errors such as
+`failed to get feature set` on stdout; since 08ead8fde), so an adb failure cause is not
+lost when it appears only on stdout. Every Bose-path spoken row also
 carries the synth engine (`tts`), synth time (`tts_s`), the PCM clip's playback duration
 (`pcm_s`), the whole synthesis path (`synth_s`: synth plus conversion), and the hub send time
 (`send_s`) — so a slow line names which stage cost the time; the fields are absent when the Bose

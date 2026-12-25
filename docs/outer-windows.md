@@ -1203,14 +1203,18 @@ the line says `phone history UNKNOWN` instead of claiming a quiet zero.
 
 Under the `PHONES` heading, each phone gets at most one physical `signal` line:
 its fragments — a silent body app, an ok-but-note, or a non-ok reason — are
-joined with `; ` onto that one line and capped to fit the pane width, so a
-silent body app beside an ok sampler reads as one line (for example
+joined with `; ` onto that one line and capped at 170 columns so it stays on one
+physical row instead of wrapping onto a second row the pane-fit cut can orphan,
+so a silent body app beside an ok sampler reads as one line (for example
 `signal <phone> body app silent: <reason>; ok, but <note>`); when the ok-note
 already embeds that same body-app reason (the Note3 producer's "sampler fresh,
 but <reason>; the raw light above comes from the sampler only"), the repeat is
 dropped and only the sampler-only tail is kept ("sampler fresh; the raw light
-above comes from the sampler only"), so the line names the reason once and the
-fit cap cuts at a word boundary instead of mid-word; a note whose embedded
+above comes from the sampler only"), so the line names the reason once; when
+the line carries an actionable bracketed hint (such as `[enable USB debugging
+on the phone]`), since cf635aa03 the cap keeps that hint and trims the middle
+adb/device noise instead of cutting the hint off the right edge, and otherwise
+the cap cuts at a word boundary instead of mid-word; a note whose embedded
 reason does not match is kept whole. The pane-fit cut keeps both phones' heads
 instead of dropping the second phone behind the first's second line. A phone
 that is not current gives the reason from the household-phones signal detail
