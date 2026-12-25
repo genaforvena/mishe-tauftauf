@@ -167,10 +167,14 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   resolver role, what it replaces), add its controlled-failure coverage by running
   `pytest tests/test_duties.py`, then `mishe sync`. A site-only producer can go in
   `SITE_HOME/producers.json` instead. A check script from the committed release
-  runs through the site's `runtime/current` pin link, so a pin move takes effect
-  on the next timer tick without rewriting every producer unit; with no pin yet
-  it falls back to the source release the manifest was read from. An exact
-  `{repo}` argument still names the shared checkout whose state is being observed.
+  runs through the site's `runtime/current` pin link when that pin is a release of
+  the plant's own repository (the main plant), so a pin move takes effect on the
+  next timer tick without rewriting every producer unit; with no pin yet it falls
+  back to the source release the manifest was read from. A sibling plant pins
+  main's code while its duties and checks live in its own checkout, so its
+  duties manifest and `{repo}/...` scripts are read from that checkout, never
+  from main's pinned tree. An exact `{repo}` argument still names the shared
+  checkout whose state is being observed.
   A producer runs with `SITE_HOME` as its working
   directory, so use absolute paths for the check script and for files it reads: a
   relative path to a file resolves inside `SITE_HOME`, not inside your checkout,
