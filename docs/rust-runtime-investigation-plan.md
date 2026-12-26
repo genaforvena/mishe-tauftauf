@@ -10117,3 +10117,51 @@ length dispatch is the part that pays.
 Standing question: next candidate from the fresh profile is `role_view::text`
 (261M, 7.5%) or `addressed`+`first_line` (223M, 6.4%); `text` scans 295 MB of
 body text per fold through `bytes.is_ascii()`.
+
+### 10.338 The ASCII tail loop was 55% of `role_view::text`; an overlapping last block saves 159.6M Ir (8.03%) (2026-12-26)
+
+Two candidates were tested against the delivered `cbe01998` binary on the full
+308 MB tape (same argv `home/chat.log senses --view`, no `--home` so the pair
+has no store-age drift; files `/var/tmp/rp-ab-20261226/cg.{old,tail}.out`):
+
+1. **Refuted: validate the assembled body once per entry.** Collecting body
+   lines raw in a `Vec<u8>` and calling `text()` after the terminator cut calls
+   from 2.28M to 1.26M but was **+17.4M Ir slower** (1,988.2M -> 2,005.6M):
+   `text` self fell only 13.4M (261.4M -> 248.0M) while
+   `simdutf8::validate_utf8_compat` rose 22.9M -> 58.4M (+35.4M). Per-line
+   dispatch only decodes the 5.05% non-ASCII lines; per-body decoding sends all
+   of the 6.82% entries that contain one through the decoder. The tape's
+   1,641,854 body lines average ~168 bytes, 317,957 entries average ~868 bytes;
+   error precedence on doubly-malformed entries also changes. Reverted, not
+   committed.
+
+2. **Kept: replace std's scalar tail with one overlapping SSE2 block.**
+   `valgrind --dump-instr=yes` on a 20 MB slice (`cgi.new.out`) showed the
+   64-byte SSE2 block loop of `text()` was only 21% of its self Ir while the
+   scalar remainder loop (`len % 64` bytes at ~5 Ir/byte) was **55%**. On
+   x86_64 `is_ascii_bytes` now scans full 64-byte blocks and re-checks the
+   last partial block with one unaligned 64-byte load (slices < 64 bytes still
+   use std's `is_ascii`). New side `/var/tmp/rp-ab-20261226/cg.tail.out`:
+   1,828,544,466 Ir against 1,988,187,965 (**-159.64M, -8.03%**); `text` self
+   261.4M -> 27.6M and `main` self 504.5M -> 578.6M because the helper inlines
+   into the caller (net = the difference). `--view` is byte-identical
+   (sha256 `a266e2e54...`), `view_digest=836412e4e9b21970` unchanged (the same
+   digest the warm-store `--home` pair prints). `cargo test --release --locked`:
+   12 passed, including `ascii_bytes_matches_std_at_every_length_and_offset`
+   (all lengths 0..=200, high byte at start/middle/end, multibyte at every pad
+   0..130). Commit `30187697f`.
+
+Host: MemAvailable 20-21 GB, memory PSI avg10 0.00, slice cpu.pressure full
+avg10 1.57-6.72 against the 10.0 bar (10.180); `host-load-headroom` GREEN.
+Builds ran under `systemd-run --user --scope -p MemoryMax=1G -p CPUQuota=80%`
+with `nice -n 19`, `--jobs 1`, target dir `/var/tmp/rp-base-target-20261226`
+outside the checkout; each rebuild took ~2 s.
+
+Standing question: next candidate from the fresh profile is `main` (578.6M,
+inlined header/body checks), `addressed`+`first_line` (223M, 6.4%) and
+`Pass::entry` (511M, 15%); `text` itself is now 27.6M. The 2.28M `text` calls
+remain mostly header fields (seq 20B, ts ~20-27B, src) on std's short-slice
+word loop; test whether the header fields can be checked without a general
+UTF-8 call (seq is digits, `parse_framed_stamp` could take bytes, `valid_role`
+already bounds source bytes) before touching `addressed`/`first_line`.
+
