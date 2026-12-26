@@ -583,3 +583,28 @@ health nemotron hard cap 09:35Z), so the last-resort candidates still cut when
 overflow reaches them. claude's 7 d window was 50% used at 10:01Z, so the 80%
 revert trigger is not met. n=17 is still small; the 7 d recheck stays 2026-12-26
 04:57Z.
+
+Measured 2026-12-26 01:18Z: `omp:tokenrouter/deepseek/deepseek-v4.1-flash-1214-free`
+at its shared `max_parallel` 3 was the binding free-capacity limit almost
+continuously. In the 6.5 h from 19:00Z, 184 of 250 select rows recorded it
+evaluated at-capacity (164 read "3 running wake(s) reach the cap of 3", 20 read
+"4 running"); the spills selected claude-haiku 127 times while that login was
+still failing (dead login; before `6645ddb20` reached the pin at 00:50Z),
+nemotron 35, inkling 11, iceman 8 and beam 3. The 46 nvidia-selected wakes in
+that window lost 5 (2 nemotron hard caps, 2 inkling stalls, 1 inkling idle gap).
+The clean hour-and-a-half after claude stopped spilling (23:00-01:18Z) still had
+28 of 57 selects hit the cap: 19 fell to nemotron (including rust-plan's 00:33Z
+2100 s hard cap, 8.7 MB stream, the wake-waste RED incident) and 7 to iceman,
+one nemotron hard cap in 19 outcomes. The 7 d tokenrouter record is 835 yields
+against 30 losses (3.5%), and provider rate-limit rows are rare and mostly
+recovered inside the run (one in-stream 429 on 25 Dec), so the 3 cap does not
+buy a measured rate-limit protection. Applied atomically at 01:18Z: broadened
+the shared key from `max_parallel` 3 to 4 in all 16 roles (backup
+`routes.json.pre-steward-tokenrouter-cap4-20261226T0118Z.json`); the router
+dry-run then shows `tokenrouter` eligible at 3 of 4 running. Revert to the
+backup if tokenrouter shows 429/overload refusals or its loss share climbs
+above its 3.5% baseline; recheck the at-capacity spill count and nvidia loss
+rate after at least 15 tokenrouter outcomes or by 03:20Z. The same measurement
+shows the dead-claude login had already caused 127 spill selects before the
+router dead-login block reached the pin, which is why `budget-claude` stays
+UNKNOWN rather than a working safety net.
