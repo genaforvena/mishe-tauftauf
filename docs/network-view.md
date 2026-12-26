@@ -1266,7 +1266,12 @@ against 0.1% on 5 GHz) came from an hour against a lifetime. The TX PER clause i
   the same holds for the outage list's last reading: the fallback drop after the ranks
   leaves the OUTAGES heading (while a reading of its section survives), the newest DOWN
   episode, the span note and the `... N older outage episodes cut` / `... N older probe
-  silences` notes. Live 2026-12-14
+  silences` notes. When only those contract rows remain over budget, link-rate step
+  continuations and — while no DOWN run is shown — the span note yield before any
+  reading, so SPEED, UPLOAD, VPN and DEVICE PING stay (live 80x24 2026-12-26 11:42Z:
+  the span kept its row while the fallback spent UPLOAD, VPN and DEVICE PING, hiding
+  two silent household devices; commit `ea640cf17`); the silence episode itself still
+  carries its start and end. Live 2026-12-14
   13:17Z at 80x24 the trim had already halved the episodes, then the fallback ate the span
   and the newest episode, so the pane showed only the heading and the cut note -- an
   outage list that read as empty. The two secure-web rows (`gstatic.com`, `cloudflare.com`) are
@@ -1320,7 +1325,9 @@ against 0.1% on 5 GHz) came from an hour against a lifetime. The TX PER clause i
   rank before SPEED/UPLOAD (the `SLOW PHASE` row is not with them: it is the phase behind the
   headline, so it is spared), and SPEED, UPLOAD, the WI-FI block (both WI-FI QUALITY
   bands, including the 5 GHz continuation row), EXIT NODE, VPN and DEVICE PING are
-  the last readings a narrow pane gives up. The WI-FI QUALITY radio-temperature
+  the last readings a narrow pane gives up. Link-rate step continuations and, while no
+  DOWN run is shown, the probe-silence span yield before any of them (commit
+  `ea640cf17`). The WI-FI QUALITY radio-temperature
   continuation is not spared with the bands: at 80×24 on 2026-12-14 13:47Z it was
   the row holding the web timings off the pane, and it is a temperature, not a
   band's health. The 2026-12-14 08:54Z observation at
@@ -1338,7 +1345,8 @@ against 0.1% on 5 GHz) came from an hour against a lifetime. The TX PER clause i
   (`_LABEL_MAX`; `HOST BUSY`, `SLOW SINCE`, `WHERE TIME GOES`, `NO PROBES` — the cap stops
   a run from adding a word, it does not trim a lone longer first word), and only a row
   with no such label (a continuation) falls back to one word, or two when the first is a
-  number (`5 GHz`). Live 2026-12-14 22:44Z at
+  number (`5 GHz`); the link-rate step continuation and the probe-silence span line are
+  labelled `link-rate step` and `OUTAGES span` (commit `ea640cf17`). Live 2026-12-14 22:44Z at
   80×24 the note said `HOST`, `SLOW`, `WHERE` and `TUNNEL`, which a reader could not
   attribute; the longer names cost list room (`and 18 more` instead of 13) but the count is
   still exact.
