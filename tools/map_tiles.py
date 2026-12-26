@@ -2425,12 +2425,6 @@ def _fit_pane(out, logical):
             else:
                 kept_conf = conf_block
                 room -= len(conf_block)
-        # Reserve the first row of each derived sensor-validity block
-        # (RSSI vantage health, bedroom camera attempt) before the core tail.
-        # Live 2026-12-26 18:08Z: head 13 + legend 9 + note left 18 rows and
-        # the budget<0 fallback dropped the whole derived suffix, so the pane
-        # showed neither the rssi vantages nor the bedroom attempt while the
-        # core overflowed by one row.
         for prefix in ("rssi vantages", "latest bedroom camera attempt"):
             if room <= 0:
                 break
@@ -2443,7 +2437,14 @@ def _fit_pane(out, logical):
             while j < len(derived) and derived[j].startswith("    "):
                 block.append(derived[j])
                 j += 1
-            val_rows.append(_whole_clauses([block[0]])[0])
+            if prefix == "rssi vantages":
+                compact = _compact_vantages_row(block)
+                if compact is not None:
+                    val_rows.append(compact)
+                else:
+                    val_rows.append(_whole_clauses([block[0]])[0])
+            else:
+                val_rows.append(_whole_clauses([block[0]])[0])
             room -= 1
         # Keep whole wrapped blocks from the end of the pre-confidence core
         # when the row budget is short. A raw row slice splits a wrapped

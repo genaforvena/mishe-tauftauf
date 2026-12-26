@@ -4489,7 +4489,33 @@ def test_fit_pane_compact_vantages_keeps_every_vantage_at_two_row_budget():
     assert "router-station current 3min" in row, row
     assert "note3 UNKNOWN 4.0d" in row, row
     assert len(row) <= mt.MAX_WIDTH, row
+def test_fit_pane_negative_budget_keeps_all_vantages_in_compact_row():
+    # Live 2026-12-26 18:08Z: head+legend overflows PANE_ROWS so the
+    # budget<0 fallback runs (room=1 after no confidence block). The old code
+    # kept only block[0] -- `redmi10 UNKNOWN ...` -- silently dropping
+    # router-station current and note3, so the map read as if all RSSI sight
+    # were dead. The compact row names every vantage verdict on that one row.
+    head = ["SENSES MAP  apartment, best guess (2026-12-26 18:08Z)",
+            "+-- status " + "-" * 60] + ["core %d" % i for i in range(34)]
+    tail = ["+-- legend " + "-" * 60] + ["legend row %d" % i for i in range(8)]
+    derived = [
+        "rssi vantages: redmi10 UNKNOWN; no usable poll for 4.8d; fresh share UNKNOWN",
+        "    (no numeric ages; 26 rows with no value); router-station current 4min (450s",
+        "    bound): 100% last hour, 100% fresh at poll, median 3min; note3 UNKNOWN; no",
+        "    usable poll for 4.9d; fresh share UNKNOWN (no numeric ages; 26 rows with no value)",
+        "latest bedroom camera attempt 2 min ago: UNKNOWN (Mac connection unavailable)",
+    ]
+    out = head + derived + tail
+    fitted = mt._fit_pane(out, out)
+    assert len(fitted) <= mt.PANE_ROWS, fitted
+    vantage = [l for l in fitted if l.startswith("rssi vantages:")]
+    assert len(vantage) == 1, fitted
+    row = vantage[0]
+    assert "router-station current 4min" in row, row
+    assert "note3 UNKNOWN 4.9d" in row, row
+    assert len(row) <= mt.MAX_WIDTH, row
     assert any(l.startswith("latest bedroom camera attempt") for l in fitted), fitted
+    assert any("rows cut to fit the pane" in l for l in fitted), fitted
 
 
 def test_vantages_line_fits_two_rows_at_live_numbers(tmp_path):
