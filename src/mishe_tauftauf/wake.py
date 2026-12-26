@@ -1245,18 +1245,69 @@ def _grep_guard(home) -> Path | None:
 
     GNU grep ignores ``RIPGREP_CONFIG_PATH``; ``rtk grep`` forwards to it via PATH. The
     engine PATH has this directory prepended, so a recursive grep from the checkout root
-    skips the site home's directory while ordinary searches behave as before. Returns None
-    when the site home has no usable name or no real grep is reachable, so a broken shim
-    can never shadow grep.
+    skips the site home's directory while ordinary searches behave as before. GNU grep
+    does not apply ``--exclude-dir`` to a directory named on its own command line
+    (2026-12-26: five wakes ran ``grep --exclude-dir=.mishe-tauftauf ... .mishe-tauftauf/...``
+    and walked 1.4-4.6 GiB of the site home each time, driving host-load-headroom RED and
+    the 17:29Z /var/tmp stall), so the shim also refuses a directory operand that resolves
+    inside the site home. An explicitly named file stays searchable. Returns None when the
+    site home has no usable name or no real grep is reachable, so a broken shim can never
+    shadow grep.
     """
     name = Path(home).name or Path(home).resolve().name
     real = _real_grep(home)
     if not name or real is None:
         return None
+    site = Path(home).resolve()
     directory = Path(home) / GREP_GUARD_DIR_NAME
     path = directory / "grep"
     body = ("#!/bin/sh\n"
             "# Mishe per-wake guard: keep recursive grep out of the site home.\n"
+            f"SITE={shlex.quote(str(site))}\n"
+            "check_operand() {\n"
+            "    case \"$1\" in\n"
+            "        /*) p=$1 ;;\n"
+            "        *) p=$PWD/$1 ;;\n"
+            "    esac\n"
+            "    rp=$(readlink -f -- \"$p\" 2>/dev/null) || return 0\n"
+            "    case \"$rp\" in\n"
+            "        \"$SITE\"|\"$SITE\"/*)\n"
+            "            if [ -d \"$rp\" ]; then\n"
+            "                printf '%s\\n' \"grep: mishe per-wake guard: refusing directory"
+            " operand inside the site home: $1 (resolved $rp)\" >&2\n"
+            "                exit 2\n"
+            "            fi ;;\n"
+            "    esac\n"
+            "}\n"
+            "have_pattern=0\n"
+            "skip_next=0\n"
+            "after_dd=0\n"
+            "for arg in \"$@\"; do\n"
+            "    if [ \"$skip_next\" = 1 ]; then\n"
+            "        skip_next=0\n"
+            "        continue\n"
+            "    fi\n"
+            "    if [ \"$after_dd\" = 1 ]; then\n"
+            "        if [ \"$have_pattern\" = 0 ]; then have_pattern=1; else check_operand \"$arg\"; fi\n"
+            "        continue\n"
+            "    fi\n"
+            "    case \"$arg\" in\n"
+            "        --) after_dd=1 ;;\n"
+            "        --regexp|--file) have_pattern=1; skip_next=1 ;;\n"
+            "        --regexp=*|--file=*) have_pattern=1 ;;\n"
+            "        --max-count|--after-context|--before-context|--context|--directories|"
+            "--devices|--include|--exclude|--exclude-dir|--exclude-from|--label|"
+            "--binary-files|--group-separator) skip_next=1 ;;\n"
+            "        --*=*|--*) ;;\n"
+            "        -e|-f) have_pattern=1; skip_next=1 ;;\n"
+            "        -e*|-f*) have_pattern=1 ;;\n"
+            "        -*) case \"$arg\" in\n"
+            "                *e*|*f*) have_pattern=1; skip_next=1 ;;\n"
+            "                *[mABCDX]*|*d*) skip_next=1 ;;\n"
+            "            esac ;;\n"
+            "        *) if [ \"$have_pattern\" = 0 ]; then have_pattern=1; else check_operand \"$arg\"; fi ;;\n"
+            "    esac\n"
+            "done\n"
             f"exec {shlex.quote(str(real))} --exclude-dir={shlex.quote(name)} \"$@\"\n")
     write_text_atomic(path, body)
     if not os.access(path, os.X_OK):

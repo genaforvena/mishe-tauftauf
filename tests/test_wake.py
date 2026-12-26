@@ -709,6 +709,73 @@ def test_grep_guard_is_effective_against_real_grep(tmp_path):
     assert not any("inside.txt" in line for line in found)
 
 
+def test_grep_guard_refuses_a_directory_operand_inside_the_site_home(tmp_path):
+    # GNU grep 3.11 does not apply --exclude-dir to a command-line directory, so the shim's
+    # --exclude-dir never protected an explicit site-home path (2026-12-26: five wakes scanned
+    # .mishe-tauftauf/... with it, 1.4-4.6 GiB each). The shim must refuse the walk, relative
+    # or absolute, and from inside the site home as well.
+    grep = shutil.which("grep")
+    if grep is None:
+        pytest.skip("grep is not installed")
+    repo = tmp_path / "repo"
+    site = repo / ".mishe-tauftauf"
+    (site / "operator" / "private").mkdir(parents=True)
+    (site / "operator" / "private" / "secret.txt").write_text("needle\n", encoding="utf-8")
+    (repo / "kept.txt").write_text("needle\n", encoding="utf-8")
+    guard = wake._grep_guard(site)
+    assert guard is not None
+    env = dict(os.environ, PATH=f"{guard}{os.pathsep}{os.environ.get('PATH', '')}")
+    for args, cwd in (
+        (["grep", "-rl", "needle", ".mishe-tauftauf/operator"], repo),
+        (["grep", "-rl", "needle", str(site / "operator")], repo),
+        (["grep", "-rl", "needle", "."], site),
+        (["grep", "-rl", "needle", ".mishe-tauftauf/"], repo),
+        (["grep", "-rl", "needle", "--", ".mishe-tauftauf/operator"], repo),
+    ):
+        done = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True)
+        assert done.returncode == 2, (args, done.stdout, done.stderr)
+        assert "per-wake guard" in done.stderr
+        assert "needle" not in done.stdout
+
+
+def test_grep_guard_still_allows_an_explicit_file_inside_the_site_home(tmp_path):
+    grep = shutil.which("grep")
+    if grep is None:
+        pytest.skip("grep is not installed")
+    repo = tmp_path / "repo"
+    site = repo / ".mishe-tauftauf"
+    site.mkdir(parents=True)
+    (site / "detail.txt").write_text("needle\n", encoding="utf-8")
+    guard = wake._grep_guard(site)
+    assert guard is not None
+    env = dict(os.environ, PATH=f"{guard}{os.pathsep}{os.environ.get('PATH', '')}")
+    done = subprocess.run(["grep", "-l", "needle", ".mishe-tauftauf/detail.txt"], cwd=repo,
+                          env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert "detail.txt" in done.stdout
+
+
+def test_grep_guard_does_not_mistake_a_pattern_for_a_directory_operand(tmp_path):
+    grep = shutil.which("grep")
+    if grep is None:
+        pytest.skip("grep is not installed")
+    repo = tmp_path / "repo"
+    site = repo / ".mishe-tauftauf"
+    site.mkdir(parents=True)
+    (repo / "notes.txt").write_text("searching .mishe-tauftauf/ is guarded\n", encoding="utf-8")
+    guard = wake._grep_guard(site)
+    assert guard is not None
+    env = dict(os.environ, PATH=f"{guard}{os.pathsep}{os.environ.get('PATH', '')}")
+    for args in (
+        ["grep", "-rn", ".mishe-tauftauf/", "notes.txt"],
+        ["grep", "-rn", "--", ".mishe-tauftauf/", "notes.txt"],
+        ["grep", "-rn", "-e", ".mishe-tauftauf/", "notes.txt"],
+    ):
+        done = subprocess.run(args, cwd=repo, env=env, capture_output=True, text=True)
+        assert done.returncode == 0, (args, done.stderr)
+        assert "guarded" in done.stdout
+
+
 def test_grep_guard_function_shadows_a_bash_grep_builtin(tmp_path):
     # The grep the omp bash tool resolves is a shell builtin, which beats PATH; bash gives a
     # function precedence over both a builtin and a PATH file, and imports an exported function
