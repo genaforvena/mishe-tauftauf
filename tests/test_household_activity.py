@@ -101,14 +101,14 @@ def test_summary_carries_the_nights_absolute_date():
     assert summary["lights_out_iso"].startswith(ha.iso_utc(lamp_off)[:10])
 
 
-def test_rhythm_line_dates_an_old_night_as_not_last_night():
+def test_rhythm_line_dates_an_old_night_as_days_ago():
     from datetime import datetime, timezone
     summary = {"lights_out_utc": "02:44Z", "lights_out_iso": "2026-11-10T02:44:41+00:00",
                "first_activity_after_lights_out_utc": "08:53Z",
                "longest_quiet_block_living_room": {"from_utc": "02:53Z", "to_utc": "08:52Z", "minutes": 358}}
     now = datetime(2026, 11, 20, 4, 11, tzinfo=timezone.utc).timestamp()
     line = ha.rhythm_line(summary, now)
-    assert "lights out 02:44Z on 2026-11-10 (10d ago, not last night)" in line
+    assert "lights out 02:44Z on 2026-11-10 (10d ago)" in line
     assert "longest quiet block 02:53Z to 08:52Z (358 min)" in line
 
 
@@ -118,13 +118,31 @@ def test_rhythm_line_of_today_says_today():
     now = datetime(2026, 11, 20, 4, 11, tzinfo=timezone.utc).timestamp()
     assert "lights out 02:44Z on 2026-11-20 (today)" in ha.rhythm_line(summary, now)
 
-def test_rhythm_line_dates_the_previous_calendar_night_not_today():
+
+def test_rhythm_line_dates_the_previous_calendar_night_as_last_night():
     # Live 2026-12-25 02:45Z: lights out at 17:20Z on Dec 24 is last night even though
     # it is within 24 hours; "today" means the same calendar date.
     from datetime import datetime, timezone
     summary = {"lights_out_utc": "17:20Z", "lights_out_iso": "2026-12-24T17:20:00+00:00"}
     now = datetime(2026, 12, 25, 2, 45, tzinfo=timezone.utc).timestamp()
-    assert "lights out 17:20Z on 2026-12-24 (1d ago, not last night)" in ha.rhythm_line(summary, now)
+    assert "lights out 17:20Z on 2026-12-24 (last night)" in ha.rhythm_line(summary, now)
+
+
+def test_rhythm_line_calls_the_live_5h_old_lights_out_last_night():
+    # Live 2026-12-26 01:18Z: lights out 19:42Z on Dec 25 is 5.6 h old, not "1d ago".
+    from datetime import datetime, timezone
+    summary = {"lights_out_utc": "19:42Z", "lights_out_iso": "2026-12-25T19:42:00+00:00"}
+    now = datetime(2026, 12, 26, 1, 18, tzinfo=timezone.utc).timestamp()
+    assert "lights out 19:42Z on 2026-12-25 (last night)" in ha.rhythm_line(summary, now)
+
+
+def test_rhythm_line_calls_a_previous_day_older_than_24h_days_ago():
+    from datetime import datetime, timezone
+    summary = {"lights_out_utc": "17:20Z", "lights_out_iso": "2026-12-24T17:20:00+00:00"}
+    now = datetime(2026, 12, 25, 23, 0, tzinfo=timezone.utc).timestamp()
+    line = ha.rhythm_line(summary, now)
+    assert "lights out 17:20Z on 2026-12-24 (1d ago)" in line
+    assert "last night" not in line
 
 
 def test_rhythm_line_with_unusable_date_makes_no_new_claim():
@@ -153,10 +171,10 @@ def test_rhythm_line_dates_a_quiet_block_from_a_different_night():
                    "from_iso": "2026-11-22T18:02:26+00:00", "to_iso": "2026-11-23T10:41:32+00:00"}}
     now = datetime(2026, 11, 29, 23, 30, tzinfo=timezone.utc).timestamp()
     line = ha.rhythm_line(summary, now)
-    assert "lights out 02:44Z on 2026-11-10 (19d ago, not last night)" in line
+    assert "lights out 02:44Z on 2026-11-10 (19d ago)" in line
     assert ("longest quiet block 18:02Z on 2026-11-22 to 10:41Z on 2026-11-23 "
-            "(999 min; 7d ago, not last night)") in line
-    assert "not last night))" not in line
+            "(999 min; 7d ago)") in line
+    assert "))" not in line
 
 
 def test_rhythm_line_keeps_an_undated_or_unreadable_quiet_block_time_only():
@@ -210,7 +228,7 @@ def test_main_prints_the_rhythm_line_with_its_age(tmp_path, monkeypatch, capsys)
     site = tmp_path / "site"
     site.mkdir()
     assert ha.main(["--site", str(site)]) == 0
-    assert "lights out 02:44Z on 2026-11-10 (10d ago, not last night)" in capsys.readouterr().out
+    assert "lights out 02:44Z on 2026-11-10 (10d ago)" in capsys.readouterr().out
 
 
 def test_household_activity_duty_is_declared_with_bounded_timing():

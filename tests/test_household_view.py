@@ -551,7 +551,7 @@ def test_rhythm_line_shows_the_night_date_from_the_summary(tmp_path, monkeypatch
                                                 "longest_quiet_block_living_room": None}}))
     monkeypatch.setattr(hv, "ACTIVITY_FILE", activity)
     lines = hv.rhythm_lines(now)
-    assert "lights out 04:11Z on " + lo_iso[:10] + " (10d ago, not last night)" in lines[0]
+    assert "lights out 04:11Z on " + lo_iso[:10] + " (10d ago)" in lines[0]
 
 def test_once_writes_the_view_without_a_none_line(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(hv, "LOG", tmp_path / "signatures.jsonl")
@@ -2357,7 +2357,7 @@ def test_fit_keeps_the_sound_and_signal_validity_core_above_phone_detail():
            "  DAYLIGHT bedroom  ▃▃▃", "  DAYLIGHT living room  ▁▁▁",
            "           hours 00Z..23Z, lamp steps removed, scale 0-255 luma",
            "           camera dark for 12 h in at least one room",
-           "  RHYTHM (provisional): lights out 17:20Z on 2026-12-24 (1d ago, not last night)",
+           "  RHYTHM (provisional): lights out 17:20Z on 2026-12-24 (last night)",
            "",
            "WHERE IS ILYA: UNKNOWN. Room placement is no better than a guess.",
            "  MAP EVIDENCE: RSSI room test 0/3 correct vs 33% by always guessing",
@@ -2403,9 +2403,9 @@ def test_fit_keeps_the_daylight_curves_the_legend_and_outage_note_describe():
            "           hours 00Z..23Z, lamp steps removed, scale 0-255 luma; an hour is the "
            "median of all retained days, not today",
            "           camera dark for 16 h in at least one room — curve is the outage, not the room",
-           "  RHYTHM (provisional): lights out 17:20Z on 2026-12-24 (1d ago, not last night); "
+           "  RHYTHM (provisional): lights out 17:20Z on 2026-12-24 (last night); "
            "first living-room activity after that 17:48Z; longest quiet block 00:48Z on "
-           "2026-11-18 to 05:53Z on 2026-11-18 (305 min; 37d ago, not last night). UNKNOWN, "
+           "2026-11-18 to 05:53Z on 2026-11-18 (305 min; 37d ago). UNKNOWN, "
            "no usable frame: bedroom 243 UNKNOWN gap(s). Not checked against the household yet.",
            "  SOUND by UTC hour, living room (median rms of all segments): ▄▆▄▄▄▅▄████▄▃▃  days",
            "WHERE IS ILYA: UNKNOWN. Room placement is no better than a guess.",

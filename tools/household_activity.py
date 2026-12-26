@@ -517,13 +517,24 @@ def _today(dt, now):
     return dt.date() == datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date()
 
 
+def _last_night(dt, now):
+    """True for the previous UTC calendar date within the last 24 hours: the night that
+    just passed (e.g. lights out 19:42Z read at 01:18Z next morning), not an older night."""
+    if dt is None or now is None:
+        return False
+    now_date = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date()
+    return (now_date - dt.date()).days == 1 and now - dt.timestamp() < 86400
+
+
 def _age_suffix(dt, now):
     if dt is None or now is None:
         return ""
     if _today(dt, now):
         return " (today)"
+    if _last_night(dt, now):
+        return " (last night)"
     days = _age_days(dt, now)
-    return f" ({max(days, 1)}d ago, not last night)"
+    return f" ({max(days, 1)}d ago)"
 
 
 def _quiet_age_suffix(dt, now):
@@ -531,8 +542,10 @@ def _quiet_age_suffix(dt, now):
         return ""
     if _today(dt, now):
         return "; today"
+    if _last_night(dt, now):
+        return "; last night"
     days = _age_days(dt, now)
-    return f"; {max(days, 1)}d ago, not last night"
+    return f"; {max(days, 1)}d ago"
 
 def rhythm_line(summary: dict, now: float | None = None) -> str:
     """One plain line for the household window; missing parts read UNKNOWN.
