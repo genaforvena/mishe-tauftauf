@@ -1883,7 +1883,9 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         else:
             m["status"].append("phone Note3 body app ok")
     elif phone is not None:
-        m["status"].append("phone Note3 body app ok")
+        # A phone row with no readable note3.body_app block is missing evidence,
+        # never a pass (review finding on release 12918ba48b48).
+        m["status"].append("phone Note3 body app UNKNOWN (no body-app reading in the phone row)")
     rssi = ((state or {}).get("rssi") or {}).get("text") or "RSSI UNKNOWN (no rssi state)"
     m["status"].append("rssi " + rssi.replace("rssi (Redmi10): ", "").replace("rssi ", ""))
     m["confidence"] = _map_confidence(m, floor, state)

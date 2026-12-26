@@ -1317,6 +1317,17 @@ def test_note3_body_app_line_absent_without_phone_row():
     model = _model(_state(FRESH_ILYA), phone=None)
     assert not any("phone Note3 body app" in s for s in model["status"])
 
+
+def test_note3_body_app_is_unknown_when_the_phone_row_lacks_an_app_block(tmp_path):
+    path = tmp_path / "phones.jsonl"
+    row = {"t": NOW.timestamp() - 100,
+           "redmi10": {"status": "ok", "age_s": 4.0},
+           "note3": {"age_s": 7.0, "status": "ok"}}
+    path.write_text(json.dumps(row) + "\n")
+    model = _model(_state(FRESH_ILYA), phone=mt.read_phone_row(str(path)))
+    assert any("phone Note3 body app UNKNOWN" in s for s in model["status"])
+    assert not any(s == "phone Note3 body app ok" for s in model["status"])
+
 def _write_discovery(site, observations):
     path = Path(site) / "discovery" / "latest.json"
     path.parent.mkdir(parents=True, exist_ok=True)

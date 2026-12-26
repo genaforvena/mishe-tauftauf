@@ -465,9 +465,10 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   sibling can see which plant burns a shared window; a zero window alone is not idleness.
   `last_seen_at` (ms) is the plant's newest stats row, read per plant with a folder-filtered
   `MAX(timestamp)` aggregate (`stats_boundary.query(..., newest=True)`): one row per folder
-  whatever the table size, so a plant that ran but whose spend sits under a folder no label
-  maps shows a zero window with a fresh `last_seen_at`: that is a mapping finding, not an
-  idle plant. A row cap is not used for this because this host writes more rows per day than
+  whatever the table size. A folder no label maps is kept under `unassigned` and is not
+  charged to any plant's `last_seen_at`, so a plant whose spend sits only under an unmapped
+  folder shows a zero window and an UNKNOWN age, never an implied idle; check the
+  `unassigned` map for that spend. A row cap is not used for this because this host writes more rows per day than
   one capped read holds (10000 rows spanned 17 days on 2026-12-12), which would silently drop
   a plant that ran between cap rows ago and now. A plant absent from the aggregate has an
   UNKNOWN age, never an implied idle. A failed read is recorded as `error` (and

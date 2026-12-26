@@ -671,6 +671,19 @@ def test_malformed_only_tail_is_unknown():
     assert digest is None
 
 
+def test_malformed_row_with_below_floor_timeouts_is_unknown_not_green():
+    """A malformed row plus a below-floor timeout candidate must stay UNKNOWN.
+    The floored row is not confirmed burn, and a partial ledger cannot certify GREEN
+    (review finding on release 384e1559e349)."""
+    at = 900_000.0
+    lines = _timeout_rows(at, "omp:x/near:-", "docs", timeouts=6, yielded=3) + ["{not json"]
+    code, message, digest = _evaluate(lines, at + 100, window=24 * 3600,
+                                      timeout_window=7 * 24 * 3600)
+    assert code == 3
+    assert "UNKNOWN 1 malformed routing ledger record(s)" in message
+    assert digest is None
+
+
 def _write_routes(home, retired=()):
     path = home / "engine" / "routes.json"
     path.parent.mkdir(parents=True, exist_ok=True)

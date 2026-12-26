@@ -559,15 +559,16 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
                                    + f" below the {ratio:.0%} timeout-share threshold")
     timeout_below_note = ("; near the timeout-share threshold -> " + "; ".join(timeout_below_parts)
                           if timeout_below_parts else "")
-    if not rows and not timeout_rows and not floored_timeouts:
+    if not rows and not timeout_rows:
         if malformed:
             return 3, (f"route-burn: UNKNOWN {malformed} malformed routing ledger record(s) "
                        "in retained tail; cannot tell whether a candidate is burning slots"), None
-        return 0, (f"route-burn: GREEN no candidate was cut at the engine hard cap "
-                   f"more than {min_cuts} times with a {ratio:.0%}+ cut share in the last "
-                   f"{window // 3600} h, and no candidate timed out on at least "
-                   f"{ratio:.0%} of its wakes in the last {timeout_window // 86400} d"
-                   + retired_note + below_note + timeout_below_note), None
+        if not floored_timeouts:
+            return 0, (f"route-burn: GREEN no candidate was cut at the engine hard cap "
+                       f"more than {min_cuts} times with a {ratio:.0%}+ cut share in the last "
+                       f"{window // 3600} h, and no candidate timed out on at least "
+                       f"{ratio:.0%} of its wakes in the last {timeout_window // 86400} d"
+                       + retired_note + below_note + timeout_below_note), None
     rows.sort(key=lambda row: (-row[2], -row[1]["cuts"]))
     parts = []
     causes = []
