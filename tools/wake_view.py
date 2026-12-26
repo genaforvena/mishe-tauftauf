@@ -16,6 +16,14 @@ missing evidence stays missing. Outcome classes match ``checks/wake-waste.py``
 Output is plain text; ``--json`` emits the aggregate. UNKNOWN is printed when
 the ledger is absent or the window holds no outcomes.
 
+When ``decision-log/wake-gate.jsonl`` is readable, the report also splits the
+finished wakes by trigger reason (again timer only, idle-initiative only, both,
+other) with the yield result from each wake's end row, its same-dossier count
+and its engine seconds, so a timer that mostly yields verified-unchanged work
+is visible in the pane instead of only in an ad-hoc analysis. A missing start
+or end row stays counted under ``missing``/``unknown``; without the gate ledger
+the line reads UNKNOWN.
+
 When the ledger rows carry ``ceiling_s`` (the router records the hard cap when
 it applies and the fixed deadline otherwise), the duration line also counts
 attempts that ran more than five seconds past their own recorded ceiling, and
@@ -49,6 +57,101 @@ EXPIRY_GRACE_S = 120.0
 DEFAULT_HORIZON_S = 4200.0
 LEDGER_TAIL_LINES = 40000
 LEDGER_READ_BLOCK = 64 * 1024
+#: The wake-gate ledger holds one start and one end row per wake (trigger, reasons,
+#: same-dossier verdict, yield result). It is the source for the trigger breakdown.
+GATE_LOG = "decision-log/wake-gate.jsonl"
+REASON_LABELS = {"again_only": "again timer only", "idle_only": "idle-initiative only",
+                 "both": "again timer + idle", "other": "other", "missing": "no start row"}
+
+
+def _tail_lines(path: Path, limit: int) -> list[bytes] | None:
+    """Lines of a log file's tail without reading it whole; None when unreadable."""
+    try:
+        with path.open("rb") as handle:
+            position = handle.seek(0, os.SEEK_END)
+            blocks = []
+            newlines = 0
+            while position and newlines <= limit:
+                size = min(position, LEDGER_READ_BLOCK)
+                position -= size
+                handle.seek(position)
+                block = handle.read(size)
+                if len(block) != size:
+                    return None
+                blocks.append(block)
+                newlines += block.count(b"\n")
+        return b"".join(reversed(blocks)).splitlines()[-limit:]
+    except OSError:
+        return None
+
+
+def load_gate(home: Path) -> dict[str, dict[str, dict]] | None:
+    """Start and end rows by wake key from decision-log/wake-gate.jsonl, or None.
+
+    A missing or unreadable ledger returns None so the trigger breakdown renders
+    UNKNOWN rather than a clean zero; a torn line is skipped, not fatal.
+    """
+    path = Path(home) / GATE_LOG
+    if not path.exists():
+        return None
+    raw = _tail_lines(path, LEDGER_TAIL_LINES)
+    if raw is None:
+        return None
+    starts, ends = {}, {}
+    for line in raw:
+        try:
+            row = json.loads(line.decode("utf-8"))
+        except (UnicodeError, ValueError):
+            continue
+        if not isinstance(row, dict) or not isinstance(row.get("key"), str):
+            continue
+        kind = row.get("kind")
+        if kind == "start":
+            starts[row["key"]] = row
+        elif kind == "end":
+            ends[row["key"]] = row
+    return {"starts": starts, "ends": ends}
+
+
+def reason_class(start: dict | None) -> str:
+    """Which intentions a wake carried: again timer, idle initiative, both, other, or missing."""
+    if not isinstance(start, dict):
+        return "missing"
+    reasons = set(start.get("reasons") or [])
+    again = "intention:again" in reasons
+    idle = "intention:idle-initiative" in reasons
+    return "both" if again and idle else "again_only" if again else "idle_only" if idle else "other"
+
+
+def by_reason(rows: list[dict], starts: dict, ends: dict) -> dict[str, dict]:
+    """Settled wake results per trigger-reason class.
+
+    Results come from the wake-gate end row, not the engine outcome text: a wake
+    can yield and still report verified (unchanged) work. A wake with no end row
+    is counted under ``unknown`` and one with no start row under ``missing``,
+    never dropped or guessed.
+    """
+    classes: dict[str, dict] = {}
+    for row in rows:
+        wake = row["wake"]
+        start = starts.get(wake)
+        end = ends.get(wake)
+        name = reason_class(start)
+        bucket = classes.setdefault(name, {"wakes": 0, "verified": 0, "changed": 0,
+                                           "blocked": 0, "other": 0, "unknown": 0,
+                                           "same_dossier": 0, "seconds": 0.0})
+        bucket["wakes"] += 1
+        if isinstance(start, dict) and start.get("same_dossier_as_last") is True:
+            bucket["same_dossier"] += 1
+        if row.get("duration_s") is not None:
+            bucket["seconds"] += row["duration_s"]
+        if not isinstance(end, dict):
+            bucket["unknown"] += 1
+        elif end.get("result") in ("verified", "changed", "blocked"):
+            bucket[end["result"]] += 1
+        else:
+            bucket["other"] += 1
+    return classes
 
 
 def decode(line: str) -> dict | None:
@@ -194,7 +297,8 @@ def summarize(values: list[float], ceilings: list[float | None] | None = None) -
     return s
 
 
-def evaluate(events: list[dict], now: float, window_s: float) -> dict:
+def evaluate(events: list[dict], now: float, window_s: float,
+             gate: dict | None = None) -> dict:
     """Aggregate finished wakes whose outcome falls in the window.
 
     Selects are read from the whole retained tail: a wake that started just
@@ -254,6 +358,8 @@ def evaluate(events: list[dict], now: float, window_s: float) -> dict:
             "by_role": {k: summarize(v) for k, v in by_role.items()},
             "by_key": {k: summarize(v) for k, v in by_key.items()},
             "by_class": {k: summarize(v) for k, v in by_class.items()},
+            "by_reason": (by_reason(rows, gate["starts"], gate["ends"])
+                          if gate is not None else None),
             "rows": sorted(rows, key=lambda r: r["at"], reverse=True)}
 
 
@@ -284,7 +390,7 @@ def render(home: Path, window_s: float, now: float,
     if events is None:
         return f"wake-view: UNKNOWN: no readable routing ledger under {home}/engine"
     if s is None:
-        s = evaluate(events, now, window_s)
+        s = evaluate(events, now, window_s, gate=load_gate(home))
     if not s["outcomes"]:
         return "wake-view: UNKNOWN: no wake outcomes in window"
     routed = routed_keys(home)
@@ -325,6 +431,16 @@ def render(home: Path, window_s: float, now: float,
     lines.append("  wake-seconds by candidate: " + (", ".join(
         f"{k} {fmt_s(v['mean'] * v['n'])} total ({v['n']}){mark(k)}{share(v['mean'] * v['n'])}"
         for k, v in keys) if keys else "UNKNOWN"))
+    reasons = s.get("by_reason")
+    if reasons is None:
+        lines.append("  wake results by trigger: UNKNOWN (no readable wake-gate ledger)")
+    else:
+        parts = [f"{REASON_LABELS.get(k, k)} {v['wakes']} wakes "
+                 f"(verified {v['verified']}, changed {v['changed']}, blocked {v['blocked']}, "
+                 f"other {v['other']}, unknown {v['unknown']}; "
+                 f"same dossier {v['same_dossier']}; {fmt_s(v['seconds'])})"
+                 for k, v in sorted(reasons.items(), key=lambda kv: (-kv[1]["wakes"], kv[0]))]
+        lines.append("  wake results by trigger: " + (", ".join(parts) if parts else "UNKNOWN"))
     longest = sorted((r for r in s["rows"] if r["duration_s"] is not None),
                      key=lambda r: -r["duration_s"])[:5]
     if longest:
@@ -436,7 +552,7 @@ def report(a) -> int:
         print("wake-view: UNKNOWN: no readable routing ledger", file=sys.stderr)
         return 3
     now = time.time()
-    s = evaluate(events, now, a.window)
+    s = evaluate(events, now, a.window, gate=load_gate(a.home))
     if a.json:
         print(json.dumps({k: v for k, v in s.items() if k != "rows"}, sort_keys=True))
     else:
@@ -449,7 +565,8 @@ def render_report(a) -> str:
     if events is None:
         return f"wake-view: UNKNOWN: no readable routing ledger under {a.home}/engine"
     now = time.time()
-    return render(a.home, a.window, now, events, evaluate(events, now, a.window))
+    s = evaluate(events, now, a.window, gate=load_gate(a.home))
+    return render(a.home, a.window, now, events, s)
 
 
 if __name__ == "__main__":

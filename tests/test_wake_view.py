@@ -316,3 +316,61 @@ def test_a_ledger_without_ceilings_never_renders_a_clean_zero_overrun():
     text = view.render(Path("/nope"), 86400, NOW, events, view.evaluate(events, NOW, 86400))
     line = next(ln for ln in text.splitlines() if "past own ceiling" in ln)
     assert "0 of 0 with a recorded ceiling; UNKNOWN 1" in line
+
+
+def _gate_log(tmp_path, rows):
+    path = tmp_path / "decision-log"
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "wake-gate.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n")
+
+
+def test_trigger_reason_split_names_verified_unchanged_timer_wakes(tmp_path):
+    # The pane must show that an again-timer wake settled verified unchanged
+    # beside the idle-initiative wakes, rather than hiding the ratio in JSON.
+    _gate_log(tmp_path, [
+        {"kind": "start", "key": "again", "role": "novice", "ts": NOW - 3600,
+         "reasons": ["intention:again"], "same_dossier_as_last": True},
+        {"kind": "end", "key": "again", "role": "novice", "ts": NOW, "state": "yielded",
+         "result": "verified"},
+        {"kind": "start", "key": "idle", "role": "discover", "ts": NOW - 3600,
+         "reasons": ["intention:idle-initiative"], "same_dossier_as_last": False},
+        {"kind": "end", "key": "idle", "role": "discover", "ts": NOW, "state": "yielded",
+         "result": "changed"},
+    ])
+    events = []
+    for wake in ("again", "idle"):
+        events += [ev("select", NOW - 600, wake), ev("outcome", NOW, wake, outcome="yielded")]
+    s = view.evaluate(events, NOW, 86400, gate=view.load_gate(tmp_path))
+    assert s["by_reason"]["again_only"]["wakes"] == 1
+    assert s["by_reason"]["again_only"]["verified"] == 1
+    assert s["by_reason"]["again_only"]["same_dossier"] == 1
+    assert s["by_reason"]["idle_only"]["changed"] == 1
+    text = view.render(tmp_path, 86400, NOW, events, s)
+    line = next(ln for ln in text.splitlines() if "wake results by trigger" in ln)
+    assert "again timer only 1 wakes (verified 1, changed 0, blocked 0, other 0, unknown 0; same dossier 1; 10m00s)" in line
+    assert "idle-initiative only 1 wakes (verified 0, changed 1" in line
+
+
+def test_a_wake_without_gate_rows_is_counted_missing_or_unknown(tmp_path):
+    _gate_log(tmp_path, [
+        {"kind": "start", "key": "nostart", "role": "docs", "ts": NOW - 100,
+         "reasons": ["intention:again"], "same_dossier_as_last": False},
+    ])
+    events = [ev("select", NOW - 60, "noend"), ev("outcome", NOW, "noend", outcome="yielded"),
+              ev("select", NOW - 60, "nostart"), ev("outcome", NOW, "nostart", outcome="yielded")]
+    s = view.evaluate(events, NOW, 86400, gate=view.load_gate(tmp_path))
+    assert s["by_reason"]["missing"]["wakes"] == 1
+    assert s["by_reason"]["missing"]["unknown"] == 1
+    assert s["by_reason"]["again_only"]["wakes"] == 1
+    assert s["by_reason"]["again_only"]["unknown"] == 1
+    assert sum(v["wakes"] for v in s["by_reason"].values()) == 2
+
+
+def test_unreadable_gate_ledger_renders_trigger_split_unknown(tmp_path):
+    events = [ev("select", NOW - 60, "w1"), ev("outcome", NOW, "w1", outcome="yielded")]
+    assert view.load_gate(tmp_path) is None
+    s = view.evaluate(events, NOW, 86400, gate=None)
+    assert s["by_reason"] is None
+    text = view.render(tmp_path, 86400, NOW, events, s)
+    assert "wake results by trigger: UNKNOWN" in text
