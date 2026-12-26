@@ -70,6 +70,7 @@ AUDIO_HINT_WINDOW_S = 7 * 24 * 3600  # trailing window for the speech-rhythm hin
 AUDIO_HINT_SCAN_BYTES = 40_000_000  # backward scan cap for the 7d hint count; the log grows ~2.5 MB/day
 AUDIO_UNHEARD_WINDOW_S = 24 * 3600  # how far back the listener's blind time is totalled
 AUDIO_UNHEARD_GAP_S = 60            # steady state is one audio row every ~7 s
+AUDIO_UNHEARD_NOTABLE_GAP_S = 120   # shorter gaps are slow-cycle or pause jitter, not a blind outage
 # The renderer only uses a learned hour with this many held-out hours from this many
 # independent dates; mirrors map_render so the status line measures the same gates.
 LEARNED_PRIOR_MIN_HELDOUT = 20
@@ -3852,16 +3853,18 @@ def audio_suspend_clause(site, now):
         "%H:%MZ", time.gmtime(until))
 
 
-def audio_unheard_minutes(path, now, window_s=None, gap_s=None):
-    """Minutes of the last ``window_s`` with no living-room audio row.
+def audio_unheard_detail(path, now, window_s=None, gap_s=None):
+    """(total_seconds, gaps) of listener blind time in the last ``window_s``.
 
     A gap longer than ``gap_s`` between consecutive rows (and the trailing gap
     from the newest row to ``now``, plus any lead-in from the window start) is
     time the listener left no evidence of hearing, e.g. a containment trip
-    killed it. Reads the log backwards only until it crosses the window, so a
-    day of rows costs about a day's bytes. Returns None when the log is
-    unreadable (UNKNOWN, never zero); a readable log with no row in the window
-    reports the whole window unheard.
+    killed it. ``gaps`` lists those intervals as (start, end) in time order so a
+    reader can tell when the blindness happened, not only how much. Reads the
+    log backwards only until it crosses the window, so a day of rows costs about
+    a day's bytes. Returns None when the log is unreadable (UNKNOWN, never
+    zero); a readable log with no row in the window reports the whole window as
+    one gap ending at ``now``.
     """
     window_s = AUDIO_UNHEARD_WINDOW_S if window_s is None else window_s
     gap_s = AUDIO_UNHEARD_GAP_S if gap_s is None else gap_s
@@ -3907,17 +3910,28 @@ def audio_unheard_minutes(path, now, window_s=None, gap_s=None):
     except OSError:
         return None
     if not ts:
-        return int(window_s // 60)
+        return float(window_s), [(ws, now)]
     ts.reverse()
     total = 0.0
+    gaps = []
     prev = ws
     for t in ts:
         if t - prev > gap_s:
             total += t - prev
+            gaps.append((prev, t))
         prev = t
     if now - prev > gap_s:
         total += now - prev
-    return int(total // 60)
+        gaps.append((prev, now))
+    return total, gaps
+
+
+def audio_unheard_minutes(path, now, window_s=None, gap_s=None):
+    """Minutes of the last ``window_s`` with no living-room audio row; None unreadable."""
+    detail = audio_unheard_detail(path, now, window_s=window_s, gap_s=gap_s)
+    if detail is None:
+        return None
+    return int(detail[0] // 60)
 
 
 def _unheard_clause(path, ts):

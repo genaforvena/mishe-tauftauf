@@ -25,7 +25,10 @@ from mishe_tauftauf.body_perception import read_redmi10_dense_baseline
 from mishe_tauftauf import text_around_us as tau
 from mishe_tauftauf import signal_store
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from map_tiles import audio_unheard_minutes  # noqa: E402  (shared 24h blind-time reader)
+from map_tiles import (  # noqa: E402  (shared 24h blind-time reader)
+    AUDIO_UNHEARD_NOTABLE_GAP_S,
+    audio_unheard_detail,
+)
 
 SITE = Path(os.environ.get("MISHE_TAUFTAUF_HOME")
             or os.environ.get("MISHE_SEED_HOME") or ".mishe-tauftauf")
@@ -1785,13 +1788,65 @@ def containment_trip_line(now, heartbeat_mtime):
 
 
 
+def containment_trip_times():
+    """Epoch seconds `at` of retained containment trips, or None when the records are unreadable."""
+    try:
+        paths = sorted(CONTAINMENT_DIR.glob("tripped-*.json"))[-128:]
+    except OSError:
+        return None
+    times = []
+    for path in paths:
+        try:
+            record = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        at = record.get("at")
+        if isinstance(at, (int, float)) and not isinstance(at, bool):
+            times.append(float(at))
+    return times
+
+
+def _unheard_gap_clause(now, gaps):
+    """Name notable blind gaps' count, worst length and latest end, and containment trips inside them.
+
+    Never infers a cause from silence alone: a gap is called a containment trip only when a
+    retained trip record's own timestamp falls inside that gap interval.
+    """
+    notable = [g for g in gaps if g[1] - g[0] >= AUDIO_UNHEARD_NOTABLE_GAP_S]
+    if not notable:
+        return ""
+    longest = max(g[1] - g[0] for g in notable)
+    latest_end = max(g[1] for g in notable)
+    if latest_end >= now:
+        latest = "latest gap ongoing"
+    else:
+        latest = "latest ended %s ago" % _age_text(max(0.0, now - latest_end))
+    text = " (%d gap%s, longest %s, %s" % (
+        len(notable), "" if len(notable) == 1 else "s", _age_text(longest), latest)
+    times = containment_trip_times()
+    if times is not None:
+        matched = sum(1 for start, end in notable
+                      if any(start <= at <= end for at in times))
+        if matched == len(notable):
+            text += "; all containment trips"
+        elif matched:
+            text += "; %d of %d containment trips" % (matched, len(notable))
+    return text + ")"
+
+
 def sound_lines(now):
     listener = audio_listener_line(now)
-    unheard = audio_unheard_minutes(AUDIO, now)
-    if unheard is None:
+    detail = audio_unheard_detail(AUDIO, now)
+    if detail is None:
         listener += "; unheard UNKNOWN (audio log unreadable)"
-    elif unheard:
-        listener += "; unheard %d min of the last 24 h" % unheard
+    else:
+        total_s, gaps = detail
+        unheard = int(total_s // 60)
+        if unheard:
+            listener += "; unheard %d min of the last 24 h" % unheard
+            listener += _unheard_gap_clause(now, gaps)
     out = [listener]
     if listener.startswith("  LISTENER: UNKNOWN"):
         try:

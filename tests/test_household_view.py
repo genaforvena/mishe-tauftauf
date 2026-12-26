@@ -1712,7 +1712,7 @@ def test_audio_unheard_minutes_totals_row_gaps_and_fails_closed(tmp_path):
     import json
     now = 1795998000.0
     path = tmp_path / "audio.jsonl"
-    assert hv.audio_unheard_minutes(path, now) is None  # unreadable log stays UNKNOWN
+    assert hv.audio_unheard_detail(path, now) is None  # unreadable log stays UNKNOWN
     # 1 h window: 10 s cadence except one 300 s gap; the 60 s threshold ignores jitter.
     ws = now - 3600
     ts = list(range(int(ws), int(now) - 1200, 10)) + list(range(int(now) - 900, int(now), 10))
@@ -1721,11 +1721,17 @@ def test_audio_unheard_minutes_totals_row_gaps_and_fails_closed(tmp_path):
     # A different room's rows never count as living-room listening.
     rows += [{"room": "kitchen", "source": "mic", "rms": 500, "status": "NO_SPEECH", "t": now - 1}]
     path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-    assert hv.audio_unheard_minutes(path, now, window_s=3600) == 5  # 300 s gap -> 5 min
+    total_s, gaps = hv.audio_unheard_detail(path, now, window_s=3600)
+    assert int(total_s // 60) == 5  # 300 s gap -> 5 min
+    assert len(gaps) == 1 and gaps[0][1] - gaps[0][0] == 310
     # Trailing silence (listener currently dead) counts too: 1200 s -> 20 min.
-    assert hv.audio_unheard_minutes(path, now + 1200, window_s=3600) == 25
+    total_s, gaps = hv.audio_unheard_detail(path, now + 1200, window_s=3600)
+    assert int(total_s // 60) == 25
+    assert gaps[-1] == (ts[-1], now + 1200)
     # A readable log with no living-room row inside the window reports the whole window.
-    assert hv.audio_unheard_minutes(path, now + 4000, window_s=3600) == 60
+    total_s, gaps = hv.audio_unheard_detail(path, now + 4000, window_s=3600)
+    assert int(total_s // 60) == 60
+    assert gaps == [(now + 4000 - 3600, now + 4000)]
 
 
 def test_sound_lines_names_unreadable_audio_log_as_unknown_unheard(tmp_path, monkeypatch):
@@ -1766,6 +1772,47 @@ def test_sound_lines_names_how_much_of_the_day_was_unheard(tmp_path, monkeypatch
         "room": "livingroom", "source": "mic", "rms": 500, "status": "NO_SPEECH", "t": t})
         for t in range(ws, int(now) + 1, 30)) + "\n")
     assert "unheard" not in hv.sound_lines(now)[0]
+
+
+def test_sound_lines_names_when_unheard_gaps_happened_and_containment_trips(tmp_path, monkeypatch):
+    import json
+    import os
+    now = 1795998000.0
+    status = tmp_path / "audio-listener-status.json"
+    status.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN"}))
+    os.utime(status, (now - 5, now - 5))
+    monkeypatch.setattr(hv, "AUDIO_STATUS", status)
+    trips = tmp_path / "containment"
+    trips.mkdir()
+    monkeypatch.setattr(hv, "CONTAINMENT_DIR", trips)
+    ws = int(now) - 24 * 3600
+    # Every 30 s except two holes: 01:00 h (360 s -> 6 min) and 00:30 h (180 s -> 3 min).
+    ts = [t for t in range(ws, int(now) + 1, 30)
+          if not (now - 10800 <= t <= now - 10500)
+          and not (now - 1800 <= t <= now - 1680)]
+    audio = tmp_path / "audio.jsonl"
+    audio.write_text("\n".join(json.dumps({
+        "room": "livingroom", "source": "mic", "rms": 500, "status": "NO_SPEECH", "t": t})
+        for t in ts) + "\n")
+    monkeypatch.setattr(hv, "AUDIO", audio)
+    # Trip records inside each gap; one old trip outside both never attributes a gap.
+    for i, at in enumerate((now - 10700, now - 1700, now - 50000)):
+        (trips / ("tripped-%d.json" % i)).write_text(json.dumps({"at": at, "reason": "probe"}))
+    listener = hv.sound_lines(now)[0]
+    assert ("unheard 9 min of the last 24 h (2 gaps, longest 6 min, "
+            "latest ended 27 min ago; all containment trips)") in listener
+    # Without the second trip record, the line states the partial attribution, not all.
+    (trips / "tripped-1.json").unlink()
+    assert "1 of 2 containment trips" in hv.sound_lines(now)[0]
+    # A short counted gap (90 s) is totalled but not named as a blind outage.
+    short = [t for t in range(ws, int(now) + 1, 30)
+             if not (now - 3600 <= t <= now - 3570)]
+    audio.write_text("\n".join(json.dumps({
+        "room": "livingroom", "source": "mic", "rms": 500, "status": "NO_SPEECH", "t": t})
+        for t in short) + "\n")
+    short_listener = hv.sound_lines(now)[0]
+    assert "unheard 1 min of the last 24 h" in short_listener
+    assert "containment trips" not in short_listener
 
 
 def test_mouth_line_quiet_unknown_reads_as_quiet_not_broken(tmp_path, monkeypatch):
