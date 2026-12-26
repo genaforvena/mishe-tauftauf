@@ -10298,3 +10298,54 @@ Standing question: next seams in `cg.nl.new` are `main` 591.9M (36.2%),
 `next_line` + `find_newline_avx2` 234.4M (14.3%), `parse_framed_stamp` 72.5M,
 `match_ignore_case` 45.7M. Golden differential contract unchanged (view digest
 `836412e4e9b21970`, byte-identical `--view`).
+
+### 10.342 Skipping `addressed()` for seed observation entries: -40.5M Ir (2.47%) (2026-12-26)
+
+Profile `cg.nl.new` had `addressed` inclusive 107.97M (6.59%) over 317,957
+calls (one per entry), with `natural_alt` 71.45M and `match_ignore_case` 45.7M
+below it. 191,575 of those entries have a well-formed `seed observation <role>`
+first line (`obs_match` returns `Some`): 162,128 other-role and 29,447 self.
+Their first line can never be the `[dm] to=` form or a `to ...` prose line,
+their source `seed` is never `operator/permissions`, and the fold already took
+their control/keep decision from `obs_match`, so `addressed` is false for them.
+
+Change (`8a2927952`, `rust/mishe-role-view/src/main.rs`): `fold_entry` sets
+`check_addressed = false` in the `Some(r)` arm of `obs_match` and gates
+`addressed(...)` on it. Malformed or non-observation seed bodies keep the
+existing lifecycle-decode and `addressed` fallthrough; every non-seed source
+still runs `addressed`.
+
+Paired callgrind on the full 308 MB tape (`/var/tmp/rp-ab-20261225/home/chat.log
+senses --view`; `/var/tmp/rp-ab-20261226/cg.obs.new` against `cg.nl.new`):
+- old `c37bda27` (`new-nl`): 1,637,161,854 Ir; new (`new-obs`, sha256
+  `de093c1a…`): 1,596,685,679 Ir = **-40.48M (-2.47%)**. `--view`
+  byte-identical (sha256 `a266e2e5…`, `view_digest=836412e4e9b21970`).
+- `addressed` calls 317,957 -> 126,382; inclusive 107.97M -> 36.49M;
+  `natural_alt` 71.45M -> 16.33M. Per-symbol attribution shifted elsewhere
+  (inlining moved code between symbols), so total Ir is the paired metric.
+- New top self in `cg.obs.new`: `main` 595.2M (37.3%),
+  `__memcpy_avx_unaligned_erms` 271.5M (17.0%), `next_line` 137.0M +
+  `find_newline_avx2` 108.9M, `parse_framed_stamp` 74.1M, `text` 29.6M,
+  `CharSearcher::next_match` 27.7M, `_int_malloc` 26.4M + `_int_free` 25.1M,
+  `validate_utf8_compat` 22.9M.
+
+Crate tests 13/13 `--release --locked --offline`; golden contract
+`tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
+passes against the built and installed binary.
+
+Installed `de093c1a…` from clean HEAD `8a2927952` under 1G/80% cgroup + nice
+19, old binary/record kept `.prev-20261226T1516Z`; live producer
+`mishe-producer-rust-measurement.service` **GREEN** at 15:16Z, both views
+equal, cache hit: senses 0.284 + 1.219 = 1.503 CPU-s / 79 MB / 36,409 entries;
+genome 0.226 + 0.840 = 1.065 CPU-s / 67 MB / 30,363 entries (one unpaired
+sample; the measured effect is the paired callgrind).
+
+Standing question: the top remaining self costs are `main` 595.2M (37.3%,
+fold/frame inlined), `__memcpy_avx_unaligned_erms` 271.5M (17.0%, 2.43M calls,
+262M from main: per-body-line `body.push_str` in `frame_one` plus kept-entry
+copies), `next_line` + `find_newline_avx2` 245.9M (15.4%), `parse_framed_stamp`
+74.1M. This profile runs without `--home`; the live producer reads with
+`--home`, so the next measurement should profile the installed binary with
+`--home` on the immutable tape copy to price the whole live child before
+choosing the next seam. Golden differential contract unchanged (view digest
+`836412e4e9b21970`, byte-identical `--view`).
