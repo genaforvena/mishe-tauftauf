@@ -147,6 +147,13 @@ RIPGREP_CONFIG_NAME = "ripgreprc"
 # driving host-load-headroom RED. The shim prepends --exclude-dir=<site-home basename> and
 # refuses a directory operand inside the site home (see _grep_guard).
 GREP_GUARD_DIR_NAME = "grep-guard"
+# Directory under the site home holding the per-wake ``systemctl`` shim. A wake is a
+# process inside a systemd unit, so it can stop a peer's unit and kill a productive queued
+# or running wake (2026-12-26 16:28:28Z: ``wake-health-1798301168827869864`` ran
+# ``systemctl --user stop mishe-wake@steward.service`` to free a slot and killed a steward
+# wake that was 3 s from yielding). The shim refuses stop/kill/restart of any
+# ``mishe-wake@`` unit from inside a wake; status and show pass through.
+SYSTEMCTL_GUARD_DIR_NAME = "systemctl-guard"
 
 
 @dataclass
@@ -1316,6 +1323,67 @@ def _grep_guard(home) -> Path | None:
     return directory
 
 
+def _real_systemctl(home) -> Path | None:
+    """The executable ``systemctl`` to shim, or None; never the shim itself."""
+    found = shutil.which("systemctl")
+    if found is None:
+        return None
+    guard_dir = (Path(home) / SYSTEMCTL_GUARD_DIR_NAME).resolve()
+    try:
+        if Path(found).resolve().parent == guard_dir:
+            found = shutil.which("systemctl", path="/usr/local/bin:/usr/bin:/bin")
+    except OSError:
+        return None
+    if found is None:
+        return None
+    path = Path(found)
+    return path if path.is_file() and os.access(path, os.X_OK) else None
+
+
+def _systemctl_guard(home) -> Path | None:
+    """Write and return a directory whose ``systemctl`` shim refuses wake-unit stops.
+
+    A wake runs inside its own systemd unit and can signal peers with
+    ``systemctl --user stop mishe-wake@ROLE.service``. On 2026-12-26 16:28:28Z the health
+    wake did exactly that to free a dispatch slot and killed the steward wake mid-run (it
+    had queued 25 min, then run normally and was 3 s from yielding). The engine PATH leads
+    with this directory, so stop/kill/restart of any ``mishe-wake@`` unit from inside a
+    wake exits 2 without signalling it; status/show and non-wake units pass through.
+    Returns None when no real systemctl is reachable, so a broken shim can never shadow it.
+    """
+    real = _real_systemctl(home)
+    if real is None:
+        return None
+    directory = Path(home) / SYSTEMCTL_GUARD_DIR_NAME
+    path = directory / "systemctl"
+    body = ("#!/bin/sh\n"
+            "# Mishe per-wake guard: never stop or signal a wake unit from inside a wake.\n"
+            "block=0\n"
+            "for arg in \"$@\"; do\n"
+            "    case \"$arg\" in\n"
+            "        stop|kill|restart|try-restart|reload-or-restart|try-reload-or-restart)"
+            " block=1 ;;\n"
+            "    esac\n"
+            "done\n"
+            "if [ \"$block\" = 1 ]; then\n"
+            "    for arg in \"$@\"; do\n"
+            "        unit=${arg##*/}\n"
+            "        case \"$unit\" in\n"
+            "            mishe-wake@*)\n"
+            "                printf '%s\\n' \"systemctl: mishe per-wake guard: refusing to"
+            " stop or signal a wake unit from inside a wake: $arg (report a stuck wake to"
+            " its steward; the engine hard cap already bounds it)\" >&2\n"
+            "                exit 2 ;;\n"
+            "        esac\n"
+            "    done\n"
+            "fi\n"
+            f"exec {shlex.quote(str(real))} \"$@\"\n")
+    write_text_atomic(path, body)
+    if not os.access(path, os.X_OK):
+        path.chmod(0o755)
+    return directory
+
+
 # Bash imports exported functions from the environment (``BASH_FUNC_grep%%``). The omp bash
 # tool ships uutils as shell builtins, and a builtin wins over PATH: the grep-guard shim was
 # inert in every wake (2026-12-22 07:54Z health wake: ``type grep`` -> shell builtin, recursive
@@ -1372,15 +1440,18 @@ def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, r
         env = dict(os.environ, MISHE_SEED_HOME=str(home), MISHE_ROLE=role, MISHE_WAKE_KEY=key,
                    RIPGREP_CONFIG_PATH=str(_ripgrep_guard(home)))
         grep_guard = _grep_guard(home)
-        if grep_guard is not None:
+        systemctl_guard = _systemctl_guard(home)
+        guard_dirs = [str(d) for d in (grep_guard, systemctl_guard) if d is not None]
+        if guard_dirs:
             env["PATH"] = os.pathsep.join(
-                part for part in (str(grep_guard), env.get("PATH", "")) if part)
+                part for part in (*guard_dirs, env.get("PATH", "")) if part)
             # A shell builtin beats PATH, so the shim alone is not enough: shadow grep with a
             # function that runs the shim (real bash) and turn off omp's uutils builtins so its
             # shell resolves grep through PATH to the shim.
+            env[UUTILS_BUILTINS_ENV] = "1"
+        if grep_guard is not None:
             env[GREP_FUNCTION_ENV] = (
                 f"() {{ {shlex.quote(str(grep_guard / 'grep'))} \"$@\"; }}")
-            env[UUTILS_BUILTINS_ENV] = "1"
         engine_started = time.monotonic()
         cut = {"kind": "none", "at": None}
         try:

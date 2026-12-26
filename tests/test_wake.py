@@ -806,6 +806,62 @@ def test_grep_guard_never_shadows_grep_without_a_real_binary(home, monkeypatch):
     assert not (Path(home) / wake.GREP_GUARD_DIR_NAME / "grep").exists()
 
 
+def test_wake_engine_env_installs_the_systemctl_guard(home):
+    # A wake is inside its own systemd unit and can signal a peer unit; the engine PATH must
+    # carry the shim that refuses stopping another role's wake (2026-12-26 16:28:28Z).
+    owed.touch_inbox(home, "genome")
+    seen = {}
+
+    def script(prompt, env):
+        seen.update(env)
+        return do_yield(prompt, env)
+
+    assert go(home, "genome", FakeEngine(script)).outcome == "completed"
+    guard = Path(home) / wake.SYSTEMCTL_GUARD_DIR_NAME
+    assert str(guard) in seen["PATH"].split(os.pathsep)
+    shim = guard / "systemctl"
+    assert shim.is_file() and os.access(shim, os.X_OK)
+
+
+def test_systemctl_guard_refuses_stopping_or_signalling_a_wake_unit(tmp_path, monkeypatch):
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake = fake_bin / "systemctl"
+    fake.write_text('#!/bin/sh\necho "real:$*"\n', encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}")
+    site = tmp_path / "site"
+    site.mkdir()
+    guard = wake._systemctl_guard(site)
+    assert guard is not None
+    env = dict(os.environ, PATH=f"{guard}{os.pathsep}{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}")
+    for args in (
+        ["systemctl", "--user", "stop", "mishe-wake@steward.service"],
+        ["systemctl", "--user", "kill", "--signal=TERM", "mishe-wake@steward"],
+        ["systemctl", "--user", "restart", "mishe-wake@steward.service"],
+        ["systemctl", "--user", "stop", "mishe-wake@steward.service", "mishe-wake@pub.service"],
+    ):
+        done = subprocess.run(args, env=env, capture_output=True, text=True)
+        assert done.returncode == 2, (args, done.stdout, done.stderr)
+        assert "per-wake guard" in done.stderr
+        assert "real:" not in done.stdout
+    for args in (
+        ["systemctl", "--user", "status", "mishe-wake@steward.service"],
+        ["systemctl", "--user", "reset-failed", "mishe-wake@steward.service"],
+        ["systemctl", "--user", "stop", "mishe-deliver.service"],
+        ["systemctl", "--user", "is-active", "mishe-wake@steward.service"],
+    ):
+        done = subprocess.run(args, env=env, capture_output=True, text=True)
+        assert done.returncode == 0, (args, done.stdout, done.stderr)
+        assert done.stdout.startswith("real:")
+
+
+def test_systemctl_guard_never_shadows_systemctl_without_a_real_binary(home, monkeypatch):
+    monkeypatch.setenv("PATH", "")
+    assert wake._systemctl_guard(home) is None
+    assert not (Path(home) / wake.SYSTEMCTL_GUARD_DIR_NAME / "systemctl").exists()
+
+
 def test_no_yield_leaves_dispatch_unknown_and_cursor_unmoved(home):
     owed.touch_inbox(home, "genome")
     result = go(home, "genome", FakeEngine(lambda p, e: 0))

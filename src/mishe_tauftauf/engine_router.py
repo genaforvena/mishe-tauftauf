@@ -1686,7 +1686,7 @@ class RoutedEngine:
                 self._tell_cut(prompt_file, base, timeout, attempt["ceiling_s"])
                 engine_env = dict(env, **self.extra_env)
                 # The caller's PATH wins: it carries the site bin and the per-wake tool guards
-                # (the GNU grep shim), and a route table that restates PATH must not drop a guard.
+                # (the GNU grep and systemctl shims), and a route table that restates PATH must not drop a guard.
                 # Every other route value still overrides the wake environment.
                 if env.get("PATH"):
                     engine_env["PATH"] = env["PATH"]
