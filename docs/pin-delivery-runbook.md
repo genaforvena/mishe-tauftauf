@@ -245,7 +245,13 @@ tree is charged as shmem to the same cgroup as the xdist workers; in the
 sibling plant's `rtail-moving-pin-delivery` unit (1.5 GiB high, 2 GiB max)
 four workers plus the tmpfs tree reached 1.73 GiB and 98,000 high events on
 2026-12-25. Disk temp is slower (feed tests 222 s versus 6 s) but stays under
-the ceiling.
+the ceiling. On the same constrained unit the disk-temp suite still pinned
+`memory.current` at the 1.5 GiB floor with four workers (19 min, 161,741 high
+events, faulthandler timeouts on 2026-12-25): each xdist worker holds about
+190 MB anonymous plus the pytest controller and charged page cache.
+`suite_workers()` therefore runs two workers (`SUITE_WORKERS_CONSTRAINED`) when
+the unit's smallest finite limit is below the same 3 GiB bound and four
+otherwise (commit `b7a548abc`).
 
 A healthy check can also crawl under a host memory cap rather than a timeout:
 the protected host drop-in matches a transient delivery unit
