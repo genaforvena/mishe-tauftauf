@@ -243,6 +243,7 @@ class MemoryFloorGuard:
         """Re-apply the floor once when the unit's own ``memory.high`` sits below it."""
         now = time.time()
         self.ticks += 1
+        gap = None
         if self.last_check_at is not None:
             gap = now - self.last_check_at
             if self.max_check_gap is None or gap > self.max_check_gap:
@@ -258,7 +259,7 @@ class MemoryFloorGuard:
         self.reverts += 1
         at = now
         self.last_revert_at = at
-        event = {"at": at, "before": before, "after": before, "repaired": False}
+        event = {"at": at, "gap": gap, "before": before, "after": before, "repaired": False}
         if _write_memory_high(path / "memory.high", self.floor):
             after = _memory_bytes(path / "memory.high")
             event["after"] = after

@@ -53,6 +53,7 @@ the running release's ``mishe_tauftauf.units.WAKE_MEMORY_HIGH_BYTES``.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import pathlib
 import sys
@@ -68,6 +69,12 @@ PROC = pathlib.Path("/proc")
 
 PERSIST_DEFAULT = 5.0
 """Seconds a low reading must survive: longer than the guard's ``FLOOR_POLL_SECONDS`` tick."""
+
+STALL_WINDOW_DEFAULT = 300.0
+"""Seconds after a unit's memory evidence is written in which its guard events are still read."""
+
+STALL_GAP_DEFAULT = 10.0
+"""A guard tick gap above this many seconds means the repair thread missed five 2 s polls."""
 
 
 def _load_declared(home: pathlib.Path | None = None):
@@ -219,6 +226,46 @@ def inspect(leaves: dict[str, pathlib.Path], floor, exceptions: dict | None = No
     return rows
 
 
+def stalled_guards(home, *, now: float, window: float = STALL_WINDOW_DEFAULT,
+                   max_gap: float = STALL_GAP_DEFAULT) -> list[dict]:
+    """Recent wake/producer guard evidence whose tick gap shows a stalled repair thread.
+
+    The live scan can miss a lowered window between its 120 s runs. Each guard records
+    the tick gap before every revert it saw, so a thread starved for tens of seconds
+    leaves its own evidence in the unit's ``.memory.json`` written at exit. Unreadable
+    or malformed side files are skipped; the live reading remains authoritative.
+    """
+    if home is None:
+        return []
+    found = []
+    for directory in (home / "wakes", home / "signals"):
+        if not directory.is_dir():
+            continue
+        for path in directory.glob("*.memory.json"):
+            try:
+                if abs(now - path.stat().st_mtime) > window:
+                    continue
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            guard = record.get("guard") if isinstance(record, dict) else None
+            if not isinstance(guard, dict):
+                continue
+            events = guard.get("events")
+            if not isinstance(events, list):
+                continue
+            for event in events:
+                if not isinstance(event, dict):
+                    continue
+                gap = event.get("gap")
+                if (isinstance(gap, (int, float)) and not isinstance(gap, bool)
+                        and gap > max_gap):
+                    found.append({"unit": str(guard.get("unit") or path.stem),
+                                  "gap": float(gap), "at": event.get("at"),
+                                  "path": str(path)})
+    return sorted(found, key=lambda item: item["gap"], reverse=True)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=pathlib.Path, help="site home; accepted for the runner's argv")
@@ -226,6 +273,10 @@ def main(argv=None) -> int:
     parser.add_argument("--persist", type=float, default=PERSIST_DEFAULT,
                         help="seconds a low reading must survive to count as a fault; "
                              "must exceed the guard's two-second repair tick")
+    parser.add_argument("--stall-window", type=float, default=STALL_WINDOW_DEFAULT,
+                        help="seconds after a unit's memory evidence is written to read its guard events")
+    parser.add_argument("--stall-gap", type=float, default=STALL_GAP_DEFAULT,
+                        help="guard tick gap in seconds that counts as a stalled repair thread")
     args = parser.parse_args(argv)
     try:
         floor = args.floor if args.floor is not None else declared_floor(args.home)
@@ -288,6 +339,13 @@ def main(argv=None) -> int:
             print(f"wake-memory-floor: {row['unit']} memory.high is unreadable while it has "
                   f"processes ({row['cgroup']})", file=sys.stderr)
         return 3
+    stalled = stalled_guards(args.home, now=time.time(),
+                             window=args.stall_window, max_gap=args.stall_gap)
+    if stalled:
+        for row in stalled:
+            print(f"wake-memory-floor: RED {row['unit']} guard tick gap {row['gap']:.1f}s "
+                  f"before repairing (evidence {row['path']})", file=sys.stderr)
+        return 2
     print(f"wake-memory-floor: GREEN {len(first)} guarded unit(s) at or above {floor} "
           f"({', '.join(r['unit'] for r in first) or 'none running'})")
     return 0

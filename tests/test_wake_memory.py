@@ -181,7 +181,7 @@ def test_a_revert_the_guard_cannot_repair_is_counted(monkeypatch, tmp_path):
     guard.check()
     assert (guard.reverts, guard.repaired, guard.failed) == (1, 0, 1)
     assert fake.high() == "1073741824"
-    assert guard.events == [{"at": guard.last_revert_at, "before": 1073741824,
+    assert guard.events == [{"at": guard.last_revert_at, "gap": None, "before": 1073741824,
                              "after": 1073741824, "repaired": False}]
 
 
@@ -194,7 +194,7 @@ def test_each_repaired_revert_records_its_time_and_value(monkeypatch, tmp_path):
     guard.check()
     assert len(guard.events) == 1
     event = guard.events[0]
-    assert event == {"at": guard.last_revert_at, "before": 1073741824,
+    assert event == {"at": guard.last_revert_at, "gap": None, "before": 1073741824,
                      "after": FLOOR, "repaired": True}
     assert guard.record()["events"] == guard.events
 
@@ -214,6 +214,19 @@ def test_the_guard_records_its_tick_count_and_longest_gap(monkeypatch, tmp_path)
     assert record["ticks"] == 3
     assert record["last_check_at"] == 145.0
     assert record["max_check_gap"] == 44.5
+
+
+def test_the_revert_event_records_the_tick_gap_before_the_repair(monkeypatch, tmp_path):
+    """A starved guard thread shows its stall in the event's own gap (2026-12-26 09:57Z)."""
+    fake = FakeCgroup(tmp_path, memory_high=str(FLOOR))
+    install(monkeypatch, fake)
+    clock = iter([100.0, 144.5])
+    monkeypatch.setattr(wake_memory.time, "time", lambda: next(clock))
+    guard = wake_memory.MemoryFloorGuard("mishe-wake@health.service")
+    guard.check()
+    (fake.dir / "memory.high").write_text("1073741824", encoding="utf-8")
+    guard.check()
+    assert guard.events[0]["gap"] == 44.5
 
 
 def test_the_revert_event_history_is_bounded(monkeypatch, tmp_path):

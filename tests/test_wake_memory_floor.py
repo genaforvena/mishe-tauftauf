@@ -339,3 +339,45 @@ def test_a_repair_landing_late_in_the_window_is_not_red(check, monkeypatch, caps
     text = capsys.readouterr().out
     assert code == 0
     assert "GREEN" in text
+
+
+def evidence(home: Path, name: str, unit: str, gap, *, directory: str = "wakes") -> Path:
+    folder = home / directory
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{name}.memory.json"
+    events = [{"at": 100.0, "before": 1073741824, "after": FLOOR, "repaired": True}]
+    if gap is not None:
+        events[0]["gap"] = gap
+    path.write_text(__import__("json").dumps(
+        {"guard": {"unit": unit, "reverts": 1, "repaired": 1, "failed": 0, "events": events}}
+    ), encoding="utf-8")
+    return path
+
+
+def test_a_recent_stalled_guard_event_is_found_across_wakes_and_signals(check, tmp_path):
+    import os
+    old = evidence(tmp_path, "old", "mishe-wake@old.service", 44.5)
+    os.utime(old, (1.0, 1.0))
+    evidence(tmp_path, "plain", "mishe-wake@plain.service", 2.0)
+    evidence(tmp_path, "missing", "mishe-wake@missing.service", None)
+    evidence(tmp_path, "prod", "mishe-producer-x.service", 44.5, directory="signals")
+    found = check.stalled_guards(tmp_path, now=__import__("time").time(), window=300.0)
+    assert [(row["unit"], round(row["gap"], 1)) for row in found] == [
+        ("mishe-producer-x.service", 44.5)]
+
+
+def test_recent_stalled_guard_evidence_reads_red_without_live_units(check, monkeypatch, capsys, tmp_path):
+    evidence(tmp_path, "genome", "mishe-wake@genome.service", 44.5)
+    monkeypatch.setattr(check, "guarded_leaves", lambda root=check.PROC: {})
+    code = check.main(["--home", str(tmp_path), "--floor", str(FLOOR), "--persist", "0"])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "mishe-wake@genome.service" in captured.err
+    assert "44.5" in captured.err
+
+
+def test_normal_guard_gap_and_missing_evidence_stay_green(check, monkeypatch, capsys, tmp_path):
+    evidence(tmp_path, "plain", "mishe-wake@plain.service", 2.0)
+    monkeypatch.setattr(check, "guarded_leaves", lambda root=check.PROC: {})
+    code = check.main(["--home", str(tmp_path), "--floor", str(FLOOR), "--persist", "0"])
+    assert code == 0
