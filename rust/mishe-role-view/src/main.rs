@@ -65,6 +65,9 @@ struct Frame<'a> {
     timestamp: &'a str,
     source: &'a str,
     body: &'a str,
+    // Parsed once from the validated header stamp by `frame_one`; `fold_entry`
+    // reads this instead of re-parsing the same timestamp string.
+    stamp: Option<Stamp>,
 }
 // The tape header grammar mishe-tape's framer enforces: the timestamp shape
 // `\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z` and the calendar/clock
@@ -80,48 +83,63 @@ fn days_in_month(year: u32, month: u32) -> u32 {
     }
 }
 
-// One pass over the grammar: `None` for a malformed stamp, otherwise whether
-// the calendar/clock fields are in range. Once the shape holds, every field is
-// ASCII digits at a fixed offset, so the fields are read without parsing.
-fn stamp_verdict(ts: &str) -> Option<bool> {
-    let core = ts.as_bytes().strip_suffix(b"Z")?;
-    let main = match core.iter().position(|&c| c == b'.') {
-        Some(dot) => {
-            let frac = &core[dot + 1..];
-            if frac.is_empty() || frac.len() > 6 || !frac.iter().all(u8::is_ascii_digit) {
+// Fused header-stamp parse: `None` for a malformed shape (`malformed header`),
+// `Some(Err(()))` for a well-formed shape outside the calendar/clock range
+// (`invalid timestamp`), `Some(Ok(stamp))` for an accepted stamp with the same
+// fields `parse_stamp` produces for the canonical shape. One pass over the
+// fixed-offset fields reads both the verdict and the stamp.
+fn parse_framed_stamp(ts: &str) -> Option<Result<Stamp, ()>> {
+    let bytes = ts.as_bytes();
+    // Canonical shape is fixed-width: `YYYY-MM-DDTHH:MM:SSZ` (20 bytes) or the
+    // same with `.d{1,6}` before `Z` (22..=27 bytes). The fraction dot can
+    // only sit at index 19, so no scan is needed to locate it.
+    let (main, frac): (&[u8], &[u8]) = match bytes.len() {
+        20 => (&bytes[..19], &[]),
+        22..=27 => {
+            if bytes[19] != b'.' || bytes[bytes.len() - 1] != b'Z' {
                 return None;
             }
-            &core[..dot]
+            (&bytes[..19], &bytes[20..bytes.len() - 1])
         }
-        None => core,
+        _ => return None,
     };
-    if main.len() != 19 {
+    if bytes[bytes.len() - 1] != b'Z' {
         return None;
     }
-    for (i, &c) in main.iter().enumerate() {
-        let ok = match i {
-            4 | 7 => c == b'-',
-            10 => c == b'T',
-            13 | 16 => c == b':',
-            _ => c.is_ascii_digit(),
-        };
-        if !ok {
-            return None;
-        }
+    if main[4] != b'-' || main[7] != b'-' || main[10] != b'T' || main[13] != b':' || main[16] != b':' {
+        return None;
     }
-    let field = |i: usize, width: usize| {
-        main[i..i + width].iter().fold(0u32, |v, &c| v * 10 + (c - b'0') as u32)
+    let d = |b: u8| -> Option<u32> {
+        let v = b.wrapping_sub(b'0');
+        if v <= 9 { Some(v as u32) } else { None }
     };
-    let (year, month, day) = (field(0, 4), field(5, 2), field(8, 2));
-    let (hour, minute, second) = (field(11, 2), field(14, 2), field(17, 2));
-    Some(
-        (1..=12).contains(&month)
-            && day >= 1
-            && day <= days_in_month(year, month)
-            && hour <= 23
-            && minute <= 59
-            && second <= 59,
-    )
+    let two = |hi: u8, lo: u8| -> Option<u32> { Some(d(hi)? * 10 + d(lo)?) };
+    let year = d(main[0])? * 1000 + d(main[1])? * 100 + d(main[2])? * 10 + d(main[3])?;
+    let (month, day) = (two(main[5], main[6])?, two(main[8], main[9])?);
+    let (hour, minute, second) = (two(main[11], main[12])?, two(main[14], main[15])?, two(main[17], main[18])?);
+    let in_range = (1..=12).contains(&month)
+        && day >= 1
+        && day <= days_in_month(year, month)
+        && hour <= 23
+        && minute <= 59
+        && second <= 59;
+    if !in_range {
+        return Some(Err(()));
+    }
+    let mut micro = 0u32;
+    for &b in frac {
+        micro = micro * 10 + d(b)?;
+    }
+    for _ in frac.len()..6 {
+        micro *= 10;
+    }
+    Some(Ok(Stamp { year: year as i32, month, day, hour, minute, second, micro }))
+}
+
+// One pass over the grammar: `None` for a malformed stamp, otherwise whether
+// the calendar/clock fields are in range.
+fn stamp_verdict(ts: &str) -> Option<bool> {
+    parse_framed_stamp(ts).map(|stamp| stamp.is_ok())
 }
 
 fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
@@ -207,7 +225,7 @@ fn first_line(text: &str) -> &str {
 // ISO timestamp -> a comparable key, ordering like the aware datetimes Python
 // compares. All stamps on the tape are UTC with the same shape; the parsed key
 // makes that an explicit assumption rather than a string-luck one.
-#[derive(PartialEq, Eq, PartialOrd, Ord, Clone, Debug)]
+#[derive(PartialEq, Eq, PartialOrd, Ord, Clone, Copy, Debug)]
 struct Stamp {
     year: i32,
     month: u32,
@@ -835,7 +853,7 @@ fn fold_entry(row: &mut Row, e: &Frame<'_>, i: usize, role: &str) {
                 }
                 if let Some((kind, _)) = control {
                     if kind == "yield" {
-                        match parse_stamp(&e.timestamp) {
+                        match e.stamp {
                             None => {
                                 row.push_control(i);
                                 kept = true;
@@ -858,7 +876,7 @@ fn fold_entry(row: &mut Row, e: &Frame<'_>, i: usize, role: &str) {
     } else {
         row.push_bounded(List::Recent, i, 12);
         kept = true;
-        match parse_stamp(&e.timestamp) {
+        match e.stamp {
             None => {
                 row.push_control(i);
                 kept = true;
@@ -1025,16 +1043,16 @@ fn frame_one<'a, R: std::io::Read>(
         .ok_or_else(|| bad("missing source space"))?;
     let ts = text(&stamp_and_source[..sp])?;
     let src = text(&stamp_and_source[sp + 1..])?;
-    match stamp_verdict(ts) {
+    let stamp = match parse_framed_stamp(ts) {
         None => return Err(bad("malformed header")),
-        Some(true) => {}
-        Some(false) => {
+        Some(Err(())) => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("invalid timestamp at sequence {seq}"),
             ))
         }
-    }
+        Some(Ok(stamp)) => Some(stamp),
+    };
     body.clear();
     loop {
         // The body line is compared and stripped on the borrow: `bl` is used
@@ -1052,7 +1070,7 @@ fn frame_one<'a, R: std::io::Read>(
         let line_text = bl.strip_prefix(b"    | ").ok_or_else(|| bad("bad body line prefix"))?;
         body.push_str(text(line_text)?);
     }
-    Ok(Some(Frame { sequence: seq, timestamp: ts, source: src, body: body.as_str() }))
+    Ok(Some(Frame { sequence: seq, timestamp: ts, source: src, body: body.as_str(), stamp }))
 }
 /// A records fault ends the read: the fold is refused, never partially used.
 fn records_error(fault: mishe_records::Fault) -> io::Error {
@@ -1355,6 +1373,7 @@ mod tests {
             timestamp: "2026-12-09T00:00:00Z",
             source,
             body,
+            stamp: parse_stamp("2026-12-09T00:00:00Z"),
         }
     }
 
@@ -1605,6 +1624,13 @@ mod tests {
             } else {
                 assert_eq!(got, None, "malformed shape accepted {ts:?}");
             }
+            // And an accepted stamp must carry exactly the fields `parse_stamp`
+            // yields from the same string.
+            match parse_framed_stamp(&ts) {
+                Some(Ok(stamp)) => assert_eq!(Some(stamp), parse_stamp(&ts), "stamp on {ts:?}"),
+                Some(Err(())) => assert_eq!(got, Some(false), "range verdict on {ts:?}"),
+                None => assert_eq!(got, None, "shape verdict on {ts:?}"),
+            }
         }
     }
     #[test]
@@ -1640,7 +1666,8 @@ mod tests {
         let mut row = Row::default();
         for (i, (source, body, stamp)) in rows.iter().enumerate() {
             fold_entry(&mut row, &Frame { sequence: i as u64 + 1, timestamp: stamp,
-                                          source: *source, body: *body }, i, "health");
+                                          source: *source, body: *body,
+                                          stamp: parse_stamp(stamp) }, i, "health");
         }
         assert_eq!(role_view(&row), vec![0, 1, 2]);
         assert_eq!(row.yield_.as_ref().map(|item| item.2), Some(2));

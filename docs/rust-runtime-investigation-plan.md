@@ -10083,3 +10083,37 @@ not retry a byte-level replacement. Next candidate from the cg3 profile is
 needing a clean paired A/B against an identical warm store with no expiry drift
 (e.g. run both arms from one process-freeze or compare per-call Ir from
 callgrind_annotate).
+
+### 10.337 Fused header-stamp parse in `mishe-role-view` saves 1.81% total Ir (2026-12-26)
+
+Profile cg5.old showed `stamp_verdict` 101.1M (2.66%) plus `parse_stamp` 38.5M
+(1.01%) called back to back: `frame_one` validated the canonical header stamp
+and `fold_entry` re-parsed the same string. `parse_framed_stamp` fuses shape,
+range and `Stamp` construction in one fixed-width pass (length-dispatch on
+20 or 22..=27 bytes, dot pinned at index 19, no position scan, branch-light
+digit decode) and returns `Option<Result<Stamp, ()>>`, preserving the
+`malformed header` (None) vs `invalid timestamp` (Some(Err)) split. `Frame`
+carries `stamp: Option<Stamp>`; `fold_entry` reads it instead of re-parsing.
+`stamp_verdict` stays as a wrapper and the exhaustive
+`timestamp_in_range_matches_the_slicing_version` test now also asserts the
+parsed fields equal `parse_stamp`.
+
+Paired warm-store callgrind (store.warm6: all rows' `verified_at` reset to the
+run time, so both arms hit `decisions=198851/0/119106` and
+`view_digest=836412e4e9b21970`; files `/var/tmp/rp-ab-20261225/cg8.{old,new}`):
+- old `cea577ef`: 3,465,421,218 Ir; `stamp_verdict` 101.1M + `parse_stamp`
+  38.5M.
+- new: 3,402,761,784 Ir; `parse_framed_stamp` 72.5M, `main` +4.0M.
+- Net **-62.66M Ir (-1.81%)** with identical view digest and decision split;
+  crate tests 11/11.
+
+Caution for future A/B: `store.warm4` had aged past the 3-6h digest-spread
+`hit_max_age` by 07:32Z, so an unrestored-store pair drifts by tens of
+thousands of New rows (sha256 re-verify, ~55G Ir); refresh `verified_at` in a
+copy before both arms. The first attempt without the fixed-width dispatch was
+*slower* (133.9M in `parse_framed_stamp`, only -1.2M total), so the fast
+length dispatch is the part that pays.
+
+Standing question: next candidate from the fresh profile is `role_view::text`
+(261M, 7.5%) or `addressed`+`first_line` (223M, 6.4%); `text` scans 295 MB of
+body text per fold through `bytes.is_ascii()`.
