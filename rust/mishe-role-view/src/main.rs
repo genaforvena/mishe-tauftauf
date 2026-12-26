@@ -1056,8 +1056,100 @@ fn bad(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
 }
 
+// Hand-written newline scan for the framing hot path. The `memchr` crate's
+// runtime dispatch (three call layers) cost ~80 Ir per 135-byte line in the
+// 2026-12-26 profile (`cg.add.new`: 186M Ir in memchr over 2.28M lines).
+// SSE2 is baseline on x86_64; AVX2 is selected by the cached std feature
+// check; lines shorter than 32 bytes (body terminators) stay on the scalar
+// loop without a call.
+#[inline]
+fn find_newline(haystack: &[u8]) -> Option<usize> {
+    #[cfg(target_arch = "x86_64")]
+    {
+        if haystack.len() < 32 {
+            return haystack.iter().position(|&b| b == b'\n');
+        }
+        if std::is_x86_feature_detected!("avx2") {
+            return unsafe { find_newline_avx2(haystack) };
+        }
+        return find_newline_sse2(haystack);
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    haystack.iter().position(|&b| b == b'\n')
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn find_newline_sse2(haystack: &[u8]) -> Option<usize> {
+    let len = haystack.len();
+    if len < 16 {
+        return haystack.iter().position(|&b| b == b'\n');
+    }
+    unsafe {
+        use std::arch::x86_64::*;
+        let ptr = haystack.as_ptr();
+        let needle = _mm_set1_epi8(b'\n' as i8);
+        let mut i = 0usize;
+        while i + 16 <= len {
+            let v = _mm_loadu_si128(ptr.add(i) as *const __m128i);
+            let m = _mm_movemask_epi8(_mm_cmpeq_epi8(v, needle)) as u32;
+            if m != 0 {
+                return Some(i + m.trailing_zeros() as usize);
+            }
+            i += 16;
+        }
+        if i < len {
+            // Overlapping final block; positions before `i` were already checked.
+            let start = len - 16;
+            let v = _mm_loadu_si128(ptr.add(start) as *const __m128i);
+            let m = _mm_movemask_epi8(_mm_cmpeq_epi8(v, needle)) as u32;
+            if m != 0 {
+                let pos = start + m.trailing_zeros() as usize;
+                if pos >= i {
+                    return Some(pos);
+                }
+            }
+        }
+        None
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn find_newline_avx2(haystack: &[u8]) -> Option<usize> {
+    use std::arch::x86_64::*;
+    let len = haystack.len();
+    if len < 32 {
+        return haystack.iter().position(|&b| b == b'\n');
+    }
+    let ptr = haystack.as_ptr();
+    let needle = _mm256_set1_epi8(b'\n' as i8);
+    let mut i = 0usize;
+    while i + 32 <= len {
+        let v = _mm256_loadu_si256(ptr.add(i) as *const __m256i);
+        let m = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, needle)) as u32;
+        if m != 0 {
+            return Some(i + m.trailing_zeros() as usize);
+        }
+        i += 32;
+    }
+    if i < len {
+        // Overlapping final block; positions before `i` were already checked.
+        let start = len - 32;
+        let v = _mm256_loadu_si256(ptr.add(start) as *const __m256i);
+        let m = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, needle)) as u32;
+        if m != 0 {
+            let pos = start + m.trailing_zeros() as usize;
+            if pos >= i {
+                return Some(pos);
+            }
+        }
+    }
+    None
+}
+
 // The tape's lines come out of one bounded buffer: take the next
-// `\n`-terminated line from the already-read bytes (memchr) and refill only when
+// `\n`-terminated line from the already-read bytes (`find_newline`) and refill only when
 // none is left. A partial line at the buffer's end keeps its bytes while the
 // buffer has room to refill behind them; a line that fills the buffer without
 // a newline is rejected as unterminated. `abs` is the logical read position
@@ -1093,7 +1185,7 @@ impl<R: std::io::Read> FastLines<R> {
 
     fn next_line(&mut self) -> io::Result<Option<&[u8]>> {
         loop {
-            if let Some(i) = memchr::memchr(b'\n', &self.buf[self.pos..self.filled]) {
+            if let Some(i) = find_newline(&self.buf[self.pos..self.filled]) {
                 let start = self.pos;
                 self.pos += i + 1;
                 self.abs += (i + 1) as u64;
@@ -1606,6 +1698,46 @@ mod tests {
         assert_eq!(first_line("abc\u{1}def"), "abc\u{1}def");
         assert_eq!(first_line(""), "");
         assert_eq!(first_line("short"), "short");
+    }
+
+    #[test]
+    fn find_newline_matches_position_at_every_offset() {
+        let oracle = |bytes: &[u8]| bytes.iter().position(|&b| b == b'\n');
+        let fill = [b'a', 0x80, 0xff, b'\r', b' ', 0x00];
+        let check = |bytes: &[u8]| {
+            let want = oracle(bytes);
+            assert_eq!(find_newline(bytes), want, "find_newline len={}", bytes.len());
+            #[cfg(target_arch = "x86_64")]
+            {
+                assert_eq!(find_newline_sse2(bytes), want, "sse2 len={}", bytes.len());
+                if std::is_x86_feature_detected!("avx2") {
+                    assert_eq!(unsafe { find_newline_avx2(bytes) }, want, "avx2 len={}", bytes.len());
+                }
+            }
+        };
+        for len in 0..=100usize {
+            let mut bytes = vec![0u8; len];
+            for (j, b) in bytes.iter_mut().enumerate() {
+                *b = fill[j % fill.len()];
+            }
+            check(&bytes);
+            for pos in 0..len {
+                let mut v = bytes.clone();
+                v[pos] = b'\n';
+                check(&v);
+            }
+        }
+        // Multiple newlines: the earliest wins, at boundaries around 16/32/64.
+        for len in [16usize, 17, 31, 32, 33, 47, 48, 63, 64, 65, 96, 130] {
+            let mut bytes = vec![b'x'; len];
+            for pos in [0, len - 1, len / 2] {
+                bytes[pos] = b'\n';
+                let want = oracle(&bytes);
+                assert!(want.is_some() && want <= Some(pos));
+                check(&bytes);
+                bytes[pos] = b'x';
+            }
+        }
     }
 
     // Rows computed by the Python reference (`wall_text.addressed`), one per

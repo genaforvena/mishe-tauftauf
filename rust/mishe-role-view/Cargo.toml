@@ -7,7 +7,6 @@ license = "CC0-1.0"
 
 [dependencies]
 mishe-records = { path = "../mishe-records" }
-memchr = "2"
 simdutf8 = "0.1"
 
 [profile.release]

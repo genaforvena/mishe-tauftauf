@@ -36,7 +36,8 @@ for one role, with the `addressed` rule of `wall_text.addressed` and
 Memory: the reader streams the tape once, one entry at a time, and folds it,
 keeping the bounded projection plus the entries the view selects (a few
 thousand); everything else is dropped as it is folded. Lines come from one
-reused 64 KiB buffer scanned with memchr; a partial line is kept when the
+reused 64 KiB buffer scanned by an inline AVX2/SSE2 newline scan (scalar for
+lines shorter than 32 bytes); a partial line is kept when the
 buffer refills, but a line that fills all 64 KiB without a newline is rejected
 as unterminated. The logical line-start offset (not the buffered file position)
 is what the `--offset/--size` bound checks. The digest hashes the retained

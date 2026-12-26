@@ -151,7 +151,6 @@ dependencies = [
 name = "mishe-role-view"
 version = "0.1.0"
 dependencies = [
- "memchr",
  "mishe-records",
  "simdutf8",
 ]
