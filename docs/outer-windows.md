@@ -1112,14 +1112,20 @@ and their `(fresh)`/`(stale)` tag comes from the producer's own
 and `map-state.json` cannot disagree; the bar uses that same 30-minute scale.
 
 When a room is historical for a producer-named cause, the pane activity line
-carries a short suffix for it: `; frame recent, no usable bucket` only when
-the newest camera frame is still inside the freshness window; without that
-prefix when the frame is older (`; bucket sparse (N pairs, need 3)`,
-`; bucket dim, motion unmeasurable`). When the newest buckets have too few
-measurable pairs for a median the count and the producer's threshold are
-kept, so "sparse" does not read as silence. For a historical room the current
-gap cause follows after `; ` and stays visible, e.g.
-`; bucket sparse (1 pair, need 3); camera host unreachable`.
+carries a short suffix for it. When the newest camera frame is still inside
+the freshness window, that suffix starts with `frame recent, `:
+`; frame recent, no usable bucket`, `; frame recent, bucket sparse (2 pairs, need 3)`,
+or `; frame recent, bucket dim, motion unmeasurable` followed by the dim-usualness
+phrase described below. When the frame is older the `frame recent, ` prefix drops,
+while the newest un-emitted bucket explanation stays when that bucket is newer
+than the last usable one: `; bucket sparse (N pairs, need 3)`, or
+`; bucket dim, motion unmeasurable` followed by the dim-usualness phrase. When the
+newest buckets have too few measurable pairs for a median the count and the
+producer's threshold are kept, so "sparse" does not read as silence. For a
+historical room the current gap cause follows after `; ` and stays visible, after
+the bucket explanation and any dim-usualness phrase, e.g.
+`; bucket sparse (1 pair, need 3); camera host unreachable` or
+`; bucket dim, motion unmeasurable; dim usualness UNKNOWN (no frame history for this hour); camera host unreachable`.
 `; frames arriving, too dark to use` when rows kept arriving but every
 frame sat below the motion floor, `; camera answering, blind` when the camera
 answered and judged its own view blind, `; camera host unreachable` when the
