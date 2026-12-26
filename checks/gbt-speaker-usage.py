@@ -17,7 +17,9 @@ Two separate readings, both needed:
   Read from ``pw-link -l`` (the actual graph) and ``pactl list short sink-inputs`` (stream -> sink
   id). A stream feeding any other sink is RED and names that sink: that is the 2026-12-19 defect.
   When ``link-status`` says the speaker link is ``not-connected`` the same RED says the link is
-  down, because the speaker being off/unreachable is not a bridge misroute.
+  down, because the speaker being off/unreachable is not a bridge misroute. That also holds when
+  no ``pw-play`` is running at all (no sink for gbt-audio to play to): RED naming the disconnected
+  link, not UNKNOWN.
 * ``flow``: bytes that ``pw-play`` took in since the previous run, read from
   ``/proc/<pid>/io`` ``rchar`` (not ``wchar``: PipeWire moves audio through a memfd, so
   ``wchar`` stays near zero while the player consumes audio). Silence counts: the hub plays a
@@ -27,9 +29,11 @@ Two separate readings, both needed:
 
 Exit status:
   0  routed and writing (GREEN)
-  2  misrouted, or routed but not writing (RED); the reason names which and where
-  3  the speaker, its address, the audio service or its inner player cannot be read (UNKNOWN);
-     never GREEN, and never written as a GREEN reading
+  2  misrouted, routed but not writing, or the speaker link not-connected (RED); the reason
+     names which and where
+  3  the speaker, its address, the audio service or its inner player cannot be read (UNKNOWN),
+     except that a not-connected link with no pw-play player is RED; never GREEN, and never
+     written as a GREEN reading
 
 The reading goes to ``--sibling-home`` (gbt's site home) when it is given and exists. Without it
 the check still measures and prints; it writes no sibling state.
