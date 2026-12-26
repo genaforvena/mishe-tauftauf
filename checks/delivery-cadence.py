@@ -107,12 +107,50 @@ def should_defer(last_self: float | None, sibling_stamps: list[float]) -> float 
     return min(earlier) if earlier else None
 
 
-def _fair_marker(home: Path) -> float | None:
-    """The sibling stamp this plant already spent its one-tick deferral on, or None."""
+NEVER_SERVED_CLAIM_S = 1200.0
+"""How long a never-served sibling's one-tick deferral claim keeps this plant from
+deferring again to the same epoch-0 claim (see run's fairness block)."""
+
+
+def _fair_state(home: Path) -> tuple[set[float], float | None]:
+    """(spent sibling stamps, last never-served claim time) from FAIR_STATE.
+
+    A single-stamp file left by an older release parses as one spent stamp, so a
+    rolling upgrade does not re-defer twice for the same sibling serve.
+    """
+    path = Path(home) / FAIR_STATE
     try:
-        return float((Path(home) / FAIR_STATE).read_text(encoding="utf-8").strip())
-    except (OSError, ValueError):
-        return None
+        raw = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return set(), None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        try:
+            return {float(raw)}, None
+        except ValueError:
+            return set(), None
+    if isinstance(data, dict):
+        spent_raw = data.get("spent") or []
+        spent = {float(s) for s in spent_raw if isinstance(s, (int, float))}
+        claim = data.get("never_claim_at")
+        claim_at = float(claim) if isinstance(claim, (int, float)) and not isinstance(claim, bool) else None
+        return spent, claim_at
+    if isinstance(data, bool):
+        return set(), None
+    if isinstance(data, (int, float)):
+        return {float(data)}, None
+    if isinstance(data, list):
+        return {float(s) for s in data if isinstance(s, (int, float))}, None
+    return set(), None
+
+
+def _write_fair_state(home: Path, spent: set[float], claim_at: float | None) -> None:
+    try:
+        (Path(home) / FAIR_STATE).write_text(
+            json.dumps({"spent": sorted(spent), "never_claim_at": claim_at}) + "\n", encoding="utf-8")
+    except OSError:
+        pass
 
 
 def _sibling_cadences() -> list[tuple[Path, Path]]:
@@ -716,24 +754,36 @@ def run(home: Path, repo: Path, *, now: float | None = None, source_override: Pa
             return 3
         return 0
     # Longest-waiting fairness: a plant served more recently than a waiting sibling
-    # defers one tick, once per sibling serve. A never-served sibling (stamp 0.0)
-    # is re-deferred on a bounded window so a missed tick does not starve it
-    # forever while keeping this plant from wedging when no sibling takes the slot.
+    # defers one tick to the earliest sibling it has not already deferred to since that
+    # sibling's serve stamp. The spent set is cumulative, not one marker: on 2026-12-26
+    # gbt's marker named bssh's stale 11:00Z serve, so should_defer kept returning that
+    # same spent stamp and gbt relaunched at 12:37Z ahead of main (waiting since 11:31Z).
+    # A never-served sibling (0.0) is re-deferred on a bounded claim window so a missed
+    # tick does not starve it forever while keeping this plant from wedging.
     last_self = last[1] if last and last[2] == "started" else None
-    due = should_defer(last_self, _sibling_last_served(home))
+    stamps = _sibling_last_served(home)
+    due = should_defer(last_self, stamps)
     if due is not None:
-        marker = _fair_marker(home)
-        if due == 0.0:
-            spent = marker is not None and 0 <= tick_at - marker < 1200
-            marker_value = f"{tick_at}\n"
-        else:
-            spent = marker == due
-            marker_value = f"{due}\n"
-        if not spent:
-            try:
-                (Path(home) / FAIR_STATE).write_text(marker_value, encoding="utf-8")
-            except OSError:
-                pass
+        spent, claim_at = _fair_state(home)
+        defer = False
+        while due is not None:
+            if due == 0.0:
+                if claim_at is not None and 0 <= tick_at - claim_at < NEVER_SERVED_CLAIM_S:
+                    stamps = [s for s in stamps if s != 0.0]
+                    due = should_defer(last_self, stamps)
+                    continue
+                _write_fair_state(home, spent, tick_at)
+                defer = True
+                break
+            if due in spent:
+                stamps = [s for s in stamps if s != due]
+                due = should_defer(last_self, stamps)
+                continue
+            spent.add(due)
+            _write_fair_state(home, spent, claim_at)
+            defer = True
+            break
+        if defer:
             _log("a longer-waiting sibling plant takes the next slot: deferring one tick")
             return 0
     # A pin rewritten away by an amend is not an ancestor of HEAD; the promotion re-targets from

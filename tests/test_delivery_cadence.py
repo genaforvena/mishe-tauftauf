@@ -540,6 +540,35 @@ def test_run_defers_one_tick_to_a_longer_waiting_sibling(monkeypatch, tmp_path, 
     assert "deferring one tick" in capsys.readouterr().out
     assert cadence.run(tmp_path, tmp_path, now=20600) == 0
     assert len(launched) == 1, "the deferral is spent: next tick proceeds (no wedge)"
+def test_run_defers_past_a_spent_earliest_sibling_to_the_next_waiting_one(monkeypatch, tmp_path, capsys):
+    """A spent earliest stamp must not mask a different sibling served earlier than us.
+
+    2026-12-26: gbt's marker named bssh's stale 11:00Z stamp forever, so gbt relaunched
+    at 12:37Z ahead of main's 11:31Z serve; gbt's next tick never considered main.
+    """
+    monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
+    monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
+    monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
+    monkeypatch.setattr(cadence, "_sibling_last_served", lambda home: [900.0, 950.0, 975.0])
+    def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
+        out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
+        return subprocess.CompletedProcess(args, 0, out, "")
+    monkeypatch.setattr(cadence, "_git", fake_git)
+    launched = []
+    monkeypatch.setattr(cadence.subprocess, "run",
+                        lambda *a, **k: launched.append(a) or subprocess.CompletedProcess(a, 0, "started", ""))
+    (tmp_path / "delivery-cadence.last").write_text(f"{HEAD} 1000 started\n")
+    (tmp_path / cadence.FAIR_STATE).write_text("900.0\n", encoding="utf-8")
+    for tick, expected in ((20000, 0), (20600, 0), (21200, 1)):
+        assert cadence.run(tmp_path, tmp_path, now=tick) == 0
+        assert len(launched) == expected, "each earlier sibling gets one deferral tick"
+    spent, _ = cadence._fair_state(tmp_path)
+    assert spent == {900.0, 950.0, 975.0}, "spent stamps accumulate instead of ping-ponging"
+
+
 def test_sibling_last_served_skips_a_sibling_without_a_launcher(tmp_path, monkeypatch):
     """A trailing sibling with no bin/mishe-deliver cannot take the slot: not waiting.
 
