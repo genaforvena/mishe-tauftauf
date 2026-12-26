@@ -874,13 +874,39 @@ def test_wake_failure_signals_do_not_retrigger_wakes(cfg):
     store.register(cfg.home, "failed-mishe-wake-genome-service", max_age=604800, subscribers=["health"])
     store.register(cfg.home, "failed-mishe-wake-health-service", max_age=604800, subscribers=["genome"])
     store.register(cfg.home, "failed-mishe-producer-ci-service", max_age=604800, subscribers=["genome"])
-    files = units.render(cfg, ROLES)
+    files = units.render(cfg, ROLES, resolvers={"mishe-producer-ci.service": "genome"})
     health = files["mishe-wake-health.path"]
     genome = files["mishe-wake-genome.path"]
     assert "failed-mishe-wake-genome-service" not in health
     assert "failed-mishe-wake-health-service" not in genome
     assert "failed-mishe-producer-ci-service" in genome          # producer failures still trigger their subscribers
     assert f"PathChanged={cfg.home}/signals/ci.json" in genome   # ordinary subscriptions unaffected
+
+
+def test_failure_signal_watch_follows_effective_resolver_not_stale_subscriber(cfg):
+    """_onboard re-points an old failure signal after sync; render must already match that role.
+
+    2026-12-26 01:09Z: rtail's 01:06Z promotion sync watched failed-rtail-doctor-service under
+    the stored subscriber operator, then clear_recovered -> failure._onboard re-pointed it to the
+    undeclared-role fallback genome, and doctor looped RED on path-unit drift until a resync.
+    """
+    store.register(cfg.home, "failed-mishe-doctor-service", max_age=604800, subscribers=["operator"])
+    incident = cfg.home / "work" / "incidents"
+    incident.mkdir(parents=True, exist_ok=True)
+    (incident / "failed-mishe-doctor-service.json").write_text(
+        '{"unit": "mishe-doctor.service"}', encoding="utf-8")
+    # Roles without health/steward/genome: failure.resolver_role falls back to genome (undeclared),
+    # so nobody can watch it even while the stored subscriber still names a declared role.
+    files = units.render(cfg, ["docs", "operator"], resolvers={})
+    assert "failed-mishe-doctor-service" not in files["mishe-wake-operator.path"]
+    assert "failed-mishe-doctor-service" not in files["mishe-wake-docs.path"]
+    # After _onboard re-points the subscriber to genome, the rendered units are unchanged.
+    store.register(cfg.home, "failed-mishe-doctor-service", max_age=604800, subscribers=["genome"])
+    assert files == units.render(cfg, ["docs", "operator"], resolvers={})
+    # With an explicit resolver naming a declared role, that role watches it.
+    files = units.render(cfg, ["docs", "operator"], resolvers={"mishe-doctor.service": "docs"})
+    assert "failed-mishe-doctor-service" in files["mishe-wake-docs.path"]
+    assert "failed-mishe-doctor-service" not in files["mishe-wake-operator.path"]
 
 
 def test_wake_failure_filter_follows_configured_prefix(cfg):

@@ -321,6 +321,9 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
         # otherwise sits at the 1G prefix default and stalls on memory pressure. A protected host
         # drop-in can shadow this value; the wake restores its own floor at runtime (wake_memory).
         f"MemoryAccounting=yes\nMemoryHigh={WAKE_MEMORY_HIGH}\nMemoryMax=2G\nTasksMax=256\nCPUWeight=50\nIOWeight=50\n")
+    from . import failure
+    from .state_files import read_json
+    from .work_boundary import failure_signal
     registry = signal_store.registry(cfg.home)
     predicted = failure_watch(cfg, roles, producers, resolvers)
     for role in sorted(roles):
@@ -336,8 +339,24 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
         # A failed wake writes its own failure signal through OnFailure. Triggering on those would let two roles
         # re-fire each other (health <-> genome) and hit StartLimitBurst; the wake still reads them in its dossier.
         # The predicted names are the same files before their unit has failed once (see ``failure_watch``).
-        names = {name for name, entry in registry.items()
-                 if role in entry.get("subscribers", []) and not _is_wake_failure_signal(name, p)}
+        names = set()
+        for name, entry in registry.items():
+            if _is_wake_failure_signal(name, p):
+                continue
+            subscribers = entry.get("subscribers", [])
+            if failure_signal(name):
+                # A failure signal's stored subscriber is the last role ``failure._onboard`` wrote.
+                # It lags resolver_role() until the next recovery sweep re-points it, and rendering
+                # from the lagging subscriber makes sync write a path unit that goes stale the moment
+                # the sweep runs (2026-12-26 01:09Z: rtail-doctor RED loop on three old signals once
+                # clear_recovered re-pointed operator -> genome after the 01:06Z promotion sync).
+                # Render the effective resolver now so the unit is already stable.
+                incident = read_json(cfg.home / "work" / "incidents" / f"{name}.json")
+                unit = failure.unit_for(name, incident)
+                if unit is not None:
+                    subscribers = [failure.resolver_role(cfg.home, unit, declared=roles, configured=resolvers)]
+            if role in subscribers:
+                names.add(name)
         names.update(predicted.get(role, ()))
         watched += [f"PathChanged={cfg.home}/signals/{name}.json" for name in sorted(names)]
         # A path change starts this oneshot, which sleeps out the burst and then starts the wake once.

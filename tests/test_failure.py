@@ -441,10 +441,10 @@ def test_a_legacy_producer_still_failing_stays_expired(tmp_path):
 
 def test_unit_for_prefers_the_incident_unit_and_derives_only_a_round_tripping_one():
     # an incident that records its unit wins; without one, the producer unit is derived from the signal name
-    assert failure._unit_for("failed-mishe-producer-work-trial-service", {"unit": "mishe-producer-work-trial.service"}) \
+    assert failure.unit_for("failed-mishe-producer-work-trial-service", {"unit": "mishe-producer-work-trial.service"}) \
         == "mishe-producer-work-trial.service"
-    assert failure._unit_for("failed-mishe-producer-work-trial-service", None) == "mishe-producer-work-trial.service"
-    assert failure._unit_for("failed-mishe-wake-docs-service", {}) is None
+    assert failure.unit_for("failed-mishe-producer-work-trial-service", None) == "mishe-producer-work-trial.service"
+    assert failure.unit_for("failed-mishe-wake-docs-service", {}) is None
 
 
 # --- a long-running unit that never exits clears by staying active after the failure --------------------------------

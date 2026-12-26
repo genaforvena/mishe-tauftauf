@@ -82,7 +82,7 @@ def _onboard(home, name: str, unit: str) -> str:
     return role
 
 
-def _unit_for(name: str, incident) -> str | None:
+def unit_for(name: str, incident) -> str | None:
     """The unit a failure signal records. An incident written before ``unit`` was recorded (2026-11-13: work-trial and
     work-watch) or with no incident file at all (dispatch) still names its unit in the signal: ``failed-mishe-producer-X-service``
     is ``mishe-producer-X.service``. The derived name is accepted only when ``units.signal_name`` maps it back to ``name``,
@@ -140,7 +140,7 @@ def clear_recovered(home, *, now, last_exit=None, active_since=None, unit_type=N
         if not (already_green or expired or red):
             continue
         incident = read_json(home / "work/incidents" / f"{name}.json")
-        unit = _unit_for(name, incident)
+        unit = unit_for(name, incident)
         if unit is None:
             continue
         _onboard(home, name, unit)
