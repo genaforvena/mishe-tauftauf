@@ -10032,7 +10032,7 @@ pin delivery alone leaves installed bytes at the old source and turns
 next run; the resolver is rust-plan.
 
 Also this wake: recorded fix-or-revert dispositions on all 11 rust-plan-owner
-review findings that the `review-findings` duty named (`review-04beee4c0401`
+review findings that the `review-backlog` duty named (`review-04beee4c0401`
 through `review-f81d6f23abc6`); every named defect is fixed downstream at HEAD
 and the targeted tests passed (273 tests across rust-measurement/route-burn/
 network-guard/fleet-budget/fleet-view, plus map_render prior, plant_view
