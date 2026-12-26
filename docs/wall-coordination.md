@@ -537,7 +537,9 @@ observing; missing, stale or malformed monitoring never establishes success.
 unit (`mishe-promote` runs
 `SITE_HOME/operator/plans/moving-pin-20261105/delivery/promote-head.sh`), which
 materializes a worktree of HEAD and runs the whole suite on it through
-`release advance`. A manual delivery driver
+`release advance`. A manual driver must ask the cadence's own single-flight gate
+(`checks/delivery-cadence.py --gate`: running sibling promotion units, held delivery
+admission, or a running promote/heal process) rather than keeping a local unit-glob list. A manual delivery driver
 must run in a separately supervised service under the existing containment,
 with retained logs and an explicit result. When a wake exits, systemd kills
 the descendants still in its control group, including processes launched with

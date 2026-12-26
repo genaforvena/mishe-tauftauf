@@ -918,3 +918,22 @@ def test_run_waits_for_a_pending_replay_backlog_then_delivers(monkeypatch, tmp_p
     (tmp_path / "delivery-cadence.last").unlink(missing_ok=True)
     assert cadence.run(tmp_path, tmp_path, now=now + 240) == 0
     assert len(launched) == 2
+
+
+def test_gate_flag_is_a_read_only_single_flight_probe_for_manual_launchers(monkeypatch, tmp_path, capsys):
+    """A hand-run launcher asks the same gate the cadence uses instead of keeping its own glob copy.
+
+    The site-local mishe-promote wrapper carried only 'moving-pin-delivery-*' and started a
+    main promotion beside bssh's bssh-moving-pin-delivery-110042 on 2026-12-26 11:05Z.
+    """
+    monkeypatch.setattr(cadence, "_admission_held", lambda home: False)
+    monkeypatch.setattr(cadence, "_running", lambda cmd: False)
+    monkeypatch.setattr(cadence, "_units_running", lambda: "")
+    argv = ["--home", str(tmp_path), "--repo", str(tmp_path), "--gate"]
+    assert cadence.main(argv) == 0
+    assert capsys.readouterr().out == ""
+    monkeypatch.setattr(cadence, "_units_running", lambda: "bssh-moving-pin-delivery-110042")
+    assert cadence.main(argv) == 1
+    assert "bssh-moving-pin-delivery-110042" in capsys.readouterr().out
+    # Nothing is launched or written by the probe.
+    assert list(tmp_path.iterdir()) == []

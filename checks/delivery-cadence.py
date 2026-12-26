@@ -783,7 +783,15 @@ def main(argv=None) -> int:
     parser.add_argument("--home", type=Path, required=True, help="the site home")
     parser.add_argument("--repo", type=Path, required=True, help="the shared repository")
     parser.add_argument("--source-repo", type=Path, help="checkout holding the pin SHAs when it differs from --repo (a plant pinned from another repo)")
+    parser.add_argument("--gate", action="store_true",
+                        help="print what holds the single-flight delivery gate and exit 1 when busy, 0 when free; start nothing")
     args = parser.parse_args(argv)
+    if args.gate:
+        held = gate_running(args.home)
+        if held:
+            print(held)
+            return 1
+        return 0
     return run(args.home, args.repo, source_override=args.source_repo)
 
 
