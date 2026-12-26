@@ -64,6 +64,11 @@ legacy records, each with its wait p50 and check-window starters, so the
 before/after comparison is printed directly instead of re-deriving it when
 judging whether the early fence shortened the wait.
 
+The drain line reports whether the last running wake was cut by the engine
+process: the check also prints the releasing wake's ``cut`` kind from its wake
+work record. Measured 2026-12-26 over the prior 3 days: 127 measured drains,
+113 released by a yielded wake, 10 by a hard-cap wake (8%), 2 idle_gap, 2 stall.
+
 RED bounds: total p50 over --max-p50-s or p90 over --max-p90-s. They are set
 well above the 2026-12-20 measurement so the ordinary shape does not re-wake
 the resolver; a real regression (a stage that doubles, a promotion that stops
@@ -351,7 +356,10 @@ def read_wakes(home: Path, since: float):
         ended = _number(wake.get("ended_at"))
         if started is None or ended is None or started < since:
             continue
-        wakes.append({"role": str(wake.get("role") or ""), "started_at": started, "ended_at": ended})
+        cut = wake.get("cut")
+        cut_kind = cut.get("kind") if isinstance(cut, dict) else None
+        wakes.append({"role": str(wake.get("role") or ""), "started_at": started,
+                      "ended_at": ended, "cut_kind": cut_kind if isinstance(cut_kind, str) else None})
     return wakes
 
 
@@ -486,6 +494,42 @@ def drain_attribution(rows, wakes, *, grace: float = 5.0):
     return (measured, at_holder_end,
             remaining[len(remaining) // 2], remaining[min(len(remaining) - 1, int(0.9 * len(remaining)))],
             holds[len(holds) // 2])
+
+
+def drain_cuts(rows, wakes, *, grace: float = 5.0):
+    """Cut kinds of the wakes whose end released each measured drain.
+
+    Same population as ``drain_attribution``: for every wait with a running wake
+    at the drain anchor, take the wake that ended last and record whether it
+    ended on its own (``no cut``: a yielded wake's work record carries
+    ``cut.kind = "none"``) or was cut by the engine process, e.g. ``hard_cap``
+    for a wake that ran to the 2100 s ceiling. Measured 2026-12-26 over the last
+    3 days: 127 measured drains, 113 released by a yielded wake, 10 by a
+    hard-cap wake, 2 idle_gap, 2 stall. Returns a ``{kind: count}`` map, or
+    ``None`` without wake data (the same signal as ``drain_attribution``
+    returning ``None``).
+    """
+    if wakes is None:
+        return None
+    counts = {}
+    for row in rows:
+        hold = row.get("hold_started_at")
+        acquired = row.get("acquired_at")
+        if not isinstance(hold, (int, float)) or not isinstance(acquired, (int, float)):
+            continue
+        check_at = row.get("check_at")
+        anchor = max(hold, check_at) if isinstance(check_at, (int, float)) else hold
+        running = [w for w in wakes if w["started_at"] <= anchor < w["ended_at"]]
+        if not running:
+            continue
+        last = max(running, key=lambda w: w["ended_at"])
+        if last["ended_at"] > acquired + grace:
+            continue
+        kind = last.get("cut_kind")
+        if not kind or kind == "none":
+            kind = "no cut"
+        counts[kind] = counts.get(kind, 0) + 1
+    return counts
 
 
 def read_delivered(directory: Path, now: float, window: float):
@@ -683,6 +727,12 @@ def main(argv=None) -> int:
                          f"that wake had p50 {_span(rem_p50)} p90 {_span(rem_p90)} left at the hold "
                          f"(hold p50 {_span(hold_p50)}), so the hold is the drain of a long wake, "
                          f"not the poll")
+        cuts = drain_cuts(rows, wakes)
+        if cuts:
+            named = ", ".join(f"{kind} {count}" for kind, count in
+                              sorted(cuts.items(), key=lambda item: (-item[1], item[0])))
+            text += (f"\ndrain-releasing wake cut: {sum(cuts.values())} wait(s) ended at a wake's "
+                     f"own end: {named} (no cut means it yielded on its own)")
     if unreadable:
         text += (f"\n{len(unreadable)} release record(s) could not be read and are missing from the split: "
                  + ", ".join(unreadable[:5]) + (" ..." if len(unreadable) > 5 else ""))

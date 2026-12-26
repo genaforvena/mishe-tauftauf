@@ -380,3 +380,24 @@ def test_drain_attribution_anchors_an_early_hold_at_check_end(tmp_path):
     assert (measured, at_end) == (1, 1)
     assert rem_p50 == rem_p90 == acquired - 3.0 - (created + 220.0)
     assert hold_p50 == acquired - (created + 220.0)
+
+
+def test_drain_cuts_name_the_releasing_wakes_cut_kind(tmp_path):
+    """A wait released by a hard-cap wake reports that, not a silent yield."""
+    root = site(tmp_path, [])
+    record = delivered(NOW - 3600, check=220.0, wait=500.0, activation=30.0)
+    hold = record['lock_wait']['hold_started_at'] = record['created_at'] + 220.0
+    acquired = record['lock_wait']['acquired_at']
+    (root / 'rec.json').write_text(json.dumps(record))
+    rows, _, _ = dt.read_delivered(root, NOW, 86400.0)
+    hard = {'role': 'health', 'started_at': hold - 900.0, 'ended_at': acquired - 3.0,
+            'cut_kind': 'hard_cap'}
+    assert dt.drain_cuts(rows, [hard]) == {'hard_cap': 1}
+    yielded = {'role': 'health', 'started_at': hold - 900.0, 'ended_at': acquired - 3.0,
+               'cut_kind': 'none'}
+    assert dt.drain_cuts(rows, [yielded]) == {'no cut': 1}
+    assert dt.drain_cuts(rows, [{**yielded, 'cut_kind': None}]) == {'no cut': 1}
+    # A wake that did not release the hold is not counted.
+    late = {'role': 'docs', 'started_at': hold + 60.0, 'ended_at': acquired, 'cut_kind': None}
+    assert dt.drain_cuts(rows, [late]) == {}
+    assert dt.drain_cuts(rows, None) is None
