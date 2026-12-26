@@ -947,6 +947,10 @@ fn newer(cand: &(Stamp, SeqKey, usize), prev: &(Stamp, SeqKey, usize)) -> bool {
 fn fold_entry(row: &mut Row, e: &Frame<'_>, i: usize, role: &str) {
     let first = first_line(&e.body);
     let mut kept = false;
+    // A well-formed `seed observation <r>` first line is never a permission
+    // or a DM/prose recipient line, so `addressed` is false for it; skip the
+    // DM scan for the 60% of the live tape these entries take.
+    let mut check_addressed = true;
     if e.source == "seed" {
         let receipt = first;
         match obs_match(receipt) {
@@ -955,6 +959,7 @@ fn fold_entry(row: &mut Row, e: &Frame<'_>, i: usize, role: &str) {
                     row.push_control(i);
                     kept = true;
                 }
+                check_addressed = false;
             }
             None => {
                 // Python: a malformed control (ValueError/IndexError) is
@@ -1030,7 +1035,7 @@ fn fold_entry(row: &mut Row, e: &Frame<'_>, i: usize, role: &str) {
             }
         }
     }
-    if addressed(e, role, first) {
+    if check_addressed && addressed(e, role, first) {
         row.push_bounded(List::Inbox, i, 12);
         kept = true;
     }
