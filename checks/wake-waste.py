@@ -259,7 +259,7 @@ GUARD_SLACK_S = 120
 """Settling slack around a trip time, the same grace running_candidates allows a select."""
 
 
-def containment_stop(home, wake, at, *, state=None):
+def containment_stop(home, wake, at, *, state=None, ended=None):
     """The guard stop that killed this wake, or None.
 
     ``host_containment.stop`` writes ``1`` to mishe-plants.slice's ``cgroup.kill``: every unit in the
@@ -270,10 +270,13 @@ def containment_stop(home, wake, at, *, state=None):
     and 80 of 99 never-closed selects have a trip inside their lifetime.
 
     A trip is attributed only when its own timestamp falls inside this wake's attempt window,
-    ``[work start - grace, work start + horizon + grace]`` (the work-start record gives the start;
-    the outcome time is the fallback), so an unrelated trip from an earlier wake is not borrowed.
-    Missing or unreadable archives return None: the discard keeps its unclassified cause rather
-    than being attributed on a guess.
+    ``[work start - grace, ended + grace]``. For a select-only start with no outcome row the window
+    runs to the site's outer horizon, ``work start + horizon + grace``. When the wake already wrote
+    an outcome row (``ended`` is that time), a trip after the outcome cannot have caused it: the
+    2026-12-26 06:23 sentinel-restart trip fell 66 min after the docs 05:17 no-yield outcome but
+    still inside its 4200 s horizon, overwriting the recorded malformed-tool-call cause. Missing or
+    unreadable archives return None: the discard keeps its unclassified cause rather than being
+    attributed on a guess.
     """
     if not isinstance(wake, str) or not wake or Path(wake).name != wake:
         return None
@@ -287,6 +290,7 @@ def containment_stop(home, wake, at, *, state=None):
     if not isinstance(start, (int, float)) or isinstance(start, bool):
         start = at
     window = HORIZON_S
+    upper = ended if isinstance(ended, (int, float)) and not isinstance(ended, bool) else start + window
     state = CONTAINMENT_STATE if state is None else state
     for path in sorted(state.glob("tripped-*.json")) + ([state / "emergency"] if (state / "emergency").exists() else []):
         try:
@@ -296,7 +300,7 @@ def containment_stop(home, wake, at, *, state=None):
         when = record.get("at") if isinstance(record, dict) else None
         if not isinstance(when, (int, float)) or isinstance(when, bool):
             continue
-        if start - GUARD_SLACK_S <= when <= start + window + GUARD_SLACK_S:
+        if start - GUARD_SLACK_S <= when <= upper + GUARD_SLACK_S:
             reason = record.get("reason") if isinstance(record, dict) else None
             return reason if isinstance(reason, str) and reason else "guard tripped"
     return None
@@ -1134,7 +1138,7 @@ def evaluate(events, home, now):
             # not decline to yield; the host stopped the plant. A guard archive that is absent or
             # unreadable leaves the cause unclassified rather than guessed.
             try:
-                stopped = containment_stop(home, ev["wake"], ev["at"])
+                stopped = containment_stop(home, ev["wake"], ev["at"], ended=ev["at"])
             except OSError:
                 stopped = None
                 unavailable.append(f"{ev['role']} {ev['wake']}: guard archive unavailable")

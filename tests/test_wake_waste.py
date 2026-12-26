@@ -825,6 +825,28 @@ def test_a_guard_trip_outside_the_wakes_lifetime_is_not_borrowed(tmp_path, monke
     assert "containment guard" not in msg
 
 
+def test_a_guard_trip_after_the_outcome_row_is_not_borrowed(tmp_path, monkeypatch):
+    # 2026-12-26: the docs 05:17Z no-yield outcome (DeepSeek malformed tool call) was re-labelled as
+    # a containment guard stop by the 06:23Z sentinel-restart trip, which sat 66 min after the
+    # outcome but inside the wake's 4200 s horizon. A wake that already wrote its outcome ended
+    # then; a later trip did not stop it.
+    (tmp_path / "wakes").mkdir()
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text("\n".join(map(json.dumps, [
+        {"type": "tool_execution_end", "toolCallId": "call-1", "toolName": "bash"},
+    ])) + "\n")
+    (tmp_path / "wakes" / "w1.work-start.json").write_text(json.dumps({"started_at": NOW - 3600}))
+    guard = tmp_path / "containment"
+    guard.mkdir()
+    monkeypatch.setattr(mod, "CONTAINMENT_STATE", guard)
+    (guard / "tripped-1.json").write_text(json.dumps(
+        {"at": NOW - 3000, "reason": "sentinel started/restarted: explicit rearm required"}))
+    code, msg, _ = mod.evaluate([ev(key=GO, outcome="no yield (exit 1)", reason="",
+                                    wake="w1", at=NOW - 3400)], tmp_path, NOW)
+    assert code == 2
+    assert "(1x no yield)" in msg
+    assert "containment guard" not in msg
+
+
 def test_a_candidate_lost_across_roles_names_its_24h_recurrence(tmp_path):
     # 2026-12-13: the muse-ember free candidate lost 8 first-output wakes across 7 roles in a
     # day, each cooled role-only with "repeat 1": the 2 h window showed one incident at a time.
