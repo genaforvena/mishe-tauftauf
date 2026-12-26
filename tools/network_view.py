@@ -5676,6 +5676,19 @@ def _device_ping_one_row(row, max_cols, suffix=""):
             label + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True, no_place=True, bare=True) for h in heads),
             label + "; ".join(_compact(h, bare=True) for h in heads),
         ]
+    # When one gone phone and one silent device plus a lossy device exceed 80
+    # columns, a prefix naming only the two problems with full ages won and hid
+    # the lossy device (live 2026-12-26 07:53Z: android left Wi-Fi, iMac silent,
+    # iPad 85% loss, Redmi healthy). Keep every problem and lossy device and
+    # drop only the healthy ones before falling back to a prefix.
+    kept = [h for h in heads
+            if any(w in h for w in (" off the Wi-Fi", "not answering", "no reply", "probing"))
+            or any(int(m) > 0 for m in re.findall(r"(\d+)% loss", h))]
+    if (0 < len(kept) < len(heads)
+            and not any(len(t) + len(" …") + len(suffix) <= max_cols for t in tiers)):
+        tiers.append(label + "; ".join(
+            _compact(h, short_problem=True, short_name=True, no_place=True, bare=True)
+            for h in kept))
     named_count = len(tiers)
     def _prefix_tiers(make):
         out = []

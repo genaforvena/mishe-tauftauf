@@ -3617,6 +3617,27 @@ def test_fit_pane_narrow_device_ping_unknown_keeps_silent_loss_and_gone_count():
     assert "2 left Wi-Fi" in r, r
 
 
+def test_fit_pane_narrow_device_ping_keeps_loss_when_only_one_gone():
+    # Live 2026-12-26 07:53Z at 80 cols: android left Wi-Fi, iMac was
+    # associated but silent, iPad had 85% loss, Redmi was healthy. The tier
+    # pool tried the age-bearing 2-device prefix (android + iMac) before the
+    # shorter n=3 compact tier, so the row hid the lossy iPad and Redmi.
+    row = ("  DEVICE PING   UNKNOWN: android-c8555260fe2d8f99 off the Wi-Fi "
+           "(not listed by the router) and not answering the LAN, not answering "
+           "since 02:52Z (5.1 h); iMac-Rozalia not answering the LAN (no ARP "
+           "answer), still on Wi-Fi (associated since 05:13Z, 2.7 h; counters "
+           "unchanged, sleep or dead link); iPad-Rozalia 152 ms burst avg, "
+           "steady pass steady pass unreadable (UNKNOWN), 85% loss "
+           "(2.4 GHz -29 dBm from router), 72% median spaced loss over 24 h; "
+           "Redmi-10 216 ms burst avg, 120 ms spaced avg, 0% loss; "
+           "spaced trend x; day trend y; read 2 min ago")
+    fitted = view._fit_pane([row], max_rows=10, max_cols=80)
+    assert len(fitted) == 1 and len(fitted[0]) <= 80, fitted
+    r = fitted[0]
+    assert "85% loss" in r, r
+    assert "iMac-Roz" in r and "android-…" in r, r
+
+
 def test_fit_pane_narrow_device_ping_keeps_read_age_with_four_devices():
     # Live 80x24 2026-12-21 20:21Z: all four devices and "0/7% loss" fit, but
     # the full "; read 2 min ago" tail was dropped, leaving a reading undated.
