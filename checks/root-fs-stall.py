@@ -702,8 +702,10 @@ def load_many(paths: list[Path], *, source: str, targets: tuple[str, ...]) -> li
                         continue
                     at = record.get("at")
                     if isinstance(at, (int, float)) and isinstance(event, str):
-                        # Different writers can report the same millisecond and event.
-                        file_records[at, event, writer] = record
+                        # Different writers can report the same millisecond and event, and the
+                        # probe times more than one directory in one log: a scratch slow row
+                        # must never overwrite a /var/tmp stall at the same stamp.
+                        file_records[at, event, writer, directory] = record
         except OSError:
             continue
         records.update(file_records)

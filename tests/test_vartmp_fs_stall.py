@@ -48,6 +48,21 @@ def test_missing_probe_history_is_unknown():
     assert mod.evaluate([], NOW)[0] == 3
 
 
+def test_scratch_slow_row_at_same_stamp_cannot_hide_vartmp_stall(tmp_path):
+    # Review of 1350fbab898c: load_many deduped by (at, event, source), so a scratch slow row
+    # with the same stamp and writer replaced the /var/tmp stall and the check read GREEN.
+    live = tmp_path / "live.jsonl"
+    now = time.time()
+    own = os.path.realpath(tmp_path)
+    rows = [
+        {"dir": "vartmp", "event": "slow", "at": now - 60, "total": 6.1, "source": own},
+        {"dir": "scratch", "event": "slow", "at": now - 60, "total": 0.3, "source": own},
+        {"dir": "vartmp", "event": "minute", "at": now - 5, "total": 0.0, "source": own},
+    ]
+    live.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    assert mod.main(["--home", own, "--live-log", str(live)]) == 2
+
+
 def test_create_stall_is_named_not_read_as_fsync():
     # 2026-12-12 06:28:46: create 5.59 s, fsync 0.04 s, io_psi 3.96.
     code, lines = mod.evaluate(
