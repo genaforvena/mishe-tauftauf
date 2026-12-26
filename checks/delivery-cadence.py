@@ -346,6 +346,56 @@ def _newest_promotion_dead(home: Path, head: str, attempted_at: float, now: floa
     return checker(newest) is False
 
 
+LATCH_ABORT_RETRY_S = 60.0
+"""Wait after a latch-aborted promotion before retrying, so rollback settles while the latch is gone."""
+
+
+def _containment_latched() -> bool:
+    """True while the host containment guard latch is set; unreadable state counts as latched (fail safe)."""
+    try:
+        from mishe_tauftauf import release_promotion
+        return release_promotion.containment_latch() is not None
+    except Exception:
+        return True
+
+
+def _newest_promotion_latch_aborted(home: Path, head: str, attempted_at: float, now: float,
+                                    *, retry: float = LATCH_ABORT_RETRY_S,
+                                    latched=None) -> bool:
+    """True when HEAD's newest promotion aborted on the host containment latch and the latch is now clear.
+
+    A latch trip during activation makes the root-fs probe condition-skipped and the unit restore
+    fail (2026-12-26 a46bf349c: phase UNKNOWN, rollback_error "condition-skipped: the host containment
+    guard is latched"). That is an external interruption, not a verdict on the bytes; without this the
+    RETRY_S latch parks the pin until HEAD moves while the latch is long gone. Only a record whose
+    failure or rollback_error names the condition skip qualifies, and only once the latch is absent.
+    """
+    directory = home / "work" / "releases"
+    try:
+        records = []
+        for path in directory.glob(f"{head}-*.json"):
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(record, dict) and record.get("sha") == head:
+                records.append((path.stat().st_mtime, record))
+    except (OSError, ValueError):
+        return False
+    if not records:
+        return False
+    _, newest = max(records, key=lambda item: item[0])
+    created_at = newest.get("created_at")
+    if not isinstance(created_at, (int, float)) or not (attempted_at <= created_at <= now):
+        return False
+    if newest.get("phase") not in ("UNKNOWN", "rolled-back"):
+        return False
+    text = " ".join(str(newest.get(key) or "") for key in ("failure", "rollback_error"))
+    if "condition-skipped" not in text:
+        return False
+    if now - created_at < retry:
+        return False
+    check = _containment_latched if latched is None else latched
+    return not check()
+
+
 RUNNING_UNITS = ("moving-pin-delivery-*", "genome-deliver-*", "*-moving-pin-delivery-*")
 """Transient units a promotion or heal runs as; one running means the cadence must not start another.
 
@@ -656,7 +706,8 @@ def run(home: Path, repo: Path, *, now: float | None = None, source_override: Pa
     retry = bool(last and last[0] == head and last[2] == "started"
                  and (_newest_promotion_refused(home, head, last[1], tick_at)
                       or _newest_promotion_check_failed(home, head, last[1], tick_at)
-                      or _newest_promotion_dead(home, head, last[1], tick_at)))
+                      or _newest_promotion_dead(home, head, last[1], tick_at)
+                      or _newest_promotion_latch_aborted(home, head, last[1], tick_at)))
     start, reason = should_start(pin, head, float(newest or 0), last, tick_at, refused=retry)
     if not start:
         _log(reason)

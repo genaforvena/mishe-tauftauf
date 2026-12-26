@@ -74,6 +74,33 @@ def test_newest_promotion_refused_reads_only_the_newest_record(tmp_path):
     assert cadence._newest_promotion_refused(tmp_path, HEAD, 9900.0, 10000.0) is False
 
 
+def test_latch_aborted_promotion_of_head_authorizes_retry_when_latch_clears(tmp_path):
+    # 2026-12-26 a46bf349c: containment latch at 01:55Z made the probe condition-skipped and the
+    # restore fail (phase UNKNOWN), and the cadence parked the pin for RETRY_S after the latch cleared.
+    releases = tmp_path / "work" / "releases"
+    releases.mkdir(parents=True)
+    record = releases / f"{HEAD}-1.json"
+    record.write_text(json.dumps({
+        "sha": HEAD, "phase": "UNKNOWN", "created_at": 9900.0,
+        "failure": "root-fs probe mishe-dual-probe.service condition-skipped held by the host containment latch 'tripped'",
+        "rollback_error": "arm consumer start was condition-skipped: the host containment guard is latched",
+    }))
+    assert cadence._newest_promotion_latch_aborted(
+        tmp_path, HEAD, 9800.0, 10000.0, retry=30, latched=lambda: False) is True
+    assert cadence._newest_promotion_latch_aborted(
+        tmp_path, HEAD, 9800.0, 9910.0, retry=30, latched=lambda: False) is False, "settle bound"
+    assert cadence._newest_promotion_latch_aborted(
+        tmp_path, HEAD, 9901.0, 10000.0, retry=30, latched=lambda: False) is False, "predates the attempt"
+    assert cadence._newest_promotion_latch_aborted(
+        tmp_path, HEAD, 9800.0, 10000.0, retry=30, latched=lambda: True) is False, "latch still set"
+    record.write_text(json.dumps({
+        "sha": HEAD, "phase": "UNKNOWN", "created_at": 9900.0,
+        "failure": "functional probe failed: bad sample",
+    }))
+    assert cadence._newest_promotion_latch_aborted(
+        tmp_path, HEAD, 9800.0, 10000.0, retry=30, latched=lambda: False) is False, "not a condition skip"
+
+
 def test_newest_promotion_dead_past_bound_authorizes_retry(tmp_path):
     # 2026-12-13 d326a898: reboot left a RUNNING record; RETRY_S parked the pin 3h.
     releases = tmp_path / "work" / "releases"

@@ -376,7 +376,11 @@ already names HEAD but that promotion is the dead run above — flipped the pin,
 confirmed activation — the cadence still starts (`delivery-cadence.py` `should_start`
 refuses only when no dead-run retry authorization proves it) and re-promotes the same
 sha from itself (`runtime_cli` release advance with an explicit `--sha` equal to the pin;
-`advance_target` alone can never name it, no commit follows the pin).
+`advance_target` alone can never name it, no commit follows the pin). A promotion that
+aborted because the host containment latch made its probe or unit restore
+condition-skipped (phase `UNKNOWN`, failure or `rollback_error` naming the skip) is
+likewise retried once the latch has cleared and 60 s have passed, instead of parking
+the pin for the whole `RETRY_S` (2026-12-26 `a46bf349c`).
 
 Every change takes this one path (operator policy, 2026-11-14): delivery is
 automatic, continuous and never held for a mind. A scoped `mishe_tauftauf.wall_patch`
