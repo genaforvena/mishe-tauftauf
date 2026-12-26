@@ -1739,17 +1739,42 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         # measurable pairs existed for a median (live 2026-12-16 13:30Z:
         # "activity bedroom ... 15 h (stale); frame recent, bucket sparse").
         cause = a.get("cause") if isinstance(a.get("cause"), str) else ""
+        cause_frame_recent = cause.startswith("camera frame recent")
+        recent_prefix = "frame recent, " if cause_frame_recent else ""
+
+        def _tail_suffix(text):
+            if text.startswith("camera host unreachable"):
+                return "; camera host unreachable"
+            if text.startswith("camera host reachable but has no camera device"):
+                return "; camera device unavailable"
+            if text.startswith("camera frames arriving too dark"):
+                return "; frames arriving, too dark to use"
+            if text.startswith("camera answering but blind"):
+                return "; camera answering, blind"
+            if text.startswith("camera delivered rows whose capture or upload failed"):
+                return "; rows delivered, capture/upload failed"
+            if text.startswith("camera delivered rows with no usable frame"):
+                return "; rows delivered, no usable frame (mixed causes)"
+            if text == "camera unreachable or blind":
+                return "; camera unreachable/blind"
+            return ""
+
+        # A non-recent sparse/dim cause is "<bucket explanation>; <current gap cause>";
+        # keep the gap cause visible after the bucket suffix instead of dropping it.
+        tail = cause.split("; ", 1)[1] if not cause_frame_recent and "; " in cause else ""
         sparse = re.search(r"only (\d+) measurable pair", cause) if "measurable pair" in cause else None
         if sparse:
-            cause_suffix = "; frame recent, bucket sparse (%s pair%s, need %d)" % (
-                sparse.group(1), "" if sparse.group(1) == "1" else "s", MIN_MEASURABLE_PAIRS)
+            cause_suffix = "; %sbucket sparse (%s pair%s, need %d)" % (
+                recent_prefix, sparse.group(1), "" if sparse.group(1) == "1" else "s",
+                MIN_MEASURABLE_PAIRS)
+            cause_suffix += _tail_suffix(tail)
         elif "measurable pair" in cause:
-            cause_suffix = "; frame recent, bucket sparse"
+            cause_suffix = "; %sbucket sparse" % recent_prefix + _tail_suffix(tail)
         elif "newest bucket dim" in cause:
             # Frames arrived but sat below the luma floor: not sparse capture, not silence.
             # Whether that is ordinary for the room and hour is a derived number from the
             # frame history (map_render.dim_history); the suffix states it or refuses.
-            cause_suffix = "; frame recent, bucket dim, motion unmeasurable"
+            cause_suffix = "; %sbucket dim, motion unmeasurable" % recent_prefix
             hist = a.get("dim_history") if isinstance(a.get("dim_history"), dict) else None
             if hist and isinstance(hist.get("short"), str):
                 cause_suffix += "; " + hist["short"]

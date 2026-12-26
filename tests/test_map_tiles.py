@@ -590,6 +590,20 @@ def test_activity_line_names_historical_cause_from_producer():
     assert bedroom3.endswith("; camera device unavailable")
 
 
+def test_activity_sparse_suffix_does_not_claim_frame_recent_when_old():
+    # 2026-12-26: the newest usable bedroom frame is 76 min old (over the 30-min
+    # "recent" window) but its 14:15Z bucket had one pair (<3), newer than the
+    # last usable 12-24 bucket. The suffix names sparsity without "frame recent".
+    rooms = {"bedroom": {"last_usable_utc": "2026-12-24T15:30:00+00:00",
+                         "activity": 0.02, "state": "historical",
+                         "cause": "newest buckets have only 1 measurable pair, need 3; "
+                                  "camera host unreachable (ssh/scp failed, no frame)"}}
+    line = [s for s in _model(_state(FRESH_ILYA, rooms=rooms))["status"]
+            if s.startswith("activity bedroom")][0]
+    assert "; bucket sparse (1 pair, need 3); camera host unreachable" in line
+    assert "frame recent" not in line
+
+
 def test_camera_attempt_line_separates_latest_failure_from_last_usable_frame(tmp_path):
     import json
 

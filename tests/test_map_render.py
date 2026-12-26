@@ -223,6 +223,29 @@ def test_historical_sparse_pairs_named_not_bare_no_usable(tmp_path):
     assert "camera frame recent, newest 5 min old, but no usable activity bucket" in act["reason"]
 
 
+def test_sparse_newest_bucket_kept_after_frame_ages_past_recent(tmp_path):
+    # Live 2026-12-26 15:45Z: bedroom had two usable frames at 14:21/14:26Z
+    # after ~25 h unreachable, one pair (<3) so no activity median, then went
+    # unreachable again. 76 min later the activity is still stale; say why the
+    # newest frame did not count beside the current unreachable cause.
+    now = _now()
+    stale = _bucket(now - datetime.timedelta(days=2), 0.1)
+    sparse = {"utc": (now - datetime.timedelta(minutes=90)).strftime("%H:%MZ"),
+              "utc_iso": _iso(now - datetime.timedelta(minutes=90)),
+              "activity": None, "mean_luma": 70.8, "frame_pairs": 1}
+    activity = _activity({"bedroom": [stale, sparse]})
+    activity["newest_frame_by_room"] = {"bedroom": _iso(now - datetime.timedelta(minutes=76))}
+    activity["summary"] = {"unknown_intervals": {"bedroom": [
+        {"from_utc": "14:30Z", "to_utc": "15:45Z", "minutes": 76, "class": "unreachable",
+         "reason": "camera host unreachable: 12 row(s) could not reach it"}]}}
+    site = _site(tmp_path, activity)
+    state, _ = _render(site)
+    cause = state["room_activity"]["bedroom"]["cause"]
+    assert "newest buckets have only 1 measurable pair, need 3" in cause
+    assert "camera host unreachable (ssh/scp failed, no frame)" in cause
+    assert not cause.startswith("camera frame recent")
+
+
 def test_newer_dim_bucket_named_dim_not_sparse(tmp_path):
     # Live 2026-12-17 21:42Z: living-room last usable bucket 21:00Z (luma 23.3),
     # newer 21:30Z bucket had 1 measurable + 2 dim pairs at luma 19.6. Frames kept

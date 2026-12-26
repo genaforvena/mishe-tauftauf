@@ -348,29 +348,39 @@ def room_activity():
             # A retained unknown interval is history; it explains this staleness only when the
             # room's newest frame is not recent. A camera still delivering frames is named as such.
             frame_age = _room_frame_age(by_room_frame.get(original_room))
-            if frame_age is not None and frame_age <= ACTIVITY_FRESH_S:
-                cause = "camera frame recent, newest %s old, but no usable activity bucket" % map_tiles._age_text(frame_age)
-                # When the newest buckets carry frames but emitted no median, name why:
-                # dimness (motion unmeasurable) or too few measurable pairs (<3), so a
-                # stale activity line beside fresh frames is read as a sensor-floor or
-                # sparsity lag, not a dead camera. Only when newer than the last usable bucket.
-                last_usable = entry.get("last_usable_utc")
-                if newest_empty is not None and (last_usable is None or newest_empty[0].isoformat(timespec="seconds") > last_usable):
-                    _, kind, detail, luma = newest_empty
-                    if kind == "dim":
-                        if luma is not None:
-                            cause += " (newest bucket dim: mean luma %.0f below %.0f, motion unmeasurable" % (
-                                luma, DIM_LUMA)
-                        else:
-                            cause += " (newest bucket dim: motion unmeasurable"
-                        # "Dim" alone reads as a camera fault; say how usual it is for this hour.
-                        dim_short, dim_full, dim_h = dim_history_text(original_room, NOW.hour)
-                        cause += "; " + dim_full + ")"
-                        if dim_h is not None:
-                            entry["dim_history"] = dict(dim_h, hour=NOW.hour, short=dim_short)
+            # When the newest buckets carry frames but emitted no median, name why:
+            # dimness (motion unmeasurable) or too few measurable pairs (<3), so a
+            # stale activity line beside fresh frames is read as a sensor-floor or
+            # sparsity lag, not a dead camera. Only when newer than the last usable bucket.
+            # This explanation outlives the 30-min "frame recent" window: live 2026-12-26
+            # bedroom had two frames at 14:21/14:26Z (one pair, need 3) after a 25 h
+            # outage, then went unreachable; 76 min later the map said only
+            # "camera host unreachable" beside a 2.0d activity age.
+            last_usable = entry.get("last_usable_utc")
+            extra = ""
+            if newest_empty is not None and (
+                    last_usable is None
+                    or newest_empty[0].isoformat(timespec="seconds") > last_usable):
+                _, kind, detail, luma = newest_empty
+                if kind == "dim":
+                    if luma is not None:
+                        extra = "newest bucket dim: mean luma %.0f below %.0f, motion unmeasurable" % (
+                            luma, DIM_LUMA)
                     else:
-                        cause += " (newest buckets have only %d measurable pair%s, need %d)" % (
-                            detail, "" if detail == 1 else "s", MIN_MEASURABLE_PAIRS)
+                        extra = "newest bucket dim: motion unmeasurable"
+                    # "Dim" alone reads as a camera fault; say how usual it is for this hour.
+                    dim_short, dim_full, dim_h = dim_history_text(original_room, NOW.hour)
+                    extra += "; " + dim_full
+                    if dim_h is not None:
+                        entry["dim_history"] = dict(dim_h, hour=NOW.hour, short=dim_short)
+                else:
+                    extra = "newest buckets have only %d measurable pair%s, need %d" % (
+                        detail, "" if detail == 1 else "s", MIN_MEASURABLE_PAIRS)
+            frame_recent = frame_age is not None and frame_age <= ACTIVITY_FRESH_S
+            if frame_recent:
+                cause = "camera frame recent, newest %s old, but no usable activity bucket" % map_tiles._age_text(frame_age)
+                if extra:
+                    cause += " (" + extra + ")"
             elif newest_gap_class(unknown.get(original_room)) == "dark":
                 # The camera delivered frames the whole span; the room was dark. Calling that
                 # "unreachable" hid a working camera (live 2026-12-19: bedroom dark from 21:03Z).
@@ -392,6 +402,10 @@ def room_activity():
                 cause = "camera delivered rows with no usable frame (mixed causes)"
             elif unknown.get(original_room):
                 cause = "camera unreachable or blind"
+            if extra and not frame_recent:
+                # The newest un-emitted bucket still explains why the newest usable frame
+                # did not produce activity, even now that the camera is unreachable again.
+                cause = extra + ("; " + cause if cause else "")
             if cause:
                 reasons.append(cause)
         entry.update(state=state, reason="; ".join(reasons), cause=cause, usable_buckets=v.get("usable_buckets"))
