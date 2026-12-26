@@ -2369,8 +2369,11 @@ def _fit_pane(out, logical):
     are cut in list order (the order in derived_status_lines), the dropped
     run replaced by one named omission. The core
     status (time, activity, camera ages, phone, confidence why) and the whole
-    legend always survive; the fallback keeps head (banner+tiles+core status)
-    and tail (legend) around one named cut.
+    legend always survive when the derived-detail rows are the only overflow;
+    when even head plus legend overflow, the fallback keeps whole wrapped
+    blocks from the end of core status (including the trailing map-confidence
+    block) and names the dropped rows, so a wrapped line is never sliced
+    mid-clause.
     """
     if len(out) <= PANE_ROWS:
         return out
@@ -2402,10 +2405,10 @@ def _fit_pane(out, logical):
     tail = out[legend_at:]           # legend header + entries (never cut)
     budget = PANE_ROWS - len(head) - len(tail) - 1
     if budget < 0:
-        # Even head+legend overflow: the docstring promise is that core
-        # survives, so keep the head of core plus its map-confidence block
-        # (the trailing core lines) and name the middle cut, instead of
-        # silently dropping confidence/RSSI/Note3 below the fold.
+        # Even head+legend overflow: keep the trailing map-confidence block
+        # plus whole wrapped core blocks from its end that fit, naming the
+        # dropped row count, instead of silently dropping confidence/RSSI/Note3
+        # below the fold or slicing a wrapped line mid-clause.
         head_n = status_at + 1
         core = out[head_n:derived_at]
         tail_budget = PANE_ROWS - head_n - 1
