@@ -2262,8 +2262,9 @@ room as its scope, its day adoption verdict (`adopted; 8 hours usable, 5 drive
 a guess`) and the held-out counts behind that verdict, or `not adopted` plus the
 value a day guess keeps when the day gate is absent or not adopted: the other
 room's adopted day gate when it has one, otherwise the refused window's measured
-level (`room level 0.53 is the floor`) when that gate carries a non-empty `reason`
-and a level beat the constant, else `hand-set 0.4`.
+level (`room level 0.53 is the floor`) when that gate carries a non-empty `reason`,
+a level beat the constant and its newest-days forward slice did not lose
+(`forward_confirmed` is not false), else `hand-set 0.4`.
 The usable count follows the renderer exactly: only a cell whose hour clears the
 same 20-hour/20-day and accuracy gates and has a numeric `p_active` counts,
 because those are the only cells `room_prior` consumes: a cell that clears the
