@@ -10197,3 +10197,58 @@ Standing question: the next seam is `addressed` + `first_line` (223M, 12.2%)
 or the 271M of memcpy; the header-field `text` calls now cap at ~28M total and
 are not worth a separate change. Golden differential contract unchanged (view
 digest `836412e4e9b21970`, byte-identical `--view`).
+
+### 10.340 SSE2 `first_line`, one call per entry, byte `natural_alt`: -125M Ir (6.83%) (2026-12-26)
+
+Instruction-level profile of the delivered `f18a8751` binary on the 20 MB slice
+(`/var/tmp/rp-ab-20261226/cgi2.out`, 188.1M Ir) showed:
+- `first_line` (13.05M, 6.9%) spent ~16 Ir per 8-byte SWAR word, with the
+  line-break candidate resolved byte by byte after the flagged word.
+- `addressed` (14.56M, 7.7%) spent 12.1M self in the inlined `natural_alt`
+  char loop (264,210 iterations = 7.17 per entry, ~20 Ir/char).
+- Tape slice shape: 32,317/36,826 entries (87.8%) have source `seed`
+  (`seed observation` is 75% of entries); seed first lines average 27.5 bytes,
+  non-seed 64.3. For source `seed`, `me == source`, so `natural_names` compared
+  the same prefix twice; `fold_entry` and `addressed` each called `first_line`
+  on the same seed body.
+
+Change (`2a9535822b`, `rust/mishe-role-view/src/main.rs`):
+- x86_64 `first_line` scans 16 bytes per `_mm_cmplt_epi8(v, 0x20)` signed
+  compare (it catches bytes < 0x20 and 0x80..0xff), finds the first candidate
+  with `movemask.trailing_zeros()`, and re-checks the final partial block with
+  one overlapping 16-byte load; SWAR remains only on non-x86_64. Candidate
+  non-break controls and non-ASCII scalars fall through to the exact scalar
+  loop, so the break set is unchanged.
+- `fold_entry` computes `first_line(body)` once per entry and passes it into
+  `addressed`.
+- `natural_alt` matches ASCII literal bytes directly (`match_ignore_case`,
+  `skip_py_space`, byte recipient/lookahead scans) and falls back to the char
+  path on any high bit; `natural_names` skips the duplicate `Some(me)` prefix
+  when `me == source`.
+
+Paired callgrind on the full 308 MB tape (`/var/tmp/rp-ab-20261225/home/chat.log
+senses --view`, no `--home` so no store-age drift; `/var/tmp/rp-ab-20261226/
+cg.add.{old,new}`):
+- old `f18a8751`: 1,828,544,114 Ir; new: 1,703,575,736 Ir = **-124.97M
+  (-6.83%)**. `--view` output sha256 `a266e2e5…` identical for both arms (same
+  `view_digest`). Crate tests 12/12 pass, including extended break offsets
+  0..=40 and non-break controls across the 16-byte block.
+- New profile: `main` 591.9M, `match_ignore_case` 45.7M, `addressed` 30.4M,
+  `natural_alt` 17.6M; `first_line` is inlined; total `addressed` family
+  93.7M vs 116.5M before.
+
+Installed `d5ac975d…` from clean HEAD under 1G/80% cgroup + nice 19, kept old
+binary/record as `.prev-20261226T1238Z`; golden contract
+`tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
+passes against the installed binary. Live producer
+`mishe-producer-rust-measurement.service` **GREEN** at 12:34Z, both views equal,
+cache hit: senses 0.253 + 0.82 = 1.073 CPU-s / 50,820 KB / 36,411 entries;
+genome 0.239 + 0.874 = 1.112 CPU-s / 50,068 KB / 30,364 entries (one unpaired
+live sample; the measured effect is the paired callgrind).
+
+Standing question: next seam is the 271.5M `__memcpy_avx_unaligned_erms`
+(15.9%) or the 93.7M remaining `addressed` family (`match_ignore_case` still
+45.7M; inlining it or caching the source prefix compare is the next candidate)
+and `FastLines::next_line` 125.5M (7.4%) plus its memchr calls (~62M). Golden
+differential contract unchanged (view digest `836412e4e9b21970`, byte-identical
+`--view`).
