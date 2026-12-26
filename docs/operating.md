@@ -556,10 +556,15 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   partial corroboration only, and a 0.3 s blip says nothing. The verdict
   stays RED either way — the guard probes `/var/tmp` and trips on the wait
   whatever queued it.
-The RED line also names any containment trip stamped inside a stall's span,
-with its timestamp and reason (`containment trip in a stall span: …`): a trip
-stops the slice with `cgroup.kill`, so it is the likely end of a stall that
-straddles it, and naming it separates a guard stop from a plain slow disk.
+The RED line also names any containment trip stamped inside one stall
+episode's own span — not the global first-to-last span across separate
+episodes — with its timestamp and reason (`containment trip in a stall span:
+…`); trips that fall in the gap between two episodes are not named, so the
+2026-12-26 01:55:26Z guard trip — 80 s after the 01:54:06Z episode ended and
+~29 min before the next began at 02:24:27Z — is not read as coinciding with a
+stall. Trips are deduped across episodes. A trip stops the slice with
+`cgroup.kill`, so it is the likely end of a stall that straddles it, and
+naming it separates a guard stop from a plain slow disk.
 It is annotation only — the exit stays RED either way — and a missing,
 unreadable or malformed trip record adds no clause, never a guessed cause.
 - **Root-fs band:** `checks/root-fs-band.py` is a broad-rise watch for
