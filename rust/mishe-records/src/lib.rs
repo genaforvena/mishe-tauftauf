@@ -500,6 +500,68 @@ mod tests {
         }
     }
 
+    /// Independent char-based `str.splitlines()` oracle: breaks at Python's ten
+    /// line-boundary characters, folds `\r\n`, and drops a trailing separator.
+    fn splitlines_oracle(s: &str) -> Vec<&str> {
+        let mut out = Vec::new();
+        let mut start = 0usize;
+        let mut chars = s.char_indices().peekable();
+        while let Some((i, c)) = chars.next() {
+            let sep = matches!(
+                c,
+                '\n' | '\x0b' | '\x0c' | '\r' | '\x1c' | '\x1d' | '\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}'
+            );
+            if sep {
+                out.push(&s[start..i]);
+                start = i + c.len_utf8();
+                if c == '\r' {
+                    if let Some(&(_, '\n')) = chars.peek() {
+                        chars.next();
+                        start += 1;
+                    }
+                }
+            }
+        }
+        if start < s.len() {
+            out.push(&s[start..]);
+        }
+        out
+    }
+
+    /// The single-pass candidate scan must equal the char oracle at every
+    /// length and offset around the 16/32-byte SIMD blocks, including a UTF-8
+    /// lead byte that is not a boundary and every real separator.
+    #[test]
+    fn lines_match_the_char_oracle_across_simd_widths() {
+        use crate::pytxt::Lines;
+        let separators = [
+            "\n", "\r", "\r\n", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\u{85}", "\u{2028}", "\u{2029}",
+        ];
+        let noise = ["\u{86}", "\u{2026}", "\u{202a}", "\u{2027}", "é", "ü", "\u{2000}", "x"];
+        let mut cases: Vec<String> = Vec::new();
+        for pad in 0..=70 {
+            for sep in separators {
+                for fill in ["x", "é"] {
+                    cases.push(format!("{}{sep}a", fill.repeat(pad)));
+                    cases.push(format!("a{sep}{}", fill.repeat(pad)));
+                }
+            }
+            for n in noise {
+                cases.push(format!("{}{n}a", "y".repeat(pad)));
+            }
+        }
+        for a in separators {
+            for b in separators {
+                cases.push(format!("a{a}b{b}"));
+                cases.push(format!("a{a}{}b{b}c", "z".repeat(17)));
+            }
+        }
+        for text in &cases {
+            let got: Vec<&str> = Lines::new(text).collect();
+            assert_eq!(got, splitlines_oracle(text), "{text:?}");
+        }
+    }
+
     /// The body prefilter must agree with the line scan it skips: every line
     /// matching after `lstrip` contains the literal prefix, so a body without
     /// it has no reference, and a body with it still counts lines exactly.
