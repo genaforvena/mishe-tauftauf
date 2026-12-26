@@ -135,7 +135,10 @@ def _fair_state(home: Path) -> tuple[set[float], float | None]:
             return set(), None
     if isinstance(data, dict):
         spent_raw = data.get("spent") or []
-        spent = {float(s) for s in spent_raw if isinstance(s, (int, float))}
+        if not isinstance(spent_raw, list):
+            spent_raw = []
+        spent = {float(s) for s in spent_raw
+                 if isinstance(s, (int, float)) and not isinstance(s, bool)}
         claim = data.get("never_claim_at")
         claim_at = float(claim) if isinstance(claim, (int, float)) and not isinstance(claim, bool) else None
         return spent, claim_at
@@ -144,7 +147,8 @@ def _fair_state(home: Path) -> tuple[set[float], float | None]:
     if isinstance(data, (int, float)):
         return {float(data)}, None
     if isinstance(data, list):
-        return {float(s) for s in data if isinstance(s, (int, float))}, None
+        return {float(s) for s in data
+                if isinstance(s, (int, float)) and not isinstance(s, bool)}, None
     return set(), None
 
 

@@ -569,6 +569,22 @@ def test_run_defers_past_a_spent_earliest_sibling_to_the_next_waiting_one(monkey
     assert spent == {900.0, 950.0, 975.0}, "spent stamps accumulate instead of ping-ponging"
 
 
+def test_fair_state_fails_open_on_wrong_shaped_json(tmp_path):
+    """Corrupt state must not raise out of run() and wedge promotions.
+
+    A dict with a scalar `spent` (e.g. {"spent": 900}) used to raise TypeError
+    on every due tick; booleans inside lists must not become 1.0 stamps.
+    """
+    for raw in ('{"spent": 900}', '{"spent": true}', '{"spent": "x"}',
+                '{"spent": [true, "x", null]}', "true", '"str"'):
+        (tmp_path / cadence.FAIR_STATE).write_text(raw + "\n", encoding="utf-8")
+        spent, claim = cadence._fair_state(tmp_path)
+        assert spent == set() and claim is None, raw
+    (tmp_path / cadence.FAIR_STATE).write_text('{"spent": [900.0, true], "never_claim_at": 10}\n',
+                                               encoding="utf-8")
+    assert cadence._fair_state(tmp_path) == ({900.0}, 10.0)
+
+
 def test_sibling_last_served_skips_a_sibling_without_a_launcher(tmp_path, monkeypatch):
     """A trailing sibling with no bin/mishe-deliver cannot take the slot: not waiting.
 
