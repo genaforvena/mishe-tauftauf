@@ -5526,13 +5526,20 @@ def _device_ping_one_row(row, max_cols, suffix=""):
         return s.split(" ")[0] if s else ""
     def _compact(clause, short_problem=False, bare=False, label_loss=False,
                  include_median=True, short_name=False, no_place=False, short_peer=False,
-                 keep_since=False):
+                 keep_since=False, tiny_name=False):
         s = _strip_label(clause)
         full_name = s.split(" ")[0] if s else ""
         if not full_name:
             return s
         rest = s[len(full_name):].strip()
-        name = full_name[:8] + "…" if (bare or short_name) and len(full_name) > 11 else full_name
+        # In the problem-only tier at 80 columns three devices fill the row; the
+        # first dash-separated part ("android", "iMac", "iPad") frees enough room
+        # for the read-age tail that the longer "android-…"/"iMac-Roz…" names dropped
+        # (live 2026-12-26 14:47Z the pane showed no age at all).
+        if tiny_name and len(full_name) > 11 and "-" in full_name:
+            name = full_name.split("-", 1)[0]
+        else:
+            name = full_name[:8] + "…" if (bare or short_name) and len(full_name) > 11 else full_name
         if "spaced pass answered" in rest:
             # A burst failure with a spaced reply is answered badly, not silent
             # (live 2026-12-15 10:02Z: the compact tier said "no reply" while
@@ -5687,7 +5694,7 @@ def _device_ping_one_row(row, max_cols, suffix=""):
     if (0 < len(kept) < len(heads)
             and not any(len(t) + len(" …") + len(suffix) <= max_cols for t in tiers)):
         tiers.append(label + "; ".join(
-            _compact(h, short_problem=True, short_name=True, no_place=True, bare=True)
+            _compact(h, short_problem=True, short_name=True, tiny_name=True, no_place=True, bare=True)
             for h in kept))
     named_count = len(tiers)
     def _prefix_tiers(make):

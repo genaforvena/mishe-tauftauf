@@ -3635,7 +3635,8 @@ def test_fit_pane_narrow_device_ping_keeps_loss_when_only_one_gone():
     assert len(fitted) == 1 and len(fitted[0]) <= 80, fitted
     r = fitted[0]
     assert "85% loss" in r, r
-    assert "iMac-Roz" in r and "android-…" in r, r
+    assert "iMac silent" in r and "android left Wi-Fi" in r, r
+    assert "2 min ago" in r, r
 
 
 def test_fit_pane_narrow_device_ping_keeps_read_age_with_four_devices():
@@ -4256,7 +4257,8 @@ def test_narrow_live_frame_keeps_device_ping_upload_and_vpn_over_span_and_rate_s
     assert len(fitted) <= 23, fitted
     assert all(len(r) <= 80 for r in fitted), [len(r) for r in fitted]
     joined = "\n".join(fitted)
-    assert any(r.startswith("  DEVICE PING") and "iMac-Roz" in r for r in fitted), fitted
+    assert any(r.startswith("  DEVICE PING") and "iMac" in r and "iPad" in r
+               and "android" in r and "min ago" in r for r in fitted), fitted
     assert any(r.startswith("  UPLOAD") for r in fitted), fitted
     assert any(r.startswith("  VPN") for r in fitted), fitted
     assert "older probe silence" in joined and "01:54-02:17Z" in joined, fitted

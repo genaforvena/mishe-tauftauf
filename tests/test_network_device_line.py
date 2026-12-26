@@ -744,8 +744,8 @@ def test_80_column_row_names_both_problem_devices_not_just_the_first():
     """Live 2026-12-22 00:50Z at 80 columns: iMac-Rozalia asleep and android off the
     Wi-Fi made the line UNKNOWN, but the n=1 full prefix won and hid android's
     "left Wi-Fi" behind the cut. More named problem devices must beat fuller
-    words for one. 2026-12-26: keeping the lossy iPad takes priority over the
-    read-age tail at 80 columns."""
+    words for one; the problem-only tier shortens names to their first part so
+    the lossy iPad and the read age both survive at 80 columns."""
     row = ("  DEVICE PING   UNKNOWN: iMac-Rozalia not answering the LAN (no ARP answer), "
            "still on Wi-Fi (associated since 12-21 23:31Z, 1.3 h; counters unchanged, "
            "sleep or dead link); android-c8555260fe2d8f99 off the Wi-Fi (not listed by "
@@ -758,6 +758,27 @@ def test_80_column_row_names_both_problem_devices_not_just_the_first():
     assert "iMac" in line and "android" in line, line
     assert "left Wi-Fi" in line, line
     assert "iPad" in line and "80/92% loss" in line, line
+    assert "2 min ago" in line, line
+
+
+def test_80_column_row_keeps_read_age_with_three_problem_devices():
+    """Live 2026-12-26 14:47Z at 80 columns: android off Wi-Fi, iMac silent and the
+    lossy iPad filled the kept-problem tier, which dropped the read-age tail and
+    left the pane undated. Shortening the names to their first part keeps all
+    three devices, their loss pair and the read age."""
+    row = ("  DEVICE PING   UNKNOWN: android-c8555260fe2d8f99 off the Wi-Fi "
+           "(not listed by the router) and not answering the LAN, not answering "
+           "since 02:52Z (11.9 h); iMac-Rozalia not answering the LAN (no ARP "
+           "answer), still on Wi-Fi (associated but silent since 14:32Z, 15 min; "
+           "sleep or dead link unknown); iPad-Rozalia 117 ms burst avg, 12 ms "
+           "spaced avg, 85% loss burst, 90% loss spaced out (2.4 GHz -29 dBm "
+           "from router), 74% median spaced loss over 24 h; Redmi-10 70 ms burst "
+           "avg, 129 ms spaced avg, 0% loss; read 2 min ago")
+    line = view._device_ping_one_row(row, 80)
+    assert len(line) <= 80, line
+    assert "android left Wi-Fi" in line and "iMac silent" in line, line
+    assert "iPad 85/90% loss" in line, line
+    assert "2 min ago" in line, line
 
 
 def test_80_column_row_keeps_the_lossy_device_before_healthy_ones(monkeypatch, tmp_path):
