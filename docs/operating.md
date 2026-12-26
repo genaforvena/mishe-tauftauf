@@ -504,7 +504,13 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   230 delivered records carried `action-needed` and the check counted every
   one as merged, so a queue of named defects read as done; read by their rows
   they are 206 findings (8 dispositioned, 198 open) and 24 records that allege
-  no defect and owe missing evidence.
+  no defect and owe missing evidence. A live disposition whose own evidence
+  still claims the finding is unfixed ("still present", "no fix yet", ...) is
+  re-checked against HEAD: if any path the reviewed release touched changed
+  since that release, the check names the disposition and keeps RED until the
+  owner re-verifies at HEAD (measured 2026-12-25: a batch of 12 dispositions
+  asserted "Still present at HEAD; no fix yet" against old release trees and
+  7 named defects already fixed on main).
 - **Linked sites:** `checks/linked-sites.py` (duty `linked-sites`, hourly) watches cross-plant
   message reciprocity. A cross-plant DM (`wall dm --source <site>/<role>`) is accepted only when
   `<site>` appears in the target site's `health/linked-sites.json` registry; without that entry

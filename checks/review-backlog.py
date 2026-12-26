@@ -86,7 +86,7 @@ _RECORD_FIELDS = frozenset((
     "id", "sha", "previous", "phase", "owner",
     "review_pending", "review_state", "review_retry_state", "review_error",
     "review_retry_due", "reviewed_at", "delivered_at", "created_at",
-    "review", "review_rerun", "review_rerun_builder",
+    "review", "review_rerun", "review_rerun_builder", "paths",
 ))
 
 
@@ -221,6 +221,74 @@ def _decided(site: Path, record: dict, now: float) -> bool:
     """
     from mishe_tauftauf import dispositions
     return dispositions.active(site, "review-" + str(record.get("sha"))[:12], now=now) is not None
+
+
+_UNFIXED_CLAIM = re.compile(
+    r"\b(?:still present|no fix yet|still fails|still broken|not fixed|unfixed)\b", re.I)
+_NEGATED_CLAIM = re.compile(
+    r"\b(?:not|no longer|never|fixed|resolved|retract\w*|supersed\w*|closed|obsolete)\b", re.I)
+
+
+def _claims_unfixed(evidence: object) -> bool:
+    """Whether a disposition's own words still assert the finding is present.
+
+    A disposition that says the defect is fixed needs no path check: the owner
+    already recorded the repair. The stale claims observed 2026-12-25 were
+    batches written as "Still present at HEAD; no fix yet" against old release
+    trees, then accepted as live decisions after HEAD had moved. Split into
+    clauses so "fixed, not still present" is not read as a claim.
+    """
+    if not isinstance(evidence, str):
+        return False
+    for clause in re.split(r"[.;\n]+", evidence):
+        if _UNFIXED_CLAIM.search(clause) and not _NEGATED_CLAIM.search(clause):
+            return True
+    return False
+
+
+def _stale_unfixed_dispositions(site: Path, delivered: list[dict], now: float) -> list[tuple[str, str | None, list[str]]]:
+    """Live ``review-*`` dispositions that claim unfixed on paths changed since their release.
+
+    The reviewer saw only the release's before/after tree. A finding recorded
+    against an old commit can name a defect already fixed on main (measured
+    2026-12-26: 7 of 12 batch dispositions asserted "Still present at HEAD; no
+    fix yet" after HEAD fixed them). Compare the release commit with HEAD on
+    the paths that release touched; any change means the claim needs a fresh
+    look at HEAD, not blind trust in the disposition.
+    """
+    from mishe_tauftauf import dispositions
+    by_sha: dict[str, dict] = {}
+    for rec in delivered:
+        sha = rec.get("sha")
+        if isinstance(sha, str) and sha:
+            by_sha.setdefault(sha[:12], rec)
+    repo = site.resolve().parent
+    stale: list[tuple[str, str | None, list[str]]] = []
+    for disp in dispositions.listing(site, now=now):
+        key = disp.get("key")
+        if disp.get("expired") or not isinstance(key, str) or not key.startswith("review-"):
+            continue
+        if not _claims_unfixed(disp.get("evidence")):
+            continue
+        rec = by_sha.get(key[len("review-"):])
+        if rec is None:
+            continue
+        sha = rec.get("sha")
+        paths = [p for p in (rec.get("paths") or []) if isinstance(p, str) and p]
+        if not isinstance(sha, str) or not paths:
+            continue
+        try:
+            out = subprocess.run(
+                ["git", "-C", str(repo), "diff", "--name-only", sha, "HEAD", "--", *paths],
+                capture_output=True, text=True, check=True,
+            )
+        except (OSError, subprocess.CalledProcessError):
+            stale.append((key, None, []))
+            continue
+        changed = [line for line in out.stdout.splitlines() if line.strip()]
+        if changed:
+            stale.append((key, sha, changed))
+    return stale
 
 
 def _alleges_defect(record: dict) -> bool:
@@ -515,11 +583,20 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
     if broken:
         shas = ", ".join(f"{str(r.get('sha'))[:12]} ({state})" for state, r in broken[:8])
         lines.append(f"cannot recover without a fix or an operator: {shas}")
+    stale_unfixed = _stale_unfixed_dispositions(site, delivered, now)
+    if stale_unfixed:
+        for key, _sha, changed in stale_unfixed[:8]:
+            if changed is None:
+                lines.append(f"disposition {key} claims the finding is unfixed, but its release paths could not be compared with HEAD; re-verify at HEAD before trusting it")
+            else:
+                lines.append(f"disposition {key} claims the finding is unfixed, but {len(changed)} path(s) changed between its reviewed release and HEAD (e.g. {', '.join(changed[:4])}); re-verify at HEAD before trusting it")
+        if len(stale_unfixed) > 8:
+            lines.append(f"and {len(stale_unfixed) - 8} more stale unfixed-review disposition(s)")
     # An open finding is a named defect with no recorded decision: not a review
     # debt, so it does not enter the count above, but not evidence anyone
     # answered either. It keeps the check RED so the queue cannot read green
     # while 223 named defects sit undecided (measured 2026-12-19).
-    return (2 if pending or open_findings or stale_armed else 0), lines
+    return (2 if pending or open_findings or stale_armed or stale_unfixed else 0), lines
 
 
 def main(argv: list[str] | None = None) -> int:

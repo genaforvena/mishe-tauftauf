@@ -582,3 +582,52 @@ def test_capped_budget_answer_from_an_earlier_builder_stays_re_armable(tmp_path)
     path.write_text(json.dumps(body))
     code, lines = backlog.evaluate(home, NOW)
     assert any('0 release(s) still re-armable, 1 at the 3-attempt cap' in line for line in lines), lines
+
+
+def test_unfixed_review_disposition_on_changed_paths_is_flagged_for_reverify(tmp_path):
+    """A "still present at HEAD" disposition is stale once the release paths changed.
+
+    Measured 2026-12-26: a batch of 12 senses dispositions written 2026-12-25
+    17:10Z asserted "Still present at HEAD; no fix yet" against old release
+    trees, and 7 of them named defects already fixed on main (e.g. review-
+    0de807405983's household_view lower bound, fixed in 386fe785a). The live
+    disposition damps the finding, so the check must name it for re-verify.
+    """
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    def run(*argv):
+        return subprocess.run(['git', '-C', str(repo), '-c', 'user.name=x', '-c', 'user.email=x@x', *argv],
+                              capture_output=True, text=True, check=True)
+    run('init', '-q')
+    (repo / 'a.txt').write_text('before\n')
+    run('add', 'a.txt')
+    run('commit', '-q', '-m', 'release')
+    sha = run('rev-parse', 'HEAD').stdout.strip()
+    (repo / 'a.txt').write_text('fixed\n')
+    run('commit', '-q', '-am', 'fix on main')
+    home = repo / '.site'
+    record(home, sha=sha, pending=False, name=f'{sha}-1.json')
+    path = home / 'work' / 'releases' / f'{sha}-1.json'
+    body = json.loads(path.read_text())
+    body['paths'] = ['a.txt']
+    body['review_state'] = 'action-needed'
+    body['review'] = {'response': {'results': [{'id': 'PATCH', 'verdict': 'suspicious',
+                                                'reason': 'still broken', 'evidence': ''}]}}
+    path.write_text(json.dumps(body))
+    disp_dir = home / 'dispositions'
+    disp_dir.mkdir(parents=True)
+    key = f'review-{sha[:12]}'
+    disp = {'key': key, 'kind': 'known', 'owner': 'senses',
+            'evidence': 'Still present at HEAD; no fix yet. Keep known.',
+            'created': NOW - 100, 'recheck_at': NOW + 100}
+    (disp_dir / f'{key}.json').write_text(json.dumps(disp))
+    code, lines = backlog.evaluate(home, NOW)
+    assert code == 2, lines
+    assert any(key in line and 'claims the finding is unfixed' in line and 'a.txt' in line
+               for line in lines), lines
+    # A disposition that records the repair is not stale evidence, even though
+    # the same paths changed since the reviewed release.
+    disp['evidence'] = 'Re-verified: fixed, not still present; a.txt matches HEAD.'
+    (disp_dir / f'{key}.json').write_text(json.dumps(disp))
+    code, lines = backlog.evaluate(home, NOW)
+    assert not any('claims the finding is unfixed' in line for line in lines), lines
