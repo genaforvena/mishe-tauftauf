@@ -500,8 +500,11 @@ a selected wake older than 40 minutes and no more than 24 hours old with no outc
 receipt is a RED discard, named with its role and wake key, and with the containment-guard trip reason when
 its archive covers the wake (otherwise `guard archive absent or unreadable`). It is not counted when the
 role's next wake already reconciled it: the unit journal carries `wake <role>: reconciled (reconciled by
-<key>)` and that wake's prompt names this lost key under `## RECONCILE FIRST`; either missing or unreadable
-evidence leaves it counted (fail closed, not GREEN on a guess). Retention is 24 hours, matching
+<key>)` and that wake's prompt names this lost key under `## RECONCILE FIRST`. A killed start that was
+itself a reconcile attempt is the same case from the other side: its prompt names the earlier open-record
+key, its own key never entered the dispatch record, and the next wake's prompt names that earlier key rather
+than the attempt's, so the check also clears the attempt once that earlier key is reconciled. Either missing
+or unreadable evidence leaves it counted (fail closed, not GREEN on a guess). Retention is 24 hours, matching
 the recurrence window, because a guard kill leaves no outcome row to resolve the start: before 2026-12-23
 the 2 h window let the four wakes killed at 03:17Z age out to GREEN at 05:22Z while still unreconciled
 (the same two-hour window and GREEN-on-expiry rule described above still govern ordinary discarded wakes,
