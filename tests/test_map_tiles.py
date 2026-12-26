@@ -4489,6 +4489,10 @@ def test_fit_pane_compact_vantages_keeps_every_vantage_at_two_row_budget():
     assert "router-station current 3min" in row, row
     assert "note3 UNKNOWN 4.0d" in row, row
     assert len(row) <= mt.MAX_WIDTH, row
+    assert any(l.startswith("latest bedroom camera attempt") for l in fitted), fitted
+    assert any("rows cut to fit the pane" in l for l in fitted), fitted
+
+
 def test_fit_pane_negative_budget_keeps_all_vantages_in_compact_row():
     # Live 2026-12-26 18:08Z: head+legend overflows PANE_ROWS so the
     # budget<0 fallback runs (room=1 after no confidence block). The old code
@@ -4514,8 +4518,6 @@ def test_fit_pane_negative_budget_keeps_all_vantages_in_compact_row():
     assert "router-station current 4min" in row, row
     assert "note3 UNKNOWN 4.9d" in row, row
     assert len(row) <= mt.MAX_WIDTH, row
-    assert any(l.startswith("latest bedroom camera attempt") for l in fitted), fitted
-    assert any("rows cut to fit the pane" in l for l in fitted), fitted
 
 
 def test_vantages_line_fits_two_rows_at_live_numbers(tmp_path):

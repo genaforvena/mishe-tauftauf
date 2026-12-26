@@ -84,9 +84,11 @@ def test_a_shell_guard_case_pattern_is_not_a_start_collision(tmp_path):
     home.mkdir(parents=True)
     _sibling(tmp_path, wake_prefix=None, timer_prefix=None)
     pin = tmp_path / "second-plant" / "release"
+    # The f-string form is the one the doctor saw: an embedded guard script is a JoinedStr, the
+    # branch that searched for ``name-wake@`` anywhere in its text.
     (pin / "src" / "mishe_tauftauf" / "wake.py").write_text(
-        'body = ("case \\"$unit\\" in\\n"\n'
-        '        "    mishe-wake@*)\\n"\n'
+        'body = (f"case \\"$unit\\" in\\n"\n'
+        '        f"    mishe-wake@*)\\n"\n'
         '        f"        exec {real} \\"$@\\"\\n")\n', encoding="utf-8")
     assert cross_plant.release_problems(home, our_prefix="mishe", our_marker=units.MARKER) == []
 
