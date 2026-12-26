@@ -8954,15 +8954,22 @@ def _notify_scan(home: Path, snapshot: dict[str, object],
                 detail = json.dumps((item.get("reason"), item.get("provenance")), sort_keys=True)
             elif identifier == "sense.coord.gate-latency":
                 # The humanized age in `oldest=<role>:<age>` advances every
-                # scan; identity uses the structured stall count and the
-                # oldest role name, so an unchanged condition stops
-                # re-notifying while a real change still surfaces. The
-                # stored sample keeps the humanized age for readers. Slicing
+                # scan, and the raw `stall` count moves as wall-live DMs age
+                # out of the six-hour window while the reading stays verified.
+                # Neither is actionable: the verdict uses the effective stall
+                # (`stall - wall_live`), so identity keys on that and names the
+                # oldest role only while it is positive. The stored sample
+                # keeps the humanized age and raw counts for readers. Slicing
                 # only, so discovery stays outside the parsing boundary.
                 _oldest = str(item.get("oldest_open", ""))
                 _sep = _oldest.find(":")
                 _role = _oldest if _sep < 0 else _oldest[:_sep]
-                detail = json.dumps((item.get("stall"), _role), sort_keys=True)
+                _stall = item.get("stall")
+                _live = item.get("wall_live")
+                _stall = _stall if isinstance(_stall, int) and not isinstance(_stall, bool) else 0
+                _live = _live if isinstance(_live, int) and not isinstance(_live, bool) else 0
+                _effective = max(0, _stall - _live)
+                detail = json.dumps((_effective, _role if _effective > 0 else ""), sort_keys=True)
             elif identifier == "sense.site.ghost-homes" and "ghosts" in item:
                 # The humanized `newest=<name> age=<age>` in the sample and the
                 # structured `age_s` advance every scan, so an unchanged ghost

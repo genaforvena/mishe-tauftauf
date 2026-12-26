@@ -7387,6 +7387,36 @@ def test_notify_scan_ignores_gate_latency_age_only_changes(tmp_path):
     assert after == before
 
 
+def test_notify_scan_ignores_gate_latency_verified_wall_live_churn(tmp_path):
+    """Wall-live cover keeping gate-latency verified is not a material change.
+
+    Raw stall and the oldest role move as wall-live DMs age out of the six
+    hour window (live 2026-12-26: 10 scans 20:42-22:41Z all verified with
+    stall==wall_live, raw stall 16->11 and oldest senses->genome->steward);
+    identity uses the effective stall the verdict uses, so these re-readings
+    stop emitting 'Material changes' until the effective stall moves.
+    """
+    home = tmp_path / "site"
+    (home / "discovery").mkdir(parents=True, exist_ok=True)
+    path = home / "discovery" / "sample.json"
+    rid = "sense.coord.gate-latency"
+    reading_one = {"id": rid, "kind": "read", "state": "verified",
+                   "sample": "stall=12 wall_live=12 oldest=steward:5h50m",
+                   "stall": 12, "wall_live": 12, "oldest_open": "steward:5h50m"}
+    reading_two = {"id": rid, "kind": "read", "state": "verified",
+                   "sample": "stall=11 wall_live=11 oldest=genome:5h54m",
+                   "stall": 11, "wall_live": 11, "oldest_open": "genome:5h54m"}
+    snapshot_one = {"created": "2026-12-26T22:30:35Z", "node": "test",
+                    "observations": [reading_one]}
+    snapshot_two = {"created": "2026-12-26T22:41:52Z", "node": "test",
+                    "observations": [reading_two]}
+    discovery._notify_scan(home, snapshot_one, None, path)
+    before = len(Feed(home).entries())
+    discovery._notify_scan(home, snapshot_two, snapshot_one, path)
+    after = len(Feed(home).entries())
+    assert after == before
+
+
 def test_notify_scan_notifies_on_gate_latency_stall_change(tmp_path):
     home = tmp_path / "site"
     (home / "discovery").mkdir(parents=True, exist_ok=True)
