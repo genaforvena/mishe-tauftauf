@@ -599,10 +599,13 @@ The host containment guard's stop is named too: when it trips it writes `cgroup.
 outcome row. A `no yield` discard whose attempt window contains a trip archive
 (`/var/lib/mishe-containment/tripped-*.json`, or the `emergency` latch) reads
 `no yield: plant stopped by the containment guard (<reason>)`, with the reason the archive recorded
-(for example `host filesystem probe unavailable`). The window runs from the wake's work start minus
-two minutes of settling slack to that start plus the 4200 s site horizon plus the same slack, so an
-older trip is never borrowed; without a work-start record the outcome time is the fallback. A
-missing, unreadable or untimestamped archive leaves the cause unclassified rather than guessed.
+The window runs from the wake's work start minus two minutes of settling slack to the wake's ended
+time (the outcome row's timestamp) plus the same slack, so a containment trip after the outcome
+cannot have caused it — the 2026-12-26 06:23Z sentinel-restart trip sat 66 min after the docs 05:17Z
+no-yield outcome and no longer overwrites that malformed-tool-call cause. For a select-only start
+with no outcome row the window runs to work start plus the 4200 s site horizon plus slack; an older
+trip is never borrowed. A missing, unreadable or untimestamped archive leaves the cause unclassified
+rather than guessed.
 
 For each candidate the message also carries every distinct router cool-off recorded in the
 window when the ledger has them, in arrival order: the cool-off scope (`role`, `all` roles,
