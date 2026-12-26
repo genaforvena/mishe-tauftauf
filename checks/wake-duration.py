@@ -18,7 +18,14 @@ the distribution is stable, not a stall.
 
 Delivery time is dominated by the activation hold waiting for the longest
 running wake (delivery-time's drain line), and a hard cap is that wake running
-its full ~35 min ceiling, so the caps are reported by role as well.
+its full ~35 min engine ceiling, so the caps are reported by role as well. The
+paired span runs first select -> outcome, so it also carries wake startup and
+teardown around the engine run; when a cap's span exceeds the outcome row's
+``ceiling_s`` by a visible margin the summary names the engine ceiling and the
+overhead separately. Measured 2026-12-26: wake-genome-1798215526610395801 spans
+39 min with ceiling 35 min (+226 s overhead), while activation_hold_s is the
+35 min ceiling plus the 120 s poll and the check stage (min 210 s measured over
+the prior 24 h) overlaps that overhead.
 
 Verdicts over paired wakes whose first select falls in the last 24 h:
 - GREEN (0): p90 under 1800 s and fewer than 6 hard caps.
@@ -173,6 +180,13 @@ def read_paired(home: Path, now: float, window_s: float = WINDOW_S):
             # deferred by a child or background job the wake was waiting on.
             "idle_s": outcome_row.get("idle_s"),
             "procs": outcome_row.get("procs"),
+            # The engine's own hard ceiling for this attempt; the paired span also carries
+            # the wake's startup and teardown around the engine run, so a span above the
+            # ceiling is dispatch-lock time the activation-hold bound does not include.
+            "ceiling_s": (outcome_row.get("ceiling_s")
+                          if isinstance(outcome_row.get("ceiling_s"), (int, float))
+                          and not isinstance(outcome_row.get("ceiling_s"), bool)
+                          else select_row.get("ceiling_s")),
         })
     return records, malformed, negative
 
@@ -208,8 +222,16 @@ def summarise(records: list[dict], window_s: float) -> str:
     caps = sorted((record for record in records if record["category"] == "hard_cap"),
                   key=lambda record: record["duration"], reverse=True)
     if caps:
+        def _cap_text(record):
+            text = f"{record['role']} {_span(record['duration'])}"
+            ceiling = record.get("ceiling_s")
+            if (isinstance(ceiling, (int, float)) and not isinstance(ceiling, bool)
+                    and ceiling > 0 and record["duration"] - ceiling >= 60):
+                text += (f" (engine {_span(ceiling)} + "
+                         f"{_span(record['duration'] - ceiling)} overhead)")
+            return text
         line += ("\nhard caps: "
-                 + ", ".join(f"{record['role']} {_span(record['duration'])}" for record in caps))
+                 + ", ".join(_cap_text(record) for record in caps))
         by_key = Counter(record.get("key") or "unknown" for record in caps)
         line += ("\nhard-cap candidates: "
                  + ", ".join(f"{key} {count}"

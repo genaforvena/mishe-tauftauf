@@ -159,6 +159,22 @@ def test_hard_cap_roles_are_named_in_the_summary():
     assert "longest: discover 35 min (hard_cap)" in summary
 
 
+def test_hard_cap_span_above_engine_ceiling_names_the_overhead(tmp_path):
+    late = pair(1, 2326.0, role="genome", outcome="timeout", cut="hard_cap")
+    late[1]["ceiling_s"] = 2100.0
+    late[0]["ceiling_s"] = 2100.0
+    plain = pair(2, 2100.0, role="senses", outcome="timeout", cut="hard_cap")
+    plain[1]["ceiling_s"] = 2100.0
+    home = make_home(tmp_path, [late, plain])
+    records, _malformed, _negative = wd.read_paired(home, NOW)
+    by_role = {record["role"]: record for record in records}
+    assert by_role["genome"]["ceiling_s"] == 2100.0
+    summary = wd.summarise(records, wd.WINDOW_S)
+    assert "genome 39 min (engine 35 min + 4 min overhead)" in summary
+    caps_line = next(line for line in summary.splitlines() if line.startswith("hard caps:"))
+    assert "senses 35 min" in caps_line and "senses 35 min (" not in caps_line
+
+
 def test_hard_cap_summary_names_the_selected_candidate(tmp_path):
     rows = pair(1, 2100.0, role="discover", outcome="timeout", cut="hard_cap")
     rows[0]["key"] = "omp:nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b:-"
