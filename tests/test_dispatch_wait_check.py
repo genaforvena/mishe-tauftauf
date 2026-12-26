@@ -168,13 +168,15 @@ def test_wait_is_not_aged_past_a_newer_restamp(dw, tmp_path):
 
 def test_wait_inside_promotion_hold_bound_is_not_red(dw, tmp_path):
     # 2026-12-10: promotion 397aadeb waited 3838 s behind a wake; the promotion's own bound
-    # (route hard cap plus quiet poll) is longer, so this wait is legal, not RED.
+    # (route hard cap plus quiet poll and wake lock overhead) is longer, so this wait is
+    # legal, not RED.
     promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
     home = make_home(tmp_path, promote=promote)
     (home / "engine").mkdir()
     (home / "engine" / "routes.json").write_text(json.dumps({"version": 1, "hard_timeout_s": 4200, "roles": {"genome": [{"engine": "omp", "model": "m"}]}}))
+    from mishe_tauftauf import release_promotion as rp
     bound = dw.promotion_hold_bound(home)
-    assert bound == 4200 + 120
+    assert bound == 4200 + rp.QUIET_POLL_S + rp.WAKE_LOCK_OVERHEAD_S
     code, lines = dw.evaluate(home, 1000.0 + 3838.0)
     assert code == 1
     assert any(line.startswith("red bound:") for line in lines)
