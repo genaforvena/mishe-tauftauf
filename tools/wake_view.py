@@ -22,7 +22,10 @@ other) with the yield result from each wake's end row, its same-dossier count
 and its engine seconds, so a timer that mostly yields verified-unchanged work
 is visible in the pane instead of only in an ad-hoc analysis. A missing start
 or end row stays counted under ``missing``/``unknown``; without the gate ledger
-the line reads UNKNOWN.
+the line reads UNKNOWN. The same ledger splits the header's expired-no-outcome
+starts into gate-end ``skipped`` (e.g. "no routed model available": no engine
+ran) and ``no end row`` (a lost wake); without the ledger the split reads
+UNKNOWN instead of assuming all expired starts were killed.
 
 When the ledger rows carry ``ceiling_s`` (the router records the hard cap when
 it applies and the fixed deadline otherwise), the duration line also counts
@@ -337,7 +340,7 @@ def evaluate(events: list[dict], now: float, window_s: float,
             if wake not in latest or ev["at"] >= latest[wake]["at"]:
                 latest[wake] = ev
     in_flight = 0
-    expired = 0
+    expired_keys = []
     for wake, at in starts.items():
         if wake in finished or not (now - window_s <= at <= now + 5):
             continue
@@ -348,13 +351,26 @@ def evaluate(events: list[dict], now: float, window_s: float,
             bound = DEFAULT_HORIZON_S
         opened = select["at"] if select else at
         if now > opened + bound + EXPIRY_GRACE_S:
-            expired += 1
+            expired_keys.append(wake)
         else:
             in_flight += 1
+    expired_kinds = None
+    if gate is not None:
+        ends = gate.get("ends") or {}
+        expired_kinds = {"skipped": 0, "no_end_row": 0, "other": 0}
+        for wake in expired_keys:
+            end = ends.get(wake)
+            if not isinstance(end, dict):
+                expired_kinds["no_end_row"] += 1
+            elif end.get("state") == "skipped":
+                expired_kinds["skipped"] += 1
+            else:
+                expired_kinds["other"] += 1
     return {"outcomes": len(rows),
             "durations": summarize([m[0] for m in measured], [m[1] for m in measured]),
             "unpaired": len(rows) - len(measured), "in_flight": in_flight,
-            "expired_no_outcome": expired,
+            "expired_no_outcome": len(expired_keys),
+            "expired_kinds": expired_kinds,
             "by_role": {k: summarize(v) for k, v in by_role.items()},
             "by_key": {k: summarize(v) for k, v in by_key.items()},
             "by_class": {k: summarize(v) for k, v in by_class.items()},
@@ -400,12 +416,21 @@ def render(home: Path, window_s: float, now: float,
 
     stamp = time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime(now))
     d = s["durations"]
+    expired_note = ""
+    if s.get("expired_no_outcome"):
+        kinds = s.get("expired_kinds")
+        if kinds is None:
+            expired_note = (f"; expired with no outcome {s['expired_no_outcome']} "
+                            "(skipped/no-end split UNKNOWN: no readable wake-gate ledger)")
+        else:
+            parts = [f"{name.replace('_', ' ')} {count}"
+                     for name, count in kinds.items() if count]
+            expired_note = (f"; expired with no outcome {s['expired_no_outcome']} "
+                            f"({', '.join(parts) or 'none classified'})")
     lines = [f"Wake-time report  {stamp}",
              f"window: last {int(window_s)} s of outcomes",
              f"finished wakes: {s['outcomes']}; durations measured {d.get('n', 0)}, "
-             f"UNKNOWN {s['unpaired']}; in flight {s['in_flight']}"
-             + (f"; expired with no outcome {s['expired_no_outcome']}"
-                if s.get("expired_no_outcome") else "")]
+             f"UNKNOWN {s['unpaired']}; in flight {s['in_flight']}" + expired_note]
     if d:
         lines.append(f"  wake duration  mean {fmt_s(d['mean'])}  p50 {fmt_s(d['p50'])}  "
                      f"p90 {fmt_s(d['p90'])}  max {fmt_s(d['max'])}  (n={d['n']})")

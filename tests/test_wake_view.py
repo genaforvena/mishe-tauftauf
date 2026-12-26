@@ -144,6 +144,45 @@ def test_open_select_expiry_uses_the_last_selects_ceiling():
     assert s["expired_no_outcome"] == 1
 
 
+def test_expired_no_outcome_splits_skipped_wakes_from_missing_end_rows(tmp_path):
+    # A start skipped for "no routed model available" wrote a gate end row but no
+    # engine outcome row; only a start with no gate end row is a lost wake. The
+    # header must not let a reader mistake the deliberate skips for killed runs.
+    _gate_log(tmp_path, [
+        {"kind": "start", "key": "skip1", "role": "genome", "ts": NOW - 5000},
+        {"kind": "end", "key": "skip1", "role": "genome", "ts": NOW - 4990,
+         "state": "skipped", "detail": "no routed model available"},
+        {"kind": "start", "key": "lost1", "role": "senses", "ts": NOW - 5000},
+        {"kind": "start", "key": "odd1", "role": "docs", "ts": NOW - 5000},
+        {"kind": "end", "key": "odd1", "role": "docs", "ts": NOW - 4000,
+         "state": "yielded", "result": "verified"},
+    ])
+    events = []
+    for wake in ("skip1", "lost1", "odd1"):
+        row = ev("select", NOW - 5000, wake)
+        row["ceiling_s"] = 2100.0
+        events.append(row)
+    events += [ev("select", NOW - 600, "ok"), ev("outcome", NOW, "ok", outcome="yielded")]
+    s = view.evaluate(events, NOW, 86400, gate=view.load_gate(tmp_path))
+    assert s["outcomes"] == 1
+    assert s["expired_no_outcome"] == 3
+    assert s["expired_kinds"] == {"skipped": 1, "no_end_row": 1, "other": 1}
+    text = view.render(tmp_path, 86400, NOW, events, s)
+    header = next(ln for ln in text.splitlines() if ln.startswith("finished wakes:"))
+    assert "expired with no outcome 3 (skipped 1, no end row 1, other 1)" in header
+
+
+def test_expired_no_outcome_split_is_unknown_without_a_gate_ledger(tmp_path):
+    events = [ev("select", NOW - 5000, "w"), ev("outcome", NOW, "ok", outcome="yielded")]
+    events[0]["ceiling_s"] = 2100.0
+    s = view.evaluate(events, NOW, 86400, gate=None)
+    assert s["expired_no_outcome"] == 1
+    assert s["expired_kinds"] is None
+    text = view.render(tmp_path, 86400, NOW, events, s)
+    header = next(ln for ln in text.splitlines() if ln.startswith("finished wakes:"))
+    assert "expired with no outcome 1 (skipped/no-end split UNKNOWN: no readable wake-gate ledger)" in header
+
+
 def test_summary_is_nearest_rank_and_empty_without_samples():
     assert view.summarize([]) == {}
     s = view.summarize([float(i * 10) for i in range(1, 11)])
