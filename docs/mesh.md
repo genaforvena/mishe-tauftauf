@@ -568,7 +568,8 @@ wake.
     results, with tool-call lines allowed between them. The raw wake file keeps every event.
   - While a wake runs, the window adds a progress block at each ten-minute
     mark after it starts (the first at ten minutes, then every ten minutes),
-    marked `RUNNING`. An unsettled start record older than two hours gets no
+    marked `RUNNING`. A block is drawn only once the wake has retained engine
+    output (the `.prompt.out.*` file its engine writes); an unsettled start record older than two hours gets no
     block: that age is a stale record, not a running wake (`PROGRESS_MAX_AGE`
     in `plant_tape.py`). An `omp` wake streams JSONL (JSON Lines: one JSON
     object per line) events, so its block carries the mind's latest words and
@@ -578,10 +579,11 @@ wake.
     so several concurrent wakes each get their own.
   - A wake that ends without a yield receipt — the `wakes/<key>.yield.json`
     file `mishe yield` writes last to record how the wake ended, distinct from
-    an *output receipt* (see [Work, authority, and delivery](#work-authority-and-delivery),
-    the factual record of an attributed commit or artifact) — (a timeout or a kill) prints
-    `Settlement UNKNOWN: the engine ended without a yield receipt` above its last words,
-    so a missing settlement is never read as success.
+    an *output receipt* (the factual record of an attributed commit or
+    artifact; see [Work, authority, and delivery](#work-authority-and-delivery))
+    — prints `Settlement UNKNOWN: the engine ended without a yield receipt`
+    above its last words. That happens after a timeout or a kill, so a missing
+    settlement is never read as success.
 
 - **`budget` window.** Shows each provider account's used share, burn rate (how fast the account's limit is being used up) and reset, and the
   model each role will run on next. A reading that is not current is marked STALE, never a pass;

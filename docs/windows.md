@@ -28,9 +28,10 @@ including `model: none ran` when every candidate was refused. `SETTLED` and `OUT
 the last model that actually ran, or `none ran`; a wake that ends without any model evidence
 stays `UNKNOWN`.
 
-While a wake runs, a `RUNNING` block appears at each ten-minute mark (starts older than two hours
-are treated as stale and get none): for an `omp` wake it carries the mind's latest words and last
-tool call, while a Claude wake says its engine reports output when the wake ends. See
+While a wake runs, a `RUNNING` block appears at each ten-minute mark (once the engine has left
+its retained output, and never for a start older than two hours, which is treated as stale): for
+an `omp` wake it carries the mind's latest words and last tool call, while a Claude wake says its
+engine reports output when the wake ends. See
 [the wakes window in Mesh](mesh.md#roles-and-live-views) for the full progress rules.
 
 ![The wake log: wake, settled and output blocks for several roles](screens/wakes-window.png)
