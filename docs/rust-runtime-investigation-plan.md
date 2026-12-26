@@ -10252,3 +10252,49 @@ Standing question: next seam is the 271.5M `__memcpy_avx_unaligned_erms`
 and `FastLines::next_line` 125.5M (7.4%) plus its memchr calls (~62M). Golden
 differential contract unchanged (view digest `836412e4e9b21970`, byte-identical
 `--view`).
+
+### 10.341 Inline AVX2/SSE2 newline scan in `FastLines::next_line`, drop `memchr`: -66.3M Ir (3.89%) (2026-12-26)
+
+Profile `cg.add.new` showed `FastLines::next_line` 125.5M plus memchr layers
+186.2M (`One::find_raw_avx2` 106.8M, `find_raw` 32.0M, `memchr_raw::find_avx2`
+36.5M, slice `memchr_aligned` 10.9M) = 311.7M (18.3%) over 2.28M lines
+(~137 Ir/line on 135-byte average lines); all memchr calls came from
+`next_line` (callgrind `--tree=caller`).
+
+Change (`bd7cd8dbb`, `rust/mishe-role-view/src/main.rs`, `Cargo.toml`,
+`Cargo.lock`, `CONTRACT.md`):
+- Replaced `memchr::memchr` with a hand-written `find_newline`: lines < 32
+  bytes (body terminators) use an inline scalar loop; longer lines use AVX2
+  (`#[target_feature(enable = "avx2")]`, selected by the cached std
+  `is_x86_feature_detected!` check) with an overlapping final block; SSE2 is
+  the x86_64 baseline fallback, scalar elsewhere. The last partial block
+  re-checks positions `>= i` so bytes already scanned are not re-reported.
+- Removed `memchr` from this crate's dependencies (still a dep of
+  `mishe-records`); updated the CONTRACT.md memory note.
+- New differential test `find_newline_matches_position_at_every_offset`:
+  lengths 0..=100 with and without a newline at every offset, boundary
+  lengths 16/17/31/32/33/47/48/63/64/65/96/130, and scalar/SSE2/AVX2 all equal
+  to `slice::position`. 13/13 crate tests pass `--release --locked --offline`.
+
+Paired callgrind on the full 308 MB tape (`/var/tmp/rp-ab-20261225/home/chat.log
+senses --view`; `/var/tmp/rp-ab-20261226/cg.nl.{old,new}`):
+- old `d5ac975d`: 1,703,464,436 Ir; new `c37bda27`: 1,637,161,854 Ir =
+  **-66.30M (-3.89%)**. `--view` byte-identical (sha256 `a266e2e5…`, same
+  `view_digest=836412e4e9b21970`).
+- New profile: `next_line` 132.4M + `find_newline_avx2` 102.0M = 234.4M vs
+  311.7M; the compiler inlined the SSE2 fallback into `next_line`.
+
+Installed `c37bda27…` from clean HEAD `bd7cd8dbb` under 1G/80% cgroup +
+nice 19, old binary/record kept `.prev-20261226T1309Z`; golden contract
+`tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
+passes against the installed binary. Live producer
+`mishe-producer-rust-measurement.service` **GREEN** at 13:12Z, both views
+equal, cache hit: senses 0.265 + 1.03 = 1.295 CPU-s / 77 MB / 36,413 entries;
+genome 0.219 + 0.768 = 0.987 CPU-s / 67 MB / 30,365 entries (one unpaired
+sample; the measured effect is the paired callgrind).
+
+Standing question: next seams in `cg.nl.new` are `main` 591.9M (36.2%),
+`__memcpy_avx_unaligned_erms` 271.5M (16.6%, 2.43M calls from main),
+`next_line` + `find_newline_avx2` 234.4M (14.3%), `parse_framed_stamp` 72.5M,
+`match_ignore_case` 45.7M. Golden differential contract unchanged (view digest
+`836412e4e9b21970`, byte-identical `--view`).
