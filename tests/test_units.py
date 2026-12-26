@@ -697,6 +697,19 @@ def test_sync_batches_triggers_into_one_disable_and_one_enable_without_reload(cf
     assert all("--no-reload" in c for c in enables)
     assert sum(1 for c in calls if "daemon-reload" in c) == 1
 
+def test_sync_enables_boot_arm_before_triggers(cfg):
+    # Review finding on release a9e43dec: a failing trigger enable must not skip
+    # the boot re-arm (mishe-arm.service). Arms are enabled before triggers so a
+    # trigger enable that raises still leaves re-arm enabled.
+    calls = []
+    units.sync(cfg, ROLES, runner=calls.append)
+    enables = [(" ".join(c)) for c in calls if "enable" in c]
+    arm_idx = [i for i, c in enumerate(enables) if "mishe-arm.service" in c]
+    trig_idx = [i for i, c in enumerate(enables) if ".path" in c or ".timer" in c]
+    assert arm_idx, "boot arm service was not enabled"
+    assert trig_idx, "no trigger was enabled"
+    assert min(arm_idx) < min(trig_idx)
+
 
 def test_outer_wake_lifetime_covers_both_queue_acquisitions_and_engine(cfg):
     import re

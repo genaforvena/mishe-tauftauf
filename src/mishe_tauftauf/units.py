@@ -953,10 +953,10 @@ def sync(cfg: Config, roles, *, producers=(), resolvers=None, runner=None, unins
                 triggers.append(rel)
             elif rel.endswith("-arm.service"):
                 arms.append(rel)                     # re-arms the next-due timer at boot
+        if arms:
+            runner(["systemctl", "--user", "enable", "--no-reload", *arms])   # boot re-arm first: a failing trigger enable must not skip it
         if triggers:
             runner(["systemctl", "--user", "enable", "--now", "--no-reload", *triggers])
-        if arms:
-            runner(["systemctl", "--user", "enable", "--no-reload", *arms])
     marker = cfg.home / "units-installed"
     # Only a sync that actually talks to systemd may change the site's claim. ``runner is None``
     # (--no-systemctl) is a render or a held probe: it enables no trigger, so it must revoke none
