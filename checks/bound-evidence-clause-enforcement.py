@@ -142,9 +142,15 @@ CLAUSE_DATE = 1791303731.0
 READ_ONLY_COMMIT = "d9f4ebe"
 
 #: The commit that made the publishing writer keep a content-addressed copy of
-#: the bytes it binds. A row older than this has no copy and its absence is
-#: UNKNOWN rather than lost bytes.
+#: the bytes it binds. A row older than its first delivered release has no copy
+#: and its absence is UNKNOWN rather than lost bytes.
 COPY_COMMIT = "d5e9730f"
+
+#: Delivered promotion records, relative to the home. The store went live when
+#: the first release containing COPY_COMMIT was delivered, which is later than
+#: the commit itself: rows published between the commit landing and that pin
+#: move were written by the old running bytes and must not read as lost.
+RELEASES_DIR = "work/releases"
 
 #: The writer call that keeps the bound bytes. The clause is durable on a root
 #: only when its bytes name this call.
@@ -514,6 +520,59 @@ def commit_time(repo: Path, commit: str) -> float | None:
         return None
 
 
+def store_live_time(home: Path, repo: Path, copy_commit: str) -> float | None:
+    """When the bound-bytes store first ran, or None when no record can date it.
+
+    The store landed in ``COPY_COMMIT``, but the writer only kept copies once a
+    release containing that commit was delivered and became the pin. Rows
+    published between the commit landing and the pin move were written by the
+    old running bytes; dating the store from the commit makes them a permanent
+    false loss. Read the earliest delivered promotion record whose sha contains
+    ``copy_commit`` and use its ``delivered_at``; without a readable record the
+    question stays UNKNOWN instead of falling back to the commit time.
+    """
+    directory = home / RELEASES_DIR
+    commit_ts = commit_time(repo, copy_commit)
+    if commit_ts is None:
+        return None
+    try:
+        records = list(directory.glob("*.json"))
+    except OSError:
+        return None
+    candidates: list[tuple[float, Path]] = []
+    for record in records:
+        try:
+            stamp = float(record.stem.rsplit("-", 1)[1]) / 1e9
+        except (IndexError, ValueError):
+            try:
+                stamp = record.stat().st_mtime
+            except OSError:
+                continue
+        # A record created before the commit cannot be the release that
+        # delivered it; the small margin absorbs clock skew between hosts.
+        if stamp + 300 < commit_ts:
+            continue
+        candidates.append((stamp, record))
+    candidates.sort()
+    for _, record in candidates:
+        try:
+            payload = json.loads(record.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        sha = payload.get("sha")
+        delivered = payload.get("delivered_at")
+        if not isinstance(sha, str) or not isinstance(delivered, (int, float)):
+            continue
+        result = subprocess.run(
+            ["git", "-C", str(repo), "merge-base", "--is-ancestor", copy_commit, sha],
+            capture_output=True, timeout=60)
+        if result.returncode == 0:
+            return float(delivered)
+    return None
+
+
 def _record_row(record: Path) -> dict | None:
     """The bound row a record carries, or None when it carries none."""
     try:
@@ -603,8 +662,9 @@ def standing_loss(home: Path, since: float | None,
     recorded? A held row is **drift over held bytes** — the bound evidence is
     recoverable and the drift is provable. An unheld row is only a gap when it
     was published after the store was live: a row older than ``copy_since``
-    was published before the store existed, so its absence is UNKNOWN rather
-    than lost.
+    (the delivery time of the first release containing COPY_COMMIT) was
+    published before the store existed, so its absence is UNKNOWN rather than
+    lost.
     """
     directory = home / RECORDS_DIR
     if not directory.is_dir():
@@ -749,7 +809,7 @@ def main(argv=None) -> int:
 
     print("")
     since = commit_time(repo, CLAUSE_COMMIT) or CLAUSE_DATE
-    copy_since = commit_time(repo, COPY_COMMIT)
+    copy_since = store_live_time(home, repo, COPY_COMMIT)
     loss = standing_loss(home, since, copy_since)
     if not loss.get("decided"):
         print("standing loss: UNKNOWN — %s" % loss.get("reason"))
@@ -762,17 +822,20 @@ def main(argv=None) -> int:
         print("  of those %d lost row(s):" % lost)
         print("    drift over held bytes (the store has them)    : %d" % loss["held"])
         if copy_since is None:
-            print("    no copy held (the store commit %s is unreadable) : UNKNOWN"
+            print("    no copy held (no delivered release containing %s was found) : UNKNOWN"
                   % COPY_COMMIT)
         else:
             print("    no copy, published before the store           : %d (UNKNOWN, not lost)"
                   % loss["unheld_pre_store"])
-            print("    no copy, published while the store was live   : %d"
+            print("    no copy, published after the store went live  : %d"
                   % loss["unheld_after_store"])
             if loss["unheld_after_store"]:
                 failed = True
-                print("            a row published after %s has no held copy: the writer "
-                      "was live and did not keep the bytes it bound" % COPY_COMMIT)
+                print("            a row published after %s went live (%s) has no held "
+                      "copy: the writer was live and did not keep the bytes it bound"
+                      % (COPY_COMMIT,
+                         datetime.datetime.fromtimestamp(
+                             copy_since, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
 
     if failed:
         return 2

@@ -395,3 +395,45 @@ def test_record_scan_cache_follows_record_changes(tmp_path, monkeypatch):
     check._record_cache_path(home).write_text("not json", encoding="utf-8")
     third = check._wall_outcome_rows(home, home / "records")
     assert [(p, d) for _, p, d in third] == [(str(target), "0" * 64)]
+
+
+def test_store_live_time_is_the_first_delivered_release_not_the_commit(tmp_path):
+    """Rows published before the pin moved to the store are not lost bytes."""
+    mod = _load_check()
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    def git(*args):
+        return subprocess.run(
+            ["git", "-C", str(repo), "-c", "user.name=T", "-c", "user.email=t@example.com", *args],
+            check=True, capture_output=True, text=True).stdout.strip()
+    git("init", "-q")
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    git("add", "a.txt")
+    git("commit", "-qm", "base")
+    base_sha = git("rev-parse", "HEAD")
+    (repo / "a.txt").write_text("store\n", encoding="utf-8")
+    git("add", "a.txt")
+    git("commit", "-qm", "store")
+    store_sha = git("rev-parse", "HEAD")
+    (repo / "a.txt").write_text("after\n", encoding="utf-8")
+    git("add", "a.txt")
+    git("commit", "-qm", "after")
+    after_sha = git("rev-parse", "HEAD")
+    commit_ts = mod.commit_time(repo, store_sha)
+    assert commit_ts is not None
+    home = tmp_path / "home"
+    releases = home / "work" / "releases"
+    releases.mkdir(parents=True)
+    # A record before the store landed is not its live time, and one whose
+    # commit does not contain the store is not either.
+    for sha, stamp, delivered in (
+            (after_sha, commit_ts - 3600, commit_ts - 1800),
+            (base_sha, commit_ts + 60, commit_ts + 600),
+            (after_sha, commit_ts + 120, commit_ts + 3600)):
+        (releases / ("%s-%d.json" % (sha, int(stamp * 1e9)))).write_text(
+            json.dumps({"sha": sha, "delivered_at": delivered}), encoding="utf-8")
+    assert mod.store_live_time(home, repo, store_sha) == commit_ts + 3600
+    # No delivered record can date the store: UNKNOWN, never the commit time.
+    empty = tmp_path / "empty-home"
+    (empty / "work" / "releases").mkdir(parents=True)
+    assert mod.store_live_time(empty, repo, store_sha) is None
