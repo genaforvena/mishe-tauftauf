@@ -622,7 +622,7 @@ rather than guessed.
 For each candidate the message also carries every distinct router cool-off recorded in the
 window when the ledger has them, in arrival order: the cool-off scope (`role`, `all` roles,
 `account`, or `none` for a locally slow first-output cut that wrote no cool-off), duration in
-seconds and repeat count for each. Read the scopes rather than inferring
+seconds, repeat count and the UTC end time (`until HH:MMZ`) for each. Read the scopes rather than inferring
 one from the cause: a role-only cool leaves that candidate selectable by another role, while an
 all-role cool holds it for everyone — and a newest global cool does not hide earlier role-only
 cools in the same window (2026-12-15: on subq-savant two role-scoped hard caps were followed by

@@ -374,8 +374,16 @@ def test_malformed_job_fields_do_not_crash_the_detector(tmp_path, bad):
 def test_first_role_scoped_cool_off_is_named(tmp_path):
     loss = ev(scope="role", role="docs", cool_off_s=1800, repeats=1)
     _, msg, _ = mod.evaluate([loss], tmp_path, NOW)
-    assert "recovery: cooled role docs for 1800s (repeat 1)" in msg
+    assert "recovery: cooled role docs for 1800s (repeat 1) until 18:15Z" in msg
     assert "cooled all" not in msg
+
+
+def test_cool_off_end_time_comes_from_the_row_timestamp(tmp_path):
+    # 2026-12-26 21:11Z docs hard cap: cooled all roles 3600s until 22:11Z. The end time lets a
+    # reader tell whether recovery has elapsed without opening engine/routing-state.json.
+    loss = ev(at=NOW - 300, scope="all", cool_off_s=3600, repeats=2)
+    _, msg, _ = mod.evaluate([loss], tmp_path, NOW)
+    assert "recovery: cooled all roles for 3600s (repeat 2) until 18:41Z" in msg
 
 def test_local_startup_cut_names_why_no_cool_off_was_recorded(tmp_path):
     # The router skips cool-off when a first-output cut's own timing shows local startup used

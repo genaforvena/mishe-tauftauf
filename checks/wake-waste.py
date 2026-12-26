@@ -131,7 +131,7 @@ def decode(line):
 
 
 def recovery_note(ev):
-    """Router cool-off recorded with a discard: scope, duration and repeat count, or empty."""
+    """Router cool-off recorded with a discard: scope, duration, repeat count and end time, or empty."""
     if ev.get("local_startup") is True:
         return "local startup (no cool-off)"
     scope = ev.get("scope")
@@ -143,6 +143,11 @@ def recovery_note(ev):
     repeats = ev.get("repeats")
     if isinstance(repeats, int) and not isinstance(repeats, bool) and repeats > 0:
         note += f" (repeat {repeats})"
+    at = ev.get("at")
+    if isinstance(at, (int, float)) and not isinstance(at, bool):
+        # The outcome row's cool_off_s is the span persisted from that moment, so the reader can
+        # tell whether the route is still cooling or already eligible without opening routing-state.
+        note += f" until {time.strftime('%H:%MZ', time.gmtime(at + off))}"
     return note
 
 
