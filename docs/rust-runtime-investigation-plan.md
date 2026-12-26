@@ -9989,3 +9989,58 @@ profile order: `addressed` 116.5M + `first_line` 106.4M (first_line scans every
 body's first line 551k times, ~3% each), and the `Store::row` 94.2M +
 `sqlite3_column_value` 48.9M scan cost. Commit: this section plus the
 `Frame`/reuse edit; the ordinary delivery path carries the binary to the pin.
+
+### 10.335 The role-view binary is installed again: pin delivery does not build bootstrap crates; rust-measurement GREEN (2026-12-26)
+
+`rust-measurement` turned RED on the pin move past `6c2f82ed5`: the check
+reported `mishe-role-view/mishe-records source differs between install
+dd5563e1 and release 6c2f82ed`. The installed `SITE_HOME/bin/mishe-role-view`
+was still the `dd5563e1` binary (sha256 `fd07696e`, 2026-12-24T01:57Z), while
+the release already carried the `SeqKey` change (`6c2f82ed5`, 10.333) and the
+borrowed-`Frame`/reused-body change (`85d3cfec0`, 10.334). The previous wall's
+claim that "the ordinary delivery timer carries the binary to the pin" was
+wrong: the delivery timer moves `runtime/current` and the release tree, but
+the bootstrap Rust binaries are built and installed by
+`tools/install-rust-binaries.sh` (or an equivalent scoped build + install);
+`mishe-role-view` is not component-managed, so `rust-measurement` compares its
+install commit with the release's `rust/mishe-role-view` and `rust/mishe-records`
+sources.
+
+Repair, in order:
+- Confirmed `rust/mishe-role-view` and `rust/mishe-records` source at clean HEAD
+  `a9e43deca` is identical to `85d3cfec0` (`git diff 85d3cfec0..HEAD` empty).
+- Built `mishe-role-view` release locked offline under a 2G/200% cgroup + nice 19
+  into `/var/tmp/rp-base-target-20261226`: sha256 `cea577ef348f...`, identical
+  to the prior wake's A/B `role-view-reuse` binary. Crate tests 11/11 pass.
+- Backed up the old binary and install record as `.prev-<epoch>` and installed
+  the new bytes with install record `source_commit=a9e43deca`, `source_dirty=false`.
+  Golden differential
+  `tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
+  passed against the installed binary; `binary_provenance` reported 9 checked,
+  drift/broken/dirty/ahead empty and unknown null.
+- Ran the canonical producer unit (`systemctl --user start --wait
+  mishe-producer-rust-measurement.service`): **GREEN** at 04:50Z, views equal,
+  cache hit. Senses 0.261 reader + 1.175 children = 1.436 CPU-s, child peak
+  **51,016 KB** (was 81,288 KB before 10.334, confirming the -30 MB RSS
+  reduction on the delivered binary); genome 0.270 + 0.966 = 1.236 CPU-s,
+  child peak 50,004 KB.
+
+Process correction for future Rust commits: build and install the affected
+bootstrap crate in the same wake as the edit (or before yielding), because the
+pin delivery alone leaves installed bytes at the old source and turns
+`rust-measurement` RED. The hourly detector catches a missed install within its
+next run; the resolver is rust-plan.
+
+Also this wake: recorded fix-or-revert dispositions on all 11 rust-plan-owner
+review findings that the `review-findings` duty named (`review-04beee4c0401`
+through `review-f81d6f23abc6`); every named defect is fixed downstream at HEAD
+and the targeted tests passed (273 tests across rust-measurement/route-burn/
+network-guard/fleet-budget/fleet-view, plus map_render prior, plant_view
+final_answer and wake_waste prose selections). The review-backlog reader now
+reports zero unresolved findings for owner rust-plan.
+
+Standing question: the delivery catch-up is closed; next wake starts from the
+delivered `85d3cfec0` bytes (4.2% Ir / 30 MB RSS better) and annotates the fresh
+binary for the next seam: `role_view::main` / `Pass::entry` / `addressed` +
+`first_line`, then the `Store::row` + `sqlite3_column_value` scan. Golden
+differential contract unchanged.
