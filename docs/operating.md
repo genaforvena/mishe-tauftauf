@@ -543,7 +543,13 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   under `/var/lib/mishe-containment/` (`pressure-*.json` and `tripped-*.json`):
   a receipt whose `observation.probes.io` timed out or took >=5 s counts as a
   stall row (a timeout counts as at least 5 s even if the recorded elapsed time
-  is shorter), receipts within 2 s merge into one, and the detail line notes
+  is shorter). The guard stamps its receipt when the probe finishes, while the
+  dual probe stamps rows at probe start, so the check places each guard row at
+  its probe start (stamp minus elapsed); a guard timeout that is part of the
+  same stall as a dual-probe slow row then falls in one episode, not two
+  (2026-12-26: a 5.76 s dual-probe stall at 17:29:54Z and a 5.21 s guard
+  timeout stamped at 17:30:00.12Z read as one episode). Receipts within 2 s
+  merge into one, and the detail line notes
   `N guard io-probe stall receipt(s) (M timeout) from pressure/trip records`.
   A timed-out receipt whose probe never printed its `phase=start`
   marker is excluded — pressure and trip records alike — and counted on
