@@ -47,6 +47,11 @@ MAX_AGE = 3 * 3600.0
 """How old the newest round may be before the score reads UNKNOWN (the duty's signal max_age)."""
 RUN_TIMEOUT = 180.0
 CHECK_BY_DAYS = 7
+RETEST_GRACE = 4 * 3600.0
+"""How long a fix may wait for the next novice round to retest it before ``novice-findings`` calls it stale.
+A round runs roughly hourly (measured fix-to-retest 48-55 min); flagging the fix the moment it is
+recorded woke its resolver before any round could retest it (docs woke 2026-12-26 07:20Z for f-033,
+fixed 07:10Z, next round after 07:10Z had not run)."""
 FINDING_STATES = ("open", "sent", "fixed", "retested", "disputed")
 OPENING = ("open", "sent")
 KINDS = ("docs", "program")
@@ -474,8 +479,9 @@ def _retest(home, results: dict, version: str, now: float) -> None:
     """A task that passes retests its fix, but only on the task-set version the fix was made on.
 
     A reworded task is a different question: a pass on a new version says nothing about a fix to
-    the old wording, so the finding stays ``fixed`` (and ``novice-findings`` stays RED) until a
-    round on its own version passes it, or its owner disputes it with evidence.
+    the old wording, so the finding stays ``fixed`` until a round on its own version passes it, or
+    its owner disputes it with evidence; ``novice-findings`` reads RED once ``RETEST_GRACE`` passes
+    without that round or a same-version round fails it.
     """
     for tid, result in results.items():
         if result["verdict"] != "PASS":
@@ -577,13 +583,50 @@ def add_finding(home, *, kind: str | None = None, text: str | None = None, statu
     return row
 
 
+def _fixed_state(row: dict, round_rows: list[dict], now: float) -> tuple[str, str]:
+    """Whether a ``fixed`` finding is awaiting its retest round, passed it, failed it, or is overdue.
+
+    A fix is retested by the first round on the same task-set version that runs its task after
+    ``fixed_at`` (``_retest``). Until such a round runs, the fix is awaiting the hourly round and
+    its resolver owes nothing; flagging it then woke the resolver before the retest could happen.
+    A round that ran the task and did not pass it is RED at once, and no round within
+    ``RETEST_GRACE`` is overdue.
+    """
+    fixed_at = row.get("fixed_at", row.get("at"))
+    task, version = row.get("task"), row.get("set")
+    if not task or not version or not isinstance(fixed_at, (int, float)):
+        return "failed", "no same-version round can match it"
+    ran = sorted(
+        (r for r in round_rows
+         if isinstance(r.get("at"), (int, float)) and r["at"] > fixed_at
+         and r.get("set") == version and isinstance(r.get("results"), dict)
+         and task in r["results"]),
+        key=lambda r: r["at"])
+    if ran:
+        verdict = (ran[-1]["results"].get(task) or {}).get("verdict")
+        if verdict == "PASS":
+            return "passed", ""
+        return "failed", (f"the round of {time.strftime('%Y-%m-%d %H:%MZ', time.gmtime(ran[-1]['at']))} "
+                          f"ran it and did not pass ({verdict or 'no verdict'})")
+    if now - fixed_at > RETEST_GRACE:
+        return "overdue", f"no same-version round ran {task} in {RETEST_GRACE / 3600:g}h"
+    return "awaiting", ""
+
+
 def findings_read(home, *, now: float) -> dict:
-    """The ``novice-findings`` verdict: a fix that was never retested, or an open finding past its date."""
+    """The ``novice-findings`` verdict: a fix whose retest round failed or never came, or an open finding past its date."""
     rows = list(latest_findings(home).values())
     if not rows:
         return {"verdict": "UNKNOWN", "value": None,
                 "why": "no finding recorded yet (a round records one for every step it got stuck on)"}
-    stale = sorted((row for row in rows if row.get("status") == "fixed"), key=lambda r: r.get("at", 0))
+    round_rows = rounds(home)
+    stale, awaiting = [], []
+    for row in sorted((r for r in rows if r.get("status") == "fixed"), key=lambda r: r.get("at", 0)):
+        state, why = _fixed_state(row, round_rows, now)
+        if state == "awaiting":
+            awaiting.append(row)
+        elif state in ("failed", "overdue"):
+            stale.append((row, why))
     undated = sorted((row for row in rows if row.get("status") in OPENING
                       and not isinstance(row.get("check_by"), (int, float))), key=lambda r: r.get("at", 0))
     late = sorted((row for row in rows if row.get("status") in OPENING
@@ -598,15 +641,18 @@ def findings_read(home, *, now: float) -> dict:
                 f"{row['id']} {row.get('task', '')} {row.get('kind')}" for row in undated[:5]))
         if stale:
             parts.append(f"{len(stale)} fix(es) never retested: " + ", ".join(
-                f"{row['id']} {row.get('task', '')} {row.get('kind')} (fixed {row.get('fixed_commit') or 'no commit'})"
-                for row in stale[:5]))
+                f"{row['id']} {row.get('task', '')} {row.get('kind')} (fixed {row.get('fixed_commit') or 'no commit'}"
+                + (f"; {why}" if why else "") + ")"
+                for row, why in stale[:5]))
         if late:
             parts.append(f"{len(late)} open past its stated date: " + ", ".join(
                 f"{row['id']} by {time.strftime('%Y-%m-%d', time.gmtime(row['check_by']))}" for row in late[:5]))
         return {"verdict": "RED", "value": f"{len(stale) + len(late) + len(undated)} finding(s) owe an answer",
                 "why": "; ".join(parts)[:1200]}
+    wait = ("; " + ", ".join(f"{row['id']} awaiting its next same-version round" for row in awaiting[:5])
+            if awaiting else "")
     return {"verdict": "GREEN", "value": "all answered",
-            "why": f"{len(rows)} finding(s): none fixed-but-untested, none open past its date"}
+            "why": f"{len(rows)} finding(s): none fixed-but-untested past its retest round, none open past its date{wait}"}
 
 
 # --- rounds and the score ---------------------------------------------------

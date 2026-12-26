@@ -415,7 +415,7 @@ see [the novice round](novice-round.md)) clones the live pin into a sandbox, run
 the score is the plant's, not the model's self-report. The set is versioned by a hash of its
 tasks, so a reworded task starts a new baseline instead of looking like progress. The round's
 record feeds two signals: `novice-unaided` (RED when a task that passed now fails) and
-`novice-findings` (RED when a fix was never retested). The model reads the round's brief and
+`novice-findings` (RED when a same-version round failed a fix or none ran it within 4 h). The model reads the round's brief and
 says which part of the book made it guess, whether the fix belongs in the words or in the
 program; the next round that passes that task retests the finding.
 

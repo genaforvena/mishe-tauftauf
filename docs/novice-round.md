@@ -56,7 +56,7 @@ Both are ordinary duties in `duties.json`; a missing record is UNKNOWN there, ne
 | Signal | Every | GREEN | RED |
 | --- | --- | --- | --- |
 | `novice-unaided` | 30 min | every task passed unaided in its last 2 rounds on this version | a task that passed now fails, or a task failed the last 2 rounds; or the round could not make its sandbox |
-| `novice-findings` | 60 min | every finding is retested, disputed, or open within its stated date | a finding marked `fixed` was never retested, or an open or sent finding is past its `check_by` date |
+| `novice-findings` | 60 min | every finding is retested, disputed, open within its stated date, or fixed and awaiting its next same-version round (within a 4 h grace) | a finding marked `fixed` whose same-version round ran the task and failed or never came within the 4 h grace, or an open or sent finding is past its `check_by` date |
 
 `novice-unaided` reads UNKNOWN, never its last GREEN, when the newest round is older than 3 h
 (`MAX_AGE` in `src/mishe_tauftauf/novice.py`): a round that stops running is not a pass.
@@ -84,6 +84,8 @@ the finding `fixed` until its own version passes it or its owner disputes it. A 
 recorded without a task (a whole-program finding added with `mishe novice finding add`) has
 no task for a round to match, so no round retests it automatically; its owner records
 `--status retested` with the passing rounds on the live pin as evidence. `novice-findings`
-names every fix nobody has shown to work, and every open finding whose `check_by` date is past
-or missing, which is the check that stops a "fixed" answer from quietly standing in for a
-working one.
+names every fix nobody has shown to work — a same-version round that ran the task and did not
+pass it is RED at once, while a fresh fix gets a 4 h grace (`RETEST_GRACE`) for the hourly
+round to retest it, because flagging the fix the moment it was recorded woke its resolver
+before any round could run — and every open finding whose `check_by` date is past or missing,
+which is the check that stops a "fixed" answer from quietly standing in for a working one.

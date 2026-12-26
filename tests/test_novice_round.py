@@ -82,17 +82,26 @@ def test_a_task_still_to_do_keeps_the_score_unknown(tmp_path):
     assert read["verdict"] == "UNKNOWN" and "still to do: T02" in read["why"]
 
 
-def test_a_fix_with_no_retest_reads_red_and_a_retested_one_reads_green(tmp_path):
+def test_a_fix_awaiting_its_round_reads_green_until_the_round_fails_or_the_grace_runs_out(tmp_path):
+    """A fresh fix is not stale: RED at the moment of fixing woke docs before any round could retest
+    f-033 (fixed 2026-12-26 07:10Z, docs woken 07:20Z, next round after the fix had not run)."""
     home = _set(tmp_path)
-    row = novice.add_finding(home, kind="docs", text="T02: the page never says which file to edit", now=1000.0)
+    row = novice.add_finding(home, kind="docs", task="T01", text="T02: the page never says which file to edit", now=1000.0)
     assert novice.findings_read(home, now=1000.0)["verdict"] == "GREEN"  # open, within its date
-    with (home / "novice" / "findings.jsonl").open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(dict(row, status="fixed", fixed_commit="abc1234")) + "\n")
-    read = novice.findings_read(home, now=1000.0)
+    fixed = novice.add_finding(home, finding=row["id"], status="fixed", commit="abc1234", now=1000.0)
+    read = novice.findings_read(home, now=1000.0 + 600)
+    assert read["verdict"] == "GREEN" and "awaiting its next same-version round" in read["why"]
+    # No same-version round within the grace: overdue and RED.
+    read = novice.findings_read(home, now=1000.0 + novice.RETEST_GRACE + 1)
     assert read["verdict"] == "RED" and "never retested" in read["why"] and row["id"] in read["why"]
-    with (home / "novice" / "findings.jsonl").open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(dict(row, status="retested", retested_at=1100.0)) + "\n")
-    assert novice.findings_read(home, now=1100.0)["verdict"] == "GREEN"
+    assert "no same-version round" in read["why"]
+    # A same-version round that ran the task and did not pass is RED at once.
+    _round(home, {"T01": _result("STUCK")}, at=1000.0 + 1200)
+    read = novice.findings_read(home, now=1000.0 + 1200)
+    assert read["verdict"] == "RED" and "did not pass" in read["why"]
+    # A same-version passing round retests it (``_retest``) and the reading is GREEN.
+    novice._retest(home, {"T01": {"verdict": "PASS"}}, fixed["set"], 1000.0 + 1800)
+    assert novice.findings_read(home, now=1000.0 + 1800)["verdict"] == "GREEN"
 
 
 def test_an_open_finding_past_its_stated_date_reads_red(tmp_path):
@@ -109,7 +118,7 @@ def test_a_later_finding_row_keeps_the_id_and_its_date(tmp_path):
     assert fixed["id"] == row["id"] and fixed["kind"] == "program" and fixed["task"] == "T04"
     assert fixed["check_by"] == row["check_by"] and fixed["text"] == row["text"]
     assert len(novice.latest_findings(home)) == 1
-    read = novice.findings_read(home, now=1100.0)
+    read = novice.findings_read(home, now=1100.0 + novice.RETEST_GRACE + 1)
     assert read["verdict"] == "RED" and "never retested" in read["why"] and row["id"] in read["why"]
     retested = novice.add_finding(home, finding=row["id"], status="retested", now=1200.0)
     assert retested["id"] == row["id"]
@@ -201,8 +210,8 @@ def test_a_retest_on_a_reworded_set_does_not_close_the_fix(tmp_path):
     assert new_version != old_version
     novice._retest(home, {"T01": {"verdict": "PASS"}}, new_version, 1100.0)
     assert novice.latest_findings(home)[row["id"]]["status"] == "fixed"
-    assert novice.findings_read(home, now=1100.0)["verdict"] == "RED"
-    novice._retest(home, {"T01": {"verdict": "PASS"}}, old_version, 1200.0)
+    assert novice.findings_read(home, now=1001.0 + novice.RETEST_GRACE + 1)["verdict"] == "RED"
+    novice._retest(home, {"T01": {"verdict": "PASS"}}, old_version, 1001.0 + novice.RETEST_GRACE + 2)
     assert novice.latest_findings(home)[row["id"]]["status"] == "retested"
 
 

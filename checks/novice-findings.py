@@ -10,10 +10,12 @@ for words and ``program`` for a command, with a resolver for each). The finding 
 ``mishe novice finding add --status fixed --commit SHA`` records a fix, and the next round that
 passes that task on the same task-set version retests it automatically.
 
-GREEN    every finding is retested, disputed, or still open within its stated ``check_by`` date.
-RED      a finding marked ``fixed`` with no retest (the book or the program claims a fix that
-         nobody has shown works), or an open/sent finding past its ``check_by`` date. The
-         cause names the finding, its task and the resolver that owes the answer.
+GREEN    every finding is retested, disputed, still open within its stated ``check_by`` date, or
+         fixed within ``novice.RETEST_GRACE`` and awaiting the next same-version round
+RED      a finding marked ``fixed`` whose same-version round ran the task and failed, or did not
+         arrive within the grace (the book or the program claims a fix that nobody has shown
+         works), or an open/sent finding past its ``check_by`` date. The cause names the finding,
+         its task and the resolver that owes the answer.
 UNKNOWN  no finding has been recorded yet (a new site, or a round that has not run).
 
 Exit status: 0 GREEN, 2 RED, 3 UNKNOWN.
