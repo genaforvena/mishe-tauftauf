@@ -1861,6 +1861,14 @@ it. The first run (2026-11-25, 881 buckets) read `NO_SIGNAL`: variance scored
 map footer now reports the fresh router-station house result, its pooled and
 hour-stratified p values, and the number of buckets with phone motion UNKNOWN;
 it labels this as a house-wide correlation only, not room presence or occupancy.
+The text pane's core status also carries a compact
+`rssi-motion router-station: <state> ...` line directly before `map confidence`
+so the 41-row cut cannot drop the verdict (the SVG footer keeps the fuller
+line); it reads UNKNOWN for a missing, unreadable, malformed, stale or
+incomplete report, adds the failed gate clause on `NO_SIGNAL`, and appends the
+60-minute companion's state (`60m SIGNAL`/`NO_SIGNAL`, or `60m UNKNOWN
+pre-start` before its probe start; a missing or malformed companion file adds
+nothing).
 The day-shift null uses 24 whole-day shifts, so the smallest p it can report is
 0.04: a `p=0.04` means the observed score beat every shift, not that it was 24
 times stronger, and one lucky shift would move it to 0.08. Beside it the line

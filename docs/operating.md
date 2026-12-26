@@ -546,6 +546,15 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   carries the marker because the timeout read keeps its flushed stderr, so
   an entered trip probe still counts; an unstarted trip receipt had also made
   the trip appear inside its own stall span (2026-12-21 19:28:10Z).
+  Those excluded unstarted timeouts are not unobserved: the `containment-trips`
+  duty (`checks/containment-trips.py`, every 120 s, max age 600 s, resolver
+  health) reads the same `/var/lib/mishe-containment/` receipts
+  (`tripped*`, `emergency*` and `pressure-*`) and goes RED for 24 h on any
+  containment trip (except the boot-admission rearm latch) or any timed-out
+  io probe that never printed `phase=start`, naming each time, reason and
+  memory/io pressure; a pressure receipt whose probe did start stays with
+  `vartmp-fs-stall`. A missing or unreadable state directory, or one with no
+  readable receipts, reads UNKNOWN, never GREEN.
   A `vartmp-fs-stall` RED therefore covers the guard's fsync path without
   mixing it into root-drive measurements, and can arise from the guard's own
   receipt with no dual-probe row at all; it remains RED for 24 h after a >=5 s
