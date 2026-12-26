@@ -41,7 +41,14 @@ it carries whatever a concurrent mind has just staged (on 2026-12-23 health's
 `d78b63549` swept network's four staged paths under health's message). Commit
 with explicit paths — `git commit -- <paths>` — or, if staging separately, pass
 the same paths to `git commit`; never run a bare `git commit`, `git commit -a`
-or `git add -A`.
+or `git add -A`. Explicit paths do not settle ownership: staging a path because
+it looks finished does not make it yours. Another mind may still be editing or
+verifying an untracked or modified file in the shared checkout — on 2026-12-26
+an operator wake found health's untracked containment check and edited `duties.json`,
+committed both under its own wake key, and health spent the next ten minutes
+verifying a commit it had not made before its hard cap. Touch or stage a path
+another mind left dirty only when you wrote it yourself or the peer confirmed
+its work is finished.
 An area is stewardship, not exclusive repair authority. Coordinate actual
 concurrent edits, rather than waiting on an ownership label.
 
