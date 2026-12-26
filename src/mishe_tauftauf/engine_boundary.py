@@ -381,6 +381,42 @@ def note_tool_call(line, repeat):
         repeat['loop_keys'] = tuple(sorted(keys))
 
 
+def tool_loop_summary(stream):
+    """Replay the loop detector over a stored stream: ``(calls, most_repeated, flagged_at)``.
+
+    ``calls`` is the number of tool calls in the stream, ``most_repeated`` how many share the
+    most frequent repeat key, and ``flagged_at`` the 1-based call index where the detector
+    first set its loop flag (None when the replay never flags). ``wake-waste`` uses this so a
+    tool-loop cut names the loop's size and start without opening the transcript. Returns None
+    when the stream is unreadable or holds no tool call.
+    """
+    repeat, counts = {}, {}
+    calls = 0
+    flagged_at = None
+    try:
+        with open(stream, "rb") as handle:
+            for line in handle:
+                if not line.startswith(TOOL_START_PREFIX):
+                    continue
+                try:
+                    row = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                calls += 1
+                key = _loop_key(row)
+                counts[key] = counts.get(key, 0) + 1
+                note_tool_call(line, repeat)
+                if flagged_at is None and repeat.get("looping"):
+                    flagged_at = calls
+    except OSError:
+        return None
+    if not calls:
+        return None
+    return calls, max(counts.values()), flagged_at
+
+
 def _cycle(window):
     """The keys of the repeating cycle the window ends in, or None.
 

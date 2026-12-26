@@ -53,7 +53,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from mishe_tauftauf import units as unit_text
 from mishe_tauftauf.coverage_event import EVENT_MARK
-from mishe_tauftauf.engine_boundary import background_left_running
+from mishe_tauftauf.engine_boundary import background_left_running, tool_loop_summary
 from mishe_tauftauf.engine_codex import EFFECT_ITEM_TYPES, spent_quota_after_effect
 from mishe_tauftauf.engine_process import POLL_S
 from mishe_tauftauf.router_text import (opencode_go_terminal_error, stream_events,
@@ -1037,7 +1037,21 @@ def evaluate(events, home, now):
             # 120 s; classify() keeps the base class so wake_view/delivery_view stay aligned, but
             # the signal must not read like a provider hang (2026-12-24 10:53/11:03Z inkling-2-mini
             # genome + field-review: 20+ identical bash calls, then cut; a reader saw "silent stall").
+            # Replay the loop detector over the retained stream so the reader also sees the loop's
+            # size and flag point (2026-12-26 21:18Z genome: 108 calls, 61 copies of one sed, flagged
+            # at call 70) without opening the transcript.
             cause = "silent stall (tool loop)"
+            if stream is not None:
+                try:
+                    summary = tool_loop_summary(stream)
+                except OSError:
+                    summary = None
+                if summary:
+                    calls, repeated, flagged_at = summary
+                    detail = f"{calls} calls, {repeated}x one call"
+                    if flagged_at is not None:
+                        detail += f", flagged at call {flagged_at}"
+                    cause += f": {detail}"
         if cause in ("hard cap", "soft deadline"):
             bound = "hard cap" if cause == "hard cap" else "deadline"
             held = live_job_at_cut(stream)

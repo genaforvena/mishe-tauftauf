@@ -546,7 +546,8 @@ started under the same key, so such a row keeps its real cut class, e.g. `no fir
 (the recorded cap), `silent stall` (a
 childless engine silent for 600 seconds before its soft deadline, or 120 seconds once its calls are
 flagged as a loop, named `silent stall (tool loop)` when the ledger's reason carries the
-`(tool loop)` flag so a model loop is not read as a provider hang), `no output` (the idle-gap watchdog past the deadline, after 300 seconds or
+`(tool loop)` flag so a model loop is not read as a provider hang, plus the stream's call
+count, dominant repeat count and flag call index), `no output` (the idle-gap watchdog past the deadline, after 300 seconds or
 120 seconds for a flagged loop), `context overflow` (a wake on a local engine whose estimated prompt
 exceeds the context window, named from the upstream `exceeds the available context size` error),
 `timeout` (another timeout), `unit stopped (SIGTERM)` (a `terminated` row the router wrote when

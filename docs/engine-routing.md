@@ -15,7 +15,9 @@ cooled. The first timeout without a yield cools the candidate for that role only
 engine never produced output: a silent stall (a childless engine silent for 600 seconds before
 its soft deadline, or 120 once its calls are flagged as a loop, named `silent stall (tool loop)`
 when the ledger's reason carries the `(tool loop)` flag so a model loop is not read as a provider
-hang) or a first-output cut (no output at the first-output bound) cools the candidate for every
+hang; the message adds the stream's call count, the repeat count of the dominant call and the
+call index where the loop flagged, e.g. `108 calls, 61x one call, flagged at call 70`) or a
+first-output cut (no output at the first-output bound) cools the candidate for every
 role on the first occurrence, because nothing about the role was exercised.
 A first-output cut is not cooled when the engine's recorded local startup time already used at
 least half of the 120-second bound (`startup_s`, `omp_log_first_s`, `omp_log_last_s`, `session_s`

@@ -209,6 +209,20 @@ def test_a_flagged_tool_loop_stall_is_named_apart_from_a_provider_hang(tmp_path)
     assert mod.classify(ev(cut="stall", reason=loop)) == "silent stall"
 
 
+def test_a_tool_loop_cut_names_its_size_and_flag_point_from_the_stream(tmp_path):
+    # 2026-12-26 21:18Z genome on inkling-2-mini: 108 calls, 61 copies of one sed, loop flagged
+    # at call 70, cut 120s later. The signal should say that shape without opening the stream.
+    (tmp_path / "wakes").mkdir()
+    (tmp_path / "wakes" / "loop.prompt.out.jsonl").write_text("".join(
+        json.dumps({"type": "tool_execution_start", "toolCallId": f"c{i}", "toolName": "bash",
+                    "args": {"command": "sed -n 1,20p tests/test_wake_gate_log.py"}},
+                   separators=(",", ":")) + "\n"
+        for i in range(10)))
+    loop = "silent 120s before the 1800s deadline (no live child) (tool loop)"
+    _, msg, _ = mod.evaluate([ev(wake="loop", cut="stall", reason=loop)], tmp_path, NOW)
+    assert "1x silent stall (tool loop): 10 calls, 10x one call, flagged at call 8" in msg
+
+
 def test_pre_deadline_silent_stall_is_named_distinctly(tmp_path):
     # A 2026-11-30 docs wake lost its slot to a silent engine; the generic timeout class hid the cut boundary.
     reason = "engine timed out: silent 600s before the 1800s deadline (no live child)"
