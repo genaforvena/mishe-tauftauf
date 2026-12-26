@@ -1761,7 +1761,7 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
 
         # A non-recent sparse/dim cause is "<bucket explanation>; <current gap cause>";
         # keep the gap cause visible after the bucket suffix instead of dropping it.
-        tail = cause.split("; ", 1)[1] if not cause_frame_recent and "; " in cause else ""
+        tail = cause.rsplit("; ", 1)[1] if not cause_frame_recent and "; " in cause else ""
         sparse = re.search(r"only (\d+) measurable pair", cause) if "measurable pair" in cause else None
         if sparse:
             cause_suffix = "; %sbucket sparse (%s pair%s, need %d)" % (
@@ -1780,6 +1780,7 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
                 cause_suffix += "; " + hist["short"]
             elif hist is None:
                 cause_suffix += "; dim usualness UNKNOWN (no frame history for this hour)"
+            cause_suffix += _tail_suffix(tail)
         elif cause.startswith("camera frame recent"):
             cause_suffix = "; frame recent, no usable bucket"
         elif cause == "camera unreachable or blind":

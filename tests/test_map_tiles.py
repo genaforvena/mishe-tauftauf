@@ -602,6 +602,20 @@ def test_activity_sparse_suffix_does_not_claim_frame_recent_when_old():
             if s.startswith("activity bedroom")][0]
     assert "; bucket sparse (1 pair, need 3); camera host unreachable" in line
     assert "frame recent" not in line
+def test_activity_dim_suffix_keeps_gap_cause_when_old():
+    # 2026-12-26: for a dim newest bucket the renderer appends the dim-usualness
+    # clause inside `extra`, so `cause` holds two "; " separators; the pane must
+    # keep the trailing gap cause, not truncate at the first separator.
+    rooms = {"bedroom": {"last_usable_utc": "2026-12-24T15:30:00+00:00",
+                         "activity": 0.02, "state": "historical",
+                         "cause": "newest bucket dim: mean luma 12 below 20, motion unmeasurable; "
+                                  "dim on 3 of 33 dates at 21Z: 5% of 165 frames; "
+                                  "camera host unreachable (ssh/scp failed, no frame)"}}
+    line = [s for s in _model(_state(FRESH_ILYA, rooms=rooms))["status"]
+            if s.startswith("activity bedroom")][0]
+    assert "; bucket dim, motion unmeasurable; dim usualness UNKNOWN (no frame history for this hour)" in line
+    assert "; camera host unreachable" in line
+    assert "frame recent" not in line
 
 
 def test_camera_attempt_line_separates_latest_failure_from_last_usable_frame(tmp_path):
