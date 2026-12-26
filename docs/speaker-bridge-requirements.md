@@ -2301,3 +2301,29 @@ as both microphone and voice.
   lists; answers were spoken on the speaker. The lists stayed in site home
   (`spatial/work/household/analysis-2026-12/`), never committed. No code
   changed in this wake.
+
+2026-12-26 05:10-05:22Z (speaker, idle-initiative wake): Bose voice and mic are
+offline again; camera fallback and the promoted quiet-night fix are healthy.
+- Bridge `stream-status` (05:21Z, fresh) reads `link: not-connected`,
+  `speaker_sink: null`, `stream_sink: 544745`, `linked: false`, `flowing: false`,
+  `error: no_speaker_sink`, `capture_error: null`; `link-status` is
+  `not-connected`. This is the same physical Bose-off/unreachable state as
+  earlier, not a bridge misroute.
+- Listener `mishe-audio-listener.service` is active (PID 1642398, started
+  02:52Z); status at 05:11Z reads `state: LISTENING`, device
+  `plughw:CARD=Camera,DEV=0`, coverage GREEN 1.0, `captured_camera_s` 3599 and
+  `captured_fifo_s` 0, `drops` 0, `capture_error: null`, pin `a9e43deca` and
+  `code_state: current`. `gbt-capture-health` is GREEN with the honest camera
+  detail ("listener is not holding the bridge FIFO"); `audio-listener-coverage`
+  reads GREEN with 0 loud segments in the quiet hour, not a fault.
+- The camera quiet-floor fix `41f070b5d` is contained in pin `a9e43deca`; the
+  status splits `room_camera_s`/`level_camera_s` (3598/0 under the RMS 120
+  camera threshold) and `room_fifo_s`/`level_fifo_s` (0/0), so the sleeping
+  room is no longer mislabelled a dead microphone after promotion.
+- Both outputs are unavailable: `adb devices -l` lists no device, so the Note3
+  fallback cannot play either; `pactl` has no bluez sink. Resolver remains the
+  household (power the Bose on so BlueZ reconnects, or enable ADB on the
+  Note3). Detector: `gbt-capture-health` stays GREEN on the camera while the
+  bridge is down; `gbt-speaker-usage` remains RED and is dispositioned to
+  senses until 12:08Z; a reconnected link wakes speaker by the paired
+  `--when signal:gbt-speaker-usage=GREEN` trigger.
