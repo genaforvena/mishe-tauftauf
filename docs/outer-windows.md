@@ -1857,7 +1857,16 @@ has no such floor. A `NO_SIGNAL` footer or signal line names the verdict gate
 that failed whenever the report carries the best variance feature, its AUC, p
 and lead, e.g. `NO_SIGNAL (gate failed: auc 0.587 < 0.60)` on the 2026-12-25
 router-station report; a report missing those inputs gets no gate clause
-rather than an invented threshold. The hour-stratified p compares a mean over hour
+rather than an invented threshold. The router-station archive samples the
+client only every ~5.6 min, so each 15-minute bucket holds 2–3 RSSI rows
+(median 3): downsampling the dense Redmi10 stream to 2–3 rows per bucket in
+30 trials lowered its `rssi_std` AUC from 0.608 to a mean of 0.565 (range
+0.528–0.585), and on the same 1,450 joined buckets through 2026-12-21 the
+dense stream scored 0.608 while router-station scored 0.579. A router-station
+AUC just under 0.60 is therefore sparse-sample attenuation of the same
+relation, not evidence that RSSI variability carries no signal; the 0.60 gate
+stays fixed rather than being moved after the result is seen. The
+hour-stratified p compares a mean over hour
 strata, and each shift can keep a different set of hours usable
 (`hours_used`; on the 2026-12-09 router-station report the observed set had 18
 hours and the shifts kept 0 to 21), so it is a coarser screen than the pooled p.
