@@ -569,6 +569,35 @@ def test_run_defers_past_a_spent_earliest_sibling_to_the_next_waiting_one(monkey
     assert spent == {900.0, 950.0, 975.0}, "spent stamps accumulate instead of ping-ponging"
 
 
+def test_fair_state_prunes_spent_stamps_no_longer_live(monkeypatch, tmp_path, capsys):
+    """Stamps that no longer name a waiting sibling are dropped; the set stays bounded."""
+    monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
+    monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
+    monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
+    monkeypatch.setattr(cadence, "_sibling_last_served", lambda home: [900.0])
+    def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
+        out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
+        return subprocess.CompletedProcess(args, 0, out, "")
+    monkeypatch.setattr(cadence, "_git", fake_git)
+    launched = []
+    monkeypatch.setattr(cadence.subprocess, "run",
+                        lambda *a, **k: launched.append(a) or subprocess.CompletedProcess(a, 0, "started", ""))
+    (tmp_path / "delivery-cadence.last").write_text(f"{HEAD} 1000 started\n")
+    (tmp_path / cadence.FAIR_STATE).write_text('{"spent": [1.0, 2.0, 3.0], "never_claim_at": null}\n',
+                                               encoding="utf-8")
+    assert cadence.run(tmp_path, tmp_path, now=20000) == 0
+    assert launched == []
+    spent, _ = cadence._fair_state(tmp_path)
+    assert spent == {900.0}, "stale stamps are pruned, only the live sibling's stamp remains"
+    assert cadence.run(tmp_path, tmp_path, now=20600) == 0
+    assert len(launched) == 1, "the one live stamp is spent after one deferral tick"
+    spent, _ = cadence._fair_state(tmp_path)
+    assert spent == {900.0}
+
+
 def test_fair_state_fails_open_on_wrong_shaped_json(tmp_path):
     """Corrupt state must not raise out of run() and wedge promotions.
 

@@ -772,6 +772,13 @@ def run(home: Path, repo: Path, *, now: float | None = None, source_override: Pa
     due = should_defer(last_self, stamps)
     if due is not None:
         spent, claim_at = _fair_state(home)
+        # Prune stamps that no longer name a current sibling: spent only needs to
+        # mask live sibling serve stamps, so the file stays bounded by the sibling
+        # count instead of growing one float per sibling serve forever.
+        live = set(stamps)
+        if not spent <= live:
+            spent &= live
+            _write_fair_state(home, spent, claim_at)
         defer = False
         while due is not None:
             if due == 0.0:
