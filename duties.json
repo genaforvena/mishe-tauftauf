@@ -1486,7 +1486,7 @@
       "max_age": 7200,
       "unknown_codes": [3],
       "resolver": "senses",
-      "covers": "study (experiment rssi-motion): does the Redmi10 RSSI jitter over 15-minute buckets track camera-seen activity better than the RSSI level, against a whole-day-shift null; writes senses/map/rssi-motion.json (phone vantage) and senses/map/rssi-motion-router-station.json (router-station vantage, read from the senses archive senses/map/router-station-redmi10.jsonl that each run refreshes); GREEN means a fresh SIGNAL or NO_SIGNAL verdict was computed for the phone vantage, UNKNOWN when the camera table, the phone log or its newest RSSI row is missing or stale; router-station is UNKNOWN until its joined count reaches the minimum",
+      "covers": "study (experiment rssi-motion): does the Redmi10 RSSI jitter over 15-minute buckets track camera-seen activity better than the RSSI level, against a whole-day-shift null; writes senses/map/rssi-motion.json (phone vantage) and senses/map/rssi-motion-router-station.json (router-station vantage, read from the senses archive senses/map/router-station-redmi10.jsonl that each run refreshes); GREEN means a fresh SIGNAL or NO_SIGNAL verdict was computed for the phone vantage, UNKNOWN when the camera table, the phone log or its newest RSSI row is missing or stale; router-station is UNKNOWN until its joined count reaches the minimum. Every run also writes senses/map/rssi-motion-router-station-60m.json and prints the prospective 60-minute companion line (experiment rssi-motion-60m, post-2026-12-27 data only, UNKNOWN until 300 joined coarse buckets), which never changes the 15-minute map footer",
       "replaces": []
     },
     {

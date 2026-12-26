@@ -126,6 +126,7 @@ def test_main_writes_file_and_exit_code(tmp_path, capsys):
     code = rm.main(["--site", str(site), "--now", rm.rt.datetime.datetime.fromtimestamp(
         T0 + 10 * DAY + 60, rm.rt.datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")])
     assert code == 0 and (site / "senses/map/rssi-motion.json").exists()
+    assert (site / "senses/map/rssi-motion-router-station-60m.json").exists()
     assert capsys.readouterr().out.startswith("rssi-motion: ")
 
 
@@ -370,3 +371,133 @@ def test_camera_buckets_drop_sensor_floor_buckets():
     ]}}}
     rows = rm.camera_buckets(doc)["living room"]
     assert sorted(rows) == [T0, T0 + 15 * 60, T0 + 45 * 60, T0 + 60 * 60]
+
+
+START = int(rm.rt.parse_iso(rm.COMPANION_START_UTC).timestamp())
+
+
+def _camera_bucket(t, act):
+    return {"utc_iso": rm.rt.datetime.datetime.fromtimestamp(
+        t, rm.rt.datetime.timezone.utc).isoformat(), "activity": act, "frame_pairs": 3}
+
+
+def test_coarse_camera_needs_half_the_sub_buckets_and_recomputes_p90():
+    # The 60-minute companion window: only post-start 15-minute buckets count, a coarse window
+    # needs at least 2 of its 4 sub-buckets, its activity is their mean, and p90 is recomputed
+    # over that post-start coarse series rather than reused from the 15-minute quantiles.
+    h0, h1, h2 = START, START + 3600, START + 7200
+    buckets = [
+        _camera_bucket(h0 - 900, 9.0),                                   # before start: ignored
+        _camera_bucket(h0, 0.1), _camera_bucket(h0 + 900, 0.3),          # 2 of 4: mean 0.2
+        _camera_bucket(h1, 0.2),                                         # 1 of 4: dropped
+        _camera_bucket(h2, 1.0), _camera_bucket(h2 + 900, 1.0),
+        _camera_bucket(h2 + 1800, 1.0),                                  # 3 of 4: mean 1.0
+    ]
+    doc = {"rooms": {"hall": {"activity_quantiles": {"p90": 0.2}, "buckets": buckets}}}
+    rooms = rm.coarse_camera(doc, START)
+    assert sorted(rooms["hall"]) == [h0, h2]
+    assert rooms["hall"][h0] == (0.2, 1.0)  # sorted [0.2, 1.0], index int(2*0.9)=1
+    assert rooms["hall"][h2] == (1.0, 1.0)
+
+
+def _write_companion_site(tmp_path, first_hour, hours, planted=True, seed=7):
+    site = tmp_path / "site"
+    (site / "spatial/work/household").mkdir(parents=True)
+    (site / "senses/map").mkdir(parents=True)
+    rng = random.Random(seed)
+    buckets, rows = [], []
+    for h in range(hours):
+        t = first_hour + h * 3600
+        active = (h % 24) in range(8, 12) and rng.random() < 0.7 or rng.random() < 0.05
+        act = 0.5 if active else 0.01
+        for k in range(4):
+            buckets.append(_camera_bucket(t + k * 900, act))
+        for k in range(12):
+            if active and planted:
+                dbm = -60 + (5 if k % 2 else -5) + rng.randint(-1, 1)
+            else:
+                dbm = -60 + rng.randint(-1, 1)
+            rows.append(json.dumps({"ts": t + k * 300,
+                                    "clients": [{"name": "Redmi-10", "dbm": dbm}]}))
+    doc = {"rooms": {"hall": {"activity_quantiles": {"p90": 0.2}, "buckets": buckets}}}
+    (site / "spatial/work/household/activity.json").write_text(json.dumps(doc))
+    archive = site / "senses/map/router-station-redmi10.jsonl"
+    archive.write_text("\n".join(rows) + "\n")
+    return site, archive
+
+
+def test_companion_judges_only_post_start_data(tmp_path):
+    # 13 days of data before the protocol start must not count toward the companion's joined
+    # buckets: only the 3 post-start hours exist, so it stays UNKNOWN with joined == 3.
+    site = tmp_path / "site"
+    (site / "spatial/work/household").mkdir(parents=True)
+    (site / "senses/map").mkdir(parents=True)
+    buckets, rows = [], []
+    for h in range(13 * 24):
+        t = START - 13 * DAY + h * 3600
+        act = 0.5 if (h % 24) in range(8, 12) else 0.01
+        for k in range(4):
+            buckets.append(_camera_bucket(t + k * 900, act))
+        for k in range(12):
+            rows.append(json.dumps({"ts": t + k * 300,
+                                    "clients": [{"name": "Redmi-10", "dbm": -60 + (k % 3)}]}))
+    for h in range(3):
+        t = START + h * 3600
+        for k in range(4):
+            buckets.append(_camera_bucket(t + k * 900, 0.2))
+        for k in range(12):
+            rows.append(json.dumps({"ts": t + k * 300,
+                                    "clients": [{"name": "Redmi-10", "dbm": -60 + (k % 3)}]}))
+    doc = {"rooms": {"hall": {"activity_quantiles": {"p90": 0.2}, "buckets": buckets}}}
+    (site / "spatial/work/household/activity.json").write_text(json.dumps(doc))
+    archive = site / "senses/map/router-station-redmi10.jsonl"
+    archive.write_text("\n".join(rows) + "\n")
+    now = rm.rt.datetime.datetime.fromtimestamp(START + 3 * 3600, rm.rt.datetime.timezone.utc)
+    res = rm.companion(str(site), str(archive), now)
+    assert res["state"] == "UNKNOWN"
+    assert res["house"]["joined"] == 3 and res["rssi_buckets"] == 3
+    assert res["protocol_start_utc"] == rm.COMPANION_START_UTC
+    assert res["bucket_s"] == rm.COMPANION_BUCKET_S
+    assert res["min_rssi_rows_per_bucket"] == rm.COMPANION_MIN_RSSI
+
+
+def test_companion_is_signal_with_planted_post_start_jitter_and_noise_is_not(tmp_path):
+    planted_site, planted_log = _write_companion_site(
+        tmp_path / "planted", START, 13 * 24, planted=True)
+    now = rm.rt.datetime.datetime.fromtimestamp(
+        START + 13 * DAY, rm.rt.datetime.timezone.utc)
+    res = rm.companion(str(planted_site), str(planted_log), now)
+    assert res["state"] == "SIGNAL"
+    assert res["house"]["joined"] >= rm.MIN_JOINED
+    assert res["house"]["active"] >= rm.MIN_ACTIVE
+    quiet_site, quiet_log = _write_companion_site(
+        tmp_path / "quiet", START, 13 * 24, planted=False, seed=8)
+    quiet = rm.companion(str(quiet_site), str(quiet_log), now)
+    assert quiet["state"] == "NO_SIGNAL"
+
+
+def test_companion_is_unknown_without_post_start_rows_or_when_stale(tmp_path):
+    site, archive = _write_companion_site(tmp_path, START, 13 * 24)
+    fresh_now = rm.rt.datetime.datetime.fromtimestamp(
+        START + 13 * DAY, rm.rt.datetime.timezone.utc)
+    stale = rm.companion(str(site), str(archive), fresh_now + rm.rt.datetime.timedelta(days=2))
+    assert stale["state"] == "UNKNOWN" and "not current" in stale["reason"]
+    # A camera table whose buckets all predate START cannot produce coarse buckets.
+    early_site, early_log = _write_companion_site(tmp_path / "early", START - 13 * DAY, 13 * 24)
+    early = rm.companion(str(early_site), str(early_log), fresh_now)
+    assert early["state"] == "UNKNOWN" and "protocol start" in early["reason"]
+
+
+def test_companion_line_reports_progress_and_verdict():
+    u = {"state": "UNKNOWN", "bucket_s": 3600, "protocol_start_utc": rm.COMPANION_START_UTC,
+         "house": {"state": "UNKNOWN", "joined": 12, "active": 1,
+                   "reason": "need >= 300 joined buckets and >= 20 active"}}
+    line = rm.companion_line(u)
+    assert line.startswith("rssi-motion companion 60m (bucket 3600 s, prospective since 2026-12-27T00:00:00Z): UNKNOWN")
+    assert "12 joined, 1 active so far" in line
+    f, lab = make(18, planted=True)
+    sig = {"state": "SIGNAL", "bucket_s": 3600, "protocol_start_utc": rm.COMPANION_START_UTC,
+           "house": rm.study(f, lab)}
+    line = rm.companion_line(sig)
+    assert line.startswith(
+        "rssi-motion companion 60m (bucket 3600 s, prospective since 2026-12-27T00:00:00Z): SIGNAL house auc")

@@ -1906,6 +1906,23 @@ the 8 min freshness bound; not current)" and still carries
 the router's numbers, since the hourly producer makes the retained verdict the
 common case most of the hour. The 6 h study validity bound is unchanged.
 
+Beside the 15-minute study the `rssi-motion` duty also runs a prospective
+60-minute companion for the router-station vantage (experiment
+`rssi-motion-60m`, started 2026-12-26, decision due 2027-01-25): each run writes
+`senses/map/rssi-motion-router-station-60m.json` and prints a third line
+`rssi-motion companion 60m (bucket 3600 s, prospective since 2026-12-27T00:00:00Z): ...`.
+The 60-minute window was chosen on sampling grounds (about 10 rows per bucket
+instead of 2-3) after an exploratory coarsening analysis of the retained
+router archive found 15-minute attenuation; the fixed 0.60 gate, the day-shift
+and rotation nulls, and the 300 joined / 20 active minimum are unchanged, and
+`MIN_RSSI` is scaled to 8 rows per coarse bucket. Only data accumulated at or
+after 2026-12-27T00:00:00Z is judged: earlier router rows and 15-minute camera
+buckets are dropped, a coarse window needs at least 2 of its 4 camera
+sub-buckets and its activity is their mean, and a room's active threshold is
+its p90 recomputed over the post-start coarse series. Until 300 joined coarse
+buckets exist the companion reads UNKNOWN with its joined/active progress; it
+never changes the map footer, which keeps the 15-minute router verdict.
+
 The same form covers a vantage whose study has no usable AUC: it reads
 `UNKNOWN (router-station) too few joined buckets`, not a bare reason that reads
 as if the whole signal had no evidence.

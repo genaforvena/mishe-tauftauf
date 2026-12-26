@@ -33,6 +33,14 @@ Method and honesty rules:
     is UNKNOWN. A SIGNAL here means correlation with camera activity, not presence or a room.
   - Phone motion: accelerometer rows exist only while the app is awake. Buckets without them
     are "phone_motion UNKNOWN" and counted, never assumed still.
+  - Prospective 60-minute companion (experiment rssi-motion-60m): the router-station archive
+    holds only 2-3 rows per 15-minute bucket, so each run also scores a coarser 60-minute
+    window on data accumulated after COMPANION_START_UTC only (rows and camera sub-buckets
+    before it are dropped): the same features, the same 0.60 gate and nulls, MIN_RSSI scaled
+    with the window (8 rows) and the label built from the mean of the coarse window's 15-min
+    camera sub-buckets (>= 2 of 4 present), active at the room's p90 recomputed over the
+    post-start coarse series. It writes rssi-motion-router-station-60m.json; it does not
+    change the map footer, which keeps the 15-minute router result.
 """
 import datetime
 import importlib.util
@@ -71,6 +79,13 @@ ROUTER_FRESH_S = 450   # the map's own router-station freshness bound (map_tiles
 FEATURES = ("rssi_std", "rssi_step", "level_dev")
 DIM_LUMA = 20.0  # mirrors household_activity.QUIET_MIN_LUMA / map_tiles.DIM_LUMA: below this mean luma motion is unmeasurable (sensor floor)
 MIN_HOUR_POS, MIN_HOUR_NEG = 3, 5   # per hour-of-day stratum: active and calm buckets needed
+# Prospective 60-minute companion (experiment rssi-motion-60m, started 2026-12-26). The 60-minute
+# window is chosen on sampling grounds (about 10 rows per bucket instead of 2-3), the gate stays
+# fixed at AUC_MIN/P_MAX/LEAD_MIN, and only post-start data is judged.
+COMPANION_BUCKET_S = 3600
+COMPANION_MIN_RSSI = MIN_RSSI_ROUTER * (COMPANION_BUCKET_S // BUCKET_S)   # 8 rows
+COMPANION_START_UTC = "2026-12-27T00:00:00Z"
+COMPANION_FILE = "rssi-motion-router-station-60m.json"
 
 def _age_text(age_s):
     """Age in the map's bands (tools/map_tiles.py ``_age_text``): seconds under
@@ -104,7 +119,7 @@ def read_log(path, first_epoch):
     return buckets, newest
 
 
-def read_router(path, first_epoch, client=ROUTER_CLIENT):
+def read_router(path, first_epoch, client=ROUTER_CLIENT, bucket_s=BUCKET_S):
     """Router-station vantage: the AP's dBm for one named client, one row per poll (JSON lines).
 
     Same shape as read_log: bucket start epoch -> {rssi: [dbm], acc: []} plus the newest RSSI epoch.
@@ -127,7 +142,7 @@ def read_router(path, first_epoch, client=ROUTER_CLIENT):
                 if not isinstance(dbm, (int, float)) or not math.isfinite(dbm):
                     continue
                 epoch = int(ts)
-                b = buckets.setdefault(epoch - epoch % BUCKET_S, {"rssi": [], "acc": []})
+                b = buckets.setdefault(epoch - epoch % bucket_s, {"rssi": [], "acc": []})
                 b["rssi"].append(dbm)
                 newest = epoch if newest is None or epoch > newest else newest
     return buckets, newest
@@ -191,6 +206,31 @@ def camera_buckets(doc):
     return out
 
 
+def coarse_camera(doc, start_epoch=0, bucket_s=COMPANION_BUCKET_S):
+    """room -> {coarse epoch: (mean activity, p90)} for the prospective 60-minute companion.
+
+    Only 15-minute buckets at or after start_epoch are read; a coarse window needs at least
+    half of its sub-buckets present (>= 2 of 4 for an hour), its activity is their mean, and
+    the room's p90 is recomputed over its post-start coarse series (same nearest-rank index as
+    tools/household_activity.py quantiles: sorted[int(n * 0.9)], capped at n - 1).
+    """
+    out = {}
+    need = max(1, (bucket_s // BUCKET_S + 1) // 2)
+    for room, rows in camera_buckets(doc).items():
+        groups = {}
+        for t, (act, _p90) in rows.items():
+            if t < start_epoch:
+                continue
+            groups.setdefault(t - t % bucket_s, []).append(act)
+        coarse = {t: sum(v) / len(v) for t, v in groups.items() if len(v) >= need}
+        if not coarse:
+            continue
+        acts = sorted(coarse.values())
+        p90 = acts[min(len(acts) - 1, int(len(acts) * 0.9))]
+        out[room] = {t: (a, p90) for t, a in coarse.items()}
+    return out
+
+
 def auc(pos, neg):
     """P(pos > neg) + ties/2; None when either side is empty."""
     if not pos or not neg:
@@ -221,7 +261,7 @@ def score(feats, label, shift_s=0):
     n_pos, n_neg = len(pos[FEATURES[0]]), len(neg[FEATURES[0]])
     return {f: auc(pos[f], neg[f]) for f in FEATURES}, n_pos, n_neg
 
-def p_rotation(feats, label, feature, rotations=ROTATIONS, seed=ROTATION_SEED):
+def p_rotation(feats, label, feature, rotations=ROTATIONS, seed=ROTATION_SEED, bucket_s=BUCKET_S):
     """p of the observed AUC under a circular-rotation null: (1 + #null >= obs) / (1 + N).
 
     Each null circularly shifts the RSSI buckets by a random whole-bucket offset, so every
@@ -239,11 +279,11 @@ def p_rotation(feats, label, feature, rotations=ROTATIONS, seed=ROTATION_SEED):
         return None
     # The bucket at ``lo`` and the bucket at ``lo + span`` are distinct; a ring
     # of ``span`` would merge them and drop one bucket from every rotation.
-    ring = span + BUCKET_S
+    ring = span + bucket_s
     rng = random.Random(seed)
     nulls = []
     for _ in range(rotations):
-        off = rng.randrange(1, ring // BUCKET_S) * BUCKET_S
+        off = rng.randrange(1, ring // bucket_s) * bucket_s
         shifted = {(t + off - lo) % ring + lo: v for t, v in feats.items()}
         r = score(shifted, label)[0][feature]
         if r is not None:
@@ -279,7 +319,7 @@ def stratified(feats, label, shift_s=0):
     return used, {f: (sum(v) / used if used else None) for f, v in out.items()}
 
 
-def study(feats, label):
+def study(feats, label, bucket_s=BUCKET_S):
     obs, n_pos, n_neg = score(feats, label)
     if n_pos + n_neg < MIN_JOINED or n_pos < MIN_ACTIVE:
         return {"state": "UNKNOWN", "joined": n_pos + n_neg, "active": n_pos,
@@ -293,7 +333,7 @@ def study(feats, label):
     p = {f: round((1 + sum(1 for x in nulls[f] if x >= obs[f])) / (1 + len(nulls[f])), 3) for f in FEATURES}
     best = max(("rssi_std", "rssi_step"), key=lambda f: obs[f])
     lead = obs[best] - obs["level_dev"]
-    p_rot = p_rotation(feats, label, best)
+    p_rot = p_rotation(feats, label, best, bucket_s=bucket_s)
     sig = obs[best] >= AUC_MIN and p[best] <= P_MAX and lead >= LEAD_MIN
     hours, s_obs = stratified(feats, label)
     s_nulls = {f: [] for f in FEATURES}
@@ -375,6 +415,54 @@ def run(site, log, now, vantage="redmi10"):
     return out
 
 
+def companion(site, log=None, now=None):
+    """Prospective 60-minute router-station companion (experiment rssi-motion-60m).
+
+    Judged only on data accumulated at or after COMPANION_START_UTC: rows and camera
+    sub-buckets before it are dropped. Same gate and nulls as study(); the verdict is
+    UNKNOWN until MIN_JOINED joined coarse buckets and MIN_ACTIVE active ones exist, and
+    UNKNOWN when the newest RSSI row is stale (same STALE_S bound as the 15-minute study).
+    """
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    out = {"generated_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+           "schema": "rssi-motion-companion/v1", "vantage": "router-station",
+           "bucket_s": COMPANION_BUCKET_S, "min_rssi_rows_per_bucket": COMPANION_MIN_RSSI,
+           "protocol_start_utc": COMPANION_START_UTC,
+           "label": "coarse window active when any room mean activity >= its p90 recomputed over the post-start coarse series"}
+    try:
+        cam = rt.read_json(os.path.join(site, "spatial/work/household/activity.json"))
+    except (OSError, ValueError) as exc:
+        return dict(out, state="UNKNOWN", reason=f"camera activity.json unreadable: {exc}")
+    start = int(rt.parse_iso(COMPANION_START_UTC).timestamp())
+    rooms = coarse_camera(cam, start)
+    if not rooms:
+        return dict(out, state="UNKNOWN", reason="no usable camera coarse buckets since protocol start")
+    log = log or os.path.join(site, ROUTER_ARCHIVE)
+    try:
+        buckets, newest = read_router(log, start, bucket_s=COMPANION_BUCKET_S)
+    except OSError as exc:
+        return dict(out, state="UNKNOWN", reason=f"router log unreadable: {exc}")
+    if newest is None:
+        return dict(out, state="UNKNOWN", reason="no RSSI rows in the log since protocol start")
+    age = now.timestamp() - newest
+    feats, median = features(buckets, COMPANION_MIN_RSSI)
+    out.update(log=log, rssi_median_dbm=median, rssi_buckets=len(feats),
+               newest_rssi_age_s=round(age), camera_buckets={r: len(v) for r, v in rooms.items()})
+    house = {}
+    for rows in rooms.values():
+        for t, (act, p90) in rows.items():
+            house[t] = house.get(t, False) or act >= p90
+    out["house"] = study(feats, house, bucket_s=COMPANION_BUCKET_S)
+    out["rooms"] = {r: study(feats, {t: a >= p for t, (a, p) in rows.items()},
+                             bucket_s=COMPANION_BUCKET_S) for r, rows in rooms.items()}
+    out["state"] = out["house"]["state"]
+    if age > STALE_S:
+        out["state"] = "UNKNOWN"
+        out["reason"] = (f"router-station newest RSSI row is {_age_text(age)} old "
+                         f"(limit {_age_text(STALE_S)}); the companion result is not current")
+    return out
+
+
 def _num(value):
     return (isinstance(value, (int, float)) and not isinstance(value, bool)
             and math.isfinite(value))
@@ -421,6 +509,12 @@ def summary(res):
         # Same form as the stale line: this vantage's study has no usable auc, and the bare
         # h.reason ("too few joined buckets") read as if the whole signal had no evidence.
         return f"rssi-motion: UNKNOWN ({vantage}) {h.get('reason') or 'no auc in the study'}"
+    return "rssi-motion: " + study_line(res)
+
+
+def study_line(res):
+    """The verdict body shared by summary and companion_line; caller ensures house has auc."""
+    h = res.get("house") or {}
     a, p = h["auc"], h["p_shift_null"][h["best_variance_feature"]]
     rot_p = h.get("p_rotation_null")
     strat = h.get("stratified_by_hour") or {}
@@ -437,9 +531,26 @@ def summary(res):
         failed = gate_line(h)
         if failed:
             gate_text = f"; gate failed: {failed}"
-    return (f"rssi-motion: {res['state']} house auc step {a['rssi_step']} std {a['rssi_std']} level {a['level_dev']}, "
+    return (f"{res['state']} house auc step {a['rssi_step']} std {a['rssi_std']} level {a['level_dev']}, "
             f"p {p} vs day-shift null, p {rot_text} vs rotation null, hour-stratified p {strat_text}, "
             f"{h['joined']} buckets, {h['active']} active{gate_text}")
+
+
+def companion_line(res):
+    """The duty's third line: the prospective 60-minute companion verdict, never a substitute
+    for the 15-minute router-station verdict (map footer reads only the 15-minute report)."""
+    prefix = (f"rssi-motion companion 60m (bucket {res.get('bucket_s')} s, "
+              f"prospective since {res.get('protocol_start_utc')})")
+    h = res.get("house") or {}
+    if res["state"] == "UNKNOWN":
+        reason = res.get("reason") or h.get("reason") or "no verdict"
+        joined, active = h.get("joined"), h.get("active")
+        tail = (f" ({joined} joined, {active} active so far)"
+                if isinstance(joined, int) and isinstance(active, int) else "")
+        return f"{prefix}: UNKNOWN {reason}{tail}"
+    if "auc" not in h:
+        return f"{prefix}: UNKNOWN {h.get('reason') or 'no auc in the study'}"
+    return f"{prefix}: " + study_line(res)
 
 
 def aggregate_line(results):
@@ -509,7 +620,12 @@ def archive_router(site, src=None, client=ROUTER_CLIENT):
 
 
 def write_result(site, vantage, res):
-    name = "rssi-motion.json" if vantage == "redmi10" else f"rssi-motion-{vantage}.json"
+    if vantage == "companion":
+        name = COMPANION_FILE
+    elif vantage == "redmi10":
+        name = "rssi-motion.json"
+    else:
+        name = f"rssi-motion-{vantage}.json"
     dest = os.path.join(site, "senses/map/" + name)
     tmp = dest + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
@@ -534,10 +650,13 @@ def main(argv=None):
         res = run(args.site, args.log if vantage == "redmi10" else None, now, vantage)
         write_result(args.site, vantage, res)
         results[vantage] = res
+    comp = companion(args.site, None, now)
+    write_result(args.site, "companion", comp)
     print(aggregate_line(results))
     for vantage in VANTAGES:
         if vantage != "redmi10":
             print(f"[{vantage}] " + summary(results[vantage]))
+    print(companion_line(comp))
     return 3 if results[args.vantage]["state"] == "UNKNOWN" else 0
 
 

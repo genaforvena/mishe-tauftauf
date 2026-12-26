@@ -30,7 +30,7 @@
    "started": "2026-11-25",
    "decision_due": "2026-12-02",
    "status": "adopted",
-   "decision": "Adopted 2026-12-05 for the router-station house-level correlation consumer in tools/map_render.py. The fresh retained report generated 2026-12-05T03:40:20Z had 739 joined/83 active buckets, rssi_std AUC 0.639 vs level 0.460, pooled day-shift p=0.048, and hour-stratified p=0.111. The map footer displays both p values and labels the result house-wide correlation only, not room presence or occupancy; focused render tests verify this wording and UNKNOWN on missing/stale input. Bedroom support is UNKNOWN (270 buckets); phone motion was UNKNOWN in all 740 router buckets. The separate Redmi10 phone-vantage report is UNKNOWN because its newest RSSI row was 42043 s old. Live map observation (2026-12-25T04:01Z): the scheduled render writes the RSSI/camera correlation line into senses/map/apartment-map.svg, and it reads UNKNOWN because the newest router-station RSSI row is 94808 s old (> 6 h). The senses archive senses/map/router-station-redmi10.jsonl last gained a row at 2026-12-24T01:59Z and Redmi-10 is absent from the client lists in network/router.jsonl, so the footer honestly stays UNKNOWN while the phone is away; the wired SIGNAL/NO_SIGNAL line has not been observed live since adoption. Re-observation trigger: a fresh Redmi-10 row in the router poll log. Resolution limit (2026-12-09, SHIFT_DAYS has 24 shifts): the smallest possible p is 0.04, so p=0.04 is at the floor and cannot show more evidence than 'beat every shift'; the hour-stratified p is also a noisier statistic because each shift keeps a different set of usable hours (observed 18, null 0-21). A deeper null is the bounded improvement if the verdict ever decides something.",
+   "decision": "Adopted 2026-12-05 for the router-station house-level correlation consumer in tools/map_render.py. The fresh retained report generated 2026-12-05T03:40:20Z had 739 joined/83 active buckets, rssi_std AUC 0.639 vs level 0.460, pooled day-shift p=0.048, and hour-stratified p=0.111. The map footer displays both p values and labels the result house-wide correlation only, not room presence or occupancy; focused render tests verify this wording and UNKNOWN on missing/stale input. Bedroom support is UNKNOWN (270 buckets); phone motion was UNKNOWN in all 740 router buckets. The separate Redmi10 phone-vantage report is UNKNOWN because its newest RSSI row was 42043 s old. Live map observation (2026-12-25T04:01Z): the scheduled render writes the RSSI/camera correlation line into senses/map/apartment-map.svg, and it reads UNKNOWN because the newest router-station RSSI row is 94808 s old (> 6 h). The senses archive senses/map/router-station-redmi10.jsonl last gained a row at 2026-12-24T01:59Z and Redmi-10 is absent from the client lists in network/router.jsonl, so the footer honestly stays UNKNOWN while the phone is away; the wired SIGNAL/NO_SIGNAL line has not been observed live since adoption. Re-observation trigger: a fresh Redmi-10 row in the router poll log. Resolution limit (2026-12-09, SHIFT_DAYS has 24 shifts): the smallest possible p is 0.04, so p=0.04 is at the floor and cannot show more evidence than 'beat every shift'; the hour-stratified p is also a noisier statistic because each shift keeps a different set of usable hours (observed 18, null 0-21). A deeper null is the bounded improvement if the verdict ever decides something. Live re-check 2026-12-26: the 15-minute router-station study now reads NO_SIGNAL with 1585 joined / 237 active buckets, rssi_std AUC 0.588 (< 0.60 gate), day-shift p 0.04, rotation p 0.01, hour-stratified p 0.04; the adopted consumer still renders the honest verdict and gate clause, so the experiment stays adopted for the study/consumer pair. The exploratory coarsening analysis (research-methods DM #318116, SITE_HOME/artifacts/research-methods-rssi-coarsen-20261226.md: 60-min window AUC 0.657, last 10-day block 0.53-0.56, not a clean holdout) is carried as the prospective 60-minute companion experiment rssi-motion-60m, not as evidence for this adopted study.",
    "consumer_or_evidence": "tools/map_render.py:rssi_motion_footer is wired into the SVG footer; tests/test_map_render.py verifies the rendered consumer text and missing/stale UNKNOWN behavior; docs/outer-windows.md describes the scope.",
    "paths": [
     "tools/rssi_motion.py",
@@ -57,6 +57,21 @@
     "checks/novice-findings.py",
     "tests/test_novice_round.py",
     "docs/novice-round.md"
+   ]
+  },
+  {
+   "id": "rssi-motion-60m",
+   "owner": "senses",
+   "started": "2026-12-26",
+   "decision_due": "2027-01-25",
+   "status": "running",
+   "decision": "Prospective 60-minute companion for the router-station vantage (research-methods DM #318116, 2026-12-26): the 15-minute study reads NO_SIGNAL (AUC 0.588, 1585 joined) because the router archive holds only 2-3 rows per 15-minute bucket, and exploratory coarsening on pre-commit data reached AUC 0.657 at 60 minutes but was chosen after seeing the 15-minute result and the last ~10-day block was 0.53-0.56. This protocol fixes the 60-minute window (about 10 rows/bucket), MIN_RSSI 8, the same 0.60 AUC / 0.05 p / 0.03 lead gate, the same day-shift and rotation nulls, MIN_JOINED 300 / MIN_ACTIVE 20, and judges only data accumulated at or after 2026-12-27T00:00:00Z. Until 300 joined coarse buckets exist (~14/day, about 3 weeks) the companion reads UNKNOWN with its progress. Decide by 2027-01-25 from the post-start report only: adopt it as the router-station consumer if SIGNAL, or retire the companion code if NO_SIGNAL or still underpowered with no path to the minimum. It never changes the 15-minute map footer.",
+   "consumer_or_evidence": "tools/rssi_motion.py:companion runs each hourly rssi-motion duty, writes SITE/senses/map/rssi-motion-router-station-60m.json and prints the companion line in the rssi-motion signal output; tests/test_rssi_motion.py covers post-start filtering, coarse label, SIGNAL/NO_SIGNAL/UNKNOWN and the line.",
+   "paths": [
+    "tools/rssi_motion.py",
+    "tests/test_rssi_motion.py",
+    "docs/outer-windows.md",
+    "duties.json"
    ]
   }
  ]
