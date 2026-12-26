@@ -936,6 +936,10 @@ not alter those thresholds.
 `none` to the wake's final outcome, so a fallback retry that yields counts the
 full span) over the last 24 hours: p50/p90/max, the outcome
 split, the hard caps by role and by selected routing candidate, and the slowest wakes.
+When a hard cap's paired span exceeds the ledger's recorded engine `ceiling_s` by at
+least a minute, the cap is printed as the engine ceiling plus the startup/teardown
+overhead around the run (e.g. `genome 39 min (engine 35 min + 4 min overhead)`), so the
+activation hold's margin over real dispatch-lock hold time stays measurable.
 Each hard cap is also classed by its state at cut from the outcome row's `idle_s`/`procs`:
 `producing` (still working at the cap, under 300 s idle), `silent at cut` (a long idle with
 a live child or background job deferring the idle cut to the cap, naming the roles and how
