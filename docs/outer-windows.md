@@ -136,12 +136,11 @@ The `wake-view` window's `in flight` count names wakes whose first `select` is i
 seven-day outcome window, whose id has no `outcome` anywhere in the retained 40000-line ledger
 tail, and whose last select is still inside its own ceiling (or the 4200 s site horizon when
 the row records none) plus 120 s grace — the same bound `engine-unexplained-selects` uses. A
-missing outcome past that bound is named separately as `expired with no outcome`: the wake died
-without an outcome row (a containment-guard trip or reboot kills it mid-run; the guard signal
-names the event), and it is no longer live concurrency. Both counts stay until the select ages
-out of the window, even if the wake wrote a yield receipt. Finished wakes enter the
-window by outcome time and missing finishes by key minting time. A duration pairs the first select
-with the outcome. This starts after dispatch admission and can include routing fallbacks.
+missing outcome past that bound is named separately as `expired with no outcome`, split into
+gate-end `skipped` wakes (routing wait, no engine ran), `no end row` wakes (a lost wake — a
+containment-guard trip or reboot killed it mid-run; the guard signal names the event), and
+`other` starts. It is no longer live concurrency. Both counts stay until the select ages out
+of the window, even if the wake wrote a yield receipt. Finished wakes enter the
 The `key-span count` line spans a wake from its key epoch to its outcome as concurrent-start
 context. The key epoch is the clock the key was minted from: CLI startup for an immediate
 admission, refreshed to admission time after a real (at least 1 s) hold or slot wait, so a waited
