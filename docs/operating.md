@@ -363,7 +363,12 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   reads that sibling's live
   record under the same ancestor and age gate and names it `(sibling plant)`,
   so a legitimate wait for the shared host does not AMBER here — but only while
-  that sibling record is a live promotion younger than `--red-age`. A sibling
+  that sibling record is a live promotion younger than `--red-age`. When that
+  sibling is in flight, the detail also adds `sibling last failure: ...` from
+  the sibling's own recent delivery logs (`operator/delivery` or the plans
+  path), not this site's unrelated newest run log (2026-12-26: bssh timed out
+  twice at 1500 s while main's pin-lag reported `last failure: none in newest
+  run log` from its own log, never naming the sibling's timeout). A sibling
   record older than `--red-age` is a stall on the shared host, not a wait, and
   this pin's lag returns to its own age colour. It also prints the last delivery
   stage and failure from the newest run log, with how long ago that run started — a

@@ -1037,8 +1037,9 @@ engine is already bounded by its 2100 s hard cap and the unit's own
 stuck wake to its steward, never signal another role's wake unit.
 
 The wake engine now enforces this with a per-wake `systemctl` shim on `PATH`
-under `SITE_HOME/systemctl-guard/`: `stop`, `kill`, `restart`, `try-restart`
-and reload-restart of any `mishe-wake@` unit from inside a wake exit 2 with a
+under `SITE_HOME/systemctl-guard/`: `stop`, `kill`, `restart`, `try-restart`,
+`reload-or-restart` and `try-reload-or-restart` of any `mishe-wake@` unit from
+inside a wake exit 2 with a
 "per-wake guard" message, while `status`, `show`, `reset-failed` and non-wake
 units pass through to the real `systemctl`. So the refusal is visible in the
 transcript at the moment a mind tries to free a slot by signalling a peer.
