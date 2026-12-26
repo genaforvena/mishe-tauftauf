@@ -1112,13 +1112,14 @@ and their `(fresh)`/`(stale)` tag comes from the producer's own
 and `map-state.json` cannot disagree; the bar uses that same 30-minute scale.
 
 When a room is historical for a producer-named cause, the pane activity line
-carries a short suffix for it: `; frame recent, no usable bucket` when the
-camera delivered frames inside the freshness window but produced no usable
-bucket, `; frame recent, bucket sparse (2 pairs, need 3)` when the newest
-buckets have too few measurable pairs for a median (the count and the
-producer's threshold are kept, so "sparse" does not read as silence),
-`; frame recent, bucket dim, motion unmeasurable` when the newest bucket's
-frames fell below the luma floor (frames kept arriving; the room went dark),
+carries a short suffix for it: `; frame recent, no usable bucket` only when
+the newest camera frame is still inside the freshness window; without that
+prefix when the frame is older (`; bucket sparse (N pairs, need 3)`,
+`; bucket dim, motion unmeasurable`). When the newest buckets have too few
+measurable pairs for a median the count and the producer's threshold are
+kept, so "sparse" does not read as silence. For a historical room the current
+gap cause follows after `; ` and stays visible, e.g.
+`; bucket sparse (1 pair, need 3); camera host unreachable`.
 `; frames arriving, too dark to use` when rows kept arriving but every
 frame sat below the motion floor, `; camera answering, blind` when the camera
 answered and judged its own view blind, `; camera host unreachable` when the
@@ -1128,10 +1129,10 @@ unavailable` when the host answered but reported no camera device
 delivered, capture/upload failed` for other failed captures, and `; rows
 delivered, no usable frame (mixed causes)` when one span mixed them;
 `; camera unreachable/blind` is kept only for a span with no row. Unknown
-producer cause text adds no suffix. A
-stale activity line beside a recent camera-frame line is then read as a
-sensor-floor or bucket-sparsity lag, not a dead camera. A lit bucket with
-too few measurable pairs keeps the sparse wording even when one pair was dim.
+producer cause text adds no suffix. A stale activity line beside a recent
+camera-frame line is then read as a sensor-floor or bucket-sparsity lag, not
+a dead camera. A lit bucket with too few measurable pairs keeps the sparse
+wording even when one pair was dim.
 For a dim bucket, the map says how many dates had any dim frame at that UTC
 hour and what share of retained frames were dim, for example `dim on 15/41
 dates at 21Z (22% of 1051 frames)`. The date count describes how widely the
