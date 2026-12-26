@@ -696,6 +696,22 @@
       "covers": "/var/tmp fsync stalls at or above 5 s in the last 24 h; this is the containment guard's probe filesystem on nvme1, distinct from root-fs-stall's root-LV probe"
     },
     {
+      "name": "containment-trips",
+      "command": [
+        "{python}",
+        "{repo}/checks/containment-trips.py",
+        "--state",
+        "/var/lib/mishe-containment"
+      ],
+      "every": 120,
+      "timeout": 60,
+      "max_age": 600,
+      "unknown_codes": [3],
+      "resolver": "health",
+      "replaces": [],
+      "covers": "a containment guard trip or an unstarted guard io-probe timeout (subprocess timed out after 5 s with empty stderr, never printed phase=start: fork/exec or interpreter startup starvation, not a /var/tmp wait) in the last 24 h, read from /var/lib/mishe-containment tripped*/emergency*/pressure-* receipts; RED names each trip time and reason and the unstarted receipts with memory/io pressure; a pressure receipt whose probe started is a /var/tmp stall left to vartmp-fs-stall; UNKNOWN when the state directory is unreadable or has no readable receipts. Added 2026-12-26 after two slice-killing trips (01:55:26Z and 02:29:44Z) from unstarted io probes were only an excluded footnote on vartmp-fs-stall and woke health no earlier than the 24 h/1 h signal schedule"
+    },
+    {
       "name": "host-load-headroom",
       "command": [
         "{python}",
