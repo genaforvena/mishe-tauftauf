@@ -9939,3 +9939,53 @@ identity check). Next wake: get a clean callgrind_annotate breakdown of the
 new binary's top self lines and pick the next >=2% seam; no seam below 2%
 is worth a patch. Commit: this section plus the `SeqKey` edit; the ordinary
 delivery path will carry the binary to the pin.
+
+### 10.334 The role fold allocates only for the entries it keeps: -153M Ir (4.2%) and -30 MB RSS (2026-12-26)
+
+The callgrind_annotate breakdown of the delivered SeqKey binary
+(`cg2.seqkey2`, 3,582,428,427 Ir) put the allocator at ~15-20% of the run:
+`__rdl_alloc` 1,089,926 calls / 1,090,738 frees (`malloc` 48.0M Ir,
+`_int_malloc` 42.3M, `free` 30.5M, `_int_free` 62.9M self), and 66,841
+`__rdl_realloc` calls (132.9M inclusive, of which 48,159 realloc copies in
+`memcpy` = 95.9M). Cause: `frame_one` built owned `timestamp`, `source` and
+`body` Strings (body starting at 1 KB and growing) for all 317,957 tape
+entries, while the fold keeps only the 36,412 view entries (`view=36412`,
+`control=36311`); `row.sources.insert(e.source.clone(), ..)` also cloned the
+key String on every better entry (83,383 inserts over 82 unique keys).
+
+Change (`rust/mishe-role-view/src/main.rs`):
+- `frame_one` now fills a borrowed `Frame<'a>` over the reusable header
+  `line` buffer and one reusable `body` String; the allocating `utf8` helper
+  is deleted in favour of the borrowing `text` validator.
+- `fold_entry` takes `&Frame`, and only when an entry is kept copies it into
+  the owned `Entry` inserted in `row.held`. `addressed` takes `&Frame`.
+- `row.sources` updates an existing bucket in place through `get_mut`; the key
+  String is cloned only on a first insertion (`None`).
+- Unit tests updated for the borrowed `Frame`; 11/11 pass. The new `Entry`
+  copy-on-keep path is the only allocation per kept entry.
+
+Paired callgrind on the same warmed all-hit store
+(`/var/tmp/rp-ab-20261225/home`, a fresh `store.warm3` restored before each
+arm; both commands `./role-view-<arm> home/chat.log senses --home home`):
+- baseline (`6c2f82ed5` source) 3,647,483,395 Ir, `view_digest=836412e4e9b21970`,
+  `verified=198851`, decisions `198851/0/119106`;
+- new (`role-view-reuse`) **3,494,063,716 Ir, -153.42M Ir (-4.21%)**, same
+  `view_digest`, same `verified=198851`, same view counts, decisions
+  `198785/66/119106` (66 extra New cache decisions, i.e. extra work, so the
+  saving at equal state is at least this).
+- Warm `/usr/bin/time` (store restored each rep): peak RSS 80,556-80,768 KB ->
+  50,588-50,684 KB (-30 MB); CPU-s 0.90-1.20 -> 0.95-0.99 on a noisy host
+  (other wakes active), so the Ir delta is the measurement; RSS is the stable
+  side effect of no longer allocating a 1 KB body for the 88% dropped entries.
+- Golden differential contract:
+  `tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
+  passes against the new binary (`MISHE_ROLE_VIEW_BIN=.../role-view-reuse
+  PYTHONPATH=src`), 1 passed.
+
+Standing question: the per-entry allocation/realloc seam is now retired; the
+fold's remaining big self items (`role_view::main` / `Pass::entry` / `addressed`
+/ `first_line`) need a fresh annotate on this binary. Next candidates in the
+profile order: `addressed` 116.5M + `first_line` 106.4M (first_line scans every
+body's first line 551k times, ~3% each), and the `Store::row` 94.2M +
+`sqlite3_column_value` 48.9M scan cost. Commit: this section plus the
+`Frame`/reuse edit; the ordinary delivery path carries the binary to the pin.

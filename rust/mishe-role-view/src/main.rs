@@ -54,6 +54,18 @@ struct Entry {
     source: String,
     body: String,
 }
+
+// One framed tape entry borrowed from the reusable header and body buffers.
+// The fold only keeps about one entry in nine (the view), so owning a String
+// per field for every entry allocated and recycled ~850k buffers per fold and
+// re-grew the body from its 1 KB start. Only a kept entry is copied into an
+// owned `Entry` for `row.held`.
+struct Frame<'a> {
+    sequence: u64,
+    timestamp: &'a str,
+    source: &'a str,
+    body: &'a str,
+}
 // The tape header grammar mishe-tape's framer enforces: the timestamp shape
 // `\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z` and the calendar/clock
 // ranges `datetime.fromisoformat` rejects (Feb 30, hour 24, leap second).
@@ -409,7 +421,7 @@ fn valid_slug(s: &str) -> bool {
 }
 
 // wall_text.addressed(entry, role): the permission form, then the canonical DM.
-fn addressed(e: &Entry, role: &str) -> bool {
+fn addressed(e: &Frame<'_>, role: &str) -> bool {
     let first = first_line(&e.body);
     if e.source == "operator/permissions" {
         if let Some(rest) = first.strip_prefix("[permission] id=") {
@@ -794,7 +806,7 @@ fn newer(cand: &(Stamp, SeqKey, usize), prev: &(Stamp, SeqKey, usize)) -> bool {
 // Fold one entry into the row. `i` is the entry's index in the tape, which is
 // what the view selects. A kept index is retained (`held`) so the digest and
 // `--view` need no second read of the tape; an unkept entry is dropped here.
-fn fold_entry(row: &mut Row, e: Entry, i: usize, role: &str) {
+fn fold_entry(row: &mut Row, e: &Frame<'_>, i: usize, role: &str) {
     let mut kept = false;
     if e.source == "seed" {
         let receipt = first_line(&e.body);
@@ -853,9 +865,24 @@ fn fold_entry(row: &mut Row, e: Entry, i: usize, role: &str) {
             }
             Some(stamp) => {
                 let cand = (stamp, SeqKey::new(e.sequence), i);
-                let better = row.sources.get(&e.source).map_or(true, |p| newer(&cand, p));
+                let mut old_to_release = None;
+                let better = match row.sources.get_mut(e.source) {
+                    Some(prev) => {
+                        if newer(&cand, prev) {
+                            old_to_release = Some(prev.2);
+                            *prev = cand;
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    None => {
+                        row.sources.insert(e.source.to_owned(), cand);
+                        true
+                    }
+                };
                 if better {
-                    if let Some((_, _, old)) = row.sources.insert(e.source.clone(), cand) {
+                    if let Some(old) = old_to_release {
                         row.release(old);
                     }
                     row.hold(i);
@@ -864,12 +891,17 @@ fn fold_entry(row: &mut Row, e: Entry, i: usize, role: &str) {
             }
         }
     }
-    if addressed(&e, role) {
+    if addressed(e, role) {
         row.push_bounded(List::Inbox, i, 12);
         kept = true;
     }
     if kept {
-        row.held.insert(i, e);
+        row.held.insert(i, Entry {
+            sequence: e.sequence,
+            timestamp: e.timestamp.to_owned(),
+            source: e.source.to_owned(),
+            body: e.body.to_owned(),
+        });
     }
 }
 
@@ -945,16 +977,6 @@ impl<R: std::io::Read> FastLines<R> {
 // The tape is overwhelmingly ASCII (3.345% of its lines carry any non-ASCII
 // byte, plan 10.248), so an ASCII test answers most validations without
 // entering the decoder: it compares whole words, not a branchy byte loop.
-fn utf8(bytes: &[u8]) -> io::Result<String> {
-    if bytes.is_ascii() {
-        // Safe by the check just made: every byte is ASCII, which is UTF-8.
-        return Ok(unsafe { std::str::from_utf8_unchecked(bytes) }.to_owned());
-    }
-    simdutf8::compat::from_utf8(bytes)
-        .map(str::to_owned)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
-}
-
 /// One tape slice as `&str`: the cheap ASCII test first, the full decoder only
 /// for the 3.3% of lines that can need it.
 fn text(bytes: &[u8]) -> io::Result<&str> {
@@ -965,10 +987,15 @@ fn text(bytes: &[u8]) -> io::Result<&str> {
     simdutf8::compat::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
-// Frame one entry from `r`: the header line plus the body lines up to the
-// `.`/`.-` terminator. Returns None at end of input. One entry is held at a
-// time, so peak memory is one entry plus the fold's projection, not the tape.
-fn frame_one<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>) -> io::Result<Option<Entry>> {
+// Frame one entry from `r` into the reusable `line` header buffer and `body`
+// buffer. Returns None at end of input. One entry is held at a time, so peak
+// memory is one entry plus the fold's projection, not the tape; only a kept
+// entry is copied into an owned `Entry` by the fold.
+fn frame_one<'a, R: std::io::Read>(
+    r: &'a mut FastLines<R>,
+    line: &'a mut Vec<u8>,
+    body: &'a mut String,
+) -> io::Result<Option<Frame<'a>>> {
     let Some(first) = r.next_line()? else {
         return Ok(None);
     };
@@ -996,9 +1023,9 @@ fn frame_one<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>) -> io::
         .iter()
         .position(|&b| b == b' ')
         .ok_or_else(|| bad("missing source space"))?;
-    let ts = utf8(&stamp_and_source[..sp])?;
-    let src = utf8(&stamp_and_source[sp + 1..])?;
-    match stamp_verdict(&ts) {
+    let ts = text(&stamp_and_source[..sp])?;
+    let src = text(&stamp_and_source[sp + 1..])?;
+    match stamp_verdict(ts) {
         None => return Err(bad("malformed header")),
         Some(true) => {}
         Some(false) => {
@@ -1008,7 +1035,7 @@ fn frame_one<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>) -> io::
             ))
         }
     }
-    let mut body = String::with_capacity(1024);
+    body.clear();
     loop {
         // The body line is compared and stripped on the borrow: `bl` is used
         // for the last time in this iteration, so no copy into `line` is owed.
@@ -1025,7 +1052,7 @@ fn frame_one<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>) -> io::
         let line_text = bl.strip_prefix(b"    | ").ok_or_else(|| bad("bad body line prefix"))?;
         body.push_str(text(line_text)?);
     }
-    Ok(Some(Entry { sequence: seq, timestamp: ts, source: src, body }))
+    Ok(Some(Frame { sequence: seq, timestamp: ts, source: src, body: body.as_str() }))
 }
 /// A records fault ends the read: the fold is refused, never partially used.
 fn records_error(fault: mishe_records::Fault) -> io::Error {
@@ -1115,6 +1142,7 @@ fn main() -> io::Result<()> {
     }
     let end = size.map(|s| offset + s);
     let mut line = Vec::with_capacity(1024);
+    let mut body = String::with_capacity(1024);
     let mut row = Row::default();
     let mut count = 0usize;
     let mut verify_ns = 0u128;
@@ -1126,12 +1154,12 @@ fn main() -> io::Result<()> {
             true
         }
     } {
-        match frame_one(&mut reader, &mut line)? {
+        match frame_one(&mut reader, &mut line, &mut body)? {
             Some(e) => {
                 let index = (start - 1) as usize + count;
                 if let Some(pass) = pass.as_mut() {
                     let t = timings.then(std::time::Instant::now);
-                    let (decision, _) = pass.entry(&e.body).map_err(records_error)?;
+                    let (decision, _) = pass.entry(e.body).map_err(records_error)?;
                     let slot = match decision {
                         mishe_records::Decision::Verified => 0,
                         mishe_records::Decision::New => 1,
@@ -1144,7 +1172,7 @@ fn main() -> io::Result<()> {
                     }
                 }
                 let t = timings.then(std::time::Instant::now);
-                fold_entry(&mut row, e, index, &role);
+                fold_entry(&mut row, &e, index, &role);
                 if let Some(t) = t {
                     fold_ns += t.elapsed().as_nanos();
                 }
@@ -1321,12 +1349,12 @@ mod tests {
         }
     }
 
-    fn entry(source: &str, body: &str) -> Entry {
-        Entry {
+    fn entry<'a>(source: &'a str, body: &'a str) -> Frame<'a> {
+        Frame {
             sequence: 1,
-            timestamp: "2026-12-09T00:00:00Z".to_string(),
-            source: source.to_string(),
-            body: body.to_string(),
+            timestamp: "2026-12-09T00:00:00Z",
+            source,
+            body,
         }
     }
 
@@ -1423,7 +1451,15 @@ mod tests {
     }
 
     fn frame(bytes: &[u8]) -> io::Result<Option<Entry>> {
-        frame_one(&mut FastLines::new(std::io::Cursor::new(bytes), 1 << 12), &mut Vec::new())
+        let mut line = Vec::new();
+        let mut body = String::new();
+        let mut lines = FastLines::new(std::io::Cursor::new(bytes), 1 << 12);
+        Ok(frame_one(&mut lines, &mut line, &mut body)?.map(|f| Entry {
+            sequence: f.sequence,
+            timestamp: f.timestamp.to_owned(),
+            source: f.source.to_owned(),
+            body: f.body.to_owned(),
+        }))
     }
 
     #[test]
@@ -1603,9 +1639,8 @@ mod tests {
         ];
         let mut row = Row::default();
         for (i, (source, body, stamp)) in rows.iter().enumerate() {
-            fold_entry(&mut row, Entry { sequence: i as u64 + 1, timestamp: stamp.to_string(),
-                                        source: source.to_string(), body: body.to_string() },
-                        i, "health");
+            fold_entry(&mut row, &Frame { sequence: i as u64 + 1, timestamp: stamp,
+                                          source: *source, body: *body }, i, "health");
         }
         assert_eq!(role_view(&row), vec![0, 1, 2]);
         assert_eq!(row.yield_.as_ref().map(|item| item.2), Some(2));
