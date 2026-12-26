@@ -305,6 +305,7 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
         elif sig.state != "OK" or (sig.value == "RED" and entry.get("wake_on", "change") != "note"):
             # level: a standing fault returns. A wake_on=note signal's RED is an observation,
             # not a fault to re-offer (its wake policy never wakes on the verdict word).
+            lapsed_due = _existing_due.get(f"disposition-{name}")
             intentions.remove(home, role, f"disposition-{name}")
             # Another role's live answer is that fault's follow-up: its own recheck intention is
             # the path back, so a second re-offer under this role only buys a wake that re-reads
@@ -315,6 +316,15 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
             other_answer = owed.answers_elsewhere(known, role, turn_at)
             if acknowledged or other_answer:
                 intentions.remove(home, role, f"reoffer-{name}")
+            elif isinstance(lapsed_due, (int, float)) and lapsed_due <= now:
+                # The recheck fell due while this wake was running: the dossier was built before
+                # its due, so the resolver never saw it and the answer lapsed unanswered. Keep the
+                # overdue recheck debt for the next arm instead of replacing it with a full
+                # re-offer hour (2026-12-26 senses ran 08:53-09:02 across the 08:59:35Z lapse and
+                # signal-coverage woke steward for the drop).
+                intentions.add(home, role, f"disposition-{name}", due=lapsed_due,
+                               note=f"Known disposition for {name} recheck came due during the wake; "
+                                    f"re-read `mishe signal show {name}` and renew or clear it")
             else:
                 scheduled = _existing_due.get(f"reoffer-{name}")
                 intentions.add(home, role, f"reoffer-{name}",

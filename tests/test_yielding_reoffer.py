@@ -82,6 +82,38 @@ def test_an_unconsumed_due_reoffer_keeps_its_due_across_the_yield(tmp_path):
     assert due["reoffer-review-backlog"] == 1000
 
 
+def test_a_disposition_recheck_due_during_the_wake_keeps_its_overdue_debt(tmp_path):
+    # 2026-12-26: senses woke at 08:53, its 08:59:35Z known-disposition recheck fell due while
+    # that wake ran, and settle at 09:02 replaced the unconsumed recheck with an hourly reoffer
+    # (10:02Z). The expired answer then sat unanswered and signal-coverage went RED. Keep the
+    # overdue recheck for the next arm so the resolver is asked at once, not an hour later.
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "household-quiet", max_age=900, subscribers=["senses"], reoffer=3600, now=10)
+    signal_store.observe_unknown(home, "household-quiet", now=10, reason="quiet room", source="test")
+    dispositions.set_disposition(home, "household-quiet", "known", "senses", "quiet", ttl=10, now=10)
+    intentions.add(home, "senses", "disposition-household-quiet", note="renew at recheck", due=20)
+    _open(home, "senses", "wake-s-1"); _settle(home, "senses", "wake-s-1", 25)
+    due = {e["id"]: e["due"] for e in intentions.list_(home, "senses") if "due" in e}
+    assert due["disposition-household-quiet"] == 20
+    assert "reoffer-household-quiet" not in due
+
+
+def test_a_consumed_disposition_recheck_reoffers_from_now(tmp_path):
+    # When the wake did carry the due recheck and still did not renew, the resolver was asked
+    # and chose not to answer; fall back to the ordinary full re-offer interval.
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "household-quiet", max_age=900, subscribers=["senses"], reoffer=3600, now=10)
+    signal_store.observe_unknown(home, "household-quiet", now=10, reason="quiet room", source="test")
+    dispositions.set_disposition(home, "household-quiet", "known", "senses", "quiet", ttl=10, now=10)
+    intentions.add(home, "senses", "disposition-household-quiet", note="renew at recheck", due=20)
+    write_json(yielding.snapshot_path(home, "wake-s-2"),
+               dict(role="senses", snapshot=owed.Snapshot(consumed=["disposition-household-quiet"]).to_json()))
+    _settle(home, "senses", "wake-s-2", 25)
+    due = {e["id"]: e["due"] for e in intentions.list_(home, "senses") if "due" in e}
+    assert due["reoffer-household-quiet"] == 25 + 3600
+    assert "disposition-household-quiet" not in due
+
+
 def test_a_consumed_reoffer_is_rearmed_from_now(tmp_path):
     # When the wake did start after the due, the snapshot consumed the re-offer
     # and it is re-armed a full interval from this yield.
