@@ -348,11 +348,14 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   sibling whose last attempt is not `started` counts that attempt time as
   waiting; a trailing sibling whose home has no launchable `bin/mishe-deliver`
   cannot take a delivery slot and is skipped as not waiting, logged, and
-  self-heals once a launcher appears) — recorded in `delivery-cadence.fair` so the
-  same sibling serve defers it only once, except that a never-served sibling
-  is re-deferred only within a bounded 20-minute window so one missed tick
-  cannot wedge the promoting plant; a sibling whose cadence unit or pin cannot
-  be read never defers): pin-lag reads that sibling's live
+  self-heals once a launcher appears) — `delivery-cadence.fair` keeps the set
+  of sibling serve stamps this plant has already deferred to (a legacy
+  single-number file parses as one spent stamp), so each earlier waiting
+  sibling gets one deferral tick in turn and a spent sibling never masks
+  another; a never-served sibling is re-deferred only within a bounded
+  20-minute claim window so one missed tick cannot wedge the promoting plant;
+  a sibling whose cadence unit or pin cannot be read never defers): pin-lag
+  reads that sibling's live
   record under the same ancestor and age gate and names it `(sibling plant)`,
   so a legitimate wait for the shared host does not AMBER here — but only while
   that sibling record is a live promotion younger than `--red-age`. A sibling

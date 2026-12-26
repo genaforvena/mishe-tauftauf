@@ -26,8 +26,11 @@ Siblings share one gate (6c8fc04c2): a promotion runs the whole suite unlocked f
 2026-12-13 while tgft promoted back to back. Before launching, this cadence reads
 sibling plants' last-served stamps (``delivery-cadence.last`` in their homes, found
 via their producer-delivery-cadence units): if a sibling whose pin trails its HEAD
-was served earlier than this plant, this plant defers exactly one tick, recorded in
-``delivery-cadence.fair`` so the same sibling serve cannot defer it twice. A sibling
+was served earlier than this plant, this plant defers one tick to the earliest
+such sibling it has not yet deferred to since that sibling's serve, recording the
+set of spent serve stamps in ``delivery-cadence.fair`` (a single-number file from
+an older release parses as one spent stamp), so each earlier sibling gets one
+tick in turn and a spent stamp cannot mask another. A sibling
 with unreadable or absent evidence is not due, and this plant proceeds: fairness
 never wedges a plant on missing evidence.
 
