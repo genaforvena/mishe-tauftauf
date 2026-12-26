@@ -3948,11 +3948,31 @@ def test_reoffer_open_review_findings_reminds_owner_once_until_decided(tmp_path)
     # The pending reminder stops a second arm on the next poll.
     assert p.reoffer_open_review_findings(tmp_path, clock=lambda: now + 60) == []
 
-    # A live decision settles the finding; consuming the reminder leaves nothing to re-arm.
+    # A live decision settles the finding; the next poll clears the armed
+    # reminder instead of letting it wake the owner for settled work.
     dispositions.set_disposition(tmp_path, "review-" + sha[:12], "known", "docs",
                                  "fixed downstream", ttl=3600, now=now)
-    intentions.remove(tmp_path, "docs", "review-findings")
     assert p.reoffer_open_review_findings(tmp_path, clock=lambda: now + 120) == []
+    assert "review-findings" not in {item["id"] for item in intentions.list_(tmp_path, "docs")}
+
+
+def test_reoffer_clears_a_stale_notice_but_keeps_a_reminder_with_one_open_finding(tmp_path):
+    from mishe_tauftauf import dispositions, intentions
+    now = 1_800_100_000.0
+    decided, still_open = "d" * 40, "e" * 40
+    _finding_record(tmp_path, "r1", decided)
+    _finding_record(tmp_path, "r2", still_open)
+    # The fresh merge notice for the decided finding was armed before its decision.
+    intentions.add(tmp_path, "docs", "review-" + decided[:12],
+                   note="Decide a concrete fix or revert", due=now + 3600)
+    dispositions.set_disposition(tmp_path, "review-" + decided[:12], "known", "docs",
+                                 "fixed downstream", ttl=3600, now=now)
+
+    # r2 is still open, so a reminder is armed; the settled r1 notice must not survive.
+    assert p.reoffer_open_review_findings(tmp_path, clock=lambda: now) == ["docs"]
+    ids = {item["id"] for item in intentions.list_(tmp_path, "docs")}
+    assert "review-" + decided[:12] not in ids
+    assert "review-findings" in ids
 
 
 def test_reoffer_skips_findings_that_allege_nothing_and_existing_notice(tmp_path):

@@ -488,7 +488,9 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   `work poll` (`reoffer_open_review_findings`) re-arms one daily
   `review-findings` intention per owner while they still have open findings
   and no live `review-*` intention; a finding with a live disposition on
-  `review-<sha12>` is settled.
+  `review-<sha12>` is settled, and a reminder or six-hour notice already armed
+  before that decision is removed on the next poll so the owner is not woken
+  for settled work.
   The check re-reads the reviewer's own rows rather than trusting the merge's
   word, because the merge before 2026-11-18 collapsed every non-clear answer
   into `action-needed`: a record whose rows allege no defect (only `unknown`)

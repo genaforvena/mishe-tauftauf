@@ -1850,7 +1850,9 @@ def reoffer_open_review_findings(home, *, clock=time.time):
     Returns the owners re-armed, for the poll's log line. An owner with a live
     ``review-*`` intention is left alone (the fresh six-hour notice or a previous
     reminder is already pending); a finding with a live disposition on
-    ``review-<sha12>`` is settled.
+    ``review-<sha12>`` is settled. A reminder or fresh notice armed before the
+    owner recorded its disposition is removed here, so a settled finding does
+    not wake the owner when that stale intention comes due.
     """
     from . import dispositions, intentions
 
@@ -1860,6 +1862,8 @@ def reoffer_open_review_findings(home, *, clock=time.time):
     except release_records.ReleaseRecordsUnknown:
         return []
     open_by_owner: dict[str, list[dict]] = {}
+    finding_owners: set[str] = set()
+    decided_keys: list[tuple[str, str]] = []
     for row in rows:
         if "error" in row:
             continue
@@ -1875,9 +1879,16 @@ def reoffer_open_review_findings(home, *, clock=time.time):
                 or not set(owner) <= set("abcdefghijklmnopqrstuvwxyz0123456789-")
                 or owner[0] in "-"):
             continue
+        finding_owners.add(owner)
         if dispositions.active(home, "review-" + sha[:12], now=now) is not None:
+            decided_keys.append((owner, "review-" + sha[:12]))
             continue
         open_by_owner.setdefault(owner, []).append(current)
+    for owner, key in decided_keys:
+        intentions.remove(home, owner, key)
+    for owner in sorted(finding_owners):
+        if owner not in open_by_owner:
+            intentions.remove(home, owner, "review-findings")
     reminded = []
     for owner, findings in sorted(open_by_owner.items()):
         if any(str(item.get("id", ""))[:7] == "review-" for item in intentions.list_(home, owner)):
