@@ -4218,6 +4218,51 @@ def test_narrow_pane_keeps_the_lan_router_ping():
     assert "12-12 14:26Z" in joined, fitted
     assert fitted[-1] == "  note: closing", fitted
 
+def test_narrow_live_frame_keeps_device_ping_upload_and_vpn_over_span_and_rate_steps():
+    # Live 80x24 2026-12-26 11:42Z: the fallback's last resort dropped from the
+    # back, spending UPLOAD, VPN and DEVICE PING while the old probe-silence
+    # span and the link-rate step continuations kept their rows. Two household
+    # devices were silent and the main pane showed neither. Rate steps and the
+    # span yield first; the silence episode itself still carries start/end.
+    rows = ["MISHE NETWORK  11:42:38Z   code a3d82ac4e; UNKNOWN if not measured",
+            "  HOME INTERNET: OK",
+            "  last probe: 120s ago   (probes about 3.4 min apart)",
+            "  router (LAN)              0.5 ms jitter 0.03 ms; sample 120 s old",
+            "  gstatic.com               1309 ms failed in last 40: 0; sample 120 s old",
+            "  cloudflare.com            1148 ms failed in last 40: 0; sample 120 s old",
+            "  DNS lookup                 66 ms; sample 120 s old",
+            "  SPEED         DOWN 28.5 Mbps; measured 9.4 h ago",
+            "  UPLOAD        UP 27.3 Mbps; measured 9.4 h ago",
+            "  OUTAGES (home internet DOWN, from the probes)",
+            "  ... 1 older probe silence (UNKNOWN, not calm): 12-26 01:54-02:17Z",
+            "  (over the last 1440 probes in 3.4 days (12-23 01:26Z to 12-26 11:40Z))",
+            "  WI-FI         5 clients (2.4 GHz 3; 5 GHz 2); read 34 s ago",
+            "  WI-FI RADIO   2.4 GHz ch 13; 5 GHz ch 48; noise -58 dBm; read 75 s ago",
+            "  WI-FI QUALITY 2.4 GHz 27.4% last 55 min, about usual, 4.0 tx/s; read 1 s ago",
+            "                5 GHz 5.4% last 55 min, about usual, 6.3 tx/s",
+            "                rate iPad 2.4GHz 180/146→114/137, since 12-25 16Z",
+            "                rate Redmi-10 5GHz 380/433→292/433, since 12-26 07Z",
+            "  EXIT NODE     2 of 3 not GREEN: note3 UNKNOWN; oldest 5 min old",
+            "                 note3 UNKNOWN: the phone is not connected over USB",
+            "                 imac-rozalia UNKNOWN: may be asleep (on Wi-Fi at -25 dBm)",
+            "  DEVICE PING   UNKNOWN: android-c8555260fe2d8f99 off the Wi-Fi (not listed by the router) "
+            "and not answering the LAN, not answering since 02:52Z (8.9 h); iMac-Rozalia not answering "
+            "the LAN (no ARP answer), still on Wi-Fi; iPad-Rozalia 85% loss burst, 98% loss spaced out; "
+            "Redmi-10 0% loss; read 1 min ago",
+            "  VPN           sing-box running, tun0 up on the router; read 1 s ago",
+            "  note: pings to public addresses are not used: the router answers them itself,",
+            "  so they look fast even when the internet is down. Internet checks are secure page loads."]
+    fitted = view._fit_pane(rows, max_rows=23, max_cols=80)
+    assert len(fitted) <= 23, fitted
+    assert all(len(r) <= 80 for r in fitted), [len(r) for r in fitted]
+    joined = "\n".join(fitted)
+    assert any(r.startswith("  DEVICE PING") and "iMac-Roz" in r for r in fitted), fitted
+    assert any(r.startswith("  UPLOAD") for r in fitted), fitted
+    assert any(r.startswith("  VPN") for r in fitted), fitted
+    assert "older probe silence" in joined and "01:54-02:17Z" in joined, fitted
+    assert "link-rate step" in joined, fitted
+    assert fitted[-1].startswith("  so they look fast"), fitted
+
 def test_narrow_cut_note_spends_the_blank_before_the_outages_heading():
     # Live 2026-12-14 16:04Z at 80x24: making the note's second row cut the
     # OUTAGES heading while the blank separator before the closing note

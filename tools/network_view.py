@@ -5807,6 +5807,10 @@ def _cut_label(row):
                 best = prefix
     if best:
         return best.strip()
+    if row.lstrip().startswith("rate "):
+        return "link-rate step"
+    if row.startswith("  (over the last"):
+        return "OUTAGES span"
     label = _leading_label(row)
     if label:
         return label
@@ -6276,6 +6280,21 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                   and not _wifi_quality_continuation(i)
                   and not _exit_node_continuation(i)),
                  None)
+        if i is None:
+            # When only the frame's contract rows remain over budget, secondary
+            # detail has to yield before a current reading: link-rate step
+            # continuations and, while no current DOWN outage exists, the
+            # probe-silence span (the silence episode itself stays, so the
+            # outage list still answers start and end). Live 80x24 2026-12-26
+            # 11:42Z: the span kept its row while the fallback spent UPLOAD,
+            # VPN and DEVICE PING, hiding two silent household devices from the
+            # main pane. The cut note names what went.
+            no_down = not any(g[0].startswith("  DOWN ") for g in groups)
+            i = next((i for i in range(len(groups) - 2, 1, -1)
+                      if groups[i][0].strip()
+                      and (groups[i][0].lstrip().startswith("rate ")
+                           or (no_down and groups[i][0].startswith("  (over the last")))),
+                     None)
         if i is None:
             i = next((i for i in range(len(groups) - 2, 1, -1)
                       if groups[i][0].strip()
