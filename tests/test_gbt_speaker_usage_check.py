@@ -96,6 +96,17 @@ def test_a_missing_player_is_unknown(monkeypatch, devices, link_status, tmp_path
     r = gsu.measure(devices=devices, link_status=link_status, state=tmp_path / "state.json")
     assert r["verdict"] == gsu.UNKNOWN
 
+def test_a_disconnected_link_with_no_player_is_red_not_unknown(monkeypatch, devices, link_status, tmp_path):
+    """2026-12-26: speaker off/unreachable => gbt-audio waits with no pw-play and no sink.
+    This is a known disconnected state (link-status says not-connected), not an unreadable
+    bridge mystery; classify as RED so the signal names the real condition."""
+    link_status.write_text("not-connected\n", encoding="utf-8")
+    monkeypatch.setattr(gsu, "player_pid", lambda *a, **k: None)
+    r = gsu.measure(devices=devices, link_status=link_status, state=tmp_path / "state.json")
+    assert r["verdict"] == gsu.RED
+    assert "not connected" in r["why"]
+    assert "not-connected" in r["why"]
+
 
 def test_unreadable_links_are_unknown_not_a_wrong_route(monkeypatch, devices, link_status, tmp_path):
     monkeypatch.setattr(gsu, "player_pid", lambda *a, **k: "4242")

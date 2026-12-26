@@ -217,7 +217,22 @@ def measure(*, devices: Path, link_status: Path, state: Path, now: float | None 
     name = sink_name(address)
     pid = player_pid()
     if pid is None:
-        return {"verdict": UNKNOWN, "why": "no pw-play for the speaker under the audio service"}
+        try:
+            link = link_status.read_text(encoding="utf-8").strip()
+        except OSError:
+            link = "unreadable"
+        ht = _household_text()
+        if ht is not None and ht.link_state(link) == ht.GBL_DISCONNECTED:
+            return {
+                "verdict": RED,
+                "want": name,
+                "link_status": link,
+                "why": f"speaker link not connected (link-status={link}); "
+                       "no pw-play because there is no speaker sink (gbt-audio waiting)",
+            }
+        return {"verdict": UNKNOWN,
+                "why": "no pw-play for the speaker under the audio service",
+                "want": name, "link_status": link}
     actual = stream_sink()
     if actual is None:
         return {"verdict": UNKNOWN, "why": "the player's links cannot be read"}
