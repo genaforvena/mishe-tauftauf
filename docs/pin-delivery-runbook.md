@@ -294,6 +294,19 @@ has ended inside that bound. A promotion that gives up at the hold bound
 therefore points to a holder that outlived its cap and overhead; that is a wake-outcome
 question for the engine-route owner, not evidence that the pin path is slow.
 
+Since commit `9cb7945b6` (2026-12-26) each promotion record also stores
+`commit_at` (the SHA's commit timestamp, or `null` when Git cannot read it), and
+the `delivery-time` summary prints the two stages before the checks: `pre`
+(`created_at - commit_at`: commit queue, push hook and sibling gate) and
+`end_to_end` (`delivered_at - commit_at`, the wait a committer sees), with the
+newest-delivery line starting `commit-to-delivered`. Records written before the
+change lack `commit_at` and omit both lines, so their `n` can be lower than
+`total`'s; the GREEN/RED verdict still judges promotion total
+(`delivered_at - created_at`). Over 18 deliveries measured on 2026-12-26,
+commit-to-delivered p50 was 25.8 min against promotion total p50 17.7 min: the
+missing time is before promotion start (commit queue, push and gate), not inside
+the check or wait stages.
+
 Each holder entry in `lock_wait.first_holders` and `holder_samples` carries
 `elapsed_s`: the holder supervisor CLI process's age at the sample (from
 `/proc/<pid>/stat` start time and `btime`). It includes the pre-lock wait —
