@@ -245,9 +245,11 @@ called and the installed units stay in place. A *trip* is different: the host gu
 latch when the plant exceeds a protected limit (heavy load, memory pressure, a stuck
 sentinel) and holds Mishe's units off, killing long-running residents too. A rearm clears
 the latch, and *revive* does that automatically once its checks pass and healthy readings
-hold; a trip can also be cleared by an explicit rearm. A rearm does not restart residents
-the trip killed, so check the `units-after-trip` reading and start any dead resident by
-hand. The exact rules are in [their reference](reference-hold-guard-revive.md).
+hold; a trip can also be cleared by an explicit rearm. A rearm does not leave residents dead:
+revive restarts the units it recorded as active before the trip, and the `units-after-trip`
+duty starts any unit left dead in the stopped slices once per episode after a 120-second
+grace. Any unit still dead is reported by the `units-after-trip` reading (RED, resolver
+health) and can be started by hand. The exact rules are in [their reference](reference-hold-guard-revive.md).
 
 ## Minds and wakes
 

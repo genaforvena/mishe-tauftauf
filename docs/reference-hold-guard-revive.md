@@ -82,9 +82,12 @@ undecidable result. `plant-mishe-revive.service` follows the moving pin,
 -p Environment -p ExecStart`.
 
 A trip kills the long-running residents too (the listener, the call watcher, the samplers), and a
-rearm does not start them: revive restarts only the units it recorded as active before the trip
-(the containment stop inventory in `/etc/mishe-containment.json` plus what it started itself),
-and the trip drop-in's `ConditionPathExists=!/var/lib/mishe-containment/tripped` skips the
-`Restart=` attempts while the latch is set. After a rearm, check which residents the `units-after-trip`
-producer reports dead and start them by hand (2026-12-23 03:17Z: the trip killed the call watcher,
-its 03:18Z restart was skipped, and the room had no watcher until it was started at 03:25Z).
+rearm does not start the ones revive has no record of: revive restarts only the units it recorded as
+active before the trip (the containment stop inventory in `/etc/mishe-containment.json` plus what it
+started itself), and the trip drop-in's `ConditionPathExists=!/var/lib/mishe-containment/tripped`
+skips the `Restart=` attempts while the latch is set. The `units-after-trip` duty (every 120 s, with
+`--act`) covers the rest once the latch is clear: it starts each enabled unit in the stopped
+subtrees that is dead after a trip once per episode after a 120-second grace, and reports any unit
+still dead RED (resolver health). A resident still dead after that one bounded start is started by
+hand (2026-12-23 03:17Z: the trip killed the call watcher, its 03:18Z restart was skipped, and the
+room had no watcher until it was started at 03:25Z).
