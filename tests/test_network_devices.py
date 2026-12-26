@@ -4,6 +4,8 @@ Ping output is decoded from a fixture string; the detector judges rows from netw
 """
 import importlib.util
 import shutil
+import socket
+import struct
 import sys
 import tempfile
 import unittest
@@ -106,10 +108,73 @@ class PingShapes(unittest.TestCase):
         self.assertEqual(seen, [("192.168.8.214", devices.BURST_PINGS, 1.0)])
 
     def test_the_in_process_icmp_probe_answers_loopback(self):
+        # An unprivileged ICMP datagram socket needs this gid inside net.ipv4.ping_group_range.
+        # The production host allows it; a CI runner that leaves the kernel default (disabled)
+        # gets PermissionError. Skip there rather than failing a kernel capability the test
+        # does not control; the framing and parse path is covered without the kernel below.
+        try:
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP).close()
+        except OSError as exc:
+            self.skipTest(f"unprivileged ICMP socket unavailable here: {exc}")
         res = devices.nb.icmp_echo("127.0.0.1", 2, 0.05)
-        self.assertTrue(res["ok"])
+        self.assertTrue(res["ok"], res)
         self.assertEqual(res["loss_pct"], 0.0)
         self.assertGreaterEqual(res["avg_ms"], 0.0)
+
+    def test_icmp_echo_frames_requests_and_reads_echo_replies(self):
+        """The in-process probe's packet framing and reply matching, without a kernel socket."""
+        class FakeSocket:
+            def __init__(self):
+                self.sent = []
+                self.replies = []
+
+            def setblocking(self, flag):
+                pass
+
+            def sendto(self, packet, address):
+                self.sent.append((packet, address))
+                kind, code, _checksum, ident, seq = struct.unpack("!BBHHH", packet[:8])
+                self.replies.append(struct.pack("!BBHHH", devices.nb.ICMP_ECHO_REPLY, 0,
+                                                0, ident, seq) + packet[8:])
+
+            def recvfrom(self, size):
+                return self.replies.pop(0), ("127.0.0.1", 0)
+
+            def close(self):
+                pass
+
+        fake = FakeSocket()
+        orig_socket = devices.nb.socket.socket
+        orig_select = devices.nb.select.select
+        devices.nb.socket.socket = lambda *a, **k: fake
+        devices.nb.select.select = lambda readers, *a, **k: (readers if fake.replies else [], [], [])
+        try:
+            res = devices.nb.icmp_echo("127.0.0.1", 2, 0.0)
+        finally:
+            devices.nb.socket.socket = orig_socket
+            devices.nb.select.select = orig_select
+        self.assertEqual([address for _, address in fake.sent], [("127.0.0.1", 0)] * 2)
+        for packet, _ in fake.sent:
+            kind, code, _checksum, ident, seq = struct.unpack("!BBHHH", packet[:8])
+            self.assertEqual((kind, code), (devices.nb.ICMP_ECHO_REQUEST, 0))
+            self.assertEqual(ident, devices.nb.os.getpid() & 0xFFFF)
+        self.assertEqual(sorted(struct.unpack("!H", p[6:8])[0] for p, _ in fake.sent), [1, 2])
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["loss_pct"], 0.0)
+
+    def test_icmp_echo_reports_a_socket_it_cannot_open(self):
+        orig_socket = devices.nb.socket.socket
+
+        def refuse(*args, **kwargs):
+            raise PermissionError("ping sockets disabled")
+
+        devices.nb.socket.socket = refuse
+        try:
+            res = devices.nb.icmp_echo("127.0.0.1", 1, 0.0)
+        finally:
+            devices.nb.socket.socket = orig_socket
+        self.assertFalse(res["ok"])
+        self.assertIn("PermissionError", res["why"])
 
 
 def row(ts, **devs):
