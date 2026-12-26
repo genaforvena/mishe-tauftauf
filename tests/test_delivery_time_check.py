@@ -401,3 +401,26 @@ def test_drain_cuts_name_the_releasing_wakes_cut_kind(tmp_path):
     late = {'role': 'docs', 'started_at': hold + 60.0, 'ended_at': acquired, 'cut_kind': None}
     assert dt.drain_cuts(rows, [late]) == {}
     assert dt.drain_cuts(rows, None) is None
+
+
+def test_commit_at_extends_the_split_to_the_end_to_end_latency(tmp_path):
+    record = delivered(NOW - 3600, check=220.0, wait=770.0, activation=31.0)
+    record['commit_at'] = record['created_at'] - 480.0
+    (tmp_path / 'one.json').write_text(json.dumps(record))
+    rows, newest, unreadable = dt.read_delivered(tmp_path, NOW, 86400.0)
+    assert unreadable == []
+    assert newest['pre'] == 480.0
+    assert newest['end_to_end'] == 1021.0 + 480.0
+    text = dt.summarise(rows, newest, 86400.0, NOW)
+    assert 'pre n=1 p50 8 min' in text
+    assert 'end_to_end n=1 p50 25 min' in text
+    assert 'commit-to-delivered 25 min' in text
+
+
+def test_old_records_without_commit_at_omit_the_end_to_end_lines(tmp_path):
+    record = delivered(NOW - 3600)
+    (tmp_path / 'old.json').write_text(json.dumps(record))
+    rows, newest, _ = dt.read_delivered(tmp_path, NOW, 86400.0)
+    assert rows[0]['pre'] is None and rows[0]['end_to_end'] is None
+    text = dt.summarise(rows, newest, 86400.0, NOW)
+    assert 'pre n=' not in text and 'commit-to-delivered' not in text

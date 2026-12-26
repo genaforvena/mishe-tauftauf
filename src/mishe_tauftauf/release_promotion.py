@@ -2238,6 +2238,14 @@ def review_queue_path(home, record):
     return Path(home)/"work/reviews"/f"{key}.json"
 
 
+def _commit_at(repo, sha):
+    """The SHA's commit timestamp, or ``None``: a measurement must never fail a promotion."""
+    try:
+        return float(boundary.commit_time(repo, sha))
+    except (ValueError, TypeError, OSError):
+        return None
+
+
 def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=run,
             reviewer=None, closure=closure, strong_patch=None, request_id=None, wait_s=0, sync_repo=None):
     home, repo = Path(home), Path(repo)
@@ -2265,6 +2273,7 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
         identity = sha + "-" + str(time.time_ns())
         record = dict(version=1, id=identity, sha=sha, previous=previous, source=str(source), paths=paths,
                       request_id=request_id,
+                      commit_at=_commit_at(repo, sha),
                       created_at=time.time(),
                       classification=kind, phase="checking", tests_passed=False, activated=False, observed=False,
                       rollback_available=False, review_pending=kind=="ordinary", events=[])

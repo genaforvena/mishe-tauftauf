@@ -7,6 +7,9 @@ boundaries already live in each delivered record under ``SITE/work/releases``
 the split instead of re-deriving it by hand:
 
   total       delivered_at - created_at
+  pre         created_at - commit_at          (commit to promotion start: cadence queue,
+                                              push hook, sibling gate)
+  end_to_end  delivered_at - commit_at        (commit to live bytes; the wait a committer sees)
   check       check.at - created_at          (the whole suite on the release tree)
   wait        lock_wait.acquired_at - lock_wait.first_busy_at
               (the activation hold: running wakes must drain before the exclusive lock)
@@ -310,9 +313,12 @@ def stages(record):
     busy = _number(wait.get("first_busy_at"))
     acquired = _number(wait.get("acquired_at"))
     started = _number(record.get("activation_started_at"))
+    commit_at = _number(record.get("commit_at"))
     return {
         "sha": str(record.get("sha") or "")[:10],
         "total": delivered - created,
+        "pre": None if commit_at is None else created - commit_at,
+        "end_to_end": None if commit_at is None else delivered - commit_at,
         "check": None if check is None else check - created,
         "wait": None if busy is None or acquired is None else acquired - busy,
         "activation": None if started is None else delivered - started,
@@ -323,6 +329,7 @@ def stages(record):
         "late_starters": late_starters(wait),
         "hold_started_at": _number(wait.get("hold_started_at")),
         "created_at": created,
+        "commit_at": commit_at,
         "check_at": check,
         "acquired_at": acquired,
     }
@@ -582,9 +589,11 @@ def summarise(rows, newest, window: float, now: float,
         return (f"no promotion delivered in the last {_span(window)}; the newest delivered is "
                 f"{newest['sha']} {_span(now - newest['delivered_at'])} ago")
     lines = [f"{len(rows)} delivered promotion(s) in the last {_span(window)}"]
-    for name in ("total", "check", "wait", "activation"):
+    for name in ("total", "check", "wait", "activation", "pre", "end_to_end"):
         values = [row[name] for row in rows if row[name] is not None]
         if not values:
+            if name in ("pre", "end_to_end"):
+                continue
             lines.append(f"{name}: not recorded")
             continue
         lines.append(f"{name} n={len(values)} p50 {_span(_percentile(values, 0.5))} "
@@ -643,8 +652,10 @@ def summarise(rows, newest, window: float, now: float,
                         if named else "")
                      + recency)
     if newest is not None:
-        split = ", ".join(f"{name} {_span(newest[name])}" for name in ("check", "wait", "activation")
-                          if newest[name] is not None)
+        split = ", ".join(f"{name} {_span(newest[name])}" for name in ("pre", "check", "wait", "activation")
+                          if newest.get(name) is not None)
+        if newest.get("end_to_end") is not None:
+            split = f"commit-to-delivered {_span(newest['end_to_end'])} ({split})"
         holder = newest.get("longest_holder")
         if holder is not None:
             split += f"; oldest holder {holder[0]} process age {_span(holder[1])} (pre-lock wait included)"
