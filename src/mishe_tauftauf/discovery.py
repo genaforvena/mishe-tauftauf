@@ -8970,6 +8970,63 @@ def _notify_scan(home: Path, snapshot: dict[str, object],
                 _live = _live if isinstance(_live, int) and not isinstance(_live, bool) else 0
                 _effective = max(0, _stall - _live)
                 detail = json.dumps((_effective, _role if _effective > 0 else ""), sort_keys=True)
+            elif (state != "verified"
+                  and identifier == "sense.body.redmi10.dense-baseline"
+                  and "row_count" in item):
+                # While the phone queue is stopped, `break=<seconds>` and the
+                # lag parenthetical advance on every scan and stale re-announced
+                # itself in 79/80 recent notices with no other field moving.
+                # Identity uses the structured window, run structure, light/
+                # charging state and sequence accounting; the stored sample
+                # keeps the advancing break for readers.
+                detail = json.dumps({
+                    "reason": item.get("reason"),
+                    "light_class": item.get("last_light_class"),
+                    "light_lux": item.get("last_light_lux"),
+                    "light_epoch_s": item.get("last_light_epoch_s"),
+                    "charging": item.get("charging"),
+                    "charging_epoch_s": item.get("charging_epoch_s"),
+                    "accel_ratio": item.get("accel_ratio"),
+                    "motion_ratio": item.get("motion_ratio"),
+                    "motion_count": item.get("motion_count"),
+                    "accel_count": item.get("accel_count"),
+                    "acceleration_unavailable_reason": item.get("acceleration_unavailable_reason"),
+                    "acceleration_unavailable_age_ms": item.get("acceleration_unavailable_age_ms"),
+                    "acceleration_unavailable_epoch_s": item.get("acceleration_unavailable_epoch_s"),
+                    "window_seconds": item.get("window_seconds"),
+                    "row_count": item.get("row_count"),
+                    "value_runs": item.get("value_runs"),
+                    "stale_runs": item.get("stale_runs"),
+                    "longest_value_run_s": item.get("longest_value_run_s"),
+                    "longest_stale_run_s": item.get("longest_stale_run_s"),
+                    "longest_value_run_lower_bound": item.get("longest_value_run_lower_bound"),
+                    "longest_stale_run_lower_bound": item.get("longest_stale_run_lower_bound"),
+                    "seq_expected": item.get("seq_expected"),
+                    "seq_received": item.get("seq_received"),
+                    "seq_lost": item.get("seq_lost"),
+                    "seq_dup": item.get("seq_dup"),
+                    "seq_unparsed": item.get("seq_unparsed"),
+                    "seq_steps_back": item.get("seq_steps_back"),
+                }, sort_keys=True)
+            elif (state != "verified"
+                  and identifier in ("sense.body.redmi10.stream",
+                                     "sense.body.redmi10.accel-coverage")
+                  and "last_row_epoch" in item):
+                # A stopped stream's humanized age ("5.0d old" -> "5.1d old")
+                # and the coverage window's sliding "newest valid row" age
+                # advance every scan with no new row; stale/unknown re-announced
+                # itself with only the age differing. Identity uses the leading
+                # condition word (stream stopped/stale/future-dated; acceleration
+                # stale/fresh) and the structured epoch, values and window
+                # counts; the stored sample keeps the humanized age.
+                _colon = sample_text.find(":")
+                _lead = sample_text if _colon < 0 else sample_text[:_colon]
+                detail = _lead + " " + json.dumps({
+                    key: item.get(key)
+                    for key in ("last_row_epoch", "history", "values",
+                                "coverage", "covered_bins", "bins",
+                                "longest_gap_bins")
+                }, sort_keys=True)
             elif identifier == "sense.site.ghost-homes" and "ghosts" in item:
                 # The humanized `newest=<name> age=<age>` in the sample and the
                 # structured `age_s` advance every scan, so an unchanged ghost

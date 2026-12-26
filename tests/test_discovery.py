@@ -7460,6 +7460,99 @@ def test_notify_scan_notifies_on_gate_latency_oldest_role_change(tmp_path):
     after = len(Feed(home).entries())
     assert after > before
 
+def test_notify_scan_ignores_redmi10_body_age_only_churn(tmp_path):
+    """Advancing humanized ages alone are not material body-reading changes.
+
+    Live 2026-12-26: while the Redmi10 queue was stopped, dense-baseline was
+    named in 79/80 notices with only break= advancing; stream and
+    accel-coverage repeated with only the humanized age advancing.
+    """
+    home = tmp_path / "site"
+    (home / "discovery").mkdir(parents=True, exist_ok=True)
+    path = home / "discovery" / "sample.json"
+
+    def snapshot(break_s, age_text):
+        dense = {"id": "sense.body.redmi10.dense-baseline", "kind": "read",
+                 "state": "stale", "reason": "dense-queue-stale",
+                 "sample": f"L=0lux dark charging=no motion=UNKNOWN (acceleration stale; 0/2000 rows) break={break_s}s window=1671s rows=2000",
+                 "last_light_lux": 0.0, "last_light_class": "dark",
+                 "last_light_epoch_s": 1797896105, "charging": False,
+                 "charging_epoch_s": 1797896105, "accel_ratio": 0.1665,
+                 "motion_ratio": 0.0, "motion_count": 0, "accel_count": 333,
+                 "acceleration_unavailable_reason": "stale",
+                 "acceleration_unavailable_age_ms": 2418339.0,
+                 "acceleration_unavailable_epoch_s": 1797896105,
+                 "window_seconds": 1671, "row_count": 2000, "value_runs": 0,
+                 "stale_runs": 1, "longest_value_run_s": 0,
+                 "longest_stale_run_s": 1666,
+                 "longest_value_run_lower_bound": False,
+                 "longest_stale_run_lower_bound": True,
+                 "seq_expected": 2000, "seq_received": 2000, "seq_lost": 0,
+                 "seq_dup": 0, "seq_unparsed": 0, "seq_steps_back": 0}
+        stream = {"id": "sense.body.redmi10.stream", "kind": "read",
+                  "state": "unknown",
+                  "sample": f"stream stopped: file written {age_text} ago; newest phone stamp {age_text} old (offset unmeasured); last values are history only",
+                  "last_row_epoch": 1797896105.0,
+                  "history": {"battery": {"charging": False, "epoch": 1797896105.0,
+                                          "level": 0.8}}}
+        accel = {"id": "sense.body.redmi10.accel-coverage", "kind": "read",
+                 "state": "unknown",
+                 "sample": f"acceleration stale: newest row not valid; window=3h covered_bins=0/18 coverage=0% longest_gap=180min; newest valid row {age_text} old (before the window)",
+                 "coverage": 0.0, "covered_bins": 0, "bins": 18,
+                 "longest_gap_bins": 18, "last_row_epoch": 1797896105}
+        return {"created": "2026-12-26T22:00:00Z", "node": "test",
+                "observations": [dense, stream, accel]}
+
+    discovery._notify_scan(home, snapshot(430812, "5.0d"), None, path)
+    before = len(Feed(home).entries())
+    discovery._notify_scan(home, snapshot(430877, "5.1d"), snapshot(430812, "5.0d"), path)
+    after = len(Feed(home).entries())
+    assert after == before
+
+
+def test_notify_scan_notifies_on_redmi10_body_row_change(tmp_path):
+    """A genuine body change still notifies: new row, new value, new coverage."""
+    home = tmp_path / "site"
+    (home / "discovery").mkdir(parents=True, exist_ok=True)
+    path = home / "discovery" / "sample.json"
+    base = {"created": "2026-12-26T22:00:00Z", "node": "test",
+            "observations": [
+                {"id": "sense.body.redmi10.dense-baseline", "kind": "read",
+                 "state": "stale", "sample": "break=430812s ...",
+                 "row_count": 2000, "motion_count": 0},
+                {"id": "sense.body.redmi10.stream", "kind": "read",
+                 "state": "unknown", "sample": "stream stopped: ...",
+                 "last_row_epoch": 1797896105.0, "history": {"battery": {"level": 0.8}}},
+                {"id": "sense.body.redmi10.accel-coverage", "kind": "read",
+                 "state": "unknown", "sample": "acceleration stale: ...",
+                 "coverage": 0.0, "covered_bins": 0, "bins": 18,
+                 "longest_gap_bins": 18, "last_row_epoch": 1797896105},
+            ]}
+    discovery._notify_scan(home, base, None, path)
+    before = len(Feed(home).entries())
+    changed = {"created": "2026-12-26T22:01:00Z", "node": "test",
+               "observations": [
+                   {"id": "sense.body.redmi10.dense-baseline", "kind": "read",
+                    "state": "stale", "sample": "break=430877s ...",
+                    "row_count": 2000, "motion_count": 3},
+                   {"id": "sense.body.redmi10.stream", "kind": "read",
+                    "state": "unknown", "sample": "stream stopped: ...",
+                    "last_row_epoch": 1797900000.0, "history": {"battery": {"level": 0.8}}},
+                   {"id": "sense.body.redmi10.accel-coverage", "kind": "read",
+                    "state": "unknown", "sample": "acceleration stale: ...",
+                    "coverage": 0.5, "covered_bins": 9, "bins": 18,
+                    "longest_gap_bins": 9, "last_row_epoch": 1797896105},
+               ]}
+    discovery._notify_scan(home, changed, base, path)
+    after = len(Feed(home).entries())
+    assert after == before + 1
+    body = Feed(home).entries()[-1].body
+    for rid in ("sense.body.redmi10.dense-baseline",
+                "sense.body.redmi10.stream",
+                "sense.body.redmi10.accel-coverage"):
+        assert rid in body
+
+
 def _ghost_reading(age_s, ghosts=(".mishe-tauftauft",), files=None, total=2):
     """A `sense.site.ghost-homes` reading in the producer's structured shape."""
     files = {".mishe-tauftauft": 2} if files is None else files
