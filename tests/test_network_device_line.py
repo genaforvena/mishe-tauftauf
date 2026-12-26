@@ -744,7 +744,8 @@ def test_80_column_row_names_both_problem_devices_not_just_the_first():
     """Live 2026-12-22 00:50Z at 80 columns: iMac-Rozalia asleep and android off the
     Wi-Fi made the line UNKNOWN, but the n=1 full prefix won and hid android's
     "left Wi-Fi" behind the cut. More named problem devices must beat fuller
-    words for one, and the read age stays."""
+    words for one. 2026-12-26: keeping the lossy iPad takes priority over the
+    read-age tail at 80 columns."""
     row = ("  DEVICE PING   UNKNOWN: iMac-Rozalia not answering the LAN (no ARP answer), "
            "still on Wi-Fi (associated since 12-21 23:31Z, 1.3 h; counters unchanged, "
            "sleep or dead link); android-c8555260fe2d8f99 off the Wi-Fi (not listed by "
@@ -756,7 +757,7 @@ def test_80_column_row_names_both_problem_devices_not_just_the_first():
     assert len(line) <= 80, line
     assert "iMac" in line and "android" in line, line
     assert "left Wi-Fi" in line, line
-    assert "read 2 min ago" in line, line
+    assert "iPad" in line and "80/92% loss" in line, line
 
 
 def test_80_column_row_keeps_the_lossy_device_before_healthy_ones(monkeypatch, tmp_path):
