@@ -166,6 +166,11 @@ def first_line(text, limit=160) -> str:
     return ''
 
 
+def dual_probe_name(prefix: str) -> str:
+    """The root-fs stall probe unit belonging to a plant prefix."""
+    return f'{prefix}-dual-probe.service'
+
+
 def timer_name(service: str) -> str:
     """``mishe-producer-x.service`` -> ``mishe-producer-x.timer``; other names pass through."""
     return service[:-len('.service')] + '.timer' if service.endswith('.service') else service

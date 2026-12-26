@@ -686,6 +686,29 @@ def kick_skipped(h: Host, r: Result, *, dry_run: bool) -> None:
         r.code = max(r.code, 3)
         r.say('starting skipped producers failed: ' + '; '.join(failed))
 
+def kick_dual_probe(h: Host, r: Result, *, dry_run: bool) -> None:
+    """After a rearm, start this plant's root-fs probe that the trip's condition skipped.
+
+    The probe is a continuous monitor whose start is skipped while the latch exists; systemd's
+    Restart=always does not retry a skipped start, so its 5-minute timer is the only thing due to
+    bring it back and doctor (also every 5 minutes, expects the probe active) can run inside that
+    gap: 2026-12-26 06:25:37Z rearm, doctor 06:25:46Z RED, timer restored the probe 06:29:17Z.
+    Starting it here brings the probe back at rearm, closing both the stall-recording gap and the
+    spurious doctor RED. `start` on an already-active unit is a no-op.
+    """
+    if not r.rearmed:
+        return
+    unit = b.dual_probe_name(h.prefix)
+    if dry_run:
+        r.say(f'dry run: would start {unit} (root-fs probe after rearm)')
+        return
+    code, _, err = h.run(['systemctl', '--user', 'start', unit], timeout=60)
+    r.actions.append(f'start {unit}')
+    if code != 0:
+        r.code = max(r.code, 3)
+        r.say(f'start {unit} failed after rearm: {b.first_line(err)}')
+
+
 def reset_trip_unit(h: Host, r: Result, *, dry_run: bool) -> None:
     """After a rearm, clear the trip oneshot's failed state.
 
@@ -733,7 +756,12 @@ def kick_other_plants(h: Host, r: Result, *, dry_run: bool) -> None:
         if dry_run:
             r.say(f'dry run: would start {unit} (other-plant revive)')
             continue
-        code, _, err = h.run(['systemctl', '--user', 'start', unit], timeout=120)
+        # --no-block queues the start job and returns; waiting for the sibling revive's completion
+        # put its own exit status on main revive (2026-12-26 06:25Z rearm: plant-tgft-revive ran
+        # 122 s and exited 2 because tgft's own producer-signal-coverage is failed, while our
+        # 120 s wait timed out and failed plant-mishe-revive.service). The sibling's outcome is
+        # watched by its own timer and the fleet signals, not by main revive's exit code.
+        code, _, err = h.run(['systemctl', '--user', 'start', '--no-block', unit], timeout=60)
         r.actions.append(f'start {unit}')
         if code != 0:
             r.code = max(r.code, 3)
@@ -783,6 +811,7 @@ def run(h: Host, *, auto=False, dry_run=False, diagnosis='', ignore_cap=False) -
         r.say(f'the guard is {p.state}; waiting for it to settle before changing anything')
         return r
     note_healthy(h, p, r, dry_run)
+    kick_dual_probe(h, r, dry_run=dry_run)
     restart_owed(h, p, r, dry_run=dry_run)
     reoffer_wakes(h, p, r, dry_run=dry_run)
     if not (p.needs_start or p.failed or not p.views):

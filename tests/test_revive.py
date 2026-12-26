@@ -96,9 +96,13 @@ class Fake(revive.Host):
         if argv[:3] == ['systemctl', '--user', 'list-unit-files']:
             return 0, ''.join(f'{u} enabled\n' for u in self.revive_units), ''
         if argv[:3] == ['systemctl', '--user', 'start']:
-            if argv[3] in self.start_fails:
+            args = argv[3:]
+            if args and args[0] == '--no-block':
+                args = args[1:]
+            if args and args[0] in self.start_fails:
                 return 1, '', 'Failed to start'
-            self.started.add(argv[3])
+            if args:
+                self.started.add(args[0])
             return 0, '', ''
         if argv[:3] == ['systemctl', '--user', 'is-active']:
             return 0, ('active' if argv[3] in self.active_timers else 'inactive'), ''
@@ -667,6 +671,26 @@ def test_main_rearm_kicks_other_plant_revives(tmp_path):
     assert 'start plant-gbt-revive.service' in r.actions, r.actions
     assert 'start plant-tgft-revive.service' in r.actions, r.actions
     assert 'start plant-mishe-revive.service' not in r.actions, r.actions
+    # Sibling revives are queued without waiting for their own exit status.
+    assert ['systemctl', '--user', 'start', '--no-block', 'plant-gbt-revive.service'] in h.calls
+    assert ['systemctl', '--user', 'start', '--no-block', 'plant-tgft-revive.service'] in h.calls
+
+
+def test_main_rearm_starts_the_dual_probe_before_its_timer(tmp_path):
+    # 2026-12-26 06:25Z: a rearm left mishe-dual-probe skipped by the latch condition; doctor ran
+    # 9 s after the rearm and reported RED until the probe timer fired four minutes later.
+    h = Fake(tmp_path, units=HEALTHY, views=True, windows=FULL)
+    r = revive.run(h, auto=True)
+    assert 'start mishe-dual-probe.service' in r.actions, r.actions
+    assert r.code == 0, r.lines
+
+
+def test_dual_probe_start_failure_after_rearm_is_reported(tmp_path):
+    h = Fake(tmp_path, units=HEALTHY, views=True, windows=FULL,
+             start_fails=('mishe-dual-probe.service',))
+    r = revive.run(h, auto=True)
+    assert r.code == 3
+    assert any('start mishe-dual-probe.service failed after rearm' in line for line in r.lines), r.lines
 
 
 def test_main_rearm_with_no_other_revive_units_is_clean(tmp_path):
