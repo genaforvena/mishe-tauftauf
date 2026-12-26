@@ -678,9 +678,24 @@ def test_install_held_then_sync_enables_every_trigger_even_though_files_are_unch
     calls = []
     report = units.sync(cfg, ROLES, runner=calls.append)              # the start: nothing to write
     assert report.written == []
-    enabled = {c[-1] for c in calls if "enable" in c}
+    enabled = {name for c in calls if "enable" in c for name in c
+               if name.endswith((".path", ".timer", "-arm.service"))}
     assert "mishe-wake-genome.path" in enabled and "mishe-doctor.timer" in enabled and "mishe-arm.service" in enabled
     assert (cfg.home / "units-installed").exists()
+
+
+def test_sync_batches_triggers_into_one_disable_and_one_enable_without_reload(cfg):
+    units.sync(cfg, ROLES, runner=lambda c: None)
+    calls = []
+    units.sync(cfg, ["genome"], runner=calls.append)                  # docs and health dropped
+    disables = [c for c in calls if "disable" in c]
+    assert len(disables) == 1
+    assert "--no-reload" in disables[0]
+    assert "mishe-wake-docs.path" in disables[0] and "mishe-wake-health.path" in disables[0]
+    enables = [c for c in calls if "enable" in c]
+    assert len(enables) == 2                                         # triggers once, arm services once
+    assert all("--no-reload" in c for c in enables)
+    assert sum(1 for c in calls if "daemon-reload" in c) == 1
 
 
 def test_outer_wake_lifetime_covers_both_queue_acquisitions_and_engine(cfg):

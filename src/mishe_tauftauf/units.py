@@ -932,23 +932,31 @@ def sync(cfg: Config, roles, *, producers=(), resolvers=None, runner=None, unins
             report.written.append(rel)
     stale = [rel for rel in _installed(cfg) if rel not in expected]
     if runner is not None:
-        for rel in stale:
-            if rel.endswith((".path", ".timer")):
-                runner(["systemctl", "--user", "disable", "--now", rel])
+        # One call, no per-unit reload: `disable` without --no-reload reloads the manager,
+        # and one reload per stale trigger in a large prune (rtail 2026-12-26: ~150 timers)
+        # takes minutes under the plant lock and writes the containment drop-in's 1G
+        # MemoryHigh back onto every running unit each time (wake-memory-floor RED).
+        triggers = [rel for rel in stale if rel.endswith((".path", ".timer"))]
+        if triggers:
+            runner(["systemctl", "--user", "disable", "--now", "--no-reload", *triggers])
     for rel in stale:
         (cfg.unit_dir / rel).unlink()
         report.removed.append(rel)
-    # One explicit reload per sync. `enable` without --no-reload logs its own reload request,
-    # so the per-unit enable loop below would otherwise issue one reload per trigger
-    # (2026-11-14: ~58 reloads from one sync).
+    # One explicit reload per sync, and one enable call per kind: a per-unit loop spawns
+    # one systemctl process per trigger and can hold the plant lock for minutes.
     if runner is not None and (report.written or report.removed or enable):
         runner(["systemctl", "--user", "daemon-reload"])
     if runner is not None and enable:
+        triggers, arms = [], []
         for rel in sorted(expected):                 # desired state, not the diff: idempotent
             if rel.endswith((".path", ".timer")):
-                runner(["systemctl", "--user", "enable", "--now", "--no-reload", rel])
+                triggers.append(rel)
             elif rel.endswith("-arm.service"):
-                runner(["systemctl", "--user", "enable", "--no-reload", rel])  # re-arms the next-due timer at boot
+                arms.append(rel)                     # re-arms the next-due timer at boot
+        if triggers:
+            runner(["systemctl", "--user", "enable", "--now", "--no-reload", *triggers])
+        if arms:
+            runner(["systemctl", "--user", "enable", "--no-reload", *arms])
     marker = cfg.home / "units-installed"
     # Only a sync that actually talks to systemd may change the site's claim. ``runner is None``
     # (--no-systemctl) is a render or a held probe: it enables no trigger, so it must revoke none
