@@ -2727,3 +2727,54 @@ def test_room_box_prints_the_outage_rhythm_during_a_mac_outage(monkeypatch):
     joined = " ".join(l.strip() for l in lines)
     assert "rhythm: 6 outages >2 h in 11 d" in joined, lines
     assert "starts 22Z–01Z, back" in joined and "09Z–12Z" in joined, lines
+
+
+def test_motion_hint_ages_an_outage_stale_bedroom_frame(monkeypatch):
+    # Live 2026-12-26 01:41Z: bedroom unreachable >= 12 h, yet the pane said
+    # "most recent motion in the bedroom camera (index 63.9)" with no age,
+    # reading as fresh motion in a room nobody observed.
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv, "CAMERAS", {
+        "living room": {"dist": [0.0], "rows": [{"status": "ok", "captured_at_epoch_s": now - 60}],
+                        "hist": []},
+        "bedroom": {"dist": [63.9], "rows": [{"status": "ok", "captured_at_epoch_s": now - 12 * 3600},
+                                             {"status": "unavailable", "reason_code": "mac_unreachable",
+                                              "captured_at_epoch_s": now - 60}],
+                    "hist": []},
+    })
+    line = hv.motion_hint_line(now)
+    assert line == ("  hint only: most recent motion in the bedroom camera 12 h ago "
+                    "(index 63.9), which does not say who"), line
+
+
+def test_motion_hint_ages_a_fresh_frame(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv, "CAMERAS", {
+        "living room": {"dist": [24.5],
+                        "rows": [{"status": "ok", "captured_at_epoch_s": now - 35}], "hist": []},
+    })
+    line = hv.motion_hint_line(now)
+    assert line == ("  hint only: most recent motion in the living room camera 35 s ago "
+                    "(index 24.5), which does not say who"), line
+
+
+def test_motion_hint_is_silent_below_the_motion_floor_and_without_dist(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv, "CAMERAS", {
+        "living room": {"dist": [6.0], "rows": [{"status": "ok", "captured_at_epoch_s": now - 60}],
+                        "hist": []},
+        "bedroom": {"dist": [], "rows": [{"status": "unavailable", "captured_at_epoch_s": now - 60}],
+                    "hist": []},
+    })
+    assert hv.motion_hint_line(now) is None
+    assert hv.motion_hint_line(now) is None
+
+
+def test_motion_hint_omits_age_when_the_room_has_no_timestamp(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv, "CAMERAS", {
+        "living room": {"dist": [7.5], "rows": [], "hist": []},
+    })
+    assert hv.motion_hint_line(now) == (
+        "  hint only: most recent motion in the living room camera (index 7.5), "
+        "which does not say who")

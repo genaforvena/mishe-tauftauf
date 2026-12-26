@@ -2628,6 +2628,30 @@ def _fit_lines(lines, max_rows):
     return rows[:head_n] + [note] + rows[-tail_n:]
 
 
+def motion_hint_line(now):
+    """The latest retained camera motion with its age; None when no room shows motion.
+
+    dist is the change between the last two usable ok frames. A camera unreachable for
+    hours keeps its last pair, so naming the room without the age read as fresh motion
+    (live 2026-12-26 01:41Z: bedroom unreachable >= 12 h, pane said "most recent motion
+    in the bedroom camera (index 63.9)"). The age is that of the newest usable frame.
+    """
+    best = None
+    for room, cam in CAMERAS.items():
+        dist = cam.get("dist") or []
+        if not dist:
+            continue
+        d = dist[-1]
+        if best is None or d > best[1]:
+            best = (room, d, _last_ok_age(cam, now))
+    if best is None or best[1] <= 6:
+        return None
+    room, d, age = best
+    when = f" {_age_text(age)} ago" if age is not None else ""
+    return (f"  hint only: most recent motion in the {room} camera{when} (index {d}), "
+            "which does not say who")
+
+
 def draw(max_rows=None):
     if max_rows is None:
         max_rows = _pane_rows()
@@ -2760,15 +2784,10 @@ def draw(max_rows=None):
         out.append("  " + priors)
     out.append(map_evidence_line(time.time()) or
                "  MAP EVIDENCE: UNKNOWN (no fresh RSSI fingerprint or map state)")
-    best = None
-    for room, cam in CAMERAS.items():
-        if cam["dist"]:
-            if best is None or cam["dist"][-1] > best[1]:
-                best = (room, cam["dist"][-1])
-    if best and best[1] > 6:
-        out.append(f"  hint only: most recent motion in the {best[0]} camera (index {best[1]}), "
-                   "which does not say who")
     pat = patterns_line(time.time()) or "PATTERNS: UNKNOWN (no pattern scores file)"
+    hint = motion_hint_line(now)
+    if hint:
+        out.append(hint)
     out.append(pat + "  " + bruno_line(now))
     return "\n".join(_fit_lines(out, max_rows)) + "\n"
 
