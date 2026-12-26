@@ -97,7 +97,7 @@ release drains every owed role at once into the slot queue. That burst and the
 slot cap are scheduler territory, so the split reports the shape and leaves
 thresholds alone.
 
-These splits are reporting only and do not change any verdict threshold. The
+These splits are reporting only and do not change any verdict threshold.
 
 On 2026-12-23 the request-to-admission wait was split by overlap with a promotion
 hold window (``lock_wait.hold_started_at`` to ``delivered_at``). Over the 3.3 h
@@ -111,6 +111,14 @@ holds no shared dispatch lock: ``core.supervisor._running`` tries the quiet lock
 non-blocking and closes it with the other handles on any failed attempt, so only
 a wake that already holds a slot keeps the drain alive. The hold-coverage and
 admission-split lines expose both; policy on hold frequency is delivery's call.
+
+On 2026-12-26 09:55Z the request-to-admission long waits (300 s+) were split
+by hold overlap and slot fullness. Of 249 waits over the last 24 h (p50 451 s
+over 425 paired wakes), 78 overlapped a delivered hold, 162 outside a hold saw
+all 5 shared slots held at some instant (closed select spans), and 9 never did.
+The hold overlap explains the fenced group; the larger outside group is the
+slot-cap queue, and the 9 remain a lower bound because missing outcome rows are
+not counted.
 
 The waiting band (occupancy 30 s before each long wait's select) exists because the
 window mean is a clock average: on 2026-12-18 it read 2.79 of 5 while the band
@@ -601,6 +609,63 @@ def _hold_overlap_split(paired: list, holds: list[tuple[float, float]],
     return sorted(inside), sorted(outside)
 
 
+def _max_slot_occupancy(spans: list[tuple[str, float, float]],
+                        start: float, end: float) -> int:
+    """Most closed select spans active at one instant inside ``[start, end)``.
+
+    Closed select spans are a lower bound on running wakes; the caller passes
+    only spans that occupy a shared dispatch slot.
+    """
+    if end <= start:
+        return 0
+    points: list[tuple[float, int]] = []
+    for _wake, span_start, span_end in spans:
+        if span_end <= start or span_start >= end:
+            continue
+        points.append((max(span_start, start), 1))
+        points.append((min(span_end, end), -1))
+    points.sort()
+    current = peak = 0
+    for _at, delta in points:
+        current += delta
+        peak = max(peak, current)
+    return peak
+
+
+def _admission_slot_split(records: list[tuple[str, str, float, float, float, float]],
+                          request_clocks: dict[str, float],
+                          holds: list[tuple[float, float]],
+                          spans: list[tuple[str, float, float]],
+                          slot_max: int,
+                          long_s: float = LONG_S) -> dict[str, list[float]]:
+    """Split long request-to-admission waits by hold overlap and slot fullness.
+
+    The interval is [request clock, key epoch]. Waits overlapping a delivered
+    promotion hold are counted separately (the hold fences new starts); the rest
+    are split by whether the closed select spans show every shared slot held at
+    some instant during the wait. Closed spans are a lower bound on occupancy, so
+    'never full' can overstate free slots; it is not proof a slot was free.
+    """
+    inside_hold: list[float] = []
+    full: list[float] = []
+    never_full: list[float] = []
+    for wake, _role, _wait, epoch, _at, _outcome in records:
+        requested = request_clocks.get(wake)
+        if requested is None:
+            continue
+        wait = max(0.0, epoch - requested)
+        if wait < long_s:
+            continue
+        if any(start < epoch and end > requested for start, end in holds):
+            inside_hold.append(wait)
+        elif _max_slot_occupancy(spans, requested, epoch) >= slot_max:
+            full.append(wait)
+        else:
+            never_full.append(wait)
+    return {"inside_hold": sorted(inside_hold), "full": sorted(full),
+            "never_full": sorted(never_full)}
+
+
 def _release_burst_split(paired: list, releases: list[float],
                          burst_s: float = BURST_AFTER_RELEASE_S) -> tuple[list[float], list[float]]:
     """(wait seconds of starts inside a release burst, of other starts).
@@ -942,6 +1007,11 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     holds = _delivery_holds(home, now)
     hold_inside, hold_outside = _hold_overlap_split(paired, holds)
     admission_inside, admission_outside = _admission_hold_split(records, request_clocks, holds)
+    admission_slots = _admission_slot_split(records, request_clocks, holds,
+                                            closed_spans, slot_max)
+    admission_slot_total = (len(admission_slots["inside_hold"])
+                            + len(admission_slots["full"])
+                            + len(admission_slots["never_full"]))
     covered_s, merged_holds = _hold_union(holds, now)
     hold_durations = sorted(end - start for start, end in merged_holds)
     hold_gaps = sorted(merged_holds[i + 1][0] - merged_holds[i][1]
@@ -975,6 +1045,17 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"{sum(1 for w in admission_outside if w >= LONG_S)} waited >= {LONG_S:.0f} s); "
         f"a hold fences new starts until the drain releases (the drain is kept alive only "
         f"by wakes already holding a slot, not by queued starts)"
+    )
+    admission_slot_line = (
+        f"request-to-admission long waits ({LONG_S:.0f} s+): {admission_slot_total}; "
+        + (f"inside a promotion hold {len(admission_slots['inside_hold'])} (p50 "
+           f"{_percentile(admission_slots['inside_hold'], 0.5):.0f} s); "
+           if holds else
+           "hold overlap unavailable (no readable delivered release hold window); ")
+        + f"outside a hold {len(admission_slots['full']) + len(admission_slots['never_full'])} "
+        f"(full at some instant {len(admission_slots['full'])}, never full "
+        f"{len(admission_slots['never_full'])}; closed select spans only, a lower bound, "
+        f"so 'never full' can overstate free slots)"
     )
     hold_line = (
         f"long waits overlapping a promotion activation hold: {len(hold_inside)} of "
@@ -1042,6 +1123,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"p90 {p90:.0f} s, max {waits[-1]:.0f} s ({worst_role})",
         admission_line,
         admission_hold_line,
+        admission_slot_line,
         hold_coverage_line,
         hold_phase_line,
         f"last {len(recent_waits)} paired: {long_recent} waited >= {LONG_S:.0f} s ({share:.0%}), "

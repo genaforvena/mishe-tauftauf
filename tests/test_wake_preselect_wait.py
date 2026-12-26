@@ -629,6 +629,80 @@ def test_detail_reports_admission_hold_split_and_coverage(pw, tmp_path):
     assert "waits in place for the release" in coverage
 
 
+def test_max_slot_occupancy_counts_peak_over_interval(pw):
+    spans = [("wake-a", 100.0, 200.0), ("wake-b", 150.0, 250.0),
+             ("wake-c", 200.0, 300.0)]
+    assert pw._max_slot_occupancy(spans, 0.0, 50.0) == 0
+    assert pw._max_slot_occupancy(spans, 100.0, 200.0) == 2
+    # One span ends as another starts: half-open spans do not peak twice at once.
+    assert pw._max_slot_occupancy(spans, 200.0, 250.0) == 2
+    # The interval is clipped to [start, end).
+    assert pw._max_slot_occupancy(spans, 100.0, 120.0) == 1
+
+
+def test_admission_slot_split_separates_hold_full_and_free(pw):
+    records = [
+        ("wake-a-1", "genome", 0.0, 500.0, 500.0, 600.0),
+        ("wake-b-1", "docs", 0.0, 1500.0, 1500.0, 1600.0),
+        ("wake-c-1", "pub", 0.0, 2500.0, 2500.0, 2600.0),
+        ("wake-d-1", "health", 0.0, 3100.0, 3100.0, 3200.0),
+    ]
+    clocks = {"wake-a-1": 0.0, "wake-b-1": 1000.0,
+              "wake-c-1": 2000.0, "wake-d-1": 3000.0}
+    holds = [(400.0, 450.0)]
+    spans = [("wake-x", 1200.0, 1300.0), ("wake-y", 1250.0, 1350.0),
+             ("wake-z", 2200.0, 2300.0)]
+    split = pw._admission_slot_split(records, clocks, holds, spans, slot_max=2,
+                                     long_s=300.0)
+    assert split == {"inside_hold": [500.0], "full": [500.0],
+                     "never_full": [500.0]}
+    # Without a readable hold the fenced wait falls into the slot split.
+    split = pw._admission_slot_split(records, clocks, [], spans, slot_max=2,
+                                     long_s=300.0)
+    assert split == {"inside_hold": [], "full": [500.0],
+                     "never_full": [500.0, 500.0]}
+
+
+def test_detail_reports_admission_long_wait_split(pw, tmp_path):
+    home = make_home(tmp_path, [10.0] * 30)
+    ledger = home / "engine" / "routing-ledger.jsonl"
+    rows = [json.loads(line) for line in ledger.read_text().splitlines()]
+    select_rows = [r for r in rows if r["event"] == "select"]
+    epochs = [int(r["wake"].rsplit("-", 1)[1]) / 1e9 for r in select_rows]
+    wakes = home / "wakes"
+    wakes.mkdir(parents=True)
+    for index, row in enumerate(select_rows):
+        requested = epochs[index] - (500.0 if index == 0 else 0.0)
+        if index == 1:
+            requested = epochs[index] - 600.0  # overlaps the hold below
+        (wakes / f"{row['wake']}.work-start.json").write_text(json.dumps({
+            "wake_key": row["wake"], "role": "genome", "started_at": epochs[index],
+            "requested_at": requested}))
+    # Five selected spans cover wake 0's admission wait, so all shared slots
+    # read as held for config cap 5.
+    extra = []
+    for i in range(5):
+        wake = f"wake-genome-{int((NOW - 4060 + i) * 1e9)}"
+        extra.append({"event": "select", "role": "genome", "wake": wake,
+                      "at": _iso(NOW - 4050)})
+        extra.append({"event": "outcome", "role": "genome", "wake": wake,
+                      "at": _iso(NOW - 3700)})
+    ledger.write_text(ledger.read_text() + "".join(
+        json.dumps(row) + "\n" for row in extra))
+    releases = home / "work" / "releases"
+    releases.mkdir(parents=True)
+    (releases / "a.json").write_text(json.dumps({
+        "phase": "delivered", "delivered_at": NOW - 4130,
+        "lock_wait": {"hold_started_at": NOW - 4300, "acquired_at": NOW - 4140}}))
+    code, lines = pw.evaluate(home, NOW)
+    assert code == 0
+    band = next(line for line in lines
+                if line.startswith("request-to-admission long waits"))
+    assert "request-to-admission long waits (300 s+): 2" in band
+    assert "inside a promotion hold 1 (p50 600 s)" in band
+    assert "outside a hold 1 (full at some instant 1, never full 0" in band
+
+
 def test_detail_reports_request_to_admission_wait_from_work_request_clock(pw, tmp_path):
     # wake.py refreshes the key epoch to admission time after a hold or slot wait, so
     # key-to-select misses that wait. The work record's request clock carries it; one
