@@ -539,23 +539,29 @@ request clock, which can precede the run by much more than half an hour (histori
 that clock in `started_at`: over 10,888 paired starts, median 3 s, p90 394 s, max
 54 min; 2026-12-22: started_at 14:56:54Z, select 15:25:15Z) and age a live wake past the bound.
 
-The RED message names a cause for each timeout or discard: `timeout after yield receipt` identifies
-a router timeout row whose retained yield receipt, stamped at or before the row, proves the hand-back
-settled before the engine was cut (a receipt stamped after the row belongs to the retry the timeout
-started under the same key, so such a row keeps its real cut class, e.g. `no first output`); `hard cap`
-(the recorded cap), `silent stall` (a
-childless engine silent for 600 seconds before its soft deadline, or 120 seconds once its calls are
-flagged as a loop, named `silent stall (tool loop)` when the ledger's reason carries the
-`(tool loop)` flag so a model loop is not read as a provider hang, plus the stream's call
-count, dominant repeat count and flag call index), `no output` (the idle-gap watchdog past the deadline, after 300 seconds or
-120 seconds for a flagged loop), `context overflow` (a wake on a local engine whose estimated prompt
-exceeds the context window, named from the upstream `exceeds the available context size` error),
-`timeout` (another timeout), `unit stopped (SIGTERM)` (a `terminated` row the router wrote when
-systemd stopped the unit at `TimeoutStartSec` or shutdown), or `no yield` (work evidence but no
-yield). A timeout with a yield receipt remains
-a separate retained incident class so its recurrence can be counted; it does not
-mean the work was discarded. These say which boundary ended the engine, not why it went quiet; read
-the wake's work record and stream for that.
+The RED message names a cause for each timeout or discard:
+
+- `timeout after yield receipt` identifies a router timeout row whose retained yield receipt,
+  stamped at or before the row, proves the hand-back settled before the engine was cut (a receipt
+  stamped after the row belongs to the retry the timeout started under the same key, so such a row
+  keeps its real cut class, e.g. `no first output`).
+- `hard cap` (the recorded cap).
+- `silent stall` (a childless engine silent for 600 seconds before its soft deadline, or 120 seconds
+  once its calls are flagged as a loop, named `silent stall (tool loop)` when the ledger's reason
+  carries the `(tool loop)` flag so a model loop is not read as a provider hang, plus the stream's
+  call count, dominant repeat count and flag call index).
+- `no output` (the idle-gap watchdog past the deadline, after 300 seconds or 120 seconds for a
+  flagged loop).
+- `context overflow` (a wake on a local engine whose estimated prompt exceeds the context window,
+  named from the upstream `exceeds the available context size` error).
+- `timeout` (another timeout).
+- `unit stopped (SIGTERM)` (a `terminated` row the router wrote when systemd stopped the unit at
+  `TimeoutStartSec` or shutdown).
+- `no yield` (work evidence but no yield).
+
+A timeout with a yield receipt remains a separate retained incident class so its recurrence can be
+counted; it does not mean the work was discarded. These say which boundary ended the engine, not why
+it went quiet; read the wake's work record and stream for that.
 
 A `hard cap` cause is refined the same way when the retained stream's newest report
 for some background job is still `running`: the cause reads `hard cap over a live job
