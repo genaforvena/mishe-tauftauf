@@ -151,8 +151,9 @@ GREP_GUARD_DIR_NAME = "grep-guard"
 # process inside a systemd unit, so it can stop a peer's unit and kill a productive queued
 # or running wake (2026-12-26 16:28:28Z: ``wake-health-1798301168827869864`` ran
 # ``systemctl --user stop mishe-wake@steward.service`` to free a slot and killed a steward
-# wake that was 3 s from yielding). The shim refuses stop/kill/restart of any
-# ``mishe-wake@`` unit from inside a wake; status and show pass through.
+# wake that was 3 s from yielding). The shim refuses stop/kill/restart of any wake unit
+# (any ``*-wake@`` template, not a hardcoded ``mishe-``, so a sibling plant's wakes are
+# guarded too) from inside a wake; status and show pass through.
 SYSTEMCTL_GUARD_DIR_NAME = "systemctl-guard"
 
 
@@ -1344,11 +1345,13 @@ def _systemctl_guard(home) -> Path | None:
     """Write and return a directory whose ``systemctl`` shim refuses wake-unit stops.
 
     A wake runs inside its own systemd unit and can signal peers with
-    ``systemctl --user stop mishe-wake@ROLE.service``. On 2026-12-26 16:28:28Z the health
+    ``systemctl --user stop <prefix>-wake@ROLE.service``. On 2026-12-26 16:28:28Z the health
     wake did exactly that to free a dispatch slot and killed the steward wake mid-run (it
     had queued 25 min, then run normally and was 3 s from yielding). The engine PATH leads
-    with this directory, so stop/kill/restart of any ``mishe-wake@`` unit from inside a
-    wake exits 2 without signalling it; status/show and non-wake units pass through.
+    with this directory, so stop/kill/restart of any wake unit from inside a wake exits 2
+    without signalling it; status/show and non-wake units pass through. Any ``*-wake@``
+    template matches, not a hardcoded ``mishe-``, so a sibling plant's wake units are
+    guarded too.
     Returns None when no real systemctl is reachable, so a broken shim can never shadow it.
     """
     real = _real_systemctl(home)
@@ -1369,7 +1372,7 @@ def _systemctl_guard(home) -> Path | None:
             "    for arg in \"$@\"; do\n"
             "        unit=${arg##*/}\n"
             "        case \"$unit\" in\n"
-            "            mishe-wake@*)\n"
+            "            *-wake@*)\n"
             "                printf '%s\\n' \"systemctl: mishe per-wake guard: refusing to"
             " stop or signal a wake unit from inside a wake: $arg (report a stuck wake to"
             " its steward; the engine hard cap already bounds it)\" >&2\n"

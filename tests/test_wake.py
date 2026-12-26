@@ -840,6 +840,8 @@ def test_systemctl_guard_refuses_stopping_or_signalling_a_wake_unit(tmp_path, mo
         ["systemctl", "--user", "kill", "--signal=TERM", "mishe-wake@steward"],
         ["systemctl", "--user", "restart", "mishe-wake@steward.service"],
         ["systemctl", "--user", "stop", "mishe-wake@steward.service", "mishe-wake@pub.service"],
+        # A sibling plant's wake template must also be protected, not just a hardcoded mishe-.
+        ["systemctl", "--user", "stop", "tgft-wake@steward.service"],
     ):
         done = subprocess.run(args, env=env, capture_output=True, text=True)
         assert done.returncode == 2, (args, done.stdout, done.stderr)
