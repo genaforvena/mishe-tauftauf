@@ -353,6 +353,37 @@ def reconciled_after(role, key, at, now, *, run=None, wakes=None):
     return None
 
 
+def reconcile_attempt_reconciled(role, key, at, now, *, run=None, wakes=None):
+    """Whether a killed reconcile attempt's open record was reconciled by a later wake.
+
+    A wake started while the role's dispatch record is still STARTED/UNKNOWN is a
+    reconciliation attempt for that record's earlier key. It writes its own wake files and
+    gate start row under a fresh key, which never enters the dispatch record (``_reconcile``
+    keeps the old key), so no later prompt names the attempt's key; the next wake's journal
+    and prompt name the original key. Without this, a guard-killed attempt (2026-12-26 02:24Z
+    senses/rust-plan/genome after the 01:55Z trip) stayed a select-only RED for the 24 h
+    retention even though the 02:57-03:09Z wakes reconciled its open record. Fail closed:
+    both the attempt's RECONCILE FIRST prompt naming the earlier key and that earlier key's
+    later reconciliation evidence are required.
+    """
+    if not isinstance(role, str) or not role or role == "?":
+        return None
+    root = Path(wakes) if wakes is not None else None
+    if root is None:
+        return None
+    try:
+        with (root / f"{key}.prompt.md").open("r", errors="replace") as handle:
+            head = handle.read(65536)
+    except OSError:
+        return None
+    if "## RECONCILE FIRST" not in head:
+        return None
+    match = re.search(r"An earlier wake \(([^,\s]+),", head)
+    if match is None:
+        return None
+    return reconciled_after(role, match.group(1), at, now, run=run, wakes=wakes)
+
+
 def run_journal(args):
     return subprocess.run(["journalctl", "--user", *args], capture_output=True, text=True,
                           errors="replace", timeout=30)
@@ -541,6 +572,10 @@ def select_only_starts(home, events, now, *, state=None, journal=None):
             # The role's next wake already reconciled this lost effect; it is not owed.
             # This applies to guard-stopped starts too: the guard explains the kill, not
             # whether the next wake has since recovered the unknown effect.
+            continue
+        if reconcile_attempt_reconciled(role, key, start, now, run=journal, wakes=wakes):
+            # This start was itself a reconciliation attempt for an earlier open record;
+            # its own key never entered dispatch, and the next wake reconciled that record.
             continue
         timed_out = None if stopped else unit_timeout(role, start, run=journal)
         cause = (f"stopped by the containment guard ({stopped})" if stopped

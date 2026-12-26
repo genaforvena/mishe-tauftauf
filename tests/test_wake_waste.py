@@ -1086,6 +1086,49 @@ def test_select_only_guard_stopped_start_reconciled_by_next_wake_is_not_counted(
     assert code == 0 and "GREEN" in msg
 
 
+def test_select_only_killed_reconcile_attempt_whose_open_record_was_reconciled(tmp_path, monkeypatch):
+    # 2026-12-26 02:24Z senses/rust-plan/genome: their 01:55Z-killed wakes left STARTED
+    # dispatch records, so the 02:24Z wake was a reconciliation attempt (its own key never
+    # entered dispatch, _reconcile kept the earlier key). The guard killed that attempt at
+    # 02:29Z; the 02:57-03:09Z wake then reconciled the earlier key. A later prompt names the
+    # earlier key, never the attempt's key, so the attempt stayed select-only RED.
+    earlier = "wake-senses-1798248941631865580"
+    attempt = "wake-senses-1798251852877394444"
+    reconciler = "wake-senses-1798253847907216329"
+    wakes = work_start(tmp_path, wake=attempt, role="senses", at=NOW - 3600)
+    state = tmp_path / "containment"
+    state.mkdir()
+    (state / "tripped-1.json").write_text(json.dumps(
+        {"at": NOW - 3500, "reason": "host filesystem probe unavailable"}))
+    monkeypatch.setattr(mod, "CONTAINMENT_STATE", state)
+    (wakes / f"{attempt}.prompt.md").write_text(
+        f"## RECONCILE FIRST\n\nAn earlier wake ({earlier}, attempt 2925) ended started "
+        "with no yield: no detail.\n")
+    (wakes / f"{reconciler}.prompt.md").write_text(
+        f"## RECONCILE FIRST\n\nAn earlier wake ({earlier}, attempt 2925) ended started "
+        "with no yield: no detail.\n")
+    lines = [f"{int(NOW - 3300)} host python[1]: wake senses: reconciled (reconciled by {reconciler})"]
+    monkeypatch.setattr(mod, "run_journal", lambda args: _Journal(lines))
+    code, msg, _ = mod.evaluate([sel(wake=attempt, at=NOW - 3600)], tmp_path, NOW)
+    assert code == 0 and "GREEN" in msg
+
+
+def test_select_only_killed_plain_wake_is_not_cleared_by_another_keys_reconcile(tmp_path, monkeypatch):
+    # Without RECONCILE FIRST in the lost start's own prompt, a later reconcile naming some
+    # other earlier key must not clear it.
+    earlier = "wake-senses-1798248941631865580"
+    wake = "wake-senses-1798251852877394444"
+    reconciler = "wake-senses-1798253847907216329"
+    wakes = work_start(tmp_path, wake=wake, role="senses", at=NOW - 3600)
+    (wakes / f"{reconciler}.prompt.md").write_text(
+        f"## RECONCILE FIRST\n\nAn earlier wake ({earlier}, attempt 2925) ended started "
+        "with no yield: no detail.\n")
+    lines = [f"{int(NOW - 3300)} host python[1]: wake senses: reconciled (reconciled by {reconciler})"]
+    monkeypatch.setattr(mod, "run_journal", lambda args: _Journal(lines))
+    code, msg, _ = mod.evaluate([sel(wake=wake, at=NOW - 3600)], tmp_path, NOW)
+    assert code == 2 and "1 select-only start(s)" in msg and wake in msg
+
+
 def test_select_only_reconcile_line_must_name_this_start_in_the_prompt(tmp_path, monkeypatch):
     # A journal reconcile line for the role is not enough: the reconciling wake's prompt must
     # name THIS lost key, or another lost start's reconciliation would clear it.
