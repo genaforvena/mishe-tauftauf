@@ -24,8 +24,9 @@ teardown around the engine run; when a cap's span exceeds the outcome row's
 ``ceiling_s`` by a visible margin the summary names the engine ceiling and the
 overhead separately. Measured 2026-12-26: wake-genome-1798215526610395801 spans
 39 min with ceiling 35 min (+226 s overhead), while activation_hold_s is the
-35 min ceiling plus the 120 s poll and the check stage (min 210 s measured over
-the prior 24 h) overlaps that overhead.
+35 min ceiling plus the 120 s poll and the 300 s startup/teardown allowance
+(2520 s; the check stage overlaps the overhead too, min 210 s measured over
+the prior 24 h).
 
 Verdicts over paired wakes whose first select falls in the last 24 h:
 - GREEN (0): p90 under 1800 s and fewer than 6 hard caps.

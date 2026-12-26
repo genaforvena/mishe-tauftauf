@@ -287,10 +287,13 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
     runs without the dispatch lock, and a check failure releases the hold and resumes owed
     wakes,
   - activation takes the dispatch lock and waits for running wakes: up to the longest
-    candidate wake ceiling in the site route table plus the 120 s quiet poll (here every
-    candidate carries a 2100 s ceiling, so 2100 s + 120 s = 2220 s; the poll is skipped at any
-    known lock holder, so the activation hold starts at once), so a wake running to its legal hard cap
-    is waited out; 2400 s only when that table is unreadable;
+    candidate wake ceiling in the site route table plus the 120 s quiet poll plus a 300 s
+    startup/teardown allowance (here every candidate carries a 2100 s ceiling, so
+    2100 s + 120 s + 300 s = 2520 s; the allowance covers the wake setup and teardown
+    spent inside the shared dispatch lock, measured up to 226 s past the ceiling; the
+    poll is skipped at any known lock holder, so the activation hold starts at once), so
+    a wake running to its legal hard cap is waited out; 2400 s only when that table is
+    unreadable;
   - the live consumers are observed; a failed observation rolls the pin back automatically.
   - Read the record `SITE_HOME/work/releases/<sha>-<ns>.json`. The delivery is done when `phase` is `delivered`. The failure phases are
     `check-failed`, `check-mutated-source`, `check-mutated-command`, `rolled-back` and `UNKNOWN`; `reverted` follows a `release revert`.

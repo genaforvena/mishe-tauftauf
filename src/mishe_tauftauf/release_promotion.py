@@ -217,6 +217,20 @@ those fence-extending starts. The value is recorded on each promotion so the
 delivery view can classify old and new fences by the rule in force at the time.
 """
 
+WAKE_LOCK_OVERHEAD_S = 300
+"""Startup, teardown and poll overrun a wake can spend inside the shared dispatch lock.
+
+The supervisor takes the shared dispatch lock before the routing ``select`` row and
+releases it after the ``outcome`` row and settlement, so the lock hold outlasts the
+engine ceiling by the wake's setup and teardown. Measured over 7 days of paired
+ledger rows (2,770 pairs, 52 above ceiling): the largest overrun was
+wake-genome-1798215526610395801, 2,326 s span against a 2,100 s ceiling (+226 s;
+cut at 16:55:23Z, work record ended 16:57:34Z), the next largest 82 s. A promotion's
+check stage normally runs for minutes before the hold clock starts and hides this,
+but the route table permits short checks and wakes have started late inside a hold,
+so the bound itself must cover the whole observed lock hold.
+"""
+
 QUIET_POLL_SKIP_HOLDERS = 1
 """First-refusal holder count at or above which the quiet poll is skipped (2026-12-12, narrowed 2026-12-15).
 
@@ -244,9 +258,11 @@ def activation_hold_s(home):
     an upper limit on candidate caps; the live candidates carry 2100 s (35 min)
     ceilings, so a longer hold fences every new wake start past the 1800 s
     starvation bound while no legal wake can still be running. The activation
-    hold must outlast the longest legal wake, plus the quiet poll. An unreadable
-    or invalid route table falls back to ``ACTIVATION_HOLD_S`` (2400 s): the
-    behaviour is unchanged for a site whose table cannot be read.
+    hold must outlast the longest legal wake, plus the quiet poll and the
+    startup/teardown the wake spends inside the shared dispatch lock
+    (``WAKE_LOCK_OVERHEAD_S``). An unreadable or invalid route table falls back
+    to ``ACTIVATION_HOLD_S`` (2400 s): the behaviour is unchanged for a site
+    whose table cannot be read.
     """
     from . import engine_router, wake
     try:
@@ -256,7 +272,7 @@ def activation_hold_s(home):
     if not isinstance(routes, dict):
         return float(ACTIVATION_HOLD_S)
     bound = engine_router.wake_runtime_bound(routes, wake.DEFAULT_TIMEOUT)
-    return float(bound) + QUIET_POLL_S
+    return float(bound) + QUIET_POLL_S + WAKE_LOCK_OVERHEAD_S
 
 
 def run(argv, *, cwd, env, timeout=900):

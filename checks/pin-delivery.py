@@ -306,7 +306,8 @@ def main(argv=None):
     # 600 s in legacy records without quiet_poll_s) plus the activation hold, so created_at
     # reached --stuck-min 60 while a live promotion was still waiting for wakes that had to
     # yield first. The hold bound is the longest candidate wake ceiling in the route table
-    # plus the poll (2220 s at the live 2100 s candidate ceilings), so a wait is aged
+    # plus the quiet poll and the startup/teardown allowance (2520 s at the live 2100 s
+    # candidate ceilings), so a wait is aged
     # against the bound the promotion actually used rather than a fixed minute count.
     since = record.get({"waiting-for-wakes": "waiting_since",
                         "activating": "activation_started_at"}.get(phase))

@@ -3430,7 +3430,7 @@ def test_the_activation_hold_outlasts_the_wake_hard_cap(tree):
     (home / "engine" / "routes.json").write_text(json.dumps(
         {"version": 1, "cool_off_s": 1800, "hard_timeout_s": 4200,
          "roles": {"health": [{"engine": "claude", "model": "claude-haiku-5-5", "account": None}]}}))
-    assert p.activation_hold_s(home) == 4200 + p.QUIET_POLL_S
+    assert p.activation_hold_s(home) == 4200 + p.QUIET_POLL_S + p.WAKE_LOCK_OVERHEAD_S
 
 
 def test_the_activation_hold_follows_the_longest_candidate_cap(tree):
@@ -3449,7 +3449,26 @@ def test_the_activation_hold_follows_the_longest_candidate_cap(tree):
                                "hard_timeout_s": 2100}],
                    "docs": [{"engine": "omp", "model": "opencode-go/deepseek-v4.1-flash",
                              "account": "go-a", "hard_timeout_s": 2100}]}}))
-    assert p.activation_hold_s(home) == 2100 + p.QUIET_POLL_S
+    assert p.activation_hold_s(home) == 2100 + p.QUIET_POLL_S + p.WAKE_LOCK_OVERHEAD_S
+
+
+def test_the_activation_hold_covers_wake_startup_and_teardown_inside_the_lock(tree):
+    """A hard-capped wake can hold the shared dispatch lock past its engine ceiling.
+
+    wake-genome-1798215526610395801 spanned 2,326 s against a 2,100 s ceiling
+    (+226 s startup/teardown while the supervisor held the lock shared), which
+    exceeded the old 2,100 + 120 = 2,220 s hold and could throw away a passing
+    suite if the check stage was short or a wake started late inside the hold.
+    """
+    repo, home, old, sha = tree
+    (home / "engine").mkdir()
+    (home / "engine" / "routes.json").write_text(json.dumps(
+        {"version": 1, "cool_off_s": 1800, "hard_timeout_s": 4200,
+         "roles": {"health": [{"engine": "claude", "model": "claude-haiku-5-5", "account": None,
+                               "hard_timeout_s": 2100}],
+                   "docs": [{"engine": "omp", "model": "opencode-go/deepseek-v4.1-flash",
+                             "account": "go-a", "hard_timeout_s": 2100}]}}))
+    assert p.activation_hold_s(home) >= 2326
 
 
 def test_a_candidate_cap_below_the_soft_deadline_does_not_shorten_the_activation_bound(tree):
@@ -3460,7 +3479,7 @@ def test_a_candidate_cap_below_the_soft_deadline_does_not_shorten_the_activation
         {"version": 1, "cool_off_s": 1800, "hard_timeout_s": 4200,
          "roles": {"novice": [{"engine": "omp", "model": "opencode-go/deepseek-v4.1-flash",
                                "account": "go-a", "hard_timeout_s": 1500}]}}))
-    assert p.activation_hold_s(home) == 1800 + p.QUIET_POLL_S
+    assert p.activation_hold_s(home) == 1800 + p.QUIET_POLL_S + p.WAKE_LOCK_OVERHEAD_S
 
 
 def test_the_activation_hold_takes_the_widest_candidate_cap(tree):
@@ -3475,7 +3494,7 @@ def test_the_activation_hold_takes_the_widest_candidate_cap(tree):
                              "account": "go-a", "hard_timeout_s": 3600},
                             {"engine": "omp", "model": "opencode-go/deepseek-v4.1-flash",
                              "account": "go-a", "hard_timeout_s": 1200}]}}))
-    assert p.activation_hold_s(home) == 3600 + p.QUIET_POLL_S
+    assert p.activation_hold_s(home) == 3600 + p.QUIET_POLL_S + p.WAKE_LOCK_OVERHEAD_S
 
 
 def test_the_activation_hold_falls_back_when_the_route_table_is_unreadable(tree, monkeypatch):
@@ -3517,9 +3536,9 @@ def test_a_promotion_records_the_activation_hold_it_used(tree, monkeypatch):
               previous=old, activate=lambda *a: None, probe=lambda *a, **k: dict(code=0, output="ok"),
               reviewer=lambda *a: None, closure=lambda *a: None,
               wait_s=p.activation_hold_s(home))
-    assert seen["wait_s"] == 4200 + p.QUIET_POLL_S
+    assert seen["wait_s"] == 4200 + p.QUIET_POLL_S + p.WAKE_LOCK_OVERHEAD_S
     record = read_json(list((home / "work/releases").glob("*.json"))[0])
-    assert record["activation_hold_s"] == 4200 + p.QUIET_POLL_S
+    assert record["activation_hold_s"] == 4200 + p.QUIET_POLL_S + p.WAKE_LOCK_OVERHEAD_S
 
 
 def test_a_failed_import_closure_publishes_failed(tree):
