@@ -369,10 +369,15 @@ def observe(home, name: str, value, *, now: float, source: str, event=None, reas
                 and current.get("event") == event)
     if edge:
         _store(home, name, value=value, state=OK, reason=reason, at=now, source=source, event=event)
-    elif reason != (_cause(home, name) or current.get("reason") or ""):
-        # The same reading with a new cause: refresh the cause beside the reading, not in it. A
-        # rewrite of NAME.json is what path units watch, so this must not wake subscribers.
-        write_json(_cause_path(home, name), {"value": value, "event": event, "reason": reason})
+    else:
+        # An explicit empty stored cause ("") is a cause, not an absent one: compare against it
+        # as-is so re-observing a non-empty cause after clearing refreshes the sidecar.
+        cause = _cause(home, name)
+        stored = cause if cause is not None else (current.get("reason") or "")
+        if reason != stored:
+            # The same reading with a new cause: refresh the cause beside the reading, not in it. A
+            # rewrite of NAME.json is what path units watch, so this must not wake subscribers.
+            write_json(_cause_path(home, name), {"value": value, "event": event, "reason": reason})
     _touch_seen(home, name, now)
     return edge
 

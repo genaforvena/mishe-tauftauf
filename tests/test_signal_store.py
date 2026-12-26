@@ -81,6 +81,16 @@ def test_observe_defaults_to_no_reason(home):
     assert store.read(home, "ci", now=1001.0).reason == ""
 
 
+def test_non_empty_cause_after_clear_refreshes_the_sidecar(home):
+    # review-8c2d8093285b: the stored empty cause must compare as a cause, not as absent,
+    # or a later non-empty cause is mistaken for unchanged and never written.
+    store.observe(home, "ci", "GREEN", now=1000.0, source="t", reason="first cause")
+    assert store.observe(home, "ci", "GREEN", now=1001.0, source="t", reason="") is False
+    assert store.read(home, "ci", now=1002.0).reason == ""
+    assert store.observe(home, "ci", "GREEN", now=1003.0, source="t", reason="back again") is False
+    assert store.read(home, "ci", now=1004.0).reason == "back again"
+
+
 def test_silent_source_expires_to_unknown(home):
     store.observe(home, "ci", "GREEN", now=1000.0, source="t")
     sig = store.read(home, "ci", now=1061.0)
