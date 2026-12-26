@@ -182,28 +182,71 @@ const ASCII_BREAK: [bool; 256] = {
     t
 };
 
-// SWAR word test: a byte is a candidate when it is < 0x20 (every ASCII break is)
-// or has the high bit set (any non-ASCII scalar). Eight bytes per test instead of
-// one, for the long all-ASCII bodies that dominate the tape; a flagged word is
-// resolved byte by byte with exactly the old logic, so the break set is unchanged.
+// SWAR word test for non-SSE2 targets: a byte is a candidate when it is
+// < 0x20 (every ASCII break is) or has the high bit set (any non-ASCII
+// scalar). Eight bytes per test; a flagged word is resolved byte by byte with
+// the scalar loop below, so the break set is unchanged.
+#[cfg(not(target_arch = "x86_64"))]
 const SPACE: u64 = 0x2020_2020_2020_2020;
+#[cfg(not(target_arch = "x86_64"))]
 const HI: u64 = 0x8080_8080_8080_8080;
 
 fn first_line(text: &str) -> &str {
     let bytes = text.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if i + 8 <= bytes.len() {
-            let w = u64::from_le_bytes(bytes[i..i + 8].try_into().expect("8 bytes"));
-            // hasless(w, 0x20): a set bit marks a byte below 0x20 (every ASCII
-            // break is). Borrows can bleed between bytes, so a flagged word only
-            // means "resolve this word slowly"; the slow path decides.
-            let low = w.wrapping_sub(SPACE) & !w & HI;
-            if low == 0 && w & HI == 0 {
-                i += 8;
-                continue;
+    let len = bytes.len();
+    let mut i = 0usize;
+    // On x86_64 one 16-byte SSE2 block replaces two SWAR words and finds the
+    // first candidate byte directly (trailing zeros of the movemask) instead
+    // of resolving the whole word byte by byte. The signed compare catches
+    // 0x80..=0xff as negative too, exactly the two candidate classes.
+    #[cfg(target_arch = "x86_64")]
+    if len >= 16 {
+        unsafe {
+            use std::arch::x86_64::*;
+            let space = _mm_set1_epi8(0x20);
+            let mask_at = |at: usize| -> u32 {
+                let v = _mm_loadu_si128(bytes.as_ptr().add(at) as *const __m128i);
+                _mm_movemask_epi8(_mm_cmplt_epi8(v, space)) as u32
+            };
+            let limit = len - 16;
+            loop {
+                if i > limit {
+                    break;
+                }
+                let mask = mask_at(i);
+                if mask != 0 {
+                    i += mask.trailing_zeros() as usize;
+                    break;
+                }
+                i += 16;
+                if i > limit {
+                    // Overlapping final block: the bytes before `i` were all
+                    // clean in the block loop, so their mask bits are zero.
+                    let mask = mask_at(limit);
+                    if mask != 0 {
+                        i = limit + mask.trailing_zeros() as usize;
+                    } else {
+                        i = len;
+                    }
+                    break;
+                }
             }
         }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    while i + 8 <= len {
+        let w = u64::from_le_bytes(bytes[i..i + 8].try_into().expect("8 bytes"));
+        // hasless(w, 0x20): a set bit marks a byte below 0x20 (every ASCII
+        // break is). Borrows can bleed between bytes, so a flagged word only
+        // means "resolve this word slowly"; the slow path decides.
+        let low = w.wrapping_sub(SPACE) & !w & HI;
+        if low == 0 && w & HI == 0 {
+            i += 8;
+            continue;
+        }
+        break;
+    }
+    while i < len {
         let b = bytes[i];
         if b < 0x80 {
             if ASCII_BREAK[b as usize] {
@@ -439,8 +482,8 @@ fn valid_slug(s: &str) -> bool {
 }
 
 // wall_text.addressed(entry, role): the permission form, then the canonical DM.
-fn addressed(e: &Frame<'_>, role: &str) -> bool {
-    let first = first_line(&e.body);
+// `first` is `first_line(&e.body)`, computed once per entry by the fold.
+fn addressed(e: &Frame<'_>, role: &str, first: &str) -> bool {
     if e.source == "operator/permissions" {
         if let Some(rest) = first.strip_prefix("[permission] id=") {
             if let Some((_, tail)) = rest.split_once(" decision=") {
@@ -639,61 +682,138 @@ fn eq_ignore_case(c: char, want: char) -> bool {
         || matches!((want, c), ('s', '\u{17f}') | ('k', '\u{212a}') | ('i', '\u{131}') | ('i', '\u{130}'))
 }
 
+// Match the literal `lit` against `s` from `pos` with Python's ASCII-letter
+// IGNORECASE (eq_ignore_case keeps the four non-ASCII `re` foldings). The
+// byte loop is the all-ASCII path; a non-ASCII byte on either side falls back
+// to scalar char matching from the same boundary.
+fn match_ignore_case(s: &str, mut pos: usize, lit: &str) -> Option<usize> {
+    let sb = s.as_bytes();
+    let lb = lit.as_bytes();
+    let mut j = 0usize;
+    while j < lb.len() {
+        let b = *sb.get(pos)?;
+        if b < 0x80 && lb[j] < 0x80 {
+            if !b.eq_ignore_ascii_case(&lb[j]) {
+                return None;
+            }
+            pos += 1;
+            j += 1;
+        } else {
+            let mut rest = &s[pos..];
+            for want in lit[j..].chars() {
+                let c = rest.chars().next()?;
+                if !eq_ignore_case(c, want) {
+                    return None;
+                }
+                rest = &rest[c.len_utf8()..];
+            }
+            return Some(s.len() - rest.len());
+        }
+    }
+    Some(pos)
+}
+
+fn is_ascii_py_space(b: u8) -> bool {
+    b == b' ' || (b >= 0x09 && b <= 0x0d) || (b >= 0x1c && b <= 0x1f)
+}
+
+fn skip_py_space(s: &str, mut pos: usize) -> usize {
+    let sb = s.as_bytes();
+    while pos < sb.len() {
+        let b = sb[pos];
+        if b < 0x80 {
+            if is_ascii_py_space(b) {
+                pos += 1;
+            } else {
+                break;
+            }
+        } else {
+            let c = s[pos..].chars().next().expect("valid UTF-8");
+            if is_py_space(c) {
+                pos += c.len_utf8();
+            } else {
+                break;
+            }
+        }
+    }
+    pos
+}
+
 // One alternative of `(?:SOURCE\s+|ME\s+)?to[=\s]\s*([a-z][a-z0-9-]*)(?![\w/-])` anchored at the start
 // (`_natural_dm_pattern`, re.IGNORECASE). `prefix` is None for the skipped optional group. Returns the
 // lower-cased name group when this alternative matches.
 fn natural_alt(s: &str, prefix: Option<&str>) -> Option<String> {
-    let mut rest = s;
+    let mut pos = 0usize;
     if let Some(p) = prefix {
-        for b in p.chars() {
-            let c = rest.chars().next()?;
-            if !eq_ignore_case(c, b) {
-                return None;
-            }
-            rest = &rest[c.len_utf8()..];
-        }
-        let trimmed = rest.trim_start_matches(is_py_space);
-        if trimmed.len() == rest.len() {
+        pos = match_ignore_case(s, pos, p)?;
+        let trimmed = skip_py_space(s, pos);
+        if trimmed == pos {
             return None;
         }
-        rest = trimmed;
+        pos = trimmed;
     }
-    for b in "to".chars() {
-        let c = rest.chars().next()?;
-        if !eq_ignore_case(c, b) {
+    pos = match_ignore_case(s, pos, "to")?;
+    let sb = s.as_bytes();
+    let sep = *sb.get(pos)?;
+    let sep_len = if sep == b'=' {
+        1
+    } else if sep < 0x80 {
+        if !is_ascii_py_space(sep) {
             return None;
         }
-        rest = &rest[c.len_utf8()..];
-    }
-    let sep = rest.chars().next()?;
-    if sep != '=' && !is_py_space(sep) {
-        return None;
-    }
-    rest = rest[sep.len_utf8()..].trim_start_matches(is_py_space);
-    let first = rest.chars().next()?;
+        1
+    } else {
+        let c = s[pos..].chars().next()?;
+        if !is_py_space(c) {
+            return None;
+        }
+        c.len_utf8()
+    };
+    pos = skip_py_space(s, pos + sep_len);
+    let first = *sb.get(pos)?;
     if !first.is_ascii_alphabetic() {
         return None;
     }
-    let len = rest
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
-        .map(|c| c.len_utf8())
-        .sum::<usize>();
-    if let Some(next) = rest[len..].chars().next() {
-        if is_py_word(next) || next == '/' || next == '-' {
-            return None;
+    let start = pos;
+    while pos < sb.len() {
+        let b = sb[pos];
+        if b.is_ascii_alphanumeric() || b == b'-' {
+            pos += 1;
+        } else {
+            break;
         }
     }
-    Some(rest[..len].to_ascii_lowercase())
+    if pos < sb.len() {
+        let b = sb[pos];
+        if b < 0x80 {
+            if b.is_ascii_alphanumeric() || b == b'_' || b == b'/' || b == b'-' {
+                return None;
+            }
+        } else {
+            let c = s[pos..].chars().next().expect("valid UTF-8");
+            if is_py_word(c) || c == '/' || c == '-' {
+                return None;
+            }
+        }
+    }
+    Some(s[start..pos].to_ascii_lowercase())
 }
 
 // `_dm_recipient_of` for the prose path with roles = (role,): the named role counts only when it is ROLE
 // and the sender is not ROLE. Alternatives are tried in the regex's order: source, own role, none.
+// When `me == source` (every source without a `mind/` prefix) the second alternative is identical to
+// the first, so it is skipped instead of re-scanning the first line.
 fn natural_names(first: &str, source: &str, me: &str, role: &str) -> bool {
-    for prefix in [Some(source), Some(me), None] {
-        if let Some(name) = natural_alt(first, prefix) {
+    if let Some(name) = natural_alt(first, Some(source)) {
+        return name == role && role != me;
+    }
+    if me != source {
+        if let Some(name) = natural_alt(first, Some(me)) {
             return name == role && role != me;
         }
+    }
+    if let Some(name) = natural_alt(first, None) {
+        return name == role && role != me;
     }
     false
 }
@@ -825,9 +945,10 @@ fn newer(cand: &(Stamp, SeqKey, usize), prev: &(Stamp, SeqKey, usize)) -> bool {
 // what the view selects. A kept index is retained (`held`) so the digest and
 // `--view` need no second read of the tape; an unkept entry is dropped here.
 fn fold_entry(row: &mut Row, e: &Frame<'_>, i: usize, role: &str) {
+    let first = first_line(&e.body);
     let mut kept = false;
     if e.source == "seed" {
-        let receipt = first_line(&e.body);
+        let receipt = first;
         match obs_match(receipt) {
             Some(r) => {
                 if r == role {
@@ -909,7 +1030,7 @@ fn fold_entry(row: &mut Row, e: &Frame<'_>, i: usize, role: &str) {
             }
         }
     }
-    if addressed(e, role) {
+    if addressed(e, role, first) {
         row.push_bounded(List::Inbox, i, 12);
         kept = true;
     }
@@ -1447,26 +1568,24 @@ mod tests {
             ("to rust-plan \u{2014} heads-up on one commit", "steward", "rust-plan", true),
         ];
         for (body, source, role, want) in rows {
-            let got = addressed(&entry(source, body), role);
+            let got = addressed(&entry(source, body), role, first_line(body));
             assert_eq!(got, *want, "body={body:?} source={source:?} role={role:?}");
         }
     }
 
-    // `first_line` skips whole 8-byte words only when every byte is 0x20..=0x7f.
-    // These rows place each Python splitlines break at every offset around a word
-    // boundary, and cover controls below 0x20 that are NOT breaks (the SWAR test
-    // flags them; the slow path must still decline to cut) and non-ASCII scalars.
+    // `first_line` breaks at the first Python splitlines character over the
+    // vectorised 16-byte scan and the scalar fallback.
     #[test]
     fn first_line_matches_splitlines_breaks_at_word_offsets() {
-        let ascii = "abcdefghijklmnopqrstuvwxyz";
+        let ascii = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcd";
         let breaks = ['\n', '\r', '\u{b}', '\u{c}', '\u{1c}', '\u{1d}', '\u{1e}', '\u{85}', '\u{2028}', '\u{2029}'];
-        for off in 0..=12 {
+        for off in 0..=40 {
             for b in breaks {
                 let text = format!("{}{b}tail", &ascii[..off]);
                 assert_eq!(first_line(&text), &ascii[..off], "offset={off} break={b:?}");
             }
         }
-        // UTF-8 multi-byte scalars inside the 8-byte window and short tails.
+        // UTF-8 multi-byte scalars inside the 16-byte block and short tails.
         for n in 1..=12 {
             for scalar in ['é', '中', '🦀'] {
                 let prefix: String = std::iter::repeat(scalar).take(n).collect();
@@ -1477,9 +1596,13 @@ mod tests {
                 assert_eq!(first_line(&long), want.as_str(), "n={n} scalar={scalar:?}");
             }
         }
-        // Controls below 0x20 that splitlines does not break on.
-        let controls = "abcd\u{1}efgh\u{1f}ij\nrest";
-        assert_eq!(first_line(controls), "abcd\u{1}efgh\u{1f}ij");
+        // Controls below 0x20 that splitlines does not break on, across a
+        // 16-byte block boundary and inside the overlapping final block.
+        let controls = "abcd\u{1}efgh\u{1f}ijklmnop\u{1}qrstuvwxyz\u{1}ABCDEF\u{1f}G\nrest";
+        assert_eq!(
+            first_line(controls),
+            "abcd\u{1}efgh\u{1f}ijklmnop\u{1}qrstuvwxyz\u{1}ABCDEF\u{1f}G"
+        );
         assert_eq!(first_line("abc\u{1}def"), "abc\u{1}def");
         assert_eq!(first_line(""), "");
         assert_eq!(first_line("short"), "short");
@@ -1509,7 +1632,7 @@ mod tests {
 
         ];
         for (body, source, role, want) in rows {
-            let got = addressed(&entry(source, body), role);
+            let got = addressed(&entry(source, body), role, first_line(body));
             assert_eq!(got, *want, "body={body:?} source={source:?} role={role:?}");
         }
     }
