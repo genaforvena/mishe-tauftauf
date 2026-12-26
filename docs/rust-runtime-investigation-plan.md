@@ -9862,3 +9862,35 @@ was not yet paired after the split), or the `Store::row` map lookup share;
 the fold's remaining items are each below the 2% bar. Re-run paired
 callgrind on a quiet host with `/var/tmp/rp-ab-20261225/` (store.slice is
 the warmed all-hit store for the 20 MB slice).
+
+### 10.332 The kind-decode skip is refuted: UTF-8 validity is part of the row type rule (2026-12-26)
+
+A prior wake left an uncommitted edit to `rust/mishe-records/src/store.rs`
+that skipped `std::str::from_utf8` on the `kind` column (and the
+`sqlite3_value_text`/bytes read) whenever `want_kind` is false, keeping a
+NULL or non-TEXT kind a miss. That edit is refuted by the crate's existing
+contract test `store::tests::raw_scan_matches_safe_reader_on_the_type_rule`:
+it inserts `CAST(x'80' AS TEXT)` as `kind` and asserts `Kind::Missing` and
+`rows.len()==5` for **both** `want_kind=true` and `false`, and asserts the
+point path and the scan path return the same outcome per digest. A TEXT
+kind with invalid UTF-8 is a miss in the type rule (it would fail Python
+`sqlite3`'s UTF-8 decode of that column), so validation cannot be skipped
+just because the role view discards the value. The audit checked every
+column cost: `from_utf8` self cost is 17.2M Ir / 2.1% in 10.331, so the
+edit could only have saved at most that while breaking the contract.
+- Running `cargo test --manifest-path rust/mishe-records/Cargo.toml` with
+  the edit showed 12 passed / 1 failed, the failure at
+  `raw_scan_matches_safe_reader_on_the_type_rule` (panicked on the
+  `invalid_kind` `Kind::Missing` assertion with `want_kind=false`).
+- Reverted the working tree (`git checkout -- rust/mishe-records/src/store.rs`);
+  `mishe-records` (13/13) and `mishe-role-view` (10/10) tests pass on the
+  clean tree. No runtime bytes changed, no commit beyond this note.
+
+Standing question: unchanged. The store scan remains the main seam
+(10.331); the remaining ~48.9M Ir `sqlite3_column_value` and 35.6M Ir
+scan-map insert/rehash are the next measurable candidates, but narrowing
+columns when `want_kind` is false cannot skip the `kind` column's type
+and UTF-8 rule. Golden differential contract unchanged
+(`tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
+plus identical first-line `view_digest` and `decisions=` split on the same
+warmed store).
