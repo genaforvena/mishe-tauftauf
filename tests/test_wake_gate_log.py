@@ -97,7 +97,8 @@ def test_end_row_without_receipt_records_unknown_result(tmp_path):
     wake_gate_log.record_end(tmp_path, "system1", "k9", state="unknown", detail="engine timed out")
     row = _rows(tmp_path)[-1]
     assert row == {"kind": "end", "role": "system1", "key": "k9", "ts": row["ts"],
-                   "state": "unknown", "result": None, "detail": "engine timed out"}
+                   "state": "unknown", "result": None, "model": None,
+                   "detail": "engine timed out"}
 
 
 def test_logging_failure_never_raises(tmp_path):

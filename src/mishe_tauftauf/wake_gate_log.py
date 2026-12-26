@@ -226,8 +226,11 @@ def record_end(home, role: str, key: str, *, state: str, detail: str) -> None:
         receipt = state_files.read_json(yielding.receipt_path(home, key))
         if receipt is not None:
             result = receipt.get("result")
+        snapshot = state_files.read_json(yielding.snapshot_path(home, key))
+        model = snapshot.get("model") if isinstance(snapshot, dict) else None
         _append(log_path(home), {"kind": "end", "role": role, "key": key, "ts": int(time.time()),
-                                 "state": state, "result": result, "detail": (detail or "")[:200]})
+                                 "state": state, "result": result, "model": model,
+                                 "detail": (detail or "")[:200]})
     except Exception:  # noqa: BLE001 - shadow logging must not affect the wake
         return
 
