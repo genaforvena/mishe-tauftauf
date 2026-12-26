@@ -1562,7 +1562,8 @@ fold. Wrapped blocks are never sliced mid-line (live 2026-12-26 17:16Z: the cut 
 the rssi-motion line at `... 1605 buckets (239` and lost the active count, RSSI age and
 60m companion state). In that fallback it reserves the `rssi vantages` block as one
 compact row naming every vantage verdict (the same row as the vantage collapse below;
-only when no vantage line parses does it keep just the block's first row), and the
+when no vantage line parses or the compact row would exceed MAX_WIDTH, it keeps just
+the block's first row), and the
 `latest bedroom camera attempt` block's first row (whole clauses) and the
 `map confidence` block before keeping core blocks, because the negative-budget
 branch otherwise drops the entire derived suffix (live 2026-12-26 18:08Z neither
