@@ -7,10 +7,15 @@ the parse decisions. The binary is checked against those, not against a
 mock: a fake network would prove nothing.
 
 Skipped with a reason when no binary resolves (MISHE_NETWORK_PROBE_BIN, then
-the site install), because the site install does not exist yet.
+the site install), because the site install does not exist yet. The live row
+tests also skip where the kernel refuses an unprivileged ICMP datagram socket
+(a GitHub-hosted runner's default net.ipv4.ping_group_range): the probe then
+correctly exits 3 (UNKNOWN) without a row, and the echo framing/summary that
+needs no kernel is covered by the Rust unit tests (`cargo test`).
 """
 import json
 import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -33,6 +38,29 @@ def binary():
 BIN = binary()
 
 
+def icmp_socket_available():
+    """True when this kernel lets an unprivileged ICMP datagram socket open.
+
+    The probe's gateway echo needs this; without it the probe exits 3 (UNKNOWN)
+    and writes no row, which is the right production answer but means the live
+    row tests have nothing to inspect (Rust unit tests cover the echo itself).
+    """
+    try:
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP).close()
+    except OSError:
+        return False
+    return True
+
+
+def require_live_probe():
+    import pytest
+    if BIN is None:
+        pytest.skip("no mishe-network-probe binary resolves")
+    if not icmp_socket_available():
+        pytest.skip("unprivileged ICMP socket unavailable here (ping_group_range); "
+                    "Rust unit tests cover the echo framing and summary")
+
+
 def run(home, timeout=90):
     """Run the probe into a scratch home; return (exit code, last row or None)."""
     done = subprocess.run([str(BIN), "--home", str(home)], capture_output=True, text=True,
@@ -53,9 +81,7 @@ def test_binary_resolves_or_skip():
 
 def test_row_has_the_python_shape(tmp_path):
     """One row, with exactly the fields and nesting the retired Python probe wrote."""
-    import pytest
-    if BIN is None:
-        pytest.skip("no mishe-network-probe binary resolves")
+    require_live_probe()
     code, row, _ = run(tmp_path)
     assert code in (0, 2), f"a probe that ran must report healthy (0) or down (2), not {code}"
     assert row is not None, "the probe wrote no row"
@@ -87,9 +113,7 @@ def test_row_has_the_python_shape(tmp_path):
 
 
 def test_each_run_appends_exactly_one_row(tmp_path):
-    import pytest
-    if BIN is None:
-        pytest.skip("no mishe-network-probe binary resolves")
+    require_live_probe()
     run(tmp_path)
     run(tmp_path)
     path = tmp_path / "network" / "probe.jsonl"
@@ -117,9 +141,7 @@ def test_unknown_argument_is_a_usage_error(tmp_path):
 
 def test_verdict_text_matches_the_python_probe(tmp_path):
     """The stdout verdict is the Python probe's text, byte for byte."""
-    import pytest
-    if BIN is None:
-        pytest.skip("no mishe-network-probe binary resolves")
+    require_live_probe()
     code, row, out = run(tmp_path)
     gateway_down = row["gateway"] is None or row["gateway"]["loss_pct"] >= 50
     internet_down = not any(site["ok"] for site in row["internet"].values())
@@ -150,9 +172,7 @@ def test_probe_never_writes_a_quiet_network_when_it_cannot_run(tmp_path):
 
 
 def test_row_is_appended_to_the_site_home_the_caller_names(tmp_path):
-    import pytest
-    if BIN is None:
-        pytest.skip("no mishe-network-probe binary resolves")
+    require_live_probe()
     home = tmp_path / "elsewhere"
     run(home)
     assert (home / "network" / "probe.jsonl").is_file()
@@ -161,9 +181,7 @@ def test_row_is_appended_to_the_site_home_the_caller_names(tmp_path):
 
 def test_json_row_is_compact_and_single_line(tmp_path):
     """The Python probe wrote compact JSON on one line; the reader parses rows per line."""
-    import pytest
-    if BIN is None:
-        pytest.skip("no mishe-network-probe binary resolves")
+    require_live_probe()
     run(tmp_path)
     line = (tmp_path / "network" / "probe.jsonl").read_text().splitlines()[-1]
     assert "\n" not in line
