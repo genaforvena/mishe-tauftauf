@@ -219,6 +219,11 @@ def produce(home, repo, *, wake: str | None = None, window: int = DEFAULT_WINDOW
     """
     now = time.time() if now is None else now
     home, repo = Path(home), Path(repo)
+    # A producer observes an existing site home; it never creates one. Observed 2026-12-26 06:47Z:
+    # a wake mistyped the site home path and this producer mkdir'd `signals/` under the typo, leaving
+    # stray site-home trees in the repo root and beside the checkout. Refuse before any write.
+    if not home.is_dir():
+        raise FileNotFoundError(f"site home does not exist: {home}")
     cursors = read_cursors(home)
     sha = head_sha(repo)
     commits = read_log(repo, rev_range(repo, [cursors.get(name) for name in SUBSCRIBERS], window))
@@ -345,6 +350,8 @@ def observe_system1(home, report: dict, *, now: float) -> None:
 
 def observe_unknown_all(home, reason: str, *, now: float) -> None:
     """Mark every repo-change signal UNKNOWN; each signal's own failure is recorded separately."""
+    if not Path(home).is_dir():
+        return
     for name in (SIGNAL, PUB_SIGNAL, SYSTEM1_SIGNAL):
         try:
             signal_store.observe_unknown(Path(home), name, now=now,

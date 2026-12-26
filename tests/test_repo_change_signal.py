@@ -191,6 +191,21 @@ def test_unreadable_repo_raises_so_the_caller_can_observe_unknown(tmp_path):
         rcs.produce(home, tmp_path / "not-a-repo", now=1.0)
 
 
+def test_produce_refuses_nonexistent_home_without_creating_it(tmp_path, repo):
+    """A mistyped --home must not become a stray site home: refuse before mkdir."""
+    home = tmp_path / "typo-home"
+    with pytest.raises(FileNotFoundError):
+        rcs.produce(home, repo, now=1.0)
+    assert not home.exists()
+
+
+def test_main_nonexistent_home_exits_3_without_creating_it(tmp_path, repo, capsys):
+    home = tmp_path / "typo-home"
+    assert rcs.main(["--home", str(home), "--repo", str(repo)]) == 3
+    assert not home.exists()
+    assert "UNKNOWN" in capsys.readouterr().err
+
+
 def test_builtin_on_a_non_repo_observes_unknown_not_green(tmp_path, monkeypatch):
     from mishe_tauftauf import producers, signal_store
 
