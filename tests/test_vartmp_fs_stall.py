@@ -323,6 +323,28 @@ def test_unstarted_trip_probe_timeout_is_excluded_not_a_stall(tmp_path):
     assert "containment trip" not in lines[0]
 
 
+def test_guard_probe_timeout_overlapping_dual_probe_stall_is_one_episode(tmp_path):
+    # 2026-12-26 17:29:54Z: dual probe logged vartmp 5.7647s at .468; the guard started at
+    # ~.912 and stamped its timeout receipt at 17:30:00.119 for 5.2069s. Its completion
+    # timestamp is 5.65s after the dual-probe start, so clustering raw timestamps counted
+    # one disk stall as two episodes.
+    state = tmp_path / "containment"
+    state.mkdir()
+    at = NOW - 94.54
+    (state / f"pressure-{int(at * 1e9)}.json").write_text(json.dumps({
+        "at": at, "warning": True,
+        "observation": {"io_pressure": 11.47, "probes": {"io": {
+            "timed_out": True, "seconds": 5.2069,
+            "stderr": "phase=start\nphase=opened\nphase=write\nphase=flush\nphase=fsync\n"}}}}))
+    records = [row(), row(at=NOW - 100, event="slow", total=5.7647,
+                          create=0.0001, write=0.0, fsync=3.2228, unlink=2.5418, psi_io=34.64)]
+    code, lines = mod.evaluate(records, NOW, containment_state=state)
+    assert code == 2
+    assert "1 /var/tmp stall episode" in lines[0]
+    assert "worst total 5.7647s: fsync 3.2228s" in lines[0]
+    assert "1 guard io-probe stall receipt(s) (1 timeout)" in lines[0]
+
+
 def test_guard_probe_timeout_only_without_any_dual_probe_stall_is_red(tmp_path):
     state = tmp_path / "containment"
     state.mkdir()

@@ -51,7 +51,13 @@ stall, and it is excluded (and counted) whether the receipt is a pressure record
 or a trip archive. 2026-12-21 19:28:10Z: the trip archive's io probe had empty
 stderr and io_pressure 0.0; counting its own trip time as a stall also made the
 trip appear "inside a stall span" circularly. Guard receipts are merged within
-one episode and named separately in the FAIL line.
+one episode and named separately in the FAIL line. The guard stamps its receipt
+after the probe finishes (``record_pressure`` calls ``time.time()`` after
+``observe``), while dual-probe rows are stamped at probe start. Each guard row is
+therefore placed at ``at - total``: on 2026-12-26 17:29:54Z the dual probe logged
+a 5.76 s /var/tmp stall and the guard timeout receipt was stamped at 17:30:00.12Z
+for 5.21 s — the same stall. Clustering receipt completion times counted it as
+two episodes.
 
 The FAIL line also names any containment trip stamped inside one stall episode's
 own span (not the global first-to-last span across separate episodes), with its
@@ -179,7 +185,9 @@ def guard_io_stalls(state: Path, now: float) -> list[dict]:
             if not entered:
                 excluded_unstarted.append(path.name)
                 continue
-        row = {"dir": TARGET, "at": float(at), "event": "slow", "total": total,
+        # The receipt is stamped when the bounded probe finished; store its start so the
+        # span (at..at+total) and episode clustering match dual-probe slow rows.
+        row = {"dir": TARGET, "at": float(at) - total, "event": "slow", "total": total,
                "guard_io_probe": True, "timed_out": timed_out}
         io_pressure = observation.get("io_pressure")
         if isinstance(io_pressure, (int, float)) and not isinstance(io_pressure, bool):
