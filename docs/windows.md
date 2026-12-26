@@ -15,7 +15,8 @@ one is `genome`, running on a Claude model):
 ## The wake log
 
 The wake log has no mind. It shows every role's wakes as they start, settle and report, whichever
-engine and model ran them. The lines it writes are `WAKE`, `MODEL`, `SETTLED` and `OUTPUT`.
+engine and model ran them. The block labels it writes are `WAKE`, `MODEL`, `RUNNING`, `SETTLED`
+and `OUTPUT`.
 
 A `WAKE` line appears once the wake-start record is written, and waits up to five minutes
 for a model: while no model is selected yet, a start with no settlement is held back. After
@@ -26,6 +27,11 @@ fallback, or a new selection), the tape appends a `MODEL` line with the current 
 including `model: none ran` when every candidate was refused. `SETTLED` and `OUTPUT` name
 the last model that actually ran, or `none ran`; a wake that ends without any model evidence
 stays `UNKNOWN`.
+
+While a wake runs, a `RUNNING` block appears at each ten-minute mark (starts older than two hours
+are treated as stale and get none): for an `omp` wake it carries the mind's latest words and last
+tool call, while a Claude wake says its engine reports output when the wake ends. See
+[the wakes window in Mesh](mesh.md#roles-and-live-views) for the full progress rules.
 
 ![The wake log: wake, settled and output blocks for several roles](screens/wakes-window.png)
 
