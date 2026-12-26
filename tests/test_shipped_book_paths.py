@@ -17,7 +17,11 @@ the ``.gitignore`` rules that exclude them, and the skill was not updated.
 These tests exercise the detector against synthetic trees, so a regression in
 the detector is caught without depending on the plant's own history staying
 broken, and they assert the CI wiring, so removing the step fails the suite
-rather than silently re-opening the hole.
+rather than silently re-opening the hole.  The missing-file cases run against a
+throwaway repository with explicit ignore rules, not this checkout's mutable
+``.gitignore``: when ``docs/operating.md`` (d5d351c0e) and ``docs/recovery.md``
+(32ca9d04c) became shipped, fixtures that named them stopped being excluded
+and broke pin promotion twice.
 """
 from __future__ import annotations
 
@@ -45,18 +49,39 @@ def make_tree(tmp: Path, pages: dict[str, str]) -> Path:
     return tmp
 
 
-def test_the_gate_rejects_a_procedure_that_names_a_file_the_clone_lacks(tmp_path):
-    """A directive naming an excluded file must fail, not warn.
+def fixture_repo(tmp: Path) -> Path:
+    """A throwaway worktree whose ignore rules do not drift with this checkout.
 
-    ``docs/decision-models.md`` is still excluded by ``.gitignore`` and absent
-    from the shipped tree; ``docs/operating.md`` (d5d351c0e) and
-    ``docs/recovery.md`` (32ca9d04c) were un-ignored now that they ship, so
-    neither is a file a clone lacks.
+    The detector asks git which absent paths are deliberately excluded.  Using
+    the live repository for that made synthetic fixtures depend on maintenance
+    of its ``.gitignore``: un-ignoring two now-shipped docs broke promotion.
+    """
+    repo = tmp / "fixture-repo"
+    repo.mkdir(exist_ok=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+    (repo / ".gitignore").write_text(
+        "AGENTS.md\n"
+        "docs/decision-models.md\n"
+        "docs/how-it-works.md\n"
+        "operator/\n"
+        "artifacts/\n"
+        ".mishe-*\n",
+        encoding="utf-8",
+    )
+    return repo
+
+
+def test_the_gate_rejects_a_procedure_that_names_a_file_the_clone_lacks(tmp_path):
+    """A directive naming an ignored file must fail, not warn.
+
+    The fixture repository explicitly excludes ``docs/decision-models.md``;
+    the real repository un-ignored ``docs/operating.md`` and ``docs/recovery.md``
+    when they became tracked and shipped.
     """
     make_tree(tmp_path, {
         "README.md": "Read `docs/decision-models.md` before you change anything.\n",
     })
-    result = run_check(tmp_path, repo=REPO)
+    result = run_check(tmp_path, repo=fixture_repo(tmp_path))
     assert result.returncode == 2, result.stdout + result.stderr
     assert "docs/decision-models.md" in result.stdout
     assert "FAIL" in result.stdout
@@ -69,7 +94,7 @@ def test_the_gate_rejects_a_missing_skill_reference(tmp_path):
             "Read the checkout's `AGENTS.md`, `README.md`, and the relevant\n"
             "sections of `docs/getting-started.md`.\n",
     })
-    result = run_check(tmp_path, repo=REPO)
+    result = run_check(tmp_path, repo=fixture_repo(tmp_path))
     assert result.returncode == 2, result.stdout + result.stderr
     assert "AGENTS.md" in result.stdout
 
@@ -80,7 +105,7 @@ def test_the_gate_leaves_a_sound_book_alone(tmp_path):
         "README.md": "Read `docs/getting-started.md` before you plant.\n",
         "docs/getting-started.md": "Plant the site and watch one task.\n",
     })
-    result = run_check(tmp_path, repo=REPO)
+    result = run_check(tmp_path, repo=fixture_repo(tmp_path))
     assert result.returncode == 0, result.stdout + result.stderr
     assert "OK" in result.stdout
 
@@ -97,7 +122,7 @@ def test_the_gate_ignores_a_site_relative_path(tmp_path):
             "`mishe engine accounts` lists the pools recorded in\n"
             "`engine/accounts.json` in the site home.\n",
     })
-    result = run_check(tmp_path, repo=REPO)
+    result = run_check(tmp_path, repo=fixture_repo(tmp_path))
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -114,7 +139,7 @@ def test_the_gate_ignores_the_plant_local_namespace(tmp_path):
             "Its log stays at `.mishe-tauftauf/decision-log/dm-triage.jsonl`,\n"
             "written at the wake mail seam and read by nobody for dispatch.\n",
     })
-    result = run_check(tmp_path, repo=REPO)
+    result = run_check(tmp_path, repo=fixture_repo(tmp_path))
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -124,7 +149,7 @@ def test_the_gate_ignores_a_path_explicitly_relative_to_the_site_home(tmp_path):
             '- **registry**: `operator/window-registry.json` in the site home, '
             'the list of windows (see "Restoring missing windows" below).\n',
     })
-    result = run_check(tmp_path, repo=REPO)
+    result = run_check(tmp_path, repo=fixture_repo(tmp_path))
     assert result.returncode == 0, result.stdout + result.stderr
 
 def test_the_gate_ignores_a_site_home_prefixed_path(tmp_path):
@@ -140,7 +165,7 @@ def test_the_gate_ignores_a_site_home_prefixed_path(tmp_path):
             "`SITE_HOME/work/system1-20261212-offer-cut/variants.py`, artifact "
             "`SITE_HOME/artifacts/commit-risk-offer-overcall-20261212.txt`).\n",
     })
-    result = run_check(tmp_path, repo=REPO)
+    result = run_check(tmp_path, repo=fixture_repo(tmp_path))
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -150,7 +175,7 @@ def test_the_gate_still_reports_other_paths_in_the_same_sentence(tmp_path):
                      "`operator/window-registry.json` in the site home, "
                      "then consult `docs/decision-models.md` in the checkout.\n",
     })
-    result = run_check(tmp_path, repo=REPO)
+    result = run_check(tmp_path, repo=fixture_repo(tmp_path))
     assert result.returncode == 2, result.stdout + result.stderr
     assert "MISSING FILE  README.md -> docs/how-it-works.md" in result.stdout
     assert "MISSING FILE  README.md -> docs/decision-models.md" in result.stdout
@@ -167,7 +192,7 @@ def test_the_gate_ignores_a_path_that_is_not_excluded(tmp_path):
     make_tree(tmp_path, {
         "README.md": "See `docs/never-existed.md` for details.\n",
     })
-    result = run_check(tmp_path, repo=REPO)
+    result = run_check(tmp_path, repo=fixture_repo(tmp_path))
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -180,7 +205,7 @@ def test_the_gate_ignores_a_bare_mention_without_a_directive(tmp_path):
     make_tree(tmp_path, {
         "README.md": "The plant writes `docs/operating.md` in some setups.\n",
     })
-    result = run_check(tmp_path, repo=REPO)
+    result = run_check(tmp_path, repo=fixture_repo(tmp_path))
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -190,7 +215,7 @@ def test_the_gate_ignores_historical_records(tmp_path):
         "research/field-review/reviews/example--critique--2026-10-29.md":
             "The review asked to update `docs/wall-coordination.md`.\n",
     })
-    result = run_check(tmp_path, repo=REPO)
+    result = run_check(tmp_path, repo=fixture_repo(tmp_path))
     assert result.returncode == 0, result.stdout + result.stderr
 
 
