@@ -368,6 +368,26 @@ def test_default_review_enqueue_uses_sha_and_retains_pending(tree, monkeypatch):
     assert read_json(home/"work/reviews"/f"{sha}.json")["state"]=="pending"
 
 
+def test_sibling_site_review_units_use_its_prefix_and_slice(tree, monkeypatch):
+    # A sibling site shares the one user manager: its review units must carry
+    # the site's own prefix so the host own-slice drop-in matches them, and run
+    # in its own plants slice, never the main plant's (drift-across-sites,
+    # 2026-12-26 06:31Z).
+    repo,home,old,sha=tree
+    write_json(home/"plant.json",{"prefix":"tgft"})
+    calls=[]
+    monkeypatch.setattr(p.subprocess,"run",lambda argv,**kwargs:calls.append(argv))
+    p.enqueue_review(home,dict(sha=sha,id="release",source=str(repo)))
+    assert f"--unit=tgft-release-review-{sha[:12]}" in calls[0]
+    assert "--slice=tgft-plants.slice" in calls[0]
+    assert not any(a.startswith("--slice=mishe-") for a in calls[0])
+    launched=[]
+    p.schedule_review_retry(home,dict(id="old",sha=sha,previous=old,source=str(repo)),
+                            due=time.time()+60,runner=lambda argv,**kw:launched.append(argv))
+    assert any(a.startswith(f"--unit=tgft-release-review-retry-{sha[:12]}-") for a in launched[0])
+    assert "--slice=tgft-plants.slice" in launched[0]
+
+
 def test_review_retry_runs_the_pin_not_the_reviewed_tree(tree):
     # d4297d91's retry merged at 06:35 on 2026-11-18 under its own pre-fix tree,
     # after the pin had moved to the classification fix, and raised a fix/revert
@@ -2308,7 +2328,7 @@ def test_a_merged_verdict_clears_and_stops_the_retry_rung(tree, monkeypatch):
     write_json(queued,dict(id=identity,result=dict(review=dict(clear=True)),merged=False))
     stopped=[]
     monkeypatch.setattr(p.units,"live_review_retry_units",
-        lambda: {sha[:12]: {"timers": (timer,), "services": ()}})
+        lambda prefix=None: {sha[:12]: {"timers": (timer,), "services": ()}})
     monkeypatch.setattr(p,"_stop_timers",lambda names: stopped.extend(names))
     now=[0.0]
     p.merge_review(home,queued,sleep=lambda s:now.__setitem__(0,now[0]+s),clock=lambda:now[0],retry_s=2.0)

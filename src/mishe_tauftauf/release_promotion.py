@@ -1093,6 +1093,30 @@ def _review_path(home):
     return prefix + (os.pathsep + inherited if inherited else "")
 
 
+def _site_prefix(home):
+    """The plant prefix bound to ``site home`` (``plant.json``, else the live registry), default ``mishe``."""
+    from .plant_lock import prefix_for
+    return prefix_for(Path(home), Path.home() / ".config" / "systemd" / "user") or "mishe"
+
+
+def _review_unit_prefix(home):
+    """This site's transient review unit prefix: ``<prefix>-release-review-``.
+
+    Each plant's units share the one user manager, so a sibling site's review
+    must not run as ``mishe-release-review-*``: its host drop-in
+    (``<prefix>-.service.d/zzzz-own-slice.conf``) only matches ``<prefix>-*``
+    units, and an explicit ``--slice=mishe-plants.slice`` put sibling review
+    work in the main plant's budget (measured 2026-12-26: 43 sibling review
+    starts in 24h, drift-across-sites named them at 06:31Z).
+    """
+    return f"{_site_prefix(home)}-release-review-"
+
+
+def _review_slice(home):
+    """The site's own plants slice, derived from the same bound prefix."""
+    return f"{_site_prefix(home)}-plants.slice"
+
+
 def enqueue_review(home, record):
     root = Path(home)/"work/reviews"; root.mkdir(parents=True, exist_ok=True)
     path = review_queue_path(home, record)
@@ -1109,8 +1133,9 @@ def enqueue_review(home, record):
     unit_key = record["sha"][:12] + ("-" + record["previous"][:12] if record.get("previous") else "")
     pythonpath = _review_pythonpath(home)
     review_path = _review_path(home)
-    subprocess.run(["systemd-run", "--user", "--collect", f"--unit=mishe-release-review-{unit_key}",
-                    "--slice=mishe-plants.slice",
+    subprocess.run(["systemd-run", "--user", "--collect",
+                    f"--unit={_review_unit_prefix(home)}{unit_key}",
+                    f"--slice={_review_slice(home)}",
                     "--setenv=PYTHONPATH=" + pythonpath,
                     "--setenv=PATH=" + review_path,
                     "--setenv=MISHE_SEED_HOME=" + str(home),
@@ -1414,12 +1439,12 @@ def schedule_review_retry(home, record, *, due, runner=None):
     """
     run = subprocess.run if runner is None else runner
     at = max(int(due), int(time.time()) + 1)
-    unit = f"mishe-release-review-retry-{record['sha'][:12]}-{at}"
+    unit = f"{_review_unit_prefix(home)}retry-{record['sha'][:12]}-{at}"
     pythonpath = _review_pythonpath(home)
     review_path = _review_path(home)
     run(["systemd-run", "--user", "--collect", f"--unit={unit}",
          f"--on-calendar={_calendar_time(at)}",
-         "--slice=mishe-plants.slice",
+         f"--slice={_review_slice(home)}",
          "--setenv=PYTHONPATH=" + pythonpath,
          "--setenv=PATH=" + review_path,
          "--setenv=MISHE_SEED_HOME=" + str(home),
@@ -1698,7 +1723,7 @@ def rearm_lost_review_retries(home, *, clock=time.time, live_units=None, stop=No
 
 def _rearm_scan(home, *, clock, live_units, stop, skipped):
     """The single scanned pass: called only while ``review_records_lock`` is held."""
-    live = units.live_review_retry_units() if live_units is None else live_units
+    live = units.live_review_retry_units(_review_unit_prefix(home)) if live_units is None else live_units
     live_shas = frozenset(live)
     timer_shas = frozenset(sha for sha, groups in live.items() if groups.get("timers"))
     stop = _stop_timers if stop is None else stop
@@ -2056,7 +2081,7 @@ def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_u
     ledger = _inconclusive_rerun_ledger(home)
     if clock() < ledger["paused_until"]:
         return []
-    live = units.live_review_retry_units() if live_units is None else live_units
+    live = units.live_review_retry_units(_review_unit_prefix(home)) if live_units is None else live_units
     builder = review_request_builder_fingerprint()
     candidates = []
     for path in sorted((Path(home) / "work" / "releases").glob("*.json")):
@@ -2166,7 +2191,7 @@ def _stop_timers(names):
                        capture_output=True, text=True, timeout=30)
 
 
-def _stop_review_retry_timers(record):
+def _stop_review_retry_timers(home, record):
     """Stop a pending review-retry timer for a record whose verdict just merged.
 
     Best-effort: the verdict is already the record's answer, so a manager that
@@ -2174,7 +2199,7 @@ def _stop_review_retry_timers(record):
     error fires once and its review() returns immediately for the merged record.
     """
     try:
-        live = units.live_review_retry_units()
+        live = units.live_review_retry_units(_review_unit_prefix(home))
         _stop_timers(_postponed_retry_timers(record, live))
     except (OSError, subprocess.SubprocessError):
         pass
@@ -2770,7 +2795,7 @@ def merge_review(home, queued, *, sleep=time.sleep, clock=time.monotonic,
                                 write_json(target, dict(id=identity, result=result, merged=False))
                     write_json(queued, dict(outcome, merged=True))
                 if stop_retry is not None:
-                    _stop_review_retry_timers(stop_retry)
+                    _stop_review_retry_timers(home, stop_retry)
                 return
             except DeliveryBusy:
                 remaining = deadline - clock()
