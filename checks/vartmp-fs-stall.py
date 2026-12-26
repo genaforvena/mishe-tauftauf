@@ -53,8 +53,9 @@ stderr and io_pressure 0.0; counting its own trip time as a stall also made the
 trip appear "inside a stall span" circularly. Guard receipts are merged within
 one episode and named separately in the FAIL line.
 
-The FAIL line also names any containment trip stamped inside a stall's span, with
-its reason, so the reader can tell a guard stop from a plain slow disk. It is
+The FAIL line also names any containment trip stamped inside one stall episode's
+own span (not the global first-to-last span across separate episodes), with its
+reason, so the reader can tell a guard stop from a plain slow disk. It is
 annotation only: the exit code stays RED either way. "host filesystem probe
 unavailable" is the most common trip reason on this host (28 of 101 archives), so
 an unnamed trip there leaves the cause to be rediscovered by hand each time.
@@ -271,14 +272,24 @@ def evaluate(records: list[dict], now: float, *,
         timed_out = sum(1 for r in guard_stalls if r.get("timed_out"))
         attribution += (f"; {len(guard_stalls)} guard io-probe stall receipt(s) "
                         f"({timed_out} timeout) from pressure/trip records")
-    span_start = min(r["at"] for r in stalls)
-    span_end = max(r["at"] + (r.get("total") or 0) for r in stalls)
+    eps = stall.episodes(stalls)
+    # A trip is named only when it falls inside one episode's own span. Taking the
+    # global min-start..max-end across episodes labelled the 2026-12-26 01:55:26Z trip
+    # "in a stall span" although the nearest episode ended at 01:54:06Z and the next
+    # began at 02:24:27Z: the annotation then asserted a guard-stop/stall coincidence
+    # that did not exist and hid that the trip was a separate unstarted io timeout.
+    trips: dict[tuple[float, str], None] = {}
+    for ep in eps:
+        ep_start = min(r["at"] for r in ep)
+        ep_end = max(r["at"] + (r.get("total") or 0) for r in ep)
+        for at, reason in containment_trips(containment_state, ep_start, ep_end):
+            trips[(at, reason)] = None
+    trips = sorted(trips)
     swap = stall.stall_span_swap_summed(
         sorted((r for r in records if r.get("event") == "swap"
                 and isinstance(r.get("at"), (int, float)) and r["at"] <= now),
                key=lambda r: r["at"]),
-        [(ep[0]["at"], max(r["at"] + (r.get("total") or 0) for r in ep)) for ep in eps])
-    trips = containment_trips(containment_state, span_start, span_end)
+        [(min(r["at"] for r in ep), max(r["at"] + (r.get("total") or 0) for r in ep)) for ep in eps])
     trip_note = ""
     if trips:
         trip_note = "; containment trip in a stall span: " + ", ".join(

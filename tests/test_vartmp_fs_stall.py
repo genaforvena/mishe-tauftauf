@@ -236,6 +236,22 @@ def test_trip_outside_every_stall_span_is_not_named(tmp_path):
     assert "containment trip" not in lines[0]
 
 
+def test_trip_in_gap_between_stall_episodes_is_not_named(tmp_path):
+    # 2026-12-26 01:55:26Z: a guard trip that never entered the io probe was stamped
+    # 80 s after the 01:53:57Z stall ended and ~29 min before the next episode began
+    # at 02:24:27Z. The global min-start..max-end span across the two episodes falsely
+    # named it "in a stall span".
+    state = tmp_path / "containment"
+    _tripped(state, NOW - 400)
+    records = [row(),
+               row(at=NOW - 600, event="slow", total=9.4, create=9.3),
+               row(at=NOW - 60, event="slow", total=9.8, create=9.7)]
+    code, lines = mod.evaluate(records, NOW, containment_state=state)
+    assert code == 2
+    assert "2 /var/tmp stall episode(s)" in lines[0]
+    assert "containment trip" not in lines[0]
+
+
 def test_missing_containment_state_still_reports_red(tmp_path):
     records = [row(), row(at=NOW - 60, event="slow", total=6.33, fsync=6.04)]
     code, lines = mod.evaluate(records, NOW, containment_state=tmp_path / "absent")
