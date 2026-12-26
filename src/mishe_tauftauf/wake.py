@@ -144,7 +144,8 @@ RIPGREP_CONFIG_NAME = "ripgreprc"
 # Directory under the site home holding the per-wake GNU grep shim. GNU grep (and `rtk grep`,
 # which spawns `grep` from PATH) ignores RIPGREP_CONFIG_PATH, so on 2026-12-22 01:37Z two wakes
 # ran `rtk grep -rn ... .` from the checkout root and walked the 59k-file, 2.8 GiB site home,
-# driving host-load-headroom RED. The shim prepends --exclude-dir=<site-home basename>.
+# driving host-load-headroom RED. The shim prepends --exclude-dir=<site-home basename> and
+# refuses a directory operand inside the site home (see _grep_guard).
 GREP_GUARD_DIR_NAME = "grep-guard"
 
 

@@ -60,17 +60,21 @@ Search the tracked checkout instead, and open site files by their exact path.
 Two traps recur. First, ripgrep (the fast text-search tool whose command is `rg`) is guarded per
 wake by `RIPGREP_CONFIG_PATH`, and GNU grep by a per-wake `grep` shim prepended to the wake
 engine's `PATH` (both written by `wake.py`). The shim adds `--exclude-dir=<site home basename>`,
-which also covers `rtk grep` because it forwards to GNU grep from `PATH`; GNU grep itself ignores
+which also covers `rtk grep` because it forwards to GNU grep from `PATH`, and refuses a
+directory operand that resolves inside the site home with exit 2 (an explicitly named file
+stays searchable), because GNU grep ignores `--exclude-dir` for a directory named on its
+command line (observed 2026-12-26: four wakes passed the site home as a search root and
+walked 1.4-4.6 GiB each); GNU grep itself ignores
 `RIPGREP_CONFIG_PATH`, `.gitignore`, and any `.rgignore`, so before the shim a repo-root
 `rtk grep -r <pattern> .` walked `.mishe-tauftauf/` too (observed 2026-12-16: a pub wake search
 read >6 GB and drove IO pressure (PSI, the kernel's measure of time spent stalled on IO) some
 avg10 above 30; on 2026-12-22 01:37Z two wakes repeated it, 59k files and 2.8 GiB, and tripped
-`host-load-headroom`). Second, ripgrep still searches an explicitly named hidden or ignored
-directory unless the per-wake config excludes it, and the grep shim does not exclude a site home
-named directly as the search root: name tracked paths (`src/`, `docs/`, named files), not `.`
-alone. For a direct GNU grep outside the wake engine's guarded `PATH`, add
-`--exclude-dir=.mishe-tauftauf` (or the site home's basename) to any recursive search from the
-checkout root.
+`host-load-headroom`). Second, the guards key on the site home's directory name and resolved
+path: the ripgrep config excludes the site home even when it is named directly, and the grep
+shim refuses a directory operand inside the site home, but name tracked paths (`src/`,
+`docs/`, named files), not `.` alone. For a direct GNU grep outside the wake engine's guarded
+`PATH`, add `--exclude-dir=.mishe-tauftauf` (or the site home's basename) to any recursive
+search from the checkout root, and never pass the site home itself as a search root.
 
 ## One day, followed
 
