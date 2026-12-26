@@ -2356,3 +2356,10 @@ path restored it on the camera without a speaker edit.
 - Bridge remains `link: not-connected`, `error: no_speaker_sink`; `adb devices`
   remains empty. Bose/Note3 resolution and the speaker triggers are unchanged
   from 05:22Z.
+- 07:17Z recovery check: the listener left `WARMING` and reads
+  `coverage_state: GREEN` (0.998) after 47 minutes, `captured_camera_s` 2820,
+  `captured_fifo_s` 0, `drops` 0, `capture_error: null`. The pin moved to
+  `21334a6a3` at 06:45Z; the listener still reports running release
+  `a9e43deca` with `code_state: current` because the pinned listener bytes are
+  identical (same_loaded_bytes). `gbt-capture-health` is GREEN with the camera
+  detail; bridge status at 07:17Z is still fresh and `link: not-connected`.
