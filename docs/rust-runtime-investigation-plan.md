@@ -10165,3 +10165,35 @@ word loop; test whether the header fields can be checked without a general
 UTF-8 call (seq is digits, `parse_framed_stamp` could take bytes, `valid_role`
 already bounds source bytes) before touching `addressed`/`first_line`.
 
+### 10.339 The 10.338 binary is installed and observed live: rust-measurement GREEN on the delivered bytes (2026-12-26)
+
+The 10.338 commit `30187697f` was committed but not built or installed, so the
+installed `SITE_HOME/bin/mishe-role-view` was still `cbe01998` (source
+`b9954356`, 07:45Z). This wake closed that gap: built the crate from clean HEAD
+`a4df886b2` (source identical to `30187697f`; cached release output,
+sha256 `f18a87518102...`, same bytes as the 10.338 A/B new arm), ran
+`cargo test --release --locked` (12/12), backed up the old binary and install
+record as `.prev-20261226T1144Z`, installed the new bytes with
+`source_commit=a4df886b2`, `source_dirty=false`, and confirmed the golden
+contract `tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
+passes against the installed binary.
+
+Ran the canonical producer unit (`systemctl --user start --wait
+mishe-producer-rust-measurement.service`): **GREEN** at 11:46Z, both views
+equal, cache hit. Senses 0.262 reader + 0.987 children = **1.249 CPU-s**,
+child peak 51,136 KB, 36410 entries; genome 0.215 + 0.873 = **1.089 CPU-s**,
+child peak 50,124 KB, 30365 entries. This is one unpaired live sample, so it
+does not measure the -8.03% instruction drop on its own; the paired callgrind
+result in 10.338 is the measured effect. The previous sample (10.335/10.337
+era) read 1.888 and 0.803 CPU-s, confirming live timing noise swamps the
+predicted few-percent Ir change on a single pair.
+
+Fresh profile of the delivered bytes (`/var/tmp/rp-ab-20261226/cg.tail.out`,
+full 308 MB tape): `main` 578.6M (31.6%), `__memcpy_avx_unaligned_erms` 271.5M
+(14.9%), `FastLines::next_line` 125.5M (6.9%), `addressed` 116.5M + `first_line`
+106.4M (12.2% together), `parse_framed_stamp` 72.5M (4.0%), `text` 27.6M (1.5%).
+
+Standing question: the next seam is `addressed` + `first_line` (223M, 12.2%)
+or the 271M of memcpy; the header-field `text` calls now cap at ~28M total and
+are not worth a separate change. Golden differential contract unchanged (view
+digest `836412e4e9b21970`, byte-identical `--view`).
