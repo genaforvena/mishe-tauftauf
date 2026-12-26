@@ -455,6 +455,18 @@ p50 14.7 min, p50 gap 107 s). A start requested during a hold waits in place
 until the release; a queued or hold-waiting start holds no shared dispatch
 lock, so the drain is kept alive only by wakes already holding a slot. The
 hold, not the pre-select gap, is the standing pre-engine wait. Reporting only.
+A second admission line, `request-to-admission long waits (300 s+)`, takes the
+same 300 s+ waits and splits them by whether they overlapped a delivered
+promotion hold, then splits the outside-hold waits by whether every shared
+dispatch slot was held at some instant during the wait (closed select spans
+only, a lower bound, so `never full` can overstate free slots; with no
+readable delivered hold window the line says `hold overlap unavailable`).
+Measured 2026-12-26 09:55Z over the last 24 h: 249 long waits (p50 451 s over
+425 paired wakes), 78 inside a hold, 162 outside a hold with all 5 shared
+slots held at some instant, and 9 outside a hold never full. The hold overlap
+explains the fenced group; the larger outside group is the slot-cap queue, and
+the 9 remain a lower bound because missing outcome rows are not counted.
+Reporting only; no verdict threshold changes.
 
 Raising the slot count or a per-model cap is a scheduler decision;
 this signal only keeps the tail visible until that decision is evidence-based.
