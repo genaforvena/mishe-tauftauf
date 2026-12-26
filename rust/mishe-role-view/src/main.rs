@@ -995,10 +995,55 @@ impl<R: std::io::Read> FastLines<R> {
 // The tape is overwhelmingly ASCII (3.345% of its lines carry any non-ASCII
 // byte, plan 10.248), so an ASCII test answers most validations without
 // entering the decoder: it compares whole words, not a branchy byte loop.
+// On x86_64 std's `is_ascii` scans 64-byte SSE2 blocks cheaply but then walks
+// the remainder a byte at a time (~5 Ir/byte), which was 55% of `text`'s self
+// Ir (plan 10.338); the last partial block is re-checked here as one
+// overlapping 64-byte load instead.
+#[inline]
+fn is_ascii_bytes(bytes: &[u8]) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        let len = bytes.len();
+        if len >= 64 {
+            unsafe {
+                use std::arch::x86_64::*;
+                let mut ptr = bytes.as_ptr();
+                let end = ptr.add(len & !63);
+                while ptr != end {
+                    let block = ascii_block(ptr);
+                    if _mm_movemask_epi8(block) != 0 {
+                        return false;
+                    }
+                    ptr = ptr.add(64);
+                }
+                if len & 63 != 0 {
+                    let tail = bytes.as_ptr().add(len - 64);
+                    if _mm_movemask_epi8(ascii_block(tail)) != 0 {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+    }
+    bytes.is_ascii()
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline]
+unsafe fn ascii_block(ptr: *const u8) -> std::arch::x86_64::__m128i {
+    use std::arch::x86_64::*;
+    let a = _mm_loadu_si128(ptr as *const __m128i);
+    let b = _mm_loadu_si128(ptr.add(16) as *const __m128i);
+    let c = _mm_loadu_si128(ptr.add(32) as *const __m128i);
+    let d = _mm_loadu_si128(ptr.add(48) as *const __m128i);
+    _mm_or_si128(_mm_or_si128(a, b), _mm_or_si128(c, d))
+}
+
 /// One tape slice as `&str`: the cheap ASCII test first, the full decoder only
 /// for the 3.3% of lines that can need it.
 fn text(bytes: &[u8]) -> io::Result<&str> {
-    if bytes.is_ascii() {
+    if is_ascii_bytes(bytes) {
         // Safe by the check just made: every byte is ASCII, which is UTF-8.
         return Ok(unsafe { std::str::from_utf8_unchecked(bytes) });
     }
@@ -1633,6 +1678,28 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn ascii_bytes_matches_std_at_every_length_and_offset() {
+        for len in 0..=200usize {
+            let ascii = vec![b'a'; len];
+            assert_eq!(is_ascii_bytes(&ascii), ascii.is_ascii(), "len={len} ascii");
+            for at in [0, len / 2, len.saturating_sub(1)] {
+                if at < len {
+                    let mut mixed = ascii.clone();
+                    mixed[at] = 0x80;
+                    assert!(!is_ascii_bytes(&mixed), "len={len} high byte at {at}");
+                }
+            }
+        }
+        // Multi-byte UTF-8 inside the overlapping tail and the block loop.
+        for pad in 0..130 {
+            let mut s = vec![b'x'; pad];
+            s.extend_from_slice("é".as_bytes());
+            s.extend_from_slice(&[b'y'; 70]);
+            assert!(!is_ascii_bytes(&s), "pad={pad}");
+        }
+    }
+
     #[test]
     fn frame_rejects_malformed_bodies() {
         let good = b"v1 00000000000000000007 2026-01-01T00:00:00Z genome ::\n    | hi\n    .\n";
