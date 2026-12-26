@@ -395,14 +395,20 @@ microphone source is silent, not the room`. One segment of room sound makes the 
 audible again, and a status without the fields (an older release) reads as before rather
 than as silence.
 Floor-level audio is the second half of that gap. A segment above digital silence but at or
-below RMS 200 counts in `room_s` and also in `level_s`; when at least 120 s was captured and
-80% or more of the room seconds are floor-level, the reading is UNKNOWN with a reason ending
-`- the microphone source carries no room conversation`. The Bose HFP microphone reads RMS
-20-180 against the camera's 400-800 in the same room (2026-12-22 paired captures, envelope
-r ~0), and the bridge reports capture flowing with a 98% nonzero share throughout, so neither
-the silence check nor the bridge's own meter can see this state. The share decides rather
-than a single loud segment: a low hour still has isolated spikes. A status without `level_s`
-reads as before.
+below its source's floor threshold counts in `room_s` and also in `level_s`; the status
+splits both by source in `room_fifo_s`/`level_fifo_s` and `room_camera_s`/`level_camera_s`.
+When a source has at least 120 s of floor-level room seconds and 80% or more of its room
+seconds are floor-level, the reading is UNKNOWN with a reason ending `- the microphone source
+carries no room conversation`. The Bose HFP microphone reads RMS 20-180 against the camera's
+400-800 in the same room (2026-12-22 paired captures, envelope r ~0), and the bridge reports
+capture flowing with a 98% nonzero share throughout, so neither the silence check nor the
+bridge's own meter can see this state; its floor is RMS 200. The camera's own quiet-night
+floor is RMS ~150-220 (retained rows 12-13..12-26 at gain 80%: p0.1 143, p5 197), so on
+2026-12-26 00:15Z a camera-only sleeping-room hour at 2975/3598 s <= RMS 200 read UNKNOWN
+for a quiet room; the camera floor is therefore RMS 120 (below its observed normal floor,
+above digital silence). The share decides rather than a single loud segment: a low hour
+still has isolated spikes. A status from before the per-source split has only the combined
+fields and keeps the RMS 200 rule.
 
 The status file names the capture `device` and, while capture keeps failing, the last
 `capture_error` line from arecord. `captured_s` is split by source in `captured_fifo_s` and

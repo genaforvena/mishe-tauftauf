@@ -98,7 +98,13 @@ SILENT_CAPTURE_S = 120.0  # this much captured time with zero gate-passed segmen
 # against a camera reading 400-800 in the same room (2026-12-22: paired captures 19-50 vs 250-830,
 # envelope r ~0), so a run of these segments means the source is not carrying the room even
 # though the bridge says capture_flowing.
-LOW_LEVEL_RMS_MAX = 200.0  # a segment at/below this is floor-level audio, not a room conversation
+LOW_LEVEL_RMS_MAX = 200.0  # FIFO/Bose HFP floor-level audio, not a room conversation
+# The camera's own quiet-night floor sits at RMS ~150-220 (retained rows 12-13..12-26 at
+# gain 80%: p0.1 143, p5 197), so judging it at 200 names a sleeping room a dead source
+# (2026-12-26 00:15Z: camera-only hour 2975/3598 s <=200 read UNKNOWN). Its observed normal
+# floor never fell below 143 outside one 12-20 unrecorded-gain episode, while digital
+# silence is <=50; 120 keeps a low-gain camera check without firing on a quiet room.
+CAMERA_LOW_LEVEL_RMS_MAX = 120.0
 LOW_LEVEL_CAPTURE_S = 120.0  # this much floor-level captured time before the share can read low
 # Over one hour of FIFO rows the low state read 89-100% of room seconds at floor level
 # (2026-12-22 11-12Z), and good hours 21-95% (12-21 16-22Z). 0.8 is under every low hour and
@@ -381,6 +387,8 @@ class Ledger:
                     "very_loud_n": counts["very_loud"], "text_very_loud_n": counts["text_very_loud"],
                     "device": self.device, "capture_error": self.capture_error,
                     "silent": sums["silent"], "room": sums["room"], "level": sums["level"],
+                    "room_fifo": sums["room_fifo"], "room_camera": sums["room_camera"],
+                    "level_fifo": sums["level_fifo"], "level_camera": sums["level_camera"],
                     "captured_fifo": sums["captured_fifo"],
                     "captured_camera": sums["captured_camera"],
                     "gain": self.gain, "source_gain": self.source_gain,
@@ -644,10 +652,13 @@ def status_doc(ledger: Ledger, state: str, site: Path | None = None, started: fl
         # is silent, not quiet.
         "silent_s": round(silent, 1), "silent_share": silent_share,
         "room_s": round(s["room"], 1),
-        # Captured seconds whose segments never rose above floor level (LOW_LEVEL_RMS_MAX): the
-        # source delivered bytes but no room conversation. Separate from silent_s, which is
-        # digital-silence level only.
+        # Captured seconds whose segments never rose above floor level, and room seconds,
+        # per capture source: the FIFO/Bose HFP floor is RMS 200, the camera's own quiet-night
+        # floor sits near 150-220 so its floor gate is RMS 120 (CAMERA_LOW_LEVEL_RMS_MAX).
+        # Separate from silent_s, which is digital-silence level only.
         "level_s": round(s["level"], 1),
+        "room_fifo_s": round(s["room_fifo"], 1), "room_camera_s": round(s["room_camera"], 1),
+        "level_fifo_s": round(s["level_fifo"], 1), "level_camera_s": round(s["level_camera"], 1),
         # The energy gate is a fixed RMS, so the mic's capture level is the scale every
         # RMS and every drop share. It is recorded beside them so a floor change can be
         # attributed to the room, the device or the gain instead of staying UNKNOWN.
@@ -898,11 +909,14 @@ def memory_pressure_snapshot(root: Path | None = None) -> dict[str, object]:
     }
 
 
-def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, device: str) -> int:
+def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, device: str,
+            fifo_source: str | None = None) -> int:
     """Transcribe and record one segment; returns the words the transcriber heard (0 if none)."""
     tmp = Path(tempfile.mkdtemp(prefix="audio-listen-"))
     wav = tmp / "segment.wav"
-    row = {"t": round(seg.t, 1), "room": room, "source": seg.source or device, "seconds": SEG_S,
+    source = seg.source or device
+    is_fifo = fifo_source is not None and source == fifo_source
+    row = {"t": round(seg.t, 1), "room": room, "source": source, "seconds": SEG_S,
            "new_s": round(seg.new_s, 2), "mode": "listen"}
     if seg.queued_at is not None:
         # Seconds the segment waited for a worker before classify started: separates a
@@ -1018,9 +1032,15 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
         if float(row.get("rms") or 0) <= SILENT_RMS_MAX:
             ledger.add("silent", seg.new_s, when=seg.t)
         else:
+            rms = float(row.get("rms") or 0)
             ledger.add("room", seg.new_s, when=seg.t)
-            if float(row.get("rms") or 0) <= LOW_LEVEL_RMS_MAX:
+            ledger.add("room_fifo" if is_fifo else "room_camera", seg.new_s, when=seg.t)
+            if rms <= LOW_LEVEL_RMS_MAX:
                 ledger.add("level", seg.new_s, when=seg.t)
+            if is_fifo and rms <= LOW_LEVEL_RMS_MAX:
+                ledger.add("level_fifo", seg.new_s, when=seg.t)
+            elif not is_fifo and rms <= CAMERA_LOW_LEVEL_RMS_MAX:
+                ledger.add("level_camera", seg.new_s, when=seg.t)
     if row["status"] == "HINT":
         ledger.add("hint", 0.0, {"t": row["t"], "lang": row["lang"], "text": row["text"]},
                    when=seg.t)
@@ -1034,7 +1054,7 @@ def worker(q: queue.Queue, ledger: Ledger, site: Path, vocab: dict, room: str, d
         seg = q.get()
         if seg is None:
             return
-        words = process(seg, ledger, site, vocab, room, device)
+        words = process(seg, ledger, site, vocab, room, device, fifo_source)
         if fifo_floor is not None and fifo_source is not None and seg.source == fifo_source:
             # The transcriber's word count is the content evidence the capture side cannot see.
             fifo_floor.heard(seg.new_s, words, time.monotonic())
@@ -1592,29 +1612,65 @@ def silent_clause(doc: dict) -> str:
             " - the microphone source is silent, not the room")
 
 
-def low_level_capture_state(doc: dict) -> str:
-    """LOW when most captured room audio stayed at floor level, CLEAR when it mostly rose above.
+def _low_level_verdict(doc: dict) -> tuple[str, dict | None]:
+    """(LOW|CLEAR|UNKNOWN, evidence) for a source stuck at floor level.
 
-    Not the same as SILENT: the source delivers nonzero audio, but almost never above
-    LOW_LEVEL_RMS_MAX, so no conversation can reach the gate. The Bose HFP mic reads RMS
+    Per-source when the status carries the split: the Bose FIFO is judged at
+    LOW_LEVEL_RMS_MAX 200 (its HFP mic reads 20-180 when it is not carrying the room), the
+    camera at CAMERA_LOW_LEVEL_RMS_MAX 120 (its own quiet-night floor is ~150-220 at 80%
+    gain, so 200 names a sleeping room a dead source). A status from an older release has
+    only the combined fields and keeps the 200-only rule.
+    """
+    per_source = []
+    fifo_room, fifo_level = doc.get("room_fifo_s"), doc.get("level_fifo_s")
+    if isinstance(fifo_room, (int, float)) and isinstance(fifo_level, (int, float)):
+        per_source.append({"source": "fifo", "room": fifo_room, "level": fifo_level,
+                           "threshold": LOW_LEVEL_RMS_MAX})
+    cam_room, cam_level = doc.get("room_camera_s"), doc.get("level_camera_s")
+    if isinstance(cam_room, (int, float)) and isinstance(cam_level, (int, float)):
+        per_source.append({"source": "camera", "room": cam_room, "level": cam_level,
+                           "threshold": CAMERA_LOW_LEVEL_RMS_MAX})
+    if per_source:
+        for entry in per_source:
+            room, level = entry["room"], entry["level"]
+            share = level / room if room else 0.0
+            if share >= LOW_LEVEL_SHARE and level >= LOW_LEVEL_CAPTURE_S:
+                return "LOW", entry
+        return "CLEAR", None
+    level, room = doc.get("level_s"), doc.get("room_s")
+    if not isinstance(level, (int, float)) or not isinstance(room, (int, float)):
+        return "UNKNOWN", None
+    share = level / room if room else 0.0
+    if share >= LOW_LEVEL_SHARE and level >= LOW_LEVEL_CAPTURE_S:
+        return "LOW", {"source": None, "room": room, "level": level,
+                       "threshold": LOW_LEVEL_RMS_MAX}
+    return "CLEAR", None
+
+
+def low_level_capture_state(doc: dict) -> str:
+    """LOW when most captured audio of a source stayed at its floor level, CLEAR when it mostly rose above.
+
+    Not the same as SILENT: the source delivers nonzero audio, but almost never above its
+    floor threshold, so no conversation can reach the gate. The Bose HFP mic reads RMS
     20-180 against a camera reading 400-800 in the same room (2026-12-22), and the bridge
     reports capture_flowing and a nonzero share throughout. The share, not a single loud
     segment, decides: in a low hour isolated spikes reach above the floor while the speech is
     still lost. Missing fields are UNKNOWN.
     """
-    level, room = doc.get("level_s"), doc.get("room_s")
-    if not isinstance(level, (int, float)) or not isinstance(room, (int, float)):
-        return "UNKNOWN"
-    share = level / room if room else 0.0
-    return "LOW" if share >= LOW_LEVEL_SHARE and level >= LOW_LEVEL_CAPTURE_S else "CLEAR"
+    return _low_level_verdict(doc)[0]
 
 
 def low_level_clause(doc: dict) -> str:
     """Name a source stuck at floor level; a source that reached above it adds nothing."""
-    if low_level_capture_state(doc) != "LOW":
+    state, entry = _low_level_verdict(doc)
+    if state != "LOW" or entry is None:
         return ""
-    return (f"; {round(doc.get('level_s') or 0)} s of captured audio stayed at or below RMS "
-            f"{LOW_LEVEL_RMS_MAX:g} - the microphone source carries no room conversation")
+    threshold = f"{entry['threshold']:g}"
+    if entry["source"] == "camera":
+        return (f"; {round(entry['level'])} s of camera capture stayed at or below RMS "
+                f"{threshold} - the microphone source carries no room conversation")
+    return (f"; {round(entry['level'])} s of captured audio stayed at or below RMS "
+            f"{threshold} - the microphone source carries no room conversation")
 
 
 def code_clause(doc: dict) -> str:

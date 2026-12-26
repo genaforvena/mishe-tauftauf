@@ -250,6 +250,64 @@ def test_a_source_stuck_at_floor_level_reads_unknown_not_green():
     assert al.reading({k: v for k, v in doc.items() if k != "level_s"}, now)[0] == "GREEN"
 
 
+def test_camera_quiet_night_floor_does_not_read_like_a_dead_source():
+    """2026-12-26 00:15Z: camera fallback at night read 2975/3598 s <= RMS 200 and went UNKNOWN.
+
+    The camera's own quiet-night floor is 150-220, so the 200 FIFO threshold names a sleeping
+    room a dead source; the camera floor gate is 120, below its observed normal floor.
+    """
+    now = 1_000_000.0
+    base = {"t": now - 10, "state": "LISTENING", "coverage_state": "GREEN", "coverage": 1.0,
+            "silent_s": 0.0, "room_s": 3598.0, "level_s": 2975.0,
+            "room_fifo_s": 0.0, "level_fifo_s": 0.0,
+            "room_camera_s": 3598.0, "level_camera_s": 0.0}
+    assert al.reading(base, now) == ("GREEN", "coverage 1.0")
+    # A camera floor collapse below its observed normal floor stays UNKNOWN.
+    collapse = dict(base, room_camera_s=600.0, level_camera_s=600.0)
+    value, why = al.reading(collapse, now)
+    assert value == "UNKNOWN"
+    assert "600 s of camera capture stayed at or below RMS 120" in why
+    # The FIFO dead-mic check keeps its RMS 200 floor while the camera audio is fine.
+    fifo = dict(base, room_fifo_s=600.0, level_fifo_s=600.0)
+    value, why = al.reading(fifo, now)
+    assert value == "UNKNOWN"
+    assert "600 s of captured audio stayed at or below RMS 200" in why
+    # Each source is judged on its own share and floor.
+    assert al.reading(dict(fifo, level_fifo_s=100.0), now)[0] == "GREEN"
+    assert al.reading(dict(base, room_fifo_s=600.0, level_fifo_s=600.0,
+                           room_camera_s=600.0, level_camera_s=0.0), now)[0] == "UNKNOWN"
+
+
+def test_process_tracks_floor_level_per_source(monkeypatch, tmp_path):
+    monkeypatch.setattr(ah, "emit", lambda site, row: None)
+    monkeypatch.setattr(ah, "gate_wav", lambda p: "DROP energy: silence")
+    monkeypatch.setattr(al, "transcribe_segment", lambda wav, v, row=None: "")
+    cam_dev = "plughw:CARD=Camera,DEV=0"
+    fifo = "/home/x/capture.fifo"
+    pcm = b"\0" * (al.SEG_S * al.BPS)
+    # Camera quiet-night floor 180: room_camera counts, level_camera (RMS 120) does not.
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (180.0, 8 * ah.RATE))
+    cam = al.Segment(time.time(), pcm, 7.0, cam_dev)
+    l1 = al.Ledger()
+    al.process(cam, l1, tmp_path, vocab(), "livingroom", cam_dev, fifo)
+    s = l1.summary()
+    assert (s["room_camera"], s["level_camera"], s["level"]) == (7.0, 0.0, 7.0)
+    # Camera collapsed to 100: level_camera counts.
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (100.0, 8 * ah.RATE))
+    l2 = al.Ledger()
+    al.process(cam, l2, tmp_path, vocab(), "livingroom", cam_dev, fifo)
+    s = l2.summary()
+    assert (s["room_camera"], s["level_camera"]) == (7.0, 7.0)
+    # FIFO at 150: level_fifo counts (<= RMS 200), not the camera counters.
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (150.0, 8 * ah.RATE))
+    fseg = al.Segment(time.time(), pcm, 7.0, fifo)
+    l3 = al.Ledger()
+    al.process(fseg, l3, tmp_path, vocab(), "livingroom", cam_dev, fifo)
+    s = l3.summary()
+    assert (s["room_fifo"], s["level_fifo"], s["room_camera"], s["level_camera"]) == (
+        7.0, 7.0, 0.0, 0.0)
+
+
 def test_code_state_separates_a_pin_move_from_a_stale_process(tmp_path, monkeypatch):
     now = 1_000_000.0
     assert al.code_state(tmp_path, now - 5000, now)["code_state"] == "unknown"  # no pin: no claim
