@@ -670,7 +670,11 @@ for it clears on any fresh reading, whatever its GREEN/RED word, and only a stal
 unreadable reading keeps it. A reoffer
 already on disk that this wake did not consume — it was due after the wake started, even if
 the wake ran past it — keeps its due instead of sliding another full interval forward; a
-consumed reoffer is re-armed from this yield. A known
+consumed reoffer is re-armed from this yield. An unconsumed `disposition-NAME` recheck that
+came due while the wake ran likewise keeps its overdue due when the signal is still not
+clear, so the next arm asks the resolver at once to renew or clear the lapsed answer
+instead of replacing it with a full-interval `reoffer-NAME`; a consumed recheck that was not
+renewed falls back to that re-offer. A known
 disposition replaces it — its recheck deadline arms `disposition-NAME` and any pending
 reoffer is removed — and a signal that reads clear again has the leftover reoffer removed
 too. A reoffer is a level check: if its signal reads clear when the owed check evaluates
