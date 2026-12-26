@@ -353,7 +353,9 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   cannot take a delivery slot and is skipped as not waiting, logged, and
   self-heals once a launcher appears) — `delivery-cadence.fair` keeps the set
   of sibling serve stamps this plant has already deferred to (a legacy
-  single-number file parses as one spent stamp), so each earlier waiting
+  single-number file parses as one spent stamp) and, when it writes that
+  state, prunes stamps that no longer name a live waiting sibling so the set
+  stays bounded by the sibling count; each earlier waiting
   sibling gets one deferral tick in turn and a spent sibling never masks
   another; a never-served sibling is re-deferred only within a bounded
   20-minute claim window so one missed tick cannot wedge the promoting plant;
