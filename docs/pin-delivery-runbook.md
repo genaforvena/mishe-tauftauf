@@ -319,10 +319,16 @@ To attribute a wait, read the release record's `created_at` and
 that interval in `SITE_HOME/wakes/wake-*.work.json`, especially those with
 `cut.kind == "hard_cap"`. Check the overlap before assigning an owner: a capped
 wake is rare (14 of 144 holds), so an ordinary long `pub`/`health` wake is the
-usual cause. A capped wake is a wake-outcome problem for the engine-route owner
-(steward), not evidence of a dispatch defect. Route to the dispatch owner
-(genome) only when the lock stays busy after all overlapping wakes have ended.
-Never flip `runtime/current` by hand. What would change this
+usual cause. The delivery-time summary's `drain-releasing wake cut` line
+already classifies the wake that ended last in each measured drain: `no cut`
+for one that yielded on its own, `hard_cap`, `idle_gap` or `stall` for one the
+engine cut. Measured 2026-12-26 over the prior 3 days: 127 drains, 113 released
+by a yielded wake, 10 by a hard cap (8%), 2 `idle_gap`, 2 `stall`; read that
+line first, and open the work records by hand only when it is absent or the
+question is which role held. A capped wake is a wake-outcome problem for the
+engine-route owner (steward), not evidence of a dispatch defect. Route to the
+dispatch owner (genome) only when the lock stays busy after all overlapping
+wakes have ended. Never flip `runtime/current` by hand. What would change this
 reading: a long `wait` with no overlapping wake, or a growing `activate` or
 `review` stage — re-read the release record before assigning an owner.
 
