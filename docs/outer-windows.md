@@ -1930,6 +1930,16 @@ sub-buckets and its activity is their mean, and a room's active threshold is
 its p90 recomputed over the post-start coarse series. Until 300 joined coarse
 buckets exist the companion reads UNKNOWN with its joined/active progress; it
 never changes the map footer, which keeps the 15-minute router verdict.
+Gate power (field-review simulation, `SITE_HOME/analysis/rssi-motion-60m-power-20261226.md`):
+at this gate P(SIGNAL) at 300 joined is only about 0.43 for a true AUC of 0.60
+and 0.80 for 0.65 (0.47 and 0.93 at 600), so `NO_SIGNAL` at the 300-bucket
+minimum is inconclusive for an effect at the 0.60 gate, and it can never refute
+a true AUC of exactly 0.60 because the gate threshold equals that effect. The
+pre-registered decision rule for 2027-01-25: `SIGNAL` adopts the 60-minute
+window as the router-station consumer; `NO_SIGNAL` with fewer than 600 joined
+buckets continues prospectively to 600 with decision date 2027-02-15;
+`NO_SIGNAL` with at least 600 joined buckets retires the companion (power about
+0.9 or more against a true AUC of 0.65 or higher).
 
 The same form covers a vantage whose study has no usable AUC: it reads
 `UNKNOWN (router-station) too few joined buckets`, not a bare reason that reads
