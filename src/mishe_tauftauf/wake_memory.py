@@ -192,6 +192,11 @@ class MemoryFloorGuard:
         # after a delivery reload can be matched time-for-time against the guard's own activity
         # (2026-12-26 09:57Z: counts alone could not tell a late repair from an early one).
         self.events: list[dict] = []
+        # Tick liveness, so a late repair can be told apart from a thread that was not scheduled:
+        # a gap near last_revert_at minus the reload shows the guard thread itself was stalled.
+        self.ticks = 0
+        self.last_check_at: float | None = None
+        self.max_check_gap: float | None = None
         self._path: Path | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -221,7 +226,9 @@ class MemoryFloorGuard:
     def record(self) -> dict:
         return {"unit": self.unit, "floor": self.floor, "reverts": self.reverts,
                 "repaired": self.repaired, "failed": self.failed,
-                "last_revert_at": self.last_revert_at, "events": list(self.events)}
+                "last_revert_at": self.last_revert_at, "events": list(self.events),
+                "ticks": self.ticks, "last_check_at": self.last_check_at,
+                "max_check_gap": self.max_check_gap}
 
     def _remember(self, event: dict) -> None:
         self.events.append(event)
@@ -234,6 +241,13 @@ class MemoryFloorGuard:
 
     def check(self) -> None:
         """Re-apply the floor once when the unit's own ``memory.high`` sits below it."""
+        now = time.time()
+        self.ticks += 1
+        if self.last_check_at is not None:
+            gap = now - self.last_check_at
+            if self.max_check_gap is None or gap > self.max_check_gap:
+                self.max_check_gap = gap
+        self.last_check_at = now
         path = self._path or memory_high_path(self.unit)
         if path is None:
             return
@@ -242,7 +256,7 @@ class MemoryFloorGuard:
         if before is None or before >= self.floor:
             return
         self.reverts += 1
-        at = time.time()
+        at = now
         self.last_revert_at = at
         event = {"at": at, "before": before, "after": before, "repaired": False}
         if _write_memory_high(path / "memory.high", self.floor):

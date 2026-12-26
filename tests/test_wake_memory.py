@@ -199,6 +199,23 @@ def test_each_repaired_revert_records_its_time_and_value(monkeypatch, tmp_path):
     assert guard.record()["events"] == guard.events
 
 
+def test_the_guard_records_its_tick_count_and_longest_gap(monkeypatch, tmp_path):
+    """A late repair must show whether the guard thread kept ticking or was not scheduled."""
+    fake = FakeCgroup(tmp_path, memory_high=str(FLOOR))
+    install(monkeypatch, fake)
+    clock = iter([100.0, 100.5, 145.0])
+    monkeypatch.setattr(wake_memory.time, "time", lambda: next(clock))
+    guard = wake_memory.MemoryFloorGuard("mishe-wake@health.service")
+    guard.check()
+    assert guard.record()["max_check_gap"] is None
+    guard.check()
+    guard.check()
+    record = guard.record()
+    assert record["ticks"] == 3
+    assert record["last_check_at"] == 145.0
+    assert record["max_check_gap"] == 44.5
+
+
 def test_the_revert_event_history_is_bounded(monkeypatch, tmp_path):
     fake = FakeCgroup(tmp_path, memory_high=str(FLOOR))
     install(monkeypatch, fake)
