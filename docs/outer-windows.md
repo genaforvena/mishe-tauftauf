@@ -1930,9 +1930,13 @@ sub-buckets and its activity is their mean, and a room's active threshold is
 its p90 recomputed over the post-start coarse series. Until 300 joined coarse
 buckets exist the companion reads UNKNOWN with its joined/active progress; it
 never changes the map footer, which keeps the 15-minute router verdict.
-Gate power (field-review simulation, `SITE_HOME/analysis/rssi-motion-60m-power-20261226.md`):
-at this gate P(SIGNAL) at 300 joined is only about 0.43 for a true AUC of 0.60
-and 0.80 for 0.65 (0.47 and 0.93 at 600), so `NO_SIGNAL` at the 300-bucket
+Gate power (field-review simulation, `SITE_HOME/analysis/rssi-motion-60m-power-20261226.md`;
+corrected for day-shift null truncation by independent recheck
+`SITE_HOME/analysis/rssi-motion-60m-power-recheck-20261226.md`): because `study()`
+shifts each ±12-day null and keeps only overlapping buckets, at this gate
+P(SIGNAL) at 300 joined is only about 0.19-0.27 for a true AUC of 0.60 and
+0.48-0.54 for 0.65 (0.40-0.48 and 0.89-0.94 at 600; the earlier 0.43 / 0.80
+figures came from a non-truncating null model), so `NO_SIGNAL` at the 300-bucket
 minimum is inconclusive for an effect at the 0.60 gate, and it can never refute
 a true AUC of exactly 0.60 because the gate threshold equals that effect. The
 pre-registered decision rule for 2027-01-25: `SIGNAL` adopts the 60-minute
