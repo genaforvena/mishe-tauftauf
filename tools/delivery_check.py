@@ -18,7 +18,8 @@ overriding both.  The suite's own temp follows the same rule (``suite_temp``): i
 ``TMPDIR``, so pytest's per-run numbered base temp (``pytest-of-<user>/pytest-N``, with its own
 retention) lands on a writable tmpfs's short ``t`` directory when there is one (``/dev/shm``), else the
 scratch mount or spare drive, else the environment default, with ``MISHE_TEST_TMPDIR`` overriding.  The
-suite runs with ``SUITE_WORKERS`` xdist workers (four); the temp must stay short
+suite runs with ``suite_workers()`` xdist workers (four, or two when the unit's finite memory
+limit is below the tmpfs gate); the temp must stay short
 enough for a worker's tmux socket (``check_worker_tmpdir``).  Exit status is the suite's, or 2
 when a build or the temp bound fails.
 """
@@ -79,6 +80,17 @@ wait); an ``-n 8`` re-timing started 2026-12-15T01:40Z did not finish inside
 900 s under live wake load (load 18-23 on 16 CPUs), so ``-n 8`` is unproven
 and ``-n 4`` stands. The larger promotion term was the lock wait (4-19 min).
 """
+SUITE_WORKERS_CONSTRAINED = 2
+"""Suite workers on a unit whose finite cgroup limit sits below ``TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES``.
+
+Measured 2026-12-25: on rtail's contained delivery unit (MemoryHigh 1.5 GiB after the floor
+guard, MemoryMax 2 GiB) four xdist workers (~190 MB anon each) plus the pytest controller,
+page cache and cargo pinned ``memory.current`` at 1.5 GiB for 19 minutes (161,741 high
+events) and produced two faulthandler 60 s timeouts; the same suite on main's 16 GiB slice
+took 4 minutes with four workers. Two workers keep the suite under the constrained unit's
+floor without changing the protected host-containment limits.
+"""
+
 MAX_WORKER_TMPDIR_LEN = 108 - 1 - 87
 """Longest TMPDIR that fits an xdist worker's tmux socket in Linux ``sun_path``.
 
@@ -241,6 +253,24 @@ def suite_temp() -> Path | None:
     ram_ok = limit is None or limit >= TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES
     mount = (ram_tmp_mount() if ram_ok else None) or scratch_mount() or spare_tmp_mount()
     return mount / "t" if mount is not None else None
+
+
+def suite_workers(limit_bytes: int | None = None) -> int:
+    """The suite's xdist worker count for this unit's memory budget.
+
+    A finite cgroup limit below ``TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES`` means the suite runs
+    on disk temp under a tight MemoryHigh floor: four workers' anonymous memory plus the
+    controller and page cache exceed that floor and throttle the run (measured 2026-12-25
+    on rtail's 1.5 GiB high / 2 GiB max containment unit: 19 minutes, 161,741 high events,
+    faulthandler timeouts, against 4 minutes on main's 16 GiB slice). Two workers fit the
+    constrained unit. ``limit_bytes`` is the smallest finite memory.high/memory.max, read
+    from the running unit's cgroup when omitted.
+    """
+    if limit_bytes is None:
+        limit_bytes = cgroup_memory_limit_bytes()
+    if limit_bytes is not None and limit_bytes < TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES:
+        return SUITE_WORKERS_CONSTRAINED
+    return SUITE_WORKERS
 
 
 def cgroup_memory_limit_bytes() -> int | None:
@@ -430,7 +460,7 @@ def main() -> int:
         # 60 s is far above the slowest test (15 s), so only a real hang dumps.
         argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                 "-o", "faulthandler_timeout=60",
-                "-n", str(SUITE_WORKERS), "--durations", str(SUITE_DURATIONS), "tests"]
+                "-n", str(suite_workers()), "--durations", str(SUITE_DURATIONS), "tests"]
         return subprocess.run(argv, env=env).returncode
     finally:
         if guard is not None:

@@ -161,6 +161,45 @@ def test_suite_temp_keeps_ram_tmpfs_when_the_cgroup_limit_has_room(monkeypatch):
     assert dc.suite_temp() == dc.RAM_TMP_MOUNT / "t"
 
 
+def test_suite_workers_scales_to_the_cgroup_memory_budget():
+    # Under a finite limit below the tmpfs gate the suite runs on disk temp under a tight
+    # MemoryHigh floor: four ~190 MB xdist workers plus controller and page cache exceed it
+    # and throttle the run (2026-12-25 rtail: 19 min, 161,741 high events), so use two.
+    assert dc.suite_workers(dc.TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES) == dc.SUITE_WORKERS
+    assert dc.suite_workers(dc.TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES - 1) == dc.SUITE_WORKERS_CONSTRAINED
+    assert dc.suite_workers(dc.TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES * 4) == dc.SUITE_WORKERS
+
+
+def test_the_suite_uses_two_workers_under_a_constrained_cgroup_limit(tmp_path, monkeypatch):
+    crate = tmp_path / "rust" / "tape"
+    crate.mkdir(parents=True)
+    (crate / "Cargo.toml").write_text('[package]\nname = "mishe-tape"\n')
+
+    def fake_build(crate_dir, target, cargo):
+        (target / "release").mkdir(parents=True)
+        (target / "release" / "mishe-tape").write_bytes(b"\x7fELF" + b"\0" * 8)
+
+    seen = {}
+
+    def fake_run(argv, env, **kwargs):
+        seen["argv"] = argv
+
+        class Done:
+            returncode = 0
+
+        return Done()
+
+    monkeypatch.setattr(dc, "build", fake_build)
+    monkeypatch.setattr(dc.subprocess, "run", fake_run)
+    monkeypatch.setattr(dc.Path, "cwd", staticmethod(lambda: tmp_path))
+    monkeypatch.setattr(dc, "scratch_mount", lambda: None)
+    monkeypatch.setattr(dc, "ram_tmp_mount", lambda: None)
+    monkeypatch.setattr(dc, "cgroup_memory_limit_bytes", lambda: 2 * 1024 ** 3)
+    monkeypatch.setenv("MISHE_BUILD_CACHE", str(tmp_path / "cache"))
+    assert dc.main() == 0
+    assert seen["argv"][seen["argv"].index("-n") + 1] == str(dc.SUITE_WORKERS_CONSTRAINED)
+
+
 def test_cgroup_memory_limit_bytes_reads_the_smallest_finite_limit(tmp_path, monkeypatch):
     from mishe_tauftauf import wake_memory
 
