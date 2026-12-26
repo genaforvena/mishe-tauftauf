@@ -334,11 +334,12 @@ also refreshes the cached line; a failed one keeps the older number.
   Wi-Fi`, or `2 left Wi-Fi` when the names do not fit), keeps the silent and
   lossy devices named and keeps the `UNKNOWN: ` prefix (live 80-column row:
   `UNKNOWN: 2 left Wi-Fi; iMac-Roz… silent; iPad-Roz… 85/75% loss …`). When
-  healthy devices are present and three problems fill the 80-column row, a
-  problem-only tier drops the healthy ones and shortens each name to the part
-  before its first dash (`android left Wi-Fi; iMac silent; iPad 85/90% loss …;
-  2 min ago`, live 2026-12-26 14:47Z) so every problem device, its loss pair
-  and the read age survive together. Only
+  healthy devices are present and no all-device tier (including the summary)
+  fits, a problem-only tier drops the healthy ones and shortens names longer
+  than 11 characters that contain a dash to the part before the first dash
+  (`android left Wi-Fi; iMac silent; iPad 85/90% loss …; 2 min ago`, live
+  2026-12-26 14:47Z) so every problem device, its loss pair and the read age
+  survive together. Only
   when no all-device tier fits does it fall back to leading-device prefixes: the full-word prefixes
   naming two or more devices (descending device count) come first, then the
   shortened-name and short-problem prefixes naming two or more devices, then
