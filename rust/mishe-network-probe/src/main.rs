@@ -11,7 +11,7 @@
 
 use std::fmt::Write as _;
 use std::io::Write as _;
-use std::net::ToSocketAddrs;
+use std::net::{Ipv4Addr, ToSocketAddrs};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -139,7 +139,7 @@ fn probe() -> Result<Row, String> {
     let gateway_ip = gateway_ip()?;
     let gateway = match &gateway_ip {
         None => None,
-        Some(ip) => ping(ip)?,
+        Some(ip) => Some(ping(ip)?),
     };
     let mut internet = Vec::new();
     for (name, url, status) in INTERNET {
@@ -189,25 +189,189 @@ fn gateway_address(route: &str) -> Option<String> {
         .map(|w| w[2].to_string())
 }
 
-/// ICMP latency and loss to the router on the LAN.
-fn ping(host: &str) -> Result<Option<Gateway>, String> {
-    let out = run("ping", &["-n", "-c", "5", "-W", "2", "-i", "0.2", host], Duration::from_secs(30))?;
-    let text = match out {
-        None => String::new(),
-        Some((_code, text)) => text,
-    };
-    let loss = match number_before(&text, "% packet loss") {
-        Some(v) => v,
-        None => return Ok(None),
-    };
-    let mut gateway = Gateway { loss_pct: loss, min_ms: None, avg_ms: None, max_ms: None, jitter_ms: None };
-    if let Some((min, avg, max, jitter)) = rtt(&text) {
-        gateway.min_ms = Some(min);
-        gateway.avg_ms = Some(avg);
-        gateway.max_ms = Some(max);
-        gateway.jitter_ms = Some(jitter);
+const ICMP_ECHO_REQUEST: u8 = 8;
+const ICMP_ECHO_REPLY: u8 = 0;
+const ECHO_COUNT: u32 = 5;
+const ECHO_INTERVAL: Duration = Duration::from_millis(200);
+const ECHO_PER_REPLY_TIMEOUT: Duration = Duration::from_secs(2);
+
+type CInt = i32;
+type CUlong = u64;
+
+const AF_INET: CInt = 2;
+const SOCK_DGRAM: CInt = 2;
+const IPPROTO_ICMP: CInt = 1;
+const POLLIN: i16 = 1;
+const MSG_DONTWAIT: CInt = 0x40;
+
+#[repr(C)]
+struct PollFd {
+    fd: CInt,
+    events: i16,
+    revents: i16,
+}
+
+#[repr(C)]
+struct SockAddrIn {
+    sin_family: u16,
+    sin_port: u16,
+    sin_addr: u32,
+    sin_zero: [u8; 8],
+}
+
+extern "C" {
+    fn socket(domain: CInt, ty: CInt, protocol: CInt) -> CInt;
+    fn sendto(fd: CInt, buf: *const u8, len: usize, flags: CInt, addr: *const SockAddrIn, addrlen: u32) -> isize;
+    fn recvfrom(fd: CInt, buf: *mut u8, len: usize, flags: CInt, addr: *mut SockAddrIn, addrlen: *mut u32) -> isize;
+    fn close(fd: CInt) -> CInt;
+    fn poll(fds: *mut PollFd, nfds: CUlong, timeout_ms: CInt) -> CInt;
+}
+
+/// ICMP echo request header plus payload. The kernel fills the checksum and
+/// rewrites the identifier on an unprivileged ping socket; only the sequence
+/// number round-trips. The echo runs in this process on a datagram socket so
+/// no `ping` child (which setuid() makes non-dumpable) is spawned.
+fn echo_request(identifier: u16, seq: u16) -> Vec<u8> {
+    let mut packet = Vec::with_capacity(8 + b"mishe-network-probe".len());
+    packet.push(ICMP_ECHO_REQUEST);
+    packet.push(0);
+    packet.extend_from_slice(&0u16.to_be_bytes());
+    packet.extend_from_slice(&identifier.to_be_bytes());
+    packet.extend_from_slice(&seq.to_be_bytes());
+    packet.extend_from_slice(b"mishe-network-probe");
+    packet
+}
+
+/// ICMP latency and loss to the router on the LAN, from an unprivileged
+/// datagram socket in this process rather than the iputils `ping` binary.
+/// `Err` when the socket or send cannot run at all (UNKNOWN, not a quiet
+/// network); `Ok` with `loss_pct` 100 and no RTTs when nothing answered.
+fn ping(host: &str) -> Result<Gateway, String> {
+    let ip: Ipv4Addr = host
+        .parse()
+        .map_err(|_| format!("ping did not run: gateway {host} is not IPv4"))?;
+    let fd = unsafe { socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP) };
+    if fd < 0 {
+        return Err(format!("ping did not run: {}", std::io::Error::last_os_error()));
     }
-    Ok(Some(gateway))
+    let result = icmp_echo(fd, ip);
+    unsafe { close(fd) };
+    result
+}
+
+fn icmp_echo(fd: CInt, ip: Ipv4Addr) -> Result<Gateway, String> {
+    let identifier = (std::process::id() & 0xffff) as u16;
+    let start = Instant::now();
+    let deadline = start + ECHO_INTERVAL * ECHO_COUNT + ECHO_PER_REPLY_TIMEOUT;
+    let destination = SockAddrIn {
+        sin_family: AF_INET as u16,
+        sin_port: 0,
+        sin_addr: u32::from_ne_bytes(ip.octets()),
+        sin_zero: [0; 8],
+    };
+    let mut pending: Vec<(u16, Instant)> = Vec::new();
+    let mut rtts: Vec<f64> = Vec::new();
+    let mut next_seq: u32 = 1;
+    let mut sent: u32 = 0;
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+        if next_seq <= ECHO_COUNT && now >= start + ECHO_INTERVAL * (next_seq - 1) {
+            let packet = echo_request(identifier, next_seq as u16);
+            let written = unsafe {
+                sendto(
+                    fd,
+                    packet.as_ptr(),
+                    packet.len(),
+                    0,
+                    &destination,
+                    std::mem::size_of::<SockAddrIn>() as u32,
+                )
+            };
+            if written < 0 {
+                return Err(format!("ping did not run: {}", std::io::Error::last_os_error()));
+            }
+            pending.push((next_seq as u16, now));
+            sent += 1;
+            next_seq += 1;
+            continue;
+        }
+        if sent >= ECHO_COUNT && pending.is_empty() {
+            break;
+        }
+        // An echo older than the per-echo wait is unanswered; drop it.
+        pending.retain(|(_, at)| now.duration_since(*at) < ECHO_PER_REPLY_TIMEOUT);
+        let mut wait = deadline - now;
+        if next_seq <= ECHO_COUNT {
+            wait = wait.min((start + ECHO_INTERVAL * (next_seq - 1)).saturating_duration_since(now));
+        }
+        if let Some(oldest) = pending.iter().map(|(_, at)| *at).min() {
+            wait = wait.min((oldest + ECHO_PER_REPLY_TIMEOUT).saturating_duration_since(now));
+        }
+        let timeout_ms = wait.as_millis().min(CInt::MAX as u128) as CInt;
+        let mut ready = PollFd { fd, events: POLLIN, revents: 0 };
+        let rc = unsafe { poll(&mut ready, 1, timeout_ms) };
+        if rc < 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            break;
+        }
+        if rc == 0 {
+            continue;
+        }
+        loop {
+            let mut buf = [0u8; 2048];
+            let mut source = SockAddrIn { sin_family: 0, sin_port: 0, sin_addr: 0, sin_zero: [0; 8] };
+            let mut source_len = std::mem::size_of::<SockAddrIn>() as u32;
+            let n = unsafe {
+                recvfrom(fd, buf.as_mut_ptr(), buf.len(), MSG_DONTWAIT, &mut source, &mut source_len)
+            };
+            if n < 0 {
+                break;
+            }
+            let len = n as usize;
+            if len < 8 || buf[0] != ICMP_ECHO_REPLY || buf[1] != 0 {
+                continue;
+            }
+            let seq = u16::from_be_bytes([buf[6], buf[7]]);
+            if let Some(pos) = pending.iter().position(|(s, _)| *s == seq) {
+                let (_, asked_at) = pending.remove(pos);
+                rtts.push(asked_at.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+    }
+    if sent == 0 {
+        return Err("ping did not run: no echo sent".to_string());
+    }
+    Ok(summarize_echoes(sent, &rtts))
+}
+
+/// Loss percentage and min/avg/max/mdev milliseconds, rounded to three
+/// decimals like the retired ping output and Python icmp_echo.
+fn summarize_echoes(sent: u32, rtts: &[f64]) -> Gateway {
+    let loss_pct = round3((sent as f64 - rtts.len() as f64) * 100.0 / sent as f64);
+    if rtts.is_empty() {
+        return Gateway { loss_pct, min_ms: None, avg_ms: None, max_ms: None, jitter_ms: None };
+    }
+    let min = rtts.iter().cloned().fold(f64::INFINITY, f64::min);
+    let max = rtts.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let avg = rtts.iter().sum::<f64>() / rtts.len() as f64;
+    let variance = rtts.iter().map(|v| (v - avg) * (v - avg)).sum::<f64>() / rtts.len() as f64;
+    Gateway {
+        loss_pct,
+        min_ms: Some(round3(min)),
+        avg_ms: Some(round3(avg)),
+        max_ms: Some(round3(max)),
+        jitter_ms: Some(round3(variance.sqrt())),
+    }
+}
+
+fn round3(value: f64) -> f64 {
+    format!("{value:.3}").parse::<f64>().unwrap_or(value)
 }
 
 /// One secure page load. `ok` only when curl succeeded and the expected
@@ -492,48 +656,6 @@ fn drain<R: std::io::Read + Send + 'static>(pipe: Option<R>) -> std::thread::Joi
         }
         bytes
     })
-}
-
-/// The number right before a marker, as `([0-9.]+)% packet loss` reads it.
-fn number_before(text: &str, marker: &str) -> Option<f64> {
-    let at = text.find(marker)?;
-    let head = &text[..at];
-    let start = head
-        .rfind(|c: char| !(c.is_ascii_digit() || c == '.'))
-        .map(|i| i + 1)
-        .unwrap_or(0);
-    head[start..].parse::<f64>().ok()
-}
-
-/// The four numbers of ping's `= min/avg/max/mdev` line. Like the Python
-/// regex `= ([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+) ms`, the first `= ` whose
-/// following numbers parse is the answer.
-fn rtt(text: &str) -> Option<(f64, f64, f64, f64)> {
-    let mut rest = text;
-    while let Some(at) = rest.find("= ") {
-        let after = &rest[at + 2..];
-        if let Some(values) = four_numbers(after) {
-            return Some(values);
-        }
-        rest = &rest[at + 2..];
-    }
-    None
-}
-
-/// Four `number/number/number/number` values followed by ` ms`.
-fn four_numbers(text: &str) -> Option<(f64, f64, f64, f64)> {
-    let end = text.find(" ms")?;
-    let mut values = Vec::new();
-    for token in text[..end].split('/') {
-        match token.parse::<f64>() {
-            Ok(v) => values.push(v),
-            Err(_) => return None,
-        }
-    }
-    if values.len() != 4 {
-        return None;
-    }
-    Some((values[0], values[1], values[2], values[3]))
 }
 
 // --------------------------------------------------------------------- time

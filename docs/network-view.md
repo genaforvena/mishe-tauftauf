@@ -159,6 +159,13 @@ fresh and carries the 0.2.0 host block, RED when it lacks the block or no site
 reported a lookup time, UNKNOWN when the log is missing, stale or unreadable. The
 router pass (`network-router`, above) is a separate writer and does not feed it.
 
+The probe's gateway echo goes from an unprivileged ICMP datagram socket in
+the probe process, not the `ping` binary (contract 0.4.0, 2026-12-26). iputils
+`ping` calls `setuid()` and becomes non-dumpable, so any `/proc/<pid>` read
+while that child lived failed and the fail-closed `drift-across-sites` probe
+marked the whole `network-probe` producer unit unreadable; that residual
+window is now closed for both the gateway probe and the device probe.
+
 ## What the view says about it
 
 - `last probe` header: the age of the newest probe, the measured cadence, and `STALE` once that age

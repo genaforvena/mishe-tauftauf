@@ -1,7 +1,7 @@
 //! Unit tests for the decoders that turn helper output into the row.
 //!
 //! These are the places where a wrong token becomes a wrong measurement: the
-//! gateway address, ping's loss and RTT line, curl's timing line and the
+//! gateway address, echo summary, curl's timing line and the
 //! civil-calendar timestamp.
 
 use super::*;
@@ -51,25 +51,31 @@ fn gateway_address_is_none_without_a_default_route() {
 }
 
 #[test]
-fn loss_is_the_number_before_the_marker() {
-    assert_eq!(number_before("5 packets transmitted, 5 received, 0% packet loss, time 4002ms", "% packet loss"), Some(0.0));
-    assert_eq!(number_before("5 packets transmitted, 2 received, 60% packet loss, time 4002ms", "% packet loss"), Some(60.0));
-    assert_eq!(number_before("no loss line here", "% packet loss"), None);
+fn echo_request_carries_the_echo_header_and_payload() {
+    let packet = echo_request(0x1234, 2);
+    assert_eq!(&packet[..8], &[8, 0, 0, 0, 0x12, 0x34, 0, 2]);
+    assert_eq!(&packet[8..], b"mishe-network-probe");
 }
 
 #[test]
-fn rtt_reads_the_min_avg_max_jitter_line() {
-    let out = "5 packets transmitted, 5 received, 0% packet loss, time 4002ms\nrtt min/avg/max/mdev = 0.393/0.462/0.496/0.036 ms\n";
-    let (min, avg, max, jitter) = rtt(out).expect("an rtt line");
-    assert!((min - 0.393).abs() < 1e-9);
-    assert!((avg - 0.462).abs() < 1e-9);
-    assert!((max - 0.496).abs() < 1e-9);
-    assert!((jitter - 0.036).abs() < 1e-9);
+fn echoes_summarize_to_loss_and_min_avg_max_jitter() {
+    let gateway = summarize_echoes(5, &[1.0, 2.0, 3.0]);
+    assert_eq!(gateway.loss_pct, 40.0);
+    assert_eq!(gateway.min_ms, Some(1.0));
+    assert_eq!(gateway.avg_ms, Some(2.0));
+    assert_eq!(gateway.max_ms, Some(3.0));
+    // mdev is the population standard deviation: sqrt(2/3) = 0.816.
+    assert_eq!(gateway.jitter_ms, Some(0.816));
 }
 
 #[test]
-fn rtt_is_none_without_the_line() {
-    assert!(rtt("100% packet loss\n").is_none());
+fn no_reply_is_full_loss_without_rtts() {
+    let gateway = summarize_echoes(5, &[]);
+    assert_eq!(gateway.loss_pct, 100.0);
+    assert!(gateway.min_ms.is_none());
+    assert!(gateway.avg_ms.is_none());
+    assert!(gateway.max_ms.is_none());
+    assert!(gateway.jitter_ms.is_none());
 }
 
 #[test]

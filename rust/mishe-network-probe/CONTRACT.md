@@ -1,4 +1,4 @@
-# mishe-network-probe contract (version 0.3.0, responsibility: one network probe row)
+# mishe-network-probe contract (version 0.4.0, responsibility: one network probe row)
 
 Status: LIVE. The Python probe (`checks/network_probe.py`) is retired; the
 `network-probe` duty runs this binary. Differentially checked against the
@@ -71,7 +71,7 @@ between separators (the retired Python probe's exact form):
 |---|---|
 | `at` | UTC timestamp, `YYYY-MM-DDTHH:MM:SSZ` |
 | `gateway_ip` | the default route's address, or `null` when there is no default route |
-| `gateway` | `null`, or an object with `loss_pct` and, when ping reported them, `min_ms`, `avg_ms`, `max_ms`, `jitter_ms` |
+| `gateway` | `null` when there is no default route, or an object with `loss_pct` and, when any echo answered, `min_ms`, `avg_ms`, `max_ms`, `jitter_ms` |
 | `internet` | one object per site, keyed by name (`gstatic`, `cloudflare`) |
 | `dns_ms` | resolution time in milliseconds, or `null` when the lookup failed |
 | `host` | how busy this machine was at the row: `cpu_some10` and `io_some10` are the kernel PSI `some avg10` percentages from `/proc/pressure/cpu` and `/proc/pressure/io`, each `null` when unread. A slow handshake on a busy host is not an uplink problem; the window reads them together. Added in 0.2.0. |
@@ -85,8 +85,17 @@ socket peer, added in 0.3.0) or
 run at all). A failed site never carries timings, and a successful site never
 carries `curl_exit`.
 
-`gateway` is `null` when the router did not answer ping at all. That is not a
-quiet network: it is a router that is down, and the exit status says so.
+The gateway echo runs in this process on an unprivileged ICMP datagram
+socket (five echoes 200 ms apart, 2 s wait for each): no `ping` child is
+spawned, because iputils `ping` calls `setuid()` and becomes non-dumpable,
+which made the fail-closed drift-across-sites probe read the whole producer
+unit as unreadable during every ping pass (2026-12-26, 0.4.0). `loss_pct`
+is unanswered/sent, and `jitter_ms` is the population standard deviation of
+the answered round trips, both rounded to three decimals.
+
+`gateway` is `null` only when there is no default route. When the router did
+not answer any echo, `gateway` carries `loss_pct` 100 with no RTT fields;
+the exit status says the network is down.
 
 ### The verdict (stdout)
 
@@ -101,7 +110,7 @@ quiet network: it is a router that is down, and the exit status says so.
 |---|---|---|
 | 0 | The probe ran; the router answered and at least one secure site answered | The row is a measurement |
 | 2 | The probe ran; the router did not answer (or lost 50% or more of the pings) or no secure site answered | The row is a measurement of a down network |
-| 3 | The probe could not run: `ip`, `ping` or `curl` could not be run, a helper did not finish in time, or the row could not be written | UNKNOWN. Never a quiet network |
+| 3 | The probe could not run: `ip` or `curl` could not be run, the ICMP socket could not send, a helper did not finish in time, or the row could not be written | UNKNOWN. Never a quiet network |
 | 1 | Usage error | Not a result; UNKNOWN |
 | any other | Not part of the contract | UNKNOWN, never GREEN |
 
@@ -114,8 +123,9 @@ UNKNOWN. A duty maps 2 to RED and 3 to UNKNOWN.
   timezone database, no local time).
 - Millisecond timings carry one decimal place, like the Python probe's
   `round(value, 1)`.
-- Loss is a percentage as ping reports it; `gateway` is `null` when ping
-  reported no loss line at all.
+- Loss is unanswered echoes over echoes sent, as a percentage rounded to
+  three decimals like Python `icmp_echo`; RTT figures are rounded to three
+  decimals like the retired ping output.
 - The row is appended, never rewritten: each run adds one line.
 
 ## Delivery
