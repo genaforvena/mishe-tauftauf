@@ -1016,3 +1016,22 @@ factor beside the slot count, not as an exoneration of the slots.
 Measured 2026-12-19 02:05Z: the stamp sits inside the fenced unit's own
 pre-hold wait, where two wakes ran, so a single stamp read "at least 2 of 5
 held" while the replay itself then waited 30 min at 5 of 5 and named nothing.
+
+### Never stop another role's wake unit to free a slot
+
+A wake unit is active in systemd from the moment its process spawns, which
+includes the whole wait for a dispatch slot (and any promotion hold) before the
+engine starts. On 2026-12-26 the `health` wake read `systemctl status`
+("active since 15:38:53") as a steward wake stuck on provider retries, ran
+`systemctl --user stop mishe-wake@steward.service` at 16:28:28Z, and killed a
+productive wake: it had merely queued from 15:38:54Z until 16:04:06Z, run
+normally on tokenrouter deepseek, written its wall at 16:28:24Z, and was about
+to yield. `ActiveEnterTimestamp` and CPU time do not show an engine run.
+
+Read the newest wake's `SITE_HOME/wakes/wake-ROLE-*.work-start.json` clock
+(`requested_at` to `started_at`) or the `select` row in
+`SITE_HOME/engine/routing-ledger.jsonl`, and `mishe signal show dispatch-wait`
+for what is actually holding a slot before judging a wake stuck. A running
+engine is already bounded by its 2100 s hard cap and the unit's own
+`TimeoutStartSec`; a peer stop is wake waste, not recovery. Report a genuinely
+stuck wake to its steward, never signal another role's wake unit.
