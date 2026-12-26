@@ -27,14 +27,19 @@ UNTAGGED_BASE = "mishe-next-due-local"
 # (2026-11-30 13:07Z: vpn, wifi, probe-shape, device-reach and singbox-stream all Result=timeout
 # after their probes had finished GREEN). Wait long enough for a normal replacement, then fail with
 # a diagnostic; a dead holder must not look like a slow network or a hung producer.
-LOCK_WAIT_SECONDS = 20.0
+# 2026-12-26 02:24Z/04:23Z: a burst of producer arms queued while the user manager ran
+# systemctl stop/start in ~6-13 s each. At 02:24Z one holder stayed inside the arm for ~35 s
+# (total 71.9s) and four waiters failed at the old 3 s retry bound; at 04:23Z waiters queued
+# ~34 s from process start to the timer appearing and six producers failed RED. A 60 s first
+# wait covers the observed manager stalls, then one 20 s retry for a peer finishing just after.
+LOCK_WAIT_SECONDS = 60.0
 LOCK_POLL_SECONDS = 0.05
 # A peer that acquired the lock just before this waiter's deadline has not created its timer yet
 # when the timeout's recheck runs (2026-12-25 18:25:56Z: the arm held the lock ~1 s and the producer
-# gave up 1 s after it acquired it). One short retry lets the finishing arm's timer appear; a lock
-# still held after the grace fails visibly as before. Capped by LOCK_WAIT_SECONDS so a narrowed
-# wait in tests or another caller stays proportionally fast.
-LOCK_RETRY_SECONDS = 3.0
+# gave up 1 s after it acquired it). One retry lets the finishing arm's timer appear; a lock still
+# held after the grace fails visibly as before. Capped by LOCK_WAIT_SECONDS so a narrowed wait in
+# tests or another caller stays proportionally fast.
+LOCK_RETRY_SECONDS = 20.0
 
 
 def timer_base(home: str | Path | None) -> str:

@@ -195,9 +195,9 @@ removes it. A sync that does not talk to systemd leaves the marker alone, and a
 promotion's internal `--no-enable` sync preserves and restores it, so a delivery
 does not make this signal RED. Without it the scheduler only records the due time
 in `next-due.json` and arms no timer. It is UNKNOWN when
-its check cannot decide: when `next-due.lock` is still held after a 20-second
-wait, a wedged holder shows as UNKNOWN instead of blocking arming until the unit
-start timeout. It is also UNKNOWN for a few seconds after the due time has
+its check cannot decide: when `next-due.lock` is still held after a 60-second
+wait (plus its one 20-second retry), a wedged holder shows as UNKNOWN instead of
+blocking arming until the unit start timeout. It is also UNKNOWN for a few seconds after the due time has
 passed, until the re-arm becomes visible.
 
 This plant also declares two site-specific readings for load headroom (site-specific
