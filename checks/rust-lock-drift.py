@@ -4,14 +4,16 @@
 Every CI cargo step builds with ``--locked``: a lock file that no longer matches
 its manifest makes cargo refuse to update it and the job fails (run 50219612542,
 2026-12-18: 994837ce2 bumped rust/mishe-records to 0.6.0 and left the dependent
-rust/mishe-role-view lock at 0.5.0, so the role-view fold failed on both core
-jobs). The drift is local, cheap to see and needs no toolchain: for each crate
-with a lock, a path dependency inside this repo must be named in that lock at
-the version its own Cargo.toml declares.
+rust/mishe-role-view lock at 0.5.0; run 52024968427, 2026-12-26: fbf2b5d98 dropped
+memchr from mishe-records and left the dependent mishe-snapshot lock still naming
+it). The drift is local, cheap to see and needs no toolchain: for each crate with
+a lock, every in-repo package entry (the crate itself and its path dependencies)
+must name the version its Cargo.toml declares and the same set of direct
+dependencies.
 
-Only the version of a path dependency is compared. Registry pins are cargo's
-business, and a lock may legitimately carry extra entries; a missing path
-dependency or a different version is drift.
+For path dependencies the version and the direct dependency names are compared;
+registry versions and transitive entries are cargo's business. A missing or
+extra direct dependency is drift.
 
 Exit: 0 when every lock agrees, 1 on drift (named per crate), 3 when nothing
 could be read (an unreadable input is UNKNOWN, never GREEN).
@@ -36,8 +38,8 @@ RUST = REPO / "rust"
 _PACKAGE = re.compile(r"^\[\[package\]\]$", re.MULTILINE)
 
 
-def _lock_versions(path: Path) -> dict[str, str] | None:
-    """name -> version for every package block in a lock file, or None if unreadable."""
+def _lock_packages(path: Path) -> dict[str, dict] | None:
+    """name -> {"version": str, "dependencies": set[str]} for every package block."""
     try:
         doc = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -45,47 +47,85 @@ def _lock_versions(path: Path) -> dict[str, str] | None:
     packages = doc.get("package")
     if not isinstance(packages, list):
         return None
-    versions: dict[str, str] = {}
+    entries: dict[str, dict] = {}
     for entry in packages:
-        if isinstance(entry, dict) and isinstance(entry.get("name"), str) \
-                and isinstance(entry.get("version"), str):
-            versions[entry["name"]] = entry["version"]
-    return versions
+        if not (isinstance(entry, dict) and isinstance(entry.get("name"), str)
+                and isinstance(entry.get("version"), str)):
+            continue
+        raw = entry.get("dependencies", [])
+        deps = {str(item).split()[0] for item in raw if isinstance(item, str) and item} \
+            if isinstance(raw, list) else set()
+        entries[entry["name"]] = {"version": entry["version"], "dependencies": deps}
+    return entries
 
 
-def drift(crate: Path, versions: dict[str, str]) -> list[str]:
-    """Path dependencies whose declared version differs from the lock's entry."""
+def _manifest_deps(manifest: dict) -> tuple[dict[str, str], list[tuple[str, Path]]]:
+    """Direct dependency package names, and in-repo path deps as (lock name, path)."""
+    direct: dict[str, str] = {}
+    sections = [manifest.get(s) for s in
+                ("dependencies", "dev-dependencies", "build-dependencies")]
+    targets = manifest.get("target")
+    if isinstance(targets, dict):
+        for platform in targets.values():
+            if isinstance(platform, dict):
+                sections += [platform.get(s) for s in
+                             ("dependencies", "dev-dependencies", "build-dependencies")]
+    paths: list[tuple[str, Path]] = []
+    for section in sections:
+        if not isinstance(section, dict):
+            continue
+        for key, spec in section.items():
+            package = spec["package"] if isinstance(spec, dict) \
+                and isinstance(spec.get("package"), str) else key
+            direct[package] = key
+            if isinstance(spec, dict) and "path" in spec:
+                paths.append((package, Path(str(spec["path"]))))
+    return direct, paths
+
+
+def drift(crate: Path, packages: dict[str, dict]) -> list[str]:
+    """Path dependencies whose declared version or direct deps differ from the lock."""
     try:
         manifest = tomllib.loads((crate / "Cargo.toml").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return [f"{crate.name}: Cargo.toml is unreadable"]
-    problems: list[str] = []
-    for section in ("dependencies", "dev-dependencies", "build-dependencies"):
-        deps = manifest.get(section)
-        if not isinstance(deps, dict):
+    want_deps, paths = _manifest_deps(manifest)
+
+    def check_package(label: str, name: str, declared: dict, declared_deps: dict[str, str]) -> list[str]:
+        problems: list[str] = []
+        pkg = packages.get(name)
+        if pkg is None:
+            return [f"{label}: lock has no package entry for {name}"]
+        want = declared.get("package", {}).get("version") if isinstance(
+            declared.get("package"), dict) else None
+        want = want or declared.get("version")
+        if not isinstance(want, str):
+            problems.append(f"{label}: {name} declares no version")
+        elif pkg["version"] != want:
+            problems.append(
+                f"{label}: lock has {name} {pkg['version']}, {name} declares {want}")
+        declared_names = set(declared_deps)
+        locked_names = pkg["dependencies"]
+        missing = sorted(declared_names - locked_names)
+        extra = sorted(locked_names - declared_names)
+        if missing:
+            problems.append(f"{label}: lock entry for {name} is missing dependencies {missing}")
+        if extra:
+            problems.append(f"{label}: lock entry for {name} has extra dependencies {extra}")
+        return problems
+
+    problems = check_package(crate.name, crate.name, manifest, want_deps)
+    for name, rel in paths:
+        target = (crate / rel).resolve()
+        if RUST.resolve() not in target.parents and target != RUST:
+            continue  # a path dependency outside this repository is not ours to read
+        try:
+            declared = tomllib.loads((target / "Cargo.toml").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            problems.append(f"{crate.name}: cannot read {target.name}/Cargo.toml for {name}")
             continue
-        for name, spec in deps.items():
-            if not isinstance(spec, dict) or "path" not in spec:
-                continue
-            target = (crate / str(spec["path"])).resolve()
-            if RUST.resolve() not in target.parents and target != RUST:
-                continue  # a path dependency outside this repository is not ours to read
-            try:
-                declared = tomllib.loads((target / "Cargo.toml").read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                problems.append(f"{crate.name}: cannot read {target.name}/Cargo.toml for {name}")
-                continue
-            want = declared.get("package", {}).get("version") if isinstance(
-                declared.get("package"), dict) else None
-            want = want or declared.get("version")
-            if not isinstance(want, str):
-                problems.append(f"{crate.name}: {target.name} declares no version")
-                continue
-            got = versions.get(name)
-            if got != want:
-                problems.append(
-                    f"{crate.name}: lock has {name} {got or 'missing'}, "
-                    f"{target.name} declares {want}")
+        dep_deps, _ = _manifest_deps(declared)
+        problems += check_package(crate.name, name, declared, dep_deps)
     return problems
 
 
@@ -103,12 +143,12 @@ def main(argv: list[str] | None = None) -> int:
     unreadable = False
     for lock in locks:
         crate = lock.parent.name
-        versions = _lock_versions(lock)
-        if versions is None:
+        packages = _lock_packages(lock)
+        if packages is None:
             report[crate] = {"state": "UNKNOWN", "problems": [f"{crate}: lock unreadable"]}
             unreadable = True
             continue
-        problems = drift(lock.parent, versions)
+        problems = drift(lock.parent, packages)
         report[crate] = {"state": "RED" if problems else "GREEN", "problems": problems}
         failed = failed or bool(problems)
     if args.json:
@@ -121,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
                 for problem in problems:
                     print(f"{entry['state']}: {problem}")
             else:
-                print(f"GREEN: {crate} lock matches its path dependencies")
+                print(f"GREEN: {crate} lock matches its package entries")
     if failed:
         print("a stale Cargo.lock fails `cargo build --locked` in CI; "
               "regenerate it offline: cargo build --offline --manifest-path <crate>/Cargo.toml",

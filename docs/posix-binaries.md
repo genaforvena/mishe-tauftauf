@@ -39,9 +39,10 @@ A Mishe binary owns exactly one responsibility and meets all of these:
 8. **Locked build.** `Cargo.lock` and `rust-toolchain.toml` are committed. The
    build runs outside a wake, outside the checkout, with a memory cap and low
    parallelism (see the host-health rule in the rust-plan charter). A lock left
-   behind by a version bump fails the build, so `checks/rust-lock-drift.py`
-   (CI runs it before any cargo step) compares each crate lock with the
-   versions its path dependencies declare and names the drifted crate.
+   behind by a version bump or a changed direct dependency set fails the build,
+   so `checks/rust-lock-drift.py` (CI runs it before any cargo step) compares
+   each crate lock with the versions and direct dependencies its manifest and
+   path dependencies declare and names the drifted crate.
 
 Not every responsibility should become a binary. Keep Python where it is
 simpler. The role fold's full read was cut to Rust (`mishe-role-view`) and then

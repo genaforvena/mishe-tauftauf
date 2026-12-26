@@ -172,7 +172,6 @@ version = "0.7.0"
 dependencies = [
  "flate2",
  "libc",
- "memchr",
  "rusqlite",
  "serde_json",
 ]

@@ -1,8 +1,10 @@
-"""The Cargo.lock drift check: RED on a stale path-dependency version, GREEN when it agrees.
+"""The Cargo.lock drift check: RED on a stale path-dependency version or dependency set.
 
 Run 50219612542 (2026-12-18) failed both CI core jobs because mishe-records was bumped
-to 0.6.0 while the dependent mishe-role-view lock still said 0.5.0; ``cargo build
---locked`` refuses to update a lock, so the drift must be visible before CI.
+to 0.6.0 while the dependent mishe-role-view lock still said 0.5.0; run 52024968427
+(2026-12-26) failed because mishe-records dropped memchr while the dependent
+mishe-snapshot lock still named it. ``cargo build --locked`` refuses to update a
+lock, so the drift must be visible before CI.
 """
 import json
 import subprocess
@@ -22,7 +24,12 @@ def _crate(root: Path, name: str, version: str, deps: dict[str, tuple[str, str]]
     for dep, (dep_version, rel) in deps.items():
         lines.append(f'{dep} = {{ path = "{rel}" }}')
         lock += ["[[package]]", f'name = "{dep}"', f'version = "{dep_version}"', ""]
-    lock += ["[[package]]", f'name = "{name}"', f'version = "{version}"', ""]
+    lock += ["[[package]]", f'name = "{name}"', f'version = "{version}"']
+    if deps:
+        lock.append("dependencies = [")
+        lock += [f' "{dep}",' for dep in deps]
+        lock.append("]")
+    lock.append("")
     (crate / "Cargo.toml").write_text("\n".join(lines) + "\n")
     (crate / "Cargo.lock").write_text("\n".join(lock))
 
@@ -86,3 +93,26 @@ def test_no_lock_at_all_is_unknown(tmp_path):
     (tmp_path / "rust").mkdir()
     result = run(tmp_path)
     assert result.returncode == 3
+
+
+def test_a_stale_dependency_list_is_red(tmp_path):
+    """The 2026-12-26 shape: mishe-records dropped memchr, the dependent lock kept it."""
+    _crate(tmp_path, "core", "1.0.0", {})
+    _crate(tmp_path, "app", "0.1.0", {"core": ("1.0.0", "../core")})
+    lock = tmp_path / "rust/app/Cargo.lock"
+    lock.write_text(lock.read_text().replace(
+        'name = "core"\nversion = "1.0.0"\n',
+        'name = "core"\nversion = "1.0.0"\ndependencies = [\n "memchr",\n]\n'))
+    result = run(tmp_path)
+    assert result.returncode == 1
+    assert "app: lock entry for core has extra dependencies ['memchr']" in result.stdout
+
+
+def test_a_missing_declared_dependency_is_red(tmp_path):
+    _crate(tmp_path, "core", "1.0.0", {})
+    _crate(tmp_path, "app", "0.1.0", {"core": ("1.0.0", "../core")})
+    with (tmp_path / "rust/app/Cargo.toml").open("a") as f:
+        f.write('serde = "1"\n')
+    result = run(tmp_path)
+    assert result.returncode == 1
+    assert "app: lock entry for app is missing dependencies ['serde']" in result.stdout
