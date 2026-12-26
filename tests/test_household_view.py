@@ -1981,6 +1981,36 @@ def test_note3_line_names_silent_body_app_beside_fresh_sampler(tmp_path, monkeyp
     detail.write_text(json.dumps({"note3": {"status": "ok", "body_app": {"status": "live"}}}))
     assert hv.note3_lines(now) == ["  NOTE3 sampler: last raw sample 44s ago"]
 
+def test_note3_line_names_failed_adb_row_unknown_not_a_raw_sample(tmp_path, monkeypatch):
+    # 2026-12-26 live: the newest sampler row was a fresh adb-failure row
+    # (status unknown, no sensor values) and the pane said "last raw sample
+    # 40s ago", reading as a working sampler beside the silent body app (the
+    # map fixed the same wording on 2026-12-22).
+    import json
+    now = 1795994000.0
+    household = tmp_path / "spatial" / "work" / "household"
+    household.mkdir(parents=True)
+    samples = household / "note3_samples_run_unit.jsonl"
+    samples.write_text(json.dumps({
+        "wall_ts": now - 40, "status": "unknown",
+        "reason": "adb: adb rc=1: adb: device 'abc' not found"}) + "\n")
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    detail = tmp_path / "household-phones.detail"
+    monkeypatch.setattr(hv, "PHONES_DETAIL", detail)
+    detail.write_text(json.dumps({"note3": {"status": "unknown", "body_app": {
+        "status": "silent",
+        "reason": "Note3 body-app stream silent 4.3 days (light and RSSI)"}}}))
+    line = hv.note3_lines(now)[0]
+    assert line == ("  NOTE3 sampler: UNKNOWN (attempt 40s ago: "
+                    "adb: adb rc=1: adb: device 'abc' not found)"
+                    "; body app silent: Note3 body-app stream silent 4.3 days (light and RSSI)")
+    assert "last raw sample" not in line
+
+    samples.write_text(json.dumps({
+        "wall_ts": now - 600, "status": "unknown", "reason": "adb rc=1"}) + "\n")
+    line = hv.note3_lines(now)[0]
+    assert "attempt 600s ago" in line and line.endswith("  STALE (UNKNOWN)")
+
 def test_note3_line_shows_wifi_rssi_only_when_the_link_is_ok(tmp_path, monkeypatch):
     # 2026-12-10: the sampler reads the Wi-Fi link; a no-link row must not print a number.
     import json

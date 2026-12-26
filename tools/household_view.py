@@ -665,9 +665,16 @@ def note3_lines(now):
     if isinstance(rssi, (int, float)):
         # link RSSI only: it says how strong the Note3's own link is, not where anyone is
         qualifier += "; wifi %d dBm to its access point" % rssi
+    stale = "  STALE (UNKNOWN)" if age is None or age > 300 else ""
+    if newest.get("status") == "unknown":
+        # A fresh adb-failure row carries no sensor values; calling its age a raw
+        # sample read as a working sampler beside the silent body app (same
+        # defect the map fixed on 2026-12-22). Say what failed and why.
+        reason = str(newest.get("reason") or "no reading")
+        return ["  NOTE3 sampler: UNKNOWN (attempt %s ago: %s)%s%s" % (
+            "?" if age is None else "%ds" % age, reason, qualifier, stale)]
     return ["  NOTE3 sampler: last raw sample %s ago%s%s" % (
-        "?" if age is None else "%ds" % age, qualifier,
-        "  STALE (UNKNOWN)" if age is None or age > 300 else "")]
+        "?" if age is None else "%ds" % age, qualifier, stale)]
 
 
 def note3_sampler_latest():
