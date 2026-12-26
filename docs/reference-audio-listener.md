@@ -149,8 +149,9 @@ zero-byte probe fixes landed in gbt main `35ccb5c` and the hub was reinstalled a
 the FIFO exists and gbt's `stream-status` is fresh (≤15 s), otherwise it falls back to
 `--device`. Even with a fresh bridge, a FIFO whose own recent segments are at floor level
 (share at or below RMS 200 reaching `LOW_LEVEL_SHARE` once `FLOOR_HOLD_S`, 60 s of
-FIFO-captured audio, has accumulated — the same floor and share as the status LOW
-reading) is not abandoned on level alone: the transcribed word rate over
+FIFO-captured audio, has accumulated — the FIFO's floor and share in the status LOW
+rule; the camera's own status floor is RMS 120) is not abandoned on level alone: the
+transcribed word rate over
 `CONTENT_HOLD_S` (600 s of FIFO rows) is read first, and at or above `KEEP_WORDS_PER_100S`
 (10 words per 100 s) the FIFO is kept even while floor-level, because a source still
 transcribing speech is being heard. The rate must also hold over the last `KEEP_RECENT_S`
