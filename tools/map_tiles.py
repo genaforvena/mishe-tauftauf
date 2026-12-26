@@ -2411,51 +2411,71 @@ def _fit_pane(out, logical):
         # below the fold or slicing a wrapped line mid-clause.
         head_n = status_at + 1
         core = out[head_n:derived_at]
-        tail_budget = PANE_ROWS - head_n - 1
-        keep_core = max(0, tail_budget - len(tail))
+        content = max(0, PANE_ROWS - head_n - len(tail) - 1)
         conf_at = next((i for i, r in enumerate(core)
                         if r.startswith("map confidence")), None)
-        if conf_at is not None and keep_core > 0:
-            conf_block = core[conf_at:]
-            if len(conf_block) >= keep_core:
-                kept_head, kept_conf = [], conf_block[-keep_core:]
+        pre = core[:conf_at] if conf_at is not None else core
+        conf_block = core[conf_at:] if conf_at is not None else []
+        kept_head, kept_conf, val_rows = [], [], []
+        room = content
+        if conf_block:
+            if len(conf_block) >= room:
+                kept_conf = conf_block[-room:] if room > 0 else []
+                room = 0
             else:
-                # Keep whole wrapped blocks from the end of the core head when
-                # the row budget is short. A raw row slice splits a wrapped
-                # status line mid-clause (live 2026-12-26 17:16Z: the
-                # rssi-motion line ended `... buckets (239` and lost the active
-                # count, RSSI age and 60m companion state; the cut dropped its
-                # last row instead of a complete earlier block).
-                head_budget = keep_core - len(conf_block)
-                pre = core[:conf_at]
-                blocks, cur = [], []
-                for row in pre:
-                    if row.startswith("    ") and cur:
-                        cur.append(row)
-                    else:
-                        if cur:
-                            blocks.append(cur)
-                        cur = [row]
+                kept_conf = conf_block
+                room -= len(conf_block)
+        # Reserve the first row of each derived sensor-validity block
+        # (RSSI vantage health, bedroom camera attempt) before the core tail.
+        # Live 2026-12-26 18:08Z: head 13 + legend 9 + note left 18 rows and
+        # the budget<0 fallback dropped the whole derived suffix, so the pane
+        # showed neither the rssi vantages nor the bedroom attempt while the
+        # core overflowed by one row.
+        for prefix in ("rssi vantages", "latest bedroom camera attempt"):
+            if room <= 0:
+                break
+            at = next((i for i, r in enumerate(derived)
+                       if r.startswith(prefix)), None)
+            if at is None:
+                continue
+            block = [derived[at]]
+            j = at + 1
+            while j < len(derived) and derived[j].startswith("    "):
+                block.append(derived[j])
+                j += 1
+            val_rows.append(_whole_clauses([block[0]])[0])
+            room -= 1
+        # Keep whole wrapped blocks from the end of the pre-confidence core
+        # when the row budget is short. A raw row slice splits a wrapped
+        # status line mid-clause (live 2026-12-26 17:16Z: the rssi-motion line
+        # ended `... buckets (239` and lost the active count, RSSI age and 60m
+        # companion state; the cut dropped its last row instead of a complete
+        # earlier block).
+        blocks, cur = [], []
+        for row in pre:
+            if row.startswith("    ") and cur:
+                cur.append(row)
+            else:
                 if cur:
                     blocks.append(cur)
-                kept_blocks = []
-                room = head_budget
-                for block in reversed(blocks):
-                    if len(block) > room:
-                        break
-                    kept_blocks.append(block)
-                    room -= len(block)
-                kept_blocks.reverse()
-                kept_head = [row for block in kept_blocks for row in block]
-                kept_conf = conf_block
-        else:
-            kept_head, kept_conf = core[:keep_core], []
-        cut = len(core) - len(kept_head) - len(kept_conf)
+                cur = [row]
+        if cur:
+            blocks.append(cur)
+        kept_blocks = []
+        for block in reversed(blocks):
+            if len(block) > room:
+                break
+            kept_blocks.append(block)
+            room -= len(block)
+        kept_blocks.reverse()
+        kept_head = [row for block in kept_blocks for row in block]
+        cut = (len(core) + len(derived) - len(kept_head) - len(kept_conf)
+               - len(val_rows))
+        kept = kept_head
         if cut > 0:
             note = "+-- %d more status rows cut to fit the pane" % cut
-            kept = kept_head + [note] + kept_conf
-        else:
-            kept = kept_head + kept_conf
+            kept = kept + [note]
+        kept = kept + kept_conf + val_rows
         return out[:head_n] + kept + tail[:max(0, PANE_ROWS - head_n - len(kept))]
     if budget >= len(derived):
         return out

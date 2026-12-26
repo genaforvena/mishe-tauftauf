@@ -1559,7 +1559,12 @@ block, dropping whole wrapped blocks from the top and naming the row cut, rather
 first-lines-only, which dropped confidence (and the RSSI/Note3 lines below it) below the
 fold. Wrapped blocks are never sliced mid-line (live 2026-12-26 17:16Z: the cut had ended
 the rssi-motion line at `... 1605 buckets (239` and lost the active count, RSSI age and
-60m companion state).
+60m companion state). In that fallback it reserves the first row of the
+`rssi vantages` and `latest bedroom camera attempt` blocks (whole clauses) and the
+`map confidence` block before keeping core blocks, because the negative-budget
+branch otherwise drops the entire derived suffix (live 2026-12-26 18:08Z neither
+validity line appeared); the cut note counts the dropped core and derived rows
+together.
 The derived-detail cut is named too: `+-- N derived rows cut to fit the pane (night
 prior, priors, cameras, audio, phones, activity age)`. `N` counts wrapped rows, not
 logical lines (live 2026-12-15: 15 logical derived lines wrap to 41 rows; the old
