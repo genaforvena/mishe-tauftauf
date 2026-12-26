@@ -618,6 +618,23 @@ def test_activity_dim_suffix_keeps_gap_cause_when_old():
     assert "frame recent" not in line
 
 
+def test_activity_dim_suffix_does_not_repeat_clause_without_gap_cause():
+    # 2026-12-26 review: with no trailing gap cause, rsplit("; ") yields the dim
+    # usualness clause itself; the dim branch must not append it a second time.
+    short = "dim on 3 of 33 dates at 21Z: 5% of 165 frames"
+    for dim_clause in (short, "dim usualness UNKNOWN (no frame history for this hour)"):
+        rooms = {"bedroom": {"last_usable_utc": "2026-12-24T15:30:00+00:00",
+                             "activity": 0.02, "state": "historical",
+                             "cause": "newest bucket dim: mean luma 12 below 20, "
+                                      "motion unmeasurable; " + dim_clause}}
+        if dim_clause == short:
+            rooms["bedroom"]["dim_history"] = {"short": short}
+        line = [s for s in _model(_state(FRESH_ILYA, rooms=rooms))["status"]
+                if s.startswith("activity bedroom")][0]
+        assert line.count(dim_clause) == 1, line
+        assert "camera" not in line, line
+
+
 def test_camera_attempt_line_separates_latest_failure_from_last_usable_frame(tmp_path):
     import json
 
