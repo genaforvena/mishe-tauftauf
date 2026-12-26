@@ -181,6 +181,34 @@ def test_a_revert_the_guard_cannot_repair_is_counted(monkeypatch, tmp_path):
     guard.check()
     assert (guard.reverts, guard.repaired, guard.failed) == (1, 0, 1)
     assert fake.high() == "1073741824"
+    assert guard.events == [{"at": guard.last_revert_at, "before": 1073741824,
+                             "after": 1073741824, "repaired": False}]
+
+
+def test_each_repaired_revert_records_its_time_and_value(monkeypatch, tmp_path):
+    """Counts alone could not tell a late repair from an early one (2026-12-26 09:57Z)."""
+    fake = FakeCgroup(tmp_path, memory_high=str(FLOOR))
+    install(monkeypatch, fake)
+    guard = wake_memory.MemoryFloorGuard("mishe-wake@health.service")
+    (fake.dir / "memory.high").write_text("1073741824", encoding="utf-8")
+    guard.check()
+    assert len(guard.events) == 1
+    event = guard.events[0]
+    assert event == {"at": guard.last_revert_at, "before": 1073741824,
+                     "after": FLOOR, "repaired": True}
+    assert guard.record()["events"] == guard.events
+
+
+def test_the_revert_event_history_is_bounded(monkeypatch, tmp_path):
+    fake = FakeCgroup(tmp_path, memory_high=str(FLOOR))
+    install(monkeypatch, fake)
+    guard = wake_memory.MemoryFloorGuard("mishe-wake@health.service")
+    for _ in range(wake_memory.REVERT_EVENTS_MAX + 4):
+        (fake.dir / "memory.high").write_text("1073741824", encoding="utf-8")
+        guard.check()
+    assert len(guard.events) == wake_memory.REVERT_EVENTS_MAX
+    assert guard.reverts == wake_memory.REVERT_EVENTS_MAX + 4
+    assert guard.events[-1]["at"] == guard.last_revert_at
 
 
 def test_the_guard_repairs_while_the_unit_runs(monkeypatch, tmp_path):

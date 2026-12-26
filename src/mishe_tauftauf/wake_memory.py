@@ -58,6 +58,8 @@ from .units import WAKE_MEMORY_HIGH_BYTES
 # its ~1 s, so a two-second tick bounds the throttled window to about one engine allocation
 # burst, and the read costs a single sysfs open.
 FLOOR_POLL_SECONDS = 2.0
+REVERT_EVENTS_MAX = 16
+"""How many revert-repair events one guard keeps for its wake's evidence record."""
 
 
 def running_unit_name() -> str | None:
@@ -186,6 +188,10 @@ class MemoryFloorGuard:
         self.repaired = 0
         self.failed = 0
         self.last_revert_at: float | None = None
+        # Bounded history of each revert the guard saw and what it wrote back, so a detector RED
+        # after a delivery reload can be matched time-for-time against the guard's own activity
+        # (2026-12-26 09:57Z: counts alone could not tell a late repair from an early one).
+        self.events: list[dict] = []
         self._path: Path | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -215,7 +221,12 @@ class MemoryFloorGuard:
     def record(self) -> dict:
         return {"unit": self.unit, "floor": self.floor, "reverts": self.reverts,
                 "repaired": self.repaired, "failed": self.failed,
-                "last_revert_at": self.last_revert_at}
+                "last_revert_at": self.last_revert_at, "events": list(self.events)}
+
+    def _remember(self, event: dict) -> None:
+        self.events.append(event)
+        if len(self.events) > REVERT_EVENTS_MAX:
+            del self.events[:-REVERT_EVENTS_MAX]
 
     def _run(self) -> None:
         while not self._stop.wait(self.interval):
@@ -231,13 +242,19 @@ class MemoryFloorGuard:
         if before is None or before >= self.floor:
             return
         self.reverts += 1
-        self.last_revert_at = time.time()
+        at = time.time()
+        self.last_revert_at = at
+        event = {"at": at, "before": before, "after": before, "repaired": False}
         if _write_memory_high(path / "memory.high", self.floor):
             after = _memory_bytes(path / "memory.high")
+            event["after"] = after
             if after is not None and after >= self.floor:
                 self.repaired += 1
+                event["repaired"] = True
+                self._remember(event)
                 return
         self.failed += 1
+        self._remember(event)
 
 
 def record_guard(path: Path, guard: MemoryFloorGuard) -> None:
