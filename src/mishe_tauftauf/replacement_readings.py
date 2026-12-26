@@ -17,6 +17,7 @@ from __future__ import annotations
 import ast
 import os
 import subprocess
+import time
 from pathlib import Path
 
 TMUX_SENSE_ID = "sense.tmux.windows"
@@ -388,6 +389,11 @@ DRIFT_SITES_ID = "sense.runtime.drift-across-sites"
 DRIFT_SITES_TIMEOUT = 5
 DRIFT_SITES_CHUNK = 16
 DRIFT_SITES_RETRIES = 1
+# A chunk show that exceeds the timeout is retried twice more (three attempts):
+# under a concurrent systemctl caller (tgft-doctor) a single 5 s stall cleared
+# only after ~10 s (2026-12-26 06:31Z), while a non-timeout failure (rc!=0 or
+# cannot spawn) keeps the one retry.
+DRIFT_SITES_TIMEOUT_RETRIES = 2
 DRIFT_EXPECTED_FOREIGN_PLACEMENTS = {
     "android-body-perception.service": "mishe-plants-android.slice",
     "android-body-rendezvous.service": "mishe-plants-android.slice",
@@ -439,8 +445,11 @@ def judge_drift_across_sites(units: dict[str, dict] | None, site: str) -> dict[s
         return {**base, "state": "drift", "drift": len(drift),
                 "sample": "; ".join(drift) + (f"; unreadable={','.join(unreadable)}" if unreadable else "")}
     if unreadable:
+        timed_out = [name for name in unreadable
+                     if units[name].get("unreadable_reason")]
+        detail = f"; show timed out for {','.join(timed_out)}" if timed_out else ""
         return {**base, "state": "unknown",
-                "sample": f"unit data unreadable for {','.join(unreadable)}"}
+                "sample": f"unit data unreadable for {','.join(unreadable)}{detail}"}
     if not attributed:
         return {**base, "state": "unknown", "sample": "no unit names a site home"}
     return {**base, "state": "verified", "attributed": attributed,
@@ -457,40 +466,56 @@ def _run_user_show(unit: str) -> str | None:
     return done.stdout if done.returncode == 0 else None
 
 
-def _show_chunk(units: list[str]) -> dict[str, str | None] | None:
+def _show_chunk(units: list[str]) -> tuple[dict[str, str | None] | None, bool, float]:
+    """Show a chunk; returns (blocks or None, timed_out, elapsed seconds)."""
+    started = time.monotonic()
     try:
         done = subprocess.run(["systemctl", "--user", "show", *units, "-p", "Id",
                                "-p", "ExecStart", "-p", "WorkingDirectory"],
                               capture_output=True, text=True, timeout=DRIFT_SITES_TIMEOUT, check=False)
+    except subprocess.TimeoutExpired:
+        return None, True, time.monotonic() - started
     except (OSError, subprocess.SubprocessError):
-        return None
+        return None, False, time.monotonic() - started
+    elapsed = time.monotonic() - started
     if done.returncode != 0:
-        return None
-    return unit_paths.show_blocks_by_id(done.stdout, units)
+        return None, False, elapsed
+    return unit_paths.show_blocks_by_id(done.stdout, units), False, elapsed
 
 
-def _run_user_show_batch(units: list[str]) -> dict[str, str | None]:
-    """Batched ``systemctl --user show`` keyed by ``Id=``, in chunks with one retry each.
+def _run_user_show_batch(units: list[str]) -> tuple[dict[str, str | None], dict[str, float]]:
+    """Batched ``systemctl --user show`` keyed by ``Id=``, in chunks with retries.
 
     One call for every unit is fast when systemctl is idle but bimodal under
     host load: the 74-unit show measured 0.5-3.4 s and intermittently past
     the 5 s timeout (2026-12-14), and a single timeout discarded every
     declared home, flapping this reading drift->unknown. Chunking bounds the
     loss to one chunk's units, and the retry absorbs a transient stall; a
-    chunk that still fails maps its units to None (unreadable), which the
-    caller already treats as unreadable rather than calm. The ``Id=`` block
-    split belongs to the ``unit_paths`` boundary.
+    timed-out chunk gets two retries (three attempts) because a concurrent
+    systemctl caller can stall longer than one retry window (2026-12-26),
+    while other failures keep one retry. A chunk that still fails maps its
+    units to None (unreadable), which the caller already treats as unreadable
+    rather than calm; timed-out units carry the elapsed time as provenance.
+    The ``Id=`` block split belongs to the ``unit_paths`` boundary.
     """
     out: dict[str, str | None] = {}
+    timed_out: dict[str, float] = {}
     for start in range(0, len(units), DRIFT_SITES_CHUNK):
         chunk = units[start:start + DRIFT_SITES_CHUNK]
-        got = _show_chunk(chunk)
-        for _ in range(DRIFT_SITES_RETRIES):
+        retries = 0
+        while True:
+            got, was_timeout, elapsed = _show_chunk(chunk)
             if got is not None:
+                out.update(got)
                 break
-            got = _show_chunk(chunk)
-        out.update(got if got is not None else {unit: None for unit in chunk})
-    return out
+            limit = DRIFT_SITES_TIMEOUT_RETRIES if was_timeout else DRIFT_SITES_RETRIES
+            if retries >= limit:
+                out.update({unit: None for unit in chunk})
+                if was_timeout:
+                    timed_out.update({unit: elapsed for unit in chunk})
+                break
+            retries += 1
+    return out, timed_out
 
 
 def read_drift_across_sites(site: str | None, *, proc_root: Path = Path("/proc"),
@@ -532,17 +557,20 @@ def read_drift_across_sites(site: str | None, *, proc_root: Path = Path("/proc")
         if home:
             row["live"].add(home)
     if declared is None:
-        batch = _run_user_show_batch(
+        batch, show_timeouts = _run_user_show_batch(
             [unit for unit, row in units.items() if row["readable"]])
         declared_any = batch.get
     else:
         declared_any = declared
+        show_timeouts = {}
     for unit, row in units.items():
         if not row["readable"]:
             continue
         text = declared_any(unit)
         if text is None:
             row["readable"] = False
+            if unit in show_timeouts:
+                row["unreadable_reason"] = f"show timed out after {show_timeouts[unit]:.1f}s"
         else:
             try:
                 paths = unit_paths.declared_paths(text)

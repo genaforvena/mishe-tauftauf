@@ -687,3 +687,47 @@ def test_probe_chunks_the_unit_shows_and_retries_a_failed_chunk(tmp_path, monkey
     assert result["state"] == "drift" and "light.service" in result["sample"]
     assert "gone.service" in result["sample"]  # unreadable chunk still named, not hidden
     assert attempts == {"senses.service": 1, "light.service": 2, "gone.service": 2}
+
+
+def test_probe_retries_a_timed_out_chunk_twice_and_names_remaining_timeout(tmp_path, monkeypatch):
+    """A chunk show timeout gets three attempts (2026-12-26).
+
+    Under a concurrent systemctl caller a single 5 s retry still timed out
+    (06:31Z sample named a whole 16-unit chunk). A timed-out chunk retries
+    twice more and succeeds; a chunk still timing out stays UNKNOWN and says
+    the show timed out, while a non-timeout unreadable unit keeps two attempts.
+    """
+    import subprocess as _sp
+    from mishe_tauftauf import replacement_readings as rr
+    monkeypatch.setattr(rr, "DRIFT_SITES_CHUNK", 1)
+    cgroups = {}
+
+    def proc(pid, unit, cwd):
+        d = tmp_path / pid
+        d.mkdir()
+        cgroups[pid] = f"/mishe.slice/mishe-plants.slice/{unit}"
+        (d / "cmdline").write_bytes(b"python3\0-m\0x\0")
+        (d / "cwd").symlink_to(cwd)
+
+    proc("100", "slow.service", OURS)
+    proc("101", "stuck.service", OURS)
+    attempts = {}
+
+    def fake_run(argv, **kw):
+        unit = [a for a in argv if a.endswith(".service")][0]
+        attempts[unit] = attempts.get(unit, 0) + 1
+        if unit == "slow.service" and attempts[unit] <= 2:
+            raise _sp.TimeoutExpired(argv, kw.get("timeout", 5))
+        if unit == "stuck.service":
+            raise _sp.TimeoutExpired(argv, kw.get("timeout", 5))
+        out = (f"Id={unit}\nExecStart={{ path=/usr/bin/python3 ; "
+               f"argv[]=/usr/bin/python3 {OURS}/.mishe-tauftauf/x.py }}\nWorkingDirectory=\n")
+        return _sp.CompletedProcess(argv, 0, stdout=out, stderr="")
+
+    monkeypatch.setattr(rr.subprocess, "run", fake_run)
+    result = read_drift_across_sites(OURS, proc_root=tmp_path, cgroup_of=lambda pid: cgroups.get(pid))
+    assert result["state"] == "unknown"
+    assert "stuck.service" in result["sample"]
+    assert "unit data unreadable for stuck.service; show timed out for stuck.service" in result["sample"]
+    assert "slow.service" not in result["sample"]
+    assert attempts == {"slow.service": 3, "stuck.service": 3}
