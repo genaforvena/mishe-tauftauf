@@ -483,11 +483,15 @@ class RecordNewTest(unittest.TestCase):
             return {"label": None, "source": "escalate", "confidence": None, "reason": "call refused"}
 
         original = cr.classify
+        failures = {}
         cr.classify = refused
         try:
-            self.assertEqual(cr.record_new(self.repo, self.home, object()), [])
+            self.assertEqual(cr.record_new(self.repo, self.home, object(), failures=failures), [])
         finally:
             cr.classify = original
+        unresolved = self.git("rev-parse", "HEAD~1").strip()
+        self.assertIn(unresolved, failures)
+        self.assertEqual(set(failures.values()), {"call refused"})
         self.assertEqual(len(cr.recorded_shas(self.home)), 0)
 
     def test_two_concurrent_passes_do_not_append_duplicate_rows(self):
@@ -574,6 +578,20 @@ class AdvisoryDutyTest(unittest.TestCase):
         code, reason = cr.advisory_duty(self.repo, self.home)
         self.assertEqual(code, 3)
         self.assertIn("1 residual commits unanswered", reason)
+
+    def test_unanswered_unknown_names_the_provider_failure(self):
+        self._with_provider(calls=2, pending=["abcdef0123456789"])
+
+        def failed(repo, home, provider, *, failures=None, **kw):
+            if failures is not None:
+                failures["abcdef0123456789"] = "HTTP 429: slow down"
+            return []
+
+        cr.record_new = failed
+        code, reason = cr.advisory_duty(self.repo, self.home)
+        self.assertEqual(code, 3)
+        self.assertIn("HTTP 429: slow down", reason)
+        self.assertIn("abcdef012345", reason)
 
     def test_unanswered_with_cap_spent_is_green_held(self):
         self._with_provider(calls=10, pending=["abc"])

@@ -231,12 +231,14 @@ def recorded_shas(home: pathlib.Path) -> set[str]:
 
 
 def record_new(repo: pathlib.Path, home: pathlib.Path, provider: dp.Provider | None, *, count: int = 50,
-               post=None) -> list[dict]:
+               post=None, failures: dict[str, str] | None = None) -> list[dict]:
     """Advisory pass: classify each recent commit not yet in the ledger and append its row.
 
     Runs outside delivery and never gates it. A commit that needs the model is left unrecorded
     when no decision service is configured, and a commit the service did not answer (refused, failed)
-    is left unrecorded too, so a later pass asks again.
+    is left unrecorded too, so a later pass asks again. When ``failures`` is supplied, every
+    unrecorded sha's provider reason is written there so the duty line can say why it stayed
+    unanswered instead of hiding a failing service behind a count.
     """
     done = recorded_shas(home)
     rows = []
@@ -246,6 +248,8 @@ def record_new(repo: pathlib.Path, home: pathlib.Path, provider: dp.Provider | N
         subject, paths = changed_paths(repo, sha)
         result = dict(classify(subject, paths, provider, post=post), subject=subject, n_paths=len(paths))
         if result["confidence"] is None:
+            if failures is not None:
+                failures[sha] = str(result.get("reason") or "no reason given")
             continue  # the service gave no answer (refused, failed or unconfigured): ask again on a later pass
         if record(home, sha, result):
             rows.append(dict(result, sha=sha))
@@ -308,15 +312,20 @@ def advisory_duty(repo: pathlib.Path, home: pathlib.Path, *, now: float | None =
         provider = dp.select(dp.load_providers(pathlib.Path(home) / DECISION_CONFIG), DECISION_PROVIDER)
     except Exception as exc:  # no key material in the reason: the class name is enough
         return 3, f"UNKNOWN: decision provider not usable ({type(exc).__name__})"
+    failures: dict[str, str] = {}
     try:
-        rows = record_new(pathlib.Path(repo), pathlib.Path(home), provider)
+        rows = record_new(pathlib.Path(repo), pathlib.Path(home), provider, failures=failures)
         pending = unanswered(pathlib.Path(repo), pathlib.Path(home), provider)
         day = _dt.datetime.fromtimestamp(time.time() if now is None else now, _dt.timezone.utc).date().isoformat()
         calls = dp.calls_today(provider, day)
     except Exception as exc:
         return 3, f"UNKNOWN: advisory pass failed ({type(exc).__name__})"
     if pending and calls < provider.daily_cap:
-        return 3, f"UNKNOWN: {len(pending)} residual commits unanswered with {calls} of {provider.daily_cap} calls used"
+        why = ""
+        if failures:
+            shown = "; ".join(f"{sha[:12]} {reason}" for sha, reason in list(failures.items())[:3])
+            why = f" ({shown})"
+        return 3, f"UNKNOWN: {len(pending)} residual commits unanswered with {calls} of {provider.daily_cap} calls used{why}"
     held = f", {len(pending)} held by the daily cap" if pending else ""
     return 0, f"GREEN: {len(rows)} classified this pass{held}"
 
