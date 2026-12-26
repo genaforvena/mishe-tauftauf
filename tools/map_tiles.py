@@ -4154,6 +4154,62 @@ def hint_count_clause(path, now):
     return "wake-word hints %d in 7d%s" % (hints, last)
 
 
+def rssi_motion_status_line(site, now):
+    """Compact router-station RSSI/camera correlation verdict; not occupancy evidence."""
+    path = os.path.join(site, "senses", "map", "rssi-motion-router-station.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        return "rssi-motion router-station: UNKNOWN (report missing/unreadable; correlation only, not occupancy)"
+    if not isinstance(doc, dict) or doc.get("vantage") != "router-station":
+        return "rssi-motion router-station: UNKNOWN (report malformed; correlation only, not occupancy)"
+    generated = _parse(doc.get("generated_utc"))
+    input_age = doc.get("newest_rssi_age_s")
+    age_ok = (isinstance(input_age, (int, float)) and not isinstance(input_age, bool)
+              and math.isfinite(input_age) and 0 <= input_age <= 6 * 3600)
+    gen_ok = generated is not None and -60 <= (now - generated).total_seconds() <= 2 * 3600
+    if not (age_ok and gen_ok):
+        return "rssi-motion router-station: UNKNOWN (report/newest RSSI stale; correlation only, not occupancy)"
+    house = doc.get("house")
+    state = doc.get("state")
+    if not isinstance(house, dict) or state not in ("SIGNAL", "NO_SIGNAL"):
+        return "rssi-motion router-station: UNKNOWN (verdict unavailable; correlation only, not occupancy)"
+    auc = house.get("auc") if isinstance(house.get("auc"), dict) else {}
+    pvals = house.get("p_shift_null") if isinstance(house.get("p_shift_null"), dict) else {}
+    strat = house.get("stratified_by_hour") if isinstance(house.get("stratified_by_hour"), dict) else {}
+    strat_p = strat.get("p_shift_null") if isinstance(strat.get("p_shift_null"), dict) else {}
+    joined, active = house.get("joined"), house.get("active")
+    nums = (auc.get("rssi_std"), auc.get("level_dev"), pvals.get("rssi_std"), strat_p.get("rssi_std"), joined, active)
+    if any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) for v in nums):
+        return "rssi-motion router-station: UNKNOWN (summary incomplete; correlation only, not occupancy)"
+    gate_txt = ""
+    if state == "NO_SIGNAL":
+        try:
+            import rssi_motion as _rssi_motion
+            failed = _rssi_motion.gate_line(house)
+        except Exception:
+            failed = ""
+        if failed:
+            gate_txt = " (gate: %s)" % failed
+    companion = ""
+    cpath = os.path.join(site, "senses", "map", "rssi-motion-router-station-60m.json")
+    try:
+        with open(cpath, encoding="utf-8") as fh:
+            cdoc = json.load(fh)
+        if isinstance(cdoc, dict):
+            cstate = cdoc.get("state")
+            if cstate == "UNKNOWN":
+                reason = cdoc.get("reason") or ""
+                companion = "; 60m UNKNOWN pre-start" if "no usable camera coarse buckets since protocol start" in reason else "; 60m UNKNOWN"
+            elif cstate in ("SIGNAL", "NO_SIGNAL"):
+                companion = "; 60m %s" % cstate
+    except (OSError, ValueError):
+        pass
+    return ("rssi-motion router-station: %s%s (correlation only, not occupancy); "
+            "AUC std %.3f level %.3f; day-shift p=%.3f; hour p=%.3f; %d buckets (%d active); RSSI %s old%s"
+            % (state, gate_txt, auc["rssi_std"], auc["level_dev"], pvals["rssi_std"], strat_p["rssi_std"],
+               joined, active, _age_text(input_age), companion))
 
 def derived_status_lines(site, state, now, phone_history=None):
     """The derived status lines both the saved map twin and the terminal view draw."""
@@ -4236,5 +4292,11 @@ def model_from_site(site, now, phone_path=None):
     phone, stability = phone_and_history(phone_file, now, peer_file)
     phone = attach_network_clause(site, phone, now.timestamp())
     model = build_model(floor, floor_reason, state, state_reason, phone, now, stability)
+    motion = rssi_motion_status_line(site, now)
+    conf_at = next((i for i, s in enumerate(model["status"]) if s.startswith("map confidence")), None)
+    if conf_at is None:
+        model["status"].append(motion)
+    else:
+        model["status"].insert(conf_at, motion)
     model["status"].extend(derived_status_lines(site, state, now, phone_history=model.get("phone_history")))
     return model

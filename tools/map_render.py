@@ -1175,6 +1175,12 @@ def tile_text(state, fp_doc, fp_error):
         os.path.join(HH, "phones.jsonl"), NOW, os.path.join(SITE, "discovery", "latest.json"))
     phone = map_tiles.attach_network_clause(SITE, phone, NOW.timestamp())
     model = map_tiles.build_model(fp_doc, fp_error, state, None, phone, NOW, stability)
+    motion = map_tiles.rssi_motion_status_line(SITE, NOW)
+    conf_at = next((i for i, s in enumerate(model["status"]) if s.startswith("map confidence")), None)
+    if conf_at is None:
+        model["status"].append(motion)
+    else:
+        model["status"].insert(conf_at, motion)
     model["status"].extend(map_tiles.derived_status_lines(SITE, state, NOW, phone_history=model.get("phone_history")))
     return map_tiles.frame(model, NOW, color=False)
 
