@@ -392,3 +392,22 @@ def test_a_sibling_record_outside_this_clone_does_not_mask_the_lag(tmp_path, mon
 def test_no_sibling_unit_means_no_sibling_flight(monkeypatch):
     monkeypatch.setattr(lag, "sibling_homes", lambda: [])
     assert lag.sibling_in_flight(Path('/nonexistent'), NOW) is None
+
+
+def test_a_sibling_in_flight_reports_the_siblings_last_timeout(tmp_path, monkeypatch):
+    # 2026-12-26: bssh's check timed out twice at 1500 s; main pin-lag read GREEN
+    # "delivery in flight (sibling plant)" but said "last failure: none" from main's
+    # own log, so the stalled sibling evidence was invisible in the waiting detail.
+    _, home, shas = make_repo(tmp_path, [NOW - 3000, NOW - 1800])
+    pin_to(home, shas[0])
+    sibling = tmp_path / "other-site"
+    write_live_record(sibling, 'checking', created_at=NOW - 600, sha=shas[1])
+    logs = sibling / "operator" / "delivery"
+    logs.mkdir(parents=True)
+    timed_out = json.dumps({'version': 1, 'phase': 'check-failed', 'sha': shas[1],
+                            'check': {'timed_out': True, 'timeout_s': 1500}})
+    (logs / "deliver-run-1.log").write_text(timed_out + PROMOTE_LEGEND + "\n")
+    monkeypatch.setattr(lag, "sibling_homes", lambda: [sibling])
+    code, detail = lag.evaluate(home, NOW, green_age=600, red_age=10800)
+    assert code == 0, detail
+    assert f"sibling last failure: check timed out after 1500 s ({shas[1][:8]})" in detail, detail

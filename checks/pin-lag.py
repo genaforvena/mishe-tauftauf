@@ -418,10 +418,13 @@ def sibling_homes() -> list[Path]:
     return homes
 
 
-def sibling_in_flight(home: Path, now: float, red_age: float = RED_AGE_S) -> tuple[str, str] | None:
-    """A sibling plant's live record, or None. Same trust bar as ``in_flight``:
-    non-terminal phase and younger than ``red_age``; the caller still checks the
-    sha is an ancestor of this HEAD.
+def sibling_flight(home: Path, now: float, red_age: float = RED_AGE_S) -> tuple[str, str, Path] | None:
+    """A sibling plant's live record as (stage, sha, sibling home), or None.
+
+    Same trust bar as ``in_flight``: non-terminal phase and younger than ``red_age``;
+    the caller still checks the sha is an ancestor of this HEAD. The sibling home is
+    returned so its own newest delivery attempts, not this site's unrelated log, can
+    explain a waiting pin.
 
     A sibling serves at most once per ``red_age``: measured 2026-12-13, tgft's
     promotions ran back to back (08:59-12:13Z) and this pin read GREEN "waiting"
@@ -434,8 +437,33 @@ def sibling_in_flight(home: Path, now: float, red_age: float = RED_AGE_S) -> tup
             continue
         flight = in_flight(sib, now, red_age)
         if flight is not None:
-            return flight
+            return flight[0], flight[1], sib
     return None
+
+
+def sibling_in_flight(home: Path, now: float, red_age: float = RED_AGE_S) -> tuple[str, str] | None:
+    flight = sibling_flight(home, now, red_age)
+    return flight[:2] if flight is not None else None
+
+
+def sibling_last_failure(sib: Path) -> str:
+    """The newest recorded failure among a sibling's recent delivery attempts, or "".
+
+    Reads only the sibling's own delivery logs (its operator/delivery directory, or
+    this site's plans path when that is where it writes). A still-running attempt's
+    empty log is skipped to its live record; an empty failure there does not erase
+    the previous completed attempt's timeout, which is the evidence the waiting pin
+    needs (2026-12-26: bssh timed out twice at 1500 s while main pin-lag said "last
+    failure: none in newest run log" because it read main's own log).
+    """
+    logs: list[Path] = []
+    for sub in (Path("operator/delivery"), DELIVERY_DIR):
+        logs.extend((sib / sub).glob("deliver-run-*.log"))
+    for log in sorted(set(logs), key=lambda p: p.stat().st_mtime, reverse=True)[:6]:
+        _, failure = last_stage_and_failure(sib, log)
+        if failure:
+            return failure
+    return ""
 
 
 def evaluate(home: Path, now: float, green_age: float = GREEN_AGE_S, red_age: float = RED_AGE_S) -> tuple[int, list[str]]:
@@ -468,11 +496,15 @@ def evaluate(home: Path, now: float, green_age: float = GREEN_AGE_S, red_age: fl
     ]
     flight = in_flight(home, now, red_age)
     sibling = False
+    sibling_home: Path | None = None
     if flight is None:
         # A sibling plant's promotion holds the shared host: this pin cannot start
         # (cadence skips), so its lag is waiting, not a stall. Same ancestor gate.
-        flight = sibling_in_flight(home, now, red_age)
-        sibling = flight is not None
+        sib_flight = sibling_flight(home, now, red_age)
+        sibling = sib_flight is not None
+        if sib_flight is not None:
+            flight = sib_flight[:2]
+            sibling_home = sib_flight[2]
     if flight is not None:
         fstage, fsha = flight
         # Only a run that is moving HEAD (or a commit on the way to it) explains this lag; a record
@@ -486,6 +518,10 @@ def evaluate(home: Path, now: float, green_age: float = GREEN_AGE_S, red_age: fl
         else:
             where = " (sibling plant)" if sibling else ""
             detail.insert(1, f"delivery in flight: {fstage} for {fsha[:8]}{where}")
+            if sibling_home is not None:
+                sfailure = sibling_last_failure(sibling_home)
+                if sfailure:
+                    detail.insert(3, f"sibling last failure: {sfailure}")
     if flight is None:
         # Nothing is being promoted: the lag is a wait, so name what is waiting it. The cadence's
         # own last decision is the honest answer when it is fresh (2026-12-19: "wake replay backlog
