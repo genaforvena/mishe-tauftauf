@@ -58,11 +58,14 @@ def _start_prefixes(tree: ast.Module, *, unit: bool, timer: bool) -> set[str]:
             if isinstance(node, ast.JoinedStr):
                 text = "".join(v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else "{}"
                                for v in node.values)
-                match = re.search(r"([A-Za-z0-9_-]+)-wake@", text)
+                # A unit template continues with a placeholder or a unit-name character. A shell
+                # ``case`` glob such as ``mishe-wake@*)`` in an embedded guard script is not a
+                # systemd start (doctor 2026-12-26: the wake systemctl shim triggered this).
+                match = re.search(r"([A-Za-z0-9_-]+)-wake@(?:\{\}|[A-Za-z0-9_.-]+)", text)
                 if match:
                     found.add(match.group(1))
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                match = re.fullmatch(r"([A-Za-z0-9_-]+)-wake@[^/]*", node.value)
+                match = re.fullmatch(r"([A-Za-z0-9_-]+)-wake@[A-Za-z0-9_.@{}-]+", node.value)
                 if match:
                     found.add(match.group(1))
         if timer and isinstance(node, ast.JoinedStr):

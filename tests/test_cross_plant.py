@@ -77,6 +77,20 @@ def test_a_named_constant_no_code_starts_from_is_not_a_start_collision(tmp_path)
     assert cross_plant.release_problems(home, our_prefix="mishe", our_marker=units.MARKER) == []
 
 
+def test_a_shell_guard_case_pattern_is_not_a_start_collision(tmp_path):
+    # A sibling's pinned release may embed a systemctl guard script containing the glob
+    # ``mishe-wake@*)``. That is a refusal pattern, not a start (doctor, 2026-12-26).
+    home = tmp_path / "main" / ".mishe-tauftauf"
+    home.mkdir(parents=True)
+    _sibling(tmp_path, wake_prefix=None, timer_prefix=None)
+    pin = tmp_path / "second-plant" / "release"
+    (pin / "src" / "mishe_tauftauf" / "wake.py").write_text(
+        'body = ("case \\"$unit\\" in\\n"\n'
+        '        "    mishe-wake@*)\\n"\n'
+        '        f"        exec {real} \\"$@\\"\\n")\n', encoding="utf-8")
+    assert cross_plant.release_problems(home, our_prefix="mishe", our_marker=units.MARKER) == []
+
+
 def test_unrelated_directory_and_undecidable_release_are_not_claimed(tmp_path):
     home = tmp_path / "main" / ".mishe-tauftauf"
     home.mkdir(parents=True)
