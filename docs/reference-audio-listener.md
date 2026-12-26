@@ -391,8 +391,9 @@ carried room sound as `room_s`, and their share of captured time as `silent_shar
 camera's floor noise reads RMS ~300, but the Bose HFP microphone read RMS 4-8 for 2.5 h on
 2026-12-21 while the bridge said capture flowing and coverage stayed GREEN. So when
 coverage is GREEN and the hour has no room sound (`room_s` 0) with at least 120 s of
-silence-level capture, the reading is UNKNOWN, never GREEN, and its reason ends `- the
-microphone source is silent, not the room`. One segment of room sound makes the source
+silence-level capture, the reading is UNKNOWN, never GREEN, with a clause ending `- the
+microphone source is silent, not the room` (a code/pin mismatch clause, when present,
+follows it). One segment of room sound makes the source
 audible again, and a status without the fields (an older release) reads as before rather
 than as silence.
 Floor-level audio is the second half of that gap. A segment above digital silence but at or
@@ -401,10 +402,11 @@ the status splits room and floor seconds by source in `room_fifo_s`/`level_fifo_
 `room_camera_s`/`level_camera_s`, with floor thresholds RMS 200 for the FIFO and RMS 120 for
 the camera. `level_s` keeps the legacy combined count at or below RMS 200 across both
 sources, so camera audio between RMS 120 and 200 counts in `level_s` and `room_camera_s`
-but not in `level_camera_s`. When a source's split fields are present, it is judged on its
-own room seconds: at least 120 s of floor-level room seconds and 80% or more of the room
-seconds floor-level makes the reading UNKNOWN with a reason ending `- the microphone source
-carries no room conversation` (a camera verdict says `camera capture` and RMS 120). The Bose
+but not in `level_camera_s`. When coverage is GREEN and a source's split fields are present,
+it is judged on that source's room seconds: at least 120 s of floor-level seconds and 80% or
+more of the room seconds floor-level makes the reading UNKNOWN with a clause ending `- the
+microphone source carries no room conversation` (a camera verdict says `camera capture` and
+RMS 120); a code/pin mismatch clause, when present, follows it. The Bose
 HFP microphone reads RMS 20-180 against the camera's 400-800 in the same room (2026-12-22
 paired captures, envelope r ~0), and the bridge reports capture flowing with a 98% nonzero
 share throughout, so neither the silence check nor the bridge's own meter can see this state;
