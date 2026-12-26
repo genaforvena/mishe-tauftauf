@@ -546,6 +546,9 @@ also refreshes the cached line; a failed one keeps the older number.
   verdict is unchanged) and then forty more, one every quarter second
   (the spaced pass, whose average is the latency the device actually lives on), with the four
   devices pinged in parallel under a 45 s deadline so one silent device cannot stretch the run.
+  The echoes go from an unprivileged ICMP socket inside the producer process (`network_boundary.icmp_echo`),
+  not the `ping` binary: `ping` calls `setuid()` and becomes non-dumpable, which made the fail-closed
+  drift-across-sites probe read the whole producer unit as unreadable during every ping pass (2026-12-26).
   The two are printed apart and never averaged together, because on this LAN they disagree:
   measured on 2026-11-30, when the burst was still five, five back-to-back echoes averaged 172 ms while 200 spaced ones from
   the same device ran at a 0.9 ms median, since five echoes a second apart can land on one of

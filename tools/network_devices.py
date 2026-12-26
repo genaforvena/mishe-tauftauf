@@ -91,19 +91,15 @@ DEVICES = (
 )
 
 
-def ping(address, pings=BURST_PINGS, interval=None, timeout=BURST_TIMEOUT_S, run=subprocess.run):
-    """Run a few pings to one device; a failure to run is a failed row, never a pass."""
-    cmd = ["ping", "-n", "-q", "-c", str(pings), "-W", "2"]
-    if interval is not None:
-        # A deadline keeps the whole pass bounded even when the device answers slowly: without it a
-        # silent device costs the full per-echo timeout times every echo.
-        cmd += ["-i", f"{interval:g}", "-w", str(max(1, int(pings * interval + 2)))]
-    cmd.append(address)
-    try:
-        out = run(cmd, capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return {"ok": False, "why": f"ping did not run: {type(exc).__name__}"}
-    return nb.decode_ping(out.stdout, out.returncode)
+def ping(address, pings=BURST_PINGS, interval=None, timeout=BURST_TIMEOUT_S):
+    """Run a few pings to one device; a failure to run is a failed row, never a pass.
+
+    Sent from an unprivileged ICMP socket in this process rather than the iputils ping binary:
+    ping calls setuid() (even as the same uid) which marks it non-dumpable, and the fail-closed
+    drift-across-sites probe then sees the producer unit as unreadable while a ping child lives.
+    ``timeout`` stays in the signature for existing callers; the probe's own deadline bounds it.
+    """
+    return nb.icmp_echo(address, pings, 1.0 if interval is None else interval)
 
 
 def neighbour_state(address, run=subprocess.run):

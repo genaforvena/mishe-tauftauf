@@ -4,7 +4,6 @@ Ping output is decoded from a fixture string; the detector judges rows from netw
 """
 import importlib.util
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -72,34 +71,45 @@ class SteadyPingFields(unittest.TestCase):
 class PingShapes(unittest.TestCase):
     """Both shapes are actually sent: the spaced pass cannot reuse the burst's command shape."""
 
-    def test_the_spaced_pass_adds_an_interval_and_a_deadline(self):
+    def test_the_spaced_pass_uses_the_quarter_second_interval(self):
         seen = []
 
-        def fake_run(cmd, **kwargs):
-            seen.append(cmd)
-            return subprocess.CompletedProcess(cmd, 0, stdout=REPLY, stderr="")
+        def fake(address, count, interval=1.0, **kwargs):
+            seen.append((address, count, interval))
+            return {"ok": True, "loss_pct": 0.0, "avg_ms": 1.0, "max_ms": 1.0}
 
-        devices.ping("192.168.8.214", devices.STEADY_PINGS, devices.STEADY_INTERVAL_S, run=fake_run)
-        self.assertEqual(seen[0][:7], ["ping", "-n", "-q", "-c", str(devices.STEADY_PINGS), "-W", "2"])
-        self.assertIn(f"{devices.STEADY_INTERVAL_S:g}", seen[0])
-        self.assertIn("-w", seen[0])
-        self.assertEqual(seen[0][-1], "192.168.8.214")
+        orig = devices.nb.icmp_echo
+        devices.nb.icmp_echo = fake
+        try:
+            devices.ping("192.168.8.214", devices.STEADY_PINGS, devices.STEADY_INTERVAL_S)
+        finally:
+            devices.nb.icmp_echo = orig
+        self.assertEqual(seen, [("192.168.8.214", devices.STEADY_PINGS, devices.STEADY_INTERVAL_S)])
 
-    def test_the_burst_pass_sends_echoes_back_to_back(self):
+    def test_the_burst_pass_defaults_to_one_second_apart(self):
         seen = []
 
-        def fake_run(cmd, **kwargs):
-            seen.append(cmd)
-            return subprocess.CompletedProcess(cmd, 0, stdout=REPLY, stderr="")
+        def fake(address, count, interval=1.0, **kwargs):
+            seen.append((address, count, interval))
+            return {"ok": True, "loss_pct": 0.0, "avg_ms": 1.0, "max_ms": 1.0}
 
-        devices.ping("192.168.8.214", run=fake_run)
-        self.assertNotIn("-i", seen[0])
+        orig = devices.nb.icmp_echo
+        devices.nb.icmp_echo = fake
+        try:
+            devices.ping("192.168.8.214")
+        finally:
+            devices.nb.icmp_echo = orig
         # 20 echoes, not 5: a 5-echo burst on a lossy link read "100% loss, no reply" whenever
         # all five landed in a drop spell (iPad-Rozalia, 56 of 60 runs, 2026-12-15) while the
         # spaced pass answered every time. A silent 20-echo burst is evidence, not a coin flip.
         self.assertEqual(devices.BURST_PINGS, 20)
-        self.assertIn("-c", seen[0])
-        self.assertEqual(seen[0][seen[0].index("-c") + 1], str(devices.BURST_PINGS))
+        self.assertEqual(seen, [("192.168.8.214", devices.BURST_PINGS, 1.0)])
+
+    def test_the_in_process_icmp_probe_answers_loopback(self):
+        res = devices.nb.icmp_echo("127.0.0.1", 2, 0.05)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["loss_pct"], 0.0)
+        self.assertGreaterEqual(res["avg_ms"], 0.0)
 
 
 def row(ts, **devs):

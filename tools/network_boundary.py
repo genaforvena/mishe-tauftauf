@@ -8,6 +8,9 @@ import json
 import math
 import os
 import re
+import select
+import socket
+import struct
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -1062,6 +1065,96 @@ def process_start(pid):
         return btime + ticks / os.sysconf("SC_CLK_TCK")
     except (OSError, ValueError, IndexError, StopIteration):
         return None
+
+
+ICMP_ECHO_REQUEST = 8
+ICMP_ECHO_REPLY = 0
+ICMP_PER_ECHO_TIMEOUT_S = 2.0
+
+
+def icmp_echo(address, count, interval=1.0, *, clock=time.monotonic):
+    """Send `count` ICMP echo requests in-process and return the same shape as decode_ping.
+
+    The iputils ping binary drops capabilities with setuid() even when it has none, which makes
+    the process non-dumpable; the fail-closed drift-across-sites probe then treats its unit's
+    /proc entry as unreadable during every ping pass. An unprivileged ICMP datagram socket
+    (net.ipv4.ping_group_range covers every uid here) sends the same echoes from this already
+    dumpable process, with no child: {ok, loss_pct, avg_ms, max_ms} on a reply, or {ok: False,
+    why} when the socket cannot run or nothing answered. Echoes start `interval` apart and each
+    waits up to ICMP_PER_ECHO_TIMEOUT_S, with a total deadline of count*interval + that wait.
+    """
+    if count <= 0:
+        return {"ok": False, "why": "ping output unreadable"}
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP)
+    except OSError as exc:
+        return {"ok": False, "why": f"ping did not run: {type(exc).__name__}"}
+    identifier = os.getpid() & 0xFFFF
+    start = clock()
+    deadline = start + count * max(interval, 0.0) + ICMP_PER_ECHO_TIMEOUT_S
+    pending: dict[int, float] = {}
+    rtts: list[float] = []
+    sent = 0
+    try:
+        sock.setblocking(False)
+        next_seq = 1
+        while True:
+            now = clock()
+            if now >= deadline:
+                break
+            if next_seq <= count and now >= start + (next_seq - 1) * interval:
+                packet = struct.pack("!BBHHH", ICMP_ECHO_REQUEST, 0, 0, identifier,
+                                     next_seq & 0xFFFF) + b"mishe-network-probe"
+                try:
+                    sock.sendto(packet, (address, 0))
+                except OSError as exc:
+                    return {"ok": False, "why": f"ping did not run: {type(exc).__name__}"}
+                pending[next_seq] = now
+                sent += 1
+                next_seq += 1
+                continue
+            if sent >= count and not pending:
+                break
+            # A pending echo older than the per-echo wait is unanswered; drop it.
+            expired = [seq for seq, at in pending.items() if now - at >= ICMP_PER_ECHO_TIMEOUT_S]
+            for seq in expired:
+                del pending[seq]
+            wait = deadline - now
+            if next_seq <= count:
+                wait = min(wait, max(0.0, start + (next_seq - 1) * interval - now))
+            if pending:
+                wait = min(wait, max(0.0, min(pending.values()) + ICMP_PER_ECHO_TIMEOUT_S - now))
+            try:
+                ready, _, _ = select.select([sock], [], [], wait)
+            except (OSError, ValueError):
+                break
+            if not ready:
+                continue
+            try:
+                data, _ = sock.recvfrom(2048)
+            except BlockingIOError:
+                continue
+            except OSError:
+                continue
+            if len(data) < 8 or data[0] != ICMP_ECHO_REPLY or data[1] != 0:
+                continue
+            seq = struct.unpack("!H", data[6:8])[0]
+            asked_at = pending.pop(seq, None)
+            if asked_at is not None:
+                rtts.append((clock() - asked_at) * 1000.0)
+    finally:
+        sock.close()
+    if sent == 0:
+        return {"ok": False, "why": "ping did not run: Timeout"}
+    loss_pct = round((sent - len(rtts)) * 100.0 / sent, 3)
+    if not rtts:
+        return {"ok": False, "loss_pct": loss_pct, "why": "no reply"}
+    return {
+        "ok": True,
+        "loss_pct": loss_pct,
+        "avg_ms": round(sum(rtts) / len(rtts), 3),
+        "max_ms": round(max(rtts), 3),
+    }
 
 
 PING_RTT_LINE = re.compile(r"=\s*([\d.]+)/([\d.]+)/([\d.]+)")
