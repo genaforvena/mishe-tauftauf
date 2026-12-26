@@ -1247,7 +1247,7 @@ def _grep_guard(home) -> Path | None:
     engine PATH has this directory prepended, so a recursive grep from the checkout root
     skips the site home's directory while ordinary searches behave as before. GNU grep
     does not apply ``--exclude-dir`` to a directory named on its own command line
-    (2026-12-26: five wakes ran ``grep --exclude-dir=.mishe-tauftauf ... .mishe-tauftauf/...``
+    (2026-12-26: four wakes ran ``grep --exclude-dir=.mishe-tauftauf ... .mishe-tauftauf/...``
     and walked 1.4-4.6 GiB of the site home each time, driving host-load-headroom RED and
     the 17:29Z /var/tmp stall), so the shim also refuses a directory operand that resolves
     inside the site home. An explicitly named file stays searchable. Returns None when the
