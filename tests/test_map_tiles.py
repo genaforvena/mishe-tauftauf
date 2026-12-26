@@ -4350,6 +4350,59 @@ def test_frame_long_attempt_shows_verdict_rows_and_keeps_audio():
     assert any(l.startswith("audio livingroom: speech") for l in lines), lines
     assert not any(l.startswith("night prior") for l in lines), lines
     assert any("derived rows cut" in l for l in lines), lines
+def test_fit_pane_negative_budget_keeps_wrapped_core_blocks_whole():
+    # Live 2026-12-26 17:16Z: head 32 + legend 9 + note 1 exceeded PANE_ROWS
+    # by one row, and the budget<0 fallback sliced core by row count: the
+    # wrapped rssi-motion line ended `... 1605 buckets (239` and lost its
+    # `active); RSSI 5 min old; 60m UNKNOWN pre-start` row. Whole wrapped
+    # blocks are dropped from the head (first the one-row living activity
+    # line) instead of splitting a line mid-clause.
+    head = ["SENSES MAP  apartment, best guess (2026-12-26 17:16Z)"] \
+        + ["tile row %d" % i for i in range(11)] \
+        + ["+-- status " + "-" * 60]
+    core = [
+        "activity living  [..........] 34 min (stale); frame recent, bucket sparse (2 pairs, need 3)",
+        "activity bedroom [..........] 2.1d (stale); bucket sparse (1 pair, need 3); camera host",
+        "    unreachable",
+        "camera frame 13 min old; newest usable frame: living-room 13 min, bedroom 77 min",
+        "phone Redmi10 [..........] newest row 4.7d (status stale accel UNKNOWN); peer offline: off",
+        "    tailnet or unreachable; spool lost 785606 rows (oldest-first; not the cause);",
+        "    on Wi-Fi 5 GHz -32 dBm",
+        "phone Note3 body app silent: Note3 body-app stream silent 4.8 days (light and RSSI); separate",
+        "    adb sampler tried 3 min ago: UNKNOWN (adb: device not found)",
+        "    found [phone attached on USB in MTP mode only; enable USB",
+        "    debugging on the phone])",
+        "rssi UNKNOWN, redmi10 stale: newest RSSI row is 4.7d old after the 29.8 s phone clock lag (stale",
+        "    > 60 s); leave-one-out 0/3, majority 0.33",
+        "rssi-motion router-station: NO_SIGNAL (gate: auc 0.589 < 0.60) (correlation only, not",
+        "    occupancy); AUC std 0.589 level 0.505; day-shift p=0.040; hour p=0.040; 1605 buckets (239",
+        "    active); RSSI 5 min old; 60m UNKNOWN pre-start",
+        "map confidence LOW",
+        "  rooms measured 0 of 2 (sizes are assumed); door UNKNOWN; people with a fresh label 0 of 3",
+        "  raise LOW: measure one room's width+depth (labels/doors don't matter)",
+    ]
+    derived = [
+        "rssi vantages: redmi10 UNKNOWN; router-station current; note3 UNKNOWN",
+        "latest bedroom camera attempt 102 s ago: UNKNOWN (Mac connection unavailable)",
+    ]
+    tail = ["+-- legend " + "-" * 60] + ["legend row %d" % i for i in range(8)]
+    out = head + core + derived + tail
+    fitted = mt._fit_pane(out, out)
+    assert len(fitted) <= mt.PANE_ROWS, fitted
+    assert all(len(l) <= mt.MAX_WIDTH for l in fitted), fitted
+    joined = "\n".join(fitted)
+    # The whole rssi-motion block survives, including the 60m companion state.
+    assert "rssi-motion router-station: NO_SIGNAL" in joined, fitted
+    assert "1605 buckets (239" in joined, fitted
+    assert "active); RSSI 5 min old; 60m UNKNOWN pre-start" in joined, fitted
+    # The cut drops a complete block (the one-row living activity line) and
+    # says so; no kept row is left dangling mid-parenthetical.
+    assert "activity living" not in joined, fitted
+    assert "activity bedroom" in joined, fitted
+    assert any(l.startswith("map confidence") for l in fitted), fitted
+    assert "+-- 1 more status rows cut to fit the pane" in fitted, fitted
+
+
 def test_fit_pane_starved_budget_keeps_vantage_first_row():
     # Live 2026-12-25 05:19Z: head 29 + legend 9 + cut note leaves a
     # 2-row derived budget. The rendered derived order is vantages first,

@@ -2417,7 +2417,33 @@ def _fit_pane(out, logical):
             if len(conf_block) >= keep_core:
                 kept_head, kept_conf = [], conf_block[-keep_core:]
             else:
-                kept_head = core[:keep_core - len(conf_block)]
+                # Keep whole wrapped blocks from the end of the core head when
+                # the row budget is short. A raw row slice splits a wrapped
+                # status line mid-clause (live 2026-12-26 17:16Z: the
+                # rssi-motion line ended `... buckets (239` and lost the active
+                # count, RSSI age and 60m companion state; the cut dropped its
+                # last row instead of a complete earlier block).
+                head_budget = keep_core - len(conf_block)
+                pre = core[:conf_at]
+                blocks, cur = [], []
+                for row in pre:
+                    if row.startswith("    ") and cur:
+                        cur.append(row)
+                    else:
+                        if cur:
+                            blocks.append(cur)
+                        cur = [row]
+                if cur:
+                    blocks.append(cur)
+                kept_blocks = []
+                room = head_budget
+                for block in reversed(blocks):
+                    if len(block) > room:
+                        break
+                    kept_blocks.append(block)
+                    room -= len(block)
+                kept_blocks.reverse()
+                kept_head = [row for block in kept_blocks for row in block]
                 kept_conf = conf_block
         else:
             kept_head, kept_conf = core[:keep_core], []

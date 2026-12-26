@@ -1554,9 +1554,12 @@ that gate instead of promising a change that cannot follow. Once MEDIUM, the blo
 room sizes still assumed and asks for their measurement without promising a higher level;
 with every drawn room measured it says so. There is no HIGH verdict.
 The block is the last core status lines, so when head plus legend alone would overflow the
-41-row pane the cut keeps the head of core status plus this `map confidence` block and names
-the middle cut, rather than first-lines-only, which dropped confidence (and the RSSI/Note3
-lines below it) below the fold.
+41-row pane the cut keeps the tail of the core status, including this `map confidence`
+block, dropping whole wrapped blocks from the top and naming the row cut, rather than
+first-lines-only, which dropped confidence (and the RSSI/Note3 lines below it) below the
+fold. Wrapped blocks are never sliced mid-line (live 2026-12-26 17:16Z: the cut had ended
+the rssi-motion line at `... 1605 buckets (239` and lost the active count, RSSI age and
+60m companion state).
 The derived-detail cut is named too: `+-- N derived rows cut to fit the pane (night
 prior, priors, cameras, audio, phones, activity age)`. `N` counts wrapped rows, not
 logical lines (live 2026-12-15: 15 logical derived lines wrap to 41 rows; the old
