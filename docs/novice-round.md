@@ -83,7 +83,9 @@ fix automatically; a reworded task is a different question, so a pass on a new v
 the finding `fixed` until its own version passes it or its owner disputes it. A finding
 recorded without a task (a whole-program finding added with `mishe novice finding add`) has
 no task for a round to match, so no round retests it automatically; its owner records
-`--status retested` with the passing rounds on the live pin as evidence. `novice-findings`
+`--status retested` with the passing rounds on the live pin as evidence. A new finding cannot
+be created already `fixed` without `--task` (the command refuses with exit 2): create it `open`
+with a task, or mark an existing finding `fixed` with `--id`. `novice-findings`
 names every fix nobody has shown to work — a same-version round that ran the task and did not
 pass it is RED at once, while a fresh fix gets a 4 h grace (`RETEST_GRACE`) for the hourly
 round to retest it, because flagging the fix the moment it was recorded woke its resolver

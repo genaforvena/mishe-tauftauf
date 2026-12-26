@@ -550,6 +550,14 @@ def add_finding(home, *, kind: str | None = None, text: str | None = None, statu
         status = "open"
     if status not in FINDING_STATES:
         raise ValueError("status must be one of " + ", ".join(FINDING_STATES))
+    if prior is None and status == "fixed" and not task:
+        # A fix recorded on a brand-new finding without a task has no round that can retest
+        # it (measured 2026-12-26 08:05Z: wake 1798272221611800873 meant to mark f-033 fixed
+        # but omitted --id and --task, so f-036 was created already fixed and novice-findings
+        # went RED for docs at once with "no same-version round can match it"). Mark the
+        # existing finding fixed with --id, or create the finding open with --task first.
+        raise ValueError("a new finding recorded fixed needs --task: a round retests a fix "
+                         "by its task; mark an existing finding fixed with --id instead")
     text = text if text is not None else (prior.get("text") if prior else None)
     if not novice_text.text_ok(text):
         raise ValueError("a finding needs its text")

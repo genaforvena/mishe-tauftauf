@@ -125,6 +125,22 @@ def test_a_later_finding_row_keeps_the_id_and_its_date(tmp_path):
     assert novice.findings_read(home, now=1200.0)["verdict"] == "GREEN"
 
 
+def test_a_new_finding_cannot_be_created_already_fixed_without_a_task(tmp_path):
+    """Measured 2026-12-26 08:05Z: novice wake 1798272221611800873 omitted --id and --task while
+    marking f-033 fixed, so f-036 was created already fixed with no task and novice-findings went
+    RED for docs at once ('no same-version round can match it')."""
+    home = _set(tmp_path)
+    with pytest.raises(ValueError, match="needs --task"):
+        novice.add_finding(home, kind="docs", status="fixed", commit="abc1234",
+                           text="page now says ...", now=1000.0)
+    assert novice.latest_findings(home) == {}
+    # A new finding with a task is still allowed and awaits its round.
+    row = novice.add_finding(home, kind="docs", status="fixed", task="T01", commit="abc1234",
+                             text="page now says ...", now=1000.0)
+    assert novice.findings_read(home, now=1000.0)["verdict"] == "GREEN"
+    assert row["task"] == "T01"
+
+
 def test_a_later_row_needs_an_existing_finding_and_a_status(tmp_path):
     home = _set(tmp_path)
     with pytest.raises(ValueError):
