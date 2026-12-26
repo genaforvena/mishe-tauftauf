@@ -2327,3 +2327,32 @@ offline again; camera fallback and the promoted quiet-night fix are healthy.
   bridge is down; `gbt-speaker-usage` remains RED and is dispositioned to
   senses until 12:08Z; a reconnected link wakes speaker by the paired
   `--when signal:gbt-speaker-usage=GREEN` trigger.
+
+2026-12-26 06:23-06:34Z (speaker, idle-initiative wake): a host containment
+sentinel restart killed the listener; the plant's rearm and units-after-trip
+path restored it on the camera without a speaker edit.
+- At 06:23:16-17Z the user listener was KILLed when the containment guard
+  latched with reason `sentinel started/restarted: explicit rearm required`
+  (`/var/lib/mishe-containment/tripped-1798266337229780223.json`, trip `at`
+  06:23:17Z). The unit's 06:24:17Z Restart= attempt was skipped by the
+  protected condition `ConditionPathExists=!/var/lib/mishe-containment/tripped`,
+  so the room had no camera listener for about seven minutes. The last
+  listener status before the kill was the 06:23Z file (PID 1642398, camera
+  3599 s); while that status is stale, `gbt-capture-health` reports UNKNOWN
+  (`listener status is stale`), not GREEN, and `audio-hint-livingroom`
+  reported UNKNOWN at 06:29 (`last listener row 383 s old`).
+- `plant-mishe-revive` found the guard TRIPPED at 06:25:36Z, rearmed it at
+  06:25:37Z (`latch cleared`), and reset `mishe-containment-trip.service`.
+  `mishe-producer-units-after-trip` then saw the latch absent, reported four
+  dead units at 06:27:51Z (listener, dual-probe, note3-sampler, unit-psi-sampler)
+  and at 06:30:17Z started three of them, listener included; its 06:32:25Z run
+  reads `dead after trip: 0`.
+- `mishe-audio-listener.service` is active again since 06:30:14Z (PID 612122),
+  holding `plughw:CARD=Camera,DEV=0`, pin `a9e43deca`, `code_state: current`,
+  `capture_error: null`, `drops: 0`; at 06:34Z it had `captured_camera_s` 218,
+  `captured_fifo_s` 0, `coverage_state: WARMING` (normal first-hour warmup),
+  and `gbt-capture-health` is GREEN with the camera detail. No speaker code
+  changed.
+- Bridge remains `link: not-connected`, `error: no_speaker_sink`; `adb devices`
+  remains empty. Bose/Note3 resolution and the speaker triggers are unchanged
+  from 05:22Z.
