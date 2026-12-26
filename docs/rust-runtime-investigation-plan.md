@@ -10044,3 +10044,42 @@ delivered `85d3cfec0` bytes (4.2% Ir / 30 MB RSS better) and annotates the fresh
 binary for the next seam: `role_view::main` / `Pass::entry` / `addressed` +
 `first_line`, then the `Store::row` + `sqlite3_column_value` scan. Golden
 differential contract unchanged.
+
+### 10.336 Refuted: a single-occurrence byte fast path in `Pass::entry` costs +0.5G Ir (2026-12-26)
+
+Hypothesis: since the `[record]` prefilter only skips bodies with no literal
+prefix, the ~60% of bodies containing it still run `Lines::next` + `lstrip` +
+`starts_with` over every remaining line; a byte-level backward scan when the
+prefix occurs exactly once should remove that scan.
+
+Change tried and reverted: `pytxt::single_reference_scan` classified a body with
+one literal `[record]` by scanning back over ASCII whitespace/Python line breaks
+and checking a fixed 158-byte reference line; `Pass::entry` called it and fell
+back to the line loop on any ambiguity. The differential unit test
+(`single_reference_scan_agrees_with_the_line_scan`, 23 fixtures) passed, as did
+`tests/test_mishe_records_verify.py`, `tests/test_feed_records.py` and the
+role-view golden digest (54 passed).
+
+Paired callgrind on the warmed `/var/tmp/rp-ab-20261225` store (restored from
+`store.warm4` before each arm; both arms `view_digest=836412e4e9b21970`, same
+view/verified counts; stored rows sat on the digest-spread expiry boundary, so
+the second arm saw 260 extra New rows, which by itself is ~0.18G Ir):
+
+- old (`cea577ef`): 3.800G Ir; `<Pass>::entry` 511.0M (13.45%), `pytxt::Lines
+  next` 91.6M, `memchr::Three::find_raw_avx2` 95.2M.
+- new: 4.626G Ir; `<Pass>::entry` **924.9M (19.99%)** plus non-inlined
+  `pytxt::classify_reference_line` **278.2M (6.01%)** — about +0.5G Ir in the
+  seam alone even after crediting the removed line-scan symbols (~187M).
+
+Cause: the fast path adds a second full `contains("[record]")` scan of the
+remainder for every reference body, and the extra classification overhead was
+not offset on real bodies. Reverted (`git checkout -- rust/mishe-records/src/
+{lib,pytxt}.rs`); HEAD source matches the installed binary again, so no
+reinstall was needed. Evidence: `/var/tmp/rp-ab-20261225/cg5.{old,new}`.
+
+Standing question: `Pass::entry`'s per-line scan appears cheap in practice; do
+not retry a byte-level replacement. Next candidate from the cg3 profile is
+`role_view::main` (14.5%) or `Store::row` + `sqlite3_column_value` (4.1%), each
+needing a clean paired A/B against an identical warm store with no expiry drift
+(e.g. run both arms from one process-freeze or compare per-call Ir from
+callgrind_annotate).
