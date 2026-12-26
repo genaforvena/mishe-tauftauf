@@ -8,6 +8,7 @@
 //! Scope: `addressed` reproduces the canonical `[dm] to=ROLE` form and the
 //! natural prose form ("health to genome: ..."), as wall_text.dm_recipient does.
 //! Case folding is ASCII only (see CONTRACT.md, Known limits).
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{self, Write};
@@ -672,8 +673,8 @@ struct Row {
     control: Vec<usize>,
     inbox: Vec<usize>,
     recent: Vec<usize>,
-    sources: HashMap<String, (Stamp, String, usize)>,
-    yield_: Option<(Stamp, String, usize)>,
+    sources: HashMap<String, (Stamp, SeqKey, usize)>,
+    yield_: Option<(Stamp, SeqKey, usize)>,
     // References the view holds to each index (an entry can sit in both the
     // inbox and the recent ring), and the entry itself once referenced. The
     // second pass over the tape is gone: what the view selects is retained
@@ -734,7 +735,58 @@ impl Row {
     }
 }
 
-fn newer(cand: &(Stamp, String, usize), prev: &(Stamp, String, usize)) -> bool {
+// Python's candidate key is `f"chat.log {seq} {source}"`, compared
+// lexicographically within a bucket where `source` is fixed. That reduces to
+// the decimal digits of `seq` compared as bytes (prefix shorter < longer,
+// matching the space that follows the digits in the formatted string). Hold
+// the digits on the stack instead of allocating a String per entry.
+#[derive(Clone, Copy, Debug)]
+struct SeqKey {
+    len: u8,
+    digits: [u8; 20],
+}
+
+impl SeqKey {
+    fn new(mut n: u64) -> Self {
+        let mut buf = [0u8; 20];
+        let mut i = 20;
+        loop {
+            i -= 1;
+            buf[i] = b'0' + (n % 10) as u8;
+            n /= 10;
+            if n == 0 {
+                break;
+            }
+        }
+        let len = 20 - i;
+        let mut digits = [0u8; 20];
+        digits[..len].copy_from_slice(&buf[i..]);
+        SeqKey { len: len as u8, digits }
+    }
+
+    fn as_bytes(&self) -> &[u8] {
+        &self.digits[..self.len as usize]
+    }
+}
+
+impl PartialEq for SeqKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_bytes() == other.as_bytes()
+    }
+}
+impl Eq for SeqKey {}
+impl PartialOrd for SeqKey {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for SeqKey {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.as_bytes().cmp(other.as_bytes())
+    }
+}
+
+fn newer(cand: &(Stamp, SeqKey, usize), prev: &(Stamp, SeqKey, usize)) -> bool {
     (&cand.0, &cand.1) > (&prev.0, &prev.1)
 }
 
@@ -777,7 +829,7 @@ fn fold_entry(row: &mut Row, e: Entry, i: usize, role: &str) {
                                 kept = true;
                             }
                             Some(stamp) => {
-                                let cand = (stamp, format!("chat.log {} {}", e.sequence, e.source), i);
+                                let cand = (stamp, SeqKey::new(e.sequence), i);
                                 if row.yield_.as_ref().map_or(true, |p| newer(&cand, p)) {
                                     if let Some((_, _, old)) = row.yield_.replace(cand) {
                                         row.release(old);
@@ -800,7 +852,7 @@ fn fold_entry(row: &mut Row, e: Entry, i: usize, role: &str) {
                 kept = true;
             }
             Some(stamp) => {
-                let cand = (stamp, format!("chat.log {} {}", e.sequence, e.source), i);
+                let cand = (stamp, SeqKey::new(e.sequence), i);
                 let better = row.sources.get(&e.source).map_or(true, |p| newer(&cand, p));
                 if better {
                     if let Some((_, _, old)) = row.sources.insert(e.source.clone(), cand) {
@@ -1584,5 +1636,24 @@ mod tests {
         let mut b = IndexHasher::default();
         b.write(&[]);
         assert_ne!(a.finish(), b.finish());
+    }
+
+    // The candidate key compares like Python's `f"chat.log {seq} {source}"`.
+    // Within one source bucket only the decimal digits vary; prefix cases
+    // (1 vs 10 vs 100) pin the shorter-is-smaller rule that the trailing
+    // space in the formatted string produces.
+    #[test]
+    fn seq_key_orders_like_the_formatted_candidate_string() {
+        let seqs: [u64; 18] = [0, 1, 2, 9, 10, 11, 12, 99, 100, 101, 123, 999,
+                               1000, 1234, 9_999, 10_000, 123_456, u64::MAX];
+        for &a in &seqs {
+            assert_eq!(SeqKey::new(a), SeqKey::new(a), "{a}");
+            let sa = format!("chat.log {a} seed");
+            for &b in &seqs {
+                let sb = format!("chat.log {b} seed");
+                assert_eq!(SeqKey::new(a).cmp(&SeqKey::new(b)), sa.cmp(&sb),
+                           "{a} vs {b}");
+            }
+        }
     }
 }

@@ -9894,3 +9894,48 @@ and UTF-8 rule. Golden differential contract unchanged
 (`tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
 plus identical first-line `view_digest` and `decisions=` split on the same
 warmed store).
+### 10.333 The fold's per-entry candidate string is gone: stack SeqKey saves 1.8% Ir / 11% warm CPU (2026-12-26)
+
+The 01:41Z callgrind of the full live fold (3.689B Ir) put
+`alloc::fmt::format_inner` at 108.6M Ir (2.9%) plus 79M realloc/free churn
+from 103,266 `format!("chat.log {seq} {source}")` candidate keys built in
+`fold_entry` (one per non-seed entry, one per seed yield) and dropped on the
+next comparison. Within `row.sources` the source is the bucket key and
+`row.yield_` only ever holds `source == "seed"`, so Python's
+`f"chat.log {seq} {source}"` comparison reduces inside each bucket to the
+decimal digits of `seq` compared as bytes: the shorter digit string is
+smaller (its next byte is the space in the formatted string, below `'0'`),
+which is exactly `&[u8]::cmp`. `SeqKey` holds the digits in a stack
+`[u8; 20]` (u64 max) with a slice `Ord`; no allocation per entry.
+
+Measured on the warmed full 308 MB scratch store
+(`/var/tmp/rp-ab-20261225/home`), baseline = HEAD source built to
+`/var/tmp/rp-ab-20261225/role-view-base`, new = same tree + this edit
+(`role-view-seqkey`):
+
+- Paired callgrind (`senses --home home`, same `view_digest=836412e4e9b21970`,
+  `verified=198851`, entries=317957): baseline 3,647,481,459 Ir ->
+  3,582,428,427 Ir, -65.05M Ir (-1.78%), and the new run carried 66 extra
+  `New` cache decisions (more work, not less), so the saving at equal state
+  is at least this.
+- Warm wall/CPU (`/usr/bin/time -f "%U %S %e %M"`, repeated after the
+  store's replay records settled): baseline 0.47 user + 0.42 system =
+  0.89 CPU-s at 80,980 KB RSS; new 0.41 + 0.38 = 0.79 CPU-s at 81,364 KB RSS
+  (~11% CPU on the same digest).
+- `cargo test --release --locked --offline --manifest-path
+  rust/mishe-role-view/Cargo.toml`: 11/11 pass, including the new
+  `seq_key_orders_like_the_formatted_candidate_string` cross-check against
+  the formatted string on prefix and boundary sequences (0, 9, 10, 99, 100,
+  999, 1000, 1234, 9999, 10000, 123456, u64::MAX). Golden differential
+  `tests/test_feed.py` passes against the new binary with the same
+  `view_digest` and stream.
+
+Standing question: the fold's formatting allocation seam is now retired.
+Remaining candidates on the warm child: `role_view::main`'s own 733.7M Ir
+(19.9%, mostly the inline fold loop/`Pass::entry` call frame),
+`Pass::entry` 511M (13.9%), the store scan (`sqlite3VdbeExec` 177M, 4.8%)
+and the `newfstatat` floor (199,498 syscalls, mandated by the per-reference
+identity check). Next wake: get a clean callgrind_annotate breakdown of the
+new binary's top self lines and pick the next >=2% seam; no seam below 2%
+is worth a patch. Commit: this section plus the `SeqKey` edit; the ordinary
+delivery path will carry the binary to the pin.
