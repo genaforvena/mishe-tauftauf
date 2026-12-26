@@ -480,18 +480,55 @@ def test_level_is_recorded_only_on_a_clearing_win_over_the_hand_set():
 def test_level_only_win_is_recorded_beside_its_shape_caveat(tmp_path):
     # A flat level with no hour shape: every day is all-active or all-quiet, so the
     # per-hour prior is the room's level. The gate keeps its pooled adoption (the docs'
-    # tile calls it "level, not hour shape") and the level it scores is recorded, so a
-    # refusal of the same window can fall back to a rate better than the hand-set 0.26.
+    # tile calls it "level, not hour shape") and the level it scores is recorded.
+    # In this fixture the newest 7 held-out days are quiet while the fold base rate
+    # averages ~0.239, so the level loses its newest-days forward slice to hand-set 0.4
+    # and the gate reason names the refused level beside the hand-set constant.
     rows = []
     for day in range(24):
         motion = 0.9 if day < 12 else 0.1
         rows += [_row(day, 12, motion), _row(day, 13, motion), _row(day, 14, motion)]
     out = _build(tmp_path, rows)
     day_gate = out["rooms"]["bedroom"]["day_gate"]
-    assert "the win is the level, not the hour shape; room level %.3f kept" % (
-        day_gate["level"]["p_level"]) in day_gate["reason"]
-    assert day_gate["level"]["brier_level"] == day_gate["brier_day_base"]
-    assert day_gate["level"]["heldout_days"] >= mp.MIN_HELDOUT_DAYS
+    assert "the win is the level, not the hour shape" in day_gate["reason"]
+    level = day_gate["level"]
+    assert level["brier_level"] == day_gate["brier_day_base"]
+    assert level["heldout_days"] >= mp.MIN_HELDOUT_DAYS
+    assert level["forward_confirmed"] is False
+    assert ("room level %.3f refused: the newest %d days" % (
+        level["p_level"], mp.FORWARD_DAYS)) in day_gate["reason"]
+    assert "hand-set 0.4 (room level" in day_gate["reason"]
+
+
+def test_level_block_records_its_newest_days_forward_slice():
+    # A flat level that beats 0.4 on the aggregate can still lose the newest 7 days
+    # after drift (live 2026-12-26: living-room day 0.523 scored 0.2554 against
+    # hand-set 0.2389 on the newest 109 hours / 7 dates and bedroom night 0.310
+    # scored 0.2861 against 0.2600, while bedroom day 0.543 scored 0.2530 against
+    # 0.2574 and was kept).
+    day = datetime.date(2026, 11, 1)
+    ts = [datetime.datetime.combine(day + datetime.timedelta(days=d), datetime.time(h),
+                                    tzinfo=UTC) for d in range(20) for h in (12, 13)]
+    # All 20 days active: level 0.6 wins overall and on the newest 7 days.
+    wins = [(t, 0.9, 0.6, 1) for t in ts]
+    block = mp._level_block(wins)
+    assert block["forward_n"] == 14 and block["forward_days"] == 7
+    assert block["forward_confirmed"] is True
+    # Old days active, newest 7 quiet: aggregate still favors 0.6 over 0.4
+    # (0.23 vs 0.29), but the newest-7 forward slice loses (0.36 vs 0.16).
+    drift = [(t, 0.9, 0.6, 1 if (d // 2) < 13 else 0) for d, t in enumerate(ts)]
+    block = mp._level_block(drift)
+    assert block["forward_confirmed"] is False
+    assert (block["forward_brier_level"], block["forward_brier_hand_set"]) == (0.36, 0.16)
+    # A thin newest slice (3 hours on one date) skips the forward check and keeps
+    # the aggregate verdict, as the hour-shape forward block does. The 19 older
+    # dates plus the newest date keep the 20-date aggregate floor.
+    old = [(t, 0.9, 0.6, 1) for t in ts[:38]]
+    new = [(datetime.datetime.combine(day + datetime.timedelta(days=30),
+                                      datetime.time(12 + k), tzinfo=UTC), 0.9, 0.6, 0)
+           for k in range(3)]
+    block = mp._level_block(old + new)
+    assert block is not None and "forward_confirmed" not in block
 
 
 def test_forward_block_scores_only_the_newest_days():

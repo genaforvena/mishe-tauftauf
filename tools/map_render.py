@@ -537,10 +537,15 @@ def level_fallback(gate):
     0.2479 vs 0.2696, bedroom night 0.2085 vs 0.2177, living day 0.2494 vs 0.2657; the
     living-room night is the near tie the producer refuses to claim). tools/map_priors.py
     records that rate as ``level`` only when it beat 0.4 on the held-out hours, so a
-    missing or non-object block keeps the hand-set constant.
+    missing or non-object block keeps the hand-set constant. The level also carries a
+    newest-days forward slice: when ``forward_confirmed`` is False the constant lost the
+    newest days to the hand-set 0.4 and is refused here too (live 2026-12-26: bedroom
+    night and living-room day). An absent field (artifact written
+    before the level forward slice) keeps the aggregate-validated level as before.
     """
     level = gate.get("level") if isinstance(gate, dict) else None
-    if isinstance(level, dict) and isinstance(level.get("p_level"), (int, float)):
+    if (isinstance(level, dict) and level.get("forward_confirmed") is not False
+            and isinstance(level.get("p_level"), (int, float))):
         return float(level["p_level"]), "room level prior %.2f" % level["p_level"]
     return NIGHT_BEDROOM, "hand-set prior %.1f" % NIGHT_BEDROOM
 

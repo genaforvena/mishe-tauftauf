@@ -2719,6 +2719,14 @@ def test_learned_day_prior_line_names_the_level_not_the_constant_as_the_floor(tm
     path.write_text(json.dumps(doc))
     line = mt.learned_day_prior_line(site, NOW)
     assert line.endswith("not adopted — day prior falls back to room level 0.53"), line
+    # A level refused by its newest-days forward slice is not the floor: the
+    # renderer keeps the hand-set 0.4 for those hours, so the line says so too.
+    doc["rooms"]["living_room"]["day_gate"]["level"]["forward_confirmed"] = False
+    path.write_text(json.dumps(doc))
+    assert mt.learned_day_prior_line(site, NOW).endswith(
+        "not adopted — day prior falls back to hand-set 0.4")
+    doc["rooms"]["living_room"]["day_gate"]["level"].pop("forward_confirmed")
+    path.write_text(json.dumps(doc))
     # The other room's adopted gate still wins the clause, but names the level floor.
     doc["rooms"]["bedroom"]["day_gate"] = {"adopted": True, "heldout_n": 456,
                                            "heldout_days": 45}

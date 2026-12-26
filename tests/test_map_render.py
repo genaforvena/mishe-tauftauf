@@ -1612,6 +1612,16 @@ def test_refused_night_gate_keeps_the_rooms_measured_level(tmp_path):
     assert value == 0.29
     assert note.startswith("room level prior 0.29 (") and "not the night base rate" in note
 
+    # A level refused by the newest-days forward slice is not kept either: the
+    # renderer falls back to the hand-set constant, as the producer's refusal says.
+    gate["level"] = {"p_level": 0.29, "brier_level": 0.2085, "brier_hand_set": 0.2177,
+                     "heldout_n": 97, "heldout_days": 29,
+                     "forward_confirmed": False, "forward_n": 21,
+                     "forward_days": 7, "forward_brier_level": 0.22,
+                     "forward_brier_hand_set": 0.2076}
+    priors.write_text(json.dumps(doc))
+    assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
+
     # A non-numeric level is not a level: the hand-set constant stays.
     gate["level"] = {"p_level": "0.29"}
     priors.write_text(json.dumps(doc))

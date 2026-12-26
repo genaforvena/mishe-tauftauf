@@ -57,6 +57,8 @@ MIN_HELDOUT_DAYS = 20
 STALE_HOURS = 48
 HAND_NIGHT = 0.4
 FORWARD_DAYS = 7
+MIN_FORWARD = 8
+MIN_FORWARD_DAYS = 5
 NIGHT_UTC = (21, 5)  # same assumed window as tools/map_render.py
 # household_collector.BLIND_DARK_LUMA: a usable ok frame under this luma does
 # not exist (dark-flat frames are excluded producer-side). Only used to read
@@ -344,8 +346,18 @@ def _learn_room(series, now):
         if level:
             doc["level"] = level
         # A refusal keeps whatever the renderer falls back to: the window's own
-        # measured level when it beat the hand-set constant, else the constant.
-        kept = ("room level %.3f" % level["p_level"]) if level else ("hand-set %.1f" % HAND_NIGHT)
+        # measured level when it beat the hand-set constant and the newest days
+        # did not contradict it, else the constant.
+        if level and level.get("forward_confirmed") is not False:
+            kept = "room level %.3f" % level["p_level"]
+        elif level:
+            kept = (
+                "hand-set %.1f (room level %.3f refused: the newest %d days (%d hours) "
+                "scored level %.4f against hand-set %.4f)"
+                % (HAND_NIGHT, level["p_level"], FORWARD_DAYS, level["forward_n"],
+                   level["forward_brier_level"], level["forward_brier_hand_set"]))
+        else:
+            kept = "hand-set %.1f" % HAND_NIGHT
         if n < MIN_HELDOUT or days < MIN_HELDOUT_DAYS:
             doc["reason"] = (
                 "held-out %s hours %d/%d or days %d/%d below gate: %s kept"
@@ -410,8 +422,22 @@ def _learn_room(series, now):
     return room, _gate(held, "night"), stats, _gate(day_held, "day")
 
 
-MIN_FORWARD = 8
-MIN_FORWARD_DAYS = 5
+def _newest_rows(held):
+    """The newest FORWARD_DAYS dates of held-out rows and their date count, or None when thin.
+
+    The cut is relative to the newest held-out row, not the wall clock: a stalled camera
+    must not silently shrink the slice to empty and skip the forward gate. A slice with
+    fewer than MIN_FORWARD hours or MIN_FORWARD_DAYS distinct dates is absent (None).
+    """
+    if not held:
+        return None
+    newest = max(t.date() for t, _, _, _ in held)
+    cut = newest - dt.timedelta(days=FORWARD_DAYS - 1)
+    rows = [row for row in held if row[0].date() >= cut]
+    days = len({t.date() for t, _, _, _ in rows})
+    if len(rows) < MIN_FORWARD or days < MIN_FORWARD_DAYS:
+        return None
+    return rows, days
 
 
 def _forward_block(held):
@@ -423,14 +449,10 @@ def _forward_block(held):
     newest rows only: a warning with its own counts, not a prospective trial, and
     absent ({}) when the slice has fewer than MIN_FORWARD hours or MIN_FORWARD_DAYS dates.
     """
-    if not held:
+    slice_rows = _newest_rows(held)
+    if slice_rows is None:
         return {}
-    newest = max(t.date() for t, _, _, _ in held)
-    cut = newest - dt.timedelta(days=FORWARD_DAYS - 1)
-    rows = [row for row in held if row[0].date() >= cut]
-    days = len({t.date() for t, _, _, _ in rows})
-    if len(rows) < MIN_FORWARD or days < MIN_FORWARD_DAYS:
-        return {}
+    rows, days = slice_rows
     b_learn = sum((pred - y) ** 2 for _, pred, _, y in rows) / len(rows)
     b_hand = sum((HAND_NIGHT - y) ** 2 for _, _, _, y in rows) / len(rows)
     return {"forward_n": len(rows), "forward_days": days,
@@ -451,6 +473,17 @@ def _level_block(held):
     one flat rate score a perfect level for that sample, and keeping it would replace a
     known guess with an unvalidated one. No hour shape is carried, so no date-clustering
     gate applies, and the renderer fails closed when the block is absent.
+
+    The level also carries the same forward slice as an hour shape: its recorded
+    constant p_level is scored against the hand-set 0.4 on the newest FORWARD_DAYS
+    held-out dates. A flat rate can be stale after drift just as an hour shape can
+    (live 2026-12-26: living-room day level 0.523 scored 0.2554 against hand-set
+    0.2389 on the newest 109 hours / 7 dates and bedroom night 0.310 scored 0.2861
+    against 0.2600, while bedroom day 0.543 scored 0.2530 against 0.2574 and was
+    kept; living-room night recorded no level). ``forward_confirmed`` is False there and
+    the renderer refuses the level, keeping the hand-set 0.4; an absent forward slice
+    (fewer than MIN_FORWARD hours or MIN_FORWARD_DAYS dates) leaves the aggregate
+    verdict as before.
     """
     n = len(held)
     days = len({t.date() for t, _, _, _ in held})
@@ -460,11 +493,23 @@ def _level_block(held):
     b_hand = sum((HAND_NIGHT - y) ** 2 for _, _, _, y in held) / n
     if not b_base < b_hand:
         return None
-    return {"p_level": round(sum(base for _, _, base, _ in held) / n, 3),
-            "brier_level": round(b_base, 4),
-            "brier_hand_set": round(b_hand, 4),
-            "heldout_n": n,
-            "heldout_days": days}
+    p_level = round(sum(base for _, _, base, _ in held) / n, 3)
+    block = {"p_level": p_level,
+             "brier_level": round(b_base, 4),
+             "brier_hand_set": round(b_hand, 4),
+             "heldout_n": n,
+             "heldout_days": days}
+    slice_rows = _newest_rows(held)
+    if slice_rows is not None:
+        rows, fdays = slice_rows
+        b_level_fwd = sum((p_level - y) ** 2 for _, _, _, y in rows) / len(rows)
+        b_hand_fwd = sum((HAND_NIGHT - y) ** 2 for _, _, _, y in rows) / len(rows)
+        block.update(
+            forward_n=len(rows), forward_days=fdays,
+            forward_brier_level=round(b_level_fwd, 4),
+            forward_brier_hand_set=round(b_hand_fwd, 4),
+            forward_confirmed=b_level_fwd < b_hand_fwd)
+    return block
 
 
 def build(site, now):

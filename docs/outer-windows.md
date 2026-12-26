@@ -2049,7 +2049,16 @@ constant, and a gate whose slice scores worse is written `adopted: false` with a
 ending `refused: the newest 7 days (N hours) scored learned X against hand-set Y`. The
 aggregate averages all past days; the newest days are the closest evidence about next
 week, so the reader sees a gate that won on average but not lately as not adopted.
-The slice is absent when it has fewer than 8 hours or 5 dates.
+The slice is absent when it has fewer than 8 hours or 5 dates. A recorded `level`
+carries the same slice: `forward_brier_level`, `forward_brier_hand_set` and
+`forward_confirmed` score its constant rate against 0.4 on the newest 7 held-out
+dates, and `forward_confirmed: false` refuses the level (the renderer and the day-floor
+line keep the hand-set 0.4) because the newest week contradicted the aggregate win
+(live 2026-12-26: living-room day 0.523 scored 0.2554 against 0.2389 on 109 hours/7
+dates and bedroom night 0.310 scored 0.2861 against 0.2600, so both levels are
+refused; bedroom day 0.543 scored 0.2530 against 0.2574 and was kept; living-room
+night recorded no level). A level written before this field existed (no `forward_confirmed`) keeps the
+aggregate-validated verdict.
 
 The pooled activity median weights every above-dim 15-minute row equally
 (dim rows count only as exposure, above), so the quietest
@@ -2239,7 +2248,8 @@ the worse guess in every window it could be scored for: bedroom day 0.2696 again
 rate's 0.2479, bedroom night 0.2177 against 0.2085, living room day 0.2657 against 0.2494;
 the living room's night rate (0.2464) did not beat 0.2451, so that window keeps 0.4. A
 refused hour reads `room level prior 0.53 (… room level 0.530 kept)` instead of
-`hand-set prior 0.4 (…)`. A level without the day floor, a non-numeric value or an
+`hand-set prior 0.4 (…)`. A level without the day floor, a non-numeric value, a
+`forward_confirmed: false` newest-days loss (see the forward slice above) or an
 artifact written before this block still keeps the constant.
 
 Those two lines name their room because a third line borrows the other one. Both

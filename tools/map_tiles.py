@@ -3412,10 +3412,11 @@ def _day_floor(rooms):
     window's gate is refused with a non-empty string ``reason`` (a gate with no
     reason falls through to the hand-set constant, as room_prior does), and
     only when it carries a numeric p_level (the producer records it only when
-    it beat the constant on held-out hours). An adopted gate with a thin hour
-    cell keeps the hand-set constant too. The day guess takes the max over both
-    rooms, so the floor is the highest level either refused window keeps, and
-    the constant when none does.
+    it beat the constant on held-out hours) and is not refused by its
+    newest-days forward slice (``forward_confirmed`` False). An adopted gate
+    with a thin hour cell keeps the hand-set constant too. The day guess
+    takes the max over both rooms, so the floor is the highest level either
+    refused window keeps, and the constant when none does.
     """
     best = None
     for key in ("bedroom", "living_room"):
@@ -3427,7 +3428,9 @@ def _day_floor(rooms):
         if not (isinstance(reason, str) and reason):
             continue
         level = gate.get("level")
-        value = level.get("p_level") if isinstance(level, dict) else None
+        if not isinstance(level, dict) or level.get("forward_confirmed") is False:
+            continue
+        value = level.get("p_level")
         if _num(value) and (best is None or value > best):
             best = value
     return "hand-set 0.4" if best is None else "room level %.2f" % best
