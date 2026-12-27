@@ -12,8 +12,8 @@ Protected prefixes (live runtime state of other services) are never removed:
 systemd-private-*, bssh-*, omp-shell-*.
 
 Exit status:
-  0  bounded retention applied or nothing stale
-  2  a run hit its batch or deadline limit (more stale entries remain)
+  0  bounded retention applied and no candidate remains
+  2  at least one candidate remains (batch or deadline reached, or a removal failed)
   3  /var/tmp is unreadable
 """
 
@@ -110,8 +110,9 @@ def prune(
 
     Returns (code, lines) with the same exit-code contract as main().
     Entries are removed oldest first, capped at ``batch`` removals and
-    ``deadline_s`` seconds per run. Returns code 2 when the cap or deadline
-    stopped the run with work remaining.
+    ``deadline_s`` seconds per run. Returns code 2 whenever any candidate is not
+    removed (the cap or deadline stopped the run, or a removal failed), never 0
+    while stale or over-cap entries remain.
     """
     now = time.time() if now is None else now
     lines: list[str] = []

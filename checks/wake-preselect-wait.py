@@ -751,11 +751,16 @@ def _pressure_windows(home: Path, now: float,
                       window_s: float = WINDOW_S) -> list[tuple[float, float]] | None:
     """Merged host-pressure windows [first non-GREEN edge, GREEN edge + recovery].
 
-    Reads ``signals/edges.jsonl`` only: a non-GREEN edge opens pressure and the next
+    Reads ``signals/edges.jsonl``: a non-GREEN edge opens pressure and the next
     GREEN edge closes it, extended by PRESSURE_RECOVERY_S because wake.py keeps the cap
     of 1 during recovery. An edge sequence that never turns GREEN stays open to ``now``.
-    A stale or missing reading emits no edge, so the true pressure time can only be
-    longer; None means the edge log is unreadable (reporting absence, not no pressure).
+    Also adds the latest start-ledger recovery marker (``_pressure_last`` /
+    ``_pressure_hold_last``): wake.py anchors recovery at the last pressure-mode start
+    and reopens it at the completion of a wake that entered under pressure when the
+    window had lapsed, which emits no signal edge. Earlier marker reopenings are not
+    retained in the ledger. A stale or missing reading emits no edge, so the true
+    pressure time can only be longer; None means the edge log is unreadable (reporting
+    absence, not no pressure).
     """
     path = Path(home) / "signals" / "edges.jsonl"
     try:
@@ -790,6 +795,15 @@ def _pressure_windows(home: Path, now: float,
             open_start[name] = at
     for started in open_start.values():
         raw.append((started, max(now, started) + PRESSURE_RECOVERY_S))
+    try:
+        ledger = json.loads((Path(home) / "wake-start-ledger.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        ledger = None
+    if isinstance(ledger, dict):
+        for key in ("_pressure_last", "_pressure_hold_last"):
+            at = ledger.get(key)
+            if isinstance(at, (int, float)) and not isinstance(at, bool):
+                raw.append((float(at), float(at) + PRESSURE_RECOVERY_S))
     merged: list[tuple[float, float]] = []
     for start, end in sorted(raw):
         if end <= now - window_s or start >= now:
@@ -1207,12 +1221,15 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
             f"{len(admission_slots['never_full'])} never-full-at-cap-{slot_max} waits, "
             f"{pressure_split['never_full']} overlap pressure and "
             f"{pressure_split['never_full_outside']} outside"
-            f" (edge rows only: non-GREEN reading through {PRESSURE_RECOVERY_S:.0f} s "
-            f"recovery; a stale or missing reading emits no edge, a lower bound)"
+            f" (edge rows plus the latest recovery marker only: non-GREEN reading "
+            f"through {PRESSURE_RECOVERY_S:.0f} s recovery; earlier marker-reopened "
+            f"recovery windows are not retained and a stale or missing reading emits "
+            f"no edge, a lower bound)"
             if pressure_split["overlap"] else
             f"host-pressure cap overlap: none of {len(pressure_split['outside'])} "
-            f"outside-hold long waits overlap a pressure window (edge rows only; a stale "
-            f"or missing reading emits no edge, a lower bound)"
+            f"outside-hold long waits overlap a pressure window (edge rows plus the "
+            f"latest recovery marker only; earlier marker-reopened windows are not "
+            f"retained and a stale or missing reading emits no edge, a lower bound)"
         )
     else:
         pressure_line = ("host-pressure cap overlap: signals/edges.jsonl unreadable, "

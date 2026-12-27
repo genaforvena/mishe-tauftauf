@@ -794,6 +794,12 @@ def test_pressure_windows_from_edges_with_recovery(pw, tmp_path):
     # recovery; UNKNOWN is non-GREEN too; unrelated signals and non-edge rows are ignored.
     assert pw._pressure_windows(home, NOW) == [
         (NOW - 1000, NOW - 720), (NOW - 500, NOW - 220)]
+    # A start-ledger recovery marker (wake.py reopens recovery when a wake that entered
+    # under pressure finishes after the earlier window lapsed) adds its own 180 s window.
+    (home / "wake-start-ledger.json").write_text(json.dumps({
+        "_pressure_hold_last": NOW - 300, "_pressure_last": NOW - 900}))
+    assert pw._pressure_windows(home, NOW) == [
+        (NOW - 1000, NOW - 720), (NOW - 500, NOW - 120)]
     # An open non-GREEN reading stays in effect through now (plus recovery).
     path.write_text(path.read_text() + json.dumps(
         {"at": NOW - 100, "name": "host-load-headroom", "state": "OK", "value": "RED"}) + "\n")

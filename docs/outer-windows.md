@@ -479,13 +479,16 @@ held: `wake.py` caps shared concurrency at 1 while `plant-cpu-throttle` or
 `host-load-headroom` is not a fresh GREEN reading, and for 180 s after it clears. The
 `host-pressure cap overlap` line derives merged pressure windows from
 `signals/edges.jsonl` (a non-GREEN edge through the next GREEN edge plus the 180 s
-recovery; edge rows only, so a stale or missing reading is a lower bound, and an
-unreadable edge log reads UNKNOWN), reports how many outside-hold long waits overlap a
-pressure window and whether a shared slot was held during the overlap, and splits the
-never-full-at-`slot_max` waits by side. At 2026-12-27 03:35Z, 34 of 151 outside-hold
-long waits overlapped a pressure window (p50 663 s), a shared slot was held during the
-overlap for 34 of 34, and 5 of the 6 never-full-at-cap-5 waits overlapped pressure;
-only 1 was never full outside pressure.
+recovery) plus the latest start-ledger recovery marker (wake.py also anchors recovery at
+the last pressure-mode start and reopens it for 180 s when a wake that entered under
+pressure finishes after the window lapsed; earlier reopenings are not retained). Edge
+rows are a lower bound because a stale or missing reading emits no edge, and an
+unreadable edge log reads UNKNOWN. The line reports how many outside-hold long waits
+overlap a pressure window and whether a shared slot was held during the overlap, and
+splits the never-full-at-`slot_max` waits by side. At 2026-12-27 03:35Z, 34 of 151
+outside-hold long waits overlapped a pressure window (p50 663 s), a shared slot was held
+during the overlap for 34 of 34, and 5 of the 6 never-full-at-cap-5 waits overlapped
+pressure; only 1 was never full outside pressure.
 Reporting only; no verdict threshold changes.
 
 Raising the slot count or a per-model cap is a scheduler decision;
