@@ -583,7 +583,9 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   removable` — and excluded from the candidate count and cap, so they neither
   consume the candidate budget nor hold the check RED.
   Its run deadline is 20 s before another removal starts and a single tree
-  removal 30 s, so the worst case is 50 s, under the 60 s producer timeout and
+  removal 30 s, shared by `chmod -R u+w` and `rm -rf` at idle IO priority, so
+  a read-only cache tree is made writable before removal without exceeding the
+  budget; the worst case is 50 s, under the 60 s producer timeout and
   the check stops and records its FAIL line before the runner can kill it. It
   never reports OK while a stale or over-cap entry remains: an exhausted
   2000-removal batch, a deadline stop or a failed removal all return the
