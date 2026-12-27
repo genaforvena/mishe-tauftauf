@@ -514,6 +514,94 @@ def test_doctor_waits_out_a_promotion_sync_before_calling_unit_drift(cfg):
     assert result["report"].state == "GREEN", result["report"].problems
 
 
+def test_doctor_releases_plant_lock_while_waiting_for_a_promotion_sync(cfg, monkeypatch):
+    # 2026-12-27 08:06Z: doctor held the shared plant lock while waiting for the
+    # exclusive dispatch lock of an activation whose sync needed the plant lock
+    # exclusively. The wait expired at 60 s, then doctor reported relay-unit drift
+    # 7 s before sync rewrote the units. Dropping the plant lock around the wait
+    # lets the sync proceed and the recompare see the new units.
+    import dataclasses
+    import fcntl
+    import json
+    import threading
+    from mishe_tauftauf import plant_lock
+    from mishe_tauftauf.core.state import DispatchStore
+
+    monkeypatch.setattr(units, "DOCTOR_PROMOTION_SETTLE_S", 2.0)
+    monkeypatch.setattr(units, "DOCTOR_PROMOTION_POLL_S", 0.1)
+
+    home = cfg.home
+    (Path(cfg.pythonpath).resolve().parent / "duties.json").write_text('{"duties": []}', encoding="utf-8")
+    (home / "human-typed").mkdir(parents=True, exist_ok=True)
+    (home / "human-typed" / "cursor.json").write_text('{"abc.jsonl": 10}\n', encoding="utf-8")
+
+    new_root = home.parent / "rel2"
+    (new_root / "src" / "mishe_tauftauf").mkdir(parents=True)
+    (new_root / "src" / "mishe_tauftauf" / "__init__.py").write_text("", encoding="utf-8")
+    (new_root / "duties.json").write_text('{"duties": []}', encoding="utf-8")
+    (new_root / "checks").mkdir(parents=True)
+    (new_root / "checks" / "human-typed-relayed.py").write_text("", encoding="utf-8")
+    new_cfg = dataclasses.replace(cfg, pythonpath=str(new_root / "src"))
+
+    old_units = units.render(cfg, ROLES)
+    new_units = units.render(new_cfg, ROLES)
+    assert old_units["mishe-human-typed-relay.service"] != new_units["mishe-human-typed-relay.service"]
+    cfg.unit_dir.mkdir(parents=True, exist_ok=True)
+    for rel, text in old_units.items():
+        path = cfg.unit_dir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    # Bind the plant so the guard locks the shared unit dir (live=True).
+    (home / "plant.json").write_text(json.dumps({"prefix": cfg.prefix}), encoding="utf-8")
+    (cfg.unit_dir / "mishe-plants.json").write_text(
+        json.dumps({"plants": {cfg.prefix: {"home": str(home.resolve())}}}), encoding="utf-8")
+
+    lock_path = DispatchStore(home / "dispatch").lock_path
+    handle = lock_path.open("a+")
+    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    hold = plant_lock.Hold(home, cfg.prefix, cfg.unit_dir, live=True, bind=False)
+    at_compare = threading.Event()
+    result = {}
+
+    def phase(what):
+        if what == "doctor checked relay, wrapper pin and cross-plant releases":
+            at_compare.set()
+
+    def doctor_run():
+        try:
+            with hold:
+                result["report"] = units.doctor(new_cfg, ROLES, phase=phase, settle_pause=hold.paused)
+        except Exception as exc:
+            result["error"] = exc
+
+    def sync_run():
+        try:
+            with plant_lock.guard(home, cfg.prefix, cfg.unit_dir, live=True, bind=True):
+                for rel, text in new_units.items():
+                    path = cfg.unit_dir / rel
+                    path.write_text(text, encoding="utf-8")
+            result["synced"] = True
+        except Exception as exc:
+            result["sync_error"] = exc
+
+    doctor_thread = threading.Thread(target=doctor_run)
+    doctor_thread.start()
+    sync_thread = threading.Thread(target=sync_run)
+    try:
+        assert at_compare.wait(10), "doctor never reached the unit comparison"
+        sync_thread.start()
+        doctor_thread.join(10)
+        sync_thread.join(10)
+    finally:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        handle.close()
+    assert not doctor_thread.is_alive() and not sync_thread.is_alive()
+    assert "error" not in result, result.get("error")
+    assert "sync_error" not in result, result.get("sync_error")
+    assert result.get("synced") is True
+    assert result["report"].state == "GREEN", result["report"].problems
+
+
 def test_doctor_unknown_when_unit_dir_unreadable(cfg):
     assert units.doctor(cfg, ROLES).state == "RED"            # nothing installed yet = not GREEN
     assert units.doctor(units.Config(**{**cfg.__dict__, "unit_dir": cfg.unit_dir / "x" / "y"}), ROLES).state != "GREEN"

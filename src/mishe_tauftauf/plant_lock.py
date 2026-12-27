@@ -27,6 +27,7 @@ import json
 import re
 import time
 from pathlib import Path
+from typing import Any
 
 from .state_files import write_json
 
@@ -150,6 +151,58 @@ def guard(home: Path, prefix: str, unit_dir: Path, *, live: bool, bind: bool,
                 write_json(home / SITE_FILE, {"prefix": prefix})
         finally:
             fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+class Hold:
+    """A reacquirable plant lock handle.
+
+    ``doctor`` holds the shared lock for its unit comparison but must drop it
+    while waiting for a promotion's unit sync. Activation holds the exclusive
+    dispatch lock and then asks this lock exclusively for its sync, so a doctor
+    waiting under the shared lock blocks the sync it is waiting for (2026-12-27
+    08:06Z: the 60 s settle deadline expired against a ~120 s activation and
+    doctor reported relay-unit drift 7 s before sync wrote them).
+    """
+
+    def __init__(self, home: Path, prefix: str, unit_dir: Path, *, live: bool, bind: bool,
+                 claim: bool = False, rebind: bool = False):
+        self._home = home
+        self._prefix = prefix
+        self._unit_dir = unit_dir
+        self._live = live
+        self._bind = bind
+        self._claim = claim
+        self._rebind = rebind
+        self._cm: Any = None
+
+    def acquire(self) -> None:
+        if self._cm is None:
+            cm = guard(self._home, self._prefix, self._unit_dir, live=self._live, bind=self._bind,
+                       claim=self._claim, rebind=self._rebind)
+            cm.__enter__()
+            self._cm = cm
+
+    def release(self) -> None:
+        cm, self._cm = self._cm, None
+        if cm is not None:
+            cm.__exit__(None, None, None)
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+        return False
+
+    @contextlib.contextmanager
+    def paused(self):
+        """Drop the lock for a wait, then reacquire it (blocking behind a sync) before returning."""
+        self.release()
+        try:
+            yield
+        finally:
+            self.acquire()
 
 
 def problems(unit_dir: Path) -> list[str]:

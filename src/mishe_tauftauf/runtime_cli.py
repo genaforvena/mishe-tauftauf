@@ -748,6 +748,17 @@ def run_units(args, home: Path, now: float) -> int:
     # the 637 s was this process's own start plus the step before. Both lines printed 637.3 s.
     _phase("reached the plant lock")
     try:
+        if args.command == "doctor":
+            # Doctor must not hold the shared plant lock while waiting for a
+            # promotion's sync: activation holds the dispatch lock and then asks
+            # the plant lock exclusively for its sync, so holding it across the
+            # wait deadlocks the sync doctor is waiting for (2026-12-27 08:06Z).
+            hold = plant_lock.Hold(home, args.prefix, args.unit_dir, live=live, bind=binds,
+                                   claim=getattr(args, "claim_prefix", False),
+                                   rebind=getattr(args, "rebind_prefix", False))
+            with hold:
+                _phase("plant lock held")
+                return _run_units(args, home, now, plant_hold=hold)
         with plant_lock.guard(home, args.prefix, args.unit_dir, live=live, bind=binds,
                               claim=getattr(args, "claim_prefix", False),
                               rebind=getattr(args, "rebind_prefix", False)):
@@ -792,7 +803,7 @@ def _phase(what: str) -> None:
 _PHASE_CLOCK = _PHASE_LAST = time.monotonic()
 
 
-def _run_units(args, home: Path, now: float) -> int:
+def _run_units(args, home: Path, now: float, *, plant_hold=None) -> int:
     import subprocess
     from . import signal_store, units
     if not home.is_dir():                   # before anything writes: a bogus home must stay uncreated
@@ -834,7 +845,8 @@ def _run_units(args, home: Path, now: float) -> int:
             print("linked " + ", ".join(report.linked))
         return 0
     doctor_report = units.doctor(cfg, roles, producers=declared, resolvers=resolvers,
-                                 phase=lambda w: _phase(w))
+                                 phase=lambda w: _phase(w),
+                                 settle_pause=plant_hold.paused if plant_hold is not None else None)
     from . import plant_lock as _plants
     if Path(args.unit_dir).resolve() == live_units:
         for problem in _plants.problems(Path(args.unit_dir)):

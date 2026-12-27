@@ -1197,7 +1197,7 @@ def _unit_problems(cfg: Config, expected: dict, installed: dict, our_marker: str
 
 
 def _settled_unit_problems(cfg, roles, *, producers=(), resolvers=None, our_marker,
-                           problems, foreign):
+                           problems, foreign, pause=None):
     """Recompare units while a promotion may still be syncing them.
 
     ``release_promotion.activate()`` moves ``runtime/current`` before its sync
@@ -1205,6 +1205,9 @@ def _settled_unit_problems(cfg, roles, *, producers=(), resolvers=None, our_mark
     from the new release against old installed files. The exclusive dispatch lock
     is held for the whole activation: while it is held a unit diff is in-flight,
     so wait for it to settle (or to clear) and compare again once before reporting.
+    ``pause`` (the plant-lock handle) releases the shared plant lock while
+    sleeping: activation's sync needs the plant lock exclusively after taking the
+    dispatch lock, so holding it here would deadlock the sync being waited on.
     """
     if not problems:
         return problems, foreign
@@ -1213,7 +1216,11 @@ def _settled_unit_problems(cfg, roles, *, producers=(), resolvers=None, our_mark
         if _exclusive_dispatch_held(cfg.home):
             if time.monotonic() >= deadline:
                 break
-            time.sleep(DOCTOR_PROMOTION_POLL_S)
+            if pause is not None:
+                with pause():
+                    time.sleep(DOCTOR_PROMOTION_POLL_S)
+            else:
+                time.sleep(DOCTOR_PROMOTION_POLL_S)
         expected = render(cfg, roles, producers=producers, resolvers=resolvers)
         installed = _installed(cfg)
         problems, foreign = _unit_problems(cfg, expected, installed, our_marker)
@@ -1222,7 +1229,7 @@ def _settled_unit_problems(cfg, roles, *, producers=(), resolvers=None, our_mark
     return problems, foreign
 
 
-def doctor(cfg: Config, roles, *, producers=(), resolvers=None, phase=None) -> DoctorReport:
+def doctor(cfg: Config, roles, *, producers=(), resolvers=None, phase=None, settle_pause=None) -> DoctorReport:
     # ``phase`` (optional) names each substep as it completes, so a doctor run killed
     # by TimeoutStartSec shows which step blocked instead of one lumped gap
     # (2026-12-15 14:25Z: 119 s between phase lines, 4.2 s CPU — blocked, unattributed).
@@ -1247,7 +1254,7 @@ def doctor(cfg: Config, roles, *, producers=(), resolvers=None, phase=None) -> D
     try:
         unit_problems, foreign = _settled_unit_problems(
             cfg, roles, producers=producers, resolvers=resolvers, our_marker=our_marker,
-            problems=unit_problems, foreign=foreign)
+            problems=unit_problems, foreign=foreign, pause=settle_pause)
     except OSError as exc:
         return DoctorReport("UNKNOWN", [f"cannot read installed units: {exc}"])
     problems += unit_problems

@@ -50,9 +50,14 @@ has a resolver role (the role that repairs its failures) with a charter, the tap
 "Pin and wrapper match" means the Mishe pin and the operator wrapper import every
 module they name. Any failed check after the unit read is RED; a unit that cannot be
 read at all is UNKNOWN. When expected units differ while a promotion holds the
-dispatch lock exclusively, doctor waits up to 60 s for that promotion's unit sync
-and compares once more before reporting drift, so the window between the pin flip
-and its sync (`release_promotion.activate()` -> `run_units(sync)`) does not turn a
+dispatch lock exclusively, doctor releases the shared plant lock and waits up to
+60 s for that promotion's unit sync, then reacquires the plant lock and compares
+once more before reporting drift. Releasing the plant lock matters: the
+promotion holds the exclusive dispatch lock before its sync asks for the plant
+lock exclusively, so holding it through the wait would block the very sync being
+waited for (2026-12-27 08:06Z, a promotion overlapping doctor's start). The
+window between the pin flip and its sync
+(`release_promotion.activate()` -> `run_units(sync)`) therefore does not turn a
 healthy delivery into a RED doctor run; a diff that remains after the wait, or
 appears with no exclusive holder, is reported as drift. Missing or unreadable
 evidence is never GREEN. Each problem
