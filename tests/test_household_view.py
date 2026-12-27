@@ -1307,7 +1307,35 @@ def test_patterns_line_reads_old_manual_scores_without_a_thirty_minute_mtime_gat
     os.utime(pat, (now - 41 * 3600, now - 41 * 3600))
     monkeypatch.setattr(hv, "PATTERNS_FILE", pat)
     line = hv.patterns_line(now)
-    assert line == "PATTERNS: fresh, 1 scored; 1 rejected; (H2-living-evening-peak)", line
+    assert line == "PATTERNS: fresh, 1 scored; 1 rejected (H2-living-evening-peak hit 3/47)", line
+
+
+def test_patterns_line_does_not_count_an_unknown_partial_count_as_scored(tmp_path, monkeypatch):
+    """Live 2026-12-27: patterns.json had H2 scored and H3 UNKNOWN with n=1 and no
+    hit_rate/interval; the line said "2 scored; 1 rejected" and left the reader
+    wondering what happened to the second scored claim."""
+    import json, os, time
+    from datetime import datetime, timezone
+    now = time.time()
+    pat = tmp_path / "patterns.json"
+    doc = {
+        "generated_utc": datetime.fromtimestamp(now - 60, timezone.utc).isoformat(),
+        "hypotheses": [
+            {"id": "H1-sleep-0305", "status": "UNKNOWN", "n": 0},
+            {"id": "H2-living-evening-peak", "status": "NEW", "n": 49, "hits": 3,
+             "hit_rate": 0.061, "interval95": [0.021, 0.165]},
+            {"id": "H3-bruno-bedroom-window", "status": "UNKNOWN", "n": 1,
+             "hit_rate": None, "interval95": None},
+            {"id": "H4-lights-out-after-motion", "status": "UNKNOWN", "n": 0},
+            {"id": "H5-redmi-means-home", "status": "UNKNOWN", "n": 0},
+        ],
+    }
+    pat.write_text(json.dumps(doc))
+    os.utime(pat, (now, now))
+    monkeypatch.setattr(hv, "PATTERNS_FILE", pat)
+    line = hv.patterns_line(now)
+    assert line == ("PATTERNS: fresh, 1 of 5 scored; 1 rejected "
+                    "(H2-living-evening-peak hit 3/49); 4 UNKNOWN (no verdict yet)"), line
 
 
 def test_patterns_line_is_stale_after_48_h_even_with_a_fresh_mtime(tmp_path, monkeypatch):

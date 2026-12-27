@@ -1285,9 +1285,14 @@ def patterns_line(now=None):
     undated, future-dated or unscored hypotheses keep the line honest. Freshness
     comes from generated_utc (48 h), not the file mtime: the writer is a manual
     retrospective scorer, not a continuously refreshing producer, so an mtime
-    gate of 30 min hid every score almost all the time. A scored hypothesis is
-    supported when its Wilson interval is entirely at or above 0.5 and rejected
-    when it is entirely below 0.5.
+    gate of 30 min hid every score almost all the time. A hypothesis counts as
+    scored when it has a positive n and a usable hit_rate and Wilson interval95
+    (n>0 alone is not a score: an UNKNOWN hypothesis carrying a partial count
+    stays unscored); it is supported when its interval lies entirely at or above
+    0.5 and rejected when entirely below 0.5, and named with its hit count when
+    there are at most two in that verdict; scored hypotheses with an interval
+    straddling 0.5 get no verdict; unscored ones are counted as UNKNOWN. The
+    line reports scored out of all hypotheses when any are unscored.
     """
     now = time.time() if now is None else now
     try:
@@ -1313,38 +1318,54 @@ def patterns_line(now=None):
     hypotheses = patterns.get("hypotheses")
     if not isinstance(hypotheses, list):
         return None
-    scored = supported = rejected = 0
-    named = []
+    scored = supported = rejected = unscored = 0
+    supported_named = []
+    rejected_named = []
     for hyp in hypotheses:
         if not isinstance(hyp, dict):
             continue
         n = hyp.get("n")
-        if not isinstance(n, (int, float)) or isinstance(n, bool) or n <= 0:
-            continue
-        scored += 1
         rate = hyp.get("hit_rate")
         ci = hyp.get("interval95")
-        if not isinstance(rate, (int, float)) or isinstance(rate, bool) \
+        if not isinstance(n, (int, float)) or isinstance(n, bool) or n <= 0 \
+                or not isinstance(rate, (int, float)) or isinstance(rate, bool) \
                 or not isinstance(ci, list) or len(ci) != 2:
+            unscored += 1
             continue
         lo, hi = ci[0], ci[1]
         if not all(isinstance(v, (int, float)) and not isinstance(v, bool)
                    for v in (lo, hi)):
+            unscored += 1
             continue
+        scored += 1
+        hits = hyp.get("hits")
+        if not isinstance(hits, (int, float)) or isinstance(hits, bool):
+            hits = round(rate * n)
+        name = "%s hit %d/%d" % (str(hyp.get("id", "?")), int(hits), int(n))
         if lo >= 0.5:
             supported += 1
+            supported_named.append(name)
         elif hi <= 0.5:
             rejected += 1
-            named.append(str(hyp.get("id", "?")))
+            rejected_named.append(name)
     if scored == 0:
         return "PATTERNS: fresh, no hypothesis scored yet"
-    parts = ["PATTERNS: fresh, %d scored" % scored]
+    if unscored:
+        parts = ["PATTERNS: fresh, %d of %d scored" % (scored, scored + unscored)]
+    else:
+        parts = ["PATTERNS: fresh, %d scored" % scored]
     if supported:
-        parts.append("%d supported" % supported)
+        txt = "%d supported" % supported
+        if len(supported_named) <= 2:
+            txt += " (" + ", ".join(supported_named) + ")"
+        parts.append(txt)
     if rejected:
-        parts.append("%d rejected" % rejected)
-        if len(named) <= 2:
-            parts.append("(" + ", ".join(named) + ")")
+        txt = "%d rejected" % rejected
+        if len(rejected_named) <= 2:
+            txt += " (" + ", ".join(rejected_named) + ")"
+        parts.append(txt)
+    if unscored:
+        parts.append("%d UNKNOWN (no verdict yet)" % unscored)
     return "; ".join(parts)
 
 

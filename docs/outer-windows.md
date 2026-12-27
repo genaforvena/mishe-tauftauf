@@ -2354,10 +2354,15 @@ the line. Freshness is read from `generated_utc`, not the file mtime: `household
 is a manual retrospective scorer, and a 30-minute mtime gate hid its scores almost all the
 time. An undated, naive or future-dated `generated_utc` reads `hand-set`, and scores older
 than 48 h read `stale`. A
-hypothesis counts as scored only when `n > 0`; it is supported when its Wilson
-`interval95` lies entirely at or above 0.5 and rejected when entirely at or below
-0.5, with rejected hypotheses named when there are at most two (otherwise the line
-gives only the counts, never a guessed name). With no scored hypothesis the line
+hypothesis counts as scored only when it has a positive `n` plus numeric
+`hit_rate` and a two-element numeric Wilson `interval95` (a partial count such
+as `n=1` with no interval stays unscored); it is supported when its interval
+lies entirely at or above 0.5 and rejected when entirely at or below
+0.5, with up to two hypotheses in each verdict named together with their hit
+count (`id hit 3/49`; hits taken from `hits` or derived from `hit_rate * n`)
+and otherwise only the counts, never a guessed name. When any hypotheses are
+unscored the line says `<scored> of <total> scored` and ends with
+`<unscored> UNKNOWN (no verdict yet)`. With no scored hypothesis the line
 reads `fresh, no hypothesis scored yet`. Like `WHERE IS ILYA`, the row is
 protected from the closing-pane cut.
 
