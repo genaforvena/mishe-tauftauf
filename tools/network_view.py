@@ -5270,6 +5270,65 @@ def _value_first(row, max_cols):
     return (out + marker + tail + stale)[:max_cols].rstrip()
 
 
+def _router_load_breach(row):
+    """Whether a ROUTER LOAD row reports the router is currently over its self-limit."""
+    return row.startswith("  ROUTER LOAD") and "over the self-limit" in row
+
+
+def _router_load_one_row(row, max_cols):
+    """Shorten an over-limit ROUTER LOAD row keeping the breach, value and age.
+
+    On the 80x24 pane ROUTER LOAD was cut whole by rank, and `_value_first`
+    kept the load number while dropping the "over the self-limit for N min"
+    clause, so a sustained breach (network-router-load RED from 30 min on) was
+    visible nowhere on the pane while HOME INTERNET still read OK. The limit
+    parenthetical and busiest-process detail are spent first; the breach
+    phrase, the load value and the read age stay. A row that is not over the
+    limit keeps its existing shortening.
+    """
+    if len(row) <= max_cols:
+        return row
+    if not _router_load_breach(row):
+        return _value_first(row, max_cols)
+    mlabel = re.match(r"(\s*ROUTER LOAD\s+)", row)
+    label = mlabel.group(1) if mlabel else "  ROUTER LOAD   "
+    body = row[len(label):]
+    mbreach = re.search(r"over the self-limit(?: for \d+ min)?", body)
+    breach = mbreach.group(0) if mbreach else "over the self-limit"
+    bounds = _clause_bounds(body)
+    cuts = [0] + bounds + [len(body)]
+    clauses = [body[cuts[i]:cuts[i + 1]].strip().lstrip(",; ").strip()
+               for i in range(len(cuts) - 1)]
+    age = ""
+    for clause in reversed(clauses):
+        if _has_age_phrase(clause):
+            age = _age_phrase(clause)
+            break
+    tail = f"; {age}" if age else ""
+    mload = re.search(r"(?:last real )?load (\d+(?:\.\d+)?)", body)
+    loadv = f"load {mload.group(1)}" if mload else ""
+    mram = re.search(r"free RAM (\d+) MB", body)
+    ram = f"free RAM {mram.group(1)} MB" if mram else ""
+    if body.startswith("UNKNOWN") or "paused" in body:
+        tiers = [" ".join(x for x in ("UNKNOWN,", loadv, breach) if x),
+                 "UNKNOWN, " + breach]
+    else:
+        tiers = []
+        if loadv and ram:
+            tiers.append(f"{loadv} (5 min), {ram}, {breach}")
+        if loadv:
+            tiers.append(f"{loadv} (5 min), {breach}")
+            tiers.append(f"{loadv}, {breach}")
+        tiers.append(breach)
+    for core in tiers:
+        used = len(label) + len(core) + len(tail)
+        stale = _verdict_tail(row, max_cols, used)
+        candidate = label + core + tail + stale
+        if len(candidate) <= max_cols:
+            return candidate
+    return (label + breach + tail)[:max_cols].rstrip()
+
+
 def _wifi_radio_one_row(row, max_cols):
     """A narrow WI-FI RADIO row: every band's channel kept, then noise and age.
 
@@ -6002,6 +6061,8 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                 # cut kept one silent device's whole clause and hid the others.
                 if row.startswith("  DEVICE PING"):
                     short = _device_ping_one_row(row, max_cols)
+                elif row.startswith("  ROUTER LOAD"):
+                    short = _router_load_one_row(row, max_cols)
                 elif row.startswith("  WI-FI RADIO"):
                     short = _wifi_radio_one_row(row, max_cols)
                 elif row.startswith("  (") and "over the last " in row:
@@ -6183,7 +6244,8 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         for prefix in prefixes:
             while rows_left() > max_rows:
                 src = drop(lambda r, p=prefix: _cut_prefix_match(r, p)
-                           and not (max_cols < NARROW_COLS and r.startswith(narrow_spare)))
+                           and not (max_cols < NARROW_COLS
+                                    and (r.startswith(narrow_spare) or _router_load_breach(r))))
                 if src is None:
                     break
                 cut.append(src)
@@ -6213,6 +6275,10 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         # SLOW PHASE is a reading (the leg behind the headline), not trend
         # commentary, so it survives the fallback that cuts WHERE TIME GOES.
         if r.startswith("  SLOW PHASE"):
+            return True
+        # A breaching ROUTER LOAD row is the only place a sustained router
+        # overload appears; the fallback must not spend it to name its cuts.
+        if _router_load_breach(r):
             return True
         return (not r.strip() or r.startswith(
             ("MISHE NETWORK", "  HOME INTERNET", "  last probe:", "  SPEED ", "  UPLOAD ",
@@ -6359,8 +6425,9 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             # The header, the verdict, the last-probe freshness header,
             # SPEED/UPLOAD, the Wi-Fi block, EXIT NODE, VPN, DEVICE PING
             # and the closing note are the frame's contract; everything
-            # else goes first.
-            return not r.strip() or r.startswith(
+            # else goes first. A breaching ROUTER LOAD row is a reading the
+            # narrow pane must not trade for its own cut note.
+            return _router_load_breach(r) or not r.strip() or r.startswith(
                 ("MISHE NETWORK", "  HOME INTERNET", "  last probe:", "  SPEED ", "  UPLOAD ",
                  "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  DNS lookup", "  note: ",
                  "  gstatic.com", "  cloudflare.com", "  router (LAN)"))

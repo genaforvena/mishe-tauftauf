@@ -194,6 +194,11 @@ window is now closed for both the gateway probe and the device probe.
   its own tail the same way: when all four devices and the loss pair fill an
   80-column row, the read age stays as `; 2 min ago` instead of disappearing
   (a roomier pane keeps the full `; read 2 min ago`).
+  A `ROUTER LOAD` row reporting the router over its self-limit is kept on the
+  narrow pane ahead of the lower-ranked counters, shortened to
+  `ROUTER LOAD   load 2.10 (5 min), over the self-limit for 53 min; read 10 s ago`
+  (the limit parenthetical and busiest process are spent first), so a sustained
+  router overload stays visible at 80x24 while the calm row is still cut there.
 - `N row(s) kept from lines damaged at a restart`: a log line that begins with a run of NUL bytes and
   carries a complete, valid row behind them. The decoder strips the zeros and keeps the row, and the
   header says so instead of hiding the damage. Found 2026-12-18 on the rows at 2026-12-11T10:54:03Z

@@ -4334,6 +4334,72 @@ def test_narrow_cut_note_fills_the_first_line_before_reserving_its_tail():
     assert " and " in note[1] and note[1].endswith("more"), note
     assert fitted[-1] == "  note: closing", fitted
 
+def test_narrow_pane_keeps_router_load_breach():
+    # Live 2026-12-27 05:45Z at 80x24: ROUTER LOAD was cut whole by rank and
+    # its generic shortener kept the load number while dropping "over the
+    # self-limit for 53 min", so a sustained router overload (duty RED from
+    # 30 min) was visible nowhere while HOME INTERNET still read OK.
+    rows = ["  HOME INTERNET: OK",
+            "  last probe: 92s ago",
+            "  router (LAN)   0.5 ms",
+            "  gstatic.com    1014 ms",
+            "  cloudflare.com 1003 ms",
+            "  DNS lookup     60 ms",
+            "  SPEED          DOWN 28.5 Mbps",
+            "  UPLOAD         UP 11.1 Mbps",
+            "  WI-FI          6 clients",
+            "  WI-FI RADIO    2.4 GHz ch 13",
+            "  WI-FI QUALITY  2.4 GHz 24% failed",
+            "  DEVICE PING    all fine",
+            "  VPN            sing-box running",
+            "  EXIT NODE      2 of 3 not GREEN",
+            "  HOST BUSY      x", "  USUAL          x", "  SPIKES         x",
+            "  SLOW SINCE     x", "  WHERE TIME GOES x", "  TUNNEL TRANSFER x",
+            "  RECORDED 5-MIN x",
+            "  ROUTER LOAD   load 2.10 (5 min), free RAM 80 MB, over the self-limit "
+            "for 53 min (limit: load 1, free RAM 120 MB), busiest sing-box 60% CPU; "
+            "read 10 s ago",
+            "  ROUTER         x", "  UPLINK         x", "  WAN LINK       x",
+            "  UPLINK RATE    x", "  TCP RETRANS    x", "  PAPERVPN END   x",
+            "  HOST GUARD     x", "  ARP            x", "  CHANNEL        x",
+            "  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=24, max_cols=80)
+    assert len(fitted) <= 24, fitted
+    load = [r for r in fitted if r.startswith("  ROUTER LOAD")]
+    assert len(load) == 1, fitted
+    assert len(load[0]) <= 80, load
+    assert "load 2.10" in load[0] and "over the self-limit for 53 min" in load[0], load
+    assert "read 10 s ago" in load[0], load
+    assert fitted[-1] == "  note: closing", fitted
+    # A calm ROUTER LOAD row is still cut by rank on the same crowded pane.
+    calm = [r.replace("over the self-limit for 53 min (limit: load 1, free RAM 120 MB)",
+                      "within the self-limit (limit: load 1, free RAM 120 MB)")
+            for r in rows]
+    fitted_calm = view._fit_pane(calm, max_rows=24, max_cols=80)
+    assert not any(r.startswith("  ROUTER LOAD") for r in fitted_calm), fitted_calm
+
+
+def test_router_load_one_row_keeps_breach_phrase_and_age():
+    row = ("  ROUTER LOAD   load 2.10 (5 min), free RAM 80 MB, over the self-limit "
+           "for 53 min (limit: load 1, free RAM 120 MB), busiest sing-box 60% CPU; "
+           "read 10 s ago  STALE")
+    short = view._router_load_one_row(row, 80)
+    assert len(short) <= 80 and short.startswith("  ROUTER LOAD"), short
+    assert "over the self-limit for 53 min" in short, short
+    assert "read 10 s ago" in short and "STALE" in short, short
+    paused = ("  ROUTER LOAD   UNKNOWN (router paused to spare it; next read about "
+              "05:50 UTC: skipped: load): last real load 2.10 (5 min), free RAM 80 MB, "
+              "read 4 min ago, over the self-limit for 53 min")
+    short = view._router_load_one_row(paused, 80)
+    assert len(short) <= 80 and short.startswith("  ROUTER LOAD"), short
+    assert "UNKNOWN" in short and "over the self-limit for 53 min" in short, short
+    assert "read 4 min ago" in short, short
+    # A non-breaching row keeps the existing generic shortening.
+    calm = ("  ROUTER LOAD   load 0.52 (5 min), free RAM 231 MB, within the self-limit "
+            "(limit: load 1, free RAM 120 MB), busiest sing-box 16% CPU; read 10 s ago")
+    assert view._router_load_one_row(calm, 80) == view._value_first(calm, 80)
+
+
 def test_router_boot_logs_reads_saved_and_failed_flags_from_reboot_rows():
     rows = [{"ts": 1000.0, "ok": True, "uptime_s": 587373},
             {"ts": 1300.0, "ok": True, "uptime_s": 299, "boot_log": "router-boot-x.log"},
