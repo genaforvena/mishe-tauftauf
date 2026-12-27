@@ -830,6 +830,39 @@ def live_job_at_cut(stream):
     return job, status[job][2]
 
 
+def tool_in_flight_at_cut(stream):
+    """Tool name of an engine tool call still open at stream end, or None.
+
+    A cap hit while a tool call is open has a stream that stopped growing because the
+    tool has not returned, not because the engine went silent. OMP writes
+    ``tool_execution_start`` when it dispatches a tool and ``tool_execution_end`` when
+    it returns; the latest unmatched start names the call. On 2026-12-27 01:45Z genome
+    was 70.5 s into a bash test run at its 2100 s cap while host memory pressure made
+    ``ps`` time out, so the ledger cut detail could only record idle_s and the
+    ledger-only shape called the cap "after 70.5s of silence".
+    """
+    if stream is None:
+        return None
+    open_calls = {}
+    try:
+        for event in stream_events(stream):
+            kind = event.get("type")
+            if kind == "tool_execution_start":
+                call_id = event.get("toolCallId")
+                name = event.get("toolName")
+                if isinstance(call_id, str) and isinstance(name, str) and name:
+                    open_calls[call_id] = name
+            elif kind == "tool_execution_end":
+                call_id = event.get("toolCallId")
+                if isinstance(call_id, str):
+                    open_calls.pop(call_id, None)
+    except OSError:
+        return None
+    if not open_calls:
+        return None
+    return list(open_calls.values())[-1]
+
+
 BACKGROUNDED_YIELD = re.compile(r"(?:^|[\s/])mishe\s+yield(?:\s|$)")
 """A background job whose command line runs the wake's own ``mishe yield``."""
 
@@ -1080,6 +1113,10 @@ def evaluate(events, home, now):
                 # had stopped before the ceiling, however short of the 300 s idle gap that is.
                 shape = (f"{bound} busy at cutoff" if ev["idle_s"] < BUSY_IDLE_S
                          else f"{bound} after {ev['idle_s']:g}s of silence")
+                if ev["idle_s"] >= BUSY_IDLE_S:
+                    open_tool = tool_in_flight_at_cut(stream)
+                    if open_tool:
+                        shape = f"{bound} over an open {open_tool} call"
                 cause = f"{shape} (idle {ev['idle_s']:g}s)"
                 # Named only when a measurement exists; a row without it keeps the plain class.
         if cause == "no yield" and stream is not None and isinstance(key, str) and key.startswith("omp:"):

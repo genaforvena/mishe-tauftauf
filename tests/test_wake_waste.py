@@ -181,6 +181,24 @@ def test_a_live_job_outranks_the_idle_shape(tmp_path):
     assert "hard cap over a live job (bg_7 still running)" in msg and "of silence" not in msg
 
 
+def test_a_cap_while_a_tool_call_is_open_is_not_named_silence(tmp_path):
+    # 2026-12-27 01:45Z genome: 70.5 s at the 2100 s cap with its last bash call started and
+    # never answered (host pressure timed out the cap's ps read, so cut detail had only idle_s).
+    # An open tool call is not a silent model; a returned call keeps the silence shape.
+    (tmp_path / "wakes").mkdir()
+    start = {"type": "tool_execution_start", "toolCallId": "call-1", "toolName": "bash", "args": {}}
+    (tmp_path / "wakes" / "open.prompt.out.jsonl").write_text(json.dumps(start) + "\n")
+    _, msg, _ = mod.evaluate([ev(wake="open", cut="hard_cap", idle_s=70.5)], tmp_path, NOW)
+    assert "1x hard cap over an open bash call (idle 70.5s)" in msg
+    assert "of silence" not in msg
+
+    end = {"type": "tool_execution_end", "toolCallId": "call-1", "toolName": "bash", "result": {}}
+    (tmp_path / "wakes" / "closed.prompt.out.jsonl").write_text(
+        json.dumps(start) + "\n" + json.dumps(end) + "\n")
+    _, closed, _ = mod.evaluate([ev(wake="closed", cut="hard_cap", idle_s=70.5)], tmp_path, NOW)
+    assert "1x hard cap after 70.5s of silence (idle 70.5s)" in closed
+
+
 def test_soft_deadline_shape_is_named_from_the_recorded_idle_seconds(tmp_path):
     # 2026-12-19 05:14Z witness: cut at its 1800 s soft deadline with idle 9.8 s (still producing;
     # first output at 10 s), and 04:32Z health: the same cut at idle 19.9 s. Both are under the
