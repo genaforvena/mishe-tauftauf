@@ -1411,8 +1411,8 @@ for a blind frame, or `UNKNOWN` with a sanitized reason such as
 paths never reaches the pane.
 
 A sustained near-black flat run is recorded as routine dark rather than blind when the
-room's own retained history (14-day lookback from a bounded 6 MiB tail, ~20 days at the
-measured 366 KB/day) shows at least two earlier dates that went near-black in the same
+room's own retained history (30-day lookback from a bounded 10 MiB tail, ~30 days at the
+measured 360 KB/day) shows at least two earlier dates that went near-black in the same
 hour band and were lit again. At night (UTC 21-07) a date counts when it went near-black
 before UTC 07 and was lit (mean luma >= 10) the same morning before UTC 12. In daytime the
 band is the current UTC hour +/- 1 and a date counts when it lit again within two hours:
