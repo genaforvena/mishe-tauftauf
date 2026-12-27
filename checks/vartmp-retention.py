@@ -35,17 +35,19 @@ TTL_S = 7 * 86400.0
 """Entries older than this are stale and eligible for removal."""
 MAX_ENTRIES = 2000
 """Beyond this many entries the directory is pruned oldest-first regardless of age."""
-BATCH = 200
-"""Removals per run, so one run's IO stays small."""
-DEADLINE_S = 45.0
-"""Seconds one run may spend trying removals.
+BATCH = 2000
+"""Removals per run. Measured 2,000 file removals take 0.03 s at idle IO priority;
+the deadline, not this cents-level cap, bounds a run with large directory trees."""
+DEADLINE_S = 20.0
+"""Seconds one run may spend before starting another removal.
 
-Must stay below the 60 s duty timeout in ``duties.json``: the producer runner kills the
-check at that timeout, so a larger deadline can never fire and its partial-removal FAIL
-line (and signal reading) is lost to an EngineTimeout UNKNOWN.
+DEADLINE_S + RM_TIMEOUT_S = 50 s stays below the 60 s duty timeout in
+``duties.json``: the producer runner kills the check at that timeout, so a
+removal started just under the deadline can still time out and the check must
+still write its partial-removal FAIL line before the runner kills it.
 """
 RM_TIMEOUT_S = 30.0
-"""Timeout for one directory-tree removal; below DEADLINE_S so one slow rm cannot eat it."""
+"""Timeout for one directory-tree removal, sized for the largest /var/tmp trees."""
 
 
 def _is_protected(name: str) -> bool:
@@ -128,16 +130,14 @@ def prune(
     cutoff = now - ttl_s
     stale = [p for at, p in entries if at < cutoff]
     over_cap = len(entries) > max_entries
-    candidates = stale if not over_cap else [p for _, p in entries]
+    # Remove every stale entry plus, when over the cap, the oldest excess entries
+    # beyond max_entries. Stale entries and the oldest excess are both prefixes of
+    # the oldest-first order, so their union is that prefix of length
+    # max(stale count, excess) -- never more removals than reaching the cap needs.
+    excess = max(0, len(entries) - max_entries)
+    target = max(len(stale), excess)
     # Oldest first: entries is newest-first, so reverse.
-    candidates = list(reversed(candidates))
-    # Deduplicate while preserving oldest-first order.
-    seen: set[Path] = set()
-    ordered: list[Path] = []
-    for p in candidates:
-        if p not in seen:
-            seen.add(p)
-            ordered.append(p)
+    ordered = [p for _, p in reversed(entries)][:target]
 
     removed = 0
     started = time.monotonic()

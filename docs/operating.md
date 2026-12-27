@@ -576,13 +576,15 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   readable receipts, reads UNKNOWN, never GREEN.
   A `vartmp-retention` duty (`checks/vartmp-retention.py`, every 300 s) bounds
   `/var/tmp` itself: entries older than 7 d or beyond 2000 total are removed
-  oldest-first at idle IO priority, at most 200 per run, protected prefixes
-  untouched. Its run deadline is 45 s and a single tree removal 30 s, both under
-  the 60 s producer timeout, so the check stops and records its FAIL line before
-  the runner can kill it. It never reports OK while a stale or over-cap entry
-  remains: an exhausted 200-removal batch, a deadline stop or a failed removal
-  all return the non-zero FAIL code with the remaining count; a file that
-  vanished during the run counts as removed.
+  oldest-first at idle IO priority, removing only the stale entries plus the
+  oldest excess over 2000 (at most 2000 per run), protected prefixes untouched.
+  Its run deadline is 20 s before another removal starts and a single tree
+  removal 30 s, so the worst case is 50 s, under the 60 s producer timeout and
+  the check stops and records its FAIL line before the runner can kill it. It
+  never reports OK while a stale or over-cap entry remains: an exhausted
+  2000-removal batch, a deadline stop or a failed removal all return the
+  non-zero FAIL code with the remaining count; a file that vanished during the
+  run counts as removed.
   A `vartmp-fs-stall` RED therefore covers the guard's fsync path without
   mixing it into root-drive measurements, and can arise from the guard's own
   receipt with no dual-probe row at all; it remains RED for 24 h after a >=5 s

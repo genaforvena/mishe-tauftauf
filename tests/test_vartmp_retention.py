@@ -64,14 +64,27 @@ def test_protected_prefixes_never_removed(tmp_path):
 def test_over_cap_prunes_oldest_regardless_of_age(tmp_path):
     d = tmp_path / "tmp"
     d.mkdir()
-    # more than MAX_ENTRIES total, all fresh
+    # more than MAX_ENTRIES total, all fresh; distinct mtimes make the oldest known
     for i in range(mod.MAX_ENTRIES + 5):
-        entry(d, f"f{i:05d}", NOW - 3600)
+        entry(d, f"f{i:05d}", NOW - 3600 - i)
     code, lines = mod.prune(d, now=NOW, batch=100, deadline_s=60)
-    assert code == 2  # cap hit with work remaining
-    assert "entries >" in lines[0]
+    assert code == 0  # the 5 excess entries were removed; the cap is met
+    assert "pruned 5, 2000 remain" in lines[0]
     remaining = [p for p in os.listdir(d) if not p.startswith(".")]
-    assert len(remaining) <= mod.MAX_ENTRIES
+    assert len(remaining) == mod.MAX_ENTRIES
+    # only the oldest 5 were removed, not extra fresh entries
+    assert not (d / "f02004").exists()
+    assert (d / "f00000").exists()
+
+
+def test_over_cap_batch_cap_returns_2_with_excess_remaining(tmp_path):
+    d = tmp_path / "tmp"
+    d.mkdir()
+    for i in range(mod.MAX_ENTRIES + 5):
+        entry(d, f"f{i:05d}", NOW - 3600 - i)
+    code, lines = mod.prune(d, now=NOW, batch=3, deadline_s=60)
+    assert code == 2  # 5 excess, only 3 removed
+    assert "pruned 3, 2002 remain" in lines[0]
 
 
 def test_batch_and_deadline_cap_return_code_2(tmp_path):
@@ -94,8 +107,9 @@ def test_unreadable_dir_is_unknown(tmp_path):
 def test_deadline_and_rm_timeout_stay_inside_duty_timeout():
     duties = json.loads((Path(__file__).parent.parent / "duties.json").read_text())
     duty = next(d for d in duties["duties"] if d["name"] == "vartmp-retention")
-    assert mod.DEADLINE_S < duty["timeout"]
-    assert mod.RM_TIMEOUT_S <= mod.DEADLINE_S
+    # A removal can start just under the deadline and still run for RM_TIMEOUT_S;
+    # the worst-case run must finish before the producer timeout kills it.
+    assert mod.DEADLINE_S + mod.RM_TIMEOUT_S < duty["timeout"]
 
 
 def test_deadline_before_first_removal_is_red_not_ok(tmp_path):
