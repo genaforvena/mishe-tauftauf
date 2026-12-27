@@ -126,6 +126,18 @@ only 7 <25%. The admission-slot line now reports that full-set duration fraction
 p50 and the count >=90% so "full at some instant" no longer reads as brief
 pressure when the cap bound almost continuously.
 
+The same day's counterfactual named a reporting gap: wake.py caps shared concurrency
+at 1 while plant-cpu-throttle or host-load-headroom is not a fresh GREEN reading
+(and for 180 s recovery after it clears), while the slot split above compares only
+against the configured cap. The host-pressure cap overlap line splits outside-hold
+long waits by overlap with those pressure windows from signals/edges.jsonl (a
+lower bound: a stale or missing reading emits no edge) and reports the
+never-full-at-slot_max waits on each side, so a cap-1 wait is not read as free
+capacity. Measured 2026-12-27 03:35Z: 34 of 151 outside-hold long waits overlapped a
+pressure window (p50 663 s), a shared slot was held during the overlap for 34 of 34,
+and 5 of the 6 never-full-at-cap-5 waits overlapped pressure; only 1 was never full
+outside pressure.
+
 The waiting band (occupancy 30 s before each long wait's select) exists because the
 window mean is a clock average: on 2026-12-18 it read 2.79 of 5 while the band
 read p50 5 of 5, and 41 of 106 long waits still had a slot open at their own
@@ -149,6 +161,7 @@ import bisect
 import heapq
 import importlib.util
 import json
+import re
 import time
 from pathlib import Path
 
@@ -172,6 +185,11 @@ RED_S = 900.0
 RED_MAX_S = 1800.0
 RED_SHARE = 0.10
 AMBER_SHARE = 0.25
+# Mirrors wake.PRESSURE_SIGNALS / wake.PRESSURE_RECOVERY_SECONDS: while either signal is
+# not a fresh GREEN reading, and for this recovery span after it clears, wake.py's
+# limit_cap returns 1 instead of slot_max. Kept literal so the check runs standalone.
+PRESSURE_SIGNALS = ("plant-cpu-throttle", "host-load-headroom")
+PRESSURE_RECOVERY_S = 180.0
 
 def _peak_concurrent(spans: list[tuple[float, float]]) -> int:
     """Most spans covering one instant (a slot is held by one wake at a time)."""
@@ -729,6 +747,107 @@ def _outside_hold_full_fractions(records: list[tuple[str, str, float, float, flo
     return sorted(fractions)
 
 
+def _pressure_windows(home: Path, now: float,
+                      window_s: float = WINDOW_S) -> list[tuple[float, float]] | None:
+    """Merged host-pressure windows [first non-GREEN edge, GREEN edge + recovery].
+
+    Reads ``signals/edges.jsonl`` only: a non-GREEN edge opens pressure and the next
+    GREEN edge closes it, extended by PRESSURE_RECOVERY_S because wake.py keeps the cap
+    of 1 during recovery. An edge sequence that never turns GREEN stays open to ``now``.
+    A stale or missing reading emits no edge, so the true pressure time can only be
+    longer; None means the edge log is unreadable (reporting absence, not no pressure).
+    """
+    path = Path(home) / "signals" / "edges.jsonl"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    names = "|".join(re.escape(name) for name in PRESSURE_SIGNALS)
+    pattern = re.compile(r'"name": "(?:' + names + r')"')
+    rows: list[tuple[float, int, str, dict]] = []
+    for order, match in enumerate(pattern.finditer(text)):
+        start = text.rfind("\n", 0, match.start()) + 1
+        end = text.find("\n", match.start())
+        line = text[start:] if end == -1 else text[start:end]
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or row.get("name") not in PRESSURE_SIGNALS:
+            continue
+        at = _at_seconds(row)
+        if at is not None:
+            rows.append((at, order, str(row.get("name")), row))
+    rows.sort(key=lambda item: (item[0], item[1]))
+    open_start: dict[str, float] = {}
+    raw: list[tuple[float, float]] = []
+    for at, _order, name, row in rows:
+        if row.get("state") == "OK" and row.get("value") == "GREEN":
+            started = open_start.pop(name, None)
+            if started is not None:
+                raw.append((started, at + PRESSURE_RECOVERY_S))
+        elif name not in open_start:
+            open_start[name] = at
+    for started in open_start.values():
+        raw.append((started, max(now, started) + PRESSURE_RECOVERY_S))
+    merged: list[tuple[float, float]] = []
+    for start, end in sorted(raw):
+        if end <= now - window_s or start >= now:
+            continue
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _pressure_cap_split(records: list[tuple[str, str, float, float, float, float]],
+                        request_clocks: dict[str, float],
+                        holds: list[tuple[float, float]],
+                        pressure_windows: list[tuple[float, float]],
+                        spans: list[tuple[str, float, float]],
+                        slot_max: int,
+                        long_s: float = LONG_S) -> dict:
+    """Outside-hold long waits split by overlap with a host-pressure window.
+
+    Any overlap counts; a wait spanning both pressure and healthy time is classified
+    under pressure. For overlapping waits it checks whether at least one shared slot was
+    held during the pressure overlap (effective cap there is 1, not ``slot_max``) and
+    counts never-full-at-``slot_max`` waits on each side.
+    """
+    overlap: list[float] = []
+    outside: list[float] = []
+    held_cap1 = 0
+    never_full = 0
+    never_full_outside = 0
+    for wake, _role, _wait, epoch, _at, _outcome in records:
+        requested = request_clocks.get(wake)
+        if requested is None:
+            continue
+        wait = max(0.0, epoch - requested)
+        if wait < long_s:
+            continue
+        if any(start < epoch and end > requested for start, end in holds):
+            continue
+        windows = [(max(start, requested), min(end, epoch))
+                   for start, end in pressure_windows if start < epoch and end > requested]
+        peak = _max_slot_occupancy(spans, requested, epoch)
+        if windows:
+            overlap.append(wait)
+            if peak < slot_max:
+                never_full += 1
+            if any(end > start and _max_slot_occupancy(spans, start, end) >= 1
+                   for start, end in windows):
+                held_cap1 += 1
+        else:
+            outside.append(wait)
+            if peak < slot_max:
+                never_full_outside += 1
+    return {"overlap": sorted(overlap), "outside": sorted(outside),
+            "held_cap1": held_cap1, "never_full": never_full,
+            "never_full_outside": never_full_outside}
+
+
 def _release_burst_split(paired: list, releases: list[float],
                          burst_s: float = BURST_AFTER_RELEASE_S) -> tuple[list[float], list[float]]:
     """(wait seconds of starts inside a release burst, of other starts).
@@ -1074,6 +1193,30 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
                                             closed_spans, slot_max)
     outside_hold_fractions = _outside_hold_full_fractions(
         records, request_clocks, holds, closed_spans, slot_max)
+    pressure_windows = _pressure_windows(home, now)
+    if pressure_windows is not None:
+        pressure_split = _pressure_cap_split(records, request_clocks, holds,
+                                             pressure_windows, closed_spans, slot_max)
+        pressure_line = (
+            f"host-pressure cap overlap: {len(pressure_split['overlap'])} of "
+            f"{len(pressure_split['overlap']) + len(pressure_split['outside'])} outside-hold "
+            f"long waits overlap a pressure window (p50 "
+            f"{_percentile(pressure_split['overlap'], 0.5):.0f} s); the effective cap there "
+            f"is 1, and at least one shared slot was held during the pressure overlap for "
+            f"{pressure_split['held_cap1']} of {len(pressure_split['overlap'])}; of the "
+            f"{len(admission_slots['never_full'])} never-full-at-cap-{slot_max} waits, "
+            f"{pressure_split['never_full']} overlap pressure and "
+            f"{pressure_split['never_full_outside']} outside"
+            f" (edge rows only: non-GREEN reading through {PRESSURE_RECOVERY_S:.0f} s "
+            f"recovery; a stale or missing reading emits no edge, a lower bound)"
+            if pressure_split["overlap"] else
+            f"host-pressure cap overlap: none of {len(pressure_split['outside'])} "
+            f"outside-hold long waits overlap a pressure window (edge rows only; a stale "
+            f"or missing reading emits no edge, a lower bound)"
+        )
+    else:
+        pressure_line = ("host-pressure cap overlap: signals/edges.jsonl unreadable, "
+                         "pressure-cap split UNKNOWN")
     admission_slot_total = (len(admission_slots["inside_hold"])
                             + len(admission_slots["full"])
                             + len(admission_slots["never_full"]))
@@ -1194,6 +1337,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         admission_line,
         admission_hold_line,
         admission_slot_line,
+        pressure_line,
         hold_coverage_line,
         hold_phase_line,
         f"last {len(recent_waits)} paired: {long_recent} waited >= {LONG_S:.0f} s ({share:.0%}), "

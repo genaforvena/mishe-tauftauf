@@ -776,3 +776,70 @@ def test_detail_reports_slot_hours_per_candidate(pw, tmp_path):
     assert code != 3
     band = next(line for line in lines if line.startswith("slot-hours by candidate"))
     assert "omp:free:- 0.8 h" in band
+
+
+def test_pressure_windows_from_edges_with_recovery(pw, tmp_path):
+    home = tmp_path / ".mishe-tauftauf"
+    (home / "signals").mkdir(parents=True)
+    edges = [
+        {"at": NOW - 1000, "name": "host-load-headroom", "state": "OK", "value": "RED"},
+        {"at": NOW - 900, "name": "host-load-headroom", "state": "OK", "value": "GREEN"},
+        {"at": NOW - 500, "name": "plant-cpu-throttle", "state": "UNKNOWN", "value": None},
+        {"at": NOW - 400, "name": "plant-cpu-throttle", "state": "OK", "value": "GREEN"},
+        {"at": NOW - 800, "name": "footprint", "state": "OK", "value": "RED"},
+    ]
+    path = home / "signals" / "edges.jsonl"
+    path.write_text("".join(json.dumps(row) + "\n" for row in edges))
+    # A non-GREEN edge opens pressure through the next GREEN edge plus the 180 s
+    # recovery; UNKNOWN is non-GREEN too; unrelated signals and non-edge rows are ignored.
+    assert pw._pressure_windows(home, NOW) == [
+        (NOW - 1000, NOW - 720), (NOW - 500, NOW - 220)]
+    # An open non-GREEN reading stays in effect through now (plus recovery).
+    path.write_text(path.read_text() + json.dumps(
+        {"at": NOW - 100, "name": "host-load-headroom", "state": "OK", "value": "RED"}) + "\n")
+    assert pw._pressure_windows(home, NOW)[-1] == (NOW - 100, NOW + 180)
+    # An unreadable edge log is UNKNOWN, not "no pressure".
+    path.unlink()
+    assert pw._pressure_windows(home, NOW) is None
+
+
+def test_detail_reports_pressure_cap_overlap(pw, tmp_path):
+    home = tmp_path / ".mishe-tauftauf"
+    ledger = home / "engine" / "routing-ledger.jsonl"
+    ledger.parent.mkdir(parents=True)
+    rows = []
+
+    def paired(epoch: float, select_at: float, outcome_at: float) -> None:
+        wake = f"wake-genome-{int(epoch * 1e9)}"
+        rows.append({"event": "select", "role": "genome", "wake": wake, "at": _iso(select_at)})
+        rows.append({"event": "outcome", "role": "genome", "wake": wake, "at": _iso(outcome_at)})
+
+    for i in range(28):
+        paired(NOW - 7000 + i, NOW - 7000 + i, NOW - 6999 + i)
+    # Long wait 0: requested NOW-6000, admitted NOW-5600; a pressure episode runs from
+    # NOW-5900 with GREEN at NOW-5750 (recovery to NOW-5570), and one closed shared span
+    # covers NOW-5850..NOW-5800 inside that pressure overlap.
+    paired(NOW - 5600, NOW - 5600, NOW - 5500)
+    paired(NOW - 5850, NOW - 5850, NOW - 5800)
+    # Long wait 1: requested NOW-4000, admitted NOW-3600, no pressure window.
+    paired(NOW - 3600, NOW - 3600, NOW - 3500)
+    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    wakes = home / "wakes"
+    wakes.mkdir(parents=True)
+    for wake, requested, started in (
+            (f"wake-genome-{int((NOW - 5600) * 1e9)}", NOW - 6000, NOW - 5600),
+            (f"wake-genome-{int((NOW - 3600) * 1e9)}", NOW - 4000, NOW - 3600)):
+        (wakes / f"{wake}.work-start.json").write_text(json.dumps({
+            "wake_key": wake, "role": "genome", "requested_at": requested,
+            "started_at": started}))
+    (home / "signals").mkdir(parents=True)
+    (home / "signals" / "edges.jsonl").write_text("".join(json.dumps(row) + "\n" for row in [
+        {"at": NOW - 5900, "name": "host-load-headroom", "state": "OK", "value": "RED"},
+        {"at": NOW - 5750, "name": "host-load-headroom", "state": "OK", "value": "GREEN"},
+    ]))
+    code, lines = pw.evaluate(home, NOW)
+    assert code == 0
+    band = next(line for line in lines if line.startswith("host-pressure cap overlap"))
+    assert "1 of 2 outside-hold long waits overlap a pressure window" in band
+    assert "at least one shared slot was held during the pressure overlap for 1 of 1" in band
+    assert "never-full-at-cap-5 waits, 1 overlap pressure and 1 outside" in band
