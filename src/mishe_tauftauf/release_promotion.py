@@ -1961,7 +1961,8 @@ def _inconclusive_rerun_ledger(home):
     """
     path = Path(home) / "work" / "reviews" / "inconclusive-reruns.json"
     body = read_json(path)
-    ledger = {"attempts": {}, "unknown_streak": 0, "paused_until": 0.0, "paused_builder": None}
+    ledger = {"attempts": {}, "unknown_streak": 0, "paused_until": 0.0, "paused_builder": None,
+              "paused_reason": None}
     if isinstance(body, dict):
         if isinstance(body.get("attempts"), dict):
             ledger["attempts"] = {str(k): int(v) for k, v in body["attempts"].items()
@@ -1972,6 +1973,8 @@ def _inconclusive_rerun_ledger(home):
             ledger["paused_until"] = float(body["paused_until"])
         if isinstance(body.get("paused_builder"), str):
             ledger["paused_builder"] = body["paused_builder"]
+        if body.get("paused_reason") in ("quota", "unknown"):
+            ledger["paused_reason"] = body["paused_reason"]
     return ledger
 
 
@@ -1997,6 +2000,10 @@ def _record_inconclusive_rerun_outcome(home, identity, verdict, *, error=None, c
     None when the answer was not an error. Only that fresh text can name a
     reset: a returned verdict has no refusal, and the error left on the record
     on disk by an earlier probe is stale text that must not extend the pause.
+    The ledger records ``paused_reason``: a quota-reset pause is not bound to
+    the request builder (a builder change must not lift it), while an
+    unknown-streak pause stores ``paused_builder`` so a delivered builder
+    change can re-arm one probe.
 
     ``clock`` defaults to ``time.time`` resolved at call time, not in the
     signature: a default argument binds the function once at import, so a
@@ -2014,11 +2021,21 @@ def _record_inconclusive_rerun_outcome(home, identity, verdict, *, error=None, c
         if ledger["unknown_streak"] >= INCONCLUSIVE_RERUN_PAUSE_UNKNOWN:
             now = clock()
             pause = now + INCONCLUSIVE_RERUN_PAUSE_S
+            reason = "unknown"
             reset = claude_reset_at({"result": error}, now=now)
             if reset is not None:
-                pause = max(pause, reset + REVIEW_QUOTA_RESET_GRACE_S)
-            ledger["paused_until"] = max(ledger["paused_until"], pause)
-            ledger["paused_builder"] = review_request_builder_fingerprint()
+                quota_pause = reset + REVIEW_QUOTA_RESET_GRACE_S
+                if quota_pause > pause:
+                    pause = quota_pause
+                    reason = "quota"
+            if pause > ledger["paused_until"]:
+                ledger["paused_until"] = pause
+                ledger["paused_reason"] = reason
+                # Only the unknown-streak pause is tied to the request builder.
+                # A quota-reset pause must hold until the provider reopens even
+                # if the request bytes change in the meantime.
+                ledger["paused_builder"] = (None if reason == "quota"
+                                            else review_request_builder_fingerprint())
             ledger["unknown_streak"] = 0
     else:
         ledger["unknown_streak"] = 0
@@ -2113,11 +2130,14 @@ def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_u
     if clock() < ledger["paused_until"]:
         # A pause from two consecutive unknown answers was measured on the
         # builder that produced those requests. A delivered builder change
-        # (different request bytes) is the one reason to probe again.
-        if ledger.get("paused_builder") != builder:
+        # (different request bytes) is the one reason to probe again; a pause
+        # set by a named provider quota reset is not builder-bound and holds
+        # until that reset reopens.
+        if ledger.get("paused_reason") != "quota" and ledger.get("paused_builder") != builder:
             ledger["paused_until"] = 0.0
             ledger["unknown_streak"] = 0
             ledger["paused_builder"] = None
+            ledger["paused_reason"] = None
             _save_inconclusive_rerun_ledger(home, ledger)
         else:
             return []

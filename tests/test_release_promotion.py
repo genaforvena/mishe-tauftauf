@@ -1180,6 +1180,38 @@ def test_builder_change_clears_inconclusive_rerun_pause(tree, monkeypatch):
     assert p.schedule_inconclusive_reruns(home, clock=lambda: 5_001.0, live_units={}, per_poll=10) == []
 
 
+def test_builder_change_does_not_lift_a_quota_reset_pause(tree, monkeypatch):
+    # A named provider reset pause holds until the reset reopens even when
+    # the request builder changes; only the unknown-streak pause is
+    # builder-bound. A pause written by the recorder for a named reset must
+    # carry reason "quota" and no builder fingerprint.
+    repo, home, old, sha = tree
+    monkeypatch.setattr(p.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, "", ""))
+    write_json(home / "work/reviews" / "inconclusive-reruns.json",
+               {"attempts": {}, "unknown_streak": 0,
+                "paused_until": 9_999.0, "paused_builder": None,
+                "paused_reason": "quota"})
+    _inconclusive_record(home, "inc-quota-paused", sha, old, at=100.0)
+    write_json(home / "work/reviews" / "inc-quota-paused.result.json", dict(
+        id="inc-quota-paused", merged=True, result=dict(review=dict(clear=False, response=dict(results=[
+            dict(id="PATCH", verdict="unknown", reason="missing context")])))))
+    assert p.schedule_inconclusive_reruns(home, clock=lambda: 5_000.0, live_units={}, per_poll=10) == []
+    assert p._inconclusive_rerun_ledger(home)["paused_until"] == 9_999.0
+    now = datetime(2026, 12, 21, 4, 0, tzinfo=timezone.utc).timestamp()
+    reset = datetime(2026, 12, 23, 3, 0, tzinfo=timezone.utc).timestamp()
+    error = "reviewer exited 1; resets Dec 23, 3am (UTC)"
+    for step in (0, 1):
+        p._record_inconclusive_rerun_outcome(home, "inc-quota-paused", "inconclusive",
+                                            error=error, clock=lambda step=step: now + step)
+    ledger = p._inconclusive_rerun_ledger(home)
+    assert ledger["paused_until"] == reset + p.REVIEW_QUOTA_RESET_GRACE_S
+    assert ledger["paused_reason"] == "quota" and ledger["paused_builder"] is None
+    body = read_json(p.record_path(home, "inc-quota-paused"))
+    body.pop("review_rerun", None)
+    write_json(p.record_path(home, "inc-quota-paused"), body)
+    assert p.schedule_inconclusive_reruns(home, clock=lambda: now + 1_000.0, live_units={}, per_poll=10) == []
+
+
 
 def test_rerun_pause_ignores_a_stale_or_verdict_quota_reset(tree):
     # The reset horizon keeps a stale dated refusal from arming a pause a year
