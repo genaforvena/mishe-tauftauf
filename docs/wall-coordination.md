@@ -226,7 +226,13 @@ directory — so it refuses the commit that would carry a cut line or a risen co
 and does not punish a peer's unstaged edit in the shared checkout. It warns and lets
 the commit through when a check cannot decide (exit 3, missing tools), never
 silently passing a rise; `--no-verify` or `core.hooksPath=/dev/null` skips it, and
-CI stays the authoritative gate.
+CI stays the authoritative gate. The same installer also links the
+`prepare-commit-msg` hook `tools/prepare-commit-msg-amend-guard.sh`, which
+refuses `git commit --amend` when `HEAD` is already reachable from `origin/main`
+(the post-commit push publishes `HEAD` in the background, so amending a pushed
+commit can only rewrite published history and diverge local `main`); `--no-verify`
+does not skip this hook, only `core.hooksPath=/dev/null` does. Land the
+correction as a new commit instead.
 
 The `main-publication` duty (`checks/main-publication.py`, every 300 s, resolver
 genome) is the bounded fallback under it: it fetches and fast-forwards
@@ -244,8 +250,10 @@ That settle covers one narrow case: a rewrite made within thirty seconds of the
 commit, whose superseded sha is then never published. A later rewrite is a
 sibling of the commit already on the remote, not a descendant, so the push is
 rejected as non-fast-forward and local `main` stays diverged until someone
-reconciles it. A rewrite committed after its own push can do this, and `push-lag`
-then reports "local main and origin/main have diverged". Land a correction to a published commit as a new commit on top of it;
+reconciles it. A rewrite committed before its own push lands (or with hooks
+bypassed) can do this, and `push-lag`
+then reports "local main and origin/main have diverged"; the amend guard above
+refuses amending an already-published commit. Land a correction to a published commit as a new commit on top of it;
 to repair a divergence, keep the published commit and re-apply the newer content
 above it, then confirm the tree you intended is unchanged against the rewrite
 you preserved (`git diff PRESERVED HEAD` prints nothing) and that the remote
