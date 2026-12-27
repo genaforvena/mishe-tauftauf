@@ -183,10 +183,13 @@ reopen rendering during critical pressure.
 Each sampled capacity row is appended to `SITE_HOME/recovery/host-samples.jsonl`.
 `memory_full` and `io_full` are the 60-second `full` PSI averages of the
 controlled slice and the host; `memory_some` is the slice's 60-second `some`
-average, recorded as `null` when unreadable rather than `0`. Every row carries a
-`pressure_window` label naming those windows, so a reader can tell them apart
-without the source. A failed tick still appends a row, with `observation` null
-and `tick_error` set.
+average, recorded as `null` when unreadable rather than `0`. The cumulative
+stall counters `memory_full_total_us` and `memory_some_total_us` are the
+kernel's PSI `total` microseconds for the slice's `full` and `some` lines
+(None when missing or unparsable, never 0); consecutive rows give the exact
+stall fraction of the producer tick. Every row carries a `pressure_window`
+label naming those windows, so a reader can tell them apart without the source.
+A failed tick still appends a row, with `observation` null and `tick_error` set.
 `headroom()` grades the LIMITED-to-CRITICAL span: `max(0, 1 - memory_full/25)`,
 1.0 at no pressure and 0.0 at the CRITICAL cut where `memory_full >= 25`.
 `headroom_overload()` grades the band a NORMAL sample can actually approach:
