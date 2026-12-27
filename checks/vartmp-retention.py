@@ -37,8 +37,15 @@ MAX_ENTRIES = 2000
 """Beyond this many entries the directory is pruned oldest-first regardless of age."""
 BATCH = 200
 """Removals per run, so one run's IO stays small."""
-DEADLINE_S = 280
-"""Seconds one run may spend trying removals."""
+DEADLINE_S = 45.0
+"""Seconds one run may spend trying removals.
+
+Must stay below the 60 s duty timeout in ``duties.json``: the producer runner kills the
+check at that timeout, so a larger deadline can never fire and its partial-removal FAIL
+line (and signal reading) is lost to an EngineTimeout UNKNOWN.
+"""
+RM_TIMEOUT_S = 30.0
+"""Timeout for one directory-tree removal; below DEADLINE_S so one slow rm cannot eat it."""
 
 
 def _is_protected(name: str) -> bool:
@@ -77,10 +84,13 @@ def _remove(path: Path) -> bool:
                 ["nice", "-n", "19", "ionice", "-c", "3", "rm", "-rf", str(path)],
                 capture_output=True,
                 text=True,
-                timeout=120,
+                timeout=RM_TIMEOUT_S,
             )
         else:
             path.unlink()
+        return True
+    except FileNotFoundError:
+        # Already gone (a concurrent remover finished it): the entry is removed.
         return True
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -148,7 +158,9 @@ def prune(
     else:
         lines.append(f"{directory}: {len(entries)} entries, nothing stale")
 
-    if removed and (len(ordered) - removed) > 0:
+    # Any candidate not removed (batch/deadline hit, or removal failed) is work
+    # remaining: never report OK while stale or over-cap entries are still there.
+    if len(ordered) - removed > 0:
         return 2, lines
     return 0, lines
 

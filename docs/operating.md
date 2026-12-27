@@ -574,6 +574,12 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   memory/io pressure; a pressure receipt whose probe did start stays with
   `vartmp-fs-stall`. A missing or unreadable state directory, or one with no
   readable receipts, reads UNKNOWN, never GREEN.
+  A `vartmp-retention` duty (`checks/vartmp-retention.py`, every 300 s) bounds
+  `/var/tmp` itself: entries older than 7 d or beyond 2000 total are removed
+  oldest-first at idle IO priority, at most 200 per run, protected prefixes
+  untouched. Its run deadline is 45 s and a single tree removal 30 s, both under
+  the 60 s producer timeout, so the check stops and records its FAIL line before
+  the runner can kill it.
   A `vartmp-fs-stall` RED therefore covers the guard's fsync path without
   mixing it into root-drive measurements, and can arise from the guard's own
   receipt with no dual-probe row at all; it remains RED for 24 h after a >=5 s

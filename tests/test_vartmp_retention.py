@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 from pathlib import Path
 
@@ -88,3 +89,39 @@ def test_unreadable_dir_is_unknown(tmp_path):
     code, lines = mod.prune(missing, now=NOW)
     assert code == 3
     assert "unreadable" in lines[0]
+
+
+def test_deadline_and_rm_timeout_stay_inside_duty_timeout():
+    duties = json.loads((Path(__file__).parent.parent / "duties.json").read_text())
+    duty = next(d for d in duties["duties"] if d["name"] == "vartmp-retention")
+    assert mod.DEADLINE_S < duty["timeout"]
+    assert mod.RM_TIMEOUT_S <= mod.DEADLINE_S
+
+
+def test_deadline_before_first_removal_is_red_not_ok(tmp_path):
+    d = tmp_path / "tmp"
+    d.mkdir()
+    for i in range(3):
+        entry(d, f"stale{i}", NOW - 8 * 86400)
+    code, lines = mod.prune(d, now=NOW, batch=5, deadline_s=0, max_entries=1)
+    assert code == 2
+    assert "pruned 0, 3 remain" in lines[0]
+
+
+def test_failed_removals_are_red_not_ok(tmp_path):
+    d = tmp_path / "tmp"
+    d.mkdir()
+    for i in range(3):
+        entry(d, f"stale{i}", NOW - 8 * 86400)
+    code, lines = mod.prune(
+        d, now=NOW, batch=5, deadline_s=45, max_entries=1, remove=lambda path: False
+    )
+    assert code == 2
+    assert "pruned 0, 3 remain" in lines[0]
+
+
+def test_vanished_file_counts_as_removed(tmp_path):
+    d = tmp_path / "tmp"
+    d.mkdir()
+    gone = d / "gone"
+    assert mod._remove(gone) is True
