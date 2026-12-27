@@ -1218,7 +1218,7 @@ def map_priors_line(now=None):
         return None
     adopted_hours = 0
     total_hours = 0
-    newest_age_h = None
+    newest_ages = []
     heldout_min = None
     for room_key, room in rooms.items():
         if not isinstance(room, dict):
@@ -1231,8 +1231,8 @@ def map_priors_line(now=None):
             ra = room_hours.get(room_key)
             if isinstance(ra, dict) and isinstance(ra.get("newest_age_hours"), (int, float)):
                 a = ra["newest_age_hours"]
-                if not isinstance(a, bool) and (newest_age_h is None or a > newest_age_h):
-                    newest_age_h = a
+                if not isinstance(a, bool):
+                    newest_ages.append(a)
         for hour in range(24):
             total_hours += 1
             # Mirror map_render.room_prior: each room's hour is read only under
@@ -1261,10 +1261,15 @@ def map_priors_line(now=None):
                 heldout_min = heldout_days
     if adopted_hours == 0:
         return "MAP LEARNED PRIORS: hand-set (no adopted hour priors)"
-    if newest_age_h is None:
+    if not newest_ages:
         newest_txt = "newest age UNKNOWN"
     else:
-        newest_txt = "newest %s old" % _age_text(newest_age_h * 3600)
+        lo_txt = _age_text(min(newest_ages) * 3600)
+        hi_txt = _age_text(max(newest_ages) * 3600)
+        if lo_txt == hi_txt:
+            newest_txt = "newest %s old" % hi_txt
+        else:
+            newest_txt = "newest per room %s to %s old" % (lo_txt, hi_txt)
     held_txt = ("held-out down to %d days" % heldout_min
                 if heldout_min is not None else "held-out days UNKNOWN")
     noun = "hour prior" if adopted_hours == 1 else "hour priors"

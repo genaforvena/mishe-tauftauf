@@ -1223,6 +1223,44 @@ def test_map_priors_line_is_fresh_when_priors_are_fresh_and_adopted(tmp_path, mo
     assert "held-out down to 20 days" in line, line
 
 
+def test_map_priors_line_reports_a_room_age_range_not_the_max_as_newest(tmp_path, monkeypatch):
+    """2026-12-27 live: bedroom source 18.2 h old, living room 1.2 h old, and the line said
+    "newest 18 h old" beside a 60 s old living-room camera: 18 h is the max, not the newest."""
+    import json, os, time
+    from datetime import datetime, timezone
+    now = time.time()
+    priors = tmp_path / "priors.json"
+    doc = {
+        "generated_utc": datetime.fromtimestamp(now - 3600, timezone.utc).isoformat(),
+        "validation": "leave-one-day-out",
+        "room_hours": {
+            "bedroom": {"newest_age_hours": 18.2},
+            "living_room": {"newest_age_hours": 1.2},
+        },
+        "rooms": {
+            "bedroom": {
+                "by_hour_utc": {
+                    "0": {"beats_hand_set": True, "heldout_n": 20, "heldout_days": 20,
+                          "p_active": 0.6, "n": 20}
+                },
+                "night_gate": {"adopted": True},
+                "day_gate": {"adopted": True},
+            },
+            "living_room": {
+                "by_hour_utc": {},
+                "night_gate": {"adopted": False},
+                "day_gate": {"adopted": False},
+            },
+        },
+    }
+    priors.write_text(json.dumps(doc))
+    os.utime(priors, (now, now))
+    monkeypatch.setattr(hv, "MAP_PRIORS_FILE", priors)
+    line = hv.map_priors_line(now)
+    assert "newest per room 72 min to 18 h old" in line, line
+    assert "newest 18 h" not in line, line
+
+
 def test_map_priors_line_is_stale_when_mtime_is_old(tmp_path, monkeypatch):
     import os, time
     now = time.time()
