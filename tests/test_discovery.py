@@ -7632,6 +7632,71 @@ def test_notify_scan_notifies_on_new_settle_blocked_incident(tmp_path):
     assert "sense.seed.settle-result-mix" in Feed(home).entries()[-1].body
 
 
+def _release_retention_reading(oldest_text="0.2d", over=1, reasons=None,
+                               live=5, reclaimable=9, bytes_text="0.36GiB"):
+    """A `sense.repo.release-retention` reading in the producer's shape."""
+    if reasons is None:
+        reasons = [f"{over} unreferenced releases beyond keep=8"]
+    sample = (f"worktrees=14 live={live} reclaimable={reclaimable} held=0 "
+              f"legacy=0 kept=8 over={over} oldest={oldest_text} "
+              f"created7d=13 bytes={bytes_text}")
+    if reasons:
+        sample += " reasons=" + "|".join(reasons)
+    return {"id": "sense.repo.release-retention", "kind": "read", "state": "drift",
+            "sample": sample, "worktrees": 14, "live": live,
+            "reclaimable": reclaimable, "held": 0, "legacy": 0, "kept": 8,
+            "over": over,
+            "oldest_days": float(oldest_text.removesuffix("d")),
+            "created_recent": 13, "bytes": 386547056,
+            "live_names": [], "reclaimable_names": [], "reasons": reasons}
+
+
+def test_notify_scan_ignores_release_retention_age_only_churn(tmp_path):
+    """A humanized oldest-age advance alone is not a material release change.
+
+    Live 2026-12-27: the 02:16:18Z and 02:28:00Z scans both read drift with
+    worktrees=14 live=5 reclaimable=9 kept=8 over=1 created7d=13
+    bytes=0.36GiB and the same reason, differing only in `oldest=0.2d` ->
+    `oldest=0.3d`; the 02:28 notice re-listed the reading.
+    """
+    home = tmp_path / "site"
+    (home / "discovery").mkdir(parents=True, exist_ok=True)
+    path = home / "discovery" / "sample.json"
+    one = _release_retention_reading(oldest_text="0.2d")
+    two = _release_retention_reading(oldest_text="0.3d")
+    assert one["sample"] != two["sample"]
+    snapshot_one = {"created": "2026-12-27T02:16:18Z", "node": "test",
+                    "observations": [one]}
+    snapshot_two = {"created": "2026-12-27T02:28:00Z", "node": "test",
+                    "observations": [two]}
+    discovery._notify_scan(home, snapshot_one, None, path)
+    before = len(Feed(home).entries())
+    discovery._notify_scan(home, snapshot_two, snapshot_one, path)
+    after = len(Feed(home).entries())
+    assert after == before
+
+
+def test_notify_scan_notifies_on_release_retention_condition_change(tmp_path):
+    """A real move in the over set still surfaces as a material change."""
+    home = tmp_path / "site"
+    (home / "discovery").mkdir(parents=True, exist_ok=True)
+    path = home / "discovery" / "sample.json"
+    one = _release_retention_reading(oldest_text="0.2d", over=1)
+    two = _release_retention_reading(
+        oldest_text="0.2d", over=2,
+        reasons=["2 unreferenced releases beyond keep=8"])
+    snapshot_one = {"created": "2026-12-27T02:16:18Z", "node": "test",
+                    "observations": [one]}
+    snapshot_two = {"created": "2026-12-27T02:28:00Z", "node": "test",
+                    "observations": [two]}
+    discovery._notify_scan(home, snapshot_one, None, path)
+    before = len(Feed(home).entries())
+    discovery._notify_scan(home, snapshot_two, snapshot_one, path)
+    after = len(Feed(home).entries())
+    assert after == before + 1
+    assert "sense.repo.release-retention" in Feed(home).entries()[-1].body
+
+
 def _ghost_reading(age_s, ghosts=(".mishe-tauftauft",), files=None, total=2):
     """A `sense.site.ghost-homes` reading in the producer's structured shape."""
     files = {".mishe-tauftauft": 2} if files is None else files

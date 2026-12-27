@@ -9116,6 +9116,30 @@ def _notify_scan(home: Path, snapshot: dict[str, object],
                 while len(_detail) > 0 and _detail[-1] == " ":
                     _detail = _detail[:-1]
                 detail = _detail
+            elif (identifier == "sense.repo.release-retention"
+                  and "worktrees" in item and state != "verified"):
+                # Live 2026-12-27: the 02:16:18Z and 02:28:00Z scans both
+                # read drift with worktrees=14 live=5 reclaimable=9 held=0
+                # legacy=0 kept=8 over=1 created7d=13 bytes=0.36GiB and the
+                # same reasons; only the humanized `oldest=0.2d` aged to
+                # `0.3d`, and the 02:28 notice re-listed the reading. Identity
+                # keys on the condition structure (worktree counts, over and
+                # reasons); the humanized oldest age, the rolling created7d
+                # window and the byte total are views kept in the stored
+                # sample, while a real change in the over set or the byte
+                # ceiling still moves over or reasons. Verified scans keep
+                # their existing empty identity so routine delivery churn in
+                # live/reclaimable counts cannot notify.
+                detail = json.dumps({
+                    "worktrees": item.get("worktrees"),
+                    "live": item.get("live"),
+                    "reclaimable": item.get("reclaimable"),
+                    "held": item.get("held"),
+                    "legacy": item.get("legacy"),
+                    "kept": item.get("kept"),
+                    "over": item.get("over"),
+                    "reasons": item.get("reasons"),
+                }, sort_keys=True)
             elif item["kind"] == "declaration" or state != "verified":
                 detail = sample_text
                 if identifier == "sense.ledger.evidence-binding":
