@@ -107,11 +107,26 @@ def _remove(path: Path) -> bool:
     """Remove a file or directory tree at idle IO priority; True on success."""
     try:
         if path.is_dir() and not path.is_symlink():
+            started = time.monotonic()
+            # Directory trees can contain read-only directories (Go module caches
+            # and other build caches chmod their trees 0500/0400). rm -rf cannot
+            # unlink entries from a directory it cannot write, so make the tree
+            # user-writable first. Both steps share RM_TIMEOUT_S so one removal
+            # stays bounded.
+            subprocess.run(
+                ["nice", "-n", "19", "ionice", "-c", "3", "chmod", "-R", "u+w", str(path)],
+                capture_output=True,
+                text=True,
+                timeout=RM_TIMEOUT_S,
+            )
+            remaining = RM_TIMEOUT_S - (time.monotonic() - started)
+            if remaining <= 0:
+                return False
             done = subprocess.run(
                 ["nice", "-n", "19", "ionice", "-c", "3", "rm", "-rf", str(path)],
                 capture_output=True,
                 text=True,
-                timeout=RM_TIMEOUT_S,
+                timeout=remaining,
             )
             # A non-zero rm exit leaves entries behind: report it as not removed,
             # never count a failed removal as pruned.

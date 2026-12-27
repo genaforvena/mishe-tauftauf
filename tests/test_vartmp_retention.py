@@ -141,6 +141,29 @@ def test_vanished_file_counts_as_removed(tmp_path):
     assert mod._remove(gone) is True
 
 
+def test_read_only_directory_tree_is_removed(tmp_path):
+    d = tmp_path / "tmp"
+    d.mkdir()
+    victim = d / "ro-tree"
+    nested = victim / "sub"
+    nested.mkdir(parents=True)
+    f = nested / "f"
+    f.write_text("x")
+    os.chmod(f, 0o400)
+    os.chmod(nested, 0o500)
+    os.chmod(victim, 0o500)
+    os.utime(victim, (NOW - 8 * 86400, NOW - 8 * 86400))
+    try:
+        code, lines = mod.prune(d, now=NOW, batch=5, deadline_s=45, max_entries=0)
+    finally:
+        for p in (nested, victim):
+            if p.exists():
+                os.chmod(p, 0o700)
+    assert code == 0
+    assert not victim.exists()
+    assert "pruned 1, 0 remain" in lines[0]
+
+
 def test_directory_rm_nonzero_exit_is_not_counted_pruned(tmp_path, monkeypatch):
     d = tmp_path / "tmp"
     d.mkdir()
