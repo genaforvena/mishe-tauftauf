@@ -187,6 +187,14 @@ average, recorded as `null` when unreadable rather than `0`. Every row carries a
 `pressure_window` label naming those windows, so a reader can tell them apart
 without the source. A failed tick still appends a row, with `observation` null
 and `tick_error` set.
+`headroom()` grades the LIMITED-to-CRITICAL span: `max(0, 1 - memory_full/25)`,
+1.0 at no pressure and 0.0 at the CRITICAL cut where `memory_full >= 25`.
+`headroom_overload()` grades the band a NORMAL sample can actually approach:
+`max(0, 1 - memory_full/5)`, falling to 0.0 at `memory_full >= 5`, the overload
+cut `decide()` already treats as overloaded; a NORMAL row sits in the 0.80-1.00
+`headroom_overload` band. Both are pure shadow readings, never a decision:
+`decide()` is unchanged, and admission still uses the slice's own memory pressure
+together with host-wide IO pressure and available memory.
 
 Both sites configure the same absolute `host_root` in their private recovery
 configuration. The shared policy admits at most four optional renderer children
