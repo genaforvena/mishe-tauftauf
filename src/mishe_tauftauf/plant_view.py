@@ -600,9 +600,10 @@ def _dialogue_block(home) -> list[str]:
     base = Path(os.environ.get('MISHE_HUMAN_DIALOGUE_DIR') or Path.home() / '.mesh')
     out = ['Conversations (raw tails; the logs are canonical):']
     for who, name, how in (
-            ('Ilya', 'voice-in.log', 'mesh-tg "text"   (also --file PATH for a photo)'),
-            ('Rozalia', 'roz-in.log', 'mesh-tg-roz "текст"   (Russian; her name is Rozalia/Розалия)')):
-        out.append(f'  {who}: write with {how}')
+            ('Ilya', 'voice-in.log', 'write with mesh-tg "text"   (also --file PATH for a photo)'),
+            ('Rozalia', 'roz-in.log', 'write with mesh-tg-roz "текст"   (Russian; her name is Rozalia/Розалия)'),
+            ('Telegram (inbound human lines)', 'tg-strangers.log', 'read here; reply with mesh-tg "text" or mesh-tg-roz')):
+        out.append(f'  {who}: {how}')
         try:
             rows = _dialogue_tail(base / name)
         except (OSError, ValueError):

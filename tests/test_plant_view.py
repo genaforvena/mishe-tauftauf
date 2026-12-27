@@ -1314,10 +1314,12 @@ def test_operator_top_pane_shows_both_conversations_and_how_to_write(tmp_path, m
     mesh = tmp_path / 'mesh'
     mesh.mkdir()
     (mesh / 'voice-in.log').write_text('t1  TEXT  hello from ilya\n', encoding='utf-8')
+    (mesh / 'tg-strangers.log').write_text('t2  from=140230022  "please send the phrase lists"\n', encoding='utf-8')
     monkeypatch.setenv('MISHE_HUMAN_DIALOGUE_DIR', str(mesh))
     lines = view._dialogue_block(tmp_path)
     text = '\n'.join(lines)
     assert 'hello from ilya' in text
+    assert 'please send the phrase lists' in text and 'tg-strangers.log' in text
     assert 'mesh-tg-roz' in text and 'roz-in.log not readable' in text   # missing log is UNKNOWN
 
 
