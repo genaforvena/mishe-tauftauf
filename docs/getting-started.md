@@ -456,12 +456,17 @@ obey the same spacing and host-pressure gates as any other start.
 A start still queued behind the dispatch lock
 writes no wake prompt either, so it does not serve an intention due before it: service requires a
 wake prompt file under `wakes/` written at or after the due time.
-The overdue-intention check reports two situations as HELD rather than a routing fault, because a
+The overdue-intention check reports three situations as HELD rather than a routing fault, because a
 live owner is still coming: a queued start while a live wake or delivery holds the dispatch lock
-(naming the holder), and a skipped start whose trigger is still pending in
+(naming the holder), a skipped start whose trigger is still pending in
 `wake-replay-ledger.json` as replay pending (naming the pressure-recovery or start-spacing gate
-when visible). A skipped start with no matching pending replay, or a queued start with no live
-dispatch holder, stays RED. A promotion or root-migration hold whose named writer pid is gone is
+when visible), and a due intention checked within 150 s (`RELEASE_RESUME_S`) of the newest
+delivery record under `work/releases/` — the promotion hold was just released and the owed wakes
+it resumed are still writing their prompts; the reason reads
+`promotion hold released Ns ago; owed wakes resuming` (2026-12-27 00:17:24Z: a tick landed in
+that gap and named network's due disposition RED `no wake and no hold`). A skipped start with no
+matching pending replay, or a queued start with no live dispatch holder, stays RED. A promotion or
+root-migration hold whose named writer pid is gone is
 also RED, not an intentional HELD: no live owner will release it, though the doctor clears it once
 the dispatch lock is free (see [Stop](#stop)). When an overdue
 intention and an unreadable ledger or wake history occur together, the check still exits 2
