@@ -578,6 +578,10 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   `/var/tmp` itself: entries older than 7 d or beyond 2000 total are removed
   oldest-first at idle IO priority, removing only the stale entries plus the
   oldest excess over 2000 (at most 2000 per run), protected prefixes untouched.
+  Entries owned by another user in the sticky directory (root-owned leftovers
+  this uid cannot unlink) are counted and skipped — reported as `skipped N not
+  removable` — and excluded from the candidate count and cap, so they neither
+  consume the candidate budget nor hold the check RED.
   Its run deadline is 20 s before another removal starts and a single tree
   removal 30 s, so the worst case is 50 s, under the 60 s producer timeout and
   the check stops and records its FAIL line before the runner can kill it. It

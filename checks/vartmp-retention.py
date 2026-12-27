@@ -9,7 +9,9 @@ trips mishe-plants.slice. This check prunes stale entries under a per-run batch
 and deadline so one run's IO stays small beside the guard's io_pressure gate.
 
 Protected prefixes (live runtime state of other services) are never removed:
-systemd-private-*, bssh-*, omp-shell-*.
+systemd-private-*, bssh-*, omp-shell-*. Entries another user owns in a sticky
+directory (such as root-owned leftovers in /var/tmp) cannot be unlinked and are
+counted and skipped, never retried or counted against the cap.
 
 Exit status:
   0  bounded retention applied and no candidate remains
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import stat
 import subprocess
 import sys
 import time
@@ -54,17 +57,36 @@ def _is_protected(name: str) -> bool:
     return any(name.startswith(prefix) for prefix in PROTECTED_PREFIXES)
 
 
-def _list_entries(directory: Path) -> list[tuple[float, Path]] | None:
-    """(mtime, path) for every non-protected entry under ``directory``, newest first.
+def _can_unlink(entry_st: os.stat_result, dir_st: os.stat_result, euid: int) -> bool:
+    """Whether ``euid`` may unlink an entry with ``entry_st`` from the directory.
+
+    /var/tmp is a root-owned sticky directory: another user's entry (such as a
+    root-owned leftover) cannot be removed by a non-root caller. Treating such
+    entries as candidates would retry them every run and, because they sort at the
+    oldest end, consume the candidate budget ahead of removable excess.
+    """
+    if euid == 0 or entry_st.st_uid == euid:
+        return True
+    if not (dir_st.st_mode & stat.S_ISVTX):
+        return True
+    return dir_st.st_uid == euid
+
+
+def _list_entries(directory: Path) -> tuple[list[tuple[float, Path]], int] | None:
+    """(mtime, path) for every non-protected removable entry, newest first, plus
+    the count of non-protected entries this uid cannot unlink.
 
     Returns None when the directory is missing or unreadable; an empty list when it
-    is readable but holds no entries.
+    is readable but holds no removable entries.
     """
-    found: list[tuple[float, Path]] = []
     try:
+        dir_st = directory.stat()
         names = os.listdir(directory)
     except OSError:
         return None
+    euid = os.geteuid()
+    found: list[tuple[float, Path]] = []
+    unremovable = 0
     for name in names:
         if _is_protected(name):
             continue
@@ -73,9 +95,12 @@ def _list_entries(directory: Path) -> list[tuple[float, Path]] | None:
             st = path.lstat()
         except OSError:
             continue
+        if not _can_unlink(st, dir_st, euid):
+            unremovable += 1
+            continue
         found.append((st.st_mtime, path))
     found.sort(key=lambda item: item[0], reverse=True)
-    return found
+    return found, unremovable
 
 
 def _remove(path: Path) -> bool:
@@ -121,10 +146,14 @@ def prune(
     """
     now = time.time() if now is None else now
     lines: list[str] = []
-    entries = _list_entries(directory)
-    if entries is None:
+    listed = _list_entries(directory)
+    if listed is None:
         return 3, [f"{directory}: unreadable"]
+    entries, unremovable = listed
+    suffix = f"; skipped {unremovable} not removable" if unremovable else ""
     if not entries:
+        if unremovable:
+            return 0, [f"{directory}: 0 removable entries{suffix}"]
         return 0, [f"{directory}: 0 entries, nothing stale"]
 
     cutoff = now - ttl_s
@@ -147,20 +176,20 @@ def prune(
             break
         if do_remove(path):
             removed += 1
-    remaining = len(_list_entries(directory))
+    remaining = len(_list_entries(directory)[0])
 
     if over_cap:
         lines.append(
             f"{directory}: {len(entries)} entries > {max_entries}, "
-            f"pruned {removed}, {remaining} remain"
+            f"pruned {removed}, {remaining} remain{suffix}"
         )
     elif stale:
         lines.append(
             f"{directory}: pruned {removed} stale entr"
-            f"ies older than {ttl_s / 86400:.0f}d, {remaining} remain"
+            f"ies older than {ttl_s / 86400:.0f}d, {remaining} remain{suffix}"
         )
     else:
-        lines.append(f"{directory}: {len(entries)} entries, nothing stale")
+        lines.append(f"{directory}: {len(entries)} entries, nothing stale{suffix}")
 
     # Any candidate not removed (batch/deadline hit, or removal failed) is work
     # remaining: never report OK while stale or over-cap entries are still there.

@@ -157,3 +157,58 @@ def test_directory_rm_nonzero_exit_is_not_counted_pruned(tmp_path, monkeypatch):
     assert code == 2
     assert "pruned 0, 1 remain" in lines[0]
     assert victim.exists()
+
+
+def test_can_unlink_honors_sticky_directory_ownership():
+    from types import SimpleNamespace
+    import stat as statmod
+
+    ours = SimpleNamespace(st_uid=1000)
+    root = SimpleNamespace(st_uid=0)
+    sticky_root = SimpleNamespace(st_mode=statmod.S_IFDIR | 0o1777, st_uid=0)
+    sticky_ours = SimpleNamespace(st_mode=statmod.S_IFDIR | 0o1777, st_uid=1000)
+    plain_root = SimpleNamespace(st_mode=statmod.S_IFDIR | 0o777, st_uid=0)
+
+    assert mod._can_unlink(ours, sticky_root, 1000) is True
+    assert mod._can_unlink(root, sticky_root, 1000) is False
+    assert mod._can_unlink(root, sticky_ours, 1000) is True
+    assert mod._can_unlink(root, plain_root, 1000) is True
+    assert mod._can_unlink(root, sticky_root, 0) is True
+
+
+def test_unremovable_entries_are_skipped_not_counted_or_retried(tmp_path, monkeypatch):
+    d = tmp_path / "tmp"
+    d.mkdir()
+    foreign = d / "root-leftover"
+    entry(d, "root-leftover", NOW - 40 * 86400)
+    for i in range(mod.MAX_ENTRIES):
+        entry(d, f"f{i:05d}", NOW - 3600 - i)
+    foreign_ino = foreign.lstat().st_ino
+    monkeypatch.setattr(
+        mod, "_can_unlink", lambda entry_st, dir_st, euid: entry_st.st_ino != foreign_ino
+    )
+    calls = []
+    code, lines = mod.prune(d, now=NOW, remove=lambda p: calls.append(p) or True)
+    assert code == 0
+    assert calls == []  # the unremovable stale entry is not a candidate
+    assert "2000 entries, nothing stale; skipped 1 not removable" in lines[0]
+    assert foreign.exists()
+
+
+def test_unremovable_entries_do_not_consume_excess_budget(tmp_path, monkeypatch):
+    d = tmp_path / "tmp"
+    d.mkdir()
+    foreign = d / "root-leftover"
+    entry(d, "root-leftover", NOW - 40 * 86400)
+    for i in range(mod.MAX_ENTRIES + 1):
+        entry(d, f"f{i:05d}", NOW - 3600 - i)
+    foreign_ino = foreign.lstat().st_ino
+    monkeypatch.setattr(
+        mod, "_can_unlink", lambda entry_st, dir_st, euid: entry_st.st_ino != foreign_ino
+    )
+    code, lines = mod.prune(d, now=NOW, batch=100, deadline_s=60)
+    assert code == 0
+    assert "pruned 1, 2000 remain; skipped 1 not removable" in lines[0]
+    assert not (d / "f02000").exists()  # oldest removable excess removed
+    assert (d / "f00000").exists()
+    assert foreign.exists()

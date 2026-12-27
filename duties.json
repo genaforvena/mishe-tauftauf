@@ -709,7 +709,7 @@
       "unknown_codes": [3],
       "resolver": "health",
       "replaces": [],
-      "covers": "bounded retention for /var/tmp, the containment guard's probe filesystem: entries older than 7 d or beyond 2000 total are removed oldest-first at idle IO priority, removing at most max(stale, over-cap excess) entries and 2000 removals per run, capped at 20 s before another removal plus 30 s per directory tree (worst case 50 s, below the 60 s producer timeout); systemd-private-*, bssh-* and omp-shell-* are protected. Keeps the directory small enough that creates do not stall the guard's io probe"
+      "covers": "bounded retention for /var/tmp, the containment guard's probe filesystem: entries older than 7 d or beyond 2000 total are removed oldest-first at idle IO priority, removing at most max(stale, over-cap excess) entries and 2000 removals per run, capped at 20 s before another removal plus 30 s per directory tree (worst case 50 s, below the 60 s producer timeout); systemd-private-*, bssh-* and omp-shell-* are protected; entries owned by another user in the sticky directory (root-owned leftovers) are counted, reported as skipped and excluded from candidates and the cap. Keeps the directory small enough that creates do not stall the guard's io probe"
     },
     {
       "name": "containment-trips",
