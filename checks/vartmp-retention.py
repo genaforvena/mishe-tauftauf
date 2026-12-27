@@ -80,12 +80,15 @@ def _remove(path: Path) -> bool:
     """Remove a file or directory tree at idle IO priority; True on success."""
     try:
         if path.is_dir() and not path.is_symlink():
-            subprocess.run(
+            done = subprocess.run(
                 ["nice", "-n", "19", "ionice", "-c", "3", "rm", "-rf", str(path)],
                 capture_output=True,
                 text=True,
                 timeout=RM_TIMEOUT_S,
             )
+            # A non-zero rm exit leaves entries behind: report it as not removed,
+            # never count a failed removal as pruned.
+            return done.returncode == 0
         else:
             path.unlink()
         return True

@@ -125,3 +125,21 @@ def test_vanished_file_counts_as_removed(tmp_path):
     d.mkdir()
     gone = d / "gone"
     assert mod._remove(gone) is True
+
+
+def test_directory_rm_nonzero_exit_is_not_counted_pruned(tmp_path, monkeypatch):
+    d = tmp_path / "tmp"
+    d.mkdir()
+    victim = d / "tree"
+    victim.mkdir()
+    (victim / "f").write_text("x")
+    os.utime(victim, (NOW - 8 * 86400, NOW - 8 * 86400))
+
+    class Failed:
+        returncode = 1
+
+    monkeypatch.setattr(mod.subprocess, "run", lambda *args, **kwargs: Failed())
+    code, lines = mod.prune(d, now=NOW, batch=5, deadline_s=45, max_entries=0)
+    assert code == 2
+    assert "pruned 0, 1 remain" in lines[0]
+    assert victim.exists()
