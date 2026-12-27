@@ -39,9 +39,15 @@ Verdicts over paired wakes whose first select falls in the last 24 h:
 row without a ``cut`` is reported under its outcome text. Malformed ledger
 lines are counted and named rather than silently dropped.
 
-The summary also groups hard caps by the selected routing candidate key, so the
-resolver can read whether the tail sits on a slow fallback instead of only
-which roles ran long. Measured 2026-12-25 09:00Z (24 h): 11 hard caps,
+The summary also groups hard caps by the selected routing candidate key and
+sorts all paired wakes' slot seconds by the same key (count, total, p50 and
+share), so the standing question is readable from the signal: on 2026-12-27
+12:05Z (24 h, 525 paired) tokenrouter deepseek-free carried 297 wakes, p50
+11 min, 57% of outcomes; nemotron 114, p50 5.6 min; claude-haiku 60, p50 0.5
+min. Hard caps were 6, all on the two free candidates (3 each); 5 were still
+producing at the 2100 s ceiling, 1 silent on a live child.
+
+Measured 2026-12-25 09:00Z (24 h): 11 hard caps,
 9 of them on the nvidia free fallbacks (nemotron-3.5-super-vl-120b x6,
 inkling-2-mini x3) selected when go-a was pace-skipped, tokenrouter was at its
 3-wake cap and codex was cooling. Measured 2026-12-25 12:00Z, the outcome rows'
@@ -263,6 +269,22 @@ def summarise(records: list[dict], window_s: float) -> str:
             extra = f"; procs>0 in {live_procs}" if state.startswith("silent") and live_procs else ""
             parts.append(f"{state} {len(roles)}{who}{extra}")
         line += "\nhard-cap state at cut: " + ", ".join(parts)
+    # Where the slot time actually goes, by selected routing candidate key: a hard-cap
+    # count alone hides that one free candidate can carry most wakes and their minutes.
+    by_time: dict[str, list[float]] = {}
+    for record in records:
+        key = record.get("key")
+        if isinstance(key, str) and key:
+            by_time.setdefault(key, []).append(record["duration"])
+    if by_time:
+        total_s = sum(record["duration"] for record in records)
+        ordered = sorted(by_time.items(), key=lambda item: (-sum(item[1]), item[0]))
+        parts = []
+        for key, spans in ordered[:5]:
+            share = 100.0 * sum(spans) / total_s if total_s > 0 else 0.0
+            parts.append(f"{key} {len(spans)} wake(s) {_span(sum(spans))} "
+                         f"p50 {_span(_percentile(spans, 0.5))} ({share:.0f}%)")
+        line += "\ntime by candidate: " + "; ".join(parts)
     slowest = sorted(records, key=lambda record: record["duration"], reverse=True)[:3]
     if slowest:
         line += ("\nlongest: "

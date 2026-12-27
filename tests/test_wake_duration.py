@@ -202,3 +202,21 @@ def test_hard_cap_state_unknown_without_idle_fields():
     records = [{"duration": 2100.0, "category": "hard_cap", "role": "discover"}]
     summary = wd.summarise(records, wd.WINDOW_S)
     assert "hard-cap state at cut: unknown 1 (discover)" in summary
+
+
+def test_summary_names_the_slot_time_each_candidate_carried():
+    records = [
+        {"duration": 3600.0, "category": "yielded", "role": "genome", "key": "cand-a"},
+        {"duration": 1200.0, "category": "yielded", "role": "docs", "key": "cand-b"},
+        {"duration": 600.0, "category": "yielded", "role": "health", "key": "cand-b"},
+        {"duration": 300.0, "category": "yielded", "role": "senses"},
+    ]
+    summary = wd.summarise(records, wd.WINDOW_S)
+    assert ("time by candidate: cand-a 1 wake(s) 1.0 h p50 1.0 h (63%); "
+            "cand-b 2 wake(s) 30 min p50 15 min (32%)") in summary
+    assert "unknown" not in summary.split("time by candidate:", 1)[1].splitlines()[0]
+
+
+def test_summary_without_candidate_keys_has_no_time_by_candidate_line():
+    records = [{"duration": 300.0, "category": "yielded", "role": "genome"}]
+    assert "time by candidate:" not in wd.summarise(records, wd.WINDOW_S)
