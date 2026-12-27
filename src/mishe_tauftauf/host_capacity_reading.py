@@ -14,10 +14,32 @@ controller.
 
 Pure: no I/O, no clock. The caller supplies a joined sample and `now`.
 """
-from __future__ import annotations
+
+import math
 
 from . import host_capacity
 from . import live_signal as ls
+
+MEMORY_FULL_CRITICAL = 25.0
+"""Decision cut at which host_capacity.decide flips to CRITICAL (memory_full >= 25)."""
+
+
+def headroom(memory_full: float | None) -> float | None:
+    """Graded headroom from the memory_full input: max(0, 1 - memory_full/25).
+
+    Pure shadow reading, never a decision: 1.0 at no pressure, 0.0 at the CRITICAL cut,
+    UNKNOWN when the input is missing. Smoothly shows degradation before the binary
+    CRITICAL flip; does not change any controller behaviour.
+    """
+    if memory_full is None:
+        return None
+    if (
+        not isinstance(memory_full, (int, float))
+        or not math.isfinite(memory_full)
+        or memory_full < 0
+    ):
+        return None
+    return max(0.0, 1.0 - memory_full / MEMORY_FULL_CRITICAL)
 
 
 def sample_signals(sample: dict, *, at: float, max_age: float = 60.0) -> dict:
@@ -28,28 +50,42 @@ def sample_signals(sample: dict, *, at: float, max_age: float = 60.0) -> dict:
     the sample. Each part is observed separately so one missing part does not
     pass as OK.
     """
+
     def get(key):
         return sample.get(key) if isinstance(sample, dict) else None
 
     high, maximum = get("high"), get("max")
     out = {}
     out["limits"] = ls.observe(
-        (high, maximum) if all(type(v) in (int, float) and v > 0 for v in (high, maximum))
-        and high < maximum else None,
-        at=at, source="memory.high/max")
+        (high, maximum)
+        if all(type(v) in (int, float) and v > 0 for v in (high, maximum))
+        and high < maximum
+        else None,
+        at=at,
+        source="memory.high/max",
+    )
     for name in ("anon", "file", "current"):
-        out[name] = ls.observe(get(name) if type(get(name)) in (int, float) and get(name) >= 0
-                               else None, at=at, source=f"memory.{name}")
+        out[name] = ls.observe(
+            get(name) if type(get(name)) in (int, float) and get(name) >= 0 else None,
+            at=at,
+            source=f"memory.{name}",
+        )
     for name in ("memory_full", "io_full", "available_ratio"):
         out[name] = ls.observe(get(name), at=at, source=name)
+    out["headroom"] = ls.map_(out["memory_full"], headroom)
     events = get("events")
     oom = events.get("oom_kill") if isinstance(events, dict) else None
-    out["oom_kill"] = ls.observe(oom if type(oom) is int and oom >= 0 else None,
-                                 at=at, source="memory.events oom_kill")
+    out["oom_kill"] = ls.observe(
+        oom if type(oom) is int and oom >= 0 else None,
+        at=at,
+        source="memory.events oom_kill",
+    )
     return out
 
 
-def controller_observation(sample: dict, *, at: float, now: float, max_age: float = 60.0):
+def controller_observation(
+    sample: dict, *, at: float, now: float, max_age: float = 60.0
+):
     """Anon-based observation for host_capacity.decide, or None if any part is not OK.
 
     `current` is replaced by anon so decide()'s memory checks see anon pressure.
@@ -71,7 +107,15 @@ def controller_observation(sample: dict, *, at: float, now: float, max_age: floa
     return obs
 
 
-def decide_anon(previous, sample: dict, *, at: float, now: float, max_age: float = 60.0, anon_reading: bool = True):
+def decide_anon(
+    previous,
+    sample: dict,
+    *,
+    at: float,
+    now: float,
+    max_age: float = 60.0,
+    anon_reading: bool = True,
+):
     """host_capacity.decide on the anon reading. Missing or stale input yields UNKNOWN.
 
     anon_reading=False is for a caller that passes a raw-current sample (the legacy dashboard rule).
@@ -84,8 +128,15 @@ def _ratio(part, high):
     return "n/a" if part is None or not high else f"{part / high:.2f}"
 
 
-def dashboard_frame(sample: dict, *, previous_current, previous_signal, at: float, now: float,
-                    max_age: float = 60.0):
+def dashboard_frame(
+    sample: dict,
+    *,
+    previous_current,
+    previous_signal,
+    at: float,
+    now: float,
+    max_age: float = 60.0,
+):
     """(line, current_row, signal_row): each rule chains on its own previous row.
 
     A single previous row cannot serve both rules: the current rule holds LIMITED on its own
@@ -99,19 +150,41 @@ def dashboard_frame(sample: dict, *, previous_current, previous_signal, at: floa
         line = "UNKNOWN — host capacity signal unavailable: " + ", ".join(missing)
         return line, None, None
     high = fresh["limits"].value[0]
-    legacy = decide_anon(previous_current, dict(sample, anon=sample["current"]), at=at, now=now, max_age=max_age,
-                         anon_reading=False)
+    legacy = decide_anon(
+        previous_current,
+        dict(sample, anon=sample["current"]),
+        at=at,
+        now=now,
+        max_age=max_age,
+        anon_reading=False,
+    )
     signal = decide_anon(previous_signal, sample, at=at, now=now, max_age=max_age)
-    line = (f"HOST CAPACITY — anon/high {_ratio(fresh['anon'].value, high)} "
-            f"file/high {_ratio(fresh['file'].value, high)} "
-            f"current/high {_ratio(fresh['current'].value, high)} "
-            f"mem-full60 {fresh['memory_full'].value:g} io-full {fresh['io_full'].value:g}; "
-            f"signal rule={signal['state']} current rule={legacy['state']}")
+    line = (
+        f"HOST CAPACITY — anon/high {_ratio(fresh['anon'].value, high)} "
+        f"file/high {_ratio(fresh['file'].value, high)} "
+        f"current/high {_ratio(fresh['current'].value, high)} "
+        f"mem-full60 {fresh['memory_full'].value:g} io-full {fresh['io_full'].value:g} "
+        f"headroom {fresh['headroom'].value:.2f}; "
+        f"signal rule={signal['state']} current rule={legacy['state']}"
+    )
     return line, legacy, signal
 
 
-def dashboard_line(sample: dict, *, previous_current=None, previous_signal=None, at: float, now: float,
-                   max_age: float = 60.0) -> str:
+def dashboard_line(
+    sample: dict,
+    *,
+    previous_current=None,
+    previous_signal=None,
+    at: float,
+    now: float,
+    max_age: float = 60.0,
+) -> str:
     """One host-capacity line for a scratch frame: the signal-graph reading next to the current rule."""
-    return dashboard_frame(sample, previous_current=previous_current, previous_signal=previous_signal,
-                           at=at, now=now, max_age=max_age)[0]
+    return dashboard_frame(
+        sample,
+        previous_current=previous_current,
+        previous_signal=previous_signal,
+        at=at,
+        now=now,
+        max_age=max_age,
+    )[0]
