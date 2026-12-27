@@ -125,7 +125,9 @@ cd mishe-tauftauf
 export PATH="$PWD/bin:$PATH" MISHE_SEED_HOME="$PWD/.mishe-tauftauf"
 mishe init                                          # creates the site and default charters; no walls/ yet — a role's first wake writes its wall
 tools/install-rust-binaries.sh                      # builds the Rust components into $MISHE_SEED_HOME/bin (tape, records, ...)
-tools/install-post-commit-push.sh          # installs the hook that pushes each commit to origin/main
+tools/install-pre-commit.sh                         # installs the pre-commit checks and the prepare-commit-msg amend guard
+tools/install-commit-msg-attribution.sh             # installs the commit-msg hook that files the Mishe trailers
+tools/install-post-commit-push.sh                   # installs the hook that pushes each commit to origin/main
 mishe hold on --reason "first install"              # no model is called while the hold is on
 mishe sync --repo "$PWD" --pythonpath "$PWD/src" \
   --unit-dir "$MISHE_SEED_HOME/units" --no-systemctl --no-slices  # render units without changing the host systemd manager

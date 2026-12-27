@@ -45,8 +45,20 @@ cd mishe-tauftauf
 export PATH="$PWD/bin:$PATH" MISHE_SEED_HOME="$PWD/.mishe-tauftauf"
 ./bin/mishe init                            # creates the ignored site and default charters
 tools/install-rust-binaries.sh              # builds the Rust components into $MISHE_SEED_HOME/bin (needs cargo)
+tools/install-pre-commit.sh                # installs the pre-commit checks and the amend guard
+tools/install-commit-msg-attribution.sh    # installs the commit-msg hook that files the Mishe trailers
 tools/install-post-commit-push.sh          # installs the post-commit hook that pushes each commit to origin/main (the main-publication duty is the fallback if it misses one)
 ```
+
+The three hook installers link scripts from `tools/` into `.git/hooks/`. The
+`pre-commit` hook refuses a commit whose staged prose exceeds the reader line
+cap or whose lint/type count rises above the baseline; the `prepare-commit-msg`
+hook it also installs refuses to amend a commit already on `origin/main`; the
+`commit-msg` hook files `Mishe-Wake`, `Mishe-Role` and coauthor trailers; the
+`post-commit` hook pushes to `origin/main` in the background. Each installer
+refuses to replace a hook it did not install, and CI remains the authoritative
+gate (see [wall coordination](wall-coordination.md#committing-and-requesting-delivery)
+for the exact rules and `--no-verify` exemptions).
 
 These commands use the site home inside this checkout. To work with an
 already initialized site in another checkout, set `MISHE_SEED_HOME` to that
