@@ -638,8 +638,10 @@ The `network-device-reach` duty reason also carries an `attention:` clause when 
   younger open session is named with its own 6-reading floor. A device that alternates clean and
   high-loss passes (live 2026-12-27 iPad: 70-85% spaced loss in 6 of its last 12 reads over 36 min
   while the 7 h median was 0 and one clean pass kept resetting the session) is named by a third
-  measure: at least 6 of the newest 12 usable spaced reads at or above the 70% floor, reported as
-  `in 6 of the last 12 spaced reads over 36 min`; a full 12-read clean window clears it. When a
+  measure: at least 6 of the newest 12 usable spaced reads at or above the 50% floor (half
+  the echoes lost; a 50-69% pass must not clear an otherwise 70%+ oscillating stretch),
+  reported as `in 6 of the last 12 spaced reads over 36 min`; a full 12-read clean window
+  clears it. When a
   same-band peer also loses at least 30%, the clause says a shared band or uplink instead; silent
   devices get no clause.
 In the 192-column compact row the band survives as `2.4GHz-24dBm` while the wordier figures go.

@@ -367,6 +367,28 @@ class DeviceDetector(unittest.TestCase):
                       "12 spaced reads", msg)
         self.assertIn("the device drops echoes, not the network", msg)
 
+    def test_oscillation_with_50_to_69_percent_passes_stays_named(self):
+        # Live 2026-12-27 07:09Z: the iPad's newest 12 spaced reads held five >=70% and three
+        # at 50-67.5% (8 lossy of 12); the exact 6-of-12-at-70 boundary dropped the clause
+        # while every other pass still lost half its echoes.
+        ok = {"ok": True, "avg_ms": 5.0, "loss_pct": 0.0, "steady_avg_ms": 5.0,
+              "steady_max_ms": 9.0}
+        rows = []
+        for i in range(60):  # 3 h of clean history keeps the 7 h median at 0
+            rows.append(row(NOW - (72 - i) * 180, **{
+                "iPad-Rozalia": dict(ok, steady_loss_pct=0.0),
+                "iMac-Rozalia": dict(ok, steady_loss_pct=0.0)}))
+        pattern = [70.0, 0.0, 67.5, 75.0, 0.0, 67.5, 2.5, 92.5, 72.5, 0.0, 75.0, 50.0]
+        for i, loss in enumerate(pattern):
+            rows.append(row(NOW - (12 - i) * 180, **{
+                "iPad-Rozalia": dict(ok, steady_loss_pct=loss),
+                "iMac-Rozalia": dict(ok, steady_loss_pct=0.0)}))
+        code, msg = care.devices_state(rows, NOW)
+        self.assertEqual(code, 0)
+        self.assertIn("attention: iPad-Rozalia 71% median spaced loss in 8 of the last "
+                      "12 spaced reads", msg)
+        self.assertIn("the device drops echoes, not the network", msg)
+
     def test_sparse_loss_below_half_the_window_gets_no_attention(self):
         # Four high-loss passes in the newest 12 (one third) is a bad stretch, not an
         # oscillating device: no attention from the intermittent measure.

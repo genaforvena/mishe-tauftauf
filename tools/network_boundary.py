@@ -1421,7 +1421,8 @@ def device_steady_loss_session(rows, name, now, horizon=SUSTAINED_LOSS_HORIZON_S
 
 
 INTERMITTENT_LOSS_WINDOW = 12   # newest usable spaced readings considered
-INTERMITTENT_LOSS_MIN_COUNT = 6  # at least half of the window at or above SUSTAINED_LOSS_MIN
+INTERMITTENT_LOSS_MIN_COUNT = 6  # at least half of the window at or above the floor
+INTERMITTENT_LOSS_FLOOR = 50.0   # a pass losing at least half its echoes is lossy
 
 
 def device_intermittent_steady_loss(rows, name, now, horizon=SUSTAINED_LOSS_HORIZON_S,
@@ -1433,11 +1434,15 @@ def device_intermittent_steady_loss(rows, name, now, horizon=SUSTAINED_LOSS_HORI
     others defeats both measures above: clean passes pull the 7 h median down, and one
     clean pass ends the trailing session. Live 2026-12-27 the iPad read 70-85% spaced
     loss in 6 of its last 12 passes (05:57-06:34Z), the 24 h median was 68% while the
-    7 h median was 0%. Count passes at or above SUSTAINED_LOSS_MIN among the newest
-    `window` usable readings of the newest run (same gap rule); at least `min_lossy`
-    of them names the condition instead of letting one clean pass read as recovery.
-    The median is of the lossy passes in that window. Returns (None, 0, 0, 0) when the
-    run holds fewer than `window` usable readings or fewer than `min_lossy` are lossy.
+    7 h median was 0%. Count passes at or above INTERMITTENT_LOSS_FLOOR (half the
+    echoes lost) among the newest `window` usable readings of the newest run (same gap
+    rule); at least `min_lossy` of them names the condition instead of letting one
+    clean pass read as recovery. The floor sits below SUSTAINED_LOSS_MIN so a 50-69%
+    pass in an otherwise 70%+ oscillating stretch cannot silently clear the clause
+    (live 2026-12-27 07:09Z: one 50% pass took the 6-of-12 >=70 count to 5 while 8 of
+    the 12 passes were >=50%). The median is of the lossy passes in that window.
+    Returns (None, 0, 0, 0) when the run holds fewer than `window` usable readings or
+    fewer than `min_lossy` are lossy.
     """
     gap = DEVICE_GAP_S if gap is None else gap
     usable = [row for row in rows
@@ -1456,7 +1461,7 @@ def device_intermittent_steady_loss(rows, name, now, horizon=SUSTAINED_LOSS_HORI
     if len(series) < window:
         return None, 0, 0, 0.0
     recent = series[-window:]
-    lossy = sorted(loss for _ts, loss in recent if loss >= SUSTAINED_LOSS_MIN)
+    lossy = sorted(loss for _ts, loss in recent if loss >= INTERMITTENT_LOSS_FLOOR)
     if len(lossy) < min_lossy:
         return None, 0, 0, 0.0
     mid = len(lossy) // 2
