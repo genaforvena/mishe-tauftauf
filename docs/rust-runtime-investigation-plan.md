@@ -10671,3 +10671,40 @@ SQLite `Store::lookup`/`VdbeExec`/`sqlite3_column_value` (~285M), `main` self,
 `find_record_avx2`. Next candidate: SQLite scan/column access or `key()`
 hex decode in `Store::lookup`, after contract reading. Golden contract
 unchanged (view digest `836412e4e9b21970`).
+
+### 10.351 Release `7d2fe282e` outran the installed `mishe-role-view` and `mishe-snapshot`; rebuilt and GREEN (2026-12-27)
+
+The pin moved at 11:31Z to release `7d2fe282ebb78f9c292bfaaf73a7b5f2322dd754`
+(carrying 10.349/10.350 and the Python-only `4d7c238ee`/`7d2fe282e`), while
+`SITE_HOME/bin/mishe-role-view` was still the 06:25Z build from `2a6feca3`
+(10.348; sha256 `e55981cd…ef36`) and `mishe-snapshot` the 03:29Z build from
+`9e632aa3` (10.347). The 11:39Z producer sample turned `rust-measurement` RED
+for `mishe-role-view`; a direct `binary_provenance` query against the release
+worktree named both: `mishe-role-view` and `mishe-snapshot` source differs
+between install and release `7d2fe282`. This is the same missing-rebuild
+pattern as 10.345, not a contract defect.
+
+Rebuilt both crates from clean tracked source at `7d2fe282e` under the
+1G/80% cgroup + nice 19 (`/var/tmp/rp-target`): role-view 16/16 crate tests,
+snapshot 7/7, both `--release --locked --offline`. Golden checks:
+`tests/test_feed.py::FeedTests::test_role_view_binary_digest_matches_the_contract_reference`
+passes with the candidate; role-view `senses --view --home` on the immutable
+copy (`/var/tmp/rp-ab-20261225/home`) prints `view_digest=836412e4e9b21970`,
+entries 317,957 / view 36,412; `mishe-snapshot --project` over the first
+300,000 bytes is byte-identical to the old installed binary (1,530 lines, same
+`malformed body framing at line 3977` exit 2) and
+`tests/test_discovery_shared_snapshot.py` passes against the install.
+
+Installed atomically, keeping the old binary and record as
+`.prev-20261227T1152Z`: `mishe-role-view` sha256 `28cc2b28ac748cbdf…65ce4`,
+`mishe-snapshot` sha256 `7c439efc164c5981…234f5`, both `source_commit`
+`7d2fe282e`, `source_dirty=false`. Provenance now reports 9 checked, no
+drift/ahead/broken/dirty/unknown. The 11:53:21Z producer run published GREEN:
+senses reader 0.259 + children 1.42 = 1.679 CPU-s / 77 MB / 36,412 entries,
+live 0.188 CPU-s view equal, cache hit; genome reader 0.207 + children 0.794 =
+1.001 CPU-s / 67 MB / 30,364 entries, live 0.176 CPU-s view equal, cache hit.
+
+Standing question unchanged: next seam is the SQLite
+`Store::lookup`/`VdbeExec`/`sqlite3_column_value` path (~285M Ir) or `key()`
+hex decode in `Store::lookup`, after reading `rust/mishe-records/CONTRACT.md`
+and profiling. Golden contract unchanged (`836412e4e9b21970`).
