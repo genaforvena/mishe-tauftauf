@@ -2491,7 +2491,11 @@ def room_box(name, cam, width):
         else:
             truncated = bool(cam.get("rows_truncated"))
         if isinstance(run_start, (int, float)):
-            lines.append("  blind on camera %sfor %s" % ("≥ " if truncated else "", _age_text(max(0.0, time.time() - run_start))))
+            span = ("≥ " if truncated else "") + _age_text(max(0.0, time.time() - run_start))
+            if res.get("dark_routine") is True:
+                lines.append("  dark on camera for %s (routine at this hour, not blind)" % span)
+            else:
+                lines.append("  dark on camera for %s" % span)
     else:
         age = int(time.time() - res["captured_at_epoch_s"])
         d = cam["dist"][-1] if cam["dist"] else None

@@ -2773,6 +2773,48 @@ def test_coverage_last_ok_and_room_box_exclude_near_black_unflagged_ok(monkeypat
     assert not any("camera 300s old" in l for l in lines), lines
 
 
+def test_room_box_calls_routine_dark_a_dark_frame_not_blind(monkeypatch):
+    # Live 2026-12-27 16:35Z: bedroom status ok with dark_flat+dark_routine
+    # (collector kept it as a routine dark observation, not blind). The box
+    # said 'blind on camera for 84 min', contradicting the collector verdict
+    # and reading at night as a covered lens.
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    rows = [
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 80.0,
+         "captured_at_epoch_s": now - 4200},
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "dark_routine": True,
+         "mean_luma": 0.2, "captured_at_epoch_s": now - 3600},
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "dark_routine": True,
+         "mean_luma": 0.0, "captured_at_epoch_s": now - 60},
+    ]
+    cam = {"rows": rows, "hist": [rows[0]], "dist": [],
+           "reading": rows[-1]}
+    lines = hv.room_box("bedroom (mac)", cam, 76)
+    assert any("dark frame (not a usable image)" in l for l in lines), lines
+    assert any("dark on camera for 60 min (routine at this hour, not blind)" in l
+               for l in lines), lines
+    assert not any("blind on camera" in l for l in lines), lines
+
+
+def test_room_box_short_dark_frame_does_not_claim_blind(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    rows = [
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 80.0,
+         "captured_at_epoch_s": now - 4200},
+        {"room": "bedroom", "status": "ok", "dark_flat": True,
+         "mean_luma": 0.2, "captured_at_epoch_s": now - 3600},
+        {"room": "bedroom", "status": "ok", "dark_flat": True,
+         "mean_luma": 0.0, "captured_at_epoch_s": now - 60},
+    ]
+    cam = {"rows": rows, "hist": [rows[0]], "dist": [],
+           "reading": rows[-1]}
+    lines = hv.room_box("bedroom (mac)", cam, 70)
+    assert any("dark on camera for 60 min" in l for l in lines), lines
+    assert not any("blind on camera" in l for l in lines), lines
+
+
 def test_coverage_line_splits_dark_from_broken_unseen_frames():
     # A night-dark camera and a broken one can both read '49%'; the unseen share
     # must say which. Retained 2026-12-13 bedroom: mostly dark_flat at luma ~0.4.
