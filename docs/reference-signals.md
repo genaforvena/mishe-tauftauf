@@ -341,14 +341,17 @@ counters `host_capacity.observe()` records beside avg60 (`memory_full_total_us`,
 `memory_some_total_us`): `(total_now - total_prev) / ((checked_at_now -
 checked_at_prev) * 1e6) * 100`. The kernel exports `total` for exactly this —
 short stalls the 60-second average dilutes. It is RED when an interval
-`memory_full` reaches `decide()`'s own 5% cut while that row's avg60
-`memory_full` stayed below 5, naming the tick and the interval `some` fraction;
-the `some` fraction is reported for calibration, with no `some` threshold set.
-UNKNOWN when the newest row is stale (`> 600 s`), torn, lacks valid totals, or
-no usable interval exists; a counter reset or a gap over 600 s is skipped as
-missing evidence, never GREEN and never RED. Added 2026-12-27 after the
-cumulative totals landed, so the replay is a continuing observation rather
-than a one-off check.
+`memory_full` in the last 24 h reaches `decide()`'s own 5% cut while that row's
+avg60 `memory_full` stayed below 5, naming the tick and the interval `some`
+fraction; the `some` fraction is reported for calibration, with no `some`
+threshold set. The 24 h window matches the filesystem stall detectors: one
+transient stall stays visible for a day and then ages out, instead of holding
+the signal RED for the ~6-day 4096-row tail; the tail is read to bound file I/O,
+not as the judgement window. UNKNOWN when the newest row is stale (`> 600 s`),
+torn, lacks valid totals, or no usable interval exists; a counter reset or a gap
+over 600 s is skipped as missing evidence, never GREEN and never RED. Added
+2026-12-27 after the cumulative totals landed, so the replay is a continuing
+observation rather than a one-off check.
 
 A memory RED (median or run) instead reads GREEN `neighbour-memory-only
 (<leaf>)` when every hot sample's holders `slices` hint names a non-own

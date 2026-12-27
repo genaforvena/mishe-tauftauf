@@ -19,15 +19,18 @@ metric review asked for. The interval `some` fraction is reported for health's
 calibration; no `some` threshold is set here.
 
 The check reads only the last TAIL_ROWS lines of the tape (rows older than that
-are outside the bounded replay). UNKNOWN is returned when the file is missing,
+are outside the bounded replay) and judges disagreements whose ending row is
+inside WINDOW_S (24 h): one transient stall stays RED for a day, like the
+filesystem stall detectors, and then ages out instead of holding the signal RED
+for the whole ~6-day tail. UNKNOWN is returned when the file is missing,
 the newest row is older than STALE_S or carries no valid cumulative totals
 (recording regression), a line in the tail is malformed, or no usable interval
-exists. A counter reset (negative delta) or a gap longer than MAX_GAP_S is
-skipped as missing interval evidence, never GREEN and never RED.
+exists in the window. A counter reset (negative delta) or a gap longer than
+MAX_GAP_S is skipped as missing interval evidence, never GREEN and never RED.
 
 Exit status:
-  0  GREEN: at least one usable interval, none disagreed with avg60 full
-  2  RED: at least one interval reached the 5% full cut while avg60 full was below 5
+  0  GREEN: at least one usable interval in the window, none disagreed with avg60 full
+  2  RED: at least one interval in the window reached the 5% full cut while avg60 full was below 5
   3  UNKNOWN: missing, stale, torn or unpaired totals; no usable interval
 """
 from __future__ import annotations
@@ -43,6 +46,7 @@ OK, RED, UNKNOWN = 0, 2, 3
 
 MAX_FULL_PCT = 5.0  # the same memory_full cut decide() uses for overloaded/CRITICAL
 TAIL_ROWS = 4096
+WINDOW_S = 86400.0
 STALE_S = 600
 MAX_GAP_S = 600
 
@@ -134,6 +138,8 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
             continue
         intervals.append((row, dt, d_full / (dt * 1e6) * 100.0,
                           d_some / (dt * 1e6) * 100.0, float(avg)))
+    intervals = [item for item in intervals
+                 if item[0]["checked_at"] >= now - WINDOW_S]
     if not intervals:
         detail = []
         if resets:
@@ -141,6 +147,7 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
         if gaps:
             detail.append(f"{gaps} gap(s)")
         return UNKNOWN, ("no usable interval between cumulative PSI total rows"
+                         f" in the last {WINDOW_S / 3600:.0f} h"
                          + (f" ({', '.join(detail)})" if detail else ""))
     hits = [item for item in intervals
             if item[2] >= MAX_FULL_PCT and item[4] < MAX_FULL_PCT]

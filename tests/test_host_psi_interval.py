@@ -68,6 +68,35 @@ def test_avg60_at_the_cut_is_not_a_disagreement():
     assert code == interval.OK, line
 
 
+def disagreement_at(age_s):
+    """A 6% interval disagreement ending ``age_s`` before NOW, plus two quiet
+    recent rows at NOW-274 and NOW."""
+    rows = []
+    full, some = 16_778_000_000, 18_681_000_000
+    start = NOW - age_s - 137.0
+    rows.append(row(start, full, some))
+    full += int(0.06 * 137.0 * 1e6)
+    some += int(0.06 * 137.0 * 1e6)
+    rows.append(row(start + 137.0, full, some, avg60=2.0))
+    for at in (NOW - 274.0, NOW):
+        delta = at - rows[-1]["checked_at"]
+        full += max(1, int(0.0001 * delta * 1e6))
+        some += max(1, int(0.0001 * delta * 1e6))
+        rows.append(row(at, full, some, avg60=0.0))
+    return rows
+
+
+def test_disagreement_inside_the_window_is_red():
+    code, line = interval.judge(disagreement_at(23 * 3600.0), 0, NOW)
+    assert code == interval.RED and "6.0" in line, line
+
+
+def test_disagreement_older_than_the_window_ages_out():
+    code, line = interval.judge(disagreement_at(25 * 3600.0), 0, NOW)
+    assert code == interval.OK, line
+    assert "none reached 5% interval full" in line, line
+
+
 def test_latest_row_without_totals_is_unknown():
     rows = series(2)
     rows[-1]["observation"].pop("memory_full_total_us")
