@@ -950,7 +950,9 @@ not alter those thresholds.
 `checks/wake-duration.py` publishes the paired wake span itself (first select or
 `none` to the wake's final outcome, so a fallback retry that yields counts the
 full span) over the last 24 hours: p50/p90/max, the outcome
-split, the hard caps by role and by selected routing candidate, and the slowest wakes.
+split, the hard caps by role and by selected routing candidate, the slot time
+each selected candidate carried (count, total, p50 and share of all paired span,
+top five by total), and the slowest wakes.
 When a hard cap's paired span exceeds the ledger's recorded engine `ceiling_s` by at
 least a minute, the cap is printed as the engine ceiling plus the startup/teardown
 overhead around the run (e.g. `genome 39 min (engine 35 min + 4 min overhead)`), so the
