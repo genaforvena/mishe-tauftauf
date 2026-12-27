@@ -182,6 +182,24 @@ def test_verdict_coverage_refuses_a_suffixed_key(tmp_path):
     assert dispositions.listing(tmp_path) == []
 
 
+def test_verdict_coverage_refuses_a_non_state_signal(tmp_path):
+    # 2026-12-27: health recorded coverage=verdict on egress-imac-rozalia (wake_on=change).
+    # owed.check gates its verdict damper on state_wake and yielding.settle only swaps
+    # the reoffer for a disposition recheck on a state signal, so the answer damped
+    # nothing and an hourly reoffer kept waking health after a new UNKNOWN turn.
+    write_json(tmp_path / "signals" / "registry.json", {
+        "flap": {"max_age": 900, "subscribers": ["health"], "wake_on": "change"},
+        "gate": {"max_age": 900, "subscribers": ["health"], "wake_on": "state"},
+    })
+    with pytest.raises(ValueError, match="wake_on=state"):
+        dispositions.set_disposition(tmp_path, "flap", "known", "health", "e", ttl=3600, now=T0,
+                                     coverage="verdict")
+    assert dispositions.listing(tmp_path) == []
+    ok = dispositions.set_disposition(tmp_path, "gate", "known", "health", "e", ttl=3600, now=T0,
+                                      coverage="verdict")
+    assert ok["coverage"] == "verdict"
+
+
 def test_unreadable_coverage_field_is_not_an_answer(tmp_path):
     """A record with a coverage word no reader understands must not mute the finding."""
     write_json(tmp_path / "dispositions" / "gate.json",

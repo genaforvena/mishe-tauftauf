@@ -82,6 +82,20 @@ def set_disposition(home, key, kind, owner, evidence, *, ttl, now=None, role=Non
         # ':'), so the answer damped nothing and gpu-free re-owed at the reoffer. A suffixed key
         # is a valid exact-key finding disposition (model-change:<id>), never a signal answer.
         raise ValueError(f"verdict coverage answers a signal by its bare name, not {key!r}")
+    if coverage is not None:
+        # 2026-12-27: health recorded coverage=verdict on egress-imac-rozalia, a wake_on=change
+        # signal: owed.check gates its verdict damper on state_wake and yielding.settle gates its
+        # reoffer swap on wake_on == "state", so the answer damped nothing and the hourly reoffer
+        # kept waking health. Refuse an answer the state/change readers cannot honor.
+        try:
+            registry = _load_json(Path(home) / "signals" / "registry.json")
+        except (OSError, ValueError):
+            registry = None
+        entry = registry.get(key) if isinstance(registry, dict) else None
+        if isinstance(entry, dict) and entry.get("wake_on", "change") != "state":
+            raise ValueError(
+                f"coverage='verdict' answers a wake_on=state signal; {key!r} is registered "
+                f"wake_on={entry.get('wake_on', 'change')!r}, so the verdict coverage would damp nothing")
     if not (owner and evidence):
         raise ValueError("owner and evidence are required")
     if not 0 < ttl <= 30 * 24 * 3600:

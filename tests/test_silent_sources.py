@@ -32,9 +32,9 @@ def site(tmp_path, registry=None, *, with_registry=True):
     return tmp_path, sigdir
 
 
-def entry(max_age=MAX_AGE, subscribers=("steward",), registered_at=NOW - 3600):
+def entry(max_age=MAX_AGE, subscribers=("steward",), registered_at=NOW - 3600, wake_on="change"):
     return {"max_age": max_age, "subscribers": list(subscribers),
-            "registered_at": registered_at, "wake_on": "change"}
+            "registered_at": registered_at, "wake_on": wake_on}
 
 
 def observed(sigdir, name, value="GREEN", *, at=NOW - 60, state="OK", seen=None):
@@ -203,7 +203,7 @@ def test_verdict_coverage_answers_a_same_word_red_after_a_new_turn(tmp_path, mon
     answer, but silent-sources compared its original turn and printed "no disposition".
     """
     unit_dir = no_units(monkeypatch, tmp_path)
-    home, sigdir = site(tmp_path, {"camera": entry(max_age=MAX_AGE)})
+    home, sigdir = site(tmp_path, {"camera": entry(max_age=MAX_AGE, wake_on="state")})
     observed(sigdir, "camera", value="RED", at=NOW - 2 * DAY, seen=NOW - 60)
     from mishe_tauftauf import dispositions
     dispositions.set_disposition(home, "camera", "known", "senses", "repeat RED",
@@ -226,7 +226,7 @@ def test_verdict_coverage_answers_a_same_word_red_after_a_new_turn(tmp_path, mon
 
 def test_verdict_coverage_does_not_answer_a_new_verdict_word(tmp_path, monkeypatch):
     unit_dir = no_units(monkeypatch, tmp_path)
-    home, sigdir = site(tmp_path, {"camera": entry(max_age=MAX_AGE)})
+    home, sigdir = site(tmp_path, {"camera": entry(max_age=MAX_AGE, wake_on="state")})
     observed(sigdir, "camera", value="UNKNOWN", state="UNKNOWN", at=NOW - 2 * DAY, seen=NOW - 60)
     from mishe_tauftauf import dispositions
     dispositions.set_disposition(home, "camera", "known", "senses", "answered RED",

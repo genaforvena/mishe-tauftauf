@@ -26,9 +26,9 @@ def site(tmp_path, registry=None, *, with_registry=True):
     return tmp_path, sigdir
 
 
-def register_entry(max_age=MAX_AGE, subscribers=("steward",), registered_at=NOW - 3600):
+def register_entry(max_age=MAX_AGE, subscribers=("steward",), registered_at=NOW - 3600, wake_on="change"):
     return {"max_age": max_age, "subscribers": list(subscribers),
-            "registered_at": registered_at, "wake_on": "change"}
+            "registered_at": registered_at, "wake_on": wake_on}
 
 
 def observed(sigdir, name, value="GREEN", *, at=NOW - 60, state="OK", seen=None):
@@ -926,7 +926,7 @@ def test_verdict_coverage_answer_is_not_called_unattended(tmp_path, monkeypatch)
     RED unattended and wake the owner through its own edge, defeating the answer."""
     _clear_systemctl(monkeypatch)
     from mishe_tauftauf import dispositions
-    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
+    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",), wake_on="state")})
     observed(sigdir, "doctor", "RED", at=NOW - 1200, seen=NOW - 60)
     (home / "wakes").mkdir()
     (home / "cursors").mkdir()
@@ -944,7 +944,7 @@ def test_verdict_coverage_answer_is_not_called_unattended(tmp_path, monkeypatch)
 def test_expired_verdict_coverage_answer_stays_unattended(tmp_path, monkeypatch):
     _clear_systemctl(monkeypatch)
     from mishe_tauftauf import dispositions
-    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
+    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",), wake_on="state")})
     observed(sigdir, "doctor", "RED", at=NOW - 1200, seen=NOW - 60)
     (home / "wakes").mkdir()
     (home / "cursors").mkdir()
@@ -978,7 +978,7 @@ def test_ignored_red_after_new_turn_honors_verdict_coverage(tmp_path, monkeypatc
     answered: a later same-word RED is neither unattended nor an ignored reading."""
     _clear_systemctl(monkeypatch)
     from mishe_tauftauf import dispositions
-    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
+    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",), wake_on="state")})
     observed(sigdir, "doctor", "RED", at=NOW - 4000, seen=NOW - 60)
     wake_file(home, "health", NOW - 200, yield_at=NOW - 60)
     (home / "cursors").mkdir()
@@ -998,7 +998,7 @@ def test_ignored_unknown_after_new_turn_honors_verdict_coverage(tmp_path, monkey
     verdict word still covers a later UNKNOWN turn after a GREEN gap (household-mouth quiet room)."""
     _clear_systemctl(monkeypatch)
     from mishe_tauftauf import dispositions
-    home, sigdir = site(tmp_path, {"mouth": register_entry(max_age=1200, subscribers=("speaker",))})
+    home, sigdir = site(tmp_path, {"mouth": register_entry(max_age=1200, subscribers=("speaker",), wake_on="state")})
     observed(sigdir, "mouth", None, at=NOW - 4000, seen=NOW - 60, state="UNKNOWN")
     (home / "cursors").mkdir()
     (home / "cursors" / "speaker.json").write_text(json.dumps(

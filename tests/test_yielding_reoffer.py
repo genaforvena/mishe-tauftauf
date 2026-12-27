@@ -178,7 +178,8 @@ def test_settle_keeps_an_unexpired_known_disposition_across_a_healthy_sample(tmp
     # GREEN sample between flaps, so every flap re-woke the resolver. Only an expired answer
     # is residue; an unexpired one stays until its recheck.
     home = tmp_path / "site"; home.mkdir()
-    signal_store.register(home, "flapping", max_age=900, subscribers=["genome"], reoffer=3600, now=10)
+    signal_store.register(home, "flapping", max_age=900, subscribers=["genome"], reoffer=3600, now=10,
+                          wake_on="state")
     signal_store.observe(home, "flapping", "RED", now=10, source="test")
     dispositions.set_disposition(home, "flapping", "known", "resolver", "evidence", ttl=3600, now=20,
                                  coverage="verdict")
