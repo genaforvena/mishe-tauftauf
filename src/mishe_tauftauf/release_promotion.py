@@ -1961,7 +1961,7 @@ def _inconclusive_rerun_ledger(home):
     """
     path = Path(home) / "work" / "reviews" / "inconclusive-reruns.json"
     body = read_json(path)
-    ledger = {"attempts": {}, "unknown_streak": 0, "paused_until": 0.0}
+    ledger = {"attempts": {}, "unknown_streak": 0, "paused_until": 0.0, "paused_builder": None}
     if isinstance(body, dict):
         if isinstance(body.get("attempts"), dict):
             ledger["attempts"] = {str(k): int(v) for k, v in body["attempts"].items()
@@ -1970,6 +1970,8 @@ def _inconclusive_rerun_ledger(home):
             ledger["unknown_streak"] = int(body["unknown_streak"])
         if isinstance(body.get("paused_until"), (int, float)):
             ledger["paused_until"] = float(body["paused_until"])
+        if isinstance(body.get("paused_builder"), str):
+            ledger["paused_builder"] = body["paused_builder"]
     return ledger
 
 
@@ -2016,6 +2018,7 @@ def _record_inconclusive_rerun_outcome(home, identity, verdict, *, error=None, c
             if reset is not None:
                 pause = max(pause, reset + REVIEW_QUOTA_RESET_GRACE_S)
             ledger["paused_until"] = max(ledger["paused_until"], pause)
+            ledger["paused_builder"] = review_request_builder_fingerprint()
             ledger["unknown_streak"] = 0
     else:
         ledger["unknown_streak"] = 0
@@ -2106,10 +2109,19 @@ def schedule_inconclusive_reruns(home, *, clock=time.time,
 
 def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_units, skipped):
     ledger = _inconclusive_rerun_ledger(home)
-    if clock() < ledger["paused_until"]:
-        return []
-    live = units.live_review_retry_units(_review_unit_prefix(home)) if live_units is None else live_units
     builder = review_request_builder_fingerprint()
+    if clock() < ledger["paused_until"]:
+        # A pause from two consecutive unknown answers was measured on the
+        # builder that produced those requests. A delivered builder change
+        # (different request bytes) is the one reason to probe again.
+        if ledger.get("paused_builder") != builder:
+            ledger["paused_until"] = 0.0
+            ledger["unknown_streak"] = 0
+            ledger["paused_builder"] = None
+            _save_inconclusive_rerun_ledger(home, ledger)
+        else:
+            return []
+    live = units.live_review_retry_units(_review_unit_prefix(home)) if live_units is None else live_units
     candidates = []
     for path in sorted((Path(home) / "work" / "releases").glob("*.json")):
         try:

@@ -1089,6 +1089,35 @@ def test_one_name_imported_by_two_patched_files_costs_one_excerpt(tmp_path, monk
     assert list(context["modules"]) == ["mishe_tauftauf.helper:nonblank"]
     assert context["omitted_over_limit"] == []
 
+def test_context_total_budget_uses_transport_headroom(monkeypatch):
+    # The fixed 640 KB floor left transport headroom unused while modules were
+    # omitted (8d518d3e9d79 review). The derived budget uses transport minus
+    # envelope headroom, never below the floor.
+    monkeypatch.setattr(wall_patch, "CONTEXT_TOTAL_BYTES", 640_000)
+    monkeypatch.setattr(wall_patch, "MAX_REVIEW_REQUEST_BYTES", 1_750_000)
+    monkeypatch.setattr(wall_patch, "CONTEXT_REQUEST_HEADROOM_BYTES", 200_000)
+    assert wall_patch.context_total_bytes() == 1_550_000
+    monkeypatch.setattr(wall_patch, "MAX_REVIEW_REQUEST_BYTES", 700_000)
+    assert wall_patch.context_total_bytes() == 640_000
+
+
+def test_reduced_module_keeps_one_level_callee_of_kept_definition():
+    # A kept top-level definition may call a sibling definition not named by the
+    # patch. The reviewer needs that callee to verify the kept entry point.
+    filler = "    pad = '" + "x" * (wall_patch.CONTEXT_EXCERPT_BYTES + 200) + "'\n"
+    module = (
+        '"""module doc"""\n'
+        "def promote():\n    return _promote()\n\n"
+        "def _promote():\n    return 1\n\n"
+        "def unrelated():\n" + filler + "    return 2\n"
+    )
+    text, _kept, _cut, hard = wall_patch._reduce_definition(module, {"promote"})
+    assert not hard
+    assert "def promote" in text
+    assert "def _promote" in text
+    assert "def unrelated" not in text
+
+
 
 def test_changed_definition_callers_reach_the_reviewer(tmp_path):
     import base64

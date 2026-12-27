@@ -1151,6 +1151,35 @@ def test_a_named_quota_reset_extends_the_pause_past_the_fixed_day(tree):
                                             clock=lambda step=step: later + step)
     assert p._inconclusive_rerun_ledger(home)["paused_until"] == later + 1 + p.INCONCLUSIVE_RERUN_PAUSE_S
 
+def test_builder_change_clears_inconclusive_rerun_pause(tree, monkeypatch):
+    # A pause from consecutive unknown answers was measured on the request
+    # builder that produced them. A delivered builder change is the one reason
+    # to probe again; the same builder stays paused.
+    repo, home, old, sha = tree
+    monkeypatch.setattr(p.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, "", ""))
+    builder = p.review_request_builder_fingerprint()
+    write_json(home / "work/reviews" / "inconclusive-reruns.json",
+               {"attempts": {"inc-paused": 1}, "unknown_streak": 0,
+                "paused_until": 9_999.0, "paused_builder": "old-builder"})
+    _inconclusive_record(home, "inc-paused", sha, old, at=100.0)
+    write_json(home / "work/reviews" / "inc-paused.result.json", dict(
+        id="inc-paused", merged=True, result=dict(review=dict(clear=False, response=dict(results=[
+            dict(id="PATCH", verdict="unknown", reason="missing context")])))))
+    armed = p.schedule_inconclusive_reruns(home, clock=lambda: 5_000.0, live_units={}, per_poll=10)
+    assert armed == ["inc-paused"]
+    ledger = p._inconclusive_rerun_ledger(home)
+    assert ledger["paused_until"] == 0.0
+    assert ledger["paused_builder"] is None
+    # Same builder while paused: do not arm.
+    write_json(home / "work/reviews" / "inconclusive-reruns.json",
+               {"attempts": {}, "unknown_streak": 0,
+                "paused_until": 9_999.0, "paused_builder": builder})
+    body = read_json(p.record_path(home, "inc-paused"))
+    body.pop("review_rerun", None)
+    write_json(p.record_path(home, "inc-paused"), body)
+    assert p.schedule_inconclusive_reruns(home, clock=lambda: 5_001.0, live_units={}, per_poll=10) == []
+
+
 
 def test_rerun_pause_ignores_a_stale_or_verdict_quota_reset(tree):
     # The reset horizon keeps a stale dated refusal from arming a pause a year

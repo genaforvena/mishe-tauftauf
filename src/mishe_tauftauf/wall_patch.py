@@ -358,8 +358,25 @@ def prepare(home, identity, paths, base=None):
 # imports from the package is sent as its definition, and each changed
 # definition is sent as bounded windows around its call sites.
 CONTEXT_EXCERPT_BYTES = 256_000  # at 12 000 twelve call-path modules were cut; at 48 000 wall.py still was; at 64 000 the 415 KB discovery.py was hard-cut and 716afa9d came back unknown; 256 000 fits it reduced (255,250 bytes, request 1,076,388 of 1,750,000)
-CONTEXT_TOTAL_BYTES = 640_000  # 7b705c2e's full context measured 565 KB with every entry whole
+_CONTEXT_TOTAL_FLOOR = 640_000  # 7b705c2e's full context measured 565 KB with every entry whole
+CONTEXT_TOTAL_BYTES = _CONTEXT_TOTAL_FLOOR
 MAX_REVIEW_REQUEST_BYTES = 1_750_000
+CONTEXT_REQUEST_HEADROOM_BYTES = 200_000  # leave room for request envelope, evidence, diffs and test output
+
+
+def context_total_bytes():
+    """How much symbol context to keep before the request-level trim.
+
+    The fixed 640 KB floor left 310 KB of transport headroom unused while
+    needed imported modules were named omitted (8d518d3e9d79 review). Use the
+    transport budget minus envelope headroom, but never below the measured
+    floor so a smaller transport cap cannot shrink context unexpectedly.
+    A non-default CONTEXT_TOTAL_BYTES override (tests/emergency tightening) wins.
+    """
+    derived = max(_CONTEXT_TOTAL_FLOOR, MAX_REVIEW_REQUEST_BYTES - CONTEXT_REQUEST_HEADROOM_BYTES)
+    if CONTEXT_TOTAL_BYTES != _CONTEXT_TOTAL_FLOOR:
+        return CONTEXT_TOTAL_BYTES
+    return derived
 # Changed files at or below this size also carry their after-text next to the diff.
 # 65_536 cut the rest of a changed file the reviewer named: 6ba7e300's
 # tools/map_tiles.py (75,871 bytes, 1,312-byte diff) was judged unknown for the
@@ -676,6 +693,26 @@ def _reduce_definition(text, wanted):
             used += len(head[keep].encode())
             keep += 1
         head = head[:keep] + [f"{indent}# header lines {keep + 1}-{header_end} ({head_bytes - used} bytes) omitted: documentation beyond the excerpt budget\n"]
+    keep_stmt = []
+    for stmt in statements:
+        # Inside a whole module a statement is kept when it defines a wanted name; a function
+        # that merely calls one is not the definition the reviewer needs. Inside a definition,
+        # a statement that names a wanted name is kept as before.
+        keep = isinstance(stmt, (ast.Import, ast.ImportFrom)) or _defined_names(stmt) & wanted or (not module and _statement_names(stmt) & wanted)
+        keep_stmt.append(keep)
+    if module:
+        # One callee level: a kept top-level definition may call a sibling
+        # definition that the patch did not name. Keeping that callee lets the
+        # reviewer see the path a kept entry point actually runs (8d518d3e9d79:
+        # promote kept, _promote omitted). Only one level to bound growth.
+        callee_names = set()
+        for stmt, keep in zip(statements, keep_stmt):
+            if keep:
+                callee_names.update(_statement_names(stmt) - _defined_names(stmt))
+        if callee_names:
+            for index, stmt in enumerate(statements):
+                if not keep_stmt[index] and _defined_names(stmt) & callee_names:
+                    keep_stmt[index] = True
     kept = ["".join(head)]
     run = []  # consecutive omitted statements: (first line, last line, bytes)
     def flush():
@@ -684,12 +721,9 @@ def _reduce_definition(text, wanted):
             size = sum(item[2] for item in run)
             kept.append(f"{indent}# omitted lines {first_line}-{last_line} ({size} bytes): no name the patch changes or imports\n")
             run.clear()
-    for stmt in statements:
+    for stmt, keep in zip(statements, keep_stmt):
         segment = "".join(lines[stmt.lineno - 1:stmt.end_lineno])
-        # Inside a whole module a statement is kept when it defines a wanted name; a function
-        # that merely calls one is not the definition the reviewer needs. Inside a definition,
-        # a statement that names a wanted name is kept as before.
-        if isinstance(stmt, (ast.Import, ast.ImportFrom)) or _defined_names(stmt) & wanted or (not module and _statement_names(stmt) & wanted):
+        if keep:
             flush()
             kept.append(segment)
         else:
@@ -905,7 +939,7 @@ def symbol_context(home, record):
         if len(text) > CONTEXT_EXCERPT_BYTES:
             text = text[:CONTEXT_EXCERPT_BYTES]
             truncated.append(label)
-        if total + len(text) > CONTEXT_TOTAL_BYTES:
+        if total + len(text) > context_total_bytes():
             omitted.append(label)
             continue
         total += len(text)
