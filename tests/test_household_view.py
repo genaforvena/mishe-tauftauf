@@ -371,10 +371,28 @@ def test_daylight_row_shows_each_room_with_missing_hours_as_dots(tmp_path, monke
     hours["07"] = {"samples": 9, "median_luma": 68.6, "lamp_steps": 0}
     daylight.write_text(json.dumps({"rooms": {"living room": {"hours": hours}}}))
     monkeypatch.setattr(hv, "DAYLIGHT_FILE", daylight)
-    lines = hv.daylight_lines(daylight.stat().st_mtime + 60)
+    import calendar
+    now = calendar.timegm((2026, 1, 1, 7, 30, 0, 0, 0, 0))
+    lines = hv.daylight_lines(now)
     row = next(line for line in lines if "DAYLIGHT living room" in line)
-    assert row.count("·") == 22 and "last hour 07:00Z luma 68.6" in row and "latest 07:00Z" not in row
+    assert row.count("·") == 22 and "this hour 07:00Z median luma 68.6" in row
+    assert "last hour" not in row and "latest" not in row
     assert not any("STALE" in line for line in lines)
+
+
+def test_daylight_current_hour_without_median_reads_unknown_not_another_hour(tmp_path, monkeypatch):
+    import calendar
+    import json
+    daylight = tmp_path / "daylight.json"
+    hours = {f"{h:02d}": {"samples": 0, "median_luma": None, "lamp_steps": 0} for h in range(24)}
+    hours["05"] = {"samples": 9, "median_luma": 60.4, "lamp_steps": 0}
+    hours["23"] = {"samples": 9, "median_luma": 75.1, "lamp_steps": 0}
+    daylight.write_text(json.dumps({"rooms": {"bedroom": {"hours": hours}}}))
+    monkeypatch.setattr(hv, "DAYLIGHT_FILE", daylight)
+    now = calendar.timegm((2026, 1, 1, 4, 0, 0, 0, 0, 0))
+    row = next(line for line in hv.daylight_lines(now) if "DAYLIGHT bedroom" in line)
+    assert "this hour 04:00Z median luma UNKNOWN" in row
+    assert "75.1" not in row and "last hour" not in row
 
 
 def test_daylight_row_states_how_many_days_each_hour_rests_on(tmp_path, monkeypatch):

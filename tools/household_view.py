@@ -2051,12 +2051,24 @@ def daylight_lines(now):
     if not isinstance(data, dict) or not data.get("rooms"):
         return ["  DAYLIGHT: UNKNOWN (no daylight curve yet)"]
     cam_age = camera_freshness_note(now, last_ok=last_ok_by_room())
+    now_hour = time.gmtime(now).tm_hour
     out = []
     for room, info in data["rooms"].items():
         hours = info.get("hours", {})
         vals = [hours.get("%02d" % h, {}).get("median_luma") for h in range(24)]
         known = [h for h, v in enumerate(vals) if v is not None]
-        latest = ("last hour %02d:00Z luma %.1f" % (known[-1], vals[known[-1]])) if known else "no usable hour yet"
+        # Call out the current UTC hour's bin so a reader can find "now" on the
+        # 00Z..23Z sparkline and compare it with live readings. "last hour"
+        # named the numerically last bin (23:00Z) and read as "the most recent
+        # hour elapsed" at every other clock time.
+        if vals[now_hour] is not None:
+            latest = "this hour %02d:00Z median luma %.1f" % (now_hour, vals[now_hour])
+        elif known:
+            # The current hour has no retained median; never print another
+            # hour's value under this hour's name.
+            latest = "this hour %02d:00Z median luma UNKNOWN" % now_hour
+        else:
+            latest = "no usable hour yet"
         span = _day_span(hours, known)
         out.append("  DAYLIGHT %-12s %s  %s  %s" % (room, hour_spark(vals, 255.0), latest, span))
     out.append("           hours 00Z..23Z, lamp steps removed, scale 0-255 luma; an hour is the median of all retained days, not today" + stale_note(mtime, now))
