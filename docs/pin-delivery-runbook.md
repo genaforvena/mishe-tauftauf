@@ -299,13 +299,20 @@ Since commit `9cb7945b6` (2026-12-26) each promotion record also stores
 the `delivery-time` summary prints the two stages before the checks: `pre`
 (`created_at - commit_at`: commit queue, push hook and sibling gate) and
 `end_to_end` (`delivered_at - commit_at`, the wait a committer sees), with the
-newest-delivery line starting `commit-to-delivered`. Records written before the
-change lack `commit_at` and omit both lines, so their `n` can be lower than
-`total`'s; the GREEN/RED verdict still judges promotion total
-(`delivered_at - created_at`). Over 18 deliveries measured on 2026-12-26,
-commit-to-delivered p50 was 25.8 min against promotion total p50 17.7 min: the
-missing time is before promotion start (commit queue, push and gate), not inside
-the check or wait stages.
+newest-delivery line starting `commit-to-delivered`. It also prints `residual`
+(`end_to_end - (pre + check + activation)`, equal to
+`total - (check + activation)`): the per-row wait plus any unrecorded gap,
+computed from one delivery row rather than by subtracting marginal quantiles
+(a p90 of the total is not the sum of the stage p90s), as a regression guard,
+not a delivery-time promise. Any stage line whose `n` is below 80% of the
+window's rows prints `insufficient (n=X of N; needs M)` instead of percentiles,
+so a p90 over a thin denominator cannot read as coverage of the window. Records
+written before the change lack `commit_at` and omit all three lines; their `n`
+can be lower than `total`'s (and may then read `insufficient`). The GREEN/RED
+verdict still judges promotion total (`delivered_at - created_at`). Over 18
+deliveries measured on 2026-12-26, commit-to-delivered p50 was 25.8 min against
+promotion total p50 17.7 min: the missing time is before promotion start (commit
+queue, push and gate), not inside the check or wait stages.
 
 ## When `pre` dominates
 
